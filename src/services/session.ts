@@ -8,7 +8,7 @@ import { getLuckyDir } from "../config/index.js";
 
 export interface SessionMessage {
   id: string;
-  role: "user" | "assistant" | "system" | "tool";
+  role: "user" | "assistant" | "system" | "tool" | "observation";
   content: string;
   timestamp: number;
   toolCall?: { id: string; name: string; input: any };

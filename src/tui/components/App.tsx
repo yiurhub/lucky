@@ -187,13 +187,13 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
         updateLastMsg(assistantId, result || "(command executed)");
       } else {
         // Streaming: read tokens one by one and update the message
-        const { streamMessage } = await import("../../agents/index.js");
+        const { invoke } = await import("../../agents/index.js");
         const sid = currentSession?.id || "main";
         let fullResp = "";
         const toolCalls: any[] = [];
         const toolResults: any[] = [];
         let thinking = "";
-        for await (const token of streamMessage(text, { sessionId: sid })) {
+        for await (const token of await invoke(text, { sessionId: sid, streaming: true })) {
           if (typeof token === "string") {
             fullResp += token;
             updateLastMsg(assistantId, fullResp, { toolCalls, toolResults, thinking });

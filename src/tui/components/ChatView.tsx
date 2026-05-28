@@ -38,7 +38,7 @@ export const ChatView: React.FC<ChatViewProps> = ({messages, streaming, personaN
           </Box>
           {msg.thinking && (
             <Box>
-              {!msg.content && <Spinner type="dots"/>}
+              {!msg.content && <Spinner type="dots"/> }
               <Text dimColor>{"\u25B8"} {showThinking ? msg.thinking : (!msg.content ? "Thinking..." : "Think Over")}</Text>
             </Box>
           )}
@@ -48,7 +48,7 @@ export const ChatView: React.FC<ChatViewProps> = ({messages, streaming, personaN
                 <Text dimColor>{"\u23BF"}</Text>
                 <Box key={i} marginLeft={2}>
                   <Text bold color="yellow">{"\u25CF"} {tc.tool}</Text>
-                  <Text dimColor> {Object.values(tc.args || {}).join(" ").slice(0, 60)}</Text>
+                  <Text dimColor> ({Object.values(tc.args || {}).join(" ").slice(0, 60)})</Text>
                 </Box>
               </Box>
             ))}

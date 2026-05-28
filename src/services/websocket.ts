@@ -10,7 +10,7 @@ import {
   listSessions,
   type SessionMessage,
 } from "./session.js";
-import { sendMessage, streamMessage, getChatAgent, getToolNames } from "../agents/index.js";
+import { invoke, getChatAgent, getToolNames } from "../agents/index.js";
 
 // WebSocket message types
 export type WSMessageType = "message" | "token" | "tool_call" | "tool_result" | "done" | "error" | "session_info";
@@ -116,7 +116,7 @@ async function processMessage(
 
     try {
       // Use streaming if available
-      const stream = streamMessage(prompt, { sessionId });
+      const stream = await invoke(prompt, { sessionId, streaming: true });
 
       for await (const token of stream) {
         if (typeof token === "string") {
@@ -128,7 +128,7 @@ async function processMessage(
       }
     } catch {
       // Fallback to non-streaming
-      const response = await sendMessage(prompt, { sessionId });
+      const response = await invoke(prompt, { sessionId });
       fullResponse = response;
 
       await sendFn({

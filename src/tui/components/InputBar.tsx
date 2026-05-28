@@ -29,6 +29,8 @@ export const InputBarWithHistory: React.FC<{
   const skipSubmitRef = useRef(false);
   const [historyIdx, setHistoryIdx] = useState(-1);
   const [selectedCmd, setSelectedCmd] = useState(0);
+  const [inputKey, setInputKey] = useState(0);
+  const bumpKey = () => setInputKey(k => k + 1);
 
   const sid = sessionId || "main";
   useEffect(() => {
@@ -61,24 +63,24 @@ export const InputBarWithHistory: React.FC<{
     if (key.ctrl) return;
     if (key.upArrow && historyRef.current.length > 0) {
       const newIdx = historyIdx === -1 ? historyRef.current.length - 1 : Math.max(0, historyIdx - 1);
-      setHistoryIdx(newIdx); onChange(historyRef.current[newIdx]);
+      setHistoryIdx(newIdx); onChange(historyRef.current[newIdx]); bumpKey();
     }
     if (key.downArrow && historyRef.current.length > 0) {
       if (historyIdx === -1) return;
       const newIdx = historyIdx + 1;
-      if (newIdx >= historyRef.current.length) { setHistoryIdx(-1); onChange(""); }
-      else { setHistoryIdx(newIdx); onChange(historyRef.current[newIdx]); }
+      if (newIdx >= historyRef.current.length) { setHistoryIdx(-1); onChange(""); bumpKey(); }
+      else { setHistoryIdx(newIdx); onChange(historyRef.current[newIdx]); bumpKey(); }
     }
     if (key.downArrow && showDropdown) setSelectedCmd(i => Math.min(i + 1, filteredCmds.length - 1));
     if (key.upArrow && showDropdown) setSelectedCmd(i => Math.max(i - 1, 0));
     if (key.return && showDropdown) {
       onChange(filteredCmds[selectedCmd].cmd + " ");
-      setSelectedCmd(0); skipSubmitRef.current = true;
+      setSelectedCmd(0); skipSubmitRef.current = true; bumpKey();
     }
     if (key.tab && value.startsWith("/")) {
       const partial2 = value.split(" ")[0];
       const match = CMD_NAMES.find(c => c.startsWith(partial2));
-      if (match && match !== partial2) { onChange(match + " "); }
+      if (match && match !== partial2) { onChange(match + " "); bumpKey(); }
     }
   });
 
@@ -102,7 +104,7 @@ export const InputBarWithHistory: React.FC<{
       </Box>
       <Box borderStyle="single" paddingX={1}>
         <Text bold color="cyan">{"\u25B8"} </Text>
-        <TextInput value={value}
+        <TextInput key={inputKey} value={value}
           onChange={(v: string) => { onChange(v); setHistoryIdx(-1); setSelectedCmd(0); }}
           onSubmit={handleSubmit}
           placeholder="Type message or / for commands..."

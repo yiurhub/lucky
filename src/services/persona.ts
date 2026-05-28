@@ -1,4 +1,5 @@
 import { getPersonas, getPersona as getPersonaFromConfig, type Persona } from "../config/index.js";
+import { SystemMessagePromptTemplate } from "@langchain/core/prompts";
 import createLogger from "../utils/logger.js";
 
 const log = createLogger("persona");
@@ -77,7 +78,17 @@ export function getSessionPersona(sessionId: string): Persona | undefined {
 /**
  * Build full system prompt from persona for LLM context
  */
-export function buildPersonaPrompt(personaId?: string, sessionId?: string): string {
+const personaTemplate = SystemMessagePromptTemplate.fromTemplate(
+  `You are roleplaying as: {name}
+{character}
+{backstory}
+{traits}
+{appearance}
+{voice}
+Always stay in character.`
+);
+
+export async function buildPersonaPrompt(personaId?: string, sessionId?: string): Promise<string> {
   const persona = personaId
     ? getPersonaFromConfig(personaId)
     : sessionId
@@ -86,34 +97,22 @@ export function buildPersonaPrompt(personaId?: string, sessionId?: string): stri
 
   if (!persona) return "";
 
-  const parts: string[] = [];
-
-  if (persona.character) {
-    parts.push(`## Character\n${persona.character}`);
-  }
-  if (persona.backstory) {
-    parts.push(`## Background\n${persona.backstory}`);
-  }
-  if (persona.traits?.length) {
-    parts.push(`## Personality Traits\n${persona.traits.map(t => `- ${t}`).join("\n")}`);
-  }
-  if (persona.live2d_model) {
-    parts.push(`## Appearance\nLive2D model: ${persona.live2d_model}`);
-  }
-  if (persona.voice) {
-    parts.push(`## Voice\n${persona.voice}`);
-  }
-
-  return parts.length > 0
-    ? `You are roleplaying as: ${persona.name}\n\n${parts.join("\n\n")}\n\nAlways stay in character.`
-    : "";
+  const msg = await personaTemplate.format({
+    name: persona.name,
+    character: persona.character ? `## Character\n${persona.character}` : "",
+    backstory: persona.backstory ? `## Background\n${persona.backstory}` : "",
+    traits: persona.traits?.length ? `## Personality Traits\n${persona.traits.map(t => `- ${t}`).join("\n")}` : "",
+    appearance: persona.live2d_model ? `## Appearance\nLive2D model: ${persona.live2d_model}` : "",
+    voice: persona.voice ? `## Voice\n${persona.voice}` : "",
+  });
+  return msg.content as string;
 }
 
 /**
  * Get persona character description
  */
-export function getPersonaCharacter(personaId: string): string {
-  return buildPersonaPrompt(personaId);
+export async function getPersonaCharacter(personaId: string): Promise<string> {
+  return await buildPersonaPrompt(personaId);
 }
 
 /**
