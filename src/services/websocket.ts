@@ -96,7 +96,7 @@ async function processMessage(
       await sendFn({
         type: "session_info",
         session_id: sessionId,
-        content: `Session: ${session.name}`,
+        content: `Session: ${session.meta.name}`,
       });
     }
 
@@ -119,12 +119,12 @@ async function processMessage(
       const stream = streamMessage(prompt, { sessionId });
 
       for await (const token of stream) {
-        fullResponse += token;
-        await sendFn({
-          type: "token",
-          content: token,
-          session_id: sessionId,
-        });
+        if (typeof token === "string") {
+          fullResponse += token;
+          await sendFn({ type: "token", content: token, session_id: sessionId });
+        } else {
+          await sendFn({ type: (token as any).type, content: JSON.stringify(token), session_id: sessionId });
+        }
       }
     } catch {
       // Fallback to non-streaming

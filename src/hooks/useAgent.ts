@@ -24,7 +24,7 @@ export function useAgent(): UseAgentReturn {
     }
     // Import dynamically to avoid ESM cycle
     const { sendMessage: agentSend } = await import("../agents/index.js");
-    return agentSend(message, { sessionId });
+    return agentSend(message, { sessionId: sessionId || "main" });
   }, [ready]);
 
   return { sendMessage, streaming: false };

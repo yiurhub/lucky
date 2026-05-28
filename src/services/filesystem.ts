@@ -19,7 +19,7 @@ export function getCurrentSession(): string | null {
 
 /**
  * Get or create memfs for a session namespace.
- * Uses current session if no explicit sessionId provided.
+ * Each session has its own isolated volume at /{sessionId}/
  */
 export function getMemFs(sessionId?: string) {
   const sid = sessionId || currentSessionId;
@@ -27,7 +27,7 @@ export function getMemFs(sessionId?: string) {
     if (!sessionFsInstances[sid]) {
       const vol = new Volume();
       sessionFsInstances[sid] = createFsFromVolume(vol);
-      sessionFsInstances[sid].mkdirSync("/workspace", { recursive: true });
+      sessionFsInstances[sid].mkdirSync(`/${sid}`, { recursive: true });
     }
     return sessionFsInstances[sid];
   }
@@ -35,21 +35,20 @@ export function getMemFs(sessionId?: string) {
   if (!defaultFs) {
     const vol = new Volume();
     defaultFs = createFsFromVolume(vol);
-    defaultFs.mkdirSync("/workspace", { recursive: true });
+    defaultFs.mkdirSync("/main", { recursive: true });
   }
   return defaultFs;
 }
 
-/**
- * Get workspace root for a session
- */
-export function getWorkspaceRoot(sessionId?: string): string {
-  return "/workspace";
+/** Get the root path for a session's files */
+export function getSessionRoot(sessionId?: string): string {
+  const sid = sessionId || currentSessionId || "main";
+  return `/${sid}`;
 }
 
 export async function initFilesystem(sessionId?: string): Promise<void> {
   const fs = getMemFs(sessionId);
-  const wsRoot = getWorkspaceRoot(sessionId);
+  const wsRoot = getSessionRoot(sessionId);
   if (!fs.existsSync(wsRoot)) {
     fs.mkdirSync(wsRoot, { recursive: true });
   }
@@ -67,7 +66,7 @@ export async function writeFile(
   sessionId?: string
 ): Promise<string> {
   const fs = getMemFs(sessionId);
-  const wsRoot = getWorkspaceRoot(sessionId);
+  const wsRoot = getSessionRoot(sessionId);
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
   const fullPath = normalizedPath.startsWith(wsRoot) ? normalizedPath : `${wsRoot}${normalizedPath}`;
   const dir = fullPath.substring(0, fullPath.lastIndexOf("/"));
@@ -95,7 +94,7 @@ export async function writeFile(
  */
 export async function readFile(path: string, sessionId?: string): Promise<string> {
   const fs = getMemFs(sessionId);
-  const wsRoot = getWorkspaceRoot(sessionId);
+  const wsRoot = getSessionRoot(sessionId);
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
   const fullPath = normalizedPath.startsWith(wsRoot) ? normalizedPath : `${wsRoot}${normalizedPath}`;
   return fs.readFileSync(fullPath, "utf-8") as string;
@@ -106,7 +105,7 @@ export async function readFile(path: string, sessionId?: string): Promise<string
  */
 export function exists(path: string, sessionId?: string): boolean {
   const fs = getMemFs(sessionId);
-  const wsRoot = getWorkspaceRoot(sessionId);
+  const wsRoot = getSessionRoot(sessionId);
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
   const fullPath = normalizedPath.startsWith(wsRoot) ? normalizedPath : `${wsRoot}${normalizedPath}`;
   return fs.existsSync(fullPath);
@@ -117,7 +116,7 @@ export function exists(path: string, sessionId?: string): boolean {
  */
 export async function listFiles(dirPath: string = "/", sessionId?: string): Promise<string[]> {
   const fs = getMemFs(sessionId);
-  const wsRoot = getWorkspaceRoot(sessionId);
+  const wsRoot = getSessionRoot(sessionId);
   const target = dirPath === "/" ? wsRoot : `${wsRoot}${dirPath.startsWith("/") ? dirPath : `/${dirPath}`}`;
   const results: string[] = [];
 
@@ -152,7 +151,7 @@ export async function findFiles(keyword: string, sessionId?: string): Promise<st
  */
 export async function gitLog(sessionId?: string): Promise<any[]> {
   const fs = getMemFs(sessionId);
-  const wsRoot = getWorkspaceRoot(sessionId);
+  const wsRoot = getSessionRoot(sessionId);
   try {
     return await git.log({ fs: fs as any, dir: wsRoot });
   } catch { return []; }
@@ -163,7 +162,7 @@ export async function gitLog(sessionId?: string): Promise<any[]> {
  */
 export async function gitCommit(message: string, sessionId?: string): Promise<string> {
   const fs = getMemFs(sessionId);
-  const wsRoot = getWorkspaceRoot(sessionId);
+  const wsRoot = getSessionRoot(sessionId);
   try {
     await git.add({ fs: fs as any, dir: wsRoot, filepath: "." });
     const hash = await git.commit({
@@ -179,7 +178,7 @@ export async function gitCommit(message: string, sessionId?: string): Promise<st
  */
 export async function fileHistory(path: string, sessionId?: string): Promise<any[]> {
   const fs = getMemFs(sessionId);
-  const wsRoot = getWorkspaceRoot(sessionId);
+  const wsRoot = getSessionRoot(sessionId);
   try {
     const log = await git.log({ fs: fs as any, dir: wsRoot });
     return log.map((entry: any) => ({
@@ -204,7 +203,7 @@ export async function diff(path: string, ref1: string, ref2: string, sessionId?:
  */
 export async function rollback(path: string, ref: string, sessionId?: string): Promise<boolean> {
   const fs = getMemFs(sessionId);
-  const wsRoot = getWorkspaceRoot(sessionId);
+  const wsRoot = getSessionRoot(sessionId);
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
   try {
     const { blob } = await git.readBlob({

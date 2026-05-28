@@ -108,7 +108,7 @@ export function createWebUIApp(config?: WebUIConfig): Hono {
 
   // Session management
   app.post("/api/session", async (c) => {
-    const { createSession } = await import("../hooks/useSession.js");
+    const { createNewSession: createSession } = await import("../hooks/useSession.js");
     const body = await c.req.json().catch(() => ({}));
     const sessionId = createSession(body?.name);
     return c.json({ sessionId });

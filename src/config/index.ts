@@ -68,15 +68,6 @@ export function getProviderConfig(name: string): Provider | undefined {
 }
 
 /** Map provider api field to multi-llm-ts engine name */
-export function getEngineType(providerName: string): string {
-  const provider = getProviderConfig(providerName);
-  if (!provider) return "anthropic";
-  // multi-llm-ts uses short names: anthropic, openai
-  const api = provider.api;
-  if (api.startsWith("anthropic")) return "anthropic";
-  if (api.startsWith("openai")) return "openai";
-  return api;
-}
 
 export function getDefaultModel(): string {
   const config = loadConfig();
@@ -131,7 +122,3 @@ export function getKnowledgeBase(id: string): KnowledgeBase | undefined {
   return kbs.find(kb => kb.id === id);
 }
 
-// Sandbox always enabled - E2B API key from environment only
-export function getE2bApiKey(): string | undefined {
-  return process.env.E2B_API_KEY;
-}

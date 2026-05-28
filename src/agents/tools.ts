@@ -1,84 +1,121 @@
-export const toolNames = ["bash", "read", "write", "find"];
-
-import { Plugin } from "multi-llm-ts";
+import { tool as lcTool } from "langchain";
+import { z } from "zod";
+import { spawnSync } from "child_process";
+import iconv from "iconv-lite";
 import { writeFile, readFile, findFiles } from "../services/filesystem.js";
-import { executeCommand, createNamespace } from "../services/sandbox.js";
+import { searchMemory, addMemory as memAdd } from "../services/memory.js";
 
-/** bash — execute commands in E2B Firecracker sandbox */
-export class BashPlugin extends Plugin {
-  getName() { return "bash"; }
-  getDescription() { return "Execute a shell command in the E2B Firecracker sandbox. All file ops, code execution, git etc. run isolated."; }
-  getParameters() { return [{ name: "command", type: "string", description: "Shell command to run", required: true }]; }
-  async execute(p: any) {
-    try {
-      const sid = (globalThis as any).__currentSession || "main";
-      const { hasNamespace } = await import("../services/sandbox.js");
-      if (!hasNamespace(sid)) await createNamespace(sid);
-
-      const result = await executeCommand(sid, p.command);
-      if (!result) {
-        // Fallback: no E2B, use local execution
-        const { execSync } = await import("child_process");
-        const out = execSync(p.command, { timeout: 30000, encoding: "utf-8", maxBuffer: 1024 * 1024 });
-        return { result: out || "(no output)" };
-      }
-      return { result: result.stdout || "(no output)" + (result.stderr ? "\nStderr: " + result.stderr : "") };
-    } catch (e: any) {
-      // Fallback local
-      try {
-        const { execSync } = await import("child_process");
-        const out = execSync(p.command, { timeout: 30000, encoding: "utf-8", maxBuffer: 1024 * 1024 });
-        return { result: out || "(no output)" };
-      } catch (e2: any) {
-        return { result: `Error: ${e2.stderr || e2.message}` };
-      }
-    }
-  }
+function decodeBuffer(buf: Buffer): string {
+  const utf8 = buf.toString("utf-8");
+  // If no non-ASCII chars or no replacement chars, UTF-8 is fine
+  if (!/[^\x00-\x7F]/.test(utf8)) return utf8;
+  if (!utf8.includes("\ufffd")) return utf8;
+  // Fallback to GBK for Windows Chinese
+  try { return iconv.decode(buf, "gbk"); } catch { return utf8; }
 }
 
-/** read — read a file */
-export class ReadPlugin extends Plugin {
-  getName() { return "read"; }
-  getDescription() { return "Read content of a file. Searches workspace (memfs) first, then real filesystem."; }
-  getParameters() { return [{ name: "path", type: "string", description: "File path", required: true }]; }
-  async execute(p: any) {
-    const path = (p.path || "").split("\\").join("/");
-    try { const c = await readFile(path); if (c) return { result: c }; } catch {}
+export const bashTool = lcTool(
+  async ({ command }: { command: string }) => {
+    const prefix = process.platform === "win32" ? "chcp 65001 > nul && " : "";
+    const r = spawnSync(prefix + command, [], {
+      shell: true,
+      timeout: 30000,
+      maxBuffer: 1024 * 1024,
+      encoding: "buffer",
+    });
+    const stdout = r.stdout ? decodeBuffer(r.stdout) : "";
+    const stderr = r.stderr ? decodeBuffer(r.stderr) : "";
+    return (stdout || "") + (stderr ? "\n" + stderr : "") || "(no output)";
+  },
+  {
+    name: "bash",
+    description: "Execute a shell command.",
+    schema: z.object({
+      command: z.string().describe("Shell command to run"),
+    }),
+  },
+);
+
+export const readTool = lcTool(
+  async ({ path }: { path: string }) => {
+    const p = path.split("\\").join("/");
+
+    try {
+      const c = await readFile(p);
+      if (c) return c;
+    } catch {}
+
     try {
       const fs = await import("fs");
-      if (fs.existsSync(path)) return { result: fs.readFileSync(path, "utf-8") };
-      const name = path.split("/").pop() || path;
-      if (fs.existsSync(name)) return { result: fs.readFileSync(name, "utf-8") };
+      if (fs.existsSync(p)) return fs.readFileSync(p, "utf-8");
+      const name = p.split("/").pop() || p;
+      if (fs.existsSync(name)) return fs.readFileSync(name, "utf-8");
     } catch {}
-    return { result: "Not found: " + path };
-  }
-}
 
-/** write — create/overwrite a file */
-export class WritePlugin extends Plugin {
-  getName() { return "write"; }
-  getDescription() { return "Create or overwrite a file in the workspace (memfs). Auto git-commits."; }
-  getParameters() { return [
-    { name: "path", type: "string", description: "File path", required: true },
-    { name: "content", type: "string", description: "File content to write", required: true },
-  ]; }
-  async execute(p: any) {
-    const hash = await writeFile(p.path, p.content);
-    return { result: "Written: " + hash };
-  }
-}
+    return "Not found: " + p;
+  },
+  {
+    name: "read",
+    description: "Read content of a file. Tries memfs first, then real filesystem.",
+    schema: z.object({
+      path: z.string().describe("File path to read"),
+    }),
+  },
+);
 
-/** find — search files by keyword */
-export class FindPlugin extends Plugin {
-  getName() { return "find"; }
-  getDescription() { return "Search for files in workspace by keyword or pattern."; }
-  getParameters() { return [{ name: "keyword", type: "string", description: "Search keyword", required: true }]; }
-  async execute(p: any) {
-    const files = await findFiles(p.keyword);
-    return { result: files.filter((f: string) => !f.startsWith("/.git")).join("\n") || "No matches" };
-  }
-}
+export const writeTool = lcTool(
+  async ({ path, content }: { path: string; content: string }) => {
+    const hash = await writeFile(path, content);
+    return "File written: " + hash;
+  },
+  {
+    name: "write",
+    description: "Create or overwrite a file in the workspace (memfs). Auto git-commits.",
+    schema: z.object({
+      path: z.string().describe("File path relative to workspace"),
+      content: z.string().describe("Content to write"),
+    }),
+  },
+);
 
-export const allPlugins = [
-  new BashPlugin(), new ReadPlugin(), new WritePlugin(), new FindPlugin(),
-];
+export const findTool = lcTool(
+  async ({ keyword }: { keyword: string }) => {
+    const files = await findFiles(keyword);
+    const result = files.filter((f) => !f.startsWith("/.git")).join("\n");
+    return result || "No matches found";
+  },
+  {
+    name: "find",
+    description: "Search for files in workspace by keyword.",
+    schema: z.object({
+      keyword: z.string().describe("Keyword to search for"),
+    }),
+  },
+);
+
+export const memorySearchTool = lcTool(
+  async ({ query }: { query: string }) => {
+    const results = await searchMemory(query, 5);
+    return results.map((r: any) => `[${r.id?.slice(0, 8)}] ${r.content}`).join("\n") || "No memories found";
+  },
+  {
+    name: "memory_search",
+    description: "Search long-term memory for past conversations and facts.",
+    schema: z.object({ query: z.string() }),
+  },
+);
+
+export const memoryAddTool = lcTool(
+  async ({ content }: { content: string }) => {
+    const id = await memAdd(content);
+    return `Memory saved: ${id}`;
+  },
+  {
+    name: "memory_add",
+    description: "Save important information to long-term memory.",
+    schema: z.object({ content: z.string() }),
+  },
+);
+
+export const tools = [bashTool, readTool, writeTool, findTool, memorySearchTool, memoryAddTool];
+export const toolNames = ["bash", "read", "write", "find", "memory_search", "memory_add"];

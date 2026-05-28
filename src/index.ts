@@ -7,8 +7,8 @@ const luckyDir = getLuckyDir();
 // Ensure ~/.lucky directory structure
 const DIRS = [
   luckyDir,
-  join(luckyDir, "memories"),
-  join(luckyDir, "memories", "vector_store"),
+  join(luckyDir, "memory"),
+  join(luckyDir, "memory", "vector_store"),
   join(luckyDir, "workspaces"),
   join(luckyDir, "workspaces", "state"),
   join(luckyDir, "workspaces", "git"),
@@ -60,16 +60,34 @@ async function initServices() {
     console.log("Filesystem (memfs) initialized");
   } catch (e: any) { console.log("Filesystem:", e.message); }
 
-  // Sandbox created on-demand when code execution is needed
+  // Start MCP server (FastMCP)
+  try {
+    const { startMCPServer } = await import("./mcp/server.js");
+    await startMCPServer();
+    console.log("MCP server started");
+  } catch (e: any) { console.log("MCP:", e.message); }
 }
 
 // Start
 const args = process.argv.slice(2);
 
-if (args.length === 0) {
+// Parse -s/--session flag for TUI mode
+let tuiSession = "main";
+const sIdx = args.indexOf("-s");
+if (sIdx !== -1 && args[sIdx + 1]) {
+  tuiSession = args[sIdx + 1];
+} else {
+  const sLong = args.indexOf("--session");
+  if (sLong !== -1 && args[sLong + 1]) tuiSession = args[sLong + 1];
+}
+
+// Remove -s flag from args for commander
+const cliArgs = args.filter((a, i) => a !== "-s" && a !== "--session" && args[i - 1] !== "-s" && args[i - 1] !== "--session");
+
+if (args.length === 0 || (args.length === 2 && sIdx !== -1) || (args.length === 2 && args.indexOf("--session") !== -1)) {
   // TUI mode
   initServices().then(() => {
-    import("./tui/index.js").then(({ startTUI }) => startTUI());
+    import("./tui/index.js").then(({ startTUI }) => startTUI(tuiSession));
   });
 } else {
   // CLI mode

@@ -1,4 +1,4 @@
-## lucky · TypeScript 全成熟技术栈（完整详细版 · 多角色 · 图形界面 · 沙盒命名空间 · 二次元知识库 · 多媒体处理）
+| **会话管理** | session.ts 持久化 + Mem0 长期记忆 | ⭐⭐⭐⭐⭐ | session 文件持久化，Mem0 跨session语义搜索 || **工具系统** | LangChain + SDK () Plugin 系统 | ⭐⭐⭐⭐ | 动态Provider选择 + Anthropic SDK + LangChain ChatOpenAI |## lucky · TypeScript 全成熟技术栈（完整详细版 · 多角色 · 图形界面 · 沙盒命名空间 · 二次元知识库 · 多媒体处理）
 
 
 ### 一、项目定位
@@ -12,7 +12,7 @@
 - **沙盒命名空间**：所有命令均由 E2B Firecracker MicroVM 执行，沙盒内自动挂载 `/workspace` 目录，与宿主 memfs + isomorphic-git 文件系统联动，实现完全的命名空间隔离
 - **Agent 原生文件系统**：memfs + isomorphic-git 提供 Copy-on-Write 机制、版本历史与会话隔离
 - **长期记忆与角色知识库**：Mem0 OSS 本地模式 + Vectra 向量索引 + `@huggingface/transformers` 本地嵌入，支持 JSON/Markdown/JSONL/CSV/TXT 等多种格式导入
-- **多Agent 协作**：LangChain `createAgent` 编排，Orchestrator / Coder / Reviewer / Memory / Live2D 等专业化子Agent分工
+- **多Agent 协作**：LangChain + SDK Plugin 系统 + session 持久化 + Mem0 长期记忆
 - **声明式技能系统**：遵循 agentskills.io 规范，支持技能市场
 - **MCP 标准化工具协议**：通过 FastMCP 暴露所有组件能力
 - **模型驱动决策**：LLM 自主决定聊天/任务/定时任务的创建与执行
@@ -37,7 +37,6 @@
   "dependencies": {
     "@assistant-ui/react": "^0.14.11",
     "@huggingface/transformers": "^3.8.1",
-    "@langchain/core": "^1.1.48",
     "@mcp-b/agent-skills": "^2.0.5",
     "better-sqlite3": "^12.10.0",
     "chalk": "^5.0.0",
@@ -49,10 +48,9 @@
     "ink": "^5.0.0",
     "inquirer": "^12.0.0",
     "isomorphic-git": "^1.38.3",
-    "langchain": "^1.4.2",
     "mem0ai": "^1.0.39",
     "memfs": "^4.57.2",
-    "multi-llm-ts": "^1.3.4",
+    "LangChain + SDK": "^1.3.4",
     "ora": "^8.0.0",
     "pino": "^10.3.1",
     "pino-pretty": "^13.1.3",
@@ -80,18 +78,18 @@
 | **CLI 入口** | Commander.js (`^13.0.0`) | ⭐⭐⭐⭐⭐ | Node.js CLI 框架事实标准，周下载量超 1 亿 |
 | **自研 TUI 界面** | ink (`^5.0.0`) + React (`^19.0.0`) | ⭐⭐⭐⭐⭐ | 27k+ Stars，React 渲染终端，Claude Code 同款技术栈 |
 | **图形界面** | assistant-ui (`^0.14.11`) | ⭐⭐⭐⭐ | 10.1k+ Stars，AI Chat 组件库事实标准 |
-| **多Agent 框架** | LangChain `createAgent` (`^1.4.2`) + `@langchain/core` (`^1.1.48`) | ⭐⭐⭐⭐⭐ | 180k+ Stars，生产级 ReAct Agent，内置 session management |
+| **多Agent 框架** | LangChain + SDK (`^1.3.4`) Plugin 系统 | ⭐⭐⭐⭐⭐ | 180k+ Stars，统一 API，Plugin 原生工具注册，多Provider路由 |
 | **硬隔离沙盒** | E2B SDK (`e2b` `^1.13.2`) | ⭐⭐⭐⭐⭐ | 11.2k+ Stars，基于 Firecracker MicroVM，Perplexity/Cursor/Vercel 采用 |
 | **沙盒文件读写** | memfs (`^4.57.2`) | ⭐⭐⭐⭐⭐ | 纯 JS 内存文件系统，完全兼容 Node.js `fs` API，每个 session 独立 volume |
 | **版本控制** | isomorphic-git (`^1.38.3`) | ⭐⭐⭐⭐⭐ | 纯 JS Git 实现，commit/log/diff/branch/reset，7 年以上历史 |
-| **会话管理** | LangChain `createAgent` 内置 + SessionWorkspace | ⭐⭐⭐⭐⭐ | 生产级 ReAct Agent，state persistence |
+| **会话管理** | LangChain `createAgent` 内置 + SessionWorkspace | ⭐⭐⭐⭐⭐ | session 文件持久化，Mem0 跨session语义搜索 |
 | **长期记忆** | Mem0 (`mem0ai` `^1.0.39`) | ⭐⭐⭐⭐⭐ | 40k+ Stars，官方 TS SDK，OSS 本地模式 |
 | **角色背景知识库** | Mem0 + Vectra (`^0.14.0`) + `@huggingface/transformers` (`^3.8.1`) + `better-sqlite3` (`^12.10.0`) | ⭐⭐⭐⭐ | 支持多种格式导入（JSON/Markdown/JSONL/CSV/TXT），本地向量检索与嵌入 |
 | **技能系统** | @mcp-b/agent-skills (`^2.0.5`) | ⭐⭐⭐⭐ | 遵循 agentskills.io 规范，纯 TS 解析器 |
 | **MCP 工具协议** | FastMCP (`^1.27.7`) | ⭐⭐⭐⭐⭐ | MCP 生态标杆，支持 STDIO/HTTP Stream |
 | **对外 API** | Hono (`^4.12.23`) + Bun | ⭐⭐⭐⭐⭐ | 高性能 Web 框架（22k+ Stars），Bun 原生 WebSocket |
-| **多模型网关** | multi-llm-ts (`^1.3.4`) | ⭐⭐⭐⭐ | 支持 Minimax/OpenAI/Anthropic/Ollama 等自定义 Provider |
-| **视觉模型辅助** | multi-llm-ts 动态路由 + Minimax Vision / OpenAI Vision API | ⭐⭐⭐⭐⭐ | 检测图片输入自动切换视觉模型，处理完毕切回文本模型 |
+| **多模型网关** | LangChain + SDK (`^1.3.4`) | ⭐⭐⭐⭐ | 支持 Minimax/OpenAI/Anthropic/Ollama 等自定义 Provider |
+| **视觉模型辅助** | LangChain + SDK 动态路由 + Minimax Vision / OpenAI Vision API | ⭐⭐⭐⭐⭐ | 检测图片输入自动切换视觉模型，处理完毕切回文本模型 |
 | **定时任务** | croner (`^2.0.37`) | ⭐⭐⭐⭐⭐ | 纯 JS，零依赖，200k+ 周下载 |
 | **二次元角色** | pixi-live2d-display (`^0.4.0`) + pixi.js (`^8.18.1`) | ⭐⭐⭐⭐ | 最成熟 Web Live2D 框架，支持全版本模型，类型定义完整 |
 | **多角色定义/切换** | Zod schema + Pydantic 风格角色定义文件 | ⭐⭐⭐⭐⭐ | 运行时动态加载角色配置，注入 System Prompt + Mem0 记忆 |
@@ -119,7 +117,7 @@
 │   │   └── ...
 │   └── shiro/
 │       └── ...
-├── memories/                # Mem0 OSS 本地模式持久化数据
+├── memory/                # Mem0 OSS 本地模式持久化数据
 │   ├── vector_store/        # Vectra 向量索引文件
 │   └── history.db           # SQLite 记忆历史数据库（better-sqlite3）
 ├── workspaces/              # memfs + isomorphic-git 工作区
@@ -382,8 +380,8 @@ class VisionRouter {
     const modelId = this.visionModel.split("/")[1];
     const providerConfig = this.config.models.providers[provider];
 
-    // 调用 multi-llm-ts 的视觉模型
-    const { igniteModel, loadModels } = await import("multi-llm-ts");
+    // 调用 LangChain + SDK 的视觉模型
+    const { igniteModel, loadModels } = await import("LangChain + SDK");
     const models = await loadModels(provider, { apiKey: providerConfig.apiKey });
     const model = igniteModel(provider, models.chat.find((m: any) => m.id === modelId)!, {
       apiKey: providerConfig.apiKey,
@@ -528,7 +526,7 @@ render(<App />);
 
 ### 九、沙盒操作命名空间 & memfs + Session 读写文件
 
-沙盒由 E2B 自动管理，**所有命令均在沙盒内执行**，实现完全的命名空间隔离。每个 session 自动获得独立的 memfs volume 和 isomorphic-git 仓库，通过 LangChain `createAgent` 的 session 管理自动维护隔离环境。
+沙盒由 E2B 自动管理，**所有命令均在沙盒内执行**，实现完全的命名空间隔离。每个 session 自动获得独立的 memfs volume 和 isomorphic-git 仓库，通过 LangChain createAgent session管理 + memfs session volume。
 
 #### 9.1 沙盒命名空间创建（自动，无需配置）
 
@@ -670,7 +668,7 @@ await server.start({ transportType: "stdio" });
 
 ### 十、多Agent 架构
 
-基于 **LangChain `createAgent`** 构建多Agent系统，Orchestrator 根据用户意图分发任务给专业化子Agent。
+基于 LangChain + SDK Plugin 系统构建工具链，模型根据用户意图自主决定调用哪些工具。
 
 ```mermaid
 flowchart TB
@@ -733,7 +731,7 @@ class CharacterKnowledgeBase {
     this.characterId = characterId;
     const baseDir = `~/.lucky/knowledge/${characterId}/`;
     this.vectraIndex = new LocalIndex(`${baseDir}vectra/`);
-    this.db = new Database(`~/.lucky/memories/history.db`);
+    this.db = new Database(`~/.lucky/memory/history.db`);
     this.db.exec(`CREATE TABLE IF NOT EXISTS character_knowledge (
       id TEXT PRIMARY KEY, character_id TEXT, type TEXT, source TEXT,
       content TEXT, metadata TEXT, imported_at TEXT DEFAULT (datetime('now'))
@@ -879,7 +877,7 @@ flowchart TB
             FS["memfs + isomorphic-git<br/>session 隔离文件系统"]
             E2B["E2B Firecracker MicroVM<br/>自动创建 · 无需配置<br/>所有命令沙盒执行"]
             Vectra["Vectra 向量索引"]
-            MultiLLM["multi-llm-ts 模型网关<br/>文本模型 + 视觉模型"]
+            MultiLLM["LangChain + SDK 模型网关<br/>文本模型 + 视觉模型"]
             Croner["croner 定时任务"]
         end
 
@@ -901,7 +899,7 @@ flowchart TB
     subgraph Storage["💾 ~/.lucky/"]
         CharactersDir["characters/"]
         KnowledgeDir["knowledge/"]
-        MemoriesDir["memories/"]
+        MemoryDir["memory/"]
         WorkspacesDir["workspaces/"]
         SkillsDir["skills/"]
         AgentsDir["agents/"]
@@ -931,7 +929,7 @@ flowchart TB
     CharacterManager --> KnowledgeBase
     CharacterManager --> Live2D
     KnowledgeBase --> Vectra
-    KnowledgeBase --> MemoriesDir
+    KnowledgeBase --> MemoryDir
     Mem0 --> Vectra
     FS --> WorkspacesDir
     E2B --> FS
@@ -1062,7 +1060,7 @@ sequenceDiagram
 | **所有命令沙盒执行** | 所有用户命令、代码编译、脚本运行均在沙盒内执行，实现命名空间硬隔离 |
 | **多角色定义与切换** | Zod schema 定义角色，运行时动态切换，自动注入 System Prompt + 记忆 + Live2D |
 | **多媒体视觉辅助** | 检测图片自动切换视觉模型，处理完毕自动切回文本模型 |
-| **多Agent 协作** | LangChain `createAgent` 编排，专业化子Agent分工 |
+| **工具系统** | LangChain + SDK Plugin 注册，模型自主工具调用 |
 | **Session 隔离** | 每个会话独立 memfs volume + isomorphic-git 仓库 + E2B 沙盒 |
 | **MCP 标准化** | 全部工具通过 FastMCP 暴露，遵循 MCP 协议 |
 

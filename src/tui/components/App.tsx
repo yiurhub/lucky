@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useEffect } from "react";
 import { Box, Text, useInput } from "ink";
 import { StatusBar } from "./StatusBar.js";
 import { ChatView } from "./ChatView.js";
@@ -8,12 +8,24 @@ import { useSession, getSession } from "../../hooks/useSession.js";
 import { listPersonas, setActivePersona } from "../../services/persona.js";
 import { loadConfig } from "../../config/index.js";
 
-export const App: React.FC = () => {
+export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) => {
   const { sendMessage: agentSend } = useAgent();
-  const { sessions, currentSession, switchSession, newSession, addMessage, updateLastMessage } = useSession();
+  const { sessions, currentSession, switchSession, newSession, addMsg, updateLastMsg } = useSession();
+
+  // Switch to initial session on mount
+  useEffect(() => {
+    (async () => {
+      if (initialSession) {
+        const { getSession: gs, createSession: cs } = await import("../../services/session.js");
+        if (!gs(initialSession)) cs(initialSession, undefined, initialSession);
+        switchSession(initialSession);
+      }
+    })();
+  }, []);
   const [input, setInput] = useState("");
   const [activePersona, setPersona] = useState<string>("LUCKY");
   const [streaming, setStreaming] = useState(false);
+  const [showThinking, setShowThinking] = useState(false);
 
   // Handle /commands
   const handleCommand = useCallback(async (cmd: string): Promise<string | null> => {
@@ -33,7 +45,7 @@ export const App: React.FC = () => {
       }
       case "memory": {
         if (parts[1] === "search" || parts[1] === "add" || parts[1] === "list") {
-          const { searchMemory, addMemory, listMemories } = await import("../../services/memory.js");
+          const { searchMemory, addMemory, listMemory } = await import("../../services/memory.js");
           if (parts[1] === "search") {
             const r = await searchMemory(arg || "");
             return r.map(m => `  [${m.id.slice(0,8)}] ${m.content.slice(0,60)}`).join("\n") || "No results";
@@ -43,8 +55,8 @@ export const App: React.FC = () => {
             return `Memory added: ${arg.slice(0, 60)}`;
           }
           if (parts[1] === "list") {
-            const list = await listMemories(20);
-            return list.map(m => `  [${m.id.slice(0,8)}] ${m.content.slice(0,60)}`).join("\n") || "No memories";
+            const list = await listMemory(20);
+            return list.map(m => `  [${m.id.slice(0,8)}] ${m.content.slice(0,60)}`).join("\n") || "No memory";
           }
         }
         return "Usage: /memory search <query> | /memory add <content> | /memory list";
@@ -107,13 +119,13 @@ export const App: React.FC = () => {
         const { findFiles } = await import("../../services/filesystem.js");
         const { searchMemory } = await import("../../services/memory.js");
         const files = await findFiles(arg, currentSession?.id);
-        const memories = await searchMemory(arg, 5);
+        const memory = await searchMemory(arg, 5);
         const lines: string[] = [];
         if (files.length > 0) {
           lines.push("Files:", ...files.slice(0, 5).map(f => `  ${f}`));
         }
-        if (memories.length > 0) {
-          lines.push("Memories:", ...memories.slice(0, 5).map(m => `  [${m.id.slice(0,8)}] ${m.content.slice(0,50)}`));
+        if (memory.length > 0) {
+          lines.push("Memory:", ...memory.slice(0, 5).map(m => `  [${m.id.slice(0,8)}] ${m.content.slice(0,50)}`));
         }
         return lines.join("\n") || `No results for "${arg}"`;
       }
@@ -122,8 +134,24 @@ export const App: React.FC = () => {
         const cfg = loadConfig();
         return `Current model: ${cfg.models.default}\nProviders: ${Object.keys(cfg.models.providers).join(", ")}`;
       }
+      case "new": {
+        const { createSession: cs } = await import("../../services/session.js");
+        const s = cs();
+        switchSession(s.id);
+        return `New session: ${s.id}`;
+      }
+      case "session": {
+        if (!parts[1]) return "Usage: /session <id>";
+        const { getSession: gs } = await import("../../services/session.js");
+        if (!gs(parts[1])) {
+          const { createSession: cs } = await import("../../services/session.js");
+          cs(parts[1], undefined, parts[1]);
+        }
+        switchSession(parts[1]);
+        return `Switched to: ${parts[1]}`;
+      }
       case "help":
-        return "Commands: /persona /memory /task /file /skill /cron /search /config /model /help /quit";
+        return "Commands: /persona /memory /task /file /skill /cron /search /config /model /new /session /help /quit";
       case "quit":
       case "exit":
         process.exit(0);
@@ -134,8 +162,9 @@ export const App: React.FC = () => {
 
   // Keyboard shortcuts
   useInput((inputChar, key) => {
-    if (key.ctrl && inputChar === "c") process.exit(0);
-    if (key.ctrl && inputChar === "n") newSession();
+    if (key.ctrl && inputChar === "c") { process.exit(0); }
+    if (key.ctrl && inputChar === "n") { newSession(); }
+    if (key.ctrl && inputChar === "o") { setShowThinking(s => !s); }
   });
 
   const handleSend = useCallback(async (message: string) => {
@@ -143,41 +172,50 @@ export const App: React.FC = () => {
     if (!text) return;
 
     const userMsg = { id: crypto.randomUUID(), role: "user" as const, content: text };
-    addMessage(userMsg);
+    addMsg(userMsg);
     setInput("");
     setStreaming(true);
 
     // Add empty assistant message placeholder for streaming
     const assistantId = crypto.randomUUID();
     const assistantMsg = { id: assistantId, role: "assistant" as const, content: "" };
-    addMessage(assistantMsg);
+    addMsg(assistantMsg);
 
     try {
       if (text.startsWith("/")) {
         const result = await handleCommand(text);
-        updateLastMessage(assistantId, result || "(command executed)");
+        updateLastMsg(assistantId, result || "(command executed)");
       } else {
         // Streaming: read tokens one by one and update the message
         const { streamMessage } = await import("../../agents/index.js");
-        // Build history: all previous messages except the just-added user msg
         const sid = currentSession?.id || "main";
-        const allMsgs = getSession(sid)?.messages || [];
-        const history = allMsgs
-          .filter(m => m.content)
-          .slice(0, -1)
-          .map(m => ({ role: m.role as "user" | "assistant", content: m.content }));
         let fullResp = "";
-        for await (const token of streamMessage(text, { sessionId: sid, history })) {
-          fullResp += token;
-          updateLastMessage(assistantId, fullResp);
+        const toolCalls: any[] = [];
+        const toolResults: any[] = [];
+        let thinking = "";
+        for await (const token of streamMessage(text, { sessionId: sid })) {
+          if (typeof token === "string") {
+            fullResp += token;
+            updateLastMsg(assistantId, fullResp, { toolCalls, toolResults, thinking });
+          } else if ((token as any).type === "tool_start") {
+            toolCalls.push({ tool: (token as any).name, args: (token as any).input || {} });
+            updateLastMsg(assistantId, fullResp, { toolCalls, toolResults, thinking });
+          } else if ((token as any).type === "tool_end") {
+            const out = (token as any).output;
+            toolResults.push({ output: typeof out === "string" ? out : String(out || "") });
+            updateLastMsg(assistantId, fullResp, { toolCalls, toolResults, thinking });
+          } else if ((token as any).type === "thinking") {
+            thinking += (token as any).content;
+            updateLastMsg(assistantId, fullResp, { toolCalls, toolResults, thinking });
+          }
         }
       }
     } catch (e: any) {
-      updateLastMessage(assistantId, `Error: ${e.message}`);
+      updateLastMsg(assistantId, `Error: ${e.message}`);
     } finally {
       setStreaming(false);
     }
-  }, [addMessage, updateLastMessage, currentSession?.id, handleCommand]);
+  }, [addMsg, updateLastMsg, currentSession?.id, handleCommand]);
 
   return (
     <Box flexDirection="column" width="100%">
@@ -193,11 +231,9 @@ export const App: React.FC = () => {
           messages={currentSession?.messages || []}
           streaming={streaming}
           personaName={activePersona}
+          showThinking={showThinking}
         />
-        <InputBarWithHistory value={input} onChange={setInput} onSubmit={handleSend} />
-      </Box>
-      <Box marginTop={0}>
-        <Text dimColor>Ctrl+N session | Ctrl+C quit | /help commands</Text>
+        <InputBarWithHistory value={input} onChange={setInput} onSubmit={handleSend} sessionId={currentSession?.id || "main"} />
       </Box>
     </Box>
   );

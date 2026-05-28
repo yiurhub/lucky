@@ -80,9 +80,9 @@ sessionApp.get("/sessions/:id/history", (c) => {
 // Switch active session
 sessionApp.post("/sessions/:id/activate", (c) => {
   const id = c.req.param("id");
-  const success = setActiveSession(id);
-
-  if (!success) {
+  setActiveSession(id);
+  const s = getSession(id);
+  if (!s) {
     return c.json({ error: "Session not found" }, 404);
   }
 
@@ -91,7 +91,7 @@ sessionApp.post("/sessions/:id/activate", (c) => {
 
 // Get active session
 sessionApp.get("/sessions/active", (c) => {
-  const session = getActiveSession();
+  const session = getActiveSession() || null;
 
   if (!session) {
     return c.json({ session: null });

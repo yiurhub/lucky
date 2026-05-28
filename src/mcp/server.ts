@@ -76,7 +76,7 @@ if (getToolsConfig().memory_search) {
       name: "memory_search",
       description: "Search long-term memory using semantic keyword matching",
       parameters: z.object({
-        query: z.string().describe("The search query to find related memories"),
+        query: z.string().describe("The search query to find related memory"),
         limit: z.number().optional().default(5).describe("Maximum number of results to return"),
       }),
       execute: async (args, context): Promise<ContentResult | TextContent> => {
@@ -84,7 +84,7 @@ if (getToolsConfig().memory_search) {
         try {
           const results = await searchMemory(args.query, args.limit);
           if (results.length === 0) {
-            return { content: [{ type: "text" as const, text: "No matching memories found." }] };
+            return { content: [{ type: "text" as const, text: "No matching memory found." }] };
           }
           const formatted = results.map((m, i) =>
             `${i + 1}. [${new Date(m.timestamp).toISOString()}] ${m.content}`

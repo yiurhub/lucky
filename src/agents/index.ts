@@ -1,166 +1,199 @@
-import { igniteEngine, Message } from "multi-llm-ts";
-import { loadConfig, getProviderConfig, getModelConfig, getEngineType } from "../config/index.js";
-import { allPlugins, toolNames } from "./tools.js";
-import { routeMessage, handleChatMode, handleTaskMode, type InteractionMode, type RoutingDecision } from "./router.js";
+import { createAgent } from "langchain";
+import { AIMessage, HumanMessage, SystemMessage, ToolMessage } from "@langchain/core/messages";
+import { RunnableConfig } from "@langchain/core/runnables";
+import { ChatOpenAI } from "@langchain/openai";
+import { ChatAnthropic } from "@langchain/anthropic";
+import { loadConfig, getProviderConfig, getModelConfig } from "../config/index.js";
+import { tools, toolNames } from "./tools.js";
 import { buildPersonaPrompt } from "../services/persona.js";
 import { setCurrentSession } from "../services/filesystem.js";
+import { getSession, addMessage, createSession } from "../services/session.js";
+import { addMemory } from "../services/memory.js";
+import { routeMessage, handleChatMode, handleTaskMode, type InteractionMode } from "./router.js";
 
-let chatAgentInstance: any = null;
+let agent: any = null;
 let initialized = false;
-
-// Build tool prompt for injection into messages
-function buildToolPrompt(): string {
-  if (allPlugins.length === 0) return "";
-  const lines = allPlugins.map(p => {
-    const params = p.getParameters().map((a: any) => `${a.name}:${a.type}${a.required ? "(required)" : ""}`).join(", ");
-    return `- ${p.getName()}(${params}): ${p.getDescription()}`;
-  });
-  return `\n\nYou have access to these tools. To use a tool, output a tool call in ONE of these formats:\n1. JSON: {"tool": "<name>", "args": {"param": "value"}}\n2. XML: <minimax:tool_call><invoke name="<name>"><args: {"param": "value"}/></invoke>\n\nAvailable tools:\n${lines.join("\n")}\n`;
-}
 
 export async function initAgent(): Promise<void> {
   if (initialized) return;
   const config = loadConfig();
   const modelInfo = getModelConfig(config.models.default);
-  if (!modelInfo) { console.log("No valid model config"); return; }
+  if (!modelInfo) { console.log("No model config"); return; }
   const provider = getProviderConfig(modelInfo.provider);
-  if (!provider) { console.log("Provider not found"); return; }
+  if (!provider) { console.log("No provider"); return; }
 
-  const engine = igniteEngine(getEngineType(modelInfo.provider), {
-    apiKey: provider.apiKey, baseURL: provider.baseUrl, model: { chat: modelInfo.model.id },
-  });
-  if ((engine as any).client && provider.baseUrl) (engine as any).client.baseURL = provider.baseUrl;
+  const llm = (provider.api.startsWith("openai") || provider.api === "ollama")
+    ? new ChatOpenAI({ apiKey: provider.apiKey || "not-needed", model: modelInfo.model.id, configuration: { baseURL: provider.baseUrl }, streaming: true })
+    : new ChatAnthropic({ apiKey: provider.apiKey, model: modelInfo.model.id, clientOptions: { baseURL: provider.baseUrl }, streaming: true });
 
-  // Register plugins for multi-llm-ts native tool calling (if supported by model)
-  for (const p of allPlugins) engine.addPlugin(p);
+  agent = createAgent({ model: llm as any, tools });
 
-  chatAgentInstance = { engine, modelName: modelInfo.model.id };
+  // Load installed skills into agent context
+  try {
+    const { getAllSkillsPrompt } = await import("../services/skill.js");
+    const skillsPrompt = await getAllSkillsPrompt();
+    if (skillsPrompt) console.log("Skills loaded into agent context");
+  } catch {}
+
   initialized = true;
-  console.log(`Agent: ${config.models.default} | Tools(${toolNames.length}): ${toolNames.join(", ")}`);
+  console.log(`Agent: ${config.models.default} | Tools: ${toolNames.join(", ")}`);
 }
 
-export function getChatAgent(): any {
-  if (!chatAgentInstance) throw new Error("Not initialized");
-  return chatAgentInstance;
+function ensureSession(sid: string) {
+  if (!getSession(sid)) createSession(sid, undefined, sid);
 }
 
-function getPlugin(name: string) {
-  return allPlugins.find(p => p.getName() === name);
-}
+function loadMessages(sessionId: string): any[] {
+  const s = getSession(sessionId);
+  if (!s?.messages?.length) return [];
 
-/** Execute a tool from JSON call and return result */
-async function executeToolCall(toolName: string, args: any): Promise<string> {
-  const plugin = getPlugin(toolName);
-  if (!plugin) return `Error: Unknown tool "${toolName}"`;
-  try {
-    const result = await plugin.execute(args);
-    return JSON.stringify(result);
-  } catch (e: any) {
-    return `Error: ${e.message}`;
-  }
-}
-
-export async function sendMessage(
-  message: string,
-  options?: { sessionId?: string; personaId?: string; history?: Array<{ role: string; content: string }> }
-): Promise<string> {
-  const llm = getChatAgent();
-  if (options?.sessionId) setCurrentSession(options.sessionId);
-
-  const personaPrompt = options?.personaId
-    ? buildPersonaPrompt(options.personaId)
-    : options?.sessionId ? buildPersonaPrompt(undefined, options.sessionId) : buildPersonaPrompt();
-
-  // Build thread as plain objects (complete() takes plain objects too)
-  const thread: Array<{ role: string; content: string }> = [];
-  if (personaPrompt) thread.push({ role: "system", content: personaPrompt });
-  if (options?.history) {
-    for (const h of options.history) thread.push({ role: h.role === "assistant" ? "assistant" : "user", content: h.content });
-  }
-  thread.push({ role: "user", content: message + buildToolPrompt() });
-
-  try {
-    // Multi-turn tool calling loop
-    let response = "";
-    const maxTurns = 5;
-
-    for (let turn = 0; turn < maxTurns; turn++) {
-      let text = "";
-      // Use underlying client directly (bypasses multi-llm-ts thinking bug)
-      const client = (llm.engine as any).client;
-      if (client) {
-        const s = thread.find((m: any) => m.role === "system");
-        const c = thread.filter((m: any) => m.role !== "system");
-        const raw = await client.messages.create({
-          model: llm.modelName, max_tokens: 8192,
-          system: s?.content,
-          messages: c.map((m: any) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content })),
-        });
-        text = raw.content?.filter((b: any) => b.type === "text").map((b: any) => b.text).join("") || "";
-      } else {
-        const result = await llm.engine.complete(thread.map(m => new Message(m.role as any, m.content))) as any;
-        text = result?.content || "";
+  const msgs: any[] = [];
+  for (const m of s.messages) {
+    switch (m.role) {
+      case "user":
+        msgs.push(new HumanMessage(m.content));
+        break;
+      case "assistant": {
+        const ai = new AIMessage(m.content);
+        if (m.toolCall) ai.tool_calls = [{ id: m.toolCall.id, name: m.toolCall.name, args: m.toolCall.input, type: "tool_call" }];
+        msgs.push(ai);
+        break;
       }
-      if (!text) break;
-
-      // Parse tool call from model response
-      let toolName = "";
-      let args: any = {};
-
-      // Format 1: JSON
-      const jsonMatch = text.match(/\{"tool"\s*:\s*"([^"]+)"\s*,\s*"args"\s*:\s*(\{[^}]+\})\s*\}/);
-      if (jsonMatch) {
-        toolName = jsonMatch[1];
-        try { args = JSON.parse(jsonMatch[2]); } catch {}
-      }
-      // Format 2: XML <invoke name="x"> or <minimax:tool_call>
-      if (!toolName) {
-        const invMatch = text.match(/<invoke\s+name\s*=\s*"([^"]+)"[^>]*>/i);
-        if (invMatch) {
-          toolName = invMatch[1];
-          const argsBlock = text.match(/<args[^>]*>(.*?)<\/args>/s) || text.match(/"args"\s*:\s*(\{[^}]+\})/);
-          if (argsBlock) { try { args = JSON.parse(argsBlock[1]); } catch {} }
+      case "tool": {
+        if (m.toolCall) {
+          // Tool call request
+          const ai = new AIMessage("");
+          ai.tool_calls = [{ id: m.toolCall.id, name: m.toolCall.name, args: m.toolCall.input, type: "tool_call" }];
+          msgs.push(ai);
         }
-      }
-
-      if (toolName) {
-        const toolResult = await executeToolCall(toolName, args);
-        thread.push({ role: "assistant", content: text });
-        thread.push({ role: "user", content: `Tool result: ${toolResult}\n\nContinue.` });
-        response = text;
-      } else {
-        response = text;
+        if (m.toolResult) {
+          // Tool result (observation)
+          msgs.push(new ToolMessage({ content: m.toolResult.content, tool_call_id: m.toolResult.tool_call_id }));
+        }
         break;
       }
     }
-
-    return response || "No response";
-  } catch (e: any) {
-    console.error("sendMessage error:", e.message);
-    return `Error: ${e.message}`;
   }
+  return msgs;
 }
 
-export async function *streamMessage(
-  message: string,
-  options?: { sessionId?: string; personaId?: string; history?: Array<{ role: string; content: string }> }
-): AsyncGenerator<string, void, unknown> {
-  const response = await sendMessage(message, options);
-  for (let i = 0; i < response.length; i += 2) {
-    yield response.slice(i, i + 2);
-    await new Promise(r => setTimeout(r, 8));
+function extractText(content: any): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) return content.filter((b: any) => b.type === "text").map((b: any) => b.text).join("");
+  return String(content || "");
+}
+
+function extractThinking(content: any): string {
+  if (typeof content === "string") return "";
+  if (Array.isArray(content)) return content.filter((b: any) => b.type === "thinking").map((b: any) => b.thinking).join("");
+  return "";
+}
+
+interface MessageOptions {
+  sessionId: string;
+  personaId?: string;
+  attachments?: Array<{ mimeType: string; data: string }>;
+}
+
+export async function sendMessage(message: string, options: MessageOptions): Promise<string> {
+  if (!agent) throw new Error("Not initialized");
+  setCurrentSession(options.sessionId);
+  ensureSession(options.sessionId);
+
+  const personaPrompt = options.personaId
+    ? buildPersonaPrompt(options.personaId)
+    : buildPersonaPrompt(undefined, options.sessionId);
+
+  const msgList: any[] = [];
+  if (personaPrompt) msgList.push(new SystemMessage(personaPrompt));
+  msgList.push(...loadMessages(options.sessionId));
+  msgList.push(new HumanMessage(message));
+
+  addMessage(options.sessionId, { role: "user", content: message });
+
+  try {
+    const config: RunnableConfig = { configurable: { sessionId: options.sessionId } };
+    const resp = await agent.invoke({ messages: msgList }, config);
+    // Save full u/a/t/o chain to session
+    const messages: any[] = resp.messages || [];
+    let text = "";
+    for (const m of messages) {
+      const type = m._getType?.();
+      if (type === "human") {
+        // already saved before invoke
+      } else if (type === "ai") {
+        if (m.tool_calls?.length) {
+          for (const tc of m.tool_calls) {
+            addMessage(options.sessionId, { role: "tool", content: `${tc.name}: ${JSON.stringify(tc.args)}`, toolCall: { id: tc.id, name: tc.name, input: tc.args } });
+          }
+        }
+        if (m.content) {
+          text = extractText(m.content);
+          if (text) addMessage(options.sessionId, { role: "assistant", content: text });
+        }
+      } else if (type === "tool") {
+        addMessage(options.sessionId, { role: "tool", content: String(m.content || ""), toolResult: { tool_call_id: m.tool_call_id, content: String(m.content || "") } });
+      }
+    }
+
+    // Auto-save to memory
+    if (text) await addMemory(`Q: ${message.slice(0, 100)}\nA: ${text.slice(0, 200)}`, options.sessionId);
+
+    return text || "No response";
+  } catch (e: any) { return `Error: ${e.message}`; }
+}
+
+type StreamChunk = string | { type: string; name?: string; input?: any; output?: string; content?: string };
+export async function* streamMessage(message: string, options: MessageOptions): AsyncGenerator<StreamChunk, void, unknown> {
+  if (!agent) throw new Error("Not initialized");
+  setCurrentSession(options.sessionId);
+  ensureSession(options.sessionId);
+
+  const personaPrompt = options.personaId
+    ? buildPersonaPrompt(options.personaId)
+    : buildPersonaPrompt(undefined, options.sessionId);
+
+  const msgList: any[] = [];
+  if (personaPrompt) msgList.push(new SystemMessage(personaPrompt));
+  msgList.push(...loadMessages(options.sessionId));
+  msgList.push(new HumanMessage(message));
+
+  addMessage(options.sessionId, { role: "user", content: message });
+
+  let fullText = "";
+  const config: RunnableConfig = { configurable: { sessionId: options.sessionId } };
+  const stream = await agent.streamEvents({ messages: msgList }, { ...config, version: "v2" });
+
+  for await (const event of stream) {
+    if (event.event === "on_chat_model_stream") {
+      const chunk = event.data?.chunk;
+      if (chunk?.content) {
+        const thinking = extractThinking(chunk.content);
+        if (thinking) yield { type: "thinking", content: thinking };
+        const text = extractText(chunk.content);
+        if (text) { fullText += text; yield text; }
+      }
+    } else if (event.event === "on_tool_start") {
+      yield { type: "tool_start", name: event.name, input: event.data?.input };
+    } else if (event.event === "on_tool_end") {
+      const out = event.data?.output;
+      const output = typeof out === "string" ? out : out?.content || out?.text || "";
+      if (output) yield { type: "tool_end", name: event.name, output: String(output) };
+    }
   }
+
+  if (fullText) addMessage(options.sessionId, { role: "assistant", content: fullText });
 }
 
 export function isAgentInitialized(): boolean { return initialized; }
+export function getChatAgent(): any { return agent; }
 export function getToolNames(): string[] { return [...toolNames]; }
 export { type InteractionMode, type RoutingDecision, routeMessage, handleChatMode, handleTaskMode } from "./router.js";
 
 export async function handleMessage(
-  message: string,
-  options?: { sessionId?: string; history?: Array<{ role: string; content: string }> }
+  message: string, options?: { sessionId?: string; history?: Array<{ role: string; content: string }> },
 ): Promise<{ mode: InteractionMode; response: string }> {
   const routing = await routeMessage(message, options?.history);
-  if (routing.mode === "task") return { mode: "task", response: await handleTaskMode(message, options?.history) };
-  return { mode: "chat", response: await handleChatMode(message, options?.history) };
+  const handler = routing.mode === "task" ? handleTaskMode : handleChatMode;
+  return { mode: routing.mode, response: await handler(message, options?.history) };
 }
