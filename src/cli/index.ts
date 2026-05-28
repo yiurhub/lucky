@@ -12,7 +12,7 @@ program
   .command("serve")
   .description("Start the lucky server (API + sandbox + scheduler)")
   .action(async () => {
-    const { serve } = await import("../services/server.js");
+    const { serve } = await import("../api/server.js");
     await serve();
   });
 

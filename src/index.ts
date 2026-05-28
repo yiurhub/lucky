@@ -1,4 +1,4 @@
-import { loadConfig, ensureLuckyDir, getLuckyDir } from "./config/index.js";
+import { loadConfig, getLuckyDir } from "./config/index.js";
 import { existsSync, mkdirSync } from "fs";
 import { join } from "path";
 
@@ -16,7 +16,6 @@ const DIRS = [
   join(luckyDir, "cron"),
   join(luckyDir, "tasks"),
   join(luckyDir, "knowledge"),
-  join(luckyDir, "knowledge", "vector_store"),
   join(luckyDir, "logs"),
 ];
 

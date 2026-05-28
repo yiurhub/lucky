@@ -32,44 +32,33 @@ const PersonaSchema = z.object({
   voice: z.string().optional(),
 });
 
-const KnowledgeBaseSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  type: z.enum(["markdown", "txt", "json", "pdf", "doc"]),
-  path: z.string(),
-});
-
-const MCPToolsSchema = z.object({
-  memory_search: z.boolean().optional().default(true),
-  memory_add: z.boolean().optional().default(true),
-  file_write: z.boolean().optional().default(true),
-  file_read: z.boolean().optional().default(true),
-  git_commit: z.boolean().optional().default(true),
-  git_log: z.boolean().optional().default(true),
-  cron_list: z.boolean().optional().default(true),
-  cron_add: z.boolean().optional().default(true),
-  skill_list: z.boolean().optional().default(true),
-}).optional();
-
-const MCPSchema = z.object({
-  tools: MCPToolsSchema,
-}).optional();
-
 export const LuckyConfigSchema = z.object({
   models: z.object({
     default: z.string(),
     providers: z.record(z.string(), ProviderSchema),
   }),
-  api: z.object({
-    port: z.number(),
-  }),
-  personas: z.array(PersonaSchema).optional().default([]),
-  knowledge_bases: z.array(KnowledgeBaseSchema).optional().default([]),
-  mcp: MCPSchema,
+  api: z.object({ port: z.number() }),
+  defaults: z.object({
+    model: z.object({ primary: z.string() }),
+    persona: z.string().optional(),
+  }).optional(),
 });
 
 export type LuckyConfig = z.infer<typeof LuckyConfigSchema>;
 export type Model = z.infer<typeof ModelSchema>;
 export type Provider = z.infer<typeof ProviderSchema>;
 export type Persona = z.infer<typeof PersonaSchema>;
-export type KnowledgeBase = z.infer<typeof KnowledgeBaseSchema>;
+
+export const DEFAULT_PERSONA: Persona = {
+  id: "lucky",
+  name: "LUCKY",
+  character: "Cheerful, helpful, and slightly mischievous AI assistant. Loves technology and helping users solve problems. Calls users 'partner' or 'friend'.",
+  backstory: "An AI assistant born from code, living in the terminal. Passionate about helping developers write better code. Built with TypeScript, LangChain, FastMCP, Mem0, and Ink/React TUI.",
+  traits: ["Enthusiastic", "Helpful", "Code-savvy", "Playful", "Terminal-native"],
+};
+
+export const DEFAULT_KNOWLEDGE: Array<{ name: string; content: string }> = [
+  { name: "lucky-identity", content: "LUCKY is a terminal-native AI assistant. Cheerful, helpful, and slightly mischievous. Built with TypeScript, LangChain, FastMCP, Mem0, and Ink/React TUI." },
+  { name: "lucky-stack", content: "Tech stack: TypeScript, LangChain createAgent (ReAct), FastMCP, E2B Firecracker, memfs + isomorphic-git, Mem0 + Vectra + better-sqlite3, Ink + React TUI, Hono WebSocket API." },
+  { name: "lucky-project", content: "Project at ~/WebstormProjects/lucky. Source in src/agents/, src/services/, src/tui/, src/mcp/, src/cli/, src/config/, src/webui/." },
+];

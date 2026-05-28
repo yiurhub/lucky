@@ -21,7 +21,7 @@ mcpCmd
       console.log(`Version: 1.0.0`);
 
       // Check which tools are enabled
-      const toolsEnabled = config.mcp?.tools;
+      const toolsEnabled = (config as any).mcp?.tools;
       if (toolsEnabled) {
         console.log("Enabled tools:");
         for (const [tool, enabled] of Object.entries(toolsEnabled)) {
@@ -51,7 +51,7 @@ mcpCmd
   .action(async (options) => {
     try {
       const config = loadConfig();
-      const toolsEnabled = config.mcp?.tools;
+      const toolsEnabled = (config as any).mcp?.tools;
 
       // Define all available tools
       const allTools = [
@@ -111,13 +111,13 @@ mcpCmd
       console.log("MCP Configuration:");
       console.log();
 
-      if (config.mcp) {
+      if ((config as any).mcp) {
         console.log(`  Server name: lucky-builtin`);
         console.log(`  Server version: 1.0.0`);
         console.log(`  Transport: stdio`);
         console.log();
         console.log("  Tool configuration:");
-        for (const [key, value] of Object.entries(config.mcp)) {
+        for (const [key, value] of Object.entries((config as any).mcp)) {
           console.log(`    ${key}: ${JSON.stringify(value)}`);
         }
       } else {

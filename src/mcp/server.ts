@@ -25,7 +25,7 @@ interface MCPToolsConfig {
 
 function getToolsConfig(): MCPToolsConfig {
   const config = loadConfig();
-  const mcpTools = config.mcp?.tools;
+  const mcpTools = (config as any).mcp?.tools;
   return {
     memory_search: mcpTools?.memory_search ?? true,
     memory_add: mcpTools?.memory_add ?? true,

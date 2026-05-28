@@ -5,7 +5,7 @@ import { ChatView } from "./ChatView.js";
 import { InputBarWithHistory } from "./InputBar.js";
 import { useAgent } from "../../hooks/useAgent.js";
 import { useSession, getSession } from "../../hooks/useSession.js";
-import { listPersonas, setActivePersona } from "../../services/persona.js";
+import { listPersonas, setActivePersona, getActivePersona } from "../../services/persona.js";
 import { loadConfig } from "../../config/index.js";
 
 export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) => {
@@ -23,7 +23,7 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
     })();
   }, []);
   const [input, setInput] = useState("");
-  const [activePersona, setPersona] = useState<string>("LUCKY");
+  const [activePersona, setPersona] = useState<string>(() => getActivePersona()?.name || "Assistant");
   const [streaming, setStreaming] = useState(false);
   const [showThinking, setShowThinking] = useState(false);
 

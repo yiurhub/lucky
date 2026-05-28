@@ -1,84 +1,77 @@
-import { getPersonas, getPersona as getPersonaFromConfig, type Persona } from "../config/index.js";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "fs";
+import { join } from "path";
 import { SystemMessagePromptTemplate } from "@langchain/core/prompts";
+import { DEFAULT_PERSONA, type Persona } from "../config/schema.js";
+import { getLuckyDir, loadConfig } from "../config/index.js";
 import createLogger from "../utils/logger.js";
 
 const log = createLogger("persona");
+const CHARS_DIR = join(getLuckyDir(), "characters");
+const sessionChars: Record<string, string> = {};
+let activeCharId: string | null = null;
 
-let activePersonaId: string | null = null;
-// Multi-persona support with role state per session
-const sessionPersonas: Record<string, string> = {};
-
-/**
- * Get a persona by ID
- */
-export function getPersona(id: string): Persona | undefined {
-  return getPersonaFromConfig(id);
+function ensureDir() {
+  if (!existsSync(CHARS_DIR)) mkdirSync(CHARS_DIR, { recursive: true });
+  // Seed default LUCKY character if no characters exist
+  const luckyDir = join(CHARS_DIR, "lucky");
+  if (!existsSync(luckyDir)) {
+    mkdirSync(luckyDir, { recursive: true });
+    writeFileSync(join(luckyDir, "persona.json"), JSON.stringify(DEFAULT_PERSONA, null, 2));
+  }
 }
 
-/**
- * List all available personas
- */
 export function listPersonas(): Persona[] {
-  return getPersonas();
+  ensureDir();
+  try {
+    return readdirSync(CHARS_DIR, { withFileTypes: true })
+      .filter(d => d.isDirectory())
+      .map(d => {
+        const p = join(CHARS_DIR, d.name, "persona.json");
+        if (existsSync(p)) {
+          try { return { ...JSON.parse(readFileSync(p, "utf-8")), id: d.name }; } catch { return null; }
+        }
+        return null;
+      })
+      .filter(Boolean) as Persona[];
+  } catch { return []; }
 }
 
-/**
- * Get the default persona (first in list)
- */
-export function getDefaultPersona(): Persona | undefined {
-  const personas = getPersonas();
-  return personas[0];
+export function getPersona(id: string): Persona | undefined {
+  return listPersonas().find(p => p.id === id);
 }
 
-/**
- * Get the active persona (global)
- */
-export function getActivePersona(): Persona | undefined {
-  if (!activePersonaId) {
-    const def = getDefaultPersona();
-    if (def) activePersonaId = def.id;
-    return def;
+export function getDefaultPersona(): Persona {
+  const cfg = loadConfig();
+  const dp = cfg.defaults?.persona;
+  if (dp) {
+    const found = listPersonas().find(p => p.name === dp || p.id === dp);
+    if (found) return found;
   }
-  return getPersonaFromConfig(activePersonaId);
+  return listPersonas()[0] || DEFAULT_PERSONA;
 }
 
-/**
- * Set the active persona globally
- */
+export function getActivePersona(): Persona {
+  if (activeCharId) return getPersona(activeCharId) || getDefaultPersona();
+  return getDefaultPersona();
+}
+
 export function setActivePersona(id: string): boolean {
-  const persona = getPersonaFromConfig(id);
-  if (!persona) {
-    log.warn(`Persona ${id} not found`);
-    return false;
-  }
-  activePersonaId = id;
-  log.info(`Active persona set to: ${persona.name}`);
-  return true;
+  const c = getPersona(id);
+  if (!c) { log.warn(`Persona "${id}" not found`); return false; }
+  activeCharId = id; return true;
 }
 
-/**
- * Set persona for a specific session
- */
-export function setSessionPersona(sessionId: string, personaId: string): boolean {
-  const persona = getPersonaFromConfig(personaId);
-  if (!persona) return false;
-  sessionPersonas[sessionId] = personaId;
-  return true;
+export function setSessionPersona(sid: string, pid: string): boolean {
+  if (!getPersona(pid)) return false;
+  sessionChars[sid] = pid; return true;
 }
 
-/**
- * Get persona for a session (falls back to global)
- */
-export function getSessionPersona(sessionId: string): Persona | undefined {
-  const id = sessionPersonas[sessionId] || activePersonaId;
-  if (!id) return getDefaultPersona();
-  return getPersonaFromConfig(id);
+export function getSessionPersona(sid: string): Persona {
+  const id = sessionChars[sid] || activeCharId;
+  return id ? (getPersona(id) || getDefaultPersona()) : getDefaultPersona();
 }
 
-/**
- * Build full system prompt from persona for LLM context
- */
-const personaTemplate = SystemMessagePromptTemplate.fromTemplate(
+const template = SystemMessagePromptTemplate.fromTemplate(
   `You are roleplaying as: {name}
 {character}
 {backstory}
@@ -90,52 +83,21 @@ Always stay in character.`
 
 export async function buildPersonaPrompt(personaId?: string, sessionId?: string): Promise<string> {
   const persona = personaId
-    ? getPersonaFromConfig(personaId)
-    : sessionId
-      ? getSessionPersona(sessionId)
-      : getActivePersona();
+    ? (getPersona(personaId) || getDefaultPersona())
+    : sessionId ? getSessionPersona(sessionId) : getActivePersona();
 
   if (!persona) return "";
 
-  const msg = await personaTemplate.format({
+  const msg = await template.format({
     name: persona.name,
     character: persona.character ? `## Character\n${persona.character}` : "",
     backstory: persona.backstory ? `## Background\n${persona.backstory}` : "",
-    traits: persona.traits?.length ? `## Personality Traits\n${persona.traits.map(t => `- ${t}`).join("\n")}` : "",
+    traits: persona.traits?.length ? `## Personality Traits\n${persona.traits.map((t: string) => `- ${t}`).join("\n")}` : "",
     appearance: persona.live2d_model ? `## Appearance\nLive2D model: ${persona.live2d_model}` : "",
     voice: persona.voice ? `## Voice\n${persona.voice}` : "",
   });
   return msg.content as string;
 }
 
-/**
- * Get persona character description
- */
-export async function getPersonaCharacter(personaId: string): Promise<string> {
-  return await buildPersonaPrompt(personaId);
-}
-
-/**
- * List available persona names for UI
- */
-export function listPersonaNames(): Array<{ id: string; name: string }> {
-  return getPersonas().map(p => ({ id: p.id, name: p.name }));
-}
-
-/**
- * Create a persona from config (for programmatic creation)
- */
-export function createPersonaFromDefinition(def: {
-  id: string; name: string; character: string;
-  backstory?: string; traits?: string[]; live2d_model?: string; voice?: string;
-}): Persona {
-  return {
-    id: def.id,
-    name: def.name,
-    character: def.character,
-    backstory: def.backstory || "",
-    traits: def.traits || [],
-    live2d_model: def.live2d_model,
-    voice: def.voice,
-  };
-}
+export const listPersonaNames = () => listPersonas().map(p => ({ id: p.id, name: p.name }));
+export async function getPersonaCharacter(id: string) { return buildPersonaPrompt(id); }
