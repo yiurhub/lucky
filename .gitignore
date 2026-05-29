@@ -1,5 +1,8 @@
 node_modules/
 dist/
+.idea/
+*.iml
+*.iws
 .env
 *.log
 *.db

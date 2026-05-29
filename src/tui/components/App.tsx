@@ -45,16 +45,17 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
       case "memory": {
         if (parts[1] === "search" || parts[1] === "add" || parts[1] === "list") {
           const { searchMemory, addMemory, listMemory } = await import("@/services/memory.js");
+          const sid = currentSession?.id || "main";
           if (parts[1] === "search") {
-            const r = await searchMemory(arg || "");
+            const r = await searchMemory(sid, arg || "");
             return r.map(m => `  [${m.id.slice(0,8)}] ${m.content.slice(0,60)}`).join("\n") || "No results";
           }
           if (parts[1] === "add") {
-            await addMemory(arg, "default");
+            await addMemory(sid, arg, "default");
             return `Memory added: ${arg.slice(0, 60)}`;
           }
           if (parts[1] === "list") {
-            const list = await listMemory(20);
+            const list = await listMemory(sid, 20);
             return list.map(m => `  [${m.id.slice(0,8)}] ${m.content.slice(0,60)}`).join("\n") || "No memory";
           }
         }
@@ -75,13 +76,12 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
       case "file": {
         if (parts[1] === "list") {
           const { listFiles } = await import("@/services/filesystem.js");
-          const files = await listFiles("/", currentSession?.id);
+          const files = await listFiles("/", currentSession?.id || "main");
           return files.filter(f => !f.startsWith("/.git")).join("\n") || "No files";
         }
         if (parts[1] === "read" && parts[2]) {
-          // Try memfs first, then real filesystem
           const { readFile } = await import("@/services/filesystem.js");
-          const content = await readFile(parts[2], currentSession?.id);
+          const content = await readFile(parts[2], currentSession?.id || "main") as string;
           if (content) return content;
           // Fallback to real filesystem
           try {
@@ -117,8 +117,8 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
         if (!arg) return "Usage: /search <keyword>";
         const { findFiles } = await import("@/services/filesystem.js");
         const { searchMemory } = await import("@/services/memory.js");
-        const files = await findFiles(arg, currentSession?.id);
-        const memory = await searchMemory(arg, 5);
+        const files = await findFiles(arg, currentSession?.id || "main");
+        const memory = await searchMemory(currentSession?.id || "main", arg, 5);
         const lines: string[] = [];
         if (files.length > 0) {
           lines.push("Files:", ...files.slice(0, 5).map(f => `  ${f}`));
@@ -161,7 +161,6 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
 
   // Keyboard shortcuts
   useInput((inputChar, key) => {
-    if (key.ctrl && inputChar === "c") { process.exit(0); }
     if (key.ctrl && inputChar === "n") { newSession(); }
     if (key.ctrl && inputChar === "o") { setShowThinking(s => !s); }
   });

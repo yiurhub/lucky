@@ -1,13 +1,17 @@
 import { homedir } from "os";
 import { join } from "path";
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs";
-import { LuckyConfigSchema, type LuckyConfig, type Provider, type Model, type Persona, DEFAULT_PERSONA, DEFAULT_KNOWLEDGE } from "./schema.js";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, statSync, watchFile, unwatchFile } from "fs";
+import { LuckyConfigSchema, type LuckyConfig, type Provider, type Model, type Persona, type SessionPersona, DEFAULT_PERSONA, DEFAULT_KNOWLEDGE } from "./schema.js";
 
-export type { Persona, LuckyConfig, Provider, Model };
+export type { Persona, LuckyConfig, Provider, Model, SessionPersona };
 export { DEFAULT_PERSONA, DEFAULT_KNOWLEDGE };
 
 const LUCKY_DIR = join(homedir(), ".lucky");
 const CONFIG_PATH = join(LUCKY_DIR, "config.json");
+
+// Config hot-reload: cached config + mtime-based reload
+let cachedConfig: LuckyConfig | null = null;
+let cachedMtime = 0;
 
 export function getLuckyDir(): string { return LUCKY_DIR; }
 
@@ -15,43 +19,119 @@ export function ensureLuckyDir(): void {
   if (!existsSync(LUCKY_DIR)) mkdirSync(LUCKY_DIR, { recursive: true });
 }
 
-export function loadConfig(): LuckyConfig {
+// --- Bidirectional config file watching ---
+let watcherStarted = false;
+type ConfigChangeListener = (config: LuckyConfig) => void;
+const configListeners: ConfigChangeListener[] = [];
+
+/** Register a callback that fires whenever config.json changes on disk. */
+export function onConfigChange(fn: ConfigChangeListener): () => void {
+  configListeners.push(fn);
+  return () => { const i = configListeners.indexOf(fn); if (i >= 0) configListeners.splice(i, 1); };
+}
+
+function notifyConfigListeners(config: LuckyConfig) {
+  for (const fn of configListeners) fn(config);
+}
+
+function startConfigWatcher() {
+  if (watcherStarted) return;
   ensureLuckyDir();
-  if (!existsSync(CONFIG_PATH)) {
-    const def: LuckyConfig = {
-      models: {
-        providers: {
-          minimax: {
-            baseUrl: "https://api.minimaxi.com/anthropic",
-            apiKey: "your-api-key",
-            api: "anthropic-messages",
-            models: [
-              {
-                id: "MiniMax-M2.7",
-                name: "MiniMax M2.7",
-                input: ["text"],
-                cost: {
-                  input: 0,
-                  output: 0,
-                  cacheRead: 0,
-                  cacheWrite: 0
-                },
-                contextWindow: 200000,
-                maxTokens: 8192
-              }
-            ],
-          },
+  if (!existsSync(CONFIG_PATH)) return;
+  watcherStarted = true;
+  watchFile(CONFIG_PATH, { interval: 2000 }, () => {
+    try { const c = reloadConfig(); notifyConfigListeners(c); } catch {}
+  });
+}
+
+/** Build the default config with current schema shape. */
+function getDefaultConfig(): LuckyConfig {
+  return {
+    models: {
+      providers: {
+        minimax: {
+          baseUrl: "https://api.minimaxi.com/anthropic",
+          apiKey: "your-api-key",
+          api: "anthropic-messages",
+          models: [
+            {
+              id: "MiniMax-M2.7",
+              name: "MiniMax M2.7",
+              input: ["text"],
+              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+              contextWindow: 200000,
+              maxTokens: 8192,
+            },
+          ],
         },
       },
-      api: { port: 14521 },
-      defaults: { model: { primary: "minimax/MiniMax-M2.7" }, persona: "lucky" },
-      mem0: { apiKey: "LUCKY-MEM0", host: "https://api.mem0.ai" },
+    },
+    api: { port: 14521 },
+    defaults: { model: { primary: "minimax/MiniMax-M2.7" }, persona: "lucky" },
+    personas: [{ sessionId: "main", name: "lucky" }],
+    neoMemory: {
+      dataDir: join(LUCKY_DIR, "workspaces", "memory"),
+      embeddingProvider: "noop",
+      extractionProvider: "rule",
+    },
+  };
+}
+
+/** Parse + normalize config. Zod fills defaults (e.g. personas []) and strips unknown keys. */
+function normalizeConfig(raw: Record<string, any>): LuckyConfig {
+  // Remove stale mem0 key if present (migrated to neoMemory)
+  if (raw.mem0) { delete raw.mem0; }
+  // Add neoMemory if missing
+  if (!raw.neoMemory) {
+    raw.neoMemory = {
+      dataDir: join(LUCKY_DIR, "workspaces", "memory"),
+      embeddingProvider: "noop" as const,
+      extractionProvider: "rule" as const,
     };
+  }
+  return LuckyConfigSchema.parse(raw);
+}
+
+/** Load config with mtime-based hot-reload. Re-reads the file only if it changed since last read. */
+export function loadConfig(): LuckyConfig {
+  ensureLuckyDir();
+
+  if (!existsSync(CONFIG_PATH)) {
+    const def = getDefaultConfig();
     writeFileSync(CONFIG_PATH, JSON.stringify(def, null, 2));
+    cachedConfig = def;
+    cachedMtime = statSync(CONFIG_PATH).mtimeMs;
+    startConfigWatcher();
     return def;
   }
+
+  const mtime = statSync(CONFIG_PATH).mtimeMs;
+  if (cachedConfig && mtime === cachedMtime) {
+    return cachedConfig;
+  }
+
   const raw = readFileSync(CONFIG_PATH, "utf-8");
-  return LuckyConfigSchema.parse(JSON.parse(raw));
+  const config = normalizeConfig(JSON.parse(raw));
+  // Always write back the Zod-normalized structure so config.json stays in sync with schema
+  writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2));
+  cachedConfig = config;
+  cachedMtime = statSync(CONFIG_PATH).mtimeMs;
+  startConfigWatcher();
+  return config;
+}
+
+/** Resolve the persona name for a given session from the personas array, falling back to defaults.persona. */
+export function getSessionPersona(sessionId: string): string {
+  const config = loadConfig();
+  const match = config.personas?.find((p) => p.sessionId === sessionId);
+  return match?.name || config.defaults?.persona || "lucky";
+}
+
+/** Reset the config cache — call after programmatic writes to config.json. */
+export function reloadConfig(): LuckyConfig {
+  cachedConfig = null;
+  cachedMtime = 0;
+  return loadConfig();
 }
 
 export function getApiPort(): number { return loadConfig().api.port; }

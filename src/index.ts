@@ -9,7 +9,6 @@ const DIRS = [
   luckyDir,
   join(luckyDir, "workspaces"),
   join(luckyDir, "workspaces", "memory"),
-  join(luckyDir, "workspaces", "memory", "vector_store"),
   join(luckyDir, "workspaces", "skills"),
   join(luckyDir, "cron"),
   join(luckyDir, "tasks"),
@@ -30,7 +29,7 @@ console.log(`Loaded config for model: ${config.defaults.model.primary}`);
 
 // Initialize services
 async function initServices() {
-  // Init memory (Mem0/Vectra)
+  // Init memory (NeoMemory)
   try {
     const { initMemory } = await import("./services/memory.js");
     await initMemory();
@@ -44,24 +43,29 @@ async function initServices() {
     console.log("Knowledge base initialized");
   } catch (e: any) { console.log("Knowledge:", e.message); }
 
-  // Init cron jobs
-  try {
-    const { initCron } = await import("./services/cron.js");
-    await initCron();
-    console.log("Cron initialized");
-  } catch (e: any) { console.log("Cron:", e.message); }
-
-  // Init filesystem (memfs)
+  // Init agent first (cron depends on LangGraph agent)
   try {
     const { initAgent } = await import("./agents/index.js");
     await initAgent();
     console.log("Agent initialized");
-  } catch (e: any) { console.log("Agent:", e.message); }
+
+    // Wire cron triggers → LangGraph agent execution
+    const { initCron, setCronCallback } = await import("./services/cron.js");
+    setCronCallback(async (job) => {
+      const { invoke } = await import("./agents/index.js");
+      const { addMemory } = await import("./services/memory.js");
+      const result = await invoke(job.task, { sessionId: job.sessionId, streaming: false }) as string;
+      await addMemory(job.sessionId, `[Cron: ${job.name}] ${result}`).catch(() => {});
+      return result;
+    });
+    await initCron();
+    console.log("Cron initialized");
+  } catch (e: any) { console.log("Cron:", e.message); }
 
   try {
     const { initFilesystem } = await import("./services/filesystem.js");
     await initFilesystem("main");
-    console.log("Filesystem (memfs) initialized");
+    console.log("Filesystem initialized");
   } catch (e: any) { console.log("Filesystem:", e.message); }
 
   // Start MCP server (FastMCP)

@@ -80,7 +80,7 @@ program
   .description("Write content to a file (with git version tracking)")
   .action(async (path: string, content: string) => {
     const { writeFile } = await import("@/services/filesystem.js");
-    await writeFile(path, content);
+    await writeFile(path, content, "main");
   });
 
 program
@@ -89,7 +89,7 @@ program
   .description("Read file content")
   .action(async (path: string) => {
     const { readFile } = await import("@/services/filesystem.js");
-    await readFile(path);
+    await readFile(path, "main");
   });
 
 program
@@ -98,7 +98,7 @@ program
   .description("Search files by keyword")
   .action(async (keyword: string) => {
     const { findFiles } = await import("@/services/filesystem.js");
-    await findFiles(keyword);
+    await findFiles(keyword, "main");
   });
 
 program
@@ -107,7 +107,7 @@ program
   .description("View file version history")
   .action(async (path: string) => {
     const { fileHistory } = await import("@/services/filesystem.js");
-    await fileHistory(path);
+    await fileHistory(path, "main");
   });
 
 program
@@ -116,7 +116,7 @@ program
   .description("Show differences between versions")
   .action(async (path: string, v1: string, v2: string) => {
     const { diff } = await import("@/services/filesystem.js");
-    await diff(path, v1, v2);
+    await diff(path, v1, v2, "main");
   });
 
 program
@@ -125,7 +125,7 @@ program
   .description("Rollback file to a specific version")
   .action(async (path: string, version: string) => {
     const { rollback } = await import("@/services/filesystem.js");
-    await rollback(path, version);
+    await rollback(path, version, "main");
   });
 
 const skillCmd = new Command("skill");
@@ -150,11 +150,13 @@ memoryCmd
   .description("Memory management commands")
   .addCommand(new Command("add").arguments("<content>").description("Add a memory").action(async (content: string) => {
     const { addMemory } = await import("@/services/memory.js");
-    await addMemory(content);
+    const id = await addMemory("main", content);
+    console.log(id ? `Memory saved: ${id}` : "Memory save failed");
   }))
   .addCommand(new Command("search").arguments("<query>").description("Semantic memory search").action(async (query: string) => {
     const { searchMemory } = await import("@/services/memory.js");
-    await searchMemory(query);
+    const results = await searchMemory("main", query);
+    console.log(results.map((r: any) => `[${String(r.id).slice(0, 8)}] ${r.content}`).join("\n") || "No results");
   }));
 program.addCommand(memoryCmd);
 

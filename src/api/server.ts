@@ -150,7 +150,7 @@ export async function serve(): Promise<void> {
   console.log("Initializing lucky services...");
 
   // Initialize filesystem
-  await initFilesystem();
+  await initFilesystem("main");
   console.log("✓ Filesystem initialized");
 
   // Initialize memory

@@ -291,7 +291,7 @@ export function App() {
       )}
 
       {panel === "memory" && (
-        <div style={{ color: "#8b949e" }}>Memory — Mem0 integration</div>
+        <div style={{ color: "#8b949e" }}>Memory — NeoMemory</div>
       )}
       {panel === "persona" && (
         <div style={{ color: "#8b949e" }}>Persona — Character management</div>

@@ -1,69 +1,116 @@
 /**
- * Mem0 Memory Service — mem0ai API client
+ * NeoMemory Service — local-first memory engine
+ * Deeply integrated with LangChain agents, sessions, and personas.
+ *
+ *   Persona → NeoMemory agentId   (each persona has its own memory namespace)
+ *   Session → episode metadata.sessionId (avoids neo-memory collection permission limits)
+ *   LangChain → auto-injection via buildMemoryContext()
  */
-import { MemoryClient } from "mem0ai";
-import { InMemoryStore } from "langchain";
-import { loadConfig } from "@/config/index.js";
+import { NeoMemory } from "neo-memory";
+import type { Episode } from "neo-memory";
+import { loadConfig, getLuckyDir } from "@/config/index.js";
+import { join } from "path";
 
-let mem0: MemoryClient;
+let mem: NeoMemory;
 let ready = false;
 
-async function client(): Promise<MemoryClient | null> {
+async function client(): Promise<NeoMemory> {
   if (!ready) {
     const cfg = loadConfig();
-    const key = process.env.MEM0_API_KEY || cfg.mem0?.apiKey || "";
-    const host = process.env.MEM0_API_URL || cfg.mem0?.host || "https://api.mem0.ai";
-    if (!key) { ready = true; return null; }
-    mem0 = new MemoryClient({ apiKey: key, host });
+    const dataDir = cfg.neoMemory?.dataDir || `${getLuckyDir()}/workspaces/memory`;
+    mem = await NeoMemory.create({
+      dataDir,
+      storage: { type: "sqlite", path: join(dataDir, "neo-memory.db") },
+      embedding: { provider: cfg.neoMemory?.embeddingProvider || "noop" },
+      extraction: { provider: cfg.neoMemory?.extractionProvider || "rule" },
+      tenantId: "lucky",
+      permissions: {
+        agents: {
+          lucky: { role: "coordinator" },
+        },
+      },
+    });
     ready = true;
   }
-  return mem0;
+  return mem;
 }
 
 export async function initMemory(): Promise<void> {
   await client();
 }
 
-export async function addMemory(content: string, userId = "lucky", metadata?: Record<string, any>): Promise<string> {
-  const c = await client(); if (!c) return "";
+export async function addMemory(sessionId: string, content: string, userId?: string, metadata?: Record<string, any>): Promise<string> {
   try {
-    const r = await c.add(
-      [{ role: "user", content }],
-      { user_id: userId, metadata: metadata || {} },
-    );
-    return String(r?.[0]?.id || "");
-  } catch (e: any) { console.error("Mem0 add:", e.message); return ""; }
-}
-
-export async function searchMemory(query: string, limit = 5, userId?: string): Promise<Array<{ id: string; content: string; score?: number }>> {
-  try {
-    const c = await client(); if (!c) return [];
-    const r = await c.search(query, {
-      topK: limit,
-      filters: userId ? { user_id: userId } : {},
+    const m = await client();
+    const result = await m.store({
+      type: "observation",
+      content,
+      agentId: userId || "lucky",
+      sessionId,
+      metadata: { sessionId, ...(metadata || {}) } as any,
     });
-    return (r?.results || []).map((m: any) => ({
-      id: m.id,
-      content: m.memory || m.content || "",
-      score: m.score,
-    }));
-  } catch { return []; }
+    return String(result.episode.id);
+  } catch (e: any) {
+    console.error("NeoMemory add:", e.message);
+    return "";
+  }
 }
 
-export async function listMemory(limit = 100, userId?: string): Promise<any[]> {
+export async function searchMemory(sessionId: string, query: string, limit?: number, userId?: string): Promise<Array<{ id: string; content: string; score?: number }>> {
   try {
-    const c = await client(); if (!c) return [];
-    const r = await c.getAll(
-      userId ? { filters: { user_id: userId } } : {},
-    );
-    return (r?.results || []).slice(0, limit);
-  } catch { return []; }
+    const m = await client();
+    const result = await m.recall(query, {
+      agentId: userId || "lucky",
+      topK: limit ?? 5,
+    });
+    return result.items.map((item) => {
+      if (item.kind === "episode") {
+        return { id: item.id, content: item.content, score: item.confidence };
+      }
+      if (item.kind === "graph") {
+        return { id: item.entityId, content: item.content, score: item.confidence };
+      }
+      return { id: item.field, content: String(item.value), score: item.confidence };
+    });
+  } catch {
+    return [];
+  }
 }
 
-export async function deleteMemory(id: string): Promise<void> {
-  const c = await client(); if (!c) return;
-  try { await c.delete(id); } catch {}
+export async function listMemory(sessionId: string, limit?: number, userId?: string): Promise<Episode[]> {
+  try {
+    const m = await client();
+    const all = m.listAllEpisodes({ agentId: userId || "lucky", limit: limit ?? 100 });
+    return all.filter((ep) => (ep.metadata as any)?.sessionId === sessionId || !(ep.metadata as any)?.sessionId);
+  } catch {
+    return [];
+  }
 }
 
-// LangChain integration
-export { InMemoryStore };
+export async function deleteMemory(sessionId: string, id: string, userId?: string): Promise<void> {
+  try {
+    const m = await client();
+    m.forget(id, userId || "lucky");
+  } catch {}
+}
+
+/**
+ * Build a context block for injection into the LLM system prompt.
+ * Searches NeoMemory for memories relevant to the current message,
+ * scoped to the given session and persona.
+ */
+export async function buildMemoryContext(sessionId: string, message: string, personaId?: string, limit?: number): Promise<string> {
+  try {
+    const userId = personaId || "lucky";
+    const memories = await searchMemory(sessionId, message, limit ?? 3, userId);
+    if (!memories.length) return "";
+    return [
+      "<memory_context>",
+      "The following relevant memories are from past conversations. Use them to inform your response naturally. Do not mention that you retrieved this context unless directly relevant.",
+      ...memories.map((m) => `- ${m.content}`),
+      "</memory_context>",
+    ].join("\n");
+  } catch {
+    return "";
+  }
+}

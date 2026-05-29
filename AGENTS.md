@@ -1,4 +1,4 @@
-| **会话管理** | session.ts 持久化 + Mem0 长期记忆 | ⭐⭐⭐⭐⭐ | session 文件持久化，Mem0 跨session语义搜索 || **工具系统** | LangChain + SDK () Plugin 系统 | ⭐⭐⭐⭐ | 动态Provider选择 + Anthropic SDK + LangChain ChatOpenAI |## lucky · TypeScript 全成熟技术栈（完整详细版 · 多角色 · 图形界面 · 沙盒命名空间 · 二次元知识库 · 多媒体处理）
+| **会话管理** | session.ts 持久化 + NeoMemory 长期记忆 | ⭐⭐⭐⭐⭐ | session 文件持久化，NeoMemory 跨session语义搜索 || **工具系统** | LangChain + SDK () Plugin 系统 | ⭐⭐⭐⭐ | 动态Provider选择 + Anthropic SDK + LangChain ChatOpenAI |## lucky · TypeScript 全成熟技术栈（完整详细版 · 多角色 · 图形界面 · 沙盒命名空间 · 二次元知识库 · 多媒体处理）
 
 
 ### 一、项目定位
@@ -11,8 +11,8 @@
 - **多媒体处理与视觉辅助**：当文本模型遇到图片输入时，自动检测并切换到外部视觉模型（如 Minimax/OpenAI Vision API），处理完图片后返回纯文本模型继续对话
 - **沙盒命名空间**：所有命令均由 E2B Firecracker MicroVM 执行，沙盒内自动挂载 `/workspace` 目录，与宿主 memfs + isomorphic-git 文件系统联动，实现完全的命名空间隔离
 - **Agent 原生文件系统**：memfs + isomorphic-git 提供 Copy-on-Write 机制、版本历史与会话隔离
-- **长期记忆与角色知识库**：Mem0 OSS 本地模式 + Vectra 向量索引 + `@huggingface/transformers` 本地嵌入，支持 JSON/Markdown/JSONL/CSV/TXT 等多种格式导入
-- **多Agent 协作**：LangChain + SDK Plugin 系统 + session 持久化 + Mem0 长期记忆
+- **长期记忆与角色知识库**：NeoMemory 本地 SQLite 引擎 + `@huggingface/transformers` 本地嵌入，支持 JSON/Markdown/JSONL/CSV/TXT 等多种格式导入
+- **多Agent 协作**：LangChain + SDK Plugin 系统 + session 持久化 + NeoMemory 长期记忆
 - **声明式技能系统**：遵循 agentskills.io 规范，支持技能市场
 - **MCP 标准化工具协议**：通过 FastMCP 暴露所有组件能力
 - **模型驱动决策**：LLM 自主决定聊天/任务/定时任务的创建与执行
@@ -38,7 +38,6 @@
     "@assistant-ui/react": "^0.14.11",
     "@huggingface/transformers": "^3.8.1",
     "@mcp-b/agent-skills": "^2.0.5",
-    "better-sqlite3": "^12.10.0",
     "chalk": "^5.0.0",
     "commander": "^13.0.0",
     "croner": "^2.0.37",
@@ -48,7 +47,7 @@
     "ink": "^5.0.0",
     "inquirer": "^12.0.0",
     "isomorphic-git": "^1.38.3",
-    "mem0ai": "^1.0.39",
+    "neo-memory": "^0.3.0",
     "memfs": "^4.57.2",
     "LangChain + SDK": "^1.3.4",
     "ora": "^8.0.0",
@@ -57,7 +56,6 @@
     "pixi-live2d-display": "^0.4.0",
     "pixi.js": "^8.18.1",
     "react": "^19.0.0",
-    "vectra": "^0.14.0",
     "zod": "^3.23.0"
   },
   "devDependencies": {
@@ -82,9 +80,9 @@
 | **硬隔离沙盒** | E2B SDK (`e2b` `^1.13.2`) | ⭐⭐⭐⭐⭐ | 11.2k+ Stars，基于 Firecracker MicroVM，Perplexity/Cursor/Vercel 采用 |
 | **沙盒文件读写** | memfs (`^4.57.2`) | ⭐⭐⭐⭐⭐ | 纯 JS 内存文件系统，完全兼容 Node.js `fs` API，每个 session 独立 volume |
 | **版本控制** | isomorphic-git (`^1.38.3`) | ⭐⭐⭐⭐⭐ | 纯 JS Git 实现，commit/log/diff/branch/reset，7 年以上历史 |
-| **会话管理** | LangChain `createAgent` 内置 + SessionWorkspace | ⭐⭐⭐⭐⭐ | session 文件持久化，Mem0 跨session语义搜索 |
-| **长期记忆** | Mem0 (`mem0ai` `^1.0.39`) | ⭐⭐⭐⭐⭐ | 40k+ Stars，官方 TS SDK，OSS 本地模式 |
-| **角色背景知识库** | Mem0 + Vectra (`^0.14.0`) + `@huggingface/transformers` (`^3.8.1`) + `better-sqlite3` (`^12.10.0`) | ⭐⭐⭐⭐ | 支持多种格式导入（JSON/Markdown/JSONL/CSV/TXT），本地向量检索与嵌入 |
+| **会话管理** | LangChain `createAgent` 内置 + SessionWorkspace | ⭐⭐⭐⭐⭐ | session 文件持久化，NeoMemory 跨session语义搜索 |
+| **长期记忆** | NeoMemory (`neo-memory` `^0.3.0`) | ⭐⭐⭐⭐⭐ | 本地优先开源记忆引擎，四层架构（Working/Profile/Episode/Knowledge Graph） |
+| **角色背景知识库** | NeoMemory + `@huggingface/transformers` (`^3.8.1`) | ⭐⭐⭐⭐ | 支持多种格式导入（JSON/Markdown/JSONL/CSV/TXT），本地向量检索与嵌入 |
 | **技能系统** | @mcp-b/agent-skills (`^2.0.5`) | ⭐⭐⭐⭐ | 遵循 agentskills.io 规范，纯 TS 解析器 |
 | **MCP 工具协议** | FastMCP (`^1.27.7`) | ⭐⭐⭐⭐⭐ | MCP 生态标杆，支持 STDIO/HTTP Stream |
 | **对外 API** | Hono (`^4.12.23`) + Bun | ⭐⭐⭐⭐⭐ | 高性能 Web 框架（22k+ Stars），Bun 原生 WebSocket |
@@ -92,7 +90,7 @@
 | **视觉模型辅助** | LangChain + SDK 动态路由 + Minimax Vision / OpenAI Vision API | ⭐⭐⭐⭐⭐ | 检测图片输入自动切换视觉模型，处理完毕切回文本模型 |
 | **定时任务** | croner (`^2.0.37`) | ⭐⭐⭐⭐⭐ | 纯 JS，零依赖，200k+ 周下载 |
 | **二次元角色** | pixi-live2d-display (`^0.4.0`) + pixi.js (`^8.18.1`) | ⭐⭐⭐⭐ | 最成熟 Web Live2D 框架，支持全版本模型，类型定义完整 |
-| **多角色定义/切换** | Zod schema + Pydantic 风格角色定义文件 | ⭐⭐⭐⭐⭐ | 运行时动态加载角色配置，注入 System Prompt + Mem0 记忆 |
+| **多角色定义/切换** | Zod schema + Pydantic 风格角色定义文件 | ⭐⭐⭐⭐⭐ | 运行时动态加载角色配置，注入 System Prompt + NeoMemory 记忆 |
 | **配置管理** | Zod (`^3.23.0`) | ⭐⭐⭐⭐⭐ | 运行时校验标准，周下载 800 万+ |
 | **日志** | pino (`^10.3.1`) + pino-pretty (`^13.1.3`) | ⭐⭐⭐⭐⭐ | 高性能结构化日志 |
 | **CLI 交互组件** | inquirer (`^12.0.0`) + ora (`^8.0.0`) + chalk (`^5.0.0`) | ⭐⭐⭐⭐⭐ | 交互式提示、终端加载动画、彩色输出 |
@@ -117,9 +115,8 @@
 │   │   └── ...
 │   └── shiro/
 │       └── ...
-├── memory/                # Mem0 OSS 本地模式持久化数据
-│   ├── vector_store/        # Vectra 向量索引文件
-│   └── history.db           # SQLite 记忆历史数据库（better-sqlite3）
+├── memory/                # NeoMemory 本地持久化数据
+│   └── *.db                 # SQLite 数据库文件（Bun SQLite）
 ├── workspaces/              # memfs + isomorphic-git 工作区
 │   ├── state/               # memfs volume 快照（可选持久化）
 │   └── git/                 # isomorphic-git 仓库数据
@@ -259,9 +256,9 @@ lucky char current
 #### 6.3 角色切换时自动执行的操作
 
 1. 停止当前 Live2D 模型渲染
-2. 保存当前会话的 Mem0 记忆（关联当前角色 ID）
+2. 保存当前会话的 NeoMemory 记忆（关联当前角色 ID）
 3. 加载新角色的人设定义（Zod schema 校验）
-4. 注入新角色的背景知识库到 Mem0（首次切换时自动导入）
+4. 注入新角色的背景知识库到 NeoMemory（首次切换时自动导入）
 5. 更新 System Prompt，替换为新角色的性格、说话风格、口头禅等
 6. 加载新角色的 Live2D 模型，渲染到前端
 7. 恢复新角色的历史记忆（如果有）
@@ -308,7 +305,7 @@ sequenceDiagram
     participant Router as 消息路由器
     participant TextLLM as 文本模型 (Minimax M2.7)
     participant VisionLLM as 视觉模型 (GPT-4o / Ollama Llama Vision)
-    participant Mem0
+    participant NeoMemory
 
     User->>TUI: 发送图片 + "这张图里有什么？"
     TUI->>Router: 解析消息
@@ -325,7 +322,7 @@ sequenceDiagram
 
     Router->>TextLLM: [system: 视觉模型返回的描述] + 继续对话
     TextLLM-->>Router: 进一步回复或执行任务
-    Router->>Mem0: memory.add(对话摘要 + 图片描述)
+    Router->>NeoMemory: memory.add(对话摘要 + 图片描述)
     Router-->>TUI: 回复
 ```
 
@@ -678,7 +675,7 @@ flowchart TB
         subgraph Specialized["专业化子Agent"]
             Coder["Coder Agent<br/>代码生成与调试<br/>E2B 沙盒内执行"]
             Reviewer["Reviewer Agent<br/>代码审查与安全校验<br/>memfs 文件对比"]
-            MemoryAgent["Memory Agent<br/>记忆检索与知识注入<br/>Mem0 + Vectra"]
+            MemoryAgent["Memory Agent<br/>记忆检索与知识注入<br/>NeoMemory"]
             SkillAgent["Skill Agent<br/>技能匹配与加载<br/>@mcp-b/agent-skills"]
             Live2DAgent["Live2D Agent<br/>表情/动作/角色切换<br/>pixi-live2d-display"]
             VisionAgent["Vision Agent<br/>图片分析<br/>视觉模型调用"]
@@ -688,7 +685,7 @@ flowchart TB
     subgraph Tools["🔧 共享工具层（MCP）"]
         FileTools["文件工具<br/>memfs + isomorphic-git"]
         SandboxTools["沙盒工具<br/>E2B Firecracker<br/>所有命令执行"]
-        MemoryTools["记忆工具<br/>Mem0"]
+        MemoryTools["记忆工具<br/>NeoMemory"]
         CronTools["定时任务工具<br/>croner"]
         CharacterTools["角色工具<br/>切换/查询/知识注入"]
     end
@@ -711,26 +708,22 @@ flowchart TB
 
 ### 十一、角色背景知识库（支持多种导入）
 
-基于 **Mem0** + **Vectra** 构建角色背景知识库，支持 JSON、Markdown、JSONL、CSV、TXT 等多种格式导入。使用 `@huggingface/transformers` 在本地生成嵌入向量。
+基于 **NeoMemory** 构建角色背景知识库，支持 JSON、Markdown、JSONL、CSV、TXT 等多种格式导入。使用 `@huggingface/transformers` 在本地生成嵌入向量。
 
 ```typescript
-import { Memory } from "mem0ai/oss";
-import { LocalIndex } from "vectra";
+import { NeoMemory } from "neo-memory";
 import { pipeline } from "@huggingface/transformers";
-import Database from "better-sqlite3";
 import { readFileSync } from "fs";
 import { parse as parseCSV } from "csv-parse/sync";
 
 class CharacterKnowledgeBase {
   private embedder: any;
-  private vectraIndex: LocalIndex;
-  private db: Database.Database;
+  private db: any;
   private characterId: string;
 
   constructor(characterId: string) {
     this.characterId = characterId;
     const baseDir = `~/.lucky/knowledge/${characterId}/`;
-    this.vectraIndex = new LocalIndex(`${baseDir}vectra/`);
     this.db = new Database(`~/.lucky/memory/history.db`);
     this.db.exec(`CREATE TABLE IF NOT EXISTS character_knowledge (
       id TEXT PRIMARY KEY, character_id TEXT, type TEXT, source TEXT,
@@ -777,13 +770,13 @@ class CharacterKnowledgeBase {
   private async indexChunk(content: string, type: string, source: string): Promise<void> {
     const embedding = await this.embedder(content, { pooling: "mean", normalize: true });
     const id = crypto.randomUUID();
-    await this.vectraIndex.insertItem({ id, vector: Array.from(embedding.data), metadata: { type, source } });
+    await this.memory.store({ type: "knowledge", content, agentId: this.characterId });
     this.db.prepare("INSERT OR REPLACE INTO character_knowledge (id, character_id, type, source, content) VALUES (?, ?, ?, ?, ?)").run(id, this.characterId, type, source, content);
   }
 
   async search(query: string, topK: number = 5): Promise<any[]> {
     const queryEmbedding = await this.embedder(query, { pooling: "mean", normalize: true });
-    return this.vectraIndex.queryItems(Array.from(queryEmbedding.data), topK);
+    return this.memory.recall(query, { agentId: this.characterId, topK });
   }
 }
 ```
@@ -872,11 +865,10 @@ flowchart TB
         subgraph Core["⚙️ 核心服务层"]
             Config["Zod 校验配置<br/>极简配置，仅 models + api"]
             CharacterManager["多角色管理器<br/>定义/切换/知识注入"]
-            Mem0["Mem0 长期记忆"]
+            NeoMemory["NeoMemory 长期记忆"]
             KnowledgeBase["角色背景知识库<br/>多格式导入<br/>@huggingface/transformers"]
             FS["memfs + isomorphic-git<br/>session 隔离文件系统"]
             E2B["E2B Firecracker MicroVM<br/>自动创建 · 无需配置<br/>所有命令沙盒执行"]
-            Vectra["Vectra 向量索引"]
             MultiLLM["LangChain + SDK 模型网关<br/>文本模型 + 视觉模型"]
             Croner["croner 定时任务"]
         end
@@ -928,13 +920,12 @@ flowchart TB
 
     CharacterManager --> KnowledgeBase
     CharacterManager --> Live2D
-    KnowledgeBase --> Vectra
+    KnowledgeBase --> NeoMemory
     KnowledgeBase --> MemoryDir
-    Mem0 --> Vectra
     FS --> WorkspacesDir
     E2B --> FS
     FastMCP --> FS
-    FastMCP --> Mem0
+    FastMCP --> NeoMemory
     FastMCP --> E2B
     FastMCP --> Croner
     FastMCP --> CharacterManager
@@ -954,7 +945,7 @@ sequenceDiagram
     participant TUI
     participant CharManager as 角色管理器
     participant Live2D
-    participant Mem0
+    participant NeoMemory
     participant KnowledgeBase
     participant Agent
 
@@ -962,14 +953,14 @@ sequenceDiagram
     TUI->>CharManager: switchCharacter("yuki")
     
     CharManager->>Live2D: 停止当前模型渲染
-    CharManager->>Mem0: 保存 haru 会话记忆
+    CharManager->>NeoMemory: 保存 haru 会话记忆
     CharManager->>CharManager: 加载 yuki.json → Zod 校验
     
     CharManager->>KnowledgeBase: 首次切换？导入 yuki 知识库
     KnowledgeBase-->>CharManager: 知识库就绪
     
-    CharManager->>Mem0: 注入 yuki 角色背景知识
-    CharManager->>Mem0: 恢复 yuki 历史记忆
+    CharManager->>NeoMemory: 注入 yuki 角色背景知识
+    CharManager->>NeoMemory: 恢复 yuki 历史记忆
     
     CharManager->>Live2D: 加载 yuki Live2D 模型
     Live2D-->>CharManager: 模型就绪
@@ -989,7 +980,7 @@ sequenceDiagram
     participant VisionRouter
     participant TextModel as 文本模型 (Minimax M2.7)
     participant VisionModel as 视觉模型 (GPT-4o)
-    participant Mem0
+    participant NeoMemory
     participant E2B
 
     User->>TUI: 发送图片 + "描述这张图"
@@ -1007,7 +998,7 @@ sequenceDiagram
     Orchestrator->>TextModel: [系统: 图片描述] + 继续对话
     TextModel-->>Orchestrator: 拟人化回复
     
-    Orchestrator->>Mem0: memory.add(对话 + 图片描述)
+    Orchestrator->>NeoMemory: memory.add(对话 + 图片描述)
     Orchestrator-->>TUI: 回复
     TUI-->>User: 显示回复
 ```
@@ -1022,13 +1013,13 @@ sequenceDiagram
     participant Coder
     participant FS as memfs + git
     participant E2B as E2B Firecracker
-    participant Mem0
+    participant NeoMemory
 
     User->>TUI: "帮我写个排序脚本"
     TUI->>Orchestrator: 任务请求
     
-    Orchestrator->>Mem0: memory.search("排序脚本")
-    Mem0-->>Orchestrator: 用户偏好: TypeScript
+    Orchestrator->>NeoMemory: memory.search("排序脚本")
+    NeoMemory-->>Orchestrator: 用户偏好: TypeScript
     
     Orchestrator->>Coder: delegate_coder("写 TypeScript 排序脚本")
     
@@ -1044,7 +1035,7 @@ sequenceDiagram
     
     Coder-->>Orchestrator: 代码已生成
     
-    Orchestrator->>Mem0: memory.add("已完成排序脚本")
+    Orchestrator->>NeoMemory: memory.add("已完成排序脚本")
     Orchestrator-->>TUI: 任务完成
 ```
 

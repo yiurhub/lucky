@@ -63,7 +63,7 @@ if (getToolsConfig().memory_search) {
       execute: async (args, context): Promise<ContentResult | TextContent> => {
         context.log.info(`Searching memory: ${args.query}`);
         try {
-          const results = await searchMemory(args.query, args.limit);
+          const results = await searchMemory("main", args.query, args.limit);
           if (results.length === 0) {
             return { content: [{ type: "text" as const, text: "No matching memory found." }] };
           }
@@ -94,7 +94,7 @@ if (getToolsConfig().memory_add) {
       execute: async (args, context): Promise<ContentResult | TextContent> => {
         context.log.info(`Adding memory: ${args.content.substring(0, 50)}...`);
         try {
-          const id = await addMemory(args.content, args.userId);
+          const id = await addMemory("main", args.content, args.userId);
           return { content: [{ type: "text" as const, text: `Memory stored with ID: ${id}` }] };
         } catch (error) {
           context.log.error(`Memory add error: ${error}`);
@@ -119,7 +119,7 @@ if (getToolsConfig().file_write) {
       execute: async (args, context): Promise<ContentResult | TextContent> => {
         context.log.info(`Writing file: ${args.path}`);
         try {
-          const hash = await writeFile(args.path, args.content);
+          const hash = await writeFile(args.path, args.content, "main");
           return { content: [{ type: "text" as const, text: `File written successfully. Git commit: ${hash}` }] };
         } catch (error) {
           context.log.error(`File write error: ${error}`);
@@ -143,7 +143,7 @@ if (getToolsConfig().file_read) {
       execute: async (args, context): Promise<ContentResult | TextContent> => {
         context.log.info(`Reading file: ${args.path}`);
         try {
-          const content = await readFile(args.path);
+          const content = await readFile(args.path, "main") as string;
           return { content: [{ type: "text" as const, text: content }] };
         } catch (error) {
           context.log.error(`File read error: ${error}`);

@@ -1,19 +1,17 @@
-import { createAgent } from "langchain";
+import { compileAgentGraph } from "./graph.js";
 import { AIMessage, HumanMessage, SystemMessage, ToolMessage, trimMessages } from "@langchain/core/messages";
 import { RunnableConfig } from "@langchain/core/runnables";
 import { SystemMessagePromptTemplate } from "@langchain/core/prompts";
 import { ChatOpenAI } from "@langchain/openai";
 import { ChatAnthropic } from "@langchain/anthropic";
 import { loadConfig, getProviderConfig, getModelConfig } from "@/config/index.js";
-import { tools, toolNames } from "./tools.js";
+import { toolNames } from "./tools.js";
 import { buildPersonaPrompt } from "@/services/persona.js";
-import { setCurrentSession } from "@/services/filesystem.js";
 import { getSession, createSession, saveMessages, loadMessagesData } from "@/services/session.js";
+import { buildMemoryContext } from "@/services/memory.js";
 import { routeMessage, handleChatMode, handleTaskMode } from "./router.js";
-import program from "@/cli/index.js";
 
-let agent: any = null;
-let agentStreaming: any = null;
+let compiledGraphs: { nonStreaming: { graph: any; llm: any }; streaming: { graph: any; llm: any } } | null = null;
 let skillsPrompt = "";
 let initialized = false;
 
@@ -39,8 +37,7 @@ export async function initAgent(): Promise<void> {
   const modelInfo = getModelConfig(config.defaults?.model?.primary || "");
   if (!modelInfo) { console.log("No model config"); return; }
 
-  agent = createAgent({ model: createLLM(false) as any, tools });
-  agentStreaming = createAgent({ model: createLLM(true) as any, tools });
+  compiledGraphs = compileAgentGraph(createLLM(false), createLLM(true));
   initialized = true;
 
   // Load skills prompt for injection
@@ -52,31 +49,27 @@ export async function initAgent(): Promise<void> {
   console.log(`Agent: ${config.defaults?.model?.primary || ""} | Tools: ${toolNames.join(", ")}`);
 }
 
-function getCliCommands(): string {
-  try {
-    // Dynamic extract from Commander program
-    const cmds: string[] = program.commands.map((c: any) => {
-      const name = c.name();
-      const desc = c.description();
-      return `lucky ${name} — ${desc}`;
-    });
-    return cmds.join(" | ") || "lucky --help — show commands";
-  } catch { return "lucky --help — show commands"; }
-}
-
 const systemPromptTemplate = SystemMessagePromptTemplate.fromTemplate(
   ["{persona}",
    skillsPrompt ? "Available skills:\n{skills}" : "",
-   "CLI commands: {commands}",
+   "{memory_context}",
   ].filter(Boolean).join("\n\n")
 );
 
-async function buildSystemPrompt(sessionId: string, personaId?: string): Promise<string> {
+async function buildSystemPrompt(sessionId: string, userMessage?: string, personaId?: string): Promise<string> {
   const persona = personaId
     ? await buildPersonaPrompt(personaId)
     : await buildPersonaPrompt(undefined, sessionId);
+
+  // Auto-retrieve relevant memories for the current message and session+persona context
+  let memoryContext = "";
+  if (userMessage) {
+    memoryContext = await buildMemoryContext(sessionId, userMessage, personaId);
+  }
+
   const msg = await systemPromptTemplate.format({
-    persona, skills: skillsPrompt, commands: getCliCommands(),
+    persona, skills: skillsPrompt,
+    memory_context: memoryContext,
   });
   return msg.content as string;
 }
@@ -103,16 +96,73 @@ function deserializeMessage(raw: any): any {
   return null;
 }
 
-async function loadMessages(sessionId: string, maxTokens = 64000): Promise<any[]> {
+/** Get the model's context window for a session (fallback 64000). */
+function getContextWindow(sessionId?: string): number {
+  const config = loadConfig();
+  let modelId = config.defaults?.model?.primary || "";
+  if (sessionId) {
+    const s = getSession(sessionId);
+    if (s?.config?.model) modelId = s.config.model;
+  }
+  const info = getModelConfig(modelId);
+  return info?.model?.contextWindow || 64000;
+}
+
+/** Load and auto-trim messages when approaching 80% of context window. */
+async function loadMessages(sessionId: string): Promise<any[]> {
   const rawMsgs = loadMessagesData(sessionId);
   const msgs = rawMsgs.map(deserializeMessage).filter(Boolean);
   if (!msgs.length) return [];
+  const contextWindow = getContextWindow(sessionId);
+  const maxTokens = Math.floor(contextWindow * 0.8); // 80% auto-trim threshold
   return await trimMessages(msgs, {
     maxTokens,
     strategy: "last",
     tokenCounter: (ms) => ms.reduce((n, m) => n + String(m.content || "").length / 4, 0),
     startOn: "human",
   });
+}
+
+/** Manually compact a session: summarize history, keep only summary + last N messages. */
+export async function compactSession(sessionId: string, personaId?: string): Promise<string> {
+  if (!compiledGraphs) return "Agent not initialized";
+  const rawMsgs = loadMessagesData(sessionId);
+  const msgs = rawMsgs.map(deserializeMessage).filter(Boolean);
+  if (msgs.length < 4) return "History too short to compact";
+
+  // Build compression prompt
+  const summaryPrompt = [
+    "Summarize the conversation above into a concise running summary. Include:",
+    "- Key decisions made",
+    "- Important facts and context",
+    "- Pending tasks or open questions",
+    "Keep it under 500 words.",
+  ].join("\n");
+
+  // Invoke LLM with conversation + summarization prompt
+  const msgList = [
+    new SystemMessage("You are a conversation summarizer. Output only the summary, no preamble."),
+    ...msgs.slice(0, -2), // exclude last exchange
+    new HumanMessage(summaryPrompt),
+  ];
+  try {
+    const result = await compiledGraphs.nonStreaming.graph.invoke(
+      { messages: msgList },
+      { recursionLimit: 50, configurable: { sessionId } },
+    );
+    const respMsgs = result.messages.slice(msgList.length);
+    const summary = extractText(respMsgs.find((m: any) => m._getType?.() === "ai")?.content || "");
+
+    // Keep: summary + last 2 exchanges
+    const lastMsgs = msgs.slice(-4); // last 2 human+ai pairs
+    const compressed = [
+      new HumanMessage(`[Conversation summary: ${summary.slice(0, 1000)}]`),
+      new AIMessage("Understood. I'll proceed with this context."),
+      ...lastMsgs,
+    ];
+    saveMessages(sessionId, compressed);
+    return `Compacted. Kept ${lastMsgs.length} messages + summary (${summary.length} chars).`;
+  } catch (e: any) { return `Compact failed: ${e.message}`; }
 }
 
 function extractText(content: any): string {
@@ -140,16 +190,15 @@ export async function invoke(message: string, options: InvokeOptions & { streami
 export async function invoke(message: string, options: InvokeOptions & { streaming?: false }): Promise<string>;
 export async function invoke(message: string, options: InvokeOptions): Promise<string | AsyncGenerator<StreamChunk>>;
 export async function invoke(message: string, options: InvokeOptions): Promise<string | AsyncGenerator<StreamChunk>> {
-  if (!agent) throw new Error("Not initialized");
+  if (!compiledGraphs) throw new Error("Not initialized");
 
   if (options.streaming) {
     return (async function*() {
-      setCurrentSession(options.sessionId);
       ensureSession(options.sessionId);
 
       const personaPrompt = options.personaId
-        ? await buildSystemPrompt(options.sessionId, options.personaId)
-        : await buildSystemPrompt(options.sessionId);
+        ? await buildSystemPrompt(options.sessionId, message, options.personaId)
+        : await buildSystemPrompt(options.sessionId, message);
 
       const prevMsgs = await loadMessages(options.sessionId);
       const msgList: any[] = [];
@@ -160,7 +209,7 @@ export async function invoke(message: string, options: InvokeOptions): Promise<s
       const allMsgs = [...prevMsgs, new HumanMessage(message)];
       let fullText = "";
       const config: RunnableConfig = { recursionLimit: 100, configurable: { sessionId: options.sessionId } };
-      const stream = await agentStreaming.streamEvents({ messages: msgList }, { ...config, version: "v2" });
+      const stream = compiledGraphs.streaming.graph.streamEvents({ messages: msgList }, { ...config, version: "v2" });
 
       let pendingToolCall: { id: string; name: string; args: any } | null = null;
       let fullThinking = "";
@@ -201,12 +250,11 @@ export async function invoke(message: string, options: InvokeOptions): Promise<s
   }
 
   // Non-streaming
-  setCurrentSession(options.sessionId);
   ensureSession(options.sessionId);
 
   const personaPrompt = options.personaId
-    ? await buildSystemPrompt(options.sessionId, options.personaId)
-    : await buildSystemPrompt(options.sessionId);
+    ? await buildSystemPrompt(options.sessionId, message, options.personaId)
+    : await buildSystemPrompt(options.sessionId, message);
 
   const prevMsgs = await loadMessages(options.sessionId);
   const msgList: any[] = [];
@@ -219,8 +267,8 @@ export async function invoke(message: string, options: InvokeOptions): Promise<s
 
   try {
     const config: RunnableConfig = { recursionLimit: 100, configurable: { sessionId: options.sessionId } };
-    const resp = await agent.invoke({ messages: msgList }, config);
-    const respMsgs: any[] = resp.messages || [];
+    const finalState = await compiledGraphs.nonStreaming.graph.invoke({ messages: msgList }, config);
+    const respMsgs: any[] = finalState.messages.slice(msgList.length);
 
     // Store full chain: u/a/t/o (skip human & system already in allMsgs)
     saveMessages(options.sessionId, [...allMsgs, ...respMsgs.filter((m: any) => {
@@ -234,7 +282,7 @@ export async function invoke(message: string, options: InvokeOptions): Promise<s
 }
 
 export function isAgentInitialized(): boolean { return initialized; }
-export function getChatAgent(): any { return agent; }
+export function getChatAgent(): any { return compiledGraphs?.nonStreaming.graph || null; }
 export function getToolNames(): string[] { return [...toolNames]; }
 export { routeMessage, handleChatMode, handleTaskMode, streamModeResponse, type InteractionMode, type RoutingDecision } from "./router.js";
 
@@ -242,6 +290,6 @@ export async function handleMessage(
   message: string, options?: { sessionId?: string; history?: Array<{ role: string; content: string }> },
 ): Promise<{ mode: "chat" | "task"; response: string }> {
   await initAgent();
-  const r = await invoke(message, { sessionId: options?.sessionId || "webui", streaming: false }) as string;
+  const r = await invoke(message, { sessionId: options?.sessionId || "main", streaming: false }) as string;
   return { mode: "chat", response: r };
 }
