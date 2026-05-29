@@ -51,7 +51,7 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
             return r.map(m => `  [${m.id.slice(0,8)}] ${m.content.slice(0,60)}`).join("\n") || "No results";
           }
           if (parts[1] === "add") {
-            await addMemory(sid, arg, "default");
+            await addMemory(sid, arg);
             return `Memory added: ${arg.slice(0, 60)}`;
           }
           if (parts[1] === "list") {

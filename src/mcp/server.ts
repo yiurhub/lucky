@@ -94,7 +94,7 @@ if (getToolsConfig().memory_add) {
       execute: async (args, context): Promise<ContentResult | TextContent> => {
         context.log.info(`Adding memory: ${args.content.substring(0, 50)}...`);
         try {
-          const id = await addMemory("main", args.content, args.userId);
+          const id = await addMemory("main", args.content);
           return { content: [{ type: "text" as const, text: `Memory stored with ID: ${id}` }] };
         } catch (error) {
           context.log.error(`Memory add error: ${error}`);

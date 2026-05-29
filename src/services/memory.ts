@@ -1,10 +1,11 @@
 /**
  * NeoMemory Service — local-first memory engine
- * Deeply integrated with LangChain agents, sessions, and personas.
+ * Deeply integrated with LangChain | LangGraph | Session isolation.
  *
- *   Persona → NeoMemory agentId   (each persona has its own memory namespace)
- *   Session → episode metadata.sessionId (avoids neo-memory collection permission limits)
+ *   Session → NeoMemory agentId  (native scoping: each session is its own agent)
+ *   Persona → episode metadata   (persona info stored in metadata for filtering)
  *   LangChain → auto-injection via buildMemoryContext()
+ *   LangGraph → memory tools extract session from RunnableConfig
  */
 import { NeoMemory } from "neo-memory";
 import type { Episode } from "neo-memory";
@@ -39,15 +40,20 @@ export async function initMemory(): Promise<void> {
   await client();
 }
 
-export async function addMemory(sessionId: string, content: string, userId?: string, metadata?: Record<string, any>): Promise<string> {
+/**
+ * Add a memory episode scoped to sessionId.
+ * agentId = sessionId → neo-memory natively isolates by session.
+ * persona is stored in metadata for filtering.
+ */
+export async function addMemory(sessionId: string, content: string, metadata?: Record<string, any>): Promise<string> {
   try {
     const m = await client();
     const result = await m.store({
       type: "observation",
       content,
-      agentId: userId || "lucky",
+      agentId: sessionId,
       sessionId,
-      metadata: { sessionId, ...(metadata || {}) } as any,
+      metadata: metadata as any,
     });
     return String(result.episode.id);
   } catch (e: any) {
@@ -56,11 +62,14 @@ export async function addMemory(sessionId: string, content: string, userId?: str
   }
 }
 
-export async function searchMemory(sessionId: string, query: string, limit?: number, userId?: string): Promise<Array<{ id: string; content: string; score?: number }>> {
+/**
+ * Search memories — natively scoped to sessionId via agentId.
+ */
+export async function searchMemory(sessionId: string, query: string, limit?: number): Promise<Array<{ id: string; content: string; score?: number }>> {
   try {
     const m = await client();
     const result = await m.recall(query, {
-      agentId: userId || "lucky",
+      agentId: sessionId,
       topK: limit ?? 5,
     });
     return result.items.map((item) => {
@@ -77,36 +86,39 @@ export async function searchMemory(sessionId: string, query: string, limit?: num
   }
 }
 
-export async function listMemory(sessionId: string, limit?: number, userId?: string): Promise<Episode[]> {
+/**
+ * List all episodes for a session.
+ */
+export async function listMemory(sessionId: string, limit?: number): Promise<Episode[]> {
   try {
     const m = await client();
-    const all = m.listAllEpisodes({ agentId: userId || "lucky", limit: limit ?? 100 });
-    return all.filter((ep) => (ep.metadata as any)?.sessionId === sessionId || !(ep.metadata as any)?.sessionId);
+    return m.listAllEpisodes({ agentId: sessionId, limit: limit ?? 100 });
   } catch {
     return [];
   }
 }
 
-export async function deleteMemory(sessionId: string, id: string, userId?: string): Promise<void> {
+/**
+ * Delete an episode. Uses coordinator agent "lucky" for permission.
+ */
+export async function deleteMemory(id: string): Promise<void> {
   try {
     const m = await client();
-    m.forget(id, userId || "lucky");
+    m.forget(id, "lucky");
   } catch {}
 }
 
 /**
- * Build a context block for injection into the LLM system prompt.
- * Searches NeoMemory for memories relevant to the current message,
- * scoped to the given session and persona.
+ * Build memory context for LangChain system prompt injection.
+ * Searches memories scoped to the given session and formats for LLM context.
  */
-export async function buildMemoryContext(sessionId: string, message: string, personaId?: string, limit?: number): Promise<string> {
+export async function buildMemoryContext(sessionId: string, message: string, limit?: number): Promise<string> {
   try {
-    const userId = personaId || "lucky";
-    const memories = await searchMemory(sessionId, message, limit ?? 3, userId);
+    const memories = await searchMemory(sessionId, message, limit ?? 3);
     if (!memories.length) return "";
     return [
       "<memory_context>",
-      "The following relevant memories are from past conversations. Use them to inform your response naturally. Do not mention that you retrieved this context unless directly relevant.",
+      "These relevant memories are from past conversations in this session. Use them to inform your response naturally. Do not mention that you retrieved this context unless directly relevant.",
       ...memories.map((m) => `- ${m.content}`),
       "</memory_context>",
     ].join("\n");

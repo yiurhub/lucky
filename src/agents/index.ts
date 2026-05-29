@@ -64,7 +64,7 @@ async function buildSystemPrompt(sessionId: string, userMessage?: string, person
   // Auto-retrieve relevant memories for the current message and session+persona context
   let memoryContext = "";
   if (userMessage) {
-    memoryContext = await buildMemoryContext(sessionId, userMessage, personaId);
+    memoryContext = await buildMemoryContext(sessionId, userMessage);
   }
 
   const msg = await systemPromptTemplate.format({
