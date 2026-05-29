@@ -102,7 +102,7 @@ export async function addCronJob(definition: string, sessionId?: string): Promis
   const id = `cron_${Date.now().toString(36)}`;
   const job: CronJob = {
     id, name: name.trim(), schedule: schedule.trim(), task: task.trim(),
-    sessionId: sessionId || loadConfig().defaults?.persona || "main",
+    sessionId: sessionId || "main",
     enabled: true,
     createdAt: Date.now(),
   };
