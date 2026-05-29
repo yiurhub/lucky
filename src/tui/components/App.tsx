@@ -1,16 +1,15 @@
 import React, { useState, useCallback, useEffect } from "react";
-import { Box, Text, useInput } from "ink";
+import { Box, useInput } from "ink";
 import { StatusBar } from "./StatusBar.js";
 import { ChatView } from "./ChatView.js";
 import { InputBarWithHistory } from "./InputBar.js";
-import { useAgent } from "@/hooks/useAgent.js";
-import { useSession, getSession } from "@/hooks/useSession.js";
+import { useSession } from "@/hooks/useSession.js";
 import { listPersonas, setActivePersona, getActivePersona } from "@/services/persona.js";
 import { loadConfig } from "@/config/index.js";
+import { invoke } from "@/agents/index.js";
 
 export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) => {
-  const { sendMessage: agentSend } = useAgent();
-  const { sessions, currentSession, switchSession, newSession, addMsg, updateLastMsg } = useSession();
+  const { currentSession, switchSession, newSession, addMsg, updateLastMsg } = useSession();
 
   // Switch to initial session on mount
   useEffect(() => {
@@ -171,23 +170,24 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
     const text = message.trim();
     if (!text) return;
 
+    if (text.startsWith("/")) {
+      setInput("");
+      const result = await handleCommand(text);
+      addMsg({ id: crypto.randomUUID(), role: "assistant" as const, content: result || "(ok)" });
+      return;
+    }
+
     const userMsg = { id: crypto.randomUUID(), role: "user" as const, content: text };
     addMsg(userMsg);
     setInput("");
-    setStreaming(true);
 
+    setStreaming(true);
     // Add empty assistant message placeholder for streaming
     const assistantId = crypto.randomUUID();
-    const assistantMsg = { id: assistantId, role: "assistant" as const, content: "" };
-    addMsg(assistantMsg);
+    addMsg({ id: assistantId, role: "assistant" as const, content: "" });
 
     try {
-      if (text.startsWith("/")) {
-        const result = await handleCommand(text);
-        updateLastMsg(assistantId, result || "(command executed)");
-      } else {
         // Streaming: read tokens one by one and update the message
-        const { invoke } = await import("@/agents/index.js");
         const sid = currentSession?.id || "main";
         let fullResp = "";
         const toolCalls: any[] = [];
@@ -208,7 +208,6 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
             thinking += (token as any).content;
             updateLastMsg(assistantId, fullResp, { toolCalls, toolResults, thinking });
           }
-        }
       }
     } catch (e: any) {
       updateLastMsg(assistantId, `Error: ${e.message}`);

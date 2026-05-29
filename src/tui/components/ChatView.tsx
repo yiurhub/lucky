@@ -34,13 +34,15 @@ function renderToolOutput(tool: string, args: Record<string, any>, output?: stri
 
   return (
     <Box flexDirection="column">
-      <Text dimColor>{"\u23BF"}</Text>
-      <Box marginLeft={2}>
-        <Text bold color="yellow">{"\u25CF"} {tool}</Text>
-        <Text dimColor> ({String(arg)})</Text>
+      <Box>
+        <Text dimColor>{"\u23BF"}</Text>
+        <Box marginLeft={1}>
+          <Text bold color="yellow">{"\u25CF"} {tool}</Text>
+          <Text dimColor> ({String(arg)})</Text>
+        </Box>
       </Box>
       {isDiff ? (
-        <Box marginLeft={4} flexDirection="column">
+        <Box marginLeft={2} flexDirection="column">
           {out.split("\n").map((ln, j) => (
             <Box key={j}>
               {ln.startsWith("+ ") ? <Text color="green">{ln}</Text>
@@ -50,7 +52,7 @@ function renderToolOutput(tool: string, args: Record<string, any>, output?: stri
           ))}
         </Box>
       ) : (
-        <Box marginLeft={4}><Text dimColor wrap="truncate">{out}</Text></Box>
+        <Box marginLeft={2}><Text dimColor wrap="truncate">{out}</Text></Box>
       )}
     </Box>
   );
