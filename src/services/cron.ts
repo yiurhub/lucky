@@ -7,7 +7,7 @@
  *   3. The callback executes via cronInvoke() and stores result in NeoMemory.
  *   4. Results are persisted in NeoMemory with metadata { source: 'cron', jobName, jobId }.
  */
-import { getLuckyDir, loadConfig } from "@/config/index.js";
+import { getLuckyDir } from "@/config/index.js";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, unlinkSync } from "fs";
 import { join } from "path";
 import { Cron } from "croner";
