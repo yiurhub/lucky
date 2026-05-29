@@ -49,11 +49,11 @@ export const ChatView: React.FC<ChatViewProps> = ({messages, streaming, personaN
                 <Box flexDirection="column">
                   <Box key={i} marginLeft={2}>
                     <Text bold color="yellow">{"\u25CF"} {tc.tool}</Text>
-                    <Text dimColor> ({Object.values(tc.args || {}).join(" ").slice(0, 60)})</Text>
+                    <Text dimColor> ({Object.values(tc.args || {}).join(" ")})</Text>
                   </Box>
                   {msg.toolResults?.map((tr, i) => (
                     <Box key={i} marginLeft={4}>
-                      <Text dimColor>{String(tr.output).slice(0, 200)}</Text>
+                      <Text dimColor>{String(tr.output)}</Text>
                     </Box>
                   ))}
                 </Box>

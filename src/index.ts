@@ -15,6 +15,7 @@ const DIRS = [
   join(luckyDir, "tasks"),
   join(luckyDir, "knowledge"),
   join(luckyDir, "logs"),
+  join(luckyDir, "file-history"),
 ];
 
 for (const dir of DIRS) {
