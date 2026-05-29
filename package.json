@@ -4,7 +4,7 @@
   "type": "module",
   "description": "AI Agent with TUI, WebSocket API, Firecracker sandbox, and Claude model support",
   "bin": {
-    "lucky": "./dist/index.js"
+    "lucky": "./bin/lucky.mjs"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

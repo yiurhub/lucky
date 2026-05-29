@@ -1,5 +1,4 @@
 import { Command } from "commander";
-import process from "process";
 
 const program = new Command();
 
@@ -10,7 +9,7 @@ program
 
 program
   .command("serve")
-  .description("Start the lucky server (API + sandbox + scheduler)")
+  .description("Start lucky server (API + WebSocket)")
   .action(async () => {
     const { serve } = await import("@/api/server.js");
     await serve();
@@ -184,6 +183,27 @@ program.addCommand(createKnowledgeCommand());
 const mcpCmd = await import("./commands/mcp.js");
 program.addCommand(mcpCmd.default);
 
+const personaCmd = new Command("persona");
+personaCmd.alias("char");
+personaCmd.description("Character / persona commands");
+personaCmd.command("list").description("List characters").action(async () => {
+  const { listPersonas } = await import("@/services/persona.js");
+  const chars = listPersonas();
+  chars.forEach(c => console.log(`  ${c.id} — ${c.name}`));
+  if (!chars.length) console.log("No characters. Add JSON files to ~/.lucky/characters/");
+});
+personaCmd.command("switch").arguments("<id>").description("Switch character").action(async (id: string) => {
+  const { setActivePersona, getActivePersona } = await import("@/services/persona.js");
+  if (setActivePersona(id)) console.log(`Switched to: ${getActivePersona().name}`);
+  else console.log(`Character "${id}" not found`);
+});
+personaCmd.command("current").description("Show current character").action(async () => {
+  const { getActivePersona } = await import("@/services/persona.js");
+  const c = getActivePersona();
+  console.log(`${c.id} — ${c.name}\n${c.character}`);
+});
+program.addCommand(personaCmd);
+
 // Config command
 program
   .command("config")
@@ -198,18 +218,4 @@ program
       await showConfig();
     }
   });
-
-// WebUI/GUI command
-program
-  .command("webui")
-  .alias("gui")
-  .description("Start the WebUI graphical interface")
-  .option("-p, --port <port>", "Port to run the web server")
-  .action(async (options) => {
-    const { getApiPort } = await import("@/config/index.js");
-    const port = parseInt(options.port) || getApiPort();
-    const { startWebUI } = await import("@/webui/app.js");
-    await startWebUI(port);
-  });
-
 export default program;

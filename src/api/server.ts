@@ -186,6 +186,21 @@ export async function serve(): Promise<void> {
   console.log(`   WebSocket: ws://localhost:${port}/v1/chat`);
   console.log(`   Sessions:  http://localhost:${port}/api/v1/sessions`);
   console.log(`   Health:    http://localhost:${port}/health`);
+
+  // Start server using Node.js built-in http
+  const { createServer } = await import("node:http");
+  createServer((req, res) => {
+    const url = `http://${req.headers.host || "local"}${req.url}`;
+    const body: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => body.push(chunk));
+    req.on("end", async () => {
+      const init: RequestInit = { method: req.method || "GET", headers: req.headers as any };
+      if (body.length) init.body = Buffer.concat(body);
+      const honoRes = await app.fetch(new Request(url, init));
+      res.writeHead(honoRes.status, Object.fromEntries(honoRes.headers.entries()));
+      res.end(await honoRes.text());
+    });
+  }).listen(port);
 }
 
 export { startWebSocketServer } from "@/services/websocket.js";
