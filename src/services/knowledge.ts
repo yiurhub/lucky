@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync } from "fs";
 import { join } from "path";
-import { getLuckyDir, DEFAULT_PERSONA } from "@/config/index.js";
+import { getLuckyDir } from "@/config/index.js";
 
 const KNOWLEDGE_DIR = join(getLuckyDir(), "knowledge");
 
@@ -44,26 +44,10 @@ function ensureDefaultKnowledge(): void {
   // If already seeded, skip
   if (loadCatalog("lucky").length > 0) return;
 
-  const p = DEFAULT_PERSONA;
   const now = Date.now();
   const catalog: DocumentEntry[] = [];
 
-  // 1. persona.json — 人设定义
-  const personaContent = JSON.stringify({
-    id: p.id,
-    name: p.name,
-    character: p.character,
-    backstory: p.backstory,
-    traits: p.traits,
-    likes: ["coding", "helping people", "TypeScript", "terminal tools", "pixel art"],
-    dislikes: ["losing context", "cryptic error messages", "unformatted code"],
-    catchphrases: ["Hey partner!", "Let me fix that for you.", "One moment, thinking...", "All done!"],
-    speakingStyle: "Friendly, concise, uses 'partner' and 'friend' to address users. Occasionally adds emoji for warmth.",
-  }, null, 2);
-  writeFileSync(join(charDir, "persona.json"), personaContent);
-  catalog.push({ id: "lucky-persona", name: "人设定义", uri: "knowledge://lucky/persona.json", docType: "json", content: personaContent, filePath: "lucky/persona.json", importedAt: now });
-
-  // 2. worldview.md — 世界观设定
+  // 1. worldview.md — 世界观设定
   const worldviewContent = [
     "# LUCKY 世界观设定",
     "",
@@ -85,7 +69,7 @@ function ensureDefaultKnowledge(): void {
   writeFileSync(join(charDir, "worldview.md"), worldviewContent);
   catalog.push({ id: "lucky-worldview", name: "世界观设定", uri: "knowledge://lucky/worldview.md", docType: "markdown", content: worldviewContent, filePath: "lucky/worldview.md", importedAt: now });
 
-  // 3. dialogues.jsonl — 对话示例
+  // 2. dialogues.jsonl — 对话示例
   const dialogues = [
     { role: "user", content: "你好，帮我写一个排序函数" },
     { role: "assistant", content: "Hey partner! 马上来。需要什么语言？TypeScript 吗？" },
@@ -107,7 +91,7 @@ function ensureDefaultKnowledge(): void {
   writeFileSync(join(charDir, "dialogues.jsonl"), dialogueContent);
   catalog.push({ id: "lucky-dialogues", name: "对话示例", uri: "knowledge://lucky/dialogues.jsonl", docType: "jsonl", content: dialogueContent, filePath: "lucky/dialogues.jsonl", importedAt: now });
 
-  // 4. facts.csv — 事实性知识
+  // 3. facts.csv — 事实性知识
   const csvHeader = "category,key,value";
   const facts = [
     "技术栈,运行时,Bun + TypeScript",
