@@ -1,16 +1,16 @@
 import { Hono } from "hono";
-import { getApiPort } from "../config/index.js";
+import { getApiPort } from "@/config/index.js";
 import {
   createSession,
   getSession,
   addMessage,
   getSessionHistory,
-  recoverSession,
+  getOrCreateSession as recoverSession,
   setActiveSession,
   listSessions,
-  type SessionMessage,
+
 } from "./session.js";
-import { invoke, getChatAgent, getToolNames } from "../agents/index.js";
+import { invoke, getChatAgent, getToolNames } from "@/agents/index.js";
 
 // WebSocket message types
 export type WSMessageType = "message" | "token" | "tool_call" | "tool_result" | "done" | "error" | "session_info";
@@ -96,7 +96,7 @@ async function processMessage(
       await sendFn({
         type: "session_info",
         session_id: sessionId,
-        content: `Session: ${session.meta.name}`,
+        content: `Session: ${session.config.id}`,
       });
     }
 

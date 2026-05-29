@@ -1,4 +1,4 @@
-import { getLuckyDir, loadConfig } from "../config/index.js";
+import { getLuckyDir, loadConfig } from "@/config/index.js";
 import { join } from "path";
 import { existsSync, readFileSync } from "fs";
 

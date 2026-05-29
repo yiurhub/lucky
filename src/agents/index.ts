@@ -4,21 +4,28 @@ import { RunnableConfig } from "@langchain/core/runnables";
 import { SystemMessagePromptTemplate } from "@langchain/core/prompts";
 import { ChatOpenAI } from "@langchain/openai";
 import { ChatAnthropic } from "@langchain/anthropic";
-import { loadConfig, getProviderConfig, getModelConfig } from "../config/index.js";
+import { loadConfig, getProviderConfig, getModelConfig } from "@/config/index.js";
 import { tools, toolNames } from "./tools.js";
-import { buildPersonaPrompt } from "../services/persona.js";
-import { setCurrentSession } from "../services/filesystem.js";
-import { getSession, addMessage, createSession } from "../services/session.js";
+import { buildPersonaPrompt } from "@/services/persona.js";
+import { setCurrentSession } from "@/services/filesystem.js";
+import { getSession, createSession, saveMessages, loadMessagesData } from "@/services/session.js";
 import { routeMessage, handleChatMode, handleTaskMode, type InteractionMode } from "./router.js";
+import { program } from "commander";
 
 let agent: any = null;
 let agentStreaming: any = null;
 let skillsPrompt = "";
 let initialized = false;
 
-function createLLM(streaming: boolean) {
+function createLLM(streaming: boolean, sessionId?: string) {
   const config = loadConfig();
-  const modelInfo = getModelConfig(config.models.default);
+  // Session config > global config for model
+  let modelId = config.defaults?.model?.primary || "";
+  if (sessionId) {
+    const s = getSession(sessionId);
+    if (s?.config?.model) modelId = s.config.model;
+  }
+  const modelInfo = getModelConfig(modelId);
   const provider = getProviderConfig(modelInfo!.provider);
   if (provider!.api.startsWith("openai") || provider!.api === "ollama") {
     return new ChatOpenAI({ apiKey: provider!.apiKey || "not-needed", model: modelInfo!.model.id, configuration: { baseURL: provider!.baseUrl }, streaming });
@@ -29,7 +36,7 @@ function createLLM(streaming: boolean) {
 export async function initAgent(): Promise<void> {
   if (initialized) return;
   const config = loadConfig();
-  const modelInfo = getModelConfig(config.models.default);
+  const modelInfo = getModelConfig(config.defaults?.model?.primary || "");
   if (!modelInfo) { console.log("No model config"); return; }
 
   agent = createAgent({ model: createLLM(false) as any, tools });
@@ -38,17 +45,16 @@ export async function initAgent(): Promise<void> {
 
   // Load skills prompt for injection
   try {
-    const { getAllSkillsPrompt } = await import("../services/skill.js");
+    const { getAllSkillsPrompt } = await import("@/services/skill.js");
     skillsPrompt = await getAllSkillsPrompt();
   } catch {}
 
-  console.log(`Agent: ${config.models.default} | Tools: ${toolNames.join(", ")}`);
+  console.log(`Agent: ${config.defaults?.model?.primary || ""} | Tools: ${toolNames.join(", ")}`);
 }
 
 function getCliCommands(): string {
   try {
     // Dynamic extract from Commander program
-    const program = require("../../cli/index.js").default;
     const cmds: string[] = program.commands.map((c: any) => {
       const name = c.name();
       const desc = c.description();
@@ -79,39 +85,29 @@ function ensureSession(sid: string) {
   if (!getSession(sid)) createSession(sid, undefined, sid);
 }
 
-async function loadMessages(sessionId: string, maxTokens = 64000): Promise<any[]> {
-  const s = getSession(sessionId);
-  if (!s?.messages?.length) return [];
+function deserializeMessage(raw: any): any {
+  if (!raw?.id || !raw?.kwargs) return null;
+  const [mod, , type] = raw.id;
+  const content = raw.kwargs.content;
+  const toolCalls = raw.kwargs.tool_calls;
+  const toolCallId = raw.kwargs.tool_call_id;
 
-  const msgs: any[] = [];
-  for (const m of s.messages) {
-    switch (m.role) {
-      case "user":
-        msgs.push(new HumanMessage(m.content));
-        break;
-      case "assistant": {
-        const ai = new AIMessage(m.content);
-        if (m.toolCall) ai.tool_calls = [{ id: m.toolCall.id, name: m.toolCall.name, args: m.toolCall.input, type: "tool_call" }];
-        msgs.push(ai);
-        break;
-      }
-      case "tool": {
-        if (m.toolCall) {
-          const ai = new AIMessage("");
-          ai.tool_calls = [{ id: m.toolCall.id, name: m.toolCall.name, args: m.toolCall.input, type: "tool_call" }];
-          msgs.push(ai);
-        }
-        break;
-      }
-      case "observation": {
-        if (m.toolResult) {
-          const name = m.toolResult.tool_call_id || "";
-          msgs.push(new ToolMessage({ content: m.toolResult.content, tool_call_id: name }));
-        }
-        break;
-      }
-    }
+  if (type === "HumanMessage") return new HumanMessage(content);
+  if (type === "AIMessage") {
+    const ai = new AIMessage(content || "");
+    if (toolCalls?.length) ai.tool_calls = toolCalls;
+    return ai;
   }
+  if (type === "SystemMessage") return new SystemMessage(content);
+  if (type === "ToolMessage") return new ToolMessage({ content, tool_call_id: toolCallId || "" });
+  if (type === "FunctionMessage") return new ToolMessage({ content: content || "", tool_call_id: raw.kwargs.name || "" });
+  return null;
+}
+
+async function loadMessages(sessionId: string, maxTokens = 64000): Promise<any[]> {
+  const rawMsgs = loadMessagesData(sessionId);
+  const msgs = rawMsgs.map(deserializeMessage).filter(Boolean);
+  if (!msgs.length) return [];
   return await trimMessages(msgs, {
     maxTokens,
     strategy: "last",
@@ -156,14 +152,15 @@ export async function invoke(message: string, options: InvokeOptions): Promise<s
         ? await buildSystemPrompt(options.sessionId, options.personaId)
         : await buildSystemPrompt(options.sessionId);
 
+      const prevMsgs = await loadMessages(options.sessionId);
       const msgList: any[] = [];
       if (personaPrompt) msgList.push(new SystemMessage(personaPrompt));
-      msgList.push(...await loadMessages(options.sessionId));
+      msgList.push(...prevMsgs);
       msgList.push(new HumanMessage(message));
-      addMessage(options.sessionId, { role: "user", content: message });
 
+      const allMsgs = [...prevMsgs, new HumanMessage(message)];
       let fullText = "";
-      const config: RunnableConfig = { configurable: { sessionId: options.sessionId } };
+      const config: RunnableConfig = { configurable: { sessionId: options.sessionId, recursionLimit: 50 } };
       const stream = await agentStreaming.streamEvents({ messages: msgList }, { ...config, version: "v2" });
 
       for await (const event of stream) {
@@ -180,14 +177,14 @@ export async function invoke(message: string, options: InvokeOptions): Promise<s
         } else if (event.event === "on_tool_end") {
           const out = event.data?.output;
           const output = typeof out === "string" ? out : out?.content || out?.text || "";
-          if (output) {
-            yield { type: "tool_end", name: event.name, output: String(output) };
-            addMessage(options.sessionId, { role: "observation", content: String(output) });
-          }
+          if (output) yield { type: "tool_end", name: event.name, output: String(output) };
         }
       }
 
-      if (fullText) addMessage(options.sessionId, { role: "assistant", content: fullText });
+      if (fullText) {
+        allMsgs.push(new AIMessage(fullText));
+        saveMessages(options.sessionId, allMsgs);
+      }
     })();
   }
 
@@ -199,43 +196,28 @@ export async function invoke(message: string, options: InvokeOptions): Promise<s
     ? await buildSystemPrompt(options.sessionId, options.personaId)
     : await buildSystemPrompt(options.sessionId);
 
+  const prevMsgs = await loadMessages(options.sessionId);
   const msgList: any[] = [];
   if (personaPrompt) msgList.push(new SystemMessage(personaPrompt));
-  msgList.push(...await loadMessages(options.sessionId));
+  msgList.push(...prevMsgs);
   msgList.push(new HumanMessage(message));
-  addMessage(options.sessionId, { role: "user", content: message });
+
+  // Save user message
+  const allMsgs = [...prevMsgs, new HumanMessage(message)];
 
   try {
-    const config: RunnableConfig = { configurable: { sessionId: options.sessionId } };
+    const config: RunnableConfig = { configurable: { sessionId: options.sessionId, recursionLimit: 50 } };
     const resp = await agent.invoke({ messages: msgList }, config);
-    const msgs: any[] = resp.messages || [];
-    let text = "";
+    const respMsgs: any[] = resp.messages || [];
 
-    // Save all messages from agent response (u/a/t/o chain)
-    for (const m of msgs) {
-      const type = m._getType?.() || m.constructor?.name || "";
-      const content = extractText(m.content || "");
+    // Store full chain: previous + response messages (standard LangChain format)
+    saveMessages(options.sessionId, [...allMsgs, ...respMsgs.filter((m: any) => {
+      const t = m._getType?.();
+      return t === "ai" || t === "tool";
+    })]);
 
-      if (type === "human" || m.role === "user") continue; // already saved
-
-      if (m.tool_calls?.length) {
-        // Model requested tool calls → store as "tool"
-        for (const tc of m.tool_calls) {
-          addMessage(options.sessionId, { role: "tool", content: `${tc.name}: ${JSON.stringify(tc.args)}`, toolCall: { id: tc.id || tc.name, name: tc.name, input: tc.args } });
-        }
-      }
-
-      if (type === "tool" || m.tool_call_id) {
-        // Tool result → store as "observation"
-        addMessage(options.sessionId, { role: "observation", content: content || String(m.content || ""), toolResult: { tool_call_id: m.tool_call_id || "", content: content || String(m.content || "") } });
-      } else if (content) {
-        // AI text response
-        text = content;
-        addMessage(options.sessionId, { role: "assistant", content: text });
-      }
-    }
-
-    return text || "No response";
+    const lastAi = [...respMsgs].reverse().find((m: any) => m._getType?.() === "ai");
+    return extractText(lastAi?.content || "") || "No response";
   } catch (e: any) { return `Error: ${e.message}`; }
 }
 

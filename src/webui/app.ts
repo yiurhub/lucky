@@ -6,9 +6,9 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 import { html } from "hono/html";
-import { getApiPort } from "../config/index.js";
-import { handleMessage, initAgent } from "../agents/index.js";
-import { routeMessage, streamModeResponse } from "../agents/router.js";
+import { getApiPort } from "@/config/index.js";
+import { handleMessage, initAgent } from "@/agents/index.js";
+import { routeMessage, streamModeResponse } from "@/agents/router.js";
 
 /**
  * HTML template for the WebUI

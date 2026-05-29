@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync } from "fs";
 import { join } from "path";
-import { getLuckyDir, DEFAULT_KNOWLEDGE } from "../config/index.js";
+import { getLuckyDir, DEFAULT_KNOWLEDGE } from "@/config/index.js";
 
 const KNOWLEDGE_DIR = join(getLuckyDir(), "knowledge");
 

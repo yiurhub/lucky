@@ -1,13 +1,13 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
 import { SystemMessagePromptTemplate } from "@langchain/core/prompts";
-import { DEFAULT_PERSONA, type Persona } from "../config/schema.js";
-import { getLuckyDir, loadConfig } from "../config/index.js";
-import createLogger from "../utils/logger.js";
+import { DEFAULT_PERSONA, type Persona } from "@/config/schema.js";
+import { getLuckyDir, loadConfig } from "@/config/index.js";
+import { getSession } from "./session.js";
+import createLogger from "@/utils/logger.js";
 
 const log = createLogger("persona");
 const CHARS_DIR = join(getLuckyDir(), "characters");
-const sessionChars: Record<string, string> = {};
 let activeCharId: string | null = null;
 
 function ensureDir() {
@@ -63,11 +63,14 @@ export function setActivePersona(id: string): boolean {
 
 export function setSessionPersona(sid: string, pid: string): boolean {
   if (!getPersona(pid)) return false;
-  sessionChars[sid] = pid; return true;
+  const s = getSession(sid);
+  if (s) { s.config.persona = pid; return true; }
+  return false;
 }
 
 export function getSessionPersona(sid: string): Persona {
-  const id = sessionChars[sid] || activeCharId;
+  const s = getSession(sid);
+  const id = s?.config?.persona || activeCharId;
   return id ? (getPersona(id) || getDefaultPersona()) : getDefaultPersona();
 }
 

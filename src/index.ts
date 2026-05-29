@@ -7,12 +7,10 @@ const luckyDir = getLuckyDir();
 // Ensure ~/.lucky directory structure
 const DIRS = [
   luckyDir,
-  join(luckyDir, "memory"),
-  join(luckyDir, "memory", "vector_store"),
   join(luckyDir, "workspaces"),
-  join(luckyDir, "workspaces", "state"),
-  join(luckyDir, "workspaces", "git"),
-  join(luckyDir, "skills"),
+  join(luckyDir, "workspaces", "memory"),
+  join(luckyDir, "workspaces", "memory", "vector_store"),
+  join(luckyDir, "workspaces", "skills"),
   join(luckyDir, "cron"),
   join(luckyDir, "tasks"),
   join(luckyDir, "knowledge"),
@@ -27,7 +25,7 @@ for (const dir of DIRS) {
 
 // Load and validate config
 const config = loadConfig();
-console.log(`Loaded config for model: ${config.models.default}`);
+console.log(`Loaded config for model: ${config.defaults.model.primary}`);
 
 // Initialize services
 async function initServices() {
@@ -79,9 +77,6 @@ if (sIdx !== -1 && args[sIdx + 1]) {
   const sLong = args.indexOf("--session");
   if (sLong !== -1 && args[sLong + 1]) tuiSession = args[sLong + 1];
 }
-
-// Remove -s flag from args for commander
-const cliArgs = args.filter((a, i) => a !== "-s" && a !== "--session" && args[i - 1] !== "-s" && args[i - 1] !== "--session");
 
 if (args.length === 0 || (args.length === 2 && sIdx !== -1) || (args.length === 2 && args.indexOf("--session") !== -1)) {
   // TUI mode

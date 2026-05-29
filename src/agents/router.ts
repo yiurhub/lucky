@@ -1,4 +1,4 @@
-import { loadConfig, getProviderConfig, getModelConfig } from "../config/index.js";
+import { loadConfig, getProviderConfig, getModelConfig } from "@/config/index.js";
 
 export type InteractionMode = "chat" | "task";
 
@@ -10,7 +10,7 @@ export interface RoutingDecision {
 
 async function getAnthropicClient() {
   const config = loadConfig();
-  const modelInfo = getModelConfig(config.models.default);
+  const modelInfo = getModelConfig(config.defaults?.model?.primary || "");
   if (!modelInfo) return null;
   const provider = getProviderConfig(modelInfo.provider);
   if (!provider) return null;

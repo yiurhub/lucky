@@ -1,18 +1,18 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
-import { getApiPort } from "../config/index.js";
-import { initFilesystem } from "../services/filesystem.js";
-import { initMemory } from "../services/memory.js";
-import { initCron } from "../services/cron.js";
-import { initAgent, isAgentInitialized } from "../agents/index.js";
+import { getApiPort } from "@/config/index.js";
+import { initFilesystem } from "@/services/filesystem.js";
+import { initMemory } from "@/services/memory.js";
+import { initCron } from "@/services/cron.js";
+import { initAgent, isAgentInitialized } from "@/agents/index.js";
 import {
   startWebSocketServer,
   registerConnection,
   unregisterConnection,
   handleWSMessage,
   listActiveSessions,
-} from "../services/websocket.js";
+} from "@/services/websocket.js";
 import {
   createSession,
   getSession,
@@ -21,7 +21,7 @@ import {
   getActiveSession,
   getSessionHistory,
   deleteSession,
-} from "../services/session.js";
+} from "@/services/session.js";
 import { existsSync, mkdirSync } from "fs";
 import { join } from "path";
 
@@ -188,6 +188,6 @@ export async function serve(): Promise<void> {
   console.log(`   Health:    http://localhost:${port}/health`);
 }
 
-export { startWebSocketServer } from "../services/websocket.js";
-export { createSession, getSession, listSessions, setActiveSession, getActiveSession } from "../services/session.js";
-export { registerConnection, unregisterConnection, handleWSMessage } from "../services/websocket.js";
+export { startWebSocketServer } from "@/services/websocket.js";
+export { createSession, getSession, listSessions, setActiveSession, getActiveSession } from "@/services/session.js";
+export { registerConnection, unregisterConnection, handleWSMessage } from "@/services/websocket.js";

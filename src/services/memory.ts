@@ -5,15 +5,15 @@
  *   @huggingface/transformers — local embeddings
  * (This is Mem0's internal architecture, mem0ai TS SDK has no OSS mode.)
  */
+import { getLuckyDir } from "@/config/index.js";
 import { join } from "path";
-import { homedir } from "os";
 import { existsSync, mkdirSync } from "fs";
 import { LocalDocumentIndex, LocalEmbeddings } from "vectra";
 import Database from "better-sqlite3";
 
-const MEMORY_DIR = join(homedir(), ".lucky", "memory");
-const VECTOR_DIR = join(MEMORY_DIR, "vector_store");
-const DB_PATH = join(MEMORY_DIR, "history.db");
+export const MEMORY_DIR = join(getLuckyDir(), "workspaces", "memory");
+export const VECTOR_DIR = join(MEMORY_DIR, "vector_store");
+export const DB_PATH = join(MEMORY_DIR, "history.db");
 
 let vectorIndex: LocalDocumentIndex | null = null;
 let db: Database.Database | null = null;

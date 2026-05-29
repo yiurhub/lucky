@@ -46,23 +46,26 @@ export const ChatView: React.FC<ChatViewProps> = ({messages, streaming, personaN
             {msg.toolCalls?.map((tc, i) => (
               <Box>
                 <Text dimColor>{"\u23BF"}</Text>
-                <Box key={i} marginLeft={2}>
-                  <Text bold color="yellow">{"\u25CF"} {tc.tool}</Text>
-                  <Text dimColor> ({Object.values(tc.args || {}).join(" ").slice(0, 60)})</Text>
+                <Box flexDirection="column">
+                  <Box key={i} marginLeft={2}>
+                    <Text bold color="yellow">{"\u25CF"} {tc.tool}</Text>
+                    <Text dimColor> ({Object.values(tc.args || {}).join(" ").slice(0, 60)})</Text>
+                  </Box>
+                  {msg.toolResults?.map((tr, i) => (
+                    <Box key={i} marginLeft={4}>
+                      <Text dimColor>{String(tr.output).slice(0, 200)}</Text>
+                    </Box>
+                  ))}
                 </Box>
-              </Box>
-            ))}
-            {msg.toolResults?.map((tr, i) => (
-              <Box key={i} marginLeft={4}>
-                <Text dimColor>{String(tr.output).slice(0, 200)}</Text>
               </Box>
             ))}
             {msg.content ? (<Box marginLeft={2}><Text>{msg.content}</Text></Box>) : null}
           </Box>
         </Box>
       ))}
+
       {streaming && (
-        <Box marginY={1}>
+        <Box marginLeft={2} marginY={1}>
           <Spinner type="dots"/>
           <Text color="yellow">...</Text>
         </Box>

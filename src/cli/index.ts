@@ -12,7 +12,7 @@ program
   .command("serve")
   .description("Start the lucky server (API + sandbox + scheduler)")
   .action(async () => {
-    const { serve } = await import("../api/server.js");
+    const { serve } = await import("@/api/server.js");
     await serve();
   });
 
@@ -23,7 +23,7 @@ taskCmd
   .description("List all tasks")
   .option("-s, --status <status>", "Filter by status")
   .action(async (options) => {
-    const { listAllTasks, listTasks } = await import("../services/task.js");
+    const { listAllTasks, listTasks } = await import("@/services/task.js");
     if (options.status) {
       const tasks = listAllTasks(options.status as any);
       console.log(JSON.stringify(tasks, null, 2));
@@ -36,7 +36,7 @@ taskCmd
   .arguments("<id>")
   .description("Show task details")
   .action(async (id: string) => {
-    const { showTask } = await import("../services/task.js");
+    const { showTask } = await import("@/services/task.js");
     await showTask(id);
   });
 taskCmd
@@ -44,7 +44,7 @@ taskCmd
   .arguments("<id>")
   .description("Pause a running task")
   .action(async (id: string) => {
-    const { pauseTask } = await import("../services/task.js");
+    const { pauseTask } = await import("@/services/task.js");
     const result = pauseTask(id);
     console.log(result ? `Task ${id} paused` : `Task ${id} not found or not running`);
   });
@@ -53,7 +53,7 @@ taskCmd
   .arguments("<id>")
   .description("Resume a paused task")
   .action(async (id: string) => {
-    const { resumeTask } = await import("../services/task.js");
+    const { resumeTask } = await import("@/services/task.js");
     const result = resumeTask(id);
     console.log(result ? `Task ${id} resumed` : `Task ${id} not found or not paused`);
   });
@@ -62,7 +62,7 @@ taskCmd
   .arguments("<id>")
   .description("Cancel a task")
   .action(async (id: string) => {
-    const { cancelTask } = await import("../services/task.js");
+    const { cancelTask } = await import("@/services/task.js");
     const result = cancelTask(id);
     console.log(result ? `Task ${id} cancelled` : `Task ${id} not found`);
   });
@@ -70,7 +70,7 @@ taskCmd
   .command("stats")
   .description("Show task statistics")
   .action(async () => {
-    const { getTaskStats } = await import("../services/task.js");
+    const { getTaskStats } = await import("@/services/task.js");
     console.log(JSON.stringify(getTaskStats(), null, 2));
   });
 program.addCommand(taskCmd);
@@ -80,7 +80,7 @@ program
   .arguments("<path> <content>")
   .description("Write content to a file (with git version tracking)")
   .action(async (path: string, content: string) => {
-    const { writeFile } = await import("../services/filesystem.js");
+    const { writeFile } = await import("@/services/filesystem.js");
     await writeFile(path, content);
   });
 
@@ -89,7 +89,7 @@ program
   .arguments("<path>")
   .description("Read file content")
   .action(async (path: string) => {
-    const { readFile } = await import("../services/filesystem.js");
+    const { readFile } = await import("@/services/filesystem.js");
     await readFile(path);
   });
 
@@ -98,7 +98,7 @@ program
   .arguments("<keyword>")
   .description("Search files by keyword")
   .action(async (keyword: string) => {
-    const { findFiles } = await import("../services/filesystem.js");
+    const { findFiles } = await import("@/services/filesystem.js");
     await findFiles(keyword);
   });
 
@@ -107,7 +107,7 @@ program
   .arguments("<path>")
   .description("View file version history")
   .action(async (path: string) => {
-    const { fileHistory } = await import("../services/filesystem.js");
+    const { fileHistory } = await import("@/services/filesystem.js");
     await fileHistory(path);
   });
 
@@ -116,7 +116,7 @@ program
   .arguments("<path> <v1> <v2>")
   .description("Show differences between versions")
   .action(async (path: string, v1: string, v2: string) => {
-    const { diff } = await import("../services/filesystem.js");
+    const { diff } = await import("@/services/filesystem.js");
     await diff(path, v1, v2);
   });
 
@@ -125,7 +125,7 @@ program
   .arguments("<path> <version>")
   .description("Rollback file to a specific version")
   .action(async (path: string, version: string) => {
-    const { rollback } = await import("../services/filesystem.js");
+    const { rollback } = await import("@/services/filesystem.js");
     await rollback(path, version);
   });
 
@@ -133,15 +133,15 @@ const skillCmd = new Command("skill");
 skillCmd
   .description("Skill management commands")
   .addCommand(new Command("list").description("List installed skills").action(async () => {
-    const { listSkills } = await import("../services/skill.js");
+    const { listSkills } = await import("@/services/skill.js");
     await listSkills();
   }))
   .addCommand(new Command("search").arguments("<keyword>").description("Search skill marketplace").action(async (keyword: string) => {
-    const { searchSkills } = await import("../services/skill.js");
+    const { searchSkills } = await import("@/services/skill.js");
     await searchSkills(keyword);
   }))
   .addCommand(new Command("download").arguments("<name>").description("Download and install a skill").action(async (name: string) => {
-    const { downloadSkill } = await import("../services/skill.js");
+    const { downloadSkill } = await import("@/services/skill.js");
     await downloadSkill(name);
   }));
 program.addCommand(skillCmd);
@@ -150,11 +150,11 @@ const memoryCmd = new Command("memory");
 memoryCmd
   .description("Memory management commands")
   .addCommand(new Command("add").arguments("<content>").description("Add a memory").action(async (content: string) => {
-    const { addMemory } = await import("../services/memory.js");
+    const { addMemory } = await import("@/services/memory.js");
     await addMemory(content);
   }))
   .addCommand(new Command("search").arguments("<query>").description("Semantic memory search").action(async (query: string) => {
-    const { searchMemory } = await import("../services/memory.js");
+    const { searchMemory } = await import("@/services/memory.js");
     await searchMemory(query);
   }));
 program.addCommand(memoryCmd);
@@ -163,15 +163,15 @@ const cronCmd = new Command("cron");
 cronCmd
   .description("Cron job management commands")
   .addCommand(new Command("list").description("List all cron jobs").action(async () => {
-    const { listCronJobs } = await import("../services/cron.js");
+    const { listCronJobs } = await import("@/services/cron.js");
     await listCronJobs();
   }))
   .addCommand(new Command("add").arguments("<definition>").description("Add a cron job").action(async (definition: string) => {
-    const { addCronJob } = await import("../services/cron.js");
+    const { addCronJob } = await import("@/services/cron.js");
     await addCronJob(definition);
   }))
   .addCommand(new Command("remove").arguments("<id>").description("Remove a cron job").action(async (id: string) => {
-    const { removeCronJob } = await import("../services/cron.js");
+    const { removeCronJob } = await import("@/services/cron.js");
     await removeCronJob(id);
   }));
 program.addCommand(cronCmd);
@@ -191,7 +191,7 @@ program
   .option("--show", "Show current configuration")
   .option("--path", "Show config file path")
   .action(async (options) => {
-    const { showConfig, getConfigPath } = await import("../services/config.js");
+    const { showConfig, getConfigPath } = await import("@/services/config.js");
     if (options.path) {
       console.log(getConfigPath());
     } else {
@@ -206,9 +206,9 @@ program
   .description("Start the WebUI graphical interface")
   .option("-p, --port <port>", "Port to run the web server")
   .action(async (options) => {
-    const { getApiPort } = await import("../config/index.js");
+    const { getApiPort } = await import("@/config/index.js");
     const port = parseInt(options.port) || getApiPort();
-    const { startWebUI } = await import("../webui/app.js");
+    const { startWebUI } = await import("@/webui/app.js");
     await startWebUI(port);
   });
 

@@ -1,9 +1,9 @@
-import { getLuckyDir } from "../config/index.js";
+import { getLuckyDir } from "@/config/index.js";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
 import { parseSkillContent, validateSkillContent, toPrompt, type SkillProperties } from "@mcp-b/agent-skills";
 
-const SKILLS_DIR = join(getLuckyDir(), "skills");
+export const SKILLS_DIR = join(getLuckyDir(), "workspaces", "skills");
 
 // Ensure skills directory exists
 function ensureSkillsDir(): void {

@@ -2,8 +2,8 @@ import { tool as lcTool } from "langchain";
 import { z } from "zod";
 import { spawnSync } from "child_process";
 import iconv from "iconv-lite";
-import { writeFile, readFile, findFiles } from "../services/filesystem.js";
-import { searchMemory, addMemory as memAdd } from "../services/memory.js";
+import { writeFile, readFile, findFiles } from "@/services/filesystem.js";
+import { searchMemory, addMemory as memAdd } from "@/services/memory.js";
 
 function decodeBuffer(buf: Buffer): string {
   const utf8 = buf.toString("utf-8");

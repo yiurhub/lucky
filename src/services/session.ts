@@ -1,109 +1,112 @@
-/**
- * Session persistence — one directory per session.
- *   ~/.lucky/sessions/{sessionId}/messages.json
- */
 import { join } from "path";
-import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync } from "fs";
-import { getLuckyDir } from "../config/index.js";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync } from "fs";
+import { z } from "zod";
+import { getLuckyDir, loadConfig } from "@/config/index.js";
 
-export interface SessionMessage {
-  id: string;
-  role: "user" | "assistant" | "system" | "tool" | "observation";
-  content: string;
-  timestamp: number;
-  toolCall?: { id: string; name: string; input: any };
-  toolResult?: { tool_call_id: string; content: string };
-}
+export const SessionConfigSchema = z.object({
+  id: z.string(),
+  persona: z.string().default("lucky"),
+  model: z.string(),
+  history: z.string().default("history.jsonl"),
+  messages: z.string().default("messages.json"),
+  meta: z.string().default("meta.json"),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+});
 
-export interface SessionMeta {
-  id: string;
-  name: string;
-  createdAt: number;
-  updatedAt: number;
-  model?: string;
-}
+export type SessionConfig = z.infer<typeof SessionConfigSchema>;
 
 const SESSIONS_DIR = join(getLuckyDir(), "sessions");
-
-function sessionDir(id: string) { return join(SESSIONS_DIR, id); }
-function messagesFile(id: string) { return join(sessionDir(id), "messages.json"); }
-function metaFile(id: string) { return join(sessionDir(id), "meta.json"); }
+const sessionDir = (id: string) => join(SESSIONS_DIR, id);
+const configFile = (id: string) => join(sessionDir(id), "session.json");
+const messagesFile = (id: string) => join(sessionDir(id), "messages.json");
+const historyFile = (id: string) => join(sessionDir(id), "history.jsonl");
 
 function ensureDir() { if (!existsSync(SESSIONS_DIR)) mkdirSync(SESSIONS_DIR, { recursive: true }); }
 
-export function createSession(name?: string, model?: string, id?: string): SessionMeta {
+export function createSession(persona?: string, model?: string, id?: string): SessionConfig {
   ensureDir();
+  const cfg = loadConfig();
   const sid = id || crypto.randomUUID();
   const now = Date.now();
-  const dir = sessionDir(sid);
-  mkdirSync(dir, { recursive: true });
-
-  const meta: SessionMeta = { id: sid, name: name || `session`, createdAt: now, updatedAt: now, model };
-  writeFileSync(metaFile(sid), JSON.stringify(meta, null, 2));
+  mkdirSync(sessionDir(sid), { recursive: true });
+  const config = SessionConfigSchema.parse({
+    id: sid,
+    persona: persona || cfg.defaults?.persona || "lucky",
+    model: model || cfg.defaults?.model?.primary || "",
+    createdAt: now,
+    updatedAt: now,
+  });
+  writeFileSync(configFile(sid), JSON.stringify(config, null, 2));
   writeFileSync(messagesFile(sid), "[]");
-
-  return meta;
+  writeFileSync(historyFile(sid), "");
+  return config;
 }
 
-export function getSession(id: string): { meta: SessionMeta; messages: SessionMessage[] } | null {
+export function getSession(id: string): { config: SessionConfig; messages: any[] } | null {
   ensureDir();
-  const mf = metaFile(id);
-  if (!existsSync(mf)) return null;
   try {
-    const meta: SessionMeta = JSON.parse(readFileSync(mf, "utf-8"));
-    const messages: SessionMessage[] = JSON.parse(readFileSync(messagesFile(id), "utf-8"));
-    return { meta, messages };
+    const cf = configFile(id);
+    if (!existsSync(cf)) return null;
+    const config = SessionConfigSchema.parse(JSON.parse(readFileSync(cf, "utf-8")));
+    const msgs = JSON.parse(readFileSync(messagesFile(id), "utf-8"));
+    return { config, messages: msgs };
   } catch { return null; }
 }
 
-export function listSessions(): SessionMeta[] {
+export function listSessions(): SessionConfig[] {
   ensureDir();
   try {
     return readdirSync(SESSIONS_DIR, { withFileTypes: true })
       .filter(d => d.isDirectory())
-      .map(d => {
-        try { return JSON.parse(readFileSync(metaFile(d.name), "utf-8")); } catch { return null; }
-      })
-      .filter(Boolean) as SessionMeta[];
+      .map(d => { try { return SessionConfigSchema.parse(JSON.parse(readFileSync(configFile(d.name), "utf-8"))); } catch { return null; } })
+      .filter(Boolean) as SessionConfig[];
   } catch { return []; }
 }
 
-export function addMessage(sessionId: string, msg: Omit<SessionMessage, "id" | "timestamp">): SessionMessage | null {
-  const s = getSession(sessionId);
-  if (!s) return null;
-
-  const full: SessionMessage = { id: crypto.randomUUID(), timestamp: Date.now(), ...msg };
-  s.messages.push(full);
-  s.meta.updatedAt = Date.now();
-  writeFileSync(messagesFile(sessionId), JSON.stringify(s.messages, null, 2));
-  writeFileSync(metaFile(sessionId), JSON.stringify(s.meta, null, 2));
-  return full;
-}
-
-export function clearMessages(sessionId: string): boolean {
-  const s = getSession(sessionId);
-  if (!s) return false;
-  writeFileSync(messagesFile(sessionId), "[]");
-  return true;
-}
-
-export function getSessionHistory(sessionId: string, limit?: number): SessionMessage[] {
-  const s = getSession(sessionId);
-  if (!s) return [];
-  return limit ? s.messages.slice(-limit) : s.messages;
+export function getOrCreateSession(id: string): SessionConfig {
+  return getSession(id)?.config || createSession(undefined, undefined, id);
 }
 
 export function deleteSession(id: string): boolean {
   const dir = sessionDir(id);
   if (!existsSync(dir)) return false;
-  const { rmSync } = require("fs");
   try { rmSync(dir, { recursive: true, force: true }); return true; } catch { return false; }
 }
 
-// Legacy re-exports for server.ts / websocket.ts compatibility
+/** Store messages as standard LangChain serialized JSON */
+export function saveMessages(sessionId: string, msgs: any[]): void {
+  writeFileSync(messagesFile(sessionId), JSON.stringify(msgs.map(m => m.toJSON?.() || m), null, 2));
+}
+
+/** Load messages and deserialize to LangChain format */
+export function loadMessagesData(sessionId: string): any[] {
+  try {
+    return JSON.parse(readFileSync(messagesFile(sessionId), "utf-8"));
+  } catch { return []; }
+}
+
+export function getSessionMessages(sessionId: string, limit?: number): any[] {
+  const msgs = loadMessagesData(sessionId);
+  return limit ? msgs.slice(-limit) : msgs;
+}
+
+export function appendHistory(sessionId: string, input: string): void {
+  try {
+    const line = JSON.stringify({ input, timestamp: Date.now() }) + "\n";
+    writeFileSync(historyFile(sessionId), line, { flag: "a" });
+  } catch {}
+}
+
+// Legacy compat
 let _activeId: string | null = null;
 export function setActiveSession(id: string) { _activeId = id; }
 export function getActiveSession() { return _activeId ? getSession(_activeId) : null; }
-export function recoverSession(id: string): SessionMeta {
-  return getSession(id)?.meta || createSession(undefined, undefined);
+export function getActiveSessionId() { return _activeId; }
+// Compat: add single message
+export function addMessage(sessionId: string, msg: any): void {
+  const msgs = loadMessagesData(sessionId);
+  msgs.push(msg);
+  saveMessages(sessionId, msgs);
 }
+export const getSessionHistory = getSessionMessages;

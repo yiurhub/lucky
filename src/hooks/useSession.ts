@@ -1,5 +1,5 @@
 import { useState, useCallback } from "react";
-import { getSession as getSessionFromStore, createSession as createSessionInStore, addMessage, setActiveSession, listSessions } from "../services/session.js";
+import { getSession as getSessionFromStore, createSession as createSessionInStore, addMessage, setActiveSession, listSessions } from "@/services/session.js";
 
 interface Message {
   id: string;
@@ -32,13 +32,13 @@ const persisted = listSessions();
 for (const meta of persisted) {
   const full = getSessionFromStore(meta.id);
   sessionList.push({
-    id: meta.id, name: meta.name, createdAt: meta.createdAt,
+    id: meta.id, name: meta.id, createdAt: meta.createdAt,
     messages: (full?.messages || []).map((m: any) => ({ id: m.id, role: m.role as "user" | "assistant", content: m.content })),
   });
 }
 if (sessionList.length === 0) {
   const s = createSessionInStore("main", undefined, "main");
-  sessionList = [{ id: s.id, name: s.name, messages: [], createdAt: s.createdAt }];
+  sessionList = [{ id: s.id, name: s.id, messages: [], createdAt: s.createdAt }];
 }
 let currentId: string = sessionList[0].id;
 
@@ -56,7 +56,7 @@ export function useSession(): SessionHook {
 
   const newSession = useCallback(() => {
     const s = createSessionInStore();
-    const sess: Session = { id: s.id, name: s.name, messages: [], createdAt: s.createdAt };
+    const sess: Session = { id: s.id, name: s.id, messages: [], createdAt: s.createdAt };
     sessionList = [sess, ...sessionList];
     setSessions([...sessionList]);
     currentId = s.id;
@@ -93,7 +93,7 @@ export function getSession(id: string): Session | undefined {
   return sessionList.find(s => s.id === id);
 }
 export async function createNewSession(name?: string): Promise<string> {
-  const { createSession: cs } = await import("../services/session.js");
+  const { createSession: cs } = await import("@/services/session.js");
   const s = cs(name);
   return s.id;
 }

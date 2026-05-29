@@ -7,7 +7,7 @@ import { serveStatic } from "hono/bun";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
-import { getApiPort } from "../config/index.js";
+import { getApiPort } from "@/config/index.js";
 
 export interface WebUIConfig {
   port?: number;
@@ -43,7 +43,7 @@ export function createWebUIApp(config?: WebUIConfig): Hono {
       }
 
       // Import the router dynamically to avoid circular deps
-      const { handleMessage } = await import("../agents/index.js");
+      const { handleMessage } = await import("@/agents/index.js");
       const result = await handleMessage(message, { sessionId, history });
 
       return c.json({
@@ -67,7 +67,7 @@ export function createWebUIApp(config?: WebUIConfig): Hono {
         return c.json({ error: "Message is required" }, 400);
       }
 
-      const { routeMessage, streamModeResponse } = await import("../agents/router.js");
+      const { routeMessage, streamModeResponse } = await import("@/agents/router.js");
       const routing = await routeMessage(message, history);
       const stream = streamModeResponse(message, routing.mode, history);
 
@@ -108,14 +108,14 @@ export function createWebUIApp(config?: WebUIConfig): Hono {
 
   // Session management
   app.post("/api/session", async (c) => {
-    const { createNewSession: createSession } = await import("../hooks/useSession.js");
+    const { createNewSession: createSession } = await import("@/hooks/useSession.js");
     const body = await c.req.json().catch(() => ({}));
     const sessionId = createSession(body?.name);
     return c.json({ sessionId });
   });
 
   app.get("/api/session/:id", async (c) => {
-    const { getSession } = await import("../hooks/useSession.js");
+    const { getSession } = await import("@/hooks/useSession.js");
     const session = getSession(c.req.param("id"));
     if (!session) {
       return c.json({ error: "Session not found" }, 404);
@@ -131,9 +131,9 @@ export function createWebUIApp(config?: WebUIConfig): Hono {
  */
 export async function startWebUI(config?: WebUIConfig): Promise<void> {
   const { createWebUIApp } = await import("./app.js");
-  const { initAgent } = await import("../agents/index.js");
+  const { initAgent } = await import("@/agents/index.js");
 
-  console.log("Initializing agent...");
+  console.log("Initializing agent@.");
   await initAgent();
 
   const app = createWebUIApp();

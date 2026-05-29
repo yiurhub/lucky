@@ -3,10 +3,10 @@ import { Box, Text, useInput } from "ink";
 import { StatusBar } from "./StatusBar.js";
 import { ChatView } from "./ChatView.js";
 import { InputBarWithHistory } from "./InputBar.js";
-import { useAgent } from "../../hooks/useAgent.js";
-import { useSession, getSession } from "../../hooks/useSession.js";
-import { listPersonas, setActivePersona, getActivePersona } from "../../services/persona.js";
-import { loadConfig } from "../../config/index.js";
+import { useAgent } from "@/hooks/useAgent.js";
+import { useSession, getSession } from "@/hooks/useSession.js";
+import { listPersonas, setActivePersona, getActivePersona } from "@/services/persona.js";
+import { loadConfig } from "@/config/index.js";
 
 export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) => {
   const { sendMessage: agentSend } = useAgent();
@@ -16,7 +16,7 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
   useEffect(() => {
     (async () => {
       if (initialSession) {
-        const { getSession: gs, createSession: cs } = await import("../../services/session.js");
+        const { getSession: gs, createSession: cs } = await import("@/services/session.js");
         if (!gs(initialSession)) cs(initialSession, undefined, initialSession);
         switchSession(initialSession);
       }
@@ -45,7 +45,7 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
       }
       case "memory": {
         if (parts[1] === "search" || parts[1] === "add" || parts[1] === "list") {
-          const { searchMemory, addMemory, listMemory } = await import("../../services/memory.js");
+          const { searchMemory, addMemory, listMemory } = await import("@/services/memory.js");
           if (parts[1] === "search") {
             const r = await searchMemory(arg || "");
             return r.map(m => `  [${m.id.slice(0,8)}] ${m.content.slice(0,60)}`).join("\n") || "No results";
@@ -63,25 +63,25 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
       }
       case "task": {
         if (parts[1] === "list") {
-          const { listAllTasks } = await import("../../services/task.js");
+          const { listAllTasks } = await import("@/services/task.js");
           const tasks = listAllTasks();
           return tasks.map(t => `  [${t.id}] ${t.status} — ${t.name}`).join("\n") || "No tasks";
         }
         if (parts[1] === "stats") {
-          const { getTaskStats } = await import("../../services/task.js");
+          const { getTaskStats } = await import("@/services/task.js");
           return JSON.stringify(getTaskStats(), null, 2);
         }
         return "Usage: /task list | /task stats";
       }
       case "file": {
         if (parts[1] === "list") {
-          const { listFiles } = await import("../../services/filesystem.js");
+          const { listFiles } = await import("@/services/filesystem.js");
           const files = await listFiles("/", currentSession?.id);
           return files.filter(f => !f.startsWith("/.git")).join("\n") || "No files";
         }
         if (parts[1] === "read" && parts[2]) {
           // Try memfs first, then real filesystem
-          const { readFile } = await import("../../services/filesystem.js");
+          const { readFile } = await import("@/services/filesystem.js");
           const content = await readFile(parts[2], currentSession?.id);
           if (content) return content;
           // Fallback to real filesystem
@@ -95,7 +95,7 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
       }
       case "skill": {
         if (parts[1] === "list") {
-          const { listSkills } = await import("../../services/skill.js");
+          const { listSkills } = await import("@/services/skill.js");
           const skills = await listSkills();
           return skills.map(s => `  ${s.name} — ${s.description}`).join("\n") || "No skills installed";
         }
@@ -103,21 +103,21 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
       }
       case "cron": {
         if (parts[1] === "list") {
-          const { listCronJobs } = await import("../../services/cron.js");
+          const { listCronJobs } = await import("@/services/cron.js");
           const jobs = await listCronJobs();
           return jobs.map(j => `  [${j.id}] ${j.name} — ${j.schedule}`).join("\n") || "No cron jobs";
         }
         return "Usage: /cron list";
       }
       case "config": {
-        const { showConfig } = await import("../../services/config.js");
+        const { showConfig } = await import("@/services/config.js");
         await showConfig();
         return null;
       }
       case "search": {
         if (!arg) return "Usage: /search <keyword>";
-        const { findFiles } = await import("../../services/filesystem.js");
-        const { searchMemory } = await import("../../services/memory.js");
+        const { findFiles } = await import("@/services/filesystem.js");
+        const { searchMemory } = await import("@/services/memory.js");
         const files = await findFiles(arg, currentSession?.id);
         const memory = await searchMemory(arg, 5);
         const lines: string[] = [];
@@ -130,21 +130,21 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
         return lines.join("\n") || `No results for "${arg}"`;
       }
       case "model": {
-        const { loadConfig } = await import("../../config/index.js");
+        const { loadConfig } = await import("@/config/index.js");
         const cfg = loadConfig();
-        return `Current model: ${cfg.models.default}\nProviders: ${Object.keys(cfg.models.providers).join(", ")}`;
+        return `Current model: ${cfg.defaults?.model?.primary || ""}\nProviders: ${Object.keys((cfg as any).models.providers).join(", ")}`;
       }
       case "new": {
-        const { createSession: cs } = await import("../../services/session.js");
+        const { createSession: cs } = await import("@/services/session.js");
         const s = cs();
         switchSession(s.id);
         return `New session: ${s.id}`;
       }
       case "session": {
         if (!parts[1]) return "Usage: /session <id>";
-        const { getSession: gs } = await import("../../services/session.js");
+        const { getSession: gs } = await import("@/services/session.js");
         if (!gs(parts[1])) {
-          const { createSession: cs } = await import("../../services/session.js");
+          const { createSession: cs } = await import("@/services/session.js");
           cs(parts[1], undefined, parts[1]);
         }
         switchSession(parts[1]);
@@ -187,7 +187,7 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
         updateLastMsg(assistantId, result || "(command executed)");
       } else {
         // Streaming: read tokens one by one and update the message
-        const { invoke } = await import("../../agents/index.js");
+        const { invoke } = await import("@/agents/index.js");
         const sid = currentSession?.id || "main";
         let fullResp = "";
         const toolCalls: any[] = [];
@@ -220,7 +220,7 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
   return (
     <Box flexDirection="column" width="100%">
       <StatusBar
-        model={loadConfig().models.default}
+        model={loadConfig().defaults?.model?.primary || ""}
         sessionId={currentSession?.id || ""}
         sandboxStatus="●"
         personaName={activePersona}

@@ -1,9 +1,9 @@
 /**
  * Task management service - Agent-driven task queue with pause/resume/cancel
  */
-import { getLuckyDir } from "../config/index.js";
+import { getLuckyDir } from "@/config/index.js";
 import { join } from "path";
-import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync } from "fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, unlinkSync } from "fs";
 import crypto from "crypto";
 
 const TASK_DIR = join(getLuckyDir(), "tasks");
@@ -202,7 +202,6 @@ export function deleteTask(id: string): boolean {
 
   taskStore.delete(id);
   try {
-    const { unlinkSync } = require("fs");
     unlinkSync(join(TASK_DIR, `${id}.json`));
   } catch { /* ignore */ }
   return true;

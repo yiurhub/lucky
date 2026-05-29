@@ -1,9 +1,9 @@
 import React, { useState, useCallback, useRef, useEffect } from "react";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "fs";
 import { join } from "path";
-import { homedir } from "os";
 import { Box, Text, useInput } from "ink";
 import TextInput from "ink-text-input";
+import { getLuckyDir } from "@/config/index.js";
 
 const COMMANDS = [
   { cmd: "/persona", desc: "list / switch persona" },
@@ -34,7 +34,7 @@ export const InputBarWithHistory: React.FC<{
 
   const sid = sessionId || "main";
   useEffect(() => {
-    const file = join(homedir(), ".lucky", "sessions", sid, "history.jsonl");
+    const file = join(getLuckyDir(), "sessions", sid, "history.jsonl");
     try {
       if (existsSync(file)) {
         historyRef.current = readFileSync(file, "utf-8").split("\n").filter(Boolean).map((line: string) => {
@@ -46,9 +46,9 @@ export const InputBarWithHistory: React.FC<{
   }, [sid]);
 
   function appendHistory(input: string) {
-    const file = join(homedir(), ".lucky", "sessions", sid, "history.jsonl");
+    const file = join(getLuckyDir(), "sessions", sid, "history.jsonl");
     try {
-      const dir = join(homedir(), ".lucky", "sessions", sid);
+      const dir = join(getLuckyDir(), "sessions", sid);
       if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
       appendFileSync(file, JSON.stringify({ input, timestamp: Date.now() }) + "\n");
     } catch {}

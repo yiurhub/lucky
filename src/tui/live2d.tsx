@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Box, Text } from "ink";
 import { Live2DModel } from "pixi-live2d-display";
-import { getActivePersona } from "../services/persona.js";
+import { getActivePersona } from "@/services/persona.js";
 
 interface Live2DCharacterProps {
   width?: number;

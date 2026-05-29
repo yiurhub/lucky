@@ -1,6 +1,6 @@
 import { Command } from "commander";
-import { startMCPServer, getAvailableTools, stopMCPServer } from "../../mcp/server.js";
-import { loadConfig } from "../../config/index.js";
+import { startMCPServer, getAvailableTools, stopMCPServer } from "@/mcp/server.js";
+import { loadConfig } from "@/config/index.js";
 
 const mcpCmd = new Command("mcp");
 mcpCmd.description("MCP (Model Context Protocol) server management commands");

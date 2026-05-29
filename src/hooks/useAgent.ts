@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { initAgent, isAgentInitialized } from "../agents/index.js";
+import { initAgent, isAgentInitialized } from "@/agents/index.js";
 
 interface UseAgentReturn {
   sendMessage: (message: string, sessionId?: string) => Promise<string>;
@@ -23,7 +23,7 @@ export function useAgent(): UseAgentReturn {
       setReady(true);
     }
     // Import dynamically to avoid ESM cycle
-    const { invoke } = await import("../agents/index.js");
+    const { invoke } = await import("@/agents/index.js");
     return invoke(message, { sessionId: sessionId || "main" });
   }, [ready]);
 

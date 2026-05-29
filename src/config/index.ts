@@ -20,13 +20,26 @@ export function loadConfig(): LuckyConfig {
   if (!existsSync(CONFIG_PATH)) {
     const def: LuckyConfig = {
       models: {
-        default: "minimax/MiniMax-M2.7",
         providers: {
           minimax: {
             baseUrl: "https://api.minimaxi.com/anthropic",
             apiKey: "your-api-key",
             api: "anthropic-messages",
-            models: [{ id: "MiniMax-M2.7", name: "MiniMax M2.7", input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 200000, maxTokens: 8192 }],
+            models: [
+              {
+                id: "MiniMax-M2.7",
+                name: "MiniMax M2.7",
+                input: ["text"],
+                cost: {
+                  input: 0,
+                  output: 0,
+                  cacheRead: 0,
+                  cacheWrite: 0
+                },
+                contextWindow: 200000,
+                maxTokens: 8192
+              }
+            ],
           },
         },
       },
@@ -43,17 +56,17 @@ export function loadConfig(): LuckyConfig {
 export function getApiPort(): number { return loadConfig().api.port; }
 
 export function getProviderConfig(name: string): Provider | undefined {
-  return loadConfig().models.providers[name];
+  return loadConfig().models!.providers[name];
 }
 
-export function getDefaultModel(): string { return loadConfig().models.default; }
+export function getDefaultModel(): string { return loadConfig().defaults?.model?.primary || ""; }
 
 export function getModelConfig(modelId: string): { provider: string; model: Model } | undefined {
   const config = loadConfig();
   const parts = modelId.split("/");
   const sp = parts.length === 2 ? parts[0] : null;
   const sm = parts.length === 2 ? parts[1] : modelId;
-  const providers = sp ? { [sp]: config.models.providers[sp] } : config.models.providers;
+  const providers = sp ? { [sp]: config.models!.providers[sp] } : config.models!.providers;
   for (const [name, p] of Object.entries(providers)) {
     const m = p.models.find(x => x.id === sm);
     if (m) return { provider: name, model: m };

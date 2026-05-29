@@ -34,14 +34,13 @@ const PersonaSchema = z.object({
 
 export const LuckyConfigSchema = z.object({
   models: z.object({
-    default: z.string(),
     providers: z.record(z.string(), ProviderSchema),
   }),
   api: z.object({ port: z.number() }),
   defaults: z.object({
     model: z.object({ primary: z.string() }),
-    persona: z.string().optional(),
-  }).optional(),
+    persona: z.string(),
+  }),
 });
 
 export type LuckyConfig = z.infer<typeof LuckyConfigSchema>;

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { readFileSync, writeFileSync, existsSync } from "fs";
 import { join } from "path";
-import { getLuckyDir } from "../config/index.js";
+import { getLuckyDir } from "@/config/index.js";
 
 interface Message {
   id: string;

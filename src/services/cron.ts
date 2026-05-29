@@ -1,4 +1,4 @@
-import { getLuckyDir } from "../config/index.js";
+import { getLuckyDir } from "@/config/index.js";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync } from "fs";
 import { join } from "path";
 
