@@ -1,11 +1,11 @@
 /**
- * Cron service — croner-based scheduling with agent integration.
+ * Cron service — croner-based scheduling with agent + NeoMemory integration.
  *
  *   chat → agent → cron → agent → chat:
  *   1. User/agent creates a cron job via |addCronJob| or the |cron_add| tool.
- *   2. When the cron fires, |onCronTrigger| is called with the task payload.
- *   3. The registered agent callback invokes invoke() for the owning session.
- *   4. The agent result is stored as a NeoMemory episode → chat can recall it.
+ *   2. When the cron fires, |onCronTrigger| calls the agent callback.
+ *   3. The callback executes via cronInvoke() and stores result in NeoMemory.
+ *   4. Results are persisted in NeoMemory with metadata { source: 'cron', jobName, jobId }.
  */
 import { getLuckyDir, loadConfig } from "@/config/index.js";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, unlinkSync } from "fs";
@@ -22,10 +22,6 @@ export interface CronJob {
   sessionId: string;      // which session the trigger result belongs to
   enabled: boolean;
   createdAt: number;
-  lastRunAt?: number;
-  lastResult?: string;
-  /** Full execution history — appended on every trigger. */
-  history: Array<{ ts: number; result: string }>;
 }
 
 const activeJobs = new Map<string, any>(); // croner Cron instances
@@ -59,18 +55,10 @@ async function scheduleJob(job: CronJob): Promise<void> {
 
   const expr = job.schedule.trim().split(/\s+/).length === 5 ? "0 " + job.schedule.trim() : job.schedule;
   const instance = new Cron(expr, async () => {
-    const now = Date.now();
     console.log(`[Cron] Triggered: ${job.name}`);
-    let result: string;
-    try {
-      result = onCronTrigger ? await onCronTrigger(job) : "No executor";
-    } catch (e: any) {
-      result = `Error: ${e.message}`;
+    if (onCronTrigger) {
+      try { await onCronTrigger(job); } catch (e: any) { console.error(`[Cron] ${job.name} error:`, e.message); }
     }
-    job.lastResult = result;
-    job.lastRunAt = now;
-    job.history.push({ ts: now, result });
-    saveJob(job);
   });
   activeJobs.set(job.id, instance);
 }
@@ -82,7 +70,13 @@ export async function initCron(callback?: CronCallback): Promise<void> {
   const files = readdirSync(CRON_DIR).filter(f => f.endsWith(".json"));
   for (const file of files) {
     try {
-      const job: CronJob = JSON.parse(readFileSync(join(CRON_DIR, file), "utf-8"));
+      const raw = JSON.parse(readFileSync(join(CRON_DIR, file), "utf-8"));
+      // Strip stale legacy fields — results now live in NeoMemory
+      delete raw.history;
+      delete raw.lastRunAt;
+      delete raw.lastResult;
+      const job: CronJob = raw;
+      saveJob(job); // persist cleaned version
       await scheduleJob(job);
     } catch {}
   }
@@ -111,7 +105,6 @@ export async function addCronJob(definition: string, sessionId?: string): Promis
     sessionId: sessionId || loadConfig().defaults?.persona || "main",
     enabled: true,
     createdAt: Date.now(),
-    history: [],
   };
 
   saveJob(job);

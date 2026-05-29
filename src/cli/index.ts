@@ -165,15 +165,31 @@ cronCmd
   .description("Cron job management commands")
   .addCommand(new Command("list").description("List all cron jobs").action(async () => {
     const { listCronJobs } = await import("@/services/cron.js");
-    await listCronJobs();
+    const jobs = await listCronJobs();
+    jobs.forEach(j => console.log(`[${j.id}] ${j.name} | ${j.schedule} | ${j.enabled ? 'on' : 'off'} | ${j.sessionId}`));
   }))
-  .addCommand(new Command("add").arguments("<definition>").description("Add a cron job").action(async (definition: string) => {
+  .addCommand(new Command("add").arguments("<definition>").description("Add a cron job (name|schedule|task)").action(async (definition: string) => {
     const { addCronJob } = await import("@/services/cron.js");
-    await addCronJob(definition);
+    const id = await addCronJob(definition);
+    console.log(`Cron job created: ${id}`);
   }))
   .addCommand(new Command("remove").arguments("<id>").description("Remove a cron job").action(async (id: string) => {
     const { removeCronJob } = await import("@/services/cron.js");
     await removeCronJob(id);
+    console.log(`Cron job ${id} removed`);
+  }))
+  .addCommand(new Command("toggle").arguments("<id> <enabled>").description("Enable/disable a cron job (true/false)").action(async (id: string, enabled: string) => {
+    const { toggleCronJob } = await import("@/services/cron.js");
+    const j = await toggleCronJob(id, enabled === "true");
+    console.log(j ? `Cron ${j.name}: ${j.enabled ? 'enabled' : 'disabled'}` : `Job ${id} not found`);
+  }))
+  .addCommand(new Command("get").arguments("[jobId]").description("Get cron execution history from memory").action(async (jobId?: string) => {
+    const { initMemory, listMemory } = await import("@/services/memory.js");
+    await initMemory();
+    const eps = await listMemory("main");
+    const cronEps = eps.filter((e: any) => e.metadata?.source === "cron" && (!jobId || e.metadata?.jobId === jobId));
+    if (!cronEps.length) { console.log("No cron execution history"); return; }
+    cronEps.forEach((e: any) => console.log(`[${e.id.slice(0, 8)}] ${e.metadata?.jobName || ''} | ${new Date(e.timestamp).toLocaleString()}\n  ${e.content.slice(0, 200)}`));
   }));
 program.addCommand(cronCmd);
 

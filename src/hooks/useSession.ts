@@ -1,5 +1,6 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { getSession as getSessionFromStore, createSession as createSessionInStore, addMessage, setActiveSession, listSessions } from "@/services/session.js";
+import { bus, EVENTS } from "@/services/events.js";
 
 interface Message {
   id: string;
@@ -90,6 +91,27 @@ export function useSession(): SessionHook {
   const [sessions, setSessions] = useState<Session[]>(sessionList);
   const [activeId, setActiveId] = useState<string | null>(currentId);
 
+  // Listen for cron results pushed into the process (e.g. from scheduled jobs)
+  useEffect(() => {
+    const handler = (payload: { sessionId: string; userMsg: Message; assistantMsg: Message }) => {
+      const { sessionId, userMsg, assistantMsg } = payload;
+      // Ensure session exists in the list
+      if (!sessionList.find(s => s.id === sessionId)) {
+        const s = createSessionInStore(sessionId, undefined, sessionId);
+        sessionList.push({ id: s.id, name: s.id, messages: [], createdAt: s.createdAt });
+      }
+      sessionList = sessionList.map(s => {
+        if (s.id !== sessionId) return s;
+        const existing = new Set(s.messages.map(m => m.id));
+        const toAdd = [userMsg, assistantMsg].filter(m => !existing.has(m.id));
+        return { ...s, messages: [...s.messages, ...toAdd] };
+      });
+      setSessions([...sessionList]);
+    };
+    bus.on(EVENTS.CRON_RESULT, handler);
+    return () => { bus.off(EVENTS.CRON_RESULT, handler); };
+  }, []);
+
   const switchSession = useCallback((id: string) => {
     const s = getSessionFromStore(id);
     if (!s) return;
@@ -120,16 +142,40 @@ export function useSession(): SessionHook {
     setSessions([...sessionList]);
   }, [activeId]);
 
+  const streamTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastFlushRef = useRef(0);
+
   const updateLastMsg = useCallback((msgId: string, content: string, extra?: any) => {
     const sid = currentId || "main";
+    // Always update module-level data immediately
     sessionList = sessionList.map(s => {
       if (s.id !== sid) return s;
       const msgs = s.messages.map(m => m.id === msgId ? { ...m, content, ...(extra || {}) } : m);
       if (!msgs.find(m => m.id === msgId)) msgs.push({ id: msgId, role: "assistant", content, ...(extra || {}) });
       return { ...s, messages: msgs };
     });
-    setSessions([...sessionList]);
+    const now = Date.now();
+    // First update or >80ms since last flush: render immediately
+    if (now - lastFlushRef.current >= 80) {
+      lastFlushRef.current = now;
+      setSessions([...sessionList]);
+      if (streamTimerRef.current) { clearTimeout(streamTimerRef.current); streamTimerRef.current = null; }
+      return;
+    }
+    // Within 80ms: defer — timer will pick up latest content
+    if (!streamTimerRef.current) {
+      streamTimerRef.current = setTimeout(() => {
+        streamTimerRef.current = null;
+        lastFlushRef.current = Date.now();
+        setSessions([...sessionList]);
+      }, 80);
+    }
   }, [activeId]);
+
+  // Flush any pending update on unmount
+  useEffect(() => () => {
+    if (streamTimerRef.current) clearTimeout(streamTimerRef.current);
+  }, []);
 
   const currentSession = sessions.find(s => s.id === activeId) || null;
 

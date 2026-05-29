@@ -281,6 +281,29 @@ export async function invoke(message: string, options: InvokeOptions): Promise<s
   } catch (e: any) { return `Error: ${e.message}`; }
 }
 
+/**
+ * Cron invoke — runs agent without persisting to session message history.
+ * The result is stored in NeoMemory, not in the session conversation.
+ */
+export async function cronInvoke(task: string, sessionId: string, personaId?: string): Promise<string> {
+  if (!compiledGraphs) throw new Error("Not initialized");
+  const personaPrompt = personaId
+    ? await buildSystemPrompt(sessionId, task, personaId)
+    : await buildSystemPrompt(sessionId, task);
+  const msgList: any[] = [];
+  if (personaPrompt) msgList.push(new SystemMessage(personaPrompt));
+  msgList.push(new HumanMessage(task));
+  try {
+    const result = await compiledGraphs.nonStreaming.graph.invoke(
+      { messages: msgList },
+      { recursionLimit: 50, configurable: { sessionId } },
+    );
+    const respMsgs = result.messages.slice(msgList.length);
+    const lastAi = [...respMsgs].reverse().find((m: any) => m._getType?.() === "ai");
+    return extractText(lastAi?.content || "") || "No response";
+  } catch (e: any) { return `Error: ${e.message}`; }
+}
+
 export function isAgentInitialized(): boolean { return initialized; }
 export function getChatAgent(): any { return compiledGraphs?.nonStreaming.graph || null; }
 export function getToolNames(): string[] { return [...toolNames]; }

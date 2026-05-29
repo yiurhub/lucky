@@ -52,10 +52,28 @@ async function initServices() {
     // Wire cron triggers → LangGraph agent execution
     const { initCron, setCronCallback } = await import("./services/cron.js");
     setCronCallback(async (job) => {
-      const { invoke } = await import("./agents/index.js");
+      const { cronInvoke } = await import("./agents/index.js");
       const { addMemory } = await import("./services/memory.js");
-      const result = await invoke(job.task, { sessionId: job.sessionId, streaming: false }) as string;
-      await addMemory(job.sessionId, `[Cron: ${job.name}] ${result}`).catch(() => {});
+      const { saveMessages, loadMessagesData } = await import("./services/session.js");
+      const { HumanMessage, AIMessage } = await import("@langchain/core/messages");
+      const result = await cronInvoke(job.task, job.sessionId);
+      // Save to NeoMemory with cron type metadata for filtering
+      await addMemory(job.sessionId, result, { source: "cron", jobName: job.name, jobId: job.id } as any).catch(() => {});
+      // Append to session context so user sees cron results in conversation timeline
+      try {
+        const rawMsgs = loadMessagesData(job.sessionId);
+        const msgs = rawMsgs.map((m: any) => {
+          if (!m?.id || !m?.kwargs) return null;
+          const [, , type] = m.id;
+          if (type === "HumanMessage") return new HumanMessage(m.kwargs.content);
+          if (type === "AIMessage") return new AIMessage(m.kwargs.content || "");
+          return null;
+        }).filter(Boolean);
+        const ts = new Date().toLocaleString();
+        msgs.push(new HumanMessage(`[定时任务: ${job.name} | ${ts}] ${job.task}`));
+        msgs.push(new AIMessage(result));
+        saveMessages(job.sessionId, msgs);
+      } catch {}
       return result;
     });
     await initCron();
