@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "path";
 import { SystemMessagePromptTemplate } from "@langchain/core/prompts";
 import { DEFAULT_PERSONA, type Persona } from "@/config/schema.js";
-import { getLuckyDir, loadConfig } from "@/config/index.js";
+import { getLuckyDir } from "@/config/index.js";
 import { getSession } from "./session.js";
 import createLogger from "@/utils/logger.js";
 
@@ -40,19 +40,9 @@ export function getPersona(id: string): Persona | undefined {
   return listPersonas().find(p => p.id === id);
 }
 
-export function getDefaultPersona(): Persona {
-  const cfg = loadConfig();
-  const dp = cfg.defaults?.persona;
-  if (dp) {
-    const found = listPersonas().find(p => p.name === dp || p.id === dp);
-    if (found) return found;
-  }
-  return listPersonas()[0] || DEFAULT_PERSONA;
-}
-
 export function getActivePersona(): Persona {
-  if (activeCharId) return getPersona(activeCharId) || getDefaultPersona();
-  return getDefaultPersona();
+  if (activeCharId) return getPersona(activeCharId) || DEFAULT_PERSONA;
+  return DEFAULT_PERSONA;
 }
 
 export function setActivePersona(id: string): boolean {
@@ -71,7 +61,7 @@ export function setSessionPersona(sid: string, pid: string): boolean {
 export function getSessionPersona(sid: string): Persona {
   const s = getSession(sid);
   const id = s?.config?.persona || activeCharId;
-  return id ? (getPersona(id) || getDefaultPersona()) : getDefaultPersona();
+  return id ? (getPersona(id) || DEFAULT_PERSONA) : DEFAULT_PERSONA;
 }
 
 const template = SystemMessagePromptTemplate.fromTemplate(
@@ -86,7 +76,7 @@ Always stay in character.`
 
 export async function buildPersonaPrompt(personaId?: string, sessionId?: string): Promise<string> {
   const persona = personaId
-    ? (getPersona(personaId) || getDefaultPersona())
+    ? (getPersona(personaId) || DEFAULT_PERSONA)
     : sessionId ? getSessionPersona(sessionId) : getActivePersona();
 
   if (!persona) return "";

@@ -24,16 +24,16 @@ const historyFile = (id: string) => join(sessionDir(id), "history.jsonl");
 
 function ensureDir() { if (!existsSync(SESSIONS_DIR)) mkdirSync(SESSIONS_DIR, { recursive: true }); }
 
-export function createSession(persona?: string, model?: string, id?: string): SessionConfig {
+export function createSession(sessionId: string, persona?: string, model?: string): SessionConfig {
   ensureDir();
   const cfg = loadConfig();
-  const sid = id || crypto.randomUUID();
+  const sid = sessionId || crypto.randomUUID();
   const now = Date.now();
   mkdirSync(sessionDir(sid), { recursive: true });
   const config = SessionConfigSchema.parse({
     id: sid,
-    persona: persona || cfg.defaults?.persona || "lucky",
-    model: model || cfg.defaults?.model?.primary || "",
+    persona: persona || "lucky",
+    model: model || cfg.defaults.model.primary || "",
     createdAt: now,
     updatedAt: now,
   });
@@ -65,7 +65,7 @@ export function listSessions(): SessionConfig[] {
 }
 
 export function getOrCreateSession(id: string): SessionConfig {
-  return getSession(id)?.config || createSession(undefined, undefined, id);
+  return getSession(id)?.config || createSession(id);
 }
 
 export function deleteSession(id: string): boolean {

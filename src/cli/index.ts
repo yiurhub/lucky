@@ -170,8 +170,15 @@ cronCmd
   }))
   .addCommand(new Command("add").arguments("<definition>").description("Add a cron job (name|schedule|task)").action(async (definition: string) => {
     const { addCronJob } = await import("@/services/cron.js");
-    const id = await addCronJob(definition);
+    const [name, schedule, task] = definition.split("|");
+    if (!name || !schedule || !task) { console.log("Format: name|schedule|task (e.g. 喝水提醒|0 9 * * *|该喝水了)"); return; }
+    const id = await addCronJob(name, schedule, task);
     console.log(`Cron job created: ${id}`);
+  }))
+  .addCommand(new Command("stop").description("Stop all running cron jobs").action(async () => {
+    const { stopAllCron } = await import("@/services/cron.js");
+    const count = stopAllCron();
+    console.log(`Stopped ${count} running cron job(s)`);
   }))
   .addCommand(new Command("remove").arguments("<id>").description("Remove a cron job").action(async (id: string) => {
     const { removeCronJob } = await import("@/services/cron.js");

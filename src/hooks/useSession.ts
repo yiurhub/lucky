@@ -82,7 +82,7 @@ for (const meta of persisted) {
   });
 }
 if (sessionList.length === 0) {
-  const s = createSessionInStore("main", undefined, "main");
+  const s = createSessionInStore("main");
   sessionList = [{ id: s.id, name: s.id, messages: [], createdAt: s.createdAt }];
 }
 let currentId: string = sessionList[0].id;
@@ -97,7 +97,7 @@ export function useSession(): SessionHook {
       const { sessionId, userMsg, assistantMsg } = payload;
       // Ensure session exists in the list
       if (!sessionList.find(s => s.id === sessionId)) {
-        const s = createSessionInStore(sessionId, undefined, sessionId);
+        const s = createSessionInStore(sessionId);
         sessionList.push({ id: s.id, name: s.id, messages: [], createdAt: s.createdAt });
       }
       sessionList = sessionList.map(s => {
@@ -125,7 +125,7 @@ export function useSession(): SessionHook {
   }, []);
 
   const newSession = useCallback(() => {
-    const s = createSessionInStore();
+    const s = createSessionInStore(crypto.randomUUID());
     const sess: Session = { id: s.id, name: s.id, messages: [], createdAt: s.createdAt };
     sessionList = [sess, ...sessionList];
     setSessions([...sessionList]);
@@ -188,7 +188,7 @@ export function getSession(id: string): Session | undefined {
 }
 export async function createNewSession(name?: string): Promise<string> {
   const { createSession: cs } = await import("@/services/session.js");
-  const s = cs(name);
+  const s = cs(name || crypto.randomUUID());
   return s.id;
 }
 export function getCurrentSession(id: string) {

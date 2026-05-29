@@ -67,7 +67,7 @@ function getDefaultConfig(): LuckyConfig {
       },
     },
     api: { port: 14521 },
-    defaults: { model: { primary: "minimax/MiniMax-M2.7" }, persona: "lucky" },
+    defaults: { model: { primary: "minimax/MiniMax-M2.7" } },
     personas: [{ sessionId: "main", name: "lucky" }],
     neoMemory: {
       dataDir: join(LUCKY_DIR, "workspaces", "memory"),
@@ -120,11 +120,11 @@ export function loadConfig(): LuckyConfig {
   return config;
 }
 
-/** Resolve the persona name for a given session from the personas array, falling back to defaults.persona. */
+/** Resolve the persona name for a given session from the personas array. */
 export function getSessionPersona(sessionId: string): string {
   const config = loadConfig();
   const match = config.personas?.find((p) => p.sessionId === sessionId);
-  return match?.name || config.defaults?.persona || "lucky";
+  return match?.name || "lucky";
 }
 
 /** Reset the config cache — call after programmatic writes to config.json. */

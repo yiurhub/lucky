@@ -75,7 +75,7 @@ async function buildSystemPrompt(sessionId: string, userMessage?: string, person
 }
 
 function ensureSession(sid: string) {
-  if (!getSession(sid)) createSession(sid, undefined, sid);
+  if (!getSession(sid)) createSession(sid);
 }
 
 function deserializeMessage(raw: any): any {

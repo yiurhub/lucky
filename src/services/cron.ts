@@ -94,11 +94,7 @@ export function getCronJob(id: string): CronJob | undefined {
   try { return JSON.parse(readFileSync(jobPath(id), "utf-8")) as CronJob; } catch { return undefined; }
 }
 
-export async function addCronJob(definition: string, sessionId?: string): Promise<string> {
-  const parts = definition.split("|");
-  if (parts.length < 3) throw new Error("Format: name|schedule|task");
-
-  const [name, schedule, task] = parts;
+export async function addCronJob(name: string, schedule: string, task: string, sessionId?: string): Promise<string> {
   const id = `cron_${Date.now().toString(36)}`;
   const job: CronJob = {
     id, name: name.trim(), schedule: schedule.trim(), task: task.trim(),
@@ -119,6 +115,16 @@ export async function toggleCronJob(id: string, enabled: boolean): Promise<CronJ
   saveJob(job);
   await scheduleJob(job);
   return job;
+}
+
+export function stopAllCron(): number {
+  let count = 0;
+  for (const [id, instance] of activeJobs) {
+    instance.stop();
+    activeJobs.delete(id);
+    count++;
+  }
+  return count;
 }
 
 export async function removeCronJob(id: string): Promise<void> {

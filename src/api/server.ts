@@ -51,7 +51,7 @@ sessionApp.post("/sessions", async (c) => {
   const body = await c.req.json();
   const { name, model } = body;
 
-  const session = createSession(name, model);
+  const session = createSession(name, undefined, model);
   return c.json({ session }, 201);
 });
 

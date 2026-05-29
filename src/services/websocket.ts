@@ -216,7 +216,7 @@ function getWSByConnectionId(connectionId: string): any {
 // Register a new WebSocket connection
 export function registerConnection(socket: any, sessionId?: string): string {
   const connectionId = crypto.randomUUID();
-  const finalSessionId = sessionId || createSession().id;
+  const finalSessionId = sessionId || createSession(crypto.randomUUID()).id;
 
   connections.set(connectionId, {
     id: connectionId,

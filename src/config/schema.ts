@@ -44,7 +44,6 @@ export const LuckyConfigSchema = z.object({
   api: z.object({ port: z.number() }),
   defaults: z.object({
     model: z.object({ primary: z.string() }),
-    persona: z.string(),
   }),
   personas: z.array(SessionPersonaSchema).default([]),
   neoMemory: z.object({

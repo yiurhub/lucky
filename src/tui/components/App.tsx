@@ -16,7 +16,7 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
     (async () => {
       if (initialSession) {
         const { getSession: gs, createSession: cs } = await import("@/services/session.js");
-        if (!gs(initialSession)) cs(initialSession, undefined, initialSession);
+        if (!gs(initialSession)) cs(initialSession);
         switchSession(initialSession);
       }
     })();
@@ -135,7 +135,7 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
       }
       case "new": {
         const { createSession: cs } = await import("@/services/session.js");
-        const s = cs();
+        const s = cs(crypto.randomUUID());
         switchSession(s.id);
         return `New session: ${s.id}`;
       }
@@ -144,7 +144,7 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
         const { getSession: gs } = await import("@/services/session.js");
         if (!gs(parts[1])) {
           const { createSession: cs } = await import("@/services/session.js");
-          cs(parts[1], undefined, parts[1]);
+          cs(parts[1]);
         }
         switchSession(parts[1]);
         return `Switched to: ${parts[1]}`;
