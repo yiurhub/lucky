@@ -163,13 +163,14 @@ export async function invoke(message: string, options: InvokeOptions): Promise<s
       const stream = await agentStreaming.streamEvents({ messages: msgList }, { ...config, version: "v2" });
 
       let pendingToolCall: { id: string; name: string; args: any } | null = null;
+      let fullThinking = "";
 
       for await (const event of stream) {
         if (event.event === "on_chat_model_stream") {
           const chunk = event.data?.chunk;
           if (chunk?.content) {
             const thinking = extractThinking(chunk.content);
-            if (thinking) yield { type: "thinking", content: thinking };
+            if (thinking) { fullThinking += thinking; yield { type: "thinking", content: thinking }; }
             const text = extractText(chunk.content);
             if (text) { fullText += text; yield text; }
           }
@@ -189,7 +190,12 @@ export async function invoke(message: string, options: InvokeOptions): Promise<s
         }
       }
 
-      if (fullText) allMsgs.push(new AIMessage(fullText));
+      if (fullText || fullThinking) {
+        const content = fullThinking
+          ? [{ type: "thinking", thinking: fullThinking }, { type: "text", text: fullText }]
+          : fullText;
+        allMsgs.push(new AIMessage(content));
+      }
       saveMessages(options.sessionId, allMsgs);
     })();
   }

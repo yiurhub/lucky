@@ -1,12 +1,6 @@
 import { useState, useCallback } from "react";
 import { getSession as getSessionFromStore, createSession as createSessionInStore, addMessage, setActiveSession, listSessions } from "@/services/session.js";
 
-function deserializeMsg(m: any): { id: string; role: "user" | "assistant"; content: string } {
-  if (!m?.id?.[2]) return { id: crypto.randomUUID(), role: "assistant", content: "" };
-  const role = m.id[2] === "HumanMessage" ? "user" : "assistant";
-  return { id: crypto.randomUUID(), role, content: m.kwargs?.content || "" };
-}
-
 interface Message {
   id: string;
   role: "user" | "assistant";
@@ -14,6 +8,50 @@ interface Message {
   toolCalls?: Array<{ tool: string; args: Record<string, any> }>;
   toolResults?: Array<{ output: string }>;
   thinking?: string;
+}
+
+/** Deserialize LangChain messages and merge tool call + result pairs into one message */
+function deserializeAll(raw: any[]): Message[] {
+  const out: Message[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const m = raw[i];
+    if (!m?.id?.[2]) continue;
+    const type = m.id[2] as string;
+    const content = m.kwargs?.content || "";
+
+    const extractText = (c: any): string => {
+      if (typeof c === "string") return c;
+      if (Array.isArray(c)) return c.filter((b: any) => b.type === "text").map((b: any) => b.text).join("");
+      return String(c || "");
+    };
+    const extractThinking = (c: any): string | undefined => {
+      if (typeof c === "string") return undefined;
+      if (Array.isArray(c)) {
+        const t = c.filter((b: any) => b.type === "thinking").map((b: any) => b.thinking).join("");
+        return t || undefined;
+      }
+      return undefined;
+    };
+
+    if (type === "HumanMessage") {
+      out.push({ id: crypto.randomUUID(), role: "user", content: extractText(content) });
+    } else if (type === "AIMessage") {
+      const text = extractText(content);
+      const thinking = extractThinking(content);
+      const toolCalls = m.kwargs?.tool_calls?.map((tc: any) => ({ tool: tc.name, args: tc.args || {} }));
+      const toolResults: Array<{ output: string }> = [];
+      let j = i + 1;
+      while (j < raw.length && raw[j]?.id?.[2] === "ToolMessage") {
+        toolResults.push({ output: extractText(raw[j].kwargs?.content || "") });
+        j++;
+      }
+      out.push({ id: crypto.randomUUID(), role: "assistant", content: text, toolCalls, toolResults: toolResults.length ? toolResults : undefined, thinking });
+      i = j - 1;
+    } else if (type === "SystemMessage") {
+      out.push({ id: crypto.randomUUID(), role: "assistant", content: extractText(content) });
+    }
+  }
+  return out;
 }
 
 interface Session {
@@ -39,7 +77,7 @@ for (const meta of persisted) {
   const full = getSessionFromStore(meta.id);
   sessionList.push({
     id: meta.id, name: meta.id, createdAt: meta.createdAt,
-    messages: (full?.messages || []).map((m: any) => deserializeMsg(m)),
+    messages: deserializeAll(full?.messages || []),
   });
 }
 if (sessionList.length === 0) {
@@ -58,6 +96,10 @@ export function useSession(): SessionHook {
     currentId = id;
     setActiveId(id);
     setActiveSession(id);
+    // Reload messages with proper deserialization
+    const deserialized = deserializeAll(s.messages || []);
+    sessionList = sessionList.map(sess => sess.id === id ? { ...sess, messages: deserialized } : sess);
+    setSessions([...sessionList]);
   }, []);
 
   const newSession = useCallback(() => {

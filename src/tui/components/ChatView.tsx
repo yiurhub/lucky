@@ -28,7 +28,7 @@ function renderMd(text: string): string {
 }
 
 function renderToolOutput(tool: string, args: Record<string, any>, output?: string): React.ReactNode {
-  const path = args.path || "";
+  const arg = Object.values(args || {}).join(" ");
   const out = String(output || "");
   const isDiff = out.includes("\n- ") || out.includes("\n+ ");
 
@@ -37,7 +37,7 @@ function renderToolOutput(tool: string, args: Record<string, any>, output?: stri
       <Text dimColor>{"\u23BF"}</Text>
       <Box marginLeft={2}>
         <Text bold color="yellow">{"\u25CF"} {tool}</Text>
-        {path ? <Text dimColor> {String(path).slice(0, 60)}</Text> : null}
+        <Text dimColor> ({String(arg)})</Text>
       </Box>
       {isDiff ? (
         <Box marginLeft={4} flexDirection="column">
@@ -45,12 +45,12 @@ function renderToolOutput(tool: string, args: Record<string, any>, output?: stri
             <Box key={j}>
               {ln.startsWith("+ ") ? <Text color="green">{ln}</Text>
                : ln.startsWith("- ") ? <Text color="red">{ln}</Text>
-               : <Text dimColor>{ln.slice(0, 80)}</Text>}
+               : <Text dimColor>{ln}</Text>}
             </Box>
           ))}
         </Box>
       ) : (
-        <Box marginLeft={4}><Text dimColor>{out.slice(0, 200)}</Text></Box>
+        <Box marginLeft={4}><Text dimColor wrap="truncate">{out}</Text></Box>
       )}
     </Box>
   );
@@ -80,7 +80,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ messages, streaming, persona
             </Box>
           )}
           {msg.toolCalls?.map((tc, i) => (
-            <Box key={i}>{renderToolOutput(tc.tool, tc.args, msg.toolResults?.[i]?.output)}</Box>
+            renderToolOutput(tc.tool, tc.args, msg.toolResults?.[i]?.output)
           ))}
           {msg.content ? (
             <Box marginLeft={2}><Text>{renderMd(msg.content)}</Text></Box>
