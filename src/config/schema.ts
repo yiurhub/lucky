@@ -41,6 +41,10 @@ export const LuckyConfigSchema = z.object({
     model: z.object({ primary: z.string() }),
     persona: z.string(),
   }),
+  mem0: z.object({
+    apiKey: z.string(),
+    host: z.string(),
+  }),
 });
 
 export type LuckyConfig = z.infer<typeof LuckyConfigSchema>;

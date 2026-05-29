@@ -53,6 +53,12 @@ async function initServices() {
 
   // Init filesystem (memfs)
   try {
+    const { initAgent } = await import("./agents/index.js");
+    await initAgent();
+    console.log("Agent initialized");
+  } catch (e: any) { console.log("Agent:", e.message); }
+
+  try {
     const { initFilesystem } = await import("./services/filesystem.js");
     await initFilesystem("main");
     console.log("Filesystem (memfs) initialized");

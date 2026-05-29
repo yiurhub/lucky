@@ -1,6 +1,6 @@
 import { Command } from "commander";
 
-const program = new Command();
+export const program = new Command();
 
 program
   .name("lucky")
@@ -218,4 +218,15 @@ program
       await showConfig();
     }
   });
+program
+  .command("webui")
+  .alias("gui")
+  .description("Start WebUI graphical interface")
+  .option("-p, --port <port>", "Port to listen on")
+  .action(async (opts) => {
+    const { startWebUI } = await import("@/webui/app.js");
+    const { getApiPort } = await import("@/config/index.js");
+    await startWebUI(parseInt(opts.port) || getApiPort());
+  });
+
 export default program;

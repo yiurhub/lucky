@@ -9,8 +9,8 @@ import { tools, toolNames } from "./tools.js";
 import { buildPersonaPrompt } from "@/services/persona.js";
 import { setCurrentSession } from "@/services/filesystem.js";
 import { getSession, createSession, saveMessages, loadMessagesData } from "@/services/session.js";
-import { routeMessage, handleChatMode, handleTaskMode, type InteractionMode } from "./router.js";
-import { program } from "commander";
+import { routeMessage, handleChatMode, handleTaskMode } from "./router.js";
+import program from "@/cli/index.js";
 
 let agent: any = null;
 let agentStreaming: any = null;
@@ -58,10 +58,10 @@ function getCliCommands(): string {
     const cmds: string[] = program.commands.map((c: any) => {
       const name = c.name();
       const desc = c.description();
-      return `/${name} — ${desc}`;
+      return `lucky ${name} — ${desc}`;
     });
-    return cmds.join(" | ") || "/help — show commands";
-  } catch { return "/help — show commands"; }
+    return cmds.join(" | ") || "lucky --help — show commands";
+  } catch { return "lucky --help — show commands"; }
 }
 
 const systemPromptTemplate = SystemMessagePromptTemplate.fromTemplate(
@@ -236,12 +236,12 @@ export async function invoke(message: string, options: InvokeOptions): Promise<s
 export function isAgentInitialized(): boolean { return initialized; }
 export function getChatAgent(): any { return agent; }
 export function getToolNames(): string[] { return [...toolNames]; }
-export { type InteractionMode, type RoutingDecision, routeMessage, handleChatMode, handleTaskMode } from "./router.js";
+export { routeMessage, handleChatMode, handleTaskMode, streamModeResponse, type InteractionMode, type RoutingDecision } from "./router.js";
 
 export async function handleMessage(
   message: string, options?: { sessionId?: string; history?: Array<{ role: string; content: string }> },
-): Promise<{ mode: InteractionMode; response: string }> {
-  const routing = await routeMessage(message, options?.history);
-  const handler = routing.mode === "task" ? handleTaskMode : handleChatMode;
-  return { mode: routing.mode, response: await handler(message, options?.history) };
+): Promise<{ mode: "chat" | "task"; response: string }> {
+  await initAgent();
+  const r = await invoke(message, { sessionId: options?.sessionId || "webui", streaming: false }) as string;
+  return { mode: "chat", response: r };
 }

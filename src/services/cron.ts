@@ -33,7 +33,8 @@ async function scheduleCronJob(job: CronJob): Promise<void> {
   try {
     // @ts-expect-error croner types resolution issue
     const { Cron } = await import("croner");
-    const cron = new Cron(job.schedule, async () => {
+    const schedule = job.schedule.trim().split(" ").length === 5 ? "0 " + job.schedule.trim() : job.schedule;
+    const cron = new Cron(schedule, async () => {
       console.log(`[Cron] Executing: ${job.name}`);
     });
 

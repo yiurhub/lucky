@@ -68,7 +68,7 @@ if (getToolsConfig().memory_search) {
             return { content: [{ type: "text" as const, text: "No matching memory found." }] };
           }
           const formatted = results.map((m, i) =>
-            `${i + 1}. [${new Date(m.timestamp).toISOString()}] ${m.content}`
+            `${i + 1}. ${m.content.slice(0, 200)}`
           ).join("\n");
           return { content: [{ type: "text" as const, text: formatted }] };
         } catch (error) {

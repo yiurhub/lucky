@@ -45,6 +45,7 @@ export function loadConfig(): LuckyConfig {
       },
       api: { port: 14521 },
       defaults: { model: { primary: "minimax/MiniMax-M2.7" }, persona: "lucky" },
+      mem0: { apiKey: "LUCKY-MEM0", host: "https://api.mem0.ai" },
     };
     writeFileSync(CONFIG_PATH, JSON.stringify(def, null, 2));
     return def;
