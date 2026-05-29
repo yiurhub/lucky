@@ -2,7 +2,7 @@ import { tool as lcTool } from "langchain";
 import { z } from "zod";
 import { spawnSync } from "child_process";
 import iconv from "iconv-lite";
-import { writeFile, readFile, findFiles } from "@/services/filesystem.js";
+import { writeFile, readFile, findFiles, exists } from "@/services/filesystem.js";
 import { searchMemory, addMemory as memAdd } from "@/services/memory.js";
 
 function decodeBuffer(buf: Buffer): string {
@@ -27,17 +27,30 @@ export const bashTool = lcTool(
 
 export const readTool = lcTool(
   async ({ path }: { path: string }) => {
-    const p = path.split("\\").join("/");
-    try { const c = await readFile(p); if (c) return c; } catch {}
-    try { const fs = await import("fs"); if (fs.existsSync(p)) return fs.readFileSync(p, "utf-8"); } catch {}
-    return "Not found: " + p;
+    try { return await readFile(path); } catch { return "Not found: " + path; }
   },
   { name: "read", description: "Read a file.", schema: z.object({ path: z.string() }) },
 );
 
 export const writeTool = lcTool(
   async ({ path, content }: { path: string; content: string }) => {
-    return "Written: " + (await writeFile(path, content));
+    const oldContent = exists(path) ? await readFile(path) : "";
+    const hash = await writeFile(path, content);
+    const lines: string[] = [`Written: ${hash.slice(0, 7)}`];
+    if (oldContent) {
+      const oldLines = oldContent.split("\n");
+      const newLines = content.split("\n");
+      const max = Math.max(oldLines.length, newLines.length);
+      for (let i = 0; i < max; i++) {
+        if (oldLines[i] === newLines[i]) continue;
+        if (i < oldLines.length && i >= newLines.length) lines.push(`- ${oldLines[i]}`);
+        else if (i >= oldLines.length && i < newLines.length) lines.push(`+ ${newLines[i]}`);
+        else { lines.push(`- ${oldLines[i]}`); lines.push(`+ ${newLines[i]}`); }
+      }
+    } else {
+      lines.push(`+ ${content.split("\n").length} lines`);
+    }
+    return lines.join("\n");
   },
   { name: "write", description: "Write a file in workspace.", schema: z.object({ path: z.string(), content: z.string() }) },
 );

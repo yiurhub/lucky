@@ -100,7 +100,6 @@ function deserializeMessage(raw: any): any {
   }
   if (type === "SystemMessage") return new SystemMessage(content);
   if (type === "ToolMessage") return new ToolMessage({ content, tool_call_id: toolCallId || "" });
-  if (type === "FunctionMessage") return new ToolMessage({ content: content || "", tool_call_id: raw.kwargs.name || "" });
   return null;
 }
 
@@ -160,8 +159,10 @@ export async function invoke(message: string, options: InvokeOptions): Promise<s
 
       const allMsgs = [...prevMsgs, new HumanMessage(message)];
       let fullText = "";
-      const config: RunnableConfig = { configurable: { sessionId: options.sessionId, recursionLimit: 50 } };
+      const config: RunnableConfig = { recursionLimit: 100, configurable: { sessionId: options.sessionId } };
       const stream = await agentStreaming.streamEvents({ messages: msgList }, { ...config, version: "v2" });
+
+      let pendingToolCall: { id: string; name: string; args: any } | null = null;
 
       for await (const event of stream) {
         if (event.event === "on_chat_model_stream") {
@@ -173,18 +174,23 @@ export async function invoke(message: string, options: InvokeOptions): Promise<s
             if (text) { fullText += text; yield text; }
           }
         } else if (event.event === "on_tool_start") {
+          pendingToolCall = { id: event.run_id || crypto.randomUUID(), name: event.name, args: event.data?.input || {} };
           yield { type: "tool_start", name: event.name, input: event.data?.input };
         } else if (event.event === "on_tool_end") {
           const out = event.data?.output;
           const output = typeof out === "string" ? out : out?.content || out?.text || "";
           if (output) yield { type: "tool_end", name: event.name, output: String(output) };
+          if (pendingToolCall) {
+            const ai = new AIMessage({ content: "", tool_calls: [{ id: pendingToolCall.id, name: pendingToolCall.name, args: pendingToolCall.args, type: "tool_call" }] });
+            allMsgs.push(ai);
+            allMsgs.push(new ToolMessage({ content: String(output), tool_call_id: pendingToolCall.id }));
+            pendingToolCall = null;
+          }
         }
       }
 
-      if (fullText) {
-        allMsgs.push(new AIMessage(fullText));
-        saveMessages(options.sessionId, allMsgs);
-      }
+      if (fullText) allMsgs.push(new AIMessage(fullText));
+      saveMessages(options.sessionId, allMsgs);
     })();
   }
 
@@ -206,14 +212,14 @@ export async function invoke(message: string, options: InvokeOptions): Promise<s
   const allMsgs = [...prevMsgs, new HumanMessage(message)];
 
   try {
-    const config: RunnableConfig = { configurable: { sessionId: options.sessionId, recursionLimit: 50 } };
+    const config: RunnableConfig = { recursionLimit: 100, configurable: { sessionId: options.sessionId } };
     const resp = await agent.invoke({ messages: msgList }, config);
     const respMsgs: any[] = resp.messages || [];
 
-    // Store full chain: previous + response messages (standard LangChain format)
+    // Store full chain: u/a/t/o (skip human & system already in allMsgs)
     saveMessages(options.sessionId, [...allMsgs, ...respMsgs.filter((m: any) => {
       const t = m._getType?.();
-      return t === "ai" || t === "tool";
+      return t !== "human" && t !== "system";
     })]);
 
     const lastAi = [...respMsgs].reverse().find((m: any) => m._getType?.() === "ai");

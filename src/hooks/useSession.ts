@@ -1,6 +1,12 @@
 import { useState, useCallback } from "react";
 import { getSession as getSessionFromStore, createSession as createSessionInStore, addMessage, setActiveSession, listSessions } from "@/services/session.js";
 
+function deserializeMsg(m: any): { id: string; role: "user" | "assistant"; content: string } {
+  if (!m?.id?.[2]) return { id: crypto.randomUUID(), role: "assistant", content: "" };
+  const role = m.id[2] === "HumanMessage" ? "user" : "assistant";
+  return { id: crypto.randomUUID(), role, content: m.kwargs?.content || "" };
+}
+
 interface Message {
   id: string;
   role: "user" | "assistant";
@@ -33,7 +39,7 @@ for (const meta of persisted) {
   const full = getSessionFromStore(meta.id);
   sessionList.push({
     id: meta.id, name: meta.id, createdAt: meta.createdAt,
-    messages: (full?.messages || []).map((m: any) => ({ id: m.id, role: m.role as "user" | "assistant", content: m.content })),
+    messages: (full?.messages || []).map((m: any) => deserializeMsg(m)),
   });
 }
 if (sessionList.length === 0) {

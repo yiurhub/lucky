@@ -1,209 +1,143 @@
 import git from "isomorphic-git";
-import {createFsFromVolume, Volume} from "memfs";
-import {join} from "path";
-import {existsSync, mkdirSync, appendFileSync} from "fs";
-import {getLuckyDir} from "@/config/index.js";
-import {getSession} from "@/services/session.js";
+import fs from "fs";
+import { join } from "path";
+import { getLuckyDir } from "@/config/index.js";
+import { getSession } from "@/services/session.js";
 
-const sessionFsInstances: Record<string, ReturnType<typeof createFsFromVolume>> = {};
 let currentSessionId: string | null = null;
 
-export function setCurrentSession(sessionId: string | null) {
-  currentSessionId = sessionId;
-}
+export function setCurrentSession(sessionId: string | null) { currentSessionId = sessionId; }
+export function getCurrentSession(): string | null { return currentSessionId; }
 
-export function getCurrentSession(): string | null {
-  return currentSessionId;
-}
-
-function sid(sessionId?: string): string {
-  return sessionId || currentSessionId || "main";
-}
+function sid(sessionId?: string): string { return sessionId || currentSessionId || "main"; }
 
 function historyDir(sid: string): string {
   const dir = join(getLuckyDir(), "file-history", sid);
-  if (!existsSync(dir)) mkdirSync(dir, {recursive: true});
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function gitDir(sid: string): string {
+  const dir = join(historyDir(sid), ".git");
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(join(dir, "objects"), { recursive: true });
+    fs.mkdirSync(join(dir, "refs"), { recursive: true });
+    fs.writeFileSync(join(dir, "HEAD"), "ref: refs/heads/main\n");
+  }
   return dir;
 }
 
 function logFileOp(sid: string, op: string, path: string, content?: string): void {
   try {
-    appendFileSync(join(historyDir(sid), "operations.jsonl"), JSON.stringify({
-      op,
-      path,
-      size: content?.length || 0,
-      ts: Date.now()
-    }) + "\n");
-  } catch {
-  }
+    fs.appendFileSync(join(historyDir(sid), "operations.jsonl"),
+      JSON.stringify({ op, path, size: content?.length || 0, ts: Date.now() }) + "\n");
+  } catch {}
 }
 
 function gitAuthor(): { name: string; email: string } {
   try {
     const p = getSession(currentSessionId || "main")?.config?.persona || "lucky";
-    return {name: p, email: `${p}@local`};
-  } catch {
-    return {name: "lucky", email: "lucky@local"};
-  }
-}
-
-export function getMemFs(sessionId?: string) {
-  const s = sid(sessionId);
-  if (!sessionFsInstances[s]) {
-    const vol = new Volume();
-    sessionFsInstances[s] = createFsFromVolume(vol);
-    sessionFsInstances[s].mkdirSync(`/${s}`, {recursive: true});
-  }
-  return sessionFsInstances[s];
-}
-
-export function getSessionRoot(sessionId?: string): string {
-  return `/${sid(sessionId)}`;
+    return { name: p, email: `${p}@local` };
+  } catch { return { name: "lucky", email: "lucky@local" }; }
 }
 
 export async function initFilesystem(sessionId?: string): Promise<void> {
-  const fs = getMemFs(sessionId);
-  const wsRoot = getSessionRoot(sessionId);
-  if (!fs.existsSync(wsRoot)) fs.mkdirSync(wsRoot, {recursive: true});
-  try {
-    await git.init({fs: fs as any, dir: wsRoot, gitdir: historyDir(sid(sessionId))});
-  } catch {
-  }
+  const gd = gitDir(sid(sessionId));
+  try { await git.init({ fs, dir: process.cwd(), gitdir: gd }); } catch {}
 }
 
 export async function writeFile(path: string, content: string, sessionId?: string): Promise<string> {
-  const fs = getMemFs(sessionId);
-  const wsRoot = getSessionRoot(sessionId);
   const s = sid(sessionId);
-  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-  const fullPath = normalizedPath.startsWith(wsRoot) ? normalizedPath : `${wsRoot}${normalizedPath}`;
-  const d = fullPath.substring(0, fullPath.lastIndexOf("/"));
-  if (!fs.existsSync(d)) fs.mkdirSync(d, {recursive: true});
-  fs.writeFileSync(fullPath, content);
-  logFileOp(s, "write", path, content);
+  const gd = gitDir(s);
+  const realPath = path.startsWith("/") ? path : join(process.cwd(), path);
+  const dir = join(realPath, "..");
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(realPath, content);
+  logFileOp(s, path, content);
+
   try {
-    await git.init({fs: fs as any, dir: wsRoot, gitdir: historyDir(s)});
-    const relative = fullPath.replace(wsRoot, "");
-    await git.add({fs: fs as any, dir: wsRoot, gitdir: historyDir(s), filepath: relative});
-    const hash = await git.commit({
-      fs: fs as any,
-      dir: wsRoot,
-      gitdir: historyDir(s),
-      message: `write ${path}`,
-      author: gitAuthor()
-    });
+    await git.init({ fs, dir: process.cwd(), gitdir: gd });
+    const relative = path.replace(/^\//, "");
+    await git.add({ fs, dir: process.cwd(), gitdir: gd, filepath: relative });
+    const hash = await git.commit({ fs, dir: process.cwd(), gitdir: gd, message: `write ${path}`, author: gitAuthor() });
     return String(hash);
-  } catch {
-    return "committed";
-  }
+  } catch { return "committed"; }
 }
 
 export async function readFile(path: string, sessionId?: string): Promise<string> {
-  const fs = getMemFs(sessionId);
-  const wsRoot = getSessionRoot(sessionId);
-  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-  const fullPath = normalizedPath.startsWith(wsRoot) ? normalizedPath : `${wsRoot}${normalizedPath}`;
+  const realPath = path.startsWith("/") ? path : join(process.cwd(), path);
   logFileOp(sid(sessionId), "read", path);
-  return fs.readFileSync(fullPath, "utf-8") as string;
+  return fs.readFileSync(realPath, "utf-8");
 }
 
 export function exists(path: string, sessionId?: string): boolean {
-  const fs = getMemFs(sessionId);
-  const wsRoot = getSessionRoot(sessionId);
-  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-  return fs.existsSync(normalizedPath.startsWith(wsRoot) ? normalizedPath : `${wsRoot}${normalizedPath}`);
+  const realPath = path.startsWith("/") ? path : join(process.cwd(), path);
+  return fs.existsSync(realPath);
 }
 
-export async function listFiles(dirPath = "/", sessionId?: string): Promise<string[]> {
-  const fs = getMemFs(sessionId);
-  const wsRoot = getSessionRoot(sessionId);
-  const target = dirPath === "/" ? wsRoot : `${wsRoot}${dirPath.startsWith("/") ? dirPath : `/${dirPath}`}`;
+export async function listFiles(dirPath = ".", sessionId?: string): Promise<string[]> {
   const results: string[] = [];
   const walk = (dir: string) => {
     try {
-      for (const item of fs.readdirSync(dir, {withFileTypes: true}) as any[]) {
-        if (item.isDirectory()) walk(`${dir}/${item.name}`);
-        else results.push(`${dir}/${item.name}`.replace(wsRoot, ""));
+      for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, item.name);
+        if (item.isDirectory()) walk(full);
+        else results.push(full);
       }
-    } catch {
-    }
+    } catch {}
   };
-  walk(target);
+  walk(dirPath.startsWith("/") ? dirPath : join(process.cwd(), dirPath));
   return results;
 }
 
 export async function findFiles(keyword: string, sessionId?: string): Promise<string[]> {
-  return (await listFiles("/", sessionId)).filter(f => f.toLowerCase().includes(keyword.toLowerCase()));
+  return (await listFiles(".", sessionId)).filter(f => f.toLowerCase().includes(keyword.toLowerCase()));
 }
 
 export async function gitLog(sessionId?: string): Promise<any[]> {
-  const s = sid(sessionId);
-  try {
-    return await git.log({fs: getMemFs(sessionId) as any, dir: getSessionRoot(sessionId), gitdir: historyDir(s)});
-  } catch {
-    return [];
-  }
+  try { return await git.log({ fs, dir: process.cwd(), gitdir: gitDir(sid(sessionId)) }); } catch { return []; }
 }
 
 export async function gitCommit(message: string, sessionId?: string): Promise<string> {
-  const s = sid(sessionId);
+  const gd = gitDir(sid(sessionId));
   try {
-    await git.add({
-      fs: getMemFs(sessionId) as any,
-      dir: getSessionRoot(sessionId),
-      gitdir: historyDir(s),
-      filepath: "."
-    });
-    return String(await git.commit({
-      fs: getMemFs(sessionId) as any,
-      dir: getSessionRoot(sessionId),
-      gitdir: historyDir(s),
-      message,
-      author: gitAuthor()
-    }));
-  } catch {
-    return "";
-  }
+    await git.add({ fs, dir: process.cwd(), gitdir: gd, filepath: "." });
+    return String(await git.commit({ fs, dir: process.cwd(), gitdir: gd, message, author: gitAuthor() }));
+  } catch { return ""; }
 }
 
 export async function fileHistory(path: string, sessionId?: string): Promise<any[]> {
-  const s = sid(sessionId);
   try {
-    const log = await git.log({fs: getMemFs(sessionId) as any, dir: getSessionRoot(sessionId), gitdir: historyDir(s)});
-    return log.map((e: any) => ({
-      oid: e.oid,
-      message: e.commit.message,
-      author: e.commit.author,
-      timestamp: e.commit.author.timestamp
-    }));
-  } catch {
-    return [];
-  }
+    const log = await git.log({ fs, dir: process.cwd(), gitdir: gitDir(sid(sessionId)) });
+    return log.map((e: any) => ({ oid: e.oid, message: e.commit.message, author: e.commit.author, timestamp: e.commit.author.timestamp }));
+  } catch { return []; }
 }
 
 export async function diff(path: string, ref1: string, ref2: string, sessionId?: string): Promise<string> {
-  const h = await fileHistory(path, sessionId);
-  return `Git history for ${path}:\n${h.map((e: any) => `  ${String(e.oid).substring(0, 7)} - ${e.message}`).join("\n")}`;
+  try {
+    const fp = path.replace(/^\//, "");
+    const getContent = async (oid: string) => {
+      const { blob } = await git.readBlob({ fs, dir: process.cwd(), gitdir: gitDir(sid(sessionId)), oid, filepath: fp });
+      return new TextDecoder().decode(blob as Uint8Array);
+    };
+    const oldC = (await getContent(ref1)).split("\n");
+    const newC = (await getContent(ref2)).split("\n");
+    const out: string[] = [];
+    for (let i = 0; i < Math.max(oldC.length, newC.length); i++) {
+      if (oldC[i] === newC[i]) continue;
+      if (i < oldC.length) out.push(`- ${oldC[i]}`);
+      if (i < newC.length) out.push(`+ ${newC[i]}`);
+    }
+    return out.join("\n") || "(no changes)";
+  } catch (e: any) { return `diff error: ${e.message}`; }
 }
 
 export async function rollback(path: string, ref: string, sessionId?: string): Promise<boolean> {
-  const s = sid(sessionId);
   try {
-    const {blob} = await git.readBlob({
-      fs: getMemFs(sessionId) as any,
-      dir: getSessionRoot(sessionId),
-      gitdir: historyDir(s),
-      oid: ref,
-      filepath: path
-    });
+    const { blob } = await git.readBlob({ fs, dir: process.cwd(), gitdir: gitDir(sid(sessionId)), oid: ref, filepath: path.replace(/^\//, "") });
     const content = new TextDecoder().decode(blob as Uint8Array);
-    getMemFs(sessionId).writeFileSync(path.startsWith("/") ? path : `/${path}`, content);
+    fs.writeFileSync(path, content);
     return true;
-  } catch {
-    return false;
-  }
-}
-
-export function destroySessionFs(sessionId: string): void {
-  delete sessionFsInstances[sessionId];
+  } catch { return false; }
 }

@@ -103,7 +103,7 @@ async function processMessage(
     // Get conversation history for context
     const history = getSessionHistory(sessionId, 50);
     const historyText = history
-      .map(m => `${m.role}: ${m.content}`)
+      .map(m => `${m.id[2] === "HumanMessage" ? "user" : "assistant"}: ${m.kwargs?.content || ""}`)
       .join("\n");
 
     // Build prompt with history
