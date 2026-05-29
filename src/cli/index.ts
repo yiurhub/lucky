@@ -166,13 +166,13 @@ cronCmd
   .addCommand(new Command("list").description("List all cron jobs").action(async () => {
     const { listCronJobs } = await import("@/services/cron.js");
     const jobs = await listCronJobs();
-    jobs.forEach(j => console.log(`[${j.id}] ${j.name} | ${j.schedule} | ${j.enabled ? 'on' : 'off'} | ${j.sessionId}`));
+    jobs.forEach(j => console.log(`[${j.id}] ${j.name} | ${j.cron} | ${j.enabled ? 'on' : 'off'} | ${j.sessionId}`));
   }))
-  .addCommand(new Command("add").arguments("<definition>").description("Add a cron job (name|schedule|task)").action(async (definition: string) => {
+  .addCommand(new Command("add").arguments("<definition>").description("Add a cron job (name|cron|task)").action(async (definition: string) => {
     const { addCronJob } = await import("@/services/cron.js");
-    const [name, schedule, task] = definition.split("|");
-    if (!name || !schedule || !task) { console.log("Format: name|schedule|task (e.g. 喝水提醒|0 9 * * *|该喝水了)"); return; }
-    const id = await addCronJob(name, schedule, task);
+    const [name, cron, task] = definition.split("|");
+    if (!name || !cron || !task) { console.log("Format: name|cron|task (e.g. 喝水提醒|0 9 * * *|该喝水了)"); return; }
+    const id = await addCronJob(name, cron, task);
     console.log(`Cron job created: ${id}`);
   }))
   .addCommand(new Command("stop").description("Stop all running cron jobs").action(async () => {

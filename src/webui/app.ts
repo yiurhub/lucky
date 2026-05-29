@@ -48,9 +48,9 @@ export function createWebUIApp(): Hono {
     return c.json({ jobs: await listCronJobs() });
   });
   app.post("/api/cron", async (c) => {
-    const { name, schedule, task } = await c.req.json();
+    const { name, cron, task } = await c.req.json();
     const { addCronJob } = await import("@/services/cron.js");
-    return c.json({ id: await addCronJob(name, schedule, task) });
+    return c.json({ id: await addCronJob(name, cron, task) });
   });
 
   // Serve index.html

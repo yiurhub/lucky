@@ -104,7 +104,7 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
         if (parts[1] === "list") {
           const { listCronJobs } = await import("@/services/cron.js");
           const jobs = await listCronJobs();
-          return jobs.map(j => `  [${j.id}] ${j.name} — ${j.schedule}`).join("\n") || "No cron jobs";
+          return jobs.map(j => `  [${j.id}] ${j.name} — ${j.cron}`).join("\n") || "No cron jobs";
         }
         return "Usage: /cron list";
       }

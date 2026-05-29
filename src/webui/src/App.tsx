@@ -280,7 +280,7 @@ export function App() {
                   marginTop: 4,
                 }}
               >
-                {j.schedule}
+                {j.cron}
               </div>
               <div style={{ color: "#8b949e", marginTop: 2 }}>
                 {j.task}

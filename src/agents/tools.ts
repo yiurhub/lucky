@@ -121,13 +121,13 @@ export const memoryAddTool = lcTool(
 
 // --- cron tool ---
 export const cronAddTool = lcTool(
-  async ({ name, schedule, task }: { name: string; schedule: string; task: string }, config?: any) => {
+  async ({ name, cron, task }: { name: string; cron: string; task: string }, config?: any) => {
     const sid = config?.configurable?.sessionId || "main";
     const { addCronJob } = await import("@/services/cron.js");
-    const id = await addCronJob(name, schedule, task, sid);
+    const id = await addCronJob(name, cron, task, sid);
     return `Cron job created: ${id}`;
   },
-  { name: "cron_add", description: "Add a cron job. schedule is a cron expression like '0 9 * * *'.", schema: z.object({ name: z.string(), schedule: z.string().describe("cron expression, e.g. 0 9 * * *"), task: z.string().describe("prompt for the agent to execute") }) },
+  { name: "cron_add", description: "Add a cron job with a cron expression like '0 9 * * *'.", schema: z.object({ name: z.string(), cron: z.string().describe("cron expression, e.g. 0 9 * * *"), task: z.string().describe("prompt for the agent to execute") }) },
 );
 
 export const tools = [bashTool, readTool, writeTool, findTool, memorySearchTool, memoryAddTool, cronAddTool];

@@ -17,7 +17,7 @@ const CRON_DIR = join(getLuckyDir(), "cron");
 export interface CronJob {
   id: string;
   name: string;
-  schedule: string;       // cron expression (5 or 6 fields)
+  cron: string;       // cron expression (5 or 6 fields)
   task: string;           // description / prompt for the agent
   sessionId: string;      // which session the trigger result belongs to
   enabled: boolean;
@@ -53,11 +53,11 @@ async function scheduleJob(job: CronJob): Promise<void> {
 
   if (!job.enabled) return;
 
-  const expr = job.schedule.trim().split(/\s+/).length === 5 ? "0 " + job.schedule.trim() : job.schedule;
-  const instance = new Cron(expr, async () => {
+  const expr = job.cron.trim().split(/\s+/).length === 5 ? "0 " + job.cron.trim() : job.cron;
+  const instance = new Cron(expr, () => {
     console.log(`[Cron] Triggered: ${job.name}`);
     if (onCronTrigger) {
-      try { await onCronTrigger(job); } catch (e: any) { console.error(`[Cron] ${job.name} error:`, e.message); }
+      onCronTrigger(job).catch((e: any) => console.error(`[Cron] ${job.name} error:`, e.message));
     }
   });
   activeJobs.set(job.id, instance);
@@ -94,10 +94,10 @@ export function getCronJob(id: string): CronJob | undefined {
   try { return JSON.parse(readFileSync(jobPath(id), "utf-8")) as CronJob; } catch { return undefined; }
 }
 
-export async function addCronJob(name: string, schedule: string, task: string, sessionId?: string): Promise<string> {
+export async function addCronJob(name: string, cron: string, task: string, sessionId?: string): Promise<string> {
   const id = `cron_${Date.now().toString(36)}`;
   const job: CronJob = {
-    id, name: name.trim(), schedule: schedule.trim(), task: task.trim(),
+    id, name: name.trim(), cron: cron.trim(), task: task.trim(),
     sessionId: sessionId || "main",
     enabled: true,
     createdAt: Date.now(),
@@ -132,3 +132,13 @@ export async function removeCronJob(id: string): Promise<void> {
   if (instance) { instance.stop(); activeJobs.delete(id); }
   try { unlinkSync(jobPath(id)); } catch {}
 }
+
+// --- Process exit cleanup ---
+function cleanup() {
+  const count = stopAllCron();
+  if (count > 0) console.log(`[Cron] Stopped ${count} job(s) on exit`);
+}
+process.on("beforeExit", cleanup);
+process.on("SIGINT", cleanup);
+process.on("SIGTERM", cleanup);
+process.on("SIGHUP", cleanup);
