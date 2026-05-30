@@ -10,4 +10,3 @@ export { App } from "./components/App.js";
 export { ChatView } from "./components/ChatView.js";
 export { InputBarWithHistory } from "./components/InputBar.js";
 export { StatusBar } from "./components/StatusBar.js";
-export { CommandBar } from "./components/CommandBar.js";

@@ -28,6 +28,7 @@
     "iconv-lite": "^0.7.2",
     "ink": "^5.0.0",
     "ink-markdown": "^1.0.4",
+    "ink-prompt": "^0.3.0",
     "ink-spinner": "^5.0.0",
     "ink-text-input": "^6.0.0",
     "inquirer": "^14.0.0",
