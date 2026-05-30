@@ -159,13 +159,13 @@ export function App() {
 
   const addCron = async () => {
     const n = prompt("Job name:");
-    const s = prompt("Schedule:");
+    const s = prompt("Cron expression:");
     const t = prompt("Task:");
     if (!n || !s || !t) return;
     await fetch(`${API}/api/cron`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ definition: `${n}|${s}|${t}` }),
+      body: JSON.stringify({ name: n, cron: s, task: t }),
     });
     loadCron();
   };

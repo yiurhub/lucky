@@ -21,6 +21,7 @@ export interface CronJob {
   task: string;           // description / prompt for the agent
   sessionId: string;      // which session the trigger result belongs to
   enabled: boolean;
+  runOnce?: boolean;      // delete after first execution
   createdAt: number;
 }
 
@@ -59,6 +60,12 @@ async function scheduleJob(job: CronJob): Promise<void> {
     if (onCronTrigger) {
       onCronTrigger(job).catch((e: any) => console.error(`[Cron] ${job.name} error:`, e.message));
     }
+    if (job.runOnce) {
+      (instance as any).stop();
+      activeJobs.delete(job.id);
+      try { unlinkSync(jobPath(job.id)); } catch {}
+      console.log(`[Cron] One-shot job removed: ${job.name}`);
+    }
   });
   activeJobs.set(job.id, instance);
 }
@@ -94,12 +101,13 @@ export function getCronJob(id: string): CronJob | undefined {
   try { return JSON.parse(readFileSync(jobPath(id), "utf-8")) as CronJob; } catch { return undefined; }
 }
 
-export async function addCronJob(name: string, cron: string, task: string, sessionId?: string): Promise<string> {
+export async function addCronJob(name: string, cron: string, task: string, sessionId?: string, runOnce?: boolean): Promise<string> {
   const id = `cron_${Date.now().toString(36)}`;
   const job: CronJob = {
     id, name: name.trim(), cron: cron.trim(), task: task.trim(),
     sessionId: sessionId || "main",
     enabled: true,
+    runOnce: runOnce ?? false,
     createdAt: Date.now(),
   };
 

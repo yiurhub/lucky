@@ -51,6 +51,7 @@ async function initServices() {
 
     // Wire cron triggers → LangGraph agent execution
     const { initCron, setCronCallback } = await import("./services/cron.js");
+    const { bus, EVENTS } = await import("./services/events.js");
     setCronCallback(async (job) => {
       const { cronInvoke } = await import("./agents/index.js");
       const { addMemory } = await import("./services/memory.js");
@@ -73,6 +74,12 @@ async function initServices() {
         msgs.push(new HumanMessage(`[定时任务: ${job.name} | ${ts}] ${job.task}`));
         msgs.push(new AIMessage(result));
         saveMessages(job.sessionId, msgs);
+        // Push to live TUI session via event bus
+        bus.emit(EVENTS.CRON_RESULT, {
+          sessionId: job.sessionId,
+          userMsg: { id: crypto.randomUUID(), role: "user" as const, content: `[定时任务: ${job.name} | ${ts}] ${job.task}` },
+          assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: result },
+        });
       } catch {}
       return result;
     });
