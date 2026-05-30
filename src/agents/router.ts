@@ -21,23 +21,23 @@ export async function routeMessage(
 }
 
 export async function handleChatMode(
-  message: string, _history?: Array<{ role: string; content: string }>
+  message: string, sessionId: string, _history?: Array<{ role: string; content: string }>
 ): Promise<string> {
   await initAgent();
-  return await invoke(message, { sessionId: "webui", streaming: false }) as string;
+  return await invoke(message, { sessionId, streaming: false }) as string;
 }
 
 export async function handleTaskMode(
-  message: string, history?: Array<{ role: string; content: string }>
+  message: string, sessionId: string, history?: Array<{ role: string; content: string }>
 ): Promise<string> {
-  return handleChatMode(message, history);
+  return handleChatMode(message, sessionId, history);
 }
 
 export async function* streamModeResponse(
-  message: string, _mode: InteractionMode, _history?: Array<{ role: string; content: string }>
+  message: string, sessionId: string, _mode: InteractionMode, _history?: Array<{ role: string; content: string }>
 ): AsyncGenerator<string, void, unknown> {
   await initAgent();
-  const gen = await invoke(message, { sessionId: "webui", streaming: true }) as AsyncGenerator<any>;
+  const gen = await invoke(message, { sessionId, streaming: true }) as AsyncGenerator<any>;
   for await (const chunk of gen) {
     if (typeof chunk === "string") yield chunk;
   }

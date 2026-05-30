@@ -37,17 +37,17 @@ function readDocContent(filePath: string): string {
   } catch { return ""; }
 }
 
-/** Load all knowledge docs as a string for system prompt injection. */
+/** Load concise knowledge for system prompt (facts only, not full docs). */
 export function loadKnowledgeContext(charId = "lucky"): string {
   const docs = loadCatalog(charId);
-  if (!docs.length) return "";
-  const parts = docs.map(d => {
-    const content = readDocContent(d.filePath);
-    if (!content) return "";
-    return `## ${d.name}\n${content}`;
-  }).filter(Boolean);
-  if (!parts.length) return "";
-  return `<knowledge>\n${parts.join("\n\n")}\n</knowledge>`;
+  const factsDoc = docs.find(d => d.filePath.endsWith("facts.json"));
+  if (!factsDoc) return "";
+  const content = readDocContent(factsDoc.filePath);
+  if (!content) return "";
+  // List available docs for on-demand reading
+  const docNames = docs.filter(d => d.id !== factsDoc.id).map(d => d.name).join(", ");
+  const hint = docNames ? `\nAvailable knowledge docs (use read tool: ~/.lucky/knowledge/lucky/<name>): ${docNames}` : "";
+  return `<knowledge>\n${content}${hint}\n</knowledge>`;
 }
 
 export async function initKnowledge(): Promise<void> {

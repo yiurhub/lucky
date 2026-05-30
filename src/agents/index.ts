@@ -4,7 +4,7 @@ import { RunnableConfig } from "@langchain/core/runnables";
 import { SystemMessagePromptTemplate } from "@langchain/core/prompts";
 import { ChatOpenAI } from "@langchain/openai";
 import { ChatAnthropic } from "@langchain/anthropic";
-import { loadConfig, getProviderConfig, getModelConfig } from "@/config/index.js";
+import { loadConfig, getProviderConfig, getModelConfig, getSessionPersona } from "@/config/index.js";
 import { toolNames } from "./tools.js";
 import { buildPersonaPrompt } from "@/services/persona.js";
 import { getSession, createSession, saveMessages, loadMessagesData } from "@/services/session.js";
@@ -65,10 +65,8 @@ const systemPromptTemplate = SystemMessagePromptTemplate.fromTemplate(
   ].filter(Boolean).join("\n\n")
 );
 
-async function buildSystemPrompt(sessionId: string, userMessage?: string, personaId?: string): Promise<string> {
-  const persona = personaId
-    ? await buildPersonaPrompt(personaId)
-    : await buildPersonaPrompt(undefined, sessionId);
+async function buildSystemPrompt(sessionId: string, personaId = "lucky", userMessage?: string): Promise<string> {
+  const persona = await buildPersonaPrompt(personaId, sessionId);
 
   // Auto-retrieve relevant memories for the current message and session+persona context
   let memoryContext = "";
@@ -190,7 +188,6 @@ function extractThinking(content: any): string {
 
 interface InvokeOptions {
   sessionId: string;
-  personaId?: string;
   attachments?: Array<{ mimeType: string; data: string }>;
   streaming?: boolean;
 }
@@ -203,13 +200,13 @@ export async function invoke(message: string, options: InvokeOptions): Promise<s
 export async function invoke(message: string, options: InvokeOptions): Promise<string | AsyncGenerator<StreamChunk>> {
   if (!compiledGraphs) throw new Error("Not initialized");
 
+  const personaId = getSessionPersona(options.sessionId);
+
   if (options.streaming) {
     return (async function*() {
       ensureSession(options.sessionId);
 
-      const personaPrompt = options.personaId
-        ? await buildSystemPrompt(options.sessionId, message, options.personaId)
-        : await buildSystemPrompt(options.sessionId, message);
+      const personaPrompt = await buildSystemPrompt(options.sessionId, personaId, message);
 
       const prevMsgs = await loadMessages(options.sessionId);
       const msgList: any[] = [];
@@ -263,9 +260,7 @@ export async function invoke(message: string, options: InvokeOptions): Promise<s
   // Non-streaming
   ensureSession(options.sessionId);
 
-  const personaPrompt = options.personaId
-    ? await buildSystemPrompt(options.sessionId, message, options.personaId)
-    : await buildSystemPrompt(options.sessionId, message);
+  const personaPrompt = await buildSystemPrompt(options.sessionId, personaId, message);
 
   const prevMsgs = await loadMessages(options.sessionId);
   const msgList: any[] = [];
@@ -287,29 +282,6 @@ export async function invoke(message: string, options: InvokeOptions): Promise<s
       return t !== "human" && t !== "system";
     })]);
 
-    const lastAi = [...respMsgs].reverse().find((m: any) => m._getType?.() === "ai");
-    return extractText(lastAi?.content || "") || "No response";
-  } catch (e: any) { return `Error: ${e.message}`; }
-}
-
-/**
- * Cron invoke — runs agent without persisting to session message history.
- * The result is stored in NeoMemory, not in the session conversation.
- */
-export async function cronInvoke(task: string, sessionId: string, personaId?: string): Promise<string> {
-  if (!compiledGraphs) throw new Error("Not initialized");
-  const personaPrompt = personaId
-    ? await buildSystemPrompt(sessionId, task, personaId)
-    : await buildSystemPrompt(sessionId, task);
-  const msgList: any[] = [];
-  if (personaPrompt) msgList.push(new SystemMessage(personaPrompt));
-  msgList.push(new HumanMessage(task));
-  try {
-    const result = await compiledGraphs.nonStreaming.graph.invoke(
-      { messages: msgList },
-      { recursionLimit: 50, configurable: { sessionId } },
-    );
-    const respMsgs = result.messages.slice(msgList.length);
     const lastAi = [...respMsgs].reverse().find((m: any) => m._getType?.() === "ai");
     return extractText(lastAi?.content || "") || "No response";
   } catch (e: any) { return `Error: ${e.message}`; }
