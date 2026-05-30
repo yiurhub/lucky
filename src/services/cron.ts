@@ -104,14 +104,14 @@ export function getCronJob(id: string): CronJob | undefined {
   try { return JSON.parse(readFileSync(jobPath(id), "utf-8")) as CronJob; } catch { return undefined; }
 }
 
-export async function addCronJob(name: string, cron: string, task: string, sessionId?: string, runOnce?: boolean): Promise<string> {
+export async function addCronJob(name: string, cron: string, task: string, sessionId: string, runOnce?: boolean): Promise<string> {
   const id = `cron_${crypto.randomUUID()}`;
   const job: CronJob = {
     id: id,
     name: name.trim(),
     cron: cron.trim(),
     task: task.trim(),
-    sessionId: sessionId || "main",
+    sessionId,
     enabled: true,
     runOnce: runOnce ?? false,
     createdAt: Date.now(),

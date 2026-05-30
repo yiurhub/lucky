@@ -172,7 +172,7 @@ cronCmd
     const { addCronJob } = await import("@/services/cron.js");
     const [name, cron, task] = definition.split("|");
     if (!name || !cron || !task) { console.log("Format: name|cron|task (e.g. 喝水提醒|0 9 * * *|该喝水了)"); return; }
-    const id = await addCronJob(name, cron, task);
+    const id = await addCronJob(name, cron, task, "main");
     console.log(`Cron job created: ${id}`);
   }))
   .addCommand(new Command("stop").description("Stop all running cron jobs").action(async () => {

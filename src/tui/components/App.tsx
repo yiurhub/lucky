@@ -5,8 +5,9 @@ import { ChatView } from "./ChatView.js";
 import { InputBarWithHistory } from "./InputBar.js";
 import { useSession } from "@/hooks/useSession.js";
 import { listPersonas, setActivePersona, getActivePersona } from "@/services/persona.js";
-import { loadConfig } from "@/config/index.js";
+import { getLuckyDir, loadConfig } from "@/config/index.js";
 import { invoke } from "@/agents/index.js";
+import {LuckyLogo} from "@/tui/components/LuckyLogo.js";
 
 export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) => {
   const { currentSession, switchSession, newSession, addMsg, updateLastMsg } = useSession();
@@ -215,18 +216,27 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
     }
   }, [addMsg, updateLastMsg, currentSession?.id, handleCommand]);
 
+  const messages = currentSession?.messages || [];
+
   return (
     <Box flexDirection="column" width="100%">
       <StatusBar
-        model={loadConfig().defaults?.model?.primary || ""}
+        model={loadConfig().defaults.model.primary}
         sessionId={currentSession?.id || ""}
         sandboxStatus="●"
         personaName={activePersona}
-        namespaceDir={currentSession?.id ? `/home/user/sandbox/${currentSession.id}` : undefined}
+        namespaceDir={getLuckyDir()}
       />
+
+      {!messages.length && (
+        <Box flexDirection="column" marginBottom={1}>
+          <LuckyLogo />
+        </Box>
+      )}
+
       <Box flexDirection="column" marginTop={1}>
         <ChatView
-          messages={currentSession?.messages || []}
+          messages={messages}
           streaming={streaming}
           personaName={activePersona}
           showThinking={showThinking}

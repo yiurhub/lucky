@@ -76,6 +76,8 @@ export function deleteSession(id: string): boolean {
 
 /** Store messages as standard LangChain serialized JSON */
 export function saveMessages(sessionId: string, msgs: any[]): void {
+  const dir = sessionDir(sessionId);
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
   writeFileSync(messagesFile(sessionId), JSON.stringify(msgs.map(m => m.toJSON?.() || m), null, 2));
 }
 

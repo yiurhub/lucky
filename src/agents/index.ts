@@ -203,7 +203,7 @@ export async function invoke(message: string, options: InvokeOptions): Promise<s
   const personaId = getSessionPersona(options.sessionId);
 
   if (options.streaming) {
-    return (async function*() {
+    return (async function* () {
       ensureSession(options.sessionId);
 
       const personaPrompt = await buildSystemPrompt(options.sessionId, personaId, message);
@@ -216,8 +216,8 @@ export async function invoke(message: string, options: InvokeOptions): Promise<s
 
       const allMsgs = [...prevMsgs, new HumanMessage(message)];
       let fullText = "";
-      const config: RunnableConfig = { recursionLimit: 100, configurable: { sessionId: options.sessionId } };
-      const stream = compiledGraphs.streaming.graph.streamEvents({ messages: msgList }, { ...config, version: "v2" });
+      const config: RunnableConfig = {recursionLimit: 100, configurable: {sessionId: options.sessionId}};
+      const stream = compiledGraphs.streaming.graph.streamEvents({messages: msgList}, {...config, version: "v2"});
 
       let pendingToolCall: { id: string; name: string; args: any } | null = null;
       let fullThinking = "";
@@ -227,21 +227,35 @@ export async function invoke(message: string, options: InvokeOptions): Promise<s
           const chunk = event.data?.chunk;
           if (chunk?.content) {
             const thinking = extractThinking(chunk.content);
-            if (thinking) { fullThinking += thinking; yield { type: "thinking", content: thinking }; }
+            if (thinking) {
+              fullThinking += thinking;
+              yield {type: "thinking", content: thinking};
+            }
             const text = extractText(chunk.content);
-            if (text) { fullText += text; yield text; }
+            if (text) {
+              fullText += text;
+              yield text;
+            }
           }
         } else if (event.event === "on_tool_start") {
-          pendingToolCall = { id: event.run_id || crypto.randomUUID(), name: event.name, args: event.data?.input || {} };
-          yield { type: "tool_start", name: event.name, input: event.data?.input };
+          pendingToolCall = {id: event.run_id || crypto.randomUUID(), name: event.name, args: event.data?.input || {}};
+          yield {type: "tool_start", name: event.name, input: event.data?.input};
         } else if (event.event === "on_tool_end") {
           const out = event.data?.output;
           const output = typeof out === "string" ? out : out?.content || out?.text || "";
-          if (output) yield { type: "tool_end", name: event.name, output: String(output) };
+          if (output) yield {type: "tool_end", name: event.name, output: String(output)};
           if (pendingToolCall) {
-            const ai = new AIMessage({ content: "", tool_calls: [{ id: pendingToolCall.id, name: pendingToolCall.name, args: pendingToolCall.args, type: "tool_call" }] });
+            const ai = new AIMessage({
+              content: "",
+              tool_calls: [{
+                id: pendingToolCall.id,
+                name: pendingToolCall.name,
+                args: pendingToolCall.args,
+                type: "tool_call"
+              }]
+            });
             allMsgs.push(ai);
-            allMsgs.push(new ToolMessage({ content: String(output), tool_call_id: pendingToolCall.id }));
+            allMsgs.push(new ToolMessage({content: String(output), tool_call_id: pendingToolCall.id}));
             pendingToolCall = null;
           }
         }
@@ -249,7 +263,7 @@ export async function invoke(message: string, options: InvokeOptions): Promise<s
 
       if (fullText || fullThinking) {
         const content = fullThinking
-          ? [{ type: "thinking", thinking: fullThinking }, { type: "text", text: fullText }]
+          ? [{type: "thinking", thinking: fullThinking}, {type: "text", text: fullText}]
           : fullText;
         allMsgs.push(new AIMessage(content));
       }

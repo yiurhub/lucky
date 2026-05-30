@@ -6,7 +6,7 @@ import { Box, Text } from "ink";
  */
 export const LuckyLogo: React.FC = () => {
   return (
-    <Box flexDirection="column">
+    <Box flexDirection="column" borderStyle="round" borderColor="cyan" paddingLeft={1} paddingRight={1}>
       <Box flexDirection="column">
         <Text color="cyan" bold>
 {`  ██╗     ██╗   ██╗ ██████╗██╗  ██╗██╗   ██╗`}
@@ -33,11 +33,6 @@ export const LuckyLogo: React.FC = () => {
         </Text>
         <Text> </Text>
         <Text dimColor>v0.1.0</Text>
-      </Box>
-      <Box marginTop={1}>
-        <Text color="cyan" dimColor>
-          {"\u2501".repeat(55)}
-        </Text>
       </Box>
     </Box>
   );

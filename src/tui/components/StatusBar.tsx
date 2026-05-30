@@ -18,8 +18,6 @@ export const StatusBar: React.FC<StatusBarProps> = ({
   return (
     <Box borderStyle="round" paddingLeft={1} paddingRight={1} flexDirection="column">
       <Box>
-        <Text bold color="magenta">LUCKY</Text>
-        <Text dimColor> {"\u2502"} </Text>
         <Text color="cyan">sid:{shortSession}</Text>
         {personaName && (
           <>

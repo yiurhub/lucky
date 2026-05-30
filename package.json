@@ -48,6 +48,7 @@
     "zod": "^3.23.0"
   },
   "devDependencies": {
+    "@types/markdown-it": "^14.1.2",
     "@types/mime-types": "^3.0.1",
     "@types/node": "^20.17.0",
     "@types/react": "^18.3.0",

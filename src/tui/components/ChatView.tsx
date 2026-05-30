@@ -1,7 +1,6 @@
 import React from "react";
 import { Box, Text } from "ink";
 import Spinner from "ink-spinner";
-// @ts-ignore
 import MarkdownIt from "markdown-it";
 import { LuckyLogo } from "./LuckyLogo.js";
 
@@ -59,15 +58,8 @@ function renderToolOutput(tool: string, args: Record<string, any>, output?: stri
 }
 
 export const ChatView: React.FC<ChatViewProps> = ({ messages, streaming, personaName, showThinking }) => {
-  const empty = messages.length === 0;
   return (
     <Box flexDirection="column" paddingLeft={1} paddingRight={1}>
-      {empty && (
-        <Box flexDirection="column" marginBottom={1}>
-          <LuckyLogo />
-          {personaName && <Box><Text color="magenta" bold>{"\u25B8"} {personaName}</Text></Box>}
-        </Box>
-      )}
       {messages.map((msg) => (
         <Box key={msg.id} flexDirection="column" marginY={1}>
           <Box>
