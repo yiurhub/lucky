@@ -3,7 +3,7 @@ import React from "react";
 import { App } from "./components/App.js";
 
 export function startTUI(initialSession?: string): void {
-  render(<App initialSession={initialSession} />);
+  render(<App initialSession={initialSession} />, { exitOnCtrlC: false });
 }
 
 export { App } from "./components/App.js";

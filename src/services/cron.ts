@@ -8,8 +8,8 @@
  *   4. Results are persisted in NeoMemory with metadata { source: 'cron', jobName, jobId }.
  */
 import { getLuckyDir } from "@/config/index.js";
-import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, unlinkSync } from "fs";
-import { join } from "path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, unlinkSync, watch } from "fs";
+import { join, extname } from "path";
 import { Cron } from "croner";
 
 const CRON_DIR = join(getLuckyDir(), "cron");
@@ -74,6 +74,7 @@ async function scheduleJob(job: CronJob): Promise<void> {
 export async function initCron(callback?: CronCallback): Promise<void> {
   if (callback) onCronTrigger = callback;
   ensureDir();
+  startCronWatcher();
   const files = readdirSync(CRON_DIR).filter(f => f.endsWith(".json"));
   for (const file of files) {
     try {
@@ -102,9 +103,12 @@ export function getCronJob(id: string): CronJob | undefined {
 }
 
 export async function addCronJob(name: string, cron: string, task: string, sessionId?: string, runOnce?: boolean): Promise<string> {
-  const id = `cron_${Date.now().toString(36)}`;
+  const id = `cron_${crypto.randomUUID()}`;
   const job: CronJob = {
-    id, name: name.trim(), cron: cron.trim(), task: task.trim(),
+    id: id,
+    name: name.trim(),
+    cron: cron.trim(),
+    task: task.trim(),
     sessionId: sessionId || "main",
     enabled: true,
     runOnce: runOnce ?? false,
@@ -139,6 +143,40 @@ export async function removeCronJob(id: string): Promise<void> {
   const instance = activeJobs.get(id);
   if (instance) { instance.stop(); activeJobs.delete(id); }
   try { unlinkSync(jobPath(id)); } catch {}
+}
+
+// --- File watcher: keep cron in sync with job.json files ---
+let watcherStarted = false;
+function startCronWatcher() {
+  if (watcherStarted) return;
+  watcherStarted = true;
+  ensureDir();
+  const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  watch(CRON_DIR, (eventType, filename) => {
+    if (!filename || extname(filename) !== ".json") return;
+    const id = filename.replace(".json", "");
+    // Debounce: Windows may fire multiple events per operation
+    const existing = debounceTimers.get(filename);
+    if (existing) clearTimeout(existing);
+    debounceTimers.set(filename, setTimeout(async () => {
+      debounceTimers.delete(filename);
+      const path = jobPath(id);
+      if (!existsSync(path)) {
+        // File deleted externally — stop cron
+        const instance = activeJobs.get(id);
+        if (instance) { instance.stop(); activeJobs.delete(id); }
+        console.log(`[Cron] File deleted: ${filename} — cron stopped`);
+        return;
+      }
+      // File modified externally — reload and reschedule
+      try {
+        const job: CronJob = JSON.parse(readFileSync(path, "utf-8"));
+        if (!job.cron || !job.name) return;
+        await scheduleJob(job);
+        console.log(`[Cron] File changed: ${filename} — reloaded`);
+      } catch {}
+    }, 200));
+  });
 }
 
 // --- Process exit cleanup ---

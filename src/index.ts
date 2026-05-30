@@ -55,13 +55,18 @@ async function initServices() {
     setCronCallback(async (job) => {
       const { cronInvoke } = await import("./agents/index.js");
       const { addMemory } = await import("./services/memory.js");
-      const { saveMessages, loadMessagesData } = await import("./services/session.js");
+      const { saveMessages, loadMessagesData, createSession, getSession } = await import("./services/session.js");
       const { HumanMessage, AIMessage } = await import("@langchain/core/messages");
-      const result = await cronInvoke(job.task, job.sessionId);
+      // Run cron in isolated session so tools don't pollute the user's workspace
+      const cronSessionId = `cron_${job.id}`;
+      if (!getSession(cronSessionId)) createSession(cronSessionId);
+      const result = await cronInvoke(job.task, cronSessionId);
       // Save to NeoMemory with cron type metadata for filtering
       await addMemory(job.sessionId, result, { source: "cron", jobName: job.name, jobId: job.id } as any).catch(() => {});
-      // Append to session context so user sees cron results in conversation timeline
+      // Append result to target session so user sees cron results in conversation timeline
       try {
+        // Ensure target session exists
+        if (!getSession(job.sessionId)) createSession(job.sessionId);
         const rawMsgs = loadMessagesData(job.sessionId);
         const msgs = rawMsgs.map((m: any) => {
           if (!m?.id || !m?.kwargs) return null;
