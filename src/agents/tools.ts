@@ -37,7 +37,7 @@ const readSchema = z.object({
 export const readTool = lcTool(
   async (args: z.infer<typeof readSchema>, config?: any) => {
     const sid = config?.configurable?.sessionId || "main";
-    if (args.size) return `${getFileSize(args.path, sid)} bytes`;
+    if (args.size) return `${getFileSize(args.path)} bytes`;
 
     // line mode
     if (args.startLine !== undefined) {
@@ -74,7 +74,7 @@ export const writeTool = lcTool(
 
     if (Object.keys(opts).length === 0) {
       // Full overwrite: show diff
-      const oldContent = exists(args.path, sid) ? readFile(args.path, sid) as string : "";
+      const oldContent = exists(args.path) ? readFile(args.path, sid) as string : "";
       const hash = await writeFile(args.path, args.content, sid);
       const o: string[] = [`Written: ${hash.slice(0, 7)}`];
       if (oldContent) {
@@ -94,9 +94,8 @@ export const writeTool = lcTool(
 );
 
 export const findTool = lcTool(
-  async ({ keyword }: { keyword: string }, config?: any) => {
-    const sid = config?.configurable?.sessionId || "main";
-    const files = await findFiles(keyword, sid);
+  async ({ keyword }: { keyword: string }) => {
+    const files = await findFiles(keyword);
     return files.filter((f: string) => !f.startsWith("/.git")).join("\n") || "No matches";
   },
   { name: "find", description: "Search files by keyword.", schema: z.object({ keyword: z.string() }) },

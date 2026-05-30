@@ -98,7 +98,7 @@ program
   .description("Search files by keyword")
   .action(async (keyword: string) => {
     const { findFiles } = await import("@/services/filesystem.js");
-    await findFiles(keyword, "main");
+    await findFiles(keyword);
   });
 
 program
@@ -107,7 +107,7 @@ program
   .description("View file version history")
   .action(async (path: string) => {
     const { fileHistory } = await import("@/services/filesystem.js");
-    await fileHistory(path, "main");
+    await fileHistory("main");
   });
 
 program

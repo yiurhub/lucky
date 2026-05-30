@@ -1,6 +1,6 @@
 import git from "isomorphic-git";
 import fs from "fs";
-import { join } from "path";
+import { resolve, join } from "path";
 import { getLuckyDir } from "@/config/index.js";
 import { getSession } from "@/services/session.js";
 
@@ -46,9 +46,6 @@ function gitAuthor(sessionId: string): { name: string; email: string } {
   try { const p = getSession(sessionId)?.config?.persona || "lucky"; return { name: p, email: `${p}@local` }; }
   catch { return { name: "lucky", email: "lucky@local" }; }
 }
-
-const real = (p: string) => p.startsWith("/") ? p : join(process.cwd(), p);
-
 // --- exports ---
 
 export async function initFilesystem(sessionId: string): Promise<void> {
@@ -58,7 +55,7 @@ export async function initFilesystem(sessionId: string): Promise<void> {
 
 /** Read file: full, byte-range, or line-range. */
 export function readFile(path: string, sessionId: string, opts?: ReadOptions): string | ReadLinesResult {
-  const rp = real(path);
+  const rp = resolve(path);
   // line mode
   if (opts?.startLine !== undefined) {
     const all = fs.readFileSync(rp, "utf-8").split("\n");
@@ -83,7 +80,7 @@ export function readFile(path: string, sessionId: string, opts?: ReadOptions): s
 
 /** Write/overwrite file. Supports offset for partial writes. No-op for null content. */
 export async function writeFile(path: string, content: string, sessionId: string, opts?: WriteOptions): Promise<string> {
-  const rp = real(path);
+  const rp = resolve(path);
   const dirP = join(rp, "..");
   if (!fs.existsSync(dirP)) fs.mkdirSync(dirP, { recursive: true });
 
@@ -113,23 +110,23 @@ export async function writeFile(path: string, content: string, sessionId: string
   } catch { return "committed"; }
 }
 
-export function exists(path: string, sessionId: string): boolean { return fs.existsSync(real(path)); }
+export function exists(path: string): boolean { return fs.existsSync(resolve(path)); }
 
-export function getFileSize(path: string, sessionId: string): number {
-  try { return fs.statSync(real(path)).size; } catch { return -1; }
+export function getFileSize(path: string): number {
+  try { return fs.statSync(resolve(path)).size; } catch { return -1; }
 }
 
-export async function listFiles(dirPath: string, sessionId: string): Promise<string[]> {
+export async function listFiles(dirPath: string): Promise<string[]> {
   const results: string[] = [];
   const walk = (dir: string) => {
     try { for (const item of fs.readdirSync(dir, { withFileTypes: true })) { const full = join(dir, item.name); item.isDirectory() ? walk(full) : results.push(full); } } catch {}
   };
-  walk(dirPath.startsWith("/") ? dirPath : join(process.cwd(), dirPath));
+  walk(resolve(dirPath));
   return results;
 }
 
-export async function findFiles(keyword: string, sessionId: string): Promise<string[]> {
-  return (await listFiles(".", sessionId)).filter(f => f.toLowerCase().includes(keyword.toLowerCase()));
+export async function findFiles(keyword: string): Promise<string[]> {
+  return (await listFiles(".")).filter(f => f.toLowerCase().includes(keyword.toLowerCase()));
 }
 
 export async function gitLog(sessionId: string): Promise<any[]> {
@@ -144,7 +141,7 @@ export async function gitCommit(message: string, sessionId: string): Promise<str
   } catch { return ""; }
 }
 
-export async function fileHistory(path: string, sessionId: string): Promise<any[]> {
+export async function fileHistory(sessionId: string): Promise<any[]> {
   try {
     const log = await git.log({ fs, dir: process.cwd(), gitdir: gitDir(sessionId) });
     return log.map((e: any) => ({ oid: e.oid, message: e.commit.message, author: e.commit.author, timestamp: e.commit.author.timestamp }));
