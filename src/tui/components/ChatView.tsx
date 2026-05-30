@@ -1,10 +1,14 @@
 import React from "react";
 import { Box, Text } from "ink";
 import Spinner from "ink-spinner";
-import MarkdownIt from "markdown-it";
-import { LuckyLogo } from "./LuckyLogo.js";
+import { marked } from "marked";
+import { markedTerminal } from "marked-terminal";
 
-const md = new MarkdownIt({ html: false, linkify: true });
+marked.use(markedTerminal());
+
+function Markdown({ children }: { children: string }) {
+  return <Text>{(marked.parse(children) as string).trim()}</Text>;
+}
 
 interface Message {
   id: string;
@@ -20,10 +24,6 @@ interface ChatViewProps {
   streaming?: boolean;
   personaName?: string;
   showThinking?: boolean;
-}
-
-function renderMd(text: string): string {
-  try { return md.render(text).replace(/<[^>]*>/g, ""); } catch { return text; }
 }
 
 function renderToolOutput(tool: string, args: Record<string, any>, output?: string): React.ReactNode {
@@ -77,7 +77,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ messages, streaming, persona
             renderToolOutput(tc.tool, tc.args, msg.toolResults?.[i]?.output)
           ))}
           {msg.content ? (
-            <Box marginLeft={2}><Text>{renderMd(msg.content)}</Text></Box>
+            <Box marginLeft={2}><Markdown>{msg.content}</Markdown></Box>
           ) : null}
         </Box>
       ))}
