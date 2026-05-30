@@ -120,7 +120,12 @@ export function useSession(): SessionHook {
     setActiveSession(id);
     // Reload messages with proper deserialization
     const deserialized = deserializeAll(s.messages || []);
-    sessionList = sessionList.map(sess => sess.id === id ? { ...sess, messages: deserialized } : sess);
+    const existing = sessionList.find(sess => sess.id === id);
+    if (existing) {
+      sessionList = sessionList.map(sess => sess.id === id ? { ...sess, messages: deserialized } : sess);
+    } else {
+      sessionList = [{ id, name: id, messages: deserialized, createdAt: s.config.createdAt }, ...sessionList];
+    }
     setSessions([...sessionList]);
   }, []);
 

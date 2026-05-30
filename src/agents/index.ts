@@ -47,10 +47,19 @@ export async function initAgent(): Promise<void> {
   } catch {}
 
   console.log(`Agent: ${config.defaults?.model?.primary || ""} | Tools: ${toolNames.join(", ")}`);
+
+  // Load knowledge base context once at init
+  try {
+    const { loadKnowledgeContext } = await import("@/services/knowledge.js");
+    knowledgeContext = loadKnowledgeContext();
+  } catch {}
 }
+
+let knowledgeContext = "";
 
 const systemPromptTemplate = SystemMessagePromptTemplate.fromTemplate(
   ["{persona}",
+   "{knowledge_context}",
    skillsPrompt ? "Available skills:\n{skills}" : "",
    "{memory_context}",
   ].filter(Boolean).join("\n\n")
@@ -68,7 +77,9 @@ async function buildSystemPrompt(sessionId: string, userMessage?: string, person
   }
 
   const msg = await systemPromptTemplate.format({
-    persona, skills: skillsPrompt,
+    persona,
+    knowledge_context: knowledgeContext,
+    skills: skillsPrompt,
     memory_context: memoryContext,
   });
   return msg.content as string;

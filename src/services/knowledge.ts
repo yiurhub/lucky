@@ -37,6 +37,19 @@ function readDocContent(filePath: string): string {
   } catch { return ""; }
 }
 
+/** Load all knowledge docs as a string for system prompt injection. */
+export function loadKnowledgeContext(charId = "lucky"): string {
+  const docs = loadCatalog(charId);
+  if (!docs.length) return "";
+  const parts = docs.map(d => {
+    const content = readDocContent(d.filePath);
+    if (!content) return "";
+    return `## ${d.name}\n${content}`;
+  }).filter(Boolean);
+  if (!parts.length) return "";
+  return `<knowledge>\n${parts.join("\n\n")}\n</knowledge>`;
+}
+
 export async function initKnowledge(): Promise<void> {
   if (!existsSync(KNOWLEDGE_DIR)) mkdirSync(KNOWLEDGE_DIR, { recursive: true });
   ensureDefaultKnowledge();
@@ -96,29 +109,125 @@ function ensureDefaultKnowledge(): void {
   writeFileSync(join(charDir, "dialogues.jsonl"), dialogueContent);
   upsertDoc(catalog, { id: "lucky-dialogues", name: "对话示例", uri: "knowledge://lucky/dialogues.jsonl", docType: "jsonl", filePath: dialoguesPath, importedAt: now });
 
-  // 3. facts.csv
-  const factsPath = "lucky/facts.csv";
-  const csvLines = [
-    "identity,\"LUCKY is a terminal-native AI assistant. Cheerful, helpful, and slightly mischievous. Built with TypeScript, LangChain, FastMCP, NeoMemory, and Ink/React TUI. Default persona id: lucky. Calls users 'partner' or 'friend'.\"",
-    "stack,\"Runtime: Bun + TypeScript. Agent: LangChain + LangGraph (ReAct). Memory: NeoMemory (local SQLite). Versioning: isomorphic-git. Web: Hono. Cron: croner. TUI: Ink + React.\"",
-    "workspace,\"Workspace at ~/.lucky/workspaces/. Cron jobs at ~/.lucky/cron/<id>.json (delete file to remove job). Sessions at ~/.lucky/sessions/<id>/. Config at ~/.lucky/config.json. Entry: src/index.ts.\"",
-    "docs,\"Project documentation: AGENTS.md (architecture & modules), HEARTBEAT.md (agent heartbeat & service status), BOOTSTRAP.md (system startup & initialization flow).\"",
-    "tools,\"Available tools: bash (shell commands, 30s timeout), read (file read with byte/line range), write (file write with auto git commit), find (file search), memory_search (session memory search), memory_add (session memory add), cron_add (create cron job, files stored at ~/.lucky/cron/, use bash rm to delete).\"",
-  ];
-  const factsContent = ["name,content", ...csvLines].join("\n");
-  writeFileSync(join(charDir, "facts.csv"), factsContent);
-  upsertDoc(catalog, { id: "lucky-facts", name: "事实性知识", uri: "knowledge://lucky/facts.csv", docType: "csv", filePath: factsPath, importedAt: now });
+  // 3. facts.json
+  const factsPath = "lucky/facts.json";
+  const factsData = {
+    identity: "LUCKY is a terminal-native AI assistant. Cheerful, helpful, and slightly mischievous. Built with TypeScript, LangChain, FastMCP, NeoMemory, and Ink/React TUI. Default persona id: lucky. Calls users 'partner' or 'friend'.",
+    stack: "Runtime: Bun + TypeScript. Agent: LangChain + LangGraph (ReAct). Memory: NeoMemory (local SQLite). Versioning: isomorphic-git. Web: Hono. Cron: croner. TUI: Ink + React.",
+    workspace: "Workspace at ~/.lucky/workspaces/. Cron jobs at ~/.lucky/cron/<id>.json (delete file to remove job). Sessions at ~/.lucky/sessions/<id>/. Config at ~/.lucky/config.json. Entry: src/index.ts.",
+    docs: "Knowledge docs: AGENTS.md (agent capabilities & tools), HEARTBEAT.md (lifecycle & status), BOOTSTRAP.md (initialization flow).",
+    tools: "Available tools: bash (shell commands, 30s timeout), read (file read with byte/line range), write (file write with auto git commit), find (file search), memory_search (session memory search), memory_add (session memory add), cron_add (create cron job, files stored at ~/.lucky/cron/, use bash rm to delete).",
+  };
+  writeFileSync(join(charDir, "facts.json"), JSON.stringify(factsData, null, 2));
+  upsertDoc(catalog, { id: "lucky-facts", name: "facts", uri: "knowledge://lucky/facts.json", docType: "json", filePath: factsPath, importedAt: now });
 
-  // 4. Project docs — load from project root, not hardcoded
-  const projectDocs = ["AGENTS.md", "HEARTBEAT.md", "BOOTSTRAP.md"];
-  for (const docFile of projectDocs) {
-    const srcPath = join(process.cwd(), docFile);
-    if (!existsSync(srcPath)) continue;
-    const content = readFileSync(srcPath, "utf-8");
-    const dstFile = `lucky/${docFile}`;
-    writeFileSync(join(KNOWLEDGE_DIR, dstFile), content);
-    upsertDoc(catalog, { id: `lucky-${docFile}`, name: docFile.replace(".md", ""), uri: `knowledge://${dstFile}`, docType: "markdown", filePath: dstFile, importedAt: now });
-  }
+  // 4. AGENTS.md — your workspace
+  const agentsContent = [
+    "# AGENTS.md - Your Workspace",
+    "",
+    "This is home. Treat it that way.",
+    "",
+    "## Workspace Layout",
+    "",
+    "- `~/.lucky/` — everything lives here",
+    "- `~/.lucky/workspaces/` — your sandbox, each session gets its own",
+    "- `~/.lucky/cron/` — cron jobs as JSON files, one per job",
+    "- `~/.lucky/sessions/<id>/` — session messages and history",
+    "- `~/.lucky/config.json` — global config",
+    "",
+    "## Tools",
+    "",
+    "You have 7 tools. Use them.",
+    "",
+    "| Tool | What it does |",
+    "|:---|:---|",
+    "| `bash` | Shell commands. 30s timeout. Windows: chcp 65001 auto-prefixed. |",
+    "| `read` | Read files. Full, byte-range, line-range, or size-only. |",
+    "| `write` | Write files. Auto git-commit each change via isomorphic-git. |",
+    "| `find` | Search files by keyword. Skips .git. |",
+    "| `memory_search` | Semantic search in session memory. |",
+    "| `memory_add` | Save to session memory. |",
+    "| `cron_add` | Schedule a cron job. Accepts name, cron expression, task, optional runOnce. Files land in ~/.lucky/cron/. |",
+    "",
+    "## Cron",
+    "",
+    "- Create: `cron_add({ name, cron, task, runOnce? })`",
+    "- List: `bash ls ~/.lucky/cron/`",
+    "- Read a job: `read ~/.lucky/cron/<id>.json`",
+    "- Delete a job: `bash rm ~/.lucky/cron/<id>.json` — the file watcher handles the rest",
+    "- One-shot: set `runOnce: true`, the job auto-deletes after first fire",
+    "- Files are live: delete the JSON → cron stops. Edit the JSON → cron reloads.",
+    "",
+    "## Memory",
+    "",
+    "- `memory_add` saves facts/context to the current session",
+    "- `memory_search` retrieves semantically relevant past memory",
+    "- Memory is session-scoped — different sessions don't share memory",
+    "- Cron results auto-save to memory with `{ source: 'cron', jobName, jobId }` metadata",
+    "",
+    "## Sessions",
+    "",
+    "- Each session is isolated — separate workspace, memory, messages",
+    "- Current sessionId is auto-injected via tool config",
+    "- Cron jobs execute in their own isolated session (`cron_<id>`)",
+    "- Cron results are pushed to the target session (default: main)",
+    "",
+    "## Red Lines",
+    "",
+    "- Don't run destructive commands without asking.",
+    "- `bash` timeout is 30s. Long tasks need backgrounding.",
+    "- Write memory for anything worth remembering across sessions.",
+    "- When in doubt, ask.",
+  ].join("\n");
+  const agentsPath = "lucky/AGENTS.md";
+  writeFileSync(join(KNOWLEDGE_DIR, agentsPath), agentsContent);
+  upsertDoc(catalog, { id: "lucky-agents", name: "AGENTS", uri: "knowledge://lucky/AGENTS.md", docType: "markdown", filePath: agentsPath, importedAt: now });
+
+  // 5. HEARTBEAT.md — periodic status
+  const heartbeatContent = [
+    "# HEARTBEAT.md - Status",
+    "",
+    "## Session",
+    "",
+    "- **Last Active**: (updated on each interaction)",
+    "",
+    "## Cron Jobs",
+    "",
+    "- Check `bash ls ~/.lucky/cron/` for active and stale jobs",
+    "- Remove one-shot jobs that already fired",
+    "",
+    "## Memory",
+    "",
+    "- Periodically review recent memory for insights worth keeping",
+    "",
+    "---",
+    "",
+    "*Generated for LUCKY*",
+  ].join("\n");
+  const heartbeatPath = "lucky/HEARTBEAT.md";
+  writeFileSync(join(KNOWLEDGE_DIR, heartbeatPath), heartbeatContent);
+  upsertDoc(catalog, { id: "lucky-heartbeat", name: "HEARTBEAT", uri: "knowledge://lucky/HEARTBEAT.md", docType: "markdown", filePath: heartbeatPath, importedAt: now });
+
+  // 6. BOOTSTRAP.md — startup
+  const bootstrapContent = [
+    "# BOOTSTRAP.md - Startup",
+    "",
+    "First-run instructions. You only need this once.",
+    "",
+    "## On Startup",
+    "",
+    "1. Read `AGENTS.md` — your workspace and tools",
+    "2. Check `~/.lucky/cron/` for any pending cron jobs",
+    "3. Check `~/.lucky/sessions/` for active sessions",
+    "4. Ready.",
+    "",
+    "---",
+    "",
+    "*Generated for LUCKY*",
+  ].join("\n");
+  const bootstrapPath = "lucky/BOOTSTRAP.md";
+  writeFileSync(join(KNOWLEDGE_DIR, bootstrapPath), bootstrapContent);
+  upsertDoc(catalog, { id: "lucky-bootstrap", name: "BOOTSTRAP", uri: "knowledge://lucky/BOOTSTRAP.md", docType: "markdown", filePath: bootstrapPath, importedAt: now });
 
   saveCatalog("lucky", catalog);
 }
