@@ -111,7 +111,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ messages, streaming, persona
           {msg.thinking && (
             <Box>
               {!msg.content && <Spinner type="dots" />}
-              <Text dimColor>{"\u25B8"} {showThinking ? msg.thinking : (!msg.content ? "Thinking..." : "Think Over")}</Text>
+              <Text dimColor>{"\u25B8"} {showThinking ? msg.thinking : (!msg.content ? "Thinking..." : "Think End")}</Text>
             </Box>
           )}
           {msg.toolCalls?.map((tc, i) => (
