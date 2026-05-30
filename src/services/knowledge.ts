@@ -9,13 +9,12 @@ interface DocumentEntry {
   name: string;
   uri: string;
   docType: string;
-  content: string;
   filePath: string;
   importedAt: number;
 }
 
 function catalogPath(charId: string): string {
-  return join(KNOWLEDGE_DIR, charId, "documents.json");
+  return join(KNOWLEDGE_DIR, charId, "catalog.json");
 }
 
 function loadCatalog(charId: string): DocumentEntry[] {
@@ -32,6 +31,12 @@ function saveCatalog(charId: string, docs: DocumentEntry[]): void {
   writeFileSync(catalogPath(charId), JSON.stringify(docs, null, 2));
 }
 
+function readDocContent(filePath: string): string {
+  try {
+    return readFileSync(join(KNOWLEDGE_DIR, filePath), "utf-8");
+  } catch { return ""; }
+}
+
 export async function initKnowledge(): Promise<void> {
   if (!existsSync(KNOWLEDGE_DIR)) mkdirSync(KNOWLEDGE_DIR, { recursive: true });
   ensureDefaultKnowledge();
@@ -41,13 +46,12 @@ function ensureDefaultKnowledge(): void {
   const charDir = join(KNOWLEDGE_DIR, "lucky");
   if (!existsSync(charDir)) mkdirSync(charDir, { recursive: true });
 
-  // If already seeded, skip
-  if (loadCatalog("lucky").length > 0) return;
-
+  // Re-seed whenever DEFAULT_KNOWLEDGE changes
+  const catalog = loadCatalog("lucky");
   const now = Date.now();
-  const catalog: DocumentEntry[] = [];
 
-  // 1. worldview.md — 世界观设定
+  // 1. worldview.md
+  const worldviewPath = "lucky/worldview.md";
   const worldviewContent = [
     "# LUCKY 世界观设定",
     "",
@@ -67,9 +71,10 @@ function ensureDefaultKnowledge(): void {
     "而 TypeScript 就是那把找到它的钥匙。",
   ].join("\n");
   writeFileSync(join(charDir, "worldview.md"), worldviewContent);
-  catalog.push({ id: "lucky-worldview", name: "世界观设定", uri: "knowledge://lucky/worldview.md", docType: "markdown", content: worldviewContent, filePath: "lucky/worldview.md", importedAt: now });
+  upsertDoc(catalog, { id: "lucky-worldview", name: "世界观设定", uri: "knowledge://lucky/worldview.md", docType: "markdown", filePath: worldviewPath, importedAt: now });
 
-  // 2. dialogues.jsonl — 对话示例
+  // 2. dialogues.jsonl
+  const dialoguesPath = "lucky/dialogues.jsonl";
   const dialogues = [
     { role: "user", content: "你好，帮我写一个排序函数" },
     { role: "assistant", content: "Hey partner! 马上来。需要什么语言？TypeScript 吗？" },
@@ -89,44 +94,47 @@ function ensureDefaultKnowledge(): void {
   ];
   const dialogueContent = dialogues.map(d => typeof d === "string" ? "" : JSON.stringify(d)).filter(Boolean).join("\n") + "\n";
   writeFileSync(join(charDir, "dialogues.jsonl"), dialogueContent);
-  catalog.push({ id: "lucky-dialogues", name: "对话示例", uri: "knowledge://lucky/dialogues.jsonl", docType: "jsonl", content: dialogueContent, filePath: "lucky/dialogues.jsonl", importedAt: now });
+  upsertDoc(catalog, { id: "lucky-dialogues", name: "对话示例", uri: "knowledge://lucky/dialogues.jsonl", docType: "jsonl", filePath: dialoguesPath, importedAt: now });
 
-  // 3. facts.csv — 事实性知识
-  const csvHeader = "category,key,value";
-  const facts = [
-    "技术栈,运行时,Bun + TypeScript",
-    "技术栈,Agent框架,LangChain + LangGraph (ReAct模式)",
-    "技术栈,记忆引擎,NeoMemory (本地 SQLite)",
-    "技术栈,版本控制,isomorphic-git",
-    "技术栈,Web框架,Hono",
-    "技术栈,定时任务,croner",
-    "项目,位置,~/WebstormProjects/lucky",
-    "项目,入口,src/index.ts",
-    "项目,配置,~/.lucky/config.json",
-    "项目,会话存储,~/.lucky/sessions/<id>/",
-    "项目,记忆存储,~/.lucky/workspaces/memory/",
-    "项目,默认模型,minimax/MiniMax-M2.7",
-    "角色,默认角色,LUCKY (id: lucky)",
-    "角色,称呼方式,partner / friend",
-    "工具,bash,执行 shell 命令（30秒超时）",
-    "工具,read,读文件（支持字节/行范围）",
-    "工具,write,写文件（自动 git commit）",
-    "工具,find,文件名搜索",
-    "工具,memory_search,会话级记忆搜索",
-    "工具,memory_add,会话级记忆添加",
-    "工具,cron_add,创建定时任务",
+  // 3. facts.csv
+  const factsPath = "lucky/facts.csv";
+  const csvLines = [
+    "identity,\"LUCKY is a terminal-native AI assistant. Cheerful, helpful, and slightly mischievous. Built with TypeScript, LangChain, FastMCP, NeoMemory, and Ink/React TUI. Default persona id: lucky. Calls users 'partner' or 'friend'.\"",
+    "stack,\"Runtime: Bun + TypeScript. Agent: LangChain + LangGraph (ReAct). Memory: NeoMemory (local SQLite). Versioning: isomorphic-git. Web: Hono. Cron: croner. TUI: Ink + React.\"",
+    "workspace,\"Workspace at ~/.lucky/workspaces/. Cron jobs at ~/.lucky/cron/<id>.json (delete file to remove job). Sessions at ~/.lucky/sessions/<id>/. Config at ~/.lucky/config.json. Entry: src/index.ts.\"",
+    "docs,\"Project documentation: AGENTS.md (architecture & modules), HEARTBEAT.md (agent heartbeat & service status), BOOTSTRAP.md (system startup & initialization flow).\"",
+    "tools,\"Available tools: bash (shell commands, 30s timeout), read (file read with byte/line range), write (file write with auto git commit), find (file search), memory_search (session memory search), memory_add (session memory add), cron_add (create cron job, files stored at ~/.lucky/cron/, use bash rm to delete).\"",
   ];
-  const factsContent = [csvHeader, ...facts].join("\n");
+  const factsContent = ["name,content", ...csvLines].join("\n");
   writeFileSync(join(charDir, "facts.csv"), factsContent);
-  catalog.push({ id: "lucky-facts", name: "事实性知识", uri: "knowledge://lucky/facts.csv", docType: "csv", content: factsContent, filePath: "lucky/facts.csv", importedAt: now });
+  upsertDoc(catalog, { id: "lucky-facts", name: "事实性知识", uri: "knowledge://lucky/facts.csv", docType: "csv", filePath: factsPath, importedAt: now });
+
+  // 4. Project docs — load from project root, not hardcoded
+  const projectDocs = ["AGENTS.md", "HEARTBEAT.md", "BOOTSTRAP.md"];
+  for (const docFile of projectDocs) {
+    const srcPath = join(process.cwd(), docFile);
+    if (!existsSync(srcPath)) continue;
+    const content = readFileSync(srcPath, "utf-8");
+    const dstFile = `lucky/${docFile}`;
+    writeFileSync(join(KNOWLEDGE_DIR, dstFile), content);
+    upsertDoc(catalog, { id: `lucky-${docFile}`, name: docFile.replace(".md", ""), uri: `knowledge://${dstFile}`, docType: "markdown", filePath: dstFile, importedAt: now });
+  }
 
   saveCatalog("lucky", catalog);
 }
 
-export async function searchKnowledge(query: string, charId = "lucky"): Promise<DocumentEntry[]> {
+function upsertDoc(catalog: DocumentEntry[], doc: DocumentEntry) {
+  const idx = catalog.findIndex(d => d.id === doc.id);
+  if (idx >= 0) catalog[idx] = doc;
+  else catalog.push(doc);
+}
+
+export async function searchKnowledge(query: string, charId = "lucky"): Promise<Array<DocumentEntry & { content: string }>> {
   const docs = loadCatalog(charId);
   const q = query.toLowerCase();
-  return docs.filter(d => d.content.toLowerCase().includes(q) || d.name.toLowerCase().includes(q));
+  return docs
+    .map(d => ({ ...d, content: readDocContent(d.filePath) }))
+    .filter(d => d.content.toLowerCase().includes(q) || d.name.toLowerCase().includes(q));
 }
 
 export function listKnowledgeBases(): string[] {
@@ -139,13 +147,14 @@ export function listKnowledgeBases(): string[] {
 
 export async function addKnowledge(charId: string, name: string, content: string): Promise<DocumentEntry> {
   const catalog = loadCatalog(charId);
+  const filePath = `${charId}/${name}`;
+  writeFileSync(join(KNOWLEDGE_DIR, filePath), content);
   const doc: DocumentEntry = {
     id: `${charId}-${name}`,
     name,
     uri: `knowledge://${charId}/${name}`,
     docType: "txt",
-    content,
-    filePath: `${charId}/${name}`,
+    filePath,
     importedAt: Date.now(),
   };
   catalog.push(doc);

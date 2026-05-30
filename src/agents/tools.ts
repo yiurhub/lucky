@@ -119,7 +119,7 @@ export const memoryAddTool = lcTool(
   { name: "memory_add", description: "Save to long-term memory (scoped to current session).", schema: z.object({ content: z.string() }) },
 );
 
-// --- cron tools ---
+// --- cron tool ---
 export const cronAddTool = lcTool(
   async ({ name, cron, task, runOnce }: { name: string; cron: string; task: string; runOnce?: boolean }, config?: any) => {
     const sid = config?.configurable?.sessionId || "main";
@@ -130,26 +130,5 @@ export const cronAddTool = lcTool(
   { name: "cron_add", description: "Add a cron job with a cron expression like '0 9 * * *'.", schema: z.object({ name: z.string(), cron: z.string().describe("cron expression, e.g. 0 9 * * *"), task: z.string().describe("prompt for the agent to execute"), runOnce: z.boolean().optional().describe("delete after first execution") }) },
 );
 
-export const cronListTool = lcTool(
-  async () => {
-    const { listCronJobs } = await import("@/services/cron.js");
-    const jobs = await listCronJobs();
-    if (!jobs.length) return "No cron jobs.";
-    return jobs.map(j => `[${j.id}] ${j.name} | ${j.cron} | ${j.enabled ? 'on' : 'off'} | session=${j.sessionId}${j.runOnce ? ' | one-shot' : ''}\n  task: ${j.task}`).join("\n");
-  },
-  { name: "cron_list", description: "List all cron jobs with their IDs.", schema: z.object({}) },
-);
-
-export const cronRemoveTool = lcTool(
-  async ({ id }: { id: string }) => {
-    const { removeCronJob, getCronJob } = await import("@/services/cron.js");
-    const job = getCronJob(id);
-    if (!job) return `Cron job not found: ${id}`;
-    await removeCronJob(id);
-    return `Cron job removed: ${job.name} (${id})`;
-  },
-  { name: "cron_remove", description: "Remove a cron job by its ID.", schema: z.object({ id: z.string().describe("cron job ID, e.g. cron_abc123") }) },
-);
-
-export const tools = [bashTool, readTool, writeTool, findTool, memorySearchTool, memoryAddTool, cronAddTool, cronListTool, cronRemoveTool];
-export const toolNames = ["bash", "read", "write", "find", "memory_search", "memory_add", "cron_add", "cron_list", "cron_remove"];
+export const tools = [bashTool, readTool, writeTool, findTool, memorySearchTool, memoryAddTool, cronAddTool];
+export const toolNames = ["bash", "read", "write", "find", "memory_search", "memory_add", "cron_add"];

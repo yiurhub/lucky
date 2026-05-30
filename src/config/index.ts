@@ -1,10 +1,9 @@
 import { homedir } from "os";
 import { join } from "path";
-import { readFileSync, writeFileSync, existsSync, mkdirSync, statSync, watchFile, unwatchFile } from "fs";
-import { LuckyConfigSchema, type LuckyConfig, type Provider, type Model, type Persona, type SessionPersona, DEFAULT_PERSONA, DEFAULT_KNOWLEDGE } from "./schema.js";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, statSync, watchFile } from "fs";
+import { LuckyConfigSchema, type LuckyConfig, type Provider, type Model, type Persona, type SessionPersona } from "./schema.js";
 
 export type { Persona, LuckyConfig, Provider, Model, SessionPersona };
-export { DEFAULT_PERSONA, DEFAULT_KNOWLEDGE };
 
 const LUCKY_DIR = join(homedir(), ".lucky");
 const CONFIG_PATH = join(LUCKY_DIR, "config.json");

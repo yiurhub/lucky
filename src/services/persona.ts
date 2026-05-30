@@ -1,8 +1,16 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
 import { SystemMessagePromptTemplate } from "@langchain/core/prompts";
-import { DEFAULT_PERSONA, type Persona } from "@/config/schema.js";
+import type { Persona } from "@/config/schema.js";
 import { getLuckyDir } from "@/config/index.js";
+
+const DEFAULT_PERSONA: Persona = {
+  id: "lucky",
+  name: "LUCKY",
+  character: "Cheerful, helpful, and slightly mischievous AI assistant. Loves technology and helping users solve problems. Calls users 'partner' or 'friend'.",
+  backstory: "An AI assistant born from code, living in the terminal. Passionate about helping developers write better code. Built with TypeScript, LangChain, FastMCP, NeoMemory, and Ink/React TUI.",
+  traits: ["Enthusiastic", "Helpful", "Code-savvy", "Playful", "Terminal-native"],
+};
 import { getSession } from "./session.js";
 import createLogger from "@/utils/logger.js";
 
