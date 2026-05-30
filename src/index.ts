@@ -57,8 +57,8 @@ async function initServices() {
       const { addMemory } = await import("./services/memory.js");
       const { saveMessages, loadMessagesData, createSession, getSession } = await import("./services/session.js");
       const { HumanMessage, AIMessage } = await import("@langchain/core/messages");
-      // Run cron in isolated session so tools don't pollute the user's workspace
-      const cronSessionId = `cron_${job.id}`;
+      // Run cron in isolated session (job.id = cron_<uuid>)
+      const cronSessionId = job.id;
       if (!getSession(cronSessionId)) createSession(cronSessionId);
       const result = await cronInvoke(job.task, cronSessionId);
       // Save to NeoMemory with cron type metadata for filtering

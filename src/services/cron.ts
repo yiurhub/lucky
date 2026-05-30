@@ -11,6 +11,7 @@ import { getLuckyDir } from "@/config/index.js";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, unlinkSync, watch } from "fs";
 import { join, extname } from "path";
 import { Cron } from "croner";
+import { deleteSession } from "@/services/session.js";
 
 const CRON_DIR = join(getLuckyDir(), "cron");
 
@@ -64,6 +65,7 @@ async function scheduleJob(job: CronJob): Promise<void> {
       (instance as any).stop();
       activeJobs.delete(job.id);
       try { unlinkSync(jobPath(job.id)); } catch {}
+      deleteSession(job.id);
       console.log(`[Cron] One-shot job removed: ${job.name}`);
     }
   });
@@ -143,6 +145,7 @@ export async function removeCronJob(id: string): Promise<void> {
   const instance = activeJobs.get(id);
   if (instance) { instance.stop(); activeJobs.delete(id); }
   try { unlinkSync(jobPath(id)); } catch {}
+  deleteSession(id);
 }
 
 // --- File watcher: keep cron in sync with job.json files ---
@@ -165,6 +168,7 @@ function startCronWatcher() {
         // File deleted externally — stop cron
         const instance = activeJobs.get(id);
         if (instance) { instance.stop(); activeJobs.delete(id); }
+        deleteSession(id);
         console.log(`[Cron] File deleted: ${filename} — cron stopped`);
         return;
       }
