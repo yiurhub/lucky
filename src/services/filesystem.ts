@@ -1,6 +1,7 @@
 import git from "isomorphic-git";
 import fs from "fs";
-import { resolve, join } from "path";
+import { resolve, join, relative } from "path";
+import { createTwoFilesPatch } from "diff";
 import { getLuckyDir } from "@/config/index.js";
 import { getSession } from "@/services/session.js";
 
@@ -97,17 +98,22 @@ export async function writeFile(path: string, content: string, sessionId: string
   }
 
   // Full overwrite
+  const oldContent = fs.existsSync(rp) ? fs.readFileSync(rp, "utf-8") : "";
   fs.writeFileSync(rp, content);
   logFileOp(sessionId, "write", path, content);
-  if (opts?.noGit) return "written";
+
+  const relPath = relative(process.cwd(), rp).replace(/\\/g, "/");
+  const patch = createTwoFilesPatch(`a/${relPath}`, `b/${relPath}`, oldContent, content);
+  const diffText = `diff --git a/${relPath} b/${relPath}\n${patch}`;
+  if (opts?.noGit) return diffText;
 
   const gd = gitDir(sessionId);
   try {
     await git.init({ fs, dir: process.cwd(), gitdir: gd });
-    const relative = path.replace(/^\//, "");
-    await git.add({ fs, dir: process.cwd(), gitdir: gd, filepath: relative });
-    return String(await git.commit({ fs, dir: process.cwd(), gitdir: gd, message: `write ${path}`, author: gitAuthor(sessionId) }));
-  } catch { return "committed"; }
+    await git.add({ fs, dir: process.cwd(), gitdir: gd, filepath: relPath });
+    await git.commit({ fs, dir: process.cwd(), gitdir: gd, message: `write ${path}`, author: gitAuthor(sessionId) });
+    return diffText;
+  } catch { return diffText; }
 }
 
 export function exists(path: string): boolean { return fs.existsSync(resolve(path)); }

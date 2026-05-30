@@ -3,6 +3,7 @@ import { Box, Text } from "ink";
 import Spinner from "ink-spinner";
 import { marked } from "marked";
 import { markedTerminal } from "marked-terminal";
+import parseDiff from "gitdiff-parser";
 
 marked.use(markedTerminal());
 
@@ -26,10 +27,62 @@ interface ChatViewProps {
   showThinking?: boolean;
 }
 
+function Diff({ text }: { text: string }) {
+  const files: any[] = (parseDiff as any).parse(text);
+  return (
+    <Box width="100%" flexDirection="column">
+      {files.map((file: any, fi: number) => (
+        <Box key={fi} width="100%" flexDirection="column">
+          <Box>
+            <Text dimColor>{"\u23BF"}</Text>
+            <Box marginLeft={1}>
+              <Text dimColor>{
+                (() => {
+                  const adds = file.hunks.reduce((s: number, h: any) => s + h.changes.filter((c: any) => c.isInsert).length, 0);
+                  const dels = file.hunks.reduce((s: number, h: any) => s + h.changes.filter((c: any) => c.isDelete).length, 0);
+                  return [adds ? `Added ${adds} line` : "", dels ? `removed ${dels} line` : ""].filter(Boolean).join(" ");
+                })()
+              }</Text>
+            </Box>
+          </Box>
+          {file.hunks.map((hunk: any, hi: number) => (
+            <Box key={hi} width="100%" flexDirection="column">
+              {hunk.changes.map((change: any, ci: number) => {
+                const num = String(change.isInsert ? (change.newLineNumber ?? change.lineNumber) : (change.oldLineNumber ?? change.lineNumber)).padStart(4);
+                const prefix = change.isInsert ? "+" : change.isDelete ? "-" : " ";
+                const bg = change.isInsert ? "#326135" : change.isDelete ? "#782e36" : undefined;
+                const text = `${num} ${prefix}${change.content}`;
+                return (
+                  <Box key={ci} width="100%" backgroundColor={bg}>
+                    <Text color="whiteBright">{text}</Text>
+                  </Box>
+                );
+              })}
+            </Box>
+          ))}
+        </Box>
+      ))}
+    </Box>
+  );
+}
+
 function renderToolOutput(tool: string, args: Record<string, any>, output?: string): React.ReactNode {
-  const arg = Object.values(args || {}).join(" ");
+  let arg = Object.values(args || {}).join(" ");
   const out = String(output || "");
-  const isDiff = out.includes("\n- ") || out.includes("\n+ ");
+
+  const body = tool === "write" ? <Diff text={out} /> : <Markdown>{out}</Markdown>;
+
+  switch (tool) {
+    case "bash":
+      arg = JSON.parse(arg).command;
+      break;
+    case "read":
+      arg = JSON.parse(arg).path;
+      break;
+    case "write":
+      arg = JSON.parse(arg).path;
+      break;
+  }
 
   return (
     <Box flexDirection="column">
@@ -40,19 +93,7 @@ function renderToolOutput(tool: string, args: Record<string, any>, output?: stri
           <Text dimColor> ({String(arg)})</Text>
         </Box>
       </Box>
-      {isDiff ? (
-        <Box marginLeft={2} flexDirection="column">
-          {out.split("\n").map((ln, j) => (
-            <Box key={j}>
-              {ln.startsWith("+ ") ? <Text color="green">{ln}</Text>
-               : ln.startsWith("- ") ? <Text color="red">{ln}</Text>
-               : <Text dimColor>{ln}</Text>}
-            </Box>
-          ))}
-        </Box>
-      ) : (
-        <Box marginLeft={2}><Text dimColor wrap="truncate">{out}</Text></Box>
-      )}
+      <Box marginLeft={2}>{body}</Box>
     </Box>
   );
 }
@@ -74,7 +115,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ messages, streaming, persona
             </Box>
           )}
           {msg.toolCalls?.map((tc, i) => (
-            renderToolOutput(tc.tool, tc.args, msg.toolResults?.[i]?.output)
+            <React.Fragment key={i}>{renderToolOutput(tc.tool, tc.args, msg.toolResults?.[i]?.output)}</React.Fragment>
           ))}
           {msg.content ? (
             <Box marginLeft={2}><Markdown>{msg.content}</Markdown></Box>

@@ -2,7 +2,7 @@ import { tool as lcTool } from "langchain";
 import { z } from "zod";
 import { spawnSync } from "child_process";
 import iconv from "iconv-lite";
-import { writeFile, readFile, findFiles, exists, getFileSize } from "@/services/filesystem.js";
+import { writeFile, readFile, findFiles, getFileSize } from "@/services/filesystem.js";
 import { searchMemory, addMemory as memAdd } from "@/services/memory.js";
 import type { ReadLinesResult } from "@/services/filesystem.js";
 
@@ -73,20 +73,7 @@ export const writeTool = lcTool(
     if (args.noGit) opts.noGit = true;
 
     if (Object.keys(opts).length === 0) {
-      // Full overwrite: show diff
-      const oldContent = exists(args.path) ? readFile(args.path, sid) as string : "";
-      const hash = await writeFile(args.path, args.content, sid);
-      const o: string[] = [`Written: ${hash.slice(0, 7)}`];
-      if (oldContent) {
-        const ol = oldContent.split("\n"), nl = args.content.split("\n");
-        for (let i = 0; i < Math.max(ol.length, nl.length); i++) {
-          if (ol[i] === nl[i]) continue;
-          if (i < ol.length && i >= nl.length) o.push(`- ${ol[i]}`);
-          else if (i >= ol.length) o.push(`+ ${nl[i]}`);
-          else { o.push(`- ${ol[i]}`); o.push(`+ ${nl[i]}`); }
-        }
-      } else { o.push(`+ ${args.content.split("\n").length} lines`); }
-      return o.join("\n");
+      return await writeFile(args.path, args.content, sid);
     }
     return await writeFile(args.path, args.content, sid, opts);
   },
