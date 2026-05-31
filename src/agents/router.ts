@@ -1,5 +1,5 @@
 /**
- * Router — thin wrapper around LangChain createAgent for webui/serve.
+ * Router — thin wrapper around LangChain createAgent for serve/CLI.
  * The agent handles routing internally via ReAct pattern.
  */
 import { initAgent, invoke } from "@/agents/index.js";
