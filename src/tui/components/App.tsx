@@ -65,7 +65,7 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
       case "task": {
         if (parts[1] === "list") {
           const { listAllTasks } = await import("@/services/task.js");
-          const tasks = listAllTasks();
+          const tasks = await listAllTasks();
           return tasks.map(t => `  [${t.id}] ${t.status} — ${t.name}`).join("\n") || "No tasks";
         }
         if (parts[1] === "stats") {
@@ -77,7 +77,7 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
       case "file": {
         if (parts[1] === "list") {
           const { listFiles } = await import("@/services/filesystem.js");
-          const files = await listFiles("/", currentSession?.id || "main");
+          const files = await listFiles("/");
           return files.filter(f => !f.startsWith("/.git")).join("\n") || "No files";
         }
         if (parts[1] === "read" && parts[2]) {
@@ -118,7 +118,7 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
         if (!arg) return "Usage: /search <keyword>";
         const { findFiles } = await import("@/services/filesystem.js");
         const { searchMemory } = await import("@/services/memory.js");
-        const files = await findFiles(arg, currentSession?.id || "main");
+        const files = await findFiles(arg);
         const memory = await searchMemory(currentSession?.id || "main", arg, 5);
         const lines: string[] = [];
         if (files.length > 0) {

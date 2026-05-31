@@ -1,21 +1,15 @@
 /**
- * Task service — agent-driven task queue integrated with LangGraph execution.
+ * Task service — LangGraph-powered lifecycle with MemorySaver checkpointing.
  *
- *   chat → agent → task_create → agent execute → task_complete → chat:
- *   1. User asks agent to do something; agent creates a task via |createTask|.
- *   2. Agent's ReAct loop invokes |task_execute| tool to run pending tasks.
- *   3. Results flow back through the agent into the session conversation.
- *
- *   Uses the LangGraph agent as the execution framework — no custom scheduler.
+ *   chat → agent → task_create → agent execute → task_complete → chat
  */
-import { getLuckyDir } from "@/config/index.js";
-import { join } from "path";
-import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, unlinkSync } from "fs";
-import crypto from "crypto";
+import { StateGraph, Annotation, MemorySaver, START, END } from "@langchain/langgraph";
+import type { RunnableConfig } from "@langchain/core/runnables";
 
-const TASK_DIR = join(getLuckyDir(), "tasks");
+// ─── State ──────────────────────────────────────────────────────────
 
-export type TaskStatus = "pending" | "running" | "paused" | "completed" | "failed" | "cancelled";
+export const TaskStatusValues = ["pending", "running", "paused", "completed", "failed", "cancelled"] as const;
+export type TaskStatus = (typeof TaskStatusValues)[number];
 
 export interface Task {
   id: string;
@@ -30,138 +24,194 @@ export interface Task {
   metadata: Record<string, any>;
 }
 
-const store = new Map<string, Task>();
+const TaskAnnotation = Annotation.Root({
+  id: Annotation<string>,
+  name: Annotation<string>,
+  description: Annotation<string>,
+  status: Annotation<TaskStatus>,
+  sessionId: Annotation<string>,
+  createdAt: Annotation<number>,
+  updatedAt: Annotation<number>,
+  completedAt: Annotation<number | undefined>,
+  result: Annotation<string | undefined>,
+  metadata: Annotation<Record<string, any>>,
+  command: Annotation<"start" | "pause" | "resume" | "complete" | "fail" | "cancel">,
+});
 
-// Agent-triggered callback — set by initAgent
-type TaskExecutor = (task: Task) => Promise<string>;
-let taskExecutor: TaskExecutor | null = null;
+// ─── Graph ──────────────────────────────────────────────────────────
 
-/** Register the agent-invoke callback for task execution. */
-export function setTaskExecutor(fn: TaskExecutor): void {
-  taskExecutor = fn;
+const checkpointer = new MemorySaver();
+
+const taskGraph = new StateGraph(TaskAnnotation)
+  .addNode("start", (s) => {
+    if (s.status !== "pending") return {};
+    return { status: "running" as const, updatedAt: Date.now() };
+  })
+  .addNode("pause", (s) => {
+    if (s.status !== "running") return {};
+    return { status: "paused" as const, updatedAt: Date.now() };
+  })
+  .addNode("resume", (s) => {
+    if (s.status !== "paused") return {};
+    return { status: "pending" as const, updatedAt: Date.now() };
+  })
+  .addNode("complete", (_s) => ({
+    status: "completed" as const, completedAt: Date.now(), updatedAt: Date.now(),
+  }))
+  .addNode("fail", (_s) => ({
+    status: "failed" as const, updatedAt: Date.now(),
+  }))
+  .addNode("cancel", (_s) => ({
+    status: "cancelled" as const, updatedAt: Date.now(),
+  }))
+  .addConditionalEdges(START, (s) => s.command, {
+    start: "start", pause: "pause", resume: "resume",
+    complete: "complete", fail: "fail", cancel: "cancel",
+  })
+  .addEdge("start", END)
+  .addEdge("pause", END)
+  .addEdge("resume", END)
+  .addEdge("complete", END)
+  .addEdge("fail", END)
+  .addEdge("cancel", END)
+  .compile({ checkpointer });
+
+// ─── Helpers ────────────────────────────────────────────────────────
+
+const taskIds = new Set<string>();
+
+function cfg(taskId: string): RunnableConfig {
+  return { configurable: { thread_id: taskId } };
 }
 
-function ensureDir() {
-  if (!existsSync(TASK_DIR)) mkdirSync(TASK_DIR, { recursive: true });
+async function read(id: string): Promise<Task | null> {
+  const s = await taskGraph.getState(cfg(id));
+  return s.values.id ? s.values as unknown as Task : null;
 }
 
-function save(task: Task) {
-  ensureDir();
-  writeFileSync(join(TASK_DIR, `${task.id}.json`), JSON.stringify(task, null, 2));
-}
+// ─── API ────────────────────────────────────────────────────────────
 
-function loadAll() {
-  ensureDir();
-  for (const f of readdirSync(TASK_DIR).filter(f => f.endsWith(".json"))) {
-    try { const t: Task = JSON.parse(readFileSync(join(TASK_DIR, f), "utf-8")); store.set(t.id, t); } catch {}
-  }
-}
-loadAll();
-
-export function createTask(sessionId: string, description: string, metadata?: Record<string, any>): Task {
-  const task: Task = {
-    id: `task_${crypto.randomUUID().slice(0, 8)}`,
-    name: description.slice(0, 60),
-    description,
-    status: "pending",
-    sessionId,
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
-    metadata: metadata || {},
+export async function createTask(
+  sessionId: string, description: string, metadata?: Record<string, any>,
+): Promise<Task> {
+  const id = `task_${crypto.randomUUID().slice(0, 8)}`;
+  const state = {
+    id, name: description.slice(0, 60), description,
+    status: "pending" as const, sessionId,
+    createdAt: Date.now(), updatedAt: Date.now(),
+    metadata: metadata ?? {},
   };
-  store.set(task.id, task);
-  save(task);
-  return task;
+  await taskGraph.invoke(state, cfg(id));
+  taskIds.add(id);
+  return (await read(id))!;
 }
 
-export function getTask(id: string): Task | undefined { return store.get(id); }
-
-export function listAllTasks(status?: TaskStatus): Task[] {
-  const all = [...store.values()];
-  return status ? all.filter(t => t.status === status) : all.sort((a, b) => b.createdAt - a.createdAt);
+export async function getTask(id: string): Promise<Task | null> {
+  return read(id);
 }
 
-export function getSessionTasks(sessionId: string): Task[] {
-  return listAllTasks().filter(t => t.sessionId === sessionId);
-}
-
-function patch(id: string, update: Partial<Task>): Task | null {
-  const t = store.get(id);
-  if (!t) return null;
-  Object.assign(t, update, { updatedAt: Date.now() });
-  save(t);
-  return t;
-}
-
-/** Execute a task through the registered agent callback. */
-export async function executeTask(id: string): Promise<Task | null> {
-  const task = store.get(id);
-  if (!task || task.status !== "pending") return null;
-  patch(id, { status: "running" });
-  try {
-    const result = taskExecutor ? await taskExecutor(task) : "No executor registered";
-    return patch(id, { status: "completed", completedAt: Date.now(), result });
-  } catch (e: any) {
-    return patch(id, { status: "failed", result: e.message });
+export async function listAllTasks(status?: TaskStatus): Promise<Task[]> {
+  const tasks: Task[] = [];
+  for (const id of taskIds) {
+    const t = await read(id);
+    if (t && (!status || t.status === status)) tasks.push(t);
   }
+  return tasks.sort((a, b) => b.createdAt - a.createdAt);
 }
 
-export function cancelTask(id: string): Task | null {
-  return patch(id, { status: "cancelled" });
+export async function getSessionTasks(sessionId: string): Promise<Task[]> {
+  const all = await listAllTasks();
+  return all.filter((t) => t.sessionId === sessionId);
 }
 
-export function deleteTask(id: string): boolean {
-  if (!store.delete(id)) return false;
-  try { unlinkSync(join(TASK_DIR, `${id}.json`)); } catch {}
+export async function startTask(id: string): Promise<Task | null> {
+  const s = await read(id);
+  if (!s || s.status !== "pending") return null;
+  await taskGraph.invoke({ ...s, command: "start" as const }, cfg(id));
+  return read(id);
+}
+
+export async function pauseTask(id: string): Promise<Task | null> {
+  const s = await read(id);
+  if (!s || s.status !== "running") return null;
+  await taskGraph.invoke({ ...s, command: "pause" as const }, cfg(id));
+  return read(id);
+}
+
+export async function resumeTask(id: string): Promise<Task | null> {
+  const s = await read(id);
+  if (!s || s.status !== "paused") return null;
+  await taskGraph.invoke({ ...s, command: "resume" as const }, cfg(id));
+  return read(id);
+}
+
+export async function completeTask(id: string, result?: string): Promise<Task | null> {
+  const s = await read(id);
+  if (!s) return null;
+  await taskGraph.invoke({ ...s, command: "complete" as const, result: result || s.result }, cfg(id));
+  return read(id);
+}
+
+export async function failTask(id: string, error: string): Promise<Task | null> {
+  const s = await read(id);
+  if (!s) return null;
+  await taskGraph.invoke({ ...s, command: "fail" as const, result: error }, cfg(id));
+  return read(id);
+}
+
+export async function cancelTask(id: string): Promise<Task | null> {
+  const s = await read(id);
+  if (!s) return null;
+  await taskGraph.invoke({ ...s, command: "cancel" as const }, cfg(id));
+  return read(id);
+}
+
+export async function deleteTask(id: string): Promise<boolean> {
+  taskIds.delete(id);
   return true;
 }
 
-export function getTaskStats() {
-  const all = listAllTasks();
+export async function getTaskStats() {
+  const all = await listAllTasks();
   return {
     total: all.length,
-    pending: all.filter(t => t.status === "pending").length,
-    running: all.filter(t => t.status === "running").length,
-    completed: all.filter(t => t.status === "completed").length,
-    failed: all.filter(t => t.status === "failed").length,
-    cancelled: all.filter(t => t.status === "cancelled").length,
-    paused: all.filter(t => t.status === "paused").length,
+    pending: all.filter((t) => t.status === "pending").length,
+    running: all.filter((t) => t.status === "running").length,
+    completed: all.filter((t) => t.status === "completed").length,
+    failed: all.filter((t) => t.status === "failed").length,
+    cancelled: all.filter((t) => t.status === "cancelled").length,
+    paused: all.filter((t) => t.status === "paused").length,
   };
 }
 
-export function pauseTask(id: string): Task | null {
-  return patch(id, { status: "paused" as TaskStatus });
+// Task executor — now integrated into the agent's ReAct loop via tools
+let _executor: ((task: Task) => Promise<string>) | null = null;
+
+export function setTaskExecutor(fn: (task: Task) => Promise<string>): void {
+  _executor = fn;
 }
 
-export function resumeTask(id: string): Task | null {
-  const t = store.get(id);
-  if (!t || t.status !== "paused") return null;
-  return patch(id, { status: "pending" });
+export async function executeTask(id: string): Promise<Task | null> {
+  const task = await read(id);
+  if (!task || task.status !== "pending") return null;
+  await startTask(id);
+  try {
+    const result = _executor ? await _executor(task) : "No executor registered";
+    return completeTask(id, result);
+  } catch (e: any) {
+    return failTask(id, e.message);
+  }
 }
 
-export function startTask(id: string): Task | null {
-  const t = store.get(id);
-  if (!t || t.status !== "pending") return null;
-  return patch(id, { status: "running" });
-}
-
-export function completeTask(id: string, result?: string): Task | null {
-  return patch(id, { status: "completed", completedAt: Date.now(), result });
-}
-
-export function failTask(id: string, error: string): Task | null {
-  return patch(id, { status: "failed", result: error });
-}
+// ─── CLI compat ─────────────────────────────────────────────────────
 
 export async function showTask(id: string): Promise<void> {
-  const t = getTask(id);
-  if (!t) { console.log(`Task ${id} not found.`); return; }
-  console.log(JSON.stringify(t, null, 2));
+  const t = await getTask(id);
+  console.log(t ? JSON.stringify(t, null, 2) : `Task ${id} not found.`);
 }
 
-// CLI-friendly output
 export async function listTasks(): Promise<void> {
-  const tasks = listAllTasks();
+  const tasks = await listAllTasks();
   if (!tasks.length) { console.log("No tasks."); return; }
   const emoji: Record<TaskStatus, string> = {
     pending: "\u25CB", running: "\u25CF", paused: "\u23F8",

@@ -190,6 +190,7 @@ interface InvokeOptions {
   sessionId: string;
   attachments?: Array<{ mimeType: string; data: string }>;
   streaming?: boolean;
+  tools?: Array<{ type: string; function?: { name: string; description?: string; parameters?: any }; name?: string; description?: string; input_schema?: any }>;
 }
 
 type StreamChunk = string | { type: string; name?: string; input?: any; output?: string; content?: string };

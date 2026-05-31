@@ -44,7 +44,7 @@ taskCmd
   .description("Pause a running task")
   .action(async (id: string) => {
     const { pauseTask } = await import("@/services/task.js");
-    const result = pauseTask(id);
+    const result = await pauseTask(id);
     console.log(result ? `Task ${id} paused` : `Task ${id} not found or not running`);
   });
 taskCmd
@@ -53,7 +53,7 @@ taskCmd
   .description("Resume a paused task")
   .action(async (id: string) => {
     const { resumeTask } = await import("@/services/task.js");
-    const result = resumeTask(id);
+    const result = await resumeTask(id);
     console.log(result ? `Task ${id} resumed` : `Task ${id} not found or not paused`);
   });
 taskCmd
@@ -62,7 +62,7 @@ taskCmd
   .description("Cancel a task")
   .action(async (id: string) => {
     const { cancelTask } = await import("@/services/task.js");
-    const result = cancelTask(id);
+    const result = await cancelTask(id);
     console.log(result ? `Task ${id} cancelled` : `Task ${id} not found`);
   });
 taskCmd
@@ -70,7 +70,7 @@ taskCmd
   .description("Show task statistics")
   .action(async () => {
     const { getTaskStats } = await import("@/services/task.js");
-    console.log(JSON.stringify(getTaskStats(), null, 2));
+    console.log(JSON.stringify(await getTaskStats(), null, 2));
   });
 program.addCommand(taskCmd);
 

@@ -20,7 +20,7 @@ app.post("/", async (c) => {
     return streamSSE(c, async (sse) => {
       sse.onAbort(() => {});
       try {
-        const gen = await invoke(body.message, { sessionId: body.sessionId, streaming: true });
+        const gen = await invoke(body.message, { sessionId: body.sessionId, streaming: true, tools: body.tools });
         for await (const chunk of gen) {
           if (typeof chunk === "string") {
             await sse.writeSSE({ data: JSON.stringify({ token: chunk }) });
@@ -37,7 +37,7 @@ app.post("/", async (c) => {
 
   // Non-streaming
   try {
-    const response = await invoke(body.message, { sessionId: body.sessionId, streaming: false }) as string;
+    const response = await invoke(body.message, { sessionId: body.sessionId, streaming: false, tools: body.tools }) as string;
     return c.json({ response, sessionId: body.sessionId });
   } catch (e: any) {
     return c.json({ error: e.message }, 500);
