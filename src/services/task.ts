@@ -3,13 +3,11 @@
  * deeply integrated with LangChain sessions.
  *
  *   chat → agent → task_create → agent execute → task_complete → chat:
- *   1. User asks agent to do something; agent creates a task via |createTask|.
- *   2. Agent's ReAct loop invokes |task_execute| tool to run pending tasks.
- *   3. Results flow back through the agent into the session conversation.
+ *   1. User/agent creates a task via |createTask| or |task_add| tool.
+ *   2. Task executes immediately via the registered executor callback.
+ *   3. Results flow back into session conversation + NeoMemory + TUI event.
  *
- *   Tasks live inside the session directory:
- *     ~/.lucky/sessions/{sessionId}/tasks/{taskId}.json
- *   This ensures tasks are deleted alongside sessions — no orphaned files.
+ *   Tasks persist at ~/.lucky/tasks/{sessionId}/{taskId}.json
  *
  *   LangChain RunnableConfig is the canonical way to pass session context:
  *     config.configurable.sessionId → task scope
@@ -32,7 +30,6 @@ export const TaskSchema = z.object({
   description: z.string(),
   status: z.enum(TaskStatusValues),
   sessionId: z.string(),
-  /** LangChain thread_id from the RunnableConfig that created this task */
   threadId: z.string().optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
@@ -64,103 +61,74 @@ function applyTransition(task: Task, cmd: Command): Task {
   return { ...task, ...patch };
 }
 
-// ─── LangChain session integration ──────────────────────────────────
+// ─── LangChain config ───────────────────────────────────────────────
 
-/** Extract sessionId from a LangChain RunnableConfig, falling back to "main". */
 function sessionIdFromConfig(config?: RunnableConfig): string {
   return (config?.configurable?.sessionId as string) || "main";
 }
 
-/** Extract threadId from a LangChain RunnableConfig, if set. */
 function threadIdFromConfig(config?: RunnableConfig): string | undefined {
   return config?.configurable?.thread_id as string | undefined;
 }
 
-// ─── File persistence (inside session dirs) ─────────────────────────
+// ─── File persistence: ~/.lucky/tasks/{sessionId}/{taskId}.json ─────
 
-const SESSIONS_DIR = join(getLuckyDir(), "sessions");
+const TASKS_DIR = join(getLuckyDir(), "tasks");
 
-function tasksDir(sessionId: string): string {
-  return join(SESSIONS_DIR, sessionId, "tasks");
-}
+function sessionDir(sid: string): string { return join(TASKS_DIR, sid); }
 
-function taskPath(sessionId: string, taskId: string): string {
-  return join(tasksDir(sessionId), `${taskId}.json`);
-}
+function taskFilePath(sid: string, tid: string): string { return join(sessionDir(sid), `${tid}.json`); }
 
-function ensureDir(dir: string): void {
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-}
+function ensureDir(dir: string): void { if (!existsSync(dir)) mkdirSync(dir, { recursive: true }); }
 
 function saveTask(task: Task): void {
-  ensureDir(tasksDir(task.sessionId));
-  writeFileSync(taskPath(task.sessionId, task.id), JSON.stringify(task, null, 2));
+  ensureDir(sessionDir(task.sessionId));
+  writeFileSync(taskFilePath(task.sessionId, task.id), JSON.stringify(task, null, 2));
 }
 
-function loadTask(sessionId: string, id: string): Task | null {
-  try {
-    const raw = readFileSync(taskPath(sessionId, id), "utf-8");
-    return TaskSchema.parse(JSON.parse(raw));
-  } catch {
-    return null;
-  }
+function loadTask(sid: string, id: string): Task | null {
+  try { return TaskSchema.parse(JSON.parse(readFileSync(taskFilePath(sid, id), "utf-8"))); } catch { return null; }
 }
 
 function listTaskFiles(sessionId?: string): Task[] {
-  ensureDir(SESSIONS_DIR);
+  ensureDir(TASKS_DIR);
   if (sessionId) {
-    const dir = tasksDir(sessionId);
+    const dir = sessionDir(sessionId);
     if (!existsSync(dir)) return [];
     try {
       return readdirSync(dir)
         .filter((f) => f.endsWith(".json"))
-        .map((f) => {
-          try {
-            return TaskSchema.parse(JSON.parse(readFileSync(join(dir, f), "utf-8")));
-          } catch { return null; }
-        })
+        .map((f) => { try { return TaskSchema.parse(JSON.parse(readFileSync(join(dir, f), "utf-8"))); } catch { return null; } })
         .filter(Boolean) as Task[];
     } catch { return []; }
   }
-
-  // Cross-session listing — iterate all session dirs for their tasks/ subdirs
   const all: Task[] = [];
   try {
-    const dirs = readdirSync(SESSIONS_DIR, { withFileTypes: true })
-      .filter((d) => d.isDirectory());
-    for (const d of dirs) {
-      const td = tasksDir(d.name);
-      if (!existsSync(td)) continue;
-      try {
-        for (const f of readdirSync(td).filter((x) => x.endsWith(".json"))) {
-          try {
-            all.push(TaskSchema.parse(JSON.parse(readFileSync(join(td, f), "utf-8"))));
-          } catch { /* skip corrupt */ }
-        }
-      } catch { /* skip unreadable */ }
+    for (const d of readdirSync(TASKS_DIR, { withFileTypes: true }).filter((x) => x.isDirectory())) {
+      const dp = join(TASKS_DIR, d.name);
+      for (const f of readdirSync(dp).filter((x) => x.endsWith(".json"))) {
+        try { all.push(TaskSchema.parse(JSON.parse(readFileSync(join(dp, f), "utf-8")))); } catch {}
+      }
     }
-  } catch { /* no sessions yet */ }
+  } catch {}
   return all.sort((a, b) => b.createdAt - a.createdAt);
 }
 
 function findTaskById(id: string): Task | null {
-  ensureDir(SESSIONS_DIR);
+  ensureDir(TASKS_DIR);
   try {
-    for (const d of readdirSync(SESSIONS_DIR, { withFileTypes: true })) {
-      if (!d.isDirectory()) continue;
-      const p = taskPath(d.name, id);
-      if (existsSync(p)) {
-        try { return TaskSchema.parse(JSON.parse(readFileSync(p, "utf-8"))); } catch { return null; }
-      }
+    for (const d of readdirSync(TASKS_DIR, { withFileTypes: true }).filter((x) => x.isDirectory())) {
+      const p = taskFilePath(d.name, id);
+      if (existsSync(p)) { try { return TaskSchema.parse(JSON.parse(readFileSync(p, "utf-8"))); } catch { return null; } }
     }
-  } catch { /* no sessions yet */ }
+  } catch {}
   return null;
 }
 
-// ─── Transition + persist ───────────────────────────────────────────
+// ─── Transition ─────────────────────────────────────────────────────
 
-function transitionTask(sessionId: string, id: string, cmd: Command): Task | null {
-  const task = loadTask(sessionId, id);
+function transitionTask(sid: string, id: string, cmd: Command): Task | null {
+  const task = loadTask(sid, id);
   if (!task) return null;
   if (!transitions[task.status]?.[cmd]) return null;
   const next = applyTransition(task, cmd);
@@ -168,18 +136,8 @@ function transitionTask(sessionId: string, id: string, cmd: Command): Task | nul
   return next;
 }
 
-// ─── Public API — accepts both string and RunnableConfig ────────────
+// ─── Public API ─────────────────────────────────────────────────────
 
-/**
- * Create a task.
- *
- * Accepts a sessionId string (CLI compat) or a LangChain RunnableConfig
- * directly from agent tool calls. The canonical LangChain path:
- *
- *   createTask(config, "name", "optional detailed description")
- *
- * extracts sessionId + threadId from config.configurable.
- */
 export async function createTask(
   sessionIdOrConfig: string | RunnableConfig,
   name: string,
@@ -187,31 +145,23 @@ export async function createTask(
   metadata?: Record<string, any>,
 ): Promise<Task> {
   const sessionId = typeof sessionIdOrConfig === "string"
-    ? sessionIdOrConfig
-    : sessionIdFromConfig(sessionIdOrConfig);
+    ? sessionIdOrConfig : sessionIdFromConfig(sessionIdOrConfig);
   const threadId = typeof sessionIdOrConfig === "string"
-    ? undefined
-    : threadIdFromConfig(sessionIdOrConfig);
+    ? undefined : threadIdFromConfig(sessionIdOrConfig);
 
   const id = `task_${crypto.randomUUID()}`;
   const task = TaskSchema.parse({
-    id,
-    name,
-    description,
-    status: "pending" as const,
-    sessionId,
-    threadId,
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
+    id, name, description, status: "pending" as const,
+    sessionId, threadId, createdAt: Date.now(), updatedAt: Date.now(),
     metadata: metadata ?? {},
   });
   saveTask(task);
+  // Event-driven: execute immediately, don't wait for polling
+  setImmediate(() => executeTask(task.id));
   return task;
 }
 
-export async function getTask(id: string): Promise<Task | null> {
-  return findTaskById(id);
-}
+export async function getTask(id: string): Promise<Task | null> { return findTaskById(id); }
 
 export async function listAllTasks(status?: TaskStatus): Promise<Task[]> {
   const tasks = listTaskFiles();
@@ -223,35 +173,28 @@ export async function startTask(id: string): Promise<Task | null> {
   if (!t) return null;
   return transitionTask(t.sessionId, id, "start");
 }
-
 export async function pauseTask(id: string): Promise<Task | null> {
   const t = findTaskById(id);
   if (!t) return null;
   return transitionTask(t.sessionId, id, "pause");
 }
-
 export async function resumeTask(id: string): Promise<Task | null> {
   const t = findTaskById(id);
   if (!t) return null;
   return transitionTask(t.sessionId, id, "resume");
 }
-
 export async function completeTask(id: string, result?: string): Promise<Task | null> {
   const t = findTaskById(id);
   if (!t) return null;
-  if (result) {
-    saveTask({ ...t, result, updatedAt: Date.now() });
-  }
+  if (result) saveTask({ ...t, result, updatedAt: Date.now() });
   return transitionTask(t.sessionId, id, "complete");
 }
-
 export async function failTask(id: string, error: string): Promise<Task | null> {
   const t = findTaskById(id);
   if (!t) return null;
   saveTask({ ...t, result: error, updatedAt: Date.now() });
   return transitionTask(t.sessionId, id, "fail");
 }
-
 export async function cancelTask(id: string): Promise<Task | null> {
   const t = findTaskById(id);
   if (!t) return null;
@@ -275,9 +218,7 @@ export async function getTaskStats() {
 
 let _executor: ((task: Task) => Promise<string>) | null = null;
 
-export function setTaskExecutor(fn: (task: Task) => Promise<string>): void {
-  _executor = fn;
-}
+export function setTaskExecutor(fn: (task: Task) => Promise<string>): void { _executor = fn; }
 
 export async function executeTask(id: string): Promise<Task | null> {
   const task = findTaskById(id);
@@ -291,35 +232,25 @@ export async function executeTask(id: string): Promise<Task | null> {
   }
 }
 
-// ─── Scheduler ─────────────────────────────────────────────────────
+// ─── Recovery scan: reset stuck "running" tasks on startup ──────────
 
-let _scheduler: ReturnType<typeof setInterval> | null = null;
-
-/** Start polling for pending tasks and executing them. */
-export function startTaskScheduler(intervalMs = 5000): void {
-  if (_scheduler) return;
-  _scheduler = setInterval(() => {
-    if (!_executor) return;
-    const pending = listTaskFiles().filter((t) => t.status === "pending");
-    for (const task of pending) {
-      executeTask(task.id).catch(() => {});
+export function recoverStaleTasks(): void {
+  ensureDir(TASKS_DIR);
+  try {
+    const all = listTaskFiles();
+    for (const t of all) {
+      if (t.status === "running") {
+        // Task was running when process crashed — revert to pending
+        saveTask({ ...t, status: "pending", updatedAt: Date.now() });
+        setImmediate(() => executeTask(t.id));
+      }
+      if (t.status === "pending") {
+        // Any pending tasks from before restart — execute them
+        setImmediate(() => executeTask(t.id));
+      }
     }
-  }, intervalMs);
+  } catch {}
 }
-
-export function stopTaskScheduler(): void {
-  if (_scheduler) { clearInterval(_scheduler); _scheduler = null; }
-}
-
-// ─── Process exit cleanup ─────────────────────────────────────────
-
-function cleanup() {
-  stopTaskScheduler();
-}
-process.on("beforeExit", cleanup);
-process.on("SIGINT", cleanup);
-process.on("SIGTERM", cleanup);
-process.on("SIGHUP", cleanup);
 
 // ─── CLI compat ─────────────────────────────────────────────────────
 

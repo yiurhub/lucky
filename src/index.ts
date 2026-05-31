@@ -10,6 +10,7 @@ const DIRS = [
   join(luckyDir, "workspaces"),
   join(luckyDir, "workspaces", "memory"),
   join(luckyDir, "workspaces", "skills"),
+  join(luckyDir, "tasks"),
   join(luckyDir, "cron"),
   join(luckyDir, "knowledge"),
   join(luckyDir, "logs"),
@@ -50,7 +51,7 @@ async function initServices() {
 
     // Wire cron triggers → LangGraph agent execution
     const { initCron, setCronCallback } = await import("./services/cron.js");
-    const { setTaskExecutor, startTaskScheduler } = await import("./services/task.js");
+    const { setTaskExecutor, recoverStaleTasks } = await import("./services/task.js");
     const { bus, EVENTS } = await import("./services/events.js");
     setCronCallback(async (job) => {
       const { invoke } = await import("./agents/index.js");
@@ -88,19 +89,21 @@ async function initServices() {
       return result;
     });
 
-    // Wire task executor — same pattern as cron
+    // Wire task executor — same pattern as cron (isolated session, results appended to target)
     setTaskExecutor(async (task) => {
       const { invoke } = await import("./agents/index.js");
       const { addMemory } = await import("./services/memory.js");
       const { saveMessages, loadMessagesData, createSession, getSession } = await import("./services/session.js");
       const { HumanMessage, AIMessage } = await import("@langchain/core/messages");
-      // Execute task description via agent
-      if (!getSession(task.sessionId)) createSession(task.sessionId);
-      const result = await invoke(task.description || task.name, { sessionId: task.sessionId }) as string;
+      // Execute task in isolated session to avoid message race with user chat
+      const execSid = `task.${task.id}`;
+      if (!getSession(execSid)) createSession(execSid);
+      const result = await invoke(task.description || task.name, { sessionId: execSid }) as string;
       // Save to NeoMemory
       await addMemory(task.sessionId, result, { source: "task", taskName: task.name, taskId: task.id } as any).catch(() => {});
-      // Append result to session messages
+      // Append result to target session
       try {
+        if (!getSession(task.sessionId)) createSession(task.sessionId);
         const rawMsgs = loadMessagesData(task.sessionId);
         const msgs = rawMsgs.map((m: any) => {
           if (!m?.id || !m?.kwargs) return null;
@@ -113,7 +116,6 @@ async function initServices() {
         msgs.push(new HumanMessage(`[Task: ${task.name} | ${ts}]`));
         msgs.push(new AIMessage(result));
         saveMessages(task.sessionId, msgs);
-        // Push to live TUI session via event bus
         bus.emit(EVENTS.TASK_RESULT, {
           sessionId: task.sessionId,
           taskId: task.id,
@@ -124,9 +126,9 @@ async function initServices() {
       return result;
     });
     await initCron();
-    startTaskScheduler();
+    recoverStaleTasks();
     console.log("Cron initialized");
-    console.log("Task scheduler started");
+    console.log("Task recovery complete");
   } catch (e: any) { console.log("Cron:", e.message); }
 
   try {
