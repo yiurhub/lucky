@@ -21,17 +21,54 @@ export const bashTool = lcTool(
     const stderr = r.stderr ? decodeBuffer(r.stderr) : "";
     return (stdout || "") + (stderr ? "\n" + stderr : "") || "(no output)";
   },
-  { name: "bash", description: "Execute a shell command.", schema: z.object({ command: z.string() }) },
+  {
+    name: "bash",
+    description:
+      "Execute an arbitrary shell command in the workspace environment. " +
+      "The command runs synchronously with a 30-second timeout and up to 1 MB of output. " +
+      "Both stdout and stderr are captured and returned. " +
+      "Use this tool for filesystem operations (mkdir, mv, cp, rm), package management (npm, pip, cargo), " +
+      "git commands, build/run/test invocations, and any CLI utilities. " +
+      "On Windows, the console code page is automatically set to UTF-8 (65001). " +
+      "Do NOT use this tool for reading or writing file contents — prefer the read/write tools instead, " +
+      "as they provide file-level safety guarantees and automatic git tracking. " +
+      "Commands that require interactive input (e.g., ssh, vim, sudo with password prompt) will hang until the timeout.",
+    schema: z.object({
+      command: z
+        .string()
+        .describe(
+          "The shell command to execute. Can include pipes, redirects, and chaining operators. " +
+            "Must be a single, self-contained command string. " +
+            "Prefer absolute paths when referencing files. " +
+            "Avoid commands that require interactive input or run indefinitely.",
+        ),
+    }),
+  },
 );
 
 // --- unified read tool: full / byte-range / line-range / size ---
 const readSchema = z.object({
-  path: z.string().describe("File path"),
-  start: z.number().optional().describe("Byte offset start (with end)"),
-  end: z.number().optional().describe("Byte offset end (exclusive, with start)"),
-  startLine: z.number().optional().describe("Line index (0-based, with lines)"),
-  lines: z.number().optional().describe("Max lines to read (with startLine)"),
-  size: z.boolean().optional().describe("Return file size only"),
+  path: z.string().describe("Absolute or relative path to the file to read."),
+  start: z
+    .number()
+    .optional()
+    .describe("Byte offset where reading begins (inclusive). Must be paired with end for byte-range mode."),
+  end: z
+    .number()
+    .optional()
+    .describe("Byte offset where reading ends (exclusive). Must be paired with start for byte-range mode."),
+  startLine: z
+    .number()
+    .optional()
+    .describe("Zero-based line index to start reading from. Must be paired with lines for line-range mode."),
+  lines: z
+    .number()
+    .optional()
+    .describe("Maximum number of lines to read. Must be paired with startLine for line-range mode."),
+  size: z
+    .boolean()
+    .optional()
+    .describe("If true, return only the file size in bytes without reading any content."),
 });
 
 export const readTool = lcTool(
@@ -52,16 +89,41 @@ export const readTool = lcTool(
     // full read
     try { return readFile(args.path, sid) as string; } catch { return "Not found: " + args.path; }
   },
-  { name: "read", description: "Read a file (full, byte-range [start,end), lines [startLine+lines], or size-only).", schema: readSchema },
+  {
+    name: "read",
+    description:
+      "Read the contents of a file from the workspace. Supports three reading modes: " +
+      "(1) Full read — read the entire file at once (default when no range parameters are provided). " +
+      "(2) Byte-range read — read a slice of bytes [start, end). " +
+      "(3) Line-range read — read starting from a line index (0-based) for a specified number of lines. " +
+      "Also supports size-only mode to check file size without reading content. " +
+      "Binary files are returned as UTF-8 text; non-UTF-8 content is automatically decoded (GBK fallback). " +
+      "Use this tool to inspect file contents, investigate errors, review code, or check configuration. " +
+      "Returns line numbers for line-mode reads and includes a summary footer with total lines and whether more content is available.",
+    schema: readSchema,
+  },
 );
 
 // --- unified write tool: full / offset / append ---
 const writeSchema = z.object({
-  path: z.string().describe("File path"),
-  content: z.string().describe("Content to write"),
-  offset: z.number().optional().describe("Byte offset for partial write"),
-  append: z.boolean().optional().describe("Append to end of file"),
-  noGit: z.boolean().optional().describe("Skip git commit"),
+  path: z
+    .string()
+    .describe("Absolute or relative path to the file to write. Parent directories are created automatically if missing."),
+  content: z
+    .string()
+    .describe("The full text content to write to the file. Use empty string to clear the file."),
+  offset: z
+    .number()
+    .optional()
+    .describe("Byte offset at which to insert content within the existing file. Data after offset is shifted forward."),
+  append: z
+    .boolean()
+    .optional()
+    .describe("If true, content is appended to the end of the file instead of replacing it."),
+  noGit: z
+    .boolean()
+    .optional()
+    .describe("If true, skip automatic git commit for this write. Use for temporary or intermediate files."),
 });
 
 export const writeTool = lcTool(
@@ -77,7 +139,19 @@ export const writeTool = lcTool(
     }
     return await writeFile(args.path, args.content, sid, opts);
   },
-  { name: "write", description: "Write file (full, offset-based, or append).", schema: writeSchema },
+  {
+    name: "write",
+    description:
+      "Write content to a file in the workspace. Supports three modes: " +
+      "(1) Full overwrite — replace the entire file content (default when no offset/append is specified). " +
+      "(2) Offset-based partial write — insert content at a specific byte offset without modifying surrounding data. " +
+      "(3) Append — add content to the end of the file. " +
+      "Each write is automatically committed to git for version tracking unless noGit is set. " +
+      "Creating new files is supported; parent directories are created as needed. " +
+      "Use this tool to create or modify source files, configuration, templates, or any workspace content. " +
+      "Writes are scoped to the current session for audit and rollback purposes.",
+    schema: writeSchema,
+  },
 );
 
 export const findTool = lcTool(
@@ -85,7 +159,20 @@ export const findTool = lcTool(
     const files = await findFiles(keyword);
     return files.filter((f: string) => !f.startsWith("/.git")).join("\n") || "No matches";
   },
-  { name: "find", description: "Search files by keyword.", schema: z.object({ keyword: z.string() }) },
+  {
+    name: "find",
+    description:
+      "Search the workspace for files matching a keyword in their path or name. " +
+      "Returns a newline-separated list of matching file paths. " +
+      "Git metadata directories (/.git) are excluded from results. " +
+      "Use this tool to locate files by name pattern, discover project structure, " +
+      "or find relevant source files without knowing the exact path. " +
+      "The keyword is matched case-insensitively against file names and directory paths. " +
+      "For full-text content search, use bash with grep/rg instead.",
+    schema: z.object({
+      keyword: z.string().describe("Keyword to match against file names and paths (case-insensitive)."),
+    }),
+  },
 );
 
 export const memorySearchTool = lcTool(
@@ -94,7 +181,24 @@ export const memorySearchTool = lcTool(
     const results = await searchMemory(sid, query, 5);
     return results.map((r: any) => `[${String(r.id).slice(0, 8)}] ${r.content}`).join("\n") || "No memories";
   },
-  { name: "memory_search", description: "Search long-term memory (scoped to current session).", schema: z.object({ query: z.string() }) },
+  {
+    name: "memory_search",
+    description:
+      "Search the agent's long-term memory for entries relevant to the given query. " +
+      "Returns up to 5 of the most semantically relevant results, each prefixed with a truncated ID. " +
+      "Memory is scoped to the current session, ensuring isolation between different conversations or projects. " +
+      "Use this tool to recall past user preferences, decisions, task context, or any information " +
+      "previously stored via memory_add. Ideal for maintaining continuity across multi-turn interactions " +
+      "without the user needing to repeat themselves.",
+    schema: z.object({
+      query: z
+        .string()
+        .describe(
+          "Natural language query to search memory with. Be specific about the information you want to recall. " +
+            "For example: 'user's preferred coding style' or 'database connection details discussed earlier'.",
+        ),
+    }),
+  },
 );
 
 export const memoryAddTool = lcTool(
@@ -102,7 +206,25 @@ export const memoryAddTool = lcTool(
     const sid = config?.configurable?.sessionId || "main";
     return "Memory saved: " + (await memAdd(sid, content));
   },
-  { name: "memory_add", description: "Save to long-term memory (scoped to current session).", schema: z.object({ content: z.string() }) },
+  {
+    name: "memory_add",
+    description:
+      "Persist information to the agent's long-term memory for later recall. " +
+      "Stored entries are scoped to the current session and can be retrieved via memory_search. " +
+      "Use this tool to save user preferences (e.g., preferred languages, frameworks, or coding conventions), " +
+      "important decisions made during the conversation, context that should carry across sessions, " +
+      "or any facts the user has explicitly asked you to remember. " +
+      "Each entry is assigned a unique ID and returned with a confirmation message. " +
+      "Avoid storing transient information or large data blobs — keep entries concise and fact-oriented.",
+    schema: z.object({
+      content: z
+        .string()
+        .describe(
+          "The information to store. Should be a clear, self-contained statement or fact. " +
+            "For example: 'User prefers TypeScript over JavaScript' or 'The production database host is db-prod.internal:5432'.",
+        ),
+    }),
+  },
 );
 
 // --- cron tool ---
@@ -113,7 +235,45 @@ export const cronAddTool = lcTool(
     const id = await addCronJob(name, cron, task, sid, runOnce);
     return `Cron job created: ${id}` + (runOnce ? " (one-shot)" : "");
   },
-  { name: "cron_add", description: "Add a cron job with a cron expression like '0 9 * * *'.", schema: z.object({ name: z.string(), cron: z.string().describe("cron expression, e.g. 0 9 * * *"), task: z.string().describe("prompt for the agent to execute"), runOnce: z.boolean().optional().describe("delete after first execution") }) },
+  {
+    name: "cron_add",
+    description:
+      "Schedule a recurring or one-shot task using a cron expression. " +
+      "The task is a natural language prompt that the agent will execute at each scheduled interval. " +
+      "Jobs are persisted and survive process restarts. " +
+      "Supports standard 5-field cron syntax (minute, hour, day-of-month, month, day-of-week). " +
+      "Set runOnce to true for one-shot tasks that are automatically deleted after their first execution. " +
+      "Use this tool for periodic checks (e.g., daily health monitoring, hourly data refresh), " +
+      "scheduled notifications, deferred one-off tasks, or any time-based automation. " +
+      "Each job is scoped to the current session. Returns a unique job ID for tracking and cancellation.",
+    schema: z.object({
+      name: z
+        .string()
+        .describe("A unique, human-readable name for the cron job. Used for identification in logs and management."),
+      cron: z
+        .string()
+        .describe(
+          "Standard 5-field cron expression. Format: minute hour day-of-month month day-of-week. " +
+            "Examples: '0 9 * * *' (daily at 9:00 AM), '*/5 * * * *' (every 5 minutes), " +
+            "'0 0 1 * *' (midnight on the first of each month). " +
+            "Day-of-week: 0-6 (Sunday=0). Supports */step, ranges (1-5), and lists (1,3,5).",
+        ),
+      task: z
+        .string()
+        .describe(
+          "The natural language prompt for the agent to execute at each interval. " +
+            "Describe what the agent should do as you would in a conversation. " +
+            "For example: 'Check the /logs directory for any error files created in the last hour and summarize findings'.",
+        ),
+      runOnce: z
+        .boolean()
+        .optional()
+        .describe(
+          "If true, the job is automatically deleted after its first successful execution. " +
+            "Useful for deferred one-off tasks. Defaults to false (recurring).",
+        ),
+    }),
+  },
 );
 
 export const tools = [bashTool, readTool, writeTool, findTool, memorySearchTool, memoryAddTool, cronAddTool];
