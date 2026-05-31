@@ -6,6 +6,10 @@ export function getConfigPath(): string {
   return join(getLuckyDir(), "config.json");
 }
 
+export function getConfig() {
+  return loadConfig();
+}
+
 export async function showConfig(): Promise<void> {
   const path = getConfigPath();
   if (!existsSync(path)) {
