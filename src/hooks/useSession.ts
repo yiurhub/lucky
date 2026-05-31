@@ -109,7 +109,8 @@ export function useSession(): SessionHook {
       setSessions([...sessionList]);
     };
     bus.on(EVENTS.CRON_RESULT, handler);
-    return () => { bus.off(EVENTS.CRON_RESULT, handler); };
+    bus.on(EVENTS.TASK_RESULT, handler);
+    return () => { bus.off(EVENTS.CRON_RESULT, handler); bus.off(EVENTS.TASK_RESULT, handler); };
   }, []);
 
   const switchSession = useCallback((id: string) => {

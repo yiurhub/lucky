@@ -50,6 +50,7 @@ async function initServices() {
 
     // Wire cron triggers → LangGraph agent execution
     const { initCron, setCronCallback } = await import("./services/cron.js");
+    const { setTaskExecutor, startTaskScheduler } = await import("./services/task.js");
     const { bus, EVENTS } = await import("./services/events.js");
     setCronCallback(async (job) => {
       const { invoke } = await import("./agents/index.js");
@@ -86,8 +87,46 @@ async function initServices() {
       } catch {}
       return result;
     });
+
+    // Wire task executor — same pattern as cron
+    setTaskExecutor(async (task) => {
+      const { invoke } = await import("./agents/index.js");
+      const { addMemory } = await import("./services/memory.js");
+      const { saveMessages, loadMessagesData, createSession, getSession } = await import("./services/session.js");
+      const { HumanMessage, AIMessage } = await import("@langchain/core/messages");
+      // Execute task description via agent
+      if (!getSession(task.sessionId)) createSession(task.sessionId);
+      const result = await invoke(task.description || task.name, { sessionId: task.sessionId }) as string;
+      // Save to NeoMemory
+      await addMemory(task.sessionId, result, { source: "task", taskName: task.name, taskId: task.id } as any).catch(() => {});
+      // Append result to session messages
+      try {
+        const rawMsgs = loadMessagesData(task.sessionId);
+        const msgs = rawMsgs.map((m: any) => {
+          if (!m?.id || !m?.kwargs) return null;
+          const [, , type] = m.id;
+          if (type === "HumanMessage") return new HumanMessage(m.kwargs.content);
+          if (type === "AIMessage") return new AIMessage(m.kwargs.content || "");
+          return null;
+        }).filter(Boolean);
+        const ts = new Date().toLocaleString();
+        msgs.push(new HumanMessage(`[Task: ${task.name} | ${ts}]`));
+        msgs.push(new AIMessage(result));
+        saveMessages(task.sessionId, msgs);
+        // Push to live TUI session via event bus
+        bus.emit(EVENTS.TASK_RESULT, {
+          sessionId: task.sessionId,
+          taskId: task.id,
+          userMsg: { id: crypto.randomUUID(), role: "user" as const, content: `[Task: ${task.name} | ${ts}]` },
+          assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: result },
+        });
+      } catch {}
+      return result;
+    });
     await initCron();
+    startTaskScheduler();
     console.log("Cron initialized");
+    console.log("Task scheduler started");
   } catch (e: any) { console.log("Cron:", e.message); }
 
   try {

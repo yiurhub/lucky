@@ -17,7 +17,6 @@
  */
 import { join } from "path";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync } from "fs";
-import { rm } from "fs/promises";
 import { z } from "zod";
 import type { RunnableConfig } from "@langchain/core/runnables";
 import { getLuckyDir } from "@/config/index.js";
@@ -68,7 +67,7 @@ function applyTransition(task: Task, cmd: Command): Task {
 // ─── LangChain session integration ──────────────────────────────────
 
 /** Extract sessionId from a LangChain RunnableConfig, falling back to "main". */
-export function sessionIdFromConfig(config?: RunnableConfig): string {
+function sessionIdFromConfig(config?: RunnableConfig): string {
   return (config?.configurable?.sessionId as string) || "main";
 }
 
@@ -214,17 +213,9 @@ export async function getTask(id: string): Promise<Task | null> {
   return findTaskById(id);
 }
 
-export async function getTaskBySession(sessionId: string, id: string): Promise<Task | null> {
-  return loadTask(sessionId, id);
-}
-
 export async function listAllTasks(status?: TaskStatus): Promise<Task[]> {
   const tasks = listTaskFiles();
   return status ? tasks.filter((t) => t.status === status) : tasks;
-}
-
-export async function listSessionTasks(sessionId: string): Promise<Task[]> {
-  return listTaskFiles(sessionId);
 }
 
 export async function startTask(id: string): Promise<Task | null> {
@@ -267,15 +258,6 @@ export async function cancelTask(id: string): Promise<Task | null> {
   return transitionTask(t.sessionId, id, "cancel");
 }
 
-export async function deleteTask(id: string): Promise<boolean> {
-  const t = findTaskById(id);
-  if (!t) return false;
-  try {
-    await rm(taskPath(t.sessionId, t.id));
-    return true;
-  } catch { return false; }
-}
-
 export async function getTaskStats() {
   const all = listTaskFiles();
   return {
@@ -309,10 +291,35 @@ export async function executeTask(id: string): Promise<Task | null> {
   }
 }
 
-// ─── Legacy compat ──────────────────────────────────────────────────
+// ─── Scheduler ─────────────────────────────────────────────────────
 
-/** @deprecated use listSessionTasks */
-export const getSessionTasks = listSessionTasks;
+let _scheduler: ReturnType<typeof setInterval> | null = null;
+
+/** Start polling for pending tasks and executing them. */
+export function startTaskScheduler(intervalMs = 5000): void {
+  if (_scheduler) return;
+  _scheduler = setInterval(() => {
+    if (!_executor) return;
+    const pending = listTaskFiles().filter((t) => t.status === "pending");
+    for (const task of pending) {
+      executeTask(task.id).catch(() => {});
+    }
+  }, intervalMs);
+}
+
+export function stopTaskScheduler(): void {
+  if (_scheduler) { clearInterval(_scheduler); _scheduler = null; }
+}
+
+// ─── Process exit cleanup ─────────────────────────────────────────
+
+function cleanup() {
+  stopTaskScheduler();
+}
+process.on("beforeExit", cleanup);
+process.on("SIGINT", cleanup);
+process.on("SIGTERM", cleanup);
+process.on("SIGHUP", cleanup);
 
 // ─── CLI compat ─────────────────────────────────────────────────────
 
