@@ -6,6 +6,22 @@ import { writeFile, readFile, findFiles, getFileSize } from "@/services/filesyst
 import { searchMemory, addMemory as memAdd } from "@/services/memory.js";
 import type { ReadLinesResult } from "@/services/filesystem.js";
 
+// ToolMeta: rendering metadata for each tool consumed by ChatView
+export interface ToolMeta {
+  /** Key parameter names to display prominently in the chat view */
+  displayKeys: string[];
+  /** Whether to render the output as a unified diff */
+  showDiff: boolean;
+}
+
+export const toolMeta: Record<string, ToolMeta> = {};
+
+/** Register ToolMeta onto a LangChain tool, auto-inserting into toolMeta map */
+const ToolMeta = (meta: ToolMeta) => <T extends { name: string }>(tool: T): T => {
+  toolMeta[tool.name] = meta;
+  return tool;
+};
+
 function decodeBuffer(buf: Buffer): string {
   const utf8 = buf.toString("utf-8");
   if (!/[^\x00-\x7F]/.test(utf8)) return utf8;
@@ -13,7 +29,7 @@ function decodeBuffer(buf: Buffer): string {
   try { return iconv.decode(buf, "gbk"); } catch { return utf8; }
 }
 
-export const bashTool = lcTool(
+export const bashTool = ToolMeta({ displayKeys: ["command"], showDiff: false })(lcTool(
   async ({ command }: { command: string }) => {
     const prefix = process.platform === "win32" ? "chcp 65001 > nul && " : "";
     const r = spawnSync(prefix + command, [], { shell: true, timeout: 30000, maxBuffer: 1024 * 1024, encoding: "buffer" });
@@ -44,7 +60,7 @@ export const bashTool = lcTool(
         ),
     }),
   },
-);
+));
 
 // --- unified read tool: full / byte-range / line-range / size ---
 const readSchema = z.object({
@@ -71,7 +87,7 @@ const readSchema = z.object({
     .describe("If true, return only the file size in bytes without reading any content."),
 });
 
-export const readTool = lcTool(
+export const readTool = ToolMeta({ displayKeys: ["path"], showDiff: false })(lcTool(
   async (args: z.infer<typeof readSchema>, config?: any) => {
     const sid = config?.configurable?.sessionId || "main";
     if (args.size) return `${getFileSize(args.path)} bytes`;
@@ -102,7 +118,7 @@ export const readTool = lcTool(
       "Returns line numbers for line-mode reads and includes a summary footer with total lines and whether more content is available.",
     schema: readSchema,
   },
-);
+));
 
 // --- unified write tool: full / offset / append ---
 const writeSchema = z.object({
@@ -126,7 +142,7 @@ const writeSchema = z.object({
     .describe("If true, skip automatic git commit for this write. Use for temporary or intermediate files."),
 });
 
-export const writeTool = lcTool(
+export const writeTool = ToolMeta({ displayKeys: ["path"], showDiff: true })(lcTool(
   async (args: z.infer<typeof writeSchema>, config?: any) => {
     const sid = config?.configurable?.sessionId || "main";
     const opts: any = {};
@@ -152,9 +168,9 @@ export const writeTool = lcTool(
       "Writes are scoped to the current session for audit and rollback purposes.",
     schema: writeSchema,
   },
-);
+));
 
-export const findTool = lcTool(
+export const findTool = ToolMeta({ displayKeys: ["keyword"], showDiff: false })(lcTool(
   async ({ keyword }: { keyword: string }) => {
     const files = await findFiles(keyword);
     return files.filter((f: string) => !f.startsWith("/.git")).join("\n") || "No matches";
@@ -173,9 +189,9 @@ export const findTool = lcTool(
       keyword: z.string().describe("Keyword to match against file names and paths (case-insensitive)."),
     }),
   },
-);
+));
 
-export const memorySearchTool = lcTool(
+export const memorySearchTool = ToolMeta({ displayKeys: ["query"], showDiff: false })(lcTool(
   async ({ query }: { query: string }, config?: any) => {
     const sid = config?.configurable?.sessionId || "main";
     const results = await searchMemory(sid, query, 5);
@@ -199,9 +215,9 @@ export const memorySearchTool = lcTool(
         ),
     }),
   },
-);
+));
 
-export const memoryAddTool = lcTool(
+export const memoryAddTool = ToolMeta({ displayKeys: ["content"], showDiff: false })(lcTool(
   async ({ content }: { content: string }, config?: any) => {
     const sid = config?.configurable?.sessionId || "main";
     return "Memory saved: " + (await memAdd(sid, content));
@@ -225,10 +241,10 @@ export const memoryAddTool = lcTool(
         ),
     }),
   },
-);
+));
 
 // --- cron tool ---
-export const cronAddTool = lcTool(
+export const cronAddTool = ToolMeta({ displayKeys: ["name", "cron"], showDiff: false })(lcTool(
   async ({ name, cron, task, runOnce }: { name: string; cron: string; task: string; runOnce?: boolean }, config?: any) => {
     const sid = config?.configurable?.sessionId || "main";
     const { addCronJob } = await import("@/services/cron.js");
@@ -274,7 +290,7 @@ export const cronAddTool = lcTool(
         ),
     }),
   },
-);
+));
 
 export const tools = [bashTool, readTool, writeTool, findTool, memorySearchTool, memoryAddTool, cronAddTool];
 export const toolNames = ["bash", "read", "write", "find", "memory_search", "memory_add", "cron_add"];

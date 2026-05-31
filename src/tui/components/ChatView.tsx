@@ -4,6 +4,7 @@ import Spinner from "ink-spinner";
 import { marked } from "marked";
 import { markedTerminal } from "marked-terminal";
 import parseDiff from "gitdiff-parser";
+import { toolMeta } from "@/agents/tools.js";
 
 marked.use(markedTerminal());
 
@@ -67,22 +68,24 @@ function Diff({ text }: { text: string }) {
 }
 
 function renderToolOutput(tool: string, args: Record<string, any>, output?: string): React.ReactNode {
-  let arg = Object.values(args || {}).join(" ");
   const out = String(output || "");
+  const meta = toolMeta[tool];
 
-  const body = tool === "write" ? <Diff text={out} /> : <Markdown>{out}</Markdown>;
-
-  switch (tool) {
-    case "bash":
-      arg = JSON.parse(arg).command;
-      break;
-    case "read":
-      arg = JSON.parse(arg).path;
-      break;
-    case "write":
-      arg = JSON.parse(arg).path;
-      break;
+  // args is { input: '{"key":"val",...}' } — unwrap the JSON string to get flat params
+  let params: Record<string, any> = {};
+  if (args?.input && typeof args.input === "string") {
+    try { params = JSON.parse(args.input); } catch { params = args; }
+  } else {
+    params = args || {};
   }
+
+  // Build display label from the tool's displayKeys (fall back to all values)
+  const argLabel = meta?.displayKeys
+    ?.map((k) => (k in params ? String(params[k]) : ""))
+    .filter(Boolean)
+    .join(" ") || Object.values(params).join(" ");
+
+  const body = meta?.showDiff ? <Diff text={out} /> : <Markdown>{out}</Markdown>;
 
   return (
     <Box flexDirection="column">
@@ -90,7 +93,7 @@ function renderToolOutput(tool: string, args: Record<string, any>, output?: stri
         <Text dimColor>{"\u23BF"}</Text>
         <Box marginLeft={1}>
           <Text bold color="yellow">{"\u25CF"} {tool}</Text>
-          <Text dimColor> ({String(arg)})</Text>
+          <Text dimColor> ({argLabel})</Text>
         </Box>
       </Box>
       <Box marginLeft={2}>{body}</Box>
