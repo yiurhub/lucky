@@ -116,6 +116,8 @@ function ensureDefaultKnowledge(): void {
     stack: "Runtime: Bun + TypeScript. Agent: LangChain + LangGraph (ReAct). Memory: NeoMemory (local SQLite). Versioning: isomorphic-git. Web: Hono. Cron: croner. TUI: Ink + React.",
     workspace: "Workspace at ~/.lucky/workspaces/. Cron jobs at ~/.lucky/cron/<id>.json (delete file to remove job). Sessions at ~/.lucky/sessions/<id>/. Config at ~/.lucky/config.json. Entry: src/index.ts.",
     docs: "Knowledge docs: AGENTS.md (agent capabilities & tools), HEARTBEAT.md (lifecycle & status), BOOTSTRAP.md (initialization flow).",
+    memory: "NeoMemory local semantic memory. Data at ~/.lucky/workspaces/memory/ (neo-memory.db SQLite, session-scoped via agentId). Tools: memory_add (store), memory_search (semantic recall, topK default 5). Auto-injected into LangChain prompts as <memory_context>.",
+    skills: "Reusable agent behaviors at ~/.lucky/workspaces/skills/<name>/SKILL.md. Format: YAML frontmatter + markdown body (@mcp-b/agent-skills). Tools: installSkill, listSkills, searchInstalledSkills, getAllSkillsPrompt. Marketplace stub: agentskills.io (not yet implemented).",
     tools: "Available tools: bash (shell commands, 30s timeout), read (file read with byte/line range), write (file write with auto git commit), find (file search), memory_search (session memory search), memory_add (session memory add), cron_add (create cron job, files stored at ~/.lucky/cron/, use bash rm to delete).",
   };
   writeFileSync(join(charDir, "facts.json"), JSON.stringify(factsData, null, 2));
