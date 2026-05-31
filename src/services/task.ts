@@ -1,233 +1,283 @@
 /**
- * Task service — LangGraph-powered task lifecycle with InMemoryStore session scoping.
+ * Task service — file-based JSON persistence with data-driven state machine,
+ * deeply integrated with LangChain sessions.
  *
  *   chat → agent → task_create → agent execute → task_complete → chat:
  *   1. User asks agent to do something; agent creates a task via |createTask|.
  *   2. Agent's ReAct loop invokes |task_execute| tool to run pending tasks.
  *   3. Results flow back through the agent into the session conversation.
  *
- *   Uses LangGraph StateGraph for lifecycle + InMemoryStore for session isolation.
+ *   Tasks live inside the session directory:
+ *     ~/.lucky/sessions/{sessionId}/tasks/{taskId}.json
+ *   This ensures tasks are deleted alongside sessions — no orphaned files.
+ *
+ *   LangChain RunnableConfig is the canonical way to pass session context:
+ *     config.configurable.sessionId → task scope
+ *     config.configurable.thread_id  → stored in task metadata for traceability
  */
-import { StateGraph, Annotation, MemorySaver, START, END, InMemoryStore } from "@langchain/langgraph";
+import { join } from "path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync } from "fs";
+import { rm } from "fs/promises";
+import { z } from "zod";
 import type { RunnableConfig } from "@langchain/core/runnables";
+import { getLuckyDir } from "@/config/index.js";
 
 // ─── State ──────────────────────────────────────────────────────────
 
 export const TaskStatusValues = ["pending", "running", "paused", "completed", "failed", "cancelled"] as const;
 export type TaskStatus = (typeof TaskStatusValues)[number];
 
-export interface Task {
-  id: string;
-  name: string;
-  description: string;
-  status: TaskStatus;
-  sessionId: string;
-  createdAt: number;
-  updatedAt: number;
-  completedAt?: number;
-  result?: string;
-  metadata: Record<string, any>;
-}
-
-const TaskAnnotation = Annotation.Root({
-  id: Annotation<string>,
-  name: Annotation<string>,
-  description: Annotation<string>,
-  status: Annotation<TaskStatus>,
-  sessionId: Annotation<string>,
-  createdAt: Annotation<number>,
-  updatedAt: Annotation<number>,
-  completedAt: Annotation<number | undefined>,
-  result: Annotation<string | undefined>,
-  metadata: Annotation<Record<string, any>>,
-  command: Annotation<"start" | "pause" | "resume" | "complete" | "fail" | "cancel" | "init">,
+export const TaskSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  status: z.enum(TaskStatusValues),
+  sessionId: z.string(),
+  /** LangChain thread_id from the RunnableConfig that created this task */
+  threadId: z.string().optional(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+  completedAt: z.number().optional(),
+  result: z.string().optional(),
+  metadata: z.record(z.any()),
 });
 
-// ─── Transition table (data-driven, not hardcoded) ──────────────────
+export type Task = z.infer<typeof TaskSchema>;
+
+// ─── Transition table (data-driven) ─────────────────────────────────
 
 type Command = "start" | "pause" | "resume" | "complete" | "fail" | "cancel";
 
 const transitions: Record<TaskStatus, Partial<Record<Command, TaskStatus>>> = {
-  pending: { start: "running", cancel: "cancelled" },
-  running: { pause: "paused", complete: "completed", fail: "failed", cancel: "cancelled" },
-  paused:  { resume: "pending", cancel: "cancelled" },
+  pending:   { start: "running", cancel: "cancelled" },
+  running:   { pause: "paused", complete: "completed", fail: "failed", cancel: "cancelled" },
+  paused:    { resume: "pending", cancel: "cancelled" },
   completed: {},
-  failed: {},
+  failed:    {},
   cancelled: {},
 };
 
-function transition(state: Task, cmd: Command): Partial<Task> {
-  const next = transitions[state.status]?.[cmd];
-  if (!next) return {};
+function applyTransition(task: Task, cmd: Command): Task {
+  const next = transitions[task.status]?.[cmd];
+  if (!next) return task;
   const patch: Partial<Task> = { status: next, updatedAt: Date.now() };
   if (next === "completed") patch.completedAt = Date.now();
-  return patch;
+  return { ...task, ...patch };
 }
 
-// ─── Graph ──────────────────────────────────────────────────────────
+// ─── LangChain session integration ──────────────────────────────────
 
-const checkpointer = new MemorySaver();
-
-const nodeFns = {
-  start:     (s: Task) => transition(s, "start"),
-  pause:     (s: Task) => transition(s, "pause"),
-  resume:    (s: Task) => transition(s, "resume"),
-  complete:  (s: Task) => transition(s, "complete"),
-  fail:      (s: Task) => transition(s, "fail"),
-  cancel:    (s: Task) => transition(s, "cancel"),
-};
-
-const taskGraph = new StateGraph(TaskAnnotation)
-  .addNode("start", nodeFns.start)
-  .addNode("pause", nodeFns.pause)
-  .addNode("resume", nodeFns.resume)
-  .addNode("complete", nodeFns.complete)
-  .addNode("fail", nodeFns.fail)
-  .addNode("cancel", nodeFns.cancel)
-  .addConditionalEdges(START, (s) => s.command, {
-    start: "start", pause: "pause", resume: "resume",
-    complete: "complete", fail: "fail", cancel: "cancel",
-    init: END,
-  })
-  .addEdge("start", END)
-  .addEdge("pause", END)
-  .addEdge("resume", END)
-  .addEdge("complete", END)
-  .addEdge("fail", END)
-  .addEdge("cancel", END)
-  .compile({ checkpointer });
-
-// ─── Store (session-scoped) ─────────────────────────────────────────
-
-const store = new InMemoryStore();
-
-function ns(sessionId: string): string[] { return ["sessions", sessionId]; }
-
-async function save(task: Task) {
-  await store.put(ns(task.sessionId), task.id, task);
+/** Extract sessionId from a LangChain RunnableConfig, falling back to "main". */
+export function sessionIdFromConfig(config?: RunnableConfig): string {
+  return (config?.configurable?.sessionId as string) || "main";
 }
 
-async function load(sessionId: string, id: string): Promise<Task | null> {
-  const item = await store.get(ns(sessionId), id);
-  return item?.value as Task ?? null;
+/** Extract threadId from a LangChain RunnableConfig, if set. */
+function threadIdFromConfig(config?: RunnableConfig): string | undefined {
+  return config?.configurable?.thread_id as string | undefined;
 }
 
-async function list(sessionId?: string): Promise<Task[]> {
-  const items = await store.search(sessionId ? ns(sessionId) : ["sessions"], { limit: 1000 });
-  return items.map(i => i.value as Task).sort((a, b) => b.createdAt - a.createdAt);
+// ─── File persistence (inside session dirs) ─────────────────────────
+
+const SESSIONS_DIR = join(getLuckyDir(), "sessions");
+
+function tasksDir(sessionId: string): string {
+  return join(SESSIONS_DIR, sessionId, "tasks");
 }
 
-async function remove(task: Task) {
-  await store.delete(ns(task.sessionId), task.id);
+function taskPath(sessionId: string, taskId: string): string {
+  return join(tasksDir(sessionId), `${taskId}.json`);
 }
 
-// ─── Helpers ────────────────────────────────────────────────────────
-
-function threadConfig(taskId: string): RunnableConfig {
-  return { configurable: { thread_id: taskId } };
+function ensureDir(dir: string): void {
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
 }
 
-async function readFromGraph(id: string): Promise<Task | null> {
-  const s = await taskGraph.getState(threadConfig(id));
-  return s.values.id ? s.values as unknown as Task : null;
+function saveTask(task: Task): void {
+  ensureDir(tasksDir(task.sessionId));
+  writeFileSync(taskPath(task.sessionId, task.id), JSON.stringify(task, null, 2));
 }
 
-async function runCommand(sessionId: string, id: string, cmd: Command): Promise<Task | null> {
-  const t = await load(sessionId, id);
-  if (!t) return null;
-  if (!transitions[t.status]?.[cmd]) return null;
-  await taskGraph.invoke({ ...t, command: cmd }, threadConfig(id));
-  const next = await readFromGraph(id);
-  if (next) await save(next);
+function loadTask(sessionId: string, id: string): Task | null {
+  try {
+    const raw = readFileSync(taskPath(sessionId, id), "utf-8");
+    return TaskSchema.parse(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+function listTaskFiles(sessionId?: string): Task[] {
+  ensureDir(SESSIONS_DIR);
+  if (sessionId) {
+    const dir = tasksDir(sessionId);
+    if (!existsSync(dir)) return [];
+    try {
+      return readdirSync(dir)
+        .filter((f) => f.endsWith(".json"))
+        .map((f) => {
+          try {
+            return TaskSchema.parse(JSON.parse(readFileSync(join(dir, f), "utf-8")));
+          } catch { return null; }
+        })
+        .filter(Boolean) as Task[];
+    } catch { return []; }
+  }
+
+  // Cross-session listing — iterate all session dirs for their tasks/ subdirs
+  const all: Task[] = [];
+  try {
+    const dirs = readdirSync(SESSIONS_DIR, { withFileTypes: true })
+      .filter((d) => d.isDirectory());
+    for (const d of dirs) {
+      const td = tasksDir(d.name);
+      if (!existsSync(td)) continue;
+      try {
+        for (const f of readdirSync(td).filter((x) => x.endsWith(".json"))) {
+          try {
+            all.push(TaskSchema.parse(JSON.parse(readFileSync(join(td, f), "utf-8"))));
+          } catch { /* skip corrupt */ }
+        }
+      } catch { /* skip unreadable */ }
+    }
+  } catch { /* no sessions yet */ }
+  return all.sort((a, b) => b.createdAt - a.createdAt);
+}
+
+function findTaskById(id: string): Task | null {
+  ensureDir(SESSIONS_DIR);
+  try {
+    for (const d of readdirSync(SESSIONS_DIR, { withFileTypes: true })) {
+      if (!d.isDirectory()) continue;
+      const p = taskPath(d.name, id);
+      if (existsSync(p)) {
+        try { return TaskSchema.parse(JSON.parse(readFileSync(p, "utf-8"))); } catch { return null; }
+      }
+    }
+  } catch { /* no sessions yet */ }
+  return null;
+}
+
+// ─── Transition + persist ───────────────────────────────────────────
+
+function transitionTask(sessionId: string, id: string, cmd: Command): Task | null {
+  const task = loadTask(sessionId, id);
+  if (!task) return null;
+  if (!transitions[task.status]?.[cmd]) return null;
+  const next = applyTransition(task, cmd);
+  saveTask(next);
   return next;
 }
 
-// ─── API ────────────────────────────────────────────────────────────
+// ─── Public API — accepts both string and RunnableConfig ────────────
 
+/**
+ * Create a task.
+ *
+ * Accepts a sessionId string (CLI compat) or a LangChain RunnableConfig
+ * directly from agent tool calls. The canonical LangChain path:
+ *
+ *   createTask(config, "name", "optional detailed description")
+ *
+ * extracts sessionId + threadId from config.configurable.
+ */
 export async function createTask(
-  sessionId: string,
+  sessionIdOrConfig: string | RunnableConfig,
+  name: string,
   description: string,
   metadata?: Record<string, any>,
 ): Promise<Task> {
+  const sessionId = typeof sessionIdOrConfig === "string"
+    ? sessionIdOrConfig
+    : sessionIdFromConfig(sessionIdOrConfig);
+  const threadId = typeof sessionIdOrConfig === "string"
+    ? undefined
+    : threadIdFromConfig(sessionIdOrConfig);
+
   const id = `task_${crypto.randomUUID()}`;
-  const task: Task = {
-    id, name: description.slice(0, 60), description,
-    status: "pending", sessionId,
-    createdAt: Date.now(), updatedAt: Date.now(),
+  const task = TaskSchema.parse({
+    id,
+    name,
+    description,
+    status: "pending" as const,
+    sessionId,
+    threadId,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
     metadata: metadata ?? {},
-  };
-  await taskGraph.invoke({ ...task, command: "init" as const }, threadConfig(id));
-  await save(task);
+  });
+  saveTask(task);
   return task;
 }
 
 export async function getTask(id: string): Promise<Task | null> {
-  return readFromGraph(id) ?? null;
+  return findTaskById(id);
 }
 
 export async function getTaskBySession(sessionId: string, id: string): Promise<Task | null> {
-  return load(sessionId, id);
+  return loadTask(sessionId, id);
 }
 
 export async function listAllTasks(status?: TaskStatus): Promise<Task[]> {
-  const tasks = await list();
-  return status ? tasks.filter(t => t.status === status) : tasks;
+  const tasks = listTaskFiles();
+  return status ? tasks.filter((t) => t.status === status) : tasks;
 }
 
 export async function listSessionTasks(sessionId: string): Promise<Task[]> {
-  return list(sessionId);
+  return listTaskFiles(sessionId);
 }
 
 export async function startTask(id: string): Promise<Task | null> {
-  const t = await readFromGraph(id);
+  const t = findTaskById(id);
   if (!t) return null;
-  return runCommand(t.sessionId, id, "start");
+  return transitionTask(t.sessionId, id, "start");
 }
 
 export async function pauseTask(id: string): Promise<Task | null> {
-  const t = await readFromGraph(id);
+  const t = findTaskById(id);
   if (!t) return null;
-  return runCommand(t.sessionId, id, "pause");
+  return transitionTask(t.sessionId, id, "pause");
 }
 
 export async function resumeTask(id: string): Promise<Task | null> {
-  const t = await readFromGraph(id);
+  const t = findTaskById(id);
   if (!t) return null;
-  return runCommand(t.sessionId, id, "resume");
+  return transitionTask(t.sessionId, id, "resume");
 }
 
 export async function completeTask(id: string, result?: string): Promise<Task | null> {
-  const t = await readFromGraph(id);
+  const t = findTaskById(id);
   if (!t) return null;
-  // Update result before transition
   if (result) {
-    await taskGraph.invoke({ ...t, result, command: "init" as const }, threadConfig(id));
+    saveTask({ ...t, result, updatedAt: Date.now() });
   }
-  return runCommand(t.sessionId, id, "complete");
+  return transitionTask(t.sessionId, id, "complete");
 }
 
 export async function failTask(id: string, error: string): Promise<Task | null> {
-  const t = await readFromGraph(id);
+  const t = findTaskById(id);
   if (!t) return null;
-  await taskGraph.invoke({ ...t, result: error, command: "init" as const }, threadConfig(id));
-  return runCommand(t.sessionId, id, "fail");
+  saveTask({ ...t, result: error, updatedAt: Date.now() });
+  return transitionTask(t.sessionId, id, "fail");
 }
 
 export async function cancelTask(id: string): Promise<Task | null> {
-  const t = await readFromGraph(id);
+  const t = findTaskById(id);
   if (!t) return null;
-  return runCommand(t.sessionId, id, "cancel");
+  return transitionTask(t.sessionId, id, "cancel");
 }
 
 export async function deleteTask(id: string): Promise<boolean> {
-  const t = await readFromGraph(id);
+  const t = findTaskById(id);
   if (!t) return false;
-  await remove(t);
-  return true;
+  try {
+    await rm(taskPath(t.sessionId, t.id));
+    return true;
+  } catch { return false; }
 }
 
 export async function getTaskStats() {
-  const all = await list();
+  const all = listTaskFiles();
   return {
     total: all.length,
     pending: all.filter((t) => t.status === "pending").length,
@@ -248,7 +298,7 @@ export function setTaskExecutor(fn: (task: Task) => Promise<string>): void {
 }
 
 export async function executeTask(id: string): Promise<Task | null> {
-  const task = await readFromGraph(id);
+  const task = findTaskById(id);
   if (!task || task.status !== "pending") return null;
   await startTask(id);
   try {

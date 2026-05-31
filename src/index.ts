@@ -11,7 +11,6 @@ const DIRS = [
   join(luckyDir, "workspaces", "memory"),
   join(luckyDir, "workspaces", "skills"),
   join(luckyDir, "cron"),
-  join(luckyDir, "tasks"),
   join(luckyDir, "knowledge"),
   join(luckyDir, "logs"),
   join(luckyDir, "file-history"),

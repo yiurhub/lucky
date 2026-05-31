@@ -293,10 +293,10 @@ export const cronAddTool = ToolMeta({ displayKeys: ["name", "cron"], showDiff: f
 ));
 
 export const taskAddTool = ToolMeta({ displayKeys: ["name"], showDiff: false })(lcTool(
-  async ({ name }: { name: string }, config?: any) => {
-    const sid = config?.configurable?.sessionId || "main";
+  async ({ name, description }: { name: string; description: string }, config?: any) => {
     const { createTask } = await import("@/services/task.js");
-    const task = await createTask(sid, name);
+    // Pass RunnableConfig directly — task service extracts sessionId + threadId
+    const task = await createTask(config, name, description);
     return JSON.stringify({ id: task.id, status: task.status, name: task.name });
   },
   {
@@ -316,10 +316,17 @@ export const taskAddTool = ToolMeta({ displayKeys: ["name"], showDiff: false })(
       name: z
         .string()
         .describe(
-          "A concise, human-readable name or description for the task. " +
+          "A concise, human-readable name for the task. " +
             "This serves as the primary identifier in task listings and status reports. " +
-            "Be specific and actionable. For example: 'Refactor authentication middleware', " +
-            "'Add unit tests for UserService', or 'Review PR #42 changes'.",
+            "Be specific and actionable. For example: 'Refactor auth middleware', " +
+            "'Add unit tests for UserService', or 'Review PR #42'.",
+        ),
+      description: z
+        .string()
+        .describe(
+          "Detailed description of what the task involves. " +
+            "Use this for requirements, context, or acceptance criteria. " +
+            "If the task is simple, repeat the name or leave a short note.",
         ),
     }),
   },
