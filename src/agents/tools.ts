@@ -293,8 +293,8 @@ export const cronAddTool = ToolMeta({ displayKeys: ["name", "cron"], showDiff: f
 ));
 
 export const taskAddTool = ToolMeta({ displayKeys: ["name"], showDiff: false })(lcTool(
-  async ({ name, sessionId }: { name: string; sessionId?: string }, config?: any) => {
-    const sid = sessionId || config?.configurable?.sessionId || "main";
+  async ({ name }: { name: string }, config?: any) => {
+    const sid = config?.configurable?.sessionId || "main";
     const { createTask } = await import("@/services/task.js");
     const task = await createTask(sid, name);
     return JSON.stringify({ id: task.id, status: task.status, name: task.name });
@@ -305,7 +305,8 @@ export const taskAddTool = ToolMeta({ displayKeys: ["name"], showDiff: false })(
       "Create a new task in the task queue for structured work tracking. " +
       "Tasks follow a lifecycle state machine: pending → running → paused → pending (resume), " +
       "or pending → cancelled, or running → completed/failed. " +
-      "Each task is scoped to a session and assigned a unique ID for subsequent operations. " +
+      "Each task is automatically scoped to the current session (derived from runtime config) " +
+      "and assigned a unique ID for subsequent lifecycle operations. " +
       "Use this tool when the user asks to create a task, schedule work, set up a tracker, " +
       "or organize a unit of work that needs explicit lifecycle management. " +
       "Tasks persist across conversations within the same session and can be listed, " +
@@ -319,14 +320,6 @@ export const taskAddTool = ToolMeta({ displayKeys: ["name"], showDiff: false })(
             "This serves as the primary identifier in task listings and status reports. " +
             "Be specific and actionable. For example: 'Refactor authentication middleware', " +
             "'Add unit tests for UserService', or 'Review PR #42 changes'.",
-        ),
-      sessionId: z
-        .string()
-        .optional()
-        .describe(
-          "The session ID to scope this task to. " +
-            "Defaults to the current session from the runtime config. " +
-            "Use only when explicitly targeting a different session.",
         ),
     }),
   },
