@@ -51,7 +51,7 @@ function Diff({ text }: { text: string }) {
                 const num = String(change.isInsert ? (change.newLineNumber ?? change.lineNumber) : (change.oldLineNumber ?? change.lineNumber)).padStart(4);
                 const prefix = change.isInsert ? "+" : change.isDelete ? "-" : " ";
                 const bg = change.isInsert ? "#326135" : change.isDelete ? "#782e36" : undefined;
-                const text = `${num} ${prefix}${change.content}`;
+                const text = `${num} ${prefix}  ${change.content}`;
                 return (
                   <Box key={ci} width="100%" backgroundColor={bg}>
                     <Text color="whiteBright">{text}</Text>
