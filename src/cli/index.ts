@@ -1,11 +1,17 @@
 import { Command } from "commander";
+import { readFileSync } from "fs";
+import { dirname, join } from "path";
+import { fileURLToPath } from "url";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const pkg = JSON.parse(readFileSync(join(__dirname, "../../package.json"), "utf-8"));
 
 export const program = new Command();
 
 program
   .name("lucky")
   .description("AI Agent with TUI, WebSocket API, and Firecracker sandbox")
-  .version("1.0.0");
+  .version(pkg.version, "-v, --version");
 
 program
   .command("serve")
