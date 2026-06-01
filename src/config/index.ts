@@ -76,21 +76,6 @@ function getDefaultConfig(): LuckyConfig {
   };
 }
 
-/** Parse + normalize config. Zod fills defaults (e.g. personas []) and strips unknown keys. */
-function normalizeConfig(raw: Record<string, any>): LuckyConfig {
-  // Remove stale mem0 key if present (migrated to neoMemory)
-  if (raw.mem0) { delete raw.mem0; }
-  // Add neoMemory if missing
-  if (!raw.neoMemory) {
-    raw.neoMemory = {
-      dataDir: join(LUCKY_DIR, "workspaces", "memory"),
-      embeddingProvider: "noop" as const,
-      extractionProvider: "rule" as const,
-    };
-  }
-  return LuckyConfigSchema.parse(raw);
-}
-
 /** Load config with mtime-based hot-reload. Re-reads the file only if it changed since last read. */
 export function loadConfig(): LuckyConfig {
   ensureLuckyDir();
@@ -110,7 +95,7 @@ export function loadConfig(): LuckyConfig {
   }
 
   const raw = readFileSync(CONFIG_PATH, "utf-8");
-  const config = normalizeConfig(JSON.parse(raw));
+  const config = LuckyConfigSchema.parse(JSON.parse(raw));
   // Always write back the Zod-normalized structure so config.json stays in sync with schema
   writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2));
   cachedConfig = config;
@@ -139,7 +124,7 @@ export function getProviderConfig(name: string): Provider | undefined {
   return loadConfig().models!.providers[name];
 }
 
-export function getDefaultModel(): string { return loadConfig().defaults?.model?.primary || ""; }
+export function getDefaultModel(): string { return loadConfig().defaults.model.primary; }
 
 export function getModelConfig(modelId: string): { provider: string; model: Model } | undefined {
   const config = loadConfig();
