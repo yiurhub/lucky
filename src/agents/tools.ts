@@ -292,6 +292,30 @@ export const cronAddTool = ToolMeta({ displayKeys: ["name", "cron"], showDiff: f
   },
 ));
 
+export const skillTool = ToolMeta({ displayKeys: ["name"], showDiff: false })(lcTool(
+  async ({ name }: { name: string }) => {
+    const { getSkillPrompt } = await import("@/services/skill.js");
+    const prompt = await getSkillPrompt(name);
+    if (!prompt) return `Skill "${name}" not found`;
+    return prompt;
+  },
+  {
+    name: "skill",
+    description:
+      "Load an installed skill's full content into the current conversation context. " +
+      "Returns the complete SKILL.md prompt for the named skill, giving the agent access to its " +
+      "specialized knowledge, workflows, and tool integrations. " +
+      "Use this tool when the user asks to use or activate a specific skill, " +
+      "or when a task requires capabilities provided by an installed skill. " +
+      "If the skill is not found, a list of installed skills is returned.",
+    schema: z.object({
+      name: z
+        .string()
+        .describe("The name of the installed skill to load. E.g., 'skill-creator', 'pdf', 'xlsx'."),
+    }),
+  },
+));
+
 export const taskAddTool = ToolMeta({ displayKeys: ["name"], showDiff: false })(lcTool(
   async ({ name, description }: { name: string; description: string }, config?: any) => {
     const { createTask } = await import("@/services/task.js");
@@ -332,5 +356,5 @@ export const taskAddTool = ToolMeta({ displayKeys: ["name"], showDiff: false })(
   },
 ));
 
-export const tools = [bashTool, readTool, writeTool, findTool, memorySearchTool, memoryAddTool, cronAddTool, taskAddTool];
-export const toolNames = ["bash", "read", "write", "find", "memory_search", "memory_add", "cron_add", "task_add"];
+export const tools = [bashTool, readTool, writeTool, findTool, memorySearchTool, memoryAddTool, cronAddTool, taskAddTool, skillTool];
+export const toolNames = ["bash", "read", "write", "find", "memory_search", "memory_add", "cron_add", "task_add", "skill"];
