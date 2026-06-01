@@ -14,10 +14,6 @@ let cachedMtime = 0;
 
 export function getLuckyDir(): string { return LUCKY_DIR; }
 
-export function getSkillsDir(): string {
-  return loadConfig().skillsDir;
-}
-
 export function ensureLuckyDir(): void {
   if (!existsSync(LUCKY_DIR)) mkdirSync(LUCKY_DIR, { recursive: true });
 }
@@ -70,7 +66,6 @@ function getDefaultConfig(): LuckyConfig {
       },
     },
     api: { port: 14521 },
-    skillsDir: join(LUCKY_DIR, "workspaces", "skills"),
     defaults: { model: { primary: "minimax/MiniMax-M2.7" } },
     personas: [{ sessionId: "main", name: "lucky" }],
     neoMemory: {
@@ -92,10 +87,6 @@ function normalizeConfig(raw: Record<string, any>): LuckyConfig {
       embeddingProvider: "noop" as const,
       extractionProvider: "rule" as const,
     };
-  }
-  // Add skillsDir if missing (migration from pre-1.1 config)
-  if (!raw.skillsDir) {
-    raw.skillsDir = join(LUCKY_DIR, "workspaces", "skills");
   }
   return LuckyConfigSchema.parse(raw);
 }

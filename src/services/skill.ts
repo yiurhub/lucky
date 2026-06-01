@@ -1,17 +1,15 @@
-import { getSkillsDir } from "@/config/index.js";
+import { getLuckyDir } from "@/config/index.js";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
 import { execSync } from "child_process";
 import { parseSkillContent, validateSkillContent, toPrompt, type SkillProperties } from "@mcp-b/agent-skills";
 
-function skillsDir(): string {
-  return getSkillsDir();
-}
+export const SKILLS_DIR = join(getLuckyDir(), "workspaces", "skills");
 
 // Ensure skills directory exists
 function ensureSkillsDir(): void {
-  if (!existsSync(skillsDir())) {
-    mkdirSync(skillsDir(), { recursive: true });
+  if (!existsSync(SKILLS_DIR)) {
+    mkdirSync(SKILLS_DIR, { recursive: true });
   }
 }
 
@@ -34,11 +32,11 @@ export interface SkillSearchResult {
 export async function listSkills(): Promise<InstalledSkill[]> {
   ensureSkillsDir();
 
-  if (!existsSync(skillsDir())) {
+  if (!existsSync(SKILLS_DIR)) {
     return [];
   }
 
-  const skills = readdirSync(skillsDir());
+  const skills = readdirSync(SKILLS_DIR);
   if (skills.length === 0) {
     return [];
   }
@@ -46,7 +44,7 @@ export async function listSkills(): Promise<InstalledSkill[]> {
   const installedSkills: InstalledSkill[] = [];
 
   for (const skill of skills) {
-    const skillPath = join(skillsDir(), skill);
+    const skillPath = join(SKILLS_DIR, skill);
     const skillMdPath = join(skillPath, "SKILL.md");
 
     if (existsSync(skillMdPath)) {
@@ -170,7 +168,7 @@ export async function installSkill(name: string, content: string): Promise<{ suc
   const skillName = properties.name || name;
 
   // Create skill directory
-  const skillPath = join(skillsDir(), skillName);
+  const skillPath = join(SKILLS_DIR, skillName);
   if (!existsSync(skillPath)) {
     mkdirSync(skillPath, { recursive: true });
   }
@@ -236,7 +234,7 @@ export async function downloadSkill(
   source: string,
   options?: { skill?: string },
 ): Promise<{ success: boolean; error?: string }> {
-  const dir = skillsDir();
+  const dir = SKILLS_DIR;
 
   if (!iskillAvailable()) {
     return {
@@ -289,7 +287,7 @@ export async function initDefaultSkills(): Promise<void> {
     console.log(
       "iskill package manager not found. Install it to auto-manage skills:\n" +
       "  npm i -g iskill    or    bun add -g iskill\n" +
-      "Then run: npx iskill add anthropics/skills --path \"" + skillsDir() + "\" --skill skill-creator",
+      "Then run: npx iskill add anthropics/skills --path \"" + SKILLS_DIR + "\" --skill skill-creator",
     );
     return;
   }
@@ -328,7 +326,7 @@ export async function getSkill(name: string): Promise<InstalledSkill | null> {
  * Remove a skill
  */
 export async function removeSkill(name: string): Promise<{ success: boolean; error?: string }> {
-  const skillPath = join(skillsDir(), name);
+  const skillPath = join(SKILLS_DIR, name);
 
   if (!existsSync(skillPath)) {
     return { success: false, error: `Skill "${name}" not found` };
