@@ -9,8 +9,7 @@ export const InputBarWithHistory: React.FC<{
   onSubmit: (v: string) => void;
   sessionId?: string;
   onNewSession?: () => void;
-  onToggleThinking?: () => void;
-}> = React.memo(({ onSubmit, sessionId, onNewSession, onToggleThinking }) => {
+}> = React.memo(({ onSubmit, sessionId, onNewSession }) => {
   const historyRef = useRef<string[]>([]);
 
   const sid = sessionId || "main";
@@ -47,7 +46,6 @@ export const InputBarWithHistory: React.FC<{
   useInput((inputChar, key) => {
     if (key.ctrl && inputChar === "c") { process.exit(0); }
     if (key.ctrl && inputChar === "n") { onNewSession?.(); return; }
-    if (key.ctrl && inputChar === "o") { onToggleThinking?.(); return; }
   });
 
   return (

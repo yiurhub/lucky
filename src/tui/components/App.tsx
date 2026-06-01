@@ -32,7 +32,6 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
   }, []);
   const [activePersona, setPersona] = useState<string>(() => getActivePersona()?.name || "Assistant");
   const [streaming, setStreaming] = useState(false);
-  const [showThinking, setShowThinking] = useState(false);
 
   // Handle /commands
   const handleCommand = useCallback(async (cmd: string): Promise<string | null> => {
@@ -168,8 +167,6 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
   }, [currentSession?.id]);
 
   const handleNewSession = useCallback(() => newSession(), [newSession]);
-  const handleToggleThinking = useCallback(() => setShowThinking(s => !s), []);
-
   const handleSend = useCallback(async (message: string) => {
     const text = message.trim();
     if (!text) return;
@@ -241,9 +238,8 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
           messages={messages}
           streaming={streaming}
           personaName={activePersona}
-          showThinking={showThinking}
         />
-        <InputBarWithHistory onSubmit={handleSend} sessionId={currentSession?.id || "main"} onNewSession={handleNewSession} onToggleThinking={handleToggleThinking} />
+        <InputBarWithHistory onSubmit={handleSend} sessionId={currentSession?.id || "main"} onNewSession={handleNewSession} />
       </Box>
     </Box>
   );

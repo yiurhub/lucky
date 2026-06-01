@@ -25,7 +25,6 @@ interface ChatViewProps {
   messages: Message[];
   streaming?: boolean;
   personaName?: string;
-  showThinking?: boolean;
 }
 
 const Diff = React.memo(({ text }: { text: string }) => {
@@ -120,7 +119,11 @@ const ToolOutput: React.FC<{
   );
 };
 
-export const ChatView: React.FC<ChatViewProps> = React.memo(({ messages, streaming, personaName, showThinking }) => {
+export const ChatView: React.FC<ChatViewProps> = React.memo(({ messages, streaming, personaName }) => {
+  const [showThinking, setShowThinking] = useState(false);
+  useInput((inputChar, key) => {
+    if (key.ctrl && inputChar === "e") { setShowThinking(s => !s); }
+  });
   return (
     <Box flexDirection="column" paddingLeft={1} paddingRight={1}>
       {messages.map((msg) => (
@@ -133,14 +136,16 @@ export const ChatView: React.FC<ChatViewProps> = React.memo(({ messages, streami
           {msg.thinking && (
             <Box>
               {!msg.content && <Spinner type="dots" />}
-              <Text dimColor>{"\u25B8"} {showThinking ? msg.thinking : (!msg.content ? "Thinking..." : "Think End")}</Text>
+              <Box marginLeft={2}>
+                <Text dimColor>{"\u25B8"} {showThinking ? msg.thinking : (!msg.content ? "Thinking..." : "Think End")}</Text>
+              </Box>
             </Box>
           )}
           {msg.toolCalls?.map((tc, i) => (
             <ToolOutput key={i} tool={tc.tool} args={tc.args} output={msg.toolResults?.[i]?.output} />
           ))}
           {msg.content ? (
-            <Box marginLeft={2}><Markdown>{msg.content}</Markdown></Box>
+            <Box marginTop={1} marginLeft={2}><Markdown>{msg.content}</Markdown></Box>
           ) : null}
         </Box>
       ))}
