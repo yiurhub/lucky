@@ -43,6 +43,12 @@ async function initServices() {
     console.log("Knowledge base initialized");
   } catch (e: any) { console.log("Knowledge:", e.message); }
 
+  // Init default skills (auto-download skill-creator if not installed)
+  try {
+    const { initDefaultSkills } = await import("./services/skill.js");
+    await initDefaultSkills();
+  } catch (e: any) { console.log("Default skills:", e.message); }
+
   // Init agent first (cron depends on LangGraph agent)
   try {
     const { initAgent } = await import("./agents/index.js");
