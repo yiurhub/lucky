@@ -141,7 +141,8 @@ skillCmd
   }))
   .addCommand(new Command("download").arguments("<name>").description("Download and install a skill").action(async (name: string) => {
     const { downloadSkill } = await import("@/services/skill.js");
-    await downloadSkill(name);
+    const result = await downloadSkill(name);
+    if (!result.success) console.log(result.error);
   }));
 program.addCommand(skillCmd);
 

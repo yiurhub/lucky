@@ -1,31 +1,15 @@
-import { getLuckyDir } from "@/config/index.js";
+import { getSkillsDir } from "@/config/index.js";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
+import { execSync } from "child_process";
 import { parseSkillContent, validateSkillContent, toPrompt, type SkillProperties } from "@mcp-b/agent-skills";
 
-export const SKILLS_DIR = join(getLuckyDir(), "workspaces", "skills");
+function skillsDir(): string {
+  return getSkillsDir();
+}
 
 // SkillsMP API
 const SKILLSMP_API_BASE = "https://skillsmp.com/api/v1";
-
-// Well-known official skill sources (fallback when SkillsMP API doesn't return the skill)
-const OFFICIAL_SKILL_SOURCES: Record<string, { owner: string; repo: string; path: string; branch: string }> = {
-  "anthropics-skills-skills-skill-creator-skill-md": {
-    owner: "anthropics", repo: "skills", path: "skills/skill-creator", branch: "main",
-  },
-};
-
-// Types for SkillsMP API responses
-interface SkillsMPApiSkill {
-  id: string;
-  name: string;
-  author: string;
-  description: string;
-  githubUrl: string;
-  skillUrl: string;
-  stars: number;
-  updatedAt: string;
-}
 
 interface SkillsMPSearchApiResponse {
   success: boolean;
@@ -38,8 +22,8 @@ interface SkillsMPSearchApiResponse {
 
 // Ensure skills directory exists
 function ensureSkillsDir(): void {
-  if (!existsSync(SKILLS_DIR)) {
-    mkdirSync(SKILLS_DIR, { recursive: true });
+  if (!existsSync(skillsDir())) {
+    mkdirSync(skillsDir(), { recursive: true });
   }
 }
 
@@ -67,11 +51,11 @@ export interface SkillSearchResult {
 export async function listSkills(): Promise<InstalledSkill[]> {
   ensureSkillsDir();
 
-  if (!existsSync(SKILLS_DIR)) {
+  if (!existsSync(skillsDir())) {
     return [];
   }
 
-  const skills = readdirSync(SKILLS_DIR);
+  const skills = readdirSync(skillsDir());
   if (skills.length === 0) {
     return [];
   }
@@ -79,7 +63,7 @@ export async function listSkills(): Promise<InstalledSkill[]> {
   const installedSkills: InstalledSkill[] = [];
 
   for (const skill of skills) {
-    const skillPath = join(SKILLS_DIR, skill);
+    const skillPath = join(skillsDir(), skill);
     const skillMdPath = join(skillPath, "SKILL.md");
 
     if (existsSync(skillMdPath)) {
@@ -203,7 +187,7 @@ export async function installSkill(name: string, content: string): Promise<{ suc
   const skillName = properties.name || name;
 
   // Create skill directory
-  const skillPath = join(SKILLS_DIR, skillName);
+  const skillPath = join(skillsDir(), skillName);
   if (!existsSync(skillPath)) {
     mkdirSync(skillPath, { recursive: true });
   }
@@ -256,236 +240,125 @@ export async function searchMarketplace(
   }
 }
 
-// ── SkillsMP URL parsing ─────────────────────────────────────────────
+// ── Package manager helpers ───────────────────────────────────────────
 
 /**
- * Parse a skillsmp.com skill page URL to extract the skill ID.
- * Handles URLs like:
- *   https://skillsmp.com/skills/{id}
- *   https://skillsmp.com/zh/skills/{id}
+ * Check if iskill is available (via npx or bun x).
  */
-function parseSkillsMPUrl(url: string): { skillId: string } | null {
-  const match = url.match(/skillsmp\.com\/(?:zh\/)?skills\/([^/?#]+)/);
-  if (!match) return null;
-  return { skillId: match[1] };
-}
-
-// ── GitHub helpers ───────────────────────────────────────────────────
-
-/**
- * Convert a GitHub tree URL to a raw content download URL.
- *   tree URL:  https://github.com/owner/repo/tree/branch/path/to/skill
- *   raw URL:   https://raw.githubusercontent.com/owner/repo/branch/path/to/skill/SKILL.md
- */
-function githubTreeToRawUrl(githubUrl: string): string {
-  const url = new URL(githubUrl);
-  const parts = url.pathname.split("/").filter(Boolean);
-  // parts = ["owner", "repo", "tree", "branch", ...pathSegments]
-
-  if (parts.length >= 4 && parts[2] === "tree") {
-    const owner = parts[0];
-    const repo = parts[1];
-    const branch = parts[3];
-    const subPath = parts.slice(4).join("/");
-    const fullPath = subPath ? `${subPath}/SKILL.md` : "SKILL.md";
-    return `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${fullPath}`;
+function iskillAvailable(): boolean {
+  // Fast path: globally installed
+  const cmds = ["iskill --version", "bun x iskill --version", "npx iskill --version"];
+  for (const cmd of cmds) {
+    try {
+      execSync(cmd, { stdio: "pipe", timeout: 8000 });
+      return true;
+    } catch {
+      // Try next
+    }
   }
-
-  // Fallback: assume main branch
-  const owner = parts[0];
-  const repo = parts[1];
-  const subPath = parts.slice(2).join("/");
-  const fullPath = subPath ? `${subPath}/SKILL.md` : "SKILL.md";
-  return `https://raw.githubusercontent.com/${owner}/${repo}/main/${fullPath}`;
+  return false;
 }
 
 /**
- * Fetch SKILL.md content from a GitHub repository.
- * Tries raw.githubusercontent.com first, then falls back to the GitHub API.
+ * Run iskill with the given arguments. Tries npx first, then bun x.
+ * Sets GIT_CONFIG to force LF line endings (iskill fails on CRLF frontmatter).
  */
-async function fetchSkillFromGitHub(githubUrl: string): Promise<string> {
-  const rawUrl = githubTreeToRawUrl(githubUrl);
-
-  // Try raw.githubusercontent.com
-  let response = await fetch(rawUrl, {
-    headers: { "User-Agent": "lucky/0.1.0" },
-  });
-
-  if (response.ok) {
-    return await response.text();
-  }
-
-  // Fallback: GitHub Contents API
-  const url = new URL(githubUrl);
-  const parts = url.pathname.split("/").filter(Boolean);
-  if (parts.length >= 4 && parts[2] === "tree") {
-    const owner = parts[0];
-    const repo = parts[1];
-    const subPath = parts.slice(4).join("/");
-    const contentsPath = subPath ? `${subPath}/SKILL.md` : "SKILL.md";
-    const apiUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${contentsPath}`;
-
-    response = await fetch(apiUrl, {
-      headers: {
-        "User-Agent": "lucky/0.1.0",
-        "Accept": "application/vnd.github.v3.raw",
-      },
-    });
-
-    if (response.ok) {
-      return await response.text();
+function runIskill(args: string): { ok: boolean; output: string } {
+  const env = {
+    ...process.env,
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: "core.autocrlf",
+    GIT_CONFIG_VALUE_0: "input",
+  };
+  const cmds = [`npx iskill ${args}`, `bun x iskill ${args}`];
+  let lastError = "";
+  for (const cmd of cmds) {
+    try {
+      const output = execSync(cmd, { stdio: "pipe", timeout: 60000, encoding: "utf-8", env });
+      return { ok: true, output };
+    } catch (e: any) {
+      lastError = e.stderr || e.stdout || e.message || "";
     }
   }
-
-  throw new Error(
-    `Failed to fetch skill from GitHub: raw URL returned ${response.status}. ` +
-    `Ensure the repository is accessible.`,
-  );
+  return { ok: false, output: lastError };
 }
 
-// ── Resolve skill source from SkillsMP ───────────────────────────────
+// ── Download & install (delegates to iskill package manager) ──────────
 
 /**
- * Resolve a skillsmp.com URL or skill name to its GitHub source and content.
- * Returns the SKILL.md content and metadata if found.
+ * Download and install a skill using iskill as the package manager.
+ * Accepts a skill name or a GitHub repo shorthand (e.g. "anthropics/skills").
+ * Use --skill flag to install a specific skill from a repo.
  */
-async function resolveSkillSource(
-  nameOrUrl: string,
-): Promise<{ content: string; metadata: SkillsMPApiSkill } | null> {
-  // Check if input is a skillsmp.com URL
-  const parsed = parseSkillsMPUrl(nameOrUrl);
+export async function downloadSkill(
+  source: string,
+  options?: { skill?: string },
+): Promise<{ success: boolean; error?: string }> {
+  const dir = skillsDir();
 
-  if (parsed) {
-    // Check official sources first
-    const official = OFFICIAL_SKILL_SOURCES[parsed.skillId];
-    if (official) {
-      const githubUrl = `https://github.com/${official.owner}/${official.repo}/tree/${official.branch}/${official.path}`;
-      const content = await fetchSkillFromGitHub(githubUrl);
-      return {
-        content,
-        metadata: {
-          id: parsed.skillId,
-          name: official.path.split("/").pop() || "unknown",
-          author: official.owner,
-          description: "",
-          githubUrl,
-          skillUrl: nameOrUrl,
-          stars: 0,
-          updatedAt: "",
-        },
-      };
-    }
-
-    // Try searching SkillsMP API with the skill ID as query
-    const searchTerm = parsed.skillId.replace(/-skill-md$/i, "").replace(/-/g, " ");
-    const results = await searchMarketplace(searchTerm, { limit: 50 });
-
-    // Find exact match by comparing skillUrl
-    const match = results.find((r) => r.url && parseSkillsMPUrl(r.url)?.skillId === parsed.skillId);
-    if (match && match.githubUrl) {
-      const content = await fetchSkillFromGitHub(match.githubUrl);
-      return {
-        content,
-        metadata: {
-          id: parsed.skillId,
-          name: match.name,
-          author: match.author || "",
-          description: match.description,
-          githubUrl: match.githubUrl,
-          skillUrl: match.url || nameOrUrl,
-          stars: match.stars || 0,
-          updatedAt: "",
-        },
-      };
-    }
-
-    return null;
-  }
-
-  // Input is a skill name — search marketplace
-  const results = await searchMarketplace(nameOrUrl, { limit: 5 });
-  if (results.length > 0 && results[0].githubUrl) {
-    const content = await fetchSkillFromGitHub(results[0].githubUrl);
+  if (!iskillAvailable()) {
     return {
-      content,
-      metadata: {
-        id: results[0].name,
-        name: results[0].name,
-        author: results[0].author || "",
-        description: results[0].description,
-        githubUrl: results[0].githubUrl,
-        skillUrl: results[0].url || "",
-        stars: results[0].stars || 0,
-        updatedAt: "",
-      },
+      success: false,
+      error: "iskill is not installed. Install it via: npm i -g iskill   or   bun add -g iskill",
     };
   }
 
-  return null;
-}
-
-// ── Download & install ───────────────────────────────────────────────
-
-/**
- * Download and install a skill from SkillsMP marketplace.
- * Accepts either a skill name or a skillsmp.com URL.
- */
-export async function downloadSkill(nameOrUrl: string): Promise<{ success: boolean; error?: string }> {
-  console.log(`Downloading skill: ${nameOrUrl}`);
-
   // Check if already installed (by name)
   const installed = await listSkills();
-  const nameHint = nameOrUrl.replace(/https?:\/\/skillsmp\.com\/(?:zh\/)?skills\//, "").replace(/-skill-md$/i, "").replace(/-/g, " ");
-  const alreadyInstalled = installed.find(
-    (s) => s.name === nameOrUrl || s.name === nameHint,
-  );
-  if (alreadyInstalled) {
-    console.log(`Skill "${alreadyInstalled.name}" is already installed.`);
+  const hint = options?.skill || source.split("/").pop()?.replace(/-/g, " ") || source;
+  if (installed.some((s) => s.name === hint)) {
+    console.log(`Skill "${hint}" is already installed.`);
     return { success: true };
   }
 
-  try {
-    const resolved = await resolveSkillSource(nameOrUrl);
-    if (!resolved) {
-      return { success: false, error: `Skill "${nameOrUrl}" not found on SkillsMP. Check the URL or try searching with a different name.` };
-    }
+  const skillFlag = options?.skill ? ` --skill ${options.skill}` : "";
+  const method = process.platform === "win32" ? " --method copy" : "";
+  const args = `add ${source} --path "${dir}"${skillFlag}${method} -y`;
 
-    const { content, metadata } = resolved;
+  console.log(`Installing skill via iskill: ${args}`);
+  const result = runIskill(args);
 
-    // Validate before installing
-    const validation = validateSkill(content);
-    if (!validation.valid) {
-      return { success: false, error: `Invalid SKILL.md: ${validation.errors.join(", ")}` };
-    }
-
-    const { properties } = parseSkillContent(content);
-    const skillName = properties.name || metadata.name;
-
-    return await installSkill(skillName, content);
-  } catch (error: any) {
-    return { success: false, error: `Failed to download skill: ${error.message || error}` };
+  if (result.ok) {
+    console.log(result.output.trim());
+    return { success: true };
   }
+  return { success: false, error: `iskill install failed. Try manually: npx iskill ${args}` };
 }
 
 // ── Default skills initialization ────────────────────────────────────
 
+const DEFAULT_SKILLS: { repo: string; skill: string }[] = [
+  { repo: "anthropics/skills", skill: "skill-creator" },
+];
+
 /**
  * Install default skills on first startup if not already present.
- * Currently installs: skill-creator (from Anthropic's official skills repo)
+ * Delegates to iskill package manager.
  */
 export async function initDefaultSkills(): Promise<void> {
+  // Check which default skills are missing
   const installed = await listSkills();
-  const hasSkillCreator = installed.some((s) => s.name === "skill-creator");
+  const missing = DEFAULT_SKILLS.filter(
+    ({ skill }) => !installed.some((s) => s.name === skill),
+  );
+  if (missing.length === 0) return;
 
-  if (!hasSkillCreator) {
-    console.log("Installing default skill: skill-creator...");
-    const result = await downloadSkill(
-      "https://skillsmp.com/zh/skills/anthropics-skills-skills-skill-creator-skill-md",
+  if (!iskillAvailable()) {
+    console.log(
+      "iskill package manager not found. Install it to auto-manage skills:\n" +
+      "  npm i -g iskill    or    bun add -g iskill\n" +
+      "Then run: npx iskill add anthropics/skills --path \"" + skillsDir() + "\" --skill skill-creator",
     );
+    return;
+  }
+
+  for (const { repo, skill } of missing) {
+    console.log(`Installing default skill: ${skill}...`);
+    const result = await downloadSkill(repo, { skill });
     if (result.success) {
-      console.log("Default skill 'skill-creator' installed successfully.");
+      console.log(`Default skill '${skill}' installed successfully.`);
     } else {
-      console.log(`Could not install default skill 'skill-creator': ${result.error}`);
+      console.log(`Could not install default skill '${skill}': ${result.error}`);
     }
   }
 }
@@ -525,7 +398,7 @@ export async function getSkill(name: string): Promise<InstalledSkill | null> {
  * Remove a skill
  */
 export async function removeSkill(name: string): Promise<{ success: boolean; error?: string }> {
-  const skillPath = join(SKILLS_DIR, name);
+  const skillPath = join(skillsDir(), name);
 
   if (!existsSync(skillPath)) {
     return { success: false, error: `Skill "${name}" not found` };

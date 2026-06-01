@@ -45,6 +45,7 @@ export const LuckyConfigSchema = z.object({
   defaults: z.object({
     model: z.object({ primary: z.string() }),
   }),
+  skillsDir: z.string(),
   personas: z.array(SessionPersonaSchema).default([]),
   neoMemory: z.object({
     dataDir: z.string(),
