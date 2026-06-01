@@ -76,6 +76,17 @@ function getDefaultConfig(): LuckyConfig {
   };
 }
 
+const BAK_PATH = CONFIG_PATH + ".bak";
+
+/** Write config with atomic backup: rename old → .bak first, then write new.
+ *  If write is interrupted (force exit), .bak preserves the last known good state. */
+function writeConfig(config: LuckyConfig): void {
+  if (existsSync(CONFIG_PATH)) {
+    try { renameSync(CONFIG_PATH, BAK_PATH); } catch {}
+  }
+  writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2));
+}
+
 /** Load config with mtime-based hot-reload. Re-reads the file only if it changed since last read. */
 export function loadConfig(): LuckyConfig {
   ensureLuckyDir();
@@ -99,19 +110,33 @@ export function loadConfig(): LuckyConfig {
   try {
     config = LuckyConfigSchema.parse(JSON.parse(raw));
   } catch (err: any) {
-    // Config file corrupted (e.g. force exit during write) — back up and regenerate
-    const bakPath = CONFIG_PATH + ".bak";
-    try { renameSync(CONFIG_PATH, bakPath); } catch {}
-    console.error(`[Config] Corrupted config backed up to ${bakPath}:`, err.message);
+    // Config corrupted (e.g. force exit during write) — try restore from .bak
+    console.error(`[Config] Failed to parse config.json: ${err.message}`);
+    if (existsSync(BAK_PATH)) {
+      try {
+        const bakRaw = readFileSync(BAK_PATH, "utf-8");
+        config = LuckyConfigSchema.parse(JSON.parse(bakRaw));
+        console.error(`[Config] Recovered from backup`);
+        writeConfig(config);
+        cachedConfig = config;
+        cachedMtime = statSync(CONFIG_PATH).mtimeMs;
+        startConfigWatcher();
+        return config;
+      } catch (bakErr: any) {
+        console.error(`[Config] Backup also corrupted: ${bakErr.message}`);
+      }
+    }
+    // Both failed — regenerate from defaults
+    console.error(`[Config] Regenerating defaults`);
     const def = getDefaultConfig();
-    writeFileSync(CONFIG_PATH, JSON.stringify(def, null, 2));
+    writeConfig(def);
     cachedConfig = def;
     cachedMtime = statSync(CONFIG_PATH).mtimeMs;
     startConfigWatcher();
     return def;
   }
-  // Always write back the Zod-normalized structure so config.json stays in sync with schema
-  writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2));
+  // Normalize and write back, with backup-before-write
+  writeConfig(config);
   cachedConfig = config;
   cachedMtime = statSync(CONFIG_PATH).mtimeMs;
   startConfigWatcher();
