@@ -9,16 +9,15 @@ interface StatusBarProps {
   namespaceDir?: string;
 }
 
-export const StatusBar: React.FC<StatusBarProps> = ({
+export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   model, sessionId, sandboxStatus, personaName, namespaceDir,
 }) => {
-  const shortSession = sessionId.slice(0, 8);
-  const shortNs = namespaceDir ? namespaceDir.split("/").pop() : "";
+  const shortNs = namespaceDir ? namespaceDir.replace(/\\/g, "/").split("/").pop() : "";
 
   return (
     <Box borderStyle="round" paddingLeft={1} paddingRight={1} flexDirection="column">
       <Box>
-        <Text color="cyan">sid:{shortSession}</Text>
+        <Text color="cyan">sid:{sessionId}</Text>
         {personaName && (
           <>
             <Text dimColor> {"\u2502"} </Text>
@@ -38,4 +37,4 @@ export const StatusBar: React.FC<StatusBarProps> = ({
       </Box>
     </Box>
   );
-};
+});

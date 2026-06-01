@@ -8,9 +8,9 @@ import { toolMeta } from "@/agents/tools.js";
 
 marked.use(markedTerminal());
 
-function Markdown({ children }: { children: string }) {
+const Markdown = React.memo(({ children }: { children: string }) => {
   return <Text>{(marked.parse(children) as string).trim()}</Text>;
-}
+});
 
 interface Message {
   id: string;
@@ -28,7 +28,7 @@ interface ChatViewProps {
   showThinking?: boolean;
 }
 
-function Diff({ text }: { text: string }) {
+const Diff = React.memo(({ text }: { text: string }) => {
   const files: any[] = (parseDiff as any).parse(text);
   return (
     <Box width="100%" flexDirection="column">
@@ -49,7 +49,7 @@ function Diff({ text }: { text: string }) {
           {file.hunks.map((hunk: any, hi: number) => (
             <Box key={hi} width="100%" flexDirection="column">
               {hunk.changes.map((change: any, ci: number) => {
-                const num = String(change.isInsert ? (change.newLineNumber ?? change.lineNumber) : (change.oldLineNumber ?? change.lineNumber)).padStart(4);
+                const num = String(change.isDelete ? (change.oldLineNumber ?? change.lineNumber) : (change.newLineNumber ?? change.lineNumber)).padStart(4);
                 const prefix = change.isInsert ? "+" : change.isDelete ? "-" : " ";
                 const bg = change.isInsert ? "#326135" : change.isDelete ? "#782e36" : undefined;
                 const text = `${num} ${prefix}  ${change.content}`;
@@ -65,7 +65,7 @@ function Diff({ text }: { text: string }) {
       ))}
     </Box>
   );
-}
+});
 
 function renderToolOutput(tool: string, args: Record<string, any>, output?: string): React.ReactNode {
   const out = String(output || "");
@@ -101,7 +101,7 @@ function renderToolOutput(tool: string, args: Record<string, any>, output?: stri
   );
 }
 
-export const ChatView: React.FC<ChatViewProps> = ({ messages, streaming, personaName, showThinking }) => {
+export const ChatView: React.FC<ChatViewProps> = React.memo(({ messages, streaming, personaName, showThinking }) => {
   return (
     <Box flexDirection="column" paddingLeft={1} paddingRight={1}>
       {messages.map((msg) => (
@@ -133,4 +133,4 @@ export const ChatView: React.FC<ChatViewProps> = ({ messages, streaming, persona
       )}
     </Box>
   );
-};
+});

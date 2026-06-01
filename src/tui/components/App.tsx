@@ -1,16 +1,24 @@
 import React, { useState, useCallback, useEffect } from "react";
-import { Box, useInput } from "ink";
+import { Box } from "ink";
 import { StatusBar } from "./StatusBar.js";
 import { ChatView } from "./ChatView.js";
 import { InputBarWithHistory } from "./InputBar.js";
 import { useSession } from "@/hooks/useSession.js";
 import { listPersonas, setActivePersona, getActivePersona } from "@/services/persona.js";
-import { getLuckyDir, loadConfig } from "@/config/index.js";
+import { getLuckyDir, loadConfig, onConfigChange } from "@/config/index.js";
 import { invoke } from "@/agents/index.js";
 import {LuckyLogo} from "@/tui/components/LuckyLogo.js";
 
+// Static values — homedir never changes at runtime
+const NAMESPACE_DIR = getLuckyDir();
+const NO_MESSAGES: never[] = [];
+
 export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) => {
   const { currentSession, switchSession, newSession, addMsg, updateLastMsg } = useSession();
+
+  // Load model name once, then subscribe to config hot-reload
+  const [modelName, setModelName] = useState(() => loadConfig().defaults.model.primary);
+  useEffect(() => onConfigChange((c) => setModelName(c.defaults.model.primary)), []);
 
   // Switch to initial session on mount
   useEffect(() => {
@@ -160,11 +168,8 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
     }
   }, [currentSession?.id]);
 
-  // Keyboard shortcuts
-  useInput((inputChar, key) => {
-    if (key.ctrl && inputChar === "n") { newSession(); }
-    if (key.ctrl && inputChar === "o") { setShowThinking(s => !s); }
-  });
+  const handleNewSession = useCallback(() => newSession(), [newSession]);
+  const handleToggleThinking = useCallback(() => setShowThinking(s => !s), []);
 
   const handleSend = useCallback(async (message: string) => {
     const text = message.trim();
@@ -216,16 +221,16 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
     }
   }, [addMsg, updateLastMsg, currentSession?.id, handleCommand]);
 
-  const messages = currentSession?.messages || [];
+  const messages = currentSession?.messages || NO_MESSAGES;
 
   return (
     <Box flexDirection="column" width="100%">
       <StatusBar
-        model={loadConfig().defaults.model.primary}
+        model={modelName}
         sessionId={currentSession?.id || ""}
         sandboxStatus="●"
         personaName={activePersona}
-        namespaceDir={getLuckyDir()}
+        namespaceDir={NAMESPACE_DIR}
       />
 
       {!messages.length && (
@@ -241,7 +246,7 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
           personaName={activePersona}
           showThinking={showThinking}
         />
-        <InputBarWithHistory value={input} onChange={setInput} onSubmit={handleSend} sessionId={currentSession?.id || "main"} />
+        <InputBarWithHistory value={input} onChange={setInput} onSubmit={handleSend} sessionId={currentSession?.id || "main"} onNewSession={handleNewSession} onToggleThinking={handleToggleThinking} />
       </Box>
     </Box>
   );

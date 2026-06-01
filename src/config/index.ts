@@ -1,6 +1,6 @@
 import { homedir } from "os";
 import { join } from "path";
-import { readFileSync, writeFileSync, existsSync, mkdirSync, statSync, watchFile } from "fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, statSync, watchFile } from "fs";
 import { LuckyConfigSchema, type LuckyConfig, type Provider, type Model, type Persona, type SessionPersona } from "./schema.js";
 
 export type { Persona, LuckyConfig, Provider, Model, SessionPersona };
@@ -39,7 +39,7 @@ function startConfigWatcher() {
   if (!existsSync(CONFIG_PATH)) return;
   watcherStarted = true;
   watchFile(CONFIG_PATH, { interval: 2000 }, () => {
-    try { const c = reloadConfig(); notifyConfigListeners(c); } catch {}
+    try { const c = loadConfig(); notifyConfigListeners(c); } catch {}
   });
 }
 
@@ -95,7 +95,21 @@ export function loadConfig(): LuckyConfig {
   }
 
   const raw = readFileSync(CONFIG_PATH, "utf-8");
-  const config = LuckyConfigSchema.parse(JSON.parse(raw));
+  let config: LuckyConfig;
+  try {
+    config = LuckyConfigSchema.parse(JSON.parse(raw));
+  } catch (err: any) {
+    // Config file corrupted (e.g. force exit during write) — back up and regenerate
+    const bakPath = CONFIG_PATH + ".bak";
+    try { renameSync(CONFIG_PATH, bakPath); } catch {}
+    console.error(`[Config] Corrupted config backed up to ${bakPath}:`, err.message);
+    const def = getDefaultConfig();
+    writeFileSync(CONFIG_PATH, JSON.stringify(def, null, 2));
+    cachedConfig = def;
+    cachedMtime = statSync(CONFIG_PATH).mtimeMs;
+    startConfigWatcher();
+    return def;
+  }
   // Always write back the Zod-normalized structure so config.json stays in sync with schema
   writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2));
   cachedConfig = config;

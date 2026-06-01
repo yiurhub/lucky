@@ -27,7 +27,9 @@ export const InputBarWithHistory: React.FC<{
   onChange: (v: string) => void;
   onSubmit: (v: string) => void;
   sessionId?: string;
-}> = ({ value, onChange, onSubmit, sessionId }) => {
+  onNewSession?: () => void;
+  onToggleThinking?: () => void;
+}> = React.memo(({ value, onChange, onSubmit, sessionId, onNewSession, onToggleThinking }) => {
   const historyRef = useRef<string[]>([]);
   const selCmdRef = useRef(0);
   const [historyIdx, setHistoryIdx] = useState(-1);
@@ -89,6 +91,8 @@ export const InputBarWithHistory: React.FC<{
       else process.exit(0);
       return;
     }
+    if (key.ctrl && inputChar === "n") { onNewSession?.(); return; }
+    if (key.ctrl && inputChar === "o") { onToggleThinking?.(); return; }
     if (key.tab && valueRef.current.startsWith("/") && !valueRef.current.includes(" ")) {
       const match = CMD_NAMES.find((c) => c.startsWith(valueRef.current));
       if (match && match !== valueRef.current) onChange(match + " ");
@@ -151,4 +155,4 @@ export const InputBarWithHistory: React.FC<{
       )}
     </Box>
   );
-};
+});
