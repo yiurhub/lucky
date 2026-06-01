@@ -1,5 +1,5 @@
-import React from "react";
-import { Box, Text } from "ink";
+import React, { useState } from "react";
+import { Box, Text, useInput } from "ink";
 import Spinner from "ink-spinner";
 import { marked } from "marked";
 import { markedTerminal } from "marked-terminal";
@@ -67,11 +67,20 @@ const Diff = React.memo(({ text }: { text: string }) => {
   );
 });
 
-function renderToolOutput(tool: string, args: Record<string, any>, output?: string): React.ReactNode {
+const MAX_OUTPUT_LINES = 10;
+
+const ToolOutput: React.FC<{
+  tool: string;
+  args: Record<string, any>;
+  output?: string;
+}> = ({ tool, args, output }) => {
+  const [expanded, setExpanded] = useState(false);
+  useInput((inputChar, key) => {
+    if (key.ctrl && inputChar === "e") { setExpanded((e) => !e); }
+  });
   const out = String(output || "");
   const meta = toolMeta[tool];
 
-  // args is { input: '{"key":"val",...}' } — unwrap the JSON string to get flat params
   let params: Record<string, any> = {};
   if (args?.input && typeof args.input === "string") {
     try { params = JSON.parse(args.input); } catch { params = args; }
@@ -79,13 +88,18 @@ function renderToolOutput(tool: string, args: Record<string, any>, output?: stri
     params = args || {};
   }
 
-  // Build display label from the tool's displayKeys (fall back to all values)
   const argLabel = meta?.displayKeys
     ?.map((k) => (k in params ? String(params[k]) : ""))
     .filter(Boolean)
     .join(" ") || Object.values(params).join(" ");
 
-  const body = meta?.showDiff ? <Diff text={out} /> : <Markdown>{out}</Markdown>;
+  const lines = out.split("\n");
+  const needTruncate = !expanded && lines.length > MAX_OUTPUT_LINES;
+  const displayText = needTruncate
+    ? lines.slice(0, MAX_OUTPUT_LINES).join("\n") + `\n... (${lines.length - MAX_OUTPUT_LINES} more lines)`
+    : out;
+
+  const body = meta?.showDiff ? <Diff text={out} /> : <Markdown>{displayText}</Markdown>;
 
   return (
     <Box flexDirection="column">
@@ -97,9 +111,14 @@ function renderToolOutput(tool: string, args: Record<string, any>, output?: stri
         </Box>
       </Box>
       <Box marginLeft={2}>{body}</Box>
+      {needTruncate && (
+        <Box marginLeft={2}>
+          <Text dimColor>{"\u2502"} Press Ctrl+E to expand ({lines.length} lines total)</Text>
+        </Box>
+      )}
     </Box>
   );
-}
+};
 
 export const ChatView: React.FC<ChatViewProps> = React.memo(({ messages, streaming, personaName, showThinking }) => {
   return (
@@ -118,7 +137,7 @@ export const ChatView: React.FC<ChatViewProps> = React.memo(({ messages, streami
             </Box>
           )}
           {msg.toolCalls?.map((tc, i) => (
-            <React.Fragment key={i}>{renderToolOutput(tc.tool, tc.args, msg.toolResults?.[i]?.output)}</React.Fragment>
+            <ToolOutput key={i} tool={tc.tool} args={tc.args} output={msg.toolResults?.[i]?.output} />
           ))}
           {msg.content ? (
             <Box marginLeft={2}><Markdown>{msg.content}</Markdown></Box>

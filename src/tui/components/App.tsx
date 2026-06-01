@@ -30,7 +30,6 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
       }
     })();
   }, []);
-  const [input, setInput] = useState("");
   const [activePersona, setPersona] = useState<string>(() => getActivePersona()?.name || "Assistant");
   const [streaming, setStreaming] = useState(false);
   const [showThinking, setShowThinking] = useState(false);
@@ -176,7 +175,6 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
     if (!text) return;
 
     if (text.startsWith("/")) {
-      setInput("");
       const result = await handleCommand(text);
       addMsg({ id: crypto.randomUUID(), role: "assistant" as const, content: result || "(ok)" });
       return;
@@ -184,7 +182,6 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
 
     const userMsg = { id: crypto.randomUUID(), role: "user" as const, content: text };
     addMsg(userMsg);
-    setInput("");
 
     setStreaming(true);
     // Add empty assistant message placeholder for streaming
@@ -246,7 +243,7 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
           personaName={activePersona}
           showThinking={showThinking}
         />
-        <InputBarWithHistory value={input} onChange={setInput} onSubmit={handleSend} sessionId={currentSession?.id || "main"} onNewSession={handleNewSession} onToggleThinking={handleToggleThinking} />
+        <InputBarWithHistory onSubmit={handleSend} sessionId={currentSession?.id || "main"} onNewSession={handleNewSession} onToggleThinking={handleToggleThinking} />
       </Box>
     </Box>
   );
