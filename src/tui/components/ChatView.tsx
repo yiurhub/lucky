@@ -94,7 +94,7 @@ const ToolOutput: React.FC<{
     .join(" ") || Object.values(params).join(" ");
 
   const lines = out.split("\n");
-  const needTruncate = !expanded && lines.length > MAX_OUTPUT_LINES;
+  const needTruncate = !meta?.showDiff && !expanded && lines.length > MAX_OUTPUT_LINES;
   const displayText = needTruncate
     ? lines.slice(0, MAX_OUTPUT_LINES).join("\n") + `\n... (${lines.length - MAX_OUTPUT_LINES} more lines)`
     : out;
