@@ -7,7 +7,7 @@ import { useSession } from "@/hooks/useSession.js";
 import { listPersonas, setActivePersona, getActivePersona } from "@/services/persona.js";
 import { getLuckyDir, loadConfig, onConfigChange } from "@/config/index.js";
 import { invoke } from "@/agents/index.js";
-import {LuckyLogo} from "@/tui/components/LuckyLogo.js";
+import { LuckyLogo } from "@/tui/components/LuckyLogo.js";
 
 // Static values — homedir never changes at runtime
 const NAMESPACE_DIR = getLuckyDir();
