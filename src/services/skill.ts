@@ -8,18 +8,6 @@ function skillsDir(): string {
   return getSkillsDir();
 }
 
-// SkillsMP API
-const SKILLSMP_API_BASE = "https://skillsmp.com/api/v1";
-
-interface SkillsMPSearchApiResponse {
-  success: boolean;
-  data: {
-    skills: SkillsMPApiSkill[];
-    pagination: { page: number; limit: number; total: number; totalPages: number };
-  };
-  meta: { requestId: string; responseTimeMs: number };
-}
-
 // Ensure skills directory exists
 function ensureSkillsDir(): void {
   if (!existsSync(skillsDir())) {
@@ -38,11 +26,6 @@ export interface InstalledSkill {
 export interface SkillSearchResult {
   name: string;
   description: string;
-  source: "installed" | "marketplace";
-  url?: string;
-  githubUrl?: string;
-  author?: string;
-  stars?: number;
 }
 
 /**
@@ -199,47 +182,6 @@ export async function installSkill(name: string, content: string): Promise<{ suc
   return { success: true };
 }
 
-/**
- * Search skills from SkillsMP marketplace (skillsmp.com)
- */
-export async function searchMarketplace(
-  keyword: string,
-  options?: { limit?: number; sortBy?: "stars" | "recent"; page?: number },
-): Promise<SkillSearchResult[]> {
-  const params = new URLSearchParams({
-    q: keyword,
-    limit: String(options?.limit ?? 20),
-    sortBy: options?.sortBy ?? "stars",
-    page: String(options?.page ?? 1),
-  });
-
-  try {
-    const response = await fetch(`${SKILLSMP_API_BASE}/skills/search?${params}`);
-    if (!response.ok) {
-      console.error(`SkillsMP API error: ${response.status} ${response.statusText}`);
-      return [];
-    }
-
-    const data = await response.json() as SkillsMPSearchApiResponse;
-    if (!data.success || !data.data?.skills) {
-      return [];
-    }
-
-    return data.data.skills.map((skill) => ({
-      name: skill.name,
-      description: skill.description,
-      source: "marketplace" as const,
-      url: skill.skillUrl,
-      githubUrl: skill.githubUrl,
-      author: skill.author,
-      stars: skill.stars,
-    }));
-  } catch (error) {
-    console.error(`SkillsMP search failed: ${error}`);
-    return [];
-  }
-}
-
 // ── Package manager helpers ───────────────────────────────────────────
 
 /**
@@ -364,26 +306,14 @@ export async function initDefaultSkills(): Promise<void> {
 }
 
 /**
- * Search skills (both installed and marketplace)
+ * Search installed skills by keyword.
  */
 export async function searchSkills(keyword: string): Promise<SkillSearchResult[]> {
-  const results: SkillSearchResult[] = [];
-
-  // Search installed skills
   const installed = await searchInstalledSkills(keyword);
-  for (const skill of installed) {
-    results.push({
-      name: skill.name,
-      description: skill.description,
-      source: "installed",
-    });
-  }
-
-  // Search marketplace
-  const marketplace = await searchMarketplace(keyword);
-  results.push(...marketplace);
-
-  return results;
+  return installed.map((skill) => ({
+    name: skill.name,
+    description: skill.description,
+  }));
 }
 
 /**
