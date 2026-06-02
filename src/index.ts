@@ -102,9 +102,8 @@ async function initServices() {
       const { saveMessages, loadMessagesData, createSession, getSession } = await import("./services/session.js");
       const { HumanMessage, AIMessage } = await import("@langchain/core/messages");
       // Execute task in isolated session to avoid message race with user chat
-      const execSid = `task.${task.id}`;
-      if (!getSession(execSid)) createSession(execSid);
-      const result = await invoke(task.description || task.name, { sessionId: execSid }) as string;
+      if (!getSession(task.id)) createSession(task.id);
+      const result = await invoke(task.description || task.name, { sessionId: task.id }) as string;
       // Save to NeoMemory
       await addMemory(task.sessionId, result, { source: "task", taskName: task.name, taskId: task.id } as any).catch(() => {});
       // Append result to target session
