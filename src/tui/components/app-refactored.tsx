@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, type FC } from "react";
+import React, { useState, useEffect, useMemo, useRef, type FC } from "react";
 import { Box, Text, useInput } from "ink";
 import {
   AssistantRuntimeProvider,
@@ -195,6 +195,12 @@ const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
         if (key.upArrow) setSel((s) => Math.max(0, s - 1));
         else if (key.downArrow) setSel((s) => Math.min(matches.length - 1, s + 1));
         else if (key.tab) aui.composer().setText(matches[idx]);
+        else if (key.return) {
+          submittingRef.current = true;
+          aui.composer().setText(matches[idx]);
+          aui.composer().send();
+          setTimeout(() => { submittingRef.current = false; }, 0);
+        }
         return;
       }
       if (!key.upArrow && !key.downArrow) return;
@@ -208,21 +214,28 @@ const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
     { isActive: true },
   );
 
+  const submittingRef = useRef(false);
+
   const handleChange = (v: string) => {
+    if (submittingRef.current) return;
     aui.composer().setText(v);
   };
 
   const handleSubmit = (value: string) => {
     const trimmed = value.trim();
     if (!trimmed) return;
-    setHistory((h) => [trimmed, ...h.filter((x) => x !== trimmed)].slice(0, 100));
+    submittingRef.current = true;
+    if (!trimmed.startsWith("/")) {
+      setHistory((h) => [trimmed, ...h.filter((x) => x !== trimmed)].slice(0, 100));
+    }
     setHistIdx(-1);
     aui.composer().setText(trimmed);
     aui.composer().send();
+    setTimeout(() => { submittingRef.current = false; }, 0);
   };
 
   const ignoreInput = (_input: string, key: any) => {
-    return commandActive ? (key.upArrow || key.downArrow || key.tab) : (history.length > 0 && (key.upArrow || key.downArrow));
+    return commandActive ? (key.upArrow || key.downArrow || key.tab || key.return) : (history.length > 0 && (key.upArrow || key.downArrow));
   };
 
   return (
