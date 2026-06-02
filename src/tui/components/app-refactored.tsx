@@ -26,9 +26,8 @@ import { MultilineInput } from "ink-prompt";
 
 // ---- Constants ----
 
-const DEFAULT_SESSION = "main";
-const DEFAULT_PERSONA = "Assistant";
 const MESSAGE_WINDOW = 10;
+const FOLD_MAX = 20;
 
 const SUGGESTIONS = [
   "/help", "/persona list", "/memory list", "/task list",
@@ -78,8 +77,6 @@ function langChainToThreadLike(raw: any[]): ThreadMessageLike[] {
 }
 
 // ---- FoldResult ----
-
-const FOLD_MAX = 20;
 
 const FoldResult: FC<{ text: string }> = ({ text }) => {
   const lines = text.split("\n");
@@ -355,12 +352,12 @@ const StatusLine: FC<{
 
 export const AppRefactored: FC<{ initialSession?: string }> = ({ initialSession }) => {
   const { currentSession, switchSession, newSession } = useSession();
-  const sessionId = currentSession?.id || DEFAULT_SESSION;
+  const sessionId = currentSession?.id || 'main';
 
   const [modelName, setModelName] = useState(() => loadConfig().defaults.model.primary);
   useEffect(() => onConfigChange((c) => setModelName(c.defaults.model.primary)), []);
 
-  const [personaName, setPersona] = useState(() => getActivePersona()?.name || DEFAULT_PERSONA);
+  const [personaName, setPersona] = useState(() => getActivePersona()?.name);
 
   useEffect(() => {
     if (!initialSession) return;
