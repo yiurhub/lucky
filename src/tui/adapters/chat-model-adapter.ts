@@ -1,18 +1,5 @@
 import type { ChatModelAdapter, ChatModelRunResult } from "@assistant-ui/react-ink";
 import { invoke } from "@/agents/index.js";
-import { appendFileSync, existsSync, mkdirSync } from "fs";
-import { join } from "path";
-import { getLuckyDir } from "@/config/index.js";
-
-function saveHistory(sessionId: string, text: string) {
-  const trimmed = text.trim();
-  if (!trimmed || trimmed.startsWith("/")) return;
-  try {
-    const dir = join(getLuckyDir(), "sessions", sessionId);
-    if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-    appendFileSync(join(dir, "history.jsonl"), JSON.stringify({ input: trimmed, timestamp: Date.now() }) + "\n");
-  } catch {}
-}
 
 export interface ChatModelAdapterOptions {
   sessionId: string;
@@ -28,9 +15,6 @@ export function createChatModelAdapter(options: ChatModelAdapterOptions): ChatMo
           (p): p is { type: "text"; text: string } => p.type === "text",
         )?.text ?? "";
       const trimmed = text.trim();
-
-      // Persist user input to history
-      saveHistory(options.sessionId, trimmed);
 
       if (!trimmed) {
         yield { status: { type: "complete", reason: "stop" } };

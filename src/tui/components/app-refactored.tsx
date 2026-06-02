@@ -20,10 +20,11 @@ import { useSession } from "@/hooks/useSession.js";
 import { getActivePersona } from "@/services/persona.js";
 import { toolMeta } from "@/agents/tools.js";
 import { loadConfig, onConfigChange, getLuckyDir } from "@/config/index.js";
+import { bus, EVENTS } from "@/services/events.js";
 import { Logo } from "@/tui/components/logo.js";
 import parseDiff from "gitdiff-parser";
 import { MultilineInput } from "ink-prompt";
-import { existsSync, readFileSync } from "fs";
+import { existsSync, readFileSync, appendFileSync, mkdirSync } from "fs";
 import { join } from "path";
 
 // ---- Constants ----
@@ -227,6 +228,11 @@ const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
     submittingRef.current = true;
     if (!trimmed.startsWith("/")) {
       setHistory((h) => [trimmed, ...h.filter((x) => x !== trimmed)].slice(0, 100));
+      try {
+        const dir = join(getLuckyDir(), "sessions", sessionId);
+        if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+        appendFileSync(join(dir, "history.jsonl"), JSON.stringify({ input: trimmed, timestamp: Date.now() }) + "\n");
+      } catch {}
     }
     setHistIdx(-1);
     aui.composer().setText(trimmed);
@@ -428,6 +434,21 @@ export const AppRefactored: FC<{ initialSession?: string }> = ({ initialSession 
   );
 
   const runtime = useLocalRuntime(chatModel, { initialMessages });
+  const runtimeRef = useRef(runtime);
+  runtimeRef.current = runtime;
+
+  // Listen for cron/task pushed messages
+  useEffect(() => {
+    const handler = (payload: { sessionId: string; userMsg: any; assistantMsg: any }) => {
+      if (payload.sessionId !== sessionId) return;
+      const rt = runtimeRef.current;
+      rt.thread?.append({ role: "user", content: [{ type: "text", text: payload.userMsg.content }] });
+      rt.thread?.append({ role: "assistant", content: [{ type: "text", text: payload.assistantMsg.content }] });
+    };
+    bus.on(EVENTS.CRON_RESULT, handler);
+    bus.on(EVENTS.TASK_RESULT, handler);
+    return () => { bus.off(EVENTS.CRON_RESULT, handler); bus.off(EVENTS.TASK_RESULT, handler); };
+  }, [sessionId]);
 
   // Keyboard shortcuts
   useInput((char, key) => {
