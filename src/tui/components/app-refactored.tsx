@@ -437,13 +437,17 @@ export const AppRefactored: FC<{ initialSession?: string }> = ({ initialSession 
   const runtimeRef = useRef(runtime);
   runtimeRef.current = runtime;
 
-  // Listen for cron/task pushed messages
+  // Listen for cron/task pushed messages — reload thread from session store
   useEffect(() => {
     const handler = (payload: { sessionId: string; userMsg: any; assistantMsg: any }) => {
       if (payload.sessionId !== sessionId) return;
-      const rt = runtimeRef.current;
-      rt.thread?.append({ role: "user", content: [{ type: "text", text: payload.userMsg.content }] });
-      rt.thread?.append({ role: "assistant", content: [{ type: "text", text: payload.assistantMsg.content }] });
+      try {
+        const { getSession } = require("@/services/session.js");
+        const s = getSession(sessionId);
+        if (s?.messages?.length) {
+          runtimeRef.current.thread.reset(langChainToThreadLike(s.messages));
+        }
+      } catch {}
     };
     bus.on(EVENTS.CRON_RESULT, handler);
     bus.on(EVENTS.TASK_RESULT, handler);
