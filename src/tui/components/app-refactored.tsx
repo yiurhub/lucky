@@ -23,6 +23,8 @@ import { loadConfig, onConfigChange, getLuckyDir } from "@/config/index.js";
 import { Logo } from "@/tui/components/logo.js";
 import parseDiff from "gitdiff-parser";
 import { MultilineInput } from "ink-prompt";
+import { existsSync, readFileSync } from "fs";
+import { join } from "path";
 
 // ---- Constants ----
 
@@ -161,26 +163,49 @@ const DiffBlock: FC<{ text: string }> = ({ text }) => {
 
 // ---- Message input + Command suggestions ----
 
-const InputArea: FC = () => {
+const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
   const aui = useAui();
   const storeText = useAuiState((s) => s.composer.text);
   const [sel, setSel] = useState(0);
+  const [history, setHistory] = useState<string[]>([]);
+  const [histIdx, setHistIdx] = useState(-1);
+
+  useEffect(() => {
+    try {
+      const path = join(getLuckyDir(), "sessions", sessionId, "history.jsonl");
+      if (existsSync(path)) {
+        const raw = readFileSync(path, "utf-8");
+        const inputs = raw.split("\n").filter(Boolean).map((l: string) => {
+          try { return JSON.parse(l).input; } catch { return l; }
+        }).reverse();
+        setHistory(inputs.filter((x: string) => x));
+      }
+    } catch {}
+  }, [sessionId]);
 
   const showCommands = storeText.startsWith("/");
   const query = showCommands ? storeText.slice(1).toLowerCase() : "";
   const matches = showCommands ? SUGGESTIONS.filter((s) => s.toLowerCase().includes(query)) : [];
   const idx = Math.min(sel, Math.max(0, matches.length - 1));
+  const commandActive = matches.length > 0;
 
   useInput(
     (_, key) => {
-      if (matches.length === 0) return;
-      if (key.upArrow) setSel((s) => Math.max(0, s - 1));
-      else if (key.downArrow) setSel((s) => Math.min(matches.length - 1, s + 1));
-      else if (key.tab) {
-        aui.composer().setText(matches[idx]);
+      if (commandActive) {
+        if (key.upArrow) setSel((s) => Math.max(0, s - 1));
+        else if (key.downArrow) setSel((s) => Math.min(matches.length - 1, s + 1));
+        else if (key.tab) aui.composer().setText(matches[idx]);
+        return;
       }
+      if (!key.upArrow && !key.downArrow) return;
+      if (history.length === 0) return;
+      let nextIdx: number;
+      if (key.upArrow) nextIdx = Math.min(histIdx + 1, history.length - 1);
+      else nextIdx = Math.max(histIdx - 1, -1);
+      setHistIdx(nextIdx);
+      aui.composer().setText(nextIdx >= 0 ? history[nextIdx] : "");
     },
-    { isActive: matches.length > 0 },
+    { isActive: true },
   );
 
   const handleChange = (v: string) => {
@@ -190,13 +215,14 @@ const InputArea: FC = () => {
   const handleSubmit = (value: string) => {
     const trimmed = value.trim();
     if (!trimmed) return;
+    setHistory((h) => [trimmed, ...h.filter((x) => x !== trimmed)].slice(0, 100));
+    setHistIdx(-1);
     aui.composer().setText(trimmed);
     aui.composer().send();
   };
 
   const ignoreInput = (_input: string, key: any) => {
-    if (matches.length === 0) return false;
-    return key.upArrow || key.downArrow || key.tab;
+    return commandActive ? (key.upArrow || key.downArrow || key.tab) : (history.length > 0 && (key.upArrow || key.downArrow));
   };
 
   return (
@@ -435,7 +461,7 @@ export const AppRefactored: FC<{ initialSession?: string }> = ({ initialSession 
             </Box>
           </LoadingPrimitive.Root>
 
-          <InputArea />
+          <InputArea sessionId={sessionId} />
         </ThreadPrimitive.Root>
       </AssistantRuntimeProvider>
     </Box>
