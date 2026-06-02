@@ -62,36 +62,19 @@ async function initServices() {
     setCronCallback(async (job) => {
       const { invoke } = await import("./agents/index.js");
       const { addMemory } = await import("./services/memory.js");
-      const { saveMessages, loadMessagesData, createSession, getSession } = await import("./services/session.js");
-      const { HumanMessage, AIMessage } = await import("@langchain/core/messages");
+      const { createSession, getSession } = await import("./services/session.js");
       // Run cron in isolated session (job.id = cron_<uuid>)
       if (!getSession(job.id)) createSession(job.id);
       const result = await invoke(job.task, { sessionId: job.id }) as string;
       // Save to NeoMemory with cron type metadata for filtering
       await addMemory(job.sessionId, result, { source: "cron", jobName: job.name, jobId: job.id } as any).catch(() => {});
-      // Append result to target session so user sees cron results in conversation timeline
-      try {
-        // Ensure target session exists
-        if (!getSession(job.sessionId)) createSession(job.sessionId);
-        const rawMsgs = loadMessagesData(job.sessionId);
-        const msgs = rawMsgs.map((m: any) => {
-          if (!m?.id || !m?.kwargs) return null;
-          const [, , type] = m.id;
-          if (type === "HumanMessage") return new HumanMessage(m.kwargs.content);
-          if (type === "AIMessage") return new AIMessage(m.kwargs.content || "");
-          return null;
-        }).filter(Boolean);
-        const ts = new Date().toLocaleString();
-        msgs.push(new HumanMessage(`[定时任务: ${job.name} | ${ts}] ${job.task}`));
-        msgs.push(new AIMessage(result));
-        saveMessages(job.sessionId, msgs);
-        // Push to live TUI session via event bus
-        bus.emit(EVENTS.CRON_RESULT, {
-          sessionId: job.sessionId,
-          userMsg: { id: crypto.randomUUID(), role: "user" as const, content: `[定时任务: ${job.name} | ${ts}] ${job.task}` },
-          assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: result },
-        });
-      } catch {}
+      // Emit to TUI (in-memory only — checkpoint in job.id has the full state)
+      const ts = new Date().toLocaleString();
+      bus.emit(EVENTS.CRON_RESULT, {
+        sessionId: job.sessionId,
+        userMsg: { id: crypto.randomUUID(), role: "user" as const, content: `[定时任务: ${job.name} | ${ts}] ${job.task}` },
+        assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: result },
+      });
       return result;
     });
 
@@ -99,36 +82,21 @@ async function initServices() {
     setTaskExecutor(async (task) => {
       const { invoke } = await import("./agents/index.js");
       const { addMemory } = await import("./services/memory.js");
-      const { saveMessages, loadMessagesData, createSession, getSession } = await import("./services/session.js");
-      const { HumanMessage, AIMessage } = await import("@langchain/core/messages");
+      const { createSession, getSession } = await import("./services/session.js");
       // Execute task in isolated session to avoid message race with user chat
       const execSid = `task.${task.id}`;
       if (!getSession(execSid)) createSession(execSid);
       const result = await invoke(task.description || task.name, { sessionId: execSid }) as string;
       // Save to NeoMemory
       await addMemory(task.sessionId, result, { source: "task", taskName: task.name, taskId: task.id } as any).catch(() => {});
-      // Append result to target session
-      try {
-        if (!getSession(task.sessionId)) createSession(task.sessionId);
-        const rawMsgs = loadMessagesData(task.sessionId);
-        const msgs = rawMsgs.map((m: any) => {
-          if (!m?.id || !m?.kwargs) return null;
-          const [, , type] = m.id;
-          if (type === "HumanMessage") return new HumanMessage(m.kwargs.content);
-          if (type === "AIMessage") return new AIMessage(m.kwargs.content || "");
-          return null;
-        }).filter(Boolean);
-        const ts = new Date().toLocaleString();
-        msgs.push(new HumanMessage(`[Task: ${task.name} | ${ts}]`));
-        msgs.push(new AIMessage(result));
-        saveMessages(task.sessionId, msgs);
-        bus.emit(EVENTS.TASK_RESULT, {
-          sessionId: task.sessionId,
-          taskId: task.id,
-          userMsg: { id: crypto.randomUUID(), role: "user" as const, content: `[Task: ${task.name} | ${ts}]` },
-          assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: result },
-        });
-      } catch {}
+      // Emit to TUI (in-memory only — checkpoint in execSid has the full state)
+      const ts = new Date().toLocaleString();
+      bus.emit(EVENTS.TASK_RESULT, {
+        sessionId: task.sessionId,
+        taskId: task.id,
+        userMsg: { id: crypto.randomUUID(), role: "user" as const, content: `[Task: ${task.name} | ${ts}]` },
+        assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: result },
+      });
       return result;
     });
     await initCron();

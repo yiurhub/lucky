@@ -4,6 +4,7 @@ import { spawnSync } from "child_process";
 import iconv from "iconv-lite";
 import { writeFile, readFile, findFiles, getFileSize } from "@/services/filesystem.js";
 import { searchMemory, addMemory as memAdd } from "@/services/memory.js";
+import { DEFAULT_SESSION } from "./state.js";
 import type { ReadLinesResult } from "@/services/filesystem.js";
 
 // ToolMeta: rendering metadata for each tool consumed by ChatView
@@ -12,6 +13,10 @@ export interface ToolMeta {
   displayKeys: string[];
   /** Whether to render the output as a unified diff */
   showDiff: boolean;
+  /** Whether this tool requires user approval before execution */
+  requiresApproval: boolean;
+  /** Risk level for human-in-the-loop approval */
+  riskLevel: "low" | "medium" | "high";
 }
 
 export const toolMeta: Record<string, ToolMeta> = {};
@@ -29,7 +34,7 @@ function decodeBuffer(buf: Buffer): string {
   try { return iconv.decode(buf, "gbk"); } catch { return utf8; }
 }
 
-export const bashTool = ToolMeta({ displayKeys: ["command"], showDiff: false })(lcTool(
+export const bashTool = ToolMeta({ displayKeys: ["command"], showDiff: false, requiresApproval: true, riskLevel: "high" })(lcTool(
   async ({ command }: { command: string }) => {
     const prefix = process.platform === "win32" ? "chcp 65001 > nul && " : "";
     const r = spawnSync(prefix + command, [], { shell: true, timeout: 30000, maxBuffer: 1024 * 1024, encoding: "buffer" });
@@ -87,9 +92,9 @@ const readSchema = z.object({
     .describe("If true, return only the file size in bytes without reading any content."),
 });
 
-export const readTool = ToolMeta({ displayKeys: ["path"], showDiff: false })(lcTool(
+export const readTool = ToolMeta({ displayKeys: ["path"], showDiff: false, requiresApproval: false, riskLevel: "low" })(lcTool(
   async (args: z.infer<typeof readSchema>, config?: any) => {
-    const sid = config?.configurable?.sessionId || "main";
+    const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
     if (args.size) return `${getFileSize(args.path)} bytes`;
 
     // line mode
@@ -142,9 +147,9 @@ const writeSchema = z.object({
     .describe("If true, skip automatic git commit for this write. Use for temporary or intermediate files."),
 });
 
-export const writeTool = ToolMeta({ displayKeys: ["path"], showDiff: true })(lcTool(
+export const writeTool = ToolMeta({ displayKeys: ["path"], showDiff: true, requiresApproval: true, riskLevel: "medium" })(lcTool(
   async (args: z.infer<typeof writeSchema>, config?: any) => {
-    const sid = config?.configurable?.sessionId || "main";
+    const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
     const opts: any = {};
     if (args.offset !== undefined) opts.offset = args.offset;
     if (args.append) opts.append = true;
@@ -170,7 +175,7 @@ export const writeTool = ToolMeta({ displayKeys: ["path"], showDiff: true })(lcT
   },
 ));
 
-export const findTool = ToolMeta({ displayKeys: ["keyword"], showDiff: false })(lcTool(
+export const findTool = ToolMeta({ displayKeys: ["keyword"], showDiff: false, requiresApproval: false, riskLevel: "low" })(lcTool(
   async ({ keyword }: { keyword: string }) => {
     const files = await findFiles(keyword);
     return files.filter((f: string) => !f.startsWith("/.git")).join("\n") || "No matches";
@@ -191,9 +196,9 @@ export const findTool = ToolMeta({ displayKeys: ["keyword"], showDiff: false })(
   },
 ));
 
-export const memorySearchTool = ToolMeta({ displayKeys: ["query"], showDiff: false })(lcTool(
+export const memorySearchTool = ToolMeta({ displayKeys: ["query"], showDiff: false, requiresApproval: false, riskLevel: "low" })(lcTool(
   async ({ query }: { query: string }, config?: any) => {
-    const sid = config?.configurable?.sessionId || "main";
+    const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
     const results = await searchMemory(sid, query, 5);
     return results.map((r: any) => `[${String(r.id).slice(0, 8)}] ${r.content}`).join("\n") || "No memories";
   },
@@ -217,9 +222,9 @@ export const memorySearchTool = ToolMeta({ displayKeys: ["query"], showDiff: fal
   },
 ));
 
-export const memoryAddTool = ToolMeta({ displayKeys: ["content"], showDiff: false })(lcTool(
+export const memoryAddTool = ToolMeta({ displayKeys: ["content"], showDiff: false, requiresApproval: false, riskLevel: "low" })(lcTool(
   async ({ content }: { content: string }, config?: any) => {
-    const sid = config?.configurable?.sessionId || "main";
+    const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
     return "Memory saved: " + (await memAdd(sid, content));
   },
   {
@@ -244,9 +249,9 @@ export const memoryAddTool = ToolMeta({ displayKeys: ["content"], showDiff: fals
 ));
 
 // --- cron tool ---
-export const cronAddTool = ToolMeta({ displayKeys: ["name", "cron"], showDiff: false })(lcTool(
+export const cronAddTool = ToolMeta({ displayKeys: ["name", "cron"], showDiff: false, requiresApproval: true, riskLevel: "medium" })(lcTool(
   async ({ name, cron, task, runOnce }: { name: string; cron: string; task: string; runOnce?: boolean }, config?: any) => {
-    const sid = config?.configurable?.sessionId || "main";
+    const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
     const { addCronJob } = await import("@/services/cron.js");
     const id = await addCronJob(name, cron, task, sid, runOnce);
     return `Cron job created: ${id}` + (runOnce ? " (one-shot)" : "");
@@ -292,7 +297,7 @@ export const cronAddTool = ToolMeta({ displayKeys: ["name", "cron"], showDiff: f
   },
 ));
 
-export const skillTool = ToolMeta({ displayKeys: ["name"], showDiff: false })(lcTool(
+export const skillTool = ToolMeta({ displayKeys: ["name"], showDiff: false, requiresApproval: false, riskLevel: "low" })(lcTool(
   async ({ name }: { name: string }) => {
     const { getSkillPrompt } = await import("@/services/skill.js");
     const prompt = await getSkillPrompt(name);
@@ -316,7 +321,7 @@ export const skillTool = ToolMeta({ displayKeys: ["name"], showDiff: false })(lc
   },
 ));
 
-export const taskAddTool = ToolMeta({ displayKeys: ["name"], showDiff: false })(lcTool(
+export const taskAddTool = ToolMeta({ displayKeys: ["name"], showDiff: false, requiresApproval: false, riskLevel: "low" })(lcTool(
   async ({ name, description }: { name: string; description: string }, config?: any) => {
     const { createTask } = await import("@/services/task.js");
     // Pass RunnableConfig directly — task service extracts sessionId + threadId

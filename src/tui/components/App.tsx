@@ -156,11 +156,55 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
         switchSession(parts[1]);
         return `Switched to: ${parts[1]}`;
       }
+      case "compact": {
+        const { compactSession } = await import("@/agents/index.js");
+        const sid = currentSession?.id || "main";
+        return await compactSession(sid);
+      }
       case "help":
-        return "Commands: /persona /memory /task /file /skill /cron /search /config /model /new /session /help /quit";
+        return "Commands: /persona /memory /task /file /skill /cron /search /config /model /new /session /approve /reject /compact /help /quit";
       case "quit":
       case "exit":
         process.exit(0);
+      case "approve": {
+        const sid = currentSession?.id || "main";
+        setStreaming(true);
+        const assistantId = crypto.randomUUID();
+        addMsg({ id: assistantId, role: "assistant" as const, content: "Resuming with approval..." });
+        try {
+          let fullResp = "";
+          for await (const token of await invoke("", { sessionId: sid, streaming: true, resume: { approved: true } })) {
+            if (typeof token === "string") fullResp += token;
+            else if ((token as any).type === "token") fullResp += (token as any).content;
+            updateLastMsg(assistantId, fullResp);
+          }
+        } catch (e: any) {
+          updateLastMsg(assistantId, `Error: ${e.message}`);
+        } finally {
+          setStreaming(false);
+        }
+        return null;
+      }
+      case "reject": {
+        const sid = currentSession?.id || "main";
+        const feedback = arg || undefined;
+        setStreaming(true);
+        const assistantId = crypto.randomUUID();
+        addMsg({ id: assistantId, role: "assistant" as const, content: "Resuming with rejection..." });
+        try {
+          let fullResp = "";
+          for await (const token of await invoke("", { sessionId: sid, streaming: true, resume: { approved: false, feedback } })) {
+            if (typeof token === "string") fullResp += token;
+            else if ((token as any).type === "token") fullResp += (token as any).content;
+            updateLastMsg(assistantId, fullResp);
+          }
+        } catch (e: any) {
+          updateLastMsg(assistantId, `Error: ${e.message}`);
+        } finally {
+          setStreaming(false);
+        }
+        return null;
+      }
       default:
         return `Unknown: /${action}. Try /help`;
     }
@@ -196,6 +240,9 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
           if (typeof token === "string") {
             fullResp += token;
             updateLastMsg(assistantId, fullResp, { toolCalls, toolResults, thinking });
+          } else if ((token as any).type === "token") {
+            fullResp += (token as any).content;
+            updateLastMsg(assistantId, fullResp, { toolCalls, toolResults, thinking });
           } else if ((token as any).type === "tool_start") {
             toolCalls.push({ tool: (token as any).name, args: (token as any).input || {} });
             updateLastMsg(assistantId, fullResp, { toolCalls, toolResults, thinking });
@@ -206,6 +253,15 @@ export const App: React.FC<{ initialSession?: string }> = ({ initialSession }) =
           } else if ((token as any).type === "thinking") {
             thinking += (token as any).content;
             updateLastMsg(assistantId, fullResp, { toolCalls, toolResults, thinking });
+          } else if ((token as any).type === "interrupt") {
+            // Show tool approval prompt inline
+            const approvals = (token as any).approvals || [];
+            const approvalLines = approvals.map((a: any) =>
+              `  ⚠ ${a.toolName}(${Object.entries(a.args || {}).map(([k,v]) => `${k}: ${String(v).slice(0,30)}`).join(", ")}) [risk: ${a.riskLevel}]`
+            ).join("\n");
+            fullResp += `\n\n⚠ **Approval required:**\n${approvalLines}\n_Use /approve or /reject to proceed._`;
+            updateLastMsg(assistantId, fullResp, { toolCalls, toolResults, thinking });
+            return; // Stop streaming; user must resume
           }
       }
     } catch (e: any) {

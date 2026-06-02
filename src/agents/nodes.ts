@@ -1,0 +1,314 @@
+import { Command, interrupt } from "@langchain/langgraph";
+import { ToolNode } from "@langchain/langgraph/prebuilt";
+import { AIMessage, HumanMessage, SystemMessage, ToolMessage, type BaseMessage } from "@langchain/core/messages";
+import { DEFAULT_SESSION, type AgentStateType, type ToolApproval } from "./state.js";
+import { tools, toolMeta } from "./tools.js";
+import { buildPersonaPrompt } from "@/services/persona.js";
+import { getSessionPersona } from "@/config/index.js";
+import logger from "@/utils/logger.js";
+
+const log = logger("graph");
+
+// ── Injected by graph compilation ──
+let _llm: any = null;
+let _knowledgeContext = "";
+let _skillsPrompt = "";
+let _contextWindow = 64000;
+
+export function setLLM(llm: any) { _llm = llm; }
+export function setContext(knowledge: string, skills: string, ctxWindow = 64000) {
+  _knowledgeContext = knowledge;
+  _skillsPrompt = skills;
+  _contextWindow = ctxWindow;
+}
+
+const ToolMetaMap = toolMeta as Record<string, { requiresApproval: boolean; riskLevel: "low" | "medium" | "high" }>;
+
+// ──────────────────────────────────────────────────
+// Circuit breaker + retry with classification
+// ──────────────────────────────────────────────────
+const MAX_RETRIES = 3;
+const BASE_DELAY_MS = 500;
+const LLM_TIMEOUT_MS = 120_000;
+const CB_FAILURE_THRESHOLD = 5;
+const CB_OPEN_TIMEOUT_MS = 30_000;
+
+let cbFailures = 0;
+let cbOpenedAt = 0;
+
+class CircuitBreakerOpen extends Error {
+  constructor() {
+    super("Circuit breaker open — LLM temporarily unavailable");
+    this.name = "CircuitBreakerOpen";
+  }
+}
+
+function isRetryable(err: Error): boolean {
+  const msg = err.message.toLowerCase();
+  if (/401|403|auth|unauthorized|forbidden/i.test(msg)) return false;
+  if (/400|invalid|bad request/i.test(msg) && !msg.includes("timeout")) return false;
+  return true;
+}
+
+function isRateLimit(err: Error): boolean {
+  return /429|rate limit|too many/i.test(err.message);
+}
+
+async function llmInvoke(messages: BaseMessage[], config?: any) {
+  // Circuit breaker check
+  if (cbOpenedAt > 0) {
+    if (Date.now() - cbOpenedAt < CB_OPEN_TIMEOUT_MS) {
+      throw new CircuitBreakerOpen();
+    }
+    // Half-open: allow one probe
+    log.info("Circuit breaker half-open — probing");
+  }
+
+  const llmWithTools = _llm.bindTools(tools);
+  let lastErr: Error | null = null;
+
+  for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+    try {
+      const promise = llmWithTools.invoke(messages, { timeout: LLM_TIMEOUT_MS, ...config });
+      const timeout = new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error(`LLM timeout after ${LLM_TIMEOUT_MS / 1000}s`)), LLM_TIMEOUT_MS + 5000),
+      );
+      const result = await Promise.race([promise, timeout]);
+      // Success — reset breaker
+      cbFailures = 0;
+      cbOpenedAt = 0;
+      return result;
+    } catch (e: any) {
+      lastErr = e;
+      if (!isRetryable(e)) {
+        log.warn({ err: e.message, attempt }, "LLM non-retryable error");
+        throw e; // Don't count auth errors toward breaker
+      }
+      if (isRateLimit(e)) {
+        // Rate limits count toward breaker
+        cbFailures++;
+        if (cbFailures >= CB_FAILURE_THRESHOLD) {
+          cbOpenedAt = Date.now();
+          log.error({ consecutiveFailures: cbFailures }, "Circuit breaker opened");
+          throw new CircuitBreakerOpen();
+        }
+        const delay = (e.headers?.["retry-after"] ? parseInt(e.headers["retry-after"]) * 1000 : 5000) + Math.random() * 1000;
+        log.warn({ delay, attempt, cbFailures }, "LLM rate limited");
+        if (attempt < MAX_RETRIES - 1) await new Promise(r => setTimeout(r, delay));
+      } else if (attempt < MAX_RETRIES - 1) {
+        const delay = BASE_DELAY_MS * Math.pow(2, attempt) + Math.random() * 300;
+        log.warn({ err: e.message, attempt, delay }, "LLM retry");
+        await new Promise(r => setTimeout(r, delay));
+      }
+    }
+  }
+  // All retries exhausted
+  cbFailures++;
+  if (cbFailures >= CB_FAILURE_THRESHOLD) {
+    cbOpenedAt = Date.now();
+    log.error({ consecutiveFailures: cbFailures }, "Circuit breaker opened after retries exhausted");
+  }
+  throw lastErr ?? new Error("LLM invoke failed");
+}
+
+// ──────────────────────────────────────────────────
+// initSession
+// ──────────────────────────────────────────────────
+export async function initSession(state: AgentStateType, config?: any): Promise<Partial<AgentStateType>> {
+  const sessionId = config?.configurable?.thread_id || state.sessionId || DEFAULT_SESSION;
+  const personaId = getSessionPersona(sessionId) || "lucky";
+
+  let systemText = "";
+  try {
+    const persona = await buildPersonaPrompt(personaId, sessionId);
+    const parts = [persona];
+    if (_knowledgeContext) parts.push(_knowledgeContext);
+    if (_skillsPrompt) parts.push(`Available skills:\n${_skillsPrompt}`);
+    systemText = parts.join("\n\n");
+  } catch (e: any) {
+    log.warn({ err: e.message, sessionId }, "Failed to build persona prompt");
+  }
+
+  const msgs: BaseMessage[] = [];
+  if (state.messages.length === 0) {
+    if (systemText) msgs.push(new SystemMessage(systemText));
+  }
+
+  log.debug({ sessionId, personaId, msgCount: msgs.length }, "Session initialized");
+  return { sessionId, personaId, phase: "routing", messages: msgs };
+}
+
+// ──────────────────────────────────────────────────
+// routeIntent — caller-controlled routing via TaskContext.type
+// ──────────────────────────────────────────────────
+export function routeIntent(state: AgentStateType): Partial<AgentStateType> {
+  return { phase: "executing" };
+}
+
+// ──────────────────────────────────────────────────
+// callModel — retry, timeout, classification
+// ──────────────────────────────────────────────────
+export async function callModel(state: AgentStateType, config?: any): Promise<Partial<AgentStateType>> {
+  let response: any;
+  try {
+    response = await llmInvoke(state.messages, config);
+  } catch (e: any) {
+    const isBreaker = e.name === "CircuitBreakerOpen";
+    if (isBreaker) log.error({ sessionId: state.sessionId }, "Circuit breaker open — LLM unavailable");
+    else log.error({ err: e.message, sessionId: state.sessionId }, "callModel failed");
+    return {
+      errors: [{ node: "callModel", message: isBreaker ? "LLM temporarily unavailable (circuit breaker open)" : `LLM failed: ${e.message}`, timestamp: Date.now() }],
+      phase: "done",
+    };
+  }
+
+  const toolCalls = response.tool_calls;
+  const pending: ToolApproval[] = [];
+  if (toolCalls?.length) {
+    for (const tc of toolCalls) {
+      const meta = ToolMetaMap[tc.name];
+      if (meta?.requiresApproval) {
+        pending.push({
+          toolCallId: tc.id, toolName: tc.name, args: tc.args ?? {},
+          riskLevel: meta.riskLevel, reason: `${tc.name} (${meta.riskLevel})`,
+        });
+      }
+    }
+    log.debug({ toolCalls: toolCalls.map((t: any) => t.name), pending: pending.length }, "Tool calls detected");
+  }
+
+  return { messages: [response], pendingApprovals: pending };
+}
+
+export function afterCallModel(state: AgentStateType): string {
+  const last = state.messages[state.messages.length - 1] as any;
+  if (!last?.tool_calls?.length) return "reviewOutput";
+  if (state.pendingApprovals?.length) return "approveTool";
+  return "tools";
+}
+
+// ──────────────────────────────────────────────────
+// approveTool
+// ──────────────────────────────────────────────────
+export function approveTool(state: AgentStateType): any {
+  const approvals = state.pendingApprovals ?? [];
+  if (!approvals.length) return { pendingApprovals: [] };
+
+  log.info({ approvals: approvals.map(a => a.toolName) }, "Interrupt - awaiting human approval");
+
+  const resumed = interrupt({
+    type: "tool_approval",
+    approvals: approvals.map(a => ({
+      toolCallId: a.toolCallId, toolName: a.toolName, args: a.args, riskLevel: a.riskLevel, reason: a.reason,
+    })),
+  }) as { approved?: boolean; feedback?: string } | undefined;
+
+  if (resumed?.approved === false) {
+    log.info({ feedback: resumed.feedback }, "Tool rejected by user");
+    const rejections = approvals.map(a =>
+      new ToolMessage({ content: `[Rejected]${resumed.feedback ? ` ${resumed.feedback}` : ""}`, tool_call_id: a.toolCallId }),
+    );
+    return new Command({ update: { pendingApprovals: [], messages: rejections }, goto: "callModel" });
+  }
+
+  log.info("Tool approved");
+  return { pendingApprovals: [] };
+}
+
+export function afterApproveTool(state: AgentStateType): string {
+  const last = state.messages[state.messages.length - 1] as any;
+  if (last?.content?.startsWith?.("[Rejected")) return "callModel";
+  return "tools";
+}
+
+// ──────────────────────────────────────────────────
+// tools
+// ──────────────────────────────────────────────────
+export const toolNode = new ToolNode(tools);
+export function afterTools(_state: AgentStateType): string { return "callModel"; }
+
+// ──────────────────────────────────────────────────
+// reviewOutput
+// ──────────────────────────────────────────────────
+export function reviewOutput(state: AgentStateType): Partial<AgentStateType> {
+  const msgs = state.messages;
+  const lastAi = [...msgs].reverse().find((m: any) => m._getType?.() === "ai");
+
+  if (!lastAi) {
+    log.warn({ sessionId: state.sessionId }, "No AI response found");
+    return { phase: "done", errors: [{ node: "reviewOutput", message: "No AI response", timestamp: Date.now() }] };
+  }
+
+  const totalChars = msgs.reduce((n, m) => n + String((m as any).content || "").length, 0);
+  const threshold = Math.floor(_contextWindow * 0.75 * 4);
+  const needsCompaction = totalChars > threshold;
+
+  if (needsCompaction) {
+    log.info({ totalChars, threshold }, "Context compaction needed");
+  }
+
+  return {
+    phase: "reviewing",
+    metadata: { ...state.metadata, totalChars, threshold, needsCompaction, reviewedAt: Date.now() },
+  };
+}
+
+export function afterReview(state: AgentStateType): string {
+  return state.metadata?.needsCompaction ? "compactContext" : "finalize";
+}
+
+// ──────────────────────────────────────────────────
+// compactContext
+// ──────────────────────────────────────────────────
+export async function compactContext(state: AgentStateType, config?: any): Promise<Partial<AgentStateType>> {
+  const msgs = state.messages;
+  const recent = msgs.slice(-4);
+  const older = msgs.slice(0, -4);
+  if (older.length < 4) return { phase: "done" };
+
+  const summaryMsg: BaseMessage[] = [
+    new SystemMessage("Summarize this conversation. Output only the summary. Keep under 500 words."),
+    ...older,
+    new HumanMessage("Summarize the above conversation."),
+  ];
+
+  try {
+    const resp = await llmInvoke(summaryMsg, config);
+    const summary = extractText(resp.content || "");
+    const compacted: BaseMessage[] = [
+      new SystemMessage(`[Conversation summary]\n${summary.slice(0, 2000)}`),
+      ...recent,
+    ];
+    log.info({ before: msgs.length, after: compacted.length }, "Context compacted");
+    return {
+      messages: compacted,
+      metadata: { ...state.metadata, compactedAt: Date.now(), preCompactionCount: msgs.length },
+    };
+  } catch (e: any) {
+    log.error({ err: e.message }, "Compaction failed");
+    return {
+      phase: "done",
+      errors: [{ node: "compactContext", message: `Compaction failed: ${e.message}`, timestamp: Date.now() }],
+    };
+  }
+}
+
+// ──────────────────────────────────────────────────
+// finalize
+// ──────────────────────────────────────────────────
+export function finalize(state: AgentStateType): Partial<AgentStateType> {
+  if (state.errors?.length) {
+    log.warn({ errors: state.errors.map(e => e.node) }, "Graph completed with errors");
+  }
+  log.debug({ phase: "done", msgCount: state.messages.length }, "Graph finalized");
+  return { phase: "done", metadata: { ...state.metadata, finalizedAt: Date.now() } };
+}
+
+// ──────────────────────────────────────────────────
+// shared helpers
+// ──────────────────────────────────────────────────
+export function extractText(content: any): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) return content.filter((b: any) => b.type === "text").map((b: any) => b.text).join("");
+  return String(content || "");
+}

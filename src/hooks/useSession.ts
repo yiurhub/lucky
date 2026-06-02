@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from "react";
-import { getSession as getSessionFromStore, createSession as createSessionInStore, addMessage, setActiveSession, listSessions } from "@/services/session.js";
+import { getSession as getSessionConfig, createSession as createSessionInStore, setActiveSession, listSessions } from "@/services/session.js";
 import { bus, EVENTS } from "@/services/events.js";
+import { getAgentState, isAgentInitialized } from "@/agents/index.js";
 
 interface Message {
   id: string;
@@ -11,48 +12,72 @@ interface Message {
   thinking?: string;
 }
 
-/** Deserialize LangChain messages and merge tool call + result pairs into one message */
-function deserializeAll(raw: any[]): Message[] {
-  const out: Message[] = [];
-  for (let i = 0; i < raw.length; i++) {
-    const m = raw[i];
-    if (!m?.id?.[2]) continue;
-    const type = m.id[2] as string;
-    const content = m.kwargs?.content || "";
+/** Convert a LangChain BaseMessage to TUI Message format */
+function fromBaseMessage(m: any): Message | null {
+  const type = m._getType?.() ?? m.getType?.();
+  const content = m.content;
 
-    const extractText = (c: any): string => {
-      if (typeof c === "string") return c;
-      if (Array.isArray(c)) return c.filter((b: any) => b.type === "text").map((b: any) => b.text).join("");
-      return String(c || "");
-    };
-    const extractThinking = (c: any): string | undefined => {
-      if (typeof c === "string") return undefined;
-      if (Array.isArray(c)) {
-        const t = c.filter((b: any) => b.type === "thinking").map((b: any) => b.thinking).join("");
-        return t || undefined;
-      }
-      return undefined;
-    };
-
-    if (type === "HumanMessage") {
-      out.push({ id: crypto.randomUUID(), role: "user", content: extractText(content) });
-    } else if (type === "AIMessage") {
-      const text = extractText(content);
-      const thinking = extractThinking(content);
-      const toolCalls = m.kwargs?.tool_calls?.map((tc: any) => ({ tool: tc.name, args: tc.args || {} }));
-      const toolResults: Array<{ output: string }> = [];
-      let j = i + 1;
-      while (j < raw.length && raw[j]?.id?.[2] === "ToolMessage") {
-        toolResults.push({ output: extractText(raw[j].kwargs?.content || "") });
-        j++;
-      }
-      out.push({ id: crypto.randomUUID(), role: "assistant", content: text, toolCalls, toolResults: toolResults.length ? toolResults : undefined, thinking });
-      i = j - 1;
-    } else if (type === "SystemMessage") {
-      out.push({ id: crypto.randomUUID(), role: "assistant", content: extractText(content) });
+  const extractText = (c: any): string => {
+    if (typeof c === "string") return c;
+    if (Array.isArray(c)) return c.filter((b: any) => b.type === "text").map((b: any) => b.text).join("");
+    return String(c || "");
+  };
+  const extractThinking = (c: any): string | undefined => {
+    if (typeof c === "string") return undefined;
+    if (Array.isArray(c)) {
+      const t = c.filter((b: any) => b.type === "thinking").map((b: any) => b.thinking).join("");
+      return t || undefined;
     }
+    return undefined;
+  };
+
+  if (type === "human") {
+    return { id: crypto.randomUUID(), role: "user", content: extractText(content) };
   }
-  return out;
+  if (type === "ai") {
+    const text = extractText(content);
+    const thinking = extractThinking(content);
+    const toolCalls = m.tool_calls?.map((tc: any) => ({ tool: tc.name, args: tc.args || {} }));
+    return { id: crypto.randomUUID(), role: "assistant", content: text, toolCalls, thinking };
+  }
+  // Tool and system messages are folded into the parent AI message by the graph
+  return null;
+}
+
+/** Load messages from checkpoint state */
+async function loadMessagesFromCheckpoint(sessionId: string): Promise<Message[]> {
+  if (!isAgentInitialized()) return [];
+  try {
+    const state = await getAgentState(sessionId);
+    if (!state?.values?.messages) return [];
+    const msgs: Message[] = [];
+    let i = 0;
+    while (i < state.values.messages.length) {
+      const m = state.values.messages[i];
+      const tui = fromBaseMessage(m);
+      if (tui) {
+        // Collect tool results that follow an AI message with tool calls
+        if (tui.toolCalls?.length) {
+          const results: Array<{ output: string }> = [];
+          let j = i + 1;
+          while (j < state.values.messages.length) {
+            const nm = state.values.messages[j];
+            if (nm._getType?.() === "tool") {
+              results.push({ output: typeof nm.content === "string" ? nm.content : String(nm.content || "") });
+              j++;
+            } else break;
+          }
+          if (results.length) tui.toolResults = results;
+          i = j - 1;
+        }
+        msgs.push(tui);
+      }
+      i++;
+    }
+    return msgs;
+  } catch {
+    return [];
+  }
 }
 
 interface Session {
@@ -65,21 +90,17 @@ interface Session {
 interface SessionHook {
   sessions: Session[];
   currentSession: Session | null;
-  switchSession: (id: string) => void;
+  switchSession: (id: string) => Promise<void>;
   newSession: () => void;
   addMsg: (msg: Message) => void;
   updateLastMsg: (msgId: string, content: string, extra?: { toolCalls?: any[]; toolResults?: any[]; thinking?: string }) => void;
 }
 
-// Load persisted sessions on startup
+// Session list initialized from file (messages loaded lazily from checkpoint)
 let sessionList: Session[] = [];
 const persisted = listSessions();
 for (const meta of persisted) {
-  const full = getSessionFromStore(meta.id);
-  sessionList.push({
-    id: meta.id, name: meta.id, createdAt: meta.createdAt,
-    messages: deserializeAll(full?.messages || []),
-  });
+  sessionList.push({ id: meta.id, name: meta.id, messages: [], createdAt: meta.createdAt });
 }
 if (sessionList.length === 0) {
   const s = createSessionInStore("main");
@@ -91,11 +112,10 @@ export function useSession(): SessionHook {
   const [sessions, setSessions] = useState<Session[]>(sessionList);
   const [activeId, setActiveId] = useState<string | null>(currentId);
 
-  // Listen for cron results pushed into the process (e.g. from scheduled jobs)
+  // Listen for cron/task results — inject into in-memory state only (checkpoint has its own thread)
   useEffect(() => {
     const handler = (payload: { sessionId: string; userMsg: Message; assistantMsg: Message }) => {
       const { sessionId, userMsg, assistantMsg } = payload;
-      // Ensure session exists in the list
       if (!sessionList.find(s => s.id === sessionId)) {
         const s = createSessionInStore(sessionId);
         sessionList.push({ id: s.id, name: s.id, messages: [], createdAt: s.createdAt });
@@ -113,19 +133,20 @@ export function useSession(): SessionHook {
     return () => { bus.off(EVENTS.CRON_RESULT, handler); bus.off(EVENTS.TASK_RESULT, handler); };
   }, []);
 
-  const switchSession = useCallback((id: string) => {
-    const s = getSessionFromStore(id);
-    if (!s) return;
+  const switchSession = useCallback(async (id: string) => {
     currentId = id;
     setActiveId(id);
     setActiveSession(id);
-    // Reload messages with proper deserialization
-    const deserialized = deserializeAll(s.messages || []);
-    const existing = sessionList.find(sess => sess.id === id);
+
+    // Load from checkpoint
+    const msgs = await loadMessagesFromCheckpoint(id);
+
+    const existing = sessionList.find(s => s.id === id);
     if (existing) {
-      sessionList = sessionList.map(sess => sess.id === id ? { ...sess, messages: deserialized } : sess);
+      sessionList = sessionList.map(s => s.id === id ? { ...s, messages: msgs } : s);
     } else {
-      sessionList = [{ id, name: id, messages: deserialized, createdAt: s.config.createdAt }, ...sessionList];
+      const s = getSessionConfig(id);
+      sessionList = [{ id, name: id, messages: msgs, createdAt: s?.config?.createdAt ?? Date.now() }, ...sessionList];
     }
     setSessions([...sessionList]);
   }, []);
@@ -141,7 +162,6 @@ export function useSession(): SessionHook {
 
   const addMsg = useCallback((msg: Message) => {
     const sid = currentId || "main";
-    addMessage(sid, { role: msg.role, content: msg.content }); // persist to disk
     sessionList = sessionList.map(s =>
       s.id === sid ? { ...s, messages: [...s.messages, msg] } : s
     );
@@ -153,7 +173,6 @@ export function useSession(): SessionHook {
 
   const updateLastMsg = useCallback((msgId: string, content: string, extra?: any) => {
     const sid = currentId || "main";
-    // Always update module-level data immediately
     sessionList = sessionList.map(s => {
       if (s.id !== sid) return s;
       const msgs = s.messages.map(m => m.id === msgId ? { ...m, content, ...(extra || {}) } : m);
@@ -161,14 +180,12 @@ export function useSession(): SessionHook {
       return { ...s, messages: msgs };
     });
     const now = Date.now();
-    // First update or >80ms since last flush: render immediately
     if (now - lastFlushRef.current >= 80) {
       lastFlushRef.current = now;
       setSessions([...sessionList]);
       if (streamTimerRef.current) { clearTimeout(streamTimerRef.current); streamTimerRef.current = null; }
       return;
     }
-    // Within 80ms: defer — timer will pick up latest content
     if (!streamTimerRef.current) {
       streamTimerRef.current = setTimeout(() => {
         streamTimerRef.current = null;
@@ -178,7 +195,6 @@ export function useSession(): SessionHook {
     }
   }, [activeId]);
 
-  // Flush any pending update on unmount
   useEffect(() => () => {
     if (streamTimerRef.current) clearTimeout(streamTimerRef.current);
   }, []);
@@ -188,7 +204,6 @@ export function useSession(): SessionHook {
   return { sessions, currentSession, switchSession, newSession, addMsg, updateLastMsg };
 }
 
-// Standalone exports for non-React usage
 export function getSession(id: string): Session | undefined {
   return sessionList.find(s => s.id === id);
 }

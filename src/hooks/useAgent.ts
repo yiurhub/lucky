@@ -1,8 +1,10 @@
 import { useState, useEffect, useCallback } from "react";
-import { initAgent, isAgentInitialized } from "@/agents/index.js";
+import { initAgent, isAgentInitialized, type StreamChunk } from "@/agents/index.js";
 
 interface UseAgentReturn {
   sendMessage: (message: string, sessionId?: string) => Promise<string>;
+  streamMessage: (message: string, sessionId?: string) => Promise<AsyncGenerator<StreamChunk>>;
+  resumeAfterInterrupt: (sessionId: string, approved: boolean, feedback?: string) => Promise<AsyncGenerator<StreamChunk>>;
   streaming: boolean;
 }
 
@@ -17,15 +19,30 @@ export function useAgent(): UseAgentReturn {
     }
   }, []);
 
-  const sendMessage = useCallback(async (message: string, sessionId?: string): Promise<string> => {
+  const ensureReady = useCallback(async () => {
     if (!ready) {
       await initAgent();
       setReady(true);
     }
-    // Import dynamically to avoid ESM cycle
-    const { invoke } = await import("@/agents/index.js");
-    return invoke(message, { sessionId: sessionId || "main" });
   }, [ready]);
 
-  return { sendMessage, streaming: false };
+  const sendMessage = useCallback(async (message: string, sessionId?: string): Promise<string> => {
+    await ensureReady();
+    const { invoke } = await import("@/agents/index.js");
+    return invoke(message, { sessionId: sessionId || "main" }) as Promise<string>;
+  }, [ensureReady]);
+
+  const streamMessage = useCallback(async (message: string, sessionId?: string): Promise<AsyncGenerator<StreamChunk>> => {
+    await ensureReady();
+    const { invoke } = await import("@/agents/index.js");
+    return invoke(message, { sessionId: sessionId || "main", streaming: true }) as Promise<AsyncGenerator<StreamChunk>>;
+  }, [ensureReady]);
+
+  const resumeAfterInterrupt = useCallback(async (sessionId: string, approved: boolean, feedback?: string): Promise<AsyncGenerator<StreamChunk>> => {
+    await ensureReady();
+    const { invoke } = await import("@/agents/index.js");
+    return invoke("", { sessionId, streaming: true, resume: { approved, feedback } }) as Promise<AsyncGenerator<StreamChunk>>;
+  }, [ensureReady]);
+
+  return { sendMessage, streamMessage, resumeAfterInterrupt, streaming: false };
 }

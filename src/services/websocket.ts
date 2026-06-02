@@ -3,14 +3,11 @@ import { getApiPort } from "@/config/index.js";
 import {
   createSession,
   getSession,
-  addMessage,
-  getSessionHistory,
   getOrCreateSession as recoverSession,
   setActiveSession,
   listSessions,
-
 } from "./session.js";
-import { invoke, getChatAgent, getToolNames } from "@/agents/index.js";
+import { invoke, getAgentState, getToolNames } from "@/agents/index.js";
 
 // WebSocket message types
 export type WSMessageType = "message" | "token" | "tool_call" | "tool_result" | "done" | "error" | "session_info";
@@ -84,79 +81,37 @@ async function processMessage(
   sendFn: (msg: WSOutgoingMessage) => Promise<void>
 ): Promise<void> {
   try {
-    // Add user message to session
-    addMessage(sessionId, {
-      role: "user",
-      content,
-    });
-
-    // Send session info
     const session = getSession(sessionId);
     if (session) {
-      await sendFn({
-        type: "session_info",
-        session_id: sessionId,
-        content: `Session: ${session.config.id}`,
-      });
+      await sendFn({ type: "session_info", session_id: sessionId, content: `Session: ${session.config.id}` });
     }
 
-    // Get conversation history for context
-    const history = getSessionHistory(sessionId, 50);
-    const historyText = history
-      .map(m => `${m.id[2] === "HumanMessage" ? "user" : "assistant"}: ${m.kwargs?.content || ""}`)
-      .join("\n");
-
-    // Build prompt with history
-    const prompt = history.length > 0
-      ? `Previous conversation:\n${historyText}\n\nUser: ${content}`
-      : content;
-
-    // Stream tokens from agent
+    // Stream tokens from agent (checkpoint handles persistence)
     let fullResponse = "";
 
     try {
-      // Use streaming if available
-      const stream = await invoke(prompt, { sessionId, streaming: true });
+      const stream = await invoke(content, { sessionId, streaming: true });
 
       for await (const token of stream) {
         if (typeof token === "string") {
           fullResponse += token;
           await sendFn({ type: "token", content: token, session_id: sessionId });
+        } else if ((token as any).type === "token") {
+          fullResponse += (token as any).content;
+          await sendFn({ type: "token", content: (token as any).content, session_id: sessionId });
         } else {
           await sendFn({ type: (token as any).type, content: JSON.stringify(token), session_id: sessionId });
         }
       }
     } catch {
-      // Fallback to non-streaming
-      const response = await invoke(prompt, { sessionId });
+      const response = await invoke(content, { sessionId }) as string;
       fullResponse = response;
-
-      await sendFn({
-        type: "token",
-        content: response,
-        session_id: sessionId,
-      });
+      await sendFn({ type: "token", content: response, session_id: sessionId });
     }
 
-    // Add assistant message to session
-    addMessage(sessionId, {
-      role: "assistant",
-      content: fullResponse,
-    });
-
-    // Send done
-    await sendFn({
-      type: "done",
-      session_id: sessionId,
-      summary: `Response complete (${fullResponse.length} chars)`,
-    });
-
+    await sendFn({ type: "done", session_id: sessionId, summary: `Response complete (${fullResponse.length} chars)` });
   } catch (error) {
-    await sendFn({
-      type: "error",
-      error: error instanceof Error ? error.message : String(error),
-      session_id: sessionId,
-    });
+    await sendFn({ type: "error", error: error instanceof Error ? error.message : String(error), session_id: sessionId });
   }
 }
 
