@@ -1,12 +1,9 @@
 import { render } from "ink";
 import React from "react";
-import { App } from "./components/App.js";
+import { AppRefactored } from "./components/app-refactored.js";
 
 export function startTUI(initialSession?: string): void {
-  render(<App initialSession={initialSession} />, { exitOnCtrlC: false, incrementalRendering: true });
+  render(<AppRefactored initialSession={initialSession} />, { exitOnCtrlC: false, incrementalRendering: true });
 }
 
-export { App } from "./components/App.js";
-export { ChatView } from "./components/ChatView.js";
-export { InputBarWithHistory } from "./components/InputBar.js";
-export { StatusBar } from "./components/StatusBar.js";
+export { AppRefactored } from "./components/app-refactored.js";

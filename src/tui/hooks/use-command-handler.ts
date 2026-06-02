@@ -1,0 +1,148 @@
+import { useCallback } from "react";
+
+export interface CommandHandlerOptions {
+  sessionId: string;
+  onSwitchSession?: (id: string) => void;
+  onNewSession?: () => void;
+  onPersonaChange?: (name: string) => void;
+}
+
+export interface CommandResult {
+  handled: boolean;
+  result?: string;
+}
+
+export function useCommandHandler(options: CommandHandlerOptions) {
+  return useCallback(
+    async (cmd: string): Promise<CommandResult> => {
+      const parts = cmd.slice(1).trim().split(/\s+/);
+      const action = parts[0]?.toLowerCase();
+      const arg = parts.slice(1).join(" ");
+
+      switch (action) {
+        case "persona": {
+          const { listPersonas, setActivePersona } = await import("@/services/persona.js");
+          const personas = listPersonas();
+          if (parts[1] === "list" || !parts[1]) {
+            return { handled: true, result: personas.map((p) => `  ${p.id} -- ${p.name}`).join("\n") || "No personas configured" };
+          }
+          setActivePersona(parts[1]);
+          options.onPersonaChange?.(parts[1]);
+          return { handled: true, result: `Persona switched to: ${parts[1]}` };
+        }
+        case "memory": {
+          if (parts[1] === "search" || parts[1] === "add" || parts[1] === "list") {
+            const { searchMemory, addMemory, listMemory } = await import("@/services/memory.js");
+            const sid = options.sessionId || "main";
+            if (parts[1] === "search") {
+              const r = await searchMemory(sid, arg || "");
+              return { handled: true, result: r.map((m: any) => `  [${m.id.slice(0, 8)}] ${m.content.slice(0, 60)}`).join("\n") || "No results" };
+            }
+            if (parts[1] === "add") {
+              await addMemory(sid, arg);
+              return { handled: true, result: `Memory added: ${arg.slice(0, 60)}` };
+            }
+            if (parts[1] === "list") {
+              const list = await listMemory(sid, 20);
+              return { handled: true, result: list.map((m: any) => `  [${m.id.slice(0, 8)}] ${m.content.slice(0, 60)}`).join("\n") || "No memory" };
+            }
+          }
+          return { handled: true, result: "Usage: /memory search <query> | /memory add <content> | /memory list" };
+        }
+        case "task": {
+          if (parts[1] === "list") {
+            const { listAllTasks } = await import("@/services/task.js");
+            const tasks = await listAllTasks();
+            return { handled: true, result: tasks.map((t: any) => `  [${t.id}] ${t.status} -- ${t.name}`).join("\n") || "No tasks" };
+          }
+          if (parts[1] === "stats") {
+            const { getTaskStats } = await import("@/services/task.js");
+            return { handled: true, result: JSON.stringify(getTaskStats(), null, 2) };
+          }
+          return { handled: true, result: "Usage: /task list | /task stats" };
+        }
+        case "file": {
+          if (parts[1] === "list") {
+            const { listFiles } = await import("@/services/filesystem.js");
+            const files = await listFiles("/");
+            return { handled: true, result: files.filter((f: string) => !f.startsWith("/.git")).join("\n") || "No files" };
+          }
+          if (parts[1] === "read" && parts[2]) {
+            const { readFile } = await import("@/services/filesystem.js");
+            const content = await readFile(parts[2], options.sessionId || "main") as string;
+            if (content) return { handled: true, result: content };
+            try {
+              const { readFileSync, existsSync } = await import("fs");
+              if (existsSync(parts[2])) return { handled: true, result: readFileSync(parts[2], "utf-8") };
+            } catch {}
+            return { handled: true, result: "File not found: " + parts[2] };
+          }
+          return { handled: true, result: "Usage: /file list | /file read <path>" };
+        }
+        case "skill": {
+          if (parts[1] === "list") {
+            const { listSkills } = await import("@/services/skill.js");
+            const skills = await listSkills();
+            return { handled: true, result: skills.map((s: any) => `  ${s.name} -- ${s.description}`).join("\n") || "No skills installed" };
+          }
+          return { handled: true, result: "Usage: /skill list" };
+        }
+        case "cron": {
+          if (parts[1] === "list") {
+            const { listCronJobs } = await import("@/services/cron.js");
+            const jobs = await listCronJobs();
+            return { handled: true, result: jobs.map((j: any) => `  [${j.id}] ${j.name} -- ${j.cron}`).join("\n") || "No cron jobs" };
+          }
+          return { handled: true, result: "Usage: /cron list" };
+        }
+        case "config": {
+          const { showConfig } = await import("@/services/config.js");
+          await showConfig();
+          return { handled: true };
+        }
+        case "search": {
+          if (!arg) return { handled: true, result: "Usage: /search <keyword>" };
+          const { findFiles } = await import("@/services/filesystem.js");
+          const { searchMemory } = await import("@/services/memory.js");
+          const files = await findFiles(arg);
+          const memory = await searchMemory(options.sessionId || "main", arg, 5);
+          const lines: string[] = [];
+          if (files.length > 0) {
+            lines.push("Files:", ...files.slice(0, 5).map((f: string) => `  ${f}`));
+          }
+          if (memory.length > 0) {
+            lines.push("Memory:", ...memory.slice(0, 5).map((m: any) => `  [${m.id.slice(0, 8)}] ${m.content.slice(0, 50)}`));
+          }
+          return { handled: true, result: lines.join("\n") || `No results for "${arg}"` };
+        }
+        case "model": {
+          const { loadConfig } = await import("@/config/index.js");
+          const cfg = loadConfig();
+          return { handled: true, result: `Current model: ${cfg.defaults?.model?.primary || ""}\nProviders: ${Object.keys((cfg as any).models.providers).join(", ")}` };
+        }
+        case "new": {
+          options.onNewSession?.();
+          return { handled: true };
+        }
+        case "session": {
+          if (!parts[1]) return { handled: true, result: "Usage: /session <id>" };
+          const { getSession: gs } = await import("@/services/session.js");
+          if (!gs(parts[1])) {
+            const { createSession: cs } = await import("@/services/session.js");
+            cs(parts[1]);
+          }
+          options.onSwitchSession?.(parts[1]);
+          return { handled: true };
+        }
+        case "help":
+          return { handled: true, result: "Commands: /persona /memory /task /file /skill /cron /search /config /model /new /session /help /quit" };
+        case "quit":
+        case "exit":
+          process.exit(0);
+        default:
+          return { handled: true, result: `Unknown: /${action}. Try /help` };
+      }
+    },
+    [options.sessionId, options.onSwitchSession, options.onNewSession, options.onPersonaChange],
+  );
+}

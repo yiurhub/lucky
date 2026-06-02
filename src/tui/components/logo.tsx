@@ -4,7 +4,7 @@ import { Box, Text } from "ink";
 /**
  * LUCKY TUI Logo - ASCII art banner with gradient colors
  */
-export const LuckyLogo: React.FC = () => {
+export const Logo: React.FC = () => {
   return (
     <Box flexDirection="column" borderStyle="round" borderColor="cyan" paddingLeft={1} paddingRight={1}>
       <Box flexDirection="column">
