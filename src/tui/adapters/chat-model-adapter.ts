@@ -74,10 +74,6 @@ export function createChatModelAdapter(options: ChatModelAdapterOptions): ChatMo
               break;
             }
           }
-          parts.push({
-            type: "text",
-            text: `\`\`\`\n${result.slice(0, 500)}${result.length > 500 ? "\n..." : ""}\n\`\`\``,
-          });
         }
 
         const now = Date.now();

@@ -167,9 +167,30 @@ export function createNodes(llm: any, contextWindow: number): GraphNodes {
     const sysCount = state.messages.filter((m: any) => getMsgType(m) === "system").length;
     const needsRebuild = rebuilt.some((m, i) => m !== (state.messages as BaseMessage[])[i]);
 
-    if (sysCount > 1 || needsRebuild || getMsgType(state.messages[0]) !== "system") {
-      log.info({ sessionId, sysCount, needsRebuild, firstWasSystem: getMsgType(state.messages[0]) === "system" }, "initSession — messages cleaned");
+    // Only use REMOVE_ALL_MSG when messages actually need reconstruction (cold load).
+    // Otherwise, callModel's belt-and-suspenders handles ordering — avoids replaying
+    // old messages through the "messages" stream.
+    if (needsRebuild) {
+      log.info({ sessionId, sysCount, needsRebuild }, "initSession — rebuilding cold-loaded messages");
       return { sessionId, personaId, phase: "routing", messages: [REMOVE_ALL_MSG, ...rebuilt] };
+    }
+
+    // Drop stale SystemMessages without clearing entire history.
+    // Using RemoveMessage by ID avoids replaying all messages through the "messages" stream.
+    if (sysCount > 1) {
+      const latestSys = state.messages.reduce((latest: any, m: any) =>
+        getMsgType(m) === "system" ? m : latest, null);
+      const removals: any[] = [];
+      for (const m of state.messages) {
+        if (getMsgType(m) === "system" && m !== latestSys) {
+          const msgId = (m as any).kwargs?.id ?? (m as any).id;
+          if (typeof msgId === "string") removals.push(new RemoveMessage({ id: msgId }));
+        }
+      }
+      if (removals.length > 0) {
+        log.info({ sessionId, removed: removals.length }, "initSession — dropped stale SystemMessages");
+        return { sessionId, personaId, phase: "routing", messages: removals as any };
+      }
     }
 
     log.debug({ sessionId, personaId, msgCount: rebuilt.length }, "initSession");
