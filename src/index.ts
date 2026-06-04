@@ -68,7 +68,9 @@ async function initServices() {
       const result = await invoke(job.task, { sessionId: job.id, unattended: true }) as string;
       await addMemory(job.sessionId, result, { source: "cron", jobName: job.name, jobId: job.id } as any).catch(() => {});
       const labeledResult = `[定时任务: ${job.name}]\n${result}`;
-      updateAgentState(job.sessionId, { messages: [new AIMessage(labeledResult)] }).catch(() => {});
+      updateAgentState(job.sessionId, { messages: [
+        new AIMessage({ content: labeledResult, response_metadata: { sourceSessionId: job.id } }),
+      ] }).catch(() => {});
       bus.emit(EVENTS.CRON_RESULT, {
         sessionId: job.sessionId,
         assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: labeledResult },
@@ -85,7 +87,9 @@ async function initServices() {
       const result = await invoke(task.description || task.name, { sessionId: task.id, unattended: true }) as string;
       await addMemory(task.sessionId, result, { source: "task", taskName: task.name, taskId: task.id } as any).catch(() => {});
       const labeledResult = `[Task: ${task.name}]\n${result}`;
-      updateAgentState(task.sessionId, { messages: [new AIMessage(labeledResult)] }).catch(() => {});
+      updateAgentState(task.sessionId, { messages: [
+        new AIMessage({ content: labeledResult, response_metadata: { sourceSessionId: task.id } }),
+      ] }).catch(() => {});
       bus.emit(EVENTS.TASK_RESULT, {
         sessionId: task.sessionId,
         taskId: task.id,

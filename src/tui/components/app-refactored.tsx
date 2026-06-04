@@ -70,7 +70,10 @@ function langChainToThreadLike(raw: any[]): ThreadMessageLike[] {
     if (type === "human") {
       out.push({ role: "user", content: [{ type: "text", text: textOf(getContent(m)) }] });
     } else if (type === "ai") {
-      // Collect all consecutive AI + Tool messages as one ReAct round
+      // Collect consecutive AI+Tool messages. Break when adjacent AI messages
+      // come from different source sessions (prevents merging cron/task results).
+      const sourceId = (m as any).kwargs?.response_metadata?.sourceSessionId
+        ?? (m as any).response_metadata?.sourceSessionId;
       const parts: any[] = [];
       let start = i;
       while (start < raw.length) {
@@ -78,6 +81,13 @@ function langChainToThreadLike(raw: any[]): ThreadMessageLike[] {
         if (st !== "ai" && st !== "tool") break;
 
         if (st === "ai") {
+          // Don't merge AI messages from different source sessions
+          if (start > i) {
+            const nextSourceId = (raw[start] as any).kwargs?.response_metadata?.sourceSessionId
+              ?? (raw[start] as any).response_metadata?.sourceSessionId;
+            if (nextSourceId !== sourceId) break;
+          }
+
           const aiContent = getContent(raw[start]);
           const reasoning = extractReasoning(aiContent);
           if (reasoning) parts.push({ type: "reasoning", text: reasoning });
