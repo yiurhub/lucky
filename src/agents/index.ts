@@ -198,7 +198,7 @@ function extractInterrupt(obj: any): StreamChunk | null {
 }
 
 async function* processStream(stream: AsyncIterable<any>, initMessages: BaseMessage[], sessionId: string): AsyncGenerator<StreamChunk> {
-  let collected: BaseMessage[] = [...initMessages];
+  let collected: BaseMessage[] | null = null;
   let errorCount = 0;
   const start = Date.now();
   // Accumulate tool_call_chunks across stream chunks (Anthropic streams args incrementally)
@@ -222,7 +222,7 @@ async function* processStream(stream: AsyncIterable<any>, initMessages: BaseMess
         if (b.thinking) yield { type: "thinking", content: b.thinking };
         if (b.text) yield { type: "token", content: b.text };
       }
-      // Accumulate tool call chunks by index
+      // Streaming chunks: accumulate incremental tool_call_chunks
       const chunks = msg.tool_call_chunks;
       if (Array.isArray(chunks)) {
         for (const tc of chunks) {
@@ -236,6 +236,13 @@ async function* processStream(stream: AsyncIterable<any>, initMessages: BaseMess
           }
         }
       }
+      // Non-streaming: full tool_calls present directly on the AIMessage
+      const calls = msg.tool_calls;
+      if (Array.isArray(calls) && !Array.isArray(chunks)) {
+        for (const tc of calls) {
+          yield { type: "tool_start", name: tc.name, input: tc.args ?? {} };
+        }
+      }
     }
 
     if (mode === "values" && data) {
@@ -245,15 +252,19 @@ async function* processStream(stream: AsyncIterable<any>, initMessages: BaseMess
         yield { type: "error", errors: data.errors };
       }
       if (data.messages) {
-        // Yield tool_end for any new ToolMessages
-        for (let i = collected.length; i < data.messages.length; i++) {
-          const m = data.messages[i];
-          if (getMsgType(m) === "tool" || m.type === "tool") {
-            const content = typeof m.content === "string" ? m.content : String(m.content || "");
-            yield { type: "tool_end", name: (m as any).name || "tool", output: content };
+        // First values event: seed collected from the actual checkpoint state, don't replay old tool_end
+        if (!collected) {
+          collected = data.messages;
+        } else {
+          for (let i = collected.length; i < data.messages.length; i++) {
+            const m = data.messages[i];
+            if (getMsgType(m) === "tool" || (m as any).type === "tool") {
+              const content = typeof (m as any).content === "string" ? (m as any).content : String((m as any).content || "");
+              yield { type: "tool_end", name: (m as any).name || "tool", output: content };
+            }
           }
+          collected = data.messages;
         }
-        collected = data.messages;
       }
     }
   }

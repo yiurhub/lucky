@@ -17,6 +17,7 @@ import { MarkdownText } from "@assistant-ui/react-ink-markdown";
 import { createChatModelAdapter } from "../adapters/chat-model-adapter.js";
 import { useCommandHandler } from "../hooks/use-command-handler.js";
 import { useSession } from "@/hooks/useSession.js";
+import { getMsgType } from "@/agents/nodes.js";
 import { getActivePersona } from "@/services/persona.js";
 import { toolMeta } from "@/agents/tools.js";
 import { loadConfig, onConfigChange, getLuckyDir } from "@/config/index.js";
@@ -45,51 +46,73 @@ function textOf(c: unknown): string {
   return String(c || "");
 }
 
-/** Handles both raw JSON (m.id[2]) and LangChain objects (m._getType). */
+function extractReasoning(content: unknown): string {
+  if (!Array.isArray(content)) return "";
+  return content
+    .filter((b: any) => b.thinking || b.type === "reasoning")
+    .map((b: any) => b.thinking || b.text || "")
+    .join("\n");
+}
+
+/** Convert LangChain messages → ThreadMessageLike. Groups consecutive AI+Tool sequences
+ *  into a single assistant message per round (user question → all ReAct steps → final answer). */
 function langChainToThreadLike(raw: any[]): ThreadMessageLike[] {
   const out: ThreadMessageLike[] = [];
   for (let i = 0; i < raw.length; i++) {
     const m = raw[i];
-    // Detect format: LangChain object uses _getType(), raw JSON uses m.id[2]
-    const isObject = typeof m._getType === "function";
-    const type = isObject ? m._getType() : (m?.id?.[2] as string);
-    const content = isObject ? m.content : (m?.kwargs?.content || "");
-    const toolCalls = isObject ? (m.tool_calls || []) : (m?.kwargs?.tool_calls || []);
+    const type = getMsgType(m);
     if (!type) continue;
 
-    if (type === "human" || type === "HumanMessage") {
-      out.push({ role: "user", content: [{ type: "text", text: textOf(content) }] });
-    } else if (type === "ai" || type === "AIMessage") {
-      const txt = textOf(content);
-      // Extract reasoning/thinking blocks from content array
-      const reasoning: string[] = [];
-      if (Array.isArray(content)) {
-        for (const b of content) {
-          if ((b as any).thinking) reasoning.push((b as any).thinking as string);
-          if ((b as any).type === "reasoning" && (b as any).text) reasoning.push((b as any).text as string);
-        }
-      }
-      const tcs = toolCalls.map((tc: any) => ({
-        type: "tool-call" as const, toolCallId: tc.id || crypto.randomUUID(),
-        toolName: tc.name, args: tc.args || {},
-        argsText: typeof tc.args === "string" ? tc.args : JSON.stringify(tc.args || {}),
-      }));
-      let j = i + 1;
-      while (j < raw.length) {
-        const nm = raw[j];
-        const nt = isObject ? nm._getType?.() : nm?.id?.[2];
-        if (nt !== "tool" && nt !== "ToolMessage") break;
-        const nc = isObject ? nm.content : (nm?.kwargs?.content || "");
-        const idx = Math.min(j - i - 1, tcs.length - 1);
-        if (idx >= 0) (tcs[idx] as any).result = textOf(nc);
-        j++;
-      }
+    const getContent = (msg: any) => msg._getType ? msg.content : (msg?.kwargs?.content ?? msg.content ?? "");
+    const getToolCalls = (msg: any) => msg._getType ? (msg.tool_calls || []) : (msg?.kwargs?.tool_calls ?? msg.tool_calls ?? []);
+
+    if (type === "human") {
+      out.push({ role: "user", content: [{ type: "text", text: textOf(getContent(m)) }] });
+    } else if (type === "ai") {
+      // Collect all consecutive AI + Tool messages as one ReAct round
       const parts: any[] = [];
-      if (reasoning.length > 0) parts.push({ type: "reasoning", text: reasoning.join("\n") });
-      for (const tc of tcs) parts.push(tc);
-      if (txt) parts.push({ type: "text", text: txt });
+      let start = i;
+      while (start < raw.length) {
+        const st = getMsgType(raw[start]);
+        if (st !== "ai" && st !== "tool") break;
+
+        if (st === "ai") {
+          const aiContent = getContent(raw[start]);
+          const reasoning = extractReasoning(aiContent);
+          if (reasoning) parts.push({ type: "reasoning", text: reasoning });
+
+          const tcs = getToolCalls(raw[start]).map((tc: any) => ({
+            type: "tool-call" as const,
+            toolCallId: tc.id || crypto.randomUUID(),
+            toolName: tc.name,
+            args: tc.args || {},
+            argsText: typeof tc.args === "string" ? tc.args : JSON.stringify(tc.args || {}),
+          }));
+
+          // Look ahead for ToolMessages matching these tool calls
+          let k = start + 1;
+          while (k < raw.length && getMsgType(raw[k]) === "tool") {
+            const tc = textOf(getContent(raw[k]));
+            const idx = Math.min(k - start - 1, tcs.length - 1);
+            if (idx >= 0) (tcs[idx] as any).result = tc;
+            k++;
+          }
+          for (const tc of tcs) {
+            const part: any = { type: "tool-call", toolCallId: tc.toolCallId, toolName: tc.toolName, args: tc.args, argsText: tc.argsText };
+            if (tc.result !== undefined) part.result = tc.result;
+            parts.push(part);
+          }
+
+          // Skip tool messages that were already consumed
+          while (start + 1 < raw.length && getMsgType(raw[start + 1]) === "tool") start++;
+
+          const txt = textOf(aiContent);
+          if (txt) parts.push({ type: "text", text: txt });
+        }
+        start++;
+      }
       out.push({ role: "assistant", content: parts, status: { type: "complete", reason: "stop" } as const });
-      i = j - 1;
+      i = start - 1;
     }
   }
   return out;

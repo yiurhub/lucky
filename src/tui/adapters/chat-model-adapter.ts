@@ -21,77 +21,74 @@ export function createChatModelAdapter(options: ChatModelAdapterOptions): ChatMo
         return;
       }
 
-      // Handle /-commands
       if (trimmed.startsWith("/") && options.onCommand) {
         const { handled, result } = await options.onCommand(trimmed);
         if (handled) {
-          if (result != null) {
-            yield { content: [{ type: "text", text: result }], status: { type: "complete", reason: "stop" } };
-          } else {
-            yield { status: { type: "complete", reason: "stop" } };
-          }
+          yield { content: result != null ? [{ type: "text", text: result }] : [], status: { type: "complete", reason: "stop" } };
           return;
         }
       }
 
-      // Streaming LLM call
       const generator = await invoke(trimmed, { sessionId: options.sessionId, streaming: true });
 
-      let fullText = "";
-      let fullThinking = "";
-      const toolCalls: any[] = [];
+      // Accumulate all ReAct steps into one message: think₁ → tool₁ → result₁ → think₂ → tool₂ → result₂ → answer
+      const parts: any[] = [];
+      let pendingText = "";
       let lastYieldTime = 0;
+
+      function flushPendingText() {
+        if (pendingText) {
+          parts.push({ type: "text", text: pendingText });
+          pendingText = "";
+        }
+      }
 
       for await (const token of generator) {
         if (abortSignal.aborted) break;
 
         if (typeof token === "string") {
-          fullText += token;
+          flushPendingText();
+          parts.push({ type: "text", text: token });
         } else if ((token as any).type === "token") {
-          fullText += (token as any).content || "";
+          pendingText += (token as any).content || "";
         } else if ((token as any).type === "thinking") {
-          fullThinking += (token as any).content || "";
+          flushPendingText();
+          parts.push({ type: "reasoning", text: (token as any).content || "" });
         } else if ((token as any).type === "tool_start") {
-          toolCalls.push({
+          flushPendingText();
+          parts.push({
+            type: "tool-call",
             toolCallId: crypto.randomUUID(),
             toolName: (token as any).name || "",
             args: (token as any).input || {},
             argsText: typeof (token as any).input === "string" ? (token as any).input : JSON.stringify((token as any).input || {}),
           });
         } else if ((token as any).type === "tool_end") {
+          flushPendingText();
           const name = (token as any).name || "";
           const output = (token as any).output;
-          const tc = ([...toolCalls] as any[]).reverse().find(
-            (t: any) => t.toolName === name && t.result === undefined,
-          );
-          if (tc) tc.result = typeof output === "string" ? output : String(output ?? "");
+          const result = typeof output === "string" ? output : String(output ?? "");
+          for (let k = parts.length - 1; k >= 0; k--) {
+            if (parts[k].type === "tool-call" && parts[k].toolName === name && parts[k].result === undefined) {
+              parts[k].result = result;
+              break;
+            }
+          }
+          parts.push({
+            type: "text",
+            text: `\`\`\`\n${result.slice(0, 500)}${result.length > 500 ? "\n..." : ""}\n\`\`\``,
+          });
         }
 
         const now = Date.now();
         if (now - lastYieldTime >= 80) {
           lastYieldTime = now;
-          yield buildResult(fullText, fullThinking, toolCalls);
+          yield { content: [...parts] } as any;
         }
       }
 
-      yield buildResult(fullText, fullThinking, toolCalls, { type: "complete", reason: "stop" });
+      flushPendingText();
+      yield { content: parts, status: { type: "complete", reason: "stop" } as const } as any;
     },
   };
-}
-
-function buildResult(
-  text: string,
-  thinking: string,
-  toolCalls: any[],
-  status?: ChatModelRunResult["status"],
-): ChatModelRunResult {
-  const content: any[] = [];
-  if (thinking) content.push({ type: "reasoning", text: thinking });
-  for (const tc of toolCalls) {
-    const part: any = { type: "tool-call", toolCallId: tc.toolCallId, toolName: tc.toolName, args: tc.args, argsText: tc.argsText };
-    if (tc.result !== undefined) part.result = tc.result;
-    content.push(part);
-  }
-  if (text) content.push({ type: "text", text });
-  return { content, ...(status ? { status } : {}) };
 }
