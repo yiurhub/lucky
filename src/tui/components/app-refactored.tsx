@@ -39,41 +39,48 @@ const SUGGESTIONS = [
 
 // ---- LangChain → ThreadMessageLike ----
 
+function textOf(c: unknown): string {
+  if (typeof c === "string") return c;
+  if (Array.isArray(c)) return c.filter((b: any) => b.type === "text").map((b: any) => b.text).join("");
+  return String(c || "");
+}
+
+/** Handles both raw JSON (m.id[2]) and LangChain objects (m._getType). */
 function langChainToThreadLike(raw: any[]): ThreadMessageLike[] {
   const out: ThreadMessageLike[] = [];
-  const textOf = (c: unknown) => typeof c === "string" ? c : Array.isArray(c) ? c.filter((b: any) => b.type === "text").map((b: any) => b.text).join("") : String(c || "");
-  const thinkOf = (c: unknown) => !Array.isArray(c) ? undefined : c.filter((b: any) => b.type === "thinking").map((b: any) => b.thinking).join("") || undefined;
-
   for (let i = 0; i < raw.length; i++) {
     const m = raw[i];
-    if (!m?.id?.[2]) continue;
-    const t = m.id[2] as string;
-    const c = m.kwargs?.content || "";
+    // Detect format: LangChain object uses _getType(), raw JSON uses m.id[2]
+    const isObject = typeof m._getType === "function";
+    const type = isObject ? m._getType() : (m?.id?.[2] as string);
+    const content = isObject ? m.content : (m?.kwargs?.content || "");
+    const toolCalls = isObject ? (m.tool_calls || []) : (m?.kwargs?.tool_calls || []);
+    if (!type) continue;
 
-    if (t === "HumanMessage") {
-      out.push({ role: "user", content: [{ type: "text", text: textOf(c) }] });
-    } else if (t === "AIMessage") {
-      const txt = textOf(c);
-      const think = thinkOf(c);
-      const tcs = (m.kwargs?.tool_calls || []).map((tc: any) => ({
+    if (type === "human" || type === "HumanMessage") {
+      out.push({ role: "user", content: [{ type: "text", text: textOf(content) }] });
+    } else if (type === "ai" || type === "AIMessage") {
+      const txt = textOf(content);
+      const tcs = toolCalls.map((tc: any) => ({
         type: "tool-call" as const, toolCallId: tc.id || crypto.randomUUID(),
         toolName: tc.name, args: tc.args || {},
         argsText: typeof tc.args === "string" ? tc.args : JSON.stringify(tc.args || {}),
       }));
       let j = i + 1;
-      while (j < raw.length && raw[j]?.id?.[2] === "ToolMessage") {
+      while (j < raw.length) {
+        const nm = raw[j];
+        const nt = isObject ? nm._getType?.() : nm?.id?.[2];
+        if (nt !== "tool" && nt !== "ToolMessage") break;
+        const nc = isObject ? nm.content : (nm?.kwargs?.content || "");
         const idx = Math.min(j - i - 1, tcs.length - 1);
-        if (idx >= 0) (tcs[idx] as any).result = textOf(raw[j].kwargs?.content || "");
+        if (idx >= 0) (tcs[idx] as any).result = textOf(nc);
         j++;
       }
       const parts: any[] = [];
-      if (think) parts.push({ type: "reasoning", text: think });
       for (const tc of tcs) parts.push(tc);
       if (txt) parts.push({ type: "text", text: txt });
       out.push({ role: "assistant", content: parts, status: { type: "complete", reason: "stop" } as const });
       i = j - 1;
-    } else if (t === "SystemMessage") {
-      out.push({ role: "system", content: [{ type: "text", text: textOf(c) }] });
     }
   }
   return out;
@@ -420,32 +427,49 @@ export const AppRefactored: FC<{ initialSession?: string }> = ({ initialSession 
     onPersonaChange: setPersona,
   });
 
-  const initialMessages = useMemo((): ThreadMessageLike[] => {
-    try {
-      const { getSession } = require("@/services/session.js");
-      const s = getSession(sessionId);
-      return s?.messages?.length ? langChainToThreadLike(s.messages) : [];
-    } catch { return []; }
-  }, [sessionId]);
-
   const chatModel: ChatModelAdapter = useMemo(
     () => createChatModelAdapter({ sessionId, onCommand: handleCommand }),
     [sessionId, handleCommand],
   );
 
-  const runtime = useLocalRuntime(chatModel, { initialMessages });
+  const runtime = useLocalRuntime(chatModel);
   const runtimeRef = useRef(runtime);
   runtimeRef.current = runtime;
 
-  // Listen for cron/task pushed messages — reload thread from session store
+  // Load conversation history from checkpoint on mount / session switch
   useEffect(() => {
-    const handler = (payload: { sessionId: string; userMsg: any; assistantMsg: any }) => {
+    let cancelled = false;
+    (async () => {
+      for (let i = 0; i < 30; i++) {
+        try {
+          const { getAgentState, isAgentInitialized } = await import("@/agents/index.js");
+          if (isAgentInitialized()) {
+            const st = await getAgentState(sessionId);
+            if (!cancelled && st) {
+              const msgs = (st.values as any)?.messages;
+              if (msgs?.length) {
+                runtimeRef.current.thread.reset?.(langChainToThreadLike(msgs));
+              }
+            }
+            return;
+          }
+        } catch {}
+        await new Promise(r => setTimeout(r, 200));
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [sessionId]);
+
+  // Listen for cron/task pushed messages — reload from checkpoint
+  useEffect(() => {
+    const handler = async (payload: { sessionId: string; userMsg: any; assistantMsg: any }) => {
       if (payload.sessionId !== sessionId) return;
       try {
-        const { getSession } = require("@/services/session.js");
-        const s = getSession(sessionId);
-        if (s?.messages?.length) {
-          runtimeRef.current.thread.reset(langChainToThreadLike(s.messages));
+        const { getAgentState } = await import("@/agents/index.js");
+        const st = await getAgentState(sessionId);
+        const msgs = (st?.values as any)?.messages;
+        if (msgs?.length) {
+          runtimeRef.current.thread.reset?.(langChainToThreadLike(msgs));
         }
       } catch {}
     };

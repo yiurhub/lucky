@@ -47,6 +47,8 @@ export function createChatModelAdapter(options: ChatModelAdapterOptions): ChatMo
 
         if (typeof token === "string") {
           fullText += token;
+        } else if ((token as any).type === "token") {
+          fullText += (token as any).content || "";
         } else if ((token as any).type === "thinking") {
           fullThinking += (token as any).content || "";
         } else if ((token as any).type === "tool_start") {
