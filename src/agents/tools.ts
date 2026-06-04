@@ -14,6 +14,8 @@ export interface ToolMeta {
   showDiff: boolean;
   requiresApproval?: boolean;
   riskLevel?: "low" | "medium" | "high";
+  /** Tool requires user interaction to complete. Type drives which component renders. */
+  interactive?: { type: "ask_user" } | { type: "tool_approval" };
 }
 
 export const toolMeta: Record<string, ToolMeta> = {};
@@ -362,7 +364,7 @@ export const taskAddTool = ToolMeta({ displayKeys: ["name"], showDiff: false })(
   },
 ));
 
-export const askUserTool = ToolMeta({ displayKeys: ["message"], showDiff: false })(lcTool(
+export const askUserTool = ToolMeta({ displayKeys: ["message"], showDiff: false, interactive: { type: "ask_user" } })(lcTool(
   async ({ message, options, allowCustom }: { message: string; options: string[]; allowCustom?: boolean }) => {
     // Trigger interrupt — user's selection is returned as the tool result
     const choice = interrupt({

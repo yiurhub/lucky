@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, type FC } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback, type FC } from "react";
 import { Box, Text, useInput } from "ink";
 import {
   AssistantRuntimeProvider,
@@ -23,6 +23,7 @@ import { toolMeta } from "@/agents/tools.js";
 import { loadConfig, onConfigChange, getLuckyDir } from "@/config/index.js";
 import { bus, EVENTS } from "@/services/events.js";
 import { Logo } from "@/tui/components/logo.js";
+import { InterruptRenderer, InterruptProvider, useInterruptActions, useInterruptActive, useSetInterruptActive, type InterruptResolve } from "./interrupt.js";
 import parseDiff from "gitdiff-parser";
 import { MultilineInput } from "ink-prompt";
 import { existsSync, readFileSync, appendFileSync, mkdirSync } from "fs";
@@ -209,6 +210,7 @@ const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
   const [sel, setSel] = useState(0);
   const [history, setHistory] = useState<string[]>([]);
   const [histIdx, setHistIdx] = useState(-1);
+  const interruptActive = useInterruptActive();
 
   useEffect(() => {
     try {
@@ -251,7 +253,7 @@ const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
       setHistIdx(nextIdx);
       aui.composer().setText(nextIdx >= 0 ? history[nextIdx] : "");
     },
-    { isActive: true },
+    { isActive: !interruptActive },
   );
 
   const submittingRef = useRef(false);
@@ -298,17 +300,21 @@ const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
         >
           <Text color="whiteBright">{"❯"}</Text>
           <Box paddingLeft={1} paddingRight={1} width="100%">
-            <MultilineInput
-              value={storeText}
-              onChange={handleChange}
-              onSubmit={handleSubmit}
-              ignoreInput={ignoreInput}
-              showCursor
-              placeholder="Type message (Enter=send, Shift+Enter=newline) or / for commands..."
-              maxHeight={15}
-              pasteThreshold={200}
-              formatPastePlaceholder={(n: number) => `[Pasted block #${n}]`}
-            />
+            {interruptActive ? (
+              <Text dimColor>{"Waiting for your response above..."}</Text>
+            ) : (
+              <MultilineInput
+                value={storeText}
+                onChange={handleChange}
+                onSubmit={handleSubmit}
+                ignoreInput={ignoreInput}
+                showCursor
+                placeholder="Type message (Enter=send, Shift+Enter=newline) or / for commands..."
+                maxHeight={15}
+                pasteThreshold={200}
+                formatPastePlaceholder={(n: number) => `[Pasted block #${n}]`}
+              />
+            )}
           </Box>
         </Box>
 
@@ -332,6 +338,8 @@ const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
 
 const MessageLine: FC<{ personaName: string }> = ({ personaName }) => {
   const message = useAuiState<ThreadMessage>((s) => s.message);
+  const { onResolve, resolvedIds, resolvedLabels, markResolved } = useInterruptActions();
+  const setActive = useSetInterruptActive();
 
   return (
     <Box marginBottom={1} flexDirection="column">
@@ -357,24 +365,43 @@ const MessageLine: FC<{ personaName: string }> = ({ personaName }) => {
             const meta = toolMeta[p.toolName];
             const done = p.result !== undefined;
 
-            let argLabel = "";
-            if (meta?.displayKeys) {
-              const rawArgs: any = p.args;
-              const inner = rawArgs?.input;
-              let parsed: any = null;
-              if (typeof inner === "string") {
-                try { parsed = JSON.parse(inner); } catch {}
-              } else if (inner && typeof inner === "object") {
-                parsed = inner;
+            // Interactive tool — resolved vs pending
+            const argLabel = meta?.displayKeys
+              ? meta.displayKeys.map((k: string) => String(((p.args ?? {}) as any)[k] ?? "")).filter(Boolean).join(" ")
+              : "";
+
+            if (meta?.interactive) {
+              const tcId = p.toolCallId as string;
+              if (!done && resolvedIds.has(tcId)) {
+                const label = resolvedLabels.get(tcId);
+                return (
+                  <Box key={i} flexDirection="column">
+                    <Box>
+                      <Text dimColor>{"⎿ "}</Text>
+                      <Text bold color="green">{"● "}{p.toolName}</Text>
+                      {argLabel && <Text dimColor> ({argLabel.slice(0, 60)})</Text>}
+                      <Text dimColor>{label ? ` chose: ${label}` : " resolved"}</Text>
+                    </Box>
+                  </Box>
+                );
               }
-              if (!parsed && p.argsText) {
-                try { parsed = JSON.parse(p.argsText); } catch {}
-              }
-              if (parsed) {
-                argLabel = meta.displayKeys
-                  .map((k: string) => String(parsed[k] ?? ""))
-                  .filter(Boolean)
-                  .join(" ");
+              if (!done && meta.interactive.type === "ask_user") {
+                const args = (p.args ?? {}) as Record<string, any>;
+                const options: string[] = args.options ?? [];
+                return (
+                  <InterruptRenderer
+                    key={i}
+                    data={{ type: "ask_user", message: args.message ?? "", options, allowCustom: args.allowCustom ?? false }}
+                    onResolve={(resolve) => {
+                      const lbl = resolve.type === "ask_user"
+                        ? resolve.value.custom ?? options[resolve.value.selected ?? 0] ?? ""
+                        : "resolved";
+                      markResolved(tcId, lbl);
+                      onResolve(resolve);
+                    }}
+                    onActiveChange={setActive}
+                  />
+                );
               }
             }
 
@@ -459,8 +486,24 @@ export const AppRefactored: FC<{ initialSession?: string }> = ({ initialSession 
     onPersonaChange: setPersona,
   });
 
+  // ── Interrupt handling: Promise-based, single adapter run ──
+  const interruptDeferred = useRef<{ resolve: (r: InterruptResolve) => void } | null>(null);
+
+  const handleResolve = useCallback((resolve: InterruptResolve) => {
+    interruptDeferred.current?.resolve(resolve);
+    interruptDeferred.current = null;
+  }, []);
+
   const chatModel: ChatModelAdapter = useMemo(
-    () => createChatModelAdapter({ sessionId, onCommand: handleCommand }),
+    () =>
+      createChatModelAdapter({
+        sessionId,
+        onCommand: handleCommand,
+        onInterrupt: () =>
+          new Promise<InterruptResolve>((resolve) => {
+            interruptDeferred.current = { resolve };
+          }),
+      }),
     [sessionId, handleCommand],
   );
 
@@ -527,36 +570,38 @@ export const AppRefactored: FC<{ initialSession?: string }> = ({ initialSession 
       />
 
       <AssistantRuntimeProvider key={sessionId} runtime={runtime}>
-        <ThreadPrimitive.Root>
-          <ThreadPrimitive.Empty>
-            <Box flexDirection="column" marginBottom={1}>
-              <Logo />
-              <Box flexDirection="row" marginTop={1}>
-                {SUGGESTIONS.map((prompt) => (
-                  <ThreadPrimitive.Suggestion key={prompt} prompt={prompt}>
-                    <Box paddingX={1}>
-                      <Text dimColor>{prompt}</Text>
-                    </Box>
-                  </ThreadPrimitive.Suggestion>
-                ))}
+        <InterruptProvider onResolve={handleResolve}>
+          <ThreadPrimitive.Root>
+            <ThreadPrimitive.Empty>
+              <Box flexDirection="column" marginBottom={1}>
+                <Logo />
+                <Box flexDirection="row" marginTop={1}>
+                  {SUGGESTIONS.map((prompt) => (
+                    <ThreadPrimitive.Suggestion key={prompt} prompt={prompt}>
+                      <Box paddingX={1}>
+                        <Text dimColor>{prompt}</Text>
+                      </Box>
+                    </ThreadPrimitive.Suggestion>
+                  ))}
+                </Box>
               </Box>
+            </ThreadPrimitive.Empty>
+
+            <Box flexDirection="column" marginTop={1}>
+              <ThreadPrimitive.Messages windowSize={MESSAGE_WINDOW}>
+                {() => <MessageLine personaName={personaName} />}
+              </ThreadPrimitive.Messages>
             </Box>
-          </ThreadPrimitive.Empty>
 
-          <Box flexDirection="column" marginTop={1}>
-            <ThreadPrimitive.Messages windowSize={MESSAGE_WINDOW}>
-              {() => <MessageLine personaName={personaName} />}
-            </ThreadPrimitive.Messages>
-          </Box>
+            <LoadingPrimitive.Root>
+              <Box marginY={1} marginLeft={2} marginRight={2} >
+                <LoadingPrimitive.Spinner variant="dots" />
+              </Box>
+            </LoadingPrimitive.Root>
 
-          <LoadingPrimitive.Root>
-            <Box marginY={1} marginLeft={2} marginRight={2} >
-              <LoadingPrimitive.Spinner variant="dots" />
-            </Box>
-          </LoadingPrimitive.Root>
-
-          <InputArea sessionId={sessionId} />
-        </ThreadPrimitive.Root>
+            <InputArea sessionId={sessionId} />
+          </ThreadPrimitive.Root>
+        </InterruptProvider>
       </AssistantRuntimeProvider>
     </Box>
   );
