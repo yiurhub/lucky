@@ -17,7 +17,7 @@ import logger from "@/utils/logger.js";
 const log = logger("agent");
 
 const systemPromptTemplate = SystemMessagePromptTemplate.fromTemplate(
-  ["{persona}", "{knowledge_context}", "Available skills:\n{skills}", "{instructions}", "{memory_context}"].join("\n\n")
+  ["{persona}", "{knowledge_context}", "{skills}", "{memory_context}"].join("\n\n")
 );
 
 async function buildSystemPrompt(sessionId: string, personaId: string, userMessage?: string): Promise<string> {
@@ -31,8 +31,7 @@ async function buildSystemPrompt(sessionId: string, personaId: string, userMessa
   const msg = await systemPromptTemplate.format({
     persona,
     knowledge_context: knowledge ? `<knowledge>\n${knowledge}\n</knowledge>` : "",
-    skills: skills ? `Available skills:\n${skills}` : "",
-    instructions: `Use ask_user when you need user input. Use bash for shell commands.`,
+    skills: skills ? `<skills>\n${skills}\n</skills>` : "",
     memory_context: mem ? `<memory_context>\n${mem}\n</memory_context>` : "",
   });
   return msg.content as string;
