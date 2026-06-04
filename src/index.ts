@@ -59,42 +59,37 @@ async function initServices() {
     const { initCron, setCronCallback } = await import("./services/cron.js");
     const { setTaskExecutor, recoverStaleTasks } = await import("./services/task.js");
     const { bus, EVENTS } = await import("./services/events.js");
+    const { AIMessage } = await import("@langchain/core/messages");
     setCronCallback(async (job) => {
-      const { invoke } = await import("./agents/index.js");
+      const { invoke, updateAgentState } = await import("./agents/index.js");
       const { addMemory } = await import("./services/memory.js");
       const { createSession, getSession } = await import("./services/session.js");
-      // Run cron in isolated session (job.id = cron_<uuid>)
       if (!getSession(job.id)) createSession(job.id);
       const result = await invoke(job.task, { sessionId: job.id, unattended: true }) as string;
-      // Save to NeoMemory with cron type metadata for filtering
       await addMemory(job.sessionId, result, { source: "cron", jobName: job.name, jobId: job.id } as any).catch(() => {});
-      // Emit to TUI (in-memory only — checkpoint in job.id has the full state)
-      const ts = new Date().toLocaleString();
+      const labeledResult = `[定时任务: ${job.name}]\n${result}`;
+      updateAgentState(job.sessionId, { messages: [new AIMessage(labeledResult)] }).catch(() => {});
       bus.emit(EVENTS.CRON_RESULT, {
         sessionId: job.sessionId,
-        userMsg: { id: crypto.randomUUID(), role: "user" as const, content: `[定时任务: ${job.name} | ${ts}] ${job.task}` },
-        assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: result },
+        assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: labeledResult },
       });
       return result;
     });
 
     // Wire task executor — same pattern as cron (isolated session, results appended to target)
     setTaskExecutor(async (task) => {
-      const { invoke } = await import("./agents/index.js");
+      const { invoke, updateAgentState } = await import("./agents/index.js");
       const { addMemory } = await import("./services/memory.js");
       const { createSession, getSession } = await import("./services/session.js");
-      // Execute task in isolated session to avoid message race with user chat
       if (!getSession(task.id)) createSession(task.id);
       const result = await invoke(task.description || task.name, { sessionId: task.id, unattended: true }) as string;
-      // Save to NeoMemory
       await addMemory(task.sessionId, result, { source: "task", taskName: task.name, taskId: task.id } as any).catch(() => {});
-      // Emit to TUI (in-memory only — checkpoint in execSid has the full state)
-      const ts = new Date().toLocaleString();
+      const labeledResult = `[Task: ${task.name}]\n${result}`;
+      updateAgentState(task.sessionId, { messages: [new AIMessage(labeledResult)] }).catch(() => {});
       bus.emit(EVENTS.TASK_RESULT, {
         sessionId: task.sessionId,
         taskId: task.id,
-        userMsg: { id: crypto.randomUUID(), role: "user" as const, content: `[Task: ${task.name} | ${ts}]` },
-        assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: result },
+        assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: labeledResult },
       });
       return result;
     });

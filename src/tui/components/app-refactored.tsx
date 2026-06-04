@@ -540,18 +540,14 @@ export const AppRefactored: FC<{ initialSession?: string }> = ({ initialSession 
     return () => { cancelled = true; };
   }, [sessionId]);
 
-  // Listen for cron/task pushed messages — reload from checkpoint
+  // Listen for cron/task results — append assistant result directly, no user-message trigger
   useEffect(() => {
-    const handler = async (payload: { sessionId: string; userMsg: any; assistantMsg: any }) => {
+    const handler = (payload: { sessionId: string; assistantMsg: any }) => {
       if (payload.sessionId !== sessionId) return;
-      try {
-        const { getAgentState } = await import("@/agents/index.js");
-        const st = await getAgentState(sessionId);
-        const msgs = (st?.values as any)?.messages;
-        if (msgs?.length) {
-          runtimeRef.current.thread.reset?.(langChainToThreadLike(msgs));
-        }
-      } catch {}
+      runtimeRef.current.thread.append({
+        role: "assistant",
+        content: [{ type: "text", text: payload.assistantMsg.content }],
+      });
     };
     bus.on(EVENTS.CRON_RESULT, handler);
     bus.on(EVENTS.TASK_RESULT, handler);
