@@ -1,6 +1,6 @@
 import { Command, interrupt, REMOVE_ALL_MESSAGES } from "@langchain/langgraph";
 import { ToolNode } from "@langchain/langgraph/prebuilt";
-import { AIMessage, HumanMessage, SystemMessage, ToolMessage, type BaseMessage } from "@langchain/core/messages";
+import { AIMessage, HumanMessage, SystemMessage, ToolMessage, RemoveMessage, type BaseMessage } from "@langchain/core/messages";
 import { DEFAULT_SESSION, type AgentStateType, type ToolApproval } from "./state.js";
 import { tools, toolMeta } from "./tools.js";
 import { getSessionPersona } from "@/config/index.js";
@@ -8,8 +8,47 @@ import logger from "@/utils/logger.js";
 
 const log = logger("graph");
 
+const REMOVE_ALL_MSG = new RemoveMessage({ id: REMOVE_ALL_MESSAGES });
+
 let _llm: any = null;
 let _contextWindow = 64000;
+
+/** Robust message type detection — works for both LangChain class instances and plain objects deserialized from SQLite JSON. */
+function getMsgType(m: any): string | undefined {
+  const type = m._getType?.();
+  if (type) return type;
+  // Plain objects from JSON deserialization (e.g. SqliteSaver cold load)
+  if (m.lc === 1 && m.type === "constructor" && Array.isArray(m.id)) {
+    const cls = m.id[m.id.length - 1];
+    if (cls === "SystemMessage") return "system";
+    if (cls === "HumanMessage") return "human";
+    if (cls === "AIMessage" || cls === "AIMessageChunk") return "ai";
+    if (cls === "ToolMessage") return "tool";
+  }
+  return undefined;
+}
+
+/** Reconstruct a message as a proper LangChain class instance.
+ *  Cold-loaded checkpoints from SQLite produce plain objects without _getType(),
+ *  which breaks LangChain's Anthropic message formatter. */
+function rebuildMessage(m: any): BaseMessage {
+  const type = getMsgType(m);
+  // Already a proper instance with _getType()
+  if (m._getType?.()) return m;
+  // Extract kwargs from LangChain JSON serialization format
+  const k = m.kwargs ?? {};
+  const content = k.content ?? m.content ?? "";
+  const id = k.id ?? m.id;
+  const additional = k.additional_kwargs ?? m.additional_kwargs ?? {};
+  const metadata = k.response_metadata ?? m.response_metadata ?? {};
+  switch (type) {
+    case "system": return new SystemMessage({ content, additional_kwargs: additional, response_metadata: metadata, id });
+    case "human": return new HumanMessage({ content, additional_kwargs: additional, response_metadata: metadata, id });
+    case "ai": return new AIMessage({ content, additional_kwargs: additional, response_metadata: metadata, id, tool_calls: k.tool_calls ?? m.tool_calls });
+    case "tool": return new ToolMessage({ content, additional_kwargs: additional, response_metadata: metadata, id, tool_call_id: k.tool_call_id ?? m.tool_call_id ?? "" });
+    default: return m as BaseMessage;
+  }
+}
 
 export function setLLM(llm: any) { _llm = llm; }
 export function setContextWindow(ctxWindow: number) { _contextWindow = ctxWindow; }
@@ -111,13 +150,32 @@ export async function initSession(state: AgentStateType, config?: any): Promise<
 
   // Keep only the LAST SystemMessage (fresh one from runMessage).
   // Old ones from checkpoint are stale and may be broken.
-  const nonSystem = state.messages.filter((m: any) => m._getType?.() !== "system");
-  const lastSystem = [...state.messages].reverse().find((m: any) => m._getType?.() === "system");
+  const nonSystem = state.messages.filter((m: any) => getMsgType(m) !== "system");
+  const lastSystem = [...state.messages].reverse().find((m: any) => getMsgType(m) === "system");
   const cleanMsgs: BaseMessage[] = lastSystem ? [lastSystem, ...nonSystem] : nonSystem;
+  // Reconstruct all messages as proper LangChain instances — cold-loaded SQLite
+  // checkpoints produce plain objects without _getType(), which breaks the
+  // Anthropic message formatter (_convertMessagesToAnthropicPayload).
+  const rebuilt = cleanMsgs.map(rebuildMessage);
 
-  if (state.messages.filter((m: any) => m._getType?.() === "system").length > 1) {
+  // Always return rebuilt messages when anything was rebuilt, to ensure every
+  // message reaching callModel has a working _getType() method.
+  const needsRebuild = rebuilt.some((m, i) => m !== cleanMsgs[i]);
+  if (state.messages.filter((m: any) => getMsgType(m) === "system").length > 1) {
     log.warn({ sessionId }, "Dropped stale SystemMessage(s)");
-    return { sessionId, personaId, phase: "routing", messages: [REMOVE_ALL_MESSAGES as any, ...cleanMsgs] };
+    return { sessionId, personaId, phase: "routing", messages: [REMOVE_ALL_MSG, ...rebuilt] };
+  }
+
+  // Even with a single SystemMessage, ensure it is first (handles plain objects from SQLite cold loads)
+  if (lastSystem && state.messages.indexOf(lastSystem) !== 0) {
+    log.warn({ sessionId }, "Reordering — SystemMessage was not first");
+    return { sessionId, personaId, phase: "routing", messages: [REMOVE_ALL_MSG, ...rebuilt] };
+  }
+
+  // Always return rebuilt messages to fix plain objects from cold-loaded checkpoints
+  if (needsRebuild) {
+    log.info({ sessionId }, "Rebuilt messages from checkpoint plain objects");
+    return { sessionId, personaId, phase: "routing", messages: [REMOVE_ALL_MSG, ...rebuilt] };
   }
 
   log.debug({ sessionId, personaId, msgCount: cleanMsgs.length }, "initSession");
@@ -135,11 +193,27 @@ export function routeIntent(state: AgentStateType): Partial<AgentStateType> {
 // callModel — retry, timeout, classification
 // ──────────────────────────────────────────────────
 export async function callModel(state: AgentStateType, config?: any): Promise<Partial<AgentStateType>> {
-  const firstMsg = state.messages[0] as any;
-  log.info({ msgCount: state.messages.length, firstType: firstMsg?._getType?.(), firstLen: String(firstMsg?.content || "").length, hasPersona: String(firstMsg?.content || "").includes("LUCKY") }, "callModel messages");
+  const msgTypes = state.messages.map((m: any) => getMsgType(m) ?? "?");
+  const firstIsSystem = getMsgType(state.messages[0]) === "system";
+  log.info({ msgCount: state.messages.length, firstTypes: msgTypes.slice(0, 4), firstIsSystem, sessionId: state.sessionId }, "callModel messages");
+
+  // Defensive: ensure exactly one SystemMessage at position 0, all instances rebuilt.
+  // This is a belt-and-suspenders fix — initSession should already have done this,
+  // but SqliteSaver cold-loads can produce plain objects without _getType().
+  const nonSystem = state.messages.filter((m: any) => getMsgType(m) !== "system");
+  const lastSystem = [...state.messages].reverse().find((m: any) => getMsgType(m) === "system");
+  const clean = lastSystem ? [lastSystem, ...nonSystem] : nonSystem;
+  const safeMessages = clean.map(rebuildMessage);
+  const fixed = safeMessages.length !== state.messages.length ||
+    safeMessages.some((m, i) => m !== (state.messages as BaseMessage[])[i]);
+  if (fixed) {
+    log.info({ sessionId: state.sessionId, before: msgTypes.slice(0, 4).join(","), after: safeMessages.slice(0, 4).map((m: any) => getMsgType(m) ?? "?").join(",") }, "callModel: MESSAGES FIXED");
+  }
+
   let response: any;
   try {
-    response = await llmInvoke(state.messages, config);
+    response = await llmInvoke(safeMessages as BaseMessage[], config);
+    log.debug({ hasContent: !!response.content, contentType: typeof response.content, hasToolCalls: !!response.tool_calls?.length }, "callModel response");
   } catch (e: any) {
     const isBreaker = e.name === "CircuitBreakerOpen";
     if (isBreaker) log.error({ sessionId: state.sessionId }, "Circuit breaker open — LLM unavailable");
@@ -221,7 +295,7 @@ export function afterTools(_state: AgentStateType): string { return "callModel";
 // ──────────────────────────────────────────────────
 export function reviewOutput(state: AgentStateType): Partial<AgentStateType> {
   const msgs = state.messages;
-  const lastAi = [...msgs].reverse().find((m: any) => m._getType?.() === "ai");
+  const lastAi = [...msgs].reverse().find((m: any) => getMsgType(m) === "ai");
 
   if (!lastAi) {
     log.warn({ sessionId: state.sessionId }, "No AI response found");
@@ -255,9 +329,12 @@ export async function compactContext(state: AgentStateType, config?: any): Promi
   const older = msgs.slice(0, -4);
   if (older.length < 4) return { phase: "done" };
 
+  // Filter out SystemMessages from older — they'd create duplicate system messages in the API call.
+  // Also rebuild plain objects from checkpoint as proper instances.
+  const olderNoSystem = older.filter((m: any) => getMsgType(m) !== "system").map(rebuildMessage);
   const summaryMsg: BaseMessage[] = [
     new SystemMessage("Summarize this conversation. Output only the summary. Keep under 500 words."),
-    ...older,
+    ...olderNoSystem,
     new HumanMessage("Summarize the above conversation."),
   ];
 
@@ -270,7 +347,7 @@ export async function compactContext(state: AgentStateType, config?: any): Promi
     ];
     log.info({ before: msgs.length, after: compacted.length }, "Context compacted");
     return {
-      messages: [REMOVE_ALL_MESSAGES as any, ...compacted],
+      messages: [REMOVE_ALL_MSG, ...compacted],
       metadata: { ...state.metadata, compactedAt: Date.now(), preCompactionCount: msgs.length },
     };
   } catch (e: any) {

@@ -209,6 +209,10 @@ async function* processStream(stream: AsyncIterable<any>, initMessages: BaseMess
     if (mode === "messages" && data?.["0"]?.type === "ai") {
       const msg = data["0"];
       const blocks = Array.isArray(msg.content) ? msg.content : [];
+      // String content: yield as a single text token (non-streaming full message)
+      if (typeof msg.content === "string" && msg.content.length > 0) {
+        yield { type: "token", content: msg.content };
+      }
       for (const b of blocks) {
         if (b.thinking) yield { type: "thinking", content: b.thinking };
         if (b.text) yield { type: "token", content: b.text };

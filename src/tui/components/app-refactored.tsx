@@ -61,6 +61,14 @@ function langChainToThreadLike(raw: any[]): ThreadMessageLike[] {
       out.push({ role: "user", content: [{ type: "text", text: textOf(content) }] });
     } else if (type === "ai" || type === "AIMessage") {
       const txt = textOf(content);
+      // Extract reasoning/thinking blocks from content array
+      const reasoning: string[] = [];
+      if (Array.isArray(content)) {
+        for (const b of content) {
+          if ((b as any).thinking) reasoning.push((b as any).thinking as string);
+          if ((b as any).type === "reasoning" && (b as any).text) reasoning.push((b as any).text as string);
+        }
+      }
       const tcs = toolCalls.map((tc: any) => ({
         type: "tool-call" as const, toolCallId: tc.id || crypto.randomUUID(),
         toolName: tc.name, args: tc.args || {},
@@ -77,6 +85,7 @@ function langChainToThreadLike(raw: any[]): ThreadMessageLike[] {
         j++;
       }
       const parts: any[] = [];
+      if (reasoning.length > 0) parts.push({ type: "reasoning", text: reasoning.join("\n") });
       for (const tc of tcs) parts.push(tc);
       if (txt) parts.push({ type: "text", text: txt });
       out.push({ role: "assistant", content: parts, status: { type: "complete", reason: "stop" } as const });
