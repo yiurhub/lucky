@@ -550,7 +550,7 @@ export const AppRefactored: FC<{ initialSession?: string }> = ({ initialSession 
           </Box>
 
           <LoadingPrimitive.Root>
-            <Box marginY={1}>
+            <Box marginY={1} marginLeft={2} marginRight={2} >
               <LoadingPrimitive.Spinner variant="dots" />
             </Box>
           </LoadingPrimitive.Root>
