@@ -48,17 +48,18 @@ export const bashTool = ToolMeta({ displayKeys: ["command"], showDiff: false, re
       "Use this tool for filesystem operations (mkdir, mv, cp, rm), package management (npm, pip, cargo), " +
       "git commands, build/run/test invocations, and any CLI utilities. " +
       "On Windows, the console code page is automatically set to UTF-8 (65001). " +
-      "Do NOT use this tool for reading or writing file contents — prefer the read/write tools instead, " +
-      "as they provide file-level safety guarantees and automatic git tracking. " +
-      "Commands that require interactive input (e.g., ssh, vim, sudo with password prompt) will hang until the timeout.",
+      "Do NOT use for reading/writing files — prefer the read/write tools. " +
+      "Do NOT use for scheduling, waiting, or recurring tasks — use cron_add. " +
+      "Do NOT use with sleep, timeout loops, or any indefinite wait. " +
+      "Commands requiring interactive input (ssh, vim, sudo) will hang until the timeout.",
     schema: z.object({
       command: z
         .string()
         .describe(
           "The shell command to execute. Can include pipes, redirects, and chaining operators. " +
             "Must be a single, self-contained command string. " +
-            "Prefer absolute paths when referencing files. " +
-            "Avoid commands that require interactive input or run indefinitely.",
+            "Prefer absolute paths. Avoid interactive or long-running commands. " +
+            "For scheduling use cron_add, not bash with sleep.",
         ),
     }),
   },
@@ -175,7 +176,8 @@ export const writeTool = ToolMeta({ displayKeys: ["path"], showDiff: true })(lcT
 export const findTool = ToolMeta({ displayKeys: ["keyword"], showDiff: false })(lcTool(
   async ({ keyword }: { keyword: string }) => {
     const files = await findFiles(keyword);
-    return files.filter((f: string) => !f.startsWith("/.git")).join("\n") || "No matches";
+    const sep = process.platform === "win32" ? "\\" : "/";
+    return files.filter((f: string) => !f.includes(`${sep}.git`)).join("\n") || "No matches";
   },
   {
     name: "find",
@@ -251,7 +253,8 @@ export const cronAddTool = ToolMeta({ displayKeys: ["name", "cron"], showDiff: f
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
     const { addCronJob } = await import("@/services/cron.js");
     const id = await addCronJob(name, cron, task, sid, runOnce);
-    return `Cron job created: ${id}` + (runOnce ? " (one-shot)" : "");
+    const now = new Date().toISOString();
+    return `Cron job created — id: ${id} | name: ${name} | schedule: ${cron} | created: ${now}` + (runOnce ? " | one-shot" : "");
   },
   {
     name: "cron_add",
@@ -323,7 +326,8 @@ export const taskAddTool = ToolMeta({ displayKeys: ["name"], showDiff: false })(
     const { createTask } = await import("@/services/task.js");
     // Pass RunnableConfig directly — task service extracts sessionId + threadId
     const task = await createTask(config, name, description);
-    return JSON.stringify({ id: task.id, status: task.status, name: task.name });
+    const now = new Date().toISOString();
+    return `Task created — id: ${task.id} | name: ${task.name} | status: ${task.status} | created: ${now}`;
   },
   {
     name: "task_add",
