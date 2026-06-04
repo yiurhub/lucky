@@ -8,14 +8,23 @@ import { searchMemory, addMemory as memAdd } from "@/services/memory.js";
 import { DEFAULT_SESSION } from "./state.js";
 import type { ReadLinesResult } from "@/services/filesystem.js";
 
-// ToolMeta: rendering metadata for each tool consumed by ChatView
+export enum InteractiveType {
+  AskUser = "ask_user",
+  ToolApproval = "tool_approval",
+}
+
+/** Per-tool rendering metadata consumed by the TUI and agent graph. */
 export interface ToolMeta {
+  /** Keys from tool args to extract as a display label. E.g. `["command"]` shows `● bash (npx tsc)`. */
   displayKeys: string[];
+  /** If true, render the tool result as a highlighted diff. Used by `write`. */
   showDiff: boolean;
+  /** Approval risk level. "high" triggers an explicit confirm prompt in interactive mode. */
   riskLevel?: "low" | "medium" | "high";
-  /** Tool requires user interaction. Type drives graph routing + TUI rendering. */
-  interactive?: { type: "ask_user" } | { type: "tool_approval" };
-  /** Enable execution timing footer below tool result. */
+  /** When set, the tool requires user interaction before completing. */
+  interactive?: InteractiveType;
+  /** If true, render actual execution time as a footer below the tool result.
+   *  Measured by the adapter between tool_start and tool_end events. */
   timing?: boolean;
 }
 
@@ -365,7 +374,7 @@ export const taskAddTool = ToolMeta({ displayKeys: ["name"], showDiff: false })(
   },
 ));
 
-export const askUserTool = ToolMeta({ displayKeys: ["message"], showDiff: false, interactive: { type: "ask_user" } })(lcTool(
+export const askUserTool = ToolMeta({ displayKeys: ["message"], showDiff: false, interactive: InteractiveType.AskUser })(lcTool(
   async ({ message, options, allowCustom }: { message: string; options: string[]; allowCustom?: boolean }) => {
     // Trigger interrupt — user's selection is returned as the tool result
     const choice = interrupt({

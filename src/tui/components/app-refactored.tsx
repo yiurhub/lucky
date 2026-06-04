@@ -423,9 +423,7 @@ const MessageLine: FC<{ personaName: string }> = ({ personaName }) => {
                       <FoldResult text={String(p.result)} />
                     )}
                     {meta?.timing && (p as any)._timing && (
-                      <Box>
-                        <Text dimColor>{"⎿ "}took {(p as any)._timing}</Text>
-                      </Box>
+                      <Text dimColor>{"⎿ "}took {(p as any)._timing}</Text>
                     )}
                   </Box>
                 )}

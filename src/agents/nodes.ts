@@ -2,7 +2,7 @@ import { Command, interrupt, REMOVE_ALL_MESSAGES } from "@langchain/langgraph";
 import { ToolNode } from "@langchain/langgraph/prebuilt";
 import { AIMessage, HumanMessage, SystemMessage, ToolMessage, RemoveMessage, type BaseMessage } from "@langchain/core/messages";
 import { DEFAULT_SESSION, type AgentStateType, type ToolApproval } from "./state.js";
-import { tools, toolMeta } from "./tools.js";
+import { tools, toolMeta, InteractiveType } from "./tools.js";
 import { getSessionPersona } from "@/config/index.js";
 import logger from "@/utils/logger.js";
 
@@ -231,7 +231,7 @@ export function createNodes(llm: any, contextWindow: number): GraphNodes {
     if (toolCalls?.length && !unattended) {
       for (const tc of toolCalls) {
         const meta = toolMeta[tc.name];
-        if (meta?.interactive?.type === "tool_approval") {
+        if (meta?.interactive === InteractiveType.ToolApproval) {
           pending.push({
             toolCallId: tc.id, toolName: tc.name, args: tc.args ?? {},
             riskLevel: meta.riskLevel ?? "medium",
