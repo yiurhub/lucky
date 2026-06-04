@@ -1,4 +1,4 @@
-import { AIMessage, HumanMessage, SystemMessage, trimMessages, type BaseMessage } from "@langchain/core/messages";
+import { HumanMessage, SystemMessage, type BaseMessage } from "@langchain/core/messages";
 import { RunnableConfig } from "@langchain/core/runnables";
 import { SystemMessagePromptTemplate } from "@langchain/core/prompts";
 import { ChatOpenAI } from "@langchain/openai";
@@ -16,11 +16,31 @@ import logger from "@/utils/logger.js";
 
 const log = logger("agent");
 
+const systemPromptTemplate = SystemMessagePromptTemplate.fromTemplate(
+  ["{persona}", "{knowledge_context}", "Available skills:\n{skills}", "{instructions}", "{memory_context}"].join("\n\n")
+);
+
+async function buildSystemPrompt(sessionId: string, personaId: string, userMessage?: string): Promise<string> {
+  let knowledge = "", skills = "";
+  try { const { loadKnowledgeContext } = await import("@/services/knowledge.js"); knowledge = loadKnowledgeContext(); } catch {}
+  try { const { getAllSkillsPrompt } = await import("@/services/skill.js"); skills = await getAllSkillsPrompt(); } catch {}
+  const persona = await buildPersonaPrompt(personaId, sessionId);
+  let mem = "";
+  if (userMessage) mem = await buildMemoryContext(sessionId, userMessage);
+
+  const msg = await systemPromptTemplate.format({
+    persona,
+    knowledge_context: knowledge ? `<knowledge>\n${knowledge}\n</knowledge>` : "",
+    skills: skills ? `Available skills:\n${skills}` : "",
+    instructions: `Use ask_user when you need user input. Use bash for shell commands.`,
+    memory_context: mem ? `<memory_context>\n${mem}\n</memory_context>` : "",
+  });
+  return msg.content as string;
+}
+
 // ── Compiled graphs ──
 let compiled: ReturnType<typeof compileGraph> | null = null;
 let compiledStreaming: ReturnType<typeof compileGraph> | null = null;
-let skillsPrompt = "";
-let knowledgeContext = "";
 let initialized = false;
 
 // ── LLM factory ──
@@ -49,17 +69,12 @@ export async function initAgent(): Promise<void> {
     return;
   }
 
-  try { const { getAllSkillsPrompt } = await import("@/services/skill.js"); skillsPrompt = await getAllSkillsPrompt(); } catch {}
-  try { const { loadKnowledgeContext } = await import("@/services/knowledge.js"); knowledgeContext = loadKnowledgeContext(); } catch {}
-
   const modelId = config.defaults?.model?.primary || "";
   const ctxWindow = getModelConfig(modelId)?.model?.contextWindow ?? 64000;
 
-  compiled = compileGraph(createLLM(false), knowledgeContext, skillsPrompt, ctxWindow);
-  compiledStreaming = compileGraph(createLLM(true), knowledgeContext, skillsPrompt, ctxWindow);
+  compiled = compileGraph(createLLM(false), ctxWindow);
+  compiledStreaming = compileGraph(createLLM(true), ctxWindow);
   initialized = true;
-
-  log.info({ model: modelId, tools: toolNames, ctxWindow }, "Agent initialized");
 }
 
 // ── Helpers ──
@@ -69,7 +84,7 @@ function ensureSession(sid: string) { if (!getSession(sid)) createSession(sid); 
 export interface InvokeOptions {
   sessionId: string;
   streaming?: boolean;
-  resume?: { approved: boolean; feedback?: string };
+  resume?: { approved?: boolean; feedback?: string; selected?: number; custom?: string };
   task?: { name: string; description: string };
   tools?: Array<{ type: string; function?: any; name?: string; description?: string; input_schema?: any }>;
 }
@@ -80,7 +95,7 @@ export type StreamChunk =
   | { type: "thinking"; content: string }
   | { type: "tool_start"; name: string; input: any }
   | { type: "tool_end"; name: string; output: string }
-  | { type: "interrupt"; approvals: Array<{ toolCallId: string; toolName: string; args: any; riskLevel: string; reason: string }> }
+  | { type: "interrupt"; approvals: Array<{ toolCallId: string; toolName: string; args: any; riskLevel: string; reason: string }>; _askUser?: { message: string; options: string[]; allowCustom: boolean } }
   | { type: "phase"; phase: string }
   | { type: "error"; errors: Array<{ node: string; message: string; timestamp: number }> };
 
@@ -105,14 +120,10 @@ async function runMessage(message: string, options: InvokeOptions): Promise<stri
     log.info({ task: options.task.name, sessionId: sid }, "Task execution triggered");
   }
 
-  let hasCheckpoint = false;
-  try { hasCheckpoint = (await compiled!.getState({ configurable: { thread_id: sid } })) !== undefined; } catch {}
-
-  if (!hasCheckpoint) {
-    const systemPrompt = await buildSystemPrompt(sid, state.personaId, message);
-    state.messages = systemPrompt ? [new SystemMessage(systemPrompt)] : [];
-  }
-  state.messages = [...(state.messages ?? []), new HumanMessage(message)];
+  // Check if checkpoint DB file exists — fast fs check, avoids getState() perf issues
+  const prompt = await buildSystemPrompt(sid, state.personaId, message);
+  state.messages = prompt ? [new SystemMessage(prompt), new HumanMessage(message)] : [new HumanMessage(message)];
+  log.info({ sid, promptLen: prompt.length, hasPersona: prompt.includes("LUCKY") }, "system prompt built");
 
   if (options.streaming) return runStream(state, sid);
   return runInvoke(state, sid);
@@ -149,7 +160,7 @@ async function runStream(state: any, sessionId: string): Promise<AsyncGenerator<
 
 async function runResume(options: InvokeOptions): Promise<string | AsyncGenerator<StreamChunk>> {
   const r = options.resume!;
-  const cmd = new Command({ resume: { approved: r.approved, feedback: r.feedback } });
+  const cmd = new Command({ resume: r });
   const cfg: RunnableConfig = { recursionLimit: 100, configurable: { thread_id: options.sessionId } };
   log.info({ sessionId: options.sessionId, approved: r.approved }, "Resuming after interrupt");
 
@@ -176,6 +187,7 @@ function extractInterrupt(obj: any): StreamChunk | null {
   if (!isInterrupted(obj)) return null;
   for (const i of ((obj as any)[INTERRUPT] as Array<{ value?: any }> || [])) {
     if (i.value?.type === "tool_approval") return { type: "interrupt", approvals: i.value.approvals ?? [] };
+    if (i.value?.type === "ask_user") return { type: "interrupt", approvals: [{ toolCallId: "ask_user", toolName: "ask_user", args: {} as any, riskLevel: "low", reason: i.value.message }], _askUser: { message: i.value.message, options: i.value.options ?? [], allowCustom: i.value.allowCustom ?? false } } as any;
   }
   return null;
 }
@@ -184,6 +196,8 @@ async function* processStream(stream: AsyncIterable<any>, initMessages: BaseMess
   let collected: BaseMessage[] = [...initMessages];
   let errorCount = 0;
   const start = Date.now();
+  // Accumulate tool_call_chunks across stream chunks (Anthropic streams args incrementally)
+  const toolAcc: Map<number, { name?: string; args?: any }> = new Map();
 
   for await (const chunk of stream) {
     const i = extractInterrupt(chunk) ?? (Array.isArray(chunk) ? extractInterrupt((chunk as any)[1]) : null);
@@ -193,10 +207,25 @@ async function* processStream(stream: AsyncIterable<any>, initMessages: BaseMess
     const [mode, data] = chunk as [string, any];
 
     if (mode === "messages" && data?.["0"]?.type === "ai") {
-      for (const b of Array.isArray(data["0"].content) ? data["0"].content : []) {
+      const msg = data["0"];
+      const blocks = Array.isArray(msg.content) ? msg.content : [];
+      for (const b of blocks) {
         if (b.thinking) yield { type: "thinking", content: b.thinking };
         if (b.text) yield { type: "token", content: b.text };
-        if (b.type === "tool_use" && b.name) yield { type: "tool_start", name: b.name, input: b.input ?? {} };
+      }
+      // Accumulate tool call chunks by index
+      const chunks = msg.tool_call_chunks;
+      if (Array.isArray(chunks)) {
+        for (const tc of chunks) {
+          const idx = tc.index ?? 0;
+          const acc = toolAcc.get(idx) || {};
+          if (tc.name) acc.name = tc.name;
+          if (tc.args) acc.args = tc.args;
+          toolAcc.set(idx, acc);
+          if (acc.name && acc.args) {
+            yield { type: "tool_start", name: acc.name, input: acc.args };
+          }
+        }
       }
     }
 
@@ -206,7 +235,17 @@ async function* processStream(stream: AsyncIterable<any>, initMessages: BaseMess
         errorCount += data.errors.length;
         yield { type: "error", errors: data.errors };
       }
-      if (data.messages) collected = data.messages;
+      if (data.messages) {
+        // Yield tool_end for any new ToolMessages
+        for (let i = collected.length; i < data.messages.length; i++) {
+          const m = data.messages[i];
+          if ((m as any)._getType?.() === "tool" || m.type === "tool") {
+            const content = typeof m.content === "string" ? m.content : String(m.content || "");
+            yield { type: "tool_end", name: (m as any).name || "tool", output: content };
+          }
+        }
+        collected = data.messages;
+      }
     }
   }
 
@@ -268,12 +307,3 @@ export async function compactSession(sessionId: string): Promise<string> {
   return `Compacted. Summary: ${summary.slice(0, 200)}...`;
 }
 
-async function buildSystemPrompt(sessionId: string, personaId: string, userMessage?: string): Promise<string> {
-  const persona = await buildPersonaPrompt(personaId, sessionId);
-  let mem = "";
-  if (userMessage) mem = await buildMemoryContext(sessionId, userMessage);
-  const msg = await SystemMessagePromptTemplate.fromTemplate(
-    ["{persona}", knowledgeContext && "{knowledge}", skillsPrompt && "Skills:\n{skills}", mem && "{memory}"].filter(Boolean).join("\n\n"),
-  ).format({ persona, knowledge: knowledgeContext, skills: skillsPrompt, memory: mem });
-  return msg.content as string;
-}

@@ -5,7 +5,7 @@ import {
   initSession, routeIntent, callModel, afterCallModel,
   approveTool, afterApproveTool, toolNode, afterTools,
   reviewOutput, afterReview, compactContext, finalize,
-  setLLM, setContext,
+  setLLM, setContextWindow,
 } from "./nodes.js";
 import { compileTaskSubgraph, compileCronSubgraph, setSubgraphLLM } from "./subgraphs.js";
 import { createCheckpointer } from "./checkpoint.js";
@@ -33,10 +33,10 @@ import { createCheckpointer } from "./checkpoint.js";
  *      │
  *   __end__
  */
-export function compileGraph(llm: any, knowledgeContext = "", skillsPrompt = "", contextWindow = 64000) {
+export function compileGraph(llm: any, contextWindow = 64000) {
   setLLM(llm);
   setSubgraphLLM(llm);
-  setContext(knowledgeContext, skillsPrompt, contextWindow);
+  setContextWindow(contextWindow);
 
   const taskExecutor = compileTaskSubgraph();
   const cronExecutor = compileCronSubgraph();

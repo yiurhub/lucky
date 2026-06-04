@@ -1,28 +1,19 @@
-import { Command, interrupt } from "@langchain/langgraph";
+import { Command, interrupt, REMOVE_ALL_MESSAGES } from "@langchain/langgraph";
 import { ToolNode } from "@langchain/langgraph/prebuilt";
 import { AIMessage, HumanMessage, SystemMessage, ToolMessage, type BaseMessage } from "@langchain/core/messages";
 import { DEFAULT_SESSION, type AgentStateType, type ToolApproval } from "./state.js";
 import { tools, toolMeta } from "./tools.js";
-import { buildPersonaPrompt } from "@/services/persona.js";
 import { getSessionPersona } from "@/config/index.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("graph");
 
-// ── Injected by graph compilation ──
 let _llm: any = null;
-let _knowledgeContext = "";
-let _skillsPrompt = "";
 let _contextWindow = 64000;
 
 export function setLLM(llm: any) { _llm = llm; }
-export function setContext(knowledge: string, skills: string, ctxWindow = 64000) {
-  _knowledgeContext = knowledge;
-  _skillsPrompt = skills;
-  _contextWindow = ctxWindow;
-}
+export function setContextWindow(ctxWindow: number) { _contextWindow = ctxWindow; }
 
-const ToolMetaMap = toolMeta as Record<string, { requiresApproval: boolean; riskLevel: "low" | "medium" | "high" }>;
 
 // ──────────────────────────────────────────────────
 // Circuit breaker + retry with classification
@@ -118,24 +109,19 @@ export async function initSession(state: AgentStateType, config?: any): Promise<
   const sessionId = config?.configurable?.thread_id || state.sessionId || DEFAULT_SESSION;
   const personaId = getSessionPersona(sessionId) || "lucky";
 
-  let systemText = "";
-  try {
-    const persona = await buildPersonaPrompt(personaId, sessionId);
-    const parts = [persona];
-    if (_knowledgeContext) parts.push(_knowledgeContext);
-    if (_skillsPrompt) parts.push(`Available skills:\n${_skillsPrompt}`);
-    systemText = parts.join("\n\n");
-  } catch (e: any) {
-    log.warn({ err: e.message, sessionId }, "Failed to build persona prompt");
+  // Keep only the LAST SystemMessage (fresh one from runMessage).
+  // Old ones from checkpoint are stale and may be broken.
+  const nonSystem = state.messages.filter((m: any) => m._getType?.() !== "system");
+  const lastSystem = [...state.messages].reverse().find((m: any) => m._getType?.() === "system");
+  const cleanMsgs: BaseMessage[] = lastSystem ? [lastSystem, ...nonSystem] : nonSystem;
+
+  if (state.messages.filter((m: any) => m._getType?.() === "system").length > 1) {
+    log.warn({ sessionId }, "Dropped stale SystemMessage(s)");
+    return { sessionId, personaId, phase: "routing", messages: [REMOVE_ALL_MESSAGES as any, ...cleanMsgs] };
   }
 
-  const msgs: BaseMessage[] = [];
-  if (state.messages.length === 0) {
-    if (systemText) msgs.push(new SystemMessage(systemText));
-  }
-
-  log.debug({ sessionId, personaId, msgCount: msgs.length }, "Session initialized");
-  return { sessionId, personaId, phase: "routing", messages: msgs };
+  log.debug({ sessionId, personaId, msgCount: cleanMsgs.length }, "initSession");
+  return { sessionId, personaId, phase: "routing" };
 }
 
 // ──────────────────────────────────────────────────
@@ -149,6 +135,8 @@ export function routeIntent(state: AgentStateType): Partial<AgentStateType> {
 // callModel — retry, timeout, classification
 // ──────────────────────────────────────────────────
 export async function callModel(state: AgentStateType, config?: any): Promise<Partial<AgentStateType>> {
+  const firstMsg = state.messages[0] as any;
+  log.info({ msgCount: state.messages.length, firstType: firstMsg?._getType?.(), firstLen: String(firstMsg?.content || "").length, hasPersona: String(firstMsg?.content || "").includes("LUCKY") }, "callModel messages");
   let response: any;
   try {
     response = await llmInvoke(state.messages, config);
@@ -166,11 +154,12 @@ export async function callModel(state: AgentStateType, config?: any): Promise<Pa
   const pending: ToolApproval[] = [];
   if (toolCalls?.length) {
     for (const tc of toolCalls) {
-      const meta = ToolMetaMap[tc.name];
+      const meta = toolMeta[tc.name];
       if (meta?.requiresApproval) {
         pending.push({
           toolCallId: tc.id, toolName: tc.name, args: tc.args ?? {},
-          riskLevel: meta.riskLevel, reason: `${tc.name} (${meta.riskLevel})`,
+          riskLevel: meta.riskLevel ?? "medium",
+          reason: `${tc.name} requires approval`,
         });
       }
     }
@@ -281,7 +270,7 @@ export async function compactContext(state: AgentStateType, config?: any): Promi
     ];
     log.info({ before: msgs.length, after: compacted.length }, "Context compacted");
     return {
-      messages: compacted,
+      messages: [REMOVE_ALL_MESSAGES as any, ...compacted],
       metadata: { ...state.metadata, compactedAt: Date.now(), preCompactionCount: msgs.length },
     };
   } catch (e: any) {

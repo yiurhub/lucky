@@ -84,9 +84,8 @@ async function initServices() {
       const { addMemory } = await import("./services/memory.js");
       const { createSession, getSession } = await import("./services/session.js");
       // Execute task in isolated session to avoid message race with user chat
-      const execSid = `task.${task.id}`;
-      if (!getSession(execSid)) createSession(execSid);
-      const result = await invoke(task.description || task.name, { sessionId: execSid }) as string;
+      if (!getSession(task.id)) createSession(task.id);
+      const result = await invoke(task.description || task.name, { sessionId: task.id }) as string;
       // Save to NeoMemory
       await addMemory(task.sessionId, result, { source: "task", taskName: task.name, taskId: task.id } as any).catch(() => {});
       // Emit to TUI (in-memory only — checkpoint in execSid has the full state)
