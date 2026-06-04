@@ -231,7 +231,7 @@ export function createNodes(llm: any, contextWindow: number): GraphNodes {
     if (toolCalls?.length && !unattended) {
       for (const tc of toolCalls) {
         const meta = toolMeta[tc.name];
-        if (meta?.requiresApproval) {
+        if (meta?.interactive?.type === "tool_approval") {
           pending.push({
             toolCallId: tc.id, toolName: tc.name, args: tc.args ?? {},
             riskLevel: meta.riskLevel ?? "medium",

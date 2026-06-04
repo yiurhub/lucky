@@ -2,7 +2,7 @@ import React, { useState, useEffect, useContext, createContext, useCallback, use
 import { Box, Text, useInput } from "ink";
 import { MarkdownText } from "@assistant-ui/react-ink-markdown";
 
-// ── Generic interrupt types ──
+// ── Interrupt types ──
 
 export type InterruptData = AskUserInterrupt | ToolApprovalInterrupt;
 
@@ -10,7 +10,6 @@ export interface AskUserInterrupt {
   type: "ask_user";
   message: string;
   options: string[];
-  allowCustom: boolean;
 }
 
 export interface ToolApprovalInterrupt {
@@ -24,12 +23,9 @@ export interface ToolApprovalInterrupt {
   }>;
 }
 
-export type AskUserResolve = { selected?: number; custom?: string };
-export type ToolApprovalResolve = { approved: boolean; feedback?: string };
-
 export type InterruptResolve =
-  | { type: "ask_user"; value: AskUserResolve }
-  | { type: "tool_approval"; value: ToolApprovalResolve };
+  | { type: "ask_user"; value: { selected?: number; custom?: string } }
+  | { type: "tool_approval"; value: { approved: boolean; feedback?: string } };
 
 // ── Context: split by concern ──
 
@@ -106,11 +102,10 @@ export function useSetInterruptActive(): (v: boolean) => void {
 
 interface OptionListProps {
   options: string[];
-  allowCustom: boolean;
-  onSelect: (value: AskUserResolve) => void;
+  onSelect: (value: { selected?: number; custom?: string }) => void;
 }
 
-const OptionList: FC<OptionListProps> = ({ options, allowCustom, onSelect }) => {
+const OptionList: FC<OptionListProps> = ({ options, onSelect }) => {
   const [idx, setIdx] = useState(0);
   const [customText, setCustomText] = useState("");
   const [focus, setFocus] = useState<"options" | "input">("options");
@@ -200,7 +195,6 @@ export const InterruptRenderer: FC<InterruptRendererProps> = ({ data, onResolve,
       </Box>
       <OptionList
         options={data.options}
-        allowCustom={data.allowCustom}
         onSelect={(value) => onResolve({ type: "ask_user", value })}
       />
     </Box>

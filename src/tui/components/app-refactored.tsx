@@ -385,13 +385,13 @@ const MessageLine: FC<{ personaName: string }> = ({ personaName }) => {
                   </Box>
                 );
               }
-              if (!done && meta.interactive.type === "ask_user") {
+              if (!done) {
                 const args = (p.args ?? {}) as Record<string, any>;
                 const options: string[] = args.options ?? [];
                 return (
                   <InterruptRenderer
                     key={i}
-                    data={{ type: "ask_user", message: args.message ?? "", options, allowCustom: args.allowCustom ?? false }}
+                    data={{ type: "ask_user", message: args.message ?? "", options }}
                     onResolve={(resolve) => {
                       const lbl = resolve.type === "ask_user"
                         ? resolve.value.custom ?? options[resolve.value.selected ?? 0] ?? ""
@@ -414,13 +414,18 @@ const MessageLine: FC<{ personaName: string }> = ({ personaName }) => {
                   <Text dimColor> [{done ? (p.isError ? "error" : "done") : "running..."}]</Text>
                 </Box>
                 {done && (
-                  <Box marginLeft={2} marginRight={2}>
+                  <Box marginLeft={2} marginRight={2} flexDirection="column">
                     {p.isError ? (
                       <Text color="red">{String(p.result)}</Text>
                     ) : meta?.showDiff ? (
                       <DiffBlock text={String(p.result)} />
                     ) : (
                       <FoldResult text={String(p.result)} />
+                    )}
+                    {meta?.timing && (p as any)._timing && (
+                      <Box>
+                        <Text dimColor>{"⎿ "}took {(p as any)._timing}</Text>
+                      </Box>
                     )}
                   </Box>
                 )}

@@ -12,10 +12,11 @@ import type { ReadLinesResult } from "@/services/filesystem.js";
 export interface ToolMeta {
   displayKeys: string[];
   showDiff: boolean;
-  requiresApproval?: boolean;
   riskLevel?: "low" | "medium" | "high";
-  /** Tool requires user interaction to complete. Type drives which component renders. */
+  /** Tool requires user interaction. Type drives graph routing + TUI rendering. */
   interactive?: { type: "ask_user" } | { type: "tool_approval" };
+  /** Enable execution timing footer below tool result. */
+  timing?: boolean;
 }
 
 export const toolMeta: Record<string, ToolMeta> = {};
@@ -33,7 +34,7 @@ function decodeBuffer(buf: Buffer): string {
   try { return iconv.decode(buf, "gbk"); } catch { return utf8; }
 }
 
-export const bashTool = ToolMeta({ displayKeys: ["command"], showDiff: false, /*requiresApproval: true, riskLevel: "high"*/ })(lcTool(
+export const bashTool = ToolMeta({ displayKeys: ["command"], showDiff: false, timing: true })(lcTool(
   async ({ command }: { command: string }) => {
     const prefix = process.platform === "win32" ? "chcp 65001 > nul && " : "";
     const r = spawnSync(prefix + command, [], { shell: true, timeout: 30000, maxBuffer: 1024 * 1024, encoding: "buffer" });
