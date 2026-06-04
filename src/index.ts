@@ -65,7 +65,7 @@ async function initServices() {
       const { createSession, getSession } = await import("./services/session.js");
       // Run cron in isolated session (job.id = cron_<uuid>)
       if (!getSession(job.id)) createSession(job.id);
-      const result = await invoke(job.task, { sessionId: job.id }) as string;
+      const result = await invoke(job.task, { sessionId: job.id, unattended: true }) as string;
       // Save to NeoMemory with cron type metadata for filtering
       await addMemory(job.sessionId, result, { source: "cron", jobName: job.name, jobId: job.id } as any).catch(() => {});
       // Emit to TUI (in-memory only — checkpoint in job.id has the full state)
@@ -85,7 +85,7 @@ async function initServices() {
       const { createSession, getSession } = await import("./services/session.js");
       // Execute task in isolated session to avoid message race with user chat
       if (!getSession(task.id)) createSession(task.id);
-      const result = await invoke(task.description || task.name, { sessionId: task.id }) as string;
+      const result = await invoke(task.description || task.name, { sessionId: task.id, unattended: true }) as string;
       // Save to NeoMemory
       await addMemory(task.sessionId, result, { source: "task", taskName: task.name, taskId: task.id } as any).catch(() => {});
       // Emit to TUI (in-memory only — checkpoint in execSid has the full state)

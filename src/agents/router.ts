@@ -1,6 +1,7 @@
 /**
- * Router — thin wrapper around LangGraph agent for serve/CLI/TUI.
- * The agent handles routing internally via ReAct pattern.
+ * Router — thin convenience layer over the agent for serve/CLI/TUI consumers.
+ * The agent graph handles routing internally via ReAct + StateGraph edges.
+ * This module only provides simple entry points that delegate to the graph.
  */
 import { initAgent, invoke, type StreamChunk } from "@/agents/index.js";
 
@@ -8,30 +9,18 @@ export type InteractionMode = "chat" | "task";
 
 export interface RoutingDecision {
   mode: InteractionMode;
-  confidence: number;
-  reasoning: string;
 }
 
-export async function routeMessage(
-  message: string,
-  _history?: Array<{ role: string; content: string }>,
-): Promise<RoutingDecision> {
-  const taskKw = [
-    "write", "read", "file", "code", "execute", "run",
-    "search", "create", "delete", "build", "git", "commit",
-  ];
-  const score = taskKw.filter((k) => message.toLowerCase().includes(k)).length;
-  return {
-    mode: score >= 2 ? "task" : "chat",
-    confidence: 0.6,
-    reasoning: score >= 2 ? "Task keywords" : "Default chat",
-  };
+export async function routeMessage(): Promise<RoutingDecision> {
+  // All messages go through the same graph. Task vs chat routing
+  // is handled by the caller setting InvokeOptions.task.
+  return { mode: "chat" };
 }
 
 export async function handleChatMode(
   message: string,
   sessionId: string,
-  _history?: Array<{ role: string; content: string }>,
+  history?: Array<{ role: string; content: string }>,
 ): Promise<string> {
   await initAgent();
   return (await invoke(message, { sessionId, streaming: false })) as string;
@@ -48,21 +37,11 @@ export async function handleTaskMode(
 export async function* streamModeResponse(
   message: string,
   sessionId: string,
-  _mode: InteractionMode,
-  _history?: Array<{ role: string; content: string }>,
-): AsyncGenerator<string, void, unknown> {
+  history?: Array<{ role: string; content: string }>,
+): AsyncGenerator<StreamChunk, void, unknown> {
   await initAgent();
-  const gen = (await invoke(message, {
-    sessionId,
-    streaming: true,
-  })) as AsyncGenerator<StreamChunk>;
+  const gen = (await invoke(message, { sessionId, streaming: true })) as AsyncGenerator<StreamChunk>;
   for await (const chunk of gen) {
-    if (typeof chunk === "string") {
-      yield chunk;
-    } else if (chunk.type === "token") {
-      yield chunk.content;
-    }
-    // Non-token chunks (tool_start, tool_end, thinking, interrupt)
-    // are yielded as-is for the caller to handle
+    yield chunk; // Pass through all chunk types — caller filters what it needs
   }
 }

@@ -10,7 +10,7 @@ import { buildPersonaPrompt } from "@/services/persona.js";
 import { getSession, createSession } from "@/services/session.js";
 import { buildMemoryContext } from "@/services/memory.js";
 import { compileGraph } from "./graph.js";
-import { extractText } from "./nodes.js";
+import { extractText, getMsgType } from "./nodes.js";
 import { DEFAULT_SESSION } from "./state.js";
 import logger from "@/utils/logger.js";
 
@@ -83,6 +83,7 @@ function ensureSession(sid: string) { if (!getSession(sid)) createSession(sid); 
 export interface InvokeOptions {
   sessionId: string;
   streaming?: boolean;
+  unattended?: boolean;
   resume?: { approved?: boolean; feedback?: string; selected?: number; custom?: string };
   task?: { name: string; description: string };
   tools?: Array<{ type: string; function?: any; name?: string; description?: string; input_schema?: any }>;
@@ -124,21 +125,26 @@ async function runMessage(message: string, options: InvokeOptions): Promise<stri
   state.messages = prompt ? [new SystemMessage(prompt), new HumanMessage(message)] : [new HumanMessage(message)];
   log.info({ sid, promptLen: prompt.length, hasPersona: prompt.includes("LUCKY") }, "system prompt built");
 
-  if (options.streaming) return runStream(state, sid);
-  return runInvoke(state, sid);
+  const unattended = options.unattended ?? false;
+  if (options.streaming) return runStream(state, sid, unattended);
+  return runInvoke(state, sid, unattended);
 }
 
-async function runInvoke(state: any, sessionId: string): Promise<string> {
+function graphConfig(sessionId: string, unattended: boolean): RunnableConfig {
+  return { recursionLimit: 100, configurable: { thread_id: sessionId, unattended } };
+}
+
+async function runInvoke(state: any, sessionId: string, unattended: boolean): Promise<string> {
   try {
     const start = Date.now();
-    const result = await compiled!.invoke(state, { recursionLimit: 100, configurable: { thread_id: sessionId } });
+    const result = await compiled!.invoke(state, graphConfig(sessionId, unattended));
 
     if (isInterrupted(result)) {
       return `[Interrupted: ${(result as any)[INTERRUPT]?.map((i: any) => i.value?.type).join(", ")}]`;
     }
 
     // Mirror checkpoint state to session file for external consumers
-    const lastAi = [...result.messages].reverse().find((m: any) => m._getType?.() === "ai");
+    const lastAi = [...result.messages].reverse().find((m: any) => getMsgType(m) === "ai");
     const errors = result.errors?.length ? `\n[Errors: ${result.errors.map((e: any) => `${e.node}: ${e.message}`).join("; ")}]` : "";
     log.debug({ sessionId, elapsed: Date.now() - start }, "Invoke complete");
     return (extractText(lastAi?.content || "") || "No response") + errors;
@@ -148,11 +154,10 @@ async function runInvoke(state: any, sessionId: string): Promise<string> {
   }
 }
 
-async function runStream(state: any, sessionId: string): Promise<AsyncGenerator<StreamChunk>> {
+async function runStream(state: any, sessionId: string, unattended: boolean): Promise<AsyncGenerator<StreamChunk>> {
   return (async function* () {
-    const stream = await compiledStreaming!.stream(state, {
-      recursionLimit: 100, configurable: { thread_id: sessionId }, streamMode: ["messages", "values"] as any,
-    } as any);
+    const cfg = graphConfig(sessionId, unattended);
+    const stream = await compiledStreaming!.stream(state, { ...cfg, streamMode: ["messages", "values"] as any } as any);
     yield* processStream(stream, state.messages ?? [], sessionId);
   })();
 }
@@ -160,8 +165,9 @@ async function runStream(state: any, sessionId: string): Promise<AsyncGenerator<
 async function runResume(options: InvokeOptions): Promise<string | AsyncGenerator<StreamChunk>> {
   const r = options.resume!;
   const cmd = new Command({ resume: r });
-  const cfg: RunnableConfig = { recursionLimit: 100, configurable: { thread_id: options.sessionId } };
-  log.info({ sessionId: options.sessionId, approved: r.approved }, "Resuming after interrupt");
+  const unattended = options.unattended ?? false;
+  const cfg = graphConfig(options.sessionId, unattended);
+  log.info({ sessionId: options.sessionId, approved: r.approved, unattended }, "Resuming after interrupt");
 
   if (options.streaming) {
     return (async function* () {
@@ -173,7 +179,7 @@ async function runResume(options: InvokeOptions): Promise<string | AsyncGenerato
   try {
     const result = await compiled!.invoke(cmd as any, cfg);
     if (isInterrupted(result)) return `[Interrupted]`;
-    const lastAi = [...result.messages].reverse().find((m: any) => m._getType?.() === "ai");
+    const lastAi = [...result.messages].reverse().find((m: any) => getMsgType(m) === "ai");
     return extractText(lastAi?.content || "") || "Done";
   } catch (e: any) {
     log.error({ err: e.message, sessionId: options.sessionId }, "Resume failed");
@@ -242,7 +248,7 @@ async function* processStream(stream: AsyncIterable<any>, initMessages: BaseMess
         // Yield tool_end for any new ToolMessages
         for (let i = collected.length; i < data.messages.length; i++) {
           const m = data.messages[i];
-          if ((m as any)._getType?.() === "tool" || m.type === "tool") {
+          if (getMsgType(m) === "tool" || m.type === "tool") {
             const content = typeof m.content === "string" ? m.content : String(m.content || "");
             yield { type: "tool_end", name: (m as any).name || "tool", output: content };
           }
@@ -299,13 +305,15 @@ export async function compactSession(sessionId: string): Promise<string> {
   const msgs: BaseMessage[] = (state?.values as any)?.messages ?? [];
   if (msgs.length < 4) return "History too short";
 
+  // Filter out old SystemMessages to avoid duplicates in the compaction call
+  const olderNoSystem = msgs.slice(0, -2).filter((m: any) => getMsgType(m) !== "system");
   // Compact via graph — result goes to compact.<sid> checkpoint
   const resp = await compiled.invoke({
-    messages: [new SystemMessage("Summarize concisely."), ...msgs.slice(0, -2), new HumanMessage("Summarize under 500 words.")],
+    messages: [new SystemMessage("Summarize concisely."), ...olderNoSystem, new HumanMessage("Summarize under 500 words.")],
     sessionId, personaId: "",
   }, { recursionLimit: 50, configurable: { thread_id: `compact.${sessionId}` } });
 
-  const summary = extractText([...resp.messages].reverse().find((m: any) => m._getType?.() === "ai")?.content || "");
+  const summary = extractText([...resp.messages].reverse().find((m: any) => getMsgType(m) === "ai")?.content || "");
   log.info({ sessionId, summaryLen: summary.length }, "Session compacted");
   return `Compacted. Summary: ${summary.slice(0, 200)}...`;
 }

@@ -25,10 +25,19 @@ function openDb(threadId: string): Database {
     created_at INTEGER NOT NULL DEFAULT (unixepoch()*1000),
     PRIMARY KEY (thread_id, checkpoint_ns, checkpoint_id)
   )`);
+  db.run(`CREATE TABLE IF NOT EXISTS writes (
+    thread_id TEXT NOT NULL,
+    checkpoint_ns TEXT NOT NULL DEFAULT '',
+    checkpoint_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    idx INTEGER NOT NULL,
+    channel TEXT NOT NULL,
+    value TEXT,
+    PRIMARY KEY (thread_id, checkpoint_ns, checkpoint_id, task_id, idx)
+  )`);
   return db;
 }
 
-/** Per-session SQLite persistence. Pure storage, no MemorySaver. */
 class SessionStore {
   private db: Database;
 
@@ -36,8 +45,8 @@ class SessionStore {
     this.db = openDb(threadId);
   }
 
-  put(config: RunnableConfig, checkpoint: any, metadata: any): void {
-    const { thread_id = this.threadId, checkpoint_ns = "" } = config.configurable ?? {};
+  put(checkpoint: any, metadata: any, config?: RunnableConfig): void {
+    const { thread_id = this.threadId, checkpoint_ns = "" } = config?.configurable ?? {};
     const cp = checkpoint.checkpoint ?? checkpoint;
     const cid = cp.id ?? cp.checkpoint_id ?? crypto.randomUUID();
     const parent = cp.parent_checkpoint_id ?? null;
@@ -46,23 +55,45 @@ class SessionStore {
     ).run(thread_id, checkpoint_ns, cid, parent, JSON.stringify(checkpoint), JSON.stringify(metadata));
   }
 
+  putWrites(writes: Array<[string, unknown]>, taskId: string, config?: RunnableConfig): void {
+    const { thread_id = this.threadId, checkpoint_ns = "" } = config?.configurable ?? {};
+    const cid = config?.configurable?.checkpoint_id ?? "pending";
+    const stmt = this.db.query(
+      `INSERT OR REPLACE INTO writes (thread_id, checkpoint_ns, checkpoint_id, task_id, idx, channel, value) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (let idx = 0; idx < writes.length; idx++) {
+      const [channel, value] = writes[idx];
+      stmt.run(thread_id, checkpoint_ns, cid, taskId, idx, channel, JSON.stringify(value));
+    }
+  }
+
   getTuple(thread_id: string, checkpoint_ns = "", checkpoint_id?: string): any {
     const row = checkpoint_id
       ? this.db.query("SELECT * FROM checkpoints WHERE thread_id=? AND checkpoint_ns=? AND checkpoint_id=? ORDER BY created_at DESC LIMIT 1").get(thread_id, checkpoint_ns, checkpoint_id)
       : this.db.query("SELECT * FROM checkpoints WHERE thread_id=? AND checkpoint_ns=? ORDER BY created_at DESC LIMIT 1").get(thread_id, checkpoint_ns);
     if (!row) return undefined;
-    const r = row as { checkpoint: string; metadata: string; checkpoint_id: string; parent_checkpoint_id: string | null };
-    return { checkpoint: JSON.parse(r.checkpoint), metadata: JSON.parse(r.metadata) };
+    const r = row as { checkpoint: string; metadata: string };
+    try {
+      return { checkpoint: JSON.parse(r.checkpoint), metadata: JSON.parse(r.metadata) };
+    } catch {
+      return undefined;
+    }
   }
 
-  deleteAll(): void {
+  deleteThread(): void {
     this.db.query("DELETE FROM checkpoints WHERE thread_id=?").run(this.threadId);
+    this.db.query("DELETE FROM writes WHERE thread_id=?").run(this.threadId);
+  }
+
+  close(): void {
+    this.db.close();
   }
 }
 
 /**
  * SqliteSaver — extends MemorySaver (hot cache) + SQLite (cold storage).
- * One instance, compiled into the graph. Routes to per-session SQLite DBs.
+ * MemorySaver handles the in-memory hot path; SQLite provides cold-storage fallback
+ * on process restart. Writes are mirrored to SQLite for durability.
  */
 export class SqliteSaver extends MemorySaver {
   private stores = new Map<string, SessionStore>();
@@ -75,29 +106,42 @@ export class SqliteSaver extends MemorySaver {
   }
 
   async put(config: RunnableConfig, checkpoint: any, metadata: any): Promise<RunnableConfig> {
-    this.store(config).put(config, checkpoint, metadata);
+    this.store(config).put(checkpoint, metadata, config);
     return super.put(config, checkpoint, metadata);
   }
 
+  async putWrites(config: RunnableConfig, writes: Array<[string, unknown]>, taskId: string): Promise<void> {
+    try { this.store(config).putWrites(writes, taskId, config); } catch {}
+    return super.putWrites(config, writes, taskId);
+  }
+
   async getTuple(config: RunnableConfig): Promise<any> {
-    let mem = await super.getTuple(config);
+    const mem = await super.getTuple(config);
     if (mem) return mem;
 
     const tid = (config.configurable?.thread_id as string) || "";
     if (!tid) return undefined;
 
-    const stored = this.store(config).getTuple(tid, (config.configurable?.checkpoint_ns as string) || "", config.configurable?.checkpoint_id as string | undefined);
+    const stored = this.store(config).getTuple(
+      tid,
+      (config.configurable?.checkpoint_ns as string) || "",
+      config.configurable?.checkpoint_id as string | undefined,
+    );
     if (!stored) return undefined;
 
-    // Hydrate into MemorySaver
+    // Hydrate into MemorySaver for subsequent hot-cache hits
     await super.put(config, stored.checkpoint, stored.metadata);
     return super.getTuple(config);
   }
 
   async deleteThread(threadId: string): Promise<void> {
     await super.deleteThread(threadId);
-    this.stores.get(threadId)?.deleteAll();
-    this.stores.delete(threadId);
+    const s = this.stores.get(threadId);
+    if (s) {
+      s.deleteThread();
+      s.close();
+      this.stores.delete(threadId);
+    }
   }
 
   get stats() {

@@ -1,13 +1,8 @@
 import { StateGraph } from "@langchain/langgraph";
 import { AgentState } from "./state.js";
 import type { AgentStateType } from "./state.js";
-import {
-  initSession, routeIntent, callModel, afterCallModel,
-  approveTool, afterApproveTool, toolNode, afterTools,
-  reviewOutput, afterReview, compactContext, finalize,
-  setLLM, setContextWindow,
-} from "./nodes.js";
-import { compileTaskSubgraph, compileCronSubgraph, setSubgraphLLM } from "./subgraphs.js";
+import { createNodes } from "./nodes.js";
+import { createSubgraphNodes } from "./subgraphs.js";
 import { createCheckpointer } from "./checkpoint.js";
 
 /**
@@ -34,22 +29,21 @@ import { createCheckpointer } from "./checkpoint.js";
  *   __end__
  */
 export function compileGraph(llm: any, contextWindow = 64000) {
-  setLLM(llm);
-  setSubgraphLLM(llm);
-  setContextWindow(contextWindow);
+  const n = createNodes(llm, contextWindow);
+  const sub = createSubgraphNodes(llm);
 
-  const taskExecutor = compileTaskSubgraph();
-  const cronExecutor = compileCronSubgraph();
+  const taskExecutor = sub.compileTask();
+  const cronExecutor = sub.compileCron();
 
   return new StateGraph(AgentState)
-    .addNode("initSession", initSession)
-    .addNode("routeIntent", routeIntent, { ends: ["callModel", "taskExecutor", "cronExecutor"] })
-    .addNode("callModel", callModel)
-    .addNode("approveTool", approveTool)
-    .addNode("tools", toolNode)
-    .addNode("reviewOutput", reviewOutput)
-    .addNode("compactContext", compactContext)
-    .addNode("finalize", finalize)
+    .addNode("initSession", n.initSession)
+    .addNode("routeIntent", n.routeIntent, { ends: ["callModel", "taskExecutor", "cronExecutor"] })
+    .addNode("callModel", n.callModel)
+    .addNode("approveTool", n.approveTool)
+    .addNode("tools", n.tools)
+    .addNode("reviewOutput", n.reviewOutput)
+    .addNode("compactContext", n.compactContext)
+    .addNode("finalize", n.finalize)
     .addNode("taskExecutor", taskExecutor as any)
     .addNode("cronExecutor", cronExecutor as any)
 
@@ -64,12 +58,12 @@ export function compileGraph(llm: any, contextWindow = 64000) {
       { callModel: "callModel", taskExecutor: "taskExecutor", cronExecutor: "cronExecutor" },
     )
 
-    .addConditionalEdges("callModel", afterCallModel, {
+    .addConditionalEdges("callModel", n.afterCallModel, {
       tools: "tools", approveTool: "approveTool", reviewOutput: "reviewOutput",
     })
-    .addConditionalEdges("approveTool", afterApproveTool, { tools: "tools", callModel: "callModel" })
-    .addConditionalEdges("tools", afterTools, { callModel: "callModel" })
-    .addConditionalEdges("reviewOutput", afterReview, { compactContext: "compactContext", finalize: "finalize" })
+    .addConditionalEdges("approveTool", n.afterApproveTool, { tools: "tools", callModel: "callModel" })
+    .addConditionalEdges("tools", n.afterTools, { callModel: "callModel" })
+    .addConditionalEdges("reviewOutput", n.afterReview, { compactContext: "compactContext", finalize: "finalize" })
     .addEdge("compactContext", "finalize")
     .addEdge("finalize", "__end__")
     .addEdge("taskExecutor", "finalize")
