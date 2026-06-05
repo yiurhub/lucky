@@ -171,7 +171,7 @@ memoryCmd
     .action(async (query: string, options: { session: string }) => {
       const { searchMemory } = await import("@/services/memory.js");
       const results = await searchMemory(options.session, query);
-      console.log(results.map((r: any) => `[${String(r.id).slice(0, 8)}] ${r.content}`).join("\n") || "No results");
+      console.log(results.map((r: any) => `[${r.id}] ${r.content}`).join("\n") || "No results");
     }))
   .addCommand(new Command("list")
     .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
@@ -179,7 +179,7 @@ memoryCmd
     .action(async (options: { session: string }) => {
       const { listMemory } = await import("@/services/memory.js");
       const eps = await listMemory(options.session);
-      eps.forEach((e: any) => console.log(`[${e.id.slice(0, 8)}] ${e.content.slice(0, 120)}`));
+      eps.forEach((e: any) => console.log(`[${e.id}] ${e.content.slice(0, 120)}`));
       if (!eps.length) console.log("No memories");
     }))
   .addCommand(new Command("update").arguments("<id> <content>")
@@ -242,7 +242,7 @@ cronCmd
       const eps = await listMemory(options.session);
       const cronEps = eps.filter((e: any) => e.metadata?.source === "cron" && (!jobId || e.metadata?.jobId === jobId));
       if (!cronEps.length) { console.log("No cron execution history"); return; }
-      cronEps.forEach((e: any) => console.log(`[${e.id.slice(0, 8)}] ${e.metadata?.jobName || ''} | ${new Date(e.timestamp).toLocaleString()}\n  ${e.content.slice(0, 200)}`));
+      cronEps.forEach((e: any) => console.log(`[${e.id}] ${e.metadata?.jobName || ''} | ${new Date(e.timestamp).toLocaleString()}\n  ${e.content.slice(0, 200)}`));
     }));
 program.addCommand(cronCmd);
 

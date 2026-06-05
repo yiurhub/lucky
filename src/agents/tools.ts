@@ -211,7 +211,7 @@ export const memorySearchTool = ToolMeta({ displayKeys: ["query"], showDiff: fal
   async ({ query }: { query: string }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
     const results = await searchMemory(sid, query, 5);
-    return results.map((r: any) => `[${String(r.id).slice(0, 8)}] ${r.content}`).join("\n") || "No memories";
+    return results.map((r: any) => `[${r.id}] ${r.content}`).join("\n") || "No memories";
   },
   {
     name: "memory_search",
