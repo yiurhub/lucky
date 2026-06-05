@@ -4,7 +4,7 @@
  */
 import { Memory } from "mem0ai/oss";
 import type { MemoryConfig, SearchResult, MemoryItem } from "mem0ai/oss";
-import { config, getLuckyDir, MEMORY_DEFAULTS } from "@/config/index.js";
+import { config, loadConfig, getLuckyDir } from "@/config/index.js";
 import { join } from "path";
 import logger from "@/utils/logger.js";
 
@@ -15,40 +15,39 @@ let ready = false;
 
 function buildConfig(): Partial<MemoryConfig> {
   const m = config.memory;
-  const D = MEMORY_DEFAULTS;
-  const dataDir = m?.dataDir || join(getLuckyDir(), "workspaces", "memory");
-  const emb = m?.embedder ?? {};
-  const vec = m?.vectorStore ?? {};
-  const llm = m?.llm ?? {};
+  const dataDir = m.dataDir;
+  const emb = m.embedder;
+  const vec = m.vectorStore;
+  const llm = m.llm;
 
   return {
     embedder: {
-      provider: emb.provider ?? D.embedder.provider,
+      provider: emb.provider,
       config: {
-        model: emb.model ?? D.embedder.model,
-        baseURL: emb.baseUrl ?? D.embedder.baseUrl,
+        model: emb.model,
+        baseURL: emb.baseUrl,
         apiKey: emb.apiKey,
-        embeddingDims: emb.dimensions ?? D.embedder.dimensions,
+        embeddingDims: emb.dimensions,
       },
     },
     vectorStore: {
-      provider: vec.provider ?? D.vectorStore.provider,
+      provider: vec.provider,
       config: {
-        dbPath: join(dataDir, D.files.vector),
-        collectionName: vec.collectionName ?? D.vectorStore.collectionName,
-        dimension: emb.dimensions ?? D.embedder.dimensions,
+        dbPath: join(dataDir, "mem0-vectors.db"),
+        collectionName: vec.collectionName,
+        dimension: emb.dimensions,
       },
     },
     llm: {
-      provider: llm.provider ?? D.llm.provider,
+      provider: llm.provider,
       config: {
-        model: llm.model ?? D.llm.model,
-        baseURL: llm.baseUrl ?? D.llm.baseUrl,
+        model: llm.model,
+        baseURL: llm.baseUrl,
         apiKey: llm.apiKey,
       },
     },
-    historyDbPath: join(dataDir, D.files.history),
-    customInstructions: m?.customInstructions,
+    historyDbPath: join(dataDir, "mem0-history.db"),
+    customInstructions: m.customInstructions,
   };
 }
 
@@ -81,32 +80,19 @@ async function ensureOllamaModel(baseUrl: string, model: string): Promise<void> 
 }
 
 async function ensureOllamaSetup(): Promise<void> {
-  const D = MEMORY_DEFAULTS;
   const m = config.memory;
-  const emb = m?.embedder ?? {};
-  const llm = m?.llm ?? {};
-
   const tasks: Promise<void>[] = [];
-  if ((emb.provider ?? D.embedder.provider) === "ollama") {
-    tasks.push(
-      ensureOllamaModel(
-        emb.baseUrl ?? D.embedder.baseUrl,
-        emb.model ?? D.embedder.model,
-      ),
-    );
+  if (m.embedder.provider === "ollama") {
+    tasks.push(ensureOllamaModel(m.embedder.baseUrl, m.embedder.model));
   }
-  if ((llm.provider ?? D.llm.provider) === "ollama") {
-    tasks.push(
-      ensureOllamaModel(
-        llm.baseUrl ?? D.llm.baseUrl,
-        llm.model ?? D.llm.model,
-      ),
-    );
+  if (m.llm.provider === "ollama") {
+    tasks.push(ensureOllamaModel(m.llm.baseUrl, m.llm.model));
   }
   if (tasks.length > 0) await Promise.all(tasks);
 }
 
 export async function initMemory(): Promise<void> {
+  if (!config) loadConfig();
   try {
     await ensureOllamaSetup();
   } catch (e: any) {
@@ -116,14 +102,11 @@ export async function initMemory(): Promise<void> {
     );
   }
   await client();
-  const D = MEMORY_DEFAULTS;
   const m = config.memory;
-  const emb = m?.embedder ?? {};
-  const llm = m?.llm ?? {};
   log.info(
     "memory ready — embedder: %s/%s @ %s, llm: %s/%s @ %s",
-    emb.provider ?? D.embedder.provider, emb.model ?? D.embedder.model, emb.baseUrl ?? D.embedder.baseUrl,
-    llm.provider ?? D.llm.provider, llm.model ?? D.llm.model, llm.baseUrl ?? D.llm.baseUrl,
+    m.embedder.provider, m.embedder.model, m.embedder.baseUrl,
+    m.llm.provider, m.llm.model, m.llm.baseUrl,
   );
 }
 

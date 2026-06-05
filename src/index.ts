@@ -62,11 +62,9 @@ async function initServices() {
     const { AIMessage } = await import("@langchain/core/messages");
     setCronCallback(async (job) => {
       const { invoke, updateAgentState } = await import("./agents/index.js");
-      const { addMemory } = await import("./services/memory.js");
       const { createSession, getSession } = await import("./services/session.js");
       if (!getSession(job.id)) createSession(job.id);
       const result = await invoke(job.task, { sessionId: job.id, unattended: true }) as string;
-      await addMemory(job.sessionId, result, { source: "cron", jobName: job.name, jobId: job.id } as any).catch(() => {});
       const labeledResult = `[定时任务: ${job.name}]\n${result}`;
       updateAgentState(job.sessionId, { messages: [
         new AIMessage({ content: labeledResult, response_metadata: { sourceSessionId: job.id } }),
@@ -81,11 +79,9 @@ async function initServices() {
     // Wire task executor — same pattern as cron (isolated session, results appended to target)
     setTaskExecutor(async (task) => {
       const { invoke, updateAgentState } = await import("./agents/index.js");
-      const { addMemory } = await import("./services/memory.js");
       const { createSession, getSession } = await import("./services/session.js");
       if (!getSession(task.id)) createSession(task.id);
       const result = await invoke(task.description || task.name, { sessionId: task.id, unattended: true }) as string;
-      await addMemory(task.sessionId, result, { source: "task", taskName: task.name, taskId: task.id } as any).catch(() => {});
       const labeledResult = `[Task: ${task.name}]\n${result}`;
       updateAgentState(task.sessionId, { messages: [
         new AIMessage({ content: labeledResult, response_metadata: { sourceSessionId: task.id } }),

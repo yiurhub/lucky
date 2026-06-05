@@ -3,37 +3,6 @@ import { join } from "path";
 import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, statSync, watchFile } from "fs";
 import { LuckyConfigSchema, EmbedderProvider, VectorStoreProvider, LLMProvider, type LuckyConfig, type Provider, type Model, type Persona, type SessionPersona } from "./schema.js";
 
-/**
- * Memory service fallback defaults.
- * These assume a local Ollama installation with:
- *   ollama pull qwen3-embedding:0.6b
- *   ollama pull qwen3:0.6b
- *
- * To use a different provider, configure `memory.embedder` and `memory.llm`
- * in config.json — user values always take precedence over these defaults.
- */
-export const MEMORY_DEFAULTS = {
-  embedder: {
-    provider: EmbedderProvider.ollama,
-    model: "qwen3-embedding:0.6b",
-    baseUrl: "http://127.0.0.1:11434",
-    dimensions: 1024,
-  },
-  vectorStore: {
-    provider: VectorStoreProvider.memory,
-    collectionName: "lucky_memories",
-  },
-  llm: {
-    provider: LLMProvider.ollama,
-    model: "qwen3:0.6b",
-    baseUrl: "http://127.0.0.1:11434",
-  },
-  files: {
-    vector: "mem0-vectors.db",
-    history: "mem0-history.db",
-  },
-} as const;
-
 export type { Persona, LuckyConfig, Provider, Model, SessionPersona };
 
 const LUCKY_DIR = join(homedir(), ".lucky");
@@ -102,9 +71,21 @@ function getDefaultConfig(): LuckyConfig {
     personas: [{ sessionId: "main", name: "lucky" }],
     memory: {
       dataDir: join(LUCKY_DIR, "workspaces", "memory"),
-      embedder: MEMORY_DEFAULTS.embedder,
-      vectorStore: MEMORY_DEFAULTS.vectorStore,
-      llm: MEMORY_DEFAULTS.llm,
+      embedder: {
+        provider: EmbedderProvider.ollama,
+        model: "qwen3-embedding:0.6b",
+        baseUrl: "http://127.0.0.1:11434",
+        dimensions: 1024,
+      },
+      vectorStore: {
+        provider: VectorStoreProvider.memory,
+        collectionName: "lucky_memories",
+      },
+      llm: {
+        provider: LLMProvider.ollama,
+        model: "qwen3:0.6b",
+        baseUrl: "http://127.0.0.1:11434",
+      },
     },
   };
 }
@@ -134,10 +115,10 @@ function writeConfig(config: LuckyConfig): void {
   writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2));
 }
 
-/** Validate + fill missing fields from defaults, then write back the complete config. */
+/** Fill missing fields from defaults, validate, and return the complete config. */
 function normalize(raw: string): LuckyConfig {
-  const parsed = LuckyConfigSchema.parse(JSON.parse(raw));
-  return deepMerge(getDefaultConfig(), parsed);
+  const merged = deepMerge(getDefaultConfig(), JSON.parse(raw));
+  return LuckyConfigSchema.parse(merged);
 }
 
 /** Load config with mtime-based hot-reload. Re-reads the file only if it changed since last read.

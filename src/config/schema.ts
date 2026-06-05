@@ -88,30 +88,30 @@ export enum LLMProvider {
 // ── memory section schemas ──
 
 const embedderSchema = z.object({
-  provider: z.nativeEnum(EmbedderProvider).optional(),
+  provider: z.nativeEnum(EmbedderProvider),
   /** Model name, e.g. "qwen3-embedding:0.6b" */
-  model: z.string().optional(),
-  /** API base URL, defaults to localhost */
-  baseUrl: z.string().optional(),
+  model: z.string(),
+  /** API base URL */
+  baseUrl: z.string(),
   apiKey: z.string().optional(),
   /** Embedding vector dimension */
-  dimensions: z.number().optional(),
-}).optional();
+  dimensions: z.number(),
+});
 
 const vectorStoreSchema = z.object({
-  provider: z.nativeEnum(VectorStoreProvider).optional(),
+  provider: z.nativeEnum(VectorStoreProvider),
   /** Collection/table name for vector data */
   collectionName: z.string().optional(),
-}).optional();
+});
 
 const llmSchema = z.object({
-  provider: z.nativeEnum(LLMProvider).optional(),
+  provider: z.nativeEnum(LLMProvider),
   /** Model name, e.g. "qwen3:0.6b" */
-  model: z.string().optional(),
-  /** API base URL, defaults to localhost */
-  baseUrl: z.string().optional(),
+  model: z.string(),
+  /** API base URL */
+  baseUrl: z.string(),
   apiKey: z.string().optional(),
-}).optional();
+});
 
 // ── Top-level config ──
 export const LuckyConfigSchema = z.object({
@@ -131,15 +131,15 @@ export const LuckyConfigSchema = z.object({
   memory: z.object({
     /** Data directory for vector DB + history DB files */
     dataDir: z.string(),
-    /** Embedding model config. Omitting uses Ollama + qwen3-embedding:0.6b locally. */
+    /** Embedding model config */
     embedder: embedderSchema,
-    /** Vector store backend. Omitting uses local better-sqlite3. */
+    /** Vector store backend */
     vectorStore: vectorStoreSchema,
-    /** LLM for fact extraction during memory.add(). Omitting uses Ollama + qwen3:0.6b. */
+    /** LLM for fact extraction during memory.add() */
     llm: llmSchema,
     /** Custom instructions appended to the fact-extraction prompt */
     customInstructions: z.string().optional(),
-  }).optional(),
+  }),
 });
 
 export type LuckyConfig = z.infer<typeof LuckyConfigSchema>;
