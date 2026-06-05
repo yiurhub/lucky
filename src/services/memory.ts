@@ -60,8 +60,71 @@ async function client(): Promise<Memory> {
   return mem;
 }
 
+async function ensureOllamaModel(baseUrl: string, model: string): Promise<void> {
+  const tagsResp = await fetch(`${baseUrl}/api/tags`);
+  if (!tagsResp.ok) throw new Error(`Cannot reach Ollama at ${baseUrl}`);
+  const tags: { models?: Array<{ name: string }> } = await tagsResp.json() as any;
+  const names = new Set((tags.models ?? []).map((m) => m.name));
+  // Check exact name and with ":latest" suffix variants
+  if (names.has(model) || names.has(model + ":latest") || [...names].some((n) => n.startsWith(model + ":"))) return;
+  log.info("Pulling Ollama model %s — this may take a while...", model);
+  const pullResp = await fetch(`${baseUrl}/api/pull`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model, stream: false }),
+  });
+  if (!pullResp.ok) {
+    const err = await pullResp.text().catch(() => "");
+    throw new Error(`Failed to pull ${model}: ${pullResp.status} ${err}`);
+  }
+  log.info("Model %s pulled successfully", model);
+}
+
+async function ensureOllamaSetup(): Promise<void> {
+  const D = MEMORY_DEFAULTS;
+  const m = config.memory;
+  const emb = m?.embedder ?? {};
+  const llm = m?.llm ?? {};
+
+  const tasks: Promise<void>[] = [];
+  if ((emb.provider ?? D.embedder.provider) === "ollama") {
+    tasks.push(
+      ensureOllamaModel(
+        emb.baseUrl ?? D.embedder.baseUrl,
+        emb.model ?? D.embedder.model,
+      ),
+    );
+  }
+  if ((llm.provider ?? D.llm.provider) === "ollama") {
+    tasks.push(
+      ensureOllamaModel(
+        llm.baseUrl ?? D.llm.baseUrl,
+        llm.model ?? D.llm.model,
+      ),
+    );
+  }
+  if (tasks.length > 0) await Promise.all(tasks);
+}
+
 export async function initMemory(): Promise<void> {
+  try {
+    await ensureOllamaSetup();
+  } catch (e: any) {
+    log.error(
+      "Ollama setup failed: %s. Install Ollama from https://ollama.com or configure memory.embedder / memory.llm in config.json to use a different provider.",
+      e.message,
+    );
+  }
   await client();
+  const D = MEMORY_DEFAULTS;
+  const m = config.memory;
+  const emb = m?.embedder ?? {};
+  const llm = m?.llm ?? {};
+  log.info(
+    "memory ready — embedder: %s/%s @ %s, llm: %s/%s @ %s",
+    emb.provider ?? D.embedder.provider, emb.model ?? D.embedder.model, emb.baseUrl ?? D.embedder.baseUrl,
+    llm.provider ?? D.llm.provider, llm.model ?? D.llm.model, llm.baseUrl ?? D.llm.baseUrl,
+  );
 }
 
 export async function addMemory(sessionId: string, content: string, metadata?: Record<string, any>): Promise<SearchResult> {

@@ -3,6 +3,15 @@ import { join } from "path";
 import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, statSync, watchFile } from "fs";
 import { LuckyConfigSchema, EmbedderProvider, VectorStoreProvider, LLMProvider, type LuckyConfig, type Provider, type Model, type Persona, type SessionPersona } from "./schema.js";
 
+/**
+ * Memory service fallback defaults.
+ * These assume a local Ollama installation with:
+ *   ollama pull qwen3-embedding:0.6b
+ *   ollama pull qwen3:0.6b
+ *
+ * To use a different provider, configure `memory.embedder` and `memory.llm`
+ * in config.json — user values always take precedence over these defaults.
+ */
 export const MEMORY_DEFAULTS = {
   embedder: {
     provider: EmbedderProvider.ollama,
