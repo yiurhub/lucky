@@ -1329,6 +1329,13 @@ array-uniq@^1.0.1:
   resolved "https://registry.npmjs.org/array-uniq/-/array-uniq-1.0.3.tgz"
   integrity sha512-MNha4BWQ6JbwhFhj03YK552f7cb3AzoE8SzeljgChvL1dl3IcvggXVz1DilzySZkCja+CXuZbdW7yATchWn8/Q==
 
+assistant-cloud@^0.1.31:
+  version "0.1.31"
+  resolved "https://registry.npmjs.org/assistant-cloud/-/assistant-cloud-0.1.31.tgz#5dbb9bb3ae0edff3261f31ba9c244eb07c8fbe1a"
+  integrity sha512-YBLc79w2EFD/6YjvcZrperpZ+B3TQ9LZ39AbjfcnbIJiSXYAs8cDH+mgy1GrfJBq47nhGaTVEf7ajv+hk084eA==
+  dependencies:
+    assistant-stream "^0.3.20"
+
 assistant-stream@^0.3.18, assistant-stream@^0.3.20:
   version "0.3.20"
   resolved "https://registry.npmjs.org/assistant-stream/-/assistant-stream-0.3.20.tgz"
