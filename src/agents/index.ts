@@ -32,7 +32,7 @@ async function buildSystemPrompt(sessionId: string, personaId: string, userMessa
     persona,
     knowledge_context: knowledge ? `<knowledge>\n${knowledge}\n</knowledge>` : "",
     skills: skills ? `<skills>\n${skills}\n</skills>` : "",
-    memory_context: mem ? `<memory_context>\n${mem}\n</memory_context>` : "",
+    memory_context: mem,
   });
   return msg.content as string;
 }

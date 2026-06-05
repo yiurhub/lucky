@@ -4,7 +4,7 @@ import { interrupt } from "@langchain/langgraph";
 import { spawnSync } from "child_process";
 import iconv from "iconv-lite";
 import { writeFile, readFile, findFiles, getFileSize } from "@/services/filesystem.js";
-import { searchMemory, addMemory as memAdd } from "@/services/memory.js";
+import { searchMemory, addMemory as memAdd, deleteMemory as memDelete, updateMemory as memUpdate } from "@/services/memory.js";
 import { DEFAULT_SESSION } from "./state.js";
 import type { ReadLinesResult } from "@/services/filesystem.js";
 
@@ -259,6 +259,53 @@ export const memoryAddTool = ToolMeta({ displayKeys: ["content"], showDiff: fals
   },
 ));
 
+export const memoryUpdateTool = ToolMeta({ displayKeys: ["id", "content"], showDiff: false })(lcTool(
+  async ({ id, content }: { id: string; content: string }, config?: any) => {
+    const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
+    const newId = await memUpdate(sid, id, content);
+    return newId ? `Memory updated. New ID: ${newId}` : "Memory update failed";
+  },
+  {
+    name: "memory_update",
+    description:
+      "Update an existing memory entry. Since memories are immutable, this creates a new entry " +
+      "with the updated content while soft-deleting the old one. " +
+      "The updated entry is scoped to the current session and will appear in future memory_search results. " +
+      "Use this tool to correct outdated information or refine previously stored memories. " +
+      "Returns the new memory ID on success.",
+    schema: z.object({
+      id: z
+        .string()
+        .describe("The ID of the existing memory entry to update."),
+      content: z
+        .string()
+        .describe("The new, updated content to replace the existing memory entry. " +
+          "Should be a clear, self-contained statement or fact."),
+    }),
+  },
+));
+
+export const memoryDeleteTool = ToolMeta({ displayKeys: ["id"], showDiff: false })(lcTool(
+  async ({ id }: { id: string }, config?: any) => {
+    const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
+    const ok = await memDelete(sid, id);
+    return ok ? `Memory ${id} deleted` : `Memory ${id} not found or deletion failed`;
+  },
+  {
+    name: "memory_delete",
+    description:
+      "Soft-delete a memory entry by its ID. The entry is marked as deleted but remains in storage. " +
+      "It will no longer appear in memory_search results. " +
+      "Use this tool to remove incorrect, outdated, or unwanted memories. " +
+      "The memory ID can be found in the output of memory_search or memory_add.",
+    schema: z.object({
+      id: z
+        .string()
+        .describe("The ID of the memory entry to delete."),
+    }),
+  },
+));
+
 // --- cron tool ---
 export const cronAddTool = ToolMeta({ displayKeys: ["name", "cron"], showDiff: false })(lcTool(
   async ({ name, cron, task, runOnce }: { name: string; cron: string; task: string; runOnce?: boolean }, config?: any) => {
@@ -404,5 +451,5 @@ export const askUserTool = ToolMeta({ displayKeys: ["message"], showDiff: false,
   },
 ));
 
-export const tools = [bashTool, readTool, writeTool, findTool, memorySearchTool, memoryAddTool, cronAddTool, taskAddTool, skillTool, askUserTool];
-export const toolNames = ["bash", "read", "write", "find", "memory_search", "memory_add", "cron_add", "task_add", "skill", "ask_user"];
+export const tools = [bashTool, readTool, writeTool, findTool, memorySearchTool, memoryAddTool, memoryUpdateTool, memoryDeleteTool, cronAddTool, taskAddTool, skillTool, askUserTool];
+export const toolNames = ["bash", "read", "write", "find", "memory_search", "memory_add", "memory_update", "memory_delete", "cron_add", "task_add", "skill", "ask_user"];

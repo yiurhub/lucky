@@ -50,6 +50,9 @@ export const LuckyConfigSchema = z.object({
     dataDir: z.string(),
     embeddingProvider: z.enum(["noop", "ollama", "openai"]),
     embeddingModel: z.string().optional(),
+    embeddingBaseUrl: z.string().optional(),
+    embeddingApiKey: z.string().optional(),
+    embeddingDimensions: z.number().optional(),
     extractionProvider: z.enum(["rule", "llm"]),
   }),
 });

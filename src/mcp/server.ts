@@ -1,7 +1,7 @@
 import { FastMCP, Tool, ContentResult, TextContent } from "fastmcp";
 import { z } from "zod";
 import { loadConfig } from "@/config/index.js";
-import { searchMemory, addMemory } from "@/services/memory.js";
+import { searchMemory, addMemory, updateMemory, deleteMemory } from "@/services/memory.js";
 import { writeFile, readFile } from "@/services/filesystem.js";
 import { getLuckyDir } from "@/config/index.js";
 import { existsSync, mkdirSync } from "fs";
@@ -11,6 +11,8 @@ import { join } from "path";
 interface MCPToolsConfig {
   memory_search: boolean;
   memory_add: boolean;
+  memory_update: boolean;
+  memory_delete: boolean;
   file_write: boolean;
   file_read: boolean;
 }
@@ -21,6 +23,8 @@ function getToolsConfig(): MCPToolsConfig {
   return {
     memory_search: mcpTools?.memory_search ?? true,
     memory_add: mcpTools?.memory_add ?? true,
+    memory_update: mcpTools?.memory_update ?? true,
+    memory_delete: mcpTools?.memory_delete ?? true,
     file_write: mcpTools?.file_write ?? true,
     file_read: mcpTools?.file_read ?? true,
   };
@@ -99,6 +103,56 @@ if (getToolsConfig().memory_add) {
         } catch (error) {
           context.log.error(`Memory add error: ${error}`);
           return { content: [{ type: "text" as const, text: `Error adding memory: ${error}` }], isError: true };
+        }
+      },
+    },
+  });
+}
+
+// memory_update tool
+if (getToolsConfig().memory_update) {
+  tools.push({
+    name: "memory_update",
+    tool: {
+      name: "memory_update",
+      description: "Update an existing memory entry (soft-delete old + create new)",
+      parameters: z.object({
+        id: z.string().describe("The ID of the memory entry to update"),
+        content: z.string().describe("The new content to replace the existing memory"),
+        userId: z.string().optional().default("default").describe("User ID for the memory"),
+      }),
+      execute: async (args, context): Promise<ContentResult | TextContent> => {
+        context.log.info(`Updating memory: ${args.id}`);
+        try {
+          const newId = await updateMemory("main", args.id, args.content);
+          return { content: [{ type: "text" as const, text: newId ? `Memory updated. New ID: ${newId}` : "Memory update failed" }] };
+        } catch (error) {
+          context.log.error(`Memory update error: ${error}`);
+          return { content: [{ type: "text" as const, text: `Error updating memory: ${error}` }], isError: true };
+        }
+      },
+    },
+  });
+}
+
+// memory_delete tool
+if (getToolsConfig().memory_delete) {
+  tools.push({
+    name: "memory_delete",
+    tool: {
+      name: "memory_delete",
+      description: "Soft-delete a memory entry by its ID",
+      parameters: z.object({
+        id: z.string().describe("The ID of the memory entry to delete"),
+      }),
+      execute: async (args, context): Promise<ContentResult | TextContent> => {
+        context.log.info(`Deleting memory: ${args.id}`);
+        try {
+          const ok = await deleteMemory("main", args.id);
+          return { content: [{ type: "text" as const, text: ok ? `Memory ${args.id} deleted` : `Memory ${args.id} not found` }] };
+        } catch (error) {
+          context.log.error(`Memory delete error: ${error}`);
+          return { content: [{ type: "text" as const, text: `Error deleting memory: ${error}` }], isError: true };
         }
       },
     },

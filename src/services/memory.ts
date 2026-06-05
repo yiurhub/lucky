@@ -11,6 +11,9 @@ import { NeoMemory } from "neo-memory";
 import type { Episode } from "neo-memory";
 import { loadConfig, getLuckyDir } from "@/config/index.js";
 import { join } from "path";
+import logger from "@/utils/logger.js";
+
+const log = logger("memory");
 
 let mem: NeoMemory;
 let ready = false;
@@ -19,10 +22,17 @@ async function client(): Promise<NeoMemory> {
   if (!ready) {
     const cfg = loadConfig();
     const dataDir = cfg.neoMemory?.dataDir || `${getLuckyDir()}/workspaces/memory`;
+    const embedding = cfg.neoMemory?.embeddingProvider || "noop";
     mem = await NeoMemory.create({
       dataDir,
       storage: { type: "sqlite", path: join(dataDir, "neo-memory.db") },
-      embedding: { provider: cfg.neoMemory?.embeddingProvider || "noop" },
+      embedding: {
+        provider: embedding,
+        model: cfg.neoMemory?.embeddingModel,
+        baseUrl: cfg.neoMemory?.embeddingBaseUrl,
+        apiKey: cfg.neoMemory?.embeddingApiKey,
+        dimensions: cfg.neoMemory?.embeddingDimensions,
+      },
       extraction: { provider: cfg.neoMemory?.extractionProvider || "rule" },
       tenantId: "lucky",
       permissions: {
@@ -43,7 +53,6 @@ export async function initMemory(): Promise<void> {
 /**
  * Add a memory episode scoped to sessionId.
  * agentId = sessionId → neo-memory natively isolates by session.
- * persona is stored in metadata for filtering.
  */
 export async function addMemory(sessionId: string, content: string, metadata?: Record<string, any>): Promise<string> {
   try {
@@ -57,7 +66,7 @@ export async function addMemory(sessionId: string, content: string, metadata?: R
     });
     return String(result.episode.id);
   } catch (e: any) {
-    console.error("NeoMemory add:", e.message);
+    log.error("addMemory failed: %s", e.message);
     return "";
   }
 }
@@ -81,7 +90,8 @@ export async function searchMemory(sessionId: string, query: string, limit?: num
       }
       return { id: item.field, content: String(item.value), score: item.confidence };
     });
-  } catch {
+  } catch (e: any) {
+    log.error("searchMemory failed: %s", e.message);
     return [];
   }
 }
@@ -93,36 +103,66 @@ export async function listMemory(sessionId: string, limit?: number): Promise<Epi
   try {
     const m = await client();
     return m.listAllEpisodes({ agentId: sessionId, limit: limit ?? 100 });
-  } catch {
+  } catch (e: any) {
+    log.error("listMemory failed: %s", e.message);
     return [];
   }
 }
 
 /**
- * Delete an episode. Uses coordinator agent "lucky" for permission.
+ * Delete an episode. The session agent must own the episode's collection.
  */
-export async function deleteMemory(id: string): Promise<void> {
+export async function deleteMemory(sessionId: string, id: string): Promise<boolean> {
   try {
     const m = await client();
-    m.forget(id, "lucky");
-  } catch {}
+    return m.forget(id, sessionId);
+  } catch (e: any) {
+    log.error("deleteMemory failed: %s", e.message);
+    return false;
+  }
+}
+
+/**
+ * Update a memory episode. Since NeoMemory episodes are immutable,
+ * this soft-deletes the old episode and stores a new one.
+ */
+export async function updateMemory(sessionId: string, id: string, content: string, metadata?: Record<string, any>): Promise<string> {
+  try {
+    const m = await client();
+    const deleted = m.forget(id, sessionId);
+    if (!deleted) {
+      log.warn("updateMemory: episode %s not found or already deleted", id);
+    }
+    const result = await m.store({
+      type: "observation",
+      content,
+      agentId: sessionId,
+      sessionId,
+      metadata: { ...metadata, replaces: id },
+    });
+    return String(result.episode.id);
+  } catch (e: any) {
+    log.error("updateMemory failed: %s", e.message);
+    return "";
+  }
 }
 
 /**
  * Build memory context for LangChain system prompt injection.
- * Searches memories scoped to the given session and formats for LLM context.
+ * Delegates entirely to neo-memory's built-in context builder (XML format,
+ * dedup, token truncation, confidence scoring) — no custom formatting.
  */
 export async function buildMemoryContext(sessionId: string, message: string, limit?: number): Promise<string> {
   try {
-    const memories = await searchMemory(sessionId, message, limit ?? 3);
-    if (!memories.length) return "";
-    return [
-      "<memory_context>",
-      "These relevant memories are from past conversations in this session. Use them to inform your response naturally. Do not mention that you retrieved this context unless directly relevant.",
-      ...memories.map((m) => `- ${m.content}`),
-      "</memory_context>",
-    ].join("\n");
-  } catch {
+    const m = await client();
+    const ctx = await m.buildContext(message, {
+      agentId: sessionId,
+      topK: limit ?? 3,
+      format: "xml",
+    });
+    return ctx.text;
+  } catch (e: any) {
+    log.error("buildMemoryContext failed: %s", e.message);
     return "";
   }
 }
