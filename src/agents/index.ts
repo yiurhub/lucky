@@ -29,9 +29,9 @@ async function buildSystemPrompt(sessionId: string, personaId: string, userMessa
   if (userMessage) mem = await buildMemoryContext(sessionId, userMessage);
 
   const msg = await systemPromptTemplate.format({
-    persona,
-    knowledge_context: knowledge ? `<knowledge>\n${knowledge}\n</knowledge>` : "",
-    skills: skills ? `<skills>\n${skills}\n</skills>` : "",
+    persona: persona,
+    knowledge_context: knowledge,
+    skills: skills,
     memory_context: mem,
   });
   return msg.content as string;
