@@ -4,7 +4,7 @@
  */
 import { Memory } from "mem0ai/oss";
 import type { MemoryConfig, SearchResult, MemoryItem } from "mem0ai/oss";
-import { config, loadConfig, getLuckyDir } from "@/config/index.js";
+import { config, loadConfig } from "@/config/index.js";
 import { join } from "path";
 import logger from "@/utils/logger.js";
 
@@ -102,12 +102,6 @@ export async function initMemory(): Promise<void> {
     );
   }
   await client();
-  const m = config.memory;
-  log.info(
-    "memory ready — embedder: %s/%s @ %s, llm: %s/%s @ %s",
-    m.embedder.provider, m.embedder.model, m.embedder.baseUrl,
-    m.llm.provider, m.llm.model, m.llm.baseUrl,
-  );
 }
 
 export async function addMemory(sessionId: string, content: string, metadata?: Record<string, any>): Promise<SearchResult> {
