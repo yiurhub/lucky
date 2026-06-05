@@ -1,22 +1,21 @@
 import { homedir } from "os";
 import { join } from "path";
 import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, statSync, watchFile } from "fs";
-import { LuckyConfigSchema, type LuckyConfig, type Provider, type Model, type Persona, type SessionPersona } from "./schema.js";
-import type { EmbedderProvider, VectorStoreProvider, LLMProvider } from "./schema.js";
+import { LuckyConfigSchema, EmbedderProvider, VectorStoreProvider, LLMProvider, type LuckyConfig, type Provider, type Model, type Persona, type SessionPersona } from "./schema.js";
 
 export const MEMORY_DEFAULTS = {
   embedder: {
-    provider: "ollama" as EmbedderProvider,
+    provider: EmbedderProvider.ollama,
     model: "qwen3-embedding:0.6b",
     baseUrl: "http://127.0.0.1:11434",
     dimensions: 1024,
   },
   vectorStore: {
-    provider: "memory" as VectorStoreProvider,
+    provider: VectorStoreProvider.memory,
     collectionName: "lucky_memories",
   },
   llm: {
-    provider: "ollama" as LLMProvider,
+    provider: LLMProvider.ollama,
     model: "qwen3:0.6b",
     baseUrl: "http://127.0.0.1:11434",
   },
@@ -31,8 +30,9 @@ export type { Persona, LuckyConfig, Provider, Model, SessionPersona };
 const LUCKY_DIR = join(homedir(), ".lucky");
 const CONFIG_PATH = join(LUCKY_DIR, "config.json");
 
-// Config hot-reload: cached config + mtime-based reload
-let cachedConfig: LuckyConfig | null = null;
+// Config singleton — updated by loadConfig(), read directly by consumers.
+// The watcher calls loadConfig() on file change, which updates this reference.
+export let config: LuckyConfig = null!;
 let cachedMtime = 0;
 
 export function getLuckyDir(): string { return LUCKY_DIR; }
@@ -102,6 +102,20 @@ function getDefaultConfig(): LuckyConfig {
 
 const BAK_PATH = CONFIG_PATH + ".bak";
 
+function deepMerge<T extends Record<string, any>>(base: T, overlay: Partial<T>): T {
+  const out = { ...base } as any;
+  for (const key of Object.keys(overlay)) {
+    const ov = (overlay as any)[key];
+    if (ov === undefined) continue;
+    if (ov !== null && typeof ov === "object" && !Array.isArray(ov) && typeof out[key] === "object" && out[key] !== null && !Array.isArray(out[key])) {
+      out[key] = deepMerge(out[key], ov);
+    } else {
+      out[key] = ov;
+    }
+  }
+  return out;
+}
+
 /** Write config with atomic backup: rename old → .bak first, then write new.
  *  If write is interrupted (force exit), .bak preserves the last known good state. */
 function writeConfig(config: LuckyConfig): void {
@@ -111,72 +125,77 @@ function writeConfig(config: LuckyConfig): void {
   writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2));
 }
 
-/** Load config with mtime-based hot-reload. Re-reads the file only if it changed since last read. */
+/** Validate + fill missing fields from defaults, then write back the complete config. */
+function normalize(raw: string): LuckyConfig {
+  const parsed = LuckyConfigSchema.parse(JSON.parse(raw));
+  return deepMerge(getDefaultConfig(), parsed);
+}
+
+/** Load config with mtime-based hot-reload. Re-reads the file only if it changed since last read.
+ *  On first load or file change: validates against schema, deep-merges with defaults to fill
+ *  missing optional fields, and writes the complete config back to disk.
+ *  Updates the module-level `config` export so consumers can import { config } directly. */
 export function loadConfig(): LuckyConfig {
   ensureLuckyDir();
 
   if (!existsSync(CONFIG_PATH)) {
     const def = getDefaultConfig();
-    writeFileSync(CONFIG_PATH, JSON.stringify(def, null, 2));
-    cachedConfig = def;
+    writeConfig(def);
+    config = def;
     cachedMtime = statSync(CONFIG_PATH).mtimeMs;
     startConfigWatcher();
     return def;
   }
 
   const mtime = statSync(CONFIG_PATH).mtimeMs;
-  if (cachedConfig && mtime === cachedMtime) {
-    return cachedConfig;
+  if (config && mtime === cachedMtime) {
+    return config;
   }
 
   const raw = readFileSync(CONFIG_PATH, "utf-8");
-  let config: LuckyConfig;
+  let result: LuckyConfig;
   try {
-    config = LuckyConfigSchema.parse(JSON.parse(raw));
+    result = normalize(raw);
   } catch (err: any) {
-    // Config corrupted (e.g. force exit during write) — try restore from .bak
     console.error(`[Config] Failed to parse config.json: ${err.message}`);
     if (existsSync(BAK_PATH)) {
       try {
         const bakRaw = readFileSync(BAK_PATH, "utf-8");
-        config = LuckyConfigSchema.parse(JSON.parse(bakRaw));
+        result = normalize(bakRaw);
         console.error(`[Config] Recovered from backup`);
-        writeConfig(config);
-        cachedConfig = config;
+        writeConfig(result);
+        config = result;
         cachedMtime = statSync(CONFIG_PATH).mtimeMs;
         startConfigWatcher();
-        return config;
+        return result;
       } catch (bakErr: any) {
         console.error(`[Config] Backup also corrupted: ${bakErr.message}`);
       }
     }
-    // Both failed — regenerate from defaults
     console.error(`[Config] Regenerating defaults`);
-    const def = getDefaultConfig();
-    writeConfig(def);
-    cachedConfig = def;
+    result = getDefaultConfig();
+    writeConfig(result);
+    config = result;
     cachedMtime = statSync(CONFIG_PATH).mtimeMs;
     startConfigWatcher();
-    return def;
+    return result;
   }
-  // Normalize and write back, with backup-before-write
-  writeConfig(config);
-  cachedConfig = config;
+  writeConfig(result);
+  config = result;
   cachedMtime = statSync(CONFIG_PATH).mtimeMs;
   startConfigWatcher();
-  return config;
+  return result;
 }
 
 /** Resolve the persona name for a given session from the personas array. */
 export function getSessionPersona(sessionId: string): string {
-  const config = loadConfig();
-  const match = config.personas?.find((p) => p.sessionId === sessionId);
+  const match = loadConfig().personas?.find((p) => p.sessionId === sessionId);
   return match?.name || "lucky";
 }
 
 /** Reset the config cache — call after programmatic writes to config.json. */
 export function reloadConfig(): LuckyConfig {
-  cachedConfig = null;
+  config = null!;
   cachedMtime = 0;
   return loadConfig();
 }

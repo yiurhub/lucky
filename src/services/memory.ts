@@ -4,7 +4,7 @@
  */
 import { Memory } from "mem0ai/oss";
 import type { MemoryConfig, SearchResult, MemoryItem } from "mem0ai/oss";
-import { loadConfig, getLuckyDir, MEMORY_DEFAULTS } from "@/config/index.js";
+import { config, getLuckyDir, MEMORY_DEFAULTS } from "@/config/index.js";
 import { join } from "path";
 import logger from "@/utils/logger.js";
 
@@ -14,8 +14,7 @@ let mem: Memory;
 let ready = false;
 
 function buildConfig(): Partial<MemoryConfig> {
-  const cfg = loadConfig();
-  const m = cfg.memory;
+  const m = config.memory;
   const D = MEMORY_DEFAULTS;
   const dataDir = m?.dataDir || join(getLuckyDir(), "workspaces", "memory");
   const emb = m?.embedder ?? {};
