@@ -2,6 +2,29 @@ import { homedir } from "os";
 import { join } from "path";
 import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, statSync, watchFile } from "fs";
 import { LuckyConfigSchema, type LuckyConfig, type Provider, type Model, type Persona, type SessionPersona } from "./schema.js";
+import type { EmbedderProvider, VectorStoreProvider, LLMProvider } from "./schema.js";
+
+export const MEMORY_DEFAULTS = {
+  embedder: {
+    provider: "ollama" as EmbedderProvider,
+    model: "qwen3-embedding:0.6b",
+    baseUrl: "http://127.0.0.1:11434",
+    dimensions: 1024,
+  },
+  vectorStore: {
+    provider: "memory" as VectorStoreProvider,
+    collectionName: "lucky_memories",
+  },
+  llm: {
+    provider: "ollama" as LLMProvider,
+    model: "qwen3:0.6b",
+    baseUrl: "http://127.0.0.1:11434",
+  },
+  files: {
+    vector: "mem0-vectors.db",
+    history: "mem0-history.db",
+  },
+} as const;
 
 export type { Persona, LuckyConfig, Provider, Model, SessionPersona };
 
@@ -68,10 +91,11 @@ function getDefaultConfig(): LuckyConfig {
     api: { port: 14521 },
     defaults: { model: { primary: "minimax/MiniMax-M2.7" } },
     personas: [{ sessionId: "main", name: "lucky" }],
-    neoMemory: {
+    memory: {
       dataDir: join(LUCKY_DIR, "workspaces", "memory"),
-      embeddingProvider: "noop",
-      extractionProvider: "rule",
+      embedder: MEMORY_DEFAULTS.embedder,
+      vectorStore: MEMORY_DEFAULTS.vectorStore,
+      llm: MEMORY_DEFAULTS.llm,
     },
   };
 }

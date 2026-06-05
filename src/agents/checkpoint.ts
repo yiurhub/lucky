@@ -1,6 +1,6 @@
 import { MemorySaver } from "@langchain/langgraph";
 import type { RunnableConfig } from "@langchain/core/runnables";
-import { Database } from "bun:sqlite";
+import Database from "better-sqlite3";
 import { join } from "path";
 import { existsSync, mkdirSync } from "fs";
 import { getLuckyDir } from "@/config/index.js";
@@ -9,13 +9,13 @@ const SESSIONS_DIR = join(getLuckyDir(), "sessions");
 
 function dbPath(threadId: string) { return join(SESSIONS_DIR, threadId, "checkpoints.db"); }
 
-function openDb(threadId: string): Database {
+function openDb(threadId: string): Database.Database {
   const dir = join(SESSIONS_DIR, threadId);
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-  const db = new Database(dbPath(threadId), { create: true });
-  db.run("PRAGMA journal_mode=WAL");
-  db.run("PRAGMA busy_timeout=5000");
-  db.run(`CREATE TABLE IF NOT EXISTS checkpoints (
+  const db = new Database(dbPath(threadId));
+  db.pragma("journal_mode = WAL");
+  db.pragma("busy_timeout = 5000");
+  db.exec(`CREATE TABLE IF NOT EXISTS checkpoints (
     thread_id TEXT NOT NULL,
     checkpoint_ns TEXT NOT NULL DEFAULT '',
     checkpoint_id TEXT NOT NULL,
@@ -25,7 +25,7 @@ function openDb(threadId: string): Database {
     created_at INTEGER NOT NULL DEFAULT (unixepoch()*1000),
     PRIMARY KEY (thread_id, checkpoint_ns, checkpoint_id)
   )`);
-  db.run(`CREATE TABLE IF NOT EXISTS writes (
+  db.exec(`CREATE TABLE IF NOT EXISTS writes (
     thread_id TEXT NOT NULL,
     checkpoint_ns TEXT NOT NULL DEFAULT '',
     checkpoint_id TEXT NOT NULL,
@@ -39,7 +39,7 @@ function openDb(threadId: string): Database {
 }
 
 class SessionStore {
-  private db: Database;
+  private db: Database.Database;
 
   constructor(readonly threadId: string) {
     this.db = openDb(threadId);
@@ -50,7 +50,7 @@ class SessionStore {
     const cp = checkpoint.checkpoint ?? checkpoint;
     const cid = cp.id ?? cp.checkpoint_id ?? crypto.randomUUID();
     const parent = cp.parent_checkpoint_id ?? null;
-    this.db.query(
+    this.db.prepare(
       `INSERT OR REPLACE INTO checkpoints (thread_id, checkpoint_ns, checkpoint_id, parent_checkpoint_id, checkpoint, metadata, created_at) VALUES (?, ?, ?, ?, ?, ?, unixepoch()*1000)`,
     ).run(thread_id, checkpoint_ns, cid, parent, JSON.stringify(checkpoint), JSON.stringify(metadata));
   }
@@ -58,7 +58,7 @@ class SessionStore {
   putWrites(writes: Array<[string, unknown]>, taskId: string, config?: RunnableConfig): void {
     const { thread_id = this.threadId, checkpoint_ns = "" } = config?.configurable ?? {};
     const cid = config?.configurable?.checkpoint_id ?? "pending";
-    const stmt = this.db.query(
+    const stmt = this.db.prepare(
       `INSERT OR REPLACE INTO writes (thread_id, checkpoint_ns, checkpoint_id, task_id, idx, channel, value) VALUES (?, ?, ?, ?, ?, ?, ?)`,
     );
     for (let idx = 0; idx < writes.length; idx++) {
@@ -69,8 +69,8 @@ class SessionStore {
 
   getTuple(thread_id: string, checkpoint_ns = "", checkpoint_id?: string): any {
     const row = checkpoint_id
-      ? this.db.query("SELECT * FROM checkpoints WHERE thread_id=? AND checkpoint_ns=? AND checkpoint_id=? ORDER BY created_at DESC LIMIT 1").get(thread_id, checkpoint_ns, checkpoint_id)
-      : this.db.query("SELECT * FROM checkpoints WHERE thread_id=? AND checkpoint_ns=? ORDER BY created_at DESC LIMIT 1").get(thread_id, checkpoint_ns);
+      ? this.db.prepare("SELECT * FROM checkpoints WHERE thread_id=? AND checkpoint_ns=? AND checkpoint_id=? ORDER BY created_at DESC LIMIT 1").get(thread_id, checkpoint_ns, checkpoint_id)
+      : this.db.prepare("SELECT * FROM checkpoints WHERE thread_id=? AND checkpoint_ns=? ORDER BY created_at DESC LIMIT 1").get(thread_id, checkpoint_ns);
     if (!row) return undefined;
     const r = row as { checkpoint: string; metadata: string };
     try {
@@ -81,8 +81,8 @@ class SessionStore {
   }
 
   deleteThread(): void {
-    this.db.query("DELETE FROM checkpoints WHERE thread_id=?").run(this.threadId);
-    this.db.query("DELETE FROM writes WHERE thread_id=?").run(this.threadId);
+    this.db.prepare("DELETE FROM checkpoints WHERE thread_id=?").run(this.threadId);
+    this.db.prepare("DELETE FROM writes WHERE thread_id=?").run(this.threadId);
   }
 
   close(): void {

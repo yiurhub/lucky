@@ -37,6 +37,37 @@ const SessionPersonaSchema = z.object({
   name: z.string(),
 });
 
+// ── Memory provider enums ──
+export const EmbedderProvider = ["ollama", "openai", "lmstudio", "google"] as const;
+export type EmbedderProvider = (typeof EmbedderProvider)[number];
+
+export const VectorStoreProvider = ["memory", "qdrant", "pgvector", "redis"] as const;
+export type VectorStoreProvider = (typeof VectorStoreProvider)[number];
+
+export const LLMProvider = ["ollama", "openai", "anthropic", "google"] as const;
+export type LLMProvider = (typeof LLMProvider)[number];
+
+const embedderSchema = z.object({
+  provider: z.enum(EmbedderProvider).optional(),
+  model: z.string().optional(),
+  baseUrl: z.string().optional(),
+  apiKey: z.string().optional(),
+  dimensions: z.number().optional(),
+}).optional();
+
+const vectorStoreSchema = z.object({
+  provider: z.enum(VectorStoreProvider).optional(),
+  collectionName: z.string().optional(),
+}).optional();
+
+const llmSchema = z.object({
+  provider: z.enum(LLMProvider).optional(),
+  model: z.string().optional(),
+  baseUrl: z.string().optional(),
+  apiKey: z.string().optional(),
+}).optional();
+
+// ── Top-level config ──
 export const LuckyConfigSchema = z.object({
   models: z.object({
     providers: z.record(z.string(), ProviderSchema),
@@ -46,15 +77,13 @@ export const LuckyConfigSchema = z.object({
     model: z.object({ primary: z.string() }),
   }),
   personas: z.array(SessionPersonaSchema).default([]),
-  neoMemory: z.object({
+  memory: z.object({
     dataDir: z.string(),
-    embeddingProvider: z.enum(["noop", "ollama", "openai"]),
-    embeddingModel: z.string().optional(),
-    embeddingBaseUrl: z.string().optional(),
-    embeddingApiKey: z.string().optional(),
-    embeddingDimensions: z.number().optional(),
-    extractionProvider: z.enum(["rule", "llm"]),
-  }),
+    embedder: embedderSchema,
+    vectorStore: vectorStoreSchema,
+    llm: llmSchema,
+    customInstructions: z.string().optional(),
+  }).optional(),
 });
 
 export type LuckyConfig = z.infer<typeof LuckyConfigSchema>;

@@ -67,12 +67,12 @@ if (getToolsConfig().memory_search) {
       execute: async (args, context): Promise<ContentResult | TextContent> => {
         context.log.info(`Searching memory: ${args.query}`);
         try {
-          const results = await searchMemory("main", args.query, args.limit);
+          const { results } = await searchMemory("main", args.query, args.limit);
           if (results.length === 0) {
             return { content: [{ type: "text" as const, text: "No matching memory found." }] };
           }
           const formatted = results.map((m, i) =>
-            `${i + 1}. ${m.content.slice(0, 200)}`
+            `${i + 1}. ${m.memory.slice(0, 200)}`
           ).join("\n");
           return { content: [{ type: "text" as const, text: formatted }] };
         } catch (error) {
@@ -98,8 +98,8 @@ if (getToolsConfig().memory_add) {
       execute: async (args, context): Promise<ContentResult | TextContent> => {
         context.log.info(`Adding memory: ${args.content.substring(0, 50)}...`);
         try {
-          const id = await addMemory("main", args.content);
-          return { content: [{ type: "text" as const, text: `Memory stored with ID: ${id}` }] };
+          const result = await addMemory("main", args.content);
+          return { content: [{ type: "text" as const, text: `Memory stored with ID: ${result.results[0]?.id || "unknown"}` }] };
         } catch (error) {
           context.log.error(`Memory add error: ${error}`);
           return { content: [{ type: "text" as const, text: `Error adding memory: ${error}` }], isError: true };

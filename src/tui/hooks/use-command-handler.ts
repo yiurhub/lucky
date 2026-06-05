@@ -35,16 +35,16 @@ export function useCommandHandler(options: CommandHandlerOptions) {
             const { searchMemory, addMemory, listMemory } = await import("@/services/memory.js");
             const sid = options.sessionId || "main";
             if (parts[1] === "search") {
-              const r = await searchMemory(sid, arg || "");
-              return { handled: true, result: r.map((m: any) => `  [${m.id.slice(0, 8)}] ${m.content.slice(0, 60)}`).join("\n") || "No results" };
+              const { results: r } = await searchMemory(sid, arg || "");
+              return { handled: true, result: r.map((m) => `  [${m.id.slice(0, 8)}] ${m.memory.slice(0, 60)}`).join("\n") || "No results" };
             }
             if (parts[1] === "add") {
               await addMemory(sid, arg);
               return { handled: true, result: `Memory added: ${arg.slice(0, 60)}` };
             }
             if (parts[1] === "list") {
-              const list = await listMemory(sid, 20);
-              return { handled: true, result: list.map((m: any) => `  [${m.id.slice(0, 8)}] ${m.content.slice(0, 60)}`).join("\n") || "No memory" };
+              const { results: list } = await listMemory(sid, 20);
+              return { handled: true, result: list.map((m) => `  [${m.id.slice(0, 8)}] ${m.memory.slice(0, 60)}`).join("\n") || "No memory" };
             }
           }
           return { handled: true, result: "Usage: /memory search <query> | /memory add <content> | /memory list" };
@@ -105,13 +105,13 @@ export function useCommandHandler(options: CommandHandlerOptions) {
           const { findFiles } = await import("@/services/filesystem.js");
           const { searchMemory } = await import("@/services/memory.js");
           const files = await findFiles(arg);
-          const memory = await searchMemory(options.sessionId || "main", arg, 5);
+          const { results: memory } = await searchMemory(options.sessionId || "main", arg, 5);
           const lines: string[] = [];
           if (files.length > 0) {
             lines.push("Files:", ...files.slice(0, 5).map((f: string) => `  ${f}`));
           }
           if (memory.length > 0) {
-            lines.push("Memory:", ...memory.slice(0, 5).map((m: any) => `  [${m.id.slice(0, 8)}] ${m.content.slice(0, 50)}`));
+            lines.push("Memory:", ...memory.slice(0, 5).map((m) => `  [${m.id.slice(0, 8)}] ${m.memory.slice(0, 50)}`));
           }
           return { handled: true, result: lines.join("\n") || `No results for "${arg}"` };
         }

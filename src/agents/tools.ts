@@ -4,7 +4,7 @@ import { interrupt } from "@langchain/langgraph";
 import { spawnSync } from "child_process";
 import iconv from "iconv-lite";
 import { writeFile, readFile, findFiles, getFileSize } from "@/services/filesystem.js";
-import { searchMemory, addMemory as memAdd, deleteMemory as memDelete, updateMemory as memUpdate } from "@/services/memory.js";
+import { searchMemory, addMemory as memAdd, getMemory as memGet, getMemoryHistory as memHistory, deleteMemory as memDelete, deleteAllMemories as memDeleteAll, updateMemory as memUpdate } from "@/services/memory.js";
 import { DEFAULT_SESSION } from "./state.js";
 import type { ReadLinesResult } from "@/services/filesystem.js";
 
@@ -210,8 +210,8 @@ export const findTool = ToolMeta({ displayKeys: ["keyword"], showDiff: false })(
 export const memorySearchTool = ToolMeta({ displayKeys: ["query"], showDiff: false })(lcTool(
   async ({ query }: { query: string }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
-    const results = await searchMemory(sid, query, 5);
-    return results.map((r: any) => `[${r.id}] ${r.content}`).join("\n") || "No memories";
+    const { results } = await searchMemory(sid, query, 5);
+    return results.map((r) => `[${r.id}] ${r.memory}`).join("\n") || "No memories";
   },
   {
     name: "memory_search",
@@ -236,7 +236,8 @@ export const memorySearchTool = ToolMeta({ displayKeys: ["query"], showDiff: fal
 export const memoryAddTool = ToolMeta({ displayKeys: ["content"], showDiff: false })(lcTool(
   async ({ content }: { content: string }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
-    return "Memory saved: " + (await memAdd(sid, content));
+    const result = await memAdd(sid, content);
+    return "Memory saved: " + (result.results[0]?.id || "");
   },
   {
     name: "memory_add",
@@ -303,6 +304,45 @@ export const memoryDeleteTool = ToolMeta({ displayKeys: ["id"], showDiff: false 
         .string()
         .describe("The ID of the memory entry to delete."),
     }),
+  },
+));
+
+export const memoryGetTool = ToolMeta({ displayKeys: ["id"], showDiff: false })(lcTool(
+  async ({ id }: { id: string }) => {
+    const item = await memGet(id);
+    return item ? `[${item.id}] ${item.memory}` : "Memory not found";
+  },
+  {
+    name: "memory_get",
+    description: "Retrieve a single memory entry by its ID. Returns the full memory content and metadata.",
+    schema: z.object({ id: z.string().describe("The ID of the memory entry to retrieve.") }),
+  },
+));
+
+export const memoryHistoryTool = ToolMeta({ displayKeys: ["id"], showDiff: false })(lcTool(
+  async ({ id }: { id: string }) => {
+    const entries = await memHistory(id);
+    return entries.length
+      ? entries.map((e: any) => `[${e.action}] ${String(e.newValue || e.previousValue || "").slice(0, 200)}`).join("\n")
+      : "No history for this memory";
+  },
+  {
+    name: "memory_history",
+    description: "View the change history of a memory entry, including creation, updates, and deletions.",
+    schema: z.object({ id: z.string().describe("The ID of the memory entry to check history for.") }),
+  },
+));
+
+export const memoryDeleteAllTool = ToolMeta({ displayKeys: [], showDiff: false })(lcTool(
+  async (_args: {}, config?: any) => {
+    const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
+    const ok = await memDeleteAll(sid);
+    return ok ? "All memories for this session deleted" : "Failed to delete memories";
+  },
+  {
+    name: "memory_delete_all",
+    description: "Delete all memory entries for the current session. Use with caution — this cannot be undone.",
+    schema: z.object({}),
   },
 ));
 
@@ -451,5 +491,5 @@ export const askUserTool = ToolMeta({ displayKeys: ["message"], showDiff: false,
   },
 ));
 
-export const tools = [bashTool, readTool, writeTool, findTool, memorySearchTool, memoryAddTool, memoryUpdateTool, memoryDeleteTool, cronAddTool, taskAddTool, skillTool, askUserTool];
-export const toolNames = ["bash", "read", "write", "find", "memory_search", "memory_add", "memory_update", "memory_delete", "cron_add", "task_add", "skill", "ask_user"];
+export const tools = [bashTool, readTool, writeTool, findTool, memorySearchTool, memoryAddTool, memoryGetTool, memoryHistoryTool, memoryUpdateTool, memoryDeleteTool, memoryDeleteAllTool, cronAddTool, taskAddTool, skillTool, askUserTool];
+export const toolNames = ["bash", "read", "write", "find", "memory_search", "memory_add", "memory_get", "memory_history", "memory_update", "memory_delete", "memory_delete_all", "cron_add", "task_add", "skill", "ask_user"];

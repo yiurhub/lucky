@@ -40,8 +40,9 @@
     "langchain": "^1.4.2",
     "marked": "^9.0.0",
     "marked-terminal": "^7.3.0",
+    "mem0ai": "^3.0.6",
     "mime-types": "^3.0.2",
-    "neo-memory": "^0.3.0",
+    "ollama": "^0.5.18",
     "ora": "^9.4.0",
     "pino": "^10.3.1",
     "pino-pretty": "^13.1.3",
@@ -53,6 +54,7 @@
     "zod-to-json-schema": "3.25.2"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
     "@types/bun": "latest",
     "@types/marked-terminal": "^6.1.1",
     "@types/mime-types": "^3.0.1",
