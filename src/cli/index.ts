@@ -3,6 +3,8 @@ import pkg from "../../package.json";
 
 export const program = new Command();
 
+const SESSION_OPTION = { flags: "-s, --session <id>", description: "Session ID", defaultValue: "main" };
+
 program
   .name("lucky")
   .description("AI Agent with TUI, WebSocket API, and Firecracker sandbox")
@@ -78,19 +80,21 @@ program.addCommand(taskCmd);
 program
   .command("write")
   .arguments("<path> <content>")
+  .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
   .description("Write content to a file (with git version tracking)")
-  .action(async (path: string, content: string) => {
+  .action(async (path: string, content: string, options: { session: string }) => {
     const { writeFile } = await import("@/services/filesystem.js");
-    await writeFile(path, content, "main");
+    await writeFile(path, content, options.session);
   });
 
 program
   .command("read")
   .arguments("<path>")
+  .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
   .description("Read file content")
-  .action(async (path: string) => {
+  .action(async (path: string, options: { session: string }) => {
     const { readFile } = await import("@/services/filesystem.js");
-    await readFile(path, "main");
+    await readFile(path, options.session);
   });
 
 program
@@ -105,28 +109,31 @@ program
 program
   .command("history")
   .arguments("<path>")
+  .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
   .description("View file version history")
-  .action(async (path: string) => {
+  .action(async (path: string, options: { session: string }) => {
     const { fileHistory } = await import("@/services/filesystem.js");
-    await fileHistory("main");
+    await fileHistory(options.session);
   });
 
 program
   .command("diff")
   .arguments("<path> <v1> <v2>")
+  .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
   .description("Show differences between versions")
-  .action(async (path: string, v1: string, v2: string) => {
+  .action(async (path: string, v1: string, v2: string, options: { session: string }) => {
     const { diff } = await import("@/services/filesystem.js");
-    await diff(path, v1, v2, "main");
+    await diff(path, v1, v2, options.session);
   });
 
 program
   .command("rollback")
   .arguments("<path> <version>")
+  .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
   .description("Rollback file to a specific version")
-  .action(async (path: string, version: string) => {
+  .action(async (path: string, version: string, options: { session: string }) => {
     const { rollback } = await import("@/services/filesystem.js");
-    await rollback(path, version, "main");
+    await rollback(path, version, options.session);
   });
 
 const skillCmd = new Command("skill");
@@ -150,16 +157,47 @@ program.addCommand(skillCmd);
 const memoryCmd = new Command("memory");
 memoryCmd
   .description("Memory management commands")
-  .addCommand(new Command("add").arguments("<content>").description("Add a memory").action(async (content: string) => {
-    const { addMemory } = await import("@/services/memory.js");
-    const id = await addMemory("main", content);
-    console.log(id ? `Memory saved: ${id}` : "Memory save failed");
-  }))
-  .addCommand(new Command("search").arguments("<query>").description("Semantic memory search").action(async (query: string) => {
-    const { searchMemory } = await import("@/services/memory.js");
-    const results = await searchMemory("main", query);
-    console.log(results.map((r: any) => `[${String(r.id).slice(0, 8)}] ${r.content}`).join("\n") || "No results");
-  }));
+  .addCommand(new Command("add").arguments("<content>")
+    .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
+    .description("Add a memory")
+    .action(async (content: string, options: { session: string }) => {
+      const { addMemory } = await import("@/services/memory.js");
+      const id = await addMemory(options.session, content);
+      console.log(id ? `Memory saved: ${id}` : "Memory save failed");
+    }))
+  .addCommand(new Command("search").arguments("<query>")
+    .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
+    .description("Semantic memory search")
+    .action(async (query: string, options: { session: string }) => {
+      const { searchMemory } = await import("@/services/memory.js");
+      const results = await searchMemory(options.session, query);
+      console.log(results.map((r: any) => `[${String(r.id).slice(0, 8)}] ${r.content}`).join("\n") || "No results");
+    }))
+  .addCommand(new Command("list")
+    .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
+    .description("List all memories for a session")
+    .action(async (options: { session: string }) => {
+      const { listMemory } = await import("@/services/memory.js");
+      const eps = await listMemory(options.session);
+      eps.forEach((e: any) => console.log(`[${e.id.slice(0, 8)}] ${e.content.slice(0, 120)}`));
+      if (!eps.length) console.log("No memories");
+    }))
+  .addCommand(new Command("update").arguments("<id> <content>")
+    .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
+    .description("Update a memory entry")
+    .action(async (id: string, content: string, options: { session: string }) => {
+      const { updateMemory } = await import("@/services/memory.js");
+      const newId = await updateMemory(options.session, id, content);
+      console.log(newId ? `Memory updated. New ID: ${newId}` : "Memory update failed");
+    }))
+  .addCommand(new Command("delete").arguments("<id>")
+    .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
+    .description("Delete a memory entry")
+    .action(async (id: string, options: { session: string }) => {
+      const { deleteMemory } = await import("@/services/memory.js");
+      const ok = await deleteMemory(options.session, id);
+      console.log(ok ? `Memory ${id} deleted` : "Memory delete failed");
+    }));
 program.addCommand(memoryCmd);
 
 const cronCmd = new Command("cron");
@@ -170,13 +208,16 @@ cronCmd
     const jobs = await listCronJobs();
     jobs.forEach(j => console.log(`[${j.id}] ${j.name} | ${j.cron} | ${j.enabled ? 'on' : 'off'} | ${j.sessionId}`));
   }))
-  .addCommand(new Command("add").arguments("<definition>").description("Add a cron job (name|cron|task)").action(async (definition: string) => {
-    const { addCronJob } = await import("@/services/cron.js");
-    const [name, cron, task] = definition.split("|");
-    if (!name || !cron || !task) { console.log("Format: name|cron|task (e.g. 喝水提醒|0 9 * * *|该喝水了)"); return; }
-    const id = await addCronJob(name, cron, task, "main");
-    console.log(`Cron job created: ${id}`);
-  }))
+  .addCommand(new Command("add").arguments("<definition>")
+    .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
+    .description("Add a cron job (name|cron|task)")
+    .action(async (definition: string, options: { session: string }) => {
+      const { addCronJob } = await import("@/services/cron.js");
+      const [name, cron, task] = definition.split("|");
+      if (!name || !cron || !task) { console.log("Format: name|cron|task (e.g. 喝水提醒|0 9 * * *|该喝水了)"); return; }
+      const id = await addCronJob(name, cron, task, options.session);
+      console.log(`Cron job created: ${id}`);
+    }))
   .addCommand(new Command("stop").description("Stop all running cron jobs").action(async () => {
     const { stopAllCron } = await import("@/services/cron.js");
     const count = stopAllCron();
@@ -192,14 +233,17 @@ cronCmd
     const j = await toggleCronJob(id, enabled === "true");
     console.log(j ? `Cron ${j.name}: ${j.enabled ? 'enabled' : 'disabled'}` : `Job ${id} not found`);
   }))
-  .addCommand(new Command("get").arguments("[jobId]").description("Get cron execution history from memory").action(async (jobId?: string) => {
-    const { initMemory, listMemory } = await import("@/services/memory.js");
-    await initMemory();
-    const eps = await listMemory("main");
-    const cronEps = eps.filter((e: any) => e.metadata?.source === "cron" && (!jobId || e.metadata?.jobId === jobId));
-    if (!cronEps.length) { console.log("No cron execution history"); return; }
-    cronEps.forEach((e: any) => console.log(`[${e.id.slice(0, 8)}] ${e.metadata?.jobName || ''} | ${new Date(e.timestamp).toLocaleString()}\n  ${e.content.slice(0, 200)}`));
-  }));
+  .addCommand(new Command("get").arguments("[jobId]")
+    .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
+    .description("Get cron execution history from memory")
+    .action(async (jobId: string | undefined, options: { session: string }) => {
+      const { initMemory, listMemory } = await import("@/services/memory.js");
+      await initMemory();
+      const eps = await listMemory(options.session);
+      const cronEps = eps.filter((e: any) => e.metadata?.source === "cron" && (!jobId || e.metadata?.jobId === jobId));
+      if (!cronEps.length) { console.log("No cron execution history"); return; }
+      cronEps.forEach((e: any) => console.log(`[${e.id.slice(0, 8)}] ${e.metadata?.jobName || ''} | ${new Date(e.timestamp).toLocaleString()}\n  ${e.content.slice(0, 200)}`));
+    }));
 program.addCommand(cronCmd);
 
 // Knowledge base command
