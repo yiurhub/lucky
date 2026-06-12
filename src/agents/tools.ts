@@ -237,7 +237,10 @@ export const memoryAddTool = ToolMeta({ displayKeys: ["content"], showDiff: fals
   async ({ content }: { content: string }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
     const result = await memAdd(sid, content);
-    return "Memory saved: " + (result.results[0]?.id || "");
+    const count = result.results.length;
+    return count === 0
+      ? "Memory save failed"
+      : `Saved ${count} ${count === 1 ? "memory" : "memories"}: ${result.results.map((r) => r.id).join(", ")}`;
   },
   {
     name: "memory_add",

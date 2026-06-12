@@ -1,6 +1,5 @@
 /**
  * Memory Service — mem0ai OSS backend
- * Session → mem0 agent_id filter (native scoping)
  */
 import { Memory } from "mem0ai/oss";
 import type { MemoryConfig, SearchResult, MemoryItem } from "mem0ai/oss";
@@ -15,39 +14,33 @@ let ready = false;
 
 function buildConfig(): Partial<MemoryConfig> {
   const m = config.memory;
-  const dataDir = m.dataDir;
-  const emb = m.embedder;
-  const vec = m.vectorStore;
-  const llm = m.llm;
-
   return {
     embedder: {
-      provider: emb.provider,
+      provider: m.embedder.provider,
       config: {
-        model: emb.model,
-        baseURL: emb.baseUrl,
-        apiKey: emb.apiKey,
-        embeddingDims: emb.dimensions,
+        model: m.embedder.model,
+        baseURL: m.embedder.baseUrl,
+        apiKey: m.embedder.apiKey,
+        embeddingDims: m.embedder.dimensions,
       },
     },
     vectorStore: {
-      provider: vec.provider,
+      provider: m.vectorStore.provider,
       config: {
-        dbPath: join(dataDir, "mem0-vectors.db"),
-        collectionName: vec.collectionName,
-        dimension: emb.dimensions,
+        dbPath: join(m.dataDir, "mem0-vectors.db"),
+        collectionName: m.vectorStore.collectionName,
+        dimension: m.embedder.dimensions,
       },
     },
     llm: {
-      provider: llm.provider,
+      provider: m.llm.provider,
       config: {
-        model: llm.model,
-        baseURL: llm.baseUrl,
-        apiKey: llm.apiKey,
+        model: m.llm.model,
+        baseURL: m.llm.baseUrl,
+        apiKey: m.llm.apiKey,
       },
     },
-    historyDbPath: join(dataDir, "mem0-history.db"),
-    customInstructions: m.customInstructions,
+    historyDbPath: join(m.dataDir, "mem0-history.db"),
   };
 }
 
@@ -64,7 +57,6 @@ async function ensureOllamaModel(baseUrl: string, model: string): Promise<void> 
   if (!tagsResp.ok) throw new Error(`Cannot reach Ollama at ${baseUrl}`);
   const tags: { models?: Array<{ name: string }> } = await tagsResp.json() as any;
   const names = new Set((tags.models ?? []).map((m) => m.name));
-  // Check exact name and with ":latest" suffix variants
   if (names.has(model) || names.has(model + ":latest") || [...names].some((n) => n.startsWith(model + ":"))) return;
   log.info("Pulling Ollama model %s — this may take a while...", model);
   const pullResp = await fetch(`${baseUrl}/api/pull`, {
@@ -82,12 +74,8 @@ async function ensureOllamaModel(baseUrl: string, model: string): Promise<void> 
 async function ensureOllamaSetup(): Promise<void> {
   const m = config.memory;
   const tasks: Promise<void>[] = [];
-  if (m.embedder.provider === "ollama") {
-    tasks.push(ensureOllamaModel(m.embedder.baseUrl, m.embedder.model));
-  }
-  if (m.llm.provider === "ollama") {
-    tasks.push(ensureOllamaModel(m.llm.baseUrl, m.llm.model));
-  }
+  if (m.embedder.provider === "ollama") tasks.push(ensureOllamaModel(m.embedder.baseUrl, m.embedder.model));
+  if (m.llm.provider === "ollama") tasks.push(ensureOllamaModel(m.llm.baseUrl, m.llm.model));
   if (tasks.length > 0) await Promise.all(tasks);
 }
 
@@ -96,18 +84,14 @@ export async function initMemory(): Promise<void> {
   try {
     await ensureOllamaSetup();
   } catch (e: any) {
-    log.error(
-      "Ollama setup failed: %s. Install Ollama from https://ollama.com or configure memory.embedder / memory.llm in config.json to use a different provider.",
-      e.message,
-    );
+    log.error("Ollama setup failed: %s", e.message);
   }
   await client();
 }
 
 export async function addMemory(sessionId: string, content: string, metadata?: Record<string, any>): Promise<SearchResult> {
   try {
-    const m = await client();
-    return await m.add(content, { agentId: sessionId, metadata: metadata as any });
+    return await (await client()).add(content, { agentId: sessionId, metadata });
   } catch (e: any) {
     log.error("addMemory failed: %s", e.message);
     return { results: [] };
@@ -116,8 +100,7 @@ export async function addMemory(sessionId: string, content: string, metadata?: R
 
 export async function searchMemory(sessionId: string, query: string, limit?: number): Promise<SearchResult> {
   try {
-    const m = await client();
-    return await m.search(query, { topK: limit ?? 5, filters: { agent_id: sessionId } });
+    return await (await client()).search(query, { topK: limit ?? 5, filters: { agent_id: sessionId } });
   } catch (e: any) {
     log.error("searchMemory failed: %s", e.message);
     return { results: [] };
@@ -125,66 +108,34 @@ export async function searchMemory(sessionId: string, query: string, limit?: num
 }
 
 export async function getMemory(id: string): Promise<MemoryItem | null> {
-  try {
-    const m = await client();
-    return await m.get(id);
-  } catch (e: any) {
-    log.error("getMemory failed: %s", e.message);
-    return null;
-  }
+  try { return await (await client()).get(id); }
+  catch (e: any) { log.error("getMemory failed: %s", e.message); return null; }
 }
 
 export async function getMemoryHistory(id: string): Promise<any[]> {
-  try {
-    const m = await client();
-    return await m.history(id);
-  } catch (e: any) {
-    log.error("getMemoryHistory failed: %s", e.message);
-    return [];
-  }
+  try { return await (await client()).history(id); }
+  catch (e: any) { log.error("getMemoryHistory failed: %s", e.message); return []; }
 }
 
 export async function listMemory(sessionId: string, limit?: number): Promise<SearchResult> {
   try {
-    const m = await client();
-    return await m.getAll({ topK: limit ?? 100, filters: { agent_id: sessionId } });
-  } catch (e: any) {
-    log.error("listMemory failed: %s", e.message);
-    return { results: [] };
-  }
+    return await (await client()).getAll({ topK: limit ?? 100, filters: { agent_id: sessionId } });
+  } catch (e: any) { log.error("listMemory failed: %s", e.message); return { results: [] }; }
 }
 
 export async function deleteMemory(_sessionId: string, id: string): Promise<boolean> {
-  try {
-    const m = await client();
-    await m.delete(id);
-    return true;
-  } catch (e: any) {
-    log.error("deleteMemory failed: %s", e.message);
-    return false;
-  }
+  try { await (await client()).delete(id); return true; }
+  catch (e: any) { log.error("deleteMemory failed: %s", e.message); return false; }
 }
 
 export async function deleteAllMemories(sessionId: string): Promise<boolean> {
-  try {
-    const m = await client();
-    await m.deleteAll({ agentId: sessionId });
-    return true;
-  } catch (e: any) {
-    log.error("deleteAllMemories failed: %s", e.message);
-    return false;
-  }
+  try { await (await client()).deleteAll({ agentId: sessionId }); return true; }
+  catch (e: any) { log.error("deleteAllMemories failed: %s", e.message); return false; }
 }
 
 export async function updateMemory(_sessionId: string, id: string, content: string, _metadata?: Record<string, any>): Promise<string> {
-  try {
-    const m = await client();
-    await m.update(id, content);
-    return id;
-  } catch (e: any) {
-    log.error("updateMemory failed: %s", e.message);
-    return "";
-  }
+  try { await (await client()).update(id, content); return id; }
+  catch (e: any) { log.error("updateMemory failed: %s", e.message); return ""; }
 }
 
 export async function buildMemoryContext(sessionId: string, message: string, limit?: number): Promise<string> {

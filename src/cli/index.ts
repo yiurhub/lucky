@@ -163,7 +163,10 @@ memoryCmd
     .action(async (content: string, options: { session: string }) => {
       const { addMemory } = await import("@/services/memory.js");
       const result = await addMemory(options.session, content);
-      console.log(result.results.length ? `Memory saved: ${result.results[0].id}` : "Memory save failed");
+      if (!result.results.length) { console.log("Memory save failed"); return; }
+      console.log(result.results.length === 1
+        ? `Memory saved: ${result.results[0].id}`
+        : `Saved ${result.results.length} memories: ${result.results.map((r) => r.id).join(", ")}`);
     }))
   .addCommand(new Command("search").arguments("<query>")
     .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)

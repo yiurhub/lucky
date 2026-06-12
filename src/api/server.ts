@@ -56,10 +56,14 @@ export async function serve(): Promise<void> {
   console.log(`   Docs:  http://localhost:${port}/docs`);
   console.log(`   Chat:  POST http://localhost:${port}/api/v1/chat`);
 
-  process.on("SIGINT", () => { console.log("\nShutting down..."); process.exit(0); });
-  process.on("SIGTERM", () => { console.log("\nShutting down..."); process.exit(0); });
-
   honoServe({ fetch: app.fetch, port });
+
+  // Block until shutdown signal — prevents parseAsync from resolving
+  await new Promise<void>((resolve) => {
+    process.once("SIGINT", () => { console.log("\nShutting down..."); resolve(); });
+    process.once("SIGTERM", () => { console.log("\nShutting down..."); resolve(); });
+  });
+  process.exit(0);
 }
 
 // Re-exports

@@ -133,7 +133,8 @@ if (args.length === 0 || (args.length === 2 && sIdx !== -1) || (args.length === 
   });
 } else {
   // CLI mode
-  import("./cli/index.js").then(({ default: program }) => {
-    program.parse(process.argv);
+  import("./cli/index.js").then(async ({ default: program }) => {
+    await program.parseAsync(process.argv);
+    process.exit(0);
   });
 }

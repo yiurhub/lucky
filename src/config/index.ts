@@ -83,7 +83,7 @@ function getDefaultConfig(): LuckyConfig {
       },
       llm: {
         provider: LLMProvider.ollama,
-        model: "qwen3:0.6b",
+        model: "qwen3.5:4b",
         baseUrl: "http://127.0.0.1:11434",
       },
     },
@@ -118,6 +118,10 @@ function writeConfig(config: LuckyConfig): void {
 /** Fill missing fields from defaults, validate, and return the complete config. */
 function normalize(raw: string): LuckyConfig {
   const merged = deepMerge(getDefaultConfig(), JSON.parse(raw));
+  // Ollama doesn't require a real API key, but mem0's OpenAI client won't init without one.
+  if (merged.memory?.llm?.provider === "ollama" && !merged.memory.llm.apiKey) {
+    merged.memory.llm.apiKey = "ollama";
+  }
   return LuckyConfigSchema.parse(merged);
 }
 
