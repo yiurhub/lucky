@@ -1,9 +1,9 @@
 import { render } from "ink";
 import React from "react";
-import { AppRefactored } from "./components/app-refactored.js";
+import { App } from "./components/App.js";
 
 export function startTUI(initialSession?: string): void {
-  render(<AppRefactored initialSession={initialSession} />, { exitOnCtrlC: false, incrementalRendering: true });
+  render(<App initialSession={initialSession} />, { exitOnCtrlC: false, incrementalRendering: true });
 }
 
-export { AppRefactored } from "./components/app-refactored.js";
+export { App } from "./components/App.js";

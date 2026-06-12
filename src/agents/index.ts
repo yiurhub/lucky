@@ -93,8 +93,8 @@ export type StreamChunk =
   | string
   | { type: "token"; content: string }
   | { type: "thinking"; content: string }
-  | { type: "tool_start"; name: string; input: any }
-  | { type: "tool_end"; name: string; output: string }
+  | { type: "tool_start"; name: string; toolCallId: string; input: any; argsText?: string }
+  | { type: "tool_end"; name: string; toolCallId?: string; output: string }
   | { type: "interrupt"; approvals: Array<{ toolCallId: string; toolName: string; args: any; riskLevel: string; reason: string }>; _askUser?: { message: string; options: string[]; allowCustom: boolean } }
   | { type: "phase"; phase: string }
   | { type: "error"; errors: Array<{ node: string; message: string; timestamp: number }> };
@@ -202,7 +202,9 @@ async function* processStream(stream: AsyncIterable<any>, initMessages: BaseMess
   let errorCount = 0;
   const start = Date.now();
   // Accumulate tool_call_chunks across stream chunks (Anthropic streams args incrementally)
-  const toolAcc: Map<number, { name?: string; args?: any }> = new Map();
+  const toolAcc: Map<number, { id?: string; name?: string; argsStr?: string }> = new Map();
+  // Track emitted tool IDs to deduplicate across streaming chunks
+  const emittedToolIds = new Set<string>();
 
   for await (const chunk of stream) {
     const i = extractInterrupt(chunk) ?? (Array.isArray(chunk) ? extractInterrupt((chunk as any)[1]) : null);
@@ -222,25 +224,46 @@ async function* processStream(stream: AsyncIterable<any>, initMessages: BaseMess
         if (b.thinking) yield { type: "thinking", content: b.thinking };
         if (b.text) yield { type: "token", content: b.text };
       }
-      // Streaming chunks: accumulate incremental tool_call_chunks
+      // Accumulate incremental tool_call_chunks (args streamed in fragments — concatenate)
       const chunks = msg.tool_call_chunks;
       if (Array.isArray(chunks)) {
         for (const tc of chunks) {
           const idx = tc.index ?? 0;
           const acc = toolAcc.get(idx) || {};
+          if (tc.id) acc.id = tc.id;
           if (tc.name) acc.name = tc.name;
-          if (tc.args) acc.args = tc.args;
+          if (tc.args) acc.argsStr = (acc.argsStr ?? "") + String(tc.args ?? "");
           toolAcc.set(idx, acc);
-          if (acc.name && acc.args) {
-            yield { type: "tool_start", name: acc.name, input: acc.args };
-          }
         }
       }
-      // Non-streaming: full tool_calls present directly on the AIMessage
+      // Emit tool_start from accumulated tool_call_chunks (try to parse concat'd args)
+      for (const [_idx, acc] of toolAcc) {
+        if (!acc.name || !acc.argsStr) continue;
+        const tcId = acc.id || `tool_${_idx}`;
+        if (emittedToolIds.has(tcId)) continue;
+        try {
+          const input = JSON.parse(acc.argsStr);
+          if (typeof input !== "object" || !input || Object.keys(input).length === 0) continue;
+          emittedToolIds.add(tcId);
+          yield { type: "tool_start", name: acc.name, toolCallId: tcId, input, argsText: acc.argsStr };
+        } catch {
+          // args not yet complete JSON — wait for more chunks
+        }
+      }
+      // Also try msg.tool_calls for non-streaming / final chunk with parsed args
       const calls = msg.tool_calls;
-      if (Array.isArray(calls) && !Array.isArray(chunks)) {
+      if (Array.isArray(calls)) {
         for (const tc of calls) {
-          yield { type: "tool_start", name: tc.name, input: tc.args ?? {} };
+          if (!tc.name) continue;
+          const tcId = (tc as any).id || crypto.randomUUID();
+          if (emittedToolIds.has(tcId)) continue;
+          const input = typeof tc.args === "object" && tc.args !== null ? tc.args
+            : typeof tc.args === "string"
+              ? (() => { try { return JSON.parse(tc.args); } catch { return null; } })()
+              : null;
+          if (!input || typeof input !== "object" || Object.keys(input).length === 0) continue;
+          emittedToolIds.add(tcId);
+          yield { type: "tool_start", name: tc.name, toolCallId: tcId, input, argsText: JSON.stringify(input) };
         }
       }
     }
@@ -260,7 +283,8 @@ async function* processStream(stream: AsyncIterable<any>, initMessages: BaseMess
             const m = data.messages[i];
             if (getMsgType(m) === "tool" || (m as any).type === "tool") {
               const content = typeof (m as any).content === "string" ? (m as any).content : String((m as any).content || "");
-              yield { type: "tool_end", name: (m as any).name || "tool", output: content };
+              const tcId = (m as any).tool_call_id as string | undefined;
+              yield { type: "tool_end", name: (m as any).name || "tool", toolCallId: tcId, output: content };
             }
           }
           collected = data.messages;
