@@ -47,16 +47,16 @@ function buildConfig(): Partial<MemoryConfig> {
 async function client(): Promise<Memory> {
   if (!ready) {
     mem = new Memory(buildConfig());
-    // Replace system prompt: mem0's built-in examples (Shopify, Poppy dog, etc.)
-    // cause hallucination in Qwen models. Intercept the LLM call to swap it.
     const rawGenerate = (mem as any).llm.generateResponse.bind((mem as any).llm);
     (mem as any).llm.generateResponse = async function (messages: any[], format?: any) {
+      const ci = config.memory.customInstructions;
       const cleanSystem = `You are a precise memory extraction system.
 Extract ONLY facts explicitly stated in the "New Messages" section.
 - NEVER fabricate or infer. Only use information present in the input.
 - Create separate entries for each distinct fact.
 - If no new facts, return empty array.
-- Output ONLY valid JSON: { "memory": [{"id":"0","text":"fact"},{"id":"1","text":"another"}] }`;
+- Output ONLY valid JSON: { "memory": [{"id":"0","text":"fact"},{"id":"1","text":"another"}] }` +
+        (ci ? `\n\n## Custom Instructions\n${ci}` : "");
       return rawGenerate(
         messages[0]?.role === "system" ? [{ role: "system", content: cleanSystem }, ...messages.slice(1)] : messages,
         format,
