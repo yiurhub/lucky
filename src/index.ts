@@ -31,7 +31,7 @@ loadConfig();
 async function initServices() {
   // Init default Live2D model (extract zip → ~/.lucky/live2d/lucky/)
   try {
-    const { initDefaultLive2DModel } = await import("./live2d/index.js");
+    const { initDefaultLive2DModel } = await import("./services/live2d.js");
     initDefaultLive2DModel();
   } catch (e: any) { console.log("Live2D:", e.message); }
 
