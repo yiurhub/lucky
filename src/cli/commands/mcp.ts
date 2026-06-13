@@ -1,5 +1,5 @@
 import { Command } from "commander";
-import { startMCPServer, getAvailableTools, stopMCPServer } from "@/mcp/server.js";
+import { startMCPServer, ALL_TOOL_DEFINITIONS } from "@/mcp/server.js";
 import { loadConfig } from "@/config/index.js";
 
 const mcpCmd = new Command("mcp");
@@ -53,18 +53,7 @@ mcpCmd
       const config = loadConfig();
       const toolsEnabled = (config as any).mcp?.tools;
 
-      // Define all available tools
-      const allTools = [
-        { name: "memory_search", description: "Search long-term memory using semantic keyword matching" },
-        { name: "memory_add", description: "Add a new memory entry to long-term storage" },
-        { name: "file_write", description: "Write content to a file in the workspace with git version tracking" },
-        { name: "file_read", description: "Read content from a file in the workspace" },
-        { name: "git_commit", description: "Create a git commit for a file with a custom message" },
-        { name: "git_log", description: "View git commit history for a file or entire workspace" },
-        { name: "cron_list", description: "List all configured cron jobs" },
-        { name: "cron_add", description: "Add a new cron job" },
-        { name: "skill_list", description: "List all installed skills from ~/.lucky/skills/" },
-      ];
+      const allTools = ALL_TOOL_DEFINITIONS;
 
       if (options.enabled) {
         // Only show enabled tools

@@ -3,9 +3,9 @@ import { z } from "zod";
 import { loadConfig } from "@/config/index.js";
 import { searchMemory, addMemory, updateMemory, deleteMemory } from "@/services/memory.js";
 import { writeFile, readFile } from "@/services/filesystem.js";
-import { getLuckyDir } from "@/config/index.js";
-import { existsSync, mkdirSync } from "fs";
-import { join } from "path";
+import { DEFAULT_SESSION } from "@/agents/state.js";
+
+const SESSION_PARAM = { sessionId: z.string().optional().default(DEFAULT_SESSION).describe("Session ID") };
 
 // Configuration-driven tool enablement
 interface MCPToolsConfig {
@@ -28,16 +28,6 @@ function getToolsConfig(): MCPToolsConfig {
     file_write: mcpTools?.file_write ?? true,
     file_read: mcpTools?.file_read ?? true,
   };
-}
-
-// Helper to ensure workspace git directory exists
-async function ensureGitDir(): Promise<string> {
-  const luckyDir = getLuckyDir();
-  const wsDir = join(luckyDir, "workspaces", "git");
-  if (!existsSync(wsDir)) {
-    mkdirSync(wsDir, { recursive: true });
-  }
-  return wsDir;
 }
 
 // Create FastMCP server instance
@@ -63,11 +53,12 @@ if (getToolsConfig().memory_search) {
       parameters: z.object({
         query: z.string().describe("The search query to find related memory"),
         limit: z.number().optional().default(5).describe("Maximum number of results to return"),
+        ...SESSION_PARAM,
       }),
       execute: async (args, context): Promise<ContentResult | TextContent> => {
         context.log.info(`Searching memory: ${args.query}`);
         try {
-          const { results } = await searchMemory("main", args.query, args.limit);
+          const { results } = await searchMemory(args.sessionId, args.query, args.limit);
           if (results.length === 0) {
             return { content: [{ type: "text" as const, text: "No matching memory found." }] };
           }
@@ -93,12 +84,12 @@ if (getToolsConfig().memory_add) {
       description: "Add a new memory entry to long-term storage",
       parameters: z.object({
         content: z.string().describe("The memory content to store"),
-        userId: z.string().optional().default("default").describe("User ID for the memory"),
+        ...SESSION_PARAM,
       }),
       execute: async (args, context): Promise<ContentResult | TextContent> => {
         context.log.info(`Adding memory: ${args.content.substring(0, 50)}...`);
         try {
-          const result = await addMemory("main", args.content);
+          const result = await addMemory(args.sessionId, args.content);
           return { content: [{ type: "text" as const, text: `Memory stored with ID: ${result.results[0]?.id || "unknown"}` }] };
         } catch (error) {
           context.log.error(`Memory add error: ${error}`);
@@ -119,12 +110,12 @@ if (getToolsConfig().memory_update) {
       parameters: z.object({
         id: z.string().describe("The ID of the memory entry to update"),
         content: z.string().describe("The new content to replace the existing memory"),
-        userId: z.string().optional().default("default").describe("User ID for the memory"),
+        ...SESSION_PARAM,
       }),
       execute: async (args, context): Promise<ContentResult | TextContent> => {
         context.log.info(`Updating memory: ${args.id}`);
         try {
-          const newId = await updateMemory("main", args.id, args.content);
+          const newId = await updateMemory(args.sessionId, args.id, args.content);
           return { content: [{ type: "text" as const, text: newId ? `Memory updated. New ID: ${newId}` : "Memory update failed" }] };
         } catch (error) {
           context.log.error(`Memory update error: ${error}`);
@@ -144,11 +135,12 @@ if (getToolsConfig().memory_delete) {
       description: "Soft-delete a memory entry by its ID",
       parameters: z.object({
         id: z.string().describe("The ID of the memory entry to delete"),
+        ...SESSION_PARAM,
       }),
       execute: async (args, context): Promise<ContentResult | TextContent> => {
         context.log.info(`Deleting memory: ${args.id}`);
         try {
-          const ok = await deleteMemory("main", args.id);
+          const ok = await deleteMemory(args.sessionId, args.id);
           return { content: [{ type: "text" as const, text: ok ? `Memory ${args.id} deleted` : `Memory ${args.id} not found` }] };
         } catch (error) {
           context.log.error(`Memory delete error: ${error}`);
@@ -169,11 +161,12 @@ if (getToolsConfig().file_write) {
       parameters: z.object({
         path: z.string().describe("The file path relative to workspace"),
         content: z.string().describe("The content to write to the file"),
+        ...SESSION_PARAM,
       }),
       execute: async (args, context): Promise<ContentResult | TextContent> => {
         context.log.info(`Writing file: ${args.path}`);
         try {
-          const hash = await writeFile(args.path, args.content, "main");
+          const hash = await writeFile(args.path, args.content, args.sessionId);
           return { content: [{ type: "text" as const, text: `File written successfully. Git commit: ${hash}` }] };
         } catch (error) {
           context.log.error(`File write error: ${error}`);
@@ -193,11 +186,12 @@ if (getToolsConfig().file_read) {
       description: "Read content from a file in the workspace",
       parameters: z.object({
         path: z.string().describe("The file path relative to workspace"),
+        ...SESSION_PARAM,
       }),
       execute: async (args, context): Promise<ContentResult | TextContent> => {
         context.log.info(`Reading file: ${args.path}`);
         try {
-          const content = await readFile(args.path, "main") as string;
+          const content = await readFile(args.path, args.sessionId) as string;
           return { content: [{ type: "text" as const, text: content }] };
         } catch (error) {
           context.log.error(`File read error: ${error}`);
@@ -207,6 +201,16 @@ if (getToolsConfig().file_read) {
     },
   });
 }
+
+// All possible tool definitions (used by CLI `mcp tools` command)
+export const ALL_TOOL_DEFINITIONS: Array<{ name: string; description: string }> = [
+  { name: "memory_search", description: "Search long-term memory using semantic keyword matching" },
+  { name: "memory_add", description: "Add a new memory entry to long-term storage" },
+  { name: "memory_update", description: "Update an existing memory entry (soft-delete old + create new)" },
+  { name: "memory_delete", description: "Soft-delete a memory entry by its ID" },
+  { name: "file_write", description: "Write content to a file in the workspace with git version tracking" },
+  { name: "file_read", description: "Read content from a file in the workspace" },
+];
 
 // Register all tools with server
 for (const { tool } of tools) {

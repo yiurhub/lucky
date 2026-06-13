@@ -67,6 +67,4 @@ export async function serve(): Promise<void> {
 }
 
 // Re-exports
-export { startWebSocketServer } from "@/services/websocket.js";
 export { createSession, getSession, listSessions, setActiveSession, getActiveSession } from "@/services/session.js";
-export { registerConnection, unregisterConnection, handleWSMessage } from "@/services/websocket.js";

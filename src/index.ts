@@ -24,8 +24,7 @@ for (const dir of DIRS) {
 }
 
 // Load and validate config
-const config = loadConfig();
-console.log(`Loaded config for model: ${config.defaults.model.primary}`);
+loadConfig();
 
 // Initialize services
 async function initServices() {
