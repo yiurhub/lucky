@@ -1,5 +1,26 @@
 import { useCallback } from "react";
 
+/** 所有可用命令（供 InputArea 补全 和 App 建议列表），从本文件 switch case 派生 */
+export const COMMANDS = [
+  "/help",
+  "/persona list",
+  "/memory search",
+  "/memory add",
+  "/memory list",
+  "/task list",
+  "/task stats",
+  "/file list",
+  "/file read",
+  "/skill list",
+  "/cron list",
+  "/search",
+  "/config",
+  "/model",
+  "/new",
+  "/session",
+  "/quit",
+];
+
 export interface CommandHandlerOptions {
   sessionId: string;
   onSwitchSession?: (id: string) => void;

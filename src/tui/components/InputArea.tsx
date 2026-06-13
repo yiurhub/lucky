@@ -7,11 +7,7 @@ import { join } from "path";
 import { getLuckyDir } from "@/config/index.js";
 import { colors, border, sizes } from "../design/tokens.js";
 import { useInterruptActive } from "./InterruptProvider.js";
-
-const SUGGESTIONS = [
-  "/help", "/persona list", "/memory list", "/task list",
-  "/file list", "/model", "/new", "/session",
-];
+import { COMMANDS } from "../hooks/use-command-handler.js";
 
 export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
   const aui = useAui();
@@ -36,7 +32,7 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
 
   const showCommands = storeText.startsWith("/");
   const query = showCommands ? storeText.slice(1).toLowerCase() : "";
-  const matches = showCommands ? SUGGESTIONS.filter((s) => s.toLowerCase().includes(query)) : [];
+  const matches = showCommands ? COMMANDS.filter((s) => s.toLowerCase().includes(query)) : [];
   const idx = Math.min(sel, Math.max(0, matches.length - 1));
   const commandActive = matches.length > 0;
 
