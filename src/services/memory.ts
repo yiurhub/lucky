@@ -91,7 +91,11 @@ export async function initMemory(): Promise<void> {
 
 export async function addMemory(sessionId: string, content: string, metadata?: Record<string, any>): Promise<SearchResult> {
   try {
-    return await (await client()).add(content, { agentId: sessionId, metadata });
+    return await (await client()).add(content, {
+      agentId: sessionId,
+      metadata,
+      infer: config.memory.infer,
+    } as any);
   } catch (e: any) {
     log.error("addMemory failed: %s", e.message);
     return { results: [] };
@@ -149,8 +153,5 @@ export async function buildMemoryContext(sessionId: string, message: string, lim
       ...results.map((m) => `- ${m.memory}`),
       "</memory_context>",
     ].join("\n");
-  } catch (e: any) {
-    log.error("buildMemoryContext failed: %s", e.message);
-    return "";
-  }
+  } catch (e: any) { log.error("buildMemoryContext failed: %s", e.message); return ""; }
 }

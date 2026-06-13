@@ -139,6 +139,8 @@ export const LuckyConfigSchema = z.object({
     llm: llmSchema,
     /** Custom instructions appended to the fact-extraction prompt */
     customInstructions: z.string().optional(),
+    /** Use mem0's LLM fact extraction. Default: true. Set false to store raw content directly. */
+    infer: z.boolean().optional(),
   }),
 });
 
