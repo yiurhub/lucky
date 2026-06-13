@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync } from "fs";
+import { existsSync, mkdirSync, readdirSync } from "fs";
 import { join } from "path";
 import { execSync } from "child_process";
 import { getLuckyDir } from "@/config/index.js";
@@ -25,7 +25,11 @@ function unzipFile(src: string, dest: string): boolean {
 
 export function initDefaultLive2DModel(): void {
   const dest = join(getLuckyDir(), "live2d", "lucky");
-  if (existsSync(dest) && existsSync(join(dest, "textures"))) return;
+  // Skip if already extracted (directory exists and has content)
+  if (existsSync(dest) && readdirSync(dest).length > 0) {
+    console.log("Live2D: default model already exists, skipping extraction");
+    return;
+  }
 
   const zipPath = join(getProjectRoot(), "public", "live2d", "SwimsuitBarbara0830.zip");
   if (!existsSync(zipPath)) {
