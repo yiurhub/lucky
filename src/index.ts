@@ -15,6 +15,7 @@ const DIRS = [
   join(luckyDir, "knowledge"),
   join(luckyDir, "logs"),
   join(luckyDir, "file-history"),
+  join(luckyDir, "live2d"),
 ];
 
 for (const dir of DIRS) {
@@ -28,6 +29,12 @@ loadConfig();
 
 // Initialize services
 async function initServices() {
+  // Init default Live2D model (extract zip → ~/.lucky/live2d/lucky/)
+  try {
+    const { initDefaultLive2DModel } = await import("./live2d/index.js");
+    initDefaultLive2DModel();
+  } catch (e: any) { console.log("Live2D:", e.message); }
+
   // Init memory (NeoMemory)
   try {
     const { initMemory } = await import("./services/memory.js");
