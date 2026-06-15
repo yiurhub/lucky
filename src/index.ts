@@ -71,7 +71,7 @@ async function initServices() {
       const { createSession, getSession } = await import("./services/session.js");
       if (!getSession(job.id)) createSession(job.id);
       const result = await invoke(job.task, { sessionId: job.id, unattended: true }) as string;
-      const labeledResult = `[定时任务: ${job.name}]\n${result}`;
+      const labeledResult = `[Cron: ${job.name}]\n${result}`;
       updateAgentState(job.sessionId, { messages: [
         new AIMessage({ content: labeledResult, response_metadata: { sourceSessionId: job.id } }),
       ] }).catch(() => {});
