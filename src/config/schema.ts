@@ -1,33 +1,33 @@
 import { z } from "zod";
 
-// ── Model definition (LLM or TTS, distinguished by field presence) ──
-const ModelSchema = z.union([
-  z.object({                                                            // LLM
-    /** Config identifier, e.g. "MiniMax-M2.7" */
-    id: z.string(),
-    /** Display name */
-    name: z.string(),
-    /** Supported input modalities */
-    input: z.array(z.string()),
-    /** Per-token cost in USD */
-    cost: z.object({
+// ── Model definition (single schema, discriminated by `input` array contents) ──
+//   LLM entries: input: ["text"]
+//   TTS entries: input: ["tts"]
+// LLM-specific fields (cost / contextWindow / maxTokens) are optional and
+//   TTS entries simply don't provide them.
+const ModelSchema = z.object({
+  /** Config identifier, e.g. "MiniMax-M2.7" or "speech-2.5-hd-preview" */
+  id: z.string(),
+  /** Display name */
+  name: z.string(),
+  /** Supported input kinds (the array shape allows future extension like ["text","image"]) */
+  input: z.array(z.enum(["text", "tts"])),
+  /** Per-token cost in USD (LLM only) */
+  cost: z
+    .object({
       input: z.number(),
       output: z.number(),
       cacheRead: z.number(),
       cacheWrite: z.number(),
-    }),
-    /** Max context window in tokens */
-    contextWindow: z.number(),
-    /** Max output tokens */
-    maxTokens: z.number(),
-  }),
-  z.object({                                                            // TTS
-    id: z.string(),
-    name: z.string(),
-    /** TTS HTTP URL */
-    url: z.string(),
-  }),
-]);
+    })
+    .optional(),
+  /** Max context window in tokens (LLM only) */
+  contextWindow: z.number().optional(),
+  /** Max output tokens (LLM only) */
+  maxTokens: z.number().optional(),
+  /** TTS HTTP URL (TTS only) */
+  url: z.string().optional(),
+});
 
 // ── LLM provider ──
 const ProviderSchema = z.object({
@@ -131,8 +131,8 @@ export const LuckyConfigSchema = z.object({
   /** Default selections (LLM model + active TTS engine/model) */
   defaults: z.object({
     model: z.object({ primary: z.string() }),
-    /** TTS selection in "provider/model" format, or "" to disable */
-    tts: z.object({ primary: z.string().default("") }).default({}),
+    /** TTS selection in "provider/model" format */
+    tts: z.object({ primary: z.string() }),
   }),
   /** Session → persona mappings */
   personas: z.array(SessionPersonaSchema).default([]),
@@ -153,8 +153,6 @@ export const LuckyConfigSchema = z.object({
 
 export type LuckyConfig = z.infer<typeof LuckyConfigSchema>;
 export type Model = z.infer<typeof ModelSchema>;
-export type LLMModel = Extract<Model, { contextWindow: number }>;
-export type TTSModel = Extract<Model, { endpoint: string }>;
 export type Provider = z.infer<typeof ProviderSchema>;
 export type Persona = z.infer<typeof PersonaSchema>;
 export type SessionPersona = z.infer<typeof SessionPersonaSchema>;

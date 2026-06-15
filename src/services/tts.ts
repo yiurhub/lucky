@@ -101,8 +101,8 @@ class TTSService {
 
     // All other providers: read url / model from config; apiKey is hot-read at synthesize time
     const providerCfg = cfg.models.providers[provider];
-    const model = providerCfg?.models.find(m => m.id === modelId && "url" in m) as { url: string } | undefined;
-    if (!model) { log.warn(`TTS: provider "${provider}" 下无 id="${modelId}" 的 TTS model（需有 url 字段）`); return; }
+    const model = providerCfg?.models.find((m) => m.id === modelId && m.input.includes("tts")) as { url?: string } | undefined;
+    if (!model?.url) { log.warn(`TTS: provider "${provider}" 下无 id="${modelId}" 的 TTS model（需 input 含 "tts" 且有 url）`); return; }
     if (!providerCfg?.apiKey || providerCfg.apiKey === "your-api-key") {
       log.warn(`TTS: provider "${provider}" 缺 apiKey（每次 synthesize 时也会再读一次）`);
       return;
