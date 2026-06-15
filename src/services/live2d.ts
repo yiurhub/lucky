@@ -31,7 +31,7 @@ export function initDefaultLive2DModel(): void {
     return;
   }
 
-  const zipPath = join(getProjectRoot(), "public", "live2d", "SwimsuitBarbara0830.zip");
+  const zipPath = join(getProjectRoot(), "public", "live2d", "model.zip");
   if (!existsSync(zipPath)) {
     console.log("Live2D: default model zip not found at", zipPath);
     return;
