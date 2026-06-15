@@ -77,7 +77,6 @@ const template = SystemMessagePromptTemplate.fromTemplate(
 {character}
 {backstory}
 {traits}
-{appearance}
 {voice}
 Always stay in character.`
 );
@@ -94,7 +93,6 @@ export async function buildPersonaPrompt(personaId?: string, sessionId?: string)
     character: persona.character ? `## Character\n${persona.character}` : "",
     backstory: persona.backstory ? `## Background\n${persona.backstory}` : "",
     traits: persona.traits?.length ? `## Personality Traits\n${persona.traits.map((t: string) => `- ${t}`).join("\n")}` : "",
-    appearance: persona.live2d_model ? `## Appearance\nLive2D model: ${persona.live2d_model}` : "",
     voice: persona.voice ? `## Voice\n${persona.voice}` : "",
   });
   return msg.content as string;

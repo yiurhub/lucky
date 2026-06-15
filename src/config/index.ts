@@ -1,7 +1,7 @@
 import { homedir } from "os";
 import { join } from "path";
 import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, statSync, watchFile } from "fs";
-import { LuckyConfigSchema, EmbedderProvider, VectorStoreProvider, LLMProvider, type LuckyConfig, type Provider, type Model, type Persona, type SessionPersona } from "./schema.js";
+import { LuckyConfigSchema, EmbedderProvider, VectorStoreProvider, LLMProvider, type LuckyConfig, type Provider, type Model, type LLMModel, type Persona, type SessionPersona } from "./schema.js";
 
 export type { Persona, LuckyConfig, Provider, Model, SessionPersona };
 
@@ -62,12 +62,20 @@ function getDefaultConfig(): LuckyConfig {
               contextWindow: 200000,
               maxTokens: 8192,
             },
+            {
+              id: "speech-2.5-hd-preview",
+              name: "MiniMax Speech 2.5 HD Preview",
+              url: "https://api.minimaxi.com/v1/t2a_v2",
+            },
           ],
         },
       },
     },
     api: { port: 14521 },
-    defaults: { model: { primary: "minimax/MiniMax-M2.7" } },
+    defaults: {
+      model: { primary: "minimax/MiniMax-M2.7" },
+      tts:   { primary: "minimax/speech-2.5-hd-preview" },
+    },
     personas: [{ sessionId: "main", name: "lucky" }],
     memory: {
       dataDir: join(LUCKY_DIR, "workspaces", "memory"),
@@ -202,14 +210,15 @@ export function getProviderConfig(name: string): Provider | undefined {
 
 export function getDefaultModel(): string { return loadConfig().defaults.model.primary; }
 
-export function getModelConfig(modelId: string): { provider: string; model: Model } | undefined {
+export function getModelConfig(modelId: string): { provider: string; model: LLMModel } | undefined {
   const config = loadConfig();
   const parts = modelId.split("/");
   const sp = parts.length === 2 ? parts[0] : null;
   const sm = parts.length === 2 ? parts[1] : modelId;
   const providers = sp ? { [sp]: config.models!.providers[sp] } : config.models!.providers;
   for (const [name, p] of Object.entries(providers)) {
-    const m = p.models.find(x => x.id === sm);
+    // Only LLM models have contextWindow; skip TTS models which have endpoint
+    const m = p.models.find((x): x is LLMModel => x.id === sm && "contextWindow" in x);
     if (m) return { provider: name, model: m };
   }
   return undefined;

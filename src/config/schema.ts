@@ -1,25 +1,33 @@
 import { z } from "zod";
 
-// ── LLM model definition ──
-const ModelSchema = z.object({
-  /** Config identifier, e.g. "MiniMax-M2.7" */
-  id: z.string(),
-  /** Display name */
-  name: z.string(),
-  /** Supported input modalities */
-  input: z.array(z.string()),
-  /** Per-token cost in USD */
-  cost: z.object({
-    input: z.number(),
-    output: z.number(),
-    cacheRead: z.number(),
-    cacheWrite: z.number(),
+// ── Model definition (LLM or TTS, distinguished by field presence) ──
+const ModelSchema = z.union([
+  z.object({                                                            // LLM
+    /** Config identifier, e.g. "MiniMax-M2.7" */
+    id: z.string(),
+    /** Display name */
+    name: z.string(),
+    /** Supported input modalities */
+    input: z.array(z.string()),
+    /** Per-token cost in USD */
+    cost: z.object({
+      input: z.number(),
+      output: z.number(),
+      cacheRead: z.number(),
+      cacheWrite: z.number(),
+    }),
+    /** Max context window in tokens */
+    contextWindow: z.number(),
+    /** Max output tokens */
+    maxTokens: z.number(),
   }),
-  /** Max context window in tokens */
-  contextWindow: z.number(),
-  /** Max output tokens */
-  maxTokens: z.number(),
-});
+  z.object({                                                            // TTS
+    id: z.string(),
+    name: z.string(),
+    /** TTS HTTP URL */
+    url: z.string(),
+  }),
+]);
 
 // ── LLM provider ──
 const ProviderSchema = z.object({
@@ -43,7 +51,6 @@ const PersonaSchema = z.object({
   character: z.string(),
   backstory: z.string(),
   traits: z.array(z.string()),
-  live2d_model: z.string().optional(),
   voice: z.string().optional(),
 });
 
@@ -121,9 +128,11 @@ export const LuckyConfigSchema = z.object({
   }),
   /** REST / WebSocket server config */
   api: z.object({ port: z.number() }),
-  /** Default model selection */
+  /** Default selections (LLM model + active TTS engine/model) */
   defaults: z.object({
     model: z.object({ primary: z.string() }),
+    /** TTS selection in "provider/model" format, or "" to disable */
+    tts: z.object({ primary: z.string().default("") }).default({}),
   }),
   /** Session → persona mappings */
   personas: z.array(SessionPersonaSchema).default([]),
@@ -144,6 +153,8 @@ export const LuckyConfigSchema = z.object({
 
 export type LuckyConfig = z.infer<typeof LuckyConfigSchema>;
 export type Model = z.infer<typeof ModelSchema>;
+export type LLMModel = Extract<Model, { contextWindow: number }>;
+export type TTSModel = Extract<Model, { endpoint: string }>;
 export type Provider = z.infer<typeof ProviderSchema>;
 export type Persona = z.infer<typeof PersonaSchema>;
 export type SessionPersona = z.infer<typeof SessionPersonaSchema>;

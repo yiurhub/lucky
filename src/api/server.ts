@@ -13,6 +13,8 @@ import { openapiSpec } from "@/api/openapi.js";
 
 import healthRoute from "@/api/routes/health.js";
 import chatRoute from "@/api/routes/chat.js";
+import ttsRoute from "@/api/routes/tts.js";
+import { initTTS } from "@/services/tts.js";
 
 export async function serve(): Promise<void> {
   console.log("Initializing lucky services...");
@@ -28,6 +30,9 @@ export async function serve(): Promise<void> {
 
   await initAgent();
   console.log("\u2713 Agent runtime initialized");
+
+  await initTTS();
+  console.log("\u2713 TTS service initialized");
 
   const sessions = listSessions();
   console.log(`\u2713 Session system initialized (${sessions.length} sessions)`);
@@ -51,10 +56,12 @@ export async function serve(): Promise<void> {
   // Routes
   app.route("/health", healthRoute);
   app.route("/api/v1/chat", chatRoute);
+  app.route("/api/v1/tts", ttsRoute);
 
   console.log(`\n\ud83d\udfe2 lucky ready — http://localhost:${port}`);
   console.log(`   Docs:  http://localhost:${port}/docs`);
   console.log(`   Chat:  POST http://localhost:${port}/api/v1/chat`);
+  console.log(`   TTS:   POST http://localhost:${port}/api/v1/tts`);
 
   honoServe({ fetch: app.fetch, port });
 

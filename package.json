@@ -50,6 +50,7 @@
     "langchain": "^1.4.2",
     "mem0ai": "^3.0.6",
     "mime-types": "^3.0.2",
+    "msedge-tts": "^2.0.0",
     "natural": "^8.1.1",
     "ollama": "^0.6.3",
     "pg": "^8.21.0",
