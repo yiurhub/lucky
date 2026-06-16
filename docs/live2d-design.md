@@ -573,7 +573,7 @@ Live2D 窗口是一个**背景完全透明、无边框**的悬浮层。用户看
 | 构建脚手架 | **electron-vite** | Vite 7 + 三入口（main/preload/renderer）开箱即用 |
 | 语言 | **TypeScript 5.6** | 强类型 |
 | Live2D 渲染 | **pixi.js v7 + pixi-live2d-display 0.4** + vendored `live2dcubismcore.min.js` | 高阶 API（motion / lip sync / 命中检测开箱即用） |
-| UI 框架 | **Svelte 5（runes 模式）** | 编译期消化、runtime 极小（~10KB） |
+| UI 框架 | **React 18.3.1 + TypeScript + @vitejs/plugin-react** | 与 `lucky-live2d` 实际实现一致；TSX 单文件组件；React 生态（hook / context）成熟 |
 | 样式 | 原生 CSS + CSS variables | 5 个组件不值得开 PostCSS |
 | 文件监听 | **chokidar 4** | 跨平台一致，原子写检测 |
 | SSE 客户端 | **@microsoft/fetch-event-source** | 原生 EventSource 只支持 GET；chat 接口用 POST+SSE |
@@ -607,10 +607,10 @@ lucky-live2d/                              独立项目根目录
 │   └── preload/
 │       └── index.ts                       contextBridge.exposeInMainWorld
 │
-├── renderer/                              # Svelte 5 + Vite
+├── renderer/                              # React 18 + Vite 5
 │   ├── index.html
-│   ├── main.ts
-│   ├── app.svelte
+│   ├── main.tsx                           ReactDOM.createRoot 入口
+│   ├── app.tsx                            根组件（Context Provider 组合）
 │   ├── style.css
 │   ├── env.d.ts                           window.lucky 类型声明
 │   │
@@ -620,20 +620,20 @@ lucky-live2d/                              独立项目根目录
 │   ├── core/
 │   │   ├── api-client.ts                  fetch + fetchEventSource 封装
 │   │   ├── event-bus.ts                   内部事件
-│   │   ├── stores.svelte.ts               Svelte 5 runes 状态
+│   │   ├── stores.tsx                     React Context + useSyncExternalStore 状态
 │   │   └── types.ts                       共享类型
 │   │
 │   ├── live2d/
-│   │   ├── stage.svelte                   PIXI Canvas
+│   │   ├── stage-component.tsx            PIXI Canvas 容器组件
 │   │   ├── stage.ts                       PIXI Application
 │   │   ├── model-loader.ts                live2d://<id>/<id>.model3.json
 │   │   ├── interactions.ts                拖拽、点击头/身/脚、长闲
 │   │   └── emotions.ts                    情绪流
 │   │
 │   ├── chat/
-│   │   ├── manager.svelte                 气泡栈
-│   │   ├── bubble.svelte                  气泡（打字机）
-│   │   ├── input.svelte                   胶囊输入框
+│   │   ├── manager.tsx                    气泡栈
+│   │   ├── bubble.tsx                     气泡（打字机）
+│   │   ├── input.tsx                      胶囊输入框
 │   │   └── sse-client.ts                  POST + SSE
 │   │
 │   ├── tts/
@@ -645,9 +645,9 @@ lucky-live2d/                              独立项目根目录
 │   │   └── voices.ts                      引擎语音元数据（下拉用）
 │   │
 │   └── ui/
-│       ├── toolbar.svelte
-│       ├── settings.svelte                含 sessionId、apiBaseUrl 编辑
-│       └── action-menu.svelte
+│       ├── toolbar.tsx
+│       ├── settings.tsx                   含 sessionId、apiBaseUrl 编辑
+│       └── action-menu.tsx
 │
 └── resources/                             应用图标
     ├── icon.png
@@ -810,7 +810,7 @@ declare global {
 | Chat 端点 | 复用既有 `/api/v1/chat` | 消费既有能力，不造轮子 |
 | TTS 端点 | 消费 `/api/v1/tts` | API key 留后端；前端只发文本和语音参数 |
 | Live2D 渲染 | pixi.js + pixi-live2d-display | 高阶 API，lip sync / 命中检测开箱即用 |
-| UI 框架 | Svelte 5 | 编译期消化，runtime ~10KB |
+| UI 框架 | React 18 + TSX | 与 `lucky-live2d` 实际实现保持一致；React 生态对 IPC 桥 / 异步订阅更直观 |
 | Chat 协议 | SSE（POST + EventSource patch） | 长文本流式 + 自动重连 |
 | 文件监听 | chokidar on `~/.lucky/characters/` 和 `sessions/<id>/` | 改 persona.json / 切 session 角色自动变 |
 | 气泡位置算法 | 用户右侧固定 / AI 左侧右侧交替 + 角色位置自适应 | 避免遮挡；视觉对齐 |
