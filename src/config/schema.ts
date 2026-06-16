@@ -52,6 +52,13 @@ const PersonaSchema = z.object({
   backstory: z.string(),
   traits: z.array(z.string()),
   voice: z.string().optional(),
+  /**
+   * Path to the Live2D model, relative to ~/.lucky/live2d/.
+   * Example: 'lucky/model' → the .model3.json lives under
+   *          ~/.lucky/live2d/lucky/model/
+   * Consumed by the lucky-live2d desktop pet.
+   */
+  live2d_model: z.string().optional(),
 });
 
 // ── Session → persona binding ──
