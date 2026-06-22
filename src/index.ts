@@ -1,122 +1,14 @@
-import { loadConfig, getLuckyDir } from "./config/index.js";
-import { existsSync, mkdirSync } from "fs";
-import { join } from "path";
-
-const luckyDir = getLuckyDir();
-
-// Ensure ~/.lucky directory structure
-const DIRS = [
-  luckyDir,
-  join(luckyDir, "workspaces"),
-  join(luckyDir, "workspaces", "memory"),
-  join(luckyDir, "workspaces", "skills"),
-  join(luckyDir, "tasks"),
-  join(luckyDir, "cron"),
-  join(luckyDir, "knowledge"),
-  join(luckyDir, "logs"),
-  join(luckyDir, "file-history"),
-  join(luckyDir, "live2d"),
-];
-
-for (const dir of DIRS) {
-  if (!existsSync(dir)) {
-    mkdirSync(dir, { recursive: true });
-  }
-}
-
-// Load and validate config
-loadConfig();
-
-// Initialize services
+// Entry point. All backing services — config, data dirs, persona, model,
+// memory, knowledge, skills, external MCP tools, agent, cron/task wiring —
+// live in initCoreServices() and are shared with the HTTP API server
+// (src/api/server.ts). Nothing entry-point-specific runs here for the MCP
+// layer: external MCP tools load inside initCoreServices() so both the TUI
+// and the API agent see them.
 async function initServices() {
-  // Init default Live2D model (extract zip → ~/.lucky/live2d/lucky/)
   try {
-    const { initDefaultLive2DModel } = await import("./services/live2d.js");
-    initDefaultLive2DModel();
-  } catch (e: any) { console.log("Live2D:", e.message); }
-
-  // Init memory (NeoMemory)
-  try {
-    const { initMemory } = await import("./services/memory.js");
-    await initMemory();
-    console.log("Memory initialized");
-  } catch (e: any) { console.log("Memory:", e.message); }
-
-  // Init knowledge base
-  try {
-    const { initKnowledge } = await import("./services/knowledge.js");
-    await initKnowledge();
-    console.log("Knowledge base initialized");
-  } catch (e: any) { console.log("Knowledge:", e.message); }
-
-  // Init default skills (auto-download skill-creator if not installed)
-  try {
-    const { initDefaultSkills } = await import("./services/skill.js");
-    await initDefaultSkills();
-  } catch (e: any) { console.log("Default skills:", e.message); }
-
-  // Init agent first (cron depends on LangGraph agent)
-  try {
-    const { initAgent } = await import("./agents/index.js");
-    await initAgent();
-    console.log("Agent initialized");
-
-    // Wire cron triggers → LangGraph agent execution
-    const { initCron, setCronCallback } = await import("./services/cron.js");
-    const { setTaskExecutor, recoverStaleTasks } = await import("./services/task.js");
-    const { bus, EVENTS } = await import("./services/events.js");
-    const { AIMessage } = await import("@langchain/core/messages");
-    setCronCallback(async (job) => {
-      const { invoke, updateAgentState } = await import("./agents/index.js");
-      const { createSession, getSession } = await import("./services/session.js");
-      if (!getSession(job.id)) createSession(job.id);
-      const result = await invoke(job.task, { sessionId: job.id, unattended: true }) as string;
-      const labeledResult = `[Cron: ${job.name}]\n${result}`;
-      updateAgentState(job.sessionId, { messages: [
-        new AIMessage({ content: labeledResult, response_metadata: { sourceSessionId: job.id } }),
-      ] }).catch(() => {});
-      bus.emit(EVENTS.CRON_RESULT, {
-        sessionId: job.sessionId,
-        assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: labeledResult },
-      });
-      return result;
-    });
-
-    // Wire task executor — same pattern as cron (isolated session, results appended to target)
-    setTaskExecutor(async (task) => {
-      const { invoke, updateAgentState } = await import("./agents/index.js");
-      const { createSession, getSession } = await import("./services/session.js");
-      if (!getSession(task.id)) createSession(task.id);
-      const result = await invoke(task.description || task.name, { sessionId: task.id, unattended: true }) as string;
-      const labeledResult = `[Task: ${task.name}]\n${result}`;
-      updateAgentState(task.sessionId, { messages: [
-        new AIMessage({ content: labeledResult, response_metadata: { sourceSessionId: task.id } }),
-      ] }).catch(() => {});
-      bus.emit(EVENTS.TASK_RESULT, {
-        sessionId: task.sessionId,
-        taskId: task.id,
-        assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: labeledResult },
-      });
-      return result;
-    });
-    await initCron();
-    recoverStaleTasks();
-    console.log("Cron initialized");
-    console.log("Task recovery complete");
-  } catch (e: any) { console.log("Cron:", e.message); }
-
-  try {
-    const { initFilesystem } = await import("./services/filesystem.js");
-    await initFilesystem("main");
-    console.log("Filesystem initialized");
-  } catch (e: any) { console.log("Filesystem:", e.message); }
-
-  // Start MCP server (FastMCP)
-  try {
-    const { startMCPServer } = await import("./mcp/server.js");
-    await startMCPServer();
-    console.log("MCP server started");
-  } catch (e: any) { console.log("MCP:", e.message); }
+    const { initCoreServices } = await import("./services/bootstrap.js");
+    await initCoreServices();
+  } catch (e: any) { console.log("Core:", e.message); }
 }
 
 // Start

@@ -1,0 +1,110 @@
+// Shared backend bootstrap. Both src/index.ts (TUI/CLI) and src/api/server.ts
+// (HTTP API) call initCoreServices() to bring up the same backing services —
+// config, git history store, default persona + model, memory, knowledge,
+// skills, external MCP tools, agent runtime, and the cron/task schedulers
+// wired to the agent. Each entry point then layers its own additions on top
+// (API: TTS + sessions + Hono).
+//
+// No central directory pre-create step. The ~/.lucky/ root is ensured by
+// loadConfig(); every data subdirectory is owned by the service that uses it
+// and created inside its own initXxx() (filesystem → file-history/<sid>,
+// cron → cron/, knowledge → knowledge/, skill → workspaces/skills/,
+// live2d → live2d/, task → tasks/, memory → its vector store dir).
+
+import { AIMessage } from "@langchain/core/messages";
+import { loadConfig } from "@/config/index.js";
+import { initFilesystem } from "./filesystem.js";
+import { initPersona } from "./persona.js";
+import { initDefaultLive2DModel } from "./live2d.js";
+import { initMemory } from "./memory.js";
+import { initKnowledge } from "./knowledge.js";
+import { initDefaultSkills } from "./skill.js";
+import { loadExternalMcpTools } from "./mcp-client.js";
+import { initAgent, invoke, updateAgentState } from "@/agents/index.js";
+import { createSession, getSession } from "./session.js";
+import { initCron, setCronCallback } from "./cron.js";
+import { setTaskExecutor, recoverStaleTasks } from "./task.js";
+import { bus, EVENTS } from "./events.js";
+
+export async function initCoreServices(): Promise<void> {
+  // 1. Config — ensures ~/.lucky/ exists and seeds the default config.json
+  //    on first run.
+  loadConfig();
+
+  // 2. Per-session git history store (file versioning).
+  await initFilesystem("main");
+
+  // 3. Seed default persona + model from built-in defaults. Must be on disk
+  //    before the agent reads the persona prompt and before the frontend
+  //    loads the model.
+  initPersona();
+  initDefaultLive2DModel();
+
+  // 4. Memory store used by the agent prompt.
+  await initMemory();
+
+  // 5. Knowledge docs + skills — both are read from disk into the agent
+  //    system prompt on every invoke, so they must exist or the prompt is
+  //    missing context and abilities.
+  await initKnowledge();
+  await initDefaultSkills();
+
+  // 5b. Connect to user-configured external MCP servers and register their
+  //     tools BEFORE initAgent() compiles the graph — bindTools/ToolNode read
+  //     the tools array at compile time, so this is the seam. Always non-fatal:
+  //     a missing/broken MCP setup must not block the agent.
+  try {
+    const externalTools = await loadExternalMcpTools();
+    if (externalTools.length) {
+      const { registerExternalTools } = await import("@/agents/tools.js");
+      const added = registerExternalTools(externalTools);
+      console.log(`✓ MCP: registered ${added} external tool(s)`);
+    }
+  } catch (e: any) {
+    console.log(`MCP client init skipped: ${e.message}`);
+  }
+
+  // 6. Compile the agent (LLM + tools + checkpointer).
+  await initAgent();
+
+  // 7. Start the cron/task schedulers and wire their triggers to the agent
+  //    so jobs actually execute. Without the wiring the scheduler fires but
+  //    the trigger callback is null (silent no-op).
+  await initCron();
+  wireSchedulers();
+}
+
+/** Register the agent executor for cron + task triggers and recover any jobs
+ *  interrupted by a previous crash. Runs once at the end of core init. */
+function wireSchedulers(): void {
+  setCronCallback(async (job) => {
+    if (!getSession(job.id)) createSession(job.id);
+    const result = await invoke(job.task, { sessionId: job.id, unattended: true }) as string;
+    const labeledResult = `[Cron: ${job.name}]\n${result}`;
+    updateAgentState(job.sessionId, { messages: [
+      new AIMessage({ content: labeledResult, response_metadata: { sourceSessionId: job.id } }),
+    ] }).catch(() => {});
+    bus.emit(EVENTS.CRON_RESULT, {
+      sessionId: job.sessionId,
+      assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: labeledResult },
+    });
+    return result;
+  });
+
+  setTaskExecutor(async (task) => {
+    if (!getSession(task.id)) createSession(task.id);
+    const result = await invoke(task.description || task.name, { sessionId: task.id, unattended: true }) as string;
+    const labeledResult = `[Task: ${task.name}]\n${result}`;
+    updateAgentState(task.sessionId, { messages: [
+      new AIMessage({ content: labeledResult, response_metadata: { sourceSessionId: task.id } }),
+    ] }).catch(() => {});
+    bus.emit(EVENTS.TASK_RESULT, {
+      sessionId: task.sessionId,
+      taskId: task.id,
+      assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: labeledResult },
+    });
+    return result;
+  });
+
+  recoverStaleTasks();
+}

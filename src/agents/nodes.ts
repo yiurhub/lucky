@@ -1,6 +1,6 @@
 import { Command, interrupt, REMOVE_ALL_MESSAGES } from "@langchain/langgraph";
-import { ToolNode } from "@langchain/langgraph/prebuilt";
 import { AIMessage, HumanMessage, SystemMessage, ToolMessage, RemoveMessage, type BaseMessage } from "@langchain/core/messages";
+import type { StructuredTool } from "@langchain/core/tools";
 import { DEFAULT_SESSION, type AgentStateType, type ToolApproval } from "./state.js";
 import { tools, toolMeta, InteractiveType } from "./tools.js";
 import { getSessionPersona } from "@/config/index.js";
@@ -9,8 +9,6 @@ import logger from "@/utils/logger.js";
 const log = logger("graph");
 
 const REMOVE_ALL_MSG = new RemoveMessage({ id: REMOVE_ALL_MESSAGES });
-
-export const toolNode = new ToolNode(tools);
 
 // ── Message helpers (stateless, safe to keep module-level) ──
 
@@ -95,7 +93,7 @@ export interface GraphNodes {
   afterCallModel: (state: AgentStateType) => string;
   approveTool: (state: AgentStateType) => any;
   afterApproveTool: (state: AgentStateType) => string;
-  tools: typeof toolNode;
+  tools: (state: AgentStateType, config?: any) => Promise<Partial<AgentStateType>>;
   afterTools: (state: AgentStateType) => string;
   reviewOutput: (state: AgentStateType) => Partial<AgentStateType>;
   afterReview: (state: AgentStateType) => string;
@@ -112,7 +110,9 @@ export function createNodes(llm: any, contextWindow: number): GraphNodes {
       log.info("Circuit breaker half-open — probing");
     }
 
-    const llmWithTools = llm.bindTools(tools);
+    const passedTools: StructuredTool[] = (config?.configurable?.extraTools as StructuredTool[]) ?? [];
+    const allTools = passedTools.length > 0 ? [...tools, ...passedTools] : tools;
+    const llmWithTools = llm.bindTools(allTools);
     let lastErr: Error | null = null;
 
     for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
@@ -361,11 +361,47 @@ export function createNodes(llm: any, contextWindow: number): GraphNodes {
     afterCallModel,
     approveTool,
     afterApproveTool,
-    tools: toolNode,
+    tools: makeToolsNode(),
     afterTools,
     reviewOutput,
     afterReview,
     compactContext,
     finalize,
+  };
+}
+
+// Custom tools node factory. Walks the last AIMessage's tool_calls and
+// executes each against the union of builtins + per-call passed tools
+// (read from configurable.extraTools so callers can inject tools without
+// re-compiling the graph). Passed tools are wrapped passthroughs whose
+// bodies return a stub — the real effect happens client-side via SSE
+// tool_start. Unknown tool names get a "not available" message so the LLM
+// can self-correct.
+export function makeToolsNode(): (state: AgentStateType, config?: any) => Promise<Partial<AgentStateType>> {
+  return async function runTools(state: AgentStateType, config?: any): Promise<Partial<AgentStateType>> {
+    const extraTools: StructuredTool[] = (config?.configurable?.extraTools as StructuredTool[]) ?? [];
+    const toolMap = new Map<string, StructuredTool>();
+    for (const t of tools) toolMap.set(t.name, t);
+    for (const t of extraTools) toolMap.set(t.name, t);
+    const last = state.messages[state.messages.length - 1] as any;
+    const calls: Array<{ name: string; id?: string; args?: any }> = last?.tool_calls ?? [];
+    if (calls.length === 0) return { messages: [] };
+    const messages: ToolMessage[] = [];
+    for (const call of calls) {
+      const tool = toolMap.get(call.name);
+      try {
+        let output: string;
+        if (tool) {
+          const result = await tool.invoke(call.args ?? {}, config);
+          output = typeof result === "string" ? result : JSON.stringify(result);
+        } else {
+          output = `Tool "${call.name}" not available.`;
+        }
+        messages.push(new ToolMessage({ content: output, tool_call_id: call.id ?? "" }));
+      } catch (e: any) {
+        messages.push(new ToolMessage({ content: `Error: ${e.message}`, tool_call_id: call.id ?? "" }));
+      }
+    }
+    return { messages };
   };
 }

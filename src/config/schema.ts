@@ -43,6 +43,115 @@ const ProviderSchema = z.object({
   models: z.array(ModelSchema),
 });
 
+// ── Live2D model config (consumed by the lucky-live2d desktop pet) ──
+//
+// Three groups, by WHO drives them:
+//
+//   1. APPEARANCE — user-controlled via UI
+//        expressions: user picks from the right-click menu; runtime
+//        applies via m.expression(name). The renderer does NOT
+//        auto-cycle these.
+//
+//   2. INTERACTION — driven by the pixi-live2d-display runtime
+//        Mouse tracking, eye blink, breath, hair/clothing physics,
+//        natural head sway are ALL handled by
+//        pixi-live2d-display's internalModel.update() every frame.
+//        The renderer MUST NOT drive ParamAngleX/Y/Z, ParamBreath,
+//        ParamEyeBallX/Y, ParamEyeLOpen/ROpen, etc. — those are
+//        runtime territory. The fields below only matter when the
+//        model has motion files (idleMotionGroups, tapMotionGroups)
+//        OR for fallback reactions when motion is missing.
+//
+//   3. TTS — driven by the renderer (no runtime equivalent)
+//        lipSyncParam: TTS audio drives mouth open/close.
+//
+// The schema deliberately does NOT expose ParamAngleX/Y/Z,
+// ParamEyeLOpen/ROpen, ParamBreath, ParamEyeBallX/Y, etc. The
+// renderer must never write those — runtime owns them.
+
+// ── Click interaction ──
+//
+// On click the renderer resolves WHICH Cubism Part ("部位") of the model is
+// under the cursor — it picks the topmost drawable hit, then maps it to its
+// parent Part id (脑袋/眼睛/外套…). That Part id is the key in this map; the
+// value is a ClickAction OBJECT describing the reaction:
+//
+//     clickActions: {
+//       "<partId>": {
+//         "expression": "<expressionName>",   // play an .exp3.json (optional)
+//         "params":     ["ParamMouthOpenY"],   // Cubism params to blip
+//         "value":      0.9,                   // value to set during the blip
+//         "durationMs": 280                    // hold then restore (ms)
+//       }
+//     }
+//
+// `expression` plays an expression; `params`+`value`+`durationMs` briefly set
+// Cubism params and restore them (e.g. pop the mouth open for 280ms). Both are
+// optional and stack. When a click hits a Part NOT in this map (or an entry
+// with nothing set), the renderer falls back to a random expression. Users
+// discover Part ids by clicking (the renderer logs them).
+
+/** A single click reaction for a Cubism Part. Object form (not a bare string)
+ *  so a click can do more than play an expression — it can also "blip" Cubism
+ *  params (set → hold → restore). Add more fields later without a migration. */
+const ClickActionSchema = z.object({
+  /** Expression (.exp3.json filename, without extension) to play on every
+   *  click. Mutually exclusive with `expressions`. Must be one of
+   *  expressions / outfits / actions when set. */
+  expression: z.string().optional(),
+  /** Cycle list of expressions — each click advances one step (mod length).
+   *  The renderer keeps the per-part index in memory (resets on app
+   *  restart, not persisted). Mutually exclusive with `expression`. Use
+   *  this when a body region has multiple toggles that share the same hit
+   *  (e.g. 裙子的「脱外套 / 裙子」轮转). */
+  expressions: z.array(z.string()).optional(),
+  /** Cubism parameter ids to briefly set to `value` for `durationMs` (a blip —
+   *  e.g. ["ParamMouthOpenY"] to pop the mouth open on click). Prefer
+   *  renderer-safe params; runtime-owned params (ParamAngleX/Y/Z,
+   *  ParamEyeLOpen/ROpen, ParamBreath, ParamEyeBallX/Y, …) are written every
+   *  frame by the runtime and a manual blip will be overwritten. */
+  params: z.array(z.string()).optional(),
+  /** Value to set each `params` entry to during the blip. */
+  value: z.number().optional(),
+  /** How long (ms) to hold `value` before restoring each param to its pre-click
+   *  value. 0 / omit = set permanently (rarely useful). */
+  durationMs: z.number().int().nonnegative().optional(),
+});
+
+const Live2DConfigSchema = z.object({
+  // ── APPEARANCE ─────────────────────────────────
+  /** Facial expressions (.exp3.json filenames) — emotions / eye shapes. */
+  expressions: z.array(z.string()).default([]),
+
+  /** Outfits / accessories (.exp3.json filenames) — clothing, hairstyle toggles. */
+  outfits: z.array(z.string()).default([]),
+
+  /** Actions (.exp3.json filenames) — gestures / poses. */
+  actions: z.array(z.string()).default([]),
+
+  // ── INTERACTION (runtime-driven) ───────────────
+  /** Motion group names the runtime tries for idle motions.
+   *  Each tick the renderer calls m.motion(group); missing groups
+   *  are silently skipped (model has no .motion3.json for them). */
+  idleMotionGroups: z.array(z.string()).default([]),
+
+  /** Click → part-id → ClickAction map. Key = the Cubism Part id ("部位") the
+   *  renderer resolves under the cursor (parent Part of the topmost drawable
+   *  hit, e.g. Part12 = 脑袋); value = a ClickAction (object, see
+   *  ClickActionSchema) whose `expression` is played on click. Unmatched clicks
+   *  fall back to a random expression. Defaults cover ariu's main parts. */
+  clickActions: z.record(z.string(), ClickActionSchema).default({}),
+
+  /** Idle motion timing (ms). Only effective when idleMotionGroups is non-empty. */
+  idleTriggerMs: z.number().int().positive().default(12_000),
+
+  // ── TTS (renderer-driven) ──────────────────────
+  /** Cubism parameter ID driven by TTS audio RMS (mouth open).
+   *  This is the ONE param the renderer writes — runtime doesn't
+   *  touch it. */
+  lipSyncParam: z.string().default('ParamMouthOpenY'),
+});
+
 // ── Persona / character ──
 const PersonaSchema = z.object({
   id: z.string(),
@@ -59,6 +168,12 @@ const PersonaSchema = z.object({
    * Consumed by the lucky-live2d desktop pet.
    */
   live2d_model: z.string().optional(),
+  /**
+   * Live2D runtime config (idle / click / expressions / parameters).
+   * Consumed by the lucky-live2d desktop pet — must NOT be hardcoded
+   * in the renderer; the renderer reads it from the loaded persona.
+   */
+  live2d_config: Live2DConfigSchema.optional(),
 });
 
 // ── Session → persona binding ──
@@ -128,6 +243,24 @@ const llmSchema = z.object({
 });
 
 // ── Top-level config ──
+// ── external MCP server config (Claude Code-style client) ──
+//   lucky is an MCP *client*: it connects to user-configured external servers
+//   and injects their tools into the agent. Format mirrors Claude Code's
+//   .mcp.json — stdio is inferred from `command`, http/sse carry `type`.
+const McpServerStdioSchema = z.object({
+  command: z.string(),
+  args: z.array(z.string()).optional(),
+  env: z.record(z.string(), z.string()).optional(),
+});
+const McpServerHttpSchema = z.object({
+  url: z.string(),
+  /** Defaults to "http" (streamable HTTP). "sse" forces the SSE transport. */
+  type: z.enum(["http", "sse"]).optional(),
+  headers: z.record(z.string(), z.string()).optional(),
+});
+export const McpServerSchema = z.union([McpServerStdioSchema, McpServerHttpSchema]);
+export type McpServerSpec = z.infer<typeof McpServerSchema>;
+
 export const LuckyConfigSchema = z.object({
   /** LLM provider definitions */
   models: z.object({
@@ -156,6 +289,9 @@ export const LuckyConfigSchema = z.object({
     /** Custom instructions appended to the fact-extraction prompt */
     customInstructions: z.string().optional(),
   }),
+  /** External MCP servers to connect to as a client (Claude Code-style).
+   *  Tools from these servers are injected into the agent at startup. */
+  mcpServers: z.record(z.string(), McpServerSchema).optional(),
 });
 
 export type LuckyConfig = z.infer<typeof LuckyConfigSchema>;

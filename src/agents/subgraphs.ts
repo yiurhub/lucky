@@ -2,7 +2,7 @@ import { StateGraph, Command } from "@langchain/langgraph";
 import { AIMessage, HumanMessage, SystemMessage, type BaseMessage } from "@langchain/core/messages";
 import { AgentState } from "./state.js";
 import type { AgentStateType } from "./state.js";
-import { extractText, toolNode, getMsgType } from "./nodes.js";
+import { extractText, getMsgType, makeToolsNode } from "./nodes.js";
 import { tools } from "./tools.js";
 import logger from "@/utils/logger.js";
 
@@ -110,7 +110,7 @@ export function createSubgraphNodes(llm: any): SubgraphNodes {
     return new StateGraph(AgentState)
       .addNode("planTask", planTask)
       .addNode("executeStep", executeStep)
-      .addNode("tools", toolNode)
+      .addNode("tools", makeToolsNode())
       .addNode("reviewTask", reviewTask)
       .addEdge("__start__", "planTask")
       .addEdge("planTask", "executeStep")
@@ -124,7 +124,7 @@ export function createSubgraphNodes(llm: any): SubgraphNodes {
     return new StateGraph(AgentState)
       .addNode("loadContext", loadContext)
       .addNode("executeCron", executeCron)
-      .addNode("tools", toolNode)
+      .addNode("tools", makeToolsNode())
       .addNode("saveResult", saveResult)
       .addEdge("__start__", "loadContext")
       .addEdge("loadContext", "executeCron")

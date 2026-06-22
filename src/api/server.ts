@@ -4,10 +4,7 @@ import { logger } from "hono/logger";
 import { Scalar } from "@scalar/hono-api-reference";
 import { serve as honoServe } from "@hono/node-server";
 import { getApiPort } from "@/config/index.js";
-import { initFilesystem } from "@/services/filesystem.js";
-import { initMemory } from "@/services/memory.js";
-import { initCron } from "@/services/cron.js";
-import { initAgent } from "@/agents/index.js";
+import { initCoreServices } from "@/services/bootstrap.js";
 import { listSessions } from "@/services/session.js";
 import { openapiSpec } from "@/api/openapi.js";
 
@@ -19,18 +16,13 @@ import { initTTS } from "@/services/tts.js";
 export async function serve(): Promise<void> {
   console.log("Initializing lucky services...");
 
-  await initFilesystem("main");
-  console.log("\u2713 Filesystem initialized");
+  // Same backing services as the TUI/CLI entry point (src/index.ts):
+  // filesystem, default persona + Live2D model, memory, agent runtime, cron.
+  // Without these the lucky-live2d frontend reads an empty/stale
+  // ~/.lucky/characters/lucky/persona.json and there's no model to load.
+  await initCoreServices();
 
-  await initMemory();
-  console.log("\u2713 Memory system initialized");
-
-  await initCron();
-  console.log("\u2713 Cron scheduler initialized");
-
-  await initAgent();
-  console.log("\u2713 Agent runtime initialized");
-
+  // API-only additions: TTS for spoken responses + the session system.
   await initTTS();
   console.log("\u2713 TTS service initialized");
 

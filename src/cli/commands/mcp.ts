@@ -1,123 +1,55 @@
 import { Command } from "commander";
-import { startMCPServer, ALL_TOOL_DEFINITIONS } from "@/mcp/server.js";
+import chalk from "chalk";
 import { loadConfig } from "@/config/index.js";
 
 const mcpCmd = new Command("mcp");
-mcpCmd.description("MCP (Model Context Protocol) server management commands");
+mcpCmd.description("Inspect configured external MCP servers (lucky is an MCP client)");
 
-// lucky mcp start - start MCP server
+// lucky mcp list — show configured servers and (by default) probe them live
+// to list the tools each exposes. Use --no-probe to skip the connection and
+// only print what's in config.
 mcpCmd
-  .command("start")
-  .description("Start the MCP server with STDIO transport")
-  .option("--config <path>", "Path to config file", ".lucky/config.json")
+  .command("list")
+  .description("List configured MCP servers and the tools they expose")
+  .option("--no-probe", "Skip live connection; only show config")
   .action(async (options) => {
-    console.log("Starting Lucky MCP server...");
-    console.log("Transport: STDIO (for MCP clients like Claude Desktop)");
-
-    try {
-      // Load and validate config
-      const config = loadConfig();
-      console.log(`Server name: lucky-builtin`);
-      console.log(`Version: 1.0.0`);
-
-      // Check which tools are enabled
-      const toolsEnabled = (config as any).mcp?.tools;
-      if (toolsEnabled) {
-        console.log("Enabled tools:");
-        for (const [tool, enabled] of Object.entries(toolsEnabled)) {
-          if (enabled) {
-            console.log(`  - ${tool}`);
-          }
-        }
-      } else {
-        console.log("Using default tool configuration");
-      }
-
-      console.log("\nServer ready. Use STDIO transport to connect.");
-
-      // Start the MCP server - this will run until terminated
-      await startMCPServer();
-    } catch (error) {
-      console.error("Failed to start MCP server:", error);
-      process.exit(1);
+    const servers = loadConfig().mcpServers ?? {};
+    const names = Object.keys(servers);
+    if (!names.length) {
+      console.log(chalk.yellow("No MCP servers configured."));
+      console.log(chalk.gray('Add an "mcpServers" entry to ~/.lucky/config.json, e.g.:'));
+      console.log(chalk.gray(JSON.stringify({
+        mcpServers: {
+          filesystem: { command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"] },
+        },
+      }, null, 2)));
+      return;
     }
-  });
 
-// lucky mcp tools - list available tools
-mcpCmd
-  .command("tools")
-  .description("List all available MCP tools")
-  .option("--enabled", "Only show enabled tools", false)
-  .action(async (options) => {
-    try {
-      const config = loadConfig();
-      const toolsEnabled = (config as any).mcp?.tools;
-
-      const allTools = ALL_TOOL_DEFINITIONS;
-
-      if (options.enabled) {
-        // Only show enabled tools
-        console.log("Enabled MCP tools:");
-        for (const tool of allTools) {
-          const isEnabled = toolsEnabled ? (toolsEnabled as any)[tool.name] !== false : true;
-          if (isEnabled) {
-            console.log(`  - ${tool.name}`);
-            console.log(`    ${tool.description}`);
-          }
-        }
-      } else {
-        // Show all tools with their status
-        console.log("Available MCP tools:");
-        console.log();
-        for (const tool of allTools) {
-          const isEnabled = toolsEnabled ? (toolsEnabled as any)[tool.name] !== false : true;
-          const status = isEnabled ? "enabled" : "disabled";
-          console.log(`  [${status}] ${tool.name}`);
-          console.log(`    ${tool.description}`);
-          console.log();
-        }
+    if (!options.probe) {
+      for (const n of names) {
+        const s = (servers as Record<string, any>)[n];
+        const kind = "command" in s ? `stdio: ${s.command}` : `http: ${s.url}`;
+        console.log(`${chalk.cyan(n)}  ${chalk.gray(kind)}`);
       }
-
-      // Show total count
-      const enabledCount = toolsEnabled
-        ? allTools.filter(t => (toolsEnabled as any)[t.name] !== false).length
-        : allTools.length;
-      console.log(`Total: ${enabledCount}/${allTools.length} tools enabled`);
-    } catch (error) {
-      console.error("Failed to list tools:", error);
-      process.exit(1);
+      return;
     }
-  });
 
-// lucky mcp config - show MCP configuration
-mcpCmd
-  .command("config")
-  .description("Show current MCP configuration")
-  .action(async () => {
-    try {
-      const config = loadConfig();
-
-      console.log("MCP Configuration:");
-      console.log();
-
-      if ((config as any).mcp) {
-        console.log(`  Server name: lucky-builtin`);
-        console.log(`  Server version: 1.0.0`);
-        console.log(`  Transport: stdio`);
-        console.log();
-        console.log("  Tool configuration:");
-        for (const [key, value] of Object.entries((config as any).mcp)) {
-          console.log(`    ${key}: ${JSON.stringify(value)}`);
-        }
+    // Live probe — best effort, never throws (per-server failures are reported inline).
+    const { listExternalServers } = await import("@/services/mcp-client.js");
+    const infos = await listExternalServers();
+    let total = 0;
+    for (const info of infos) {
+      const head = `${chalk.cyan(info.name)}  ${chalk.gray(info.transport)}`;
+      if (info.error) {
+        console.log(`${head}  ${chalk.red(`✗ ${info.error}`)}`);
       } else {
-        console.log("  No MCP configuration found. Using defaults.");
-        console.log("  To configure MCP tools, add mcp.tools to config.json:");
-        console.log('  { "mcp": { "tools": { "memory_search": true, ... } } }');
+        console.log(`${head}  ${chalk.green(`${info.toolNames.length} tool(s)`)}`);
+        for (const t of info.toolNames) console.log(`    ${chalk.white(t)}`);
+        total += info.toolNames.length;
       }
-    } catch (error) {
-      console.error("Failed to show MCP config:", error);
-      process.exit(1);
     }
+    console.log(chalk.gray(`Total: ${total} external tool(s)`));
   });
 
 export default mcpCmd;

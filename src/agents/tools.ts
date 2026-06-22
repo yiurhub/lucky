@@ -1,4 +1,5 @@
 import { tool as lcTool } from "langchain";
+import type { StructuredTool } from "@langchain/core/tools";
 import { z } from "zod";
 import { interrupt } from "@langchain/langgraph";
 import { spawnSync } from "child_process";
@@ -177,7 +178,7 @@ export const writeTool = ToolMeta({ displayKeys: ["path"], showDiff: true })(lcT
       "(1) Full overwrite — replace the entire file content (default when no offset/append is specified). " +
       "(2) Offset-based partial write — insert content at a specific byte offset without modifying surrounding data. " +
       "(3) Append — add content to the end of the file. " +
-      "Each write is automatically committed to git for version tracking unless noGit is set. " +
+      "Each write is saved as a versioned snapshot for rollback unless noGit is set. " +
       "Creating new files is supported; parent directories are created as needed. " +
       "Use this tool to create or modify source files, configuration, templates, or any workspace content. " +
       "Writes are scoped to the current session for audit and rollback purposes.",
@@ -494,5 +495,53 @@ export const askUserTool = ToolMeta({ displayKeys: ["message"], showDiff: false,
   },
 ));
 
-export const tools = [bashTool, readTool, writeTool, findTool, memorySearchTool, memoryAddTool, memoryGetTool, memoryHistoryTool, memoryUpdateTool, memoryDeleteTool, memoryDeleteAllTool, cronAddTool, taskAddTool, skillTool, askUserTool];
-export const toolNames = ["bash", "read", "write", "find", "memory_search", "memory_add", "memory_get", "memory_history", "memory_update", "memory_delete", "memory_delete_all", "cron_add", "task_add", "skill", "ask_user"];
+export const tools: StructuredTool[] = [bashTool, readTool, writeTool, findTool, memorySearchTool, memoryAddTool, memoryGetTool, memoryHistoryTool, memoryUpdateTool, memoryDeleteTool, memoryDeleteAllTool, cronAddTool, taskAddTool, skillTool, askUserTool];
+export const toolNames: string[] = ["bash", "read", "write", "find", "memory_search", "memory_add", "memory_get", "memory_history", "memory_update", "memory_delete", "memory_delete_all", "cron_add", "task_add", "skill", "ask_user"];
+
+/** Wrap a frontend-supplied tool schema (no backend impl) as a passthrough
+ *  StructuredTool. The schema is exposed to the LLM via bindTools so it can
+ *  emit valid tool_calls; the body returns a stub so the custom tools node
+ *  can "execute" the call without crashing on unknown tools and the LLM
+ *  gets a sensible tool result to continue. The real effect runs
+ *  client-side — the frontend's SSE handler reacts to tool_start and does
+ *  the actual work (e.g. setExpression on the live2d stage). */
+export function wrapAsPassthrough(def: {
+  type?: string;
+  function?: { name: string; description?: string; parameters?: any };
+  name?: string;
+  description?: string;
+  input_schema?: any;
+}): StructuredTool {
+  const name = def.function?.name ?? def.name;
+  if (!name) throw new Error("wrapAsPassthrough: tool name is required");
+  const description = def.function?.description ?? def.description ?? "";
+  // Pass the JSON schema straight through. LangChain's tool() factory
+  // accepts either a zod type or a plain object (JSON schema) and handles
+  // the conversion — no need for hand-rolled type-by-type mapping here.
+  const schema = def.function?.parameters ?? def.input_schema ?? z.any();
+  return lcTool(
+    async () => `${name} (executed client-side via SSE)`,
+    { name, description, schema },
+  );
+}
+
+/** Append externally-sourced MCP tools. Dedupes by name against the current
+ *  set (builtins + previously registered) — collisions are skipped with a
+ *  warning so builtins always win. Idempotent: safe to call multiple times.
+ *  Must run before initAgent() compiles the graph so bindTools/ToolNode see
+ *  the added tools. Keeps `toolNames` in sync so getToolNames() stays accurate. */
+export function registerExternalTools(extra: StructuredTool[]): number {
+  const existing = new Set(tools.map((t) => t.name));
+  let added = 0;
+  for (const t of extra) {
+    if (existing.has(t.name)) {
+      console.warn(`[tools] Skipping duplicate external tool name: ${t.name}`);
+      continue;
+    }
+    tools.push(t);
+    toolNames.push(t.name);
+    existing.add(t.name);
+    added++;
+  }
+  return added;
+}

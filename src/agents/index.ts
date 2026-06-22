@@ -5,7 +5,7 @@ import { ChatOpenAI } from "@langchain/openai";
 import { ChatAnthropic } from "@langchain/anthropic";
 import { INTERRUPT, isInterrupted, Command } from "@langchain/langgraph";
 import { loadConfig, getProviderConfig, getModelConfig, getSessionPersona } from "@/config/index.js";
-import { toolNames } from "./tools.js";
+import { toolNames, wrapAsPassthrough } from "./tools.js";
 import { buildPersonaPrompt } from "@/services/persona.js";
 import { getSession, createSession } from "@/services/session.js";
 import { buildMemoryContext } from "@/services/memory.js";
@@ -126,18 +126,30 @@ async function runMessage(message: string, options: InvokeOptions): Promise<stri
   log.info({ sid, promptLen: prompt.length, hasPersona: prompt.includes("LUCKY") }, "system prompt built");
 
   const unattended = options.unattended ?? false;
-  if (options.streaming) return runStream(state, sid, unattended);
-  return runInvoke(state, sid, unattended);
+  if (options.streaming) return runStream(state, sid, unattended, options);
+  return runInvoke(state, sid, unattended, options);
 }
 
-function graphConfig(sessionId: string, unattended: boolean): RunnableConfig {
-  return { recursionLimit: 100, configurable: { thread_id: sessionId, unattended } };
+function graphConfig(sessionId: string, unattended: boolean, options: InvokeOptions = {} as InvokeOptions): RunnableConfig {
+  // Frontend-passed tools (e.g. live2d_expression) are wrapped as passthrough
+  // DynamicTools and threaded into the graph's configurable so the LLM bind
+  // + custom tools node can pick them up. Backend doesn't execute them — the
+  // real effect runs client-side via SSE tool_start.
+  const passedTools = (options.tools ?? []).map(wrapAsPassthrough);
+  return {
+    recursionLimit: 100,
+    configurable: {
+      thread_id: sessionId,
+      unattended,
+      ...(passedTools.length > 0 ? { extraTools: passedTools } : {}),
+    },
+  };
 }
 
-async function runInvoke(state: any, sessionId: string, unattended: boolean): Promise<string> {
+async function runInvoke(state: any, sessionId: string, unattended: boolean, options: InvokeOptions = {} as InvokeOptions): Promise<string> {
   try {
     const start = Date.now();
-    const result = await compiled!.invoke(state, graphConfig(sessionId, unattended));
+    const result = await compiled!.invoke(state, graphConfig(sessionId, unattended, options));
 
     if (isInterrupted(result)) {
       return `[Interrupted: ${(result as any)[INTERRUPT]?.map((i: any) => i.value?.type).join(", ")}]`;
@@ -154,9 +166,9 @@ async function runInvoke(state: any, sessionId: string, unattended: boolean): Pr
   }
 }
 
-async function runStream(state: any, sessionId: string, unattended: boolean): Promise<AsyncGenerator<StreamChunk>> {
+async function runStream(state: any, sessionId: string, unattended: boolean, options: InvokeOptions = {} as InvokeOptions): Promise<AsyncGenerator<StreamChunk>> {
   return (async function* () {
-    const cfg = graphConfig(sessionId, unattended);
+    const cfg = graphConfig(sessionId, unattended, options);
     const stream = await compiledStreaming!.stream(state, { ...cfg, streamMode: ["messages", "values"] as any } as any);
     yield* processStream(stream, state.messages ?? [], sessionId);
   })();
@@ -166,7 +178,7 @@ async function runResume(options: InvokeOptions): Promise<string | AsyncGenerato
   const r = options.resume!;
   const cmd = new Command({ resume: r });
   const unattended = options.unattended ?? false;
-  const cfg = graphConfig(options.sessionId, unattended);
+  const cfg = graphConfig(options.sessionId, unattended, options);
   log.info({ sessionId: options.sessionId, approved: r.approved, unattended }, "Resuming after interrupt");
 
   if (options.streaming) {

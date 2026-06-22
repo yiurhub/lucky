@@ -11,6 +11,34 @@ const DEFAULT_PERSONA: Persona = {
   backstory: "A terminal-native assistant that lives where the work happens. Manages files, schedules and runs cron jobs, remembers context across sessions, and extends its capabilities through installable skills. Every session is a fresh mission — isolate, execute, deliver.",
   traits: ["Pragmatic", "Helpful", "Efficient", "Playful", "Terminal-native"],
   live2d_model: "lucky/model",
+  live2d_config: {
+    // Three pools of registered .exp3.json names. The renderer unions
+    // them into a single expression registry so any name can be played
+    // regardless of which list it lives in.
+    expressions: ["圈圈眼", "爱心眼", "黑化"],
+    outfits: ["jk包", "脱外套", "裙子", "马尾L隐藏", "马尾R隐藏"],
+    actions: ["戴帽子", "手柄"],
+
+    // Runtime-owned motion groups (rendered when non-empty). Most
+    // models have none.
+    idleMotionGroups: [],
+    // Click → resolved-hit-id → reaction. The renderer walks the hit
+    // chain leaf→root and the FIRST configured ancestor wins; a hit
+    // with no configured action does nothing. See the schema's own
+    // comment for the value shape.
+    clickActions: {
+      "Part24": { expression: "戴帽子" },
+      "ArtMesh161_Skinning": { expression: "马尾R隐藏" },
+      "ArtMesh164_Skinning": { expression: "马尾L隐藏" },
+      "Part34": { expressions: ["脱外套", "裙子"] },
+      "ArtMesh186_Skinning": { expressions: ["手柄", "jk包"] },
+      "ArtMesh187_Skinning": { expressions: ["手柄", "jk包"] },
+    },
+    idleTriggerMs: 12_000,
+
+    // Mouth-shape param the renderer drives from TTS amplitude.
+    lipSyncParam: "ParamMouthOpenY",
+  },
 };
 import { getSession } from "./session.js";
 import createLogger from "@/utils/logger.js";
@@ -21,12 +49,22 @@ let activeCharId: string | null = null;
 
 function ensureDir() {
   if (!existsSync(CHARS_DIR)) mkdirSync(CHARS_DIR, { recursive: true });
-  // Seed default LUCKY character if no characters exist
+}
+
+/** initPersona — backend init step. Regenerate the built-in LUCKY persona from
+ *  DEFAULT_PERSONA ("delete the default and regenerate it") so the on-disk
+ *  persona.json always reflects the current defaults: identity (id/name/
+ *  character/traits) AND live2d_config (expressions / clickActions / params).
+ *  Called ONCE at backend startup from initServices() in src/index.ts — NOT on
+ *  every read, so there's no per-read write. The lucky-live2d desktop pet is a
+ *  read-only frontend; it reads this file as-is, so the defaults must be
+ *  (re)written here. Only the built-in default (id="lucky") is rewritten; user
+ *  personas (other ids) are never touched. Edit the persona in DEFAULT_PERSONA
+ *  above and it flows to disk on next startup. */
+export function initPersona(): void {
   const luckyDir = join(CHARS_DIR, "lucky");
-  if (!existsSync(luckyDir)) {
-    mkdirSync(luckyDir, { recursive: true });
-    writeFileSync(join(luckyDir, "persona.json"), JSON.stringify(DEFAULT_PERSONA, null, 2));
-  }
+  if (!existsSync(luckyDir)) mkdirSync(luckyDir, { recursive: true });
+  writeFileSync(join(luckyDir, "persona.json"), JSON.stringify(DEFAULT_PERSONA, null, 2));
 }
 
 export function listPersonas(): Persona[] {

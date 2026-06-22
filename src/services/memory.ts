@@ -3,6 +3,7 @@
  */
 import { Memory } from "mem0ai/oss";
 import type { MemoryConfig, SearchResult, MemoryItem } from "mem0ai/oss";
+import { existsSync, mkdirSync } from "fs";
 import { config, loadConfig } from "@/config/index.js";
 import { join } from "path";
 import logger from "@/utils/logger.js";
@@ -96,6 +97,10 @@ async function ensureOllamaSetup(): Promise<void> {
 
 export async function initMemory(): Promise<void> {
   if (!config) loadConfig();
+  // Ensure the vector store + history db parent exists before mem0 opens
+  // its .db files inside it.
+  const dataDir = config.memory.dataDir;
+  if (!existsSync(dataDir)) mkdirSync(dataDir, { recursive: true });
   try {
     await ensureOllamaSetup();
   } catch (e: any) {
