@@ -12,12 +12,14 @@ const DEFAULT_PERSONA: Persona = {
   traits: ["Pragmatic", "Helpful", "Efficient", "Playful", "Terminal-native"],
   live2d_model: "lucky/model",
   live2d_config: {
-    // Three pools of registered .exp3.json names. The renderer unions
-    // them into a single expression registry so any name can be played
-    // regardless of which list it lives in.
-    expressions: ["圈圈眼", "爱心眼", "黑化"],
-    outfits: ["jk包", "脱外套", "裙子", "马尾L隐藏", "马尾R隐藏"],
-    actions: ["戴帽子", "手柄"],
+    // The single registry of registerable .exp3.json names. Every name the
+    // renderer must be able to play — via click actions or the LLM tool —
+    // appears here; the renderer registers exactly this list.
+    expressions: [
+      "圈圈眼", "爱心眼", "黑化",
+      "jk包", "脱外套", "裙子", "马尾L隐藏", "马尾R隐藏",
+      "戴帽子", "手柄",
+    ],
 
     // Runtime-owned motion groups (rendered when non-empty). Most
     // models have none.

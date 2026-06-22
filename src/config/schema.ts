@@ -96,8 +96,8 @@ const ProviderSchema = z.object({
  *  params (set → hold → restore). Add more fields later without a migration. */
 const ClickActionSchema = z.object({
   /** Expression (.exp3.json filename, without extension) to play on every
-   *  click. Mutually exclusive with `expressions`. Must be one of
-   *  expressions / outfits / actions when set. */
+   *  click. Mutually exclusive with `expressions`. Must be one of the
+   *  persona's `expressions` when set. */
   expression: z.string().optional(),
   /** Cycle list of expressions — each click advances one step (mod length).
    *  The renderer keeps the per-part index in memory (resets on app
@@ -120,14 +120,11 @@ const ClickActionSchema = z.object({
 
 const Live2DConfigSchema = z.object({
   // ── APPEARANCE ─────────────────────────────────
-  /** Facial expressions (.exp3.json filenames) — emotions / eye shapes. */
+  /** All registerable .exp3.json filenames — emotions, outfits, accessories,
+   *  gestures alike. The renderer unions nothing else: this single list is
+   *  the whole expression registry, so every name playable by click actions
+   *  or the LLM tool must appear here. */
   expressions: z.array(z.string()).default([]),
-
-  /** Outfits / accessories (.exp3.json filenames) — clothing, hairstyle toggles. */
-  outfits: z.array(z.string()).default([]),
-
-  /** Actions (.exp3.json filenames) — gestures / poses. */
-  actions: z.array(z.string()).default([]),
 
   // ── INTERACTION (runtime-driven) ───────────────
   /** Motion group names the runtime tries for idle motions.
