@@ -29,9 +29,9 @@ const DEFAULT_PERSONA: Persona = {
     // with no configured action does nothing. See the schema's own
     // comment for the value shape.
     clickActions: {
-      "Part24": { expression: "戴帽子" },
-      "ArtMesh161_Skinning": { expression: "马尾R隐藏" },
-      "ArtMesh164_Skinning": { expression: "马尾L隐藏" },
+      "Part24": { expressions: ["戴帽子"] },
+      "ArtMesh161_Skinning": { expressions: ["马尾R隐藏"] },
+      "ArtMesh164_Skinning": { expressions: ["马尾L隐藏"] },
       "Part34": { expressions: ["脱外套", "裙子"] },
       "ArtMesh186_Skinning": { expressions: ["手柄", "jk包"] },
       "ArtMesh187_Skinning": { expressions: ["手柄", "jk包"] },

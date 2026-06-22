@@ -73,42 +73,36 @@ const ProviderSchema = z.object({
 //
 // On click the renderer resolves WHICH Cubism Part ("部位") of the model is
 // under the cursor — it picks the topmost drawable hit, then maps it to its
-// parent Part id (脑袋/眼睛/外套…). That Part id is the key in this map; the
-// value is a ClickAction OBJECT describing the reaction:
+// parent Part id. That Part id is the key in this map; the value is a
+// ClickAction OBJECT describing the reaction:
 //
 //     clickActions: {
 //       "<partId>": {
-//         "expression": "<expressionName>",   // play an .exp3.json (optional)
-//         "params":     ["ParamMouthOpenY"],   // Cubism params to blip
-//         "value":      0.9,                   // value to set during the blip
-//         "durationMs": 280                    // hold then restore (ms)
+//         "expressions": ["<expressionName>"],   // play .exp3.json (optional)
+//         "params":      ["<paramId>"],          // Cubism params to blip
+//         "value":       0.9,                    // value to set during the blip
+//         "durationMs":  280                     // hold then restore (ms)
 //       }
 //     }
 //
-// `expression` plays an expression; `params`+`value`+`durationMs` briefly set
-// Cubism params and restore them (e.g. pop the mouth open for 280ms). Both are
-// optional and stack. When a click hits a Part NOT in this map (or an entry
-// with nothing set), the renderer falls back to a random expression. Users
-// discover Part ids by clicking (the renderer logs them).
+// `expressions` cycles on each click; `params`+`value`+`durationMs` briefly set
+// Cubism params and restore them. Both are optional and stack. When a click
+// hits a Part NOT in this map (or an entry with nothing set), the renderer
+// falls back to a random expression. Users discover Part ids by clicking
+// (the renderer logs them).
 
 /** A single click reaction for a Cubism Part. Object form (not a bare string)
  *  so a click can do more than play an expression — it can also "blip" Cubism
  *  params (set → hold → restore). Add more fields later without a migration. */
 const ClickActionSchema = z.object({
-  /** Expression (.exp3.json filename, without extension) to play on every
-   *  click. Mutually exclusive with `expressions`. Must be one of the
-   *  persona's `expressions` when set. */
-  expression: z.string().optional(),
-  /** Cycle list of expressions — each click advances one step (mod length).
-   *  The renderer keeps the per-part index in memory (resets on app
-   *  restart, not persisted). Mutually exclusive with `expression`. Use
-   *  this when a body region has multiple toggles that share the same hit
-   *  (e.g. 裙子的「脱外套 / 裙子」轮转). */
+  /** Expression names (.exp3.json filename, without extension) to play on
+   *  click. Each click advances one step (mod length); a single-element
+   *  list behaves as a single-shot. The renderer keeps the per-part
+   *  index in memory (resets on app restart, not persisted). Every name
+   *  must appear in the persona's `expressions` registry. */
   expressions: z.array(z.string()).optional(),
-  /** Cubism parameter ids to briefly set to `value` for `durationMs` (a blip —
-   *  e.g. ["ParamMouthOpenY"] to pop the mouth open on click). Prefer
-   *  renderer-safe params; runtime-owned params (ParamAngleX/Y/Z,
-   *  ParamEyeLOpen/ROpen, ParamBreath, ParamEyeBallX/Y, …) are written every
+  /** Cubism parameter ids to briefly set to `value` for `durationMs` (a blip).
+   *  Prefer renderer-safe params; runtime-owned params are written every
    *  frame by the runtime and a manual blip will be overwritten. */
   params: z.array(z.string()).optional(),
   /** Value to set each `params` entry to during the blip. */
@@ -132,11 +126,9 @@ const Live2DConfigSchema = z.object({
    *  are silently skipped (model has no .motion3.json for them). */
   idleMotionGroups: z.array(z.string()).default([]),
 
-  /** Click → part-id → ClickAction map. Key = the Cubism Part id ("部位") the
-   *  renderer resolves under the cursor (parent Part of the topmost drawable
-   *  hit, e.g. Part12 = 脑袋); value = a ClickAction (object, see
-   *  ClickActionSchema) whose `expression` is played on click. Unmatched clicks
-   *  fall back to a random expression. Defaults cover ariu's main parts. */
+  /** Click → part-id → ClickAction map. Key is the Cubism Part id the
+   *  renderer resolves under the cursor (parent Part of the topmost
+   *  drawable hit). Unmatched clicks fall back to a random expression. */
   clickActions: z.record(z.string(), ClickActionSchema).default({}),
 
   /** Idle motion timing (ms). Only effective when idleMotionGroups is non-empty. */
