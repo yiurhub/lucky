@@ -1,17 +1,9 @@
 import { Hono } from "hono";
-import { z } from "zod";
 import { ttsService } from "@/services/tts.js";
 import { loadConfig } from "@/config/index.js";
+import { TTSRequestSchema } from "@/api/schemas.js";
 
 const app = new Hono();
-
-const TTSRequestSchema = z.object({
-  text:   z.string().min(1).max(5000),
-  voice:  z.string().min(1),
-  speed:  z.number().min(0.5).max(2.0).optional(),
-  volume: z.number().min(0).max(1).optional(),
-  pitch:  z.number().min(-20).max(20).optional(),
-});
 
 app.post("/", async (c) => {
   const parsed = TTSRequestSchema.safeParse(await c.req.json());
