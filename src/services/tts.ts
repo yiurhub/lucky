@@ -44,7 +44,8 @@ class EdgeTTSEngine implements TTSEngine {
 //
 // Response extraction inspects the response's Content-Type:
 //   - `audio/*` → raw bytes (OpenAI / ElevenLabs / most modern TTS APIs)
-//   - JSON      → look for `data.audio` or `audio` as hex (MiniMax T2A v2)
+//   - JSON      → look for `data.audio` or `audio` as hex
+//                 (JSON-wrapped audio providers)
 class GenericHttpTTSEngine implements TTSEngine {
   readonly displayName: string;
 
@@ -89,14 +90,38 @@ class GenericHttpTTSEngine implements TTSEngine {
 
 // ── Helpers ─────────────────────────────────────────────────────────────
 
-/** Recursively walk a JSON template and replace `:name` placeholders in
- *  string values with the matching entry from `vars`. Unknown placeholder
- *  names are left as-is so misconfigurations surface visibly. */
-function substitute(template: unknown, vars: Record<string, string | number>): unknown {
+/** Recursively walk a JSON body template and replace `:name` placeholders
+ *  with values from `vars`. Unknown placeholder names are left as-is so
+ *  misconfigurations surface visibly.
+ *
+ *  Two modes, chosen by what the placeholder is doing inside the template:
+ *
+ *  1. Whole-string placeholder (the string value IS the placeholder,
+ *     e.g. `speed: ":speed"`). Return the raw `vars[name]` value
+ *     unchanged — number stays a number, bool stays a bool, string
+ *     stays a string — so `JSON.stringify` of the body encodes the
+ *     right JSON literal type. Without this, a number `0.8` would
+ *     become `"0.8"` (quoted string) and any strict-typed TTS / chat
+ *     endpoint that requires `speed` as a numeric would reject the
+ *     body as `Mismatch type int64 with value string`.
+ *
+ *  2. Substring placeholder inside a longer string
+ *     (e.g. `"prefix :name suffix"`). Replace with
+ *     `JSON.stringify(value)` for numbers/booleans (keeps the result a
+ *     syntactically-valid string) or `String(value)` for strings. */
+function substitute(template: unknown, vars: Record<string, unknown>): unknown {
   if (typeof template === "string") {
-    return template.replace(/:(\w+)/g, (_, name) =>
-      name in vars ? String(vars[name]) : `:${name}`,
-    );
+    const whole = template.match(/^:(\w+)$/);
+    if (whole) {
+      const v = vars[whole[1]];
+      return v === undefined ? template : v;
+    }
+    return template.replace(/:(\w+)/g, (_, name) => {
+      if (!(name in vars)) return `:${name}`;
+      const v = vars[name];
+      if (typeof v === "number" || typeof v === "boolean") return JSON.stringify(v);
+      return String(v);
+    });
   }
   if (Array.isArray(template)) return template.map((v) => substitute(v, vars));
   if (template && typeof template === "object") {
@@ -117,8 +142,8 @@ function hexToBytes(hex: string): ArrayBuffer {
 
 /** Pull audio bytes out of an HTTP response.
  *  - `audio/*` Content-Type → raw bytes.
- *  - JSON envelope → look for `data.audio` (MiniMax) or `audio` (other
- *    JSON-wrapped providers) as hex; decode and return.
+ *  - JSON envelope → look for `data.audio` or `audio` as hex
+ *    (JSON-wrapped audio providers); decode and return.
  *  - Anything else → return the raw bytes (graceful no-op; frontend will
  *    see decodeAudioData fail and surface the error). */
 async function extractAudio(res: Response): Promise<ArrayBuffer> {
