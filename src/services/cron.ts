@@ -105,7 +105,7 @@ export function getCronJob(id: string): CronJob | undefined {
 }
 
 export async function addCronJob(name: string, cron: string, task: string, sessionId: string, runOnce?: boolean): Promise<string> {
-  const id = `cron:${crypto.randomUUID()}`;
+  const id = `cron_${crypto.randomUUID()}`;
   const job: CronJob = {
     id: id,
     name: name.trim(),

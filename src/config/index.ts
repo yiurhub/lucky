@@ -55,18 +55,35 @@ function getDefaultConfig(): LuckyConfig {
           api: "anthropic-messages",
           models: [
             {
-              id: "MiniMax-M2.7",
-              name: "MiniMax M2.7",
+              id: "MiniMax-M3",
+              name: "MiniMax M3",
               input: ["text"],
               cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-              contextWindow: 200000,
+              contextWindow: 1000000,
               maxTokens: 8192,
             },
             {
-              id: "speech-2.5-hd-preview",
-              name: "MiniMax Speech 2.5 HD Preview",
+              id: "speech-2.8-hd",
+              name: "MiniMax Speech 2.8 HD",
               input: ["tts"],
               url: "https://api.minimaxi.com/v1/t2a_v2",
+              // MiniMax T2A v2 body shape. Engine auto-injects `model`
+              // and substitutes :text/:voice/:speed/:volume/:pitch from
+              // the /api/v1/tts request. Response is JSON envelope with
+              // data.audio (hex), handled by the engine's response extractor.
+              tts: {
+                text: ":text",
+                stream: false,
+                voice_setting: {
+                  voice_id: ":voice",
+                  speed: ":speed",
+                  vol: ":volume",
+                  pitch: ":pitch",
+                },
+                pronunciation_dict: { tone: [] },
+                audio_setting: { sample_rate: 32000, bitrate: 128000, format: "mp3", channel: 1 },
+                subtitle_enable: false,
+              },
             },
           ],
         },
@@ -74,8 +91,8 @@ function getDefaultConfig(): LuckyConfig {
     },
     api: { port: 14521 },
     defaults: {
-      model: { primary: "minimax/MiniMax-M2.7" },
-      tts:   { primary: "minimax/speech-2.5-hd-preview" },
+      model: { primary: "minimax/MiniMax-M3" },
+      tts:   { primary: "minimax/speech-2.8-hd" },
     },
     personas: [{ sessionId: "main", name: "lucky" }],
     memory: {

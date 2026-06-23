@@ -27,6 +27,15 @@ const ModelSchema = z.object({
   maxTokens: z.number().optional(),
   /** TTS HTTP URL (TTS only) */
   url: z.string().optional(),
+  /** TTS body template. Use `:text` `:voice` `:speed` `:volume` `:pitch`
+   *  placeholders for runtime values (all come from the frontend's
+   *  /api/v1/tts request — no per-field config needed). `model` is
+   *  auto-injected at the top level by the engine.
+   *  Omit this field entirely for OpenAI-compatible providers (raw audio
+   *  response). Engine handles response extraction via Content-Type:
+   *  `audio/*` → raw bytes; JSON → looks for `data.audio` or `audio`
+   *  as hex (MiniMax convention). */
+  tts: z.record(z.string(), z.unknown()).optional(),
 });
 
 // ── LLM provider ──
@@ -114,11 +123,15 @@ const ClickActionSchema = z.object({
 
 const Live2DConfigSchema = z.object({
   // ── APPEARANCE ─────────────────────────────────
-  /** All registerable .exp3.json filenames — emotions, outfits, accessories,
-   *  gestures alike. The renderer unions nothing else: this single list is
-   *  the whole expression registry, so every name playable by click actions
-   *  or the LLM tool must appear here. */
-  expressions: z.array(z.string()).default([]),
+  /** Registerable names — emotions, outfits, accessories, gestures alike.
+   *  Accepts either a flat array (legacy) or a map keyed by category name
+   *  (recommended). The renderer unions all values regardless of key, so
+   *  every name playable by click actions or the LLM tool must appear
+   *  somewhere. Categories give the model grouping context in the system
+   *  prompt (see persona.buildPersonaPrompt). */
+  expressions: z
+    .union([z.array(z.string()), z.record(z.string(), z.array(z.string()))])
+    .default({}),
 
   // ── INTERACTION (runtime-driven) ───────────────
   /** Motion group names the runtime tries for idle motions.

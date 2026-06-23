@@ -31,88 +31,148 @@ class EdgeTTSEngine implements TTSEngine {
   }
 }
 
-// ── Generic HTTP TTS (handles all HTTP-based providers: minimax, openai, etc.) ──
+// ── Generic HTTP TTS engine ─────────────────────────────────────────────
+//
+// One engine class for every HTTP-based TTS provider. The provider-specific
+// body shape is read from `model.tts` in config (a free-form JSON template);
+// nothing about a specific provider's protocol is baked into the engine.
+//
+// Runtime values for the placeholders (`text`, `voice`, `speed`, `volume`,
+// `pitch`) all come from the frontend's /api/v1/tts request — there's no
+// per-field config, only the body shape. `model` is auto-injected at the
+// top level from the model's id.
+//
+// Response extraction inspects the response's Content-Type:
+//   - `audio/*` → raw bytes (OpenAI / ElevenLabs / most modern TTS APIs)
+//   - JSON      → look for `data.audio` or `audio` as hex (MiniMax T2A v2)
 class GenericHttpTTSEngine implements TTSEngine {
+  readonly displayName: string;
+
   constructor(
     readonly id: string,
-    private cfg: { url: string; model: string },
-  ) {}
-  get displayName() { return this.id; }
+    private providerId: string,
+    private modelId: string,
+    private url: string,
+    private bodyTemplate: Record<string, unknown> | undefined,
+  ) {
+    this.displayName = `${providerId}/${modelId}`;
+  }
 
   async synthesize(text: string, voice: string, opts: TTSOptions): Promise<ArrayBuffer> {
-    // apiKey always read fresh from parent provider config (no caching, no rebuild on key rotation)
-    const apiKey = loadConfig().models.providers[this.id]?.apiKey;
+    const apiKey = loadConfig().models.providers[this.providerId]?.apiKey;
     if (!apiKey || apiKey === "your-api-key") {
-      throw new Error(`TTS ${this.id}: provider apiKey 未配置`);
+      throw new Error(`TTS ${this.providerId}: provider apiKey 未配置`);
     }
-    const res = await fetch(this.cfg.url, {
+
+    // model auto-injected at the top level. bodyTemplate (if any) can
+    // override `model` by including its own `model` key — the spread
+    // below puts user values after the engine's default.
+    const vars: Record<string, string | number> = {
+      text, voice,
+      speed: opts.speed ?? 1.0,
+      volume: opts.volume ?? 0.8,
+      pitch: opts.pitch ?? 0,
+    };
+    const body = this.bodyTemplate
+      ? { model: this.modelId, ...(substitute(this.bodyTemplate, vars) as Record<string, unknown>) }
+      : { model: this.modelId, input: text, voice, response_format: "mp3", speed: opts.speed ?? 1.0 };
+
+    const res = await fetch(this.url, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({
-        model: this.cfg.model,
-        text,
-        stream: false,
-        voice_setting: {
-          voice_id: voice,
-          speed: opts.speed  ?? 1.0,
-          vol:   opts.volume ?? 0.8,
-          pitch: opts.pitch  ?? 0,
-        },
-        pronunciation_dict: { tone: [] },
-        audio_setting: { sample_rate: 32000, bitrate: 128000, format: "mp3", channel: 1 },
-        subtitle_enable: false,
-      }),
+      body: JSON.stringify(body),
     });
-    if (!res.ok) throw new Error(`TTS ${this.id} ${res.status}: ${await res.text()}`);
-    const json: any = await res.json();
-    const hex: string | undefined = json.data?.audio;
-    if (!hex) throw new Error(`TTS ${this.id}: no audio in response`);
-    const bytes = new Uint8Array(hex.length / 2);
-    for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.substr(i * 2, 2), 16);
-    return bytes.buffer;
+    if (!res.ok) throw new Error(`TTS ${this.providerId} ${this.modelId} ${res.status}: ${await res.text()}`);
+    return extractAudio(res);
   }
 }
 
+// ── Helpers ─────────────────────────────────────────────────────────────
+
+/** Recursively walk a JSON template and replace `:name` placeholders in
+ *  string values with the matching entry from `vars`. Unknown placeholder
+ *  names are left as-is so misconfigurations surface visibly. */
+function substitute(template: unknown, vars: Record<string, string | number>): unknown {
+  if (typeof template === "string") {
+    return template.replace(/:(\w+)/g, (_, name) =>
+      name in vars ? String(vars[name]) : `:${name}`,
+    );
+  }
+  if (Array.isArray(template)) return template.map((v) => substitute(v, vars));
+  if (template && typeof template === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(template)) out[k] = substitute(v, vars);
+    return out;
+  }
+  return template;
+}
+
+/** Hex string → ArrayBuffer. */
+function hexToBytes(hex: string): ArrayBuffer {
+  const clean = hex.length % 2 === 0 ? hex : "0" + hex;
+  const bytes = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(clean.substr(i * 2, 2), 16);
+  return bytes.buffer;
+}
+
+/** Pull audio bytes out of an HTTP response.
+ *  - `audio/*` Content-Type → raw bytes.
+ *  - JSON envelope → look for `data.audio` (MiniMax) or `audio` (other
+ *    JSON-wrapped providers) as hex; decode and return.
+ *  - Anything else → return the raw bytes (graceful no-op; frontend will
+ *    see decodeAudioData fail and surface the error). */
+async function extractAudio(res: Response): Promise<ArrayBuffer> {
+  const ct = res.headers.get("content-type") ?? "";
+  if (ct.startsWith("audio/")) return res.arrayBuffer();
+  const buf = await res.arrayBuffer();
+  try {
+    const json = JSON.parse(new TextDecoder().decode(buf));
+    if (typeof json?.data?.audio === "string") return hexToBytes(json.data.audio);
+    if (typeof json?.audio === "string") return hexToBytes(json.audio);
+  } catch {
+    // not JSON — fall through
+  }
+  return buf;
+}
+
+// ── Registry ────────────────────────────────────────────────────────────
+
 class TTSService {
   private engines = new Map<string, TTSEngine>();
+
   register(e: TTSEngine) { this.engines.set(e.id, e); }
   getEngine(id: string) { return this.engines.get(id); }
-  listEngines() { return [...this.engines.values()].map(e => ({ id: e.id, displayName: e.displayName })); }
-  async synthesize(text: string, voice: string, engineId: string, opts: TTSOptions = {}): Promise<ArrayBuffer> {
-    const engine = this.engines.get(engineId);
-    if (!engine) throw new Error(`Unknown TTS engine: ${engineId}`);
-    try { return await engine.synthesize(text, voice, opts); }
-    catch (e: any) { log.error(`TTS ${engineId} failed: ${e.message}`); throw e; }
-  }
+  listEngines() { return [...this.engines.values()].map((e) => ({ id: e.id, displayName: e.displayName })); }
 
-  /** Rebuild: fully config-driven; only hardcoded constant is the edge protocol name. */
+  /** Rebuild: config-driven. Registers edge (magic, no creds) plus one
+   *  GenericHttpTTSEngine per TTS model in any provider. Engine ids are
+   *  always the full "provider/modelId" (or "edge" for EdgeTTSEngine). */
   rebuild() {
     for (const k of [...this.engines.keys()]) this.engines.delete(k);
     const cfg = loadConfig();
-    const [provider, modelId] = cfg.defaults.tts.primary.split("/");
-    if (!provider || !modelId) { log.warn("TTS: defaults.tts.primary 未配置"); return; }
 
-    // edge is a special protocol: no provider config needed
-    if (provider === "edge") {
-      this.register(new EdgeTTSEngine());
-      log.info(`TTS active: ${cfg.defaults.tts.primary}`);
-      return;
+    this.register(new EdgeTTSEngine());                 // id === "edge"
+
+    for (const [providerId, provider] of Object.entries(cfg.models.providers)) {
+      const ttsModels = provider.models.filter((m) => m.input.includes("tts") && m.url);
+      for (const model of ttsModels) {
+        const engineId = `${providerId}/${model.id}`;
+        this.register(new GenericHttpTTSEngine(engineId, providerId, model.id, model.url!, model.tts));
+      }
     }
+  }
 
-    // All other providers: read url / model from config; apiKey is hot-read at synthesize time
-    const providerCfg = cfg.models.providers[provider];
-    const model = providerCfg?.models.find((m) => m.id === modelId && m.input.includes("tts")) as { url?: string } | undefined;
-    if (!model?.url) { log.warn(`TTS: provider "${provider}" 下无 id="${modelId}" 的 TTS model（需 input 含 "tts" 且有 url）`); return; }
-    if (!providerCfg?.apiKey || providerCfg.apiKey === "your-api-key") {
-      log.warn(`TTS: provider "${provider}" 缺 apiKey（每次 synthesize 时也会再读一次）`);
-      return;
+  /** Synthesize via the given engine id (the route passes
+   *  loadConfig().defaults.tts.primary directly). */
+  async synthesize(text: string, voice: string, engineId: string, opts: TTSOptions = {}): Promise<ArrayBuffer> {
+    const resolved = this.engines.get(engineId);
+    if (!resolved) throw new Error(`Unknown TTS engine: ${engineId}`);
+    try {
+      return await resolved.synthesize(text, voice, opts);
+    } catch (e: any) {
+      log.error(`TTS ${engineId} failed: ${e.message}`);
+      throw e;
     }
-
-    this.register(new GenericHttpTTSEngine(provider, {
-      url:   model.url,
-      model: modelId,
-    }));
-    log.info(`TTS active: ${cfg.defaults.tts.primary}`);
   }
 }
 

@@ -149,7 +149,7 @@ export async function createTask(
   const threadId = typeof sessionIdOrConfig === "string"
     ? undefined : threadIdFromConfig(sessionIdOrConfig);
 
-  const id = `task:${crypto.randomUUID()}`;
+  const id = `task_${crypto.randomUUID()}`;
   const task = TaskSchema.parse({
     id, name, description, status: "pending" as const,
     sessionId, threadId, createdAt: Date.now(), updatedAt: Date.now(),

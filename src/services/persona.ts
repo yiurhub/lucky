@@ -12,14 +12,15 @@ const DEFAULT_PERSONA: Persona = {
   traits: ["Pragmatic", "Helpful", "Efficient", "Playful", "Terminal-native"],
   live2d_model: "lucky/model",
   live2d_config: {
-    // The single registry of registerable .exp3.json names. Every name the
-    // renderer must be able to play — via click actions or the LLM tool —
-    // appears here; the renderer registers exactly this list.
-    expressions: [
-      "圈圈眼", "爱心眼", "黑化",
-      "jk包", "脱外套", "裙子", "马尾L隐藏", "马尾R隐藏",
-      "戴帽子", "手柄",
-    ],
+    // The single registry of registerable names. Grouped by category so the
+    // model can see what kinds of expressions exist; the renderer unions
+    // every value across categories and treats them as one flat registry.
+    expressions: {
+      emotions:   ["圈圈眼", "爱心眼", "黑化"],
+      outfits:    ["jk包", "脱外套", "裙子"],
+      hairstyles: ["马尾L隐藏", "马尾R隐藏"],
+      accessories: ["戴帽子", "手柄"],
+    },
 
     // Runtime-owned motion groups (rendered when non-empty). Most
     // models have none.
@@ -119,8 +120,18 @@ const template = SystemMessagePromptTemplate.fromTemplate(
 {backstory}
 {traits}
 {voice}
+{expressions}
 Always stay in character.`
 );
+
+/** Normalize expressions to map form for prompt rendering. Legacy flat
+ *  arrays become a single "expressions" category so the prompt still shows
+ *  them in a unified list. */
+function normalizeExpressions(e: unknown): Record<string, string[]> {
+  if (Array.isArray(e)) return e.length ? { expressions: e } : {};
+  if (e && typeof e === "object") return e as Record<string, string[]>;
+  return {};
+}
 
 export async function buildPersonaPrompt(personaId?: string, sessionId?: string): Promise<string> {
   const persona = personaId
@@ -129,12 +140,22 @@ export async function buildPersonaPrompt(personaId?: string, sessionId?: string)
 
   if (!persona) return "";
 
+  const exprMap = normalizeExpressions(persona.live2d_config?.expressions);
+  const expressionSection = Object.keys(exprMap).length === 0
+    ? ""
+    : `## Available Expressions (call live2d_expression with the name)\n${
+        Object.entries(exprMap)
+          .map(([cat, names]) => `- ${cat}: ${names.join(", ")}`)
+          .join("\n")
+      }`;
+
   const msg = await template.format({
     name: persona.name,
     character: persona.character ? `## Character\n${persona.character}` : "",
     backstory: persona.backstory ? `## Background\n${persona.backstory}` : "",
     traits: persona.traits?.length ? `## Personality Traits\n${persona.traits.map((t: string) => `- ${t}`).join("\n")}` : "",
     voice: persona.voice ? `## Voice\n${persona.voice}` : "",
+    expressions: expressionSection,
   });
   return msg.content as string;
 }
