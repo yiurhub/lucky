@@ -4,6 +4,9 @@ import { invoke, initAgent, isAgentInitialized, getAgentState, getAgentStateHist
 import { getCheckpointer } from "@/agents/checkpoint.js";
 import { loadConfig, getModelConfig } from "@/config/index.js";
 import { ChatRequestSchema } from "@/api/schemas.js";
+import logger from "@/utils/logger.js";
+
+const log = logger("chat-route");
 
 const app = new Hono();
 
@@ -13,9 +16,23 @@ const app = new Hono();
 //   - resume turn:   { sessionId, message, resume: { approved, feedback?, selected?, custom? } }
 // When `resume` is present, the agent continues from its last interrupt
 // point (tool approval or ask tool) instead of starting a new turn.
+//
+// All responses — including validation errors — go through the same
+// SSE channel when the client asked for a stream. The renderer's
+// fetchEventSource aborts on a non-text/event-stream content-type, so
+// falling back to c.json() for errors would silently drop the request
+// from the user's perspective; SSE keeps the error visible.
 app.post("/", async (c) => {
   const parsed = ChatRequestSchema.safeParse(await c.req.json());
   if (!parsed.success) {
+    if (parsed.error.issues.length) log.warn({ issues: parsed.error.issues }, "chat schema rejected");
+    const wantsStream = (await c.req.json().catch(() => ({})))?.stream === true;
+    if (wantsStream) {
+      return streamSSE(c, async (sse) => {
+        await sse.writeSSE({ data: JSON.stringify({ error: "Invalid request", details: parsed.error.issues }) });
+        await sse.writeSSE({ data: "[DONE]" });
+      });
+    }
     return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   }
 
