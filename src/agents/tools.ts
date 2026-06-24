@@ -13,7 +13,7 @@ import type { Persona } from "@/config/schema.js";
 import type { ReadLinesResult } from "@/services/filesystem.js";
 
 export enum InteractiveType {
-  AskUser = "ask_user",
+  Ask = "ask",
   ToolApproval = "tool_approval",
 }
 
@@ -468,11 +468,11 @@ export const taskAddTool = ToolMeta({ displayKeys: ["name"], showDiff: false })(
   },
 ));
 
-export const askUserTool = ToolMeta({ displayKeys: ["message"], showDiff: false, interactive: InteractiveType.AskUser })(lcTool(
+export const askTool = ToolMeta({ displayKeys: ["message"], showDiff: false, interactive: InteractiveType.Ask })(lcTool(
   async ({ message, options, allowCustom }: { message: string; options: string[]; allowCustom?: boolean }) => {
     // Trigger interrupt — user's selection is returned as the tool result
     const choice = interrupt({
-      type: "ask_user",
+      type: "ask",
       message,
       options,
       allowCustom: allowCustom ?? false,
@@ -483,7 +483,7 @@ export const askUserTool = ToolMeta({ displayKeys: ["message"], showDiff: false,
     return options[0];
   },
   {
-    name: "ask_user",
+    name: "ask",
     description:
       "Ask the user a question with predefined options. Use this when you need human input before proceeding. " +
       "The 'message' explains what you need. 'options' is a list of choices. " +
@@ -612,8 +612,8 @@ export const updatePersonaTool = ToolMeta({ displayKeys: ["name"], showDiff: fal
   },
 ));
 
-export const tools: StructuredTool[] = [bashTool, readTool, writeTool, findTool, memorySearchTool, memoryAddTool, memoryGetTool, memoryHistoryTool, memoryUpdateTool, memoryDeleteTool, memoryDeleteAllTool, cronAddTool, taskAddTool, skillTool, askUserTool, webSearchTool, updatePersonaTool];
-export const toolNames: string[] = ["bash", "read", "write", "find", "memory_search", "memory_add", "memory_get", "memory_history", "memory_update", "memory_delete", "memory_delete_all", "cron_add", "task_add", "skill", "ask_user", "web_search", "update_persona"];
+export const tools: StructuredTool[] = [bashTool, readTool, writeTool, findTool, memorySearchTool, memoryAddTool, memoryGetTool, memoryHistoryTool, memoryUpdateTool, memoryDeleteTool, memoryDeleteAllTool, cronAddTool, taskAddTool, skillTool, askTool, webSearchTool, updatePersonaTool];
+export const toolNames: string[] = ["bash", "read", "write", "find", "memory_search", "memory_add", "memory_get", "memory_history", "memory_update", "memory_delete", "memory_delete_all", "cron_add", "task_add", "skill", "ask", "web_search", "update_persona"];
 
 /** Wrap a frontend-supplied tool schema (no backend impl) as a passthrough
  *  StructuredTool. The schema is exposed to the LLM via bindTools so it can

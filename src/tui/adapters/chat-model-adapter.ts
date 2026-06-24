@@ -126,8 +126,8 @@ function createTokenHandler(parts: any[]) {
 
 /** Convert agent interrupt token → TUI InterruptData */
 function toInterruptData(t: any): InterruptData {
-  if (t._askUser) {
-    return { type: "ask_user", message: t._askUser.message, options: t._askUser.options ?? [] };
+  if (t._ask) {
+    return { type: "ask", message: t._ask.message, options: t._ask.options ?? [] };
   }
   return { type: "tool_approval", approvals: t.approvals ?? [] };
 }
@@ -156,7 +156,7 @@ async function* streamAgent(
       setInterruptDataGlobal(null);
 
       const resumeArgs: any = { sessionId, streaming: true, resume: {} };
-      resumeArgs.resume = choice.type === "ask_user"
+      resumeArgs.resume = choice.type === "ask"
         ? (choice.value.custom ? { custom: choice.value.custom } : { selected: choice.value.selected })
         : choice.value;
 

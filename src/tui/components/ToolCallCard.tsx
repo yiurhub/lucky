@@ -18,14 +18,14 @@ export const ToolCallCard: FC<{ part: any }> = ({ part }) => {
     ? meta.displayKeys.map((k: string) => String(((p.args ?? {}) as any)[k] ?? "")).filter(Boolean).join(" ")
     : "";
 
-  // ── Interactive tool (ask_user) ──
+  // ── Interactive tool (ask) ──
   if (meta?.interactive) {
     const tcId = p.toolCallId as string;
     if (!done && resolvedIds.has(tcId)) {
       const label = resolvedLabels.get(tcId);
       return (
         <Box flexDirection="column" marginY={spacing.sectionGap}>
-          <Text dimColor>ask_user</Text>
+          <Text dimColor>ask</Text>
           <Text color={colors.tool.ok} dimColor>{label ? `  chose: ${label}` : "  resolved"}</Text>
         </Box>
       );
@@ -35,9 +35,9 @@ export const ToolCallCard: FC<{ part: any }> = ({ part }) => {
       const options: string[] = args.options ?? [];
       return (
         <InterruptRenderer
-          data={{ type: "ask_user", message: args.message ?? "", options }}
+          data={{ type: "ask", message: args.message ?? "", options }}
           onResolve={(resolve) => {
-            const lbl = resolve.type === "ask_user"
+            const lbl = resolve.type === "ask"
               ? resolve.value.custom ?? options[resolve.value.selected ?? 0] ?? ""
               : "resolved";
             markResolved(tcId, lbl);

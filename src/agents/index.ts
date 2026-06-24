@@ -97,7 +97,7 @@ export type StreamChunk =
   | { type: "thinking"; content: string }
   | { type: "tool_start"; name: string; toolCallId: string; input: any; argsText?: string }
   | { type: "tool_end"; name: string; toolCallId?: string; output: string }
-  | { type: "interrupt"; approvals: Array<{ toolCallId: string; toolName: string; args: any; riskLevel: string; reason: string }>; _askUser?: { message: string; options: string[]; allowCustom: boolean } }
+  | { type: "interrupt"; approvals: Array<{ toolCallId: string; toolName: string; args: any; riskLevel: string; reason: string }>; _ask?: { message: string; options: string[]; allowCustom: boolean } }
   | { type: "phase"; phase: string }
   | { type: "error"; errors: Array<{ node: string; message: string; timestamp: number }> };
 
@@ -209,7 +209,7 @@ function extractInterrupt(obj: any): StreamChunk | null {
   if (!isInterrupted(obj)) return null;
   for (const i of ((obj as any)[INTERRUPT] as Array<{ value?: any }> || [])) {
     if (i.value?.type === "tool_approval") return { type: "interrupt", approvals: i.value.approvals ?? [] };
-    if (i.value?.type === "ask_user") return { type: "interrupt", approvals: [{ toolCallId: "ask_user", toolName: "ask_user", args: {} as any, riskLevel: "low", reason: i.value.message }], _askUser: { message: i.value.message, options: i.value.options ?? [], allowCustom: i.value.allowCustom ?? false } } as any;
+    if (i.value?.type === "ask") return { type: "interrupt", approvals: [{ toolCallId: "ask", toolName: "ask", args: {} as any, riskLevel: "low", reason: i.value.message }], _ask: { message: i.value.message, options: i.value.options ?? [], allowCustom: i.value.allowCustom ?? false } } as any;
   }
   return null;
 }

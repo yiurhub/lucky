@@ -19,7 +19,7 @@
 startTUI(sessionId)
   └─ <App>
        ├─ <StatusBar>           sessionId · persona · sandbox · ns · model
-       ├─ GlobalInterrupt       tool_approval 全局置顶（ask_user 走 ToolCallCard 内联）
+       ├─ GlobalInterrupt       tool_approval 全局置顶（ask 走 ToolCallCard 内联）
        ├─ <InterruptProvider>   中断状态上下文，跨组件传递
        │    └─ ThreadPrimitive
        │         ├─ Empty        Logo + /help 等建议
@@ -27,7 +27,7 @@ startTUI(sessionId)
        │         │    └─ MessageLine  每条消息一个
        │         │         ├─ MarkdownText  用户/助手文本
        │         │         ├─ ToolCallCard  工具调用卡片
-       │         │         │    ├─ InterruptRenderer  ask_user 内联交互
+       │         │         │    ├─ InterruptRenderer  ask 内联交互
        │         │         │    ├─ DiffBlock          write 的 diff 输出
        │         │         │    └─ FoldResult         长文本折叠
        │         │         └─ reasoning dim box
@@ -179,9 +179,9 @@ startTUI(sessionId)
 ### 2.5 InterruptRenderer
 
 ```
-  ask_user（内联在 ToolCallCard）               tool_approval（全局置顶，App.tsx line 37 过滤 ask_user）
+  ask（内联在 ToolCallCard）               tool_approval（全局置顶，App.tsx line 37 过滤 ask）
 
-  ask_user                                      ● tool_approval
+  ask                                      ● tool_approval
   ?  Which file should I delete?                The agent wants to run 3 tool call(s). Review:
                                                  ▶ [1] bash  high
   [1] ▶ error-2026-06-10.log                         rm -rf /etc/config.d/*.json
@@ -317,9 +317,9 @@ Logo 青色粗体 `round` 边框。建议行 dimmed 水平排列。
   y=approve all  n=reject all  1-9=toggle  Enter=approve selected
 ```
 
-### 3.5 ask_user 选项 + 自定义输入
+### 3.5 ask 选项 + 自定义输入
 ```
-    ask_user
+    ask
     ?  Which log file should I delete?                        ← ? dimmed
 
     [1] ▶ error-2026-06-10.log                                ← ▶ cyan

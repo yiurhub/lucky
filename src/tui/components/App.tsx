@@ -23,13 +23,13 @@ import { InterruptRenderer } from "./InterruptRenderer.js";
 import { langChainToThreadLike } from "../langchain-bridge.js";
 import { sizes, spacing } from "../design/tokens.js";
 
-/** Renders tool_approval interrupts that don't come through tool-call UI (ask_user is handled by ToolCallCard). */
+/** Renders tool_approval interrupts that don't come through tool-call UI (ask is handled by ToolCallCard). */
 const GlobalInterrupt: FC = () => {
   const interruptData = useInterruptData();
   const { onResolve } = useInterruptActions();
   const setActive = useSetInterruptActive();
 
-  if (!interruptData || interruptData.type === "ask_user") return null;
+  if (!interruptData || interruptData.type === "ask") return null;
 
   return (
     <InterruptRenderer

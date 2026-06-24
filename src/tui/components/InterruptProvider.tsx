@@ -2,10 +2,10 @@ import React, { useState, useContext, createContext, useCallback, useMemo, type 
 
 // ── Interrupt types ──
 
-export type InterruptData = AskUserInterrupt | ToolApprovalInterrupt;
+export type InterruptData = AskInterrupt | ToolApprovalInterrupt;
 
-export interface AskUserInterrupt {
-  type: "ask_user";
+export interface AskInterrupt {
+  type: "ask";
   message: string;
   options: string[];
 }
@@ -22,7 +22,7 @@ export interface ToolApprovalInterrupt {
 }
 
 export type InterruptResolve =
-  | { type: "ask_user"; value: { selected?: number; custom?: string } }
+  | { type: "ask"; value: { selected?: number; custom?: string } }
   | { type: "tool_approval"; value: { approved: boolean; feedback?: string } };
 
 // ── InterruptRenderer props (used by InterruptRenderer.tsx) ──

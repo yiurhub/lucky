@@ -184,7 +184,7 @@ export const InterruptRenderer: FC<InterruptRendererProps> = ({ data, onResolve,
     );
   }
 
-  if (data.type === "ask_user") {
+  if (data.type === "ask") {
     return (
       <Box flexDirection="column" marginLeft={spacing.messageIndent} marginY={spacing.sectionGap}>
         <Box marginBottom={spacing.sectionGap}>
@@ -193,7 +193,7 @@ export const InterruptRenderer: FC<InterruptRendererProps> = ({ data, onResolve,
         </Box>
         <OptionList
           options={data.options}
-          onSelect={(value) => onResolve({ type: "ask_user", value })}
+          onSelect={(value) => onResolve({ type: "ask", value })}
         />
       </Box>
     );
