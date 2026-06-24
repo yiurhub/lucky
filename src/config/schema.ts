@@ -160,7 +160,6 @@ const PersonaSchema = z.object({
   name: z.string(),
   /** System prompt / character definition */
   character: z.string(),
-  backstory: z.string(),
   traits: z.array(z.string()),
   voice: z.string().optional(),
   /**

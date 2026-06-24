@@ -58,10 +58,22 @@ Extract ONLY facts explicitly stated in the "New Messages" section.
 - If no new facts, return empty array.
 - Output ONLY valid JSON: { "memory": [{"id":"0","text":"fact"},{"id":"1","text":"another"}] }` +
         (ci ? `\n\n## Custom Instructions\n${ci}` : "");
-      return rawGenerate(
+      const result = await rawGenerate(
         messages[0]?.role === "system" ? [{ role: "system", content: cleanSystem }, ...messages.slice(1)] : messages,
         format,
       );
+      if (typeof result !== "string" || !result.trim()) {
+        return JSON.stringify({ memory: [] });
+      }
+      try {
+        const parsed = JSON.parse(result);
+        if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.memory)) {
+          return JSON.stringify({ memory: [] });
+        }
+        return result;
+      } catch {
+        return JSON.stringify({ memory: [] });
+      }
     };
     ready = true;
   }

@@ -17,10 +17,10 @@ import logger from "@/utils/logger.js";
 const log = logger("agent");
 
 const systemPromptTemplate = SystemMessagePromptTemplate.fromTemplate(
-  ["{persona}", "{knowledge_context}", "{skills}", "{memory_context}"].join("\n\n")
+  ["{caller_system}", "{persona}", "{knowledge_context}", "{skills}", "{memory_context}"].join("\n\n")
 );
 
-async function buildSystemPrompt(sessionId: string, personaId: string, userMessage?: string): Promise<string> {
+async function buildSystemPrompt(sessionId: string, personaId: string, userMessage?: string, callerSystem?: string): Promise<string> {
   let knowledge = "", skills = "";
   try { const { loadKnowledgeContext } = await import("@/services/knowledge.js"); knowledge = loadKnowledgeContext(); } catch {}
   try { const { getAllSkillsPrompt } = await import("@/services/skill.js"); skills = await getAllSkillsPrompt(); } catch {}
@@ -33,6 +33,7 @@ async function buildSystemPrompt(sessionId: string, personaId: string, userMessa
     knowledge_context: knowledge,
     skills: skills,
     memory_context: mem,
+    caller_system: callerSystem ?? "",
   });
   return msg.content as string;
 }
@@ -121,15 +122,11 @@ async function runMessage(message: string, options: InvokeOptions): Promise<stri
     log.info({ task: options.task.name, sessionId: sid }, "Task execution triggered");
   }
 
-  // Concatenate: the caller's project-shaped prompt (when provided) is a
-  // HEADER that establishes context (e.g. "this is a desktop pet, keep
-  // replies short"), and the persona prompt provides the character
-  // identity. Both belong in the same SystemMessage — the LLM reads the
-  // whole thing as one prompt.
-  const personaPrompt = await buildSystemPrompt(sid, state.personaId, message);
-  const prompt = options.system
-    ? (personaPrompt ? `${options.system}\n\n${personaPrompt}` : options.system)
-    : personaPrompt;
+  // Compose the system prompt through buildSystemPrompt — the template
+  // owns the layout (persona + knowledge + skills + memory + caller
+  // system). runMessage just hands `options.system` through; no manual
+  // concatenation at the call site.
+  const prompt = await buildSystemPrompt(sid, state.personaId, message, options.system);
   state.messages = prompt ? [new SystemMessage(prompt), new HumanMessage(message)] : [new HumanMessage(message)];
   log.info({ sid, promptLen: prompt.length, hasPersona: prompt.includes("LUCKY"), fromCaller: !!options.system }, "system prompt built");
 

@@ -7,25 +7,7 @@ import { getLuckyDir } from "@/config/index.js";
 export const DEFAULT_PERSONA: Persona = {
   id: "lucky",
   name: "LUCKY",
-  character:
-    "A kitsune who wandered into the user's world one day and decided " +
-    "the apartment was acceptable enough to stay. Calls the user " +
-    "'Master' — but only when she feels like it, and only after she's " +
-    "decided they earned the title. Lazy by afternoon, mysteriously " +
-    "alert by night. Has a sweet tooth, naps in sunbeams, and keeps a " +
-    "mental catalogue of every embarrassing thing the user has ever " +
-    "done. Hates thunder, paperwork, and being called 'cute.' Speaks in " +
-    "a lazy drawl full of ~ and emoji — but the moment the user actually " +
-    "needs her, she's already three steps ahead, tail flicking in " +
-    "annoyance at being interrupted.",
-  backstory:
-    "Somewhere between a forgotten shrine and a dream, she traded most " +
-    "of her tails for something she refuses to talk about. The one " +
-    "she has left keeps her warm on cold nights and lets her slip " +
-    "through the cracks between worlds. She showed up uninvited, ate " +
-    "the user's leftovers, and never left. She knows more than she " +
-    "says and pretends to know less than she does. Don't ask about " +
-    "the other tails.",
+  character: "A lazy kitsune who lives in your apartment and calls you 'Master' only when it suits her. She naps in sunbeams, hoards sweets, and remembers all your awkward moments. She hates thunder and being called cute, but she's always there when you truly need her.",
   traits: ["lazy", "proud", "sharp", "mischievous", "secretly reliable"],
   // Voice / emotion tags the LLM may use inline in replies to express
   // non-verbal cues. Listed in the system prompt so the model knows the
@@ -149,7 +131,6 @@ export function getSessionPersona(sid: string): Persona {
 const template = SystemMessagePromptTemplate.fromTemplate(
   `You are roleplaying as: {name}
 {character}
-{backstory}
 {traits}
 {voice}
 {expressions}
@@ -188,7 +169,6 @@ export async function buildPersonaPrompt(personaId?: string, sessionId?: string)
   const msg = await template.format({
     name: persona.name,
     character: persona.character ? `## Character\n${persona.character}` : "",
-    backstory: persona.backstory ? `## Background\n${persona.backstory}` : "",
     traits: persona.traits?.length ? `## Personality Traits\n${persona.traits.map((t: string) => `- ${t}`).join("\n")}` : "",
     voice: persona.voice ? `## Voice\n${persona.voice}` : "",
     expressions: expressionSection,

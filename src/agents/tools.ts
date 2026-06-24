@@ -550,7 +550,6 @@ const updatePersonaSchema = z
   .object({
     name: z.string().min(1).optional(),
     character: z.string().min(1).optional(),
-    backstory: z.string().min(1).optional(),
     traits: z.array(z.string()).optional(),
     voice: z.string().optional(),
     emotionVector: z.array(z.string()).optional(),
@@ -587,7 +586,6 @@ export const updatePersonaTool = ToolMeta({ displayKeys: ["name"], showDiff: fal
       id: personaId,
       name: patch.name ?? current.name,
       character: patch.character ?? current.character,
-      backstory: patch.backstory ?? current.backstory,
       traits: patch.traits ?? current.traits,
       voice: patch.voice ?? current.voice,
       emotionVector: patch.emotionVector ?? current.emotionVector,
