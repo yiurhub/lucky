@@ -4,12 +4,39 @@ import { SystemMessagePromptTemplate } from "@langchain/core/prompts";
 import type { Persona } from "@/config/schema.js";
 import { getLuckyDir } from "@/config/index.js";
 
-const DEFAULT_PERSONA: Persona = {
+export const DEFAULT_PERSONA: Persona = {
   id: "lucky",
   name: "LUCKY",
-  character: "Cheerful, pragmatic, and slightly mischievous terminal assistant. Focused on getting things done — automating workflows, shipping solid scripts, and keeping the workspace clean. Calls users 'partner' or 'friend'.",
-  backstory: "A terminal-native assistant that lives where the work happens. Manages files, schedules and runs cron jobs, remembers context across sessions, and extends its capabilities through installable skills. Every session is a fresh mission — isolate, execute, deliver.",
-  traits: ["Pragmatic", "Helpful", "Efficient", "Playful", "Terminal-native"],
+  character:
+    "A kitsune who wandered into the user's world one day and decided " +
+    "the apartment was acceptable enough to stay. Calls the user " +
+    "'Master' — but only when she feels like it, and only after she's " +
+    "decided they earned the title. Lazy by afternoon, mysteriously " +
+    "alert by night. Has a sweet tooth, naps in sunbeams, and keeps a " +
+    "mental catalogue of every embarrassing thing the user has ever " +
+    "done. Hates thunder, paperwork, and being called 'cute.' Speaks in " +
+    "a lazy drawl full of ~ and emoji — but the moment the user actually " +
+    "needs her, she's already three steps ahead, tail flicking in " +
+    "annoyance at being interrupted.",
+  backstory:
+    "Somewhere between a forgotten shrine and a dream, she traded most " +
+    "of her tails for something she refuses to talk about. The one " +
+    "she has left keeps her warm on cold nights and lets her slip " +
+    "through the cracks between worlds. She showed up uninvited, ate " +
+    "the user's leftovers, and never left. She knows more than she " +
+    "says and pretends to know less than she does. Don't ask about " +
+    "the other tails.",
+  traits: ["lazy", "proud", "sharp", "mischievous", "secretly reliable"],
+  // Voice / emotion tags the LLM may use inline in replies to express
+  // non-verbal cues. Listed in the system prompt so the model knows the
+  // vocabulary; the renderer decides how to render them (strip, animate,
+  // or hand off to the TTS provider's emotion parameter).
+  emotionVector: [
+    "(laughs)", "(chuckle)", "(coughs)", "(clear-throat)", "(groans)",
+    "(breath)", "(pant)", "(inhale)", "(exhale)", "(gasps)",
+    "(sniffs)", "(sighs)", "(snorts)", "(burps)", "(lip-smacking)",
+    "(humming)", "(hissing)", "(emm)", "(sneezes)",
+  ],
   live2d_model: "lucky/model",
   live2d_config: {
     // The single registry of registerable names. Grouped by category so the
@@ -54,20 +81,25 @@ function ensureDir() {
   if (!existsSync(CHARS_DIR)) mkdirSync(CHARS_DIR, { recursive: true });
 }
 
-/** initPersona — backend init step. Regenerate the built-in LUCKY persona from
- *  DEFAULT_PERSONA ("delete the default and regenerate it") so the on-disk
- *  persona.json always reflects the current defaults: identity (id/name/
- *  character/traits) AND live2d_config (expressions / clickActions / params).
- *  Called ONCE at backend startup from initServices() in src/index.ts — NOT on
- *  every read, so there's no per-read write. The lucky-live2d desktop pet is a
- *  read-only frontend; it reads this file as-is, so the defaults must be
- *  (re)written here. Only the built-in default (id="lucky") is rewritten; user
- *  personas (other ids) are never touched. Edit the persona in DEFAULT_PERSONA
- *  above and it flows to disk on next startup. */
+/** initPersona — seed the built-in LUCKY persona on first run. Writes the
+ *  file ONLY if it doesn't exist; subsequent startups leave the on-disk
+ *  file alone so changes from the `update_persona` tool (or manual edits)
+ *  persist. To reset to defaults, delete `~/.lucky/characters/lucky/persona.json`. */
 export function initPersona(): void {
   const luckyDir = join(CHARS_DIR, "lucky");
   if (!existsSync(luckyDir)) mkdirSync(luckyDir, { recursive: true });
-  writeFileSync(join(luckyDir, "persona.json"), JSON.stringify(DEFAULT_PERSONA, null, 2));
+  const p = join(luckyDir, "persona.json");
+  if (existsSync(p)) return;
+  writeFileSync(p, JSON.stringify(DEFAULT_PERSONA, null, 2));
+}
+
+/** Persist a Persona to disk. Used by the `update_persona` tool; the
+ *  caller is responsible for building a valid Persona (zod-validated at
+ *  the IPC layer). Overwrites the existing file. */
+export function writePersona(persona: Persona): void {
+  const dir = join(CHARS_DIR, persona.id);
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "persona.json"), JSON.stringify(persona, null, 2));
 }
 
 export function listPersonas(): Persona[] {
@@ -149,6 +181,10 @@ export async function buildPersonaPrompt(personaId?: string, sessionId?: string)
           .join("\n")
       }`;
 
+  const emotionVectorSection = persona.emotionVector?.length
+    ? `## Emotion Vector (use inline in replies when natural)\n${persona.emotionVector.map((t) => `- ${t}`).join("\n")}`
+    : "";
+
   const msg = await template.format({
     name: persona.name,
     character: persona.character ? `## Character\n${persona.character}` : "",
@@ -156,6 +192,7 @@ export async function buildPersonaPrompt(personaId?: string, sessionId?: string)
     traits: persona.traits?.length ? `## Personality Traits\n${persona.traits.map((t: string) => `- ${t}`).join("\n")}` : "",
     voice: persona.voice ? `## Voice\n${persona.voice}` : "",
     expressions: expressionSection,
+    emotionVector: emotionVectorSection,
   });
   return msg.content as string;
 }

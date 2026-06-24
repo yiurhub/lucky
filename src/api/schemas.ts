@@ -5,6 +5,13 @@ export const ChatRequestSchema = z.object({
   message: z.string().min(1),
   stream: z.boolean().optional(),
   tools: z.array(z.any()).optional(),
+  /**
+   * Optional system prompt supplied by the caller. When present, it
+   * REPLACES the persona-derived prompt (so a frontend like the desktop
+   * pet can pass a project-shaped system prompt instead of the generic
+   * one). The agent does NOT auto-append the persona on top — callers
+   * that want both should concatenate before sending. */
+  system: z.string().optional(),
 });
 
 // Single source of truth for the /api/v1/tts request body. Imported by

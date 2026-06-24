@@ -3,6 +3,7 @@ import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 import { Scalar } from "@scalar/hono-api-reference";
 import { serve as honoServe } from "@hono/node-server";
+import { Server as HttpServer } from "node:http";
 import { getApiPort } from "@/config/index.js";
 import { initCoreServices } from "@/services/bootstrap.js";
 import { listSessions } from "@/services/session.js";
@@ -11,6 +12,7 @@ import { openapiSpec } from "@/api/openapi.js";
 import healthRoute from "@/api/routes/health.js";
 import chatRoute from "@/api/routes/chat.js";
 import ttsRoute from "@/api/routes/tts.js";
+import { attachEventsWebSocket } from "@/api/ws-events.js";
 import { initTTS } from "@/services/tts.js";
 
 export async function serve(): Promise<void> {
@@ -55,7 +57,20 @@ export async function serve(): Promise<void> {
   console.log(`   Chat:  POST http://localhost:${port}/api/v1/chat`);
   console.log(`   TTS:   POST http://localhost:${port}/api/v1/tts`);
 
-  honoServe({ fetch: app.fetch, port });
+  // honoServe returns the underlying Node HTTP server (HTTP/1 by default).
+  // We need it to attach the WebSocket upgrade handler for the events stream.
+  // The return type is a union including Http2Server; narrow
+  // to the http1 server at runtime — our default config never opts into
+  // HTTP/2.
+  const served = honoServe({ fetch: app.fetch, port });
+  if (served instanceof HttpServer) {
+    attachEventsWebSocket(served);
+  } else {
+    // WebSocket events stream disabled in HTTP/2 mode — fall back to
+    // the SSE endpoint at /api/v1/chat/events (registered as a no-op
+    // here, left for backward compat with older clients).
+    console.warn("ws-events: HTTP/2 server detected, skipping WS attach");
+  }
 
   // Block until shutdown signal — prevents parseAsync from resolving
   await new Promise<void>((resolve) => {

@@ -6,7 +6,10 @@ import { spawnSync } from "child_process";
 import iconv from "iconv-lite";
 import { writeFile, readFile, findFiles, getFileSize } from "@/services/filesystem.js";
 import { searchMemory, addMemory as memAdd, getMemory as memGet, getMemoryHistory as memHistory, deleteMemory as memDelete, deleteAllMemories as memDeleteAll, updateMemory as memUpdate } from "@/services/memory.js";
+import { searchWeb } from "@/services/websearch.js";
+import { getPersona, getSessionPersona, writePersona } from "@/services/persona.js";
 import { DEFAULT_SESSION } from "./state.js";
+import type { Persona } from "@/config/schema.js";
 import type { ReadLinesResult } from "@/services/filesystem.js";
 
 export enum InteractiveType {
@@ -495,8 +498,124 @@ export const askUserTool = ToolMeta({ displayKeys: ["message"], showDiff: false,
   },
 ));
 
-export const tools: StructuredTool[] = [bashTool, readTool, writeTool, findTool, memorySearchTool, memoryAddTool, memoryGetTool, memoryHistoryTool, memoryUpdateTool, memoryDeleteTool, memoryDeleteAllTool, cronAddTool, taskAddTool, skillTool, askUserTool];
-export const toolNames: string[] = ["bash", "read", "write", "find", "memory_search", "memory_add", "memory_get", "memory_history", "memory_update", "memory_delete", "memory_delete_all", "cron_add", "task_add", "skill", "ask_user"];
+// --- web search tool ---
+export const webSearchTool = ToolMeta({ displayKeys: ["query"], showDiff: false, timing: true })(lcTool(
+  async ({ query, limit }: { query: string; limit?: number }) => {
+    try {
+      const results = await searchWeb(query, limit);
+      if (results.length === 0) return `No results for "${query}".`;
+      // Format as a flat list the LLM can quote/cite directly.
+      return results
+        .map((r, i) => `[${i + 1}] ${r.title}\n${r.url}\n${r.snippet}`)
+        .join("\n\n");
+    } catch (e: any) {
+      // Surface the failure cleanly so the LLM can decide to retry or
+      // fall back to other sources.
+      return `websearch failed: ${e.message ?? e}`;
+    }
+  },
+  {
+    name: "web_search",
+    description:
+      "Search the public web for current information. Use this when the answer requires " +
+      "facts you cannot know from local files or memory (recent events, public docs, lookups " +
+      "by topic). Returns the top results as numbered entries with title, URL, and snippet. " +
+      "Cite the URL of any fact you repeat back to the user. Do NOT use this for code-search " +
+      "inside the workspace — use the `find` / `bash` / `read` tools instead.",
+    schema: z.object({
+      query: z
+        .string()
+        .describe(
+          "The search query. Use concrete nouns and named entities; " +
+            "for multi-part questions prefer one focused query per call over a vague compound.",
+        ),
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(20)
+        .optional()
+        .describe("Maximum number of results to return. Defaults to 8; cap at 20."),
+    }),
+  },
+));
+
+/** Persist edits to the current session's persona.json. Resolves the
+ *  persona from `configurable.sessionId` so unattended invocations (cron
+ *  / task) still target the right file. Any of the editable fields can
+ *  be omitted — the tool merges over the on-disk persona and writes the
+ *  result back. `id` is always preserved (the LLM cannot rename files
+ *  by accident). */
+const updatePersonaSchema = z
+  .object({
+    name: z.string().min(1).optional(),
+    character: z.string().min(1).optional(),
+    backstory: z.string().min(1).optional(),
+    traits: z.array(z.string()).optional(),
+    voice: z.string().optional(),
+    emotionVector: z.array(z.string()).optional(),
+  })
+  .refine(
+    (p) => Object.values(p).some((v) => v !== undefined),
+    { message: "At least one field must be provided" },
+  );
+
+export const updatePersonaTool = ToolMeta({ displayKeys: ["name"], showDiff: false })(lcTool(
+  async (patch, config) => {
+    const sid = (config?.configurable?.sessionId as string | undefined) ?? DEFAULT_SESSION;
+    // Resolve the active persona's id from the session. If the session
+    // has no persona attached, fail — this tool is for editing the
+    // *current* persona, not for bootstrapping a missing one. (The
+    // persona service initialises a default on first run; if it's
+    // missing at this point something's wrong upstream.)
+    const personaId = getSessionPersona(sid)?.id;
+    if (!personaId) {
+      return `Error: no persona is attached to session "${sid}". ` +
+        `Nothing to edit.`;
+    }
+    const current = getPersona(personaId);
+    if (!current) {
+      return `Error: persona "${personaId}" is attached to session "${sid}" ` +
+        `but has no on-disk file. Nothing to edit.`;
+    }
+    // Build the updated persona explicitly. `id` is always preserved
+    // (the LLM cannot move the file to a different directory by passing
+    // `id` in the patch — the schema doesn't expose `id` as a writable
+    // field). Spread + override would work in plain JS but trips a
+    // confusing TypeScript inference around the schema's optional fields.
+    const updated: Persona = {
+      id: personaId,
+      name: patch.name ?? current.name,
+      character: patch.character ?? current.character,
+      backstory: patch.backstory ?? current.backstory,
+      traits: patch.traits ?? current.traits,
+      voice: patch.voice ?? current.voice,
+      emotionVector: patch.emotionVector ?? current.emotionVector,
+      live2d_model: current.live2d_model,
+      live2d_config: current.live2d_config,
+    };
+    writePersona(updated);
+    const changed = Object.keys(patch).join(", ");
+    return `Persona "${personaId}" updated. Changed: ${changed}.`;
+  },
+  {
+    name: "update_persona",
+    description:
+      "Edit the current persona's character definition in place. Any " +
+      "field you omit is left untouched. Use this when the user asks to " +
+      "change how the persona behaves, talks, or feels — e.g. 'be more " +
+      "formal', 'add a new catchphrase', 'remember that I prefer X'. " +
+      "Changes are persisted to disk and survive restarts. The persona's " +
+      "live2d_config (expressions, click actions) is managed separately " +
+      "and cannot be changed from this tool. Errors out if no persona is " +
+      "attached to the active session — this tool is for editing, not " +
+      "bootstrapping.",
+    schema: updatePersonaSchema,
+  },
+));
+
+export const tools: StructuredTool[] = [bashTool, readTool, writeTool, findTool, memorySearchTool, memoryAddTool, memoryGetTool, memoryHistoryTool, memoryUpdateTool, memoryDeleteTool, memoryDeleteAllTool, cronAddTool, taskAddTool, skillTool, askUserTool, webSearchTool, updatePersonaTool];
+export const toolNames: string[] = ["bash", "read", "write", "find", "memory_search", "memory_add", "memory_get", "memory_history", "memory_update", "memory_delete", "memory_delete_all", "cron_add", "task_add", "skill", "ask_user", "web_search", "update_persona"];
 
 /** Wrap a frontend-supplied tool schema (no backend impl) as a passthrough
  *  StructuredTool. The schema is exposed to the LLM via bindTools so it can

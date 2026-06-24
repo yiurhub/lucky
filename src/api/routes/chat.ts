@@ -27,6 +27,7 @@ app.post("/", async (c) => {
           sessionId: body.sessionId,
           streaming: true,
           tools: body.tools,
+          system: body.system,
         });
         for await (const chunk of gen) {
           if (typeof chunk === "string") {
@@ -48,6 +49,7 @@ app.post("/", async (c) => {
       sessionId: body.sessionId,
       streaming: false,
       tools: body.tools,
+      system: body.system,
     }) as string;
     return c.json({ response, sessionId: body.sessionId });
   } catch (e: any) {
@@ -169,5 +171,13 @@ app.put("/state/:sessionId", async (c) => {
   const result = await updateAgentState(c.req.param("sessionId"), body.values, body.asNode);
   return c.json(result);
 });
+
+// Note: the events stream (cron:result, task:result, …) is now a
+// WebSocket endpoint, not an SSE route. See src/api/ws-events.ts — the
+// upgrade handler is attached to the HTTP server in server.ts so any
+// HTTP-level middleware (CORS, logger, etc.) still applies to the
+// upgrade request. Clients connect to
+//   ws://<host>:<port>/api/v1/chat/events
+// and receive `{ event, data }` text frames.
 
 export default app;

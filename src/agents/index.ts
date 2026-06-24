@@ -87,6 +87,13 @@ export interface InvokeOptions {
   resume?: { approved?: boolean; feedback?: string; selected?: number; custom?: string };
   task?: { name: string; description: string };
   tools?: Array<{ type: string; function?: any; name?: string; description?: string; input_schema?: any }>;
+  /**
+   * Caller-supplied system prompt. When set, REPLACES the persona-derived
+   * prompt — useful for frontends that want project-shaped context
+   * (e.g. the desktop pet passes a prompt that mentions its live2d
+   * constraints). The persona is NOT auto-prepended.
+   */
+  system?: string;
 }
 
 export type StreamChunk =
@@ -120,10 +127,17 @@ async function runMessage(message: string, options: InvokeOptions): Promise<stri
     log.info({ task: options.task.name, sessionId: sid }, "Task execution triggered");
   }
 
-  // Check if checkpoint DB file exists — fast fs check, avoids getState() perf issues
-  const prompt = await buildSystemPrompt(sid, state.personaId, message);
+  // Concatenate: the caller's project-shaped prompt (when provided) is a
+  // HEADER that establishes context (e.g. "this is a desktop pet, keep
+  // replies short"), and the persona prompt provides the character
+  // identity. Both belong in the same SystemMessage — the LLM reads the
+  // whole thing as one prompt.
+  const personaPrompt = await buildSystemPrompt(sid, state.personaId, message);
+  const prompt = options.system
+    ? (personaPrompt ? `${options.system}\n\n${personaPrompt}` : options.system)
+    : personaPrompt;
   state.messages = prompt ? [new SystemMessage(prompt), new HumanMessage(message)] : [new HumanMessage(message)];
-  log.info({ sid, promptLen: prompt.length, hasPersona: prompt.includes("LUCKY") }, "system prompt built");
+  log.info({ sid, promptLen: prompt.length, hasPersona: prompt.includes("LUCKY"), fromCaller: !!options.system }, "system prompt built");
 
   const unattended = options.unattended ?? false;
   if (options.streaming) return runStream(state, sid, unattended, options);

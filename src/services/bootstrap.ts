@@ -24,7 +24,7 @@ import { initAgent, invoke, updateAgentState } from "@/agents/index.js";
 import { createSession, getSession } from "./session.js";
 import { initCron, setCronCallback } from "./cron.js";
 import { setTaskExecutor, recoverStaleTasks } from "./task.js";
-import { bus, EVENTS } from "./events.js";
+import { dispatch, EVENTS } from "./events.js";
 
 export async function initCoreServices(): Promise<void> {
   // 1. Config — ensures ~/.lucky/ exists and seeds the default config.json
@@ -80,13 +80,20 @@ function wireSchedulers(): void {
   setCronCallback(async (job) => {
     if (!getSession(job.id)) createSession(job.id);
     const result = await invoke(job.task, { sessionId: job.id, unattended: true }) as string;
-    const labeledResult = `[Cron: ${job.name}]\n${result}`;
+    // No [Cron: name] prefix — the event name IS the categorization
+    // (every consumer knows it's a cron:result). Both live2d and the TUI
+    // get clean text.
     updateAgentState(job.sessionId, { messages: [
-      new AIMessage({ content: labeledResult, response_metadata: { sourceSessionId: job.id } }),
+      new AIMessage({ content: result, response_metadata: { sourceSessionId: job.id } }),
     ] }).catch(() => {});
-    bus.emit(EVENTS.CRON_RESULT, {
+    // Unified EVENTS dispatch: every event the bus fires reaches
+    // live2d via the /events SSE stream. `text` is the flat string every
+    // consumer wants; `assistantMsg` is the rich shape for backends that
+    // splice the result into chat history.
+    dispatch(EVENTS.CRON_RESULT, {
+      text: result,
       sessionId: job.sessionId,
-      assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: labeledResult },
+      assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: result },
     });
     return result;
   });
@@ -94,14 +101,14 @@ function wireSchedulers(): void {
   setTaskExecutor(async (task) => {
     if (!getSession(task.id)) createSession(task.id);
     const result = await invoke(task.description || task.name, { sessionId: task.id, unattended: true }) as string;
-    const labeledResult = `[Task: ${task.name}]\n${result}`;
     updateAgentState(task.sessionId, { messages: [
-      new AIMessage({ content: labeledResult, response_metadata: { sourceSessionId: task.id } }),
+      new AIMessage({ content: result, response_metadata: { sourceSessionId: task.id } }),
     ] }).catch(() => {});
-    bus.emit(EVENTS.TASK_RESULT, {
+    dispatch(EVENTS.TASK_RESULT, {
+      text: result,
       sessionId: task.sessionId,
       taskId: task.id,
-      assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: labeledResult },
+      assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: result },
     });
     return result;
   });

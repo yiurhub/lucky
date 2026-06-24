@@ -5,6 +5,12 @@ import { TTSRequestSchema } from "@/api/schemas.js";
 
 const app = new Hono();
 
+// Chunk size for the streaming response. 16 KB strikes a balance: large
+// enough that chunk overhead is negligible, small enough that the first
+// byte reaches the renderer quickly so <audio>.play() can start as soon
+// as the first frame lands.
+const STREAM_CHUNK_BYTES = 16 * 1024;
+
 app.post("/", async (c) => {
   const parsed = TTSRequestSchema.safeParse(await c.req.json());
   if (!parsed.success) {
@@ -17,12 +23,28 @@ app.post("/", async (c) => {
   const engineId = loadConfig().defaults.tts.primary;
   try {
     const audio = await ttsService.synthesize(text, voice, engineId, opts);
-    return new Response(audio, {
+    // Stream the encoded audio as a chunked transfer so the renderer's
+    // <audio> element can start playback before the full body has
+    // arrived. The current TTS engine is synchronous (awaits the full
+    // provider response), so the practical effect is the first chunk
+    // shipping as soon as the provider call returns; a future async-
+    // iterable engine can plug into the same envelope by yielding into
+    // the same controller.enqueue() call.
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (let offset = 0; offset < audio.byteLength; offset += STREAM_CHUNK_BYTES) {
+          controller.enqueue(new Uint8Array(audio.slice(offset, offset + STREAM_CHUNK_BYTES)));
+        }
+        controller.close();
+      },
+    });
+    return new Response(stream, {
       status: 200,
       headers: {
-        "Content-Type":  "audio/mpeg",
-        "Content-Length": String(audio.byteLength),
-        "Cache-Control":  "no-store",
+        "Content-Type":     "audio/mpeg",
+        "Content-Length":   String(audio.byteLength),
+        "Cache-Control":     "no-store",
+        "Transfer-Encoding": "chunked",
       },
     });
   } catch (e: any) {

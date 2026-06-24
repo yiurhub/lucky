@@ -164,6 +164,14 @@ const PersonaSchema = z.object({
   traits: z.array(z.string()),
   voice: z.string().optional(),
   /**
+   * Voice / emotion tags the character can produce inline in their text
+   * (e.g. "(laughs)", "(sighs)"). Surfaced in the system prompt so the
+   * LLM knows the vocabulary; the renderer / TTS layer can choose how
+   * to interpret them (strip, animate, or pass through to the TTS
+   * provider's emotion parameter).
+   */
+  emotionVector: z.array(z.string()).optional(),
+  /**
    * Path to the Live2D model, relative to ~/.lucky/live2d/.
    * Example: 'lucky/model' → the .model3.json lives under
    *          ~/.lucky/live2d/lucky/model/
