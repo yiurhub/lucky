@@ -4,11 +4,15 @@ import { invoke, initAgent, isAgentInitialized, getAgentState, getAgentStateHist
 import { getCheckpointer } from "@/agents/checkpoint.js";
 import { loadConfig, getModelConfig } from "@/config/index.js";
 import { ChatRequestSchema } from "@/api/schemas.js";
-import { z } from "zod";
 
 const app = new Hono();
 
-// POST /api/v1/chat — main chat endpoint (streaming + non-streaming)
+// POST /api/v1/chat — main chat endpoint (streaming + non-streaming + resume)
+// The endpoint handles three call shapes through one route:
+//   - normal turn:   { sessionId, message, stream?, tools?, system? }
+//   - resume turn:   { sessionId, message, resume: { approved, feedback?, selected?, custom? } }
+// When `resume` is present, the agent continues from its last interrupt
+// point (tool approval or ask tool) instead of starting a new turn.
 app.post("/", async (c) => {
   const parsed = ChatRequestSchema.safeParse(await c.req.json());
   if (!parsed.success) {
@@ -18,16 +22,16 @@ app.post("/", async (c) => {
   const body = parsed.data;
   if (!isAgentInitialized()) await initAgent();
 
-  // SSE streaming
   if (body.stream) {
     return streamSSE(c, async (sse) => {
       sse.onAbort(() => {});
       try {
-        const gen = await invoke(body.message, {
+        const gen = await invoke(body.resume ? "" : body.message, {
           sessionId: body.sessionId,
           streaming: true,
           tools: body.tools,
           system: body.system,
+          ...(body.resume ? { resume: body.resume } : {}),
         });
         for await (const chunk of gen) {
           if (typeof chunk === "string") {
@@ -43,65 +47,13 @@ app.post("/", async (c) => {
     });
   }
 
-  // Non-streaming
   try {
-    const response = await invoke(body.message, {
+    const response = await invoke(body.resume ? "" : body.message, {
       sessionId: body.sessionId,
       streaming: false,
       tools: body.tools,
       system: body.system,
-    }) as string;
-    return c.json({ response, sessionId: body.sessionId });
-  } catch (e: any) {
-    return c.json({ error: e.message }, 500);
-  }
-});
-
-const ResumeSchema = z.object({
-  sessionId: z.string(),
-  approved: z.boolean(),
-  feedback: z.string().optional(),
-  stream: z.boolean().optional(),
-});
-
-// POST /api/v1/chat/resume — resume after tool approval interrupt
-app.post("/resume", async (c) => {
-  const parsed = ResumeSchema.safeParse(await c.req.json());
-  if (!parsed.success) {
-    return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
-  }
-
-  const body = parsed.data;
-  if (!isAgentInitialized()) await initAgent();
-
-  if (body.stream) {
-    return streamSSE(c, async (sse) => {
-      sse.onAbort(() => {});
-      try {
-        const gen = await invoke("", {
-          sessionId: body.sessionId,
-          streaming: true,
-          resume: { approved: body.approved, feedback: body.feedback },
-        });
-        for await (const chunk of gen) {
-          if (typeof chunk === "string") {
-            await sse.writeSSE({ data: JSON.stringify({ token: chunk }) });
-          } else {
-            await sse.writeSSE({ data: JSON.stringify(chunk) });
-          }
-        }
-        await sse.writeSSE({ data: "[DONE]" });
-      } catch (e: any) {
-        await sse.writeSSE({ data: JSON.stringify({ error: e.message }) });
-      }
-    });
-  }
-
-  try {
-    const response = await invoke("", {
-      sessionId: body.sessionId,
-      streaming: false,
-      resume: { approved: body.approved, feedback: body.feedback },
+      ...(body.resume ? { resume: body.resume } : {}),
     }) as string;
     return c.json({ response, sessionId: body.sessionId });
   } catch (e: any) {

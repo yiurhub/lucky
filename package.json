@@ -47,7 +47,7 @@
     "ink": "^7.0.5",
     "ink-prompt": "^0.3.0",
     "langchain": "^1.4.2",
-    "mem0ai": "^3.0.6",
+    "mem0ai": "^3.0.10",
     "mime-types": "^3.0.2",
     "msedge-tts": "^2.0.0",
     "natural": "^8.1.1",

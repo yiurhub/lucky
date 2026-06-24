@@ -1,4 +1,4 @@
-import { Command, interrupt, REMOVE_ALL_MESSAGES } from "@langchain/langgraph";
+import { Command, interrupt, REMOVE_ALL_MESSAGES, isGraphInterrupt } from "@langchain/langgraph";
 import { AIMessage, HumanMessage, SystemMessage, ToolMessage, RemoveMessage, type BaseMessage } from "@langchain/core/messages";
 import type { StructuredTool } from "@langchain/core/tools";
 import { DEFAULT_SESSION, type AgentStateType, type ToolApproval } from "./state.js";
@@ -378,6 +378,11 @@ export function createNodes(llm: any, contextWindow: number): GraphNodes {
 // tool_start. Unknown tool names get a "not available" message so the LLM
 // can self-correct.
 export function makeToolsNode(): (state: AgentStateType, config?: any) => Promise<Partial<AgentStateType>> {
+  // Tool bodies that call `interrupt()` (e.g. ask tool) need that
+    // exception to propagate up to the graph so LangGraph can pause and
+    // wait for a resume. Catching it here as a generic error would turn
+    // the interrupt into a "tool failed" ToolMessage and the agent would
+    // loop forever — that was the bug behind "ask tool keeps failing".
   return async function runTools(state: AgentStateType, config?: any): Promise<Partial<AgentStateType>> {
     const extraTools: StructuredTool[] = (config?.configurable?.extraTools as StructuredTool[]) ?? [];
     const toolMap = new Map<string, StructuredTool>();
@@ -399,6 +404,9 @@ export function makeToolsNode(): (state: AgentStateType, config?: any) => Promis
         }
         messages.push(new ToolMessage({ content: output, tool_call_id: call.id ?? "" }));
       } catch (e: any) {
+        // GraphInterrupt (the ask tool and any other interrupt-bearing
+        // tool) must bubble up so LangGraph can pause the run.
+        if (isGraphInterrupt(e)) throw e;
         messages.push(new ToolMessage({ content: `Error: ${e.message}`, tool_call_id: call.id ?? "" }));
       }
     }

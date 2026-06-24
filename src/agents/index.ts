@@ -97,7 +97,7 @@ export type StreamChunk =
   | { type: "thinking"; content: string }
   | { type: "tool_start"; name: string; toolCallId: string; input: any; argsText?: string }
   | { type: "tool_end"; name: string; toolCallId?: string; output: string }
-  | { type: "interrupt"; approvals: Array<{ toolCallId: string; toolName: string; args: any; riskLevel: string; reason: string }>; _ask?: { message: string; options: string[]; allowCustom: boolean } }
+  | { type: "interrupt"; approvals: Array<{ toolCallId: string; toolName: string; args: any; riskLevel: string; reason: string }> }
   | { type: "phase"; phase: string }
   | { type: "error"; errors: Array<{ node: string; message: string; timestamp: number }> };
 
@@ -207,11 +207,27 @@ async function runResume(options: InvokeOptions): Promise<string | AsyncGenerato
 // ── Stream processor ──
 function extractInterrupt(obj: any): StreamChunk | null {
   if (!isInterrupted(obj)) return null;
+  const approvals: Array<{ toolCallId: string; toolName: string; args: any; riskLevel: string; reason: string }> = [];
   for (const i of ((obj as any)[INTERRUPT] as Array<{ value?: any }> || [])) {
-    if (i.value?.type === "tool_approval") return { type: "interrupt", approvals: i.value.approvals ?? [] };
-    if (i.value?.type === "ask") return { type: "interrupt", approvals: [{ toolCallId: "ask", toolName: "ask", args: {} as any, riskLevel: "low", reason: i.value.message }], _ask: { message: i.value.message, options: i.value.options ?? [], allowCustom: i.value.allowCustom ?? false } } as any;
+    const v = i.value;
+    if (v?.type === "tool_approval") {
+      for (const a of v.approvals ?? []) approvals.push(a);
+    } else if (v?.type === "ask") {
+      // ask carries the question payload as `args` so every approval
+      // entry has the same wire shape — the renderer reads
+      // `args.message` / `args.options` / `args.allowCustom` for any
+      // entry whose toolName is "ask".
+      approvals.push({
+        toolCallId: "ask",
+        toolName: "ask",
+        args: { message: v.message, options: v.options ?? [], allowCustom: v.allowCustom ?? false },
+        riskLevel: "low",
+        reason: v.message,
+      });
+    }
   }
-  return null;
+  if (!approvals.length) return null;
+  return { type: "interrupt", approvals };
 }
 
 async function* processStream(stream: AsyncIterable<any>, initMessages: BaseMessage[], sessionId: string): AsyncGenerator<StreamChunk> {

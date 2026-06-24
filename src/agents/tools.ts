@@ -294,22 +294,30 @@ export const memoryUpdateTool = ToolMeta({ displayKeys: ["id", "content"], showD
 ));
 
 export const memoryDeleteTool = ToolMeta({ displayKeys: ["id"], showDiff: false })(lcTool(
-  async ({ id }: { id: string }, config?: any) => {
+  async ({ id }: { id?: string }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
+    // No id → drop every memory for this session (the previous
+    // memory_delete_all tool, folded in here to avoid a second tool
+    // competing for the same verb).
+    if (!id) {
+      const ok = await memDeleteAll(sid);
+      return ok ? "All memories for this session deleted" : "Failed to delete memories";
+    }
     const ok = await memDelete(sid, id);
     return ok ? `Memory ${id} deleted` : `Memory ${id} not found or deletion failed`;
   },
   {
     name: "memory_delete",
     description:
-      "Soft-delete a memory entry by its ID. The entry is marked as deleted but remains in storage. " +
-      "It will no longer appear in memory_search results. " +
-      "Use this tool to remove incorrect, outdated, or unwanted memories. " +
-      "The memory ID can be found in the output of memory_search or memory_add.",
+      "Delete a memory entry. Pass `id` to remove a single entry, or omit `id` " +
+      "to drop every memory for the current session. A single delete soft-deletes " +
+      "the entry (it stays in storage but disappears from search); a session-wide " +
+      "delete cannot be undone.",
     schema: z.object({
       id: z
         .string()
-        .describe("The ID of the memory entry to delete."),
+        .optional()
+        .describe("ID of the memory entry to delete. Omit to delete every memory for the current session."),
     }),
   },
 ));
@@ -337,19 +345,6 @@ export const memoryHistoryTool = ToolMeta({ displayKeys: ["id"], showDiff: false
     name: "memory_history",
     description: "View the change history of a memory entry, including creation, updates, and deletions.",
     schema: z.object({ id: z.string().describe("The ID of the memory entry to check history for.") }),
-  },
-));
-
-export const memoryDeleteAllTool = ToolMeta({ displayKeys: [], showDiff: false })(lcTool(
-  async (_args: {}, config?: any) => {
-    const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
-    const ok = await memDeleteAll(sid);
-    return ok ? "All memories for this session deleted" : "Failed to delete memories";
-  },
-  {
-    name: "memory_delete_all",
-    description: "Delete all memory entries for the current session. Use with caution — this cannot be undone.",
-    schema: z.object({}),
   },
 ));
 
@@ -612,8 +607,8 @@ export const updatePersonaTool = ToolMeta({ displayKeys: ["name"], showDiff: fal
   },
 ));
 
-export const tools: StructuredTool[] = [bashTool, readTool, writeTool, findTool, memorySearchTool, memoryAddTool, memoryGetTool, memoryHistoryTool, memoryUpdateTool, memoryDeleteTool, memoryDeleteAllTool, cronAddTool, taskAddTool, skillTool, askTool, webSearchTool, updatePersonaTool];
-export const toolNames: string[] = ["bash", "read", "write", "find", "memory_search", "memory_add", "memory_get", "memory_history", "memory_update", "memory_delete", "memory_delete_all", "cron_add", "task_add", "skill", "ask", "web_search", "update_persona"];
+export const tools: StructuredTool[] = [bashTool, readTool, writeTool, findTool, memorySearchTool, memoryAddTool, memoryGetTool, memoryHistoryTool, memoryUpdateTool, memoryDeleteTool, cronAddTool, taskAddTool, skillTool, askTool, webSearchTool, updatePersonaTool];
+export const toolNames: string[] = ["bash", "read", "write", "find", "memory_search", "memory_add", "memory_get", "memory_history", "memory_update", "memory_delete", "cron_add", "task_add", "skill", "ask", "web_search", "update_persona"];
 
 /** Wrap a frontend-supplied tool schema (no backend impl) as a passthrough
  *  StructuredTool. The schema is exposed to the LLM via bindTools so it can

@@ -63,9 +63,19 @@ Extract ONLY facts explicitly stated in the "New Messages" section.
 - If no new facts, return empty array.
 - Output ONLY valid JSON: { "memory": [{"id":"0","text":"fact"},{"id":"1","text":"another"}] }` +
         (ci ? `\n\n## Custom Instructions\n${ci}` : "");
+      // Drop the {type:"json_object"} format hint — with `format: "json"`
+      // and a long Chinese prompt, qwen3.5:4b sometimes returns an empty
+      // `content` field instead of a parseable JSON object. The override
+      // already enforces JSON.parse below, so we don't need the structured
+      // output hint to succeed.
+      // Drop the {type:"json_object"} format hint — with `format: "json"`
+      // and a long Chinese prompt, qwen3.5:4b sometimes returns an empty
+      // `content` field instead of a parseable JSON object. The override
+      // already enforces JSON.parse below, so we don't need the structured
+      // output hint to succeed.
       const result = await rawGenerate(
         messages[0]?.role === "system" ? [{ role: "system", content: cleanSystem }, ...messages.slice(1)] : messages,
-        format,
+        undefined,
       );
       if (typeof result !== "string" || !result.trim()) {
         return JSON.stringify({ memory: [] });
