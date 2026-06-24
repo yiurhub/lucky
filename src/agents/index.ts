@@ -87,12 +87,6 @@ export interface InvokeOptions {
   resume?: { approved?: boolean; feedback?: string; selected?: number; custom?: string };
   task?: { name: string; description: string };
   tools?: Array<{ type: string; function?: any; name?: string; description?: string; input_schema?: any }>;
-  /**
-   * Caller-supplied system prompt. When set, REPLACES the persona-derived
-   * prompt — useful for frontends that want project-shaped context
-   * (e.g. the desktop pet passes a prompt that mentions its live2d
-   * constraints). The persona is NOT auto-prepended.
-   */
   system?: string;
 }
 
