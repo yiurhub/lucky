@@ -46,6 +46,11 @@ function buildConfig(): Partial<MemoryConfig> {
 }
 
 async function client(): Promise<Memory> {
+  // The CLI subcommands reach the memory service directly (e.g. `lucky
+  // memory list`), without initCoreServices() — so config is never loaded
+  // and `config.memory` below would be null. Mirror initMemory()'s guard
+  // so every entry point (CLI / API / TUI) is self-sufficient.
+  if (!config) loadConfig();
   if (!ready) {
     mem = new Memory(buildConfig());
     const rawGenerate = (mem as any).llm.generateResponse.bind((mem as any).llm);

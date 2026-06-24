@@ -1,3 +1,16 @@
+import { execSync } from "node:child_process";
+
+// Windows console defaults to the system code page (GBK/936 on Chinese
+// Windows); Node writes UTF-8, so non-ASCII output — status banners,
+// Chinese logs, ✓/🟢 glyphs — renders as mojibake. Force the console to
+// UTF-8 once at startup so TUI/CLI/serve all print correctly. execSync
+// runs the command through cmd.exe, so the internal `chcp` is available;
+// it shares our process's console, so the code-page change sticks for us.
+// Mirrors the per-child-process `chcp 65001` prefix the bash tool applies.
+if (process.platform === "win32") {
+  try { execSync("chcp 65001", { stdio: "ignore" }); } catch {}
+}
+
 // Entry point. All backing services — config, data dirs, persona, model,
 // memory, knowledge, skills, external MCP tools, agent, cron/task wiring —
 // live in initCoreServices() and are shared with the HTTP API server
