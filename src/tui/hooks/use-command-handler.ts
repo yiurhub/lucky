@@ -102,8 +102,8 @@ export function useCommandHandler(options: CommandHandlerOptions) {
         }
         case "skill": {
           if (parts[1] === "list") {
-            const { listSkills } = await import("@/services/skill.js");
-            const skills = await listSkills();
+            const { list } = await import("@/services/skill.js");
+            const skills = await list();
             return { handled: true, result: skills.map((s: any) => `  ${s.name} -- ${s.description}`).join("\n") || "No skills installed" };
           }
           return { handled: true, result: "Usage: /skill list" };

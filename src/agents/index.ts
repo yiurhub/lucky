@@ -23,7 +23,7 @@ const systemPromptTemplate = SystemMessagePromptTemplate.fromTemplate(
 async function buildSystemPrompt(sessionId: string, personaId: string, userMessage?: string, caller?: string): Promise<string> {
   let knowledge = "", skills = "";
   try { const { loadKnowledgeContext } = await import("@/services/knowledge.js"); knowledge = loadKnowledgeContext(); } catch {}
-  try { const { getAllSkillsPrompt } = await import("@/services/skill.js"); skills = await getAllSkillsPrompt(); } catch {}
+  try { const { loadAll } = await import("@/services/skill.js"); skills = await loadAll(); } catch {}
   const persona = await buildPersonaPrompt(personaId, sessionId);
   let mem = "";
   if (userMessage) mem = await buildMemoryContext(sessionId, userMessage);

@@ -1,342 +1,297 @@
-import { getLuckyDir } from "@/config/index.js";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "fs";
-import { join } from "path";
-import { execSync } from "child_process";
+/**
+ * Skill hub, installation, and prompt-loading service.
+ *
+ * Skills live in `<SKILLS_DIR>/<name>/SKILL.md`. They are discovered and
+ * downloaded through the **skills.sh hub** — `https://skills.sh/api/...`
+ * — which is the open registry the Vercel Labs `skills` CLI is built on.
+ * Two endpoints cover everything we need:
+ *
+ *   - `GET /api/search?q=...`     → list of `{ id, name, source, installs }`
+ *   - `GET /api/download/<owner>/<repo>/<slug>`
+ *                                → `{ files: [{ path, contents }] }`
+ *
+ * No tarballs, no git, no GitHub API tokens. The hub returns the raw
+ * file contents straight as JSON, so install is just `for (file) write`.
+ *
+ * The heavy lifting on the resulting SKILL.md (parse / validate /
+ * prompt rendering) is delegated to `@mcp-b/agent-skills` — same
+ * library the rest of the agent context uses.
+ */
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync } from "fs";
+import { join, dirname } from "path";
 import { parseSkillContent, validateSkillContent, toPrompt, type SkillProperties } from "@mcp-b/agent-skills";
+import { getLuckyDir } from "@/config/index.js";
+import logger from "@/utils/logger.js";
 
-export const SKILLS_DIR = join(getLuckyDir(), "workspaces", "skills");
+const log = logger("skill");
+const SKILLS_DIR = join(getLuckyDir(), "workspaces", "skills");
+const HUB = "https://skills.sh";
+const TIMEOUT_MS = 30_000;
 
-// Ensure skills directory exists
-function ensureSkillsDir(): void {
-  if (!existsSync(SKILLS_DIR)) {
-    mkdirSync(SKILLS_DIR, { recursive: true });
-  }
+// ── Types ──────────────────────────────────────────────────────
+export interface HubSkill {
+  /** "anthropics/skills/pdf" — pass straight back to install() */
+  id: string;
+  skillId: string;
+  name: string;
+  /** repo owner/name, e.g. "anthropics/skills" */
+  source: string;
+  installs: number;
 }
 
 export interface InstalledSkill {
   name: string;
   description: string;
+  source: string;
   path: string;
   properties: SkillProperties;
   body: string;
 }
 
-export interface SkillSearchResult {
+export interface SkillInfo {
   name: string;
   description: string;
+  installed: boolean;
+  available: boolean;
+  source?: string;
+  installedPath?: string;
+  integrity?: SkillIntegrity;
 }
 
-/**
- * List all installed skills from ~/.lucky/skills/
- */
-export async function listSkills(): Promise<InstalledSkill[]> {
-  ensureSkillsDir();
+export interface SkillIntegrity {
+  ok: boolean;
+  name: string;
+  issues: string[];
+}
 
-  if (!existsSync(SKILLS_DIR)) {
-    return [];
-  }
+export interface InstallResult {
+  ok: boolean;
+  skill?: InstalledSkill;
+  error?: string;
+}
 
-  const skills = readdirSync(SKILLS_DIR);
-  if (skills.length === 0) {
-    return [];
-  }
+// ── HTTP helper ────────────────────────────────────────────────
+async function hubGet<T>(path: string): Promise<T> {
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetch(`${HUB}${path}`, { signal: c.signal });
+    if (!res.ok) throw new Error(`hub HTTP ${res.status} ${res.statusText}`);
+    return await res.json() as T;
+  } finally { clearTimeout(t); }
+}
 
-  const installedSkills: InstalledSkill[] = [];
+// ── Hub: search + download ─────────────────────────────────────
+interface HubDownload { files: Array<{ path: string; contents: string }> }
 
-  for (const skill of skills) {
-    const skillPath = join(SKILLS_DIR, skill);
-    const skillMdPath = join(skillPath, "SKILL.md");
+/** Search the skills.sh registry. The hub returns matches ranked by
+ *  installs; empty query is a no-op (hub rejects it anyway). */
+export async function searchHub(query: string): Promise<HubSkill[]> {
+  if (query.trim().length < 2) return [];
+  const j = await hubGet<{ skills: HubSkill[] }>(`/api/search?q=${encodeURIComponent(query.trim())}`);
+  return j.skills ?? [];
+}
 
-    if (existsSync(skillMdPath)) {
-      try {
-        const content = readFileSync(skillMdPath, "utf-8");
-        const { properties, body } = parseSkillContent(content);
+/** Resolve a hub id `owner/repo/slug` into its files. Throws on network
+ *  or HTTP failure so the caller can decide whether to surface the error. */
+async function downloadHub(id: string): Promise<Array<{ path: string; contents: string }>> {
+  const parts = id.split("/");
+  if (parts.length !== 3) throw new Error(`invalid hub id "${id}" (expected owner/repo/slug)`);
+  const [owner, repo, slug] = parts;
+  const j = await hubGet<HubDownload>(`/api/download/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeURIComponent(slug)}`);
+  return j.files ?? [];
+}
 
-        installedSkills.push({
-          name: properties.name || skill,
-          description: properties.description || "",
-          path: skillPath,
-          properties,
-          body,
-        });
-      } catch (error) {
-        // If parsing fails, still add with basic info
-        installedSkills.push({
-          name: skill,
-          description: "Error parsing SKILL.md",
-          path: skillPath,
-          properties: { name: skill, description: "Error parsing SKILL.md" } as SkillProperties,
-          body: "",
-        });
-      }
+// ── Local install ──────────────────────────────────────────────
+function ensureDir(p: string) { if (!existsSync(p)) mkdirSync(p, { recursive: true }); }
+const metadataFile = (skillDir: string) => join(skillDir, ".skill-source.json");
+function readSourceMeta(skillDir: string): { source: string } {
+  try { return JSON.parse(readFileSync(metadataFile(skillDir), "utf-8")); }
+  catch { return { source: "local" }; }
+}
+
+export async function list(): Promise<InstalledSkill[]> {
+  ensureDir(SKILLS_DIR);
+  const out: InstalledSkill[] = [];
+  for (const entry of readdirSync(SKILLS_DIR, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const skillDir = join(SKILLS_DIR, entry.name);
+    const skillMd = join(skillDir, "SKILL.md");
+    if (!existsSync(skillMd)) continue;
+    try {
+      const content = readFileSync(skillMd, "utf-8");
+      const { properties, body } = parseSkillContent(content);
+      out.push({
+        name: properties.name || entry.name,
+        description: properties.description || "",
+        source: readSourceMeta(skillDir).source,
+        path: skillDir,
+        properties,
+        body,
+      });
+    } catch (e: any) {
+      log.warn({ skill: entry.name, err: e?.message }, "installed parse failed");
     }
   }
-
-  return installedSkills;
+  return out;
 }
 
-/**
- * List installed skills (console output version for CLI)
- */
-export async function listSkillsCli(): Promise<void> {
-  const skills = await listSkills();
-
-  if (skills.length === 0) {
-    console.log("No skills installed.");
-    return;
-  }
-
-  console.log("Installed skills:");
-  for (const skill of skills) {
-    console.log(`  - ${skill.name}: ${skill.description}`);
-  }
+export async function search(keyword: string): Promise<InstalledSkill[]> {
+  const k = keyword.toLowerCase();
+  return (await list()).filter(s => s.name.toLowerCase().includes(k) || s.description.toLowerCase().includes(k));
 }
 
-/**
- * Search installed skills by keyword
- */
-export async function searchInstalledSkills(keyword: string): Promise<InstalledSkill[]> {
-  const skills = await listSkills();
-  const keywordLower = keyword.toLowerCase();
+export async function get(name: string): Promise<InstalledSkill | null> {
+  return (await list()).find(s => s.name === name) ?? null;
+}
 
-  return skills.filter(skill =>
-    skill.name.toLowerCase().includes(keywordLower) ||
-    skill.description.toLowerCase().includes(keywordLower)
+export async function exists(name: string): Promise<boolean> {
+  return existsSync(join(SKILLS_DIR, name, "SKILL.md"));
+}
+
+/** Check whether the local install is intact — directory present,
+ *  SKILL.md present, frontmatter parses + validates, source metadata
+ *  recorded. Used at startup so a corrupted skill is reinstalled instead
+ *  of being silently fed to the agent. */
+export async function verify(name: string): Promise<SkillIntegrity> {
+  const issues: string[] = [];
+  const skillDir = join(SKILLS_DIR, name);
+  if (!existsSync(skillDir)) return { ok: false, name, issues: ["directory missing"] };
+  const skillMd = join(skillDir, "SKILL.md");
+  if (!existsSync(skillMd)) return { ok: false, name, issues: ["SKILL.md missing"] };
+  try {
+    const errs = validateSkillContent(readFileSync(skillMd, "utf-8"));
+    if (errs.length > 0) issues.push(`invalid frontmatter: ${errs.join("; ")}`);
+  } catch (e: any) { issues.push(`unreadable: ${e?.message ?? e}`); }
+  if (!existsSync(metadataFile(skillDir))) issues.push("source metadata missing");
+  return { ok: issues.length === 0, name, issues };
+}
+
+/** Verify every installed skill. Returns the per-skill integrity report. */
+export async function verifyAll(): Promise<SkillIntegrity[]> {
+  ensureDir(SKILLS_DIR);
+  return Promise.all(
+    readdirSync(SKILLS_DIR, { withFileTypes: true })
+      .filter(e => e.isDirectory())
+      .map(e => verify(e.name)),
   );
 }
 
-/**
- * Get skill content for prompt generation
- */
-export async function getSkillPrompt(skillName: string): Promise<string | null> {
-  const skills = await listSkills();
-  const skill = skills.find(s => s.name === skillName);
+/** Install a skill by hub id (`anthropics/skills/pdf`, etc.). Returns
+ *  the parsed SKILL.md so callers can confirm metadata post-install. */
+export async function install(hubId: string): Promise<InstallResult> {
+  const parts = hubId.split("/");
+  if (parts.length !== 3) return { ok: false, error: `invalid hub id "${hubId}" (expected owner/repo/slug)` };
+  const name = parts[2];
 
-  if (!skill) {
-    return null;
+  ensureDir(SKILLS_DIR);
+  const dst = join(SKILLS_DIR, name);
+  if (existsSync(dst)) return { ok: false, error: `Skill "${name}" is already installed. Uninstall first to overwrite.` };
+
+  let files: Array<{ path: string; contents: string }>;
+  try { files = await downloadHub(hubId); }
+  catch (e: any) { return { ok: false, error: `download failed: ${e?.message ?? e}` }; }
+  if (files.length === 0) return { ok: false, error: `hub returned no files for "${hubId}"` };
+
+  ensureDir(dst);
+  for (const f of files) {
+    const target = join(dst, f.path);
+    ensureDir(dirname(target));
+    writeFileSync(target, f.contents);
   }
+  writeFileSync(metadataFile(dst), JSON.stringify({ source: parts.slice(0, 2).join("/"), installedAt: Date.now() }, null, 2));
+  const skill = await get(name);
+  return skill ? { ok: true, skill } : { ok: false, error: "install completed but SKILL.md not found post-write" };
+}
 
-  // Use toPrompt from @mcp-b/agent-skills
+export async function uninstall(name: string): Promise<{ ok: boolean; error?: string }> {
+  const p = join(SKILLS_DIR, name);
+  if (!existsSync(p)) return { ok: false, error: `Skill "${name}" not installed.` };
+  try { rmSync(p, { recursive: true, force: true }); return { ok: true }; }
+  catch (e: any) { return { ok: false, error: e?.message ?? String(e) }; }
+}
+
+export async function update(name: string): Promise<InstallResult> {
+  if (!await exists(name)) return { ok: false, error: `Skill "${name}" is not installed.` };
+  // Resolve the hub id by searching; pick the first exact name match.
+  const matches = await searchHub(name);
+  const hit = matches.find(s => s.skillId === name) ?? matches[0];
+  if (!hit) return { ok: false, error: `Skill "${name}" not found in hub.` };
+  rmSync(join(SKILLS_DIR, name), { recursive: true, force: true });
+  return install(hit.id);
+}
+
+// ── Prompt loading ─────────────────────────────────────────────
+export async function load(name: string): Promise<string | null> {
+  const skill = await get(name);
+  if (!skill) return null;
   return toPrompt([{
     content: readFileSync(join(skill.path, "SKILL.md"), "utf-8"),
-    location: join("skills", skillName, "SKILL.md"),
+    location: join("skills", name, "SKILL.md"),
   }]);
 }
 
-/**
- * Get all skills as prompt block for agent context
- */
-export async function getAllSkillsPrompt(): Promise<string> {
-  const skills = await listSkills();
-
-  if (skills.length === 0) {
-    return "";
-  }
-
-  const skillFiles = skills.map(skill => ({
-    content: readFileSync(join(skill.path, "SKILL.md"), "utf-8"),
-    location: join("skills", skill.name, "SKILL.md"),
-  }));
-
-  return toPrompt(skillFiles);
+export async function loadAll(): Promise<string> {
+  const skills = await list();
+  if (skills.length === 0) return "";
+  return toPrompt(skills.map(s => ({
+    content: readFileSync(join(s.path, "SKILL.md"), "utf-8"),
+    location: join("skills", s.name, "SKILL.md"),
+  })));
 }
 
-/**
- * Validate a SKILL.md content
- */
-export function validateSkill(content: string): { valid: boolean; errors: string[] } {
-  const errors = validateSkillContent(content);
-  return {
-    valid: errors.length === 0,
-    errors,
-  };
-}
-
-/**
- * Install a skill from local content (e.g., downloaded or copied)
- */
-export async function installSkill(name: string, content: string): Promise<{ success: boolean; error?: string }> {
-  ensureSkillsDir();
-
-  // Validate the skill content first
-  const validation = validateSkill(content);
-  if (!validation.valid) {
-    return { success: false, error: `Invalid SKILL.md: ${validation.errors.join(", ")}` };
+// ── Info ───────────────────────────────────────────────────────
+export async function info(name: string): Promise<SkillInfo> {
+  const installed = await get(name);
+  const out: SkillInfo = { name, description: installed?.description ?? "", installed: !!installed, available: false };
+  if (installed) {
+    out.installedPath = installed.path;
+    out.source = installed.source;
+    out.integrity = await verify(name);
   }
-
-  const { properties } = parseSkillContent(content);
-  const skillName = properties.name || name;
-
-  // Create skill directory
-  const skillPath = join(SKILLS_DIR, skillName);
-  if (!existsSync(skillPath)) {
-    mkdirSync(skillPath, { recursive: true });
-  }
-
-  // Write SKILL.md
-  const skillMdPath = join(skillPath, "SKILL.md");
-  writeFileSync(skillMdPath, content, "utf-8");
-
-  return { success: true };
-}
-
-// ── Package manager helpers ───────────────────────────────────────────
-
-/**
- * Check if iskill is available (via npx or bun x).
- */
-function iskillAvailable(): boolean {
-  // Fast path: globally installed
-  const cmds = ["iskill --version", "bun x iskill --version", "npx iskill --version"];
-  for (const cmd of cmds) {
-    try {
-      execSync(cmd, { stdio: "pipe", timeout: 8000 });
-      return true;
-    } catch {
-      // Try next
-    }
-  }
-  return false;
-}
-
-/**
- * Run iskill with the given arguments. Tries npx first, then bun x.
- * Sets GIT_CONFIG to force LF line endings (iskill fails on CRLF frontmatter).
- */
-function runIskill(args: string): { ok: boolean; output: string } {
-  const env = {
-    ...process.env,
-    GIT_CONFIG_COUNT: "1",
-    GIT_CONFIG_KEY_0: "core.autocrlf",
-    GIT_CONFIG_VALUE_0: "input",
-  };
-  const cmds = [`npx iskill ${args}`, `bun x iskill ${args}`];
-  let lastError = "";
-  for (const cmd of cmds) {
-    try {
-      const output = execSync(cmd, { stdio: "pipe", timeout: 60000, encoding: "utf-8", env });
-      return { ok: true, output };
-    } catch (e: any) {
-      lastError = e.stderr || e.stdout || e.message || "";
-    }
-  }
-  return { ok: false, output: lastError };
-}
-
-// ── Download & install (delegates to iskill package manager) ──────────
-
-/**
- * Download and install a skill using iskill as the package manager.
- * Accepts a skill name or a GitHub repo shorthand (e.g. "anthropics/skills").
- * Use --skill flag to install a specific skill from a repo.
- */
-export async function downloadSkill(
-  source: string,
-  options?: { skill?: string },
-): Promise<{ success: boolean; error?: string }> {
-  const dir = SKILLS_DIR;
-
-  if (!iskillAvailable()) {
-    return {
-      success: false,
-      error: "iskill is not installed. Install it via: npm i -g iskill   or   bun add -g iskill",
-    };
-  }
-
-  // Check if already installed (by name)
-  const installed = await listSkills();
-  const hint = options?.skill || source.split("/").pop()?.replace(/-/g, " ") || source;
-  if (installed.some((s) => s.name === hint)) {
-    console.log(`Skill "${hint}" is already installed.`);
-    return { success: true };
-  }
-
-  const skillFlag = options?.skill ? ` --skill ${options.skill}` : "";
-  const method = process.platform === "win32" ? " --method copy" : "";
-  const args = `add ${source} --path "${dir}"${skillFlag}${method} -y`;
-
-  console.log(`Installing skill via iskill: ${args}`);
-  const result = runIskill(args);
-
-  if (result.ok) {
-    console.log(result.output.trim());
-    return { success: true };
-  }
-  return { success: false, error: `iskill install failed. Try manually: npx iskill ${args}` };
-}
-
-// ── Default skills initialization ────────────────────────────────────
-
-const DEFAULT_SKILLS: { repo: string; skill: string }[] = [
-  { repo: "anthropics/skills", skill: "skill-creator" },
-];
-
-/**
- * Install default skills on first startup if not already present.
- * Delegates to iskill package manager.
- */
-export async function initDefaultSkills(): Promise<void> {
-  // Check which default skills are missing
-  const installed = await listSkills();
-  const missing = DEFAULT_SKILLS.filter(
-    ({ skill }) => !installed.some((s) => s.name === skill),
-  );
-  if (missing.length === 0) return;
-
-  if (!iskillAvailable()) {
-    console.log(
-      "iskill package manager not found. Install it to auto-manage skills:\n" +
-      "  npm i -g iskill    or    bun add -g iskill\n" +
-      "Then run: npx iskill add anthropics/skills --path \"" + SKILLS_DIR + "\" --skill skill-creator",
-    );
-    return;
-  }
-
-  for (const { repo, skill } of missing) {
-    console.log(`Installing default skill: ${skill}...`);
-    const result = await downloadSkill(repo, { skill });
-    if (result.success) {
-      console.log(`Default skill '${skill}' installed successfully.`);
-    } else {
-      console.log(`Could not install default skill '${skill}': ${result.error}`);
-    }
-  }
-}
-
-/**
- * Search installed skills by keyword.
- */
-export async function searchSkills(keyword: string): Promise<SkillSearchResult[]> {
-  const installed = await searchInstalledSkills(keyword);
-  return installed.map((skill) => ({
-    name: skill.name,
-    description: skill.description,
-  }));
-}
-
-/**
- * Get skill by name (from installed skills)
- */
-export async function getSkill(name: string): Promise<InstalledSkill | null> {
-  const skills = await listSkills();
-  return skills.find(s => s.name === name) || null;
-}
-
-/**
- * Remove a skill
- */
-export async function removeSkill(name: string): Promise<{ success: boolean; error?: string }> {
-  const skillPath = join(SKILLS_DIR, name);
-
-  if (!existsSync(skillPath)) {
-    return { success: false, error: `Skill "${name}" not found` };
-  }
-
   try {
-    const { rmSync } = await import("fs");
-    rmSync(skillPath, { recursive: true, force: true });
-    return { success: true };
-  } catch (error) {
-    return { success: false, error: `Failed to remove skill: ${error}` };
-  }
+    const matches = await searchHub(name);
+    const hit = matches.find(s => s.skillId === name);
+    if (hit) {
+      out.available = true;
+      out.source ??= hit.source;
+    }
+  } catch { /* hub offline → installed info still useful */ }
+  return out;
+}
+
+// ── Validation ─────────────────────────────────────────────────
+export function validate(content: string): { valid: boolean; errors: string[] } {
+  const errors = validateSkillContent(content);
+  return { valid: errors.length === 0, errors };
+}
+
+// ── Default init ───────────────────────────────────────────────
+/** Source we pre-install on a fresh machine. Anything new that lands in
+ *  this repo upstream is picked up automatically — installSource walks
+ *  the hub search result, so we never pin to a fixed skill list. */
+const DEFAULT_SOURCE = "anthropics/skills";
+
+/** Install every skill under a source repo (`<owner>/<repo>`).
+ *  Discovers via skills.sh search, filters by source prefix, then
+ *  concurrent installs. No hardcoded skill ids — new upstream skills
+ *  appear automatically on the next call. */
+export async function installSource(source: string): Promise<InstallResult[]> {
+  const hits = await searchHub(source);
+  const ids = [...new Set(hits.filter(s => s.id.startsWith(source + "/")).map(s => s.id))];
+  return Promise.all(ids.map(id => install(id)));
+}
+
+/** One-shot bootstrap: on a brand-new install (no skills on disk yet),
+ *  fetch the full default source. Once the user has any skill present
+ *  the directory is considered theirs to manage — use `skill install`
+ *  / `installSource` to add more. Re-running on every startup would
+ *  be wasted hub traffic and noisy logs. */
+export async function initDefaultSkills(): Promise<void> {
+  ensureDir(SKILLS_DIR);
+  if (readdirSync(SKILLS_DIR).length > 0) return;
+  log.info({ source: DEFAULT_SOURCE }, "first boot, installing default skills");
+  const results = await installSource(DEFAULT_SOURCE);
+  const ok = results.filter(r => r.ok).length;
+  log.info({ installed: ok, failed: results.length - ok }, "default skills done");
 }

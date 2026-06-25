@@ -415,9 +415,12 @@ export const cronAddTool = ToolMeta({ displayKeys: ["name", "cron"], showDiff: f
 // --- skills tool ---
 export const skillTool = ToolMeta({ displayKeys: ["name"], showDiff: false })(lcTool(
   async ({ name }: { name: string }) => {
-    const { getSkillPrompt } = await import("@/services/skill.js");
-    const prompt = await getSkillPrompt(name);
-    if (!prompt) return `Skill "${name}" not found`;
+    const { load, list } = await import("@/services/skill.js");
+    const prompt = await load(name);
+    if (!prompt) {
+      const installed = await list();
+      return `Skill "${name}" not found. Available: ${installed.map((s: any) => s.name).join(", ") || "(none)"}`;
+    }
     return prompt;
   },
   {

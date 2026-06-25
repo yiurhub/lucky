@@ -140,17 +140,22 @@ const skillCmd = new Command("skill");
 skillCmd
   .description("Skill management commands")
   .addCommand(new Command("list").description("List installed skills").action(async () => {
-    const { listSkills } = await import("@/services/skill.js");
-    await listSkills();
+    const { list } = await import("@/services/skill.js");
+    const skills = await list();
+    if (!skills.length) { console.log("No skills installed."); return; }
+    for (const s of skills) console.log(`  ${s.name}: ${s.description}  [${s.source}]`);
   }))
-  .addCommand(new Command("search").arguments("<keyword>").description("Search skill marketplace").action(async (keyword: string) => {
-    const { searchSkills } = await import("@/services/skill.js");
-    await searchSkills(keyword);
+  .addCommand(new Command("search").arguments("<keyword>").description("Search installed skills").action(async (keyword: string) => {
+    const { search } = await import("@/services/skill.js");
+    const skills = await search(keyword);
+    if (!skills.length) { console.log("No matches."); return; }
+    for (const s of skills) console.log(`  ${s.name}: ${s.description}`);
   }))
-  .addCommand(new Command("download").arguments("<name>").description("Download and install a skill").action(async (name: string) => {
-    const { downloadSkill } = await import("@/services/skill.js");
-    const result = await downloadSkill(name);
-    if (!result.success) console.log(result.error);
+  .addCommand(new Command("install").arguments("<name>").description("Install a skill from the default registry").action(async (name: string) => {
+    const { install } = await import("@/services/skill.js");
+    const r = await install(name);
+    if (!r.ok) console.log(r.error);
+    else console.log(`Installed "${name}".`);
   }));
 program.addCommand(skillCmd);
 
