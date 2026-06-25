@@ -17,10 +17,10 @@ import logger from "@/utils/logger.js";
 const log = logger("agent");
 
 const systemPromptTemplate = SystemMessagePromptTemplate.fromTemplate(
-  ["{caller_system}", "{persona}", "{knowledge_context}", "{skills}", "{memory_context}"].join("\n\n")
+  ["<caller>{caller}</caller>", "{persona}", "{knowledge_context}", "{skills}", "{memory_context}"].join("\n\n")
 );
 
-async function buildSystemPrompt(sessionId: string, personaId: string, userMessage?: string, callerSystem?: string): Promise<string> {
+async function buildSystemPrompt(sessionId: string, personaId: string, userMessage?: string, caller?: string): Promise<string> {
   let knowledge = "", skills = "";
   try { const { loadKnowledgeContext } = await import("@/services/knowledge.js"); knowledge = loadKnowledgeContext(); } catch {}
   try { const { getAllSkillsPrompt } = await import("@/services/skill.js"); skills = await getAllSkillsPrompt(); } catch {}
@@ -33,7 +33,7 @@ async function buildSystemPrompt(sessionId: string, personaId: string, userMessa
     knowledge_context: knowledge,
     skills: skills,
     memory_context: mem,
-    caller_system: callerSystem ?? "",
+    caller: caller ?? "",
   });
   return msg.content as string;
 }

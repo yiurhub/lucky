@@ -127,13 +127,15 @@ export function getSessionPersona(sid: string): Persona {
 }
 
 const template = SystemMessagePromptTemplate.fromTemplate(
-  `You are roleplaying as: {name}
+  `<persona>
+You are roleplaying as: {name}
 {character}
 {traits}
 {voice}
 {expressions}
 {emotionVector}
-Always stay in character.`
+Always stay in character.
+</persona>`
 );
 
 /** Normalize expressions to map form for prompt rendering. Legacy flat
