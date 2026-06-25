@@ -132,6 +132,7 @@ const template = SystemMessagePromptTemplate.fromTemplate(
 {traits}
 {voice}
 {expressions}
+{emotionVector}
 Always stay in character.`
 );
 
