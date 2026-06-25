@@ -47,6 +47,7 @@ app.post("/", async (c) => {
           sessionId: body.sessionId,
           streaming: true,
           tools: body.tools,
+          content: body.content,
           system: body.system,
           ...(body.resume ? { resume: body.resume } : {}),
         });
@@ -69,6 +70,7 @@ app.post("/", async (c) => {
       sessionId: body.sessionId,
       streaming: false,
       tools: body.tools,
+      content: body.content,
       system: body.system,
       ...(body.resume ? { resume: body.resume } : {}),
     }) as string;

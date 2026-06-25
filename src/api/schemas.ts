@@ -2,10 +2,16 @@ import { z } from "zod";
 
 export const ChatRequestSchema = z.object({
   sessionId: z.string().default("main"),
-  // Resume turns send `message: ""` (the graph continues from its last
-  // interrupt point). Normal turns must have a non-empty message. The
-  // route-level check below enforces that.
+  /** Plain-text message body. Use `content` instead for multimodal input
+   *  (text + image_url + input_audio + file blocks). The two are mutually
+   *  exclusive at runtime — `content` wins when both are supplied. */
   message: z.string().default(""),
+  /** Multimodal content blocks following the OpenAI chat-completions shape:
+   *  `{ type: "text" | "image_url" | "input_audio" | ... }`. Pass an array
+   *  to attach images, audio, or arbitrary files alongside or in place of
+   *  the text `message`. Each block is forwarded as-is to the underlying
+   *  model — provider support determines which types are actually rendered. */
+  content: z.array(z.any()).optional(),
   stream: z.boolean().optional(),
   tools: z.array(z.any()).optional(),
   system: z.string().optional(),
@@ -23,8 +29,8 @@ export const ChatRequestSchema = z.object({
     })
     .optional(),
 }).refine(
-  (b) => b.resume !== undefined || b.message.length > 0,
-  { message: "message is required unless resume is set", path: ["message"] },
+  (b) => b.resume !== undefined || b.message.length > 0 || (b.content?.length ?? 0) > 0,
+  { message: "message, content, or resume is required", path: ["message"] },
 );
 
 // Single source of truth for the /api/v1/tts request body. Imported by

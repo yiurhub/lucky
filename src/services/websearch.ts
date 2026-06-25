@@ -1,12 +1,15 @@
 /**
- * Web search via DuckDuckGo's HTML endpoint. Free, no API key, no signup.
+ * Web search via Bing's public HTML endpoint.
  *
- * Currently uses `fetch` + regex parsing directly because the yarn install
- * for the `ddgs` package is blocked by a file lock on `better-sqlite3.node`
- * in this sandbox. When that clears, swap the implementation for:
- *   import { DDGS } from "ddgs";
- *   const results = await new DDGS().text(query, { maxResults: limit });
- * The public surface (searchWeb) stays identical.
+ * Bing is reachable from networks where DuckDuckGo isn't, which is the
+ * common failure case for this tool. The implementation is plain `fetch`
+ * + regex parsing — same shape as the original DDG implementation, so
+ * the public surface (`searchWeb`) and the result format stay identical.
+ *
+ * Bing serves a captcha challenge when the request looks bot-shaped;
+ * a real browser User-Agent + Accept-Language keeps the path open for
+ * plain text searches. Layout changes are caught by the zero-result
+ * guard in `searchWeb` and surfaced as an error so the LLM can recover.
  */
 import createLogger from "@/utils/logger.js";
 
@@ -18,54 +21,52 @@ export interface SearchResult {
   snippet: string;
 }
 
-const ENDPOINT = "https://html.duckduckgo.com/html/";
+const ENDPOINT = "https://www.bing.com/search";
 const DEFAULT_LIMIT = 8;
 const MAX_LIMIT = 20;
-// DuckDuckGo's HTML page is rendered server-side; we identify as a real
-// browser so we get the full result layout (some scrapers get a captcha).
+// Real-browser UA + zh-CN Accept-Language — Bing serves captcha when
+// the request looks like a bot.
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
   "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
-/** Search DuckDuckGo and return up to `limit` results.
+/** Search Bing and return up to `limit` results.
  *  Throws on network errors; callers should treat this as a tool failure
  *  (the LLM gets the error message and can retry or fall back). */
 export async function searchWeb(query: string, limit = DEFAULT_LIMIT): Promise<SearchResult[]> {
   const n = Math.max(1, Math.min(MAX_LIMIT, limit));
-  const url = `${ENDPOINT}?q=${encodeURIComponent(query)}`;
-  log.info(`search: ${query} (limit=${n})`);
+  const url = `${ENDPOINT}?q=${encodeURIComponent(query)}&count=${n}`;
+  log.info({ query, limit: n }, "search");
 
   const res = await fetch(url, {
     headers: {
       "User-Agent": USER_AGENT,
       Accept: "text/html,application/xhtml+xml",
-      "Accept-Language": "en-US,en;q=0.9,zh-CN;q=0.8",
+      "Accept-Language": "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7",
     },
   });
   if (!res.ok) throw new Error(`websearch: HTTP ${res.status} ${res.statusText}`);
-
   const html = await res.text();
-  return parseResults(html, n);
+  const results = parseResults(html, n);
+  if (results.length === 0) throw new Error("websearch: no results parsed (Bing layout changed or captcha)");
+  return results;
 }
 
-/** Extract result blocks from DuckDuckGo's HTML page. The page is
- *  template-literal-heavy with HTML comments between attributes; a regex
- *  is the most reliable way to pull title / href / snippet from the
- *  current layout without pulling in a full HTML parser dependency. */
+/** Extract result blocks from Bing's HTML. Each organic result lives in
+ *  `<h2><a href="URL">TITLE</a></h2>` followed by a caption paragraph —
+ *  we pair the h2 with the first `<p>` after it and stop at the next h2
+ *  or end of the result list. Regex over the raw HTML keeps the
+ *  dependency footprint flat (no HTML parser pulled in). */
 function parseResults(html: string, limit: number): SearchResult[] {
   const out: SearchResult[] = [];
-  // Each result block looks like:
-  //   <a class="result__a" href="...">TITLE</a>
-  //   <a class="result__snippet" ...>SNIPPET TEXT...</a>
-  // The title href is what DuckDuckGo actually routes through (a redirect
-  // wrapper around the real URL); we surface that as `url` so callers
-  // see something clickable.
-  const blockRe = /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?<a[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/a>/g;
+  // Match each h2's anchor plus everything up to the next h2 or </ol>.
+  const blockRe = /<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>\s*<\/h2>([\s\S]*?)(?=<h2|<\/ol>)/g;
   let m: RegExpExecArray | null;
   while ((m = blockRe.exec(html)) !== null) {
-    const title = stripTags(m[2]);
-    const snippet = stripTags(m[3]);
     const href = decodeHtmlEntities(m[1]);
+    const title = stripTags(m[2]).trim();
+    const pMatch = m[3].match(/<p[^>]*>([\s\S]*?)<\/p>/);
+    const snippet = pMatch ? stripTags(pMatch[1]).trim() : "";
     if (!title || !href) continue;
     out.push({ title, url: href, snippet });
     if (out.length >= limit) break;

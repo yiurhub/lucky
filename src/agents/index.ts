@@ -89,6 +89,10 @@ export interface InvokeOptions {
   task?: { name: string; description: string };
   tools?: Array<{ type: string; function?: any; name?: string; description?: string; input_schema?: any }>;
   system?: string;
+  /** Multimodal content blocks (text + image_url + input_audio + file + ...).
+   *  When provided, takes precedence over the string `message` for the
+   *  constructed HumanMessage. Each block is forwarded as-is to the LLM. */
+  content?: any[];
 }
 
 export type StreamChunk =
@@ -126,9 +130,16 @@ async function runMessage(message: string, options: InvokeOptions): Promise<stri
   // owns the layout (persona + knowledge + skills + memory + caller
   // system). runMessage just hands `options.system` through; no manual
   // concatenation at the call site.
-  const prompt = await buildSystemPrompt(sid, state.personaId, message, options.system);
-  state.messages = prompt ? [new SystemMessage(prompt), new HumanMessage(message)] : [new HumanMessage(message)];
-  log.info({ sid, promptLen: prompt.length, hasPersona: prompt.includes("LUCKY"), fromCaller: !!options.system }, "system prompt built");
+  // When the call carries multimodal content, fall back to extracting the
+  // text portion for memory recall — otherwise we'd query memory with an
+  // empty string and lose relevance.
+  const memoryQuery = message || extractText(options.content ?? []);
+  const prompt = await buildSystemPrompt(sid, state.personaId, memoryQuery, options.system);
+  const userContent: any[] = options.content ?? (message ? [{ type: "text", text: message }] : []);
+  state.messages = prompt
+    ? [new SystemMessage(prompt), new HumanMessage({ content: userContent } as any)]
+    : [new HumanMessage({ content: userContent } as any)];
+  log.info({ sid, promptLen: prompt.length, fromCaller: !!options.system, contentBlocks: userContent.length }, "system prompt built");
 
   const unattended = options.unattended ?? false;
   if (options.streaming) return runStream(state, sid, unattended, options);
@@ -276,10 +287,7 @@ async function* processStream(stream: AsyncIterable<any>, initMessages: BaseMess
         if (emittedToolIds.has(tcId)) continue;
         try {
           const input = JSON.parse(acc.argsStr);
-          // Empty-object input is valid (e.g. z.object({}) passthrough
-          // tools like live2d_expression_reset_stack). Only skip null /
-          // non-object shapes — those mean the LLM didn't actually call.
-          if (typeof input !== "object" || input === null) continue;
+          if (typeof input !== "object" || !input || Object.keys(input).length === 0) continue;
           emittedToolIds.add(tcId);
           yield { type: "tool_start", name: acc.name, toolCallId: tcId, input, argsText: acc.argsStr };
         } catch {
@@ -297,9 +305,7 @@ async function* processStream(stream: AsyncIterable<any>, initMessages: BaseMess
             : typeof tc.args === "string"
               ? (() => { try { return JSON.parse(tc.args); } catch { return null; } })()
               : null;
-          // Same as above — empty objects are real calls, only skip
-          // null / non-object.
-          if (input === null || typeof input !== "object") continue;
+          if (!input || typeof input !== "object" || Object.keys(input).length === 0) continue;
           emittedToolIds.add(tcId);
           yield { type: "tool_start", name: tc.name, toolCallId: tcId, input, argsText: JSON.stringify(input) };
         }
