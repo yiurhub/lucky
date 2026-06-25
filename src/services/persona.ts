@@ -41,8 +41,6 @@ export const DEFAULT_PERSONA: Persona = {
       "ArtMesh161_Skinning": { expressions: ["马尾R隐藏"] },
       "ArtMesh164_Skinning": { expressions: ["马尾L隐藏"] },
       "Part34": { expressions: ["脱外套", "裙子"] },
-      "ArtMesh186_Skinning": { expressions: ["手柄", "jk包"] },
-      "ArtMesh187_Skinning": { expressions: ["手柄", "jk包"] },
     },
     idleTriggerMs: 12_000,
 
