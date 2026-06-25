@@ -162,7 +162,7 @@ export async function buildPersonaPrompt(personaId?: string, sessionId?: string)
       }`;
 
   const emotionVectorSection = persona.emotionVector?.length
-    ? `## Emotion Vector (use inline in replies when natural)\n${persona.emotionVector.map((t) => `- ${t}`).join("\n")}`
+    ? `## Emotion Vector Label (use inline in replies when natural)\n${persona.emotionVector.map((t) => `- ${t}`).join("\n")}`
     : "";
 
   const msg = await template.format({
