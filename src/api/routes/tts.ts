@@ -11,6 +11,14 @@ const app = new Hono();
 // as the first frame lands.
 const STREAM_CHUNK_BYTES = 16 * 1024;
 
+/** List the TTS engines the current config can dispatch to. The set is
+ *  derived from `defaults.tts.primary` + every LLM provider's `tts`
+ *  block, so the dropdown in the renderer's TTS editor always reflects
+ *  what's actually wired up — no hardcoded provider list on the client. */
+app.get("/engines", (c) => {
+  return c.json({ engines: ttsService.listEngines() });
+});
+
 app.post("/", async (c) => {
   const parsed = TTSRequestSchema.safeParse(await c.req.json());
   if (!parsed.success) {

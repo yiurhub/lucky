@@ -7,7 +7,7 @@ import { INTERRUPT, isInterrupted, Command } from "@langchain/langgraph";
 import { loadConfig, getProviderConfig, getModelConfig, getSessionPersona } from "@/config/index.js";
 import { toolNames, wrapAsPassthrough } from "./tools.js";
 import { buildPersonaPrompt } from "@/services/persona.js";
-import { getSession, createSession } from "@/services/session.js";
+import { getSession, createSession } from "@/services/sessions.js";
 import { buildMemoryContext } from "@/services/memory.js";
 import { compileGraph } from "./graph.js";
 import { extractText, getMsgType } from "./nodes.js";

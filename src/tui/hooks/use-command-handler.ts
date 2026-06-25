@@ -147,9 +147,9 @@ export function useCommandHandler(options: CommandHandlerOptions) {
         }
         case "session": {
           if (!parts[1]) return { handled: true, result: "Usage: /session <id>" };
-          const { getSession: gs } = await import("@/services/session.js");
+          const { getSession: gs } = await import("@/services/sessions.js");
           if (!gs(parts[1])) {
-            const { createSession: cs } = await import("@/services/session.js");
+            const { createSession: cs } = await import("@/services/sessions.js");
             cs(parts[1]);
           }
           options.onSwitchSession?.(parts[1]);

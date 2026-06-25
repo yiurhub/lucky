@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect } from "react";
-import { getSession as getSessionFromStore, createSession as createSessionInStore, setActiveSession, listSessions } from "@/services/session.js";
+import { getSession as getSessionFromStore, createSession as createSessionInStore, setActiveSession, listSessions } from "@/services/sessions.js";
 import { bus, EVENTS } from "@/services/events.js";
 
 interface Session {
@@ -95,7 +95,7 @@ export function getSession(id: string): Session | undefined {
 }
 
 export async function createNewSession(name?: string): Promise<string> {
-  const { createSession: cs } = await import("@/services/session.js");
+  const { createSession: cs } = await import("@/services/sessions.js");
   const s = cs(name || crypto.randomUUID());
   return s.id;
 }

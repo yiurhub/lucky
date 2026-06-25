@@ -11,7 +11,7 @@ import { getLuckyDir } from "@/config/index.js";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, unlinkSync, watch } from "fs";
 import { join, extname } from "path";
 import { Cron } from "croner";
-import { deleteSession } from "@/services/session.js";
+import { deleteSession } from "@/services/sessions.js";
 
 const CRON_DIR = join(getLuckyDir(), "cron");
 

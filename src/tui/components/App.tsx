@@ -52,7 +52,7 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
   useEffect(() => {
     if (!initialSession) return;
     (async () => {
-      const { getSession: gs, createSession: cs } = await import("@/services/session.js");
+      const { getSession: gs, createSession: cs } = await import("@/services/sessions.js");
       if (!gs(initialSession)) cs(initialSession);
       switchSession(initialSession);
     })();

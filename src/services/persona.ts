@@ -48,7 +48,7 @@ export const DEFAULT_PERSONA: Persona = {
     lipSyncParam: "ParamMouthOpenY",
   },
 };
-import { getSession } from "./session.js";
+import { getSession } from "./sessions.js";
 import createLogger from "@/utils/logger.js";
 
 const log = createLogger("persona");

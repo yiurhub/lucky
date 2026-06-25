@@ -6,7 +6,7 @@ import { serve as honoServe } from "@hono/node-server";
 import { Server as HttpServer } from "node:http";
 import { getApiPort } from "@/config/index.js";
 import { initCoreServices } from "@/services/bootstrap.js";
-import { listSessions } from "@/services/session.js";
+import { listSessions } from "@/services/sessions.js";
 import { openapiSpec } from "@/api/openapi.js";
 
 import healthRoute from "@/api/routes/health.js";
@@ -97,4 +97,4 @@ export async function serve(): Promise<void> {
 }
 
 // Re-exports
-export { createSession, getSession, listSessions, setActiveSession, getActiveSession } from "@/services/session.js";
+export { createSession, getSession, listSessions, setActiveSession, getActiveSession } from "@/services/sessions.js";

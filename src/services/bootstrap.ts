@@ -21,7 +21,7 @@ import { initKnowledge } from "./knowledge.js";
 import { initDefaultSkills } from "./skill.js";
 import { loadExternalMcpTools } from "./mcp-client.js";
 import { initAgent, invoke, updateAgentState } from "@/agents/index.js";
-import { createSession, getSession } from "./session.js";
+import { createSession, getSession } from "./sessions.js";
 import { initCron, setCronCallback } from "./cron.js";
 import { setTaskExecutor, recoverStaleTasks } from "./task.js";
 import { dispatch, EVENTS } from "./events.js";

@@ -13,7 +13,7 @@ import {
   getCronJob,
 } from "@/services/cron.js";
 import { executeTask, createTask, getTask } from "@/services/task.js";
-import { getActiveSessionId } from "@/services/session.js";
+import { getActiveSessionId } from "@/services/sessions.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("cron-route");
