@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { ttsService } from "@/services/tts.js";
 import { loadConfig } from "@/config/index.js";
-import { TTSRequestSchema, TtsPresetSchema } from "@/api/schemas.js";
+import { TTSRequestSchema } from "@/api/schemas.js";
 
 const app = new Hono();
 
@@ -11,12 +11,15 @@ const app = new Hono();
 // as the first frame lands.
 const STREAM_CHUNK_BYTES = 16 * 1024;
 
-/** List the TTS engines the current config can dispatch to. The set is
- *  derived from `defaults.tts.primary` + every LLM provider's `tts`
- *  block, so the dropdown in the renderer's TTS editor always reflects
- *  what's actually wired up — no hardcoded provider list on the client. */
+/** List the TTS engines the current config can dispatch to + the
+ *  active engine (`defaults.tts.primary`). The renderer reads this
+ *  so its voice picker knows which engine to show voices for. The
+ *  frontend no longer picks engines per request — backend chooses. */
 app.get("/engines", (c) => {
-  return c.json({ engines: ttsService.listEngines() });
+  return c.json({
+    active: loadConfig().defaults.tts.primary,
+    engines: ttsService.listEngines(),
+  });
 });
 
 app.post("/", async (c) => {
@@ -24,17 +27,13 @@ app.post("/", async (c) => {
   if (!parsed.success) {
     return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   }
-  const { text, voice, ...opts } = parsed.data;
-  // TTS engine is config-driven. The renderer no longer chooses the
-  // engine per request — the active engine is determined by the
-  // configured default. User preferences (voice / speed / volume /
-  // pitch) come through in the request body's `tts` field.
+  // Engine id is config-driven. The renderer never names a provider.
   const engineId = loadConfig().defaults.tts.primary;
-  const presetParsed = TtsPresetSchema.safeParse((await c.req.json().catch(() => ({}))).tts);
-  const preset = presetParsed.success ? presetParsed.data : undefined;
-  const mergedOpts = preset ? { ...opts, ...preset, extras: preset.extras } : opts;
+
   try {
-    const audio = await ttsService.synthesize(text, voice, engineId, mergedOpts);
+    // Forward the parsed request data straight to the engine. The
+    // engine unpacks primitives + substitutes body placeholders.
+    const audio = await ttsService.synthesize(engineId, parsed.data);
     // Stream the encoded audio as a chunked transfer so the renderer's
     // <audio> element can start playback before the full body has
     // arrived. The current TTS engine is synchronous (awaits the full

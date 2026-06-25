@@ -1,22 +1,10 @@
 import { z } from "zod";
 
-/** Active TTS preset sent with every chat turn. The renderer is the
- *  single source of truth for per-user TTS preferences (stored in
- *  ~/.lucky/live2d-config.json). The backend's ~/.lucky/config.json
- *  no longer carries voice / speed / volume — the engine reads from
- *  this request field. `extras` is provider-specific (apiKey, region,
- *  stability, model id, etc.) and is passed through to the matching
- *  TTS engine without schema validation. */
-export const TtsPresetSchema = z.object({
-  id: z.string().min(1),
-  name: z.string().min(1),
-  provider: z.enum(["edge", "elevenlabs", "openai", "azure", "custom"]),
-  voice: z.string().min(1),
-  speed: z.number().min(0.5).max(2),
-  volume: z.number().min(0).max(1),
-  pitch: z.number().min(-20).max(20),
-  extras: z.record(z.union([z.string(), z.number(), z.boolean()])).default({}),
-});
+// TtsPresetSchema was removed: the renderer ships `tts` as a raw body
+// template (free-form JSON object the engine substitutes against),
+// no preset wrapper. The chat request and the /api/v1/tts request
+// both accept it as `z.record(z.unknown()).optional()` inline — no
+// shared schema needed.
 
 export const ChatRequestSchema = z.object({
   sessionId: z.string().default("main"),
@@ -46,10 +34,10 @@ export const ChatRequestSchema = z.object({
       custom: z.string().optional(),
     })
     .optional(),
-  /** Active TTS preset — overrides whatever was in
-   *  ~/.lucky/config.json. Optional: when absent, the backend uses
-   *  its default engine + voice. */
-  tts: TtsPresetSchema.optional(),
+  /** Active TTS body template — the renderer's active preset's
+   *  body. Free-form JSON; backend doesn't validate structure
+   *  (just accepts whatever the renderer sends). */
+  tts: z.record(z.unknown()).optional(),
 }).refine(
   (b) => b.resume !== undefined || b.message.length > 0 || (b.content?.length ?? 0) > 0,
   { message: "message, content, or resume is required", path: ["message"] },
@@ -58,10 +46,21 @@ export const ChatRequestSchema = z.object({
 // Single source of truth for the /api/v1/tts request body. Imported by
 // both the route handler (runtime validation) and the openapi spec
 // (documentation) so the contract can't drift between the two.
+//
+// `tts` is the body template the renderer's active preset ships —
+// a JSON object where `:text` / `:voice` / `:speed` / `:volume` /
+// `:pitch` are placeholders. Backend substitutes them against the
+// request's own text/voice/speed/volume/pitch and forwards the
+// result to the configured provider. When omitted, the engine uses
+// its built-in body shape for the active provider.
+//
+// Provider selection is BACKEND config (`defaults.tts.primary`).
+// The renderer never names a provider.
 export const TTSRequestSchema = z.object({
   text:   z.string().min(1).max(5000),
   voice:  z.string().min(1),
   speed:  z.number().min(0.5).max(2.0).optional(),
   volume: z.number().min(0).max(1).optional(),
   pitch:  z.number().min(-20).max(20).optional(),
+  tts:    z.record(z.unknown()).optional(),
 });

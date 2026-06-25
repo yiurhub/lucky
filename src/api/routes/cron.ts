@@ -20,8 +20,8 @@ const log = logger("cron-route");
 
 const app = new Hono();
 
-app.get("/", (c) => {
-  const jobs = listCronJobs();
+app.get("/", async (c) => {
+  const jobs = await listCronJobs();
   return c.json({ jobs });
 });
 

@@ -3,33 +3,57 @@ import { loadConfig } from "@/config/index.js";
 
 const log = createLogger("tts");
 
+/** Raw TTS knobs the /api/v1/tts request carries on its own body
+ *  (voice + speed + volume + pitch). These are NOT the preset — the
+ *  preset is the JSON `body` template the engine substitutes against.
+ *  The renderer's request supplies both. */
 export interface TTSOptions {
   speed?: number;        // 0.5 - 2.0
   volume?: number;       // 0 - 1
   pitch?: number;        // -20 - 20
-  /** Provider-specific extras (apiKey, region, model id, etc).
-   *  The renderer's TtsPreset.extras pass through here; engines
-   *  read provider-specific fields with engine-defined defaults
-   *  as fallback. */
-  extras?: Record<string, string | number | boolean>;
+  /** Optional body template from the active preset. When present,
+   *  the engine substitutes `:text` `:voice` `:speed` `:volume`
+   *  `:pitch` against the request payload and forwards the rest as
+   *  static defaults. When absent, the engine falls back to its
+   *  own built-in body shape. */
+  body?: Record<string, unknown>;
 }
 
 export interface TTSEngine {
   readonly id: string;
   readonly displayName: string;
-  synthesize(text: string, voice: string, opts: TTSOptions): Promise<ArrayBuffer>;
+  synthesize(data: {
+    text: string;
+    voice: string;
+    speed?: number;
+    volume?: number;
+    pitch?: number;
+    body?: Record<string, unknown>;
+  }): Promise<ArrayBuffer>;
 }
+
+/** What every engine's synthesize receives. The route hands the
+ *  parsed request data straight through; engines know how to unpack
+ *  + substitute placeholders. */
+export type TTSRequest = {
+  text: string;
+  voice: string;
+  speed?: number;
+  volume?: number;
+  pitch?: number;
+  body?: Record<string, unknown>;
+};
 
 // ── Edge TTS (special: msedge-tts npm package, no credentials) ──
 class EdgeTTSEngine implements TTSEngine {
   readonly id = "edge";
   readonly displayName = "Microsoft Edge TTS";
-  async synthesize(text: string, voice: string, opts: TTSOptions): Promise<ArrayBuffer> {
+  async synthesize(data: TTSRequest): Promise<ArrayBuffer> {
     const { MsEdgeTTS, OUTPUT_FORMAT } = await import("msedge-tts");
     const tts = new MsEdgeTTS();
-    await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
-    const rate = opts.speed ? `${Math.round((opts.speed - 1) * 100)}%` : undefined;
-    const { audioStream } = tts.toStream(text, { rate });
+    await tts.setMetadata(data.voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+    const rate = data.speed ? `${Math.round((data.speed - 1) * 100)}%` : undefined;
+    const { audioStream } = tts.toStream(data.text, { rate });
     const chunks: Buffer[] = [];
     for await (const chunk of audioStream) chunks.push(chunk);
     return Buffer.concat(chunks).buffer as ArrayBuffer;
@@ -38,14 +62,14 @@ class EdgeTTSEngine implements TTSEngine {
 
 // ── Generic HTTP TTS engine ─────────────────────────────────────────────
 //
-// One engine class for every HTTP-based TTS provider. The provider-specific
-// body shape is read from `model.tts` in config (a free-form JSON template);
-// nothing about a specific provider's protocol is baked into the engine.
-//
-// Runtime values for the placeholders (`text`, `voice`, `speed`, `volume`,
-// `pitch`) all come from the frontend's /api/v1/tts request — there's no
-// per-field config, only the body shape. `model` is auto-injected at the
-// top level from the model's id.
+// One engine class for every HTTP-based TTS provider. The body is a
+// JSON template — either user-provided (the active preset's `body`,
+// which the renderer edits from the settings window) or engine-built
+// (when no preset ships one). Substitution happens in `substitute()`
+// below; `:text` / `:voice` / `:speed` / `:volume` / `:pitch` are
+// replaced against the request payload, everything else is forwarded
+// as-is. `model` is auto-injected at the top level from the model's
+// id (so the preset never has to carry it).
 //
 // Response extraction inspects the response's Content-Type:
 //   - `audio/*` → raw bytes (OpenAI / ElevenLabs / most modern TTS APIs)
@@ -63,34 +87,28 @@ class GenericHttpTTSEngine implements TTSEngine {
     this.displayName = `${providerId}/${modelId}`;
   }
 
-  async synthesize(text: string, voice: string, opts: TTSOptions): Promise<ArrayBuffer> {
-    // Per-model TTS body templates are gone (the schema dropped the
-    // `tts` field on Model). Each provider's request shape is now
-    // hardcoded in this method; provider-specific fields (apiKey, region,
-    // model id) come from `opts.extras` (the renderer's preset) with
-    // engine-defined defaults as fallback.
-    const extras = (opts.extras ?? {}) as Record<string, string | number | boolean>;
-    const apiKey = (extras.apiKey as string) ?? loadConfig().models.providers[this.providerId]?.apiKey;
+  async synthesize(data: TTSRequest): Promise<ArrayBuffer> {
+    const cfg = loadConfig();
+    const provider = cfg.models.providers[this.providerId];
+    // apiKey is config (NOT a preset field). The renderer doesn't
+    // ship credentials — backend config owns them.
+    const apiKey = provider?.apiKey;
     if (!apiKey || apiKey === "your-api-key") {
-      throw new Error(`TTS ${this.providerId}: provider apiKey 未配置`);
+      throw new Error(`TTS ${this.providerId}: provider apiKey 未配置 (请在 ~/.lucky/config.json 里设置)`);
     }
 
-    // Hardcoded provider-specific body shape. Add a new branch
-    // here when onboarding a new HTTP-based TTS provider.
-    const body: Record<string, unknown> = this.providerId === "minimax"
-      ? {
-          model: this.modelId,
-          text,
-          stream: false,
-          voice_setting: {
-            voice_id: voice,
-            speed: opts.speed ?? 1.0,
-            vol: opts.volume ?? 0.8,
-            pitch: opts.pitch ?? 0,
-          },
-          audio_setting: { sample_rate: 32000, bitrate: 128000, format: "mp3", channel: 1 },
-        }
-      : { model: this.modelId, input: text, voice, response_format: "mp3", speed: opts.speed ?? 1.0 };
+    // Body source order: preset.body > engine built-in fallback. The
+    // preset wins because the user explicitly edited it; the built-in
+    // exists for first-runs before any preset exists.
+    const template: Record<string, unknown> = data.body ?? defaultBodyFor(this.providerId);
+    const body = substitute(template, {
+      text: data.text,
+      voice: data.voice,
+      speed: data.speed ?? 1.0,
+      volume: data.volume ?? 0.8,
+      pitch: data.pitch ?? 0,
+    }) as Record<string, unknown>;
+    body.model = this.modelId;
 
     const res = await fetch(this.url, {
       method: "POST",
@@ -99,6 +117,32 @@ class GenericHttpTTSEngine implements TTSEngine {
     });
     if (!res.ok) throw new Error(`TTS ${this.providerId} ${this.modelId} ${res.status}: ${await res.text()}`);
     return extractAudio(res);
+  }
+}
+
+/** Engine-side fallback when the active preset has no body (first-run
+ *  or empty preset). Each provider gets its native request shape so
+ *  the engine still works without a preset being configured. New
+ *  providers add a branch here. */
+function defaultBodyFor(providerId: string): Record<string, unknown> {
+  switch (providerId) {
+    case "minimax":
+      return {
+        text: ":text",
+        stream: false,
+        voice_setting: { voice_id: ":voice", speed: ":speed", vol: ":volume", pitch: ":pitch" },
+        pronunciation_dict: { tone: [] },
+        audio_setting: { sample_rate: 32000, bitrate: 128000, format: "mp3", channel: 1 },
+        subtitle_enable: false,
+      };
+    default:
+      // OpenAI-compatible. Most modern TTS APIs accept this shape.
+      return {
+        input: ":text",
+        voice: ":voice",
+        response_format: "mp3",
+        speed: ":speed",
+      };
   }
 }
 
@@ -201,13 +245,22 @@ class TTSService {
     }
   }
 
-  /** Synthesize via the given engine id (the route passes
-   *  loadConfig().defaults.tts.primary directly). */
-  async synthesize(text: string, voice: string, engineId: string, opts: TTSOptions = {}): Promise<ArrayBuffer> {
+  /** Synthesize via the given engine id. The route passes the
+   *  parsed request data + the active engine id (config-driven);
+   *  we forward straight to the engine, which knows how to unpack
+   *  primitives + body template + substitute placeholders. */
+  async synthesize(engineId: string, data: {
+    text: string;
+    voice: string;
+    speed?: number;
+    volume?: number;
+    pitch?: number;
+    body?: Record<string, unknown>;
+  }): Promise<ArrayBuffer> {
     const resolved = this.engines.get(engineId);
     if (!resolved) throw new Error(`Unknown TTS engine: ${engineId}`);
     try {
-      return await resolved.synthesize(text, voice, opts);
+      return await resolved.synthesize(data);
     } catch (e: any) {
       log.error(`TTS ${engineId} failed: ${e.message}`);
       throw e;

@@ -661,7 +661,11 @@ export function wrapAsPassthrough(def: {
  *  set (builtins + previously registered) — collisions are skipped with a
  *  warning so builtins always win. Idempotent: safe to call multiple times.
  *  Must run before initAgent() compiles the graph so bindTools/ToolNode see
- *  the added tools. Keeps `toolNames` in sync so getToolNames() stays accurate. */
+ *  the added tools. Keeps `toolNames` in sync so getToolNames() stays accurate.
+ *  Tags each added tool with `_source = "mcp"` so the /api/v1/tools
+ *  route can filter them out of the settings Tools tab (MCP tools
+ *  live/die with their server connection — a single ON/OFF toggle
+ *  there would be misleading). */
 export function registerExternalTools(extra: StructuredTool[]): number {
   const existing = new Set(tools.map((t) => t.name));
   let added = 0;
@@ -670,6 +674,7 @@ export function registerExternalTools(extra: StructuredTool[]): number {
       console.warn(`[tools] Skipping duplicate external tool name: ${t.name}`);
       continue;
     }
+    (t as any)._source = "mcp";
     tools.push(t);
     toolNames.push(t.name);
     existing.add(t.name);
