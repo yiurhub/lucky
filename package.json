@@ -10,6 +10,7 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node --import tsx src/index.ts",
     "dev": "node --import tsx --watch src/index.ts",
+    "serve": "node --import tsx src/index.ts serve",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
