@@ -22,7 +22,7 @@ export interface ToolMeta {
   /** Keys from tool args to extract as a display label. E.g. `["command"]` shows `● bash (npx tsc)`. */
   displayKeys: string[];
   /** If true, render the tool result as a highlighted diff. Used by `write`. */
-  showDiff: boolean;
+  showDiff?: boolean;
   /** Approval risk level. "high" triggers an explicit confirm prompt in interactive mode. */
   riskLevel?: "low" | "medium" | "high";
   /** When set, the tool requires user interaction before completing. */
@@ -47,7 +47,7 @@ function decodeBuffer(buf: Buffer): string {
   try { return iconv.decode(buf, "gbk"); } catch { return utf8; }
 }
 
-export const bashTool = ToolMeta({ displayKeys: ["command"], showDiff: false, timing: true })(lcTool(
+export const bashTool = ToolMeta({ displayKeys: ["command"], timing: true })(lcTool(
   async ({ command }: { command: string }) => {
     const prefix = process.platform === "win32" ? "chcp 65001 > nul && " : "";
     const r = spawnSync(prefix + command, [], { shell: true, timeout: 30000, maxBuffer: 1024 * 1024, encoding: "buffer" });
@@ -106,7 +106,7 @@ const readSchema = z.object({
     .describe("If true, return only the file size in bytes without reading any content."),
 });
 
-export const readTool = ToolMeta({ displayKeys: ["path"], showDiff: false })(lcTool(
+export const readTool = ToolMeta({ displayKeys: ["path"] })(lcTool(
   async (args: z.infer<typeof readSchema>, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
     if (args.size) return `${getFileSize(args.path)} bytes`;
@@ -189,7 +189,7 @@ export const writeTool = ToolMeta({ displayKeys: ["path"], showDiff: true })(lcT
   },
 ));
 
-export const findTool = ToolMeta({ displayKeys: ["keyword"], showDiff: false })(lcTool(
+export const findTool = ToolMeta({ displayKeys: ["keyword"] })(lcTool(
   async ({ keyword }: { keyword: string }) => {
     const files = await findFiles(keyword);
     const sep = process.platform === "win32" ? "\\" : "/";
@@ -211,7 +211,7 @@ export const findTool = ToolMeta({ displayKeys: ["keyword"], showDiff: false })(
   },
 ));
 
-export const memorySearchTool = ToolMeta({ displayKeys: ["query"], showDiff: false })(lcTool(
+export const memorySearchTool = ToolMeta({ displayKeys: ["query"] })(lcTool(
   async ({ query }: { query: string }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
     const { results } = await searchMemory(sid, query, 5);
@@ -239,7 +239,7 @@ export const memorySearchTool = ToolMeta({ displayKeys: ["query"], showDiff: fal
   },
 ));
 
-export const memoryAddTool = ToolMeta({ displayKeys: ["content"], showDiff: false })(lcTool(
+export const memoryAddTool = ToolMeta({ displayKeys: ["content"] })(lcTool(
   async ({ content }: { content: string }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
     const result = await memAdd(sid, content);
@@ -269,7 +269,7 @@ export const memoryAddTool = ToolMeta({ displayKeys: ["content"], showDiff: fals
   },
 ));
 
-export const memoryUpdateTool = ToolMeta({ displayKeys: ["id", "content"], showDiff: false })(lcTool(
+export const memoryUpdateTool = ToolMeta({ displayKeys: ["id", "content"] })(lcTool(
   async ({ id, content }: { id: string; content: string }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
     const newId = await memUpdate(sid, id, content);
@@ -296,7 +296,7 @@ export const memoryUpdateTool = ToolMeta({ displayKeys: ["id", "content"], showD
   },
 ));
 
-export const memoryDeleteTool = ToolMeta({ displayKeys: ["id"], showDiff: false })(lcTool(
+export const memoryDeleteTool = ToolMeta({ displayKeys: ["id"] })(lcTool(
   async ({ id }: { id?: string }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
     // No id → drop every memory for this session (the previous
@@ -325,7 +325,7 @@ export const memoryDeleteTool = ToolMeta({ displayKeys: ["id"], showDiff: false 
   },
 ));
 
-export const memoryViewTool = ToolMeta({ displayKeys: ["id", "action"], showDiff: false })(lcTool(
+export const memoryViewTool = ToolMeta({ displayKeys: ["id", "action"] })(lcTool(
   async ({ id, action }: { id: string; action?: "get" | "history" }) => {
     if (action === "history") {
       const entries = await memHistory(id);
@@ -362,7 +362,7 @@ export const memoryViewTool = ToolMeta({ displayKeys: ["id", "action"], showDiff
 ));
 
 // --- cron tool ---
-export const cronAddTool = ToolMeta({ displayKeys: ["name", "cron"], showDiff: false })(lcTool(
+export const cronAddTool = ToolMeta({ displayKeys: ["name", "cron"] })(lcTool(
   async ({ name, cron, task, runOnce }: { name: string; cron: string; task: string; runOnce?: boolean }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
     const { addCronJob } = await import("@/services/cron.js");
@@ -413,7 +413,7 @@ export const cronAddTool = ToolMeta({ displayKeys: ["name", "cron"], showDiff: f
 
 
 // --- skills tool ---
-export const skillTool = ToolMeta({ displayKeys: ["name"], showDiff: false })(lcTool(
+export const skillTool = ToolMeta({ displayKeys: ["name"] })(lcTool(
   async ({ name }: { name: string }) => {
     const { load, list } = await import("@/services/skill.js");
     const prompt = await load(name);
@@ -441,7 +441,7 @@ export const skillTool = ToolMeta({ displayKeys: ["name"], showDiff: false })(lc
 ));
 
 // --- task tool ---
-export const taskAddTool = ToolMeta({ displayKeys: ["name"], showDiff: false })(lcTool(
+export const taskAddTool = ToolMeta({ displayKeys: ["name"] })(lcTool(
   async ({ name, description }: { name: string; description: string }, config?: any) => {
     const { createTask } = await import("@/services/task.js");
     // Pass RunnableConfig directly — task service extracts sessionId + threadId
@@ -483,7 +483,7 @@ export const taskAddTool = ToolMeta({ displayKeys: ["name"], showDiff: false })(
 ));
 
 // --- ask tool ---
-export const askTool = ToolMeta({ displayKeys: ["message"], showDiff: false, interactive: InteractiveType.Ask })(lcTool(
+export const askTool = ToolMeta({ displayKeys: ["message"], interactive: InteractiveType.Ask })(lcTool(
   async ({ message, options, allowCustom }: { message: string; options: string[]; allowCustom?: boolean }) => {
     // Trigger interrupt — user's selection is returned as the tool result
     const choice = interrupt({
@@ -514,7 +514,7 @@ export const askTool = ToolMeta({ displayKeys: ["message"], showDiff: false, int
 ));
 
 // --- web search tool ---
-export const webSearchTool = ToolMeta({ displayKeys: ["query"], showDiff: false, timing: true })(lcTool(
+export const webSearchTool = ToolMeta({ displayKeys: ["query"], timing: true })(lcTool(
   async ({ query, limit }: { query: string; limit?: number }) => {
     try {
       const results = await searchWeb(query, limit);
@@ -574,7 +574,7 @@ const editPersonaSchema = z
     { message: "At least one field must be provided" },
   );
 
-export const editPersonaTool = ToolMeta({ displayKeys: ["name"], showDiff: false })(lcTool(
+export const editPersonaTool = ToolMeta({ displayKeys: ["name"] })(lcTool(
   async (patch, config) => {
     const sid = (config?.configurable?.sessionId as string | undefined) ?? DEFAULT_SESSION;
     // Resolve the active persona's id from the session. If the session
