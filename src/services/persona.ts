@@ -40,7 +40,7 @@ export const DEFAULT_PERSONA: Persona = {
       "Part24": { expressions: ["戴帽子"] },
       "ArtMesh161_Skinning": { expressions: ["马尾R隐藏"] },
       "ArtMesh164_Skinning": { expressions: ["马尾L隐藏"] },
-      "Part34": { expressions: ["脱外套", "裙子"] },
+      "Part34": { expressions: ["脱外套", "手柄"] },
     },
     idleTriggerMs: 12_000,
 
