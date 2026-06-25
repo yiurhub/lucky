@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
 import { SystemMessagePromptTemplate } from "@langchain/core/prompts";
-import type { Persona } from "@/config/schema.js";
+import type { Persona } from "@/config/schemas.js";
 import { getLuckyDir } from "@/config/index.js";
 
 export const DEFAULT_PERSONA: Persona = {

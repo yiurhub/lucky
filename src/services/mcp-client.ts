@@ -12,7 +12,7 @@
 import { MultiServerMCPClient, type Connection } from "@langchain/mcp-adapters";
 import type { StructuredTool } from "@langchain/core/tools";
 import { loadConfig } from "@/config/index.js";
-import type { McpServerSpec } from "@/config/schema.js";
+import type { McpServerSpec } from "@/config/schemas.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("mcp-client");

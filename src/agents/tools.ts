@@ -9,7 +9,7 @@ import { searchMemory, addMemory as memAdd, getMemory as memGet, getMemoryHistor
 import { searchWeb } from "@/services/websearch.js";
 import { getPersona, getSessionPersona, writePersona } from "@/services/persona.js";
 import { DEFAULT_SESSION } from "./state.js";
-import type { Persona } from "@/config/schema.js";
+import type { Persona } from "@/config/schemas.js";
 import type { ReadLinesResult } from "@/services/filesystem.js";
 
 export enum InteractiveType {
