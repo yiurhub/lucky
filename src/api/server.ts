@@ -12,6 +12,14 @@ import { openapiSpec } from "@/api/openapi.js";
 import healthRoute from "@/api/routes/health.js";
 import chatRoute from "@/api/routes/chat.js";
 import ttsRoute from "@/api/routes/tts.js";
+import sessionsRoute from "@/api/routes/sessions.js";
+import configRoute from "@/api/routes/config.js";
+import toolsRoute from "@/api/routes/tools.js";
+import skillsRoute from "@/api/routes/skills.js";
+import mcpRoute from "@/api/routes/mcp.js";
+import cronRoute from "@/api/routes/cron.js";
+import tasksRoute from "@/api/routes/tasks.js";
+import modelsRoute from "@/api/routes/models.js";
 import { attachEventsWebSocket } from "@/api/ws-events.js";
 import { initTTS } from "@/services/tts.js";
 
@@ -51,6 +59,14 @@ export async function serve(): Promise<void> {
   app.route("/health", healthRoute);
   app.route("/api/v1/chat", chatRoute);
   app.route("/api/v1/tts", ttsRoute);
+  app.route("/api/v1/sessions", sessionsRoute);
+  app.route("/api/v1/config", configRoute);
+  app.route("/api/v1/tools", toolsRoute);
+  app.route("/api/v1/skills", skillsRoute);
+  app.route("/api/v1/mcp", mcpRoute);
+  app.route("/api/v1/cron", cronRoute);
+  app.route("/api/v1/tasks", tasksRoute);
+  app.route("/api/v1/models", modelsRoute);
 
   console.log(`\n\ud83d\udfe2 lucky ready — http://localhost:${port}`);
   console.log(`   Docs:  http://localhost:${port}/docs`);

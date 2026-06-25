@@ -67,23 +67,6 @@ function getDefaultConfig(): LuckyConfig {
               name: "MiniMax Speech 2.8 HD",
               input: ["tts"],
               url: "https://api.minimaxi.com/v1/t2a_v2",
-              // MiniMax T2A v2 body shape. Engine auto-injects `model`
-              // and substitutes :text/:voice/:speed/:volume/:pitch from
-              // the /api/v1/tts request. Response is JSON envelope with
-              // data.audio (hex), handled by the engine's response extractor.
-              tts: {
-                text: ":text",
-                stream: false,
-                voice_setting: {
-                  voice_id: ":voice",
-                  speed: ":speed",
-                  vol: ":volume",
-                  pitch: ":pitch",
-                },
-                pronunciation_dict: { tone: [] },
-                audio_setting: { sample_rate: 32000, bitrate: 128000, format: "mp3", channel: 1 },
-                subtitle_enable: false,
-              },
             },
           ],
         },
@@ -112,6 +95,12 @@ function getDefaultConfig(): LuckyConfig {
         model: "qwen3.5:4b",
         baseUrl: "http://127.0.0.1:11434",
       },
+    },
+    mcpServers: {
+      context7: {
+        command: "npx",
+        args: ["-y", "@upstash/context7-mcp"]
+      }
     },
   };
 }

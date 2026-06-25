@@ -34,8 +34,11 @@ const ModelSchema = z.object({
    *  Omit this field entirely for OpenAI-compatible providers (raw audio
    *  response). Engine handles response extraction via Content-Type:
    *  `audio/*` → raw bytes; JSON → looks for `data.audio` or `audio`
-   *  as hex (MiniMax convention). */
-  tts: z.record(z.string(), z.unknown()).optional(),
+   *  as hex (MiniMax convention).
+   *  Removed `tts: z.record(...)` — per-model TTS request templates
+   *  are gone. The /chat endpoint now accepts the renderer's
+   *  TtsPreset (provider + voice + speed + volume + pitch + extras)
+   *  and the engine's hardcoded request shape handles dispatch. */
 });
 
 // ── LLM provider ──

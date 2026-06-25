@@ -45,9 +45,10 @@ export function loadKnowledgeContext(charId = "lucky"): string {
   if (!factsDoc) return "";
   const content = readDocContent(factsDoc.filePath);
   if (!content) return "";
-  // List available docs for on-demand reading
+  // List available docs for on-demand reading. Path uses charId so non-default
+  // characters (charId !== "lucky") resolve to the right directory.
   const docNames = docs.filter(d => d.id !== factsDoc.id).map(d => d.name).join(", ");
-  const hint = docNames ? `\nAvailable knowledge docs (use read tool: ~/.lucky/knowledge/lucky/<name>): ${docNames}` : "";
+  const hint = docNames ? `\nAvailable knowledge docs (use read tool: ~/.lucky/knowledge/${charId}/<name>): ${docNames}` : "";
   return `<knowledge>\n${content}${hint}\n</knowledge>`;
 }
 
@@ -100,7 +101,7 @@ function ensureDefaultKnowledge(): void {
     workspace: "Workspace at ~/.lucky/workspaces/. Cron jobs at ~/.lucky/cron/<id>.json (delete file to remove job). Sessions at ~/.lucky/sessions/<id>/. Config at ~/.lucky/config.json.",
     docs: "Knowledge docs: worldview.md (persona worldview), dialogues.jsonl (example dialogues), facts.json (core knowledge).",
     memory: "Local semantic memory. Data at ~/.lucky/workspaces/memory/ (session-scoped). Tools: memory_add (store), memory_search (semantic recall, topK default 5). Auto-injected into prompts as <memory_context>.",
-    skills: "Reusable agent behaviors at ~/.lucky/workspaces/skills/<name>/SKILL.md. Format: YAML frontmatter + markdown body. Tools: installSkill, listSkills, searchInstalledSkills, getAllSkillsPrompt. Marketplace stub: agentskills.io (not yet implemented).",
+    skills: "Reusable agent behaviors at ~/.lucky/workspaces/skills/<name>/SKILL.md. Format: YAML frontmatter + markdown body. The system prompt includes a metadata-only <available_skills> index (name + description + location, ~50-100 tokens per skill); full bodies are NOT pre-loaded. To follow a skill's workflow, call the `skill` tool with its name — it returns the SKILL.md markdown body as the tool result. Marketplace: skills.sh (https://skills.sh).",
   };
   writeFileSync(join(charDir, "facts.json"), JSON.stringify(factsData, null, 2));
   upsertDoc(catalog, { id: "lucky-facts", name: "facts", uri: "knowledge://lucky/facts.json", docType: "json", filePath: factsPath, importedAt: now });

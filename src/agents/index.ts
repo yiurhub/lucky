@@ -93,6 +93,11 @@ export interface InvokeOptions {
    *  When provided, takes precedence over the string `message` for the
    *  constructed HumanMessage. Each block is forwarded as-is to the LLM. */
   content?: any[];
+  /** Active TTS preset — passed through to the TTS engine so the
+   *  voice / speed / volume / provider-specific extras match the
+   *  renderer's selection. The renderer is the source of truth
+   *  for these preferences. */
+  tts?: { provider: string; voice: string; speed: number; volume: number; pitch: number; extras?: Record<string, unknown> };
 }
 
 export type StreamChunk =

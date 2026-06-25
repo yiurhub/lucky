@@ -1,0 +1,109 @@
+// Cron Jobs — list / create / update / delete / run / toggle.
+//
+// Backed by `@/services/cron.ts` which uses node-cron under the
+// hood. Each cron entry maps to a Task that fires on schedule.
+
+import { Hono } from "hono";
+import { z } from "zod";
+import {
+  listCronJobs,
+  addCronJob,
+  toggleCronJob,
+  removeCronJob,
+  getCronJob,
+} from "@/services/cron.js";
+import { executeTask, createTask, getTask } from "@/services/task.js";
+import { getActiveSessionId } from "@/services/session.js";
+import logger from "@/utils/logger.js";
+
+const log = logger("cron-route");
+
+const app = new Hono();
+
+app.get("/", (c) => {
+  const jobs = listCronJobs();
+  return c.json({ jobs });
+});
+
+const CreateSchema = z.object({
+  name: z.string().min(1),
+  schedule: z.string().min(1),  // 5-field cron
+  prompt: z.string().min(1),
+  runOnce: z.boolean().optional(),
+});
+
+app.post("/", async (c) => {
+  const raw = await c.req.json().catch(() => ({}));
+  const parsed = CreateSchema.safeParse(raw);
+  if (!parsed.success) {
+    return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  }
+  const sessionId = getActiveSessionId() ?? "main";
+  const id = await addCronJob(
+    parsed.data.name,
+    parsed.data.schedule,
+    parsed.data.prompt,
+    sessionId,
+    parsed.data.runOnce,
+  );
+  log.info({ name: parsed.data.name, id }, "cron created");
+  return c.json({ ok: true, id }, 201);
+});
+
+const UpdateSchema = z.object({
+  name: z.string().min(1).optional(),
+  schedule: z.string().min(1).optional(),
+  prompt: z.string().min(1).optional(),
+});
+
+app.put("/:id", async (c) => {
+  const id = c.req.param("id");
+  const raw = await c.req.json().catch(() => ({}));
+  const parsed = UpdateSchema.safeParse(raw);
+  if (!parsed.success) {
+    return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  }
+  const existing = getCronJob(id);
+  if (!existing) return c.json({ error: "Not found" }, 404);
+  // The service's addCronJob is the closest thing to "upsert" we
+  // have; remove + re-add to apply the update.
+  removeCronJob(id);
+  await addCronJob(
+    parsed.data.name ?? existing.name,
+    parsed.data.schedule ?? existing.cron,
+    parsed.data.prompt ?? existing.task,
+    existing.sessionId,
+  );
+  return c.json({ ok: true });
+});
+
+app.delete("/:id", (c) => {
+  const id = c.req.param("id");
+  try {
+    removeCronJob(id);
+    return c.json({ ok: true });
+  } catch {
+    return c.json({ error: "Not found" }, 404);
+  }
+});
+
+app.post("/:id/run", async (c) => {
+  const id = c.req.param("id");
+  const job = getCronJob(id);
+  if (!job) return c.json({ error: "Not found" }, 404);
+  // Create a task that mirrors the cron's prompt and execute it.
+  const task = await createTask(job.sessionId, `cron:${job.name}`, job.task, { cronId: id });
+  const executed = await executeTask(task.id);
+  return c.json(executed ?? { error: "Execution failed" }, executed ? 200 : 500);
+});
+
+app.post("/:id/toggle", async (c) => {
+  const id = c.req.param("id");
+  const raw = await c.req.json().catch(() => ({}));
+  const enabled = typeof raw === "object" && raw && "enabled" in raw ? Boolean((raw as { enabled: unknown }).enabled) : false;
+  const updated = await toggleCronJob(id, enabled);
+  if (!updated) return c.json({ error: "Not found" }, 404);
+  return c.json({ ok: true, job: updated });
+});
+
+export default app;

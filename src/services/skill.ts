@@ -225,10 +225,12 @@ export async function update(name: string): Promise<InstallResult> {
 export async function load(name: string): Promise<string | null> {
   const skill = await get(name);
   if (!skill) return null;
-  return toPrompt([{
-    content: readFileSync(join(skill.path, "SKILL.md"), "utf-8"),
-    location: join("skills", name, "SKILL.md"),
-  }]);
+  // get() already populated `body` via list() → parseSkillContent, so the
+  // SKILL.md markdown body is in memory. Returning it as-is lets the LLM
+  // follow the skill's actual workflow; the metadata-only <available_skills>
+  // block (what `toPrompt` would emit for a single entry) is already in the
+  // system prompt and adds nothing on top.
+  return skill.body || null;
 }
 
 export async function loadAll(): Promise<string> {

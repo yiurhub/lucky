@@ -1,5 +1,23 @@
 import { z } from "zod";
 
+/** Active TTS preset sent with every chat turn. The renderer is the
+ *  single source of truth for per-user TTS preferences (stored in
+ *  ~/.lucky/live2d-config.json). The backend's ~/.lucky/config.json
+ *  no longer carries voice / speed / volume — the engine reads from
+ *  this request field. `extras` is provider-specific (apiKey, region,
+ *  stability, model id, etc.) and is passed through to the matching
+ *  TTS engine without schema validation. */
+export const TtsPresetSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  provider: z.enum(["edge", "elevenlabs", "openai", "azure", "custom"]),
+  voice: z.string().min(1),
+  speed: z.number().min(0.5).max(2),
+  volume: z.number().min(0).max(1),
+  pitch: z.number().min(-20).max(20),
+  extras: z.record(z.union([z.string(), z.number(), z.boolean()])).default({}),
+});
+
 export const ChatRequestSchema = z.object({
   sessionId: z.string().default("main"),
   /** Plain-text message body. Use `content` instead for multimodal input
@@ -28,6 +46,10 @@ export const ChatRequestSchema = z.object({
       custom: z.string().optional(),
     })
     .optional(),
+  /** Active TTS preset — overrides whatever was in
+   *  ~/.lucky/config.json. Optional: when absent, the backend uses
+   *  its default engine + voice. */
+  tts: TtsPresetSchema.optional(),
 }).refine(
   (b) => b.resume !== undefined || b.message.length > 0 || (b.content?.length ?? 0) > 0,
   { message: "message, content, or resume is required", path: ["message"] },

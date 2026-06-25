@@ -7,6 +7,11 @@ export interface TTSOptions {
   speed?: number;        // 0.5 - 2.0
   volume?: number;       // 0 - 1
   pitch?: number;        // -20 - 20
+  /** Provider-specific extras (apiKey, region, model id, etc).
+   *  The renderer's TtsPreset.extras pass through here; engines
+   *  read provider-specific fields with engine-defined defaults
+   *  as fallback. */
+  extras?: Record<string, string | number | boolean>;
 }
 
 export interface TTSEngine {
@@ -54,28 +59,37 @@ class GenericHttpTTSEngine implements TTSEngine {
     private providerId: string,
     private modelId: string,
     private url: string,
-    private bodyTemplate: Record<string, unknown> | undefined,
   ) {
     this.displayName = `${providerId}/${modelId}`;
   }
 
   async synthesize(text: string, voice: string, opts: TTSOptions): Promise<ArrayBuffer> {
-    const apiKey = loadConfig().models.providers[this.providerId]?.apiKey;
+    // Per-model TTS body templates are gone (the schema dropped the
+    // `tts` field on Model). Each provider's request shape is now
+    // hardcoded in this method; provider-specific fields (apiKey, region,
+    // model id) come from `opts.extras` (the renderer's preset) with
+    // engine-defined defaults as fallback.
+    const extras = (opts.extras ?? {}) as Record<string, string | number | boolean>;
+    const apiKey = (extras.apiKey as string) ?? loadConfig().models.providers[this.providerId]?.apiKey;
     if (!apiKey || apiKey === "your-api-key") {
       throw new Error(`TTS ${this.providerId}: provider apiKey 未配置`);
     }
 
-    // model auto-injected at the top level. bodyTemplate (if any) can
-    // override `model` by including its own `model` key — the spread
-    // below puts user values after the engine's default.
-    const vars: Record<string, string | number> = {
-      text, voice,
-      speed: opts.speed ?? 1.0,
-      volume: opts.volume ?? 0.8,
-      pitch: opts.pitch ?? 0,
-    };
-    const body = this.bodyTemplate
-      ? { model: this.modelId, ...(substitute(this.bodyTemplate, vars) as Record<string, unknown>) }
+    // Hardcoded provider-specific body shape. Add a new branch
+    // here when onboarding a new HTTP-based TTS provider.
+    const body: Record<string, unknown> = this.providerId === "minimax"
+      ? {
+          model: this.modelId,
+          text,
+          stream: false,
+          voice_setting: {
+            voice_id: voice,
+            speed: opts.speed ?? 1.0,
+            vol: opts.volume ?? 0.8,
+            pitch: opts.pitch ?? 0,
+          },
+          audio_setting: { sample_rate: 32000, bitrate: 128000, format: "mp3", channel: 1 },
+        }
       : { model: this.modelId, input: text, voice, response_format: "mp3", speed: opts.speed ?? 1.0 };
 
     const res = await fetch(this.url, {
@@ -182,7 +196,7 @@ class TTSService {
       const ttsModels = provider.models.filter((m) => m.input.includes("tts") && m.url);
       for (const model of ttsModels) {
         const engineId = `${providerId}/${model.id}`;
-        this.register(new GenericHttpTTSEngine(engineId, providerId, model.id, model.url!, model.tts));
+        this.register(new GenericHttpTTSEngine(engineId, providerId, model.id, model.url!));
       }
     }
   }

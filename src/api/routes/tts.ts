@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { ttsService } from "@/services/tts.js";
 import { loadConfig } from "@/config/index.js";
-import { TTSRequestSchema } from "@/api/schemas.js";
+import { TTSRequestSchema, TtsPresetSchema } from "@/api/schemas.js";
 
 const app = new Hono();
 
@@ -17,12 +17,16 @@ app.post("/", async (c) => {
     return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   }
   const { text, voice, ...opts } = parsed.data;
-  // TTS engine is config-driven (defaults.tts.primary). Frontend doesn't
-  // choose at request time — the active engine is determined by config and
-  // rebuilt on config change.
+  // TTS engine is config-driven. The renderer no longer chooses the
+  // engine per request — the active engine is determined by the
+  // configured default. User preferences (voice / speed / volume /
+  // pitch) come through in the request body's `tts` field.
   const engineId = loadConfig().defaults.tts.primary;
+  const presetParsed = TtsPresetSchema.safeParse((await c.req.json().catch(() => ({}))).tts);
+  const preset = presetParsed.success ? presetParsed.data : undefined;
+  const mergedOpts = preset ? { ...opts, ...preset, extras: preset.extras } : opts;
   try {
-    const audio = await ttsService.synthesize(text, voice, engineId, opts);
+    const audio = await ttsService.synthesize(text, voice, engineId, mergedOpts);
     // Stream the encoded audio as a chunked transfer so the renderer's
     // <audio> element can start playback before the full body has
     // arrived. The current TTS engine is synchronous (awaits the full
