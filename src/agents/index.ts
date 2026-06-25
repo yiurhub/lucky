@@ -276,7 +276,10 @@ async function* processStream(stream: AsyncIterable<any>, initMessages: BaseMess
         if (emittedToolIds.has(tcId)) continue;
         try {
           const input = JSON.parse(acc.argsStr);
-          if (typeof input !== "object" || !input || Object.keys(input).length === 0) continue;
+          // Empty-object input is valid (e.g. z.object({}) passthrough
+          // tools like live2d_expression_reset_stack). Only skip null /
+          // non-object shapes — those mean the LLM didn't actually call.
+          if (typeof input !== "object" || input === null) continue;
           emittedToolIds.add(tcId);
           yield { type: "tool_start", name: acc.name, toolCallId: tcId, input, argsText: acc.argsStr };
         } catch {
@@ -294,7 +297,9 @@ async function* processStream(stream: AsyncIterable<any>, initMessages: BaseMess
             : typeof tc.args === "string"
               ? (() => { try { return JSON.parse(tc.args); } catch { return null; } })()
               : null;
-          if (!input || typeof input !== "object" || Object.keys(input).length === 0) continue;
+          // Same as above — empty objects are real calls, only skip
+          // null / non-object.
+          if (input === null || typeof input !== "object") continue;
           emittedToolIds.add(tcId);
           yield { type: "tool_start", name: tc.name, toolCallId: tcId, input, argsText: JSON.stringify(input) };
         }
