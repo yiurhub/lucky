@@ -225,7 +225,9 @@ export const memorySearchTool = ToolMeta({ displayKeys: ["query"], showDiff: fal
       "Memory is scoped to the current session, ensuring isolation between different conversations or projects. " +
       "Use this tool to recall past user preferences, decisions, task context, or any information " +
       "previously stored via memory_add. Ideal for maintaining continuity across multi-turn interactions " +
-      "without the user needing to repeat themselves.",
+      "without the user needing to repeat themselves. " +
+      "The IDs returned here are the entry point for memory_view (read), memory_update (edit), and " +
+      "memory_delete (remove) — call this first when you need a specific entry's id.",
     schema: z.object({
       query: z
         .string()
@@ -251,7 +253,7 @@ export const memoryAddTool = ToolMeta({ displayKeys: ["content"], showDiff: fals
     description:
       "Persist information to the agent's long-term memory for later recall. " +
       "Stored entries are scoped to the current session and can be retrieved via memory_search. " +
-      "Use this tool to save user preferences (e.g., preferred languages, frameworks, or coding conventions), " +
+      "Use this tool to save user preferences (e.g., preferred languages, Personal attribute kv, quest conclusion), " +
       "important decisions made during the conversation, context that should carry across sessions, " +
       "or any facts the user has explicitly asked you to remember. " +
       "Each entry is assigned a unique ID and returned with a confirmation message. " +
@@ -280,11 +282,12 @@ export const memoryUpdateTool = ToolMeta({ displayKeys: ["id", "content"], showD
       "with the updated content while soft-deleting the old one. " +
       "The updated entry is scoped to the current session and will appear in future memory_search results. " +
       "Use this tool to correct outdated information or refine previously stored memories. " +
+      "If you don't have the id, call memory_search first — this tool requires a specific id. " +
       "Returns the new memory ID on success.",
     schema: z.object({
       id: z
         .string()
-        .describe("The ID of the existing memory entry to update."),
+        .describe("The ID of the existing memory entry to update. First call memory_search to obtain an id if you don't have one."),
       content: z
         .string()
         .describe("The new, updated content to replace the existing memory entry. " +
@@ -312,39 +315,49 @@ export const memoryDeleteTool = ToolMeta({ displayKeys: ["id"], showDiff: false 
       "Delete a memory entry. Pass `id` to remove a single entry, or omit `id` " +
       "to drop every memory for the current session. A single delete soft-deletes " +
       "the entry (it stays in storage but disappears from search); a session-wide " +
-      "delete cannot be undone.",
+      "delete cannot be undone. To delete a specific entry, call memory_search first to get the id.",
     schema: z.object({
       id: z
         .string()
         .optional()
-        .describe("ID of the memory entry to delete. Omit to delete every memory for the current session."),
+        .describe("ID of the memory entry to delete. Omit to delete every memory for the current session. First call memory_search to obtain an id if you don't have one."),
     }),
   },
 ));
 
-export const memoryGetTool = ToolMeta({ displayKeys: ["id"], showDiff: false })(lcTool(
-  async ({ id }: { id: string }) => {
+export const memoryViewTool = ToolMeta({ displayKeys: ["id", "action"], showDiff: false })(lcTool(
+  async ({ id, action }: { id: string; action?: "get" | "history" }) => {
+    if (action === "history") {
+      const entries = await memHistory(id);
+      return entries.length
+        ? entries.map((e: any) => `[${e.action}] ${String(e.newValue || e.previousValue || "").slice(0, 200)}`).join("\n")
+        : "No history for this memory";
+    }
     const item = await memGet(id);
     return item ? `[${item.id}] ${item.memory}` : "Memory not found";
   },
   {
-    name: "memory_get",
-    description: "Retrieve a single memory entry by its ID. Returns the full memory content and metadata.",
-    schema: z.object({ id: z.string().describe("The ID of the memory entry to retrieve.") }),
-  },
-));
-
-export const memoryHistoryTool = ToolMeta({ displayKeys: ["id"], showDiff: false })(lcTool(
-  async ({ id }: { id: string }) => {
-    const entries = await memHistory(id);
-    return entries.length
-      ? entries.map((e: any) => `[${e.action}] ${String(e.newValue || e.previousValue || "").slice(0, 200)}`).join("\n")
-      : "No history for this memory";
-  },
-  {
-    name: "memory_history",
-    description: "View the change history of a memory entry, including creation, updates, and deletions.",
-    schema: z.object({ id: z.string().describe("The ID of the memory entry to check history for.") }),
+    name: "memory_view",
+    description:
+      "Read a single memory entry by its ID, with two actions: " +
+      "action='get' (default) returns the current content; action='history' returns the change log " +
+      "(create/update/delete events for that entry). " +
+      "If you don't have the id, call memory_search first — this tool requires a specific id, " +
+      "not a query. Use this when you already know which entry you want to inspect; " +
+      "for query-based recall use memory_search instead.",
+    schema: z.object({
+      id: z
+        .string()
+        .describe(
+          "The ID of the memory entry to read. First call memory_search to obtain an id if you don't have one.",
+        ),
+      action: z
+        .enum(["get", "history"])
+        .optional()
+        .describe(
+          "'get' returns the current content of the entry; 'history' returns its change log. Defaults to 'get'.",
+        ),
+    }),
   },
 ));
 
@@ -398,6 +411,8 @@ export const cronAddTool = ToolMeta({ displayKeys: ["name", "cron"], showDiff: f
   },
 ));
 
+
+// --- skills tool ---
 export const skillTool = ToolMeta({ displayKeys: ["name"], showDiff: false })(lcTool(
   async ({ name }: { name: string }) => {
     const { getSkillPrompt } = await import("@/services/skill.js");
@@ -422,6 +437,7 @@ export const skillTool = ToolMeta({ displayKeys: ["name"], showDiff: false })(lc
   },
 ));
 
+// --- task tool ---
 export const taskAddTool = ToolMeta({ displayKeys: ["name"], showDiff: false })(lcTool(
   async ({ name, description }: { name: string; description: string }, config?: any) => {
     const { createTask } = await import("@/services/task.js");
@@ -463,6 +479,7 @@ export const taskAddTool = ToolMeta({ displayKeys: ["name"], showDiff: false })(
   },
 ));
 
+// --- ask tool ---
 export const askTool = ToolMeta({ displayKeys: ["message"], showDiff: false, interactive: InteractiveType.Ask })(lcTool(
   async ({ message, options, allowCustom }: { message: string; options: string[]; allowCustom?: boolean }) => {
     // Trigger interrupt — user's selection is returned as the tool result
@@ -541,7 +558,7 @@ export const webSearchTool = ToolMeta({ displayKeys: ["query"], showDiff: false,
  *  be omitted — the tool merges over the on-disk persona and writes the
  *  result back. `id` is always preserved (the LLM cannot rename files
  *  by accident). */
-const updatePersonaSchema = z
+const editPersonaSchema = z
   .object({
     name: z.string().min(1).optional(),
     character: z.string().min(1).optional(),
@@ -554,7 +571,7 @@ const updatePersonaSchema = z
     { message: "At least one field must be provided" },
   );
 
-export const updatePersonaTool = ToolMeta({ displayKeys: ["name"], showDiff: false })(lcTool(
+export const editPersonaTool = ToolMeta({ displayKeys: ["name"], showDiff: false })(lcTool(
   async (patch, config) => {
     const sid = (config?.configurable?.sessionId as string | undefined) ?? DEFAULT_SESSION;
     // Resolve the active persona's id from the session. If the session
@@ -592,7 +609,7 @@ export const updatePersonaTool = ToolMeta({ displayKeys: ["name"], showDiff: fal
     return `Persona "${personaId}" updated. Changed: ${changed}.`;
   },
   {
-    name: "update_persona",
+    name: "edit_persona",
     description:
       "Edit the current persona's character definition in place. Any " +
       "field you omit is left untouched. Use this when the user asks to " +
@@ -603,12 +620,12 @@ export const updatePersonaTool = ToolMeta({ displayKeys: ["name"], showDiff: fal
       "and cannot be changed from this tool. Errors out if no persona is " +
       "attached to the active session — this tool is for editing, not " +
       "bootstrapping.",
-    schema: updatePersonaSchema,
+    schema: editPersonaSchema,
   },
 ));
 
-export const tools: StructuredTool[] = [bashTool, readTool, writeTool, findTool, memorySearchTool, memoryAddTool, memoryGetTool, memoryHistoryTool, memoryUpdateTool, memoryDeleteTool, cronAddTool, taskAddTool, skillTool, askTool, webSearchTool, updatePersonaTool];
-export const toolNames: string[] = ["bash", "read", "write", "find", "memory_search", "memory_add", "memory_get", "memory_history", "memory_update", "memory_delete", "cron_add", "task_add", "skill", "ask", "web_search", "update_persona"];
+export const tools: StructuredTool[] = [bashTool, readTool, writeTool, findTool, memorySearchTool, memoryAddTool, memoryViewTool, memoryUpdateTool, memoryDeleteTool, cronAddTool, taskAddTool, skillTool, askTool, webSearchTool, editPersonaTool];
+export const toolNames: string[] = ["bash", "read", "write", "find", "memory_search", "memory_add", "memory_view", "memory_update", "memory_delete", "cron_add", "task_add", "skill", "ask", "web_search", "edit_persona"];
 
 /** Wrap a frontend-supplied tool schema (no backend impl) as a passthrough
  *  StructuredTool. The schema is exposed to the LLM via bindTools so it can

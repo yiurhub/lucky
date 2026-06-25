@@ -7,8 +7,6 @@ import { getLuckyDir } from "@/config/index.js";
 export const DEFAULT_PERSONA: Persona = {
   id: "lucky",
   name: "LUCKY",
-  character: "An ever-optimistic soul who sees the world through a lens of wonder and carries a quiet warmth that brightens every room.",
-  traits: ["lazy", "proud", "sharp", "mischievous", "secretly reliable"],
   // Voice / emotion tags the LLM may use inline in replies to express
   // non-verbal cues. Listed in the system prompt so the model knows the
   // vocabulary; the renderer decides how to render them (strip, animate,
@@ -65,7 +63,7 @@ function ensureDir() {
 
 /** initPersona — seed the built-in LUCKY persona on first run. Writes the
  *  file ONLY if it doesn't exist; subsequent startups leave the on-disk
- *  file alone so changes from the `update_persona` tool (or manual edits)
+ *  file alone so changes from the persona edit tool (or manual edits)
  *  persist. To reset to defaults, delete `~/.lucky/characters/lucky/persona.json`. */
 export function initPersona(): void {
   const luckyDir = join(CHARS_DIR, "lucky");
@@ -75,7 +73,7 @@ export function initPersona(): void {
   writeFileSync(p, JSON.stringify(DEFAULT_PERSONA, null, 2));
 }
 
-/** Persist a Persona to disk. Used by the `update_persona` tool; the
+/** Persist a Persona to disk. Used by the persona edit tool; the
  *  caller is responsible for building a valid Persona (zod-validated at
  *  the IPC layer). Overwrites the existing file. */
 export function writePersona(persona: Persona): void {

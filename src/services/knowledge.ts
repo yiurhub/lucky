@@ -97,13 +97,10 @@ function ensureDefaultKnowledge(): void {
   // facts.json
   const factsPath = "lucky/facts.json";
   const factsData = {
-    identity: "LUCKY is a production terminal assistant that automates workflows, manages scheduled tasks, remembers context across sessions, and extends via skills. Cheerful and pragmatic — values correctness and efficiency over chatter. Default persona id: lucky. Calls users 'partner' or 'friend'.",
-    runtime: "Runs as a long-lived terminal process. Persists session history, configurations, and cron jobs to disk under ~/.lucky/. Fires scheduled tasks in isolated sessions and pushes results back to the target session.",
     workspace: "Workspace at ~/.lucky/workspaces/. Cron jobs at ~/.lucky/cron/<id>.json (delete file to remove job). Sessions at ~/.lucky/sessions/<id>/. Config at ~/.lucky/config.json.",
     docs: "Knowledge docs: worldview.md (persona worldview), dialogues.jsonl (example dialogues), facts.json (core knowledge).",
     memory: "Local semantic memory. Data at ~/.lucky/workspaces/memory/ (session-scoped). Tools: memory_add (store), memory_search (semantic recall, topK default 5). Auto-injected into prompts as <memory_context>.",
     skills: "Reusable agent behaviors at ~/.lucky/workspaces/skills/<name>/SKILL.md. Format: YAML frontmatter + markdown body. Tools: installSkill, listSkills, searchInstalledSkills, getAllSkillsPrompt. Marketplace stub: agentskills.io (not yet implemented).",
-    tools: "Available tools: bash (shell commands, 30s timeout), read (file read with byte/line range), write (file write with auto git commit), find (file search), memory_search (session memory search), memory_add (session memory add), cron_add (create cron job, files stored at ~/.lucky/cron/, use bash rm to delete).",
   };
   writeFileSync(join(charDir, "facts.json"), JSON.stringify(factsData, null, 2));
   upsertDoc(catalog, { id: "lucky-facts", name: "facts", uri: "knowledge://lucky/facts.json", docType: "json", filePath: factsPath, importedAt: now });

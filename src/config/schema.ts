@@ -159,8 +159,8 @@ const PersonaSchema = z.object({
   id: z.string(),
   name: z.string(),
   /** System prompt / character definition */
-  character: z.string(),
-  traits: z.array(z.string()),
+  character: z.string().optional(),
+  traits: z.array(z.string()).optional(),
   voice: z.string().optional(),
   /**
    * Voice / emotion tags the character can produce inline in their text
