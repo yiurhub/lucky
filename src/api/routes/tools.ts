@@ -42,7 +42,7 @@ const app = new Hono();
 
 app.get("/", (c) => {
   const state = loadState();
-  const list = tools.map((t) => ({
+  const list = tools.filter(t => (t as any)._source !== 'mcp').map((t) => ({
     name: t.name,
     description: t.description,
     enabled: state.enabled[t.name] ?? true,
