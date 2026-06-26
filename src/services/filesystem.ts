@@ -15,19 +15,21 @@ import { getLuckyDir } from "@/config/index.js";
 // snapshot directly; diff compares two snapshots.
 
 // --- read options ---
+// Row-based only: full read (no opts) or line range (startLine + lines).
+// Byte offsets were removed — the LLM thinks in lines, not bytes.
 export interface ReadOptions {
-  start?: number;     // byte offset start
-  end?: number;       // byte offset end (exclusive)
-  startLine?: number; // line index (0-based)
-  lines?: number;     // max lines (with startLine)
+  startLine?: number; // 0-based line index to start at
+  lines?: number;     // max lines from startLine
 }
 export interface ReadLinesResult { lines: string[]; hasMore: boolean; totalLines: number }
 
 // --- write options ---
+// Row-based only: full overwrite (no opts), line-range replace (startLine +
+// lines), or noGit to skip the version snapshot.
 export interface WriteOptions {
-  offset?: number;   // byte offset to write at
-  append?: boolean;  // append to end
-  noGit?: boolean;   // skip the version snapshot
+  startLine?: number; // 0-based line index where replacement begins
+  lines?: number;     // number of existing lines to replace (0 = pure insert)
+  noGit?: boolean;    // skip the version snapshot
 }
 
 // --- internal helpers ---
@@ -89,7 +91,7 @@ export async function initFilesystem(sessionId: string): Promise<void> {
   historyDir(sessionId);
 }
 
-/** Read file: full, byte-range, or line-range. */
+/** Read file: full or line-range. */
 export function readFile(path: string, sessionId: string, opts?: ReadOptions): string | ReadLinesResult {
   const rp = resolve(path);
   // line mode
@@ -99,23 +101,38 @@ export function readFile(path: string, sessionId: string, opts?: ReadOptions): s
     logFileOp(sessionId, "read_lines", `${path} L${opts.startLine}-${end}`);
     return { lines: all.slice(opts.startLine, end), hasMore: end < all.length, totalLines: all.length };
   }
-  // byte-range mode
-  if (opts?.start !== undefined && opts?.end !== undefined) {
-    const len = opts.end - opts.start;
-    if (len <= 0) return "";
-    const buf = Buffer.alloc(len);
-    const fd = fs.openSync(rp, "r");
-    try { fs.readSync(fd, buf, 0, len, opts.start); } finally { fs.closeSync(fd); }
-    logFileOp(sessionId, "read_segment", `${path} [${opts.start}:${opts.end}]`);
-    return buf.toString("utf-8");
-  }
   // full read
   logFileOp(sessionId, "read", path);
   return fs.readFileSync(rp, "utf-8");
 }
 
+/** Replace [startLine, startLine + lines) with `content` in an existing file.
+ *  No-op on a missing file — caller is expected to validate path. The splice
+ *  is raw: trailing newlines in `content` are the caller's responsibility,
+ *  matching the spirit of the previous byte-offset mode (no auto-magic). */
+function spliceLines(text: string, startLine: number, lines: number, content: string): string {
+  // Find the byte offset of line index `i` (start of that line).
+  // If `i` is past the last line, returns text.length.
+  const lineOffset = (i: number): number => {
+    if (i <= 0) return 0;
+    let off = 0;
+    for (let k = 0; k < i; k++) {
+      const nl = text.indexOf("\n", off);
+      if (nl === -1) return text.length;
+      off = nl + 1;
+    }
+    return off;
+  };
+  const start = lineOffset(startLine);
+  const end = lineOffset(startLine + lines);
+  return text.slice(0, start) + content + text.slice(end);
+}
+
 /** Write content, then save a full-content snapshot for version history
- *  (unless opts.noGit). Returns a unified diff of old → new for display. */
+ *  (unless opts.noGit). Returns a unified diff of old → new for display.
+ *  Three modes: full overwrite (no opts), line-range replace (startLine +
+ *  lines; lines=0 = pure insert at startLine). Byte offset and append were
+ *  removed — row-based edit is the only local-edit primitive. */
 export async function writeFile(path: string, content: string, sessionId: string, opts?: WriteOptions): Promise<string> {
   const rp = resolve(path);
   const dirP = join(rp, "..");
@@ -124,15 +141,16 @@ export async function writeFile(path: string, content: string, sessionId: string
   const oldContent = fs.existsSync(rp) ? fs.readFileSync(rp, "utf-8") : "";
   let finalContent: string;
 
-  if (opts?.offset !== undefined) {
-    const fd = fs.openSync(rp, "r+");
-    try { fs.writeSync(fd, content, opts.offset, "utf-8"); } finally { fs.closeSync(fd); }
-    finalContent = fs.readFileSync(rp, "utf-8");
-    logFileOp(sessionId, "write_segment", `${path} @${opts.offset}`);
-  } else if (opts?.append) {
-    fs.appendFileSync(rp, content, "utf-8");
-    finalContent = fs.readFileSync(rp, "utf-8");
-    logFileOp(sessionId, "write_append", path, content);
+  if (opts?.startLine !== undefined) {
+    if (opts.lines === undefined) {
+      throw new Error("writeFile: startLine requires lines (count of lines to replace)");
+    }
+    if (!fs.existsSync(rp)) {
+      throw new Error(`writeFile: cannot line-edit; file does not exist: ${path}`);
+    }
+    finalContent = spliceLines(oldContent, opts.startLine, opts.lines, content);
+    fs.writeFileSync(rp, finalContent, "utf-8");
+    logFileOp(sessionId, "write_lines", `${path} L${opts.startLine}+${opts.lines}`);
   } else {
     fs.writeFileSync(rp, content);
     finalContent = content;

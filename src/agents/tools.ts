@@ -81,23 +81,20 @@ export const bashTool = ToolMeta({ displayKeys: ["command"], timing: true })(lcT
   },
 ));
 
-// --- unified read tool: full / byte-range / line-range / size ---
+// --- unified read tool: full / line-range / size ---
+// Row-based only. Byte-range reads were removed — the LLM thinks in lines.
 const readSchema = z.object({
   path: z.string().describe("Absolute or relative path to the file to read."),
-  start: z
-    .number()
-    .optional()
-    .describe("Byte offset where reading begins (inclusive). Must be paired with end for byte-range mode."),
-  end: z
-    .number()
-    .optional()
-    .describe("Byte offset where reading ends (exclusive). Must be paired with start for byte-range mode."),
   startLine: z
     .number()
+    .int()
+    .min(0)
     .optional()
     .describe("Zero-based line index to start reading from. Must be paired with lines for line-range mode."),
   lines: z
     .number()
+    .int()
+    .min(1)
     .optional()
     .describe("Maximum number of lines to read. Must be paired with startLine for line-range mode."),
   size: z
@@ -117,20 +114,16 @@ export const readTool = ToolMeta({ displayKeys: ["path"] })(lcTool(
       const out = r.lines.map((l, i) => `${(args.startLine ?? 0) + i}: ${l}`).join("\n");
       return `${out || "(empty)"}\n--- ${r.lines.length}/${r.totalLines} lines${r.hasMore ? " (more available)" : ""}`;
     }
-    // byte-range mode
-    if (args.start !== undefined && args.end !== undefined) {
-      return readFile(args.path, sid, { start: args.start, end: args.end }) as string || "(empty)";
-    }
     // full read
     try { return readFile(args.path, sid) as string; } catch { return "Not found: " + args.path; }
   },
   {
     name: "read",
     description:
-      "Read the contents of a file from the workspace. Supports three reading modes: " +
-      "(1) Full read — read the entire file at once (default when no range parameters are provided). " +
-      "(2) Byte-range read — read a slice of bytes [start, end). " +
-      "(3) Line-range read — read starting from a line index (0-based) for a specified number of lines. " +
+      "Read the contents of a file from the workspace. Supports two reading modes: " +
+      "(1) Line-range read — read starting from a 0-based line index for a specified number of lines. " +
+      "Prefer this mode for any non-trivial file; use the returned line numbers when later calling write with startLine+lines. " +
+      "(2) Full read — read the entire file at once (default when startLine is omitted). " +
       "Also supports size-only mode to check file size without reading content. " +
       "Binary files are returned as UTF-8 text; non-UTF-8 content is automatically decoded (GBK fallback). " +
       "Use this tool to inspect file contents, investigate errors, review code, or check configuration. " +
@@ -139,37 +132,49 @@ export const readTool = ToolMeta({ displayKeys: ["path"] })(lcTool(
   },
 ));
 
-// --- unified write tool: full / offset / append ---
-const writeSchema = z.object({
-  path: z
-    .string()
-    .describe("Absolute or relative path to the file to write. Parent directories are created automatically if missing."),
-  content: z
-    .string()
-    .describe("The full text content to write to the file. Use empty string to clear the file."),
-  offset: z
-    .number()
-    .optional()
-    .describe("Byte offset at which to insert content within the existing file. Data after offset is shifted forward."),
-  append: z
-    .boolean()
-    .optional()
-    .describe("If true, content is appended to the end of the file instead of replacing it."),
-  noGit: z
-    .boolean()
-    .optional()
-    .describe("If true, skip automatic git commit for this write. Use for temporary or intermediate files."),
-});
+// --- unified write tool: full / line-range replace ---
+// Row-based only. Local edits are expressed as "replace lines [startLine,
+// startLine + lines) with new content" — there is no byte-offset or append
+// mode. Trailing newlines in `content` are the caller's responsibility (raw
+// splice, matching the previous byte-offset semantics).
+const writeSchema = z
+  .object({
+    path: z
+      .string()
+      .describe("Absolute or relative path to the file to write. Parent directories are created automatically if missing."),
+    content: z
+      .string()
+      .describe("The text content to write. In full-overwrite mode, replaces the file. In line-range mode, replaces the lines in [startLine, startLine+lines). Use empty string to clear the file."),
+    startLine: z
+      .number()
+      .int()
+      .min(0)
+      .optional()
+      .describe("Zero-based line index where the replacement begins. Requires lines. The file must already exist when this is set."),
+    lines: z
+      .number()
+      .int()
+      .min(0)
+      .optional()
+      .describe("Number of existing lines to replace. Requires startLine. Set to 0 to insert content at startLine without removing any existing lines."),
+    noGit: z
+      .boolean()
+      .optional()
+      .describe("If true, skip automatic git commit for this write. Use for temporary or intermediate files."),
+  })
+  .refine((a) => (a.startLine === undefined) === (a.lines === undefined), {
+    message: "startLine and lines must be provided together (or both omitted for full overwrite).",
+  });
 
 export const writeTool = ToolMeta({ displayKeys: ["path"], showDiff: true })(lcTool(
   async (args: z.infer<typeof writeSchema>, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
-    const opts: any = {};
-    if (args.offset !== undefined) opts.offset = args.offset;
-    if (args.append) opts.append = true;
+    const opts: { startLine?: number; lines?: number; noGit?: boolean } = {};
+    if (args.startLine !== undefined) opts.startLine = args.startLine;
+    if (args.lines !== undefined) opts.lines = args.lines;
     if (args.noGit) opts.noGit = true;
 
-    if (Object.keys(opts).length === 0) {
+    if (opts.startLine === undefined && opts.lines === undefined && !opts.noGit) {
       return await writeFile(args.path, args.content, sid);
     }
     return await writeFile(args.path, args.content, sid, opts);
@@ -177,12 +182,13 @@ export const writeTool = ToolMeta({ displayKeys: ["path"], showDiff: true })(lcT
   {
     name: "write",
     description:
-      "Write content to a file in the workspace. Supports three modes: " +
-      "(1) Full overwrite — replace the entire file content (default when no offset/append is specified). " +
-      "(2) Offset-based partial write — insert content at a specific byte offset without modifying surrounding data. " +
-      "(3) Append — add content to the end of the file. " +
+      "Write content to a file in the workspace. Supports two modes: " +
+      "(1) Full overwrite — replace the entire file content (default when startLine is omitted). " +
+      "(2) Line-range replace — replace existing lines [startLine, startLine+lines) with new content. " +
+      "Set lines=0 to insert content at startLine without removing any existing lines. " +
+      "For appending at the end of a file, first call read to learn totalLines, then call write with startLine=totalLines and lines=0. " +
       "Each write is saved as a versioned snapshot for rollback unless noGit is set. " +
-      "Creating new files is supported; parent directories are created as needed. " +
+      "Creating new files is supported via full-overwrite mode; parent directories are created as needed. " +
       "Use this tool to create or modify source files, configuration, templates, or any workspace content. " +
       "Writes are scoped to the current session for audit and rollback purposes.",
     schema: writeSchema,
