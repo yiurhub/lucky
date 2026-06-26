@@ -22,6 +22,14 @@ const historyFile = (id: string) => join(sessionDir(id), "history.jsonl");
 function ensureDir() { if (!existsSync(SESSIONS_DIR)) mkdirSync(SESSIONS_DIR, { recursive: true }); }
 
 export function createSession(sessionId: string, persona?: string, model?: string): SessionConfig {
+  // Idempotent — callers no longer need to guard with `if (!getSession(id))`.
+  // Returning the existing config when the session is already on disk
+  // prevents a second call from clobbering `createdAt` and wiping
+  // `history.jsonl` (which the second `writeFileSync(..., "")` would
+  // do silently). The function's contract is now "ensure this session
+  // exists; return its config" — same shape either way.
+  const existing = getSession(sessionId);
+  if (existing) return existing.config;
   ensureDir();
   const cfg = loadConfig();
   const sid = sessionId || crypto.randomUUID();

@@ -20,6 +20,7 @@ import mcpRoute from "@/api/routes/mcp.js";
 import cronRoute from "@/api/routes/cron.js";
 import tasksRoute from "@/api/routes/tasks.js";
 import modelsRoute from "@/api/routes/models.js";
+import usageRoute from "@/api/routes/usage.js";
 import { attachEventsWebSocket } from "@/api/ws-events.js";
 import { initTTS } from "@/services/tts.js";
 
@@ -67,18 +68,36 @@ export async function serve(): Promise<void> {
   app.route("/api/v1/cron", cronRoute);
   app.route("/api/v1/tasks", tasksRoute);
   app.route("/api/v1/models", modelsRoute);
+  app.route("/api/v1/usage", usageRoute);
 
   console.log(`\n\ud83d\udfe2 lucky ready — http://localhost:${port}`);
   console.log(`   Docs:  http://localhost:${port}/docs`);
   console.log(`   Chat:  POST http://localhost:${port}/api/v1/chat`);
   console.log(`   TTS:   POST http://localhost:${port}/api/v1/tts`);
 
-  // honoServe returns the underlying Node HTTP server (HTTP/1 by default).
-  // We need it to attach the WebSocket upgrade handler for the events stream.
-  // The return type is a union including Http2Server; narrow
-  // to the http1 server at runtime — our default config never opts into
-  // HTTP/2.
-  const served = honoServe({ fetch: app.fetch, port });
+  // honoServe calls http.Server.listen() and returns a Promise that
+  // resolves with the underlying server. EADDRINUSE doesn't reject
+  // the promise — Node's http.Server emits it as an async 'error'
+  // event after listen() returns, so a try/catch around honoServe
+  // never sees it. We attach a one-shot 'error' handler that
+  // surfaces the failure cleanly (and shuts the process down) so
+  // the user gets an actionable message instead of the unhandled
+  // 'error' event crash.
+  const served = await honoServe({ fetch: app.fetch, port });
+  served?.on("error", (e) => {
+    const err = e as NodeJS.ErrnoException;
+    if (err.code === "EADDRINUSE") {
+      console.error(`\n✗ port ${port} already in use.`);
+      console.error(`  another lucky serve is running, or a previous`);
+      console.error(`  instance didn't release the port. find it with:`);
+      console.error(`    netstat -ano | grep :${port}`);
+      console.error(`  then: taskkill /F /PID <pid>`);
+      process.exit(1);
+    }
+    // Other listen errors: re-throw so the existing global handler
+    // logs the stack trace. Rare in practice (EACCES, ENOTFOUND).
+    throw e;
+  });
   if (served instanceof HttpServer) {
     attachEventsWebSocket(served);
   } else {

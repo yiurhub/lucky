@@ -11,7 +11,7 @@
 
 import { Hono } from "hono";
 import { z } from "zod";
-import { listExternalServers } from "@/services/mcp-client.js";
+import { listExternalServers, snapshotExternalServers } from "@/services/mcp-client.js";
 import { loadConfig } from "@/config/index.js";
 import { join } from "path";
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs";
@@ -89,13 +89,30 @@ function mergedServers(): McpEntry[] {
 
 const app = new Hono();
 
-app.get("/", async (c) => {
+app.get("/", (c) => {
+  // Hot path — return the static merged config + last-known live
+  // status from the in-memory cache. The settings window calls this
+  // on every paint, so re-running a 15s handshake per server on
+  // every refresh is the wrong default. Use `?refresh=1` to force
+  // a re-probe (the panel calls it once on first mount + once
+  // after a create/delete).
+  const url = new URL(c.req.url);
+  const forceRefresh = url.searchParams.get("refresh") === "1";
+  return c.json({ servers: buildServerList(forceRefresh) });
+});
+
+app.get("/refresh", async (c) => {
+  // Re-probe every server; slow. Use sparingly.
+  await listExternalServers();
+  return c.json({ servers: buildServerList(false) });
+});
+
+function buildServerList(refresh: boolean): unknown[] {
   const servers = mergedServers();
-  // Merge in runtime status from the active MCP client.
-  const live = await listExternalServers();
-  const statusByName = new Map(live.map((s) => [s.name, s]));
-  const decorated = servers.map((s) => {
-    const liveStatus = statusByName.get(s.name);
+  const live = refresh ? null : snapshotExternalServers();
+  const statusByName = new Map((live ?? []).map((s) => [s.name, s]));
+  return servers.map((s) => {
+    const cached = statusByName.get(s.name);
     return {
       id: s.id,
       name: s.name,
@@ -104,13 +121,19 @@ app.get("/", async (c) => {
       env: s.env,
       url: s.url,
       source: s.source,
-      status: liveStatus ? "connected" : "disconnected",
-      toolCount: liveStatus?.toolNames?.length ?? 0,
-      lastError: liveStatus?.error,
+      transport: cached?.transport ?? "stdio",
+      status: cached
+        ? cached.neverProbed
+          ? "idle"
+          : cached.error
+            ? "error"
+            : "connected"
+        : "idle",
+      toolCount: cached?.toolNames?.length ?? 0,
+      lastError: cached?.error,
     };
   });
-  return c.json({ servers: decorated });
-});
+}
 
 const AddSchema = z.object({
   name: z.string().min(1),

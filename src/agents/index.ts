@@ -10,7 +10,7 @@ import { buildPersonaPrompt } from "@/services/persona.js";
 import { getSession, createSession } from "@/services/sessions.js";
 import { buildMemoryContext } from "@/services/memory.js";
 import { compileGraph } from "./graph.js";
-import { extractText, getMsgType } from "./nodes.js";
+import { DEFAULT_COMPACT_PROMPT, compactMessages, extractText, getMsgType } from "./nodes.js";
 import { DEFAULT_SESSION } from "./state.js";
 import logger from "@/utils/logger.js";
 
@@ -44,7 +44,7 @@ let compiledStreaming: ReturnType<typeof compileGraph> | null = null;
 let initialized = false;
 
 // ── LLM factory ──
-function createLLM(streaming: boolean, sessionId?: string) {
+export function createLLM(streaming: boolean, sessionId?: string) {
   const config = loadConfig();
   let modelId = config.defaults?.model?.primary || "";
   if (sessionId) {
@@ -381,24 +381,23 @@ export async function handleMessage(
 }
 
 // ── Session compaction ──
-export async function compactSession(sessionId: string): Promise<string> {
+export async function compactSession(sessionId: string, prompt?: string): Promise<string> {
   if (!compiled) return "Agent not initialized";
 
-  // Read current state from checkpoint
   const state = await compiled.getState({ configurable: { thread_id: sessionId } });
   const msgs: BaseMessage[] = (state?.values as any)?.messages ?? [];
   if (msgs.length < 4) return "History too short";
 
-  // Filter out old SystemMessages to avoid duplicates in the compaction call
-  const olderNoSystem = msgs.slice(0, -2).filter((m: any) => getMsgType(m) !== "system");
-  // Compact via graph — result goes to compact.<sid> checkpoint
-  const resp = await compiled.invoke({
-    messages: [new SystemMessage("Summarize concisely."), ...olderNoSystem, new HumanMessage("Summarize under 500 words.")],
-    sessionId, personaId: "",
-  }, { recursionLimit: 50, configurable: { thread_id: `compact.${sessionId}` } });
+  const llm = createLLM(false);
+  const compacted = await compactMessages(msgs, prompt ?? DEFAULT_COMPACT_PROMPT, (m) => llm.invoke(m), 2);
+  if (!compacted) return "Nothing to compact";
 
-  const summary = extractText([...resp.messages].reverse().find((m: any) => getMsgType(m) === "ai")?.content || "");
-  log.info({ sessionId, summaryLen: summary.length }, "Session compacted");
-  return `Compacted. Summary: ${summary.slice(0, 200)}...`;
+  await compiled.updateState(
+    { configurable: { thread_id: sessionId } },
+    { messages: compacted, errors: [] } as any,
+  );
+
+  log.info({ sessionId, before: msgs.length, after: compacted.length }, "Session compacted");
+  return `Compacted. ${msgs.length} → ${compacted.length} messages`;
 }
 

@@ -15,21 +15,15 @@ interface SessionHook {
   newSession: () => void;
 }
 
-// Load persisted sessions on startup
+// Load persisted sessions on startup. `main` is guaranteed to exist
+// by initCoreServices() (see services/bootstrap.ts step 1b), which
+// always runs before the TUI module is imported. We just read — no
+// imperative creation here, that responsibility lives in one place.
 let sessionList: Session[] = [];
-const persisted = listSessions();
-for (const meta of persisted) {
-  sessionList.push({
-    id: meta.id,
-    name: meta.id,
-    createdAt: meta.createdAt,
-  });
+for (const meta of listSessions()) {
+  sessionList.push({ id: meta.id, name: meta.id, createdAt: meta.createdAt });
 }
-if (sessionList.length === 0) {
-  const s = createSessionInStore("main");
-  sessionList = [{ id: s.id, name: s.id, createdAt: s.createdAt }];
-}
-let currentId: string = sessionList[0].id;
+let currentId: string = sessionList.find((s) => s.id === "main")?.id ?? sessionList[0]?.id ?? "main";
 
 export function useSession(): SessionHook {
   const [sessions, setSessions] = useState<Session[]>(sessionList);

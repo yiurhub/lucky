@@ -31,6 +31,17 @@ export async function initCoreServices(): Promise<void> {
   //    on first run.
   loadConfig();
 
+  // 1b. Default session — every lucky process has a "main" session
+  //     dir on disk. Created idempotently; without this the
+  //     live2d settings window's `personas:current` IPC reads
+  //     `~/.lucky/sessions/main/session.json` and crashes with
+  //     ENOENT on a fresh install. Cheap (a JSON write only when
+  //     the dir doesn't exist), runs before any session-touching
+  //     service so subsequent code can assume it.
+  if (!getSession("main")) {
+    createSession("main");
+  }
+
   // 2. Per-session git history store (file versioning).
   await initFilesystem("main");
 

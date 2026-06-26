@@ -62,7 +62,10 @@ export const AgentState = Annotation.Root({
   }),
 
   // ── diagnostics ──
-  /** Accumulated across nodes, surfaced in API responses and TUI */
+  /** Errors accumulated within the current turn. Stale entries from
+   *  prior turns are cleared at the start of each turn via
+   *  `new Overwrite([])` from initSession — the framework-native reset
+   *  keeps the reducer a plain accumulator. */
   errors: Annotation<GraphError[]>({
     reducer: (prev, next) => [...(prev ?? []), ...(next ?? [])],
     default: () => [],

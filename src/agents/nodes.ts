@@ -1,4 +1,5 @@
-import { Command, interrupt, REMOVE_ALL_MESSAGES, isGraphInterrupt } from "@langchain/langgraph";
+import { Command, interrupt, REMOVE_ALL_MESSAGES, isGraphInterrupt, Overwrite } from "@langchain/langgraph";
+import type { GraphError } from "./state.js";
 import { AIMessage, HumanMessage, SystemMessage, ToolMessage, RemoveMessage, type BaseMessage } from "@langchain/core/messages";
 import type { StructuredTool } from "@langchain/core/tools";
 import { DEFAULT_SESSION, type AgentStateType, type ToolApproval } from "./state.js";
@@ -55,6 +56,27 @@ function ensureSystemFirst(msgs: BaseMessage[]): BaseMessage[] {
   return clean.map(rebuildMessage);
 }
 
+export const DEFAULT_COMPACT_PROMPT = "Summarize the conversation concisely. Keep under 500 words.";
+
+/** Summarize `msgs` into a compacted array: one SystemMessage containing
+ *  the summary followed by the most recent `keepRecent` messages. Caller
+ *  supplies the summarization `prompt` verbatim and the `llmCall` function
+ *  (the node's `llmInvoke` for in-graph use; a fresh `createLLM()` for CLI).
+ *  Returns null when there is nothing worth compacting. */
+export async function compactMessages(
+  msgs: BaseMessage[],
+  prompt: string,
+  llmCall: (messages: BaseMessage[]) => Promise<any>,
+  keepRecent = 4,
+): Promise<BaseMessage[] | null> {
+  const older = msgs.slice(0, -keepRecent);
+  if (older.length < 4) return null;
+  const olderClean = older.filter((m: any) => getMsgType(m) !== "system").map(rebuildMessage);
+  const resp = await llmCall([new SystemMessage(prompt), ...olderClean]);
+  const summary = extractText(resp.content || "").slice(0, 2000);
+  return [new SystemMessage(summary), ...msgs.slice(-keepRecent)];
+}
+
 // ── Circuit breaker (shared across all graph instances — same LLM backend) ──
 
 const MAX_RETRIES = 3;
@@ -65,10 +87,11 @@ const CB_OPEN_TIMEOUT_MS = 30_000;
 
 let cbFailures = 0;
 let cbOpenedAt = 0;
+let lastBreakerReason = "";
 
 class CircuitBreakerOpen extends Error {
-  constructor() {
-    super("Circuit breaker open — LLM temporarily unavailable");
+  constructor(reason?: string) {
+    super(reason ? `Circuit breaker open — ${reason}` : "Circuit breaker open — LLM temporarily unavailable");
     this.name = "CircuitBreakerOpen";
   }
 }
@@ -106,8 +129,9 @@ export function createNodes(llm: any, contextWindow: number): GraphNodes {
 
   async function llmInvoke(messages: BaseMessage[], config?: any) {
     if (cbOpenedAt > 0) {
-      if (Date.now() - cbOpenedAt < CB_OPEN_TIMEOUT_MS) throw new CircuitBreakerOpen();
+      if (Date.now() - cbOpenedAt < CB_OPEN_TIMEOUT_MS) throw new CircuitBreakerOpen(lastBreakerReason);
       log.info("Circuit breaker half-open — probing");
+      lastBreakerReason = "";
     }
 
     const passedTools: StructuredTool[] = (config?.configurable?.extraTools as StructuredTool[]) ?? [];
@@ -124,6 +148,7 @@ export function createNodes(llm: any, contextWindow: number): GraphNodes {
         const result = await Promise.race([promise, timeout]);
         cbFailures = 0;
         cbOpenedAt = 0;
+        lastBreakerReason = "";
         return result;
       } catch (e: any) {
         lastErr = e;
@@ -135,8 +160,9 @@ export function createNodes(llm: any, contextWindow: number): GraphNodes {
           cbFailures++;
           if (cbFailures >= CB_FAILURE_THRESHOLD) {
             cbOpenedAt = Date.now();
-            log.error({ consecutiveFailures: cbFailures }, "Circuit breaker opened");
-            throw new CircuitBreakerOpen();
+            lastBreakerReason = e.message.slice(0, 200);
+            log.error({ consecutiveFailures: cbFailures, reason: lastBreakerReason }, "Circuit breaker opened");
+            throw new CircuitBreakerOpen(lastBreakerReason);
           }
           const delay = (e.headers?.["retry-after"] ? parseInt(e.headers["retry-after"]) * 1000 : 5000) + Math.random() * 1000;
           log.warn({ delay, attempt, cbFailures }, "LLM rate limited");
@@ -151,7 +177,8 @@ export function createNodes(llm: any, contextWindow: number): GraphNodes {
     cbFailures++;
     if (cbFailures >= CB_FAILURE_THRESHOLD) {
       cbOpenedAt = Date.now();
-      log.error({ consecutiveFailures: cbFailures }, "Circuit breaker opened after retries exhausted");
+      lastBreakerReason = (lastErr?.message ?? "").slice(0, 200);
+      log.error({ consecutiveFailures: cbFailures, reason: lastBreakerReason }, "Circuit breaker opened after retries exhausted");
     }
     throw lastErr ?? new Error("LLM invoke failed");
   }
@@ -167,12 +194,15 @@ export function createNodes(llm: any, contextWindow: number): GraphNodes {
     const sysCount = state.messages.filter((m: any) => getMsgType(m) === "system").length;
     const needsRebuild = rebuilt.some((m, i) => m !== (state.messages as BaseMessage[])[i]);
 
+    // Clear stale errors from prior turns so each new turn starts clean.
+    const clearErrors = { errors: new Overwrite<GraphError[]>([]) as unknown as GraphError[] };
+
     // Only use REMOVE_ALL_MSG when messages actually need reconstruction (cold load).
     // Otherwise, callModel's belt-and-suspenders handles ordering — avoids replaying
     // old messages through the "messages" stream.
     if (needsRebuild) {
       log.info({ sessionId, sysCount, needsRebuild }, "initSession — rebuilding cold-loaded messages");
-      return { sessionId, personaId, phase: "routing", messages: [REMOVE_ALL_MSG, ...rebuilt] };
+      return { sessionId, personaId, phase: "routing", messages: [REMOVE_ALL_MSG, ...rebuilt], ...clearErrors };
     }
 
     // Drop stale SystemMessages without clearing entire history.
@@ -189,12 +219,12 @@ export function createNodes(llm: any, contextWindow: number): GraphNodes {
       }
       if (removals.length > 0) {
         log.info({ sessionId, removed: removals.length }, "initSession — dropped stale SystemMessages");
-        return { sessionId, personaId, phase: "routing", messages: removals as any };
+        return { sessionId, personaId, phase: "routing", messages: removals as any, ...clearErrors };
       }
     }
 
     log.debug({ sessionId, personaId, msgCount: rebuilt.length }, "initSession");
-    return { sessionId, personaId, phase: "routing" };
+    return { sessionId, personaId, phase: "routing", ...clearErrors };
   }
 
   function routeIntent(state: AgentStateType): Partial<AgentStateType> {
@@ -313,29 +343,18 @@ export function createNodes(llm: any, contextWindow: number): GraphNodes {
   }
 
   async function compactContext(state: AgentStateType, config?: any): Promise<Partial<AgentStateType>> {
-    const msgs = state.messages;
-    const recent = msgs.slice(-4);
-    const older = msgs.slice(0, -4);
-    if (older.length < 4) return { phase: "done" };
-
-    const olderClean = older.filter((m: any) => getMsgType(m) !== "system").map(rebuildMessage);
-    const summaryMsg: BaseMessage[] = [
-      new SystemMessage("Summarize this conversation. Output only the summary. Keep under 500 words."),
-      ...olderClean,
-      new HumanMessage("Summarize the above conversation."),
-    ];
+    const configured = config?.configurable?.compactPrompt;
+    const prompt = typeof configured === "string" && configured.length > 0
+      ? configured
+      : DEFAULT_COMPACT_PROMPT;
 
     try {
-      const resp = await llmInvoke(summaryMsg, config);
-      const summary = extractText(resp.content || "");
-      const compacted: BaseMessage[] = [
-        new SystemMessage(`[Conversation summary]\n${summary.slice(0, 2000)}`),
-        ...recent,
-      ];
-      log.info({ before: msgs.length, after: compacted.length }, "Context compacted");
+      const compacted = await compactMessages(state.messages, prompt, (m) => llmInvoke(m, config));
+      if (!compacted) return { phase: "done" };
+      log.info({ before: state.messages.length, after: compacted.length }, "Context compacted");
       return {
         messages: [REMOVE_ALL_MSG, ...compacted],
-        metadata: { ...state.metadata, compactedAt: Date.now(), preCompactionCount: msgs.length },
+        metadata: { ...state.metadata, compactedAt: Date.now(), preCompactionCount: state.messages.length },
       };
     } catch (e: any) {
       log.error({ err: e.message }, "Compaction failed");

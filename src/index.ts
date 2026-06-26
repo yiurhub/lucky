@@ -43,9 +43,12 @@ if (args.length === 0 || (args.length === 2 && sIdx !== -1) || (args.length === 
     import("./tui/index.js").then(({ startTUI }) => startTUI(tuiSession));
   });
 } else {
-  // CLI mode
-  import("./cli/index.js").then(async ({ default: program }) => {
-    await program.parseAsync(process.argv);
-    process.exit(0);
+  // CLI mode — init core services too so commands that depend on the
+  // agent / checkpoint (e.g. `compact`) work without a running server.
+  initServices().then(() => {
+    import("./cli/index.js").then(async ({ default: program }) => {
+      await program.parseAsync(process.argv);
+      process.exit(0);
+    });
   });
 }
