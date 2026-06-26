@@ -2,7 +2,10 @@ import fs from "fs";
 import { resolve, join, relative } from "path";
 import { createHash } from "crypto";
 import { createTwoFilesPatch } from "diff";
+import fg from "fast-glob";
+import { isBinaryFileSync } from "isbinaryfile";
 import { getLuckyDir } from "@/config/index.js";
+import { logFileOp } from "@/services/operations-logger.js";
 
 // File version history — full-content snapshots, no VCS.
 //
@@ -39,13 +42,6 @@ function historyDir(sessionId: string): string {
   const dir = join(getLuckyDir(), "file-history", sessionId);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   return dir;
-}
-
-function logFileOp(sessionId: string, op: string, path: string, content?: string): void {
-  try {
-    fs.appendFileSync(join(historyDir(sessionId), "operations.jsonl"),
-      JSON.stringify({ op, path, size: content?.length || 0, ts: Date.now() }) + "\n");
-  } catch {}
 }
 
 // Stable hash (full sha1 hex, 40 chars) for content or paths. Never truncated
@@ -94,16 +90,26 @@ export async function initFilesystem(sessionId: string): Promise<void> {
 /** Read file: full or line-range. */
 export function readFile(path: string, sessionId: string, opts?: ReadOptions): string | ReadLinesResult {
   const rp = resolve(path);
+  let buf: Buffer;
+  try { buf = fs.readFileSync(rp); } catch { return "Not found: " + path; }
+  // isbinaryfile: magic bytes + null-byte heuristic, sync. Without this guard
+  // a 50MB ZIP would land in the LLM context as UTF-8 replacement chars and
+  // blow the context window on the next model call.
+  if (isBinaryFileSync(buf, buf.length)) {
+    return `Error: ${path} appears to be a binary file (${buf.length} bytes). ` +
+      `Use a specialized skill (pdf, xlsx, etc.) for binary content.`;
+  }
+  const text = buf.toString("utf-8");
   // line mode
   if (opts?.startLine !== undefined) {
-    const all = fs.readFileSync(rp, "utf-8").split("\n");
+    const all = text.split("\n");
     const end = opts.lines ? opts.startLine + opts.lines : all.length;
     logFileOp(sessionId, "read_lines", `${path} L${opts.startLine}-${end}`);
     return { lines: all.slice(opts.startLine, end), hasMore: end < all.length, totalLines: all.length };
   }
   // full read
   logFileOp(sessionId, "read", path);
-  return fs.readFileSync(rp, "utf-8");
+  return text;
 }
 
 /** Replace [startLine, startLine + lines) with `content` in an existing file.
@@ -154,7 +160,7 @@ export async function writeFile(path: string, content: string, sessionId: string
   } else {
     fs.writeFileSync(rp, content);
     finalContent = content;
-    logFileOp(sessionId, "write", path, content);
+    logFileOp(sessionId, "write", path, content.length);
   }
 
   if (!opts?.noGit) saveSnapshot(sessionId, rp, finalContent);
@@ -170,13 +176,22 @@ export function getFileSize(path: string): number {
   try { return fs.statSync(resolve(path)).size; } catch { return -1; }
 }
 
+/** Walk `dirPath` and return all file paths. Replaces the old recursive
+ *  readdirSync walk. fast-glob gives us concurrent traversal and glob
+ *  handling. We skip node_modules + .git (industry-standard — every
+ *  build tool does this); honoring a project's full .gitignore would
+ *  need a parser, which is more machinery than this listFiles is worth. */
+const BUILTIN_IGNORES = ["**/node_modules/**", "**/.git/**"];
+
 export async function listFiles(dirPath: string): Promise<string[]> {
-  const results: string[] = [];
-  const walk = (dir: string) => {
-    try { for (const item of fs.readdirSync(dir, { withFileTypes: true })) { const full = join(dir, item.name); item.isDirectory() ? walk(full) : results.push(full); } } catch {}
-  };
-  walk(resolve(dirPath));
-  return results;
+  return fg("**/*", {
+    cwd: resolve(dirPath),
+    onlyFiles: true,
+    dot: false,
+    followSymbolicLinks: false,
+    suppressErrors: true,
+    ignore: BUILTIN_IGNORES,
+  });
 }
 
 export async function findFiles(keyword: string): Promise<string[]> {

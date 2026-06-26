@@ -31,8 +31,6 @@ app.post("/", async (c) => {
   const engineId = loadConfig().defaults.tts.primary;
 
   try {
-    // Forward the parsed request data straight to the engine. The
-    // engine unpacks primitives + substitutes body placeholders.
     const audio = await ttsService.synthesize(engineId, parsed.data);
     // Stream the encoded audio as a chunked transfer so the renderer's
     // <audio> element can start playback before the full body has
