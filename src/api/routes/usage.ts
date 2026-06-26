@@ -20,13 +20,10 @@ const log = logger("usage-route");
 
 const app = new Hono();
 
-interface DailyBucket { date: string; messages: number; tokens: number }
+interface DailyBucket { date: string; messages: number; tokens: number; cacheRead: number }
 interface HeatmapCell { day: number; hour: number; count: number }
-interface SessionUsage { id: string; daily: DailyBucket[]; heatmap: HeatmapCell[]; totalMessages: number; totalTokens: number }
+interface SessionUsage { id: string; daily: DailyBucket[]; heatmap: HeatmapCell[]; totalMessages: number; totalTokens: number; totalCacheRead: number }
 interface AggregateUsage { days: number; rangeStart: string; rangeEnd: string; all: SessionUsage; bySession: SessionUsage[] }
-
-const DEFAULT_DAYS = 14;
-const DAYS_MAX = 90;
 
 /** Build N daily buckets ending today (inclusive), oldest first.
  *  Dates use the local YYYY-MM-DD format so the renderer's day
@@ -51,20 +48,34 @@ function emptyHeatmap(): number[][] {
   return Array.from({ length: 7 }, () => Array(24).fill(0));
 }
 
-function buildSessionUsage(messages: Array<{ createdAt: number; tokenCount: number }>, buckets: { date: string; startMs: number; endMs: number }[]): SessionUsage {
-  const daily: DailyBucket[] = buckets.map((b) => ({ date: b.date, messages: 0, tokens: 0 }));
+/** Message slice the aggregator reads. Mirrors the SessionMessage
+ *  fields it needs: timestamp, the display estimate, and the real
+ *  usage / cache numbers when the provider returned them. */
+interface UsageMessage {
+  createdAt: number;
+  tokenCount: number;
+  usageTokens?: number;
+  cacheRead?: number;
+}
+
+function buildSessionUsage(messages: UsageMessage[], buckets: { date: string; startMs: number; endMs: number }[]): SessionUsage {
+  const daily: DailyBucket[] = buckets.map((b) => ({ date: b.date, messages: 0, tokens: 0, cacheRead: 0 }));
   const heat = emptyHeatmap();
   let totalMessages = 0;
   let totalTokens = 0;
+  let totalCacheRead = 0;
   for (const m of messages) {
     if (typeof m.createdAt !== "number" || !Number.isFinite(m.createdAt)) continue;
+    const tokens = m.usageTokens ?? m.tokenCount;
     totalMessages++;
-    totalTokens += m.tokenCount;
-    // Daily bucket — linear scan is fine for ≤90 buckets.
+    totalTokens += tokens;
+    totalCacheRead += m.cacheRead ?? 0;
+    // Daily bucket — linear scan is fine for ≤200 buckets.
     for (let i = 0; i < buckets.length; i++) {
       if (m.createdAt >= buckets[i].startMs && m.createdAt < buckets[i].endMs) {
         daily[i].messages++;
-        daily[i].tokens += m.tokenCount;
+        daily[i].tokens += tokens;
+        daily[i].cacheRead += m.cacheRead ?? 0;
         break;
       }
     }
@@ -76,36 +87,47 @@ function buildSessionUsage(messages: Array<{ createdAt: number; tokenCount: numb
   for (let day = 0; day < 7; day++) for (let hour = 0; hour < 24; hour++) {
     if (heat[day][hour] > 0) cells.push({ day, hour, count: heat[day][hour] });
   }
-  return { id: "", daily, heatmap: cells, totalMessages, totalTokens };
+  return { id: "", daily, heatmap: cells, totalMessages, totalTokens, totalCacheRead };
 }
 
 function sumUsage(parts: SessionUsage[], id: string): SessionUsage {
   // Start from the first part's shape (daily buckets) so the result
   // carries the same date axis. We re-zero and accumulate.
-  const daily: DailyBucket[] = parts[0]?.daily.map((b) => ({ date: b.date, messages: 0, tokens: 0 })) ?? [];
+  const daily: DailyBucket[] = parts[0]?.daily.map((b) => ({ date: b.date, messages: 0, tokens: 0, cacheRead: 0 })) ?? [];
   const heat = emptyHeatmap();
   let totalMessages = 0;
   let totalTokens = 0;
+  let totalCacheRead = 0;
   for (const p of parts) {
     for (let i = 0; i < daily.length; i++) {
       daily[i].messages += p.daily[i]?.messages ?? 0;
       daily[i].tokens += p.daily[i]?.tokens ?? 0;
+      daily[i].cacheRead += p.daily[i]?.cacheRead ?? 0;
     }
     for (const cell of p.heatmap) heat[cell.day][cell.hour] += cell.count;
     totalMessages += p.totalMessages;
     totalTokens += p.totalTokens;
+    totalCacheRead += p.totalCacheRead ?? 0;
   }
   const heatmap: HeatmapCell[] = [];
   for (let day = 0; day < 7; day++) for (let hour = 0; hour < 24; hour++) {
     if (heat[day][hour] > 0) heatmap.push({ day, hour, count: heat[day][hour] });
   }
-  return { id, daily, heatmap, totalMessages, totalTokens };
+  return { id, daily, heatmap, totalMessages, totalTokens, totalCacheRead };
 }
 
 app.get("/aggregate", async (c) => {
-  const days = Math.min(DAYS_MAX, Math.max(1, Number(c.req.query("days") ?? DEFAULT_DAYS)));
+  // `days` is required — the frontend always supplies it. The route
+  // does NOT pick a default window; a missing or invalid value is
+  // a 400 so a caller without a window selector can't silently
+  // get a 30-day (or any other) window they didn't ask for.
+  const raw = c.req.query("days");
+  const days = Number(raw);
+  if (!raw || !Number.isFinite(days) || days < 1) {
+    return c.json({ error: "Query parameter `days` is required (positive integer)." }, 400);
+  }
   const sessionFilter = c.req.query("session");
-  const buckets = buildDailyBuckets(days);
+  const buckets = buildDailyBuckets(Math.floor(days));
   const all = listSessions();
   const targets = sessionFilter ? all.filter((s) => s.id === sessionFilter) : all;
 
@@ -120,7 +142,7 @@ app.get("/aggregate", async (c) => {
         return { ...u, id: s.id };
       } catch (e) {
         log.warn({ sessionId: s.id, err: (e as Error).message }, "aggregate: skip session");
-        return { id: s.id, daily: buckets.map((b) => ({ date: b.date, messages: 0, tokens: 0 })), heatmap: [], totalMessages: 0, totalTokens: 0 };
+        return { id: s.id, daily: buckets.map((b) => ({ date: b.date, messages: 0, tokens: 0, cacheRead: 0 })), heatmap: [], totalMessages: 0, totalTokens: 0, totalCacheRead: 0 };
       }
     }),
   );
