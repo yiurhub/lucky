@@ -56,10 +56,12 @@ async function scheduleJob(job: CronJob): Promise<void> {
   if (!job.enabled) return;
 
   const expr = job.cron.trim().split(/\s+/).length === 5 ? "0 " + job.cron.trim() : job.cron;
-  const instance = new Cron(expr, () => {
+  const instance = new Cron(expr, async () => {
     console.log(`[Cron] Triggered: ${job.name}`);
-    if (onCronTrigger) {
-      onCronTrigger(job).catch((e: any) => console.error(`[Cron] ${job.name} error:`, e.message));
+    try {
+      if (onCronTrigger) await onCronTrigger(job);
+    } catch (e: any) {
+      console.error(`[Cron] ${job.name} error:`, e.message);
     }
     if (job.runOnce) {
       (instance as any).stop();

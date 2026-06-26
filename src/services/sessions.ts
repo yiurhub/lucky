@@ -122,6 +122,14 @@ export interface SessionMessage {
   /** Best-effort token estimate (length / 4). Frontend renders this
    *  as a small badge; the number is for display only. */
   tokenCount: number;
+  /** Real token usage from the model's `usage_metadata.total_tokens`
+   *  when the provider returned it (assistant messages only). Absent
+   *  on messages that carry no usage metadata — callers fall back to
+   *  `tokenCount`. Used by the usage aggregation for accurate totals. */
+  usageTokens?: number;
+  /** Prompt-cache read tokens from `usage_metadata.input_token_details
+   *  .cache_read`. Absent when the provider reports no cache activity. */
+  cacheRead?: number;
   /** Unix ms. Best-effort: BaseMessage doesn't always carry a
    *  creation timestamp, so for messages without one we use the
    *  time we read the checkpoint. */
@@ -171,6 +179,7 @@ function normalizeMessage(raw: unknown, i: number, fallbackTs: number): SessionM
   const toolName = m.name
     ?? m.tool_calls?.[0]?.name
     ?? m.additional_kwargs?.tool_calls?.[0]?.name;
+  const usage = extractUsage(raw);
   return {
     id: m.id ?? `msg_${i}`,
     role,
@@ -178,6 +187,35 @@ function normalizeMessage(raw: unknown, i: number, fallbackTs: number): SessionM
     toolName: role === "tool" ? toolName : undefined,
     tokenCount: estimateTokens(content),
     createdAt: (raw as { createdAt?: number })?.createdAt ?? fallbackTs,
+    ...(usage.usageTokens !== undefined ? { usageTokens: usage.usageTokens } : {}),
+    ...(usage.cacheRead !== undefined ? { cacheRead: usage.cacheRead } : {}),
+  };
+}
+
+/** Shape of LangChain's `usage_metadata` on AI responses. Only
+ *  assistant messages carry it; user/tool/system messages don't, so
+ *  both fields are optional and the function returns `undefined`
+ *  (rather than 0) when the metadata is absent — callers distinguish
+ *  "no data" from "zero cache". */
+interface UsageMeta {
+  input_tokens?: number;
+  output_tokens?: number;
+  total_tokens?: number;
+  input_token_details?: { cache_read?: number; cache_creation?: number };
+  output_token_details?: Record<string, number>;
+}
+
+/** Pull real token usage + cache-read out of a BaseMessage's
+ *  `usage_metadata`. Returns only the fields that are actually
+ *  present so the caller can fall back to the length-based estimate
+ *  when the provider reported nothing. */
+function extractUsage(raw: unknown): { usageTokens?: number; cacheRead?: number } {
+  const um = (raw as { usage_metadata?: UsageMeta })?.usage_metadata;
+  if (!um) return {};
+  const total = um.total_tokens ?? (um.input_tokens ?? 0) + (um.output_tokens ?? 0);
+  return {
+    ...(total > 0 ? { usageTokens: total } : {}),
+    ...(um.input_token_details?.cache_read ? { cacheRead: um.input_token_details.cache_read } : {}),
   };
 }
 
