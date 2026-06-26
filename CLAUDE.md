@@ -1,0 +1,71 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Commands
+
+```bash
+npm run typecheck   # tsc --noEmit — the ONLY static check; run after edits
+npm run build       # tsc -p tsconfig.build.json  → dist/
+npm run dev         # node --import tsx --watch src/index.ts  (TUI, restarts on change)
+npm start           # node --import tsx src/index.ts          (TUI or CLI by args)
+node bin/lucky.mjs  # same as above (global `lucky` if linked)
+```
+
+There is **no test runner, no test files, no lint script**. `typecheck` is the gate. The README mentions `bun`; ignore it — this repo runs on Node + `tsx` (yarn.lock present, deps installed with yarn/npm).
+
+Run modes (all dispatch from `src/index.ts` on `process.argv`):
+- **TUI** (default, or `-s/--session <id>`): Ink React terminal app.
+- **CLI** (any other args): commander subcommands — `serve`, `task`, `write|read|find|history|diff|rollback`, `skill`, `memory`, `cron`, `knowledge`, `mcp`, `persona|char`, `config`. Subcommands lazy-load via `await import("@/...")`.
+- **HTTP API**: `lucky serve` → Hono on **port 14521**, Scalar docs at `/docs`, spec at `/openapi.json`.
+
+Path alias: `@/*` → `src/*` (tsconfig). Module resolution is Node16/ESM — use `.js` specifiers in imports (`@/services/bootstrap.js`), even though source is `.ts`.
+
+## Architecture
+
+### Single source of init
+`initCoreServices()` in `src/services/bootstrap.ts` boots everything (config, dirs, persona, memory, knowledge, skills, MCP tools, agent, cron/tasks). Both `src/index.ts` (TUI/CLI) and `src/api/server.ts` (`serve()`) call it — **never add entry-point-specific init; extend bootstrap**. `loadConfig()` ensures only `~/.lucky/` root; each service creates its own subdir inside its own `initXxx()` — do not pre-create directories centrally. Init is numbered (follow the inline step numbers); order matters: **external MCP tools must `registerExternalTools()` before `initAgent()` compiles the graph** (ToolNode/bindTools read tools at compile time).
+
+### Agent pipeline (`src/agents/`)
+LangGraph 1.x + LangChain 1.x. One compiled `StateGraph` (`graph.ts`, ASCII diagram in a comment):
+```
+start → initSession → routeIntent → {callModel | taskExecutor | cronExecutor}
+callModel ⇄ approveTool ⇄ tools → reviewOutput → {compactContext | finalize} → end
+```
+- `state.ts`: `AgentState` (messages reducer, `phase`, `taskContext`, `pendingApprovals`, accumulating `errors`).
+- `nodes.ts`: `createNodes(llm, contextWindow)` factory — LLM call has retry (3×, exp backoff), 120s timeout, shared circuit breaker (5 rate-limit → 30s open). Interactive tools `interrupt()`; resume via `Command({resume})`; rejection read from `state.metadata.toolRejected`. Compaction triggers at 75% of context window.
+- `tools.ts`: ~15 builtin tools (`bash`, `read`/`write`/`find`, `memory_*`, `cron_add`, `task_add`, `skill`, `ask`). `ToolMeta` decorator carries render hints (riskLevel, interactive, showDiff) read by the TUI + graph. `registerExternalTools(extra)` appends MCP tools, dedupes by name (builtins win).
+- `index.ts` `createLLM` / `invoke`: model selection is config-driven (`config.defaults.model.primary`, format `"provider/modelId"`), overridable per-session. Provider `api` field picks `ChatOpenAI` vs `ChatAnthropic`. `invoke()` returns `string` or `AsyncGenerator<StreamChunk>` (token/thinking/tool_start/tool_end/interrupt/phase/error). `InvokeOptions.unattended: true` skips approvals (cron/task path).
+- `checkpoint.ts`: `SqliteSaver extends MemorySaver` — hot cache + per-thread SQLite at `~/.lucky/sessions/<threadId>/checkpoints.db` (WAL).
+- `router.ts` is a thin pass-through — task vs chat routing is decided by the caller setting `InvokeOptions.task`, not by the graph.
+
+### Services (`src/services/`)
+- `persona.ts`: `initPersona()` **always rewrites `~/.lucky/characters/lucky/persona.json` from `DEFAULT_PERSONA` on every startup** (handles stale on-disk fields). Edit `DEFAULT_PERSONA` in source and restart — do not hand-edit the default's file on disk. Other persona ids are never touched.
+- `config/index.ts`: singleton `config`, Zod-validated (`config/schemas.ts`), **mtime-based hot reload** + self-healing (parse failure → recover `.bak` → else regenerate defaults; atomic write via rename). `watchFile` fires `onConfigChange` listeners.
+- `memory.ts`: wraps mem0 (default Ollama embedder/llm, in-memory sqlite vector store); session-scoped (`agentId: sessionId`).
+- `knowledge.ts`: flat-file KB at `~/.lucky/knowledge/<charId>/`; only `facts.json` is injected into the system prompt. (qdrant is a dep but **only** a mem0 vectorStore option, not used by knowledge.)
+- `skill.ts`: `~/.lucky/workspaces/skills/<name>/SKILL.md` via `@mcp-b/agent-skills`.
+- `tts.ts`: registry; `"edge"` provider → msedge-tts, else generic HTTP T2A. **`apiKey` is re-read from config on every `synthesize`** (hot rotation).
+- `filesystem.ts`: **misnamed "git"** (`noGit` flag, tool text) — actually custom sha1-keyed full-content snapshots at `~/.lucky/file-history/<sessionId>/<pathHash>/<contentHash>@v<n>`. **Hashes are full 40-char sha1, never truncated** (truncation collides histories). `writeFile` returns a unified diff.
+- `sessions.ts`, `cron.ts` (croner + file watcher), `task.ts` (data-driven state machine), `events.ts` (EventEmitter `bus`, `CRON_RESULT`/`TASK_RESULT`).
+
+### MCP — client only
+`mcp-client.ts` connects to **external** MCP servers (Claude-Code-style `mcpServers` in config) via `@langchain/mcp-adapters` `MultiServerMCPClient` and pulls tools in. The builtin FastMCP **server** was deliberately removed. One client per server, 15s timeout, failures skipped (never block the agent).
+
+### Frontend/backend boundary
+`lucky-live2d` (separate repo) is a **read-only desktop-pet Electron frontend**. It reads `~/.lucky/characters/lucky/persona.json` and `~/.lucky/live2d/lucky/` as-is; the backend seeds both. Chat flows over the SSE API (`POST /api/v1/chat`). The frontend may pass `tools` (e.g. `live2d_expression`) that the backend wraps as **passthrough** tools — schema exposed to the LLM, but execution happens **client-side** on `tool_start` SSE events (the backend tool body returns a stub). Init/persistence lives only in the backend.
+
+## On-disk layout (`~/.lucky/`)
+```
+config.json (+ .bak)            characters/<id>/persona.json
+live2d/lucky/                   knowledge/<charId>/{catalog.json,*.md,*.jsonl,facts.json}
+workspaces/{memory,skills/}     sessions/<id>/{session.json,history.jsonl,checkpoints.db}
+file-history/<sid>/<pathHash>/<contentHash>@v<n>   cron/<id>.json   tasks/<sid>/<id>.json
+```
+`sessionId` is simultaneously the LangGraph `thread_id`, the session dir name, and the mem0 `agentId`. Default session is `"main"`. Default model `minimax/MiniMax-M2.7`, default persona `lucky`.
+
+## Conventions
+- **`src/hooks/` is largely legacy/dead** — `useAgent.ts`/`useSessionManager.ts` predate the rewrite; the TUI uses `src/tui/hooks/` and `src/hooks/useSession.ts`. Verify wiring before trusting `src/hooks/*`.
+- Windows-first assumptions throughout: GBK decode fallback in `bash`/`read`, `chcp 65001`, Git Bash shell for `unzip` (`public/live2d/model.zip` extraction), CRLF handling for skill install.
+- Comments describe mechanism, not hardcoded values — don't bake specific Live2D part ids / action names / model names into comments or "see file X" references.
+- Design docs: `docs/live2d-design.md`, `docs/tui.md`.
