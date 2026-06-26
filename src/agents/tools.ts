@@ -111,8 +111,23 @@ export const readTool = ToolMeta({ displayKeys: ["path"] })(lcTool(
     // line mode
     if (args.startLine !== undefined) {
       const r = readFile(args.path, sid, { startLine: args.startLine, lines: args.lines }) as ReadLinesResult;
-      const out = r.lines.map((l, i) => `${(args.startLine ?? 0) + i}: ${l}`).join("\n");
-      return `${out || "(empty)"}\n--- ${r.lines.length}/${r.totalLines} lines${r.hasMore ? " (more available)" : ""}`;
+      // Empty file: bail early with a single, unambiguous line so the LLM
+      // doesn't try to parse a header like `lines 0..-1 of 0`.
+      if (r.totalLines === 0) return `--- ${args.path} is empty ---`;
+      const start = args.startLine ?? 0;
+      const end = start + r.lines.length;
+      // Fixed-width line numbers + pipe separator: easy for the LLM to
+      // parse, and the pipe character almost never appears at column 8 in
+      // real source code (so it won't be confused with TS type
+      // annotations, dict literals, or `1: foo` Python/Go snippets the
+      // way the old `${n}: ${l}` prefix was).
+      const numbered = r.lines.map((l, i) => `${String(start + i).padStart(7)}| ${l}`).join("\n");
+      // Footer explicitly hands the LLM the next startLine so pagination
+      // is unambiguous — the old "N/M lines (more available)" forced the
+      // model to do its own arithmetic.
+      return `--- ${args.path} lines ${start}..${end - 1} of ${r.totalLines} ---\n` +
+             `${numbered || "(empty)"}\n` +
+             `--- ${r.lines.length} returned${r.hasMore ? ` | more: startLine=${end}` : " | end"}`;
     }
     // full read
     try { return readFile(args.path, sid) as string; } catch { return "Not found: " + args.path; }
@@ -127,7 +142,10 @@ export const readTool = ToolMeta({ displayKeys: ["path"] })(lcTool(
       "Also supports size-only mode to check file size without reading content. " +
       "Binary files are returned as UTF-8 text; non-UTF-8 content is automatically decoded (GBK fallback). " +
       "Use this tool to inspect file contents, investigate errors, review code, or check configuration. " +
-      "Returns line numbers for line-mode reads and includes a summary footer with total lines and whether more content is available.",
+      "Returns line numbers for line-mode reads and includes a summary footer with total lines and whether more content is available.\n\n" +
+      "Pagination: the footer says `more: startLine=N` when more lines remain, giving you the exact next-page " +
+      "argument. Call read again with that startLine to continue. Use `size: true` first if you don't know how big the file is — " +
+      "for files with thousands of lines, paginate in chunks rather than reading everything at once.",
     schema: readSchema,
   },
 ));
@@ -190,7 +208,15 @@ export const writeTool = ToolMeta({ displayKeys: ["path"], showDiff: true })(lcT
       "Each write is saved as a versioned snapshot for rollback unless noGit is set. " +
       "Creating new files is supported via full-overwrite mode; parent directories are created as needed. " +
       "Use this tool to create or modify source files, configuration, templates, or any workspace content. " +
-      "Writes are scoped to the current session for audit and rollback purposes.",
+      "Writes are scoped to the current session for audit and rollback purposes.\n\n" +
+      "Line endings: emit each line of `content` with a trailing `\\n` (LF). For CRLF files (Windows), " +
+      "the tool normalizes your output to match the file's existing ending — bare `\\n` becomes `\\r\\n` automatically. " +
+      "Auto-terminator at the splice boundary: if `content` does not end with `\\n` AND there is more file content after " +
+      "the splice region, the tool inserts a matching line terminator between your text and the next kept line so they " +
+      "don't glue together. For end-of-file splices or `lines=0` pure inserts no terminator is added — pass a trailing " +
+      "newline explicitly if you need one. Examples: to replace line 5 with `console.log('x')` while keeping the line " +
+      "separator, pass `content=\"console.log('x')\\n\"`; to delete line 5, pass `content=\"\"` and the original `\\n` (or `\\r\\n`) " +
+      "is preserved automatically.",
     schema: writeSchema,
   },
 ));

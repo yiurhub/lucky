@@ -30,6 +30,12 @@ const CreateSchema = z.object({
   schedule: z.string().min(1),  // 5-field cron
   prompt: z.string().min(1),
   runOnce: z.boolean().optional(),
+  /** Target session for the cron trigger. When omitted, falls back
+   *  to the active session (or "main" if none). Stored on the job
+   *  and read at fire time by the task that mirrors the cron's
+   *  prompt — this decides which persona / history the agent runs
+   *  against when the cron ticks. */
+  sessionId: z.string().min(1).optional(),
 });
 
 app.post("/", async (c) => {
@@ -38,7 +44,7 @@ app.post("/", async (c) => {
   if (!parsed.success) {
     return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   }
-  const sessionId = getActiveSessionId() ?? "main";
+  const sessionId = parsed.data.sessionId ?? getActiveSessionId() ?? "main";
   const id = await addCronJob(
     parsed.data.name,
     parsed.data.schedule,
@@ -46,7 +52,7 @@ app.post("/", async (c) => {
     sessionId,
     parsed.data.runOnce,
   );
-  log.info({ name: parsed.data.name, id }, "cron created");
+  log.info({ name: parsed.data.name, id, sessionId }, "cron created");
   return c.json({ ok: true, id }, 201);
 });
 
@@ -54,6 +60,8 @@ const UpdateSchema = z.object({
   name: z.string().min(1).optional(),
   schedule: z.string().min(1).optional(),
   prompt: z.string().min(1).optional(),
+  /** Optional re-targeting. Omit to keep the existing session. */
+  sessionId: z.string().min(1).optional(),
 });
 
 app.put("/:id", async (c) => {
@@ -72,7 +80,7 @@ app.put("/:id", async (c) => {
     parsed.data.name ?? existing.name,
     parsed.data.schedule ?? existing.cron,
     parsed.data.prompt ?? existing.task,
-    existing.sessionId,
+    parsed.data.sessionId ?? existing.sessionId,
   );
   return c.json({ ok: true });
 });

@@ -102,7 +102,16 @@ export function readFile(path: string, sessionId: string, opts?: ReadOptions): s
   const text = buf.toString("utf-8");
   // line mode
   if (opts?.startLine !== undefined) {
-    const all = text.split("\n");
+    // Split on \n then drop a single trailing empty element so totalLines
+    // matches the count of *visible* lines. Files ending with "\n" would
+    // otherwise inflate the count by one and mislead callers that use
+    // `totalLines` to compute an append-at-end startLine.
+    // CRLF files: lines still carry a trailing "\r" — that's fine for
+    // indexing because we split on "\n", but the caller may want to strip
+    // the "\r" when displaying. We leave stripping to the agent tool
+    // (readTool) since the full-read path wants bytes verbatim.
+    let all = text.split("\n");
+    if (all.length > 0 && all[all.length - 1] === "") all.pop();
     const end = opts.lines ? opts.startLine + opts.lines : all.length;
     logFileOp(sessionId, "read_lines", `${path} L${opts.startLine}-${end}`);
     return { lines: all.slice(opts.startLine, end), hasMore: end < all.length, totalLines: all.length };
@@ -112,33 +121,60 @@ export function readFile(path: string, sessionId: string, opts?: ReadOptions): s
   return text;
 }
 
+// Byte offset of line index `i` (start of that line). If `i` is past the
+// last line, returns text.length. Pure byte math — no awareness of the
+// file's line-ending style (CRLF vs LF) is needed here because we split
+// on "\n" and skip past the "\n" itself; the "\r" of a CRLF terminator
+// stays inside the preceding line.
+function lineOffset(text: string, i: number): number {
+  if (i <= 0) return 0;
+  let off = 0;
+  for (let k = 0; k < i; k++) {
+    const nl = text.indexOf("\n", off);
+    if (nl === -1) return text.length;
+    off = nl + 1;
+  }
+  return off;
+}
+
 /** Replace [startLine, startLine + lines) with `content` in an existing file.
- *  No-op on a missing file — caller is expected to validate path. The splice
- *  is raw: trailing newlines in `content` are the caller's responsibility,
- *  matching the spirit of the previous byte-offset mode (no auto-magic). */
-function spliceLines(text: string, startLine: number, lines: number, content: string): string {
-  // Find the byte offset of line index `i` (start of that line).
-  // If `i` is past the last line, returns text.length.
-  const lineOffset = (i: number): number => {
-    if (i <= 0) return 0;
-    let off = 0;
-    for (let k = 0; k < i; k++) {
-      const nl = text.indexOf("\n", off);
-      if (nl === -1) return text.length;
-      off = nl + 1;
-    }
-    return off;
-  };
-  const start = lineOffset(startLine);
-  const end = lineOffset(startLine + lines);
-  return text.slice(0, start) + content + text.slice(end);
+ *  No-op on a missing file — caller is expected to validate path.
+ *
+ *  Line-terminator handling: if `content` does NOT end with a `\n` AND
+ *  there is more file content after the splice region, we auto-append
+ *  the file's line terminator (`\n` for LF files, `\r\n` for CRLF files)
+ *  so the inserted text doesn't glue onto the first character of the
+ *  next kept line. Without this, `lines=1 content="B"` on `"a\nb\nc\n"`
+ *  produces `"a\nBc\n"` — a real correctness bug that bites LLMs hard.
+ *  The caller can opt out of the auto-append by always providing a
+ *  trailing newline; we never strip one they did provide. Splice at the
+ *  end of the file is left alone so `lines=0` stays a clean append. */
+function applyLineEdit(text: string, startLine: number, lines: number, content: string): string {
+  const start = lineOffset(text, startLine);
+  const end = lineOffset(text, startLine + lines);
+  const tail = text.slice(end);
+  const term = text.includes("\r\n") ? "\r\n" : "\n";
+  const needsSep = !content.endsWith("\n") && tail.length > 0;
+  const normalized = needsSep ? content + term : content;
+  return text.slice(0, start) + normalized + tail;
 }
 
 /** Write content, then save a full-content snapshot for version history
  *  (unless opts.noGit). Returns a unified diff of old → new for display.
  *  Three modes: full overwrite (no opts), line-range replace (startLine +
  *  lines; lines=0 = pure insert at startLine). Byte offset and append were
- *  removed — row-based edit is the only local-edit primitive. */
+ *  removed — row-based edit is the only local-edit primitive.
+ *
+ *  CRLF handling for line-range edits: if the existing file uses CRLF
+ *  line endings, we normalize the spliced `finalContent` so every line
+ *  ends with `\r\n` (turning any bare `\n` the LLM emitted into CRLF,
+ *  leaving existing `\r\n` alone via negative lookbehind). Without this
+ *  step, an LF-only `content` spliced into a CRLF file leaves mixed
+ *  endings; the resulting diff marks every line as "changed" because the
+ *  line terminator differs, which the LLM misreads as a massive edit and
+ *  tries to "fix" by rewriting the file (introducing real misalignment).
+ *  Full-overwrite mode is left alone — when the LLM creates a file from
+ *  scratch it picks its own line endings. */
 export async function writeFile(path: string, content: string, sessionId: string, opts?: WriteOptions): Promise<string> {
   const rp = resolve(path);
   const dirP = join(rp, "..");
@@ -154,7 +190,10 @@ export async function writeFile(path: string, content: string, sessionId: string
     if (!fs.existsSync(rp)) {
       throw new Error(`writeFile: cannot line-edit; file does not exist: ${path}`);
     }
-    finalContent = spliceLines(oldContent, opts.startLine, opts.lines, content);
+    finalContent = applyLineEdit(oldContent, opts.startLine, opts.lines, content);
+    if (oldContent.includes("\r\n")) {
+      finalContent = finalContent.replace(/(?<!\r)\n/g, "\r\n");
+    }
     fs.writeFileSync(rp, finalContent, "utf-8");
     logFileOp(sessionId, "write_lines", `${path} L${opts.startLine}+${opts.lines}`);
   } else {
