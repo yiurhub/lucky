@@ -17,6 +17,21 @@ export enum InteractiveType {
   ToolApproval = "tool_approval",
 }
 
+// ── Tool-output soft caps ─────────────────────────────────────────────────────
+// These are NOT schema-level caps — the LLM can still pass any `lines` value
+// or any `content` size. They cap the *string that lands in the LLM's context*
+// so a single tool call cannot blow the context window and force lossy
+// compaction. The LLM is told (via the truncation marker + the tool
+// description) exactly how to continue, e.g. "call read with startLine=N".
+// bash already has an equivalent cap (maxBuffer: 1MB at tools.ts:53).
+//
+// Tune these in one place if your context window is very different from the
+// default 64K (3:1 chars/tokens ratio → 192K char threshold at 75% — see
+// src/agents/nodes.ts:328). Lower the numbers for smaller context windows.
+const READ_LINE_SOFT_CAP = 500;          // max lines per read line-mode call
+const READ_FULL_SOFT_CAP_CHARS = 100_000; // max chars per read full-mode call
+const WRITE_DIFF_SOFT_CAP_LINES = 100;   // max diff lines returned by write
+
 /** Per-tool rendering metadata consumed by the TUI and agent graph. */
 export interface ToolMeta {
   /** Keys from tool args to extract as a display label. E.g. `["command"]` shows `● bash (npx tsc)`. */
@@ -115,22 +130,45 @@ export const readTool = ToolMeta({ displayKeys: ["path"] })(lcTool(
       // doesn't try to parse a header like `lines 0..-1 of 0`.
       if (r.totalLines === 0) return `--- ${args.path} is empty ---`;
       const start = args.startLine ?? 0;
-      const end = start + r.lines.length;
+      // Soft cap: never let the LLM see more than READ_LINE_SOFT_CAP lines
+      // in one tool result. Without this, a single read can blow the
+      // context window and trigger lossy compaction (see
+      // src/agents/nodes.ts:345-366 — `compactMessages` replaces past
+      // tool results with a 2000-char LLM summary). The truncation marker
+      // tells the model exactly how to continue.
+      const allLines = r.lines;
+      const cap = Math.min(allLines.length, READ_LINE_SOFT_CAP);
+      const visibleLines = allLines.slice(0, cap);
+      const dropped = allLines.length - visibleLines.length;
+      const end = start + visibleLines.length;
       // Fixed-width line numbers + pipe separator: easy for the LLM to
       // parse, and the pipe character almost never appears at column 8 in
       // real source code (so it won't be confused with TS type
       // annotations, dict literals, or `1: foo` Python/Go snippets the
       // way the old `${n}: ${l}` prefix was).
-      const numbered = r.lines.map((l, i) => `${String(start + i).padStart(7)}| ${l}`).join("\n");
-      // Footer explicitly hands the LLM the next startLine so pagination
-      // is unambiguous — the old "N/M lines (more available)" forced the
-      // model to do its own arithmetic.
-      return `--- ${args.path} lines ${start}..${end - 1} of ${r.totalLines} ---\n` +
-             `${numbered || "(empty)"}\n` +
-             `--- ${r.lines.length} returned${r.hasMore ? ` | more: startLine=${end}` : " | end"}`;
+      const numbered = visibleLines.map((l, i) => `${String(start + i).padStart(7)}| ${l}`).join("\n");
+      const more = r.hasMore || dropped > 0;
+      let out = `--- ${args.path} lines ${start}..${end - 1} of ${r.totalLines} ---\n` +
+                `${numbered || "(empty)"}\n` +
+                `--- ${visibleLines.length} returned${more ? ` | more: startLine=${end}` : " | end"}`;
+      if (dropped > 0) {
+        out += `\n[... output truncated: ${dropped} more line(s) from this read were dropped (READ_LINE_SOFT_CAP=${READ_LINE_SOFT_CAP}). Call read with startLine=${end} to continue.]`;
+      }
+      return out;
     }
     // full read
-    try { return readFile(args.path, sid) as string; } catch { return "Not found: " + args.path; }
+    try {
+      const text = readFile(args.path, sid) as string;
+      // Soft cap on full-read output. Long single-line files (minified JS,
+      // base64 blobs) blow the context window just as badly as multi-line
+      // files; this catches them too. The truncation marker points the
+      // LLM to line-mode read for the rest.
+      if (text.length > READ_FULL_SOFT_CAP_CHARS) {
+        return text.slice(0, READ_FULL_SOFT_CAP_CHARS) +
+          `\n\n[... output truncated at ${READ_FULL_SOFT_CAP_CHARS} chars (file is ${text.length} chars). Use line-mode read (startLine+lines) to see the rest.]`;
+      }
+      return text;
+    } catch { return "Not found: " + args.path; }
   },
   {
     name: "read",
@@ -143,9 +181,13 @@ export const readTool = ToolMeta({ displayKeys: ["path"] })(lcTool(
       "Binary files are returned as UTF-8 text; non-UTF-8 content is automatically decoded (GBK fallback). " +
       "Use this tool to inspect file contents, investigate errors, review code, or check configuration. " +
       "Returns line numbers for line-mode reads and includes a summary footer with total lines and whether more content is available.\n\n" +
-      "Pagination: the footer says `more: startLine=N` when more lines remain, giving you the exact next-page " +
-      "argument. Call read again with that startLine to continue. Use `size: true` first if you don't know how big the file is — " +
-      "for files with thousands of lines, paginate in chunks rather than reading everything at once.",
+      "Output limits (soft caps — the LLM still sees the marker, not the dropped content): " +
+      "line-mode returns at most " + READ_LINE_SOFT_CAP + " lines per call; full-mode returns at most " +
+      READ_FULL_SOFT_CAP_CHARS + " chars per call. When truncated, the result includes " +
+      "`more: startLine=N` (line-mode) or an explicit " +
+      "`[... output truncated at N chars ... Use line-mode read to see the rest]` " +
+      "marker (full-mode). Pagination: call read again with that startLine to continue. " +
+      "Use `size: true` first if you don't know how big the file is.",
     schema: readSchema,
   },
 ));
@@ -192,10 +234,23 @@ export const writeTool = ToolMeta({ displayKeys: ["path"], showDiff: true })(lcT
     if (args.lines !== undefined) opts.lines = args.lines;
     if (args.noGit) opts.noGit = true;
 
-    if (opts.startLine === undefined && opts.lines === undefined && !opts.noGit) {
-      return await writeFile(args.path, args.content, sid);
+    const diff = opts.startLine === undefined && opts.lines === undefined && !opts.noGit
+      ? await writeFile(args.path, args.content, sid)
+      : await writeFile(args.path, args.content, sid, opts);
+    // Soft cap the returned diff. A multi-thousand-line edit produces a
+    // huge diff that pushes context over the edge and triggers lossy
+    // compaction — same root cause as the read-side truncation problem.
+    // We keep the file on disk untouched and let the LLM see enough of
+    // the diff to confirm the edit, plus an explicit summary. The full
+    // diff stays available via `lucky diff` or by reading the file.
+    const diffLines = diff.split("\n");
+    if (diffLines.length > WRITE_DIFF_SOFT_CAP_LINES) {
+      const visible = diffLines.slice(0, WRITE_DIFF_SOFT_CAP_LINES).join("\n");
+      const dropped = diffLines.length - WRITE_DIFF_SOFT_CAP_LINES;
+      return `${visible}\n\n[... diff truncated: ${dropped} more line(s) dropped (WRITE_DIFF_SOFT_CAP_LINES=${WRITE_DIFF_SOFT_CAP_LINES}). The file has been written and snapshot saved; inspect the actual file with read or ` +
+             `\`lucky diff\` for the full diff.]`;
     }
-    return await writeFile(args.path, args.content, sid, opts);
+    return diff;
   },
   {
     name: "write",
