@@ -42,6 +42,7 @@ bus.setMaxListeners(50);
 export const EVENTS = {
   CRON_RESULT: "cron:result",
   TASK_RESULT: "task:result",
+  SKILL_INSTALL_PROGRESS: "skill:install:progress",
 } as const;
 export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
 

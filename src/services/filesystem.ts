@@ -1,7 +1,7 @@
 import fs from "fs";
 import { resolve, join, relative } from "path";
 import { createHash } from "crypto";
-import { createTwoFilesPatch } from "diff";
+import { structuredPatch, formatPatch } from "diff";
 import fg from "fast-glob";
 import { isBinaryFileSync } from "isbinaryfile";
 import { getLuckyDir } from "@/config/index.js";
@@ -54,6 +54,20 @@ function hash(s: string): string {
 // Directory holding all snapshots of one file path: historyDir/<pathHash>/
 function snapshotDir(sessionId: string, absPath: string): string {
   return join(historyDir(sessionId), hash(absPath));
+}
+
+// Standard git-format unified diff used by both writeFile() and diff().
+// The legacy `Index: …\n===` header from createTwoFilesPatch is rejected
+// by strict parsers (parse-diff, diff2html, etc.) consumed by the
+// live2d frontend's DiffViewer — `formatPatch(p, {isGit:true})` emits the
+// `diff --git …\n--- …\n+++ …\n@@ …` shape every parser expects.
+// The diff library is the single source of the hunk math; we just hand
+// it the structured patch and let it serialize.
+function buildGitDiff(absPath: string, oldContent: string, newContent: string): string {
+  const relPath = relative(process.cwd(), absPath).replace(/\\/g, "/");
+  const patch = structuredPatch(`a/${relPath}`, `b/${relPath}`, oldContent, newContent);
+  (patch as any).isGit = true;
+  return formatPatch(patch);
 }
 
 const VERSION_RE = /@v(\d+)$/;
@@ -204,9 +218,7 @@ export async function writeFile(path: string, content: string, sessionId: string
 
   if (!opts?.noGit) saveSnapshot(sessionId, rp, finalContent);
 
-  const relPath = relative(process.cwd(), rp).replace(/\\/g, "/");
-  const patch = createTwoFilesPatch(`a/${relPath}`, `b/${relPath}`, oldContent, finalContent);
-  return `diff --git a/${relPath} b/${relPath}\n${patch}`;
+  return buildGitDiff(rp, oldContent, finalContent);
 }
 
 export function exists(path: string): boolean { return fs.existsSync(resolve(path)); }
@@ -268,9 +280,7 @@ export async function diff(path: string, ref1: string, ref2: string, sessionId: 
   if (!f1 || !f2) { console.log(`Version not found: ${!f1 ? ref1 : ref2}`); return ""; }
   const c1 = fs.readFileSync(f1, "utf-8");
   const c2 = fs.readFileSync(f2, "utf-8");
-  const relPath = relative(process.cwd(), rp).replace(/\\/g, "/");
-  const patch = createTwoFilesPatch(`a/${relPath}`, `b/${relPath}`, c1, c2);
-  const out = `diff --git a/${relPath} (${ref1} → ${ref2})\n${patch}`;
+  const out = buildGitDiff(rp, c1, c2);
   console.log(out);
   return out;
 }

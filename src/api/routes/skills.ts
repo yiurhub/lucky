@@ -9,6 +9,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import * as skill from "@/services/skill.js";
 import logger from "@/utils/logger.js";
+import { bus, EVENTS } from "@/services/events.js";
 
 const log = logger("skills-route");
 
@@ -17,6 +18,23 @@ const app = new Hono();
 app.get("/", async (c) => {
   const skills = await skill.list();
   return c.json({ skills });
+});
+
+/** Local search across installed skills. The hub has its own /search
+ *  endpoint; this one is purely against the on-disk `~/.lucky/skills/`
+ *  tree so the UI can render "已安装" results even when the hub is
+ *  unreachable, or before the user has any network roundtrip.
+ *  Min length 1 — the install dir is bounded (a few dozen at most)
+ *  so a single character is enough to disambiguate. */
+const LocalSearchSchema = z.object({
+  q: z.string().min(1).max(100),
+});
+
+app.get("/local-search", async (c) => {
+  const parsed = LocalSearchSchema.safeParse({ q: c.req.query("q") ?? "" });
+  if (!parsed.success) return c.json({ results: [] });
+  const results = await skill.search(parsed.data.q);
+  return c.json({ results });
 });
 
 /** Remote search against the skills.sh hub. The renderer's
@@ -43,9 +61,54 @@ app.get("/search", async (c) => {
 });
 
 const InstallSchema = z.object({
-  /** Either a hub skill id (resolved via search) or a local path / git url. */
+  /** Either a hub skill id (`owner/repo/slug`) for a single install,
+   *  or a source repo (`owner/repo`) to bulk-install every skill under it.
+   *  The shape decides which service function runs — keeps the frontend
+   *  ignorant of how the hub models packages. */
   source: z.string().min(1),
 });
+
+/** Run an install (single or source) while emitting one progress event
+ *  per skill so a frontend subscribed to `skill:install:progress` can
+ *  show a spinner / progress bar / per-row status. The final HTTP
+ *  response still carries the full result list — the events are an
+ *  enhancement for UX, not a replacement for the response. */
+async function runInstallWithProgress(source: string) {
+  const parts = source.split("/").filter(Boolean);
+  // Resolve to the canonical install list up front so we know what
+  // "done" looks like before we start, then map each completion back
+  // to its target id.
+  const targets: Array<{ id: string; promise: Promise<skill.InstallResult> }> =
+    parts.length === 3
+      ? [{ id: source, promise: skill.install(source) }]
+      : parts.length === 2
+        ? (await skill.searchHub(source))
+            .filter((s) => s.id.startsWith(source + "/"))
+            .map((s) => ({ id: s.id, promise: skill.install(s.id) }))
+        : [];
+
+  if (targets.length === 0) {
+    return [{
+      ok: false,
+      error: `Could not resolve "${source}" to any hub skill. ` +
+        `Pass a hub id (owner/repo/slug) or a source repo (owner/repo).`,
+    }];
+  }
+
+  return Promise.all(
+    targets.map(async ({ id, promise }) => {
+      bus.emit(EVENTS.SKILL_INSTALL_PROGRESS, { id, status: "started" });
+      const result = await promise;
+      bus.emit(
+        EVENTS.SKILL_INSTALL_PROGRESS,
+        result.ok
+          ? { id, status: "done", name: result.skill?.name }
+          : { id, status: "failed", error: result.error },
+      );
+      return result;
+    }),
+  );
+}
 
 app.post("/install", async (c) => {
   const raw = await c.req.json().catch(() => ({}));
@@ -53,9 +116,9 @@ app.post("/install", async (c) => {
   if (!parsed.success) {
     return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   }
-  const result = await skill.installSource(parsed.data.source);
-  log.info({ source: parsed.data.source, count: result.length }, "skill install attempted");
-  return c.json({ results: result });
+  const results = await runInstallWithProgress(parsed.data.source);
+  log.info({ source: parsed.data.source, count: results.length }, "skill install attempted");
+  return c.json({ results });
 });
 
 app.delete("/:name", async (c) => {
