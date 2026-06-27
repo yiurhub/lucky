@@ -26,6 +26,22 @@ export interface ReadOptions {
 }
 export interface ReadLinesResult { lines: string[]; hasMore: boolean; totalLines: number }
 
+// Result of a write: enough info for the tool layer to format a response
+// that surfaces the state transition (old/new line count, snapshot) to the
+// LLM. Without this, an LLM that reasons about line indices has no
+// authoritative way to know whether a write landed where it expected —
+// the diff alone is easy to misread, especially when the same line
+// appears multiple times in the file.
+export interface WriteResult {
+  diff: string;
+  mode: "overwrite" | "replace";
+  oldTotalLines: number;
+  newTotalLines: number;
+  contentBytes: number;
+  snapshotVersion?: number;
+  snapshotHash?: string;
+}
+
 // --- write options ---
 // Row-based only: full overwrite (no opts), line-range replace (startLine +
 // lines), or noGit to skip the version snapshot.
@@ -188,14 +204,27 @@ function applyLineEdit(text: string, startLine: number, lines: number, content: 
  *  line terminator differs, which the LLM misreads as a massive edit and
  *  tries to "fix" by rewriting the file (introducing real misalignment).
  *  Full-overwrite mode is left alone — when the LLM creates a file from
- *  scratch it picks its own line endings. */
-export async function writeFile(path: string, content: string, sessionId: string, opts?: WriteOptions): Promise<string> {
+ *  scratch it picks its own line endings.
+ *
+ *  Bounds checking (line-range mode only): if `lines > 0` and the
+ *  requested range [startLine, startLine+lines) extends past the end of
+ *  the file, we throw a descriptive Error instead of silently truncating
+ *  the replacement. This catches the common LLM mistake of using
+ *  stale/guessed line counts that no longer match the file (after prior
+ *  edits grew the file, or after the LLM simply miscounted). Without
+ *  this check, the splice still runs but produces an output the LLM did
+ *  not intend — usually with content shifted to the wrong line. Pure
+ *  inserts (`lines === 0`) are exempt; `startLine > totalLines` collapses
+ *  to end-of-file via lineOffset(). */
+export async function writeFile(path: string, content: string, sessionId: string, opts?: WriteOptions): Promise<WriteResult> {
   const rp = resolve(path);
   const dirP = join(rp, "..");
   if (!fs.existsSync(dirP)) fs.mkdirSync(dirP, { recursive: true });
 
   const oldContent = fs.existsSync(rp) ? fs.readFileSync(rp, "utf-8") : "";
+  const oldTotalLines = oldContent.length === 0 ? 0 : oldContent.split("\n").length - (oldContent.endsWith("\n") ? 1 : 0);
   let finalContent: string;
+  let mode: "overwrite" | "replace";
 
   if (opts?.startLine !== undefined) {
     if (opts.lines === undefined) {
@@ -204,21 +233,45 @@ export async function writeFile(path: string, content: string, sessionId: string
     if (!fs.existsSync(rp)) {
       throw new Error(`writeFile: cannot line-edit; file does not exist: ${path}`);
     }
+    // Bounds check (only for non-pure-insert replaces). Catches the LLM
+    // miscount / stale-line-number class of bugs before they corrupt the
+    // file. We measure against `oldTotalLines` (visible-line count) — if
+    // startLine + lines goes beyond that, the splice would silently drop
+    // or shift content.
+    if (opts.lines > 0 && opts.startLine + opts.lines > oldTotalLines) {
+      throw new Error(
+        `writeFile: line range out of bounds for ${path}: ` +
+        `startLine=${opts.startLine} + lines=${opts.lines} = ${opts.startLine + opts.lines}, ` +
+        `but file has only ${oldTotalLines} line(s). ` +
+        `Re-read the file to refresh line indices before retrying.`,
+      );
+    }
     finalContent = applyLineEdit(oldContent, opts.startLine, opts.lines, content);
     if (oldContent.includes("\r\n")) {
       finalContent = finalContent.replace(/(?<!\r)\n/g, "\r\n");
     }
     fs.writeFileSync(rp, finalContent, "utf-8");
     logFileOp(sessionId, "write_lines", `${path} L${opts.startLine}+${opts.lines}`);
+    mode = "replace";
   } else {
     fs.writeFileSync(rp, content);
     finalContent = content;
     logFileOp(sessionId, "write", path, content.length);
+    mode = "overwrite";
   }
 
-  if (!opts?.noGit) saveSnapshot(sessionId, rp, finalContent);
+  const newTotalLines = finalContent.length === 0 ? 0 : finalContent.split("\n").length - (finalContent.endsWith("\n") ? 1 : 0);
+  const snapshot = opts?.noGit ? undefined : saveSnapshot(sessionId, rp, finalContent);
 
-  return buildGitDiff(rp, oldContent, finalContent);
+  return {
+    diff: buildGitDiff(rp, oldContent, finalContent),
+    mode,
+    oldTotalLines,
+    newTotalLines,
+    contentBytes: Buffer.byteLength(finalContent, "utf-8"),
+    snapshotVersion: snapshot?.version,
+    snapshotHash: snapshot?.hash,
+  };
 }
 
 export function exists(path: string): boolean { return fs.existsSync(resolve(path)); }

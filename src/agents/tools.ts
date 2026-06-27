@@ -3,6 +3,8 @@ import type { StructuredTool } from "@langchain/core/tools";
 import { z } from "zod";
 import { interrupt } from "@langchain/langgraph";
 import { spawnSync } from "child_process";
+import { existsSync } from "fs";
+import { join } from "path";
 import iconv from "iconv-lite";
 import { writeFile, readFile, findFiles, getFileSize } from "@/services/filesystem.js";
 import { searchMemory, addMemory as memAdd, getMemory as memGet, getMemoryHistory as memHistory, deleteMemory as memDelete, deleteAllMemories as memDeleteAll, updateMemory as memUpdate } from "@/services/memory.js";
@@ -30,7 +32,6 @@ export enum InteractiveType {
 // src/agents/nodes.ts:328). Lower the numbers for smaller context windows.
 const READ_LINE_SOFT_CAP = 500;          // max lines per read line-mode call
 const READ_FULL_SOFT_CAP_CHARS = 100_000; // max chars per read full-mode call
-const WRITE_DIFF_SOFT_CAP_LINES = 100;   // max diff lines returned by write
 
 /** Per-tool rendering metadata consumed by the TUI and agent graph. */
 export interface ToolMeta {
@@ -62,23 +63,67 @@ function decodeBuffer(buf: Buffer): string {
   try { return iconv.decode(buf, "gbk"); } catch { return utf8; }
 }
 
+// Locate Git Bash on Windows. The repo is Windows-first (CLAUDE.md) and a
+// number of portable Unix tools (rm, cp, mkdir, unzip, sed) are not
+// available in cmd.exe — the default shell Node picks up via `shell:true`
+// on win32. Without this fallback, every command that relies on a POSIX
+// builtin fails with "'rm' is not recognized as an internal or external
+// command" or similar. We probe the two most common install paths and
+// return the first hit; otherwise we leave spawn's shell-true behaviour
+// alone (cmd.exe). Mirrors the convention already used in
+// src/services/live2d.ts:17 for `unzip`.
+function findGitBash(): string | undefined {
+  if (process.platform !== "win32") return undefined;
+  const candidates = [
+    process.env["SHELL"],                                                            // honour explicit user override
+    join(process.env["ProgramFiles"] ?? "C:\\Program Files", "Git", "bin", "bash.exe"),
+    join(process.env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)", "Git", "bin", "bash.exe"),
+    "C:\\Program Files\\Git\\bin\\bash.exe",
+    "C:\\Program Files (x86)\\Git\\bin\\bash.exe",
+  ];
+  for (const c of candidates) {
+    if (c && existsSync(c)) return c;
+  }
+  return undefined;
+}
+
 export const bashTool = ToolMeta({ displayKeys: ["command"], timing: true })(lcTool(
   async ({ command }: { command: string }) => {
-    const prefix = process.platform === "win32" ? "chcp 65001 > nul && " : "";
-    const r = spawnSync(prefix + command, [], { shell: true, timeout: 30000, maxBuffer: 1024 * 1024, encoding: "buffer" });
+    // On Windows, prefer Git Bash so POSIX tools (rm, cp, mkdir, unzip,
+    // sed, …) work as the LLM expects. Git Bash already uses UTF-8, so
+    // we skip the chcp 65001 prefix that cmd.exe would need. When Git
+    // Bash is missing we fall back to cmd.exe and keep the chcp prefix
+    // so non-ASCII output is still decodable downstream.
+    const isWin = process.platform === "win32";
+    const bashPath = isWin ? findGitBash() : undefined;
+    const finalCmd = isWin && bashPath ? command : (isWin ? `chcp 65001 > nul && ${command}` : command);
+    const r = spawnSync(finalCmd, [], {
+      shell: bashPath ?? true,
+      timeout: 30000,
+      maxBuffer: 1024 * 1024,
+      encoding: "buffer",
+      windowsVerbatimArguments: false,
+    });
     const stdout = r.stdout ? decodeBuffer(r.stdout) : "";
     const stderr = r.stderr ? decodeBuffer(r.stderr) : "";
-    return (stdout || "") + (stderr ? "\n" + stderr : "") || "(no output)";
+    // Surface non-zero exits so the LLM can react (e.g. retry, fall
+    // back, or escalate). Without this, a `rm` failure looks identical
+    // to success — the LLM only learns something went wrong when the
+    // next read returns a file that should have been deleted.
+    const exitNote = r.status !== 0 ? `\n[exit code: ${r.status}${r.signal ? `, signal: ${r.signal}` : ""}]` : "";
+    return (stdout || "") + (stderr ? "\n" + stderr : "") + exitNote || "(no output)";
   },
   {
     name: "bash",
     description:
       "Execute an arbitrary shell command in the workspace environment. " +
       "The command runs synchronously with a 30-second timeout and up to 1 MB of output. " +
-      "Both stdout and stderr are captured and returned. " +
+      "Both stdout and stderr are captured and returned; non-zero exits are surfaced as `[exit code: N]`. " +
       "Use this tool for filesystem operations (mkdir, mv, cp, rm), package management (npm, pip, cargo), " +
       "git commands, build/run/test invocations, and any CLI utilities. " +
-      "On Windows, the console code page is automatically set to UTF-8 (65001). " +
+      "On Windows the tool auto-prefers Git Bash (Program Files/Git/bin/bash.exe) so POSIX tools like " +
+      "`rm`, `cp`, `mkdir`, and `unzip` work as expected; it falls back to cmd.exe (with chcp 65001 for UTF-8) " +
+      "if Git Bash is not installed. " +
       "Do NOT use for reading/writing files — prefer the read/write tools. " +
       "Do NOT use for scheduling, waiting, or recurring tasks — use cron_add. " +
       "Do NOT use with sleep, timeout loops, or any indefinite wait. " +
@@ -175,12 +220,15 @@ export const readTool = ToolMeta({ displayKeys: ["path"] })(lcTool(
     description:
       "Read the contents of a file from the workspace. Supports two reading modes: " +
       "(1) Line-range read — read starting from a 0-based line index for a specified number of lines. " +
-      "Prefer this mode for any non-trivial file; use the returned line numbers when later calling write with startLine+lines. " +
+      "Prefer this mode for any non-trivial file; the returned line numbers are the ONLY safe source of truth for subsequent `write` startLine values, " +
+      "because line indices drift after every edit and any cached/guessed number risks misalignment.\n" +
       "(2) Full read — read the entire file at once (default when startLine is omitted). " +
       "Also supports size-only mode to check file size without reading content. " +
       "Binary files are returned as UTF-8 text; non-UTF-8 content is automatically decoded (GBK fallback). " +
       "Use this tool to inspect file contents, investigate errors, review code, or check configuration. " +
       "Returns line numbers for line-mode reads and includes a summary footer with total lines and whether more content is available.\n\n" +
+      "Append-to-end-of-file recipe: after a read, the footer's `lines 0..N-1 of M` gives you `M` (totalLines). " +
+      "To append, call `write(path, content, startLine=M, lines=0)` — never use full-overwrite mode to 'append'.\n\n" +
       "Output limits (soft caps — the LLM still sees the marker, not the dropped content): " +
       "line-mode returns at most " + READ_LINE_SOFT_CAP + " lines per call; full-mode returns at most " +
       READ_FULL_SOFT_CAP_CHARS + " chars per call. When truncated, the result includes " +
@@ -210,13 +258,13 @@ const writeSchema = z
       .int()
       .min(0)
       .optional()
-      .describe("Zero-based line index where the replacement begins. Requires lines. The file must already exist when this is set."),
+      .describe("0-based line index where the replacement begins. MUST be paired with `lines`. Without both, the call is treated as full overwrite and the entire file is replaced."),
     lines: z
       .number()
       .int()
       .min(0)
       .optional()
-      .describe("Number of existing lines to replace. Requires startLine. Set to 0 to insert content at startLine without removing any existing lines."),
+      .describe("Number of existing lines to replace. MUST be paired with `startLine`. Use 0 to insert (append) at startLine without removing any existing lines. Use the totalLines returned by `read` to append at end-of-file: startLine=totalLines, lines=0."),
     noGit: z
       .boolean()
       .optional()
@@ -234,44 +282,72 @@ export const writeTool = ToolMeta({ displayKeys: ["path"], showDiff: true })(lcT
     if (args.lines !== undefined) opts.lines = args.lines;
     if (args.noGit) opts.noGit = true;
 
-    const diff = opts.startLine === undefined && opts.lines === undefined && !opts.noGit
+    const result = opts.startLine === undefined && opts.lines === undefined && !opts.noGit
       ? await writeFile(args.path, args.content, sid)
       : await writeFile(args.path, args.content, sid, opts);
-    // Soft cap the returned diff. A multi-thousand-line edit produces a
-    // huge diff that pushes context over the edge and triggers lossy
-    // compaction — same root cause as the read-side truncation problem.
-    // We keep the file on disk untouched and let the LLM see enough of
-    // the diff to confirm the edit, plus an explicit summary. The full
-    // diff stays available via `lucky diff` or by reading the file.
-    const diffLines = diff.split("\n");
-    if (diffLines.length > WRITE_DIFF_SOFT_CAP_LINES) {
-      const visible = diffLines.slice(0, WRITE_DIFF_SOFT_CAP_LINES).join("\n");
-      const dropped = diffLines.length - WRITE_DIFF_SOFT_CAP_LINES;
-      return `${visible}\n\n[... diff truncated: ${dropped} more line(s) dropped (WRITE_DIFF_SOFT_CAP_LINES=${WRITE_DIFF_SOFT_CAP_LINES}). The file has been written and snapshot saved; inspect the actual file with read or ` +
-             `\`lucky diff\` for the full diff.]`;
-    }
-    return diff;
+
+    // No soft cap on the returned diff. The user wants the full diff
+    // visible (frontend and otherwise); trimming at the tool boundary
+    // would force them to fall back to `lucky diff` / `read` just to
+    // confirm an edit landed correctly.
+    const diffOut = result.diff;
+    // Lead with a state-transition header so the LLM can verify the
+    // edit landed where it intended and refresh its mental model of
+    // line indices for the next call. Without this, the diff alone is
+    // easy to misread — especially for repetitive files where the
+    // same line appears multiple times — and the LLM is prone to
+    // drifting line numbers between edits.
+    const rangePart = args.startLine !== undefined && args.lines !== undefined
+      ? `startLine=${args.startLine} | lines=${args.lines}`
+      : "(full overwrite)";
+    const snapPart = result.snapshotVersion !== undefined
+      ? `snapshot: v${result.snapshotVersion} (sha1=${result.snapshotHash?.slice(0, 8)})`
+      : "snapshot: skipped (noGit)";
+    return `[WRITE OK] ${args.path}\n` +
+      `mode: ${result.mode} | ${rangePart}\n` +
+      `lines: ${result.oldTotalLines} → ${result.newTotalLines} | bytes: ${result.contentBytes}\n` +
+      `${snapPart}\n` +
+      `next-edit reminder: line indices drift after every edit — call \`read\` again before any subsequent \`write\` on this file.\n\n` +
+      diffOut;
   },
   {
     name: "write",
     description:
-      "Write content to a file in the workspace. Supports two modes: " +
-      "(1) Full overwrite — replace the entire file content (default when startLine is omitted). " +
-      "(2) Line-range replace — replace existing lines [startLine, startLine+lines) with new content. " +
-      "Set lines=0 to insert content at startLine without removing any existing lines. " +
-      "For appending at the end of a file, first call read to learn totalLines, then call write with startLine=totalLines and lines=0. " +
-      "Each write is saved as a versioned snapshot for rollback unless noGit is set. " +
-      "Creating new files is supported via full-overwrite mode; parent directories are created as needed. " +
-      "Use this tool to create or modify source files, configuration, templates, or any workspace content. " +
-      "Writes are scoped to the current session for audit and rollback purposes.\n\n" +
+      "Write content to a file in the workspace. TWO MODES — pick one deliberately, the wrong choice silently destroys content:\n" +
+      "(1) FULL OVERWRITE — replaces the entire file with `content`. This is the DEFAULT when both `startLine` and `lines` are omitted. " +
+      "Use this only when intentionally creating a new file OR replacing all of an existing file. If you intend to edit/append, you almost always want mode (2).\n" +
+      "(2) LINE-RANGE REPLACE — replace existing lines [startLine, startLine+lines) with `content`. " +
+      "Set `lines=0` for a pure insert at `startLine` (this is the correct way to APPEND). " +
+      "Both fields are 0-based and MUST be supplied together; supplying only one is rejected by the schema.\n\n" +
+      "Decision rule (read this carefully — most write-tool mistakes are caused by skipping it):\n" +
+      "• Creating a new file → mode (1), no startLine/lines.\n" +
+      "• Replacing the whole file → mode (1), no startLine/lines.\n" +
+      "• Modifying one or more specific lines → mode (2), startLine = first line to change, lines = count of lines to replace.\n" +
+      "• Inserting new content without removing existing lines → mode (2), startLine = insertion point, lines = 0.\n" +
+      "• Appending to end of file → first call read to learn `totalLines`, then mode (2) with startLine=totalLines, lines=0. " +
+      "DO NOT use mode (1) to 'append' — it wipes the file first.\n\n" +
+      "Workflow for editing an existing file you haven't read this turn:\n" +
+      "1. Call `read` (line-mode) to refresh the file's line numbers — line indices drift after every edit.\n" +
+      "2. Plan the edit using the returned line numbers.\n" +
+      "3. Call `write` with mode (2) using those numbers.\n" +
+      "4. Optionally call `read` again to verify the result before continuing.\n\n" +
+      "Large files / long content: a single write call is bounded by your output token limit. " +
+      "If a payload would exceed it, write the file in chunks via repeated mode-(2) appends " +
+      "(read totalLines, write, then re-read for the next startLine). Do NOT try to fit an entire " +
+      "large file into one `content` string — partial output gets silently truncated and leaves a broken file.\n\n" +
+      "Each write is saved as a versioned snapshot for rollback unless `noGit` is set. " +
+      "Parent directories are created as needed. " +
       "Line endings: emit each line of `content` with a trailing `\\n` (LF). For CRLF files (Windows), " +
       "the tool normalizes your output to match the file's existing ending — bare `\\n` becomes `\\r\\n` automatically. " +
       "Auto-terminator at the splice boundary: if `content` does not end with `\\n` AND there is more file content after " +
       "the splice region, the tool inserts a matching line terminator between your text and the next kept line so they " +
       "don't glue together. For end-of-file splices or `lines=0` pure inserts no terminator is added — pass a trailing " +
-      "newline explicitly if you need one. Examples: to replace line 5 with `console.log('x')` while keeping the line " +
-      "separator, pass `content=\"console.log('x')\\n\"`; to delete line 5, pass `content=\"\"` and the original `\\n` (or `\\r\\n`) " +
-      "is preserved automatically.",
+      "newline explicitly if you need one.\n\n" +
+      "Examples:\n" +
+      "• Append at end of a 120-line file: read → totalLines=120 → write(path, content, startLine=120, lines=0).\n" +
+      "• Replace line 5 (0-based) with `console.log('x')`: write(path, \"console.log('x')\\n\", startLine=5, lines=1).\n" +
+      "• Delete line 5: write(path, \"\", startLine=5, lines=1) — original line terminator preserved.\n" +
+      "• Insert a function before line 10 without removing anything: write(path, body, startLine=10, lines=0).",
     schema: writeSchema,
   },
 ));
