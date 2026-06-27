@@ -1,4 +1,4 @@
-// Skills — list / install / uninstall.
+// Skills — list / install / uninstall / search.
 //
 // Backed by `@/services/skill.ts` which reads from ~/.lucky/skills/
 // and the skill hub search. The renderer shows a read-only list
@@ -17,6 +17,29 @@ const app = new Hono();
 app.get("/", async (c) => {
   const skills = await skill.list();
   return c.json({ skills });
+});
+
+/** Remote search against the skills.sh hub. The renderer's
+ *  Skills tab debounces user input and calls this so the user
+ *  can browse + install from the hub without leaving the
+ *  settings window. Empty / short queries are rejected by the
+ *  hub itself; we surface the failure as a 200 with an empty
+ *  list rather than a 4xx so the UI can render a clean "no
+ *  results" state without an error banner. */
+const SearchSchema = z.object({
+  q: z.string().min(1).max(100),
+});
+
+app.get("/search", async (c) => {
+  const parsed = SearchSchema.safeParse({ q: c.req.query("q") ?? "" });
+  if (!parsed.success) return c.json({ results: [] });
+  try {
+    const hits = await skill.searchHub(parsed.data.q);
+    return c.json({ results: hits });
+  } catch (e) {
+    log.warn({ err: (e as Error).message, q: parsed.data.q }, "skills hub search failed");
+    return c.json({ results: [], error: (e as Error).message });
+  }
 });
 
 const InstallSchema = z.object({

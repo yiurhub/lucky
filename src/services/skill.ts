@@ -17,7 +17,7 @@
  * prompt rendering) is delegated to `@mcp-b/agent-skills` — same
  * library the rest of the agent context uses.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync } from "fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync, statSync } from "fs";
 import { join, dirname } from "path";
 import { parseSkillContent, validateSkillContent, toPrompt, type SkillProperties } from "@mcp-b/agent-skills";
 import { getLuckyDir } from "@/config/index.js";
@@ -44,6 +44,10 @@ export interface InstalledSkill {
   description: string;
   source: string;
   path: string;
+  /** Wall-clock time of install (ms since epoch), read from
+   *  the per-skill `.skill-source.json` sidecar; falls back to
+   *  the skill directory's mtime for legacy installs. */
+  installedAt: number;
   properties: SkillProperties;
   body: string;
 }
@@ -105,7 +109,7 @@ async function downloadHub(id: string): Promise<Array<{ path: string; contents: 
 // ── Local install ──────────────────────────────────────────────
 function ensureDir(p: string) { if (!existsSync(p)) mkdirSync(p, { recursive: true }); }
 const metadataFile = (skillDir: string) => join(skillDir, ".skill-source.json");
-function readSourceMeta(skillDir: string): { source: string } {
+function readSourceMeta(skillDir: string): { source: string; installedAt?: number } {
   try { return JSON.parse(readFileSync(metadataFile(skillDir), "utf-8")); }
   catch { return { source: "local" }; }
 }
@@ -121,11 +125,21 @@ export async function list(): Promise<InstalledSkill[]> {
     try {
       const content = readFileSync(skillMd, "utf-8");
       const { properties, body } = parseSkillContent(content);
+      // The install() flow writes a sidecar metadata file with
+      // the hub id + the wall-clock install time. Read it so the
+      // renderer's installed list has a real "installed N days
+      // ago" timestamp; the file is missing for very old installs
+      // (pre-2026) — fall back to the directory mtime so we
+      // still get a sensible number; 0 if even that fails.
+      const meta = readSourceMeta(skillDir);
+      let installedAt: number = meta.installedAt ?? 0;
+      if (!installedAt) try { installedAt = statSync(skillDir).mtimeMs; } catch { /* leave 0 */ }
       out.push({
         name: properties.name || entry.name,
         description: properties.description || "",
-        source: readSourceMeta(skillDir).source,
+        source: meta.source,
         path: skillDir,
+        installedAt,
         properties,
         body,
       });
