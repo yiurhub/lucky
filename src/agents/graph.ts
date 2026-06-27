@@ -28,8 +28,8 @@ import { createCheckpointer } from "./checkpoint.js";
  *      │
  *   __end__
  */
-export function compileGraph(llm: any, contextWindow = 64000) {
-  const n = createNodes(llm, contextWindow);
+export function compileGraph(llm: any, contextWindow = 64000, maxTokens = 0) {
+  const n = createNodes(llm, contextWindow, maxTokens);
   const sub = createSubgraphNodes(llm);
 
   const taskExecutor = sub.compileTask();

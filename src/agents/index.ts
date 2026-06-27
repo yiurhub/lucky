@@ -70,10 +70,12 @@ export async function initAgent(): Promise<void> {
   }
 
   const modelId = config.defaults?.model?.primary || "";
-  const ctxWindow = getModelConfig(modelId)?.model?.contextWindow ?? 64000;
+  const modelCfg = getModelConfig(modelId)?.model;
+  const ctxWindow = modelCfg?.contextWindow ?? 64000;
+  const maxOut = modelCfg?.maxTokens ?? 0;
 
-  compiled = compileGraph(createLLM(false), ctxWindow);
-  compiledStreaming = compileGraph(createLLM(true), ctxWindow);
+  compiled = compileGraph(createLLM(false), ctxWindow, maxOut);
+  compiledStreaming = compileGraph(createLLM(true), ctxWindow, maxOut);
   initialized = true;
 }
 
@@ -141,9 +143,15 @@ async function runMessage(message: string, options: InvokeOptions): Promise<stri
   const memoryQuery = message || extractText(options.content ?? []);
   const prompt = await buildSystemPrompt(sid, state.personaId, memoryQuery, options.system);
   const userContent: any[] = options.content ?? (message ? [{ type: "text", text: message }] : []);
+  // Stamp the user message with the wall-clock time it was sent. The
+  // usage aggregation reads this back via `additional_kwargs.createdAt`
+  // so historical buckets line up with the actual conversation date
+  // instead of "today" for every old message.
+  const userTs = Date.now();
+  const human = new HumanMessage({ content: userContent, additional_kwargs: { createdAt: userTs } } as any);
   state.messages = prompt
-    ? [new SystemMessage(prompt), new HumanMessage({ content: userContent } as any)]
-    : [new HumanMessage({ content: userContent } as any)];
+    ? [new SystemMessage(prompt), human]
+    : [human];
   log.info({ sid, promptLen: prompt.length, fromCaller: !!options.system, contentBlocks: userContent.length }, "system prompt built");
 
   const unattended = options.unattended ?? false;
@@ -389,7 +397,7 @@ export async function compactSession(sessionId: string, prompt?: string): Promis
   if (msgs.length < 4) return "History too short";
 
   const llm = createLLM(false);
-  const compacted = await compactMessages(msgs, prompt ?? DEFAULT_COMPACT_PROMPT, (m) => llm.invoke(m), 2);
+  const compacted = await compactMessages(msgs, prompt ?? DEFAULT_COMPACT_PROMPT, (m) => llm.invoke(m), 4, 2000);
   if (!compacted) return "Nothing to compact";
 
   await compiled.updateState(

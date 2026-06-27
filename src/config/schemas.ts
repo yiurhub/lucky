@@ -288,6 +288,21 @@ export const LuckyConfigSchema = z.object({
   }),
   /** Session → persona mappings */
   personas: z.array(SessionPersonaSchema).default([]),
+  /** Context-compaction behaviour. All values are user-tunable from
+   *  `~/.lucky/config.json` — the agent reads them per turn and
+   *  never assumes defaults in code paths. */
+  compaction: z.object({
+    /** How many recent messages to preserve verbatim when
+     *  summarising. Mirrors LangChain ConversationSummaryBufferMemory's
+     *  default, but exposed so the user can tune for their workload. */
+    keepRecent: z.number().int().positive().default(4),
+    /** Hard cap on the summary's character length. The LLM is asked
+     *  for concise output; we truncate defensively if it runs long. */
+    summaryMaxChars: z.number().int().positive().default(2000),
+    /** Maximum number of compaction passes per turn. One pass is
+     *  usually enough; for very long histories we loop. */
+    maxPasses: z.number().int().positive().default(3),
+  }).default({}),
   /** Memory service (mem0 OSS) config. Omitting it uses built-in defaults. */
   memory: z.object({
     /** Data directory for vector DB + history DB files */

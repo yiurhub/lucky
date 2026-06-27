@@ -114,8 +114,18 @@ export function setActivePersona(id: string): boolean {
 export function setSessionPersona(sid: string, pid: string): boolean {
   if (!getPersona(pid)) return false;
   const s = getSession(sid);
-  if (s) { s.config.persona = pid; return true; }
-  return false;
+  if (!s) return false;
+  s.config.persona = pid;
+  // Persist the binding so the change survives a restart. session.json
+  // is the source of truth on disk; reading it back must show the new
+  // persona, otherwise every bind call would silently no-op after a
+  // restart.
+  try {
+    writeFileSync(join(getLuckyDir(), "sessions", sid, "session.json"), JSON.stringify(s.config, null, 2));
+  } catch (e) {
+    log.warn(`setSessionPersona: persist failed for ${sid}: ${(e as Error).message}`);
+  }
+  return true;
 }
 
 export function getSessionPersona(sid: string): Persona {

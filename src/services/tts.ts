@@ -140,7 +140,13 @@ class TTSService {
 
   register(e: TTSEngine) { this.engines.set(e.id, e); }
   getEngine(id: string) { return this.engines.get(id); }
-  listEngines() { return [...this.engines.values()].map((e) => ({ id: e.id, displayName: e.displayName })); }
+  listEngines() {
+    return [...this.engines.values()].map((e) => {
+      const slash = e.id.indexOf("/");
+      const providerId = slash > 0 ? e.id.slice(0, slash) : e.id;
+      return { id: e.id, displayName: e.displayName, providerId, modelId: slash > 0 ? e.id.slice(slash + 1) : e.id };
+    });
+  }
 
   /** Rebuild: config-driven. Registers edge (magic, no creds) plus one
    *  GenericHttpTTSEngine per TTS model in any provider. Engine ids are

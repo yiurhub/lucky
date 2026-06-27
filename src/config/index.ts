@@ -78,6 +78,11 @@ function getDefaultConfig(): LuckyConfig {
       tts:   { primary: "minimax/speech-2.8-hd" },
     },
     personas: [{ sessionId: "main", name: "lucky" }],
+    compaction: {
+      keepRecent: 4,
+      summaryMaxChars: 2000,
+      maxPasses: 3,
+    },
     memory: {
       dataDir: join(LUCKY_DIR, "workspaces", "memory"),
       embedder: {
@@ -123,7 +128,7 @@ function deepMerge<T extends Record<string, any>>(base: T, overlay: Partial<T>):
 
 /** Write config with atomic backup: rename old → .bak first, then write new.
  *  If write is interrupted (force exit), .bak preserves the last known good state. */
-function writeConfig(config: LuckyConfig): void {
+export function writeConfig(config: LuckyConfig): void {
   if (existsSync(CONFIG_PATH)) {
     try { renameSync(CONFIG_PATH, BAK_PATH); } catch {}
   }

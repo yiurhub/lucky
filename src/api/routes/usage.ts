@@ -1,38 +1,30 @@
-// Usage — aggregate time-series + heatmap data across sessions.
+// Usage — aggregate per-day / per-session token usage.
 //
-// The live2d settings window's "用量" tab renders two charts:
-//   - trend chart: per-day message count + token count for the last
-//     N days (default 14). All sessions summed; per-session view
-//     available by passing `?session=<id>`.
-//   - heatmap: 7×24 grid (day-of-week × hour-of-day) of message
-//     counts. Aggregated across all sessions by default; per-session
-//     with `?session=<id>`.
-//
-// Aggregation runs server-side over the LangGraph checkpoint data
-// (loadFullMessages) — the renderer never has to fetch every
-// session's history and do the math itself.
+// Source of truth: the LangGraph checkpoint. Each AI message carries
+// `usage_metadata` (provider-reported token counts + cache info) and
+// `additional_kwargs.createdAt` (the wall-clock time of that LLM call,
+// set by `callModel` in agents/nodes.ts). The per-day aggregator
+// walks the checkpoint messages of every session and buckets by
+// date. No file log, no event store — single source of truth.
 
 import { Hono } from "hono";
-import { listSessions, getSession, loadFullMessages } from "@/services/sessions.js";
+import { listSessions } from "@/services/sessions.js";
+import { loadFullMessages, type SessionMessage } from "@/services/sessions.js";
+import { loadConfig, getModelConfig } from "@/config/index.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("usage-route");
 
 const app = new Hono();
 
-interface DailyBucket { date: string; messages: number; tokens: number; cacheRead: number }
+interface DailyBucket { date: string; messages: number; tokens: number; cacheRead: number; cacheWrite: number; cacheHitRate: number; cost: number }
 interface HeatmapCell { day: number; hour: number; count: number }
-interface SessionUsage { id: string; daily: DailyBucket[]; heatmap: HeatmapCell[]; totalMessages: number; totalTokens: number; totalCacheRead: number }
+interface SessionUsage { id: string; daily: DailyBucket[]; heatmap: HeatmapCell[]; totalMessages: number; totalTokens: number; totalCacheRead: number; totalCacheWrite: number; totalCost: number }
 interface AggregateUsage { days: number; rangeStart: string; rangeEnd: string; all: SessionUsage; bySession: SessionUsage[] }
 
-/** Build N daily buckets ending today (inclusive), oldest first.
- *  Dates use the local YYYY-MM-DD format so the renderer's day
- *  grouping matches the user's wall clock. */
 function buildDailyBuckets(days: number): { date: string; startMs: number; endMs: number }[] {
   const buckets: { date: string; startMs: number; endMs: number }[] = [];
   const now = new Date();
-  // Anchor to the start of today (local) so a message at 23:59 still
-  // falls in today's bucket, not yesterday's.
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   for (let i = days - 1; i >= 0; i--) {
     const start = todayStart - i * 86_400_000;
@@ -43,84 +35,126 @@ function buildDailyBuckets(days: number): { date: string; startMs: number; endMs
   return buckets;
 }
 
-/** 7×24 zero matrix, indexed [day][hour]. */
 function emptyHeatmap(): number[][] {
   return Array.from({ length: 7 }, () => Array(24).fill(0));
 }
 
-/** Message slice the aggregator reads. Mirrors the SessionMessage
- *  fields it needs: timestamp, the display estimate, and the real
- *  usage / cache numbers when the provider returned them. */
-interface UsageMessage {
-  createdAt: number;
-  tokenCount: number;
-  usageTokens?: number;
-  cacheRead?: number;
+/** Read the model's pricing table once at request time. The cost
+ *  fields are per-1M-tokens USD; cache_creation is the cache-write
+ *  rate (Anthropic's 1.25× input) and cache_read is the cache-hit
+ *  rate (Anthropic's 0.1× input). When a model has no `cost` config
+ *  we fall back to 0 — the dashboard just doesn't show a cost. */
+function readCostTable(): { input: number; output: number; cacheRead: number; cacheWrite: number } | null {
+  try {
+    const cfg = loadConfig();
+    const m = getModelConfig(cfg.defaults.model.primary)?.model;
+    return m?.cost ? { ...m.cost } : null;
+  } catch { return null; }
 }
 
-function buildSessionUsage(messages: UsageMessage[], buckets: { date: string; startMs: number; endMs: number }[]): SessionUsage {
-  const daily: DailyBucket[] = buckets.map((b) => ({ date: b.date, messages: 0, tokens: 0, cacheRead: 0 }));
+/** Convert SessionMessage[] (from loadFullMessages) into per-day
+ *  buckets. AI messages carry usage_metadata → real token numbers.
+ *  Human / tool / system messages don't carry usage (they're free),
+ *  so we only count messages whose role is "assistant" and have
+ *  usage data — that maps exactly to one LLM call per day-bucket. */
+function foldMessages(messages: SessionMessage[], buckets: { date: string; startMs: number; endMs: number }[], cost: { input: number; output: number; cacheRead: number; cacheWrite: number } | null): SessionUsage {
+  const daily: DailyBucket[] = buckets.map((b) => ({ date: b.date, messages: 0, tokens: 0, cacheRead: 0, cacheWrite: 0, cacheHitRate: 0, cost: 0 }));
   const heat = emptyHeatmap();
   let totalMessages = 0;
   let totalTokens = 0;
   let totalCacheRead = 0;
+  let totalCacheWrite = 0;
+  let totalCost = 0;
   for (const m of messages) {
-    if (typeof m.createdAt !== "number" || !Number.isFinite(m.createdAt)) continue;
-    const tokens = m.usageTokens ?? m.tokenCount;
+    if (m.role !== "assistant") continue;
+    // Use the per-message timestamp — callModel stamped it on the
+    // AI message, so it reflects when the LLM call actually happened
+    // (not whenever a future checkpoint read happens to walk past).
+    const ts = m.createdAt;
+    if (typeof ts !== "number" || !Number.isFinite(ts)) continue;
+    const inTok = m.usageTokens ?? 0;
+    const outTok = 0;  // SessionMessage carries `usageTokens` (total) but not a separate output bucket; the daily aggregate uses the total.
+    const total = inTok;
+    const cacheRead = m.cacheRead ?? 0;
+    const cacheWrite = m.cacheWrite ?? 0;
+    const callCost = cost ? (inTok * cost.input + outTok * cost.output + cacheRead * cost.cacheRead + cacheWrite * cost.cacheWrite) / 1_000_000 : 0;
     totalMessages++;
-    totalTokens += tokens;
-    totalCacheRead += m.cacheRead ?? 0;
-    // Daily bucket — linear scan is fine for ≤200 buckets.
+    totalTokens += total;
+    totalCacheRead += cacheRead;
+    totalCacheWrite += cacheWrite;
+    totalCost += callCost;
     for (let i = 0; i < buckets.length; i++) {
-      if (m.createdAt >= buckets[i].startMs && m.createdAt < buckets[i].endMs) {
+      if (ts >= buckets[i].startMs && ts < buckets[i].endMs) {
         daily[i].messages++;
-        daily[i].tokens += tokens;
-        daily[i].cacheRead += m.cacheRead ?? 0;
+        daily[i].tokens += total;
+        daily[i].cacheRead += cacheRead;
+        daily[i].cacheWrite += cacheWrite;
+        daily[i].cost += callCost;
         break;
       }
     }
-    // Heatmap cell.
-    const d = new Date(m.createdAt);
+    const d = new Date(ts);
     heat[d.getDay()][d.getHours()]++;
+  }
+  for (const b of daily) {
+    const denom = b.cacheRead + b.tokens;
+    b.cacheHitRate = denom > 0 ? b.cacheRead / denom : 0;
   }
   const cells: HeatmapCell[] = [];
   for (let day = 0; day < 7; day++) for (let hour = 0; hour < 24; hour++) {
     if (heat[day][hour] > 0) cells.push({ day, hour, count: heat[day][hour] });
   }
-  return { id: "", daily, heatmap: cells, totalMessages, totalTokens, totalCacheRead };
+  return { id: "", daily, heatmap: cells, totalMessages, totalTokens, totalCacheRead, totalCacheWrite, totalCost };
 }
 
-function sumUsage(parts: SessionUsage[], id: string): SessionUsage {
-  // Start from the first part's shape (daily buckets) so the result
-  // carries the same date axis. We re-zero and accumulate.
-  const daily: DailyBucket[] = parts[0]?.daily.map((b) => ({ date: b.date, messages: 0, tokens: 0, cacheRead: 0 })) ?? [];
+function zeroUsage(id: string, buckets: { date: string; startMs: number; endMs: number }[]): SessionUsage {
+  return {
+    id,
+    daily: buckets.map((b) => ({ date: b.date, messages: 0, tokens: 0, cacheRead: 0, cacheWrite: 0, cacheHitRate: 0, cost: 0 })),
+    heatmap: [],
+    totalMessages: 0,
+    totalTokens: 0,
+    totalCacheRead: 0,
+    totalCacheWrite: 0,
+    totalCost: 0,
+  };
+}
+
+function sumUsage(parts: SessionUsage[]): SessionUsage {
+  const daily: DailyBucket[] = parts[0]?.daily.map((b) => ({ date: b.date, messages: 0, tokens: 0, cacheRead: 0, cacheWrite: 0, cacheHitRate: 0, cost: 0 })) ?? [];
   const heat = emptyHeatmap();
   let totalMessages = 0;
   let totalTokens = 0;
   let totalCacheRead = 0;
+  let totalCacheWrite = 0;
+  let totalCost = 0;
   for (const p of parts) {
     for (let i = 0; i < daily.length; i++) {
       daily[i].messages += p.daily[i]?.messages ?? 0;
       daily[i].tokens += p.daily[i]?.tokens ?? 0;
       daily[i].cacheRead += p.daily[i]?.cacheRead ?? 0;
+      daily[i].cacheWrite += p.daily[i]?.cacheWrite ?? 0;
+      daily[i].cost += p.daily[i]?.cost ?? 0;
     }
     for (const cell of p.heatmap) heat[cell.day][cell.hour] += cell.count;
     totalMessages += p.totalMessages;
     totalTokens += p.totalTokens;
-    totalCacheRead += p.totalCacheRead ?? 0;
+    totalCacheRead += p.totalCacheRead;
+    totalCacheWrite += p.totalCacheWrite;
+    totalCost += p.totalCost;
+  }
+  for (const b of daily) {
+    const denom = b.cacheRead + b.tokens;
+    b.cacheHitRate = denom > 0 ? b.cacheRead / denom : 0;
   }
   const heatmap: HeatmapCell[] = [];
   for (let day = 0; day < 7; day++) for (let hour = 0; hour < 24; hour++) {
     if (heat[day][hour] > 0) heatmap.push({ day, hour, count: heat[day][hour] });
   }
-  return { id, daily, heatmap, totalMessages, totalTokens, totalCacheRead };
+  return { id: "all", daily, heatmap, totalMessages, totalTokens, totalCacheRead, totalCacheWrite, totalCost };
 }
 
 app.get("/aggregate", async (c) => {
-  // `days` is required — the frontend always supplies it. The route
-  // does NOT pick a default window; a missing or invalid value is
-  // a 400 so a caller without a window selector can't silently
-  // get a 30-day (or any other) window they didn't ask for.
   const raw = c.req.query("days");
   const days = Number(raw);
   if (!raw || !Number.isFinite(days) || days < 1) {
@@ -128,35 +162,32 @@ app.get("/aggregate", async (c) => {
   }
   const sessionFilter = c.req.query("session");
   const buckets = buildDailyBuckets(Math.floor(days));
+  const cost = readCostTable();
   const all = listSessions();
-  const targets = sessionFilter ? all.filter((s) => s.id === sessionFilter) : all;
 
-  // Per-session aggregation. We load each session's messages in
-  // parallel — loadFullMessages is read-only over the checkpoint
-  // and concurrent calls don't interfere.
+  // Read each session's checkpoint in parallel and fold its AI
+  // messages into the per-day buckets. For a single-user local
+  // tool with a handful of sessions this is bounded IO; the
+  // alternative (a JSONL event log) added disk churn without
+  // changing the answer.
   const parts: SessionUsage[] = await Promise.all(
-    targets.map(async (s) => {
+    all.map(async (s) => {
       try {
         const msgs = await loadFullMessages(s.id);
-        const u = buildSessionUsage(msgs, buckets);
+        const u = foldMessages(msgs, buckets, cost);
         return { ...u, id: s.id };
       } catch (e) {
         log.warn({ sessionId: s.id, err: (e as Error).message }, "aggregate: skip session");
-        return { id: s.id, daily: buckets.map((b) => ({ date: b.date, messages: 0, tokens: 0, cacheRead: 0 })), heatmap: [], totalMessages: 0, totalTokens: 0, totalCacheRead: 0 };
+        return zeroUsage(s.id, buckets);
       }
     }),
   );
-
-  const allUsage = sumUsage(parts, "all");
+  const filtered = sessionFilter ? parts.filter((p) => p.id === sessionFilter) : parts;
+  const total = sumUsage(filtered);
   const rangeStart = buckets[0]?.date ?? "";
   const rangeEnd = buckets[buckets.length - 1]?.date ?? "";
-  const body: AggregateUsage = {
-    days,
-    rangeStart,
-    rangeEnd,
-    all: allUsage,
-    bySession: parts,
-  };
+  const body: AggregateUsage = { days, rangeStart, rangeEnd, all: total, bySession: filtered };
+  log.info({ days, sessions: filtered.length }, "aggregate");
   return c.json(body);
 });
 

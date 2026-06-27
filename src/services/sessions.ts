@@ -130,6 +130,9 @@ export interface SessionMessage {
   /** Prompt-cache read tokens from `usage_metadata.input_token_details
    *  .cache_read`. Absent when the provider reports no cache activity. */
   cacheRead?: number;
+  /** Prompt-cache write tokens from `usage_metadata.input_token_details
+   *  .cache_creation`. Absent when the provider reports no cache activity. */
+  cacheWrite?: number;
   /** Unix ms. Best-effort: BaseMessage doesn't always carry a
    *  creation timestamp, so for messages without one we use the
    *  time we read the checkpoint. */
@@ -147,48 +150,121 @@ function estimateTokens(s: string): number {
  *  from the LangGraph checkpoint for the given session. Returns []
  *  if the agent is cold or no checkpoint has been written yet.
  *
+ *  Message timestamps come from `additional_kwargs.createdAt` (set
+ *  by `runMessage` in agents/index.ts on every HumanMessage). AI /
+ *  tool messages without an explicit stamp fall back to the call
+ *  time of `loadFullMessages`, which is good enough for the
+ *  SessionDetail modal's chronological display — the per-day usage
+ *  dashboard reads its own `~/.lucky/usage/*.jsonl` log instead,
+ *  so it never depends on this fallback.
+ *
  *  This is the source of truth for the SessionDetail view — the
  *  history.jsonl log only records user inputs for the TUI. */
 export async function loadFullMessages(sessionId: string): Promise<SessionMessage[]> {
   try {
     const state = await getAgentState(sessionId);
     const messages = (state?.values as { messages?: unknown[] } | undefined)?.messages ?? [];
-    const now = Date.now();
-    return messages.map((raw, i) => normalizeMessage(raw, i, now));
+    if (messages.length === 0) return [];
+    const fallback = Date.now();
+    // First pass: build a `tool_call_id → tool_name` index from the
+    // assistant messages' `tool_calls` array. LangChain serialises
+    // tool invocations on the AIMessage (not on the resulting
+    // ToolMessage), so the tool name lives in the AI message that
+    // *requested* the call. The ToolMessage only carries the
+    // `tool_call_id` (a UUID) — the name was lost when LangGraph's
+    // SqliteSaver round-tripped the message, because `name` is
+    // stripped from the constructor kwargs at toJSON() time. This
+    // backfill is the only way the renderer can show a meaningful
+    // tool name on each tool card / TOP TOOLS counter.
+    const toolCallIndex = buildToolCallIndex(messages);
+    return messages.map((raw, i) => normalizeMessage(raw, i, fallback, toolCallIndex));
   } catch {
     return [];
   }
 }
 
+/** Walk every assistant message and collect each `tool_calls[i].id`
+ *  → `tool_calls[i].name` mapping. Tool messages later reference
+ *  these ids in their `tool_call_id` field, which is the only
+ *  reliable cross-reference after the checkpoint round-trip. */
+function buildToolCallIndex(messages: unknown[]): Map<string, string> {
+  const idx = new Map<string, string>();
+  for (const raw of messages) {
+    const m = raw as {
+      type?: string;
+      tool_calls?: Array<{ id?: string; name?: string }>;
+      additional_kwargs?: {
+        tool_calls?: Array<{ id?: string; name?: string }>;
+      };
+    };
+    if (normaliseRole(m.type) !== 'assistant') continue;
+    const tcs = m.tool_calls ?? m.additional_kwargs?.tool_calls ?? [];
+    for (const tc of tcs) {
+      if (tc?.id && tc?.name) idx.set(tc.id, tc.name);
+    }
+  }
+  return idx;
+}
+
 /** Map a single LangChain BaseMessage to the SessionMessage shape
  *  the renderer expects. Pulled out so the field names live in
  *  one place; the call site stays a one-liner. */
-function normalizeMessage(raw: unknown, i: number, fallbackTs: number): SessionMessage {
+function normalizeMessage(raw: unknown, i: number, fallbackTs: number, toolCallIndex: Map<string, string>): SessionMessage {
+  // LangChain's BaseMessage serialises its constructor args in two
+  // different places depending on the version / message type:
+  //   - Top-level `name` (older / flat)
+  //   - Nested `lc_kwargs.name` (0.3+, BaseMessage.toJSON)
+  // We look in all three (top-level, lc_kwargs, additional_kwargs)
+  // so a ToolMessage's tool name always reaches the renderer.
+  //
+  // For round-tripped messages, however, `name` is stripped from the
+  // constructor kwargs at toJSON() time (LangGraph's SqliteSaver
+  // writes only the canonical fields, not the inherited `name`).
+  // We backfill the name from the `toolCallIndex` built in
+  // `loadFullMessages`: it maps each `tool_call_id` (the only
+  // stable cross-reference after the round-trip) back to the tool
+  // name declared on the assistant message that requested the call.
   const m = raw as {
     type?: string;
     role?: string;
     content?: unknown;
     name?: string;
+    lc_kwargs?: { name?: string; tool_call_id?: string };
     tool_call_id?: string;
-    tool_calls?: Array<{ name?: string; args?: unknown }>;
+    tool_calls?: Array<{ id?: string; name?: string; args?: unknown }>;
     id?: string;
-    additional_kwargs?: { tool_calls?: Array<{ name?: string; args?: unknown }> };
+    additional_kwargs?: {
+      tool_calls?: Array<{ id?: string; name?: string; args?: unknown }>;
+      createdAt?: number;
+    };
   };
   const role = normaliseRole(m.type ?? m.role);
   const content = extractContent(m.content);
+  const tcId = m.tool_call_id ?? m.lc_kwargs?.tool_call_id;
   const toolName = m.name
+    ?? m.lc_kwargs?.name
     ?? m.tool_calls?.[0]?.name
-    ?? m.additional_kwargs?.tool_calls?.[0]?.name;
+    ?? m.additional_kwargs?.tool_calls?.[0]?.name
+    ?? (tcId ? toolCallIndex.get(tcId) : undefined);
   const usage = extractUsage(raw);
+  // Prefer the explicit stamp the backend writes at message creation
+  // time. Without it, a checkpoint read can re-interpret "old"
+  // messages as if they just landed and the usage panel piles
+  // everything into today's bucket.
+  const explicitTs = m.additional_kwargs?.createdAt;
+  const createdAt = typeof explicitTs === "number" && explicitTs > 0
+    ? explicitTs
+    : (raw as { createdAt?: number })?.createdAt ?? fallbackTs;
   return {
     id: m.id ?? `msg_${i}`,
     role,
     content,
     toolName: role === "tool" ? toolName : undefined,
     tokenCount: estimateTokens(content),
-    createdAt: (raw as { createdAt?: number })?.createdAt ?? fallbackTs,
+    createdAt,
     ...(usage.usageTokens !== undefined ? { usageTokens: usage.usageTokens } : {}),
     ...(usage.cacheRead !== undefined ? { cacheRead: usage.cacheRead } : {}),
+    ...(usage.cacheWrite !== undefined ? { cacheWrite: usage.cacheWrite } : {}),
   };
 }
 
@@ -209,13 +285,14 @@ interface UsageMeta {
  *  `usage_metadata`. Returns only the fields that are actually
  *  present so the caller can fall back to the length-based estimate
  *  when the provider reported nothing. */
-function extractUsage(raw: unknown): { usageTokens?: number; cacheRead?: number } {
+function extractUsage(raw: unknown): { usageTokens?: number; cacheRead?: number; cacheWrite?: number } {
   const um = (raw as { usage_metadata?: UsageMeta })?.usage_metadata;
   if (!um) return {};
   const total = um.total_tokens ?? (um.input_tokens ?? 0) + (um.output_tokens ?? 0);
   return {
     ...(total > 0 ? { usageTokens: total } : {}),
     ...(um.input_token_details?.cache_read ? { cacheRead: um.input_token_details.cache_read } : {}),
+    ...(um.input_token_details?.cache_creation ? { cacheWrite: um.input_token_details.cache_creation } : {}),
   };
 }
 

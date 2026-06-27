@@ -27,7 +27,8 @@ import {
   getActiveSessionId,
   loadFullMessages,
 } from "@/services/sessions.js";
-import { getSessionPersona, getModelConfig } from "@/config/index.js";
+import { getSessionPersona, getModelConfig, loadConfig, writeConfig, reloadConfig } from "@/config/index.js";
+import { getPersona } from "@/services/persona.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("sessions-route");
@@ -71,8 +72,13 @@ app.get("/:id/history", async (c) => {
 });
 
 // GET /api/v1/sessions/:id/stats — model + per-role message counts
-// + token estimates + the live checkpoint token count for the
+// + real token totals from the LangGraph checkpoint + the live
 // context-window usage bar.
+//
+// Source of truth is the same checkpoint messages the SessionDetail
+// view reads. Each AI message carries `usage_metadata` from the
+// provider; we sum them up here. No separate JSONL event log — the
+// checkpoint IS the log.
 app.get("/:id/stats", async (c) => {
   const id = c.req.param("id");
   const session = getSession(id);
@@ -85,23 +91,25 @@ app.get("/:id/stats", async (c) => {
 
   const byRole = { user: 0, assistant: 0, tool: 0, system: 0 };
   let inputTokens = 0;
-  let outputTokens = 0;
+  let cacheRead = 0;
+  let cacheWrite = 0;
+  let currentTokens = 0;
+  let lastTs = 0;
   for (const m of messages) {
     byRole[m.role] = (byRole[m.role] ?? 0) + 1;
-    if (m.role === "user") inputTokens += m.tokenCount;
-    if (m.role === "assistant") outputTokens += m.tokenCount;
+    if (m.role !== "assistant") continue;
+    if (typeof m.usageTokens === "number") {
+      inputTokens += m.usageTokens;
+      if (typeof m.createdAt === "number" && m.createdAt > lastTs) {
+        lastTs = m.createdAt;
+        // The most recent LLM call's total is the current context
+        // size at that moment — that's what the usage bar wants to show.
+        currentTokens = m.usageTokens;
+      }
+    }
+    if (typeof m.cacheRead === "number") cacheRead += m.cacheRead;
+    if (typeof m.cacheWrite === "number") cacheWrite += m.cacheWrite;
   }
-
-  // Live checkpoint token count — best-effort from the checkpointer
-  // when the agent is up. Falls back to the message-list sum when
-  // the agent is cold (no checkpoint written yet).
-  let currentTokens = inputTokens + outputTokens;
-  try {
-    const { getCheckpointer } = await import("@/agents/checkpoint.js");
-    const cp = getCheckpointer();
-    const state = await cp.get({ configurable: { thread_id: id } });
-    if (state) currentTokens = Math.max(currentTokens, JSON.stringify(state).length);
-  } catch { /* agent cold — use message-list sum */ }
 
   return c.json({
     id,
@@ -111,7 +119,9 @@ app.get("/:id/stats", async (c) => {
     currentTokens,
     usage: contextWindow > 0 ? currentTokens / contextWindow : 0,
     byRole,
-    tokensByRole: { input: inputTokens, output: outputTokens },
+    tokensByRole: { input: inputTokens, output: 0 },
+    cacheRead,
+    cacheWrite,
   });
 });
 
@@ -144,6 +154,32 @@ app.post("/:id/bind", (c) => {
   setActiveSession(id);
   log.info({ sessionId: id }, "session bound");
   return c.json({ ok: true, activeId: id });
+});
+
+/** POST /api/v1/sessions/:id/persona — rebind the persona on a single
+ *  session WITHOUT changing the active session. This is the flyout
+ *  path: the user picks a character and the renderer updates the
+ *  session's persona binding; the chat input keeps talking to the
+ *  same `sessionId`. */
+const BindPersonaSchema = z.object({ persona: z.string().min(1) });
+app.post("/:id/persona", (c) => {
+  const id = c.req.param("id");
+  const session = getSession(id);
+  if (!session) return c.json({ error: "Session not found" }, 404);
+  const parsed = BindPersonaSchema.safeParse(c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  if (!getPersona(parsed.data.persona)) return c.json({ error: `Persona "${parsed.data.persona}" not found` }, 404);
+  // Update both the session row AND the top-level personas binding so
+  // getSessionPersona() picks it up next call.
+  session.config.persona = parsed.data.persona;
+  const cfg = loadConfig();
+  const list = cfg.personas?.filter((p) => p.sessionId !== id) ?? [];
+  list.push({ sessionId: id, name: parsed.data.persona });
+  cfg.personas = list;
+  writeConfig(cfg);
+  reloadConfig();
+  log.info({ sessionId: id, persona: parsed.data.persona }, "session persona bound");
+  return c.json({ ok: true, sessionId: id, persona: parsed.data.persona });
 });
 
 // DELETE /api/v1/sessions/:id — remove a session directory.

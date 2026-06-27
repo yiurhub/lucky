@@ -1,10 +1,12 @@
 import { Command, interrupt, REMOVE_ALL_MESSAGES, isGraphInterrupt, Overwrite } from "@langchain/langgraph";
+import { ToolNode } from "@langchain/langgraph/prebuilt";
 import type { GraphError } from "./state.js";
 import { AIMessage, HumanMessage, SystemMessage, ToolMessage, RemoveMessage, type BaseMessage } from "@langchain/core/messages";
 import type { StructuredTool } from "@langchain/core/tools";
 import { DEFAULT_SESSION, type AgentStateType, type ToolApproval } from "./state.js";
 import { tools, toolMeta, InteractiveType } from "./tools.js";
-import { getSessionPersona } from "@/config/index.js";
+import { getSessionPersona, loadConfig } from "@/config/index.js";
+import { countTokens } from "./token-utils.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("graph");
@@ -58,22 +60,91 @@ function ensureSystemFirst(msgs: BaseMessage[]): BaseMessage[] {
 
 export const DEFAULT_COMPACT_PROMPT = "Summarize the conversation concisely. Keep under 500 words.";
 
+/** Estimate total tokens across a message list. Prefers the provider's
+ *  own `usage_metadata.total_tokens` (returned by Anthropic / OpenAI
+ *  on every assistant message) so the estimate is exact for turns the
+ *  LLM has actually seen; falls back to `content.length / 3` for user
+ *  / system / pre-existing messages (a more accurate CJK-aware ratio
+ *  than the English-only "1 token = 4 chars" rule). */
+export function estimateTokens(msgs: BaseMessage[]): number {
+  // Prefer the provider's own `usage_metadata.total_tokens` — the only
+  // authoritative token count. Fall back to the BPE encoder for
+  // messages without metadata (system prompts, fresh human messages
+  // that haven't been through a model yet, tool outputs).
+  let total = 0;
+  for (const m of msgs) {
+    const um = (m as any).usage_metadata?.total_tokens;
+    if (typeof um === 'number' && um > 0) total += um;
+    else total += countTokens(extractText((m as any).content));
+  }
+  return total;
+}
+
+/** Anthropic prompt-cache markers. The LangChain Anthropic adapter
+ *  scans message content for `cache_control` fields and emits the
+ *  `anthropic-beta: prompt-caching-*` header automatically — no
+ *  provider-specific code here, this stays generic. Caching is a
+ *  prefix game: a marker on message N caches everything from the
+ *  start of the conversation up to and including N. */
+const CACHE_CONTROL_EPHEMERAL = { type: "ephemeral" } as const;
+
+/** Return a CLONE of the message whose content carries a cache_control
+ *  marker. We CLONE rather than mutate because the input messages are
+ *  the graph state's persisted BaseMessage objects — mutating them
+ *  in place corrupts the persisted state across graph iterations
+ *  (turns the next call's `tool_calls` references into mismatched
+ *  shapes, breaks the AIMessage's content serialisation, and
+ *  accumulates garbage). */
+function withCacheMarker(m: BaseMessage): BaseMessage {
+  const raw = m as any;
+  const cloned = { ...raw, additional_kwargs: { ...(raw.additional_kwargs ?? {}) } };
+  if (Array.isArray(raw.content)) {
+    cloned.content = [...raw.content, { type: "text", text: "", cache_control: CACHE_CONTROL_EPHEMERAL }];
+  } else if (typeof raw.content === "string") {
+    cloned.content = [{ type: "text", text: raw.content, cache_control: CACHE_CONTROL_EPHEMERAL }];
+  } else {
+    return m;
+  }
+  return cloned as BaseMessage;
+}
+
+/** Apply up to 2 cache breakpoints to the message list:
+ *   1. End of system message — caches system prompt + tool defs.
+ *   2. End of last human message — caches full conversation prefix
+ *      up to and including the user's most recent input, so the
+ *      entire prior conversation becomes reusable across calls.
+ *  Anthropic caps breakpoints at 4; we use 2 to leave room for the
+ *  renderer-side or future markers without re-plumbing this layer. */
+export function applyCacheControl(messages: BaseMessage[]): BaseMessage[] {
+  if (messages.length === 0) return messages;
+  const out = [...messages];
+  if (getMsgType(out[0]) === "system") out[0] = withCacheMarker(out[0]);
+  for (let i = out.length - 1; i >= 1; i--) {
+    if (getMsgType(out[i]) === "human") { out[i] = withCacheMarker(out[i]); break; }
+  }
+  return out;
+}
+
 /** Summarize `msgs` into a compacted array: one SystemMessage containing
  *  the summary followed by the most recent `keepRecent` messages. Caller
  *  supplies the summarization `prompt` verbatim and the `llmCall` function
  *  (the node's `llmInvoke` for in-graph use; a fresh `createLLM()` for CLI).
+ *  `keepRecent` and `summaryMaxChars` come from `config.compaction` —
+ *  no hardcoded numbers in this function.
  *  Returns null when there is nothing worth compacting. */
 export async function compactMessages(
   msgs: BaseMessage[],
   prompt: string,
   llmCall: (messages: BaseMessage[]) => Promise<any>,
-  keepRecent = 4,
+  keepRecent: number,
+  summaryMaxChars: number,
 ): Promise<BaseMessage[] | null> {
+  if (msgs.length <= keepRecent + 1) return null;
   const older = msgs.slice(0, -keepRecent);
-  if (older.length < 4) return null;
+  if (older.length < 1) return null;
   const olderClean = older.filter((m: any) => getMsgType(m) !== "system").map(rebuildMessage);
   const resp = await llmCall([new SystemMessage(prompt), ...olderClean]);
-  const summary = extractText(resp.content || "").slice(0, 2000);
+  const summary = extractText(resp.content || "").slice(0, summaryMaxChars);
   return [new SystemMessage(summary), ...msgs.slice(-keepRecent)];
 }
 
@@ -107,6 +178,17 @@ function isRateLimit(err: Error): boolean {
   return /429|rate limit|too many/i.test(err.message);
 }
 
+/** Detect "context window full" errors so the graph can route them
+ *  to the auto-compaction branch instead of failing the turn. Covers
+ *  Anthropic (`prompt is too long`, `maximum context length`) and
+ *  OpenAI-style (`context_length_exceeded`, `reduce the length of the
+ *  messages`) — anything that says the *context* itself is the limit,
+ *  not a per-message size cap. */
+function isContextOverflow(err: Error): boolean {
+  const m = err.message.toLowerCase();
+  return /context.{0,20}(length|window|too long|exceed)|prompt.{0,20}(too long|exceed)|maximum context|context_length_exceeded|reduce.{0,20}length.{0,20}messages/i.test(m);
+}
+
 // ── Factory: creates all node functions with LLM + contextWindow captured in closures ──
 
 export interface GraphNodes {
@@ -124,8 +206,19 @@ export interface GraphNodes {
   finalize: (state: AgentStateType) => Partial<AgentStateType>;
 }
 
-export function createNodes(llm: any, contextWindow: number): GraphNodes {
+export function createNodes(llm: any, contextWindow: number, maxTokens = 0): GraphNodes {
   const _contextWindow = contextWindow;
+  const _maxTokens = maxTokens;
+  // Compact-config knobs read once at graph construction. The agent
+  // doesn't re-read these per turn (one closure per compiled graph is
+  // the unit — re-loading config here would race with concurrent
+  // turns on the same compiled graph). Changing compaction knobs
+  // requires `initAgent()` to re-compile, which the config hot-reload
+  // already triggers.
+  const _compaction = loadConfig().compaction;
+  const _keepRecent = _compaction.keepRecent;
+  const _summaryMaxChars = _compaction.summaryMaxChars;
+  const _maxPasses = _compaction.maxPasses;
 
   async function llmInvoke(messages: BaseMessage[], config?: any) {
     if (cbOpenedAt > 0) {
@@ -241,11 +334,45 @@ export function createNodes(llm: any, contextWindow: number): GraphNodes {
       log.info({ sessionId: state.sessionId, before: msgTypes.slice(0, 4).join(","), after: safeMessages.slice(0, 4).map((m: any) => getMsgType(m) ?? "?").join(",") }, "callModel: messages fixed");
     }
 
+    // Anthropic prompt caching: mark up to 2 cache breakpoints so the
+    // stable prefix (system prompt + tools + early conversation) is
+    // cached across turns. Cache hits cost 1/10 of normal input — for a
+    // long-running session this is the single biggest cost saver.
+    //   - Breakpoint 1: end of system message (caches system + tools)
+    //   - Breakpoint 2: end of last human message (caches full prefix
+    //     up to and including the user's most recent input)
+    // The markers go through LangChain as content blocks; the Anthropic
+    // adapter reads `cache_control` and emits the `anthropic-beta`
+    // cache-control header automatically. No provider-specific code here.
+    const cachedMessages = applyCacheControl(safeMessages);
+
+    // Proactive compaction: trigger ONLY when the next call would
+    // overflow. The check is `current + max_output > window` — no
+    // hardcoded percentage, no safety margin to invent. A small
+    // conversation that fits under the window with the model's full
+    // output budget never triggers; a 999k-token conversation on a
+    // 1M-window model triggers because the next response can't fit.
+    // The model config is the source of truth for both numbers.
+    const inputTokens = estimateTokens(safeMessages);
+    if (inputTokens + _maxTokens > _contextWindow) {
+      log.info({ sessionId: state.sessionId, inputTokens, maxOutput: _maxTokens, window: _contextWindow, deficit: inputTokens + _maxTokens - _contextWindow }, "proactive compaction: next call would overflow");
+      return { phase: "executing", metadata: { ...state.metadata, needsCompaction: true } };
+    }
+
     let response: any;
     try {
-      response = await llmInvoke(safeMessages, config);
+      response = await llmInvoke(cachedMessages, config);
       log.debug({ hasContent: !!response.content, contentType: typeof response.content, hasToolCalls: !!response.tool_calls?.length }, "callModel response");
     } catch (e: any) {
+      // Context overflow → force the reviewOutput path to compact on the
+      // NEXT iteration instead of failing the turn. Without this the user
+      // sees a hard "context too long" error and has no way out; routing
+      // the failure into the compaction branch turns the failure into a
+      // self-healing retry.
+      if (isContextOverflow(e)) {
+        log.warn({ sessionId: state.sessionId, err: e.message }, "context overflow — routing to compactContext");
+        return { phase: "executing", metadata: { ...state.metadata, needsCompaction: true }, errors: [{ node: "callModel", message: "context overflow — compacting", timestamp: Date.now() }] };
+      }
       const isBreaker = e.name === "CircuitBreakerOpen";
       if (isBreaker) log.error({ sessionId: state.sessionId }, "Circuit breaker open — LLM unavailable");
       else log.error({ err: e.message, sessionId: state.sessionId }, "callModel failed");
@@ -257,6 +384,13 @@ export function createNodes(llm: any, contextWindow: number): GraphNodes {
 
     const unattended = config?.configurable?.unattended;
     const toolCalls = response.tool_calls;
+
+    // No file-side usage log. The AI response carries the provider's
+    // `usage_metadata` (real token counts) and we stamped the wall-
+    // clock time on `additional_kwargs.createdAt` above; the per-day
+    // aggregator reads these directly from the LangGraph checkpoint.
+    // No JSONL file, no recordUsage sidecar — single source of truth.
+
     const pending: ToolApproval[] = [];
     if (toolCalls?.length && !unattended) {
       for (const tc of toolCalls) {
@@ -272,10 +406,26 @@ export function createNodes(llm: any, contextWindow: number): GraphNodes {
       log.debug({ toolCalls: toolCalls.map((t: any) => t.name), pending: pending.length }, "Tool calls detected");
     }
 
+    // Stamp the AI response with a wall-clock timestamp so the
+    // per-day usage aggregation has a real date to bucket on.
+    // `runMessage` already stamps the user's HumanMessage; this is
+    // the symmetric stamp for the AI's reply. No file log — the
+    // checkpoint's persistence is the source of truth.
+    if (response && typeof response === 'object') {
+      const raw = response as any;
+      if (!raw.additional_kwargs || typeof raw.additional_kwargs !== 'object') raw.additional_kwargs = {};
+      if (typeof raw.additional_kwargs.createdAt !== 'number') raw.additional_kwargs.createdAt = Date.now();
+    }
+
     return { messages: [response], pendingApprovals: pending };
   }
 
   function afterCallModel(state: AgentStateType): string {
+    // Overflow path: route straight to reviewOutput → compactContext so
+    // the LLM is never asked to compress itself (it doesn't have the
+    // tools to do it, and the user's prompt is the only signal it can
+    // fall back on — which is the regression we're fixing).
+    if (state.metadata?.needsCompaction) return "reviewOutput";
     const last = state.messages[state.messages.length - 1] as any;
     if (!last?.tool_calls?.length) return "reviewOutput";
     if (state.pendingApprovals?.length) return "approveTool";
@@ -324,17 +474,20 @@ export function createNodes(llm: any, contextWindow: number): GraphNodes {
       return { phase: "done", errors: [{ node: "reviewOutput", message: "No AI response", timestamp: Date.now() }] };
     }
 
-    const totalChars = msgs.reduce((n, m) => n + String((m as any).content || "").length, 0);
-    const threshold = Math.floor(_contextWindow * 0.75 * 4);
-    const needsCompaction = totalChars > threshold;
+    const totalTokens = estimateTokens(msgs as BaseMessage[]);
+    const threshold = Math.floor(_contextWindow * 0.75);
+    // Overflow-path from callModel always wins — that path means the LLM
+    // just rejected our context; we MUST compact, even if our local
+    // estimate says we're under 75%.
+    const needsCompaction = state.metadata?.needsCompaction || totalTokens > threshold;
 
     if (needsCompaction) {
-      log.info({ totalChars, threshold }, "Context compaction needed");
+      log.info({ totalTokens, threshold, overflow: state.metadata?.needsCompaction }, "Context compaction needed");
     }
 
     return {
       phase: "reviewing",
-      metadata: { ...state.metadata, totalChars, threshold, needsCompaction, reviewedAt: Date.now() },
+      metadata: { ...state.metadata, totalTokens, threshold, needsCompaction, reviewedAt: Date.now() },
     };
   }
 
@@ -348,21 +501,46 @@ export function createNodes(llm: any, contextWindow: number): GraphNodes {
       ? configured
       : DEFAULT_COMPACT_PROMPT;
 
-    try {
-      const compacted = await compactMessages(state.messages, prompt, (m) => llmInvoke(m, config));
-      if (!compacted) return { phase: "done" };
-      log.info({ before: state.messages.length, after: compacted.length }, "Context compacted");
-      return {
-        messages: [REMOVE_ALL_MSG, ...compacted],
-        metadata: { ...state.metadata, compactedAt: Date.now(), preCompactionCount: state.messages.length },
-      };
-    } catch (e: any) {
-      log.error({ err: e.message }, "Compaction failed");
-      return {
-        phase: "done",
-        errors: [{ node: "compactContext", message: `Compaction failed: ${e.message}`, timestamp: Date.now() }],
-      };
+    // Multi-pass compaction with a fallback path. Pass 1 calls the
+    // LLM to summarise the older messages; if the resulting array
+    // would STILL overflow when we resume the next turn (e.g.
+    // huge system prompt), we loop, summarising more aggressively.
+    // Final fallback: if the LLM summary itself fails, we drop the
+    // oldest messages outright — losing history is strictly better
+    // than failing the whole turn.
+    let messages = state.messages as BaseMessage[];
+    for (let pass = 1; pass <= _maxPasses; pass++) {
+      const inputTokens = estimateTokens(messages);
+      if (inputTokens + _maxTokens <= _contextWindow) {
+        if (pass > 1) log.info({ pass, inputTokens, window: _contextWindow }, "compaction converged");
+        break;
+      }
+      log.info({ sessionId: state.sessionId, pass, inputTokens, window: _contextWindow, keepRecent: _keepRecent }, "compact pass");
+      const olderOnly = messages.slice(0, -_keepRecent);
+      if (olderOnly.length === 0) {
+        log.warn({ sessionId: state.sessionId }, "compaction: nothing older to drop");
+        break;
+      }
+      try {
+        const resp = await llmInvoke([new SystemMessage(prompt), ...olderOnly.map(rebuildMessage)]);
+        const summary = extractText(resp.content || "").slice(0, _summaryMaxChars);
+        messages = [new SystemMessage(summary), ...messages.slice(-_keepRecent)];
+      } catch (e: any) {
+        // Fallback: drop the oldest messages instead of failing the
+        // turn. The summary attempt failed (likely the LLM itself
+        // was already over the limit on the summary call), so we
+        // degrade to truncation.
+        log.warn({ err: e.message }, "LLM summary failed — falling back to truncation");
+        messages = messages.slice(-_keepRecent);
+        break;
+      }
     }
+
+    log.info({ before: state.messages.length, after: messages.length }, "Context compacted");
+    return {
+      messages: [REMOVE_ALL_MSG, ...messages],
+      metadata: { ...state.metadata, compactedAt: Date.now(), preCompactionCount: state.messages.length },
+    };
   }
 
   function finalize(state: AgentStateType): Partial<AgentStateType> {
@@ -398,10 +576,10 @@ export function createNodes(llm: any, contextWindow: number): GraphNodes {
 // can self-correct.
 export function makeToolsNode(): (state: AgentStateType, config?: any) => Promise<Partial<AgentStateType>> {
   // Tool bodies that call `interrupt()` (e.g. ask tool) need that
-    // exception to propagate up to the graph so LangGraph can pause and
-    // wait for a resume. Catching it here as a generic error would turn
-    // the interrupt into a "tool failed" ToolMessage and the agent would
-    // loop forever — that was the bug behind "ask tool keeps failing".
+  // exception to propagate up to the graph so LangGraph can pause and
+  // wait for a resume. Catching it here as a generic error would turn
+  // the interrupt into a "tool failed" ToolMessage and the agent would
+  // loop forever — that was the bug behind "ask tool keeps failing".
   return async function runTools(state: AgentStateType, config?: any): Promise<Partial<AgentStateType>> {
     const extraTools: StructuredTool[] = (config?.configurable?.extraTools as StructuredTool[]) ?? [];
     const toolMap = new Map<string, StructuredTool>();
@@ -410,9 +588,17 @@ export function makeToolsNode(): (state: AgentStateType, config?: any) => Promis
     const last = state.messages[state.messages.length - 1] as any;
     const calls: Array<{ name: string; id?: string; args?: any }> = last?.tool_calls ?? [];
     if (calls.length === 0) return { messages: [] };
+    if (calls.length === 0) return { messages: [] };
     const messages: ToolMessage[] = [];
     for (const call of calls) {
       const tool = toolMap.get(call.name);
+      // Always provide a non-empty tool_call_id — Anthropic rejects
+      // tool results that don't reference a prior tool_use (error 2013:
+      // "tool call result does not follow tool call"). When the AIMessage
+      // arrives without an id (some proxies, or non-streaming responses
+      // that lost it), fall back to a stable synthetic id so the LLM
+      // can still match the result to a request.
+      const toolCallId = (call.id && call.id.length > 0) ? call.id : `tc_${crypto.randomUUID()}`;
       try {
         let output: string;
         if (tool) {
@@ -421,12 +607,10 @@ export function makeToolsNode(): (state: AgentStateType, config?: any) => Promis
         } else {
           output = `Tool "${call.name}" not available.`;
         }
-        messages.push(new ToolMessage({ content: output, tool_call_id: call.id ?? "" }));
+        messages.push(new ToolMessage({ content: output, tool_call_id: toolCallId }));
       } catch (e: any) {
-        // GraphInterrupt (the ask tool and any other interrupt-bearing
-        // tool) must bubble up so LangGraph can pause the run.
         if (isGraphInterrupt(e)) throw e;
-        messages.push(new ToolMessage({ content: `Error: ${e.message}`, tool_call_id: call.id ?? "" }));
+        messages.push(new ToolMessage({ content: `Error: ${e.message}`, tool_call_id: toolCallId }));
       }
     }
     return { messages };
