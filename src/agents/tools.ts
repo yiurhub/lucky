@@ -245,6 +245,14 @@ export const readTool = ToolMeta({ displayKeys: ["path"] })(lcTool(
 // startLine + lines) with new content" — there is no byte-offset or append
 // mode. Trailing newlines in `content` are the caller's responsibility (raw
 // splice, matching the previous byte-offset semantics).
+//
+// `mode` is the explicit, preferred form (overwrite | insert | replace).
+// Without it we fall back to the legacy startLine/lines inference so
+// existing callers keep working — but the moment the LLM picks `mode` the
+// schema refuses any inconsistent args. This mirrors Claude Code's
+// split between Write and Edit: two tools with disjoint intents instead
+// of one tool whose intent depends on which optional fields happen to
+// be filled in.
 const writeSchema = z
   .object({
     path: z
@@ -252,39 +260,84 @@ const writeSchema = z
       .describe("Absolute or relative path to the file to write. Parent directories are created automatically if missing."),
     content: z
       .string()
-      .describe("The text content to write. In full-overwrite mode, replaces the file. In line-range mode, replaces the lines in [startLine, startLine+lines). Use empty string to clear the file."),
+      .describe("The text content to write. In overwrite mode, replaces the file. In insert mode, is spliced in at startLine. In replace mode, replaces [startLine, startLine+lines). Use empty string to clear the file."),
+    mode: z
+      .enum(["overwrite", "insert", "replace"])
+      .optional()
+      .describe(
+        "EXPLICIT mode — strongly preferred over startLine/lines inference. " +
+        "Pick one and the schema will reject any inconsistent args. " +
+        "'overwrite': replace the entire file with `content` (parent dirs created). " +
+        "'insert': splice `content` in at `startLine` without removing any existing lines (`lines` must be 0 or omitted). This is the correct way to append: read totalLines first, then mode='insert' startLine=totalLines. " +
+        "'replace': replace existing lines [startLine, startLine+lines) with `content`. " +
+        "If omitted, falls back to legacy inference: startLine+lines → replace, neither → overwrite, lines=0 → insert.",
+      ),
     startLine: z
       .number()
       .int()
       .min(0)
       .optional()
-      .describe("0-based line index where the replacement begins. MUST be paired with `lines`. Without both, the call is treated as full overwrite and the entire file is replaced."),
+      .describe("0-based line index where the replacement/insertion begins. Required for `insert` and `replace` modes. Ignored by `overwrite`."),
     lines: z
       .number()
       .int()
       .min(0)
       .optional()
-      .describe("Number of existing lines to replace. MUST be paired with `startLine`. Use 0 to insert (append) at startLine without removing any existing lines. Use the totalLines returned by `read` to append at end-of-file: startLine=totalLines, lines=0."),
+      .describe("Number of existing lines to replace. For `replace` mode this must be >= 1. For `insert` mode it must be 0 or omitted. Ignored by `overwrite`."),
     noGit: z
       .boolean()
       .optional()
       .describe("If true, skip automatic git commit for this write. Use for temporary or intermediate files."),
   })
-  .refine((a) => (a.startLine === undefined) === (a.lines === undefined), {
-    message: "startLine and lines must be provided together (or both omitted for full overwrite).",
-  });
+  .refine(
+    (a) => {
+      // Explicit mode: each mode has a strict arg shape.
+      if (a.mode !== undefined) {
+        if (a.mode === "overwrite") {
+          return a.startLine === undefined && a.lines === undefined;
+        }
+        if (a.mode === "insert") {
+          return a.startLine !== undefined && a.lines !== undefined && a.lines === 0;
+        }
+        if (a.mode === "replace") {
+          return a.startLine !== undefined && a.lines !== undefined && a.lines >= 1;
+        }
+      }
+      // Legacy inference: startLine+lines both → replace (including
+      // lines=0 = insert at startLine). Both omitted → overwrite.
+      return (a.startLine === undefined) === (a.lines === undefined);
+    },
+    {
+      message:
+        "Inconsistent write args. Either pass `mode` explicitly (overwrite | insert | replace) with the matching startLine/lines shape, " +
+        "OR supply startLine+lines together (or omit both) for legacy inference. " +
+        "mode='overwrite' forbids startLine/lines. " +
+        "mode='insert' requires startLine and lines=0. " +
+        "mode='replace' requires startLine and lines>=1.",
+    },
+  );
 
 export const writeTool = ToolMeta({ displayKeys: ["path"], showDiff: true })(lcTool(
   async (args: z.infer<typeof writeSchema>, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
+    // Resolve the effective mode. Explicit `mode` wins; otherwise infer
+    // from startLine/lines (legacy). We always materialise startLine/lines
+    // for the underlying writeFile() so the rest of the tool body doesn't
+    // have to branch on mode again.
+    const explicitMode = args.mode;
+    const inferredMode: "overwrite" | "insert" | "replace" =
+      args.startLine !== undefined && args.lines !== undefined
+        ? (args.lines === 0 ? "insert" : "replace")
+        : "overwrite";
+    const mode = explicitMode ?? inferredMode;
     const opts: { startLine?: number; lines?: number; noGit?: boolean } = {};
-    if (args.startLine !== undefined) opts.startLine = args.startLine;
-    if (args.lines !== undefined) opts.lines = args.lines;
+    if (mode !== "overwrite") {
+      opts.startLine = args.startLine;
+      opts.lines = mode === "insert" ? 0 : args.lines;
+    }
     if (args.noGit) opts.noGit = true;
 
-    const result = opts.startLine === undefined && opts.lines === undefined && !opts.noGit
-      ? await writeFile(args.path, args.content, sid)
-      : await writeFile(args.path, args.content, sid, opts);
+    const result = await writeFile(args.path, args.content, sid, opts);
 
     // No soft cap on the returned diff. The user wants the full diff
     // visible (frontend and otherwise); trimming at the tool boundary
@@ -297,14 +350,16 @@ export const writeTool = ToolMeta({ displayKeys: ["path"], showDiff: true })(lcT
     // easy to misread — especially for repetitive files where the
     // same line appears multiple times — and the LLM is prone to
     // drifting line numbers between edits.
-    const rangePart = args.startLine !== undefined && args.lines !== undefined
-      ? `startLine=${args.startLine} | lines=${args.lines}`
-      : "(full overwrite)";
+    const rangePart = mode === "overwrite"
+      ? "(no startLine)"
+      : mode === "insert"
+        ? `startLine=${args.startLine} (pure insert)`
+        : `startLine=${args.startLine} | lines=${args.lines}`;
     const snapPart = result.snapshotVersion !== undefined
       ? `snapshot: v${result.snapshotVersion} (sha1=${result.snapshotHash?.slice(0, 8)})`
       : "snapshot: skipped (noGit)";
     return `[WRITE OK] ${args.path}\n` +
-      `mode: ${result.mode} | ${rangePart}\n` +
+      `mode: ${mode}${args.mode === undefined ? " (inferred from startLine/lines)" : ""} | ${rangePart}\n` +
       `lines: ${result.oldTotalLines} → ${result.newTotalLines} | bytes: ${result.contentBytes}\n` +
       `${snapPart}\n` +
       `next-edit reminder: line indices drift after every edit — call \`read\` again before any subsequent \`write\` on this file.\n\n` +
@@ -313,26 +368,25 @@ export const writeTool = ToolMeta({ displayKeys: ["path"], showDiff: true })(lcT
   {
     name: "write",
     description:
-      "Write content to a file in the workspace. TWO MODES — pick one deliberately, the wrong choice silently destroys content:\n" +
-      "(1) FULL OVERWRITE — replaces the entire file with `content`. This is the DEFAULT when both `startLine` and `lines` are omitted. " +
-      "Use this only when intentionally creating a new file OR replacing all of an existing file. If you intend to edit/append, you almost always want mode (2).\n" +
-      "(2) LINE-RANGE REPLACE — replace existing lines [startLine, startLine+lines) with `content`. " +
-      "Set `lines=0` for a pure insert at `startLine` (this is the correct way to APPEND). " +
-      "Both fields are 0-based and MUST be supplied together; supplying only one is rejected by the schema.\n\n" +
-      "Decision rule (read this carefully — most write-tool mistakes are caused by skipping it):\n" +
-      "• Creating a new file → mode (1), no startLine/lines.\n" +
-      "• Replacing the whole file → mode (1), no startLine/lines.\n" +
-      "• Modifying one or more specific lines → mode (2), startLine = first line to change, lines = count of lines to replace.\n" +
-      "• Inserting new content without removing existing lines → mode (2), startLine = insertion point, lines = 0.\n" +
-      "• Appending to end of file → first call read to learn `totalLines`, then mode (2) with startLine=totalLines, lines=0. " +
-      "DO NOT use mode (1) to 'append' — it wipes the file first.\n\n" +
+      "Write content to a file in the workspace. PREFER THE EXPLICIT `mode` PARAMETER — it disambiguates intent and the schema refuses any inconsistent args. " +
+      "Three modes, mutually exclusive:\n" +
+      "• mode='overwrite' — replace the entire file with `content`. Use for creating a new file OR replacing all of an existing file. Do NOT use this to 'append' — it wipes the file first. `startLine`/`lines` MUST be omitted.\n" +
+      "• mode='insert' — splice `content` in at `startLine` without removing any existing lines. This is the correct way to append: read totalLines first, then write(path, content, mode='insert', startLine=totalLines, lines=0). `lines` MUST be 0.\n" +
+      "• mode='replace' — replace existing lines [startLine, startLine+lines) with `content`. `lines` MUST be >= 1. Use this for surgical edits.\n\n" +
+      "If `mode` is omitted, the tool falls back to legacy inference (startLine+lines → replace; lines=0 → insert; neither → overwrite) — kept for backwards compatibility only.\n\n" +
+      "Decision rule (read carefully — most write-tool mistakes are caused by skipping it):\n" +
+      "• Creating a new file → mode='overwrite'.\n" +
+      "• Replacing the whole file → mode='overwrite'.\n" +
+      "• Modifying one or more specific lines → mode='replace'.\n" +
+      "• Inserting new content without removing existing lines → mode='insert'.\n" +
+      "• Appending to end of file → mode='insert' with startLine=totalLines.\n\n" +
       "Workflow for editing an existing file you haven't read this turn:\n" +
       "1. Call `read` (line-mode) to refresh the file's line numbers — line indices drift after every edit.\n" +
       "2. Plan the edit using the returned line numbers.\n" +
-      "3. Call `write` with mode (2) using those numbers.\n" +
+      "3. Call `write` with the matching mode and startLine/lines.\n" +
       "4. Optionally call `read` again to verify the result before continuing.\n\n" +
       "Large files / long content: a single write call is bounded by your output token limit. " +
-      "If a payload would exceed it, write the file in chunks via repeated mode-(2) appends " +
+      "If a payload would exceed it, write the file in chunks via repeated mode='insert' appends " +
       "(read totalLines, write, then re-read for the next startLine). Do NOT try to fit an entire " +
       "large file into one `content` string — partial output gets silently truncated and leaves a broken file.\n\n" +
       "Each write is saved as a versioned snapshot for rollback unless `noGit` is set. " +
@@ -341,13 +395,13 @@ export const writeTool = ToolMeta({ displayKeys: ["path"], showDiff: true })(lcT
       "the tool normalizes your output to match the file's existing ending — bare `\\n` becomes `\\r\\n` automatically. " +
       "Auto-terminator at the splice boundary: if `content` does not end with `\\n` AND there is more file content after " +
       "the splice region, the tool inserts a matching line terminator between your text and the next kept line so they " +
-      "don't glue together. For end-of-file splices or `lines=0` pure inserts no terminator is added — pass a trailing " +
+      "don't glue together. For end-of-file splices or pure inserts no terminator is added — pass a trailing " +
       "newline explicitly if you need one.\n\n" +
       "Examples:\n" +
-      "• Append at end of a 120-line file: read → totalLines=120 → write(path, content, startLine=120, lines=0).\n" +
-      "• Replace line 5 (0-based) with `console.log('x')`: write(path, \"console.log('x')\\n\", startLine=5, lines=1).\n" +
-      "• Delete line 5: write(path, \"\", startLine=5, lines=1) — original line terminator preserved.\n" +
-      "• Insert a function before line 10 without removing anything: write(path, body, startLine=10, lines=0).",
+      "• Append at end of a 120-line file (explicit mode): read → totalLines=120 → write(path, content, mode='insert', startLine=120, lines=0).\n" +
+      "• Replace line 5 (0-based) with `console.log('x')`: write(path, \"console.log('x')\\n\", mode='replace', startLine=5, lines=1).\n" +
+      "• Delete line 5: write(path, \"\", mode='replace', startLine=5, lines=1) — original line terminator preserved.\n" +
+      "• Insert a function before line 10 without removing anything: write(path, body, mode='insert', startLine=10, lines=0).",
     schema: writeSchema,
   },
 ));
