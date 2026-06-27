@@ -26,6 +26,7 @@ import {
   setActiveSession,
   getActiveSessionId,
   loadFullMessages,
+  loadAllHistoricalMessages,
 } from "@/services/sessions.js";
 import { getSessionPersona, getModelConfig, loadConfig, writeConfig, reloadConfig } from "@/config/index.js";
 import { getPersona } from "@/services/persona.js";
@@ -62,13 +63,27 @@ app.get("/:id", (c) => {
 
 // GET /api/v1/sessions/:id/history — full conversation from the
 // LangGraph checkpoint (user / assistant / tool / system). Powers
-// the SessionDetail modal in the settings window.
+// the SessionDetail modal in the settings window. `totalTokens` is
+// the cumulative sum of provider-reported `usageTokens` over every
+// assistant message the session has ever produced (NOT bounded by
+// `limit`, and NOT pruned by compaction — uses the full checkpoint
+// history) — the same metric `/stats` reports as `tokensByRole.input`
+// and the number the session-list ring shows. Without this, the
+// detail view would re-derive a different number from the sliced
+// window and disagree with the list.
 app.get("/:id/history", async (c) => {
   const id = c.req.param("id");
   if (!getSession(id)) return c.json({ error: "Session not found" }, 404);
   const limit = Number(c.req.query("limit") ?? 200);
-  const messages = await loadFullMessages(id);
-  return c.json({ id, count: messages.length, messages: messages.slice(-limit) });
+  const [messages, allMessages] = await Promise.all([
+    loadFullMessages(id),
+    loadAllHistoricalMessages(id),
+  ]);
+  let totalTokens = 0;
+  for (const m of allMessages) {
+    if (m.role === "assistant" && typeof m.usageTokens === "number") totalTokens += m.usageTokens;
+  }
+  return c.json({ id, count: messages.length, totalTokens, messages: messages.slice(-limit) });
 });
 
 // GET /api/v1/sessions/:id/stats — model + per-role message counts
@@ -89,24 +104,34 @@ app.get("/:id/stats", async (c) => {
   const maxTokens = cfg?.model.maxTokens ?? 0;
   const messages = await loadFullMessages(id);
 
+  // Two different sources, two different semantics:
+  //   - `currentMessages` = the LATEST checkpoint's messages. Drives
+  //     `currentTokens` (the prompt size at rest — what would be
+  //     sent on the next call) and the `byRole` count.
+  //   - `historicalMessages` = union of every checkpoint the
+  //     session has ever produced, deduped by message id. Drives
+  //     the cumulative counters (inputTokens / outputTokens /
+  //     cacheRead / cacheWrite) so they survive context compaction
+  //     — pre-compaction AI messages still live in older
+  //     checkpoints and still carry their `usage_metadata`.
+  const [currentMessages, historicalMessages] = await Promise.all([
+    loadFullMessages(id),
+    loadAllHistoricalMessages(id),
+  ]);
   const byRole = { user: 0, assistant: 0, tool: 0, system: 0 };
   let inputTokens = 0;
+  let outputTokens = 0;
   let cacheRead = 0;
   let cacheWrite = 0;
   let currentTokens = 0;
-  let lastTs = 0;
-  for (const m of messages) {
+  for (const m of currentMessages) {
     byRole[m.role] = (byRole[m.role] ?? 0) + 1;
+    if (typeof m.tokenCount === "number") currentTokens += m.tokenCount;
+  }
+  for (const m of historicalMessages) {
     if (m.role !== "assistant") continue;
-    if (typeof m.usageTokens === "number") {
-      inputTokens += m.usageTokens;
-      if (typeof m.createdAt === "number" && m.createdAt > lastTs) {
-        lastTs = m.createdAt;
-        // The most recent LLM call's total is the current context
-        // size at that moment — that's what the usage bar wants to show.
-        currentTokens = m.usageTokens;
-      }
-    }
+    if (typeof m.usageTokens === "number") inputTokens += m.usageTokens;
+    if (typeof m.outputTokens === "number") outputTokens += m.outputTokens;
     if (typeof m.cacheRead === "number") cacheRead += m.cacheRead;
     if (typeof m.cacheWrite === "number") cacheWrite += m.cacheWrite;
   }
@@ -119,7 +144,7 @@ app.get("/:id/stats", async (c) => {
     currentTokens,
     usage: contextWindow > 0 ? currentTokens / contextWindow : 0,
     byRole,
-    tokensByRole: { input: inputTokens, output: 0 },
+    tokensByRole: { input: inputTokens, output: outputTokens },
     cacheRead,
     cacheWrite,
   });

@@ -127,6 +127,12 @@ export interface SessionMessage {
    *  on messages that carry no usage metadata — callers fall back to
    *  `tokenCount`. Used by the usage aggregation for accurate totals. */
   usageTokens?: number;
+  /** Output (completion) tokens from `usage_metadata.output_tokens`.
+   *  Absent when the provider didn't report it (older models / some
+   *  proxies). Cost formulas use this as a separate input; do NOT
+   *  derive it from `usageTokens - input_tokens` because the input
+   *  side is also missing on those providers. */
+  outputTokens?: number;
   /** Prompt-cache read tokens from `usage_metadata.input_token_details
    *  .cache_read`. Absent when the provider reports no cache activity. */
   cacheRead?: number;
@@ -159,7 +165,13 @@ function estimateTokens(s: string): number {
  *  so it never depends on this fallback.
  *
  *  This is the source of truth for the SessionDetail view — the
- *  history.jsonl log only records user inputs for the TUI. */
+ *  history.jsonl log only records user inputs for the TUI.
+ *
+ *  NOTE: this reads only the LATEST checkpoint. After context
+ *  compaction, messages that `REMOVE_ALL_MSG` dropped are gone
+ *  from this view. Callers that need compaction-immutable totals
+ *  (per-session usage roll-ups) must use `loadAllHistoricalMessages`
+ *  below, which walks the checkpoint history kept in SQLite. */
 export async function loadFullMessages(sessionId: string): Promise<SessionMessage[]> {
   try {
     const state = await getAgentState(sessionId);
@@ -180,6 +192,58 @@ export async function loadFullMessages(sessionId: string): Promise<SessionMessag
     return messages.map((raw, i) => normalizeMessage(raw, i, fallback, toolCallIndex));
   } catch {
     return [];
+  }
+}
+
+/** Walk every checkpoint the LangGraph `SqliteSaver` has ever
+ *  written for this session, union their message arrays, and
+ *  dedupe by message id. Survives context compaction because
+ *  `compactContext` only mutates the LATEST checkpoint's message
+ *  list — the older checkpoints (and the AI messages they carry,
+ *  with their `usage_metadata`) are still on disk in
+ *  `~/.lucky/sessions/<id>/checkpoints.db` (WAL).
+ *
+ *  Without this, any cumulative counter (per-session tokens, daily
+ *  usage buckets) silently drops whenever a compaction runs, because
+ *  the latest-checkpoint view the renderer used to read has been
+ *  shrunk. With this, the same counter is the lifetime total.
+ *
+ *  The first occurrence of each id wins — that is the checkpoint
+ *  where the message was first appended, so `createdAt` (wall
+ *  clock at the time of the original call) survives the round-trip
+ *  through later compaction. Subsequent checkpoints that also
+ *  contain the same id are skipped, so the same LLM call never
+ *  counts twice.
+ *
+ *  Cost: one `compiled.getStateHistory` call which the underlying
+ *  SqliteSaver materialises into a single sequential scan; cheap
+ *  relative to the per-day aggregation this drives. Falls back to
+ *  the latest-only view if the agent is cold or the history is
+ *  unparseable, so callers can rely on a non-throwing signature. */
+export async function loadAllHistoricalMessages(sessionId: string): Promise<SessionMessage[]> {
+  try {
+    const { getAgentStateHistory } = await import("@/agents/index.js");
+    const history = await getAgentStateHistory(sessionId);
+    if (history.length === 0) return loadFullMessages(sessionId);
+    const byId = new Map<string, SessionMessage>();
+    // Reverse so older checkpoints come first — the "first wins"
+    // dedup rule then naturally keeps the original createdAt. We
+    // also rebuild the tool-call index per-checkpoint so a tool
+    // name that was lost on a later round-trip can still be
+    // recovered from an earlier one.
+    for (const state of [...history].reverse()) {
+      const messages = (state.values as { messages?: unknown[] } | undefined)?.messages ?? [];
+      if (messages.length === 0) continue;
+      const toolCallIndex = buildToolCallIndex(messages);
+      const fallback = (state as { createdAt?: number }).createdAt ?? Date.now();
+      messages.forEach((raw, i) => {
+        const msg = normalizeMessage(raw, i, fallback, toolCallIndex);
+        if (!byId.has(msg.id)) byId.set(msg.id, msg);
+      });
+    }
+    return [...byId.values()];
+  } catch {
+    return loadFullMessages(sessionId);
   }
 }
 
@@ -263,6 +327,7 @@ function normalizeMessage(raw: unknown, i: number, fallbackTs: number, toolCallI
     tokenCount: estimateTokens(content),
     createdAt,
     ...(usage.usageTokens !== undefined ? { usageTokens: usage.usageTokens } : {}),
+    ...(usage.outputTokens !== undefined ? { outputTokens: usage.outputTokens } : {}),
     ...(usage.cacheRead !== undefined ? { cacheRead: usage.cacheRead } : {}),
     ...(usage.cacheWrite !== undefined ? { cacheWrite: usage.cacheWrite } : {}),
   };
@@ -285,12 +350,15 @@ interface UsageMeta {
  *  `usage_metadata`. Returns only the fields that are actually
  *  present so the caller can fall back to the length-based estimate
  *  when the provider reported nothing. */
-function extractUsage(raw: unknown): { usageTokens?: number; cacheRead?: number; cacheWrite?: number } {
+function extractUsage(raw: unknown): { usageTokens?: number; outputTokens?: number; cacheRead?: number; cacheWrite?: number } {
   const um = (raw as { usage_metadata?: UsageMeta })?.usage_metadata;
   if (!um) return {};
   const total = um.total_tokens ?? (um.input_tokens ?? 0) + (um.output_tokens ?? 0);
   return {
     ...(total > 0 ? { usageTokens: total } : {}),
+    // `!== undefined` (not `> 0`) so providers that legitimately
+    // report 0 output are still tracked — 0 cost is real info.
+    ...(um.output_tokens !== undefined ? { outputTokens: um.output_tokens } : {}),
     ...(um.input_token_details?.cache_read ? { cacheRead: um.input_token_details.cache_read } : {}),
     ...(um.input_token_details?.cache_creation ? { cacheWrite: um.input_token_details.cache_creation } : {}),
   };

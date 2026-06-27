@@ -43,6 +43,11 @@ export const EVENTS = {
   CRON_RESULT: "cron:result",
   TASK_RESULT: "task:result",
   SKILL_INSTALL_PROGRESS: "skill:install:progress",
+  // Emitted by the agent's compactContext node when it rewrites the
+  // LangGraph checkpoint; consumed by the live2d frontend to refresh
+  // per-session usage displays (the cumulative counters don't
+  // change, but the per-message ring + tip should re-render).
+  COMPACTION_DONE: "compaction:done",
 } as const;
 export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
 

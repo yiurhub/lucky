@@ -5,13 +5,12 @@ import { ChatOpenAI } from "@langchain/openai";
 import { ChatAnthropic } from "@langchain/anthropic";
 import { INTERRUPT, isInterrupted, Command } from "@langchain/langgraph";
 import { loadConfig, getProviderConfig, getModelConfig, getSessionPersona } from "@/config/index.js";
-import { toolNames, wrapAsPassthrough } from "./tools.js";
+import { wrapAsPassthrough } from "./tools.js";
 import { buildPersonaPrompt } from "@/services/persona.js";
 import { getSession, createSession } from "@/services/sessions.js";
 import { buildMemoryContext } from "@/services/memory.js";
 import { compileGraph } from "./graph.js";
 import { DEFAULT_COMPACT_PROMPT, compactMessages, extractText, getMsgType } from "./nodes.js";
-import { DEFAULT_SESSION } from "./state.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("agent");
@@ -199,7 +198,7 @@ async function runStream(state: any, sessionId: string, unattended: boolean, opt
   return (async function* () {
     const cfg = graphConfig(sessionId, unattended, options);
     const stream = await compiledStreaming!.stream(state, { ...cfg, streamMode: ["messages", "values"] as any } as any);
-    yield* processStream(stream, state.messages ?? [], sessionId);
+    yield* processStream(stream, sessionId);
   })();
 }
 
@@ -213,7 +212,7 @@ async function runResume(options: InvokeOptions): Promise<string | AsyncGenerato
   if (options.streaming) {
     return (async function* () {
       const stream = await compiledStreaming!.stream(cmd as any, { ...cfg, streamMode: ["messages", "values"] as any } as any);
-      yield* processStream(stream, [], options.sessionId);
+      yield* processStream(stream, options.sessionId);
     })();
   }
 
@@ -254,7 +253,7 @@ function extractInterrupt(obj: any): StreamChunk | null {
   return { type: "interrupt", approvals };
 }
 
-async function* processStream(stream: AsyncIterable<any>, initMessages: BaseMessage[], sessionId: string): AsyncGenerator<StreamChunk> {
+async function* processStream(stream: AsyncIterable<any>, sessionId: string): AsyncGenerator<StreamChunk> {
   let collected: BaseMessage[] | null = null;
   let errorCount = 0;
   const start = Date.now();
@@ -359,10 +358,16 @@ export async function getAgentState(sessionId: string) {
   return compiled.getState({ configurable: { thread_id: sessionId } });
 }
 
-export async function getAgentStateHistory(sessionId: string, limit = 10) {
+export async function getAgentStateHistory(sessionId: string, limit?: number) {
   if (!compiled) throw new Error("Not initialized");
+  // `limit` is optional — when undefined, LangGraph returns every
+  // checkpoint it has for the thread. Don't bake a number into the
+  // signature; callers that want a cap pass one explicitly. The
+  // previous default of 10 was arbitrary and silently truncated
+  // long sessions, which is exactly the wrong behaviour for
+  // compaction-immutable aggregations.
   const history: any[] = [];
-  for await (const s of compiled.getStateHistory({ configurable: { thread_id: sessionId }, limit } as any)) {
+  for await (const s of compiled.getStateHistory({ configurable: { thread_id: sessionId }, ...(limit !== undefined ? { limit } : {}) } as any)) {
     history.push(s);
   }
   return history;
@@ -376,17 +381,8 @@ export async function updateAgentState(sessionId: string, values: Record<string,
 // ── Public helpers ──
 export function isAgentInitialized(): boolean { return initialized; }
 export function getChatAgent(): any { return compiled; }
-export function getToolNames(): string[] { return [...toolNames]; }
 export { routeMessage, handleChatMode, handleTaskMode, streamModeResponse } from "./router.js";
 export type { InteractionMode, RoutingDecision } from "./router.js";
-
-export async function handleMessage(
-  message: string, options?: { sessionId?: string; history?: Array<{ role: string; content: string }> },
-): Promise<{ mode: "chat" | "task"; response: string }> {
-  await initAgent();
-  const r = await invoke(message, { sessionId: options?.sessionId || DEFAULT_SESSION, streaming: false }) as string;
-  return { mode: "chat", response: r };
-}
 
 // ── Session compaction ──
 export async function compactSession(sessionId: string, prompt?: string): Promise<string> {

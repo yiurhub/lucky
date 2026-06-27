@@ -7,6 +7,7 @@ import { DEFAULT_SESSION, type AgentStateType, type ToolApproval } from "./state
 import { tools, toolMeta, InteractiveType } from "./tools.js";
 import { getSessionPersona, loadConfig } from "@/config/index.js";
 import { countTokens } from "./token-utils.js";
+import { dispatch, EVENTS } from "@/services/events.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("graph");
@@ -537,6 +538,10 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     }
 
     log.info({ before: state.messages.length, after: messages.length }, "Context compacted");
+    // Push a compact event so the live2d frontend (and any other
+    // bus listener) can refresh its usage display. ws-events.ts
+    // auto-bridges bus.onAny to the WebSocket — no extra plumbing.
+    dispatch(EVENTS.COMPACTION_DONE, { sessionId: state.sessionId, before: state.messages.length, after: messages.length });
     return {
       messages: [REMOVE_ALL_MSG, ...messages],
       metadata: { ...state.metadata, compactedAt: Date.now(), preCompactionCount: state.messages.length },

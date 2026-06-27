@@ -9,7 +9,7 @@
 
 import { Hono } from "hono";
 import { listSessions } from "@/services/sessions.js";
-import { loadFullMessages, type SessionMessage } from "@/services/sessions.js";
+import { loadAllHistoricalMessages, type SessionMessage } from "@/services/sessions.js";
 import { loadConfig, getModelConfig } from "@/config/index.js";
 import logger from "@/utils/logger.js";
 
@@ -52,11 +52,15 @@ function readCostTable(): { input: number; output: number; cacheRead: number; ca
   } catch { return null; }
 }
 
-/** Convert SessionMessage[] (from loadFullMessages) into per-day
- *  buckets. AI messages carry usage_metadata → real token numbers.
- *  Human / tool / system messages don't carry usage (they're free),
- *  so we only count messages whose role is "assistant" and have
- *  usage data — that maps exactly to one LLM call per day-bucket. */
+/** Convert SessionMessage[] (from loadAllHistoricalMessages) into
+ *  per-day buckets. AI messages carry usage_metadata → real token
+ *  numbers. Human / tool / system messages don't carry usage
+ *  (they're free), so we only count messages whose role is
+ *  "assistant" and have usage data — that maps exactly to one
+ *  LLM call per day-bucket. Walking the full checkpoint history
+ *  (not just the latest) is what makes these numbers compaction-
+ *  immutable: pre-compaction AI messages still live in older
+ *  checkpoints, with their `usage_metadata` intact. */
 function foldMessages(messages: SessionMessage[], buckets: { date: string; startMs: number; endMs: number }[], cost: { input: number; output: number; cacheRead: number; cacheWrite: number } | null): SessionUsage {
   const daily: DailyBucket[] = buckets.map((b) => ({ date: b.date, messages: 0, tokens: 0, cacheRead: 0, cacheWrite: 0, cacheHitRate: 0, cost: 0 }));
   const heat = emptyHeatmap();
@@ -73,7 +77,10 @@ function foldMessages(messages: SessionMessage[], buckets: { date: string; start
     const ts = m.createdAt;
     if (typeof ts !== "number" || !Number.isFinite(ts)) continue;
     const inTok = m.usageTokens ?? 0;
-    const outTok = 0;  // SessionMessage carries `usageTokens` (total) but not a separate output bucket; the daily aggregate uses the total.
+    // `outputTokens` is now a real field on SessionMessage (extracted
+    // from `usage_metadata.output_tokens`); absent on providers that
+    // don't report it. `?? 0` keeps the cost formula well-defined.
+    const outTok = m.outputTokens ?? 0;
     const total = inTok;
     const cacheRead = m.cacheRead ?? 0;
     const cacheWrite = m.cacheWrite ?? 0;
@@ -97,8 +104,13 @@ function foldMessages(messages: SessionMessage[], buckets: { date: string; start
     heat[d.getDay()][d.getHours()]++;
   }
   for (const b of daily) {
-    const denom = b.cacheRead + b.tokens;
-    b.cacheHitRate = denom > 0 ? b.cacheRead / denom : 0;
+    // Conventional cache-hit rate: cache_read / input_tokens (i.e. the
+    // fraction of the prompt that came from the prompt cache). The
+    // previous formula used `cacheRead + tokens` as the denominator,
+    // which double-counted cache_read (since `tokens` already includes
+    // it) and reported a number strictly below industry standard
+    // (Anthropic Console / OpenAI Dashboard both use this formula).
+    b.cacheHitRate = b.tokens > 0 ? b.cacheRead / b.tokens : 0;
   }
   const cells: HeatmapCell[] = [];
   for (let day = 0; day < 7; day++) for (let hour = 0; hour < 24; hour++) {
@@ -173,7 +185,12 @@ app.get("/aggregate", async (c) => {
   const parts: SessionUsage[] = await Promise.all(
     all.map(async (s) => {
       try {
-        const msgs = await loadFullMessages(s.id);
+        // Read the full checkpoint history (union of every AI
+        // message the session has ever produced, deduped by id)
+        // so the per-day buckets stay correct across compactions.
+        // `loadFullMessages` would drop pre-compaction turns; we
+        // do NOT want that here.
+        const msgs = await loadAllHistoricalMessages(s.id);
         const u = foldMessages(msgs, buckets, cost);
         return { ...u, id: s.id };
       } catch (e) {
