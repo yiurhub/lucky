@@ -2,7 +2,7 @@ import { StateGraph, Command } from "@langchain/langgraph";
 import { AIMessage, HumanMessage, SystemMessage, type BaseMessage } from "@langchain/core/messages";
 import { AgentState } from "./state.js";
 import type { AgentStateType } from "./state.js";
-import { extractText, getMsgType, makeToolsNode } from "./nodes.js";
+import { extractText, getMsgType, makeToolsNode, sanitizeToolMessages } from "./nodes.js";
 import { tools } from "./tools.js";
 import logger from "@/utils/logger.js";
 
@@ -38,7 +38,11 @@ export function createSubgraphNodes(llm: any): SubgraphNodes {
     );
     try {
       const llmWithTools = llm.bindTools(tools);
-      const msgs: BaseMessage[] = [...state.messages, ctxMsg];
+      // Same 2013 guard as callModel — subgraphs invoke the LLM directly
+      // and would otherwise forward orphaned ToolMessages from poisoned
+      // checkpoints to Anthropic.
+      const { messages: clean } = sanitizeToolMessages(state.messages as any);
+      const msgs: BaseMessage[] = [...clean, ctxMsg];
       const response = await llmWithTools.invoke(msgs, config);
       return { messages: [response] };
     } catch (e: any) {
@@ -78,7 +82,8 @@ export function createSubgraphNodes(llm: any): SubgraphNodes {
   async function executeCron(state: AgentStateType, config?: any): Promise<Partial<AgentStateType>> {
     try {
       const llmWithTools = llm.bindTools(tools);
-      const response = await llmWithTools.invoke(state.messages, config);
+      const { messages: clean } = sanitizeToolMessages(state.messages as any);
+      const response = await llmWithTools.invoke(clean, config);
       return { messages: [response] };
     } catch (e: any) {
       log.error({ err: e.message }, "Cron execution failed");

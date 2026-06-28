@@ -1,8 +1,10 @@
 import { join } from "path";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync } from "fs";
+import { stat } from "fs/promises";
 import { z } from "zod";
 import { getLuckyDir, loadConfig } from "@/config/index.js";
 import { getAgentState } from "@/agents/index.js";
+import { countTokens } from "@/agents/token-utils.js";
 
 export const SessionConfigSchema = z.object({
   id: z.string(),
@@ -133,6 +135,15 @@ export interface SessionMessage {
    *  derive it from `usageTokens - input_tokens` because the input
    *  side is also missing on those providers. */
   outputTokens?: number;
+  /** Input (prompt) tokens from `usage_metadata.input_tokens` (or
+   *  `total_tokens - output_tokens` when input is missing). This is
+   *  the real size of the prompt the provider actually saw on that
+   *  turn — the one number that matches what would be sent on the
+   *  next call (the latest assistant's `inputTokens` IS the current
+   *  context size at rest, so `/stats` reports it directly as
+   *  `currentTokens` instead of summing per-message estimates).
+   *  Absent when the provider reported neither input nor output. */
+  inputTokens?: number;
   /** Prompt-cache read tokens from `usage_metadata.input_token_details
    *  .cache_read`. Absent when the provider reports no cache activity. */
   cacheRead?: number;
@@ -145,11 +156,14 @@ export interface SessionMessage {
   createdAt: number;
 }
 
-/** Rough token estimate. OpenAI's "1 token ≈ 4 chars" rule is
- *  good enough for display — the renderer doesn't use this for
- *  billing or anything requiring exactness. */
+/** Per-message token estimate via the BPE encoder shared with
+ *  the compaction check (`@/agents/token-utils`). The renderer
+ *  uses this for the per-message badge in the timeline; for the
+ *  "current context size" metric the backend reads the real
+ *  provider `input_tokens` off the latest assistant message —
+ *  see `extractUsage` and the `/stats` route. */
 function estimateTokens(s: string): number {
-  return Math.max(1, Math.ceil(s.length / 4));
+  return countTokens(s);
 }
 
 /** Read the full conversation (user / assistant / tool / system)
@@ -219,27 +233,76 @@ export async function loadFullMessages(sessionId: string): Promise<SessionMessag
  *  SqliteSaver materialises into a single sequential scan; cheap
  *  relative to the per-day aggregation this drives. Falls back to
  *  the latest-only view if the agent is cold or the history is
- *  unparseable, so callers can rely on a non-throwing signature. */
+ *  unparseable, so callers can rely on a non-throwing signature.
+ *
+ *  MEMORY CACHE: the result is held in a per-session mtime-keyed
+ *  map so the live2d settings window's per-second / per-3-second
+ *  polling doesn't re-walk the full history every tick. The
+ *  `SqliteSaver` writes to either `checkpoints.db` or (under WAL)
+ *  `checkpoints.db-wal` on every LLM call / node step, so the
+ *  newer of the two file mtimes is the right invalidation key.
+ *  When the mtime is unchanged the cached `SessionMessage[]` is
+ *  returned directly, no SQLite touched. Bounded by the number
+ *  of sessions (one entry each, a few hundred KB at most for a
+ *  long session). */
+const HISTORICAL_CACHE = new Map<string, { mtimeMs: number; value: SessionMessage[] }>();
+
+async function checkpointMtimeMs(sessionId: string): Promise<number> {
+  const dir = join(SESSIONS_DIR, sessionId);
+  let mt = 0;
+  for (const name of ["checkpoints.db", "checkpoints.db-wal"]) {
+    try { mt = Math.max(mt, (await stat(join(dir, name))).mtimeMs); } catch { /* file may not exist yet */ }
+  }
+  return mt;
+}
+
 export async function loadAllHistoricalMessages(sessionId: string): Promise<SessionMessage[]> {
+  const mtimeMs = await checkpointMtimeMs(sessionId);
+  const cached = HISTORICAL_CACHE.get(sessionId);
+  if (cached && cached.mtimeMs === mtimeMs && mtimeMs > 0) return cached.value;
+  const result = await computeAllHistoricalMessages(sessionId);
+  // Only cache when there is a real checkpoint file to key off —
+  // a missing file means we'll fall back to `loadFullMessages` and
+  // re-check on the next call anyway, so caching a transient value
+  // would just cause a stale "no data" until the file appears.
+  if (mtimeMs > 0) HISTORICAL_CACHE.set(sessionId, { mtimeMs, value: result });
+  return result;
+}
+
+async function computeAllHistoricalMessages(sessionId: string): Promise<SessionMessage[]> {
   try {
     const { getAgentStateHistory } = await import("@/agents/index.js");
     const history = await getAgentStateHistory(sessionId);
     if (history.length === 0) return loadFullMessages(sessionId);
-    const byId = new Map<string, SessionMessage>();
-    // Reverse so older checkpoints come first — the "first wins"
-    // dedup rule then naturally keeps the original createdAt. We
-    // also rebuild the tool-call index per-checkpoint so a tool
-    // name that was lost on a later round-trip can still be
-    // recovered from an earlier one.
-    for (const state of [...history].reverse()) {
+    // Collect every message from every checkpoint together with its
+    // OWN `createdAt` (an intrinsic property — `callModel` and
+    // `runMessage` stamp it on every AI / human message at creation
+    // time, so the value is stable across checkpoints and immune to
+    // whether `getStateHistory` returns newest-first or oldest-first).
+    // Sort chronologically and dedupe by id keeping the EARLIEST
+    // version. The earliest version is the original (pre-compaction)
+    // message; a post-compaction `REMOVE_ALL_MSG`-rewritten state
+    // can never re-stamp a newer `createdAt` for the same id because
+    // the message either still exists (with its original stamp) or
+    // doesn't. This is the order-independent replacement for the
+    // previous "[...history].reverse() + first wins" hack, which
+    // assumed LangGraph returned newest-first and broke when that
+    // assumption stopped holding after a compaction.
+    const all: { msg: SessionMessage; ts: number }[] = [];
+    for (const state of history) {
       const messages = (state.values as { messages?: unknown[] } | undefined)?.messages ?? [];
       if (messages.length === 0) continue;
       const toolCallIndex = buildToolCallIndex(messages);
       const fallback = (state as { createdAt?: number }).createdAt ?? Date.now();
       messages.forEach((raw, i) => {
         const msg = normalizeMessage(raw, i, fallback, toolCallIndex);
-        if (!byId.has(msg.id)) byId.set(msg.id, msg);
+        all.push({ msg, ts: msg.createdAt });
       });
+    }
+    all.sort((a, b) => a.ts - b.ts);
+    const byId = new Map<string, SessionMessage>();
+    for (const { msg } of all) {
+      if (!byId.has(msg.id)) byId.set(msg.id, msg);
     }
     return [...byId.values()];
   } catch {
@@ -328,6 +391,7 @@ function normalizeMessage(raw: unknown, i: number, fallbackTs: number, toolCallI
     createdAt,
     ...(usage.usageTokens !== undefined ? { usageTokens: usage.usageTokens } : {}),
     ...(usage.outputTokens !== undefined ? { outputTokens: usage.outputTokens } : {}),
+    ...(usage.inputTokens !== undefined ? { inputTokens: usage.inputTokens } : {}),
     ...(usage.cacheRead !== undefined ? { cacheRead: usage.cacheRead } : {}),
     ...(usage.cacheWrite !== undefined ? { cacheWrite: usage.cacheWrite } : {}),
   };
@@ -350,15 +414,24 @@ interface UsageMeta {
  *  `usage_metadata`. Returns only the fields that are actually
  *  present so the caller can fall back to the length-based estimate
  *  when the provider reported nothing. */
-function extractUsage(raw: unknown): { usageTokens?: number; outputTokens?: number; cacheRead?: number; cacheWrite?: number } {
+function extractUsage(raw: unknown): { usageTokens?: number; outputTokens?: number; inputTokens?: number; cacheRead?: number; cacheWrite?: number } {
   const um = (raw as { usage_metadata?: UsageMeta })?.usage_metadata;
   if (!um) return {};
   const total = um.total_tokens ?? (um.input_tokens ?? 0) + (um.output_tokens ?? 0);
+  // `inputTokens` = the prompt the provider actually saw on this
+  // turn. Prefer the explicit `input_tokens` field; fall back to
+  // `total - output` when only those are present. This is the
+  // single source of truth for "current context size" — the most
+  // recent assistant message's `inputTokens` is exactly the
+  // number the next LLM call would send, so `/stats` reads it
+  // directly instead of summing per-message estimates.
+  const inputTokens = um.input_tokens ?? (typeof um.total_tokens === "number" && typeof um.output_tokens === "number"
+    ? um.total_tokens - um.output_tokens
+    : undefined);
   return {
     ...(total > 0 ? { usageTokens: total } : {}),
-    // `!== undefined` (not `> 0`) so providers that legitimately
-    // report 0 output are still tracked — 0 cost is real info.
     ...(um.output_tokens !== undefined ? { outputTokens: um.output_tokens } : {}),
+    ...(typeof inputTokens === "number" ? { inputTokens } : {}),
     ...(um.input_token_details?.cache_read ? { cacheRead: um.input_token_details.cache_read } : {}),
     ...(um.input_token_details?.cache_creation ? { cacheWrite: um.input_token_details.cache_creation } : {}),
   };

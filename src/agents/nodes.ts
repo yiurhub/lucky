@@ -59,6 +59,67 @@ function ensureSystemFirst(msgs: BaseMessage[]): BaseMessage[] {
   return clean.map(rebuildMessage);
 }
 
+/** Drop ToolMessages whose tool_call_id doesn't match any preceding
+ *  AIMessage's tool_use id. Anthropic rejects mismatched pairs with
+ *  error 2013 ("tool call result does not follow tool call"). Returns
+ *  the cleaned array plus RemoveMessage entries for the orphans so the
+ *  caller can also emit them in the state update — that purges the bad
+ *  data from the persisted checkpoint, not just hides it from the LLM.
+ *
+ *  Tool-use ids live in (in priority order):
+ *    - m.tool_calls[i].id              — canonical LangChain location
+ *    - m.additional_kwargs.tool_calls — older Anthropic v0 format
+ *    - m.content[] of {type:"tool_use"} — LangChain v1 output format
+ *  Any one of those is authoritative for what Anthropic saw.
+ *
+ *  Exported so subgraphs (task/cron executors) can apply the same
+ *  sanitisation — they invoke the LLM directly without going through
+ *  callModel, so a missing application here lets poisoned ToolMessages
+ *  through to Anthropic. */
+export function sanitizeToolMessages(messages: BaseMessage[]): { messages: BaseMessage[]; removals: RemoveMessage[] } {
+  const validIds = new Set<string>();
+  const out: BaseMessage[] = [];
+  const removals: RemoveMessage[] = [];
+  const collectIds = (m: any) => {
+    for (const tc of m.tool_calls ?? []) if (tc?.id) validIds.add(tc.id);
+    for (const tc of m.additional_kwargs?.tool_calls ?? []) if (tc?.id) validIds.add(tc.id);
+    if (Array.isArray(m.content)) {
+      for (const block of m.content) {
+        if ((block?.type === "tool_use" || block?.type === "server_tool_use") && block.id) {
+          validIds.add(block.id);
+          // Backfill tool_calls so downstream nodes (makeToolsNode, etc.)
+          // see a consistent shape. Without this the AIMessage still
+          // emits tool_use blocks via content, but `last.tool_calls` is
+          // empty — making the next tool run a no-op.
+          if (!Array.isArray(m.tool_calls)) m.tool_calls = [];
+          if (!m.tool_calls.some((tc: any) => tc.id === block.id)) {
+            m.tool_calls.push({ id: block.id, name: block.name, args: block.input });
+          }
+        }
+      }
+    }
+  };
+  const readToolCallId = (m: any) => m.tool_call_id ?? m.lc_kwargs?.tool_call_id ?? m.additional_kwargs?.tool_call_id;
+  for (const m of messages as any[]) {
+    const t = getMsgType(m);
+    if (t === "ai") {
+      collectIds(m);
+      out.push(m);
+    } else if (t === "tool") {
+      const id = readToolCallId(m);
+      if (id && validIds.has(id)) {
+        out.push(m);
+      } else {
+        const mid = m.id ?? m.lc_kwargs?.id;
+        if (typeof mid === "string") removals.push(new RemoveMessage({ id: mid }));
+      }
+    } else {
+      out.push(m);
+    }
+  }
+  return { messages: out, removals };
+}
+
 export const DEFAULT_COMPACT_PROMPT = "Summarize the conversation concisely. Keep under 500 words.";
 
 /** Estimate total tokens across a message list. Prefers the provider's
@@ -330,7 +391,18 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     log.info({ msgCount: state.messages.length, firstTypes: msgTypes.slice(0, 4), firstIsSystem: getMsgType(state.messages[0]) === "system", sessionId: state.sessionId }, "callModel messages");
 
     // Defensive: ensure correct message ordering before LLM call
-    const safeMessages = ensureSystemFirst(state.messages as BaseMessage[]);
+    const ordered = ensureSystemFirst(state.messages as BaseMessage[]);
+    const aiMsgs = ordered.filter((m: any) => getMsgType(m) === "ai");
+    if (aiMsgs.length) {
+      const last = aiMsgs[aiMsgs.length - 1] as any;
+      void last; // (was used by removed debug log)
+    }
+    // Drop orphaned ToolMessages from prior poisoned turns (Anthropic
+    // error 2013 fires if any tool_result.tool_use_id has no matching
+    // tool_use.id upstream). Returned removals are emitted in the state
+    // update below so the checkpoint is purged on the next save.
+    const { messages: safeMessages, removals: orphanRemovals } = sanitizeToolMessages(ordered);
+    if (orphanRemovals.length) log.warn({ sessionId: state.sessionId, dropped: orphanRemovals.length }, "callModel: dropped orphan ToolMessages (2013 fix)");
     if (safeMessages.length !== state.messages.length || safeMessages.some((m, i) => m !== (state.messages as BaseMessage[])[i])) {
       log.info({ sessionId: state.sessionId, before: msgTypes.slice(0, 4).join(","), after: safeMessages.slice(0, 4).map((m: any) => getMsgType(m) ?? "?").join(",") }, "callModel: messages fixed");
     }
@@ -418,7 +490,7 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
       if (typeof raw.additional_kwargs.createdAt !== 'number') raw.additional_kwargs.createdAt = Date.now();
     }
 
-    return { messages: [response], pendingApprovals: pending };
+    return { messages: [...orphanRemovals, response], pendingApprovals: pending };
   }
 
   function afterCallModel(state: AgentStateType): string {
@@ -476,10 +548,10 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     }
 
     const totalTokens = estimateTokens(msgs as BaseMessage[]);
-    const threshold = Math.floor(_contextWindow * 0.75);
+    const threshold = Math.floor(_contextWindow * 0.95);
     // Overflow-path from callModel always wins — that path means the LLM
     // just rejected our context; we MUST compact, even if our local
-    // estimate says we're under 75%.
+    // estimate says we're under 95%.
     const needsCompaction = state.metadata?.needsCompaction || totalTokens > threshold;
 
     if (needsCompaction) {
@@ -603,7 +675,7 @@ export function makeToolsNode(): (state: AgentStateType, config?: any) => Promis
       // arrives without an id (some proxies, or non-streaming responses
       // that lost it), fall back to a stable synthetic id so the LLM
       // can still match the result to a request.
-      const toolCallId = (call.id && call.id.length > 0) ? call.id : `tc_${crypto.randomUUID()}`;
+      const toolCallId = call.id || (call.id = `tc_${crypto.randomUUID()}`);
       try {
         let output: string;
         if (tool) {

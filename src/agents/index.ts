@@ -168,6 +168,7 @@ function graphConfig(sessionId: string, unattended: boolean, options: InvokeOpti
     recursionLimit: 100,
     configurable: {
       thread_id: sessionId,
+      sessionId,
       unattended,
       ...(passedTools.length > 0 ? { extraTools: passedTools } : {}),
     },

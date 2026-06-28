@@ -74,7 +74,13 @@ app.get("/:id", (c) => {
 app.get("/:id/history", async (c) => {
   const id = c.req.param("id");
   if (!getSession(id)) return c.json({ error: "Session not found" }, 404);
-  const limit = Number(c.req.query("limit") ?? 200);
+  // `limit` is optional. When absent we return the full message
+  // list — the detail view wants to see every message, not the
+  // last 200. The renderer's history is bounded only by the
+  // LangGraph checkpoint for that session, which is the natural
+  // upper bound.
+  const limitParam = c.req.query("limit");
+  const limit = limitParam !== undefined ? Number(limitParam) : undefined;
   const [messages, allMessages] = await Promise.all([
     loadFullMessages(id),
     loadAllHistoricalMessages(id),
@@ -83,7 +89,27 @@ app.get("/:id/history", async (c) => {
   for (const m of allMessages) {
     if (m.role === "assistant" && typeof m.usageTokens === "number") totalTokens += m.usageTokens;
   }
-  return c.json({ id, count: messages.length, totalTokens, messages: messages.slice(-limit) });
+  // `currentTokens` mirrors the metric `/stats` returns (the most
+  // recent assistant's `inputTokens` — the real prompt size the
+  // provider saw on the last call, which IS what the next call
+  // would send). Falls back to a BPE sum of the loaded messages
+  // for sessions with no assistant yet (fresh user input waiting
+  // for the first LLM call).
+  let currentTokens = 0;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.role === "assistant" && typeof m.inputTokens === "number") {
+      currentTokens = m.inputTokens;
+      break;
+    }
+  }
+  if (currentTokens === 0) {
+    for (const m of messages) {
+      if (typeof m.tokenCount === "number") currentTokens += m.tokenCount;
+    }
+  }
+  const out = limit !== undefined ? messages.slice(-limit) : messages;
+  return c.json({ id, count: out.length, totalTokens, currentTokens, messages: out });
 });
 
 // GET /api/v1/sessions/:id/stats — model + per-role message counts
@@ -106,8 +132,9 @@ app.get("/:id/stats", async (c) => {
 
   // Two different sources, two different semantics:
   //   - `currentMessages` = the LATEST checkpoint's messages. Drives
-  //     `currentTokens` (the prompt size at rest — what would be
-  //     sent on the next call) and the `byRole` count.
+  //     `currentTokens` (the prompt size at rest — the latest
+  //     assistant message's `inputTokens`, which is exactly what
+  //     the next call would send) and the `byRole` count.
   //   - `historicalMessages` = union of every checkpoint the
   //     session has ever produced, deduped by message id. Drives
   //     the cumulative counters (inputTokens / outputTokens /
@@ -123,10 +150,30 @@ app.get("/:id/stats", async (c) => {
   let outputTokens = 0;
   let cacheRead = 0;
   let cacheWrite = 0;
+  // `currentTokens` is a SINGLE value: the prompt size the most
+  // recent LLM call actually saw (= the next call's input). It is
+  // NOT a sum — summing per-message estimates would overcount
+  // (older messages' input is a subset of the latest) and would
+  // also undercount after a compaction (the summary's contribution
+  // is shorter than the messages it replaced). Walk newest-first
+  // and stop at the first assistant with `inputTokens`.
   let currentTokens = 0;
-  for (const m of currentMessages) {
+  for (let i = currentMessages.length - 1; i >= 0; i--) {
+    const m = currentMessages[i];
     byRole[m.role] = (byRole[m.role] ?? 0) + 1;
-    if (typeof m.tokenCount === "number") currentTokens += m.tokenCount;
+    if (m.role === "assistant" && typeof m.inputTokens === "number") {
+      currentTokens = m.inputTokens;
+      break;
+    }
+  }
+  // If there were no assistant messages in the latest checkpoint
+  // (e.g. a fresh session where only a user message has been sent),
+  // fall back to a BPE estimate of the loaded user/system content
+  // so the ring has SOME number to show instead of 0.
+  if (currentTokens === 0) {
+    for (const m of currentMessages) {
+      if (typeof m.tokenCount === "number") currentTokens += m.tokenCount;
+    }
   }
   for (const m of historicalMessages) {
     if (m.role !== "assistant") continue;

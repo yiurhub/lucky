@@ -19,19 +19,9 @@ export enum InteractiveType {
   ToolApproval = "tool_approval",
 }
 
-// ── Tool-output soft caps ─────────────────────────────────────────────────────
-// These are NOT schema-level caps — the LLM can still pass any `lines` value
-// or any `content` size. They cap the *string that lands in the LLM's context*
-// so a single tool call cannot blow the context window and force lossy
-// compaction. The LLM is told (via the truncation marker + the tool
-// description) exactly how to continue, e.g. "call read with startLine=N".
-// bash already has an equivalent cap (maxBuffer: 1MB at tools.ts:53).
-//
-// Tune these in one place if your context window is very different from the
-// default 64K (3:1 chars/tokens ratio → 192K char threshold at 75% — see
-// src/agents/nodes.ts:328). Lower the numbers for smaller context windows.
-const READ_LINE_SOFT_CAP = 500;          // max lines per read line-mode call
-const READ_FULL_SOFT_CAP_CHARS = 100_000; // max chars per read full-mode call
+// ── Tool-output limits ──────────────────────────────────────────────────────
+// read/write have no tool-level caps — whatever the LLM asks to read
+// comes back in full, whatever it passes to `content` lands on disk.
 
 /** Per-tool rendering metadata consumed by the TUI and agent graph. */
 export interface ToolMeta {
@@ -99,8 +89,6 @@ export const bashTool = ToolMeta({ displayKeys: ["command"], timing: true })(lcT
     const finalCmd = isWin && bashPath ? command : (isWin ? `chcp 65001 > nul && ${command}` : command);
     const r = spawnSync(finalCmd, [], {
       shell: bashPath ?? true,
-      timeout: 30000,
-      maxBuffer: 1024 * 1024,
       encoding: "buffer",
       windowsVerbatimArguments: false,
     });
@@ -117,8 +105,8 @@ export const bashTool = ToolMeta({ displayKeys: ["command"], timing: true })(lcT
     name: "bash",
     description:
       "Execute an arbitrary shell command in the workspace environment. " +
-      "The command runs synchronously with a 30-second timeout and up to 1 MB of output. " +
-      "Both stdout and stderr are captured and returned; non-zero exits are surfaced as `[exit code: N]`. " +
+      "The command runs synchronously with no timeout or output cap — whatever stdout/stderr the child produces is returned verbatim. " +
+      "Non-zero exits are surfaced as `[exit code: N]`. " +
       "Use this tool for filesystem operations (mkdir, mv, cp, rm), package management (npm, pip, cargo), " +
       "git commands, build/run/test invocations, and any CLI utilities. " +
       "On Windows the tool auto-prefers Git Bash (Program Files/Git/bin/bash.exe) so POSIX tools like " +
@@ -127,7 +115,7 @@ export const bashTool = ToolMeta({ displayKeys: ["command"], timing: true })(lcT
       "Do NOT use for reading/writing files — prefer the read/write tools. " +
       "Do NOT use for scheduling, waiting, or recurring tasks — use cron_add. " +
       "Do NOT use with sleep, timeout loops, or any indefinite wait. " +
-      "Commands requiring interactive input (ssh, vim, sudo) will hang until the timeout.",
+      "Commands requiring interactive input (ssh, vim, sudo) will hang indefinitely.",
     schema: z.object({
       command: z
         .string()
@@ -175,44 +163,19 @@ export const readTool = ToolMeta({ displayKeys: ["path"] })(lcTool(
       // doesn't try to parse a header like `lines 0..-1 of 0`.
       if (r.totalLines === 0) return `--- ${args.path} is empty ---`;
       const start = args.startLine ?? 0;
-      // Soft cap: never let the LLM see more than READ_LINE_SOFT_CAP lines
-      // in one tool result. Without this, a single read can blow the
-      // context window and trigger lossy compaction (see
-      // src/agents/nodes.ts:345-366 — `compactMessages` replaces past
-      // tool results with a 2000-char LLM summary). The truncation marker
-      // tells the model exactly how to continue.
-      const allLines = r.lines;
-      const cap = Math.min(allLines.length, READ_LINE_SOFT_CAP);
-      const visibleLines = allLines.slice(0, cap);
-      const dropped = allLines.length - visibleLines.length;
-      const end = start + visibleLines.length;
-      // Fixed-width line numbers + pipe separator: easy for the LLM to
-      // parse, and the pipe character almost never appears at column 8 in
-      // real source code (so it won't be confused with TS type
-      // annotations, dict literals, or `1: foo` Python/Go snippets the
-      // way the old `${n}: ${l}` prefix was).
-      const numbered = visibleLines.map((l, i) => `${String(start + i).padStart(7)}| ${l}`).join("\n");
-      const more = r.hasMore || dropped > 0;
-      let out = `--- ${args.path} lines ${start}..${end - 1} of ${r.totalLines} ---\n` +
+      const end = start + r.lines.length;
+      // Fixed-width line numbers + pipe separator: the pipe char almost
+      // never appears at column 8 in real code, so it won't be confused
+      // with TS type annotations, dict literals, or `1: foo` Python/Go
+      // snippets the way the old `${n}: ${l}` prefix was.
+      const numbered = r.lines.map((l, i) => `${String(start + i).padStart(7)}| ${l}`).join("\n");
+      return `--- ${args.path} lines ${start}..${end - 1} of ${r.totalLines} ---\n` +
                 `${numbered || "(empty)"}\n` +
-                `--- ${visibleLines.length} returned${more ? ` | more: startLine=${end}` : " | end"}`;
-      if (dropped > 0) {
-        out += `\n[... output truncated: ${dropped} more line(s) from this read were dropped (READ_LINE_SOFT_CAP=${READ_LINE_SOFT_CAP}). Call read with startLine=${end} to continue.]`;
-      }
-      return out;
+                `--- ${r.lines.length} returned${r.hasMore ? ` | more: startLine=${end}` : " | end"}`;
     }
     // full read
     try {
-      const text = readFile(args.path, sid) as string;
-      // Soft cap on full-read output. Long single-line files (minified JS,
-      // base64 blobs) blow the context window just as badly as multi-line
-      // files; this catches them too. The truncation marker points the
-      // LLM to line-mode read for the rest.
-      if (text.length > READ_FULL_SOFT_CAP_CHARS) {
-        return text.slice(0, READ_FULL_SOFT_CAP_CHARS) +
-          `\n\n[... output truncated at ${READ_FULL_SOFT_CAP_CHARS} chars (file is ${text.length} chars). Use line-mode read (startLine+lines) to see the rest.]`;
-      }
-      return text;
+      return readFile(args.path, sid) as string;
     } catch { return "Not found: " + args.path; }
   },
   {
@@ -229,13 +192,8 @@ export const readTool = ToolMeta({ displayKeys: ["path"] })(lcTool(
       "Returns line numbers for line-mode reads and includes a summary footer with total lines and whether more content is available.\n\n" +
       "Append-to-end-of-file recipe: after a read, the footer's `lines 0..N-1 of M` gives you `M` (totalLines). " +
       "To append, call `write(path, content, startLine=M, lines=0)` — never use full-overwrite mode to 'append'.\n\n" +
-      "Output limits (soft caps — the LLM still sees the marker, not the dropped content): " +
-      "line-mode returns at most " + READ_LINE_SOFT_CAP + " lines per call; full-mode returns at most " +
-      READ_FULL_SOFT_CAP_CHARS + " chars per call. When truncated, the result includes " +
-      "`more: startLine=N` (line-mode) or an explicit " +
-      "`[... output truncated at N chars ... Use line-mode read to see the rest]` " +
-      "marker (full-mode). Pagination: call read again with that startLine to continue. " +
-      "Use `size: true` first if you don't know how big the file is.",
+      "No tool-level caps: line-mode returns every requested line, full-mode returns the whole file. " +
+      "Pagination via `more: startLine=N` still works. Use `size: true` first if the file's size is unknown.",
     schema: readSchema,
   },
 ));
@@ -385,10 +343,7 @@ export const writeTool = ToolMeta({ displayKeys: ["path"], showDiff: true })(lcT
       "2. Plan the edit using the returned line numbers.\n" +
       "3. Call `write` with the matching mode and startLine/lines.\n" +
       "4. Optionally call `read` again to verify the result before continuing.\n\n" +
-      "Large files / long content: a single write call is bounded by your output token limit. " +
-      "If a payload would exceed it, write the file in chunks via repeated mode='insert' appends " +
-      "(read totalLines, write, then re-read for the next startLine). Do NOT try to fit an entire " +
-      "large file into one `content` string — partial output gets silently truncated and leaves a broken file.\n\n" +
+      "No output cap — `content` lands on disk verbatim. (Your own output token limit still applies; the tool adds none. If a single payload would exceed it, split across multiple `write` calls with `mode='insert'`, `startLine=currentTotalLines`, `lines=0` — re-read first to refresh the count.)\n\n" +
       "Each write is saved as a versioned snapshot for rollback unless `noGit` is set. " +
       "Parent directories are created as needed. " +
       "Line endings: emit each line of `content` with a trailing `\\n` (LF). For CRLF files (Windows), " +
@@ -429,16 +384,16 @@ export const findTool = ToolMeta({ displayKeys: ["keyword"] })(lcTool(
 ));
 
 export const memorySearchTool = ToolMeta({ displayKeys: ["query"] })(lcTool(
-  async ({ query }: { query: string }, config?: any) => {
+  async ({ query, limit }: { query: string; limit?: number }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
-    const { results } = await searchMemory(sid, query, 5);
+    const { results } = await searchMemory(sid, query, limit);
     return results.map((r) => `[${r.id}] ${r.memory}`).join("\n") || "No memories";
   },
   {
     name: "memory_search",
     description:
       "Search the agent's long-term memory for entries relevant to the given query. " +
-      "Returns up to 5 of the most semantically relevant results, each prefixed with a truncated ID. " +
+      "Returns semantically relevant results, each prefixed with a truncated ID. " +
       "Memory is scoped to the current session, ensuring isolation between different conversations or projects. " +
       "Use this tool to recall past user preferences, decisions, task context, or any information " +
       "previously stored via memory_add. Ideal for maintaining continuity across multi-turn interactions " +
@@ -452,6 +407,12 @@ export const memorySearchTool = ToolMeta({ displayKeys: ["query"] })(lcTool(
           "Natural language query to search memory with. Be specific about the information you want to recall. " +
             "For example: 'user's preferred coding style' or 'database connection details discussed earlier'.",
         ),
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .optional()
+        .describe("Maximum number of results to return. Defaults to 5."),
     }),
   },
 ));
@@ -547,7 +508,7 @@ export const memoryViewTool = ToolMeta({ displayKeys: ["id", "action"] })(lcTool
     if (action === "history") {
       const entries = await memHistory(id);
       return entries.length
-        ? entries.map((e: any) => `[${e.action}] ${String(e.newValue || e.previousValue || "").slice(0, 200)}`).join("\n")
+        ? entries.map((e: any) => `[${e.action}] ${String(e.newValue || e.previousValue || "")}`).join("\n")
         : "No history for this memory";
     }
     const item = await memGet(id);
@@ -765,9 +726,8 @@ export const webSearchTool = ToolMeta({ displayKeys: ["query"], timing: true })(
         .number()
         .int()
         .min(1)
-        .max(20)
         .optional()
-        .describe("Maximum number of results to return. Defaults to 8; cap at 20."),
+        .describe("Maximum number of results to return. Defaults to 8."),
     }),
   },
 ));
