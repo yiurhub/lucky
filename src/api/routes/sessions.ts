@@ -47,12 +47,16 @@ const app = new Hono();
 app.get("/", async (c) => {
   const active = getActiveSessionId();
   const sessions = listSessions();
-  const stats = await Promise.all(sessions.map((s) => computeSessionStats(s.id, false)));
+  // `allSettled`, not `all` — a single corrupt / not-yet-initialised
+  // checkpoint mustn't blank the entire list for the other sessions.
+  // The renderer reads `stats` as nullable per row and renders an
+  // empty ring / bar when it's missing.
+  const results = await Promise.allSettled(sessions.map((s) => computeSessionStats(s.id, false)));
   const rows = sessions.map((s, i) => ({
     ...s,
     boundPersona: getSessionPersona(s.id),
     active: s.id === active,
-    stats: stats[i],
+    stats: results[i].status === "fulfilled" ? results[i].value : null,
   }));
   return c.json({ sessions: rows });
 });
