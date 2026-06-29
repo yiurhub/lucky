@@ -19,6 +19,7 @@ import skillsRoute from "@/api/routes/skills.js";
 import mcpRoute from "@/api/routes/mcp.js";
 import registriesRoute from "@/api/routes/registries.js";
 import cronRoute from "@/api/routes/cron.js";
+import personasRoute from "@/api/routes/personas.js";
 import tasksRoute from "@/api/routes/tasks.js";
 import modelsRoute from "@/api/routes/models.js";
 import usageRoute from "@/api/routes/usage.js";
@@ -73,6 +74,7 @@ export async function serve(): Promise<void> {
   app.route("/api/v1/mcp", mcpRoute);
   app.route("/api/v1/registries", registriesRoute);
   app.route("/api/v1/cron", cronRoute);
+  app.route("/api/v1/personas", personasRoute);
   app.route("/api/v1/tasks", tasksRoute);
   app.route("/api/v1/models", modelsRoute);
   app.route("/api/v1/usage", usageRoute);
