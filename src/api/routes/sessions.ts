@@ -128,7 +128,6 @@ app.get("/:id/stats", async (c) => {
   const cfg = getModelConfig(modelId);
   const contextWindow = cfg?.model.contextWindow ?? 0;
   const maxTokens = cfg?.model.maxTokens ?? 0;
-  const messages = await loadFullMessages(id);
 
   // Two different sources, two different semantics:
   //   - `currentMessages` = the LATEST checkpoint's messages. Drives

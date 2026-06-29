@@ -59,38 +59,55 @@ function ensureSystemFirst(msgs: BaseMessage[]): BaseMessage[] {
   return clean.map(rebuildMessage);
 }
 
-/** Drop ToolMessages whose tool_call_id doesn't match any preceding
- *  AIMessage's tool_use id. Anthropic rejects mismatched pairs with
- *  error 2013 ("tool call result does not follow tool call"). Returns
- *  the cleaned array plus RemoveMessage entries for the orphans so the
- *  caller can also emit them in the state update — that purges the bad
- *  data from the persisted checkpoint, not just hides it from the LLM.
+/** Enforce the tool-call pairing invariant on a message list so the LLM
+ *  provider never sees a malformed tool turn (Anthropic / OpenAI both
+ *  reject these with error 2013, "tool call result does not follow tool
+ *  call"). The invariant has two halves, and both must hold:
  *
- *  Tool-use ids live in (in priority order):
+ *    (1) Every ToolMessage's tool_call_id must match a tool_use some
+ *        AIMessage declared. Orphan results — whose AI was sliced off by
+ *        compaction — are dropped and purged from the checkpoint.
+ *    (2) Every tool_use an AIMessage declared must be followed by
+ *        exactly one ToolMessage. A missing result (compaction cut it
+ *        away, or the approveTool reject path answered only part of a
+ *        batch) leaves a dangling tool_use. We relocate an existing
+ *        result to sit right behind its AI turn, or synthesize a stub
+ *        when none exists. Duplicate results for the same id collapse to
+ *        the first occurrence (a repeated tool_result trips 2013 too).
+ *
+ *  Tool-use ids are read from any of these (all authoritative — use
+ *  whichever the message carries):
  *    - m.tool_calls[i].id              — canonical LangChain location
  *    - m.additional_kwargs.tool_calls — older Anthropic v0 format
  *    - m.content[] of {type:"tool_use"} — LangChain v1 output format
- *  Any one of those is authoritative for what Anthropic saw.
+ *  Reading a content block also backfills m.tool_calls so downstream
+ *  nodes (makeToolsNode, etc.) see a consistent shape.
  *
- *  Exported so subgraphs (task/cron executors) can apply the same
- *  sanitisation — they invoke the LLM directly without going through
- *  callModel, so a missing application here lets poisoned ToolMessages
- *  through to Anthropic. */
+ *  Returns the repaired array plus RemoveMessage entries for dropped
+ *  tool messages, so the caller can emit them in its state update —
+ *  that purges the bad data from the persisted checkpoint, not just
+ *  hides it from the LLM.
+ *
+ *  Exported so subgraphs (task/cron executors) apply the same repair —
+ *  they invoke the LLM directly, bypassing callModel. */
 export function sanitizeToolMessages(messages: BaseMessage[]): { messages: BaseMessage[]; removals: RemoveMessage[] } {
-  const validIds = new Set<string>();
-  const out: BaseMessage[] = [];
-  const removals: RemoveMessage[] = [];
-  const collectIds = (m: any) => {
-    for (const tc of m.tool_calls ?? []) if (tc?.id) validIds.add(tc.id);
-    for (const tc of m.additional_kwargs?.tool_calls ?? []) if (tc?.id) validIds.add(tc.id);
+  const readToolCallId = (m: any) => m.tool_call_id ?? m.lc_kwargs?.tool_call_id ?? m.additional_kwargs?.tool_call_id;
+  const msgId = (m: any) => m.id ?? m.lc_kwargs?.id;
+
+  /** Tool-use ids an AIMessage declares, backfilling m.tool_calls from
+   *  content blocks / additional_kwargs so downstream nodes see a
+   *  consistent shape (without this the AIMessage still emits tool_use
+   *  blocks via content, but `last.tool_calls` is empty — making the
+   *  next tool run a no-op). Idempotent. */
+  const declaredIds = (m: any): string[] => {
+    const ids: string[] = [];
+    const push = (id?: string) => { if (id && !ids.includes(id)) ids.push(id); };
+    for (const tc of m.tool_calls ?? []) push(tc?.id);
+    for (const tc of m.additional_kwargs?.tool_calls ?? []) push(tc?.id);
     if (Array.isArray(m.content)) {
       for (const block of m.content) {
         if ((block?.type === "tool_use" || block?.type === "server_tool_use") && block.id) {
-          validIds.add(block.id);
-          // Backfill tool_calls so downstream nodes (makeToolsNode, etc.)
-          // see a consistent shape. Without this the AIMessage still
-          // emits tool_use blocks via content, but `last.tool_calls` is
-          // empty — making the next tool run a no-op.
+          push(block.id);
           if (!Array.isArray(m.tool_calls)) m.tool_calls = [];
           if (!m.tool_calls.some((tc: any) => tc.id === block.id)) {
             m.tool_calls.push({ id: block.id, name: block.name, args: block.input });
@@ -98,25 +115,60 @@ export function sanitizeToolMessages(messages: BaseMessage[]): { messages: BaseM
         }
       }
     }
+    return ids;
   };
-  const readToolCallId = (m: any) => m.tool_call_id ?? m.lc_kwargs?.tool_call_id ?? m.additional_kwargs?.tool_call_id;
+
+  // Pass 1: collect every declared tool_use id, and index tool results by
+  // id (first occurrence wins — later duplicates are dropped).
+  const declaredByAnyAi = new Set<string>();
+  const firstResult = new Map<string, any>();   // tool_call_id -> first ToolMessage
+  const purgeMsgIds = new Set<string>();        // .id of tool messages to delete from checkpoint
   for (const m of messages as any[]) {
     const t = getMsgType(m);
     if (t === "ai") {
-      collectIds(m);
-      out.push(m);
+      for (const id of declaredIds(m)) declaredByAnyAi.add(id);
     } else if (t === "tool") {
-      const id = readToolCallId(m);
-      if (id && validIds.has(id)) {
-        out.push(m);
+      const tcId = readToolCallId(m);
+      const id = msgId(m);
+      if (!tcId || firstResult.has(tcId)) {
+        // id-less result, or a duplicate of an id we already kept
+        if (typeof id === "string") purgeMsgIds.add(id);
       } else {
-        const mid = m.id ?? m.lc_kwargs?.id;
-        if (typeof mid === "string") removals.push(new RemoveMessage({ id: mid }));
+        firstResult.set(tcId, m);
       }
+    }
+  }
+  // Drop orphan results: first-occurrence results whose AI is gone.
+  for (const [tcId, m] of [...firstResult]) {
+    if (!declaredByAnyAi.has(tcId)) {
+      firstResult.delete(tcId);
+      const id = msgId(m);
+      if (typeof id === "string") purgeMsgIds.add(id);
+    }
+  }
+
+  // Pass 2: rebuild. Each AIMessage(tool_calls) is immediately followed by
+  // one ToolMessage per declared id — relocated from anywhere in the list,
+  // or a synthesized stub if the result is missing. Raw ToolMessages are
+  // never copied through here; the AI branch owns their placement.
+  const out: BaseMessage[] = [];
+  for (const m of messages as any[]) {
+    const t = getMsgType(m);
+    if (t === "ai") {
+      out.push(m);
+      for (const tcId of declaredIds(m)) {
+        const res = firstResult.get(tcId);
+        if (res) out.push(res);
+        else out.push(new ToolMessage({ content: "[tool result unavailable]", tool_call_id: tcId }));
+      }
+    } else if (t === "tool") {
+      // handled by the AI branch (relocated) or dropped as orphan/duplicate
     } else {
       out.push(m);
     }
   }
+
+  const removals = [...purgeMsgIds].map(id => new RemoveMessage({ id }));
   return { messages: out, removals };
 }
 
@@ -520,9 +572,25 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
 
     if (resumed?.approved === false) {
       log.info({ feedback: resumed.feedback }, "Tool rejected by user");
-      const rejections = approvals.map(a =>
-        new ToolMessage({ content: `[Rejected]${resumed.feedback ? ` ${resumed.feedback}` : ""}`, tool_call_id: a.toolCallId }),
-      );
+      // A rejection aborts the ENTIRE tool batch, not just the interactive
+      // calls. When the triggering AIMessage mixed approval-required and
+      // plain tools, the plain ones still declared a tool_use with no
+      // result — which Anthropic rejects as 2013 ("tool call result does
+      // not follow tool call"). Answer every tool_call in the batch:
+      // "[Rejected]" for the interactive ones the user refused, "[Skipped]"
+      // for the rest of the aborted batch. Ids are backfilled in place so
+      // a synthesized id matches the AIMessage's tool_use.
+      const suffix = resumed.feedback ? ` ${resumed.feedback}` : "";
+      const interactiveIds = new Set(approvals.map(a => a.toolCallId));
+      const lastAi = [...state.messages].reverse().find((m: any) => getMsgType(m) === "ai") as any;
+      const batchCalls: any[] = lastAi?.tool_calls ?? [];
+      const rejections: ToolMessage[] = (batchCalls.length ? batchCalls : approvals).map((tc: any) => {
+        const id = tc.id ?? tc.toolCallId ?? (tc.id = `tc_${crypto.randomUUID()}`);
+        return new ToolMessage({
+          content: interactiveIds.has(id) ? `[Rejected]${suffix}` : `[Skipped]${suffix}`,
+          tool_call_id: id,
+        });
+      });
       return new Command({ update: { pendingApprovals: [], messages: rejections, metadata: { toolRejected: true } }, goto: "callModel" });
     }
 

@@ -52,8 +52,8 @@ callModel ⇄ approveTool ⇄ tools → reviewOutput → {compactContext | final
 ### MCP — client only
 `mcp-client.ts` connects to **external** MCP servers (Claude-Code-style `mcpServers` in config) via `@langchain/mcp-adapters` `MultiServerMCPClient` and pulls tools in. The builtin FastMCP **server** was deliberately removed. One client per server, 15s timeout, failures skipped (never block the agent).
 
-### Frontend/backend boundary
-`lucky-live2d` (separate repo) is a **read-only desktop-pet Electron frontend**. It reads `~/.lucky/characters/lucky/persona.json` and `~/.lucky/live2d/lucky/` as-is; the backend seeds both. Chat flows over the SSE API (`POST /api/v1/chat`). The frontend may pass `tools` (e.g. `live2d_expression`) that the backend wraps as **passthrough** tools — schema exposed to the LLM, but execution happens **client-side** on `tool_start` SSE events (the backend tool body returns a stub). Init/persistence lives only in the backend.
+### Frontend/backend relationship
+`lucky-live2d` is the bound frontend — a sibling repo at `../lucky-live2d` (independent git repo under the same `WebstormProjects/` parent; its own `package.json`, electron-vite root with `renderer/` at the repo root). The two repos are **bound and co-evolve**; either side may be edited to match the other. Chat streams over the SSE API (`POST /api/v1/chat`); the frontend may pass `tools` (e.g. `live2d_expression`) that the backend wraps as **passthrough** tools — schema exposed to the LLM, execution client-side on `tool_start` SSE events (backend tool body returns a stub).
 
 ## On-disk layout (`~/.lucky/`)
 ```
