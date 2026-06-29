@@ -65,7 +65,20 @@ export function winResolveCommand(command: string, args: string[]): { command: s
 function buildConnection(spec: McpServerSpec): Connection {
   if ("command" in spec) {
     const { command, args } = winResolveCommand(spec.command, spec.args ?? []);
-    return { command, args, ...(spec.env ? { env: spec.env } : {}) };
+    // Default `stderr: "pipe"` for stdio MCPs — the SDK's default is
+    // "inherit", which means a child process's stderr prints DIRECTLY
+    // to lucky's terminal. The user-visible symptom: any third-party
+    // MCP server that crashes or is cancelled on shutdown (e.g.
+    // pyautogui-mcp printing a KeyboardInterrupt traceback when its
+    // anyio.run is cancelled during cleanupMcpClients) leaks its
+    // teardown noise into the user's session. Piping it diverts the
+    // data into the SDK's PassThrough (which is closed and GC'd on
+    // child exit), so the traceback never reaches the parent tty.
+    // Buffer is ~64KB — comfortably holds any reasonable teardown
+    // log line; a misbehaving long-running server would block on
+    // write after that, but in practice MCP servers don't spew to
+    // stderr mid-session.
+    return { command, args, stderr: "pipe", ...(spec.env ? { env: spec.env } : {}) };
   }
   return { url: spec.url, type: spec.type ?? "http", ...(spec.headers ? { headers: spec.headers } : {}) };
 }
@@ -254,13 +267,11 @@ export function snapshotExternalServers(): Array<McpServerInfo & { neverProbed: 
   });
 }
 
-/** Close every live client. Best-effort on every layer: idempotent (a second
- *  signal during shutdown is a no-op), the promise rejection is swallowed, and
- *  the synchronous close() is wrapped so a transport tearing down mid-exit
- *  can't throw out of a signal handler (which Node surfaces as an unhandled
- *  error during shutdown). The main leak prevention is the idempotency latch
- *  in initCoreServices — without a double-init there's exactly one client per
- *  server to close here, no orphaned stdio children emitting on exit. */
+/** Synchronous fire-and-forget close — used by the global signal handlers
+ *  below. Idempotent (a second signal during shutdown is a no-op), the
+ *  promise rejection is swallowed, and the synchronous close() is wrapped
+ *  so a transport tearing down mid-exit can't throw out of a signal
+ *  handler (which Node surfaces as an unhandled error during shutdown). */
 let cleanedUp = false;
 function cleanup(): void {
   if (cleanedUp) return;
@@ -275,3 +286,29 @@ process.on("beforeExit", cleanup);
 process.on("SIGINT", cleanup);
 process.on("SIGTERM", cleanup);
 process.on("SIGHUP", cleanup);
+
+/** Graceful async close — `await`-ed by the HTTP server's SIGINT handler
+ *  before it calls `process.exit(0)`. Closes every live stdio MCP
+ *  connection the same way `cleanup()` does, but actually awaits the
+ *  2s × 2 SIGTERM → SIGKILL window the underlying SDK runs (see
+ *  `StdioClientTransport.close` in @modelcontextprotocol/sdk). Without
+ *  this the parent process exits mid-close and the stdio children get
+ *  TerminateProcess'd with no chance to send their own clean
+ *  shutdown messages — which is why the user kept seeing raw
+ *  `KeyboardInterrupt` tracebacks from third-party MCP servers on
+ *  Ctrl+C. Best-effort: a single client close() rejection is logged
+ *  but doesn't fail the whole shutdown. */
+export async function cleanupMcpClients(): Promise<void> {
+  if (cleanedUp) return;
+  cleanedUp = true;
+  const live = [...clients.values()];
+  clients.clear();
+  toolPool.clear();
+  await Promise.all(
+    live.map(async (c) => {
+      try { await c.close(); } catch (e: any) {
+        log.debug({ err: e?.message ?? String(e) }, "MCP client close failed (graceful)");
+      }
+    }),
+  );
+}

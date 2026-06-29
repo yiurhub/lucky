@@ -12,6 +12,7 @@
 // live2d → live2d/, task → tasks/, memory → its vector store dir).
 
 import { AIMessage } from "@langchain/core/messages";
+import { installProcessLog } from "@/utils/logger.js";
 import { loadConfig } from "@/config/index.js";
 import { initFilesystem } from "./filesystem.js";
 import { initPersona } from "./persona.js";
@@ -42,6 +43,12 @@ export async function initCoreServices(): Promise<void> {
   // call sites race during `serve`) is also a no-op.
   if (coreInitialised) return;
   coreInitialised = true;
+
+  // 0. Catch-all process event bridge — installed BEFORE any other
+  //    init step so an async failure during config/persona/MCP bring-up
+  //    still lands a structured record in ~/.lucky/logs/process.log.
+  //    Idempotent — safe across the TUI + serve re-entry race.
+  installProcessLog();
 
   // 1. Config — ensures ~/.lucky/ exists and seeds the default config.json
   //    on first run.

@@ -24,6 +24,7 @@ import modelsRoute from "@/api/routes/models.js";
 import usageRoute from "@/api/routes/usage.js";
 import { attachEventsWebSocket } from "@/api/ws-events.js";
 import { initTTS } from "@/services/tts.js";
+import { cleanupMcpClients } from "@/services/mcp-client.js";
 
 export async function serve(): Promise<void> {
   console.log("Initializing lucky services...");
@@ -114,9 +115,25 @@ export async function serve(): Promise<void> {
   }
 
   // Block until shutdown signal — prevents parseAsync from resolving
+  // early. SIGINT/SIGTERM each: log the start, give the running HTTP
+  // server a moment to drain in-flight requests, then close every live
+  // stdio MCP connection via cleanupMcpClients() so the children get a
+  // SIGTERM-and-quit cycle instead of being TerminateProcess'd
+  // mid-close. Without the graceful path the third-party MCP servers
+  // print raw KeyboardInterrupt tracebacks on the way down (their
+  // anyio.run has no KeyboardInterrupt handler installed).
   await new Promise<void>((resolve) => {
-    process.once("SIGINT", () => { console.log("\nShutting down..."); resolve(); });
-    process.once("SIGTERM", () => { console.log("\nShutting down..."); resolve(); });
+    const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
+      console.log(`\nShutting down (${signal})...`);
+      // Give in-flight HTTP handlers ~500ms to settle, but cap so a
+      // stuck request can't hold the process open forever.
+      const drain = new Promise<void>((r) => setTimeout(r, 500));
+      await Promise.race([drain, served?.close?.() ?? drain]);
+      await cleanupMcpClients();
+      resolve();
+    };
+    process.once("SIGINT", () => { void shutdown("SIGINT"); });
+    process.once("SIGTERM", () => { void shutdown("SIGTERM"); });
   });
   process.exit(0);
 }
