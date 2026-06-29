@@ -135,4 +135,16 @@ app.delete("/:name", async (c) => {
   return c.json({ ok: true });
 });
 
+/** Detail view of one installed skill. The settings panel opens this
+ *  on "view details" so the user can read the SKILL.md body, see the
+ *  parsed frontmatter, and check install metadata without leaving the
+ *  app. Body is the full markdown (including the frontmatter the
+ *  parser normally strips) so a power user can audit the source. */
+app.get("/:name", async (c) => {
+  const name = c.req.param("name");
+  const skillRow = await skill.get(name);
+  if (!skillRow) return c.json({ error: "Not found" }, 404);
+  return c.json({ skill: skillRow });
+});
+
 export default app;

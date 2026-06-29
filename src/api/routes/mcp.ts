@@ -226,6 +226,44 @@ app.delete("/:id", (c) => {
   return c.json({ ok: true });
 });
 
+/** Edit an existing IPC-managed server. Implemented as a remove + add
+ *  under the same id so the on-disk shape (one row per server, deduped
+ *  by id) stays canonical — the only way a row's identity changes is if
+ *  the caller renames, which is a real user intent. Config-sourced
+ *  entries (`source: "config"`) are read-only; the renderer blocks
+ *  the edit affordance for them but the route enforces it too. */
+const UpdateSchema = z.union([StdioAddSchema, HttpAddSchema]);
+app.put("/:id", async (c) => {
+  const id = c.req.param("id");
+  const cfg = loadIpcConfig();
+  const idx = cfg.servers.findIndex((s) => s.id === id);
+  if (idx < 0) return c.json({ error: "Not found" }, 404);
+  const raw = await c.req.json().catch(() => ({}));
+  const parsed = UpdateSchema.safeParse(raw);
+  if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  // Tear down the old server first (id may be the same; if it's been
+  // renamed, the old connection still needs to die under its old name).
+  disconnectServer(id);
+  cfg.servers.splice(idx, 1, { id, ...parsed.data, source: "ipc" as const });
+  saveIpcConfig(cfg);
+  const d = parsed.data;
+  const spec: McpServerSpec = "command" in d
+    ? { command: d.command, args: d.args ?? [], ...(d.env ? { env: d.env } : {}) }
+    : { url: d.url, ...(d.type ? { type: d.type } : {}) };
+  const tools = await connectServer(id, spec);
+  syncExternalTools(getManagedTools());
+  const live = snapshotExternalServers().find((s) => s.name === id);
+  const status = !live || live.neverProbed ? "connecting" : live.error ? "error" : "connected";
+  log.info({ name: id }, "mcp updated");
+  return c.json({
+    ok: true,
+    id,
+    status,
+    toolCount: live?.toolNames.length ?? tools.length,
+    ...(live?.error ? { error: live.error } : {}),
+  });
+});
+
 // Test connection: spawn the process briefly, see if it stays alive
 // past a 3-second window. We don't try to speak MCP protocol — just
 // "does the command exist + can it start". Searches BOTH sources so
