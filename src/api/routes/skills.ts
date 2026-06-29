@@ -8,6 +8,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import * as skill from "@/services/skill.js";
+import * as registry from "@/services/registry.js";
 import logger from "@/utils/logger.js";
 import { bus, EVENTS } from "@/services/events.js";
 
@@ -51,13 +52,15 @@ const SearchSchema = z.object({
 app.get("/search", async (c) => {
   const parsed = SearchSchema.safeParse({ q: c.req.query("q") ?? "" });
   if (!parsed.success) return c.json({ results: [] });
-  try {
-    const hits = await skill.searchHub(parsed.data.q);
-    return c.json({ results: hits });
-  } catch (e) {
-    log.warn({ err: (e as Error).message, q: parsed.data.q }, "skills hub search failed");
-    return c.json({ results: [], error: (e as Error).message });
-  }
+  // Aggregated search across every enabled skills.sh-compatible source.
+  // Each hit carries `registryId` so install knows which hub to resolve from.
+  const { results, errors } = await registry.search("skill", parsed.data.q);
+  return c.json({ results, error: errors.length ? errors.join("; ") : undefined });
+});
+
+/** Effective skill sources (built-ins + custom), for the manage-sources UI. */
+app.get("/sources", (c) => {
+  return c.json({ sources: registry.effectiveSources("skill") });
 });
 
 const InstallSchema = z.object({
@@ -66,6 +69,9 @@ const InstallSchema = z.object({
    *  The shape decides which service function runs — keeps the frontend
    *  ignorant of how the hub models packages. */
   source: z.string().min(1),
+  /** Which source to install from (defaults to the configured skills.sh hub).
+   *  Carried through from the search hit that originated the install. */
+  registryId: z.string().optional(),
 });
 
 /** Run an install (single or source) while emitting one progress event
@@ -73,18 +79,19 @@ const InstallSchema = z.object({
  *  show a spinner / progress bar / per-row status. The final HTTP
  *  response still carries the full result list — the events are an
  *  enhancement for UX, not a replacement for the response. */
-async function runInstallWithProgress(source: string) {
+async function runInstallWithProgress(source: string, registryId?: string) {
   const parts = source.split("/").filter(Boolean);
   // Resolve to the canonical install list up front so we know what
   // "done" looks like before we start, then map each completion back
   // to its target id.
+  const baseUrl = registry.sourceBaseUrl(registryId ?? "skills.sh");
   const targets: Array<{ id: string; promise: Promise<skill.InstallResult> }> =
     parts.length === 3
-      ? [{ id: source, promise: skill.install(source) }]
+      ? [{ id: source, promise: skill.install(source, registryId) }]
       : parts.length === 2
-        ? (await skill.searchHub(source))
+        ? (await skill.searchHub(source, baseUrl))
             .filter((s) => s.id.startsWith(source + "/"))
-            .map((s) => ({ id: s.id, promise: skill.install(s.id) }))
+            .map((s) => ({ id: s.id, promise: skill.install(s.id, registryId) }))
         : [];
 
   if (targets.length === 0) {
@@ -116,8 +123,8 @@ app.post("/install", async (c) => {
   if (!parsed.success) {
     return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   }
-  const results = await runInstallWithProgress(parsed.data.source);
-  log.info({ source: parsed.data.source, count: results.length }, "skill install attempted");
+  const results = await runInstallWithProgress(parsed.data.source, parsed.data.registryId);
+  log.info({ source: parsed.data.source, registryId: parsed.data.registryId, count: results.length }, "skill install attempted");
   return c.json({ results });
 });
 

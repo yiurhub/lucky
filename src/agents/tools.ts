@@ -840,15 +840,18 @@ export function wrapAsPassthrough(def: {
  *  Must run before initAgent() compiles the graph so bindTools/ToolNode see
  *  the added tools. Keeps `toolNames` in sync so getToolNames() stays accurate.
  *  Tags each added tool with `_source = "mcp"` so the /api/v1/tools
- *  route can filter them out of the settings Tools tab (MCP tools
- *  live/die with their server connection — a single ON/OFF toggle
- *  there would be misleading). */
+ *  route can group it by provenance in the settings Tools tab. That group
+ *  renders read-only — MCP tools live/die with their server connection
+ *  (the `_mcpServer` tag, stamped by mcp-client, names which one), so a
+ *  per-tool ON/OFF toggle there would be misleading. */
 export function registerExternalTools(extra: StructuredTool[]): number {
   const existing = new Set(tools.map((t) => t.name));
   let added = 0;
   for (const t of extra) {
     if (existing.has(t.name)) {
-      console.warn(`[tools] Skipping duplicate external tool name: ${t.name}`);
+      // Same MCP tool registered twice (e.g. bootstrap ran twice during the
+      // CLI serve double-init). Silently keep the first one — re-adding would
+      // leak parallel stdio children and bind duplicate listeners downstream.
       continue;
     }
     (t as any)._source = "mcp";
@@ -858,4 +861,32 @@ export function registerExternalTools(extra: StructuredTool[]): number {
     added++;
   }
   return added;
+}
+
+/** Reconcile the `tools` array's MCP subset against `mcpTools` — the live set
+ *  of currently-connected MCP tools. MCP tools that dropped off (server
+ *  removed) are spliced out; new ones are appended. Builtins are never
+ *  touched. Called after every MCP add/remove so the change is live on the
+ *  NEXT agent turn without recompiling the graph: callModel re-binds tools
+ *  every turn from this array (nodes.ts llmInvoke). Rebuilds `toolNames` to
+ *  stay in sync. Idempotent. */
+export function syncExternalTools(mcpTools: StructuredTool[]): void {
+  for (const t of mcpTools) (t as any)._source = "mcp";
+  const incoming = new Map(mcpTools.map((t) => [t.name, t]));
+  // Drop MCP tools no longer connected (iterate backwards for a safe splice).
+  for (let i = tools.length - 1; i >= 0; i--) {
+    if ((tools[i] as any)._source === "mcp" && !incoming.has(tools[i].name)) {
+      tools.splice(i, 1);
+    }
+  }
+  // Append newly-connected tools not already present (builtins win on name).
+  const existing = new Set(tools.map((t) => t.name));
+  for (const t of mcpTools) {
+    if (!existing.has(t.name)) {
+      tools.push(t);
+      existing.add(t.name);
+    }
+  }
+  toolNames.length = 0;
+  toolNames.push(...tools.map((t) => t.name));
 }

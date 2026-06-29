@@ -21,11 +21,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync
 import { join, dirname } from "path";
 import { parseSkillContent, validateSkillContent, toPrompt, type SkillProperties } from "@mcp-b/agent-skills";
 import { getLuckyDir } from "@/config/index.js";
+import { sourceBaseUrl } from "@/services/registry.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("skill");
 const SKILLS_DIR = join(getLuckyDir(), "workspaces", "skills");
-const HUB = "https://skills.sh";
 const TIMEOUT_MS = 30_000;
 
 // ── Types ──────────────────────────────────────────────────────
@@ -75,11 +75,14 @@ export interface InstallResult {
 }
 
 // ── HTTP helper ────────────────────────────────────────────────
-async function hubGet<T>(path: string): Promise<T> {
+// The hub base URL is resolved per-call from the registry layer (default
+// skills.sh; overridable via registries.json) so install/search can target any
+// skills.sh-compatible mirror, not a hardcoded host.
+async function hubGet<T>(path: string, baseUrl: string): Promise<T> {
   const c = new AbortController();
   const t = setTimeout(() => c.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(`${HUB}${path}`, { signal: c.signal });
+    const res = await fetch(`${baseUrl}${path}`, { signal: c.signal });
     if (!res.ok) throw new Error(`hub HTTP ${res.status} ${res.statusText}`);
     return await res.json() as T;
   } finally { clearTimeout(t); }
@@ -88,21 +91,23 @@ async function hubGet<T>(path: string): Promise<T> {
 // ── Hub: search + download ─────────────────────────────────────
 interface HubDownload { files: Array<{ path: string; contents: string }> }
 
-/** Search the skills.sh registry. The hub returns matches ranked by
- *  installs; empty query is a no-op (hub rejects it anyway). */
-export async function searchHub(query: string): Promise<HubSkill[]> {
+/** Search a skills.sh-compatible registry. The hub returns matches ranked by
+ *  installs; empty query is a no-op (hub rejects it anyway). `baseUrl` defaults
+ *  to the configured skills.sh source. Multi-source aggregation lives in
+ *  @/services/registry.ts; this is the single-hub primitive. */
+export async function searchHub(query: string, baseUrl: string = sourceBaseUrl("skills.sh")): Promise<HubSkill[]> {
   if (query.trim().length < 2) return [];
-  const j = await hubGet<{ skills: HubSkill[] }>(`/api/search?q=${encodeURIComponent(query.trim())}`);
+  const j = await hubGet<{ skills: HubSkill[] }>(`/api/search?q=${encodeURIComponent(query.trim())}`, baseUrl);
   return j.skills ?? [];
 }
 
 /** Resolve a hub id `owner/repo/slug` into its files. Throws on network
  *  or HTTP failure so the caller can decide whether to surface the error. */
-async function downloadHub(id: string): Promise<Array<{ path: string; contents: string }>> {
+async function downloadHub(id: string, baseUrl: string = sourceBaseUrl("skills.sh")): Promise<Array<{ path: string; contents: string }>> {
   const parts = id.split("/");
   if (parts.length !== 3) throw new Error(`invalid hub id "${id}" (expected owner/repo/slug)`);
   const [owner, repo, slug] = parts;
-  const j = await hubGet<HubDownload>(`/api/download/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeURIComponent(slug)}`);
+  const j = await hubGet<HubDownload>(`/api/download/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeURIComponent(slug)}`, baseUrl);
   return j.files ?? [];
 }
 
@@ -192,8 +197,10 @@ export async function verifyAll(): Promise<SkillIntegrity[]> {
 }
 
 /** Install a skill by hub id (`anthropics/skills/pdf`, etc.). Returns
- *  the parsed SKILL.md so callers can confirm metadata post-install. */
-export async function install(hubId: string): Promise<InstallResult> {
+ *  the parsed SKILL.md so callers can confirm metadata post-install.
+ *  `registryId` picks which skills.sh-compatible hub to download from
+ *  (defaults to the configured skills.sh source). */
+export async function install(hubId: string, registryId?: string): Promise<InstallResult> {
   const parts = hubId.split("/");
   if (parts.length !== 3) return { ok: false, error: `invalid hub id "${hubId}" (expected owner/repo/slug)` };
   const name = parts[2];
@@ -202,8 +209,9 @@ export async function install(hubId: string): Promise<InstallResult> {
   const dst = join(SKILLS_DIR, name);
   if (existsSync(dst)) return { ok: false, error: `Skill "${name}" is already installed. Uninstall first to overwrite.` };
 
+  const baseUrl = sourceBaseUrl(registryId ?? "skills.sh");
   let files: Array<{ path: string; contents: string }>;
-  try { files = await downloadHub(hubId); }
+  try { files = await downloadHub(hubId, baseUrl); }
   catch (e: any) { return { ok: false, error: `download failed: ${e?.message ?? e}` }; }
   if (files.length === 0) return { ok: false, error: `hub returned no files for "${hubId}"` };
 

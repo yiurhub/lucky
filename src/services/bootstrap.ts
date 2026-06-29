@@ -26,7 +26,23 @@ import { initCron, setCronCallback } from "./cron.js";
 import { setTaskExecutor, recoverStaleTasks } from "./task.js";
 import { dispatch, EVENTS } from "./events.js";
 
+// Set true on the first initCoreServices() call; see the latch at the top of
+// the function for why this must gate every entry point.
+let coreInitialised = false;
+
 export async function initCoreServices(): Promise<void> {
+  // Idempotency latch. `lucky serve` reaches this through TWO call sites —
+  // the main entry (src/index.ts → initServices) and the `serve` action
+  // (src/api/server.ts) — both before the HTTP server binds. Without a guard
+  // the stack boots twice: every external MCP server spawns a SECOND stdio
+  // child (the duplicate "MCP server connected" lines), the first set of
+  // clients is orphaned (their stdio children then error on shutdown), and
+  // every MCP tool is re-registered with a flood of duplicate-name warnings.
+  // The flag flips before the first await so a concurrent re-entry (the two
+  // call sites race during `serve`) is also a no-op.
+  if (coreInitialised) return;
+  coreInitialised = true;
+
   // 1. Config — ensures ~/.lucky/ exists and seeds the default config.json
   //    on first run.
   loadConfig();
@@ -114,7 +130,7 @@ function wireSchedulers(): void {
     const result = await invoke(task.description || task.name, { sessionId: task.id, unattended: true }) as string;
     updateAgentState(task.sessionId, { messages: [
       new AIMessage({ content: result, response_metadata: { sourceSessionId: task.id } }),
-    ] }).catch(() => {});
+    ]}).catch(() => {});
     dispatch(EVENTS.TASK_RESULT, {
       text: result,
       sessionId: task.sessionId,

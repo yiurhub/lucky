@@ -27,8 +27,9 @@ import {
   getActiveSessionId,
   loadFullMessages,
   loadAllHistoricalMessages,
+  computeSessionStats,
 } from "@/services/sessions.js";
-import { getSessionPersona, getModelConfig, loadConfig, writeConfig, reloadConfig } from "@/config/index.js";
+import { getSessionPersona, loadConfig, writeConfig, reloadConfig } from "@/config/index.js";
 import { getPersona } from "@/services/persona.js";
 import logger from "@/utils/logger.js";
 
@@ -36,16 +37,24 @@ const log = logger("sessions-route");
 
 const app = new Hono();
 
-// GET /api/v1/sessions — list every session, with the active one
-// flagged and the bound persona resolved.
-app.get("/", (c) => {
+// GET /api/v1/sessions — list every session, each inlined with a
+// lightweight stats snapshot (`historical: false` → latest checkpoint
+// only, no per-session history walk). One request returns the whole
+// list plus the per-session role bars / usage rings, replacing the
+// renderer's old 1 + N pattern (one list call, then one stats call
+// per session). The detail modal reads its heavier breakdown from
+// /:id/history, so it never needed per-session /stats anyway.
+app.get("/", async (c) => {
   const active = getActiveSessionId();
-  const sessions = listSessions().map((s) => ({
+  const sessions = listSessions();
+  const stats = await Promise.all(sessions.map((s) => computeSessionStats(s.id, false)));
+  const rows = sessions.map((s, i) => ({
     ...s,
     boundPersona: getSessionPersona(s.id),
     active: s.id === active,
+    stats: stats[i],
   }));
-  return c.json({ sessions });
+  return c.json({ sessions: rows });
 });
 
 // GET /api/v1/sessions/:id — single session detail. 404 when the
@@ -112,88 +121,17 @@ app.get("/:id/history", async (c) => {
   return c.json({ id, count: out.length, totalTokens, currentTokens, messages: out });
 });
 
-// GET /api/v1/sessions/:id/stats — model + per-role message counts
-// + real token totals from the LangGraph checkpoint + the live
-// context-window usage bar.
-//
-// Source of truth is the same checkpoint messages the SessionDetail
-// view reads. Each AI message carries `usage_metadata` from the
-// provider; we sum them up here. No separate JSONL event log — the
-// checkpoint IS the log.
+// GET /api/v1/sessions/:id/stats — full single-session breakdown:
+// model + per-role counts + real token totals from the LangGraph
+// checkpoint + the live context-window usage. `historical: true`
+// sums the cumulative counters over every checkpoint so they survive
+// compaction. Logic lives in `computeSessionStats` so the list
+// endpoint and this route share one implementation.
 app.get("/:id/stats", async (c) => {
   const id = c.req.param("id");
-  const session = getSession(id);
-  if (!session) return c.json({ error: "Session not found" }, 404);
-  const modelId = session.config.model;
-  const cfg = getModelConfig(modelId);
-  const contextWindow = cfg?.model.contextWindow ?? 0;
-  const maxTokens = cfg?.model.maxTokens ?? 0;
-
-  // Two different sources, two different semantics:
-  //   - `currentMessages` = the LATEST checkpoint's messages. Drives
-  //     `currentTokens` (the prompt size at rest — the latest
-  //     assistant message's `inputTokens`, which is exactly what
-  //     the next call would send) and the `byRole` count.
-  //   - `historicalMessages` = union of every checkpoint the
-  //     session has ever produced, deduped by message id. Drives
-  //     the cumulative counters (inputTokens / outputTokens /
-  //     cacheRead / cacheWrite) so they survive context compaction
-  //     — pre-compaction AI messages still live in older
-  //     checkpoints and still carry their `usage_metadata`.
-  const [currentMessages, historicalMessages] = await Promise.all([
-    loadFullMessages(id),
-    loadAllHistoricalMessages(id),
-  ]);
-  const byRole = { user: 0, assistant: 0, tool: 0, system: 0 };
-  let inputTokens = 0;
-  let outputTokens = 0;
-  let cacheRead = 0;
-  let cacheWrite = 0;
-  // `currentTokens` is a SINGLE value: the prompt size the most
-  // recent LLM call actually saw (= the next call's input). It is
-  // NOT a sum — summing per-message estimates would overcount
-  // (older messages' input is a subset of the latest) and would
-  // also undercount after a compaction (the summary's contribution
-  // is shorter than the messages it replaced). Walk newest-first
-  // and stop at the first assistant with `inputTokens`.
-  let currentTokens = 0;
-  for (let i = currentMessages.length - 1; i >= 0; i--) {
-    const m = currentMessages[i];
-    byRole[m.role] = (byRole[m.role] ?? 0) + 1;
-    if (m.role === "assistant" && typeof m.inputTokens === "number") {
-      currentTokens = m.inputTokens;
-      break;
-    }
-  }
-  // If there were no assistant messages in the latest checkpoint
-  // (e.g. a fresh session where only a user message has been sent),
-  // fall back to a BPE estimate of the loaded user/system content
-  // so the ring has SOME number to show instead of 0.
-  if (currentTokens === 0) {
-    for (const m of currentMessages) {
-      if (typeof m.tokenCount === "number") currentTokens += m.tokenCount;
-    }
-  }
-  for (const m of historicalMessages) {
-    if (m.role !== "assistant") continue;
-    if (typeof m.usageTokens === "number") inputTokens += m.usageTokens;
-    if (typeof m.outputTokens === "number") outputTokens += m.outputTokens;
-    if (typeof m.cacheRead === "number") cacheRead += m.cacheRead;
-    if (typeof m.cacheWrite === "number") cacheWrite += m.cacheWrite;
-  }
-
-  return c.json({
-    id,
-    modelId,
-    contextWindow,
-    maxTokens,
-    currentTokens,
-    usage: contextWindow > 0 ? currentTokens / contextWindow : 0,
-    byRole,
-    tokensByRole: { input: inputTokens, output: outputTokens },
-    cacheRead,
-    cacheWrite,
-  });
+  const stats = await computeSessionStats(id, true);
+  if (!stats) return c.json({ error: "Session not found" }, 404);
+  return c.json(stats);
 });
 
 // POST /api/v1/sessions — create a new session. Body is optional;

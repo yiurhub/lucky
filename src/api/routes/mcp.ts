@@ -11,8 +11,11 @@
 
 import { Hono } from "hono";
 import { z } from "zod";
-import { listExternalServers, snapshotExternalServers } from "@/services/mcp-client.js";
+import { listExternalServers, snapshotExternalServers, connectServer, disconnectServer, getManagedTools, winResolveCommand } from "@/services/mcp-client.js";
+import { syncExternalTools } from "@/agents/tools.js";
+import * as registry from "@/services/registry.js";
 import { loadConfig } from "@/config/index.js";
+import type { McpServerSpec } from "@/config/schemas.js";
 import { join } from "path";
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs";
 import { spawn } from "child_process";
@@ -28,6 +31,8 @@ interface McpEntry {
   args?: string[];
   env?: Record<string, string>;
   url?: string;
+  /** HTTP/SSE transport tag (only meaningful when `url` is set). */
+  type?: "http" | "sse";
   /** Source — `ipc` = mcp.json (managed by this route),
    *  `config` = config.json's mcpServers block (agent runtime). */
   source: "ipc" | "config";
@@ -107,6 +112,23 @@ app.get("/refresh", async (c) => {
   return c.json({ servers: buildServerList(false) });
 });
 
+/** Search enabled MCP registries (official registry + any custom). Each hit
+ *  carries a resolved `spec` (remote url or stdio command) so the frontend can
+ *  install it with one tap via the existing POST / (add) — no separate install
+ *  endpoint. First search against the official registry fetches a bounded page
+ *  set and caches it for the process; subsequent searches are instant. */
+app.get("/search", async (c) => {
+  const q = c.req.query("q") ?? "";
+  if (q.trim().length < 2) return c.json({ results: [] });
+  const { results, errors } = await registry.search("mcp", q);
+  return c.json({ results, error: errors.length ? errors.join("; ") : undefined });
+});
+
+/** Effective MCP sources, for display + the manage-sources UI. */
+app.get("/sources", (c) => {
+  return c.json({ sources: registry.effectiveSources("mcp") });
+});
+
 function buildServerList(refresh: boolean): unknown[] {
   const servers = mergedServers();
   const live = refresh ? null : snapshotExternalServers();
@@ -135,12 +157,22 @@ function buildServerList(refresh: boolean): unknown[] {
   });
 }
 
-const AddSchema = z.object({
+// Add accepts either transport: a stdio server (command + args + env) or a
+// remote one (url + type). This is what the registry-search one-tap install
+// targets — an MCP registry hit resolves to one of these two shapes, so the
+// frontend calls add directly without a separate install endpoint.
+const StdioAddSchema = z.object({
   name: z.string().min(1),
   command: z.string().min(1),
   args: z.array(z.string()).default([]),
   env: z.record(z.string()).optional(),
 });
+const HttpAddSchema = z.object({
+  name: z.string().min(1),
+  url: z.string().url(),
+  type: z.enum(["http", "sse"]).optional(),
+});
+const AddSchema = z.union([StdioAddSchema, HttpAddSchema]);
 
 app.post("/", async (c) => {
   const raw = await c.req.json().catch(() => ({}));
@@ -156,7 +188,28 @@ app.post("/", async (c) => {
   cfg.servers.push({ id, ...parsed.data, source: "ipc" as const });
   saveIpcConfig(cfg);
   log.info({ name: id }, "mcp added");
-  return c.json({ ok: true, id });
+
+  // Connect immediately + inject into the agent's live tool set so the new
+  // server is callable on the next turn (no restart). probeServer never
+  // throws — the outcome lands in statusCache; read it back to report
+  // connected/error to the UI. The server is saved either way so the user
+  // can fix the manifest and retry. The await is what lets the frontend show
+  // a real "connecting → connected" instead of an instant phantom success.
+  const d = parsed.data;
+  const spec: McpServerSpec = "command" in d
+    ? { command: d.command, args: d.args ?? [], ...(d.env ? { env: d.env } : {}) }
+    : { url: d.url, ...(d.type ? { type: d.type } : {}) };
+  const tools = await connectServer(id, spec);
+  syncExternalTools(getManagedTools());
+  const live = snapshotExternalServers().find((s) => s.name === id);
+  const status = !live || live.neverProbed ? "connecting" : live.error ? "error" : "connected";
+  return c.json({
+    ok: true,
+    id,
+    status,
+    toolCount: live?.toolNames.length ?? tools.length,
+    ...(live?.error ? { error: live.error } : {}),
+  });
 });
 
 app.delete("/:id", (c) => {
@@ -166,6 +219,10 @@ app.delete("/:id", (c) => {
   cfg.servers = cfg.servers.filter((s) => s.id !== id);
   if (cfg.servers.length === before) return c.json({ error: "Not found" }, 404);
   saveIpcConfig(cfg);
+  // Tear down the live connection + drop its tools from the agent's set so
+  // the next turn no longer offers them.
+  disconnectServer(id);
+  syncExternalTools(getManagedTools());
   return c.json({ ok: true });
 });
 
@@ -180,7 +237,10 @@ app.post("/:id/test", (c) => {
   if (!entry.command) return c.json({ error: "Not a stdio server (no command)" }, 400);
   const start = Date.now();
   try {
-    const child = spawn(entry.command, entry.args ?? [], {
+    // Same Windows shim as the live connect — a bare `npx` would ENOENT here
+    // too, making every registry server look "unreachable".
+    const { command, args } = winResolveCommand(entry.command, entry.args ?? []);
+    const child = spawn(command, args, {
       env: { ...process.env, ...(entry.env ?? {}) },
       stdio: "ignore",
     });

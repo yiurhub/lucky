@@ -42,13 +42,25 @@ const app = new Hono();
 
 app.get("/", (c) => {
   const state = loadState();
-  const list = tools.filter(t => (t as any)._source !== 'mcp').map((t) => ({
-    name: t.name,
-    description: t.description,
-    enabled: state.enabled[t.name] ?? true,
-    source: "builtin" as const,
-  }));
-  return c.json({ tools: list });
+  // Tag each tool with its real source (builtin vs mcp-injected) so the
+  // settings Tools tab can group by provenance. MCP tools are included so the
+  // user can SEE them grouped; the frontend renders that group read-only
+  // (they live/die with their server, so a per-tool ON/OFF would mislead).
+  const list = tools.map((t) => {
+    const isMcp = (t as any)._source === "mcp";
+    return {
+      name: t.name,
+      description: t.description,
+      enabled: state.enabled[t.name] ?? true,
+      source: (isMcp ? "mcp" : "builtin") as "builtin" | "mcp",
+      // Originating server name (stamped by mcp-client at probe time) so the
+      // Tools tab's MCP group can show which server each tool belongs to.
+      mcpServer: isMcp ? ((t as any)._mcpServer as string | undefined) : undefined,
+    };
+  });
+  // Expose the raw toggle map so the frontend can read the enabled state of
+  // renderer-side (live2d) tools, which aren't in the backend `tools` array.
+  return c.json({ tools: list, enabled: state.enabled });
 });
 
 const ToggleSchema = z.object({

@@ -17,6 +17,7 @@ import configRoute from "@/api/routes/config.js";
 import toolsRoute from "@/api/routes/tools.js";
 import skillsRoute from "@/api/routes/skills.js";
 import mcpRoute from "@/api/routes/mcp.js";
+import registriesRoute from "@/api/routes/registries.js";
 import cronRoute from "@/api/routes/cron.js";
 import tasksRoute from "@/api/routes/tasks.js";
 import modelsRoute from "@/api/routes/models.js";
@@ -31,6 +32,10 @@ export async function serve(): Promise<void> {
   // filesystem, default persona + Live2D model, memory, agent runtime, cron.
   // Without these the lucky-live2d frontend reads an empty/stale
   // ~/.lucky/characters/lucky/persona.json and there's no model to load.
+  // Idempotent (latch inside initCoreServices): the main entry has already
+  // brought the stack up by the time `lucky serve` reaches here, so this is
+  // normally a no-op. The first-call path is for callers who import serve()
+  // directly from a script.
   await initCoreServices();
 
   // API-only additions: TTS for spoken responses + the session system.
@@ -65,6 +70,7 @@ export async function serve(): Promise<void> {
   app.route("/api/v1/tools", toolsRoute);
   app.route("/api/v1/skills", skillsRoute);
   app.route("/api/v1/mcp", mcpRoute);
+  app.route("/api/v1/registries", registriesRoute);
   app.route("/api/v1/cron", cronRoute);
   app.route("/api/v1/tasks", tasksRoute);
   app.route("/api/v1/models", modelsRoute);

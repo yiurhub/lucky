@@ -2,7 +2,7 @@ import { join } from "path";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync } from "fs";
 import { stat } from "fs/promises";
 import { z } from "zod";
-import { getLuckyDir, loadConfig } from "@/config/index.js";
+import { getLuckyDir, loadConfig, getModelConfig } from "@/config/index.js";
 import { getAgentState } from "@/agents/index.js";
 import { countTokens } from "@/agents/token-utils.js";
 
@@ -308,6 +308,98 @@ async function computeAllHistoricalMessages(sessionId: string): Promise<SessionM
   } catch {
     return loadFullMessages(sessionId);
   }
+}
+
+/** Aggregate stats for a session. Mirrors what the list and
+ *  single-session stats endpoints return.
+ *
+ *  `historical` picks how far back the cumulative counters reach:
+ *    - `false` → latest-checkpoint snapshot only: `byRole` counts,
+ *      `currentTokens`, and the model's `contextWindow` / `maxTokens`.
+ *      The session LIST uses this so N sessions cost N reads of the
+ *      latest checkpoint, not N full-history walks.
+ *    - `true`  → additionally sum `tokensByRole` / `cacheRead` /
+ *      `cacheWrite` over every checkpoint the session has ever
+ *      written (mtime-cached), so lifetime totals survive
+ *      compaction. The single-session stats endpoint uses this.
+ *
+ *  `currentTokens` is the latest assistant's `inputTokens` (the real
+ *  prompt size the provider saw — what the next call would send);
+ *  when no assistant has run yet it falls back to a BPE estimate of
+ *  the loaded messages so the usage ring is non-zero while waiting
+ *  for the first LLM call. Returns null when the session dir is gone.
+ */
+export interface SessionStats {
+  id: string;
+  modelId: string;
+  contextWindow: number;
+  maxTokens: number;
+  currentTokens: number;
+  /** Fraction of the context window used at the most recent call. 0..1. */
+  usage: number;
+  byRole: { user: number; assistant: number; tool: number; system: number };
+  tokensByRole: { input: number; output: number };
+  cacheRead: number;
+  cacheWrite: number;
+}
+
+export async function computeSessionStats(id: string, historical = true): Promise<SessionStats | null> {
+  const session = getSession(id);
+  if (!session) return null;
+  const modelId = session.config.model;
+  const cfg = getModelConfig(modelId);
+  const contextWindow = cfg?.model.contextWindow ?? 0;
+  const maxTokens = cfg?.model.maxTokens ?? 0;
+
+  const currentMessages = await loadFullMessages(id);
+  const byRole = { user: 0, assistant: 0, tool: 0, system: 0 };
+  // Walk newest-first: tally every role, and stop at the first
+  // assistant carrying `inputTokens` — that single value IS the
+  // current prompt size (older messages are a subset of it).
+  let currentTokens = 0;
+  for (let i = currentMessages.length - 1; i >= 0; i--) {
+    const m = currentMessages[i];
+    byRole[m.role] = (byRole[m.role] ?? 0) + 1;
+    if (m.role === "assistant" && typeof m.inputTokens === "number") {
+      currentTokens = m.inputTokens;
+      break;
+    }
+  }
+  // Fresh session, no assistant yet: estimate from the loaded
+  // messages so the ring has a number before the first real call.
+  if (currentTokens === 0) {
+    for (const m of currentMessages) {
+      if (typeof m.tokenCount === "number") currentTokens += m.tokenCount;
+    }
+  }
+
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let cacheRead = 0;
+  let cacheWrite = 0;
+  if (historical) {
+    const historicalMessages = await loadAllHistoricalMessages(id);
+    for (const m of historicalMessages) {
+      if (m.role !== "assistant") continue;
+      if (typeof m.usageTokens === "number") inputTokens += m.usageTokens;
+      if (typeof m.outputTokens === "number") outputTokens += m.outputTokens;
+      if (typeof m.cacheRead === "number") cacheRead += m.cacheRead;
+      if (typeof m.cacheWrite === "number") cacheWrite += m.cacheWrite;
+    }
+  }
+
+  return {
+    id,
+    modelId,
+    contextWindow,
+    maxTokens,
+    currentTokens,
+    usage: contextWindow > 0 ? currentTokens / contextWindow : 0,
+    byRole,
+    tokensByRole: { input: inputTokens, output: outputTokens },
+    cacheRead,
+    cacheWrite,
+  };
 }
 
 /** Walk every assistant message and collect each `tool_calls[i].id`
