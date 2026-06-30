@@ -2,7 +2,8 @@ import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { invoke, initAgent, isAgentInitialized, getAgentState, getAgentStateHistory, updateAgentState, getChatAgent } from "@/agents/index.js";
 import { getCheckpointer } from "@/agents/checkpoint.js";
-import { loadConfig, getModelConfig } from "@/config/index.js";
+import { loadConfig } from "@/config/index.js";
+import { getEffectiveModelConfig } from "@/services/providers.js";
 import { ChatRequestSchema } from "@/api/schemas.js";
 import logger from "@/utils/logger.js";
 
@@ -84,7 +85,7 @@ app.post("/", async (c) => {
 app.get("/health", async (c) => {
   const config = loadConfig();
   const modelId = config.defaults?.model?.primary || "";
-  const modelInfo = getModelConfig(modelId);
+  const modelInfo = getEffectiveModelConfig(modelId);
 
   const health: any = {
     status: "ok",

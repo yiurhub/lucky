@@ -22,6 +22,7 @@ import cronRoute from "@/api/routes/cron.js";
 import personasRoute from "@/api/routes/personas.js";
 import tasksRoute from "@/api/routes/tasks.js";
 import modelsRoute from "@/api/routes/models.js";
+import providersRoute from "@/api/routes/providers.js";
 import usageRoute from "@/api/routes/usage.js";
 import { attachEventsWebSocket } from "@/api/ws-events.js";
 import { initTTS } from "@/services/tts.js";
@@ -77,6 +78,7 @@ export async function serve(): Promise<void> {
   app.route("/api/v1/personas", personasRoute);
   app.route("/api/v1/tasks", tasksRoute);
   app.route("/api/v1/models", modelsRoute);
+  app.route("/api/v1/providers", providersRoute);
   app.route("/api/v1/usage", usageRoute);
 
   console.log(`\n\ud83d\udfe2 lucky ready — http://localhost:${port}`);

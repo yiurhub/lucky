@@ -49,6 +49,8 @@ const ProviderSchema = z.object({
   apiKey: z.string(),
   /** API protocol: "openai" | "anthropic-messages" | "ollama" */
   api: z.string(),
+  /** Display name for the UI — defaults to the provider id when absent */
+  displayName: z.string().optional(),
   /** Optional icon path */
   icon: z.string().optional(),
   /** Available models under this provider */

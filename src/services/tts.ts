@@ -1,5 +1,5 @@
 import createLogger from "@/utils/logger.js";
-import { loadConfig } from "@/config/index.js";
+import { getEffectiveProviders } from "@/services/providers.js";
 
 const log = createLogger("tts");
 
@@ -63,8 +63,7 @@ class GenericHttpTTSEngine implements TTSEngine {
   }
 
   async synthesize(data: TTSRequest): Promise<ArrayBuffer> {
-    const cfg = loadConfig();
-    const provider = cfg.models.providers[this.providerId];
+    const provider = getEffectiveProviders()[this.providerId];
     // apiKey is config (NOT a request field). The renderer doesn't
     // ship credentials — backend config owns them.
     const apiKey = provider?.apiKey;
@@ -149,15 +148,14 @@ class TTSService {
   }
 
   /** Rebuild: config-driven. Registers edge (magic, no creds) plus one
-   *  GenericHttpTTSEngine per TTS model in any provider. Engine ids are
-   *  always the full "provider/modelId" (or "edge" for EdgeTTSEngine). */
+   *  GenericHttpTTSEngine per TTS model in any provider (seed + local).
+   *  Engine ids are always the full "provider/modelId" (or "edge"). */
   rebuild() {
     for (const k of [...this.engines.keys()]) this.engines.delete(k);
-    const cfg = loadConfig();
 
     this.register(new EdgeTTSEngine());                 // id === "edge"
 
-    for (const [providerId, provider] of Object.entries(cfg.models.providers)) {
+    for (const [providerId, provider] of Object.entries(getEffectiveProviders())) {
       const ttsModels = provider.models.filter((m) => m.input.includes("tts") && m.url);
       for (const model of ttsModels) {
         const engineId = `${providerId}/${model.id}`;

@@ -2,7 +2,8 @@ import { join } from "path";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync } from "fs";
 import { stat } from "fs/promises";
 import { z } from "zod";
-import { getLuckyDir, loadConfig, getModelConfig } from "@/config/index.js";
+import { getLuckyDir, loadConfig } from "@/config/index.js";
+import { getEffectiveModelConfig } from "@/services/providers.js";
 import { getAgentState } from "@/agents/index.js";
 import { countTokens } from "@/agents/token-utils.js";
 
@@ -347,7 +348,7 @@ export async function computeSessionStats(id: string, historical = true): Promis
   const session = getSession(id);
   if (!session) return null;
   const modelId = session.config.model;
-  const cfg = getModelConfig(modelId);
+  const cfg = getEffectiveModelConfig(modelId);
   const contextWindow = cfg?.model.contextWindow ?? 0;
   const maxTokens = cfg?.model.maxTokens ?? 0;
 

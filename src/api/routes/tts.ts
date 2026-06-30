@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { ttsService } from "@/services/tts.js";
 import { loadConfig, writeConfig, reloadConfig } from "@/config/index.js";
+import { addProvider, getEffectiveProviders } from "@/services/providers.js";
 import { TTSRequestSchema } from "@/api/schemas.js";
 
 const app = new Hono();
@@ -23,15 +24,16 @@ app.get("/engines", (c) => {
   return c.json({
     active: cfg.defaults.tts.primary,
     engines: ttsService.listEngines(),
-    providers: Object.entries(cfg.models.providers).map(([id, p]) => ({ id, baseUrl: p.baseUrl })),
+    providers: Object.entries(getEffectiveProviders()).map(([id, p]) => ({ id, baseUrl: p.baseUrl })),
   });
 });
 
-/** Body for creating a TTS engine. `providerId` must already exist in
- *  config.models.providers; the new engine is appended as a TTS model
- *  (`input: ["tts"]`, `url` = the provider endpoint) under that provider.
- *  Auto-becomes the active engine when no active engine was set or the
- *  caller passed `setActive: true`. */
+/** Body for creating a TTS engine. Goes through the providers service —
+ *  if `providerId` already exists in providers.json, the new model is
+ *  appended; if not, the provider is created (minimal seed: baseUrl +
+ *  apiKey inherited from the matching config.json provider when one
+ *  exists). Auto-becomes the active engine when no active engine was
+ *  set or the caller passed `setActive: true`. */
 const CreateEngineSchema = z.object({
   providerId: z.string().min(1),
   modelId: z.string().min(1),
@@ -44,16 +46,30 @@ app.post("/engines", (c) => {
   if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   const { providerId, modelId, displayName, url, setActive } = parsed.data;
   const cfg = loadConfig();
-  const provider = cfg.models.providers[providerId];
-  if (!provider) return c.json({ error: `Provider "${providerId}" not found` }, 404);
-  if (provider.models.some((m) => m.id === modelId)) {
+  const store = getEffectiveProviders()[providerId];
+  if (!store) return c.json({ error: `Provider "${providerId}" not found` }, 404);
+  if (store.models.some((m) => m.id === modelId)) {
     return c.json({ error: `Model "${modelId}" already exists in provider "${providerId}"` }, 409);
   }
-  provider.models.push({ id: modelId, name: displayName, input: ["tts"], url });
+  try {
+    addProvider(providerId, {
+      baseUrl: store.baseUrl,
+      apiKey: store.apiKey,
+      api: store.api,
+      displayName: store.displayName,
+      ...(store.icon ? { icon: store.icon } : {}),
+      models: [...store.models, { id: modelId, name: displayName, input: ["tts"], url }],
+    });
+  } catch (e: any) {
+    return c.json({ error: e.message ?? String(e) }, 409);
+  }
   const engineId = `${providerId}/${modelId}`;
-  if (setActive || !cfg.defaults.tts.primary) cfg.defaults.tts.primary = engineId;
-  writeConfig(cfg);
-  reloadConfig();
+  if (setActive || !cfg.defaults.tts.primary) {
+    cfg.defaults.tts.primary = engineId;
+    writeConfig(cfg);
+    reloadConfig();
+  }
+  ttsService.rebuild();
   return c.json({ ok: true, engineId, active: cfg.defaults.tts.primary, engines: ttsService.listEngines() }, 201);
 });
 

@@ -10,7 +10,8 @@
 import { Hono } from "hono";
 import { listSessions } from "@/services/sessions.js";
 import { loadAllHistoricalMessages, type SessionMessage } from "@/services/sessions.js";
-import { loadConfig, getModelConfig } from "@/config/index.js";
+import { loadConfig } from "@/config/index.js";
+import { getEffectiveModelConfig } from "@/services/providers.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("usage-route");
@@ -47,7 +48,7 @@ function emptyHeatmap(): number[][] {
 function readCostTable(): { input: number; output: number; cacheRead: number; cacheWrite: number } | null {
   try {
     const cfg = loadConfig();
-    const m = getModelConfig(cfg.defaults.model.primary)?.model;
+    const m = getEffectiveModelConfig(cfg.defaults.model.primary)?.model;
     return m?.cost ? { ...m.cost } : null;
   } catch { return null; }
 }

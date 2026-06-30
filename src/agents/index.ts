@@ -4,7 +4,8 @@ import { SystemMessagePromptTemplate } from "@langchain/core/prompts";
 import { ChatOpenAI } from "@langchain/openai";
 import { ChatAnthropic } from "@langchain/anthropic";
 import { INTERRUPT, isInterrupted, Command } from "@langchain/langgraph";
-import { loadConfig, getProviderConfig, getModelConfig, getSessionPersona } from "@/config/index.js";
+import { loadConfig, getSessionPersona } from "@/config/index.js";
+import { getEffectiveProvider, getEffectiveModelConfig } from "@/services/providers.js";
 import { wrapAsPassthrough } from "./tools.js";
 import { buildPersonaPrompt } from "@/services/persona.js";
 import { getSession, createSession } from "@/services/sessions.js";
@@ -50,8 +51,8 @@ export function createLLM(streaming: boolean, sessionId?: string) {
     const s = getSession(sessionId);
     if (s?.config?.model) modelId = s.config.model;
   }
-  const modelInfo = getModelConfig(modelId);
-  const provider = getProviderConfig(modelInfo!.provider);
+  const modelInfo = getEffectiveModelConfig(modelId);
+  const provider = getEffectiveProvider(modelInfo!.provider);
   const baseConfig = { configuration: { baseURL: provider!.baseUrl }, timeout: 120_000 };
   // Streaming client honors the configured maxTokens; non-streaming (task/cron) is capped at the
   // SDK's cutoff — max_tokens above it implies a >10min run and is refused. Passing maxTokens
@@ -68,13 +69,13 @@ export function createLLM(streaming: boolean, sessionId?: string) {
 export async function initAgent(): Promise<void> {
   if (initialized) return;
   const config = loadConfig();
-  if (!getModelConfig(config.defaults?.model?.primary || "")) {
+  if (!getEffectiveModelConfig(config.defaults?.model?.primary || "")) {
     log.warn("No model config — agent not initialized");
     return;
   }
 
   const modelId = config.defaults?.model?.primary || "";
-  const modelCfg = getModelConfig(modelId)?.model;
+  const modelCfg = getEffectiveModelConfig(modelId)?.model;
   const ctxWindow = modelCfg?.contextWindow ?? 64000;
   const maxOut = modelCfg?.maxTokens ?? 0;
 
