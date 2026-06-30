@@ -17,7 +17,7 @@
  * prompt rendering) is delegated to `@mcp-b/agent-skills` — same
  * library the rest of the agent context uses.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync, statSync } from "fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync, renameSync, statSync } from "fs";
 import { join, dirname } from "path";
 import { parseSkillContent, validateSkillContent, toPrompt, type SkillProperties } from "@mcp-b/agent-skills";
 import { getLuckyDir } from "@/config/index.js";
@@ -26,7 +26,37 @@ import logger from "@/utils/logger.js";
 
 const log = logger("skill");
 const SKILLS_DIR = join(getLuckyDir(), "workspaces", "skills");
+const SKILL_STATE_FILE = join(getLuckyDir(), "skills.json");
 const TIMEOUT_MS = 30_000;
+
+interface SkillState { disabled: string[] }
+function readSkillState(): SkillState {
+  try {
+    if (!existsSync(SKILL_STATE_FILE)) return { disabled: [] };
+    const parsed = JSON.parse(readFileSync(SKILL_STATE_FILE, "utf-8")) as { disabled?: string[] };
+    return { disabled: Array.isArray(parsed.disabled) ? parsed.disabled : [] };
+  } catch { return { disabled: [] }; }
+}
+function writeSkillState(s: SkillState): void {
+  const dir = getLuckyDir();
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+  // Atomic write via rename — same pattern as config/index.ts so a
+  // half-written file can't leave the disabled set inconsistent.
+  const tmp = SKILL_STATE_FILE + ".tmp";
+  writeFileSync(tmp, JSON.stringify(s, null, 2));
+  renameSync(tmp, SKILL_STATE_FILE);
+}
+
+export function getDisabled(): Set<string> {
+  return new Set(readSkillState().disabled);
+}
+
+export function setDisabled(name: string, enabled: boolean): void {
+  const cur = readSkillState().disabled;
+  const next = enabled ? cur.filter((n) => n !== name) : cur.includes(name) ? cur : [...cur, name];
+  if (next.length === cur.length && next.every((n, i) => n === cur[i])) return;
+  writeSkillState({ disabled: next });
+}
 
 // ── Types ──────────────────────────────────────────────────────
 export interface HubSkill {
@@ -245,6 +275,10 @@ export async function update(name: string): Promise<InstallResult> {
 
 // ── Prompt loading ─────────────────────────────────────────────
 export async function load(name: string): Promise<string | null> {
+  // Disabled = treated as "not found" so the skill tool returns the
+  // same error a deleted skill would — consistent with the user's
+  // expectation that an off skill is invisible to the LLM.
+  if (getDisabled().has(name)) return null;
   const skill = await get(name);
   if (!skill) return null;
   // get() already populated `body` via list() → parseSkillContent, so the
@@ -256,7 +290,8 @@ export async function load(name: string): Promise<string | null> {
 }
 
 export async function loadAll(): Promise<string> {
-  const skills = await list();
+  const disabled = getDisabled();
+  const skills = (await list()).filter((s) => !disabled.has(s.name));
   if (skills.length === 0) return "";
   return toPrompt(skills.map(s => ({
     content: readFileSync(join(s.path, "SKILL.md"), "utf-8"),
