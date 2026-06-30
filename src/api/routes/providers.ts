@@ -19,6 +19,7 @@ import {
   addProvider, deleteProvider, fetchCatalog, getEffectiveProviders,
   searchCatalog, updateProvider,
 } from "@/services/providers.js";
+import { effectiveSources } from "@/services/registry.js";
 import { loadConfig, reloadConfig, writeConfig } from "@/config/index.js";
 
 const app = new Hono();
@@ -42,12 +43,20 @@ app.get("/", (c) => {
 
 app.get("/catalog", async (c) => {
   const q = c.req.query("q") ?? "";
+  const sourceId = c.req.query("source") ?? "";
+  const sources = effectiveSources("provider");
+  const src = sourceId ? sources.find((s) => s.id === sourceId) : sources[0];
+  if (!src) return c.json({ results: [], error: "no provider source enabled" }, 503);
   try {
-    const catalog = await fetchCatalog();
-    return c.json({ results: searchCatalog(catalog, q) });
+    const catalog = await fetchCatalog(src.baseUrl);
+    return c.json({ results: searchCatalog(catalog, q), source: src.id });
   } catch (e: any) {
-    return c.json({ results: [], error: e?.message ?? String(e) }, 502);
+    return c.json({ results: [], error: e?.message ?? String(e), source: src.id }, 502);
   }
+});
+
+app.get("/sources", (c) => {
+  return c.json({ sources: effectiveSources("provider") });
 });
 
 // Body shape for POST/PUT — same as a single ProviderSchema payload.

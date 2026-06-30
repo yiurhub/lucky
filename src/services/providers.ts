@@ -193,12 +193,15 @@ async function fetchOnce(url: string, signal: AbortSignal): Promise<unknown> {
   return res.json();
 }
 
-/** Fetch the models.dev catalog. No cache — caller controls refresh. */
-export async function fetchCatalog(): Promise<Catalog> {
+/** Fetch a catalog JSON dump from `baseUrl`. For models.dev the baseUrl
+ *  IS the JSON endpoint; a custom source points its baseUrl at any
+ *  models.dev-compatible JSON (same { [providerId]: { models: {...} } }
+ *  shape) and the same parser works without per-source adapter code. */
+export async function fetchCatalog(baseUrl: string = CATALOG_URL): Promise<Catalog> {
   const c = new AbortController();
   const t = setTimeout(() => c.abort(), FETCH_TIMEOUT_MS);
   try {
-    return await fetchOnce(CATALOG_URL, c.signal) as Catalog;
+    return await fetchOnce(baseUrl, c.signal) as Catalog;
   } finally { clearTimeout(t); }
 }
 

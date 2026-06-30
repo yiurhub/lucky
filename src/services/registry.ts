@@ -36,7 +36,7 @@ const log = logger("registry");
 const REGISTRIES_FILE = join(getLuckyDir(), "registries.json");
 const TIMEOUT_MS = 30_000;
 
-export type RegistryKind = "skill" | "mcp";
+export type RegistryKind = "skill" | "mcp" | "provider";
 
 export interface RegistrySource {
   id: string;
@@ -69,6 +69,7 @@ export interface RegistryHit {
 export const BUILTIN_SOURCES: readonly RegistrySource[] = [
   { id: "skills.sh", kind: "skill", name: "skills.sh", baseUrl: "https://skills.sh", builtin: true },
   { id: "mcp-official", kind: "mcp", name: "MCP Registry · official", baseUrl: "https://registry.modelcontextprotocol.io", builtin: true },
+  { id: "models.dev", kind: "provider", name: "models.dev", baseUrl: "https://models.dev/api.json", builtin: true },
 ];
 
 // ── registries.json (user overrides only) ────────────────────────
