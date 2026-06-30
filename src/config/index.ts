@@ -58,7 +58,7 @@ function getDefaultConfig(): LuckyConfig {
               id: "MiniMax-M3",
               name: "MiniMax M3",
               input: ["text"],
-              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+              cost: { input: 0.3, output: 1.2, cacheRead: 0.06, cacheWrite: 0 },
               contextWindow: 1000000,
               maxTokens: 131072,
             },
