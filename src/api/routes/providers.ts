@@ -47,8 +47,9 @@ app.get("/catalog", async (c) => {
   const sources = effectiveSources("provider");
   const src = sourceId ? sources.find((s) => s.id === sourceId) : sources[0];
   if (!src) return c.json({ results: [], error: "no provider source enabled" }, 503);
+  const adapter = src.adapter ?? "modelsdev";
   try {
-    const catalog = await fetchCatalog(src.baseUrl);
+    const catalog = await fetchCatalog(src.baseUrl, adapter);
     return c.json({ results: searchCatalog(catalog, q), source: src.id });
   } catch (e: any) {
     return c.json({ results: [], error: e?.message ?? String(e), source: src.id }, 502);

@@ -22,6 +22,12 @@ export interface GraphError {
   node: string;
   message: string;
   timestamp: number;
+  /** Optional structured classifier — e.g. `"moderation"` for
+   *  provider-side content-policy rejections, `"context_overflow"`
+   *  for window-full errors, `"circuit_breaker_open"` for fallback
+   *  failures. The frontend can branch on this without parsing the
+   *  human-readable `message`. */
+  code?: string;
 }
 
 export const DEFAULT_SESSION = "main";

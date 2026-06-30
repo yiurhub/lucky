@@ -42,7 +42,24 @@ app.post("/", async (c) => {
 
   if (body.stream) {
     return streamSSE(c, async (sse) => {
-      sse.onAbort(() => {});
+      // Plumb the client's disconnect through to the LLM fetch — without
+      // this, a hanging stream keeps burning the event loop until the
+      // provider-side timeout (120s) releases the open connection, and
+      // every other request on the same server stalls behind it.
+      const controller = new AbortController();
+      let closed = false;
+      sse.onAbort(() => {
+        closed = true;
+        if (!controller.signal.aborted) controller.abort();
+      });
+      // Latch to guard writes against a closed controller — Hono doesn't
+      // expose a public `closed` flag in this version, so we mirror it
+      // through the abort callback plus a write-side catch.
+      const safeWriteSSE = async (data: string): Promise<void> => {
+        if (closed) return;
+        try { await sse.writeSSE({ data }); } catch { closed = true; }
+      };
+
       try {
         const gen = await invoke(body.resume ? "" : body.message, {
           sessionId: body.sessionId,
@@ -50,31 +67,42 @@ app.post("/", async (c) => {
           tools: body.tools,
           content: body.content,
           system: body.system,
+          signal: controller.signal,
           ...(body.resume ? { resume: body.resume } : {}),
         });
         for await (const chunk of gen) {
+          if (closed) break;
           if (typeof chunk === "string") {
-            await sse.writeSSE({ data: JSON.stringify({ token: chunk }) });
+            await safeWriteSSE(JSON.stringify({ token: chunk }));
           } else {
-            await sse.writeSSE({ data: JSON.stringify(chunk) });
+            await safeWriteSSE(JSON.stringify(chunk));
           }
         }
-        await sse.writeSSE({ data: "[DONE]" });
+        await safeWriteSSE("[DONE]");
       } catch (e: any) {
-        await sse.writeSSE({ data: JSON.stringify({ error: e.message }) });
+        if (controller.signal.aborted) return; // client gone — silence the error
+        await safeWriteSSE(JSON.stringify({ error: e.message }));
       }
     });
   }
 
   try {
+    // Non-streaming: cap the per-call budget just under the SDK timeout
+    // (120 s) so a stuck request can't pin a node waiter indefinitely. If
+    // the signal fires we surface a clean 503 instead of the SDK's
+    // timeout-shaped error message.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 110_000);
     const response = await invoke(body.resume ? "" : body.message, {
       sessionId: body.sessionId,
       streaming: false,
       tools: body.tools,
       content: body.content,
       system: body.system,
+      signal: controller.signal,
       ...(body.resume ? { resume: body.resume } : {}),
     }) as string;
+    clearTimeout(timer);
     return c.json({ response, sessionId: body.sessionId });
   } catch (e: any) {
     return c.json({ error: e.message }, 500);

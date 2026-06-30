@@ -43,8 +43,16 @@ let compiled: ReturnType<typeof compileGraph> | null = null;
 let compiledStreaming: ReturnType<typeof compileGraph> | null = null;
 let initialized = false;
 
+// ── Per-thread in-flight gate ──
+// Two requests against the same sessionId would each spawn a LangGraph
+// run, double-charge the LLM, and race on the SQLite checkpoint. We
+// keep at most one live run per thread — a new request aborts the
+// previous one and takes over. The previous run is told via `signal`
+// so it can unwind its `for await` loop and stop emitting chunks.
+const inflight = new Map<string, AbortController>();
+
 // ── LLM factory ──
-export function createLLM(streaming: boolean, sessionId?: string) {
+export function createLLM(streaming: boolean, sessionId?: string, signal?: AbortSignal) {
   const config = loadConfig();
   let modelId = config.defaults?.model?.primary || "";
   if (sessionId) {
@@ -60,9 +68,9 @@ export function createLLM(streaming: boolean, sessionId?: string) {
   // args mid-output (the "write tool truncated my content" symptom; the tool itself never truncates).
   const maxTokens = streaming ? modelInfo!.model.maxTokens : 21333;
   if (provider!.api.startsWith("openai") || provider!.api === "ollama") {
-    return new ChatOpenAI({ apiKey: provider!.apiKey || "not-needed", model: modelInfo!.model.id, maxTokens, ...baseConfig, streaming });
+    return new ChatOpenAI({ apiKey: provider!.apiKey || "not-needed", model: modelInfo!.model.id, maxTokens, ...baseConfig, streaming, signal } as any);
   }
-  return new ChatAnthropic({ apiKey: provider!.apiKey, model: modelInfo!.model.id, maxTokens, clientOptions: { baseURL: provider!.baseUrl }, streaming, ...baseConfig } as any);
+  return new ChatAnthropic({ apiKey: provider!.apiKey, model: modelInfo!.model.id, maxTokens, clientOptions: { baseURL: provider!.baseUrl, signal }, streaming, ...baseConfig } as any);
 }
 
 // ── Init ──
@@ -96,6 +104,13 @@ export interface InvokeOptions {
   task?: { name: string; description: string };
   tools?: Array<{ type: string; function?: any; name?: string; description?: string; input_schema?: any }>;
   system?: string;
+  /** Per-call abort signal. Plumbed into the LLM client (so a client
+   *  disconnect tears down the underlying fetch) and into the compiled
+   *  graph's `for await` loop (so we stop yielding chunks). Combined
+   *  with the per-thread `inflight` gate in `runMessage`, this is
+   *  how a slow provider — or a renderer that navigated away — stops
+   *  consuming the event loop. */
+  signal?: AbortSignal;
   /** Multimodal content blocks (text + image_url + input_audio + file + ...).
    *  When provided, takes precedence over the string `message` for the
    *  constructed HumanMessage. Each block is forwarded as-is to the LLM. */
@@ -131,6 +146,24 @@ async function runMessage(message: string, options: InvokeOptions): Promise<stri
   ensureSession(options.sessionId);
   const sid = options.sessionId;
 
+  // Per-thread gate: if a previous run is still active on this session,
+  // abort it before starting the new one. Aborting the prior run is
+  // preferable to a 409 — the user's new message is the one they want
+  // answered; the old stream is no longer relevant.
+  const prev = inflight.get(sid);
+  if (prev && !prev.signal.aborted) {
+    log.info({ sessionId: sid }, "chat: aborting prior in-flight run for thread");
+    prev.abort();
+  }
+  const controller = new AbortController();
+  inflight.set(sid, controller);
+  // Caller-supplied `signal` (from Hono's AbortController) composes with
+  // our per-thread gate via `AbortSignal.any(...)` — either fires, the
+  // run unwinds.
+  const signal = options.signal
+    ? (AbortSignal.any ? AbortSignal.any([options.signal, controller.signal]) : controller.signal)
+    : controller.signal;
+
   const state: any = { sessionId: sid, personaId: getSessionPersona(sid) || "lucky" };
 
   if (options.task) {
@@ -160,8 +193,18 @@ async function runMessage(message: string, options: InvokeOptions): Promise<stri
   log.info({ sid, promptLen: prompt.length, fromCaller: !!options.system, contentBlocks: userContent.length }, "system prompt built");
 
   const unattended = options.unattended ?? false;
-  if (options.streaming) return runStream(state, sid, unattended, options);
-  return runInvoke(state, sid, unattended, options);
+  // Downstream helpers read `options.signal` themselves, so we don't need
+  // to re-thread it through `runInvoke` / `runStream`. We do however
+  // OWN the inflight-controller and need to clear the map when this
+  // call completes (success, failure, or abort) so the next request
+  // doesn't find a stale entry.
+  const opts = { ...options, signal };
+  try {
+    if (opts.streaming) return runStream(state, sid, unattended, opts);
+    return await runInvoke(state, sid, unattended, opts);
+  } finally {
+    if (inflight.get(sid) === controller) inflight.delete(sid);
+  }
 }
 
 function graphConfig(sessionId: string, unattended: boolean, options: InvokeOptions = {} as InvokeOptions): RunnableConfig {
@@ -178,6 +221,10 @@ function graphConfig(sessionId: string, unattended: boolean, options: InvokeOpti
       unattended,
       ...(passedTools.length > 0 ? { extraTools: passedTools } : {}),
     },
+    // LangGraph accepts `signal` at the top level of the RunnableConfig
+    // and forwards it to every node that takes one. Without this the
+    // compiled graph would have no way to learn about client-side aborts.
+    ...(options.signal ? { signal: options.signal } : {}),
   };
 }
 
@@ -205,7 +252,7 @@ async function runStream(state: any, sessionId: string, unattended: boolean, opt
   return (async function* () {
     const cfg = graphConfig(sessionId, unattended, options);
     const stream = await compiledStreaming!.stream(state, { ...cfg, streamMode: ["messages", "values"] as any } as any);
-    yield* processStream(stream, sessionId);
+    yield* processStream(stream, sessionId, options.signal);
   })();
 }
 
@@ -219,7 +266,7 @@ async function runResume(options: InvokeOptions): Promise<string | AsyncGenerato
   if (options.streaming) {
     return (async function* () {
       const stream = await compiledStreaming!.stream(cmd as any, { ...cfg, streamMode: ["messages", "values"] as any } as any);
-      yield* processStream(stream, options.sessionId);
+      yield* processStream(stream, options.sessionId, options.signal);
     })();
   }
 
@@ -260,7 +307,7 @@ function extractInterrupt(obj: any): StreamChunk | null {
   return { type: "interrupt", approvals };
 }
 
-async function* processStream(stream: AsyncIterable<any>, sessionId: string): AsyncGenerator<StreamChunk> {
+async function* processStream(stream: AsyncIterable<any>, sessionId: string, signal?: AbortSignal): AsyncGenerator<StreamChunk> {
   let collected: BaseMessage[] | null = null;
   let errorCount = 0;
   const start = Date.now();
@@ -268,8 +315,16 @@ async function* processStream(stream: AsyncIterable<any>, sessionId: string): As
   const toolAcc: Map<number, { id?: string; name?: string; argsStr?: string }> = new Map();
   // Track emitted tool IDs to deduplicate across streaming chunks
   const emittedToolIds = new Set<string>();
+  // Phase dedup: the LangGraph `values` stream emits a checkpoint replay
+  // snapshot at stream start which carries the previous turn's
+  // `phase:"done"` before initSession overwrites it. Track the last
+  // phase we *actually* emitted to the client and skip duplicates; the
+  // first dedupe-window drop swallows the stale value, then initSession's
+  // `phase:"routing"` (which is different) flows through normally.
+  let lastEmittedPhase: string | null = null;
 
   for await (const chunk of stream) {
+    if (signal?.aborted) return;
     const i = extractInterrupt(chunk) ?? (Array.isArray(chunk) ? extractInterrupt((chunk as any)[1]) : null);
     if (i) { yield i; return; }
 
@@ -332,7 +387,10 @@ async function* processStream(stream: AsyncIterable<any>, sessionId: string): As
     }
 
     if (mode === "values" && data) {
-      if (data.phase) yield { type: "phase", phase: data.phase };
+      if (data.phase && data.phase !== lastEmittedPhase) {
+        lastEmittedPhase = data.phase;
+        yield { type: "phase", phase: data.phase };
+      }
       if (data.errors?.length) {
         errorCount += data.errors.length;
         yield { type: "error", errors: data.errors };

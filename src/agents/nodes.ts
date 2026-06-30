@@ -54,6 +54,25 @@ export function extractText(content: any): string {
   return String(content || "");
 }
 
+/** Drop media blocks (`image_url`, `input_audio`, `file`) from HumanMessages
+ *  OTHER than the current turn before sending to the LLM. The provider's
+ *  content moderation scores the full conversation context — having past
+ *  images ride along every turn tends to flip borderline inputs into
+ *  "sensitive" rejections (`messages[N]'s content[i] image is sensitive (1026)`).
+ *  The current-turn message keeps its media untouched. Pure: returns a new
+ *  array, original messages are not mutated. */
+function stripMediaFromPriorHumanMessages(messages: BaseMessage[]): BaseMessage[] {
+  return messages.map((m: any, i) => {
+    if (i === messages.length - 1) return m;     // current turn — keep
+    if (getMsgType(m) !== "human") return m;
+    const c = m.content;
+    if (!Array.isArray(c)) return m;
+    const kept = c.filter((b: any) => b && b.type === "text");
+    if (kept.length === c.length) return m;       // no media carried, no change
+    return { ...m, content: kept };
+  });
+}
+
 function ensureSystemFirst(msgs: BaseMessage[]): BaseMessage[] {
   const nonSystem = msgs.filter((m: any) => getMsgType(m) !== "system");
   const lastSystem = [...msgs].reverse().find((m: any) => getMsgType(m) === "system");
@@ -305,6 +324,16 @@ function isContextOverflow(err: Error): boolean {
   return /context.{0,20}(length|window|too long|exceed)|prompt.{0,20}(too long|exceed)|maximum context|context_length_exceeded|reduce.{0,20}length.{0,20}messages/i.test(m);
 }
 
+/** Detect provider content-moderation rejections so the graph can surface
+ *  a structured error instead of bubbling a 500. Matches Anthropic
+ *  `messages[N]'s content[i] … is sensitive (1026)`, OpenAI-style
+ *  `content_policy_violation` / `safety` / `refused`, and the generic
+ *  `safety_violation` taxonomy. */
+function isModeration(err: Error): boolean {
+  const m = err.message.toLowerCase();
+  return /sensitive|content_policy|safety|moderation|refused|safety_violation|\b1026\b/i.test(m);
+}
+
 // ── Factory: creates all node functions with LLM + contextWindow captured in closures ──
 
 export interface GraphNodes {
@@ -474,6 +503,15 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
       log.info({ sessionId: state.sessionId, before: msgTypes.slice(0, 4).join(","), after: safeMessages.slice(0, 4).map((m: any) => getMsgType(m) ?? "?").join(",") }, "callModel: messages fixed");
     }
 
+    // Defang prior turns' media so the provider's per-call moderation
+    // only sees the *current* turn's image blocks — past multimodal
+    // attachments otherwise pollute the safety filter and flip the
+    // current request into a "sensitive" rejection (1026).
+    const trimmedMessages = stripMediaFromPriorHumanMessages(safeMessages);
+    if (trimmedMessages.some((m, i) => m !== safeMessages[i])) {
+      log.debug({ sessionId: state.sessionId }, "callModel: stripped media from prior turns for moderation hygiene");
+    }
+
     // Anthropic prompt caching: mark up to 2 cache breakpoints so the
     // stable prefix (system prompt + tools + early conversation) is
     // cached across turns. Cache hits cost 1/10 of normal input — for a
@@ -484,7 +522,7 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     // The markers go through LangChain as content blocks; the Anthropic
     // adapter reads `cache_control` and emits the `anthropic-beta`
     // cache-control header automatically. No provider-specific code here.
-    const cachedMessages = applyCacheControl(safeMessages);
+    const cachedMessages = applyCacheControl(trimmedMessages);
 
     // Proactive compaction: trigger ONLY when the next call would
     // overflow. The check is `current + max_output > window` — no
@@ -493,7 +531,7 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     // output budget never triggers; a 999k-token conversation on a
     // 1M-window model triggers because the next response can't fit.
     // The model config is the source of truth for both numbers.
-    const inputTokens = estimateTokens(safeMessages);
+    const inputTokens = estimateTokens(trimmedMessages);
     if (inputTokens + _maxTokens > _contextWindow) {
       log.info({ sessionId: state.sessionId, inputTokens, maxOutput: _maxTokens, window: _contextWindow, deficit: inputTokens + _maxTokens - _contextWindow }, "proactive compaction: next call would overflow");
       return { phase: "executing", metadata: { ...state.metadata, needsCompaction: true } };
@@ -512,6 +550,18 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
       if (isContextOverflow(e)) {
         log.warn({ sessionId: state.sessionId, err: e.message }, "context overflow — routing to compactContext");
         return { phase: "executing", metadata: { ...state.metadata, needsCompaction: true }, errors: [{ node: "callModel", message: "context overflow — compacting", timestamp: Date.now() }] };
+      }
+      if (isModeration(e)) {
+        log.warn({ sessionId: state.sessionId, err: e.message.slice(0, 200) }, "callModel: moderation rejection");
+        return {
+          errors: [{
+            node: "callModel",
+            message: "Content moderation rejected the request. Try without images or switch providers.",
+            timestamp: Date.now(),
+            code: "moderation",
+          }],
+          phase: "done",
+        };
       }
       const isBreaker = e.name === "CircuitBreakerOpen";
       if (isBreaker) log.error({ sessionId: state.sessionId }, "Circuit breaker open — LLM unavailable");
