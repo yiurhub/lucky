@@ -5,9 +5,11 @@ import { AIMessage, HumanMessage, SystemMessage, ToolMessage, RemoveMessage, typ
 import type { StructuredTool } from "@langchain/core/tools";
 import { DEFAULT_SESSION, type AgentStateType, type ToolApproval } from "./state.js";
 import { tools, toolMeta, InteractiveType } from "./tools.js";
-import { getSessionPersona, loadConfig } from "@/config/index.js";
+import { getSessionPersona, loadConfig, getLuckyDir } from "@/config/index.js";
 import { countTokens } from "./token-utils.js";
 import { dispatch, EVENTS } from "@/services/events.js";
+import { existsSync, readFileSync } from "fs";
+import { join } from "path";
 import logger from "@/utils/logger.js";
 
 const log = logger("graph");
@@ -342,7 +344,20 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     }
 
     const passedTools: StructuredTool[] = (config?.configurable?.extraTools as StructuredTool[]) ?? [];
-    const allTools = passedTools.length > 0 ? [...tools, ...passedTools] : tools;
+    // Re-read tools.json every call so toggles from the settings UI
+    // take effect on the next turn without a graph recompile. The set
+    // holds names explicitly disabled (absent key = enabled, matches
+    // the route's "default true" semantics).
+    let disabled = new Set<string>();
+    try {
+      const f = join(getLuckyDir(), "tools.json");
+      if (existsSync(f)) {
+        const parsed = JSON.parse(readFileSync(f, "utf-8")) as { enabled?: Record<string, boolean> };
+        disabled = new Set(Object.entries(parsed.enabled ?? {}).filter(([, on]) => on === false).map(([n]) => n));
+      }
+    } catch { /* file missing or malformed → no opt-outs */ }
+    const filtered = tools.filter((t) => !disabled.has(t.name));
+    const allTools = passedTools.length > 0 ? [...filtered, ...passedTools] : filtered;
     const llmWithTools = llm.bindTools(allTools);
     let lastErr: Error | null = null;
 
