@@ -15,9 +15,10 @@
 
 import { MultiServerMCPClient, type Connection } from "@langchain/mcp-adapters";
 import type { StructuredTool } from "@langchain/core/tools";
+import { syncExternalTools } from "@/agents/tools.js";
 import { loadConfig, getLuckyDir } from "@/config/index.js";
 import type { McpServerSpec } from "@/config/schemas.js";
-import { existsSync, readFileSync } from "fs";
+import { existsSync, readFileSync, writeFileSync, renameSync } from "fs";
 import { join } from "path";
 import logger from "@/utils/logger.js";
 
@@ -97,6 +98,7 @@ interface IpcMcpEntry {
   env?: Record<string, string>;
   url?: string;
   type?: "http" | "sse";
+  enabled?: boolean;
 }
 
 /** The full set of MCP servers the agent should load: config.json `mcpServers`
@@ -114,6 +116,10 @@ function loadManagedServers(): Record<string, McpServerSpec> {
       const parsed = JSON.parse(readFileSync(file, "utf-8")) as { servers?: IpcMcpEntry[] };
       for (const s of parsed.servers ?? []) {
         if (!s.name) continue;
+        // Disabled servers are kept in mcp.json (so the user can
+        // re-enable without re-adding) but skipped from the live
+        // set — their tools are NOT offered to the agent.
+        if (s.enabled === false) continue;
         if (s.command) {
           merged[s.name] = { command: s.command, args: s.args ?? [], ...(s.env ? { env: s.env } : {}) };
         } else if (s.url) {
@@ -265,6 +271,39 @@ export function snapshotExternalServers(): Array<McpServerInfo & { neverProbed: 
       neverProbed: !cached,
     };
   });
+}
+
+/** Toggle a server's enabled state in mcp.json and reconcile the
+ *  live client. Disabled = disconnect + drop from toolPool. Enabled
+ *  = re-add to toolPool (connectServer). Idempotent. */
+export async function setServerEnabled(name: string, enabled: boolean): Promise<{ ok: boolean; error?: string }> {
+  const file = join(getLuckyDir(), "mcp.json");
+  if (!existsSync(file)) return { ok: false, error: "no mcp.json" };
+  let parsed: { servers?: IpcMcpEntry[] };
+  try { parsed = JSON.parse(readFileSync(file, "utf-8")); }
+  catch (e: any) { return { ok: false, error: `read failed: ${e?.message ?? e}` }; }
+  const idx = (parsed.servers ?? []).findIndex((s) => s.name === name);
+  if (idx < 0) return { ok: false, error: "not found" };
+  parsed.servers![idx] = { ...parsed.servers![idx], enabled };
+  try {
+    // Atomic rename — same pattern as config/skill. Avoids leaving
+    // mcp.json half-written if the process dies mid-write.
+    const tmp = file + ".tmp";
+    writeFileSync(tmp, JSON.stringify(parsed, null, 2));
+    renameSync(tmp, file);
+  } catch (e: any) { return { ok: false, error: `write failed: ${e?.message ?? e}` }; }
+  if (!enabled) {
+    disconnectServer(name);
+  } else {
+    const e = parsed.servers![idx];
+    if (!e) return { ok: false, error: "lost entry after write" };
+    const spec: McpServerSpec = e.command
+      ? { command: e.command, args: e.args ?? [], ...(e.env ? { env: e.env } : {}) }
+      : { url: e.url!, ...(e.type ? { type: e.type } : {}) };
+    await connectServer(name, spec);
+  }
+  syncExternalTools(getManagedTools());
+  return { ok: true };
 }
 
 /** Synchronous fire-and-forget close — used by the global signal handlers
