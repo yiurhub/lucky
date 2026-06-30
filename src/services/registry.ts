@@ -45,6 +45,12 @@ export interface RegistrySource {
   baseUrl: string;
   /** true = code-defined default; false = user-added via registries.json */
   builtin: boolean;
+  /** Provider sources only — selects which adapter parses the catalog.
+   *  - 'modelsdev'   : models.dev JSON dump (default)
+   *  - 'openai'      : OpenAI-compatible GET /v1/models
+   *  - 'anthropic'   : Anthropic-style GET /v1/models
+   *  Undefined is treated as 'modelsdev' for kind:'provider'. */
+  adapter?: "modelsdev" | "openai" | "anthropic";
 }
 
 export interface RegistryHit {
@@ -69,7 +75,7 @@ export interface RegistryHit {
 export const BUILTIN_SOURCES: readonly RegistrySource[] = [
   { id: "skills.sh", kind: "skill", name: "skills.sh", baseUrl: "https://skills.sh", builtin: true },
   { id: "mcp-official", kind: "mcp", name: "MCP Registry · official", baseUrl: "https://registry.modelcontextprotocol.io", builtin: true },
-  { id: "models.dev", kind: "provider", name: "models.dev", baseUrl: "https://models.dev/api.json", builtin: true },
+  { id: "models.dev", kind: "provider", name: "models.dev", baseUrl: "https://models.dev/api.json", builtin: true, adapter: "modelsdev" },
 ];
 
 // ── registries.json (user overrides only) ────────────────────────
@@ -122,11 +128,10 @@ export function listManageableSources(): Array<RegistrySource & { enabled: boole
  *  enabled flags + custom entries; built-in definitions are never persisted. */
 export function setManageableSources(sources: Array<RegistrySource & { enabled: boolean }>): void {
   const disabled = sources.filter((s) => s.builtin && !s.enabled).map((s) => s.id);
-  // Persist only the identifying fields — `enabled` is reconciled back from
-  // built-ins' disabled set + (always-on) custom entries, `builtin` never lands on disk.
-  const custom = sources
-    .filter((s) => !s.builtin)
-    .map(({ id, kind, name, baseUrl }) => ({ id, kind, name, baseUrl }));
+  const custom = sources.filter((s) => !s.builtin).map((s) => {
+    const { id, kind, name, baseUrl, adapter } = s;
+    return adapter ? { id, kind, name, baseUrl, adapter } : { id, kind, name, baseUrl };
+  });
   saveDisk({ disabled, custom });
 }
 

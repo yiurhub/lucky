@@ -193,15 +193,21 @@ async function fetchOnce(url: string, signal: AbortSignal): Promise<unknown> {
   return res.json();
 }
 
-/** Fetch a catalog JSON dump from `baseUrl`. For models.dev the baseUrl
- *  IS the JSON endpoint; a custom source points its baseUrl at any
- *  models.dev-compatible JSON (same { [providerId]: { models: {...} } }
- *  shape) and the same parser works without per-source adapter code. */
-export async function fetchCatalog(baseUrl: string = CATALOG_URL): Promise<Catalog> {
+/** Per-adapter fetcher. Returns a normalized `Catalog` regardless of the
+ *  source's native shape. The /v1/models endpoints only return model IDs —
+ *  no cost or context-window info — so the resulting Catalog entries have
+ *  empty pricing/window fields; the user fills those in via the add modal. */
+export async function fetchCatalog(baseUrl: string, adapter: "modelsdev" | "openai" | "anthropic" = "modelsdev"): Promise<Catalog> {
   const c = new AbortController();
   const t = setTimeout(() => c.abort(), FETCH_TIMEOUT_MS);
   try {
-    return await fetchOnce(baseUrl, c.signal) as Catalog;
+    if (adapter === "modelsdev") return await fetchOnce(baseUrl, c.signal) as Catalog;
+    const r = await fetchOnce(baseUrl, c.signal) as { data?: Array<{ id: string; display_name?: string }> };
+    const rows = (r.data ?? []).filter((m) => m.id);
+    const models: Record<string, CatalogModel> = {};
+    for (const m of rows) models[m.id] = { id: m.id, name: m.display_name ?? m.id };
+    const providerId = adapter;
+    return { [providerId]: { id: providerId, name: providerId, models } };
   } finally { clearTimeout(t); }
 }
 
