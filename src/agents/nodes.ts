@@ -684,7 +684,7 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     dispatch(EVENTS.COMPACTION_DONE, { sessionId: state.sessionId, before: state.messages.length, after: messages.length });
     return {
       messages: [REMOVE_ALL_MSG, ...messages],
-      metadata: { ...state.metadata, compactedAt: Date.now(), preCompactionCount: state.messages.length },
+      metadata: { ...state.metadata, needsCompaction: false, compactedAt: Date.now(), preCompactionCount: state.messages.length },
     };
   }
 
@@ -693,7 +693,7 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
       log.warn({ errors: state.errors.map(e => e.node) }, "Graph completed with errors");
     }
     log.debug({ phase: "done", msgCount: state.messages.length }, "Graph finalized");
-    return { phase: "done", metadata: { ...state.metadata, finalizedAt: Date.now() } };
+    return { phase: "done", metadata: { ...state.metadata, needsCompaction: false, finalizedAt: Date.now() } };
   }
 
   return {

@@ -41,10 +41,15 @@ app.get("/current", (c) => {
 // traits / backstory), so we don't validate live2d_config here —
 // writePersona merges onto the existing on-disk record and the
 // strict shape is preserved by the service layer.
+// `character` is optional — the persona's character prompt is shown to the LLM
+// at chat time and a missing/empty value is harmless (buildPersonaPrompt
+// already guards on it). Keeping it required forced every save to ship a
+// non-empty description and made the renderer's "leave blank" path fail with
+// a misleading 400 that the IPC layer reported as "后端不可达".
 const CreateSchema = z.object({
   id: z.string().min(1).max(64).regex(/^[a-z0-9][a-z0-9_-]*$/, "id must be kebab-case"),
   name: z.string().min(1),
-  character: z.string().min(1),
+  character: z.string().optional(),
   voice: z.string().optional(),
   traits: z.array(z.string()).optional(),
   backstory: z.string().optional(),
@@ -53,7 +58,7 @@ const CreateSchema = z.object({
 
 const UpdateSchema = z.object({
   name: z.string().min(1),
-  character: z.string().min(1),
+  character: z.string().optional(),
   voice: z.string().optional(),
   traits: z.array(z.string()).optional(),
   backstory: z.string().optional(),
