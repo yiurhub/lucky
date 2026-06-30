@@ -53,10 +53,15 @@ export function createLLM(streaming: boolean, sessionId?: string) {
   const modelInfo = getModelConfig(modelId);
   const provider = getProviderConfig(modelInfo!.provider);
   const baseConfig = { configuration: { baseURL: provider!.baseUrl }, timeout: 120_000 };
+  // Streaming client honors the configured maxTokens; non-streaming (task/cron) is capped at the
+  // SDK's cutoff — max_tokens above it implies a >10min run and is refused. Passing maxTokens
+  // explicitly avoids the SDK's tiny default floor for unknown models, which chops large tool-call
+  // args mid-output (the "write tool truncated my content" symptom; the tool itself never truncates).
+  const maxTokens = streaming ? modelInfo!.model.maxTokens : 21333;
   if (provider!.api.startsWith("openai") || provider!.api === "ollama") {
-    return new ChatOpenAI({ apiKey: provider!.apiKey || "not-needed", model: modelInfo!.model.id, ...baseConfig, streaming });
+    return new ChatOpenAI({ apiKey: provider!.apiKey || "not-needed", model: modelInfo!.model.id, maxTokens, ...baseConfig, streaming });
   }
-  return new ChatAnthropic({ apiKey: provider!.apiKey, model: modelInfo!.model.id, clientOptions: { baseURL: provider!.baseUrl }, streaming, ...baseConfig } as any);
+  return new ChatAnthropic({ apiKey: provider!.apiKey, model: modelInfo!.model.id, maxTokens, clientOptions: { baseURL: provider!.baseUrl }, streaming, ...baseConfig } as any);
 }
 
 // ── Init ──
