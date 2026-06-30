@@ -11,7 +11,7 @@
 
 import { Hono } from "hono";
 import { z } from "zod";
-import { listExternalServers, snapshotExternalServers, connectServer, disconnectServer, getManagedTools, winResolveCommand } from "@/services/mcp-client.js";
+import { listExternalServers, snapshotExternalServers, connectServer, disconnectServer, setServerEnabled, getManagedTools, winResolveCommand } from "@/services/mcp-client.js";
 import { syncExternalTools } from "@/agents/tools.js";
 import * as registry from "@/services/registry.js";
 import { loadConfig } from "@/config/index.js";
@@ -20,6 +20,7 @@ import { join } from "path";
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs";
 import { spawn } from "child_process";
 import { getLuckyDir } from "@/config/index.js";
+import { bus, EVENTS } from "@/services/events.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("mcp-route");
@@ -33,6 +34,9 @@ interface McpEntry {
   url?: string;
   /** HTTP/SSE transport tag (only meaningful when `url` is set). */
   type?: "http" | "sse";
+  /** Disabled servers are kept on disk but skipped from the live
+   *  tool set. The toggle route flips this field. */
+  enabled?: boolean;
   /** Source — `ipc` = mcp.json (managed by this route),
    *  `config` = config.json's mcpServers block (agent runtime). */
   source: "ipc" | "config";
@@ -153,6 +157,9 @@ function buildServerList(refresh: boolean): unknown[] {
         : "idle",
       toolCount: cached?.toolNames?.length ?? 0,
       lastError: cached?.error,
+      // Default true for entries predating the `enabled` field (incl.
+      // config-sourced seeds which the UI marks read-only).
+      enabled: s.enabled !== false,
     };
   });
 }
@@ -295,6 +302,28 @@ app.post("/:id/test", (c) => {
   }
   // Fallback if the 3s timer didn't fire (shouldn't happen)
   return c.json({ ok: true, latencyMs: Date.now() - start });
+});
+
+const McpToggleSchema = z.object({
+  enabled: z.boolean(),
+});
+
+app.post("/:id/toggle", async (c) => {
+  const id = c.req.param("id");
+  const entry = mergedServers().find((s) => s.id === id);
+  if (!entry) return c.json({ error: "Not found" }, 404);
+  // Config-sourced seeds live in config.json — toggling them is
+  // out of scope (the user edits config.json directly). The UI
+  // hides the affordance; the route enforces it.
+  if (entry.source === "config") return c.json({ error: "Config-sourced servers are read-only" }, 403);
+  const raw = await c.req.json().catch(() => ({}));
+  const parsed = McpToggleSchema.safeParse(raw);
+  if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  const r = await setServerEnabled(id, parsed.data.enabled);
+  if (!r.ok) return c.json({ error: r.error ?? "Toggle failed" }, 400);
+  log.info({ id, enabled: parsed.data.enabled }, "mcp toggled");
+  bus.emit(EVENTS.MCP_ENABLED_CHANGED, { id, enabled: parsed.data.enabled });
+  return c.json({ ok: true });
 });
 
 export default app;
