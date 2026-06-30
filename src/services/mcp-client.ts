@@ -115,17 +115,21 @@ function readMcpFile(): McpFile {
   let raw: { servers?: Array<Record<string, unknown>>; disabled?: string[] };
   try { raw = JSON.parse(readFileSync(file, "utf-8")); }
   catch { return {}; }
-  // Migration: collect ids of entries with explicit `enabled: false`
-  // and move them to the top-level `disabled` list. Strip the per-entry
-  // field so the on-disk shape converges on the new design. Falls back
-  // to the entry's name when id is missing (very old files).
+  // Migration: any entry carrying a legacy per-entry `enabled` field
+  // (true OR false) gets it stripped — the new design tracks disabled
+  // state at the file level via the top-level `disabled` list, so the
+  // per-entry field is redundant. Entries with `enabled: false` are
+  // also added to the `disabled` list (keyed by id, fallback to name
+  // for very old files without id). Runs once on first read; the file
+  // is rewritten atomically and converges on the clean shape.
+  const hasLegacy = (raw.servers ?? []).some((s) => "enabled" in s);
+  if (!hasLegacy) {
+    return { ...raw, servers: (raw.servers ?? []) as unknown as IpcMcpEntry[], disabled: raw.disabled ?? [] };
+  }
   const legacyDisabled = (raw.servers ?? [])
     .filter((s) => s.enabled === false)
     .map((s) => (typeof s.id === "string" ? s.id : (s.name as string | undefined)))
     .filter(Boolean) as string[];
-  if (legacyDisabled.length === 0) {
-    return { ...raw, servers: (raw.servers ?? []) as unknown as IpcMcpEntry[], disabled: raw.disabled ?? [] };
-  }
   const disabled = Array.from(new Set([...(raw.disabled ?? []), ...legacyDisabled]));
   const servers = (raw.servers ?? []).map(({ enabled: _e, ...rest }) => rest) as unknown as IpcMcpEntry[];
   const migrated: McpFile = { ...raw, servers, disabled };
