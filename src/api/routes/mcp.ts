@@ -34,9 +34,6 @@ interface McpEntry {
   url?: string;
   /** HTTP/SSE transport tag (only meaningful when `url` is set). */
   type?: "http" | "sse";
-  /** Disabled servers are kept on disk but skipped from the live
-   *  tool set. The toggle route flips this field. */
-  enabled?: boolean;
   /** Source — `ipc` = mcp.json (managed by this route),
    *  `config` = config.json's mcpServers block (agent runtime). */
   source: "ipc" | "config";
@@ -44,22 +41,26 @@ interface McpEntry {
 
 const MCP_FILE = join(getLuckyDir(), "mcp.json");
 
-function loadIpcConfig(): { servers: McpEntry[] } {
+function loadIpcConfig(): { servers: McpEntry[]; disabled: string[] } {
   try {
-    if (!existsSync(MCP_FILE)) return { servers: [] };
-    const parsed = JSON.parse(readFileSync(MCP_FILE, "utf-8")) as { servers?: McpEntry[] };
-    return { servers: (parsed.servers ?? []).map((s) => ({ ...s, source: "ipc" as const })) };
+    if (!existsSync(MCP_FILE)) return { servers: [], disabled: [] };
+    const parsed = JSON.parse(readFileSync(MCP_FILE, "utf-8")) as { servers?: McpEntry[]; disabled?: string[] };
+    return {
+      servers: (parsed.servers ?? []).map((s) => ({ ...s, source: "ipc" as const })),
+      disabled: Array.isArray(parsed.disabled) ? parsed.disabled : [],
+    };
   } catch {
-    return { servers: [] };
+    return { servers: [], disabled: [] };
   }
 }
 
-function saveIpcConfig(cfg: { servers: McpEntry[] }): void {
+function saveIpcConfig(cfg: { servers: McpEntry[]; disabled: string[] }): void {
   const dir = getLuckyDir();
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
   // Strip the `source` discriminator — it's an API-only tag.
   writeFileSync(MCP_FILE, JSON.stringify({
     servers: cfg.servers.map(({ source, ...rest }) => rest),
+    disabled: cfg.disabled,
   }, null, 2));
 }
 
@@ -94,6 +95,14 @@ function mergedServers(): McpEntry[] {
   for (const s of fromConfig) byName.set(s.name, s);
   for (const s of ipc.servers) byName.set(s.name, s);  // IPC wins on conflict
   return [...byName.values()];
+}
+
+/** Disabled server names from the IPC-managed file. Used to annotate
+ *  mergedServers with the `enabled` flag for the UI. Same source of
+ *  truth as `loadManagedServers` in mcp-client.ts (both read the
+ *  same top-level `disabled` list). */
+function disabledSet(): Set<string> {
+  return new Set(loadIpcConfig().disabled);
 }
 
 const app = new Hono();
@@ -137,6 +146,9 @@ function buildServerList(refresh: boolean): unknown[] {
   const servers = mergedServers();
   const live = refresh ? null : snapshotExternalServers();
   const statusByName = new Map((live ?? []).map((s) => [s.name, s]));
+  // Disabled state comes from the top-level `disabled` list in mcp.json
+  // (same source of truth as the mcp-client `loadManagedServers` filter).
+  const disabled = disabledSet();
   return servers.map((s) => {
     const cached = statusByName.get(s.name);
     return {
@@ -157,9 +169,11 @@ function buildServerList(refresh: boolean): unknown[] {
         : "idle",
       toolCount: cached?.toolNames?.length ?? 0,
       lastError: cached?.error,
-      // Default true for entries predating the `enabled` field (incl.
-      // config-sourced seeds which the UI marks read-only).
-      enabled: s.enabled !== false,
+      // Disabled list is keyed by id (the stable unique key set by
+      // the POST route and preserved by PUT), not by name. Default
+      // true for entries not in the list (incl. config-sourced seeds
+      // which the UI marks read-only).
+      enabled: !disabled.has(s.id),
     };
   });
 }

@@ -88,17 +88,53 @@ function transportOf(spec: McpServerSpec): string {
   return "command" in spec ? "stdio" : (spec.type ?? "http");
 }
 
-// Shape of an entry in ~/.lucky/mcp.json — the UI-managed MCP store written
-// by the mcp route's POST /. (`source` is an API-only tag the route strips on
-// save, so it's intentionally absent here.)
+// Shape of ~/.lucky/mcp.json — same pattern as skills.json: a top-level
+// `disabled` list (server IDs, not names) plus the server entries. Keyed
+// by id so name collisions and PUT-renames don't desync the toggle state.
+interface McpFile { servers?: IpcMcpEntry[]; disabled?: string[] }
+// Shape of an entry in `servers[]`. `id` is the stable unique key set
+// by the route on POST and preserved by PUT. `name` is the display
+// label only — the disabled list tracks `id`, not `name`.
 interface IpcMcpEntry {
+  id: string;
   name: string;
   command?: string;
   args?: string[];
   env?: Record<string, string>;
   url?: string;
   type?: "http" | "sse";
-  enabled?: boolean;
+}
+
+/** Read mcp.json + migrate any legacy per-entry `enabled: false` into
+ *  the top-level `disabled` list. Returns the (possibly migrated) file
+ *  shape. Migration runs once and is atomic; legacy entries get their
+ *  `enabled` field stripped on the next write. */
+function readMcpFile(): McpFile {
+  const file = join(getLuckyDir(), "mcp.json");
+  if (!existsSync(file)) return {};
+  let raw: { servers?: Array<Record<string, unknown>>; disabled?: string[] };
+  try { raw = JSON.parse(readFileSync(file, "utf-8")); }
+  catch { return {}; }
+  // Migration: collect ids of entries with explicit `enabled: false`
+  // and move them to the top-level `disabled` list. Strip the per-entry
+  // field so the on-disk shape converges on the new design. Falls back
+  // to the entry's name when id is missing (very old files).
+  const legacyDisabled = (raw.servers ?? [])
+    .filter((s) => s.enabled === false)
+    .map((s) => (typeof s.id === "string" ? s.id : (s.name as string | undefined)))
+    .filter(Boolean) as string[];
+  if (legacyDisabled.length === 0) {
+    return { ...raw, servers: (raw.servers ?? []) as unknown as IpcMcpEntry[], disabled: raw.disabled ?? [] };
+  }
+  const disabled = Array.from(new Set([...(raw.disabled ?? []), ...legacyDisabled]));
+  const servers = (raw.servers ?? []).map(({ enabled: _e, ...rest }) => rest) as unknown as IpcMcpEntry[];
+  const migrated: McpFile = { ...raw, servers, disabled };
+  try {
+    const tmp = file + ".tmp";
+    writeFileSync(tmp, JSON.stringify(migrated, null, 2));
+    renameSync(tmp, file);
+  } catch { /* migration is best-effort; the in-memory shape is correct */ }
+  return migrated;
 }
 
 /** The full set of MCP servers the agent should load: config.json `mcpServers`
@@ -110,25 +146,20 @@ interface IpcMcpEntry {
 function loadManagedServers(): Record<string, McpServerSpec> {
   const merged: Record<string, McpServerSpec> = {};
   for (const [name, spec] of Object.entries(loadConfig().mcpServers ?? {})) merged[name] = spec;
-  try {
-    const file = join(getLuckyDir(), "mcp.json");
-    if (existsSync(file)) {
-      const parsed = JSON.parse(readFileSync(file, "utf-8")) as { servers?: IpcMcpEntry[] };
-      for (const s of parsed.servers ?? []) {
-        if (!s.name) continue;
-        // Disabled servers are kept in mcp.json (so the user can
-        // re-enable without re-adding) but skipped from the live
-        // set — their tools are NOT offered to the agent.
-        if (s.enabled === false) continue;
-        if (s.command) {
-          merged[s.name] = { command: s.command, args: s.args ?? [], ...(s.env ? { env: s.env } : {}) };
-        } else if (s.url) {
-          merged[s.name] = { url: s.url, ...(s.type ? { type: s.type } : {}) };
-        }
-      }
+  const file = readMcpFile();
+  const disabled = new Set(file.disabled ?? []);
+  for (const s of file.servers ?? []) {
+    if (!s.name) continue;
+    // Disabled servers are kept in mcp.json (so the user can re-enable
+    // without re-adding) but skipped from the live set — their tools
+    // are NOT offered to the agent. Keyed by id so name collisions
+    // and PUT-renames don't desync the disabled state.
+    if (s.id && disabled.has(s.id)) continue;
+    if (s.command) {
+      merged[s.name] = { command: s.command, args: s.args ?? [], ...(s.env ? { env: s.env } : {}) };
+    } else if (s.url) {
+      merged[s.name] = { url: s.url, ...(s.type ? { type: s.type } : {}) };
     }
-  } catch {
-    // Unreadable / malformed → fall back to just the config.json seeds.
   }
   return merged;
 }
@@ -274,33 +305,39 @@ export function snapshotExternalServers(): Array<McpServerInfo & { neverProbed: 
 }
 
 /** Toggle a server's enabled state in mcp.json and reconcile the
- *  live client. Disabled = disconnect + drop from toolPool. Enabled
- *  = re-add to toolPool (connectServer). Idempotent. */
-export async function setServerEnabled(name: string, enabled: boolean): Promise<{ ok: boolean; error?: string }> {
+ *  live client. Disabled = add the entry's id to the top-level
+ *  `disabled` list + disconnect + drop from toolPool. Enabled =
+ *  remove the id from the list + re-add to toolPool (connectServer).
+ *  Keyed by id (not name) so name collisions and PUT-renames don't
+ *  desync the toggle state. Idempotent. */
+export async function setServerEnabled(id: string, enabled: boolean): Promise<{ ok: boolean; error?: string }> {
   const file = join(getLuckyDir(), "mcp.json");
   if (!existsSync(file)) return { ok: false, error: "no mcp.json" };
-  let parsed: { servers?: IpcMcpEntry[] };
+  let parsed: McpFile;
   try { parsed = JSON.parse(readFileSync(file, "utf-8")); }
   catch (e: any) { return { ok: false, error: `read failed: ${e?.message ?? e}` }; }
-  const idx = (parsed.servers ?? []).findIndex((s) => s.name === name);
-  if (idx < 0) return { ok: false, error: "not found" };
-  parsed.servers![idx] = { ...parsed.servers![idx], enabled };
-  try {
-    // Atomic rename — same pattern as config/skill. Avoids leaving
-    // mcp.json half-written if the process dies mid-write.
-    const tmp = file + ".tmp";
-    writeFileSync(tmp, JSON.stringify(parsed, null, 2));
-    renameSync(tmp, file);
-  } catch (e: any) { return { ok: false, error: `write failed: ${e?.message ?? e}` }; }
+  const entry = (parsed.servers ?? []).find((s) => s.id === id);
+  if (!entry) return { ok: false, error: "not found" };
+  const cur = parsed.disabled ?? [];
+  const next = enabled ? cur.filter((n) => n !== id) : cur.includes(id) ? cur : [...cur, id];
+  const changed = next.length !== cur.length || next.some((n, i) => n !== cur[i]);
+  if (changed) {
+    parsed.disabled = next;
+    try {
+      // Atomic rename — same pattern as config/skill. Avoids leaving
+      // mcp.json half-written if the process dies mid-write.
+      const tmp = file + ".tmp";
+      writeFileSync(tmp, JSON.stringify(parsed, null, 2));
+      renameSync(tmp, file);
+    } catch (e: any) { return { ok: false, error: `write failed: ${e?.message ?? e}` }; }
+  }
   if (!enabled) {
-    disconnectServer(name);
+    disconnectServer(id);
   } else {
-    const e = parsed.servers![idx];
-    if (!e) return { ok: false, error: "lost entry after write" };
-    const spec: McpServerSpec = e.command
-      ? { command: e.command, args: e.args ?? [], ...(e.env ? { env: e.env } : {}) }
-      : { url: e.url!, ...(e.type ? { type: e.type } : {}) };
-    await connectServer(name, spec);
+    const spec: McpServerSpec = entry.command
+      ? { command: entry.command, args: entry.args ?? [], ...(entry.env ? { env: entry.env } : {}) }
+      : { url: entry.url!, ...(entry.type ? { type: entry.type } : {}) };
+    await connectServer(id, spec);
   }
   syncExternalTools(getManagedTools());
   return { ok: true };
