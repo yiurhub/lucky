@@ -18,7 +18,10 @@ const app = new Hono();
 
 app.get("/", async (c) => {
   const skills = await skill.list();
-  return c.json({ skills });
+  const disabled = skill.getDisabled();
+  return c.json({
+    skills: skills.map((s) => ({ ...s, enabled: !disabled.has(s.name) })),
+  });
 });
 
 /** Local search across installed skills. The hub has its own /search
@@ -144,7 +147,24 @@ app.get("/:name", async (c) => {
   const name = c.req.param("name");
   const skillRow = await skill.get(name);
   if (!skillRow) return c.json({ error: "Not found" }, 404);
-  return c.json({ skill: skillRow });
+  return c.json({ skill: { ...skillRow, enabled: !skill.getDisabled().has(name) } });
+});
+
+const ToggleSchema = z.object({
+  enabled: z.boolean(),
+});
+
+app.post("/:name/toggle", async (c) => {
+  const name = c.req.param("name");
+  const exists = await skill.exists(name);
+  if (!exists) return c.json({ error: "Not found" }, 404);
+  const raw = await c.req.json().catch(() => ({}));
+  const parsed = ToggleSchema.safeParse(raw);
+  if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  skill.setDisabled(name, !parsed.data.enabled);
+  log.info({ name, enabled: parsed.data.enabled }, "skill toggled");
+  bus.emit(EVENTS.SKILL_ENABLED_CHANGED, { name, enabled: parsed.data.enabled });
+  return c.json({ ok: true });
 });
 
 export default app;
