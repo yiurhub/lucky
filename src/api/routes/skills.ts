@@ -161,7 +161,7 @@ app.post("/:name/toggle", async (c) => {
   const raw = await c.req.json().catch(() => ({}));
   const parsed = ToggleSchema.safeParse(raw);
   if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
-  skill.setDisabled(name, !parsed.data.enabled);
+  skill.setDisabled(name, parsed.data.enabled);
   log.info({ name, enabled: parsed.data.enabled }, "skill toggled");
   bus.emit(EVENTS.SKILL_ENABLED_CHANGED, { name, enabled: parsed.data.enabled });
   return c.json({ ok: true });
