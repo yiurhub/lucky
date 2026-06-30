@@ -48,6 +48,13 @@ export const EVENTS = {
   // per-session usage displays (the cumulative counters don't
   // change, but the per-message ring + tip should re-render).
   COMPACTION_DONE: "compaction:done",
+  // Emitted whenever a tool / skill / MCP server's enabled state
+  // changes (settings UI toggle). Payload: { name, enabled } for
+  // tools + skills, { id, enabled } for MCP. Subscribers refresh
+  // from this signal — they do NOT poll.
+  TOOL_ENABLED_CHANGED: "tool:enabled-changed",
+  SKILL_ENABLED_CHANGED: "skill:enabled-changed",
+  MCP_ENABLED_CHANGED: "mcp:enabled-changed",
 } as const;
 export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
 
