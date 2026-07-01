@@ -1,41 +1,48 @@
-// Boot animation — per-phase visualisation.
+// Boot animation — "refined terminal neon".
 //
-// Each phase owns a state-driven factory: `(vis, done, ctx?) => Cell[]`.
-// Factories only read state (vis, sub-row resolution), never the tick
-// frame — a fixed vis produces a fixed render. The renderer re-renders
-// at 80ms but stable keys keep cells in place; Ink only rewrites the
-// chars that actually changed.
+// Aesthetic: precise, monochrome-with-one-accent per phase. Filled bars
+// use fractional Unicode blocks (`▏▎▍▌▋▊▉█`) so the leading edge fades
+// smoothly across 8 sub-units per cell; empty slots are hairline `─`
+// rules rather than `░` shading for a cleaner, more "console-native"
+// feel. Leading cell is bold (the neon "tip"). Green `#22c55e` on
+// completion, frozen `✗` on failure.
 //
-// Per-phase choices match the semantic of the work — not all bars:
-//   filesystem  simple fill bar (cumulative file scan)
-//   skills      sub-task count + sub-fill (each skill loads one by one)
-//   MCP tools   wire with pulse at next-connecting server
-//   memory      embed-count bar with breathing dot on the leading cell
-//   knowledge   scan beam (head slides forward with vis)
-//   agent       node graph (each node lights up as it compiles)
-//   scheduler   tick axis (▸ pointer + armed count)
-//   live2d      unzip (compressed/decompressed boundary sweeps forward)
-//   TTS         voice count + static equaliser heights
+// Per-phase state-driven factories — none read frame counters. A fixed
+// vis produces a fixed render; vis only changes when the underlying
+// progress changes. Stable React keys keep Ink diffs minimal so the
+// 80ms tick doesn't introduce cursor-redraw flicker.
 //
-// LAYOUT — plain text rows. Logo (its own border is its identity), a
-// dim meta line (`persona=… · model=… · port=…`), one row per phase
-// (sub-rows beneath their parent), then a `── log ──` divider. No
-// boxes, no scan-line breath, no morph cycling.
+// Per-phase choices match the semantic of the work:
+//   filesystem  sub-glyph fill bar (cumulative file scan)
+//   skills      sub-glyph fill bar with sub-task count + leading ▌ accent
+//   MCP tools   wire between two solid nodes, lit from each end as
+//               servers connect, a `●` pulse pins the currently-
+//               connecting server (or next pending if none is running)
+//   memory      sub-glyph fill bar (smooth cumulative embed)
+//   knowledge   scan beam: left of head = scanned (`━`), right =
+//               pending (`─`), `▸` head slides only forward with vis
+//   agent       node graph: each node `○→●` as vis lights it up
+//   scheduler   tick axis: armed `●`, pending `·`, active `▶`
+//   live2d      unzip: left of boundary = extracted (`█`), right =
+//               compressed (`─`); boundary moves only forward
+//   TTS         equaliser heights driven by vis (peak in the centre)
 import React from "react";
 import { Box, Text } from "ink";
 import { Logo } from "./components/logo.js";
 import { PHASE_MIN_VISUAL_MS } from "@/utils/logger.js";
 
-const W = 18;
+const W = 18;                                       // bar cell count
+const SUB = ["▏", "▎", "▍", "▌", "▋", "▊", "▉", "█"]; // 1/8 → 8/8 fill
 const DONE = "#22c55e";
 const FAIL = "#ef4444";
+const DIM = "#3f3f46";                              // zinc-700 — empty bars
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 
 export type Done = "ok" | "fail" | undefined;
 export interface Cell { ch: string; color?: string; dim?: boolean; bold?: boolean }
 
 const C = (ch: string, color?: string, dim = false, bold = false): Cell => ({ ch, color, dim, bold });
-function hueHex(h: number, s = 0.72, l = 0.62): string {
+function hueHex(h: number, s = 0.95, l = 0.6): string {
   h = ((h % 360) + 360) % 360;
   const c = (1 - Math.abs(2 * l - 1)) * s;
   const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
@@ -50,170 +57,186 @@ function hueHex(h: number, s = 0.72, l = 0.62): string {
   const to = (v: number) => Math.round((v + m) * 255).toString(16).padStart(2, "0");
   return `#${to(r)}${to(g)}${to(b)}`;
 }
-
-function hueAt(done: Done, hue: number): string {
+function hueFor(done: Done, hue: number): string {
   if (done === "fail") return FAIL;
   if (done === "ok") return DONE;
   return hueHex(hue);
 }
 function failCells(): Cell[] {
   const mid = Math.floor(W / 2);
-  return Array.from({ length: W }, (_, i) => i === mid ? C("✗", FAIL, false, true) : C("─", undefined, true));
+  return Array.from({ length: W }, (_, i) => i === mid ? C("✗", FAIL, false, true) : C("─", DIM, true));
 }
 
-// ── Bar primitives (state-driven; no frame input) ─────────────────────
+// ── Bar primitives (state-driven; no frame) ──────────────────────────
 
-/** A plain fill bar — used wherever the work is purely cumulative. */
-function fillBar(vis: number, hue: number, done: Done): Cell[] {
+/** Sub-glyph fill bar. Total resolution = W*8 sub-units; the boundary
+ *  cell rounds to the nearest 1/8th glyph so the leading edge fades
+ *  smoothly across one cell. Empty cells are hairline `─` in dim
+ *  grey (not `░` — that feels like screen burn-in). Leading cell
+ *  is bold for the neon "tip" highlight. */
+function subBar(vis: number, hue: number, done: Done): Cell[] {
   if (done === "fail") return failCells();
-  const c = hueAt(done, hue);
-  const filled = Math.round(clamp(vis, 0, 1) * W);
-  return Array.from({ length: W }, (_, i) => i < filled ? C("█", c) : C("░", undefined, true));
+  const c = hueFor(done, hue);
+  const total = W * 8;
+  const filled = clamp(vis, 0, 1) * total;
+  const cells: Cell[] = [];
+  for (let i = 0; i < W; i++) {
+    const lo = i * 8;
+    const hi = lo + 8;
+    if (filled >= hi) cells.push(C("█", c, false, true));
+    else if (filled <= lo) cells.push(C("─", DIM, true));
+    else {
+      const sub = clamp(Math.round(filled - lo), 1, 7);
+      cells.push(C(SUB[sub], c));
+    }
+  }
+  return cells;
 }
 
-/** Hue gradient bar driven by an explicit `ratio` (used when a phase
- *  sub-row provides its own progress — e.g. ollama's pull percent). */
-function ratioBar(ratio: number, hue: number): Cell[] {
-  const filled = Math.round(clamp(ratio, 0, 1) * W);
-  return Array.from({ length: W }, (_, i) => {
-    if (i >= filled) return C("░", undefined, true);
+/** A hue gradient bar driven by an explicit sub-row `ratio`. */
+function subRatioBar(ratio: number, hue: number): Cell[] {
+  const total = W * 8;
+  const filled = clamp(ratio, 0, 1) * total;
+  const cells: Cell[] = [];
+  for (let i = 0; i < W; i++) {
+    const lo = i * 8;
+    const hi = lo + 8;
     const t = i / Math.max(1, W - 1);
-    return C("█", hueHex(hue + 40 * t));
-  });
+    const c = hueHex(hue + 40 * t);
+    if (filled >= hi) cells.push(C("█", c));
+    else if (filled <= lo) cells.push(C("─", DIM, true));
+    else cells.push(C(SUB[clamp(Math.round(filled - lo), 1, 7)], c));
+  }
+  return cells;
 }
 
 // ── Per-phase semantics ───────────────────────────────────────────────
 
-/** `ctx` carries sub-row resolution so factories can render the
- *  detail they care about (MCP shows exactly which server is
- *  connecting, skills shows 7/12, etc.) without baking phase-
- *  specific knowledge into the renderer. */
 interface PhaseCtx {
-  /** sub-row state (skills/MCP/memory register these). */
   subs: { total: number; ok: number; run: number; fail: number };
 }
 
-/** MCP — wire between two solid nodes; segments fill in from both
- *  ends as servers connect; a `●` marker pins the one that's
- *  currently connecting (or the next pending slot if none is
- *  actively in flight). On done, the whole wire is solid `━` in
- *  green. */
+/** MCP — wire between two solid endpoints; segments fill in from both
+ *  ends as servers connect. A `●` pulse pins the server currently
+ *  connecting (or the next pending slot if none is actively in flight). */
 function mcpBar(vis: number, hue: number, done: Done, ctx: PhaseCtx): Cell[] {
   if (done === "fail") return failCells();
-  const c = hueAt(done, hue);
+  const c = hueFor(done, hue);
   const inner = W - 2;
-  // Lit count: when subs register per-server progress, that's the
-  // truth. Falls back to time-based vis when no subs are reported.
   const lit = ctx.subs.total > 0
     ? clamp(ctx.subs.ok + (ctx.subs.run > 0 ? 0.5 : 0), 0, inner / 2)
     : clamp(vis * (inner / 2), 0, inner / 2);
   const half = Math.floor(inner / 2);
-  const cells: Cell[] = [C("█", c)];
+  const cells: Cell[] = [C("█", c, false, true)];
   for (let i = 0; i < inner; i++) {
     const fromLeft = i < Math.floor(lit);
     const fromRight = inner - 1 - i < Math.floor(lit);
-    const isConnecting = i === Math.floor(inner / 2) && ctx.subs.run > 0 && lit < half;
+    const isConnecting = i === half && ctx.subs.run > 0 && lit < half;
     if (isConnecting) cells.push(C("●", c, false, true));
-    else if (fromLeft || fromRight) cells.push(C("━", c));
-    else cells.push(C("·", undefined, true));
+    else if (fromLeft || fromRight) cells.push(C("─", c));
+    else cells.push(C("·", DIM, true));
   }
-  cells.push(C("█", c));
+  cells.push(C("█", c, false, true));
   return cells;
 }
 
-/** skills — same as a fill bar but with sub-row count visible in the
- *  visual: leading edge has a brief accent `▌` on the last loading
- *  skill so you can see "5 done, 7th in progress, 12 total". */
+/** skills — sub-glyph bar with a bright `▌` accent on the leading
+ *  cell when there's a sub-row currently in flight (so you can see
+ *  "5 done, the 6th is loading, 12 total" at a glance). */
 function skillsBar(vis: number, hue: number, done: Done, ctx: PhaseCtx): Cell[] {
-  if (done === "fail") return failCells();
-  const c = hueAt(done, hue);
-  const cells = fillBar(vis, hue, done);
-  if (ctx.subs.run > 0) {
-    const edge = Math.round(clamp(vis, 0, 1) * W) - 1;
-    if (edge >= 0 && edge < W) cells[edge] = C("▌", c, false, true);
+  const cells = subBar(vis, hue, done);
+  if (done === undefined && ctx.subs.run > 0) {
+    const c = hueFor(done, hue);
+    const total = W * 8;
+    const filled = clamp(vis, 0, 1) * total;
+    const cellIdx = Math.min(W - 1, Math.floor(filled / 8));
+    cells[cellIdx] = C("▌", c, false, true);
   }
   return cells;
 }
 
-/** knowledge — scan head `▸` slides right along a `─` baseline as
- *  vis grows. After all knowledge is loaded, head sits at the end
- *  and the whole baseline is solid `─`. */
+/** knowledge — left of the scan head is scanned (`━`); right is
+ *  pending (`─`). Head `▸` slides only forward with vis. When done,
+ *  the whole bar is solid `━`. */
 function knowledgeBar(vis: number, hue: number, done: Done): Cell[] {
   if (done === "fail") return failCells();
-  const c = hueAt(done, hue);
+  const c = hueFor(done, hue);
   const head = Math.min(W - 1, Math.round(clamp(vis, 0, 1) * (W - 1)));
   return Array.from({ length: W }, (_, i) => {
-    if (i === head && done !== "ok") return C("▸", c, false, true);
-    return C("─", done === "ok" ? c : undefined, done !== "ok");
+    if (done === "ok") return C("━", c);
+    if (i < head) return C("━", c);
+    if (i === head) return C("▸", c, false, true);
+    return C("─", DIM, true);
   });
 }
 
-/** agent — node graph; nodes `○` light to `●` as vis grows. Once
- *  compiled, every node is `●`. */
+/** agent — alternating nodes/dashes. Each node lights `○→◐→◑→●` as
+ *  vis grows past it. Once compiled, every node is `●`. */
 function agentBar(vis: number, hue: number, done: Done): Cell[] {
   if (done === "fail") return failCells();
-  const c = hueAt(done, hue);
+  const c = hueFor(done, hue);
   const n = Math.floor((W + 1) / 2);
   const lit = Math.round(clamp(vis, 0, 1) * n);
   return Array.from({ length: W }, (_, i) => {
     if (i % 2 === 0) {
       const k = Math.floor(i / 2);
-      return C(k < lit ? "●" : "○", k < lit ? c : undefined, k >= lit);
+      if (k < lit) return C("●", c, false, k === lit - 1);
+      return C("○", DIM, true);
     }
     return C("─", c, true);
   });
 }
 
-/** scheduler — `▼` pointer slides across `·:·:·` tick axis. As each
- *  timer arms, that tick becomes `•`. */
+/** scheduler — armed ticks are `●`, pending are `·`, an active `▶`
+ *  pointer marks the next-arming slot. */
 function schedulerBar(vis: number, hue: number, done: Done, ctx: PhaseCtx): Cell[] {
   if (done === "fail") return failCells();
-  const c = hueAt(done, hue);
+  const c = hueFor(done, hue);
   const ptr = Math.min(W - 1, Math.round(clamp(vis, 0, 1) * (W - 1)));
   const lit = clamp(ctx.subs.ok, 0, W);
   return Array.from({ length: W }, (_, i) => {
-    if (i === ptr && done !== "ok") return C("▼", c, false, true);
-    if (i < lit) return C(i % 2 === 0 ? "•" : ":", c);
-    return C(i % 2 === 0 ? "·" : ":", undefined, true);
+    if (done !== "ok" && i === ptr && i >= lit) return C("▶", c, false, true);
+    if (i < lit) return C(i % 2 === 0 ? "●" : "·", c, false, true);
+    return C(i % 2 === 0 ? "·" : "·", DIM, true);
   });
 }
 
-/** live2d — unzip: left of the boundary is decompressed `█`, right
- *  is still compressed `▒`. The boundary sweeps rightward with vis. */
+/** live2d — unzip: left of the boundary is extracted `█`, right is
+ *  pending `─`. The boundary moves only forward with vis. On done,
+ *  the whole bar is solid `█`. */
 function unzipBar(vis: number, hue: number, done: Done): Cell[] {
   if (done === "fail") return failCells();
-  const c = hueAt(done, hue);
+  const c = hueFor(done, hue);
   const pos = Math.min(W, Math.round(clamp(vis, 0, 1) * W));
-  return Array.from({ length: W }, (_, i) =>
-    i < pos
-      ? C("█", c)
-      : C(done === "ok" ? "█" : "▒", done === "ok" ? c : c, false, true),
-  );
+  return Array.from({ length: W }, (_, i) => {
+    if (i < pos) return C("█", c, false, true);
+    if (done === "ok") return C("█", c);
+    return C("─", DIM, true);
+  });
 }
 
-/** TTS — equaliser with per-cell heights DRIVEN BY vis (not frame).
- *  The peak shape morphs only when vis changes, so a constant vis
- *  renders a constant equaliser. */
+/** TTS — equaliser heights driven by vis (peak in the centre). No
+ *  frame cycle — the equaliser shape is the vis shape. */
 const EQ = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
 function ttsBar(vis: number, hue: number, done: Done): Cell[] {
   if (done === "fail") return failCells();
-  const c = hueAt(done, hue);
+  const c = hueFor(done, hue);
   const amp = clamp(vis, 0.2, 1);
   const center = (W - 1) / 2;
   return Array.from({ length: W }, (_, i) => {
     const d = Math.abs(i - center);
     const lvl = clamp(Math.round((1 - d / center) * amp * (EQ.length - 1)), 0, EQ.length - 1);
-    return C(EQ[lvl], c);
+    return C(EQ[lvl], c, false, lvl >= EQ.length - 2);
   });
 }
 
 // ── Per-phase registry ────────────────────────────────────────────────
 type Factory = (vis: number, hue: number, done: Done, ctx: PhaseCtx) => Cell[];
-const REGISTRY: Record<string, { hue: number; factory: Factory }> = {
-  filesystem: { hue: 198, factory: (v, h, d) => fillBar(v, h, d) },
+export const REGISTRY: Record<string, { hue: number; factory: Factory }> = {
+  filesystem: { hue: 198, factory: (v, h, d) => subBar(v, h, d) },
   skills:     { hue: 46,  factory: skillsBar },
   "MCP tools":{ hue: 22,  factory: mcpBar },
-  memory:     { hue: 268, factory: (v, h, d) => fillBar(v, h, d) },
+  memory:     { hue: 268, factory: (v, h, d) => subBar(v, h, d) },
   knowledge:  { hue: 152, factory: knowledgeBar },
   agent:      { hue: 330, factory: agentBar },
   scheduler:  { hue: 168, factory: schedulerBar },
@@ -224,16 +247,12 @@ const DEFAULT_HUE = 190;
 function resolve(label: string): { hue: number; factory: Factory } {
   return REGISTRY[label] ?? (() => {
     const prefix = Object.keys(REGISTRY).find((k) => label.startsWith(k));
-    return prefix ? REGISTRY[prefix] : { hue: DEFAULT_HUE, factory: (v, h, d) => fillBar(v, h, d) };
+    return prefix ? REGISTRY[prefix] : { hue: DEFAULT_HUE, factory: (v, h, d) => subBar(v, h, d) };
   })();
 }
 
 // ── Render helpers ────────────────────────────────────────────────────
 function renderCells(cells: Cell[]): React.ReactElement {
-  // Per-cell keys let React reuse existing <Text> nodes on re-render;
-  // without them Ink rewrites cursor sequences every tick and the
-  // visible effect is a flicker that looks like the bars are
-  // scanning back and forth.
   return (
     <Text>
       {cells.map((c, i) => (
@@ -305,9 +324,10 @@ export function BootScreen({ phases, logs = [], meta }: BootScreenProps): React.
       meta.persona && `persona=${meta.persona}`,
       meta.model && `model=${meta.model}`,
       meta.port && `port=${meta.port}`,
-    ].filter(Boolean).join(" · ");
-    if (line) rows.push(<Text key="meta" dimColor>{line}</Text>);
+    ].filter(Boolean).join("  ·  ");
+    if (line) rows.push(<Text key="meta" dimColor>{`  ${line}`}</Text>);
   }
+  rows.push(<Text key="blank"> </Text>);
   for (const [, p] of phases) {
     const { factory, hue } = resolve(p.label);
     const done: Done = p.done ? (p.done.ok ? "ok" : "fail") : undefined;
@@ -324,22 +344,17 @@ export function BootScreen({ phases, logs = [], meta }: BootScreenProps): React.
     const suffix = p.done
       ? p.done.summary ?? (p.done.ms >= 200 ? `${p.done.ms}ms` : undefined)
       : p.subs.size > 0
-        ? `${ctx.subs.ok}/${ctx.subs.total} ${ctx.subs.run > 0 ? "(connecting)" : ""}`.trim()
+        ? `${ctx.subs.ok}/${ctx.subs.total} ${ctx.subs.run > 0 ? "› connecting" : ""}`.trim()
         : p.detail;
     rows.push(phaseRow(`p:${p.label}`, p.label, cells, suffix));
     if (p.subs.size > 0) {
       for (const [, s] of p.subs) {
         const sDone: Done = s.state === "ok" ? "ok" : s.state === "fail" ? "fail" : undefined;
-        // Sub-row progress: a sub-row that reports its own ratio gets
-        // a tinted gradient bar; otherwise it inherits the parent's
-        // hue at the parent's vis. Sub-rows don't run their own scan/
-        // connect animation — those are parent-level summaries.
         const sk = `s:${p.label}:${s.label}`;
-        const subBar =
-          s.state === "run" && s.ratio !== undefined
-            ? ratioBar(s.ratio, hue)
-            : fillBar(sDone === "ok" ? 1 : 0, hue, sDone);
-        rows.push(subRow(sk, s.label, renderCells(subBar), s.detail));
+        const cells = s.state === "run" && s.ratio !== undefined
+          ? subRatioBar(s.ratio, hue)
+          : subBar(sDone === "ok" ? 1 : 0, hue, sDone);
+        rows.push(subRow(sk, s.label, renderCells(cells), s.detail));
       }
     }
   }
