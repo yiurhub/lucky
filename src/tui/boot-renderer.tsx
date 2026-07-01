@@ -13,7 +13,7 @@
 // records state into activePhases — nothing renders, nothing breaks.
 import React, { useEffect, useState } from "react";
 import { render, type Instance } from "ink";
-import { BootScreen, BootBanner, type BootPhase, type BootSub, type BootLogLine } from "./BootScreen.js";
+import { BootScreen, type BootPhase, type BootSub, type BootLogLine } from "./BootScreen.js";
 import { startup, setBootRendererMounted } from "@/utils/logger.js";
 
 /** The logger's phase state — same shape as the one in logger.ts,
@@ -25,9 +25,10 @@ type ActiveMap = Map<symbol, PhaseState>;
 
 interface BootAppProps {
   getPhases: () => ActiveMap;
+  meta?: { persona?: string; model?: string; port?: number };
 }
 
-function BootApp({ getPhases }: BootAppProps): React.ReactElement {
+function BootApp({ getPhases, meta }: BootAppProps): React.ReactElement {
   const [phases, setPhases] = useState<BootPhase[]>([]);
   const [frame, setFrame] = useState(0);
   const [logs, setLogs] = useState<BootLogLine[]>([]);
@@ -70,8 +71,7 @@ function BootApp({ getPhases }: BootAppProps): React.ReactElement {
 
   return (
     <>
-      <BootBanner />
-      <BootScreen phases={map} frame={frame} logs={logs} />
+      <BootScreen phases={map} frame={frame} logs={logs} meta={meta} />
     </>
   );
 }
@@ -82,10 +82,10 @@ let instance: Instance | null = null;
  *  accessor so the React tree can read the live phase state. Flips
  *  `bootRendererMounted` so captureBootLog knows to buffer-only (no
  *  stdout mirror beside the animation). Idempotent. */
-export function mountBoot(getPhases: () => ActiveMap): void {
+export function mountBoot(getPhases: () => ActiveMap, meta?: { persona?: string; model?: string; port?: number }): void {
   if (instance) return;
   setBootRendererMounted(true);
-  instance = render(<BootApp getPhases={getPhases} />);
+  instance = render(<BootApp getPhases={getPhases} meta={meta} />);
 }
 
 /** Unmount the boot screen. The next stdout write lands on the main

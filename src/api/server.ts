@@ -29,6 +29,8 @@ import { initTTS } from "@/services/tts.js";
 import { cleanupMcpClients } from "@/services/mcp-client.js";
 import { startup } from "@/utils/logger.js";
 import { mountBoot, unmountBoot } from "@/tui/boot-renderer.js";
+import { getActivePersona } from "@/services/persona.js";
+import { config as cfg } from "@/config/index.js";
 
 export async function serve(): Promise<void> {
   // Mount the Ink boot screen FIRST, before any phase.phase() call
@@ -38,7 +40,11 @@ export async function serve(): Promise<void> {
   // log capture), skip the Ink mount entirely and let phase()
   // populate state into the void.
   if (process.env.LUCKY_ANIM !== "0" && (process.env.LUCKY_ANIM === "1" || Boolean(process.stdout.isTTY))) {
-    mountBoot(() => startup.getActivePhases());
+    mountBoot(() => startup.getActivePhases(), {
+      persona: getActivePersona().id,
+      model: cfg.defaults.model.primary,
+      port: getApiPort(),
+    });
   } else {
     startup.info("starting up");
   }
