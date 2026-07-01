@@ -27,9 +27,10 @@ import usageRoute from "@/api/routes/usage.js";
 import { attachEventsWebSocket } from "@/api/ws-events.js";
 import { initTTS } from "@/services/tts.js";
 import { cleanupMcpClients } from "@/services/mcp-client.js";
+import { startup } from "@/utils/logger.js";
 
 export async function serve(): Promise<void> {
-  console.log("Initializing lucky services...");
+  startup.info("starting up");
 
   // Same backing services as the TUI/CLI entry point (src/index.ts):
   // filesystem, default persona + Live2D model, memory, agent runtime, cron.
@@ -43,10 +44,10 @@ export async function serve(): Promise<void> {
 
   // API-only additions: TTS for spoken responses + the session system.
   await initTTS();
-  console.log("\u2713 TTS service initialized");
+  startup.ok("TTS ready");
 
   const sessions = listSessions();
-  console.log(`\u2713 Session system initialized (${sessions.length} sessions)`);
+  startup.ok("sessions", `${sessions.length}`);
 
   const port = getApiPort();
   const app = new Hono();
@@ -81,10 +82,12 @@ export async function serve(): Promise<void> {
   app.route("/api/v1/providers", providersRoute);
   app.route("/api/v1/usage", usageRoute);
 
-  console.log(`\n\ud83d\udfe2 lucky ready — http://localhost:${port}`);
-  console.log(`   Docs:  http://localhost:${port}/docs`);
-  console.log(`   Chat:  POST http://localhost:${port}/api/v1/chat`);
-  console.log(`   TTS:   POST http://localhost:${port}/api/v1/tts`);
+  // Wait for the background phases (MCP / ollama / skills) to settle
+  // so the summary tree reflects every outcome, not just the
+  // synchronous ones. The HTTP listener binds below regardless — the
+  // server is up; we just want the visual finish to be honest.
+  await startup.whenIdle();
+  startup.summary(`http://localhost:${port}`, Date.now() - startup.bootStarted);
 
   // honoServe calls http.Server.listen() and returns a Promise that
   // resolves with the underlying server. EADDRINUSE doesn't reject
@@ -128,7 +131,7 @@ export async function serve(): Promise<void> {
   // anyio.run has no KeyboardInterrupt handler installed).
   await new Promise<void>((resolve) => {
     const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
-      console.log(`\nShutting down (${signal})...`);
+      startup.info(`shutting down (${signal})`);
       // Give in-flight HTTP handlers ~500ms to settle, but cap so a
       // stuck request can't hold the process open forever.
       const drain = new Promise<void>((r) => setTimeout(r, 500));

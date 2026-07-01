@@ -12,7 +12,7 @@
 // live2d → live2d/, task → tasks/, memory → its vector store dir).
 
 import { AIMessage } from "@langchain/core/messages";
-import { installProcessLog } from "@/utils/logger.js";
+import { installProcessLog, startup } from "@/utils/logger.js";
 import { loadConfig } from "@/config/index.js";
 import { initFilesystem } from "./filesystem.js";
 import { initPersona } from "./persona.js";
@@ -50,6 +50,13 @@ export async function initCoreServices(): Promise<void> {
   //    Idempotent — safe across the TUI + serve re-entry race.
   installProcessLog();
 
+  // 0b. One-time top-of-screen banner — sets the visual tone for the
+  //     boot trail. In animated mode this is the gradient wordmark in
+  //     a thin box; in non-TTY / production it collapses to a single
+  //     dim line. Must come BEFORE any phase so the very first thing
+  //     the user sees is the wordmark, not a lone spinner.
+  startup.banner("starting up");
+
   // 1. Config — ensures ~/.lucky/ exists and seeds the default config.json
   //    on first run.
   loadConfig();
@@ -65,47 +72,59 @@ export async function initCoreServices(): Promise<void> {
     createSession("main");
   }
 
-  // 2. Per-session git history store (file versioning).
-  await initFilesystem("main");
-
-  // 3. Seed default persona + model from built-in defaults. Must be on disk
-  //    before the agent reads the persona prompt and before the frontend
-  //    loads the model.
+  // 2. Persona + Live2D seeding — sync disk writes, cheap; do them
+  //    inline so subsequent code can assume the personas/live2d
+  //    directories exist.
   initPersona();
   initDefaultLive2DModel();
 
-  // 4. Memory store used by the agent prompt.
-  await initMemory();
+  // 3-5. Independent data services — fire-and-forget. None of them
+  //      gate agent readiness: the agent compiles and starts serving
+  //      requests with the builtins; filesystem / memory / knowledge
+  //      / skills warm up in parallel and reconcile when ready.
+  //      Memory no longer blocks on Ollama — it warms up in the
+  //      background (see initMemory). Any failure is logged but
+  //      must NOT delay or break startup. Each phase renders its own
+  //      spinner → ✓/! morph via startup.phase, with sub-rows for the
+  //      work that has internal sub-steps (mcp per-server, memory
+  //      per-ollama-model, skills per-source-skill).
+  const bgPhases: Array<[string, (report: import("@/utils/logger.js").PhaseReporter) => Promise<unknown>]> = [
+    ["filesystem", () => initFilesystem("main")],
+    ["memory",     (r) => initMemory(r)],
+    ["knowledge",  () => initKnowledge()],
+    ["skills",     (r) => initDefaultSkills(r)],
+  ];
+  bgPhases.forEach(([name, fn]) => void startup.phase(name, fn));
 
-  // 5. Knowledge docs + skills — both are read from disk into the agent
-  //    system prompt on every invoke, so they must exist or the prompt is
-  //    missing context and abilities.
-  await initKnowledge();
-  await initDefaultSkills();
-
-  // 5b. Connect to user-configured external MCP servers and register their
-  //     tools BEFORE initAgent() compiles the graph — bindTools/ToolNode read
-  //     the tools array at compile time, so this is the seam. Always non-fatal:
-  //     a missing/broken MCP setup must not block the agent.
-  try {
-    const externalTools = await loadExternalMcpTools();
+  // 5b. External MCP servers connect in the BACKGROUND. A hung/slow stdio
+  //     server (npx package download, up to the 30s connect timeout) must
+  //     not delay agent readiness. This is safe because callModel re-binds
+  //     tools every turn from the live `tools` array — once a server lands
+  //     its tools are reconciled in via syncExternalTools and are callable
+  //     on the NEXT turn, with no graph recompile. initAgent compiles
+  //     immediately with builtins only. Always non-fatal.
+  void startup.phase("MCP tools", async (report) => {
+    const externalTools = await loadExternalMcpTools(report);
     if (externalTools.length) {
-      const { registerExternalTools } = await import("@/agents/tools.js");
-      const added = registerExternalTools(externalTools);
-      console.log(`✓ MCP: registered ${added} external tool(s)`);
+      const { syncExternalTools } = await import("@/agents/tools.js");
+      syncExternalTools(externalTools);
     }
-  } catch (e: any) {
-    console.log(`MCP client init skipped: ${e.message}`);
-  }
+    return externalTools.length;
+  }, "loading");
 
-  // 6. Compile the agent (LLM + tools + checkpointer).
-  await initAgent();
+  // 6. Compile the agent (LLM + builtins + checkpointer). MCP tools sync in
+  //    as their servers connect above. Wrapped in a phase so the user
+  //    sees a single spinner instead of a silent pause while the graph
+  //    compiles.
+  await startup.phase("agent", () => initAgent(), "compiling");
 
   // 7. Start the cron/task schedulers and wire their triggers to the agent
   //    so jobs actually execute. Without the wiring the scheduler fires but
   //    the trigger callback is null (silent no-op).
-  await initCron();
-  wireSchedulers();
+  await startup.phase("scheduler", async () => {
+    await initCron();
+    wireSchedulers();
+  }, "wiring");
 }
 
 /** Register the agent executor for cron + task triggers and recover any jobs
