@@ -1,18 +1,40 @@
 import { z } from "zod";
 
 // ── Model definition (single schema, discriminated by `input` array contents) ──
-//   LLM entries: input: ["text"]
-//   TTS entries: input: ["tts"]
-// LLM-specific fields (cost / contextWindow / maxTokens) are optional and
-//   TTS entries simply don't provide them.
+// Generator kinds — the union covers every multimodal modality used by
+// current providers AND future ones (image / video / audio generation
+// routes already exist in the runtime; this is the schema side
+// catching up). `embedding` covers text-vec providers; `image` /
+// `audio` / `video` cover both the input and output side of any
+// vision / speech / video model — a vision-capable LLM lists input:
+// ["text", "image"], an image generator lists input: ["text"] output:
+// ["image"] (output is informational; input is enforced).
+//
+//   LLM entries:           input: ["text"]                      (chat completion)
+//   Vision LLM entries:    input: ["text", "image"]             (multimodal chat)
+//   TTS entries:           input: ["tts"]                       (TTS — handled via the tts route)
+//   Embedding entries:     input: ["text"]                      (text vector)
+//   Image gen entries:     input: ["text"], output: ["image"]   (generation)
+//   Video gen entries:     input: ["text"], output: ["video"]   (generation)
+//   Audio gen entries:     input: ["text"], output: ["audio"]   (generation; non-TTS)
 const ModelSchema = z.object({
-  /** Config identifier, e.g. "MiniMax-M2.7" or "speech-2.5-hd-preview" */
+  /** Config identifier, e.g. "MiniMax-M2.7" or "speech-2.5-hd-preview" or "sdxl-1.0" */
   id: z.string(),
   /** Display name */
   name: z.string(),
-  /** Supported input kinds (the array shape allows future extension like ["text","image"]) */
-  input: z.array(z.enum(["text", "tts"])),
-  /** Per-token cost in USD (LLM only) */
+  /** Input kinds this model accepts. Multimodal in; output is
+   *  expressed via the parallel `output` field. */
+  input: z.array(z.enum(["text", "tts", "image", "audio", "video", "embedding"])),
+  /** Output kinds this model produces. Informational — the runtime
+   *  uses it to assert that the agent's expected output modality
+   *  matches the chosen model (e.g. a TTS request will fail-fast if
+   *  the picked model has output: ["text"] only). */
+  output: z.array(z.enum(["text", "tts", "image", "audio", "video", "embedding"])).optional(),
+  /** Per-token / per-image / per-second cost in USD. Interpretation
+   *  depends on the generator kind — LLM uses token cost, image
+   *  uses per-image cost (storing as `input` cost with metadata), audio
+   *  uses per-minute, etc. Schema stays uniform; units are documented
+   *  per kind. */
   cost: z
     .object({
       input: z.number(),
@@ -25,20 +47,13 @@ const ModelSchema = z.object({
   contextWindow: z.number().optional(),
   /** Max output tokens (LLM only) */
   maxTokens: z.number().optional(),
-  /** TTS HTTP URL (TTS only) */
+  /** Generation endpoint URL (TTS / image-gen / video-gen — anything
+   *  where the model's main contract is an HTTP POST). */
   url: z.string().optional(),
-  /** TTS body template. Use `:text` `:voice` `:speed` `:volume` `:pitch`
-   *  placeholders for runtime values (all come from the frontend's
-   *  /api/v1/tts request — no per-field config needed). `model` is
-   *  auto-injected at the top level by the engine.
-   *  Omit this field entirely for OpenAI-compatible providers (raw audio
-   *  response). Engine handles response extraction via Content-Type:
-   *  `audio/*` → raw bytes; JSON → looks for `data.audio` or `audio`
-   *  as hex (MiniMax convention).
-   *  Removed `tts: z.record(...)` — per-model TTS request templates
-   *  are gone. The /chat endpoint now accepts the renderer's
-   *  TtsPreset (provider + voice + speed + volume + pitch + extras)
-   *  and the engine's hardcoded request shape handles dispatch. */
+  /** Stable hash of the model config row, written by the renderer
+   *  after the add modal to identify a model across renames. Not
+   *  enforced by Zod today; carried for forward-compat. */
+  // (placeholder — see [[lucky-providers-model-row]])
 });
 
 // ── LLM provider ──

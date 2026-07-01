@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, unlink
 import { join, extname } from "path";
 import { Cron } from "croner";
 import { deleteSession } from "@/services/sessions.js";
+import { onceProcessOn } from "@/utils/logger.js";
 
 const CRON_DIR = join(getLuckyDir(), "cron");
 
@@ -190,7 +191,9 @@ function cleanup() {
   const count = stopAllCron();
   if (count > 0) console.log(`[Cron] Stopped ${count} job(s) on exit`);
 }
-process.on("beforeExit", cleanup);
-process.on("SIGINT", cleanup);
-process.on("SIGTERM", cleanup);
-process.on("SIGHUP", cleanup);
+// onceProcessOn dedupes across reloads / `serve` re-entry — raw
+// process.on here would stack listeners and trip MaxListeners=10.
+onceProcessOn("cron", "beforeExit", cleanup);
+onceProcessOn("cron", "SIGINT", cleanup);
+onceProcessOn("cron", "SIGTERM", cleanup);
+onceProcessOn("cron", "SIGHUP", cleanup);

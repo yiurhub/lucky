@@ -214,21 +214,40 @@ export async function fetchCatalog(baseUrl: string, adapter: "modelsdev" | "open
 export interface CatalogEntry {
   providerId: string;
   providerName: string;
-  model: { id: string; name: string; cost?: Provider["models"][number]["cost"]; contextWindow?: number; maxTokens?: number; input: string[]; toolCall: boolean };
+  model: {
+    id: string;
+    name: string;
+    cost?: Provider["models"][number]["cost"];
+    contextWindow?: number;
+    maxTokens?: number;
+    /** Input + output modalities, mirrored from models.dev verbatim.
+     *  Frontend's catalog-search renders these as pills so the user
+     *  can see which modalities a hit supports before adding it. */
+    input: string[];
+    output?: string[];
+    toolCall: boolean;
+  };
   baseUrl: string;
   api: Provider["api"];
 }
 
 /** Convert one (provider, model) catalog entry to a "preview payload"
- *  the add form can pre-fill. */
+ *  the add form can pre-fill. Pulls modalities through to the schema
+ *  (image/audio/video/etc.) — the universal schema accepts whatever
+ *  models.dev reports. */
 export function catalogToProvider(providerId: string, p: CatalogProvider, modelId: string): { providerPayload: Record<string, unknown>; model: Model } | null {
   const m = p.models[modelId];
   if (!m) return null;
-  const input = m.modalities?.input?.includes("image") ? ["text", "image"] : ["text"];
+  const rawInput = (m.modalities?.input ?? []).filter((s): s is "text" | "tts" | "image" | "audio" | "video" | "embedding" =>
+    s === "text" || s === "tts" || s === "image" || s === "audio" || s === "video" || s === "embedding");
+  const input = rawInput.length > 0 ? rawInput : ["text"];
+  const rawOutput = (m.modalities?.output ?? []).filter((s): s is "text" | "tts" | "image" | "audio" | "video" | "embedding" =>
+    s === "text" || s === "tts" || s === "image" || s === "audio" || s === "video" || s === "embedding");
   const model: Model = {
     id: m.id,
     name: m.name ?? m.id,
     input: input as Model["input"],
+    ...(rawOutput.length > 0 ? { output: rawOutput as Model["output"] } : {}),
     ...(m.cost ? {
       cost: {
         input: m.cost.input ?? 0,
@@ -267,6 +286,7 @@ export function searchCatalog(catalog: Catalog, query: string): CatalogEntry[] {
           id: conv.model.id,
           name: conv.model.name,
           input: conv.model.input as string[],
+          ...(conv.model.output ? { output: conv.model.output as string[] } : {}),
           cost: conv.model.cost,
           contextWindow: conv.model.contextWindow,
           maxTokens: conv.model.maxTokens,

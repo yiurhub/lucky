@@ -11,13 +11,12 @@
 
 import { Hono } from "hono";
 import { z } from "zod";
-import { listExternalServers, snapshotExternalServers, connectServer, disconnectServer, setServerEnabled, getManagedTools, winResolveCommand } from "@/services/mcp-client.js";
-import { syncExternalTools } from "@/agents/tools.js";
+import { listExternalServers, snapshotExternalServers, connectServer, disconnectServer, setServerEnabled, winResolveCommand, readMcpFile, invalidateMcpFileCache } from "@/services/mcp-client.js";
 import * as registry from "@/services/registry.js";
 import { loadConfig } from "@/config/index.js";
 import type { McpServerSpec } from "@/config/schemas.js";
 import { join } from "path";
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs";
+import { writeFileSync, existsSync, mkdirSync } from "fs";
 import { spawn } from "child_process";
 import { getLuckyDir } from "@/config/index.js";
 import { bus, EVENTS } from "@/services/events.js";
@@ -42,16 +41,11 @@ interface McpEntry {
 const MCP_FILE = join(getLuckyDir(), "mcp.json");
 
 function loadIpcConfig(): { servers: McpEntry[]; disabled: string[] } {
-  try {
-    if (!existsSync(MCP_FILE)) return { servers: [], disabled: [] };
-    const parsed = JSON.parse(readFileSync(MCP_FILE, "utf-8")) as { servers?: McpEntry[]; disabled?: string[] };
-    return {
-      servers: (parsed.servers ?? []).map((s) => ({ ...s, source: "ipc" as const })),
-      disabled: Array.isArray(parsed.disabled) ? parsed.disabled : [],
-    };
-  } catch {
-    return { servers: [], disabled: [] };
-  }
+  const file = readMcpFile();
+  return {
+    servers: (file.servers ?? []).map((s) => ({ ...s, source: "ipc" as const })),
+    disabled: Array.isArray(file.disabled) ? file.disabled : [],
+  };
 }
 
 function saveIpcConfig(cfg: { servers: McpEntry[]; disabled: string[] }): void {
@@ -62,6 +56,7 @@ function saveIpcConfig(cfg: { servers: McpEntry[]; disabled: string[] }): void {
     servers: cfg.servers.map(({ source, ...rest }) => rest),
     disabled: cfg.disabled,
   }, null, 2));
+  invalidateMcpFileCache();
 }
 
 /** Build the merged McpEntry list from BOTH sources. Config servers
@@ -145,12 +140,12 @@ app.get("/sources", (c) => {
 function buildServerList(refresh: boolean): unknown[] {
   const servers = mergedServers();
   const live = refresh ? null : snapshotExternalServers();
-  const statusByName = new Map((live ?? []).map((s) => [s.name, s]));
+  const statusById = new Map((live ?? []).map((s) => [s.id, s]));
   // Disabled state comes from the top-level `disabled` list in mcp.json
   // (same source of truth as the mcp-client `loadManagedServers` filter).
   const disabled = disabledSet();
   return servers.map((s) => {
-    const cached = statusByName.get(s.name);
+    const cached = statusById.get(s.id);
     return {
       id: s.id,
       name: s.name,
@@ -221,8 +216,7 @@ app.post("/", async (c) => {
     ? { command: d.command, args: d.args ?? [], ...(d.env ? { env: d.env } : {}) }
     : { url: d.url, ...(d.type ? { type: d.type } : {}) };
   const tools = await connectServer(id, spec);
-  syncExternalTools(getManagedTools());
-  const live = snapshotExternalServers().find((s) => s.name === id);
+  const live = snapshotExternalServers().find((s) => s.id === id);
   const status = !live || live.neverProbed ? "connecting" : live.error ? "error" : "connected";
   return c.json({
     ok: true,
@@ -243,7 +237,6 @@ app.delete("/:id", (c) => {
   // Tear down the live connection + drop its tools from the agent's set so
   // the next turn no longer offers them.
   disconnectServer(id);
-  syncExternalTools(getManagedTools());
   return c.json({ ok: true });
 });
 
@@ -272,8 +265,7 @@ app.put("/:id", async (c) => {
     ? { command: d.command, args: d.args ?? [], ...(d.env ? { env: d.env } : {}) }
     : { url: d.url, ...(d.type ? { type: d.type } : {}) };
   const tools = await connectServer(id, spec);
-  syncExternalTools(getManagedTools());
-  const live = snapshotExternalServers().find((s) => s.name === id);
+  const live = snapshotExternalServers().find((s) => s.id === id);
   const status = !live || live.neverProbed ? "connecting" : live.error ? "error" : "connected";
   log.info({ name: id }, "mcp updated");
   return c.json({
