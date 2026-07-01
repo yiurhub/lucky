@@ -10,33 +10,68 @@
 //   - OLED-dark palette (#0F172A base, #22C55E success accent)
 //   - JetBrains Mono (terminal default monospace — automatic)
 //   - Progressive disclosure: only the most relevant per-row info
-//   - Spinner colour slides through cyan→magenta over each tick
+//   - Per-phase unique animation (filesystem pulse, memory braille
+//     fill, knowledge scan arrow, skills block build, MCP signal
+//     wave, agent graph, scheduler arrow cycle) — the variety
+//     reads as a designed system, not a single spinner
 //   - Completed rows fade to ✓/✗ with a dim elapsed-time suffix
 //   - Quantified rows (ollama pull, etc.) render a cyan→green
 //     progress bar in place of the dim text suffix
+//   - A trailing "logs" section captures stray console.log output
+//     (Live2D, Cron file-watch) so the boot screen is the single
+//     source of truth for everything happening at boot
 import React from "react";
 import { Box, Text } from "ink";
-import { colors, spacing } from "./design/tokens.js";
 
-const FRAMES = ["◐", "◓", "◑", "◒"];
+// ── Per-phase animation registry ─────────────────────────────────────
+// Each phase is identified by a label substring. Match → unique
+// glyph sequence + accent color. Unknown phases fall through to the
+// default quarter-circle spinner so the system degrades gracefully.
+// Frame interval: 80ms (≈12fps) — slow enough to read, fast enough
+// to feel alive. Each variant picks a glyph class whose motion
+// vector is different (vertical, radial, lateral) so concurrent
+// phases don't all read as "the same spinner".
 
-// Hue ramp for the spinner glyph — each character is a separate
-// <Text> so the colour slides across the frame. Two frames are
-// pre-baked; frame index selects the offset so the gradient appears
-// to scroll every tick.
-const SPINNER_RAMP = ["#5fdce0", "#7ec3e2", "#9da9e3", "#bd8fe4", "#dd75e5", "#e082d4"];
+interface PhaseAnim { frames: string[]; accent: string }
+const DEFAULT_ANIM: PhaseAnim = { frames: ["◐", "◓", "◑", "◒"], accent: "#5fdce0" };
 
-function SpinnerGlyph({ frame }: { frame: number }): React.ReactElement {
-  const ch = FRAMES[frame % FRAMES.length];
-  const color = SPINNER_RAMP[frame % SPINNER_RAMP.length];
-  return <Text color={color}>{ch}</Text>;
+const ANIMS: Record<string, PhaseAnim> = {
+  // vertical bar pulse — fast sweep, fills and drains
+  filesystem: { frames: ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█", "▇", "▆", "▅", "▄", "▃", "▂"], accent: "#7dd3fc" },
+  // braille dot fill — solid form that emerges from sparse pattern
+  memory:     { frames: ["⠁", "⠃", "⠇", "⡇", "⡏", "⡟", "⡿", "⣿", "⣿", "⡿", "⡟", "⡏", "⡇", "⠇", "⠃"], accent: "#c084fc" },
+  // lateral scan — five-cursor block sweeping right, resets each cycle
+  knowledge:  { frames: ["▹▹▹▹▹", "▹▹▹▹▹", "▹▹▹▹▹", "▹▹▹▹▹"], accent: "#86efac" },
+  // block build — thin to full, repeating
+  skills:     { frames: ["▏", "▎", "▍", "▌", "▋", "▊", "▉", "█", "▉", "▊", "▋", "▌", "▍", "▎"], accent: "#fde047" },
+  // signal wave — same cells as filesystem, paired with a slower
+  // cadence on the boot-renderer side so concurrent phases differ
+  "MCP tools":{ frames: ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█", "▇", "▆", "▅", "▄", "▃", "▂"], accent: "#f97316" },
+  // radial — figure-eight through compass directions
+  agent:      { frames: ["◌", "◜", "◠", "◝", "◞", "◟", "◡", "◞"], accent: "#a78bfa" },
+  // alternating rotation arrows
+  scheduler:  { frames: ["↺", "↻", "↺", "↻"], accent: "#34d399" },
+  // paired eighth-note pulse
+  TTS:        { frames: ["♪", "♫", "♪", "♫"], accent: "#fb7185" },
+};
+
+function animFor(label: string): PhaseAnim {
+  // Exact match first, then prefix match (e.g. "MCP tools" matches
+  // "MCP tools" exactly AND a phase named "MCP tools/foo" via prefix).
+  if (ANIMS[label]) return ANIMS[label];
+  const prefix = Object.keys(ANIMS).find((k) => label.startsWith(k));
+  return prefix ? ANIMS[prefix] : DEFAULT_ANIM;
 }
 
+function AnimGlyph({ anim, frame }: { anim: PhaseAnim; frame: number }): React.ReactElement {
+  const ch = anim.frames[frame % anim.frames.length];
+  return <Text color={anim.accent}>{ch}</Text>;
+}
+
+// ── Progress bar ──────────────────────────────────────────────────────
 function ProgressBar({ ratio }: { ratio: number }): React.ReactElement {
   const width = 16;
   const filled = Math.max(0, Math.min(width, Math.round(ratio * width)));
-  // Cyan→green hex ramp shared with the boot banner for visual
-  // continuity with the headline.
   const cells: React.ReactElement[] = [];
   for (let i = 0; i < width; i++) {
     if (i < filled) {
@@ -47,11 +82,7 @@ function ProgressBar({ ratio }: { ratio: number }): React.ReactElement {
       cells.push(<Text key={i} dimColor>{"░"}</Text>);
     }
   }
-  return (
-    <Text>
-      {cells} {Math.round(ratio * 100)}%
-    </Text>
-  );
+  return <Text>{cells} {Math.round(ratio * 100)}%</Text>;
 }
 
 function hueHex(h: number, s: number, l: number): string {
@@ -69,6 +100,7 @@ function hueHex(h: number, s: number, l: number): string {
   return `#${to(r)}${to(g)}${to(b)}`;
 }
 
+// ── Boot phase data shape ─────────────────────────────────────────────
 export interface BootSub {
   label: string;
   detail?: string;
@@ -83,19 +115,32 @@ export interface BootPhase {
   subs: Map<number, BootSub>;
 }
 
-export interface BootScreenProps {
-  phases: Map<symbol, BootPhase>;
-  /** Spinner frame index, driven by the parent's setInterval. */
-  frame: number;
+export interface BootLogLine {
+  /** ms-since-epoch captured when the line arrived — used so the
+   *  boot screen can render them in arrival order across frames. */
+  t: number;
+  /** Source tag, dim prefix: "live2d", "cron", "skill", etc. */
+  tag?: string;
+  text: string;
 }
 
-export function BootScreen({ phases, frame }: BootScreenProps): React.ReactElement {
+export interface BootScreenProps {
+  phases: Map<symbol, BootPhase>;
+  frame: number;
+  /** Last few stray stdout lines captured by the log channel. Shown
+   *  as a dim "logs" section beneath the phases so the boot screen
+   *  is the single source of truth for everything happening at boot. */
+  logs?: BootLogLine[];
+}
+
+export function BootScreen({ phases, frame, logs = [] }: BootScreenProps): React.ReactElement {
   const rows: React.ReactElement[] = [];
   for (const [, p] of phases) {
+    const anim = animFor(p.label);
     const isRunning = !p.done;
     const glyph = p.done
       ? (p.done.ok ? <Text color="green">{"✓"}</Text> : <Text color="red">{"✗"}</Text>)
-      : <SpinnerGlyph frame={frame} />;
+      : <AnimGlyph anim={anim} frame={frame} />;
     const suffix = p.done
       ? p.done.summary ?? (p.done.ms >= 200 ? `${p.done.ms}ms` : undefined)
       : p.detail;
@@ -109,7 +154,7 @@ export function BootScreen({ phases, frame }: BootScreenProps): React.ReactEleme
     );
     for (const [, s] of p.subs) {
       const sGlyph = s.state === "run"
-        ? <SpinnerGlyph frame={frame} />
+        ? <AnimGlyph anim={anim} frame={frame} />
         : s.state === "ok" ? <Text color="green">{"✓"}</Text> : <Text color="red">{"✗"}</Text>;
       rows.push(
         <Box key={`s:${p.label}/${s.label}`} marginLeft={2}>
@@ -123,15 +168,33 @@ export function BootScreen({ phases, frame }: BootScreenProps): React.ReactEleme
       );
     }
   }
+  // Trailing log section — only render if there are stray lines.
+  // Two-line max so the boot screen doesn't scroll on chatty
+  // subsystems (Live2D, Cron file-watch). The unified channel in
+  // the boot-renderer caps the buffer.
+  if (logs.length > 0) {
+    rows.push(<Box key="logs:spacer" height={1} />);
+    rows.push(
+      <Box key="logs:head">
+        <Text dimColor>{"  ── log ──"}</Text>
+      </Box>,
+    );
+    for (const l of logs) {
+      const tag = l.tag ? <Text dimColor>{`[${l.tag}] `}</Text> : null;
+      rows.push(
+        <Box key={`log:${l.t}:${l.text}`}>
+          <Text>{tag}<Text dimColor>{l.text}</Text></Text>
+        </Box>,
+      );
+    }
+  }
   return <Box flexDirection="column">{rows}</Box>;
 }
 
+// ── Banner ────────────────────────────────────────────────────────────
 const BANNER_RAMP = ["#52e0e0", "#7bc4e2", "#a3a7e3", "#cb8be4", "#dd82d4"];
 
 function GradientWord({ word }: { word: string }): React.ReactElement {
-  // Render each character with its own <Text colour> so the
-  // wordmark visually gradients through the spectrum. The banner
-  // is short (5–7 chars) so this is fine as one cell per char.
   const chars = [...word];
   return (
     <Text>
@@ -144,9 +207,6 @@ function GradientWord({ word }: { word: string }): React.ReactElement {
 }
 
 export function BootBanner({ subline = "starting up" }: { subline?: string }): React.ReactElement {
-  // Box is 30 cols wide; pad the subline so the right border aligns
-  // regardless of the subline length. Rounded corners from
-  // "lucky" mood: light cyan rounded box.
   return (
     <Box flexDirection="column" marginBottom={1}>
       <Text color="cyan">{"╭──────────────────────────────╮"}</Text>

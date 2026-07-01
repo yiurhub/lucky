@@ -137,6 +137,16 @@ const activePhases = new Map<symbol, PhaseState>();
 // (the "tree of ✓" at the bottom). Bootstrap records the
 // (label, summary) of every phase here; renderSummary() reads it.
 const phaseHistory: Array<{ label: string; ms: number; ok: boolean; summary?: string }> = [];
+// Unified boot-time log channel. Subsystems (Live2D, Cron file-watch,
+// skill install, …) that still write a stray `console.log` during the
+// boot window push their line through `captureBootLog(tag, text)` so
+// it lands in the BootScreen's trailing "logs" section instead of
+// mixing into stdout alongside the animation frames. Capped at
+// `BOOT_LOG_LIMIT` so a chatty subsystem can't push the screen
+// around; oldest entries are dropped on overflow. Reset by
+// `stopAnim()` (TUI) and after the summary card prints (server).
+const BOOT_LOG_LIMIT = 4;
+const bootLog: Array<{ t: number; tag: string; text: string }> = [];
 // Should the live renderer (spinner stream + cursor-up redraws)
 // actually tick? Two opt-in knobs:
 //   LUCKY_ANIM=0  → never animate (CI, log capture, journald)
@@ -195,15 +205,16 @@ export const startup = {
    *  the visual tone for the rest of the boot trail. Replaced with
    *  a single dim `lucky` tag in non-pretty / non-TTY mode. Also
    *  resets the boot timer used by `summary()`. */
-  /** The visual banner is rendered by the Ink boot screen (mounted
-   *  via `mountBoot()` in @/tui/boot-renderer.tsx). This function
-   *  just resets the boot clock and writes a single dim placeholder
-   *  line for non-mounted callers (CI / log capture / direct
-   *  programmatic use). */
+  /** Resets the boot clock. The visual banner is rendered by the
+   *  Ink boot screen (mounted via `mountBoot()` in
+   *  @/tui/boot-renderer.tsx) — no stdout side-effect here, so
+   *  the banner never appears twice (once as ANSI text, once as
+   *  an Ink component). Non-mounted callers (CI, log capture,
+   *  programmatic use) see a single dim placeholder line. */
   banner: (subline = "starting up"): void => {
     bootStarted = Date.now();
     if (!PRETTY) { process.stdout.write(`lucky — ${subline}\n`); return; }
-    process.stdout.write(`${c(A.dim)}lucky — ${subline}${r}\n`);
+    if (process.env.LUCKY_ANIM === "0") process.stdout.write(`${c(A.dim)}lucky — ${subline}${r}\n`);
   },
   /** The end-of-boot summary — a tree of the recorded phase results,
    *  followed by the multiline "ready" pointer (docs/chat/tts urls).
@@ -338,7 +349,24 @@ export const startup = {
    *  instead). Returns the same Map reference across calls so
    *  React's identity check is stable. */
   getActivePhases: (): typeof activePhases => activePhases,
+  /** Snapshot of the unified boot-time log buffer. The Ink boot
+   *  screen renders the trailing few lines beneath the phases so
+   *  stray subsystem output (Live2D skip-extract, Cron file-watch
+   *  reload, etc.) doesn't show up in stdout alongside the
+   *  animation. Buffer is capped; oldest entries roll off. */
+  getBootLogs: (): typeof bootLog => bootLog,
 };
+
+/** Push a stray boot-time log line into the unified channel. Tag
+ *  is a short subsystem prefix shown in dim brackets (e.g. "live2d",
+ *  "cron", "skill"). When no boot screen is mounted (TUI mode, CI,
+ *  log capture) the line still lands in the buffer — it just isn't
+ *  rendered anywhere. That's intentional: the buffer is the single
+ *  source of truth; the renderer is optional. */
+export function captureBootLog(tag: string, text: string): void {
+  bootLog.push({ t: Date.now(), tag, text });
+  if (bootLog.length > BOOT_LOG_LIMIT) bootLog.splice(0, bootLog.length - BOOT_LOG_LIMIT);
+}
 
 const fileLoggerCache = new Map<string, Logger>();
 
