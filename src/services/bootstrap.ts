@@ -76,8 +76,14 @@ export async function initCoreServices(): Promise<void> {
   //    the characters dir); Live2D model extraction is fire-and-forget
   //    — nothing downstream blocks on the model dir, and wrapping it
   //    as a phase gives the boot screen a per-phase unzip animation.
+  //    A genuine failure (zip missing / unzip error) throws here so the
+  //    phase lands in the catch → red failStrip; the wrapper keeps it
+  //    non-fatal (never blocks the rest of init).
   initPersona();
-  void startup.phase("live2d", async () => { initDefaultLive2DModel(); });
+  void startup.phase("live2d", async () => {
+    const reason = initDefaultLive2DModel();
+    if (reason) throw new Error(reason);
+  });
 
   // 3-5. Independent data services — fire-and-forget. None of them
   //      gate agent readiness: the agent compiles and starts serving

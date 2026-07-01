@@ -323,9 +323,15 @@ export const startup = {
       state.done = { ok: true, ms, ...(sumText ? { summary: sumText } : {}) };
       phaseHistory.push({ label, ms, ok: true, ...(phaseSummary ? { summary: phaseSummary } : {}) });
     } catch (e: any) {
+      // Keep the phase in activePhases with done.ok=false (rather than
+      // delete it) so the boot screen renders its red failStrip — a
+      // failed init step must be visible in the live trail, not silently
+      // dropped. whenIdle still resolves once the visual floor passes
+      // (done is set). The warn line covers the non-animated paths.
       const msg = e?.message ?? String(e);
-      activePhases.delete(key);
-      phaseHistory.push({ label, ms: Date.now() - state.started, ok: false, summary: msg });
+      const ms = Date.now() - state.started;
+      state.done = { ok: false, ms, summary: msg };
+      phaseHistory.push({ label, ms, ok: false, summary: msg });
       startup.warn(`${label} init failed`, msg);
       return;
     }
