@@ -129,13 +129,29 @@ const activePhases = new Map<symbol, PhaseState>();
 // (the "tree of ✓" at the bottom). Bootstrap records the
 // (label, summary) of every phase here; renderSummary() reads it.
 const phaseHistory: Array<{ label: string; ms: number; ok: boolean; summary?: string }> = [];
-// Captured at banner() — drives the headline "ready in X.Xs" timer
-// in summary(). Reset on each banner call so direct re-entry (tests,
-// second invocation) restarts the clock.
+// Should the live renderer (spinner stream + cursor-up redraws)
+// actually tick? Two opt-in knobs:
+//   LUCKY_ANIM=0  → never animate (CI, log capture, journald)
+//   LUCKY_ANIM=1  → always animate, regardless of TTY detection
+// Default is "animate if stdout is a real TTY" — which works on
+// POSIX and most modern Windows terminals but is unreliable on
+// PowerShell/cmd (where `process.stdout.isTTY` is often undefined
+// even when the console supports VT, the `chcp 65001` we force at
+// startup notwithstanding). The `bin/lucky.mjs` shim sets
+// LUCKY_ANIM=1 by default for dev invocations so the user sees
+// the boot trail without remembering an env var; the env var still
+// wins for explicit overrides.
+function isInteractive(): boolean {
+  if (!PRETTY) return false;
+  if (process.env.LUCKY_ANIM === "0") return false;
+  if (process.env.LUCKY_ANIM === "1") return true;
+  return Boolean(process.stdout.isTTY);
+}
+
 let bootStarted = 0;
 let renderHandle: NodeJS.Timeout | undefined;
 function scheduleRender(): void {
-  if (renderHandle || !PRETTY || !process.stdout.isTTY) return;
+  if (renderHandle || !isInteractive()) return;
   renderHandle = setInterval(renderStack, SPIN_TICK_MS);
   renderHandle.unref?.();
 }
@@ -342,7 +358,7 @@ export const startup = {
    *  force-enable (some Windows shells mis-detect TTY but still
    *  render VT correctly). */
   phase: async (label: string, setup: (report: PhaseReporter) => Promise<unknown>, detail?: string): Promise<void> => {
-    const animated = PRETTY && (process.env.LUCKY_ANIM === "1" || Boolean(process.stdout.isTTY));
+    const animated = isInteractive();
     if (!animated) { try { await setup((() => 0) as unknown as PhaseReporter); } catch (e: any) { startup.warn(`${label} init failed`, e?.message ?? String(e)); } return; }
     const key = Symbol(label);
     const state: PhaseState = { label, detail, frame: 0, started: Date.now(), subs: new Map(), nextSubId: 1 };
