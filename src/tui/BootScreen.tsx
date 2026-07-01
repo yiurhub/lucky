@@ -189,6 +189,7 @@ function phaseCtx(p: BootPhase): PhaseCtx {
   for (const s of p.subs.values()) (s.state === "ok" ? ok++ : s.state === "run" ? run++ : fail++);
   return { subs: { total: p.subs.size, ok, run, fail } };
 }
+const elapsedSince = (t: number): number => Math.floor((Date.now() - t) / 1000);
 
 const LABEL_W = 13, SUB_LABEL_W = 11;
 
@@ -231,9 +232,12 @@ export function BootScreen({ phases, logs = [], meta }: BootScreenProps): React.
       : ctx.subs.total > 0 ? (ctx.subs.ok + ctx.subs.fail) / ctx.subs.total
       : clamp((Date.now() - p.started) / PHASE_MIN_VISUAL_MS, 0, 1);
     const suffix = p.done
-      ? p.done.summary ?? (p.done.ms >= 200 ? `${p.done.ms}ms` : undefined)
-      : ctx.subs.total > 0 ? `${ctx.subs.ok}/${ctx.subs.total}${ctx.subs.run > 0 ? " › connecting" : ""}`
-      : p.detail;
+      ? (p.done.summary ?? (p.done.ms >= 200 ? `${p.done.ms}ms` : undefined))
+      : ctx.subs.total === 0 ? p.detail
+      : ctx.subs.run > 0
+        ? `${ctx.subs.ok}/${ctx.subs.total} › connecting${elapsedSince(p.started) > 2 ? ` (${elapsedSince(p.started)}s)` : ""}`
+      : ctx.subs.fail > 0 ? `${ctx.subs.ok}/${ctx.subs.total} ✗`
+      : "ok";
     rows.push(row(`p:${p.label}`, p.label, renderCells(factory(vis, hue, done, ctx)), 0, suffix, true));
     if (p.subs.size > 0) for (const [, s] of p.subs) {
       const sDone: Done = s.state === "ok" ? "ok" : s.state === "fail" ? "fail" : undefined;
