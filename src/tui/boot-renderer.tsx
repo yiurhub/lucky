@@ -14,7 +14,7 @@
 import React, { useEffect, useState } from "react";
 import { render, type Instance } from "ink";
 import { BootScreen, BootBanner, type BootPhase, type BootSub, type BootLogLine } from "./BootScreen.js";
-import { startup, captureBootLog } from "@/utils/logger.js";
+import { startup, setBootRendererMounted } from "@/utils/logger.js";
 
 /** The logger's phase state — same shape as the one in logger.ts,
  *  re-declared here so this file doesn't need to import internal
@@ -22,35 +22,6 @@ import { startup, captureBootLog } from "@/utils/logger.js";
 interface SubState { id: number; label: string; detail?: string; ratio?: number; state: "run" | "ok" | "fail"; frame: number }
 interface PhaseState { label: string; detail?: string; frame: number; started: number; done?: { ok: boolean; ms: number; summary?: string }; subs: Map<number, SubState>; nextSubId: number }
 type ActiveMap = Map<symbol, PhaseState>;
-
-/** Boot-time stdout interceptor — replaces the original
- *  `console.log` so subsystem chatter (Live2D, Cron file-watch,
- *  skill install) lands in the unified log channel instead of
- *  bleeding onto stdout next to the animation frames. Patches are
- *  restored by `unmountBoot()` so the rest of the runtime uses the
- *  normal console. */
-function installBootLogInterceptor(): void {
-  const origLog = console.log;
-  const origWarn = console.warn;
-  (console as any).__luckyOrigLog = origLog;
-  (console as any).__luckyOrigWarn = origWarn;
-  console.log = (...args: unknown[]): void => {
-    captureBootLog("boot", args.map(stringify).join(" "));
-  };
-  console.warn = (...args: unknown[]): void => {
-    captureBootLog("warn", args.map(stringify).join(" "));
-  };
-}
-function uninstallBootLogInterceptor(): void {
-  const origLog = (console as any).__luckyOrigLog as typeof console.log | undefined;
-  const origWarn = (console as any).__luckyOrigWarn as typeof console.warn | undefined;
-  if (origLog) console.log = origLog;
-  if (origWarn) console.warn = origWarn;
-}
-function stringify(v: unknown): string {
-  if (typeof v === "string") return v;
-  try { return JSON.stringify(v); } catch { return String(v); }
-}
 
 interface BootAppProps {
   getPhases: () => ActiveMap;
@@ -71,6 +42,7 @@ function BootApp({ getPhases }: BootAppProps): React.ReactElement {
         snap.push({
           label: p.label,
           detail: p.detail,
+          started: p.started,
           done: p.done,
           subs: new Map<number, BootSub>(
             [...p.subs.entries()].map(([k, s]) => [k, { label: s.label, detail: s.detail, ratio: s.ratio, state: s.state }]),
@@ -107,20 +79,22 @@ function BootApp({ getPhases }: BootAppProps): React.ReactElement {
 let instance: Instance | null = null;
 
 /** Mount the boot screen. Pass the logger's `getActivePhases()`
- *  accessor so the React tree can read the live phase state. Idempotent:
- *  a second call is a no-op (the existing instance keeps rendering). */
+ *  accessor so the React tree can read the live phase state. Flips
+ *  `bootRendererMounted` so captureBootLog knows to buffer-only (no
+ *  stdout mirror beside the animation). Idempotent. */
 export function mountBoot(getPhases: () => ActiveMap): void {
   if (instance) return;
-  installBootLogInterceptor();
+  setBootRendererMounted(true);
   instance = render(<BootApp getPhases={getPhases} />);
 }
 
 /** Unmount the boot screen. The next stdout write lands on the main
  *  screen buffer (where the caller can print the "ready" summary
- *  card). Idempotent. */
+ *  card). Clears `bootRendererMounted` so runtime captureBootLog
+ *  calls mirror to stdout again. Idempotent. */
 export function unmountBoot(): void {
   if (!instance) return;
   instance.unmount();
   instance = null;
-  uninstallBootLogInterceptor();
+  setBootRendererMounted(false);
 }

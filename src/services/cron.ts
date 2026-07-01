@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, unlink
 import { join, extname } from "path";
 import { Cron } from "croner";
 import { deleteSession } from "@/services/sessions.js";
-import { onceProcessOn } from "@/utils/logger.js";
+import { onceProcessOn, captureBootLog } from "@/utils/logger.js";
 
 const CRON_DIR = join(getLuckyDir(), "cron");
 
@@ -172,7 +172,7 @@ function startCronWatcher() {
         const instance = activeJobs.get(id);
         if (instance) { instance.stop(); activeJobs.delete(id); }
         deleteSession(id);
-        console.log(`[Cron] File deleted: ${filename} — cron stopped`);
+        captureBootLog("cron", `file deleted: ${filename} — cron stopped`);
         return;
       }
       // File modified externally — reload and reschedule
@@ -180,7 +180,7 @@ function startCronWatcher() {
         const job: CronJob = JSON.parse(readFileSync(path, "utf-8"));
         if (!job.cron || !job.name) return;
         await scheduleJob(job);
-        console.log(`[Cron] File changed: ${filename} — reloaded`);
+        captureBootLog("cron", `file changed: ${filename} — reloaded`);
       } catch {}
     }, 200));
   });

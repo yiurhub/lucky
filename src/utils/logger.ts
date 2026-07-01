@@ -147,6 +147,18 @@ const phaseHistory: Array<{ label: string; ms: number; ok: boolean; summary?: st
 // `stopAnim()` (TUI) and after the summary card prints (server).
 const BOOT_LOG_LIMIT = 4;
 const bootLog: Array<{ t: number; tag: string; text: string }> = [];
+/** Per-phase visual floor — a phase animates for at least this long
+ *  before its done-state may render, so instant init steps (directory
+ *  ensures, config parse) don't flash a finished bar in a single
+ *  frame. Real init still completes at full speed; only the render
+ *  waits. Picked above the 300ms "needs feedback" threshold. */
+export const PHASE_MIN_VISUAL_MS = 600;
+/** Whether the Ink boot screen currently owns the visual channel.
+ *  captureBootLog always buffers (for the in-boot log tail); it also
+ *  mirrors to stdout only when no renderer is mounted, so runtime
+ *  events (cron file-watch reloaded, …) stay visible after boot. */
+let bootRendererMounted = false;
+export function setBootRendererMounted(v: boolean): void { bootRendererMounted = v; }
 // Should the live renderer (spinner stream + cursor-up redraws)
 // actually tick? Two opt-in knobs:
 //   LUCKY_ANIM=0  → never animate (CI, log capture, journald)
@@ -254,13 +266,13 @@ export const startup = {
    *  synchronous ones. The TUI path ignores this and launches
    *  immediately; the spinner stream plays during the gap. */
   whenIdle: (): Promise<void> => {
-    // "Idle" = no phase still in flight. Completed phases (those
-    // with state.done set) count as done — the Ink boot screen
-    // keeps them on screen until the caller unmounts, but the
-    // background work has finished. Without this distinction
-    // whenIdle would hang until the caller explicitly unmounts.
+    // "Idle" = every phase both finished AND past its visual floor
+    // (PHASE_MIN_VISUAL_MS). The floor keeps instant init steps from
+    // flashing their done-state in a single frame — the boot screen
+    // plays the per-phase animation first. Real init completes at full
+    // speed; only the unmount waits out the visual.
     if (activePhases.size === 0) return Promise.resolve();
-    const allDone = () => [...activePhases.values()].every((p) => p.done);
+    const allDone = () => [...activePhases.values()].every((p) => p.done && (Date.now() - p.started) >= PHASE_MIN_VISUAL_MS);
     if (allDone()) return Promise.resolve();
     return new Promise((resolve) => {
       const watch = setInterval(() => {
@@ -359,13 +371,15 @@ export const startup = {
 
 /** Push a stray boot-time log line into the unified channel. Tag
  *  is a short subsystem prefix shown in dim brackets (e.g. "live2d",
- *  "cron", "skill"). When no boot screen is mounted (TUI mode, CI,
- *  log capture) the line still lands in the buffer — it just isn't
- *  rendered anywhere. That's intentional: the buffer is the single
- *  source of truth; the renderer is optional. */
+ *  "cron", "skill"). While the boot screen is mounted the line only
+ *  enters the buffer (rendered as the in-boot log tail, no stdout
+ *  noise beside the animation). Once unmounted — or never mounted
+ *  (TUI / CLI / CI) — the line ALSO mirrors to stdout so runtime
+ *  events stay visible to the operator. */
 export function captureBootLog(tag: string, text: string): void {
   bootLog.push({ t: Date.now(), tag, text });
   if (bootLog.length > BOOT_LOG_LIMIT) bootLog.splice(0, bootLog.length - BOOT_LOG_LIMIT);
+  if (!bootRendererMounted) process.stdout.write(`${c(A.dim)}[${tag}] ${text}${r}\n`);
 }
 
 const fileLoggerCache = new Map<string, Logger>();

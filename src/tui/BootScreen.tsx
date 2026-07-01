@@ -5,142 +5,161 @@
 // `lucky serve`). The parent unmounts this once every phase has
 // resolved so the "ready" summary card lands on the main screen buffer.
 //
-// Each phase gets a structurally DIFFERENT animation (not the same
-// shift-the-string trick with different characters): a cumulative
-// fill bar, an audio equaliser, a scan beam with a trailing tail,
-// a block-by-block build, a client→server connect handshake, a node
-// graph lighting up in sequence, a timeline pointer advancing. The
-// variety reads as a designed system, not a single generic loader.
+// Two motion axes per phase, so concurrent phases never look identical:
+//   vis   — 0..1 visual progress, = clamp(elapsed / PHASE_MIN_VISUAL_MS).
+//           Drives PROGRESSIVE animations (fill bar, block build, node
+//           graph, timeline, connect handshake, scan beam): the shape
+//           literally fills cell-by-cell from left to right, so even an
+//           instant init step plays its loading animation before the
+//           done-state lands. (ui-ux-pro-max: never freeze the UI with
+//           no feedback; show loading for any op that could read >300ms.)
+//   frame — the renderer's monotonic 12fps tick. Drives AMBIENT motion
+//           (equaliser bars bobbing, the note hopping) on phases whose
+//           nature is a continuous signal rather than a fill.
 //
-// Reuses <Logo> for the header (single source of truth, consistent
-// with the TUI shell) and design tokens for the border color.
+// Each phase's done-state keeps its OWN glyph identity (the equaliser
+// settles as a full-height bar, the connect handshake as cli━━━srv, the
+// node graph as ●─●─●) instead of collapsing to one generic solid bar,
+// so the finished screen still reads as a system of distinct modules.
+//
+// Header reuses the project-wide <Logo> (single source of truth).
 import React from "react";
 import { Box, Text } from "ink";
 import { Logo } from "./components/logo.js";
 import { colors } from "./design/tokens.js";
+import { PHASE_MIN_VISUAL_MS } from "@/utils/logger.js";
 
-// ── Animation primitives ──────────────────────────────────────────────
-// Each returns a fixed-width strip (all the same width so the column
-// of phases lines up). `frame` is the renderer's monotonic tick
-// (≈12fps); motion is fully derived from it so there is no randomness
-// and consecutive renders are stable. `done` freezes the strip on its
-// completion state. Every primitive is a pure function of (frame, done).
-
-const W = 18; // track width — shared so phases align vertically
+const W = 18;            // shared strip width — keeps the phase column aligned
 const OK = "#22c55e";
 const FAIL = "#ef4444";
-// block-height ramp for the equaliser (low→high)
-const BARS = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
+const BARS = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"]; // equaliser height ramp
+const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 
 type Done = "ok" | "fail" | undefined;
-type Strip = (frame: number, done: Done) => React.ReactElement;
+type Strip = (frame: number, vis: number, done: Done) => React.ReactElement;
 
-/** Cumulative fill bar — charges 0→full→0 on a triangle wave.
- *  Reads as a progress bar cycling, the classic "warming up" shape. */
-const fillBar = (accent: string): Strip => (frame, done) => {
-  if (done === "ok") return solid(OK);
-  if (done === "fail") return solid(FAIL, true);
-  const period = 2 * W;
-  const t = (frame % period) / period; // 0..1
-  const ratio = t < 0.5 ? t * 2 : (1 - t) * 2; // triangle 0→1→0
-  const filled = Math.round(ratio * (W - 1));
+/** True only once a phase is both finished AND played its visual floor —
+ *  gates the transition from the running animation to the done glyph. */
+function settled(vis: number, done: Done): Done | null {
+  return done && vis >= 1 ? done : null;
+}
+function pick(done: Done | null, okColor = OK): string {
+  return done === "fail" ? FAIL : okColor;
+}
+
+// ── Progressive strips — driven by `vis`, fill cell-by-cell ───────────
+
+/** Cumulative fill bar: `█` grows left→right over a dim `░` bed. */
+const fillBar = (accent: string): Strip => (_frame, vis, done) => {
+  const s = settled(vis, done);
+  if (s) return <Text color={pick(s)} dimColor={s === "fail"}>{"█".repeat(W)}</Text>;
+  const filled = Math.round(vis * (W - 1));
   return row(i => i < filled ? <Text color={accent}>█</Text> : <Text dimColor>░</Text>);
 };
 
-/** Audio equaliser — N bars whose heights bob on independent sine
- *  phases. Reads as a live signal, distinct from a linear fill. */
-const equaliser = (accent: string, n = 7): Strip => (frame, done) => {
-  if (done === "ok") return solid(OK);
-  if (done === "fail") return solid(FAIL, true);
+/** Discrete tile build: □ flip to ■ one at a time as vis advances. */
+const blockBuild = (accent: string, n = 9): Strip => (_frame, vis, done) => {
+  const s = settled(vis, done);
+  if (s) return tiles(n, pick(s), s === "fail");
+  const lit = Math.round(vis * n);
+  return row(i => i < n ? (i < lit ? <Text color={accent}>■</Text> : <Text dimColor>□</Text>) : <Text>{" "}</Text>);
+};
+
+/** Connect handshake: a pulse ● scans back and forth between the
+ *  fixed `cli` and `srv` endpoints while the link is unresolved;
+ *  on done the whole link goes solid ━. The pulse is frame-driven
+ *  (not vis-driven) so a slow connect keeps visibly handshaking
+ *  instead of falsely reading as "arrived" the moment vis hits 1. */
+const connect = (accent: string): Strip => (frame, vis, done) => {
+  const link = W - 8;
+  const s = settled(vis, done);
+  const cells: React.ReactElement[] = [
+    <Text key="cli" bold color={s ? pick(s) : accent}>cli</Text>,
+    <Text key="s1"> </Text>,
+  ];
+  if (s) {
+    for (let i = 0; i < link; i++) cells.push(<Text key={"l" + i} color={pick(s)} dimColor={s === "fail"}>━</Text>);
+  } else {
+    // Triangle-wave sweep 0→link→0 so the pulse bounces cli↔srv.
+    const cycle = link * 2;
+    const m = frame % cycle;
+    const pos = m <= link ? m : cycle - m;
+    for (let i = 0; i < link; i++) {
+      if (i === pos) cells.push(<Text key={"l" + i} color={accent}>●</Text>);
+      else cells.push(<Text key={"l" + i} dimColor>·</Text>);
+    }
+  }
+  cells.push(<Text key="s2"> </Text>);
+  cells.push(<Text key="srv" bold color={s ? pick(s) : undefined}>srv</Text>);
+  return <Text>{cells}</Text>;
+};
+
+/** Node graph: ○ light to ● in sequence along dim links. */
+const nodeGraph = (accent: string, n = 7): Strip => (_frame, vis, done) => {
+  const s = settled(vis, done);
+  const col = s ? pick(s) : accent;
+  const lit = s ? n : Math.round(vis * n);
+  const cells: React.ReactElement[] = [];
+  for (let i = 0; i < n; i++) {
+    cells.push(i < lit
+      ? <Text key={"n" + i} color={col} dimColor={s === "fail"}>●</Text>
+      : <Text key={"n" + i} dimColor>○</Text>);
+    if (i < n - 1) cells.push(<Text key={"e" + i} color={col} dimColor={s === "fail"}>─</Text>);
+  }
+  return <Text>{cells}</Text>;
+};
+
+/** Timeline: a ▼ pointer advances, leaving solid ▪ ticks behind it. */
+const timeline = (accent: string, n = 9): Strip => (_frame, vis, done) => {
+  const s = settled(vis, done);
+  const col = s ? pick(s) : accent;
+  const pos = Math.round(vis * (n - 1));
   return row(i => {
-    if (i >= n) return <Text> </Text>;
-    const h = (Math.sin(frame * 0.35 + i * 1.1) + 1) / 2; // 0..1
-    const lvl = Math.max(0, Math.min(BARS.length - 1, Math.round(h * (BARS.length - 1))));
+    if (i >= n) return <Text>{" "}</Text>;
+    if (s) return <Text color={col} dimColor={s === "fail"}>▪</Text>;
+    if (i === pos) return <Text color={col}>▼</Text>;
+    if (i < pos) return <Text color={col}>▪</Text>;
+    return <Text dimColor>·</Text>;
+  });
+};
+
+/** Scan beam: a bright head sweeps L→R leaving a short fading tail;
+ *  head position tracks vis. */
+const scanBeam = (accent: string): Strip => (_frame, vis, done) => {
+  const s = settled(vis, done);
+  if (s) return <Text color={pick(s)} dimColor={s === "fail"}>{"█".repeat(W)}</Text>;
+  const head = Math.round(vis * (W - 1));
+  return row(i => {
+    const d = head - i;
+    if (d === 0) return <Text color={accent}>█</Text>;
+    if (d > 0 && d <= 3) return <Text color={accent}>▒</Text>;
+    return <Text dimColor>·</Text>;
+  });
+};
+
+// ── Ambient strips — driven by `frame`, vis only gates amplitude ──────
+
+/** Audio equaliser: N bars bob on independent sine phases; amplitude
+ *  swells with vis so the signal "comes alive" as the phase warms. */
+const equaliser = (accent: string, n = 7): Strip => (frame, vis, done) => {
+  const s = settled(vis, done);
+  if (s) return tiles(n, pick(s), s === "fail");
+  const amp = 0.35 + 0.65 * vis;
+  return row(i => {
+    if (i >= n) return <Text>{" "}</Text>;
+    const h = (Math.sin(frame * 0.35 + i * 1.1) + 1) / 2;
+    const lvl = clamp(Math.round(h * amp * (BARS.length - 1)), 0, BARS.length - 1);
     return <Text color={accent}>{BARS[lvl]}</Text>;
   });
 };
 
-/** Scan beam — a bright head sweeps left→right leaving a short fading
- *  tail, over a dim dotted track. Reads as a scanner / seek. */
-const scanBeam = (accent: string): Strip => (frame, done) => {
-  if (done === "ok") return solid(OK);
-  if (done === "fail") return solid(FAIL, true);
-  const pos = frame % W;
-  return row(i => {
-    const d = pos - i;
-    if (d === 0) return <Text color={accent}>█</Text>;
-    if (d > 0 && d <= 4) return <Text color={accent}>▒</Text>;
-    return <Text dimColor>·</Text>;
-  });
-};
-
-/** Block-by-block build — discrete tiles flip from empty □ to filled ■
- *  one at a time; once all are lit they hold, then the cycle resets.
- *  Reads as assembling/installing in chunks. */
-const blockBuild = (accent: string, n = 9): Strip => (frame, done) => {
-  if (done === "ok") return solid(OK);
-  if (done === "fail") return solid(FAIL, true);
-  const lit = frame % (n + 4); // +4 hold frames at full
-  return row(i => i < n
-    ? (i < lit ? <Text color={accent}>■</Text> : <Text dimColor>□</Text>)
-    : <Text> </Text>);
-};
-
-/** Connect handshake — fixed `cli` and `srv` endpoints with a link
- *  between them; a pulse travels cli→srv, and on arrival the whole
- *  link goes solid (connection established). */
-const connect = (accent: string): Strip => (frame, done) => {
-  const link = W - 8; // leave room for "cli " + " " + "srv"
-  const arrived = done === "ok" || (frame % (link + 4)) >= link;
-  const pos = (frame % (link + 4));
-  const cells: React.ReactElement[] = [];
-  cells.push(<Text key="cli" bold color={arrived ? OK : accent}>cli</Text>);
-  cells.push(<Text key="s1"> </Text>);
-  for (let i = 0; i < link; i++) {
-    if (arrived) cells.push(<Text key={"l" + i} color={OK}>━</Text>);
-    else if (i === pos) cells.push(<Text key={"l" + i} color={accent}>●</Text>);
-    else if (i < pos) cells.push(<Text key={"l" + i} dimColor>─</Text>);
-    else cells.push(<Text key={"l" + i} dimColor>·</Text>);
-  }
-  cells.push(<Text key="s2"> </Text>);
-  cells.push(<Text key="srv" bold color={arrived ? OK : undefined}>srv</Text>);
-  return <Text>{cells}</Text>;
-};
-
-/** Node graph — a row of nodes light up ● in sequence left→right over
- *  dim links, then reset. Reads as neurons/units coming online. */
-const nodeGraph = (accent: string, n = 7): Strip => (frame, done) => {
-  if (done === "ok") return solid(OK);
-  if (done === "fail") return solid(FAIL, true);
-  const lit = frame % (n + 3);
-  const cells: React.ReactElement[] = [];
-  for (let i = 0; i < n; i++) {
-    cells.push(i < lit ? <Text key={"n" + i} color={accent}>●</Text> : <Text key={"n" + i} dimColor>○</Text>);
-    if (i < n - 1) cells.push(<Text key={"e" + i} dimColor>─</Text>);
-  }
-  return <Text>{cells}</Text>;
-};
-
-/** Timeline pointer — a ▼ marker advances over a dotted axis, turning
- *  each tick it passes into a solid ▪. Reads as a schedule arming. */
-const timeline = (accent: string, n = 9): Strip => (frame, done) => {
-  if (done === "ok") return solid(OK);
-  if (done === "fail") return solid(FAIL, true);
-  const pos = frame % (n + 2);
-  return row(i => {
-    if (i >= n) return <Text> </Text>;
-    if (i === pos) return <Text color={accent}>▼</Text>;
-    if (i < pos) return <Text color={accent}>▪</Text>;
-    return <Text dimColor>·</Text>;
-  });
-};
-
-/** Wave + bouncing note — a dim waveform with a bright ♪ hopping
- *  along it. Used for the audio (TTS) phase. */
-const wave = (accent: string): Strip => (frame, done) => {
-  if (done === "ok") return solid(OK);
-  if (done === "fail") return solid(FAIL, true);
-  const pos = frame % W;
+/** Waveform with a bright ♪ hopping along a dim ~ bed; hop range
+ *  expands with vis. */
+const wave = (accent: string): Strip => (frame, vis, done) => {
+  const s = settled(vis, done);
+  if (s) return <Text color={pick(s)} dimColor={s === "fail"}>{"~".repeat(W)}</Text>;
+  const span = Math.max(1, Math.round(vis * (W - 1)));
+  const pos = frame % span;
   return row(i => i === pos ? <Text color={accent}>♪</Text> : <Text dimColor>~</Text>);
 };
 
@@ -150,36 +169,17 @@ function row(cell: (i: number) => React.ReactElement): React.ReactElement {
   for (let i = 0; i < W; i++) out.push(<React.Fragment key={i}>{cell(i)}</React.Fragment>);
   return <Text>{out}</Text>;
 }
-function solid(color: string, dim = false): React.ReactElement {
-  return <Text color={color} dimColor={dim}>{"█".repeat(W)}</Text>;
+/** A run of `n` solid glyphs (the settled form of tile-based strips). */
+function tiles(n: number, color: string, dim: boolean): React.ReactElement {
+  const cells: React.ReactElement[] = [];
+  for (let i = 0; i < n; i++) cells.push(<Text key={i} color={color} dimColor={dim}>█</Text>);
+  for (let i = n; i < W; i++) cells.push(<Text key={i}> </Text>);
+  return <Text>{cells}</Text>;
 }
 
-// ── Per-phase registry ────────────────────────────────────────────────
-// Label → (accent, animation). Unknown labels fall through to the
-// fill bar so the system degrades gracefully. Prefix match lets a
-// phase named "MCP tools/foo" inherit "MCP tools"'s handshake.
-interface PhaseAnim { accent: string; strip: Strip }
-const DEFAULT_ANIM: PhaseAnim = { accent: "#5fdce0", strip: fillBar("#5fdce0") };
-const ANIMS: Record<string, PhaseAnim> = {
-  filesystem: { accent: "#7dd3fc", strip: fillBar("#7dd3fc") },
-  memory:     { accent: "#c084fc", strip: equaliser("#c084fc") },
-  knowledge:  { accent: "#86efac", strip: scanBeam("#86efac") },
-  skills:     { accent: "#fde047", strip: blockBuild("#fde047") },
-  "MCP tools":{ accent: "#f97316", strip: connect("#f97316") },
-  agent:      { accent: "#a78bfa", strip: nodeGraph("#a78bfa") },
-  scheduler:  { accent: "#34d399", strip: timeline("#34d399") },
-  TTS:        { accent: "#fb7185", strip: wave("#fb7185") },
-};
-
-function animFor(label: string): PhaseAnim {
-  if (ANIMS[label]) return ANIMS[label];
-  const prefix = Object.keys(ANIMS).find((k) => label.startsWith(k));
-  return prefix ? ANIMS[prefix] : DEFAULT_ANIM;
-}
-
-// ── Quantified progress bar (sub-row with a 0..1 ratio) ───────────────
+// ── Quantified progress bar (sub-row reporting a real 0..1 ratio) ─────
 function ProgressBar({ ratio }: { ratio: number }): React.ReactElement {
-  const filled = Math.max(0, Math.min(W, Math.round(ratio * W)));
+  const filled = Math.round(clamp(ratio, 0, 1) * W);
   return row(i => i < filled
     ? <Text color={hueHex(Math.round(180 - 40 * (i / Math.max(1, W - 1))), 0.7, 0.6)}>█</Text>
     : <Text dimColor>░</Text>);
@@ -199,6 +199,25 @@ function hueHex(h: number, s: number, l: number): string {
   return `#${to(r)}${to(g)}${to(b)}`;
 }
 
+// ── Per-phase registry ────────────────────────────────────────────────
+interface PhaseAnim { accent: string; strip: Strip }
+const DEFAULT_ANIM: PhaseAnim = { accent: "#5fdce0", strip: fillBar("#5fdce0") };
+const ANIMS: Record<string, PhaseAnim> = {
+  filesystem: { accent: "#7dd3fc", strip: fillBar("#7dd3fc") },
+  memory:     { accent: "#c084fc", strip: equaliser("#c084fc") },
+  knowledge:  { accent: "#86efac", strip: scanBeam("#86efac") },
+  skills:     { accent: "#fde047", strip: blockBuild("#fde047") },
+  "MCP tools":{ accent: "#f97316", strip: connect("#f97316") },
+  agent:      { accent: "#a78bfa", strip: nodeGraph("#a78bfa") },
+  scheduler:  { accent: "#34d399", strip: timeline("#34d399") },
+  TTS:        { accent: "#fb7185", strip: wave("#fb7185") },
+};
+function animFor(label: string): PhaseAnim {
+  if (ANIMS[label]) return ANIMS[label];
+  const prefix = Object.keys(ANIMS).find((k) => label.startsWith(k));
+  return prefix ? ANIMS[prefix] : DEFAULT_ANIM;
+}
+
 // ── Boot phase data shape ─────────────────────────────────────────────
 export interface BootSub {
   label: string;
@@ -209,6 +228,9 @@ export interface BootSub {
 export interface BootPhase {
   label: string;
   detail?: string;
+  /** Wall-clock ms when the phase started — drives the per-phase visual
+   *  progress so an instant finish still plays its animation. */
+  started: number;
   done?: { ok: boolean; ms: number; summary?: string };
   subs: Map<number, BootSub>;
 }
@@ -224,19 +246,22 @@ export interface BootScreenProps {
 }
 
 export function BootScreen({ phases, frame, logs = [] }: BootScreenProps): React.ReactElement {
+  const now = Date.now();
   const rows: React.ReactElement[] = [];
   for (const [, p] of phases) {
     const anim = animFor(p.label);
     const done: Done = p.done ? (p.done.ok ? "ok" : "fail") : undefined;
+    const vis = clamp((now - p.started) / PHASE_MIN_VISUAL_MS, 0, 1);
+    const labelColor = done === "fail" ? FAIL : anim.accent;
     const suffix = p.done
       ? p.done.summary ?? (p.done.ms >= 200 ? `${p.done.ms}ms` : undefined)
       : p.detail;
     rows.push(
       <Box key={`p:${p.label}`} flexDirection="column">
         <Box>
-          <Text bold color={done === "fail" ? FAIL : anim.accent}>{p.label.padEnd(13)}</Text>
+          <Text bold color={labelColor}>{p.label.padEnd(13)}</Text>
           <Text>{"  "}</Text>
-          {anim.strip(frame, done)}
+          {anim.strip(frame, vis, done)}
           {suffix ? <Text dimColor>{"  " + suffix}</Text> : null}
         </Box>
         {p.subs.size > 0 ? (
@@ -248,7 +273,7 @@ export function BootScreen({ phases, frame, logs = [] }: BootScreenProps): React
                   <Text dimColor>{s.label.padEnd(11)}{"  "}</Text>
                   {s.state === "run" && s.ratio !== undefined
                     ? <ProgressBar ratio={s.ratio} />
-                    : anim.strip(frame, sDone)}
+                    : anim.strip(frame, vis, sDone)}
                   {s.detail ? <Text dimColor>{"  " + s.detail}</Text> : null}
                 </Box>
               );
