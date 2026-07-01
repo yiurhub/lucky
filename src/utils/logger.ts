@@ -26,6 +26,14 @@ export default function logger(name: string) {
 // Structured per-service logs still go through pino above. Stripped to
 // plain text when NODE_ENV=production (mirrors the pino pretty-print gate).
 const PRETTY = process.env.NODE_ENV !== "production";
+// The process accumulates 4 listeners (cron × 4 events) + 4 (mcp × 4)
+// + 2 (server SIGINT/SIGTERM via process.once) + Ink's stdin/resize
+// listeners = 11+, which trips Node's MaxListeners=10 default. The
+// extra listeners are all legitimate (graceful shutdown, file
+// watcher re-load, Ink signal handling) — bump the cap rather than
+// strip one of them. Set before any installProcessLog() call so the
+// warning never fires at boot.
+process.setMaxListeners(20);
 const A = {
   cyan: "\x1b[36m", green: "\x1b[32m", yellow: "\x1b[33m",
   red: "\x1b[31m", dim: "\x1b[2m", bold: "\x1b[1m", reset: "\x1b[0m",
@@ -149,89 +157,6 @@ function isInteractive(): boolean {
 }
 
 let bootStarted = 0;
-let renderHandle: NodeJS.Timeout | undefined;
-function scheduleRender(): void {
-  if (renderHandle || !isInteractive()) return;
-  renderHandle = setInterval(renderStack, SPIN_TICK_MS);
-  renderHandle.unref?.();
-}
-/** Build the rendered string for one row (phase or sub-row). No
- *  trailing newline — callers control framing. */
-function rowString(glyph: string, color: string, label: string, suffix: string, indent: string): string {
-  const g = color ? `${c(color)}${glyph}${r}` : glyph;
-  const d = suffix ? `  ${c(A.dim)}${suffix}${r}` : "";
-  return `${TAG} ${indent}${g} ${label}${d}\x1b[2K`;
-}
-/** Build the rendered string for one phase + its sub-rows. Trailing
- *  newline included — one phase block is one terminal row each. */
-function blockString(p: PhaseState): string {
-  const out: string[] = [];
-  // Hue offset by frame so the gradient itself slides through the
-  // spectrum — the spinner feels alive even on a static frame.
-  const hueOff = p.frame * 12;
-  const glyph = p.done
-    ? (p.done.ok ? "✓" : "✗")
-    : gradient(SPINNER(p.frame), 180, 300, hueOff);
-  const color = p.done ? (p.done.ok ? A.green : A.red) : "";
-  out.push(rowString(glyph, color, p.label, p.done ? (p.done.summary ?? `${p.done.ms}ms`) : (p.detail ?? ""), ""));
-  for (const s of p.subs.values()) {
-    const sHue = s.frame * 12;
-    const sGlyph = s.state === "run"
-      ? gradient(SPINNER(s.frame), 180, 300, sHue)
-      : s.state === "ok" ? "✓" : "✗";
-    const sColor = s.state === "run" ? "" : s.state === "ok" ? A.green : A.red;
-    // Quantified sub-rows (ollama pulls etc.) render a bar in
-    // place of the dim text suffix.
-    const suffix = s.ratio !== undefined && s.state === "run"
-      ? `${bar(s.ratio)} ${Math.round(s.ratio * 100)}%`
-      : s.detail ?? "";
-    out.push(rowString(sGlyph, sColor, s.label, suffix, "  "));
-  }
-  return out.join("\n") + "\n";
-}
-/** The line count we last emitted to screen. Cursor-up references
- *  this to redraw in place. Reset to 0 when the active set empties
- *  (so the next phase starts on a fresh line) and when banner() is
- *  called (the banner itself is NOT tracked — the renderer takes
- *  over from wherever the cursor lands). */
-let renderedLineCount = 0;
-function renderStack(): void {
-  if (activePhases.size === 0) { clearInterval(renderHandle!); renderHandle = undefined; renderedLineCount = 0; return; }
-  // External callers (eviction setTimeout, ok/fail during a setup)
-  // may render while the interval is dead. Re-arm so subsequent
-  // ticks redraw the same region in place.
-  scheduleRender();
-  let out = "";
-  let newLineCount = 0;
-  // First pass: measure how many lines we're about to emit.
-  for (const p of activePhases.values()) newLineCount += 1 + p.subs.size;
-  if (newLineCount < renderedLineCount) {
-    // Evictions since last frame: cursor up to the top of the old
-    // region, then redraw only the new (smaller) block, then clear
-    // the leftover lines. Without this cleanup the stale rows stay
-    // on screen and corrupt the layout.
-    const leftover = renderedLineCount - newLineCount;
-    out += `\x1b[${renderedLineCount}A`;
-    for (const p of activePhases.values()) out += blockString(p);
-    for (let i = 0; i < leftover; i++) out += `\x1b[2K\n`; // clear EOL + newline (cursor walks down)
-    // Cursor is now at the top of the next-free line — leave it
-    // there. The tick fires again immediately and the new content
-    // starts on a clean line.
-    renderedLineCount = newLineCount;
-    process.stdout.write(out);
-    return;
-  }
-  if (renderedLineCount > 0) {
-    // Same or growing — cursor up to the top of the previously
-    // drawn region, then overwrite in place. \x1b[2K inside each
-    // row wipes the previous glyphs so a shrinking label doesn't
-    // leave residue.
-    out += `\x1b[${renderedLineCount}A`;
-  }
-  for (const p of activePhases.values()) out += blockString(p);
-  renderedLineCount = newLineCount;
-  process.stdout.write(out);
-}
 
 /** Reporter passed to a phase's setup function. Each call adds (or
  *  updates) one sub-row under the phase's main line; the phase's
@@ -270,31 +195,15 @@ export const startup = {
    *  the visual tone for the rest of the boot trail. Replaced with
    *  a single dim `lucky` tag in non-pretty / non-TTY mode. Also
    *  resets the boot timer used by `summary()`. */
+  /** The visual banner is rendered by the Ink boot screen (mounted
+   *  via `mountBoot()` in @/tui/boot-renderer.tsx). This function
+   *  just resets the boot clock and writes a single dim placeholder
+   *  line for non-mounted callers (CI / log capture / direct
+   *  programmatic use). */
   banner: (subline = "starting up"): void => {
     bootStarted = Date.now();
     if (!PRETTY) { process.stdout.write(`lucky — ${subline}\n`); return; }
-    const word = " lucky ";
-    // Box interior: 3 spaces of left padding + word + 3 spaces of
-    // right padding + 1 separator + 1 space + subline. Build that
-    // row, measure its visible length, then pad right with spaces
-    // to a fixed width (so the box doesn't grow with subline).
-    const sep = "  ";
-    const pad = 3;
-    const row = `${" ".repeat(pad)}${word}${sep}${subline}${" ".repeat(pad)}`;
-    const inner = Math.max(row.length, 28);
-    const top = `╭─${"─".repeat(inner)}─╮`;
-    const bot = `╰─${"─".repeat(inner)}─╯`;
-    const wordGradient = gradient(word, 180, 320, 0);
-    const side = c(A.dim);
-    // Right-pad the inner row to `inner` chars so the right border
-    // aligns regardless of subline length.
-    const visibleLen = row.length;
-    const rightPad = " ".repeat(Math.max(0, inner - visibleLen));
-    process.stdout.write(
-      `${side}${top}${r}\n` +
-      `${side}│${r}${wordGradient}${side}${sep}${subline}${r}${rightPad}${side}│${r}\n` +
-      `${side}${bot}${r}\n\n`,
-    );
+    process.stdout.write(`${c(A.dim)}lucky — ${subline}${r}\n`);
   },
   /** The end-of-boot summary — a tree of the recorded phase results,
    *  followed by the multiline "ready" pointer (docs/chat/tts urls).
@@ -303,9 +212,9 @@ export const startup = {
    *  Also tears down the live renderer's tick so the printed card
    *  isn't overwritten by the next animation frame. */
   summary: (url: string, totalMs: number): void => {
-    if (renderHandle) { clearInterval(renderHandle); renderHandle = undefined; }
-    activePhases.clear();
-    renderedLineCount = 0;
+    // The Ink boot screen owns its own lifecycle — callers (server.ts)
+    // must unmount it BEFORE calling summary() so this card lands on
+    // the main screen buffer, not the (now-stale) alt-screen.
     const lines: string[] = [];
     const ok = phaseHistory.filter((p) => p.ok).length;
     const total = phaseHistory.length;
@@ -334,14 +243,17 @@ export const startup = {
    *  synchronous ones. The TUI path ignores this and launches
    *  immediately; the spinner stream plays during the gap. */
   whenIdle: (): Promise<void> => {
+    // "Idle" = no phase still in flight. Completed phases (those
+    // with state.done set) count as done — the Ink boot screen
+    // keeps them on screen until the caller unmounts, but the
+    // background work has finished. Without this distinction
+    // whenIdle would hang until the caller explicitly unmounts.
     if (activePhases.size === 0) return Promise.resolve();
+    const allDone = () => [...activePhases.values()].every((p) => p.done);
+    if (allDone()) return Promise.resolve();
     return new Promise((resolve) => {
-      // Not unref'd: the caller is awaiting, so the process is
-      // already kept alive by the awaiter. unref would let Node
-      // exit between the last eviction and the watcher's next
-      // poll, tripping the "unsettled top-level await" warning.
       const watch = setInterval(() => {
-        if (activePhases.size === 0) { clearInterval(watch); resolve(); }
+        if (activePhases.size === 0 || allDone()) { clearInterval(watch); resolve(); }
       }, 50);
     });
   },
@@ -358,17 +270,14 @@ export const startup = {
    *  force-enable (some Windows shells mis-detect TTY but still
    *  render VT correctly). */
   phase: async (label: string, setup: (report: PhaseReporter) => Promise<unknown>, detail?: string): Promise<void> => {
-    const animated = isInteractive();
-    if (!animated) { try { await setup((() => 0) as unknown as PhaseReporter); } catch (e: any) { startup.warn(`${label} init failed`, e?.message ?? String(e)); } return; }
+    // No more isInteractive() gate here — the bootstrap path always
+    // populates state into activePhases, and the Ink boot screen
+    // (or the no-op no-renderer case) decides whether to draw it.
+    // The non-TTY / no-Ink-mounter case just leaves state orphaned,
+    // which is what we want (no animation, no leak).
     const key = Symbol(label);
     const state: PhaseState = { label, detail, frame: 0, started: Date.now(), subs: new Map(), nextSubId: 1 };
     activePhases.set(key, state);
-    scheduleRender();
-    const tick = setInterval(() => {
-      state.frame++;
-      for (const s of state.subs.values()) if (s.state === "run") s.frame++;
-    }, SPIN_TICK_MS);
-    tick.unref?.();
     let phaseSummary: string | undefined;
     const report: PhaseReporter = Object.assign(
       (l: string, d?: string) => {
@@ -386,28 +295,23 @@ export const startup = {
     );
     try {
       await setup(report);
-      clearInterval(tick);
       const ms = Date.now() - state.started;
       const sumText = phaseSummary ?? (ms >= 200 ? `${ms}ms` : undefined);
       state.done = { ok: true, ms, ...(sumText ? { summary: sumText } : {}) };
-      // Record for the final summary tree (printed by startup.summary()).
       phaseHistory.push({ label, ms, ok: true, ...(phaseSummary ? { summary: phaseSummary } : {}) });
-      renderStack();
     } catch (e: any) {
-      clearInterval(tick);
       const msg = e?.message ?? String(e);
       activePhases.delete(key);
       phaseHistory.push({ label, ms: Date.now() - state.started, ok: false, summary: msg });
       startup.warn(`${label} init failed`, msg);
-      renderStack();
       return;
     }
-    // Leave a completed phase on screen for one more tick (so the
-    // ms readout is visible), then evict it. Not unref'd: the
-    // server path is awaiting whenIdle, and the eviction is what
-    // drives activePhases.size to 0 — letting it get culled by
-    // the process-exit heuristic would hang the boot summary.
-    setTimeout(() => { activePhases.delete(key); renderStack(); }, SPIN_TICK_MS * 2);
+    // No eviction timer — the Ink renderer keeps the completed
+    // phase on screen until unmountBoot() drops the whole tree.
+    // whenIdle() checks `activePhases.size > 0` for "anything in
+    // flight" — completed phases count as in-flight until the
+    // caller (server.ts) calls unmountBoot() right before
+    // summary(). That keeps the trail complete in the final tree.
   },
   /** Boot clock — set by banner(). The server's ready summary uses
    *  this to report "ready in X.Xs". Exposed as a getter so callers
@@ -421,10 +325,19 @@ export const startup = {
    *  The server path doesn't need it — its own summary() already
    *  tears the renderer down. */
   stopAnim: (): void => {
-    if (renderHandle) { clearInterval(renderHandle); renderHandle = undefined; }
+    // No-op now: the Ink boot screen (mounted by the caller via
+    // mountBoot()) owns its own unmount lifecycle. Kept for API
+    // symmetry with the old ANSI renderer so callers don't have to
+    // know which one is in play.
     activePhases.clear();
-    renderedLineCount = 0;
   },
+  /** Live snapshot of the phase tree. The Ink boot screen (see
+   *  src/tui/boot-renderer.tsx) reads this on its 80ms tick and
+   *  re-renders. Read-only contract — callers MUST NOT mutate the
+   *  returned Map (use the phase/ok/fail/progress/summary API
+   *  instead). Returns the same Map reference across calls so
+   *  React's identity check is stable. */
+  getActivePhases: (): typeof activePhases => activePhases,
 };
 
 const fileLoggerCache = new Map<string, Logger>();

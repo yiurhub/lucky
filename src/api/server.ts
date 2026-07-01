@@ -28,9 +28,20 @@ import { attachEventsWebSocket } from "@/api/ws-events.js";
 import { initTTS } from "@/services/tts.js";
 import { cleanupMcpClients } from "@/services/mcp-client.js";
 import { startup } from "@/utils/logger.js";
+import { mountBoot, unmountBoot } from "@/tui/boot-renderer.js";
 
 export async function serve(): Promise<void> {
-  startup.info("starting up");
+  // Mount the Ink boot screen FIRST, before any phase.phase() call
+  // below — the renderer polls `startup.getActivePhases()` on its
+  // 80ms tick and re-renders, so any phase that lands after mount
+  // appears immediately. If the caller is non-interactive (CI /
+  // log capture), skip the Ink mount entirely and let phase()
+  // populate state into the void.
+  if (process.env.LUCKY_ANIM !== "0" && (process.env.LUCKY_ANIM === "1" || Boolean(process.stdout.isTTY))) {
+    mountBoot(() => startup.getActivePhases());
+  } else {
+    startup.info("starting up");
+  }
 
   // Same backing services as the TUI/CLI entry point (src/index.ts):
   // filesystem, default persona + Live2D model, memory, agent runtime, cron.
@@ -87,6 +98,10 @@ export async function serve(): Promise<void> {
   // synchronous ones. The HTTP listener binds below regardless — the
   // server is up; we just want the visual finish to be honest.
   await startup.whenIdle();
+  // Unmount the Ink boot screen BEFORE the summary card prints, so
+  // the card lands on the main screen buffer (Ink's alt-screen gets
+  // dropped and the terminal returns to scrollback). Idempotent.
+  unmountBoot();
   startup.summary(`http://localhost:${port}`, Date.now() - startup.bootStarted);
 
   // honoServe calls http.Server.listen() and returns a Promise that
