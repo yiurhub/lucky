@@ -70,7 +70,7 @@ function BootApp({ getPhases }: BootAppProps): React.ReactElement {
 
   return (
     <>
-      <BootBanner subline="starting up" />
+      <BootBanner />
       <BootScreen phases={map} frame={frame} logs={logs} />
     </>
   );

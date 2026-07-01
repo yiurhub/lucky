@@ -72,11 +72,12 @@ export async function initCoreServices(): Promise<void> {
     createSession("main");
   }
 
-  // 2. Persona + Live2D seeding — sync disk writes, cheap; do them
-  //    inline so subsequent code can assume the personas/live2d
-  //    directories exist.
+  // 2. Persona + Live2D seeding. Persona stays inline (later steps read
+  //    the characters dir); Live2D model extraction is fire-and-forget
+  //    — nothing downstream blocks on the model dir, and wrapping it
+  //    as a phase gives the boot screen a per-phase unzip animation.
   initPersona();
-  initDefaultLive2DModel();
+  void startup.phase("live2d", async () => { initDefaultLive2DModel(); });
 
   // 3-5. Independent data services — fire-and-forget. None of them
   //      gate agent readiness: the agent compiles and starts serving
