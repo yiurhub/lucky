@@ -33,15 +33,19 @@ const A = {
 const c = (code: string): string => (PRETTY ? code : "");
 const r = c(A.reset);
 const TAG = `${c(A.cyan)}${c(A.bold)}lucky${r}`;
-// Spinner tick + braille-pattern offset. U+2800 is the braille pattern
-// base — each subsequent code point flips one of the 8 dot positions,
-// which gives us a 10-frame "rotating dots" spinner by indexing 0..9.
-// Generated, not enumerated: a single String.fromCodePoint and an
-// incrementing offset is the whole animation.
+// Spinner tick + 4-frame quarter-circle ("Pacman") offset. U+25D0 /
+// U+25D3 / U+25D1 / U+25D2 are quarter-circle block elements
+// (◐◓◑◒) — universally supported in Windows Terminal, ConEmu,
+// iTerm, GNOME Terminal, and any other modern monospace font.
+// Earlier drafts used U+2800 braille patterns, but those render
+// as empty cells on terminal fonts that don't include the braille
+// block (very common on Windows) — the user saw the animation
+// running but every spinner frame was invisible. The four
+// quarter-circles look distinct, are easy to read, and animate
+// as a fast rotating dot when stepped through.
 const SPIN_TICK_MS = 80;
-const SPIN_BASE = 0x2800;
-const SPIN_FRAMES = 10;
-const SPINNER = (i: number): string => String.fromCodePoint(SPIN_BASE + (i % SPIN_FRAMES));
+const SPIN_FRAMES = 4;
+const SPINNER = (i: number): string => "◐◓◑◒"[i % SPIN_FRAMES];
 
 /** ANSI 24-bit foreground for a single grapheme. Empty string in
  *  non-pretty mode. Used by the gradient helper. */
