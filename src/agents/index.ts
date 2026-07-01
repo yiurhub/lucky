@@ -126,6 +126,7 @@ export type StreamChunk =
   | string
   | { type: "token"; content: string }
   | { type: "thinking"; content: string }
+  | { type: "message_start" }
   | { type: "tool_start"; name: string; toolCallId: string; input: any; argsText?: string }
   | { type: "tool_end"; name: string; toolCallId?: string; output: string }
   | { type: "interrupt"; approvals: Array<{ toolCallId: string; toolName: string; args: any; riskLevel: string; reason: string }> }
@@ -322,6 +323,11 @@ async function* processStream(stream: AsyncIterable<any>, sessionId: string, sig
   // first dedupe-window drop swallows the stale value, then initSession's
   // `phase:"routing"` (which is different) flows through normally.
   let lastEmittedPhase: string | null = null;
+  // Assistant-message id seen in the `messages` stream. A new id = a new
+  // callModel output = emit message_start so the renderer can split the
+  // bubble per AI reply. Streaming chunks for one message share an id,
+  // so the !== check fires once per message, not per chunk.
+  let lastAiId: string | null = null;
 
   for await (const chunk of stream) {
     if (signal?.aborted) return;
@@ -333,6 +339,10 @@ async function* processStream(stream: AsyncIterable<any>, sessionId: string, sig
 
     if (mode === "messages" && data?.["0"]?.type === "ai") {
       const msg = data["0"];
+      if (msg.id && msg.id !== lastAiId) {
+        lastAiId = msg.id;
+        yield { type: "message_start" };
+      }
       const blocks = Array.isArray(msg.content) ? msg.content : [];
       // String content: yield as a single text token (non-streaming full message)
       if (typeof msg.content === "string" && msg.content.length > 0) {
