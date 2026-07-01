@@ -1,205 +1,74 @@
-// Boot animation — Ink React component. Mounts on the alt-screen so
-// Windows Terminal / PowerShell ConPTY handles cursor positioning
-// natively (bare ANSI cursor-up + clear-EOL trips ConPTY's batched-
-// write optimisation and the user sees blank lines on `lucky serve`).
-// The parent unmounts this once every phase has resolved so the
-// "ready" summary card lands on the main screen buffer.
+// Boot animation — the "SIGNAL" design system.
 //
-// STATE BOUNDARIES — each strip handles all four:
-//   start  (!done, vis≈0): motion range is at its floor but a hot
-//           marker still patrols, so the phase is visibly "coming up".
-//   load   (!done, vis→1): motion widens to full width, accent colour.
-//   ok     (done=ok):      colour flips to green; motion CONTINUES — a
-//           finished module stays alive, never collapses to a static
-//           ████████ bar.
-//   fail   (done=fail):    motion STOPS on a centred red ✗ over a dim
-//           broken line — failure is terminal, it must not pretend to
-//           still be working.
+// ANIMATION = GLYPH MORPH. Each cell picks its glyph from a sequence
+// indexed by (cell + frame), so the strip's SHAPE transforms every tick
+// — not just its colour or a moving marker. `travel(seq, i, frame)` is
+// the shared driver; each phase owns a distinct morph sequence + layout.
 //
-// `vis` (0..1 = elapsed / floor) only widens the motion's range; it
-// never drives a "fill to solid" state. `frame` (the 12fps tick) drives
-// the perpetual motion. Header reuses <Logo>.
+//   • ENGINE  — one 80ms global tick; tri(frame, range) for back-and-
+//     forth position, travel(seq, i, frame) for per-cell glyph morph.
+//   • PALETTE — hueHex(hue) at a fixed S/L → one harmonious spectrum.
+//   • STATE   — global:  done → #22c55e (green, KEEPS MORPHING),  fail →
+//     #ef4444 frozen ✗ (terminal — a failure must not look "busy").
+//     The phase hue shows only while loading; read STATE by colour,
+//     IDENTITY by morph.
+//   • PROGRESS — a phase with sub-rows (skills/MCP/memory) drives its
+//     strip from REAL sub-row resolution (done/total); others time-based.
+//
+// BOUNDARY STATES (uniform):  start (morph floor, alive at once),  load
+// (accent, vis-scaled),  ok (green, full, still morphing),  fail (red ✗).
+//
+// Strips return Cell[] so the smoke test prints ACTUAL frames — and at
+// multiple frames, so the morph is provably a shape change.
 import React from "react";
 import { Box, Text } from "ink";
 import { Logo } from "./components/logo.js";
 import { PHASE_MIN_VISUAL_MS } from "@/utils/logger.js";
 
-const W = 18;            // shared strip width — keeps the phase column aligned
-const OK = "#22c55e";
+const W = 18;
+const DONE = "#22c55e";
 const FAIL = "#ef4444";
-const BARS = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"]; // equaliser height ramp
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 
-type Done = "ok" | "fail" | undefined;
-type Strip = (frame: number, vis: number, done: Done) => React.ReactElement;
+// ── Morph sequences — the shapes each phase transforms through ────────
+const SEQ = {
+  dens: ["░", "▒", "▓", "█"],            // rising density (extraction)
+  wave: ["▒", "▓", "█", "▓"],            // density oscillation (scanning)
+  eq:   ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"], // equaliser height
+  node: ["○", "◐", "◑", "●"],           // node fill phase
+  hot:  ["◉", "◎", "◉", "●"],           // hot-node flicker
+  chk:  ["▚", "▞"],                      // checker toggle (compress)
+  wire: ["▒", "▓", "▒", "░"],           // wire shimmer (connecting)
+  dot:  ["·", "•"],                      // pending flicker
+  ptr:  ["▼", "▽"],                      // pointer pulse
+  beam: ["▸", "▶", "▸", "»"],           // scan head
+};
+/** Traveling morph: cell `i` shows seq[(i + frame) % len] — the pattern
+ *  slides AND each cell changes glyph as frame advances. Pure shape
+ *  animation. */
+function travel(seq: string[], i: number, frame: number): string {
+  return seq[(((i + frame) % seq.length) + seq.length) % seq.length];
+}
+/** Glyph at phase p (0..1) through a sequence — for height/density maps. */
+function at(seq: string[], p: number): string {
+  return seq[clamp(Math.round(p * (seq.length - 1)), 0, seq.length - 1)];
+}
 
-/** Triangle wave 0→range→0 — drives every strip's position so motion
- *  loops seamlessly with no visible jump. */
+export type Done = "ok" | "fail" | undefined;
+export interface Cell { ch: string; color?: string; dim?: boolean; bold?: boolean }
+export type Strip = (frame: number, vis: number, done: Done) => Cell[];
+type StripFactory = (hue: number) => Strip;
+
+const C = (ch: string, color?: string, dim = false, bold = false): Cell => ({ ch, color, dim, bold });
 function tri(frame: number, range: number): number {
   if (range <= 0) return 0;
   const cycle = range * 2;
   const m = frame % cycle;
   return m <= range ? m : cycle - m;
 }
-/** Colour for the active part of a running/ok strip: ok→green, else accent.
- *  (fail is handled by failStrip before this is reached.) */
-function col(done: Done, accent: string): string {
-  return done === "ok" ? OK : accent;
-}
-/** Terminal failure view — a red ✗ centred on a dim broken line. The
- *  motion stops here so a failure reads as a failure, not as "still
- *  loading". Used by every strip when done === "fail". */
-function failStrip(): React.ReactElement {
-  const mid = Math.floor(W / 2);
-  return row(i => i === mid ? <Text color={FAIL} bold>✗</Text> : <Text dimColor>─</Text>);
-}
-
-// ── Strips — one distinct perpetual motion per phase ─────────────────
-
-/** filesystem — a ▓▒░ leading-edge sweeping back and forth; `vis`
- *  widens the sweep range from a short span to the full width. */
-const sweep = (accent: string): Strip => (frame, vis, done) => {
-  if (done === "fail") return failStrip();
-  const c = col(done, accent);
-  const pos = tri(frame, Math.max(3, Math.round(vis * (W - 1))));
-  return row(i => {
-    const d = pos - i;
-    if (d === 0) return <Text color={c}>▒</Text>;
-    if (d > 0 && d <= 3) return <Text color={c}>▓</Text>;
-    return <Text dimColor>░</Text>;
-  });
-};
-
-/** memory — a dense ██ block gliding back and forth across the track;
- *  `vis` widens the glide range. */
-const glide = (accent: string, bw = 2): Strip => (frame, vis, done) => {
-  if (done === "fail") return failStrip();
-  const c = col(done, accent);
-  const pos = tri(frame, Math.max(bw, Math.round(vis * (W - bw))));
-  return row(i => (i >= pos && i < pos + bw)
-    ? <Text color={c}>█</Text>
-    : <Text dimColor>░</Text>);
-};
-
-/** knowledge — a ▸ arrow sweeping back and forth along a ─ line;
- *  `vis` widens the sweep range. */
-const arrowSweep = (accent: string): Strip => (frame, vis, done) => {
-  if (done === "fail") return failStrip();
-  const c = col(done, accent);
-  const pos = tri(frame, Math.max(2, Math.round(vis * (W - 1))));
-  return row(i => i === pos
-    ? <Text color={c}>▸</Text>
-    : <Text dimColor>─</Text>);
-};
-
-/** skills — a flowing dashed line; dash density grows with `vis` and
- *  the pattern scrolls left, so even at full density it keeps moving. */
-const dashBuild = (accent: string): Strip => (frame, vis, done) => {
-  if (done === "fail") return failStrip();
-  const c = col(done, accent);
-  const dashLen = clamp(Math.round(vis * 3), 1, 3);
-  const period = dashLen + 1;
-  return row(i => {
-    const k = (((i - frame) % period) + period) % period;
-    return k < dashLen ? <Text color={c}>━</Text> : <Text>{" "}</Text>;
-  });
-};
-
-/** MCP — solid █ endpoints with a pulse ● shuttling between them;
- *  `vis` grows the connected ▒ inward from both ends. */
-const link = (accent: string): Strip => (frame, vis, done) => {
-  if (done === "fail") return failStrip();
-  const c = col(done, accent);
-  const inner = W - 2;
-  const half = Math.floor(inner / 2);
-  const lit = Math.round(vis * half);
-  const pulse = tri(frame, inner - 1);
-  const cells: React.ReactElement[] = [<Text key="L" color={c}>█</Text>];
-  for (let i = 0; i < inner; i++) {
-    const connected = i < lit || (inner - 1 - i) < lit;
-    if (i === pulse) cells.push(<Text key={i} color={c}>●</Text>);
-    else if (connected) cells.push(<Text key={i} color={c}>▒</Text>);
-    else cells.push(<Text key={i} dimColor>░</Text>);
-  }
-  cells.push(<Text key="R" color={c}>█</Text>);
-  return <Text>{cells}</Text>;
-};
-
-/** agent — graph nodes ○→● lit by `vis`, plus a hot marker ◉ that
- *  patrols the whole row regardless of `vis`, so even a just-started
- *  agent has a node "firing". */
-const nodeGraph = (accent: string, n = 7): Strip => (frame, vis, done) => {
-  if (done === "fail") return failStrip();
-  const c = col(done, accent);
-  const lit = Math.round(vis * n);
-  const hot = frame % n;
-  const cells: React.ReactElement[] = [];
-  for (let i = 0; i < n; i++) {
-    if (i === hot) cells.push(<Text key={"n" + i} color={c}>◉</Text>);
-    else if (i < lit) cells.push(<Text key={"n" + i} color={c}>●</Text>);
-    else cells.push(<Text key={"n" + i} dimColor>○</Text>);
-    if (i < n - 1) cells.push(<Text key={"e" + i} color={c} dimColor>─</Text>);
-  }
-  return <Text>{cells}</Text>;
-};
-
-/** scheduler — a ·: tick axis armed by `vis` left→right, with a ▼
- *  pointer sweeping back and forth across it. */
-const ticks = (accent: string): Strip => (frame, vis, done) => {
-  if (done === "fail") return failStrip();
-  const c = col(done, accent);
-  const lit = Math.round(vis * W);
-  const ptr = tri(frame, W - 1);
-  return row(i => {
-    const ch = i % 2 === 0 ? "·" : ":";
-    if (i === ptr) return <Text color={c}>▼</Text>;
-    if (i < lit) return <Text color={c}>{ch}</Text>;
-    return <Text dimColor>{ch}</Text>;
-  });
-};
-
-/** live2d — model unzip; the expand boundary (█░ loose blocks vs ▚▞
- *  compressed checker) sweeps with `vis` and keeps shuttling. */
-const unzip = (accent: string): Strip => (frame, vis, done) => {
-  if (done === "fail") return failStrip();
-  const c = col(done, accent);
-  const pos = tri(frame, Math.max(2, Math.round(vis * (W - 1))));
-  return row(i => {
-    if (i < pos) return i % 2 === 0 ? <Text color={c}>█</Text> : <Text color={c} dimColor>░</Text>;
-    return i % 2 === 0 ? <Text color={c} dimColor>▚</Text> : <Text color={c} dimColor>▞</Text>;
-  });
-};
-
-/** TTS — symmetric equaliser peak ▁▂▃▄▅▆▇█; the peak sways with frame
- *  and the height scales with `vis` (floored so it always moves). */
-const peak = (accent: string): Strip => (frame, vis, done) => {
-  if (done === "fail") return failStrip();
-  const c = col(done, accent);
-  const amp = Math.max(0.25, vis);
-  const center = W / 2 + Math.sin(frame * 0.3) * (W / 4);
-  return row(i => {
-    const d = Math.abs(i - center);
-    const h = Math.max(0, 1 - d / (W / 2));
-    const lvl = clamp(Math.round(h * amp * (BARS.length - 1)), 0, BARS.length - 1);
-    return <Text color={c}>{BARS[lvl]}</Text>;
-  });
-};
-
-// ── small render helpers ──────────────────────────────────────────────
-function row(cell: (i: number) => React.ReactElement): React.ReactElement {
-  const out: React.ReactElement[] = [];
-  for (let i = 0; i < W; i++) out.push(<React.Fragment key={i}>{cell(i)}</React.Fragment>);
-  return <Text>{out}</Text>;
-}
-
-// ── Quantified progress bar (sub-row reporting a real 0..1 ratio) ─────
-function ProgressBar({ ratio }: { ratio: number }): React.ReactElement {
-  const filled = Math.round(clamp(ratio, 0, 1) * W);
-  return row(i => i < filled
-    ? <Text color={hueHex(Math.round(180 - 40 * (i / Math.max(1, W - 1))), 0.7, 0.6)}>█</Text>
-    : <Text dimColor>░</Text>);
-}
-function hueHex(h: number, s: number, l: number): string {
+function col(done: Done, accent: string): string { return done === "ok" ? DONE : accent; }
+function hueHex(h: number, s = 0.72, l = 0.62): string {
+  h = ((h % 360) + 360) % 360;
   const c = (1 - Math.abs(2 * l - 1)) * s;
   const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
   const m = l - c / 2;
@@ -213,25 +82,201 @@ function hueHex(h: number, s: number, l: number): string {
   const to = (v: number) => Math.round((v + m) * 255).toString(16).padStart(2, "0");
   return `#${to(r)}${to(g)}${to(b)}`;
 }
+function failCells(): Cell[] {
+  const mid = Math.floor(W / 2);
+  return Array.from({ length: W }, (_, i) => i === mid ? C("✗", FAIL, false, true) : C("─", undefined, true));
+}
+
+// ── The 9 morph primitives ────────────────────────────────────────────
+
+/** filesystem — a density wave ▒▓█▓ traveling across the filled region;
+ *  indeterminate (indexing has no known ratio). Bright morphing frontier. */
+const fill: StripFactory = (hue) => { const hx = hueHex(hue); return (frame, vis, done) => {
+  if (done === "fail") return failCells();
+  const c = col(done, hx);
+  const filled = Math.max(1, Math.round(vis * W));
+  return Array.from({ length: W }, (_, i) => {
+    if (i >= filled) return C("░", undefined, true);
+    if (i === filled - 1) return C(travel(["█", "▓", "█", "▒"], i, frame), c);
+    return C(travel(SEQ.wave, i, frame), c);
+  });
+}; };
+
+/** skills — DETERMINATE extraction: cells morph ░▒▓█ as the boundary
+ *  passes (one-way transform), driven by real sub-row progress. The
+ *  seam actively morphs; extracted cells carry a slow completion wave.
+ *  Climbs to 100% then turns green (still morphing). */
+const extract: StripFactory = (hue) => (frame, vis, done) => {
+  if (done === "fail") return failCells();
+  const front = Math.min(Math.round(vis * W), W - 1);
+  return Array.from({ length: W }, (_, i) => {
+    if (i > front) return C(travel(["░", "░", "▒", "░"], i, frame), undefined, true);
+    if (i === front) return C(at(SEQ.dens, (frame % 6) / 5), done === "ok" ? DONE : hueHex(hue));
+    const t = i / Math.max(1, W - 1);
+    const g = travel(["█", "▓", "█", "█"], i, Math.floor(frame / 2));
+    return C(g, done === "ok" ? DONE : hueHex(hue + 40 * t));
+  });
+};
+
+/** MCP — connection: solid █ client/server nodes; the wire morphs
+ *  ▒▓░ (shimmer) as it grows inward from both ends and a ●◉◎ signal
+ *  pulse travels along. Fully connected (done) → the wire holds a solid
+ *  morphing shimmer in green. */
+const link: StripFactory = (hue) => { const hx = hueHex(hue); return (frame, vis, done) => {
+  if (done === "fail") return failCells();
+  const c = col(done, hx);
+  const inner = W - 2;
+  const half = Math.floor(inner / 2);
+  const lit = Math.round(vis * half);
+  const pulse = tri(frame, inner - 1);
+  const cells: Cell[] = [C("█", c)];
+  for (let i = 0; i < inner; i++) {
+    const connected = i < lit || (inner - 1 - i) < lit;
+    if (i === pulse) cells.push(C(travel(SEQ.hot, i, frame), c));
+    else if (connected) cells.push(C(travel(SEQ.wire, i, frame), c));
+    else cells.push(C(travel(SEQ.dot, i, frame), undefined, true));
+  }
+  cells.push(C("█", c));
+  return cells;
+}; };
+
+/** memory — a ██ blob that BREATHES (width oscillates) and patrols a ░
+ *  track; its edges morph ▒▓. Shape (extent + edges) changes per frame. */
+const glide: StripFactory = (hue) => { const hx = hueHex(hue); return (frame, vis, done) => {
+  if (done === "fail") return failCells();
+  const c = col(done, hx);
+  const range = Math.max(2, Math.round(vis * (W - 4)));
+  const pos = tri(frame, range);
+  const bw = 2 + (tri(frame, 3) >= 2 ? 1 : 0); // breathes 2↔3
+  return Array.from({ length: W }, (_, i) => {
+    if (i >= pos && i < pos + bw) {
+      const edge = i === pos || i === pos + bw - 1;
+      return C(edge ? travel(["▒", "▓", "▒"], i, frame) : "█", c);
+    }
+    return C("░", undefined, true);
+  });
+}; };
+
+/** knowledge — a morphing scan head ▸▶» running L↔R along a ─ baseline,
+ *  trailing a brief brightened cell that morphs ─▒▓. */
+const sweep1: StripFactory = (hue) => { const hx = hueHex(hue); return (frame, vis, done) => {
+  if (done === "fail") return failCells();
+  const c = col(done, hx);
+  const head = tri(frame, Math.max(2, Math.round(vis * (W - 1))));
+  return Array.from({ length: W }, (_, i) => {
+    const d = head - i;
+    if (d === 0) return C(travel(SEQ.beam, i, frame), c);
+    if (d === 1) return C(travel(["▓", "▒", "▓", "─"], i, frame), c);
+    return C("─", undefined, true);
+  });
+}; };
+
+/** agent — node graph; nodes morph ○◐◑● as they activate (by vis), a
+ *  hot ◉◎ node patrols. Every node changes shape each tick. */
+const nodes: StripFactory = (hue) => { const hx = hueHex(hue); return (frame, vis, done) => {
+  if (done === "fail") return failCells();
+  const c = col(done, hx);
+  const n = Math.floor((W + 1) / 2);
+  const lit = Math.round(vis * n);
+  const hot = frame % n;
+  return Array.from({ length: W }, (_, i) => {
+    if (i % 2 === 0) {
+      const k = Math.floor(i / 2);
+      if (k === hot) return C(travel(SEQ.hot, k, frame), c);
+      if (k < lit) return C(travel(SEQ.node, k, frame), c);
+      return C(travel(["○", "◌", "○", "○"], k, frame), undefined, true);
+    }
+    return C("─", c, true);
+  });
+}; };
+
+/** scheduler — a ·: tick axis; armed ticks morph ·•, and a ▼▽ pointer
+ *  pulses across. Cells change glyph each frame. */
+const ticks: StripFactory = (hue) => { const hx = hueHex(hue); return (frame, vis, done) => {
+  if (done === "fail") return failCells();
+  const c = col(done, hx);
+  const lit = Math.round(vis * W);
+  const ptr = tri(frame, W - 1);
+  return Array.from({ length: W }, (_, i) => {
+    if (i === ptr) return C(travel(SEQ.ptr, i, frame), c);
+    if (i < lit) return C(i % 2 === 0 ? travel(SEQ.dot, i, frame) : travel(["·", "·", ":", "·"], i, frame), c);
+    return C(i % 2 === 0 ? "·" : ":", undefined, true);
+  });
+}; };
+
+/** live2d — unzip: the expand boundary sweeps; the compressed side
+ *  toggles ▚▞ and the expanded side carries █░ with a shimmer. The
+ *  checkerboard visibly flips each frame. */
+const unzip: StripFactory = (hue) => { const hx = hueHex(hue); return (frame, vis, done) => {
+  if (done === "fail") return failCells();
+  const c = col(done, hx);
+  const pos = tri(frame, Math.max(2, Math.round(vis * (W - 1))));
+  return Array.from({ length: W }, (_, i) => {
+    if (i < pos) return i % 2 === 0 ? C("█", c) : C(travel(["░", "▒", "░", "▓"], i, frame), c, true);
+    return C(travel(SEQ.chk, i, frame), c, true);
+  });
+}; };
+
+/** TTS — symmetric equaliser; each cell's height morphs ▁▂▃▄▅▆▇█ as the
+ *  peak sways. The canonical shape morph. */
+const peak: StripFactory = (hue) => { const hx = hueHex(hue); return (frame, vis, done) => {
+  if (done === "fail") return failCells();
+  const c = col(done, hx);
+  const amp = Math.max(0.25, vis);
+  const center = W / 2 + Math.sin(frame * 0.45) * (W / 3);
+  return Array.from({ length: W }, (_, i) => {
+    const d = Math.abs(i - center);
+    const h = Math.max(0, 1 - d / (W / 2));
+    const lvl = clamp(Math.round(h * amp * (SEQ.eq.length - 1)), 0, SEQ.eq.length - 1);
+    return C(SEQ.eq[lvl], c);
+  });
+}; };
 
 // ── Per-phase registry ────────────────────────────────────────────────
-interface PhaseAnim { accent: string; strip: Strip }
-const DEFAULT_ANIM: PhaseAnim = { accent: "#5fdce0", strip: sweep("#5fdce0") };
-const ANIMS: Record<string, PhaseAnim> = {
-  filesystem: { accent: "#7dd3fc", strip: sweep("#7dd3fc") },
-  memory:     { accent: "#c084fc", strip: glide("#c084fc") },
-  knowledge:  { accent: "#86efac", strip: arrowSweep("#86efac") },
-  skills:     { accent: "#fde047", strip: dashBuild("#fde047") },
-  "MCP tools":{ accent: "#f97316", strip: link("#f97316") },
-  agent:      { accent: "#f472b6", strip: nodeGraph("#f472b6") },
-  scheduler:  { accent: "#34d399", strip: ticks("#34d399") },
-  live2d:     { accent: "#e879f9", strip: unzip("#e879f9") },
-  TTS:        { accent: "#fb7185", strip: peak("#fb7185") },
+const REGISTRY: Record<string, { hue: number; factory: StripFactory }> = {
+  filesystem: { hue: 198, factory: fill },
+  skills:     { hue: 46,  factory: extract },
+  "MCP tools":{ hue: 22,  factory: link },
+  memory:     { hue: 268, factory: glide },
+  knowledge:  { hue: 152, factory: sweep1 },
+  agent:      { hue: 330, factory: nodes },
+  scheduler:  { hue: 168, factory: ticks },
+  live2d:     { hue: 296, factory: unzip },
+  TTS:        { hue: 350, factory: peak },
 };
-function animFor(label: string): PhaseAnim {
-  if (ANIMS[label]) return ANIMS[label];
-  const prefix = Object.keys(ANIMS).find((k) => label.startsWith(k));
-  return prefix ? ANIMS[prefix] : DEFAULT_ANIM;
+const DEFAULT_HUE = 190;
+function resolve(label: string): { hue: number; strip: Strip } {
+  const entry = REGISTRY[label] ?? (() => {
+    const prefix = Object.keys(REGISTRY).find((k) => label.startsWith(k));
+    return prefix ? REGISTRY[prefix] : { hue: DEFAULT_HUE, factory: fill };
+  })();
+  return { hue: entry.hue, strip: entry.factory(entry.hue) };
+}
+export function animFor(label: string): { hex: string; strip: Strip } {
+  const { hue, strip } = resolve(label);
+  return { hex: hueHex(hue), strip };
+}
+
+// ── Render helpers ────────────────────────────────────────────────────
+function renderCells(cells: Cell[]): React.ReactElement {
+  return (
+    <Text>
+      {cells.map((c, i) => (
+        <Text key={i} color={c.color} dimColor={c.dim} bold={c.bold}>{c.ch}</Text>
+      ))}
+    </Text>
+  );
+}
+export function cellsToText(cells: Cell[]): string {
+  return cells.map((c) => c.ch).join("");
+}
+function progressCells(ratio: number, hue: number): Cell[] {
+  const filled = Math.round(clamp(ratio, 0, 1) * W);
+  return Array.from({ length: W }, (_, i) => {
+    if (i >= filled) return C("░", undefined, true);
+    const t = i / Math.max(1, W - 1);
+    return C("█", hueHex(hue + 40 * t));
+  });
 }
 
 // ── Boot phase data shape ─────────────────────────────────────────────
@@ -244,17 +289,11 @@ export interface BootSub {
 export interface BootPhase {
   label: string;
   detail?: string;
-  /** Wall-clock ms when the phase started — drives per-phase visual
-   *  range so a just-started phase sweeps a short span. */
   started: number;
   done?: { ok: boolean; ms: number; summary?: string };
   subs: Map<number, BootSub>;
 }
-export interface BootLogLine {
-  t: number;
-  tag?: string;
-  text: string;
-}
+export interface BootLogLine { t: number; tag?: string; text: string }
 export interface BootScreenProps {
   phases: Map<symbol, BootPhase>;
   frame: number;
@@ -265,34 +304,41 @@ export function BootScreen({ phases, frame, logs = [] }: BootScreenProps): React
   const now = Date.now();
   const rows: React.ReactElement[] = [];
   for (const [, p] of phases) {
-    const anim = animFor(p.label);
+    const { hue, strip } = resolve(p.label);
     const done: Done = p.done ? (p.done.ok ? "ok" : "fail") : undefined;
-    // A resolved phase (ok/fail) shows its full-range form: ok → green,
-    // fail → failStrip. While running, vis widens 0→1 across the floor so
-    // a just-started phase sweeps a short span and a long one widens out.
-    const vis = done ? 1 : clamp((now - p.started) / PHASE_MIN_VISUAL_MS, 0, 1);
-    const labelColor = done === "fail" ? FAIL : anim.accent;
+    let vis: number;
+    if (done) vis = 1;
+    else if (p.subs.size > 0) {
+      const resolved = [...p.subs.values()].filter((s) => s.state !== "run").length;
+      vis = resolved / p.subs.size;
+    } else {
+      vis = clamp((now - p.started) / PHASE_MIN_VISUAL_MS, 0, 1);
+    }
+    const labelColor = done === "fail" ? FAIL : hueHex(hue);
     const suffix = p.done
       ? p.done.summary ?? (p.done.ms >= 200 ? `${p.done.ms}ms` : undefined)
-      : p.detail;
+      : p.subs.size > 0
+        ? `${Math.round(vis * 100)}%`
+        : p.detail;
     rows.push(
       <Box key={`p:${p.label}`} flexDirection="column">
         <Box>
           <Text bold color={labelColor}>{p.label.padEnd(13)}</Text>
           <Text>{"  "}</Text>
-          {anim.strip(frame, vis, done)}
+          {renderCells(strip(frame, vis, done))}
           {suffix ? <Text dimColor>{"  " + suffix}</Text> : null}
         </Box>
         {p.subs.size > 0 ? (
           <Box flexDirection="column" marginLeft={2}>
             {[...p.subs.values()].map((s) => {
               const sDone: Done = s.state === "ok" ? "ok" : s.state === "fail" ? "fail" : undefined;
+              const cells = s.state === "run" && s.ratio !== undefined
+                ? progressCells(s.ratio, hue)
+                : strip(frame, vis, sDone);
               return (
                 <Box key={`s:${p.label}/${s.label}`}>
                   <Text dimColor>{s.label.padEnd(11)}{"  "}</Text>
-                  {s.state === "run" && s.ratio !== undefined
-                    ? <ProgressBar ratio={s.ratio} />
-                    : anim.strip(frame, vis, sDone)}
+                  {renderCells(cells)}
                   {s.detail ? <Text dimColor>{"  " + s.detail}</Text> : null}
                 </Box>
               );
@@ -317,7 +363,6 @@ export function BootScreen({ phases, frame, logs = [] }: BootScreenProps): React
   return <Box flexDirection="column">{rows}</Box>;
 }
 
-// ── Banner — just the Logo, no subline ────────────────────────────────
 export function BootBanner(): React.ReactElement {
   return (
     <Box flexDirection="column" marginBottom={1}>
