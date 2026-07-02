@@ -42,6 +42,17 @@ bus.setMaxListeners(50);
 export const EVENTS = {
   CRON_RESULT: "cron:result",
   TASK_RESULT: "task:result",
+  /** Emitted when a background bash task (started via `run_in_background: true`)
+   *  finishes — either naturally, killed via `bash_status`, or failed to spawn.
+   *  Payload: { sessionId, id, result: ShellResult }. Consumed by the live2d
+   *  frontend / WS bridge to surface task completion without polling. */
+  BG_TASK_DONE: "bg:task:done",
+  /** Streaming chunk from a background bash task. Fires for every data
+   *  event the child emits (after cap retention, but BEFORE decoding so
+   *  consumers see the raw bytes). Payload: { sessionId, id, stream,
+   *  data: string, bytesSeen }. Subscribers (WS bridge / live2d) surface
+   *  this as the task's live stdout / stderr. */
+  BG_TASK_OUTPUT: "bg:task:output",
   SKILL_INSTALL_PROGRESS: "skill:install:progress",
   // Emitted by the agent's compactContext node when it rewrites the
   // LangGraph checkpoint; consumed by the live2d frontend to refresh

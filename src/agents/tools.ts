@@ -2,14 +2,15 @@ import { tool as lcTool } from "langchain";
 import type { StructuredTool } from "@langchain/core/tools";
 import { z } from "zod";
 import { interrupt } from "@langchain/langgraph";
-import { spawnSync } from "child_process";
-import { existsSync } from "fs";
-import { join } from "path";
+import { spawn, type ChildProcess } from "child_process";
 import iconv from "iconv-lite";
 import { writeFile, readFile, findFiles, getFileSize } from "@/services/filesystem.js";
 import { searchMemory, addMemory as memAdd, getMemory as memGet, getMemoryHistory as memHistory, deleteMemory as memDelete, deleteAllMemories as memDeleteAll, updateMemory as memUpdate } from "@/services/memory.js";
 import { searchWeb } from "@/services/web-search.js";
 import { getPersona, getSessionPersona, writePersona } from "@/services/persona.js";
+import { findGitBash } from "@/services/shell.js";
+import { drainWithCap } from "@/services/stream.js";
+import { bus, EVENTS } from "@/services/events.js";
 import { DEFAULT_SESSION } from "./state.js";
 import type { Persona } from "@/config/schemas.js";
 import type { ReadLinesResult } from "@/services/filesystem.js";
@@ -53,78 +54,454 @@ function decodeBuffer(buf: Buffer): string {
   try { return iconv.decode(buf, "gbk"); } catch { return utf8; }
 }
 
-// Locate Git Bash on Windows. The repo is Windows-first (CLAUDE.md) and a
-// number of portable Unix tools (rm, cp, mkdir, unzip, sed) are not
-// available in cmd.exe — the default shell Node picks up via `shell:true`
-// on win32. Without this fallback, every command that relies on a POSIX
-// builtin fails with "'rm' is not recognized as an internal or external
-// command" or similar. We probe the two most common install paths and
-// return the first hit; otherwise we leave spawn's shell-true behaviour
-// alone (cmd.exe).
-function findGitBash(): string | undefined {
-  if (process.platform !== "win32") return undefined;
-  const candidates = [
-    process.env["SHELL"],                                                            // honour explicit user override
-    join(process.env["ProgramFiles"] ?? "C:\\Program Files", "Git", "bin", "bash.exe"),
-    join(process.env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)", "Git", "bin", "bash.exe"),
-    "C:\\Program Files\\Git\\bin\\bash.exe",
-    "C:\\Program Files (x86)\\Git\\bin\\bash.exe",
-  ];
-  for (const c of candidates) {
-    if (c && existsSync(c)) return c;
-  }
-  return undefined;
+// `findGitBash` lives in `@/services/shell.js` (imported above); shared
+// with live2d.ts which needs the same Windows shell probe.
+
+// ── Bash execution ──
+// Async streaming, timeout-bound, output-capped, abort-aware. Background
+// tasks live in a session-scoped registry and are polled / killed via the
+// `BashOutput` tool.
+
+const BASH_OUTPUT_CAP = 30 * 1024;
+const BASH_BG_OUTPUT_CAP = 1024 * 1024;
+const BASH_TIMEOUT_DEFAULT = 120_000;
+const BASH_TIMEOUT_MAX = 600_000;
+const BASH_BG_TTL_MS = 60 * 60 * 1000;
+const BASH_KILL_GRACE_MS = 5_000;
+
+interface ShellResult {
+  stdout: string;
+  stderr: string;
+  exitCode: number | null;
+  signal: NodeJS.Signals | null;
+  /** True iff WE explicitly killed the process. */
+  interrupted: boolean;
 }
 
-export const bashTool = ToolMeta({ displayKeys: ["command"], timing: true })(lcTool(
-  async ({ command }: { command: string }) => {
-    // On Windows, prefer Git Bash so POSIX tools (rm, cp, mkdir, unzip,
-    // sed, …) work as the LLM expects. Git Bash already uses UTF-8, so
-    // we skip the chcp 65001 prefix that cmd.exe would need. When Git
-    // Bash is missing we fall back to cmd.exe and keep the chcp prefix
-    // so non-ASCII output is still decodable downstream.
-    const isWin = process.platform === "win32";
-    const bashPath = isWin ? findGitBash() : undefined;
-    const finalCmd = isWin && bashPath ? command : (isWin ? `chcp 65001 > nul && ${command}` : command);
-    const r = spawnSync(finalCmd, [], {
-      shell: bashPath ?? true,
-      encoding: "buffer",
-      windowsVerbatimArguments: false,
+// Tilde expansion at the JS layer — Windows shells don't honour `~`.
+// Boundary chars cover every token-start bash recognises.
+function expandHome(input: string): string {
+  const home = (process.env.USERPROFILE || process.env.HOME || "").replace(/\\/g, "/");
+  if (!home) return input;
+  return input.replace(/(^|[\s;&|"'()<>=`,:])~(?!\w)/g, (_, pre) => `${pre}${home}`);
+}
+
+// (command, shell, cwd) triple for spawn(). Windows Git-Bash-or-cmd.exe
+// fallback lives here; `findGitBash` is imported from `@/services/shell.js`.
+function buildSpawnArgs(command: string, cwd?: string): { finalCmd: string; shell: string | true; cwd?: string } {
+  const isWin = process.platform === "win32";
+  const bashPath = isWin ? findGitBash() : undefined;
+  const finalCmd = isWin && bashPath ? command : (isWin ? `chcp 65001 > nul && ${expandHome(command)}` : expandHome(command));
+  return { finalCmd, shell: bashPath ?? true, cwd: cwd ? expandHome(cwd) : undefined };
+}
+
+// Line-aware truncation: keep head + tail, drop the middle on a line
+// boundary. `bytesSeen` is the raw byte count from the producer; the
+// function operates on decoded text so `omitted` is in chars.
+function truncateLineAware(text: string, bytesSeen: number, cap: number): string {
+  if (text.length === 0 || bytesSeen <= cap) return text;
+  const half = cap / 2;
+  let headEnd = text.lastIndexOf("\n", Math.floor(half));
+  if (headEnd <= 0) headEnd = Math.floor(half);
+  let tailStart = text.indexOf("\n", text.length - Math.floor(half));
+  if (tailStart < headEnd) tailStart = text.length - Math.floor(half);
+  const omittedChars = tailStart - headEnd;
+  const omittedLines = (text.slice(headEnd, tailStart).match(/\n/g) ?? []).length;
+  return `${text.slice(0, headEnd)}\n[... ${omittedChars} chars / ${omittedLines} lines omitted ...]\n${text.slice(tailStart)}\n[truncated: ${bytesSeen} bytes captured, capped at ${cap} bytes]`;
+}
+
+// Background task registry, session-scoped so concurrent sessions can't
+// collide on ids, query each other's output, or kill each other's processes.
+interface BgTask {
+  sessionId: string;
+  commands: string[];
+  description?: string;
+  child: ChildProcess;
+  promise: Promise<ShellResult>;
+  /** Retained raw chunks per stream (≤ BASH_BG_OUTPUT_CAP bytes). */
+  stdout: Buffer[];
+  stderr: Buffer[];
+  /** Total bytes observed on each stream (ignoring the cap). */
+  stdoutSeen: number;
+  stderrSeen: number;
+  startedAt: number;
+  done: boolean;
+  result?: ShellResult;
+  /** Set by `killBgTask` when WE kill the process. Distinct from
+   *  signal-terminated exits (SIGPIPE, SIGSEGV) which are not our doing. */
+  killedByUs: boolean;
+}
+
+const bgTasksBySession = new Map<string, Map<string, BgTask>>();
+
+function bgTasksFor(sessionId: string): Map<string, BgTask> {
+  let m = bgTasksBySession.get(sessionId);
+  if (!m) { m = new Map(); bgTasksBySession.set(sessionId, m); }
+  return m;
+}
+
+// SIGTERM, with SIGKILL escalation after BASH_KILL_GRACE_MS. Idempotent —
+// re-invocations clear any pending SIGKILL timer before scheduling a fresh
+// one, so timeout+abort races don't stack timers (review finding #6).
+function killWithGrace(child: ChildProcess, timers: { sigkill?: NodeJS.Timeout }) {
+  child.kill("SIGTERM");
+  if (timers.sigkill) clearTimeout(timers.sigkill);
+  timers.sigkill = setTimeout(() => { try { child.kill("SIGKILL"); } catch {} }, BASH_KILL_GRACE_MS);
+  timers.sigkill.unref();
+}
+
+// Decode-and-truncate one stream. `drain.bytesSeen` is the raw byte count
+// (post-cap the retained `chunks` may be smaller) so the cap check uses
+// `bytesSeen` and the truncation marker reports `bytesSeen` too. The
+// truncation function operates on decoded chars — keeping byte/char usage
+// consistent across the pipeline (review finding #2).
+function decodeStream(
+  drain: { chunks: Buffer[]; bytesSeen: number },
+  cap: number,
+): string {
+  const text = decodeBuffer(Buffer.concat(drain.chunks));
+  return drain.bytesSeen > cap ? truncateLineAware(text, drain.bytesSeen, cap) : text;
+}
+
+// Background task service. Caller (bashTool) hands off commands, gets a
+// task id back. The internal Promise never resolves to the tool — the tool
+// returns immediately. `bash_status` queries `getBgTask(id, sessionId)` later.
+function spawnBackground(
+  commands: string[],
+  description: string | undefined,
+  sessionId: string,
+  cwd: string | undefined,
+): string {
+  // 16 hex chars = 64 bits of entropy — birthday collision at ~4 billion
+  // ids. Long-running sessions that fire >65k background tasks (e.g.
+  // cron-driven dev loops) used to hit the old 32-bit cap.
+  const id = `bash_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+  // Join the command batch with `&&` separators so a non-zero exit in any
+  // command short-circuits the rest. Foreground does the same thing
+  // manually so it can label each block; background is one shell process.
+  const joined = commands.join(" && ");
+  const args = buildSpawnArgs(joined, cwd);
+  const child = spawn(args.finalCmd, { shell: args.shell, windowsVerbatimArguments: false, cwd: args.cwd });
+  const entry: BgTask = {
+    sessionId, commands, description,
+    child,
+    promise: undefined as any, // assigned below
+    stdout: [], stderr: [],
+    stdoutSeen: 0, stderrSeen: 0,
+    startedAt: Date.now(),
+    done: false,
+    killedByUs: false,
+  };
+  // drainWithCap tracks bytesSeen AND bytesRetained internally; entry
+  // reads those off the returned DrainResult instead of double-counting.
+  const stdoutDrain = drainWithCap(
+    child.stdout, BASH_BG_OUTPUT_CAP,
+    (delta) => { entry.stdoutSeen += delta; },
+    // Stream every chunk to the bus so the WS bridge / live2d frontend can
+    // surface live output without waiting for the LLM to poll bash_status.
+    (chunk) => bus.emit(EVENTS.BG_TASK_OUTPUT, {
+      sessionId, id, stream: "stdout" as const, data: chunk.toString("utf-8"), bytesSeen: entry.stdoutSeen,
+    }),
+  );
+  const stderrDrain = drainWithCap(
+    child.stderr, BASH_BG_OUTPUT_CAP,
+    (delta) => { entry.stderrSeen += delta; },
+    (chunk) => bus.emit(EVENTS.BG_TASK_OUTPUT, {
+      sessionId, id, stream: "stderr" as const, data: chunk.toString("utf-8"), bytesSeen: entry.stderrSeen,
+    }),
+  );
+  entry.stdout = stdoutDrain.chunks;
+  entry.stderr = stderrDrain.chunks;
+
+  // Single `settle` closure used by BOTH close and error handlers —
+  // GC schedules from here so both paths clean up.
+  const scheduleGc = () =>
+    setTimeout(() => bgTasksFor(sessionId).delete(id), BASH_BG_TTL_MS).unref();
+
+  entry.promise = new Promise<ShellResult>((resolve) => {
+    const settle = (result: ShellResult) => {
+      entry.done = true;
+      entry.result = result;
+      scheduleGc();
+      // Surface to WS bus so the live2d frontend / API consumers can react.
+      bus.emit(EVENTS.BG_TASK_DONE, { sessionId, id, result });
+      resolve(result);
+    };
+    child.on("close", (code, signal) => {
+      settle({
+        stdout: decodeStream(stdoutDrain, BASH_BG_OUTPUT_CAP),
+        stderr: decodeStream(stderrDrain, BASH_BG_OUTPUT_CAP),
+        exitCode: code,
+        signal,
+        // `interrupted` only when WE killed the process via bash_status —
+        // a child that crashes / gets SIGPIPE / SIGSEGV is not us.
+        interrupted: entry.killedByUs,
+      });
     });
-    const stdout = r.stdout ? decodeBuffer(r.stdout) : "";
-    const stderr = r.stderr ? decodeBuffer(r.stderr) : "";
-    // Surface non-zero exits so the LLM can react (e.g. retry, fall
-    // back, or escalate). Without this, a `rm` failure looks identical
-    // to success — the LLM only learns something went wrong when the
-    // next read returns a file that should have been deleted.
-    const exitNote = r.status !== 0 ? `\n[exit code: ${r.status}${r.signal ? `, signal: ${r.signal}` : ""}]` : "";
-    return (stdout || "") + (stderr ? "\n" + stderr : "") + exitNote || "(no output)";
+    child.on("error", (err) => {
+      settle({
+        stdout: "",
+        stderr: err.message,
+        exitCode: null,
+        signal: null,
+        interrupted: false,
+      });
+    });
+  });
+  bgTasksFor(sessionId).set(id, entry);
+  return id;
+}
+
+// Service-method facade for BashOutput — keeps the tool from poking
+// module state directly (review finding #8).
+function getBgTask(id: string, sessionId: string): BgTask | null {
+  return bgTasksFor(sessionId).get(id) ?? null;
+}
+
+function killBgTask(id: string, sessionId: string): { ok: boolean; alreadyDone: boolean } {
+  const entry = bgTasksFor(sessionId).get(id);
+  if (!entry) return { ok: false, alreadyDone: false };
+  if (entry.done) return { ok: false, alreadyDone: true };
+  entry.killedByUs = true;
+  // Reuse the SIGTERM → SIGKILL grace helper so semantics stay aligned
+  // with foreground kill (one timer per call, no stacking).
+  killWithGrace(entry.child, {});
+  return { ok: true, alreadyDone: false };
+}
+
+async function runShell(
+  command: string,
+  opts: { timeoutMs: number; signal?: AbortSignal; cwd?: string },
+): Promise<ShellResult> {
+  const args = buildSpawnArgs(command, opts.cwd);
+
+  return new Promise((resolve) => {
+    const child = spawn(args.finalCmd, {
+      shell: args.shell,
+      windowsVerbatimArguments: false,
+      cwd: args.cwd,
+    });
+    const stdoutDrain = drainWithCap(child.stdout, BASH_OUTPUT_CAP);
+    const stderrDrain = drainWithCap(child.stderr, BASH_OUTPUT_CAP);
+    const timers: { sigkill?: NodeJS.Timeout } = {};
+    let killedByUs = false;
+
+    // `settled` guard: Node fires `close` AND `error` in some failure
+    // modes (spawn EACCES, custom shell wrappers) — without this both
+    // resolve the promise and post-resolve cleanup runs twice (review
+    // finding #5).
+    let settled = false;
+    const settle = (result: ShellResult) => {
+      if (settled) return;
+      settled = true;
+      if (timers.sigkill) clearTimeout(timers.sigkill);
+      clearTimeout(timeoutTimer);
+      opts.signal?.removeEventListener("abort", onAbort);
+      resolve(result);
+    };
+
+    const kill = () => {
+      if (killedByUs) return;
+      killedByUs = true;
+      killWithGrace(child, timers);
+    };
+    const timeoutTimer = setTimeout(kill, opts.timeoutMs);
+    const onAbort = () => kill();
+    opts.signal?.addEventListener("abort", onAbort);
+
+    child.on("close", (code, signal) => {
+      settle({
+        stdout: decodeStream(stdoutDrain, BASH_OUTPUT_CAP),
+        stderr: decodeStream(stderrDrain, BASH_OUTPUT_CAP),
+        exitCode: code,
+        signal,
+        // `interrupted` is sourced from `killedByUs` (set by timeout/abort
+        // kill) — NOT from `signal` here. A SIGPIPE/SIGSEGV self-termination
+        // is not "us" interrupting the process (review finding #4).
+        interrupted: killedByUs,
+      });
+    });
+    child.on("error", (err) => {
+      settle({
+        stdout: "",
+        stderr: err.message,
+        exitCode: null,
+        signal: null,
+        interrupted: killedByUs,
+      });
+    });
+  });
+}
+
+const bashSchema = z.object({
+  command: z
+    .string()
+    .describe(
+      "The shell command to execute. Can include pipes / redirects / chaining operators " +
+        "(e.g. `cd dir && build && test`). Must be self-contained. " +
+        "`~` expands to the user's home directory on every platform. " +
+        "Avoid interactive or long-running commands unless you set `run_in_background`. " +
+        "For scheduling use cron_add, not bash with sleep.",
+    ),
+  timeout: z
+    .number()
+    .int()
+    .min(1000)
+    .max(BASH_TIMEOUT_MAX)
+    .optional()
+    .describe(
+      `Maximum execution time in milliseconds before SIGTERM. ` +
+        `Defaults to ${BASH_TIMEOUT_DEFAULT / 1000}s, max ${BASH_TIMEOUT_MAX / 1000}s. ` +
+        "Ignored when `run_in_background: true`.",
+    ),
+  description: z
+    .string()
+    .optional()
+    .describe("Short label describing what the command does. Surfaced in the UI."),
+  cwd: z
+    .string()
+    .optional()
+    .describe("Working directory for the command. `~` is expanded. Defaults to the process cwd."),
+  run_in_background: z
+    .boolean()
+    .optional()
+    .describe(
+      "If true, spawn the command detached and return a task id immediately. " +
+        "Output streams live via the `bg:task:output` event (consumed by the WS bridge → frontend); " +
+        "use `bash_status(id='<id>')` to poll, action='kill' to terminate. " +
+        "Use this for long-running processes (dev servers, watchers, daemons) that would otherwise block the agent.",
+    ),
+});
+
+export const bashTool = ToolMeta({ displayKeys: ["command"], timing: true })(lcTool(
+  async (args: z.infer<typeof bashSchema>, config?: any) => {
+    const command = args.command.trim();
+    if (!command) return "(empty command)";
+    const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
+
+    try {
+      if (args.run_in_background) {
+        const id = spawnBackground([command], args.description, sid, args.cwd);
+        return `[BACKGROUND] Task started\n` +
+          `id: ${id}\n` +
+          `sessionId: ${sid}\n` +
+          `command: ${command}\n` +
+          (args.description ? `description: ${args.description}\n` : "") +
+          `cwd: ${args.cwd ? expandHome(args.cwd) : process.cwd()}\n` +
+          `Output streams live via bg:task:output; use bash_status(id='${id}') to poll, action='kill' to terminate.`;
+      }
+
+      const signal = config?.signal as AbortSignal | undefined;
+      const timeoutMs = args.timeout ?? BASH_TIMEOUT_DEFAULT;
+      const result = await runShell(command, { timeoutMs, signal, cwd: args.cwd });
+      const parts = [result.stdout, result.stderr].filter(Boolean);
+      const meta: string[] = [];
+      if (result.exitCode !== 0) meta.push(`exit code: ${result.exitCode}`);
+      if (result.signal) meta.push(`signal: ${result.signal}`);
+      if (result.interrupted) meta.push("interrupted: true");
+      const body = parts.join("\n") + (meta.length ? `\n[${meta.join(", ")}]` : "");
+      return body || "(no output)";
+    } catch (err) {
+      console.error(`[bash] unexpected error: ${(err as Error).message}`);
+      return `Tool error: ${(err as Error).message}`;
+    }
   },
   {
     name: "bash",
     description:
-      "Execute an arbitrary shell command in the workspace environment. " +
-      "The command runs synchronously with no timeout or output cap — whatever stdout/stderr the child produces is returned verbatim. " +
-      "Non-zero exits are surfaced as `[exit code: N]`. " +
-      "Use this tool for filesystem operations (mkdir, mv, cp, rm), package management (npm, pip, cargo), " +
-      "git commands, build/run/test invocations, and any CLI utilities. " +
-      "On Windows the tool auto-prefers Git Bash (Program Files/Git/bin/bash.exe) so POSIX tools like " +
-      "`rm`, `cp`, `mkdir`, and `unzip` work as expected; it falls back to cmd.exe (with chcp 65001 for UTF-8) " +
-      "if Git Bash is not installed. " +
-      "Do NOT use for reading/writing files — prefer the read/write tools. " +
+      "Execute a shell command in the workspace. Async and non-blocking — the event loop stays " +
+      "responsive while the command runs, so other tools (browser, MCP, file ops) remain usable in parallel.\n\n" +
+      "Output: stdout and stderr are returned verbatim, decoded as UTF-8 (GBK fallback for Windows code-page " +
+      "output). Each stream is capped at 30KB; if exceeded, output is truncated **line-aware** (head + tail kept, " +
+      "middle replaced with `[... N bytes / M lines omitted ...]`) and a final `[truncated: …]` marker is appended. " +
+      "Non-zero exits are surfaced as `[exit code: N]`; " +
+      "signal-terminated exits add `[signal: SIGTERM, interrupted: true]`.\n\n" +
+      "Timeout: defaults to 120s, capped at 600s. On timeout the process is SIGTERM'd; a 5s grace passes before " +
+      "SIGKILL escalation. If the runtime provides an abort signal (client disconnect, agent cancel), the process " +
+      "is killed the same way. Timeout is ignored when `run_in_background: true`.\n\n" +
+      "run_in_background: when true, the command is spawned detached and the tool returns a task id immediately. " +
+      "Output streams live via the `bg:task:output` event (consumed by the WS bridge → frontend); " +
+      "use `bash_status(id='<id>')` to poll, action='kill' to terminate. Use this for long-running processes " +
+      "(dev servers, watchers, daemons) that would otherwise block the agent. Background output is capped at " +
+      "1MB/stream and retained for 1h after completion.\n\n" +
+      "Paths: tilde (`~`) at a token boundary expands to the user's home directory on every platform — works " +
+      "in both Git Bash and the cmd.exe fallback. `cwd` also accepts `~`. Prefer absolute paths; `cd` chains compound, " +
+      "so do it in one command.\n\n" +
+      "Shell selection: Windows uses Git Bash (`Program Files\\Git\\bin\\bash.exe`) when available so POSIX tools " +
+      "(`rm`, `cp`, `mkdir`, `unzip`, `sed`) work as the LLM expects. If Git Bash is missing, falls back to " +
+      "cmd.exe with `chcp 65001` for UTF-8 output.\n\n" +
+      "Do NOT use for reading/writing files — prefer the read/write/update tools. " +
       "Do NOT use for scheduling, waiting, or recurring tasks — use cron_add. " +
-      "Do NOT use with sleep, timeout loops, or any indefinite wait. " +
-      "Commands requiring interactive input (ssh, vim, sudo) will hang indefinitely.",
-    schema: z.object({
-      command: z
-        .string()
-        .describe(
-          "The shell command to execute. Can include pipes, redirects, and chaining operators. " +
-            "Must be a single, self-contained command string. " +
-            "Prefer absolute paths. Avoid interactive or long-running commands. " +
-            "For scheduling use cron_add, not bash with sleep.",
-        ),
-    }),
+      "Commands requiring interactive input (ssh, vim, sudo) hang until the timeout fires (or indefinitely in background mode).",
+    schema: bashSchema,
+  },
+));
+
+// --- bash_status: poll / kill background bash tasks ---
+const bashStatusSchema = z.object({
+  id: z
+    .string()
+    .describe("Background task id returned by `bash` with `run_in_background: true`."),
+  action: z
+    .enum(["output", "kill", "is_running"])
+    .default("output")
+    .describe(
+      "'output' returns current stdout/stderr and status; " +
+      "'kill' terminates the task (no-op if already finished); " +
+      "'is_running' returns 'true' or 'false'.",
+    ),
+});
+
+export const bashOutputTool = ToolMeta({ displayKeys: ["id", "action"] })(lcTool(
+  async ({ id, action }, config?: any) => {
+    const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
+    const entry = getBgTask(id, sid);
+    if (!entry) {
+      // Don't distinguish "never existed" from "GC'd after TTL" / wrong
+      // session — same operational consequence for the caller.
+      return `No such background task: ${id}`;
+    }
+
+    if (action === "is_running") {
+      return entry.done ? "false" : "true";
+    }
+
+    if (action === "kill") {
+      const { ok, alreadyDone } = killBgTask(id, sid);
+      if (alreadyDone) {
+        const r = entry.result;
+        return `Task ${id} already finished (exit code: ${r?.exitCode ?? "?"}${r?.signal ? `, signal: ${r.signal}` : ""}${r?.interrupted ? ", interrupted" : ""}). Nothing to kill.`;
+      }
+      return ok
+        ? `Kill signal sent to task ${id}. Re-check with action='is_running' or 'output'.`
+        : `Task ${id} could not be killed.`;
+    }
+
+    // action === "output" — concat retained chunks + decode (Buffer.concat
+    // is O(n) per poll; a long-running chatty task could re-decode megabytes
+    // on each status read. Acceptable for the LLM's poll cadence.)
+    const stdout = decodeBuffer(Buffer.concat(entry.stdout));
+    const stderr = decodeBuffer(Buffer.concat(entry.stderr));
+    const r = entry.result;
+    const stdoutRetained = entry.stdout.reduce((n, b) => n + b.length, 0);
+    const stderrRetained = entry.stderr.reduce((n, b) => n + b.length, 0);
+    const cmdSummary = entry.commands.length === 1
+      ? entry.commands[0]
+      : `${entry.commands.length} commands`;
+    const statusLine = entry.done
+      ? `[done | exit code: ${r?.exitCode ?? "?"}${r?.signal ? `, signal: ${r.signal}` : ""}${r?.interrupted ? ", interrupted" : ""} | command: ${cmdSummary} | ${entry.stdoutSeen} bytes stdout (${stdoutRetained} retained past cap), ${entry.stderrSeen} bytes stderr (${stderrRetained} retained past cap)]`
+      : `[running | command: ${cmdSummary} | ${entry.stdoutSeen} bytes stdout (${stdoutRetained} retained past cap), ${entry.stderrSeen} bytes stderr so far]`;
+    return `${statusLine}\n--- stdout ---\n${stdout || "(empty)"}\n--- stderr ---\n${stderr || "(empty)"}`;
+  },
+  {
+    name: "BashOutput",
+    description:
+      "Poll or kill a background task started by `bash` with `run_in_background: true`. " +
+      "Three actions: 'output' (default) returns current stdout/stderr and a status header; " +
+      "'kill' terminates the task with SIGTERM (5s SIGKILL escalation); " +
+      "'is_running' returns a plain 'true'/'false'. Tasks are retained for 1h after completion; " +
+      "after that the id is GC'd and this tool returns 'No such background task'.",
+    schema: bashStatusSchema,
   },
 ));
 
@@ -197,166 +574,118 @@ export const readTool = ToolMeta({ displayKeys: ["path"] })(lcTool(
   },
 ));
 
-// --- unified write tool: full / line-range replace ---
-// Row-based only. Local edits are expressed as "replace lines [startLine,
-// startLine + lines) with new content" — there is no byte-offset or append
-// mode. Trailing newlines in `content` are the caller's responsibility (raw
-// splice, matching the previous byte-offset semantics).
-//
-// `mode` is the explicit, preferred form (overwrite | insert | replace).
-// Without it we fall back to the legacy startLine/lines inference so
-// existing callers keep working — but the moment the LLM picks `mode` the
-// schema refuses any inconsistent args. This mirrors Claude Code's
-// split between Write and Edit: two tools with disjoint intents instead
-// of one tool whose intent depends on which optional fields happen to
-// be filled in.
-const writeSchema = z
-  .object({
-    path: z
-      .string()
-      .describe("Absolute or relative path to the file to write. Parent directories are created automatically if missing."),
-    content: z
-      .string()
-      .describe("The text content to write. In overwrite mode, replaces the file. In insert mode, is spliced in at startLine. In replace mode, replaces [startLine, startLine+lines). Use empty string to clear the file."),
-    mode: z
-      .enum(["overwrite", "insert", "replace"])
-      .optional()
-      .describe(
-        "EXPLICIT mode — strongly preferred over startLine/lines inference. " +
-        "Pick one and the schema will reject any inconsistent args. " +
-        "'overwrite': replace the entire file with `content` (parent dirs created). " +
-        "'insert': splice `content` in at `startLine` without removing any existing lines (`lines` must be 0 or omitted). This is the correct way to append: read totalLines first, then mode='insert' startLine=totalLines. " +
-        "'replace': replace existing lines [startLine, startLine+lines) with `content`. " +
-        "If omitted, falls back to legacy inference: startLine+lines → replace, neither → overwrite, lines=0 → insert.",
-      ),
-    startLine: z
-      .number()
-      .int()
-      .min(0)
-      .optional()
-      .describe("0-based line index where the replacement/insertion begins. Required for `insert` and `replace` modes. Ignored by `overwrite`."),
-    lines: z
-      .number()
-      .int()
-      .min(0)
-      .optional()
-      .describe("Number of existing lines to replace. For `replace` mode this must be >= 1. For `insert` mode it must be 0 or omitted. Ignored by `overwrite`."),
-    noGit: z
-      .boolean()
-      .optional()
-      .describe("If true, skip automatic git commit for this write. Use for temporary or intermediate files."),
-  })
-  .refine(
-    (a) => {
-      // Explicit mode: each mode has a strict arg shape.
-      if (a.mode !== undefined) {
-        if (a.mode === "overwrite") {
-          return a.startLine === undefined && a.lines === undefined;
-        }
-        if (a.mode === "insert") {
-          return a.startLine !== undefined && a.lines !== undefined && a.lines === 0;
-        }
-        if (a.mode === "replace") {
-          return a.startLine !== undefined && a.lines !== undefined && a.lines >= 1;
-        }
-      }
-      // Legacy inference: startLine+lines both → replace (including
-      // lines=0 = insert at startLine). Both omitted → overwrite.
-      return (a.startLine === undefined) === (a.lines === undefined);
-    },
-    {
-      message:
-        "Inconsistent write args. Either pass `mode` explicitly (overwrite | insert | replace) with the matching startLine/lines shape, " +
-        "OR supply startLine+lines together (or omit both) for legacy inference. " +
-        "mode='overwrite' forbids startLine/lines. " +
-        "mode='insert' requires startLine and lines=0. " +
-        "mode='replace' requires startLine and lines>=1.",
-    },
-  );
+// --- write tool: whole-file create / overwrite ---
+const writeSchema = z.object({
+  path: z
+    .string()
+    .describe("Absolute or relative path to the file to write. Parent directories are created automatically if missing."),
+  content: z
+    .string()
+    .describe("The full text content to write, replacing the entire file. Use empty string to clear it."),
+  noGit: z
+    .boolean()
+    .optional()
+    .describe("If true, skip automatic git commit for this write. Use for temporary or intermediate files."),
+});
 
 export const writeTool = ToolMeta({ displayKeys: ["path"], showDiff: true })(lcTool(
-  async (args: z.infer<typeof writeSchema>, config?: any) => {
+  async ({ path, content, noGit }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
-    // Resolve the effective mode. Explicit `mode` wins; otherwise infer
-    // from startLine/lines (legacy). We always materialise startLine/lines
-    // for the underlying writeFile() so the rest of the tool body doesn't
-    // have to branch on mode again.
-    const explicitMode = args.mode;
-    const inferredMode: "overwrite" | "insert" | "replace" =
-      args.startLine !== undefined && args.lines !== undefined
-        ? (args.lines === 0 ? "insert" : "replace")
-        : "overwrite";
-    const mode = explicitMode ?? inferredMode;
-    const opts: { startLine?: number; lines?: number; noGit?: boolean } = {};
-    if (mode !== "overwrite") {
-      opts.startLine = args.startLine;
-      opts.lines = mode === "insert" ? 0 : args.lines;
-    }
-    if (args.noGit) opts.noGit = true;
-
-    const result = await writeFile(args.path, args.content, sid, opts);
-
-    // No soft cap on the returned diff. The user wants the full diff
-    // visible (frontend and otherwise); trimming at the tool boundary
-    // would force them to fall back to `lucky diff` / `read` just to
-    // confirm an edit landed correctly.
-    const diffOut = result.diff;
-    // Lead with a state-transition header so the LLM can verify the
-    // edit landed where it intended and refresh its mental model of
-    // line indices for the next call. Without this, the diff alone is
-    // easy to misread — especially for repetitive files where the
-    // same line appears multiple times — and the LLM is prone to
-    // drifting line numbers between edits.
-    const rangePart = mode === "overwrite"
-      ? "(no startLine)"
-      : mode === "insert"
-        ? `startLine=${args.startLine} (pure insert)`
-        : `startLine=${args.startLine} | lines=${args.lines}`;
+    const opts = noGit ? { noGit: true } : undefined;
+    const result = await writeFile(path, content, sid, opts);
     const snapPart = result.snapshotVersion !== undefined
       ? `snapshot: v${result.snapshotVersion} (sha1=${result.snapshotHash?.slice(0, 8)})`
       : "snapshot: skipped (noGit)";
-    return `[WRITE OK] ${args.path}\n` +
-      `mode: ${mode}${args.mode === undefined ? " (inferred from startLine/lines)" : ""} | ${rangePart}\n` +
+    return `[WRITE OK] ${path}\n` +
+      `mode: overwrite\n` +
       `lines: ${result.oldTotalLines} → ${result.newTotalLines} | bytes: ${result.contentBytes}\n` +
-      `${snapPart}\n` +
-      `next-edit reminder: line indices drift after every edit — call \`read\` again before any subsequent \`write\` on this file.\n\n` +
-      diffOut;
+      `${snapPart}\n\n` +
+      result.diff;
   },
   {
     name: "write",
     description:
-      "Write content to a file in the workspace. PREFER THE EXPLICIT `mode` PARAMETER — it disambiguates intent and the schema refuses any inconsistent args. " +
-      "Three modes, mutually exclusive:\n" +
-      "• mode='overwrite' — replace the entire file with `content`. Use for creating a new file OR replacing all of an existing file. Do NOT use this to 'append' — it wipes the file first. `startLine`/`lines` MUST be omitted.\n" +
-      "• mode='insert' — splice `content` in at `startLine` without removing any existing lines. This is the correct way to append: read totalLines first, then write(path, content, mode='insert', startLine=totalLines, lines=0). `lines` MUST be 0.\n" +
-      "• mode='replace' — replace existing lines [startLine, startLine+lines) with `content`. `lines` MUST be >= 1. Use this for surgical edits.\n\n" +
-      "If `mode` is omitted, the tool falls back to legacy inference (startLine+lines → replace; lines=0 → insert; neither → overwrite) — kept for backwards compatibility only.\n\n" +
-      "Decision rule (read carefully — most write-tool mistakes are caused by skipping it):\n" +
-      "• Creating a new file → mode='overwrite'.\n" +
-      "• Replacing the whole file → mode='overwrite'.\n" +
-      "• Modifying one or more specific lines → mode='replace'.\n" +
-      "• Inserting new content without removing existing lines → mode='insert'.\n" +
-      "• Appending to end of file → mode='insert' with startLine=totalLines.\n\n" +
-      "Workflow for editing an existing file you haven't read this turn:\n" +
-      "1. Call `read` (line-mode) to refresh the file's line numbers — line indices drift after every edit.\n" +
-      "2. Plan the edit using the returned line numbers.\n" +
-      "3. Call `write` with the matching mode and startLine/lines.\n" +
-      "4. Optionally call `read` again to verify the result before continuing.\n\n" +
-      "No output cap — `content` lands on disk verbatim. (Your own output token limit still applies; the tool adds none. If a single payload would exceed it, split across multiple `write` calls with `mode='insert'`, `startLine=currentTotalLines`, `lines=0` — re-read first to refresh the count.)\n\n" +
+      "Write content to a file, replacing the entire file. Use this to create a new file or " +
+      "replace an existing file in full. For surgical edits to specific lines (insert or replace), " +
+      "use the `update` tool. Do NOT use this to 'append' to an existing file — it wipes the file first.\n\n" +
       "Each write is saved as a versioned snapshot for rollback unless `noGit` is set. " +
       "Parent directories are created as needed. " +
-      "Line endings: emit each line of `content` with a trailing `\\n` (LF). For CRLF files (Windows), " +
-      "the tool normalizes your output to match the file's existing ending — bare `\\n` becomes `\\r\\n` automatically. " +
-      "Auto-terminator at the splice boundary: if `content` does not end with `\\n` AND there is more file content after " +
-      "the splice region, the tool inserts a matching line terminator between your text and the next kept line so they " +
-      "don't glue together. For end-of-file splices or pure inserts no terminator is added — pass a trailing " +
-      "newline explicitly if you need one.\n\n" +
-      "Examples:\n" +
-      "• Append at end of a 120-line file (explicit mode): read → totalLines=120 → write(path, content, mode='insert', startLine=120, lines=0).\n" +
-      "• Replace line 5 (0-based) with `console.log('x')`: write(path, \"console.log('x')\\n\", mode='replace', startLine=5, lines=1).\n" +
-      "• Delete line 5: write(path, \"\", mode='replace', startLine=5, lines=1) — original line terminator preserved.\n" +
-      "• Insert a function before line 10 without removing anything: write(path, body, mode='insert', startLine=10, lines=0).",
+      "Line endings: emit each line of `content` with a trailing `\\n` (LF); for CRLF files (Windows) " +
+      "the tool normalizes your output to match the file's existing ending.\n\n" +
+      "No output cap — `content` lands on disk verbatim.",
     schema: writeSchema,
+  },
+));
+
+// --- update tool: line-range insert / replace ---
+// lines=0 → pure insert at startLine (the way to append).
+// lines>=1 → replace [startLine, startLine+lines) with `content`.
+const updateSchema = z.object({
+  path: z
+    .string()
+    .describe("Absolute or relative path to the file to update. File must already exist."),
+  content: z
+    .string()
+    .describe("The new text content. In replace mode (lines >= 1), replaces the existing lines. In insert mode (lines = 0), is spliced in at startLine without removing anything."),
+  startLine: z
+    .number()
+    .int()
+    .min(0)
+    // Cap matches the largest sane single-edit target. Pure insert
+    // (lines=0) lets startLine exceed oldTotalLines (EOF append), but
+    // values above this bound are almost certainly stale-line-number
+    // bugs — without an upper bound, writeFile's bounds-check is
+    // bypassed for inserts and stale starts silently land at EOF
+    // (review finding #3).
+    .max(1_000_000)
+    .describe("0-based line index where the edit begins. Must be ≤ 1,000,000 — higher values indicate stale line numbers; re-read the file first."),
+  lines: z
+    .number()
+    .int()
+    .min(0)
+    .describe("Number of existing lines to replace. lines = 0 → pure insert at startLine (this is how you append). lines >= 1 → replace [startLine, startLine+lines) with `content`."),
+  noGit: z
+    .boolean()
+    .optional()
+    .describe("If true, skip automatic git commit for this update. Use for temporary or intermediate files."),
+});
+
+export const updateTool = ToolMeta({ displayKeys: ["path"], showDiff: true })(lcTool(
+  async ({ path, content, startLine, lines, noGit }, config?: any) => {
+    const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
+    const mode = lines === 0 ? "insert" : "replace";
+    const opts: { startLine: number; lines: number; noGit?: boolean } = { startLine, lines };
+    if (noGit) opts.noGit = true;
+    const result = await writeFile(path, content, sid, opts);
+    const snapPart = result.snapshotVersion !== undefined
+      ? `snapshot: v${result.snapshotVersion} (sha1=${result.snapshotHash?.slice(0, 8)})`
+      : "snapshot: skipped (noGit)";
+    return `[UPDATE OK] ${path}\n` +
+      `mode: ${mode} | startLine=${startLine} | lines=${lines}\n` +
+      `lines: ${result.oldTotalLines} → ${result.newTotalLines} | bytes: ${result.contentBytes}\n` +
+      `${snapPart}\n` +
+      `next-edit reminder: line indices drift after every edit — call \`read\` again before any subsequent \`update\` on this file.\n\n` +
+      result.diff;
+  },
+  {
+    name: "update",
+    description:
+      "Edit a file by replacing or inserting specific lines. The file MUST already exist — " +
+      "to create a new file, use `write` instead.\n\n" +
+      "Two modes, distinguished by `lines`:\n" +
+      "• lines = 0 → insert `content` at `startLine` without removing any existing lines. " +
+      "This is how you append: read totalLines first, then update(path, content, startLine=totalLines, lines=0).\n" +
+      "• lines >= 1 → replace existing lines [startLine, startLine+lines) with `content`. " +
+      "Use this for surgical edits. To delete lines, pass content=\"\" — the original line terminator is preserved.\n\n" +
+      "Workflow for editing an existing file:\n" +
+      "1. Call `read` (line-mode) to refresh line numbers — line indices drift after every edit.\n" +
+      "2. Call `update` with the matching startLine/lines.\n" +
+      "3. Optionally call `read` again to verify.\n\n" +
+      "Line endings: emit each line of `content` with a trailing `\\n` (LF); for CRLF files the tool normalizes to match. " +
+      "Auto-terminator: if `content` does not end with `\\n` AND there is more file content after the splice region, " +
+      "the tool inserts a matching line terminator so the inserted text doesn't glue onto the next kept line.\n\n" +
+      "Each update is saved as a versioned snapshot for rollback unless `noGit` is set.",
+    schema: updateSchema,
   },
 ));
 
@@ -803,7 +1132,7 @@ export const editPersonaTool = ToolMeta({ displayKeys: ["name"] })(lcTool(
   },
 ));
 
-export const tools: StructuredTool[] = [bashTool, readTool, writeTool, findTool, memorySearchTool, memoryAddTool, memoryViewTool, memoryUpdateTool, memoryDeleteTool, cronAddTool, taskAddTool, skillTool, askTool, webSearchTool, editPersonaTool];
+export const tools: StructuredTool[] = [bashTool, bashOutputTool, readTool, writeTool, updateTool, findTool, memorySearchTool, memoryAddTool, memoryViewTool, memoryUpdateTool, memoryDeleteTool, cronAddTool, taskAddTool, skillTool, askTool, webSearchTool, editPersonaTool];
 
 /** Wrap a frontend-supplied tool schema (no backend impl) as a passthrough
  *  StructuredTool. The schema is exposed to the LLM via bindTools so it can

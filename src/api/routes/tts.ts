@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { ttsService } from "@/services/tts.js";
 import { loadConfig, writeConfig, reloadConfig } from "@/config/index.js";
-import { addProvider, getEffectiveProviders } from "@/services/providers.js";
+import { addProvider, getEffectiveProviders, getEffectiveProvider, updateProvider } from "@/services/providers.js";
 import { TTSRequestSchema } from "@/api/schemas.js";
 
 const app = new Hono();
@@ -41,8 +41,8 @@ const CreateEngineSchema = z.object({
   url: z.string().url(),
   setActive: z.boolean().optional(),
 });
-app.post("/engines", (c) => {
-  const parsed = CreateEngineSchema.safeParse(c.req.json().catch(() => null));
+app.post("/engines", async (c) => {
+  const parsed = CreateEngineSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   const { providerId, modelId, displayName, url, setActive } = parsed.data;
   const cfg = loadConfig();
@@ -71,6 +71,76 @@ app.post("/engines", (c) => {
   }
   ttsService.rebuild();
   return c.json({ ok: true, engineId, active: cfg.defaults.tts.primary, engines: ttsService.listEngines() }, 201);
+});
+
+/** Edit an existing TTS engine — patch the underlying model's displayName
+ *  + url while preserving every other model field (cost / contextWindow
+ *  / output / …). Engine identity = (providerId, modelId); both are
+ *  path params, neither is editable here. `setActive` (optional) also
+ *  moves defaults.tts.primary to this engine — same semantics as create. */
+const UpdateEngineSchema = z.object({
+  displayName: z.string().min(1),
+  url: z.string().url(),
+  setActive: z.boolean().optional(),
+});
+app.put("/engines/:providerId/:modelId", async (c) => {
+  const providerId = c.req.param("providerId");
+  const modelId = c.req.param("modelId");
+  const parsed = UpdateEngineSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  const provider = getEffectiveProvider(providerId);
+  if (!provider) return c.json({ error: `Provider "${providerId}" not found` }, 404);
+  const idx = provider.models.findIndex((m) => m.id === modelId);
+  if (idx < 0) return c.json({ error: `Model "${modelId}" not found in provider "${providerId}"` }, 404);
+  const updated = { ...provider, models: provider.models.map((m, i) => i === idx ? { ...m, name: parsed.data.displayName, url: parsed.data.url } : m) };
+  try {
+    updateProvider(providerId, updated);
+  } catch (e: any) {
+    return c.json({ error: e.message ?? String(e) }, 409);
+  }
+  ttsService.rebuild();
+  const engineId = `${providerId}/${modelId}`;
+  let active = loadConfig().defaults.tts.primary;
+  if (parsed.data.setActive) {
+    const cfg = loadConfig();
+    cfg.defaults.tts.primary = engineId;
+    writeConfig(cfg);
+    reloadConfig();
+    active = engineId;
+  }
+  const engine = ttsService.listEngines().find((e) => e.id === engineId);
+  return c.json({ ok: true, engine, engines: ttsService.listEngines(), active });
+});
+
+/** Remove a TTS engine from its provider. If the deleted engine was
+ *  `defaults.tts.primary`, the primary rolls back to the first remaining
+ *  engine (typically `edge`) so chat-TTS never points at a missing id. */
+app.delete("/engines/:providerId/:modelId", (c) => {
+  const providerId = c.req.param("providerId");
+  const modelId = c.req.param("modelId");
+  const provider = getEffectiveProvider(providerId);
+  if (!provider) return c.json({ error: `Provider "${providerId}" not found` }, 404);
+  if (!provider.models.some((m) => m.id === modelId)) {
+    return c.json({ error: `Model "${modelId}" not found in provider "${providerId}"` }, 404);
+  }
+  const engineId = `${providerId}/${modelId}`;
+  const cfg = loadConfig();
+  const wasActive = cfg.defaults.tts.primary === engineId;
+  // Splice first, then rebuild before deciding the next active — the
+  // candidate list must NOT include the engine we're removing.
+  const updated = { ...provider, models: provider.models.filter((m) => m.id !== modelId) };
+  try {
+    updateProvider(providerId, updated);
+  } catch (e: any) {
+    return c.json({ error: e.message ?? String(e) }, 409);
+  }
+  ttsService.rebuild();
+  if (wasActive) {
+    cfg.defaults.tts.primary = ttsService.listEngines()[0]?.id ?? "";
+    writeConfig(cfg);
+    reloadConfig();
+  }
+  return c.json({ ok: true, active: cfg.defaults.tts.primary, engines: ttsService.listEngines() });
 });
 
 app.post("/", async (c) => {

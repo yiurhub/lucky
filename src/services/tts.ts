@@ -1,11 +1,14 @@
 import createLogger from "@/utils/logger.js";
 import { getEffectiveProviders } from "@/services/providers.js";
+import { drainWithCap } from "@/services/stream.js";
 
 const log = createLogger("tts");
 
 export interface TTSEngine {
   readonly id: string;
   readonly displayName: string;
+  /** Per-engine HTTP endpoint. Edge has none; GenericHttp carries it. */
+  readonly url?: string;
   synthesize(data: TTSRequest): Promise<ArrayBuffer>;
 }
 
@@ -32,8 +35,9 @@ class EdgeTTSEngine implements TTSEngine {
     await tts.setMetadata(data.voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
     const rate = data.speed ? `${Math.round((data.speed - 1) * 100)}%` : undefined;
     const { audioStream } = tts.toStream(data.text, { rate });
-    const chunks: Buffer[] = [];
-    for await (const chunk of audioStream) chunks.push(chunk);
+    // msedge-tts returns a web ReadableStream; the helper expects a Node
+    // Readable (its `?.on("data")` listener shape is identical though).
+    const { chunks } = drainWithCap(audioStream as unknown as Parameters<typeof drainWithCap>[0], Number.MAX_SAFE_INTEGER);
     return Buffer.concat(chunks).buffer as ArrayBuffer;
   }
 }
@@ -52,14 +56,16 @@ class EdgeTTSEngine implements TTSEngine {
 //                 (JSON-wrapped audio providers)
 class GenericHttpTTSEngine implements TTSEngine {
   readonly displayName: string;
+  readonly url: string;
 
   constructor(
     readonly id: string,
     private providerId: string,
     private modelId: string,
-    private url: string,
+    url: string,
   ) {
     this.displayName = `${providerId}/${modelId}`;
+    this.url = url;
   }
 
   async synthesize(data: TTSRequest): Promise<ArrayBuffer> {
@@ -142,7 +148,7 @@ class TTSService {
     return [...this.engines.values()].map((e) => {
       const slash = e.id.indexOf("/");
       const providerId = slash > 0 ? e.id.slice(0, slash) : e.id;
-      return { id: e.id, displayName: e.displayName, providerId, modelId: slash > 0 ? e.id.slice(slash + 1) : e.id };
+      return { id: e.id, displayName: e.displayName, providerId, modelId: slash > 0 ? e.id.slice(slash + 1) : e.id, url: e.url };
     });
   }
 
