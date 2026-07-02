@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getLuckyDir, loadConfig } from "@/config/index.js";
 import { getEffectiveModelConfig } from "@/services/providers.js";
 import { getAgentState } from "@/agents/index.js";
+import { getMsgType } from "@/agents/nodes.js";
 import { countTokens } from "@/agents/token-utils.js";
 import { cachedByMtimes, invalidate } from "@/services/cache.js";
 
@@ -459,9 +460,10 @@ function normalizeMessage(raw: unknown, i: number, fallbackTs: number, toolCallI
       createdAt?: number;
     };
   };
-  const role = normaliseRole(m.type ?? m.role) !== "system"
-    ? normaliseRole(m.type ?? m.role)
-    : (roleFromClassId(Array.isArray(m.id) ? m.id[m.id.length - 1] : undefined) ?? "system");
+  // getMsgType handles both live BaseMessage instances and raw
+  // {lc:1, type:"constructor", id:[...]} dicts read straight from the
+  // checkpoint, so we don't need a parallel role resolver here.
+  const role = normaliseRole(getMsgType(m));
   const content = extractContent(m.content);
   const tcId = m.tool_call_id ?? m.lc_kwargs?.tool_call_id;
   const toolName = m.name
@@ -542,22 +544,6 @@ function normaliseRole(t: string | undefined): SessionMessage["role"] {
     case "ai": case "assistant": return "assistant";
     case "tool": return "tool";
     default: return "system";
-  }
-}
-
-/** Resolve role for plain {lc:1, type:"constructor", id:[...]} dicts
- *  read straight from the LangGraph SQLite checkpoint. Live
- *  BaseMessage instances already expose `type === "ai"` etc., but
- *  the raw checkpoint rows we read in `readAllCheckpointMessagesFromSqlite`
- *  carry the class name in `id[m.id.length - 1]`. */
-function roleFromClassId(cls: string | undefined): SessionMessage["role"] | undefined {
-  switch (cls) {
-    case "HumanMessage": return "user";
-    case "AIMessage":
-    case "AIMessageChunk": return "assistant";
-    case "ToolMessage": return "tool";
-    case "SystemMessage": return "system";
-    default: return undefined;
   }
 }
 
