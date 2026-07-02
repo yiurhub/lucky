@@ -226,14 +226,9 @@ export async function loadFullMessages(sessionId: string): Promise<SessionMessag
  *  on disk. Without this, lifetime counters (per-session tokens,
  *  daily usage) silently drop on every compaction.
  *
- *  Reads directly from `checkpoints.db` rather than going through
- *  LangGraph's `getStateHistory`: SqliteSaver extends MemorySaver and
- *  inherits `list()` from it, which only iterates the in-memory map
- *  populated during this process's lifetime. After a restart the
- *  older checkpoints still live on disk but are invisible to the
- *  saver's history walker, so per-day buckets silently collapse to
- *  the most recent turn. Reading the SQLite table directly bypasses
- *  the in-memory limitation.
+ *  `SqliteSaver.list` overrides MemorySaver's in-memory walk to read
+ *  SQLite directly, so older checkpoints survive a process restart
+ *  and per-day buckets stay correct.
  *
  *  mtime-cached so the settings window can poll without re-walking
  *  SQLite; invalidated explicitly on reset. */
@@ -245,20 +240,9 @@ export async function loadAllHistoricalMessages(sessionId: string): Promise<Sess
 
 /** Union every checkpoint's messages, keep earliest `createdAt` per id
  *  (intrinsic — stamped at message creation, stable across checkpoints
- *  and immune to ordering). Reads SQLite directly so older turns
- *  survive the MemorySaver restart gap; falls back to the
- *  LangGraph walker when the SQLite read throws. */
+ *  and immune to ordering). Falls back to the latest-only view when
+ *  the agent is cold or the history walker throws. */
 async function computeAllHistoricalMessages(sessionId: string): Promise<SessionMessage[]> {
-  // Try the direct SQLite read first; fall back to LangGraph's walker
-  // when the per-session DB isn't there yet (cold agent) or the read
-  // throws for any reason.
-  try {
-    const dbPath = join(SESSIONS_DIR, sessionId, "checkpoints.db");
-    if (existsSync(dbPath)) {
-      const all = await readAllCheckpointMessagesFromSqlite(dbPath);
-      if (all.length > 0) return all;
-    }
-  } catch {}
   try {
     const { getAgentStateHistory } = await import("@/agents/index.js");
     const history = await getAgentStateHistory(sessionId);
@@ -282,43 +266,6 @@ async function computeAllHistoricalMessages(sessionId: string): Promise<SessionM
     return [...byId.values()];
   } catch {
     return loadFullMessages(sessionId);
-  }
-}
-
-/** Read every checkpoint row from `checkpoints.db` and union their
- *  `channel_values.messages` arrays. Uses better-sqlite3 sync, called
- *  inside the cache loader's microtask — fast for sessions up to a
- *  few thousand checkpoints. Order doesn't matter for the result
- *  because we dedupe by id afterwards. */
-async function readAllCheckpointMessagesFromSqlite(dbPath: string): Promise<SessionMessage[]> {
-  const mod = await import("better-sqlite3");
-  const Database = (mod as unknown as { default?: unknown }).default ?? mod;
-  const db = new (Database as new (p: string, opts?: { readonly?: boolean }) => any)(dbPath, { readonly: true });
-  try {
-    const rows = db.prepare(
-      `SELECT checkpoint FROM checkpoints ORDER BY created_at ASC`,
-    ).all() as Array<{ checkpoint: string }>;
-    const all: { msg: SessionMessage; ts: number }[] = [];
-    for (const row of rows) {
-      let cp: any;
-      try { cp = JSON.parse(row.checkpoint); } catch { continue; }
-      const messages: unknown[] = cp?.channel_values?.messages ?? [];
-      if (messages.length === 0) continue;
-      const toolCallIndex = buildToolCallIndex(messages);
-      const fallback = Date.now();
-      messages.forEach((raw, i) => {
-        const msg = normalizeMessage(raw, i, fallback, toolCallIndex);
-        all.push({ msg, ts: msg.createdAt });
-      });
-    }
-    all.sort((a, b) => a.ts - b.ts);
-    const byId = new Map<string, SessionMessage>();
-    for (const { msg } of all) {
-      if (!byId.has(msg.id)) byId.set(msg.id, msg);
-    }
-    return [...byId.values()];
-  } finally {
-    db.close();
   }
 }
 
