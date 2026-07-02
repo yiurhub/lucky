@@ -1161,32 +1161,6 @@ export function wrapAsPassthrough(def: {
   );
 }
 
-/** Append externally-sourced MCP tools. Dedupes by name against the current
- *  set (builtins + previously registered) — collisions are skipped so
- *  builtins always win. Idempotent: safe to call multiple times.
- *  Tags each added tool with `_source = "mcp"` so the /api/v1/tools
- *  route can group it by provenance in the settings Tools tab. That group
- *  renders read-only — MCP tools live/die with their server connection
- *  (the `_mcpServer` tag, stamped by mcp-client, names which one), so a
- *  per-tool ON/OFF toggle there would be misleading. */
-export function registerExternalTools(extra: StructuredTool[]): number {
-  const existing = new Set(tools.map((t) => t.name));
-  let added = 0;
-  for (const t of extra) {
-    if (existing.has(t.name)) {
-      // Same MCP tool registered twice (e.g. bootstrap ran twice during the
-      // CLI serve double-init). Silently keep the first one — re-adding would
-      // leak parallel stdio children and bind duplicate listeners downstream.
-      continue;
-    }
-    (t as any)._source = "mcp";
-    tools.push(t);
-    existing.add(t.name);
-    added++;
-  }
-  return added;
-}
-
 /** Reconcile the `tools` array's MCP subset against `mcpTools` — the live set
  *  of currently-connected MCP tools. MCP tools that dropped off (server
  *  removed) are spliced out; new ones are appended. Builtins are never
