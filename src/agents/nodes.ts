@@ -633,12 +633,6 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
       const raw = response as any;
       if (!raw.additional_kwargs || typeof raw.additional_kwargs !== 'object') raw.additional_kwargs = {};
       if (typeof raw.additional_kwargs.createdAt !== 'number') raw.additional_kwargs.createdAt = Date.now();
-      // Mirror usage_metadata into additional_kwargs so it survives
-      // LangGraph serialization; rebuildMessage on the next turn rebuilds
-      // prior AIMessages via `new AIMessage({...})` without this field.
-      if (raw.usage_metadata && typeof raw.usage_metadata === 'object' && !raw.additional_kwargs.usage_metadata) {
-        raw.additional_kwargs.usage_metadata = raw.usage_metadata;
-      }
     }
 
     return { messages: [...orphanRemovals, response], pendingApprovals: pending };

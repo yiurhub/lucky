@@ -453,8 +453,7 @@ interface UsageMeta {
  *  size the provider actually saw — the latest assistant's value
  *  is the current context size at rest. */
 function extractUsage(raw: unknown): { usageTokens?: number; outputTokens?: number; inputTokens?: number; cacheRead?: number; cacheWrite?: number } {
-  const r = raw as { usage_metadata?: UsageMeta; additional_kwargs?: { usage_metadata?: UsageMeta } };
-  const um = r.usage_metadata ?? r.additional_kwargs?.usage_metadata;
+  const um = (raw as { usage_metadata?: UsageMeta })?.usage_metadata;
   if (!um) return {};
   const total = um.total_tokens ?? (um.input_tokens ?? 0) + (um.output_tokens ?? 0);
   const inputTokens = um.input_tokens ?? (typeof um.total_tokens === "number" && typeof um.output_tokens === "number"
