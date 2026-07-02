@@ -92,12 +92,12 @@ export async function serve(): Promise<void> {
       logger("http").warn({ method: c.req.method, path: c.req.path, status, ms: Math.round(ms) }, "slow/err");
     }
   });
-  // Process-wide in-flight cap. A backed-up chat queue (LLM /
-  // TTS / MCP probe) must never bleed latency into the read-only
-  // endpoints. The middleware is a fast 503 on overflow — slow
-  // handlers keep running, no per-request timeout. The renderer
-  // retries on 503; the cap is the bleed-stop, not a quality tax.
+  // Process-wide in-flight cap. Skips the long-lived chat SSE stream
+  // (it holds a slot for its full duration; capping it would 503 the
+  // user's own stream under load). 503 is a fast reject so the
+  // renderer can retry; the slow handler keeps running.
   app.use("*", async (c, next) => {
+    if (c.req.path.startsWith("/api/v1/chat")) return next();
     try {
       return await withSlot(() => next());
     } catch (e: any) {

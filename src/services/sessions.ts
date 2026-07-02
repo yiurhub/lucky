@@ -1,12 +1,12 @@
 import { join } from "path";
-import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync } from "fs";
-import { readFile, readdir, stat, writeFile, rm, mkdir } from "fs/promises";
+import { existsSync } from "fs";
+import { readFile, readdir, writeFile, rm, mkdir } from "fs/promises";
 import { z } from "zod";
 import { getLuckyDir, loadConfig } from "@/config/index.js";
 import { getEffectiveModelConfig } from "@/services/providers.js";
 import { getAgentState } from "@/agents/index.js";
 import { countTokens } from "@/agents/token-utils.js";
-import { cachedByMtimes } from "@/services/cache.js";
+import { cachedByMtimes, invalidate } from "@/services/cache.js";
 
 export const SessionConfigSchema = z.object({
   id: z.string(),
@@ -29,7 +29,10 @@ export async function createSession(sessionId: string, persona?: string, model?:
   // Idempotent: if the session exists, return its config so a re-create
   // doesn't clobber createdAt / wipe history.jsonl.
   const existing = await getSession(sessionId);
-  if (existing) return existing.config;
+  if (existing) {
+    invalidateCacheFor(existing.config.id);
+    return existing.config;
+  }
   await ensureDir();
   const cfg = loadConfig();
   const sid = sessionId || crypto.randomUUID();
@@ -76,7 +79,7 @@ export async function getOrCreateSession(id: string): Promise<SessionConfig> {
 }
 
 export async function deleteSession(id: string): Promise<boolean> {
-  try { await rm(sessionDir(id), { recursive: true, force: true }); return true; } catch { return false; }
+  try { await rm(sessionDir(id), { recursive: true, force: true }); invalidateCacheFor(id); return true; } catch { return false; }
 }
 
 /** Wipe a session's history without removing the session itself.
@@ -94,7 +97,17 @@ export async function resetSession(id: string): Promise<boolean> {
     await getCheckpointer().deleteThread(id);
   } catch { /* agent cold — checkpoint may not exist yet, that's fine */ }
   try { await writeFile(historyFile(id), ""); } catch { /* nothing to clear */ }
+  // SQL DELETE inside the checkpointer doesn't bump checkpoints.db mtime
+  // reliably, so the mtime-keyed cache won't notice on its own.
+  invalidateCacheFor(id);
   return true;
+}
+
+function invalidateCacheFor(id: string): void {
+  invalidate(`full:${id}`);
+  invalidate(`hist:${id}`);
+  invalidate(`stats:${id}:h`);
+  invalidate(`stats:${id}:n`);
 }
 
 export async function appendHistory(sessionId: string, input: string): Promise<void> {
@@ -196,9 +209,6 @@ export async function loadFullMessages(sessionId: string): Promise<SessionMessag
       const messages = (state?.values as { messages?: unknown[] } | undefined)?.messages ?? [];
       if (messages.length === 0) return [];
       const fallback = Date.now();
-      // LangChain stores tool name on the AI message's tool_calls, not
-      // the ToolMessage. SqliteSaver strips ToolMessage.name at toJSON,
-      // so rebuild the tool_call_id → name index from the AIMessages.
       const toolCallIndex = buildToolCallIndex(messages);
       return messages.map((raw, i) => normalizeMessage(raw, i, fallback, toolCallIndex));
     } catch {
@@ -208,80 +218,30 @@ export async function loadFullMessages(sessionId: string): Promise<SessionMessag
 }
 
 /** Walk every checkpoint ever written for this session, union their
- *  message arrays, and dedupe by message id. Survives context
- *  compaction because compaction only mutates the LATEST checkpoint's
- *  message list — older checkpoints (with their AI messages and
- *  `usage_metadata`) stay on disk.
+ *  message arrays, and dedupe by message id, keeping the EARLIEST
+ *  `createdAt` per id. Survives context compaction because compaction
+ *  only mutates the LATEST checkpoint's message list — older
+ *  checkpoints (with their AI messages and `usage_metadata`) stay
+ *  on disk. Without this, lifetime counters (per-session tokens,
+ *  daily usage) silently drop on every compaction.
  *
- *  Without this, any cumulative counter (per-session tokens, daily
- *  usage buckets) silently drops whenever a compaction runs, because
- *  the latest-checkpoint view the renderer used to read has been
- *  shrunk. With this, the same counter is the lifetime total.
- *
- *  The first occurrence of each id wins — that is the checkpoint
- *  where the message was first appended, so `createdAt` (wall
- *  clock at the time of the original call) survives the round-trip
- *  through later compaction. Subsequent checkpoints that also
- *  contain the same id are skipped, so the same LLM call never
- *  counts twice.
- *
- *  Cost: one sequential scan of the persisted checkpoints; cheap
- *  relative to the per-day aggregation this drives. Falls back to
- *  the latest-only view if the agent is cold or the history is
- *  unparseable, so callers can rely on a non-throwing signature.
- *
- *  MEMORY CACHE: the result is held in a per-session mtime-keyed
- *  map so the settings window's frequent polling doesn't re-walk the
- *  full history every tick. The checkpoint store writes to either
- *  the main db file or (under WAL) its `-wal` sidecar on every
- *  step, so the newer of the two file mtimes is the right
- *  invalidation key. When the mtime is unchanged the cached
- *  `SessionMessage[]` is returned directly, no SQLite touched.
- *  Bounded by the number of sessions (one entry each, a few hundred
- *  long session). */
-const HISTORICAL_CACHE = new Map<string, { mtimeMs: number; value: SessionMessage[] }>();
-
-async function checkpointMtimeMs(sessionId: string): Promise<number> {
-  const dir = join(SESSIONS_DIR, sessionId);
-  let mt = 0;
-  for (const name of ["checkpoints.db", "checkpoints.db-wal"]) {
-    try { mt = Math.max(mt, (await stat(join(dir, name))).mtimeMs); } catch { /* file may not exist yet */ }
-  }
-  return mt;
-}
-
+ *  mtime-cached so the settings window can poll without re-walking
+ *  SQLite; invalidated explicitly on reset. */
 export async function loadAllHistoricalMessages(sessionId: string): Promise<SessionMessage[]> {
-  const mtimeMs = await checkpointMtimeMs(sessionId);
-  const cached = HISTORICAL_CACHE.get(sessionId);
-  if (cached && cached.mtimeMs === mtimeMs && mtimeMs > 0) return cached.value;
-  const result = await computeAllHistoricalMessages(sessionId);
-  // Only cache when there is a real checkpoint file to key off —
-  // a missing file means we'll fall back to `loadFullMessages` and
-  // re-check on the next call anyway, so caching a transient value
-  // would just cause a stale "no data" until the file appears.
-  if (mtimeMs > 0) HISTORICAL_CACHE.set(sessionId, { mtimeMs, value: result });
-  return result;
+  const dir = join(SESSIONS_DIR, sessionId);
+  const files = [join(dir, "checkpoints.db"), join(dir, "checkpoints.db-wal")];
+  return cachedByMtimes(`hist:${sessionId}`, files, () => computeAllHistoricalMessages(sessionId));
 }
 
+/** Union every checkpoint's messages, keep earliest `createdAt` per id
+ *  (intrinsic — stamped at message creation, stable across checkpoints
+ *  and immune to ordering). Falls back to the latest-only view when
+ *  the agent is cold or the history walker throws. */
 async function computeAllHistoricalMessages(sessionId: string): Promise<SessionMessage[]> {
   try {
     const { getAgentStateHistory } = await import("@/agents/index.js");
     const history = await getAgentStateHistory(sessionId);
     if (history.length === 0) return loadFullMessages(sessionId);
-    // Collect every message from every checkpoint together with its
-    // OWN `createdAt` (an intrinsic property — `callModel` and
-    // `runMessage` stamp it on every AI / human message at creation
-    // time, so the value is stable across checkpoints and immune to
-    // whether `getStateHistory` returns newest-first or oldest-first).
-    // Sort chronologically and dedupe by id keeping the EARLIEST
-    // version. The earliest version is the original (pre-compaction)
-    // message; a post-compaction `REMOVE_ALL_MSG`-rewritten state
-    // can never re-stamp a newer `createdAt` for the same id because
-    // the message either still exists (with its original stamp) or
-    // doesn't. This is the order-independent replacement for the
-    // previous "[...history].reverse() + first wins" hack, which
-    // assumed LangGraph returned newest-first and broke when that
-    // assumption stopped holding after a compaction.
     const all: { msg: SessionMessage; ts: number }[] = [];
     for (const state of history) {
       const messages = (state.values as { messages?: unknown[] } | undefined)?.messages ?? [];
@@ -341,8 +301,6 @@ export async function computeSessionStats(id: string, historical = true): Promis
   const session = await getSession(id);
   if (!session) return null;
   const dir = sessionDir(id);
-  // Key off session.json + checkpoints.db(+wal): config in json, messages in SQLite.
-  // Outer wrap collapses per-session reads to one mtime check.
   const files = [
     configFile(id),
     join(dir, "checkpoints.db"),
@@ -356,8 +314,7 @@ export async function computeSessionStats(id: string, historical = true): Promis
 
     const currentMessages = await loadFullMessages(id);
     const byRole = { user: 0, assistant: 0, tool: 0, system: 0 };
-    // Walk newest-first: tally every role, and stop at the first
-    // assistant carrying `inputTokens` — that single value IS the
+    // Walk newest-first; the latest assistant's `inputTokens` is the
     // current prompt size (older messages are a subset of it).
     let currentTokens = 0;
     for (let i = currentMessages.length - 1; i >= 0; i--) {
@@ -368,8 +325,6 @@ export async function computeSessionStats(id: string, historical = true): Promis
         break;
       }
     }
-    // Fresh session, no assistant yet: estimate from the loaded
-    // messages so the ring has a number before the first real call.
     if (currentTokens === 0) {
       for (const m of currentMessages) {
         if (typeof m.tokenCount === "number") currentTokens += m.tokenCount;
@@ -433,20 +388,6 @@ function buildToolCallIndex(messages: unknown[]): Map<string, string> {
  *  the renderer expects. Pulled out so the field names live in
  *  one place; the call site stays a one-liner. */
 function normalizeMessage(raw: unknown, i: number, fallbackTs: number, toolCallIndex: Map<string, string>): SessionMessage {
-  // LangChain's BaseMessage serialises its constructor args in two
-  // different places depending on the version / message type:
-  //   - Top-level `name` (older / flat)
-  //   - Nested `lc_kwargs.name` (0.3+, BaseMessage.toJSON)
-  // We look in all three (top-level, lc_kwargs, additional_kwargs)
-  // so a ToolMessage's tool name always reaches the renderer.
-  //
-  // For round-tripped messages, however, `name` is stripped from the
-  // constructor kwargs at toJSON() time (LangGraph's SqliteSaver
-  // writes only the canonical fields, not the inherited `name`).
-  // We backfill the name from the `toolCallIndex` built in
-  // `loadFullMessages`: it maps each `tool_call_id` (the only
-  // stable cross-reference after the round-trip) back to the tool
-  // name declared on the assistant message that requested the call.
   const m = raw as {
     type?: string;
     role?: string;
@@ -470,10 +411,9 @@ function normalizeMessage(raw: unknown, i: number, fallbackTs: number, toolCallI
     ?? m.additional_kwargs?.tool_calls?.[0]?.name
     ?? (tcId ? toolCallIndex.get(tcId) : undefined);
   const usage = extractUsage(raw);
-  // Prefer the explicit stamp the backend writes at message creation
-  // time. Without it, a checkpoint read can re-interpret "old"
-  // messages as if they just landed and the usage panel piles
-  // everything into today's bucket.
+  // Prefer the explicit stamp the backend writes at message creation;
+  // without it, a checkpoint read can re-interpret old messages as
+  // just-landed and the usage panel piles everything into today's bucket.
   const explicitTs = m.additional_kwargs?.createdAt;
   const createdAt = typeof explicitTs === "number" && explicitTs > 0
     ? explicitTs
@@ -509,18 +449,13 @@ interface UsageMeta {
 /** Pull real token usage + cache-read out of a BaseMessage's
  *  `usage_metadata`. Returns only the fields that are actually
  *  present so the caller can fall back to the length-based estimate
- *  when the provider reported nothing. */
+ *  when the provider reported nothing. `inputTokens` is the prompt
+ *  size the provider actually saw — the latest assistant's value
+ *  is the current context size at rest. */
 function extractUsage(raw: unknown): { usageTokens?: number; outputTokens?: number; inputTokens?: number; cacheRead?: number; cacheWrite?: number } {
   const um = (raw as { usage_metadata?: UsageMeta })?.usage_metadata;
   if (!um) return {};
   const total = um.total_tokens ?? (um.input_tokens ?? 0) + (um.output_tokens ?? 0);
-  // `inputTokens` = the prompt the provider actually saw on this
-  // turn. Prefer the explicit `input_tokens` field; fall back to
-  // `total - output` when only those are present. This is the
-  // single source of truth for "current context size" — the most
-  // recent assistant message's `inputTokens` is exactly the
-  // number the next LLM call would send, so `/stats` reads it
-  // directly instead of summing per-message estimates.
   const inputTokens = um.input_tokens ?? (typeof um.total_tokens === "number" && typeof um.output_tokens === "number"
     ? um.total_tokens - um.output_tokens
     : undefined);
