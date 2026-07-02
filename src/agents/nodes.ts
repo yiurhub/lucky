@@ -565,9 +565,26 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
       return { phase: "executing", metadata: { ...state.metadata, needsCompaction: true } };
     }
 
+    // compactContext writes its summary into metadata rather than into
+    // the messages list (a SystemMessage would shadow the persona /
+    // knowledge / skills / memory system prompt). When we get here
+    // from a Command.goto following compaction, prepend the summary
+    // as a *temporary* SystemMessage for this one LLM call only, then
+    // clear the metadata field so the next callModel invocation
+    // doesn't double-inject it.
+    const pendingSummary = state.metadata?.compactionSummary;
+    const messagesForLLM = pendingSummary
+      ? [
+          new SystemMessage(
+            `[Compacted context — earlier turns summarized]\n\n${pendingSummary}\n\n--- end summary ---`,
+          ),
+          ...cachedMessages,
+        ]
+      : cachedMessages;
+
     let response: any;
     try {
-      response = await llmInvoke(cachedMessages, config);
+      response = await llmInvoke(messagesForLLM, config);
       log.debug({ hasContent: !!response.content, contentType: typeof response.content, hasToolCalls: !!response.tool_calls?.length }, "callModel response");
     } catch (e: any) {
       // Context overflow → force the reviewOutput path to compact on the
@@ -635,7 +652,14 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
       if (typeof raw.additional_kwargs.createdAt !== 'number') raw.additional_kwargs.createdAt = Date.now();
     }
 
-    return { messages: [...orphanRemovals, response], pendingApprovals: pending };
+    return {
+      messages: [...orphanRemovals, response],
+      pendingApprovals: pending,
+      // Consume the one-shot summary we just prepended — the next
+      // callModel invocation (next user turn, or the resume of the
+      // current tool-call chain) should not double-inject.
+      metadata: pendingSummary ? { ...state.metadata, compactionSummary: undefined } : state.metadata,
+    };
   }
 
   function afterCallModel(state: AgentStateType): string {
@@ -743,6 +767,7 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     // oldest messages outright — losing history is strictly better
     // than failing the whole turn.
     let messages = state.messages as BaseMessage[];
+    let summary = "";
     for (let pass = 1; pass <= _maxPasses; pass++) {
       const inputTokens = estimateTokens(messages);
       if (inputTokens + _maxTokens <= _contextWindow) {
@@ -757,28 +782,49 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
       }
       try {
         const resp = await llmInvoke([new SystemMessage(prompt), ...olderOnly.map(rebuildMessage)]);
-        const summary = extractText(resp.content || "").slice(0, _summaryMaxChars);
-        messages = [new SystemMessage(summary), ...messages.slice(-_keepRecent)];
+        summary = extractText(resp.content || "").slice(0, _summaryMaxChars);
+        messages = messages.slice(-_keepRecent);
       } catch (e: any) {
         // Fallback: drop the oldest messages instead of failing the
         // turn. The summary attempt failed (likely the LLM itself
         // was already over the limit on the summary call), so we
-        // degrade to truncation.
+        // degrade to truncation and surface that in the summary text
+        // so the LLM knows the earlier context was lost.
         log.warn({ err: e.message }, "LLM summary failed — falling back to truncation");
+        summary = "[Earlier context truncated to fit the model window; only the most recent turns remain below.]";
         messages = messages.slice(-_keepRecent);
         break;
       }
     }
+    if (!summary) summary = "[No prior conversation summary available.]";
 
     log.info({ before: state.messages.length, after: messages.length }, "Context compacted");
     // Push a compact event so the live2d frontend (and any other
     // bus listener) can refresh its usage display. ws-events.ts
     // auto-bridges bus.onAny to the WebSocket — no extra plumbing.
     dispatch(EVENTS.COMPACTION_DONE, { sessionId: state.sessionId, before: state.messages.length, after: messages.length });
-    return {
-      messages: [REMOVE_ALL_MSG, ...messages],
-      metadata: { ...state.metadata, needsCompaction: false, compactedAt: Date.now(), preCompactionCount: state.messages.length },
-    };
+    // Summary goes to metadata, NOT into the messages list — writing
+    // it as SystemMessage would shadow the persona / knowledge /
+    // skills / memory system prompt (ensureSystemFirst keeps only the
+    // last SystemMessage). callModel reads metadata.compactionSummary
+    // on its next invocation, prepends it as a *temporary* SystemMessage
+    // for that one LLM call, then clears it.
+    return new Command({
+      update: {
+        messages: [REMOVE_ALL_MSG, ...messages],
+        metadata: {
+          ...state.metadata,
+          needsCompaction: false,
+          compactionSummary: summary,
+          compactionSummaryAt: Date.now(),
+          preCompactionCount: state.messages.length,
+        },
+      },
+      // Resume the current turn — callModel re-runs with the summary
+      // prepended, so a tool-call chain that triggered compaction keeps
+      // going without waiting for a fresh user message.
+      goto: "callModel",
+    }) as Partial<AgentStateType>;
   }
 
   function finalize(state: AgentStateType): Partial<AgentStateType> {
