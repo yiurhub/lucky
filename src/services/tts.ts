@@ -97,10 +97,9 @@ function hexToBytes(hex: string): ArrayBuffer {
 /** Pull audio bytes out of an HTTP response.
  *  - `audio/*` Content-Type → raw bytes.
  *  - JSON envelope → walk common provider shapes for the hex audio
- *    payload and decode it. The MiniMax-style envelope
- *    `{ data: { data: { audio: "<hex>" }, status, ced } }` is the
- *    one we hit in practice; we also probe the flatter
- *    `data.audio` / `audio` shapes some other providers use.
+ *    payload and decode it. Some providers double-wrap the audio
+ *    field (`data.data.audio`); others keep it flatter (`data.audio`,
+ *    top-level `audio`). `pickAudio` probes each in turn.
  *  - Anything else → return the raw bytes (graceful no-op; frontend
  *    will see decodeAudioData fail and surface the error). */
 async function extractAudio(res: Response): Promise<ArrayBuffer> {
@@ -120,7 +119,7 @@ async function extractAudio(res: Response): Promise<ArrayBuffer> {
 /** Walk the most common JSON envelope shapes for a hex audio field.
  *  Returned as a string so the caller can pass it to hexToBytes. */
 function pickAudio(json: Record<string, unknown>): unknown {
-  // MiniMax / Doubao style: { data: { data: { audio }, status, ced }, trace_id, base_resp }
+  // Doubly-nested envelope: { data: { data: { audio } } }
   const outer = json.data as Record<string, unknown> | undefined;
   if (outer && typeof outer === "object") {
     const inner = outer.data as Record<string, unknown> | undefined;

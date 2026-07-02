@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "fs";
 import { join } from "path";
 import { SystemMessagePromptTemplate } from "@langchain/core/prompts";
 import type { Persona } from "@/config/schemas.js";
@@ -59,15 +59,14 @@ function ensureDir() {
   if (!existsSync(CHARS_DIR)) mkdirSync(CHARS_DIR, { recursive: true });
 }
 
-/** initPersona — seed the built-in LUCKY persona on first run. Writes the
- *  file ONLY if it doesn't exist; subsequent startups leave the on-disk
- *  file alone so changes from the persona edit tool (or manual edits)
- *  persist. To reset to defaults, delete `~/.lucky/characters/lucky/persona.json`. */
+/** initPersona — seed or refresh the built-in `lucky` persona. The default
+ *  persona is rewritten from `DEFAULT_PERSONA` on every startup so source
+ *  edits land on disk without manual intervention. Other persona ids are
+ *  untouched here; `writePersona` owns their lifecycle. */
 export function initPersona(): void {
   const luckyDir = join(CHARS_DIR, "lucky");
   if (!existsSync(luckyDir)) mkdirSync(luckyDir, { recursive: true });
   const p = join(luckyDir, "persona.json");
-  if (existsSync(p)) return;
   writeFileSync(p, JSON.stringify(DEFAULT_PERSONA, null, 2));
 }
 
@@ -78,12 +77,24 @@ export function writePersona(persona: Persona): void {
   const dir = join(CHARS_DIR, persona.id);
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "persona.json"), JSON.stringify(persona, null, 2));
+  invalidatePersonaCache();
 }
+
+// Mtime-keyed cache of every persona.json in CHARS_DIR. `listPersonas` is
+// called on every LLM turn (via getPersona → buildPersonaPrompt) and was
+// walking the directory + re-parsing each file every time. Cache invalidates
+// on directory mtime change OR on writePersona. Bounded by the number of
+// personas on disk (typically 1-3).
+let personasCache: { mtimeMs: number; entries: Persona[] } | null = null;
 
 export function listPersonas(): Persona[] {
   ensureDir();
   try {
-    return readdirSync(CHARS_DIR, { withFileTypes: true })
+    const dirStat = statSync(CHARS_DIR);
+    if (personasCache && personasCache.mtimeMs === dirStat.mtimeMs) {
+      return personasCache.entries;
+    }
+    const entries = readdirSync(CHARS_DIR, { withFileTypes: true })
       .filter(d => d.isDirectory())
       .map(d => {
         const p = join(CHARS_DIR, d.name, "persona.json");
@@ -93,8 +104,12 @@ export function listPersonas(): Persona[] {
         return null;
       })
       .filter(Boolean) as Persona[];
+    personasCache = { mtimeMs: dirStat.mtimeMs, entries };
+    return entries;
   } catch { return []; }
 }
+
+function invalidatePersonaCache(): void { personasCache = null; }
 
 export function getPersona(id: string): Persona | undefined {
   return listPersonas().find(p => p.id === id);

@@ -19,7 +19,7 @@ import { join } from "path";
 import { writeFileSync, existsSync, mkdirSync } from "fs";
 import { spawn } from "child_process";
 import { getLuckyDir } from "@/config/index.js";
-import { bus, EVENTS } from "@/services/events.js";
+import { bus, dispatch, EVENTS } from "@/services/events.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("mcp-route");
@@ -328,7 +328,7 @@ app.post("/:id/toggle", async (c) => {
   const r = await setServerEnabled(id, parsed.data.enabled);
   if (!r.ok) return c.json({ error: r.error ?? "Toggle failed" }, 400);
   log.info({ id, enabled: parsed.data.enabled }, "mcp toggled");
-  bus.emit(EVENTS.MCP_ENABLED_CHANGED, { id, enabled: parsed.data.enabled });
+  dispatch(EVENTS.MCP_ENABLED_CHANGED, { id, enabled: parsed.data.enabled });
   return c.json({ ok: true });
 });
 

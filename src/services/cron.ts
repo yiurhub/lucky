@@ -13,7 +13,9 @@ import { join, extname } from "path";
 import { Cron } from "croner";
 import { deleteSession } from "@/services/sessions.js";
 import { onceProcessOn, captureBootLog } from "@/utils/logger.js";
+import createLogger from "@/utils/logger.js";
 
+const log = createLogger("cron");
 const CRON_DIR = join(getLuckyDir(), "cron");
 
 export interface CronJob {
@@ -58,18 +60,18 @@ async function scheduleJob(job: CronJob): Promise<void> {
 
   const expr = job.cron.trim().split(/\s+/).length === 5 ? "0 " + job.cron.trim() : job.cron;
   const instance = new Cron(expr, async () => {
-    console.log(`[Cron] Triggered: ${job.name}`);
+    log.info({ job: job.name, id: job.id }, "triggered");
     try {
       if (onCronTrigger) await onCronTrigger(job);
     } catch (e: any) {
-      console.error(`[Cron] ${job.name} error:`, e.message);
+      log.error({ err: e.message, job: job.name, id: job.id }, "cron error");
     }
     if (job.runOnce) {
       (instance as any).stop();
       activeJobs.delete(job.id);
       try { unlinkSync(jobPath(job.id)); } catch {}
       deleteSession(job.id);
-      console.log(`[Cron] One-shot job removed: ${job.name}`);
+      log.info({ job: job.name, id: job.id }, "one-shot job removed");
     }
   });
   activeJobs.set(job.id, instance);
@@ -107,7 +109,13 @@ export function getCronJob(id: string): CronJob | undefined {
   try { return JSON.parse(readFileSync(jobPath(id), "utf-8")) as CronJob; } catch { return undefined; }
 }
 
-export async function addCronJob(name: string, cron: string, task: string, sessionId: string, runOnce?: boolean): Promise<string> {
+export async function addCronJob(
+  name: string,
+  cron: string,
+  task: string,
+  sessionId: string,
+  opts: { runOnce?: boolean; enabled?: boolean } = {},
+): Promise<string> {
   const id = `cron_${crypto.randomUUID()}`;
   const job: CronJob = {
     id: id,
@@ -115,8 +123,8 @@ export async function addCronJob(name: string, cron: string, task: string, sessi
     cron: cron.trim(),
     task: task.trim(),
     sessionId,
-    enabled: true,
-    runOnce: runOnce ?? false,
+    enabled: opts.enabled ?? true,
+    runOnce: opts.runOnce ?? false,
     createdAt: Date.now(),
   };
 

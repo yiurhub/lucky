@@ -8,16 +8,32 @@ import logger from "@/utils/logger.js";
 
 const log = logger("subgraph");
 
-// ── Factory: creates subgraph node functions with LLM captured in closures ──
-
+/** Build the task-execution and cron-execution subgraphs.
+ *
+ *  Both subgraphs share the same `AgentState` shape as the main chat
+ *  pipeline but bypass `callModel` — they invoke the LLM directly with
+ *  `bindTools` so they can run unattended (`InvokeOptions.unattended`
+ *  is true on the cron/task path). The shared `sanitizeToolMessages`
+ *  guard prevents the orphaned-ToolMessage 2013 rejection from a
+ *  poisoned checkpoint reaching the provider.
+ *
+ *  Neither subgraph installs a checkpointer or `recursionLimit` —
+ *  callers (the bootstrap's task/cron invokers) own those via the
+ *  RunnableConfig they pass in.
+ *
+ *  @param llm ChatOpenAI or ChatAnthropic instance shared with the
+ *             main graph.
+ *  @returns   `{ compileTask, compileCron }` — each returns a compiled
+ *             `StateGraph` ready to invoke. */
 export interface SubgraphNodes {
   compileTask: () => any;
   compileCron: () => any;
 }
 
 export function createSubgraphNodes(llm: any): SubgraphNodes {
-  // ── taskExecutor nodes ──
-
+  /** Plan node for the task subgraph. Injects a human turn that lays
+   *  out the steps before any tool calls, so the LLM's first response
+   *  is a plan rather than a tool_use block. */
   async function planTask(state: AgentStateType): Promise<Partial<AgentStateType>> {
     const task = state.taskContext;
     if (!task) {
@@ -31,6 +47,9 @@ export function createSubgraphNodes(llm: any): SubgraphNodes {
     return { messages: [planMsg] };
   }
 
+  /** Task-execution node. Runs the LLM with the live `tools` array
+   *  and forwards the response. Errors land in `state.errors` and
+   *  short-circuit to `phase: done` instead of bubbling. */
   async function executeStep(state: AgentStateType, config?: any): Promise<Partial<AgentStateType>> {
     const task = state.taskContext;
     const ctxMsg = new HumanMessage(
@@ -51,12 +70,16 @@ export function createSubgraphNodes(llm: any): SubgraphNodes {
     }
   }
 
+  /** Task-router: if the latest AIMessage declared tool_calls, go to
+   *  the tools node; otherwise finish with the review step. */
   function shouldContinueTask(state: AgentStateType): string {
     const last = state.messages[state.messages.length - 1] as any;
     if (last?.tool_calls?.length) return "tools";
     return "reviewTask";
   }
 
+  /** Task-review node: emits a one-line summary of the last AI turn
+   *  and ends the subgraph. */
   async function reviewTask(state: AgentStateType): Promise<Partial<AgentStateType>> {
     const lastAi = [...state.messages].reverse().find((m: any) => getMsgType(m) === "ai");
     const summary = `[Task done] ${extractText(lastAi?.content || "").slice(0, 500)}`;
@@ -67,11 +90,11 @@ export function createSubgraphNodes(llm: any): SubgraphNodes {
     }) as any;
   }
 
-  // ── cronExecutor nodes ──
-
+  /** Cron-context loader. Drops any prior SystemMessages and seeds a
+   *  single fresh one, so a re-fired cron doesn't stack system turns
+   *  on each tick. */
   async function loadContext(state: AgentStateType): Promise<Partial<AgentStateType>> {
     log.debug({ sessionId: state.sessionId }, "Cron context loaded");
-    // Keep only the last SystemMessage to prevent duplicates
     const nonSystem = state.messages.filter((m: any) => getMsgType(m) !== "system");
     return {
       messages: [new SystemMessage("Execute this scheduled task efficiently."), ...nonSystem],
@@ -79,6 +102,8 @@ export function createSubgraphNodes(llm: any): SubgraphNodes {
     };
   }
 
+  /** Cron-execution node. Same shape as `executeStep` but without
+   *  the plan-then-continue human turn — cron ticks are stateless. */
   async function executeCron(state: AgentStateType, config?: any): Promise<Partial<AgentStateType>> {
     try {
       const llmWithTools = llm.bindTools(tools);
@@ -91,12 +116,17 @@ export function createSubgraphNodes(llm: any): SubgraphNodes {
     }
   }
 
+  /** Cron-router: tools if tool_calls present, otherwise persist the
+   *  result and end. */
   function shouldContinueCron(state: AgentStateType): string {
     const last = state.messages[state.messages.length - 1] as any;
     if (last?.tool_calls?.length) return "tools";
     return "saveResult";
   }
 
+  /** Cron-result saver: emits a final AIMessage carrying the cron
+   *  output (truncated to 1000 chars) and stamps `cronCompletedAt`
+   *  on metadata for downstream persistence. */
   async function saveResult(state: AgentStateType): Promise<Partial<AgentStateType>> {
     const lastAi = [...state.messages].reverse().find((m: any) => getMsgType(m) === "ai");
     const result = extractText(lastAi?.content || "");
@@ -111,6 +141,8 @@ export function createSubgraphNodes(llm: any): SubgraphNodes {
     }) as any;
   }
 
+  /** Compile the task executor:
+   *  start → planTask → executeStep ⇄ tools → reviewTask → end. */
   function compileTask() {
     return new StateGraph(AgentState)
       .addNode("planTask", planTask)
@@ -125,6 +157,8 @@ export function createSubgraphNodes(llm: any): SubgraphNodes {
       .compile({ name: "taskExecutor" });
   }
 
+  /** Compile the cron executor:
+   *  start → loadContext → executeCron ⇄ tools → saveResult → end. */
   function compileCron() {
     return new StateGraph(AgentState)
       .addNode("loadContext", loadContext)

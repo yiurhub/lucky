@@ -60,8 +60,7 @@ function decodeBuffer(buf: Buffer): string {
 // builtin fails with "'rm' is not recognized as an internal or external
 // command" or similar. We probe the two most common install paths and
 // return the first hit; otherwise we leave spawn's shell-true behaviour
-// alone (cmd.exe). Mirrors the convention already used in
-// src/services/live2d.ts:17 for `unzip`.
+// alone (cmd.exe).
 function findGitBash(): string | undefined {
   if (process.platform !== "win32") return undefined;
   const candidates = [
@@ -544,7 +543,7 @@ export const cronAddTool = ToolMeta({ displayKeys: ["name", "cron"] })(lcTool(
   async ({ name, cron, task, runOnce }: { name: string; cron: string; task: string; runOnce?: boolean }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
     const { addCronJob } = await import("@/services/cron.js");
-    const id = await addCronJob(name, cron, task, sid, runOnce);
+    const id = await addCronJob(name, cron, task, sid, { runOnce });
     const now = new Date().toISOString();
     return `Cron job created — id: ${id} | name: ${name} | schedule: ${cron} | created: ${now}` + (runOnce ? " | one-shot" : "");
   },
@@ -805,7 +804,6 @@ export const editPersonaTool = ToolMeta({ displayKeys: ["name"] })(lcTool(
 ));
 
 export const tools: StructuredTool[] = [bashTool, readTool, writeTool, findTool, memorySearchTool, memoryAddTool, memoryViewTool, memoryUpdateTool, memoryDeleteTool, cronAddTool, taskAddTool, skillTool, askTool, webSearchTool, editPersonaTool];
-export const toolNames: string[] = ["bash", "read", "write", "find", "memory_search", "memory_add", "memory_view", "memory_update", "memory_delete", "cron_add", "task_add", "skill", "ask", "web_search", "edit_persona"];
 
 /** Wrap a frontend-supplied tool schema (no backend impl) as a passthrough
  *  StructuredTool. The schema is exposed to the LLM via bindTools so it can
@@ -813,7 +811,7 @@ export const toolNames: string[] = ["bash", "read", "write", "find", "memory_sea
  *  can "execute" the call without crashing on unknown tools and the LLM
  *  gets a sensible tool result to continue. The real effect runs
  *  client-side — the frontend's SSE handler reacts to tool_start and does
- *  the actual work (e.g. setExpression on the live2d stage). */
+ *  the actual work. */
 export function wrapAsPassthrough(def: {
   type?: string;
   function?: { name: string; description?: string; parameters?: any };
@@ -835,10 +833,8 @@ export function wrapAsPassthrough(def: {
 }
 
 /** Append externally-sourced MCP tools. Dedupes by name against the current
- *  set (builtins + previously registered) — collisions are skipped with a
- *  warning so builtins always win. Idempotent: safe to call multiple times.
- *  Must run before initAgent() compiles the graph so bindTools/ToolNode see
- *  the added tools. Keeps `toolNames` in sync so getToolNames() stays accurate.
+ *  set (builtins + previously registered) — collisions are skipped so
+ *  builtins always win. Idempotent: safe to call multiple times.
  *  Tags each added tool with `_source = "mcp"` so the /api/v1/tools
  *  route can group it by provenance in the settings Tools tab. That group
  *  renders read-only — MCP tools live/die with their server connection
@@ -856,7 +852,6 @@ export function registerExternalTools(extra: StructuredTool[]): number {
     }
     (t as any)._source = "mcp";
     tools.push(t);
-    toolNames.push(t.name);
     existing.add(t.name);
     added++;
   }
@@ -868,8 +863,7 @@ export function registerExternalTools(extra: StructuredTool[]): number {
  *  removed) are spliced out; new ones are appended. Builtins are never
  *  touched. Called after every MCP add/remove so the change is live on the
  *  NEXT agent turn without recompiling the graph: callModel re-binds tools
- *  every turn from this array (nodes.ts llmInvoke). Rebuilds `toolNames` to
- *  stay in sync. Idempotent. */
+ *  every turn from this array (nodes.ts llmInvoke). Idempotent. */
 export function syncExternalTools(mcpTools: StructuredTool[]): void {
   for (const t of mcpTools) (t as any)._source = "mcp";
   const incoming = new Map(mcpTools.map((t) => [t.name, t]));
@@ -887,6 +881,4 @@ export function syncExternalTools(mcpTools: StructuredTool[]): void {
       existing.add(t.name);
     }
   }
-  toolNames.length = 0;
-  toolNames.push(...tools.map((t) => t.name));
 }

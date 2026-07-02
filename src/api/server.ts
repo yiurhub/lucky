@@ -104,6 +104,17 @@ export async function serve(): Promise<void> {
   // synchronous ones. The HTTP listener binds below regardless — the
   // server is up; we just want the visual finish to be honest.
   await startup.whenIdle();
+  // Give the boot screen one more poll + commit cycle to render the
+  // final "ok" state before we drop the alt-screen. The Ink renderer
+  // reads activePhases on a fixed 80ms tick and React commits the
+  // resulting setPhases asynchronously — without this drain the user
+  // sees the alt-screen's last frame (still "1/2 › connecting" for a
+  // phase that just resolved to done) and the "✓ ready" line land in
+  // the same glance, which reads as the server racing ahead of the
+  // MCP client. 200ms covers the worst-case poll+commit at 80ms×1
+  // + React render slack; the HTTP listener still binds right after
+  // summary() so user-perceived startup latency barely changes.
+  await new Promise<void>((resolve) => setTimeout(resolve, 200));
   // Unmount the Ink boot screen BEFORE the summary card prints, so
   // the card lands on the main screen buffer (Ink's alt-screen gets
   // dropped and the terminal returns to scrollback). Idempotent.

@@ -1,13 +1,9 @@
-import { getLuckyDir, loadConfig } from "@/config/index.js";
+import { getLuckyDir } from "@/config/index.js";
 import { join } from "path";
 import { existsSync, readFileSync } from "fs";
 
 export function getConfigPath(): string {
   return join(getLuckyDir(), "config.json");
-}
-
-export function getConfig() {
-  return loadConfig();
 }
 
 export async function showConfig(): Promise<void> {

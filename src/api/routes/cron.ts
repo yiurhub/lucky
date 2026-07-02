@@ -50,7 +50,7 @@ app.post("/", async (c) => {
     parsed.data.schedule,
     parsed.data.prompt,
     sessionId,
-    parsed.data.runOnce,
+    { runOnce: parsed.data.runOnce },
   );
   log.info({ name: parsed.data.name, id, sessionId }, "cron created");
   return c.json({ ok: true, id }, 201);
@@ -62,6 +62,9 @@ const UpdateSchema = z.object({
   prompt: z.string().min(1).optional(),
   /** Optional re-targeting. Omit to keep the existing session. */
   sessionId: z.string().min(1).optional(),
+  /** Optional flag overrides; omit to keep the existing value. */
+  enabled: z.boolean().optional(),
+  runOnce: z.boolean().optional(),
 });
 
 app.put("/:id", async (c) => {
@@ -73,14 +76,19 @@ app.put("/:id", async (c) => {
   }
   const existing = getCronJob(id);
   if (!existing) return c.json({ error: "Not found" }, 404);
-  // The service's addCronJob is the closest thing to "upsert" we
-  // have; remove + re-add to apply the update.
+  // remove + re-add keeps the existing on-disk fields (createdAt, etc.)
+  // that aren't in the UpdateSchema, so they aren't lost on edit.
+  // Explicit enabled/runOnce in the body win; otherwise the prior values carry over.
   removeCronJob(id);
   await addCronJob(
     parsed.data.name ?? existing.name,
     parsed.data.schedule ?? existing.cron,
     parsed.data.prompt ?? existing.task,
     parsed.data.sessionId ?? existing.sessionId,
+    {
+      enabled: parsed.data.enabled ?? existing.enabled,
+      runOnce: parsed.data.runOnce ?? existing.runOnce ?? false,
+    },
   );
   return c.json({ ok: true });
 });

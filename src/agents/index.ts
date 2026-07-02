@@ -70,7 +70,10 @@ export function createLLM(streaming: boolean, sessionId?: string, signal?: Abort
   if (provider!.api.startsWith("openai") || provider!.api === "ollama") {
     return new ChatOpenAI({ apiKey: provider!.apiKey || "not-needed", model: modelInfo!.model.id, maxTokens, ...baseConfig, streaming, signal } as any);
   }
-  return new ChatAnthropic({ apiKey: provider!.apiKey, model: modelInfo!.model.id, maxTokens, clientOptions: { baseURL: provider!.baseUrl, signal }, streaming, ...baseConfig } as any);
+  // For Anthropic, `signal` is plumbed at the top level so per-call
+  // invokes abort; `clientOptions.signal` only governs the underlying
+  // SDK client's lifecycle (transport teardown), not in-flight calls.
+  return new ChatAnthropic({ apiKey: provider!.apiKey, model: modelInfo!.model.id, maxTokens, clientOptions: { baseURL: provider!.baseUrl }, streaming, signal, ...baseConfig } as any);
 }
 
 // ── Init ──
@@ -456,8 +459,6 @@ export async function updateAgentState(sessionId: string, values: Record<string,
 // ── Public helpers ──
 export function isAgentInitialized(): boolean { return initialized; }
 export function getChatAgent(): any { return compiled; }
-export { routeMessage, handleChatMode, handleTaskMode, streamModeResponse } from "./router.js";
-export type { InteractionMode, RoutingDecision } from "./router.js";
 
 // ── Session compaction ──
 export async function compactSession(sessionId: string, prompt?: string): Promise<string> {

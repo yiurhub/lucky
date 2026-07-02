@@ -201,10 +201,19 @@ export function loadConfig(): LuckyConfig {
   return result;
 }
 
-/** Resolve the persona name for a given session from the personas array. */
+/** Resolve the persona id bound to a session. Reads the per-session
+ *  `session.json` written by `setSessionPersona` (services/persona.ts),
+ *  which is the source of truth — `config.personas[]` is only a legacy
+ *  declarative binding that mirrors it on disk but is not authoritative. */
 export function getSessionPersona(sessionId: string): string {
-  const match = loadConfig().personas?.find((p) => p.sessionId === sessionId);
-  return match?.name || "lucky";
+  const sessionFile = join(LUCKY_DIR, "sessions", sessionId, "session.json");
+  if (!existsSync(sessionFile)) return "lucky";
+  try {
+    const parsed = JSON.parse(readFileSync(sessionFile, "utf-8")) as { persona?: string };
+    return parsed.persona || "lucky";
+  } catch {
+    return "lucky";
+  }
 }
 
 /** Reset the config cache — call after programmatic writes to config.json. */

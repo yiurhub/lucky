@@ -157,8 +157,9 @@ function sumUsage(parts: SessionUsage[]): SessionUsage {
     totalCost += p.totalCost;
   }
   for (const b of daily) {
-    const denom = b.cacheRead + b.tokens;
-    b.cacheHitRate = denom > 0 ? b.cacheRead / denom : 0;
+    // Same formula as `singleSessionUsage` above: cache_read / input_tokens.
+    // The previous `cacheRead + tokens` denominator double-counted cache_read.
+    b.cacheHitRate = b.tokens > 0 ? b.cacheRead / b.tokens : 0;
   }
   const heatmap: HeatmapCell[] = [];
   for (let day = 0; day < 7; day++) for (let hour = 0; hour < 24; hour++) {

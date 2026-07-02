@@ -157,36 +157,34 @@ export interface SessionMessage {
   createdAt: number;
 }
 
-/** Per-message token estimate via the BPE encoder shared with
- *  the compaction check (`@/agents/token-utils`). The renderer
- *  uses this for the per-message badge in the timeline; for the
- *  "current context size" metric the backend reads the real
- *  provider `input_tokens` off the latest assistant message —
- *  see `extractUsage` and the `/stats` route. */
+/** Per-message token estimate via the BPE encoder shared with the
+ *  compaction check. The renderer uses this for the per-message
+ *  badge in the timeline; for the "current context size" metric the
+ *  backend reads the real provider `input_tokens` off the latest
+ *  assistant message. */
 function estimateTokens(s: string): number {
   return countTokens(s);
 }
 
 /** Read the full conversation (user / assistant / tool / system)
- *  from the LangGraph checkpoint for the given session. Returns []
+ *  from the persisted checkpoint for the given session. Returns []
  *  if the agent is cold or no checkpoint has been written yet.
  *
  *  Message timestamps come from `additional_kwargs.createdAt` (set
- *  by `runMessage` in agents/index.ts on every HumanMessage). AI /
- *  tool messages without an explicit stamp fall back to the call
- *  time of `loadFullMessages`, which is good enough for the
- *  SessionDetail modal's chronological display — the per-day usage
- *  dashboard reads its own `~/.lucky/usage/*.jsonl` log instead,
- *  so it never depends on this fallback.
+ *  on every HumanMessage at send time). AI / tool messages without
+ *  an explicit stamp fall back to the call time of this function,
+ *  which is good enough for the SessionDetail modal's chronological
+ *  display — the per-day usage dashboard reads its own on-disk log
+ *  instead, so it never depends on this fallback.
  *
  *  This is the source of truth for the SessionDetail view — the
  *  history.jsonl log only records user inputs for the TUI.
  *
  *  NOTE: this reads only the LATEST checkpoint. After context
- *  compaction, messages that `REMOVE_ALL_MSG` dropped are gone
- *  from this view. Callers that need compaction-immutable totals
- *  (per-session usage roll-ups) must use `loadAllHistoricalMessages`
- *  below, which walks the checkpoint history kept in SQLite. */
+ *  compaction, dropped messages are gone from this view. Callers
+ *  that need compaction-immutable totals (per-session usage roll-ups)
+ *  must use the full-history walker below, which reads the on-disk
+ *  checkpoint store. */
 export async function loadFullMessages(sessionId: string): Promise<SessionMessage[]> {
   try {
     const state = await getAgentState(sessionId);
@@ -210,13 +208,11 @@ export async function loadFullMessages(sessionId: string): Promise<SessionMessag
   }
 }
 
-/** Walk every checkpoint the LangGraph `SqliteSaver` has ever
- *  written for this session, union their message arrays, and
- *  dedupe by message id. Survives context compaction because
- *  `compactContext` only mutates the LATEST checkpoint's message
- *  list — the older checkpoints (and the AI messages they carry,
- *  with their `usage_metadata`) are still on disk in
- *  `~/.lucky/sessions/<id>/checkpoints.db` (WAL).
+/** Walk every checkpoint ever written for this session, union their
+ *  message arrays, and dedupe by message id. Survives context
+ *  compaction because compaction only mutates the LATEST checkpoint's
+ *  message list — older checkpoints (with their AI messages and
+ *  `usage_metadata`) stay on disk.
  *
  *  Without this, any cumulative counter (per-session tokens, daily
  *  usage buckets) silently drops whenever a compaction runs, because
@@ -230,21 +226,19 @@ export async function loadFullMessages(sessionId: string): Promise<SessionMessag
  *  contain the same id are skipped, so the same LLM call never
  *  counts twice.
  *
- *  Cost: one `compiled.getStateHistory` call which the underlying
- *  SqliteSaver materialises into a single sequential scan; cheap
+ *  Cost: one sequential scan of the persisted checkpoints; cheap
  *  relative to the per-day aggregation this drives. Falls back to
  *  the latest-only view if the agent is cold or the history is
  *  unparseable, so callers can rely on a non-throwing signature.
  *
  *  MEMORY CACHE: the result is held in a per-session mtime-keyed
- *  map so the live2d settings window's per-second / per-3-second
- *  polling doesn't re-walk the full history every tick. The
- *  `SqliteSaver` writes to either `checkpoints.db` or (under WAL)
- *  `checkpoints.db-wal` on every LLM call / node step, so the
- *  newer of the two file mtimes is the right invalidation key.
- *  When the mtime is unchanged the cached `SessionMessage[]` is
- *  returned directly, no SQLite touched. Bounded by the number
- *  of sessions (one entry each, a few hundred KB at most for a
+ *  map so the settings window's frequent polling doesn't re-walk the
+ *  full history every tick. The checkpoint store writes to either
+ *  the main db file or (under WAL) its `-wal` sidecar on every
+ *  step, so the newer of the two file mtimes is the right
+ *  invalidation key. When the mtime is unchanged the cached
+ *  `SessionMessage[]` is returned directly, no SQLite touched.
+ *  Bounded by the number of sessions (one entry each, a few hundred
  *  long session). */
 const HISTORICAL_CACHE = new Map<string, { mtimeMs: number; value: SessionMessage[] }>();
 

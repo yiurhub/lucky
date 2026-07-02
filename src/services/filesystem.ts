@@ -73,9 +73,9 @@ function snapshotDir(sessionId: string, absPath: string): string {
 }
 
 // Standard git-format unified diff used by both writeFile() and diff().
-// The legacy `Index: …\n===` header from createTwoFilesPatch is rejected
-// by strict parsers (parse-diff, diff2html, etc.) consumed by the
-// live2d frontend's DiffViewer — `formatPatch(p, {isGit:true})` emits the
+// Strict parsers (parse-diff, diff2html, …) reject the legacy
+// `Index: …\n===` header from createTwoFilesPatch, so we go through
+// formatPatch with isGit:true, which emits the
 // `diff --git …\n--- …\n+++ …\n@@ …` shape every parser expects.
 // The diff library is the single source of the hunk math; we just hand
 // it the structured patch and let it serialize.

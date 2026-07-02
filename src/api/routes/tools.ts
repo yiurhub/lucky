@@ -15,7 +15,7 @@ import { tools } from "@/agents/tools.js";
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs";
 import { join } from "path";
 import { getLuckyDir } from "@/config/index.js";
-import { bus, EVENTS } from "@/services/events.js";
+import { dispatch, EVENTS } from "@/services/events.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("tools-route");
@@ -79,7 +79,7 @@ app.post("/toggle", async (c) => {
   state.enabled[parsed.data.name] = parsed.data.enabled;
   saveState(state);
   log.info({ name: parsed.data.name, enabled: parsed.data.enabled }, "tool toggled");
-  bus.emit(EVENTS.TOOL_ENABLED_CHANGED, { name: parsed.data.name, enabled: parsed.data.enabled });
+  dispatch(EVENTS.TOOL_ENABLED_CHANGED, { name: parsed.data.name, enabled: parsed.data.enabled });
   return c.json({ ok: true });
 });
 

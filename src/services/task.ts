@@ -82,9 +82,36 @@ function taskFilePath(sid: string, tid: string): string { return join(sessionDir
 
 function ensureDir(dir: string): void { if (!existsSync(dir)) mkdirSync(dir, { recursive: true }); }
 
+// In-memory index keyed by task id. Built once at startup (or first lookup)
+// and kept current by write-through on every saveTask. Avoids the N+1
+// readdirSync+JSON.parse+zod.parse that listTaskFiles / findTaskById used
+// to do on every state transition. The on-disk JSON stays the source of
+// truth — the index is rebuildable from disk via rebuildTaskIndex().
+const taskIndex = new Map<string, Task>();
+
+function rebuildTaskIndex(): void {
+  taskIndex.clear();
+  if (!existsSync(TASKS_DIR)) return;
+  try {
+    for (const d of readdirSync(TASKS_DIR, { withFileTypes: true }).filter((x) => x.isDirectory())) {
+      const dp = join(TASKS_DIR, d.name);
+      try {
+        for (const f of readdirSync(dp).filter((x) => x.endsWith(".json"))) {
+          try { taskIndex.set(JSON.parse(readFileSync(join(dp, f), "utf-8")).id, TaskSchema.parse(JSON.parse(readFileSync(join(dp, f), "utf-8")))); } catch {}
+        }
+      } catch {}
+    }
+  } catch {}
+}
+
+let indexBuilt = false;
+function ensureIndex(): void { if (!indexBuilt) { rebuildTaskIndex(); indexBuilt = true; } }
+
 function saveTask(task: Task): void {
   ensureDir(sessionDir(task.sessionId));
   writeFileSync(taskFilePath(task.sessionId, task.id), JSON.stringify(task, null, 2));
+  ensureIndex();
+  taskIndex.set(task.id, task);
 }
 
 function loadTask(sid: string, id: string): Task | null {
@@ -92,38 +119,15 @@ function loadTask(sid: string, id: string): Task | null {
 }
 
 function listTaskFiles(sessionId?: string): Task[] {
-  ensureDir(TASKS_DIR);
-  if (sessionId) {
-    const dir = sessionDir(sessionId);
-    if (!existsSync(dir)) return [];
-    try {
-      return readdirSync(dir)
-        .filter((f) => f.endsWith(".json"))
-        .map((f) => { try { return TaskSchema.parse(JSON.parse(readFileSync(join(dir, f), "utf-8"))); } catch { return null; } })
-        .filter(Boolean) as Task[];
-    } catch { return []; }
-  }
-  const all: Task[] = [];
-  try {
-    for (const d of readdirSync(TASKS_DIR, { withFileTypes: true }).filter((x) => x.isDirectory())) {
-      const dp = join(TASKS_DIR, d.name);
-      for (const f of readdirSync(dp).filter((x) => x.endsWith(".json"))) {
-        try { all.push(TaskSchema.parse(JSON.parse(readFileSync(join(dp, f), "utf-8")))); } catch {}
-      }
-    }
-  } catch {}
-  return all.sort((a, b) => b.createdAt - a.createdAt);
+  ensureIndex();
+  const all = [...taskIndex.values()];
+  const filtered = sessionId ? all.filter((t) => t.sessionId === sessionId) : all;
+  return filtered.sort((a, b) => b.createdAt - a.createdAt);
 }
 
 function findTaskById(id: string): Task | null {
-  ensureDir(TASKS_DIR);
-  try {
-    for (const d of readdirSync(TASKS_DIR, { withFileTypes: true }).filter((x) => x.isDirectory())) {
-      const p = taskFilePath(d.name, id);
-      if (existsSync(p)) { try { return TaskSchema.parse(JSON.parse(readFileSync(p, "utf-8"))); } catch { return null; } }
-    }
-  } catch {}
-  return null;
+  ensureIndex();
+  return taskIndex.get(id) ?? null;
 }
 
 // ─── Transition ─────────────────────────────────────────────────────
@@ -235,7 +239,10 @@ export async function executeTask(id: string): Promise<Task | null> {
   }
 }
 
-// ─── Recovery scan: reset stuck "running" tasks on startup ──────────
+// ─── Recovery scan: revert crashed "running" tasks to pending ──────────
+// Only `running` is auto-resumed. A pure `pending` task may be one the
+// user paused and resumed then never re-ran — leave it alone so the
+// user can decide whether to re-trigger.
 
 export function recoverStaleTasks(): void {
   ensureDir(TASKS_DIR);
@@ -243,12 +250,7 @@ export function recoverStaleTasks(): void {
     const all = listTaskFiles();
     for (const t of all) {
       if (t.status === "running") {
-        // Task was running when process crashed — revert to pending
         saveTask({ ...t, status: "pending", updatedAt: Date.now() });
-        setImmediate(() => executeTask(t.id));
-      }
-      if (t.status === "pending") {
-        // Any pending tasks from before restart — execute them
         setImmediate(() => executeTask(t.id));
       }
     }

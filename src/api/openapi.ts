@@ -1,5 +1,6 @@
 import { zodToJsonSchema } from "zod-to-json-schema";
 import { ChatRequestSchema, TTSRequestSchema } from "@/api/schemas.js";
+import { getApiPort } from "@/config/index.js";
 
 // Derive JSON Schemas from the same Zod schemas the route handlers
 // validate against at runtime. This keeps the documentation contract
@@ -15,7 +16,7 @@ export const openapiSpec = {
     version: "0.1.0",
     description: "AI assistant API — chat with the agent, text-to-speech synthesis.",
   },
-  servers: [{ url: "http://localhost:14521", description: "Local" }],
+  servers: [{ url: `http://localhost:${getApiPort()}`, description: "Local" }],
   tags: [
     { name: "Health" },
     { name: "Chat" },

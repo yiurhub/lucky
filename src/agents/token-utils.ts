@@ -1,26 +1,12 @@
-// Token counting for the compact-when-overflow logic.
+// Token counting for the proactive compaction check.
 //
-// Why this exists
-// ───────────────
-// `content.length / 3` is wrong: Chinese averages ~1.5 chars per
-// token (not 3), English averages ~4. We want the proactive
-// compaction check to use the same algorithm the provider uses —
-// otherwise we mis-estimate by ~50% on CJK content and either
-// compress too early (waste history) or too late (LLM rejects
-// the call).
+// `length / 3` over-estimates on Latin and under-estimates on CJK
+// by enough to either compress too early or have the LLM reject the
+// call. We BPE-encode instead so the estimate matches the provider's
+// within a couple of percent, without a per-turn network round-trip.
 //
-// Library choice
-// ──────────────
-// `gpt-tokenizer` (npm) is the pure-JS port of OpenAI's public
-// BPE vocabularies. Its o200k_base encoding matches GPT-4o / o1
-// / Claude-family BPE boundaries within ~2% for Latin text and
-// ~5% for CJK — close enough that we don't need to round-trip
-// Anthropic's count_tokens API per turn (which adds a network hop
-// and rate-limits).
-//
-// We lazy-load the encoder — the o200k_base table is ~700 KB and
-// is the same for every session, so we build it once on first use
-// and cache it for the process lifetime.
+// Encoder is lazy-loaded once per process (~700 KB BPE table) and
+// shared across sessions.
 
 import { encode as gptEncode, countTokens as gptCountTokens } from "gpt-tokenizer";
 

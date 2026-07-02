@@ -10,7 +10,7 @@ import { z } from "zod";
 import * as skill from "@/services/skill.js";
 import * as registry from "@/services/registry.js";
 import logger from "@/utils/logger.js";
-import { bus, EVENTS } from "@/services/events.js";
+import { dispatch, EVENTS } from "@/services/events.js";
 
 const log = logger("skills-route");
 
@@ -107,9 +107,9 @@ async function runInstallWithProgress(source: string, registryId?: string) {
 
   return Promise.all(
     targets.map(async ({ id, promise }) => {
-      bus.emit(EVENTS.SKILL_INSTALL_PROGRESS, { id, status: "started" });
+      dispatch(EVENTS.SKILL_INSTALL_PROGRESS, { id, status: "started" });
       const result = await promise;
-      bus.emit(
+      dispatch(
         EVENTS.SKILL_INSTALL_PROGRESS,
         result.ok
           ? { id, status: "done", name: result.skill?.name }
@@ -163,7 +163,7 @@ app.post("/:name/toggle", async (c) => {
   if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   skill.setDisabled(name, parsed.data.enabled);
   log.info({ name, enabled: parsed.data.enabled }, "skill toggled");
-  bus.emit(EVENTS.SKILL_ENABLED_CHANGED, { name, enabled: parsed.data.enabled });
+  dispatch(EVENTS.SKILL_ENABLED_CHANGED, { name, enabled: parsed.data.enabled });
   return c.json({ ok: true });
 });
 

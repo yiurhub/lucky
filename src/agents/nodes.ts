@@ -1,5 +1,4 @@
 import { Command, interrupt, REMOVE_ALL_MESSAGES, isGraphInterrupt, Overwrite } from "@langchain/langgraph";
-import { ToolNode } from "@langchain/langgraph/prebuilt";
 import type { GraphError } from "./state.js";
 import { AIMessage, HumanMessage, SystemMessage, ToolMessage, RemoveMessage, type BaseMessage } from "@langchain/core/messages";
 import type { StructuredTool } from "@langchain/core/tools";
@@ -115,28 +114,30 @@ export function sanitizeToolMessages(messages: BaseMessage[]): { messages: BaseM
   const readToolCallId = (m: any) => m.tool_call_id ?? m.lc_kwargs?.tool_call_id ?? m.additional_kwargs?.tool_call_id;
   const msgId = (m: any) => m.id ?? m.lc_kwargs?.id;
 
-  /** Tool-use ids an AIMessage declares, backfilling m.tool_calls from
-   *  content blocks / additional_kwargs so downstream nodes see a
-   *  consistent shape (without this the AIMessage still emits tool_use
-   *  blocks via content, but `last.tool_calls` is empty — making the
-   *  next tool run a no-op). Idempotent. */
-  const declaredIds = (m: any): string[] => {
+  /** Tool-use ids an AIMessage declares. When tool_use blocks live in
+   *  `m.content` (LangChain v1 output) but are missing from `m.tool_calls`,
+   *  the backfill entries are returned alongside the ids — Pass 2 below
+   *  applies them to a cloned AIMessage so we never mutate the persisted
+   *  checkpoint in place (an in-place push would accumulate across turns). */
+  const declaredIds = (m: any): { ids: string[]; backfill: Array<{ id: string; name: string; args: any }> } => {
     const ids: string[] = [];
     const push = (id?: string) => { if (id && !ids.includes(id)) ids.push(id); };
     for (const tc of m.tool_calls ?? []) push(tc?.id);
     for (const tc of m.additional_kwargs?.tool_calls ?? []) push(tc?.id);
+    const backfill: Array<{ id: string; name: string; args: any }> = [];
     if (Array.isArray(m.content)) {
+      const existingIds = new Set(ids);
       for (const block of m.content) {
         if ((block?.type === "tool_use" || block?.type === "server_tool_use") && block.id) {
           push(block.id);
-          if (!Array.isArray(m.tool_calls)) m.tool_calls = [];
-          if (!m.tool_calls.some((tc: any) => tc.id === block.id)) {
-            m.tool_calls.push({ id: block.id, name: block.name, args: block.input });
+          if (!existingIds.has(block.id)) {
+            backfill.push({ id: block.id, name: block.name, args: block.input });
+            existingIds.add(block.id);
           }
         }
       }
     }
-    return ids;
+    return { ids, backfill };
   };
 
   // Pass 1: collect every declared tool_use id, and index tool results by
@@ -147,7 +148,7 @@ export function sanitizeToolMessages(messages: BaseMessage[]): { messages: BaseM
   for (const m of messages as any[]) {
     const t = getMsgType(m);
     if (t === "ai") {
-      for (const id of declaredIds(m)) declaredByAnyAi.add(id);
+      for (const id of declaredIds(m).ids) declaredByAnyAi.add(id);
     } else if (t === "tool") {
       const tcId = readToolCallId(m);
       const id = msgId(m);
@@ -170,14 +171,25 @@ export function sanitizeToolMessages(messages: BaseMessage[]): { messages: BaseM
 
   // Pass 2: rebuild. Each AIMessage(tool_calls) is immediately followed by
   // one ToolMessage per declared id — relocated from anywhere in the list,
-  // or a synthesized stub if the result is missing. Raw ToolMessages are
-  // never copied through here; the AI branch owns their placement.
+  // or a synthesized stub if the result is missing. AI messages whose
+  // `tool_calls` were missing tool_use blocks in content get a fresh
+  // clone with the merged list (so the original is not mutated across turns).
   const out: BaseMessage[] = [];
   for (const m of messages as any[]) {
     const t = getMsgType(m);
     if (t === "ai") {
-      out.push(m);
-      for (const tcId of declaredIds(m)) {
+      const { ids, backfill } = declaredIds(m);
+      const aiMsg = backfill.length
+        ? new AIMessage({
+            content: m.content,
+            id: m.id,
+            additional_kwargs: m.additional_kwargs,
+            response_metadata: m.response_metadata,
+            tool_calls: [...(m.tool_calls ?? []), ...backfill],
+          })
+        : m;
+      out.push(aiMsg);
+      for (const tcId of ids) {
         const res = firstResult.get(tcId);
         if (res) out.push(res);
         else out.push(new ToolMessage({ content: "[tool result unavailable]", tool_call_id: tcId }));
@@ -334,8 +346,23 @@ function isModeration(err: Error): boolean {
   return /sensitive|content_policy|safety|moderation|refused|safety_violation|\b1026\b/i.test(m);
 }
 
-// ── Factory: creates all node functions with LLM + contextWindow captured in closures ──
-
+/** Build all graph nodes with the LLM client and context budget captured
+ *  in closures. One factory call → one compiled `StateGraph`; the LLM
+ *  client is reused across turns (per-turn `bindTools` reads the live
+ *  tools array, so MCP tools reconciled in the background are visible
+ *  on the next call without recompiling).
+ *
+ *  @param llm           ChatOpenAI or ChatAnthropic instance. Cached at
+ *                       graph-compile time so per-turn tool binding
+ *                       doesn't rebuild the HTTP client.
+ *  @param contextWindow Per-session token budget; drives the 95% compaction
+ *                       trigger inside `compactContext`.
+ *  @param maxTokens     Per-response output cap; 0 = use the model's
+ *                       default.
+ *  @returns             Object of node functions matching the StateGraph
+ *                       topology (initSession → routeIntent → callModel
+ *                       ⇄ approveTool ⇄ tools → reviewOutput →
+ *                       compactContext | finalize). */
 export interface GraphNodes {
   initSession: (state: AgentStateType, config?: any) => Promise<Partial<AgentStateType>>;
   routeIntent: (state: AgentStateType) => Partial<AgentStateType>;
@@ -352,6 +379,7 @@ export interface GraphNodes {
 }
 
 export function createNodes(llm: any, contextWindow: number, maxTokens = 0): GraphNodes {
+
   const _contextWindow = contextWindow;
   const _maxTokens = maxTokens;
   // Compact-config knobs read once at graph construction. The agent
@@ -777,13 +805,19 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
   };
 }
 
-// Custom tools node factory. Walks the last AIMessage's tool_calls and
-// executes each against the union of builtins + per-call passed tools
-// (read from configurable.extraTools so callers can inject tools without
-// re-compiling the graph). Passed tools are wrapped passthroughs whose
-// bodies return a stub — the real effect happens client-side via SSE
-// tool_start. Unknown tool names get a "not available" message so the LLM
-// can self-correct.
+/** Build the `tools` graph node — walks the last AIMessage's `tool_calls`
+ *  and executes each against the union of builtins + per-call passed
+ *  tools (read from `configurable.extraTools`, so callers can inject
+ *  tools without re-compiling the graph). Passed tools are wrapped
+ *  passthroughs whose bodies return a stub — the real effect happens
+ *  client-side via SSE `tool_start`. Unknown tool names get a
+ *  "not available" message so the LLM can self-correct.
+ *
+ *  Interactive tools call `interrupt()` to pause for approval; the
+ *  resume path picks the payload up via the graph's `Command({resume})`
+ *  and continues with a real `ToolMessage` either way.
+ *
+ *  @returns LangGraph node function `(state, config?) => state-update`. */
 export function makeToolsNode(): (state: AgentStateType, config?: any) => Promise<Partial<AgentStateType>> {
   // Tool bodies that call `interrupt()` (e.g. ask tool) need that
   // exception to propagate up to the graph so LangGraph can pause and
@@ -797,7 +831,7 @@ export function makeToolsNode(): (state: AgentStateType, config?: any) => Promis
     for (const t of extraTools) toolMap.set(t.name, t);
     const last = state.messages[state.messages.length - 1] as any;
     const calls: Array<{ name: string; id?: string; args?: any }> = last?.tool_calls ?? [];
-    if (calls.length === 0) return { messages: [] };
+    // No tool calls declared → nothing to execute; the graph advances to reviewOutput.
     if (calls.length === 0) return { messages: [] };
     const messages: ToolMessage[] = [];
     for (const call of calls) {
