@@ -226,33 +226,48 @@ export async function loadFullMessages(sessionId: string): Promise<SessionMessag
  *  on disk. Without this, lifetime counters (per-session tokens,
  *  daily usage) silently drop on every compaction.
  *
- *  `SqliteSaver.list` overrides MemorySaver's in-memory walk to read
- *  SQLite directly, so older checkpoints survive a process restart
- *  and per-day buckets stay correct.
+ *  Reads `checkpoints.db` directly (one SQL `SELECT`) instead of going
+ *  through LangGraph's `getStateHistory` / `SqliteSaver.list`. The
+ *  LangGraph path hydrates every checkpoint into a full StateSnapshot,
+ *  which blows up the heap on long-running sessions (1.35 GB / 1.8k
+ *  checkpoints × ~4 KB each ≈ 7 MB messages but the full state object
+ *  is ~30× bigger once LangGraph re-hydrates pending writes and
+ *  channels). The direct read pulls only `channel_values.messages`,
+ *  which is the only field the usage aggregator needs.
  *
  *  mtime-cached so the settings window can poll without re-walking
  *  SQLite; invalidated explicitly on reset. */
 export async function loadAllHistoricalMessages(sessionId: string): Promise<SessionMessage[]> {
   const dir = join(SESSIONS_DIR, sessionId);
-  const files = [join(dir, "checkpoints.db"), join(dir, "checkpoints.db-wal")];
-  return cachedByMtimes(`hist:${sessionId}`, files, () => computeAllHistoricalMessages(sessionId));
+  const dbPath = join(dir, "checkpoints.db");
+  const files = [dbPath, join(dir, "checkpoints.db-wal")];
+  return cachedByMtimes(`hist:${sessionId}`, files, async () => {
+    if (!existsSync(dbPath)) return [];
+    return readAllCheckpointMessagesFromSqlite(dbPath);
+  });
 }
 
-/** Union every checkpoint's messages, keep earliest `createdAt` per id
- *  (intrinsic — stamped at message creation, stable across checkpoints
- *  and immune to ordering). Falls back to the latest-only view when
- *  the agent is cold or the history walker throws. */
-async function computeAllHistoricalMessages(sessionId: string): Promise<SessionMessage[]> {
+/** Read every checkpoint row from `checkpoints.db` and union their
+ *  `channel_values.messages` arrays. Uses better-sqlite3 sync, called
+ *  inside the cache loader's microtask — fast for sessions up to a
+ *  few thousand checkpoints. Order doesn't matter for the result
+ *  because we dedupe by id afterwards. */
+async function readAllCheckpointMessagesFromSqlite(dbPath: string): Promise<SessionMessage[]> {
+  const mod = await import("better-sqlite3");
+  const Database = (mod as unknown as { default?: unknown }).default ?? mod;
+  const db = new (Database as new (p: string, opts?: { readonly?: boolean }) => any)(dbPath, { readonly: true });
   try {
-    const { getAgentStateHistory } = await import("@/agents/index.js");
-    const history = await getAgentStateHistory(sessionId);
-    if (history.length === 0) return loadFullMessages(sessionId);
+    const rows = db.prepare(
+      `SELECT checkpoint FROM checkpoints ORDER BY created_at ASC`,
+    ).all() as Array<{ checkpoint: string }>;
     const all: { msg: SessionMessage; ts: number }[] = [];
-    for (const state of history) {
-      const messages = (state.values as { messages?: unknown[] } | undefined)?.messages ?? [];
+    for (const row of rows) {
+      let cp: any;
+      try { cp = JSON.parse(row.checkpoint); } catch { continue; }
+      const messages: unknown[] = cp?.channel_values?.messages ?? [];
       if (messages.length === 0) continue;
       const toolCallIndex = buildToolCallIndex(messages);
-      const fallback = (state as { createdAt?: number }).createdAt ?? Date.now();
+      const fallback = Date.now();
       messages.forEach((raw, i) => {
         const msg = normalizeMessage(raw, i, fallback, toolCallIndex);
         all.push({ msg, ts: msg.createdAt });
@@ -264,8 +279,8 @@ async function computeAllHistoricalMessages(sessionId: string): Promise<SessionM
       if (!byId.has(msg.id)) byId.set(msg.id, msg);
     }
     return [...byId.values()];
-  } catch {
-    return loadFullMessages(sessionId);
+  } finally {
+    db.close();
   }
 }
 

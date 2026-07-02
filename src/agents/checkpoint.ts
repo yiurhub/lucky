@@ -80,30 +80,6 @@ class SessionStore {
     }
   }
 
-  /** Newest-first list of checkpoints for `SqliteSaver.list` override.
-   *  Honours `before` (a checkpoint_id cursor), `limit`, and a shallow
-   *  metadata-key `filter` — the only options MemorySaver.list uses. */
-  list(thread_id: string, checkpoint_ns: string, before_id: string | undefined, limit: number | undefined, filter: Record<string, unknown> | undefined): Array<{ checkpoint: any; metadata: any; config: RunnableConfig }> {
-    const params: unknown[] = [thread_id, checkpoint_ns];
-    let where = "WHERE thread_id=? AND checkpoint_ns=?";
-    if (before_id) { where += " AND checkpoint_id<?"; params.push(before_id); }
-    let sql = `SELECT checkpoint, metadata FROM checkpoints ${where} ORDER BY checkpoint_id DESC`;
-    if (limit !== undefined) { sql += " LIMIT ?"; params.push(limit); }
-    const rows = this.db.prepare(sql).all(...params) as Array<{ checkpoint: string; metadata: string }>;
-    const out: Array<{ checkpoint: any; metadata: any; config: RunnableConfig }> = [];
-    for (const r of rows) {
-      let cp: any, md: any;
-      try { cp = JSON.parse(r.checkpoint); md = JSON.parse(r.metadata); } catch { continue; }
-      if (filter && !Object.entries(filter).every(([k, v]) => md[k] === v)) continue;
-      out.push({
-        checkpoint: cp,
-        metadata: md,
-        config: { configurable: { thread_id, checkpoint_ns, checkpoint_id: cp.id } },
-      });
-    }
-    return out;
-  }
-
   deleteThread(): void {
     this.db.prepare("DELETE FROM checkpoints WHERE thread_id=?").run(this.threadId);
     this.db.prepare("DELETE FROM writes WHERE thread_id=?").run(this.threadId);
@@ -156,23 +132,6 @@ export class SqliteSaver extends MemorySaver {
     // Hydrate into MemorySaver for subsequent hot-cache hits
     await super.put(config, stored.checkpoint, stored.metadata);
     return super.getTuple(config);
-  }
-
-  /** Override MemorySaver.list so `getStateHistory` walks SQLite instead
-   *  of only the in-process map. Without this, after a restart the
-   *  saver "forgets" every checkpoint written by previous processes —
-   *  lifetime counters and per-day buckets silently collapse to the
-   *  most recent turn. Walks SQLite newest-first to match the
-   *  MemorySaver ordering. */
-  async *list(config: RunnableConfig, options?: { before?: RunnableConfig; limit?: number; filter?: Record<string, unknown> }): AsyncGenerator<any> {
-    const tid = (config.configurable?.thread_id as string) || "";
-    if (!tid) return;
-    const ns = (config.configurable?.checkpoint_ns as string) || "";
-    const beforeId = options?.before?.configurable?.checkpoint_id as string | undefined;
-    const limit = options?.limit;
-    const filter = options?.filter;
-    const rows = this.store(config).list(tid, ns, beforeId, limit, filter);
-    for (const row of rows) yield row;
   }
 
   async deleteThread(threadId: string): Promise<void> {
