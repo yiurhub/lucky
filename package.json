@@ -51,6 +51,7 @@
     "ink-prompt": "^0.3.0",
     "isbinaryfile": "^5.0.7",
     "langchain": "^1.4.2",
+    "lru-cache": "^11.5.1",
     "mem0ai": "^3.0.10",
     "mime-types": "^3.0.2",
     "msedge-tts": "^2.0.0",

@@ -178,12 +178,8 @@ app.get("/aggregate", async (c) => {
   }
   const sessionFilter = c.req.query("session");
   const buckets = buildDailyBuckets(Math.floor(days));
-  // The aggregate walks every session's full checkpoint history.
-  // The renderer can poll this on every settings paint, so the
-  // WHOLE computation is cached on the union of (sessions dir +
-  // every checkpoints.db + every checkpoints.db-wal). One mtime
-  // check skips the entire walk; a fresh session turn only
-  // invalidates its own two files.
+  // Cache the whole walk on sessions dir + every checkpoints.db(+wal).
+  // One mtime check skips it; a fresh turn invalidates just its own files.
   const all = await listSessions();
   const sessionsDir = join(getLuckyDir(), "sessions");
   const sessionFiles: string[] = [sessionsDir];
@@ -191,29 +187,18 @@ app.get("/aggregate", async (c) => {
     sessionFiles.push(join(sessionsDir, s.id, "checkpoints.db"));
     sessionFiles.push(join(sessionsDir, s.id, "checkpoints.db-wal"));
   }
-  // Cache key includes the days + session filter so different
-  // ranges don't collide in the same entry.
   const cacheKey = `usage:aggregate:${Math.floor(days)}:${sessionFilter ?? "all"}`;
 
-  // Pre-serialised: usage.aggregate can be 100 KB+ for a busy
-  // month. `c.json` would re-stringify on every poll; we pay
-  // JSON.stringify exactly once per cache fill.
+  // Pre-serialise to skip c.json's per-poll JSON.stringify.
   const body = await cachedJsonString(cacheKey, sessionFiles, async () => {
     const cost = readCostTable();
 
-    // Read each session's checkpoint in parallel and fold its AI
-    // messages into the per-day buckets. For a single-user local
-    // tool with a handful of sessions this is bounded IO; the
-    // alternative (a JSONL event log) added disk churn without
-    // changing the answer.
     const parts: SessionUsage[] = await Promise.all(
       all.map(async (s) => {
         try {
-          // Read the full checkpoint history (union of every AI
-          // message the session has ever produced, deduped by id)
-          // so the per-day buckets stay correct across compactions.
-          // `loadFullMessages` would drop pre-compaction turns; we
-          // do NOT want that here.
+          // Full-history walker (union + dedupe) so per-day buckets
+          // stay correct across compactions. loadFullMessages would
+          // drop pre-compaction turns.
           const msgs = await loadAllHistoricalMessages(s.id);
           const u = foldMessages(msgs, buckets, cost);
           return { ...u, id: s.id };

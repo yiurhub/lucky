@@ -70,7 +70,7 @@ async function scheduleJob(job: CronJob): Promise<void> {
       (instance as any).stop();
       activeJobs.delete(job.id);
       try { unlinkSync(jobPath(job.id)); } catch {}
-      void deleteSession(job.id);
+      await deleteSession(job.id).catch(() => undefined);
       log.info({ job: job.name, id: job.id }, "one-shot job removed");
     }
   });
@@ -179,7 +179,7 @@ function startCronWatcher() {
         // File deleted externally — stop cron
         const instance = activeJobs.get(id);
         if (instance) { instance.stop(); activeJobs.delete(id); }
-        void deleteSession(id);
+        await deleteSession(id).catch(() => undefined);
         captureBootLog("cron", `file deleted: ${filename} — cron stopped`);
         return;
       }

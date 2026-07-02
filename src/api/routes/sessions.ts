@@ -30,8 +30,8 @@ import {
   loadAllHistoricalMessages,
   computeSessionStats,
 } from "@/services/sessions.js";
-import { getSessionPersona, loadConfig, writeConfig, reloadConfig, getLuckyDir } from "@/config/index.js";
-import { getPersona } from "@/services/persona.js";
+import { getSessionPersona, getLuckyDir } from "@/config/index.js";
+import * as persona from "@/services/persona.js";
 import { cachedJsonString } from "@/services/cache.js";
 import logger from "@/utils/logger.js";
 
@@ -49,20 +49,13 @@ const app = new Hono();
 // per session). The detail modal reads its heavier breakdown from
 // /:id/history, so it never needed per-session /stats anyway.
 app.get("/", async (c) => {
-  // Cached on the sessions dir + every session.json + the active
-  // session id. listSessions does N parallel readFile (no longer
-  // sync-blocking) and computeSessionStats is mtime-cached at
-  // the service layer; wrapping the whole response collapses the
-  // per-render N+1 read pattern into one mtime check on cache hit.
+  // Cache on sessions dir + every session.json + active id — one
+  // mtime check skips the per-render N+1 reads.
   const active = getActiveSessionId();
   const sessions = await listSessions();
   const files = [SESSIONS_DIR, ...sessions.map((s) => join(SESSIONS_DIR, s.id, "session.json"))];
-  // Pre-serialised — the renderer polls this on every settings paint.
   const body = await cachedJsonString(`sessions:list:${active ?? ""}`, files, async () => {
-    // `allSettled`, not `all` — a single corrupt / not-yet-initialised
-    // checkpoint mustn't blank the entire list for the other sessions.
-    // The renderer reads `stats` as nullable per row and renders an
-    // empty ring / bar when it's missing.
+    // allSettled: one corrupt checkpoint must not blank the rest.
     const results = await Promise.allSettled(sessions.map((s) => computeSessionStats(s.id, false)));
     return {
       sessions: sessions.map((s, i) => ({
@@ -196,16 +189,13 @@ app.post("/:id/persona", async (c) => {
   if (!session) return c.json({ error: "Session not found" }, 404);
   const parsed = BindPersonaSchema.safeParse(c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
-  if (!getPersona(parsed.data.persona)) return c.json({ error: `Persona "${parsed.data.persona}" not found` }, 404);
-  // Update both the session row AND the top-level personas binding so
-  // getSessionPersona() picks it up next call.
-  session.config.persona = parsed.data.persona;
-  const cfg = loadConfig();
-  const list = cfg.personas?.filter((p) => p.sessionId !== id) ?? [];
-  list.push({ sessionId: id, name: parsed.data.persona });
-  cfg.personas = list;
-  writeConfig(cfg);
-  reloadConfig();
+  // Persist both session.json and config.json personas binding through
+  // the single source of truth (setSessionPersona). Pre-refactor, this
+  // route mutated session.config in memory but never wrote it back to
+  // session.json — getSessionPersona() reads session.json, so the
+  // binding silently no-op'd after a restart.
+  const ok = await persona.setSessionPersona(id, parsed.data.persona);
+  if (!ok) return c.json({ error: `Persona "${parsed.data.persona}" not found` }, 404);
   log.info({ sessionId: id, persona: parsed.data.persona }, "session persona bound");
   return c.json({ ok: true, sessionId: id, persona: parsed.data.persona });
 });

@@ -23,12 +23,8 @@ const SKILL_STATE_FILE = join(getLuckyDir(), "skills.json");
 const app = new Hono();
 
 app.get("/", async (c) => {
-  // Cached on the skills dir + the disabled-state file. New install
-  // changes the dir mtime; a toggle invalidates via the state file.
-  // The renderer polls this on every settings paint — without the
-  // cache it does an N-way readdirSync + readFileSync + JSON.parse
-  // per skill every time. Pre-serialised to skip the per-poll
-  // JSON.stringify the cache hit would otherwise pay through c.json.
+  // Cache on skills dir + state file; pre-serialise to skip c.json's
+  // per-poll JSON.stringify.
   const body = await cachedJsonString(
     "skills:list",
     [SKILLS_DIR, SKILL_STATE_FILE],

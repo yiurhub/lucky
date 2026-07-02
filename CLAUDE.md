@@ -37,17 +37,25 @@ callModel ⇄ approveTool ⇄ tools → reviewOutput → {compactContext | final
 - `tools.ts`: ~15 builtin tools (`bash`, `read`/`write`/`find`, `memory_*`, `cron_add`, `task_add`, `skill`, `ask`). `ToolMeta` decorator carries render hints (riskLevel, interactive, showDiff) read by the TUI + graph. `registerExternalTools(extra)` appends MCP tools, dedupes by name (builtins win).
 - `index.ts` `createLLM` / `invoke`: model selection is config-driven (`config.defaults.model.primary`, format `"provider/modelId"`), overridable per-session. Provider `api` field picks `ChatOpenAI` vs `ChatAnthropic`. `invoke()` returns `string` or `AsyncGenerator<StreamChunk>` (token/thinking/tool_start/tool_end/interrupt/phase/error). `InvokeOptions.unattended: true` skips approvals (cron/task path).
 - `checkpoint.ts`: `SqliteSaver extends MemorySaver` — hot cache + per-thread SQLite at `~/.lucky/sessions/<threadId>/checkpoints.db` (WAL).
-- `router.ts` is a thin pass-through — task vs chat routing is decided by the caller setting `InvokeOptions.task`, not by the graph.
+- Task vs chat routing is decided by the caller setting `InvokeOptions.task`, not by the graph.
 
 ### Services (`src/services/`)
-- `persona.ts`: `initPersona()` **always rewrites `~/.lucky/characters/lucky/persona.json` from `DEFAULT_PERSONA` on every startup** (handles stale on-disk fields). Edit `DEFAULT_PERSONA` in source and restart — do not hand-edit the default's file on disk. Other persona ids are never touched.
+- `persona.ts`: `initPersona()` **always rewrites `~/.lucky/characters/lucky/persona.json` from `DEFAULT_PERSONA` on every startup** (handles stale on-disk fields). Edit `DEFAULT_PERSONA` in source and restart — do not hand-edit the default's file on disk. Other persona ids are never touched. `setSessionPersona(sid, pid)` writes BOTH `sessions/<id>/session.json` and `config.json`'s `personas` binding (single source of truth) — bind routes go through this, never mutate in place.
 - `config/index.ts`: singleton `config`, Zod-validated (`config/schemas.ts`), **mtime-based hot reload** + self-healing (parse failure → recover `.bak` → else regenerate defaults; atomic write via rename). `watchFile` fires `onConfigChange` listeners.
+- `cache.ts`: mtime-keyed LRU (256 entries, via `lru-cache`) for read-heavy route handlers. Exports `cachedJson(file)`, `cachedByMtimes(files)`, `cachedJsonString(files)` (pre-serialised so `c.body(str, …)` skips Hono's per-poll `JSON.stringify`). Invalidates on file mtime change; explicit `invalidate(key)` after programmatic writes.
 - `memory.ts`: wraps mem0 (default Ollama embedder/llm, in-memory sqlite vector store); session-scoped (`agentId: sessionId`).
 - `knowledge.ts`: flat-file KB at `~/.lucky/knowledge/<charId>/`; only `facts.json` is injected into the system prompt. (qdrant is a dep but **only** a mem0 vectorStore option, not used by knowledge.)
 - `skill.ts`: `~/.lucky/workspaces/skills/<name>/SKILL.md` via `@mcp-b/agent-skills`.
 - `tts.ts`: registry; `"edge"` provider → msedge-tts, else generic HTTP T2A. **`apiKey` is re-read from config on every `synthesize`** (hot rotation).
 - `filesystem.ts`: **misnamed "git"** (`noGit` flag, tool text) — actually custom sha1-keyed full-content snapshots at `~/.lucky/file-history/<sessionId>/<pathHash>/<contentHash>@v<n>`. **Hashes are full 40-char sha1, never truncated** (truncation collides histories). `writeFile` returns a unified diff.
-- `sessions.ts`, `cron.ts` (croner + file watcher), `task.ts` (data-driven state machine), `events.ts` (EventEmitter `bus`, `CRON_RESULT`/`TASK_RESULT`).
+- `sessions.ts` (async, all I/O via `fs/promises`), `cron.ts` (croner + file watcher), `task.ts` (data-driven state machine), `events.ts` (EventEmitter `bus`, `CRON_RESULT`/`TASK_RESULT`).
+
+### API layer (`src/api/`)
+- `server.ts` boots Hono on port 14521 with three middlewares: `cors`, a slow-request logger (>50 ms or non-2xx), and `withSlot` (process-wide in-flight cap, default 64, returns 503 on overflow). Bind the HTTP port **before** background phases settle; `prewarmHotCaches()` fires after bind to warm the hot read-side caches.
+- `concurrency.ts`: `withSlot(fn)` semaphore. **Not a timeout** — slow handlers keep running, the next caller is rejected. Prevents chat/TTS backpressure from bleeding into read-only endpoints.
+- `openapi.ts`: Scalar spec at `/docs`, JSON at `/openapi.json`. Derive schemas from the same Zod (`src/api/schemas.ts`) the routes validate against.
+- Routes under `src/api/routes/` are Hono `Hono()` sub-apps mounted per resource (`/api/v1/sessions`, `/tools`, etc.). Use `src/services/cache.ts` for read-heavy endpoints, `c.body(json, 200, { "Content-Type": "application/json; charset=utf-8" })` for pre-serialised responses.
+- `ws-events.ts`: WebSocket bridge for cron/task result events; attached to the HTTP server in `server.ts`. The `/api/v1/chat/events` SSE fallback is a no-op kept for backward compat.
 
 ### MCP — client only
 `mcp-client.ts` connects to **external** MCP servers (Claude-Code-style `mcpServers` in config) via `@langchain/mcp-adapters` `MultiServerMCPClient` and pulls tools in. The builtin FastMCP **server** was deliberately removed. One client per server, 15s timeout, failures skipped (never block the agent).
@@ -70,7 +78,18 @@ file-history/<sid>/<pathHash>/<contentHash>@v<n>   cron/<id>.json   tasks/<sid>/
 - **Minimal code** — if one line solves it, write one line. No verbose comments, no scaffolding for hypothetical futures.
 - Windows-first assumptions throughout: GBK decode fallback in `bash`/`read`, `chcp 65001`, Git Bash shell for `unzip` (`public/live2d/model.zip` extraction), CRLF handling for skill install.
 - Comments describe mechanism, not values — don't reference specific Live2D part ids / action names / model names or "see file X" cross-refs.
+- **API performance** — all routes must be sub-second; chat/TTS must not bleed latency into read-only endpoints; one slow endpoint must not cascade into others. New endpoints MUST:
+  - Use `fs/promises` only — no `readFileSync` / `writeFileSync` / `statSync` / `existsSync` / `readdirSync` in route handlers or service functions.
+  - Wrap read-heavy handlers in `cachedJson` / `cachedByMtimes` from `src/services/cache.ts`, keyed off the file(s) the loader reads.
+  - Use `cachedJsonString` + `c.body(str, 200, headers)` for endpoints whose response is large (the payload serialises once on miss instead of every poll).
+  - Plumb `AbortSignal` through long-running operations (LLM, TTS, MCP probes) so a client disconnect tears down the underlying fetch.
+  - Be protected by the `withSlot` middleware (registered globally in `server.ts`) — never add per-route concurrency limits.
+  - **No request-level timeouts** — make the endpoint fast, not timeout-fast. The `withSlot` 503 is the only rate-limit.
+- **Doc comments, not inline** — function/method explanations go in JSDoc above the signature (`/** … */`). No `/** … */` blocks inside parameter lists. Trim to 2-3 lines describing mechanism; "X field = Y" data descriptions and cross-file "see X" references rot and don't belong.
 
 ## Design tooling
 - **Frontend UI/UX** → invoke `frontend-design` skill for production-grade, distinctive interfaces (avoids generic AI aesthetics).
 - **UI/UX polish / style choices** → invoke `ui-ux-pro-max` skill (styles, palettes, typography, charts, accessibility, shadcn/ui integration).
+
+## Code review
+- **Code Review** → invoke `code-review` skill on non-trivial diffs

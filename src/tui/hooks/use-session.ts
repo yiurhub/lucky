@@ -11,36 +11,44 @@ interface Session {
 interface SessionHook {
   sessions: Session[];
   currentSession: Session | null;
+  loaded: boolean;
   switchSession: (id: string) => void;
   newSession: () => void;
 }
 
-// Load persisted sessions on startup. `main` is guaranteed to exist
-// by initCoreServices() (see services/bootstrap.ts step 1b), which
-// always runs before the TUI module is imported. We just read — no
-// imperative creation here, that responsibility lives in one place.
-let sessionList: Session[] = [];
-let currentId: string = "main";
-void (async () => {
-  const metas = await listSessions();
-  sessionList = metas.map((m) => ({ id: m.id, name: m.id, createdAt: m.createdAt }));
-  currentId = sessionList.find((s) => s.id === "main")?.id ?? sessionList[0]?.id ?? "main";
-})();
-
 export function useSession(): SessionHook {
-  const [sessions, setSessions] = useState<Session[]>(sessionList);
-  const [activeId, setActiveId] = useState<string | null>(currentId);
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const [activeId, setActiveId] = useState<string | null>("main");
+  const [loaded, setLoaded] = useState(false);
 
-  // Listen for cron/task results — track session existence for the list
+  // Load persisted sessions on mount. Bootstrap guarantees "main"
+  // exists, so it is the safe initial value while listSessions is
+  // in flight.
   useEffect(() => {
-    const handler = async (payload: { sessionId: string; userMsg: any; assistantMsg: any }) => {
+    let cancelled = false;
+    (async () => {
+      const metas = await listSessions();
+      if (cancelled) return;
+      const list = metas.map((m) => ({ id: m.id, name: m.id, createdAt: m.createdAt }));
+      setSessions(list);
+      setActiveId((prev) => prev ?? list.find((s) => s.id === "main")?.id ?? list[0]?.id ?? "main");
+      setLoaded(true);
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  // Track new sessions created by cron/task results.
+  useEffect(() => {
+    const handler = async (payload: { sessionId: string }) => {
       const { sessionId } = payload;
-      // Ensure session exists in the list
-      if (!sessionList.find((s) => s.id === sessionId)) {
-        const s = await createSessionInStore(sessionId);
-        sessionList = [...sessionList, { id: s.id, name: s.id, createdAt: s.createdAt }];
-        setSessions([...sessionList]);
-      }
+      setSessions((prev) => {
+        if (prev.find((s) => s.id === sessionId)) return prev;
+        // Create on demand; avoid awaiting in the setState updater.
+        void createSessionInStore(sessionId).then((s) => {
+          setSessions((p) => p.find((x) => x.id === s.id) ? p : [{ id: s.id, name: s.id, createdAt: s.createdAt }, ...p]);
+        });
+        return prev;
+      });
     };
     bus.on(EVENTS.CRON_RESULT, handler);
     bus.on(EVENTS.TASK_RESULT, handler);
@@ -53,41 +61,27 @@ export function useSession(): SessionHook {
   const switchSession = useCallback(async (id: string) => {
     const s = await getSessionFromStore(id);
     if (!s) return;
-    currentId = id;
     setActiveId(id);
     setActiveSession(id);
-    // Ensure session exists in the list
-    const existing = sessionList.find((sess) => sess.id === id);
-    if (!existing) {
-      sessionList = [
-        { id, name: id, createdAt: s.config?.createdAt || Date.now() },
-        ...sessionList,
-      ];
-    }
-    setSessions([...sessionList]);
+    setSessions((prev) => prev.find((x) => x.id === id) ? prev : [{ id, name: id, createdAt: s.config?.createdAt || Date.now() }, ...prev]);
   }, []);
 
   const newSession = useCallback(async () => {
     const s = await createSessionInStore(crypto.randomUUID());
-    const sess: Session = {
-      id: s.id,
-      name: s.id,
-      createdAt: s.createdAt,
-    };
-    sessionList = [sess, ...sessionList];
-    setSessions([...sessionList]);
-    currentId = s.id;
+    const sess: Session = { id: s.id, name: s.id, createdAt: s.createdAt };
+    setSessions((prev) => [sess, ...prev]);
     setActiveId(s.id);
   }, []);
 
   const currentSession = sessions.find((s) => s.id === activeId) || null;
-
-  return { sessions, currentSession, switchSession, newSession };
+  return { sessions, currentSession, loaded, switchSession, newSession };
 }
 
-// Standalone exports for non-React usage
-export function getSession(id: string): Session | undefined {
-  return sessionList.find((s) => s.id === id);
+// Backward-compatible standalone helpers — kept as no-op module-level
+// accessors. The hook owns the live state now; the TUI reads through
+// the hook. These remain for any external code that imported them.
+export function getSession(_id: string): undefined {
+  return undefined;
 }
 
 export async function createNewSession(name?: string): Promise<string> {
@@ -96,13 +90,12 @@ export async function createNewSession(name?: string): Promise<string> {
   return s.id;
 }
 
-export function getCurrentSession(id: string) {
-  return sessionList.find((s) => s.id === id);
+export function getCurrentSession(_id: string): undefined {
+  return undefined;
 }
 
 /** Deserialize LangChain messages into ThreadMessageLike for historical display */
 export function deserializeAll(raw: any[]) {
-  // Re-exported for backward compatibility
   const msgs = [];
   for (let i = 0; i < raw.length; i++) {
     const m = raw[i];

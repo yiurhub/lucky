@@ -26,12 +26,8 @@ const historyFile = (id: string) => join(sessionDir(id), "history.jsonl");
 async function ensureDir() { if (!existsSync(SESSIONS_DIR)) await mkdir(SESSIONS_DIR, { recursive: true }); }
 
 export async function createSession(sessionId: string, persona?: string, model?: string): Promise<SessionConfig> {
-  // Idempotent — callers no longer need to guard with `if (!getSession(id))`.
-  // Returning the existing config when the session is already on disk
-  // prevents a second call from clobbering `createdAt` and wiping
-  // `history.jsonl` (which the second write would do silently). The
-  // function's contract is now "ensure this session exists; return its
-  // config" — same shape either way.
+  // Idempotent: if the session exists, return its config so a re-create
+  // doesn't clobber createdAt / wipe history.jsonl.
   const existing = await getSession(sessionId);
   if (existing) return existing.config;
   await ensureDir();
@@ -62,10 +58,7 @@ export async function listSessions(): Promise<SessionConfig[]> {
   try {
     const entries = await readdir(SESSIONS_DIR, { withFileTypes: true });
     const dirs = entries.filter((d) => d.isDirectory());
-    // Parallel reads — each session.json is a small file but the
-    // sync version blocks the event loop for N×fs time on every
-    // settings-panel refresh. Cached at the caller (sessions:list
-    // route) on mtime, so this only fires on cache miss.
+    // Parallel reads; the caller mtime-caches this so it only fires on miss.
     const rows = await Promise.all(
       dirs.map(async (d) => {
         try {
@@ -79,7 +72,7 @@ export async function listSessions(): Promise<SessionConfig[]> {
 }
 
 export async function getOrCreateSession(id: string): Promise<SessionConfig> {
-  return (await getSession(id))?.config || createSession(id);
+  return (await getSession(id))?.config || (await createSession(id));
 }
 
 export async function deleteSession(id: string): Promise<boolean> {
@@ -203,16 +196,9 @@ export async function loadFullMessages(sessionId: string): Promise<SessionMessag
       const messages = (state?.values as { messages?: unknown[] } | undefined)?.messages ?? [];
       if (messages.length === 0) return [];
       const fallback = Date.now();
-      // First pass: build a `tool_call_id → tool_name` index from the
-      // assistant messages' `tool_calls` array. LangChain serialises
-      // tool invocations on the AIMessage (not on the resulting
-      // ToolMessage), so the tool name lives in the AI message that
-      // *requested* the call. The ToolMessage only carries the
-      // `tool_call_id` (a UUID) — the name was lost when LangGraph's
-      // SqliteSaver round-tripped the message, because `name` is
-      // stripped from the constructor kwargs at toJSON() time. This
-      // backfill is the only way the renderer can show a meaningful
-      // tool name on each tool card / TOP TOOLS counter.
+      // LangChain stores tool name on the AI message's tool_calls, not
+      // the ToolMessage. SqliteSaver strips ToolMessage.name at toJSON,
+      // so rebuild the tool_call_id → name index from the AIMessages.
       const toolCallIndex = buildToolCallIndex(messages);
       return messages.map((raw, i) => normalizeMessage(raw, i, fallback, toolCallIndex));
     } catch {
@@ -355,12 +341,8 @@ export async function computeSessionStats(id: string, historical = true): Promis
   const session = await getSession(id);
   if (!session) return null;
   const dir = sessionDir(id);
-  // Key off session.json + checkpoints.db(+wal) — model binding lives
-  // in session.json, the messages in the SQLite file. Cached both at
-  // this layer and at the inner loadFullMessages / loadAllHistoricalMessages
-  // layers; the outer wrap collapses the per-session N+1 read pattern
-  // (list endpoint hits this once per session per render) into one
-  // mtime check per request.
+  // Key off session.json + checkpoints.db(+wal): config in json, messages in SQLite.
+  // Outer wrap collapses per-session reads to one mtime check.
   const files = [
     configFile(id),
     join(dir, "checkpoints.db"),

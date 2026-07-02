@@ -131,15 +131,27 @@ export async function setSessionPersona(sid: string, pid: string): Promise<boole
   const s = await getSession(sid);
   if (!s) return false;
   s.config.persona = pid;
-  // Persist the binding so the change survives a restart. session.json
-  // is the source of truth on disk; reading it back must show the new
-  // persona, otherwise every bind call would silently no-op after a
-  // restart.
+  // Persist both the per-session binding (session.json — the source
+  // of truth for getSessionPersona) and the top-level personas list
+  // in config.json. Without both, the next read can return a stale
+  // persona after a restart.
+  const { writeFile } = await import("fs/promises");
   try {
-    writeFileSync(join(getLuckyDir(), "sessions", sid, "session.json"), JSON.stringify(s.config, null, 2));
+    await writeFile(
+      join(getLuckyDir(), "sessions", sid, "session.json"),
+      JSON.stringify(s.config, null, 2),
+    );
   } catch (e) {
-    log.warn(`setSessionPersona: persist failed for ${sid}: ${(e as Error).message}`);
+    log.warn(`setSessionPersona: session.json write failed for ${sid}: ${(e as Error).message}`);
+    return false;
   }
+  const { loadConfig, writeConfig, reloadConfig } = await import("@/config/index.js");
+  const cfg = loadConfig();
+  const list = cfg.personas?.filter((p) => p.sessionId !== sid) ?? [];
+  list.push({ sessionId: sid, name: pid });
+  cfg.personas = list;
+  writeConfig(cfg);
+  reloadConfig();
   return true;
 }
 

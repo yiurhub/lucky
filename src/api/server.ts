@@ -216,10 +216,9 @@ export async function serve(): Promise<void> {
 // Re-exports
 export { createSession, getSession, listSessions, setActiveSession, getActiveSession } from "@/services/sessions.js";
 
-/** Background cache warm-up. Hits the underlying service functions
- *  the hot routes depend on, so the first user request lands on a
- *  filled cache. Wrapped in try/catch — a single failure is logged
- *  but doesn't abort the rest. */
+/** Pre-warm the inner service caches so the renderer's first paint
+ *  lands on a cache hit. .catch() each so one failure doesn't
+ *  poison the batch. */
 async function prewarmHotCaches(sessionIds: string[]): Promise<void> {
   try {
     const [{ computeSessionStats, loadAllHistoricalMessages, loadFullMessages },
@@ -229,10 +228,6 @@ async function prewarmHotCaches(sessionIds: string[]): Promise<void> {
       import("@/services/persona.js"),
       import("@/services/skill.js"),
     ]);
-    // Inner service caches first — the route-level outer caches
-    // (sessions:list, usage:aggregate, tools:list, skills:list)
-    // compose on top of these. Each call site is wrapped in
-    // .catch() so one failure doesn't poison the batch.
     const tasks: Array<Promise<unknown>> = [
       Promise.resolve(listPersonas()),
       listSkills().catch(() => []),
