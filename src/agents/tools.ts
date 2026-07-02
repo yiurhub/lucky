@@ -8,7 +8,7 @@ import { join } from "path";
 import iconv from "iconv-lite";
 import { writeFile, readFile, findFiles, getFileSize } from "@/services/filesystem.js";
 import { searchMemory, addMemory as memAdd, getMemory as memGet, getMemoryHistory as memHistory, deleteMemory as memDelete, deleteAllMemories as memDeleteAll, updateMemory as memUpdate } from "@/services/memory.js";
-import { searchWeb } from "@/services/websearch.js";
+import { searchWeb } from "@/services/web-search.js";
 import { getPersona, getSessionPersona, writePersona } from "@/services/persona.js";
 import { DEFAULT_SESSION } from "./state.js";
 import type { Persona } from "@/config/schemas.js";

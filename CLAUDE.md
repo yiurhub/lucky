@@ -68,7 +68,6 @@ file-history/<sid>/<pathHash>/<contentHash>@v<n>   cron/<id>.json   tasks/<sid>/
 - **No hardcoding, no over-config** — pull from config/env only what's truly runtime-variable (model, api keys, ports, user-overridable paths). Implementation-internal values (format strings, algorithm constants, derived ids) stay in code; don't move them to config just to look "configurable".
 - **Don't reinvent** — reuse existing services/utils/tools; if a helper exists, use it; check before adding new abstractions.
 - **Minimal code** — if one line solves it, write one line. No verbose comments, no scaffolding for hypothetical futures.
-- **`src/hooks/` is largely legacy/dead** — `useAgent.ts`/`useSessionManager.ts` predate the rewrite; the TUI uses `src/tui/hooks/` and `src/hooks/useSession.ts`. Verify wiring before trusting `src/hooks/*`.
 - Windows-first assumptions throughout: GBK decode fallback in `bash`/`read`, `chcp 65001`, Git Bash shell for `unzip` (`public/live2d/model.zip` extraction), CRLF handling for skill install.
 - Comments describe mechanism, not values — don't reference specific Live2D part ids / action names / model names or "see file X" cross-refs.
 

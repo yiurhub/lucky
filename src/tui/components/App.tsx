@@ -9,7 +9,7 @@ import {
 } from "@assistant-ui/react-ink";
 import { createChatModelAdapter } from "../adapters/chat-model-adapter.js";
 import { useCommandHandler, COMMANDS } from "../hooks/use-command-handler.js";
-import { useSession } from "@/hooks/useSession.js";
+import { useSession } from "../hooks/use-session.js";
 import { getActivePersona } from "@/services/persona.js";
 import { loadConfig, onConfigChange, getLuckyDir } from "@/config/index.js";
 import { bus, EVENTS } from "@/services/events.js";
