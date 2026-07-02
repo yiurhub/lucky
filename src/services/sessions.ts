@@ -225,6 +225,15 @@ export async function loadFullMessages(sessionId: string): Promise<SessionMessag
  *  on disk. Without this, lifetime counters (per-session tokens,
  *  daily usage) silently drop on every compaction.
  *
+ *  Reads directly from `checkpoints.db` rather than going through
+ *  LangGraph's `getStateHistory`: SqliteSaver extends MemorySaver and
+ *  inherits `list()` from it, which only iterates the in-memory map
+ *  populated during this process's lifetime. After a restart the
+ *  older checkpoints still live on disk but are invisible to the
+ *  saver's history walker, so per-day buckets silently collapse to
+ *  the most recent turn. Reading the SQLite table directly bypasses
+ *  the in-memory limitation.
+ *
  *  mtime-cached so the settings window can poll without re-walking
  *  SQLite; invalidated explicitly on reset. */
 export async function loadAllHistoricalMessages(sessionId: string): Promise<SessionMessage[]> {
@@ -235,9 +244,20 @@ export async function loadAllHistoricalMessages(sessionId: string): Promise<Sess
 
 /** Union every checkpoint's messages, keep earliest `createdAt` per id
  *  (intrinsic — stamped at message creation, stable across checkpoints
- *  and immune to ordering). Falls back to the latest-only view when
- *  the agent is cold or the history walker throws. */
+ *  and immune to ordering). Reads SQLite directly so older turns
+ *  survive the MemorySaver restart gap; falls back to the
+ *  LangGraph walker when the SQLite read throws. */
 async function computeAllHistoricalMessages(sessionId: string): Promise<SessionMessage[]> {
+  // Try the direct SQLite read first; fall back to LangGraph's walker
+  // when the per-session DB isn't there yet (cold agent) or the read
+  // throws for any reason.
+  try {
+    const dbPath = join(SESSIONS_DIR, sessionId, "checkpoints.db");
+    if (existsSync(dbPath)) {
+      const all = await readAllCheckpointMessagesFromSqlite(dbPath);
+      if (all.length > 0) return all;
+    }
+  } catch {}
   try {
     const { getAgentStateHistory } = await import("@/agents/index.js");
     const history = await getAgentStateHistory(sessionId);
@@ -261,6 +281,43 @@ async function computeAllHistoricalMessages(sessionId: string): Promise<SessionM
     return [...byId.values()];
   } catch {
     return loadFullMessages(sessionId);
+  }
+}
+
+/** Read every checkpoint row from `checkpoints.db` and union their
+ *  `channel_values.messages` arrays. Uses better-sqlite3 sync, called
+ *  inside the cache loader's microtask — fast for sessions up to a
+ *  few thousand checkpoints. Order doesn't matter for the result
+ *  because we dedupe by id afterwards. */
+async function readAllCheckpointMessagesFromSqlite(dbPath: string): Promise<SessionMessage[]> {
+  const mod = await import("better-sqlite3");
+  const Database = (mod as unknown as { default?: unknown }).default ?? mod;
+  const db = new (Database as new (p: string, opts?: { readonly?: boolean }) => any)(dbPath, { readonly: true });
+  try {
+    const rows = db.prepare(
+      `SELECT checkpoint FROM checkpoints ORDER BY created_at ASC`,
+    ).all() as Array<{ checkpoint: string }>;
+    const all: { msg: SessionMessage; ts: number }[] = [];
+    for (const row of rows) {
+      let cp: any;
+      try { cp = JSON.parse(row.checkpoint); } catch { continue; }
+      const messages: unknown[] = cp?.channel_values?.messages ?? [];
+      if (messages.length === 0) continue;
+      const toolCallIndex = buildToolCallIndex(messages);
+      const fallback = Date.now();
+      messages.forEach((raw, i) => {
+        const msg = normalizeMessage(raw, i, fallback, toolCallIndex);
+        all.push({ msg, ts: msg.createdAt });
+      });
+    }
+    all.sort((a, b) => a.ts - b.ts);
+    const byId = new Map<string, SessionMessage>();
+    for (const { msg } of all) {
+      if (!byId.has(msg.id)) byId.set(msg.id, msg);
+    }
+    return [...byId.values()];
+  } finally {
+    db.close();
   }
 }
 
@@ -402,7 +459,9 @@ function normalizeMessage(raw: unknown, i: number, fallbackTs: number, toolCallI
       createdAt?: number;
     };
   };
-  const role = normaliseRole(m.type ?? m.role);
+  const role = normaliseRole(m.type ?? m.role) !== "system"
+    ? normaliseRole(m.type ?? m.role)
+    : (roleFromClassId(Array.isArray(m.id) ? m.id[m.id.length - 1] : undefined) ?? "system");
   const content = extractContent(m.content);
   const tcId = m.tool_call_id ?? m.lc_kwargs?.tool_call_id;
   const toolName = m.name
@@ -414,7 +473,12 @@ function normalizeMessage(raw: unknown, i: number, fallbackTs: number, toolCallI
   // Prefer the explicit stamp the backend writes at message creation;
   // without it, a checkpoint read can re-interpret old messages as
   // just-landed and the usage panel piles everything into today's bucket.
-  const explicitTs = m.additional_kwargs?.createdAt;
+  // `m` is a plain {lc:1, kwargs:{...}} dict on reload from SQLite, so
+  // the stamp lives at `m.kwargs.additional_kwargs.createdAt` — but live
+  // BaseMessage instances expose it at `m.additional_kwargs.createdAt`.
+  // Read both, prefer the explicit one.
+  const ak = m.additional_kwargs ?? (m as { kwargs?: { additional_kwargs?: { createdAt?: number } } }).kwargs?.additional_kwargs ?? {};
+  const explicitTs = ak.createdAt;
   const createdAt = typeof explicitTs === "number" && explicitTs > 0
     ? explicitTs
     : (raw as { createdAt?: number })?.createdAt ?? fallbackTs;
@@ -453,7 +517,11 @@ interface UsageMeta {
  *  size the provider actually saw — the latest assistant's value
  *  is the current context size at rest. */
 function extractUsage(raw: unknown): { usageTokens?: number; outputTokens?: number; inputTokens?: number; cacheRead?: number; cacheWrite?: number } {
-  const um = (raw as { usage_metadata?: UsageMeta })?.usage_metadata;
+  // Plain {lc:1, kwargs:{usage_metadata}} dicts (raw SQLite read) keep
+  // usage_metadata nested inside `kwargs`; live BaseMessage instances
+  // expose it at the top level. Read both.
+  const r = raw as { usage_metadata?: UsageMeta; kwargs?: { usage_metadata?: UsageMeta } };
+  const um = r.usage_metadata ?? r.kwargs?.usage_metadata;
   if (!um) return {};
   const total = um.total_tokens ?? (um.input_tokens ?? 0) + (um.output_tokens ?? 0);
   const inputTokens = um.input_tokens ?? (typeof um.total_tokens === "number" && typeof um.output_tokens === "number"
@@ -474,6 +542,22 @@ function normaliseRole(t: string | undefined): SessionMessage["role"] {
     case "ai": case "assistant": return "assistant";
     case "tool": return "tool";
     default: return "system";
+  }
+}
+
+/** Resolve role for plain {lc:1, type:"constructor", id:[...]} dicts
+ *  read straight from the LangGraph SQLite checkpoint. Live
+ *  BaseMessage instances already expose `type === "ai"` etc., but
+ *  the raw checkpoint rows we read in `readAllCheckpointMessagesFromSqlite`
+ *  carry the class name in `id[m.id.length - 1]`. */
+function roleFromClassId(cls: string | undefined): SessionMessage["role"] | undefined {
+  switch (cls) {
+    case "HumanMessage": return "user";
+    case "AIMessage":
+    case "AIMessageChunk": return "assistant";
+    case "ToolMessage": return "tool";
+    case "SystemMessage": return "system";
+    default: return undefined;
   }
 }
 

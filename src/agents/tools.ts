@@ -60,7 +60,7 @@ function decodeBuffer(buf: Buffer): string {
 // ── Bash execution ──
 // Async streaming, timeout-bound, output-capped, abort-aware. Background
 // tasks live in a session-scoped registry and are polled / killed via the
-// `BashOutput` tool.
+// `bashOutput` tool.
 
 const BASH_OUTPUT_CAP = 30 * 1024;
 const BASH_BG_OUTPUT_CAP = 1024 * 1024;
@@ -252,7 +252,7 @@ function spawnBackground(
   return id;
 }
 
-// Service-method facade for BashOutput — keeps the tool from poking
+// Service-method facade for bashOutput — keeps the tool from poking
 // module state directly (review finding #8).
 function getBgTask(id: string, sessionId: string): BgTask | null {
   return bgTasksFor(sessionId).get(id) ?? null;
@@ -494,7 +494,7 @@ export const bashOutputTool = ToolMeta({ displayKeys: ["id", "action"] })(lcTool
     return `${statusLine}\n--- stdout ---\n${stdout || "(empty)"}\n--- stderr ---\n${stderr || "(empty)"}`;
   },
   {
-    name: "BashOutput",
+    name: "bashOutput",
     description:
       "Poll or kill a background task started by `bash` with `run_in_background: true`. " +
       "Three actions: 'output' (default) returns current stdout/stderr and a status header; " +

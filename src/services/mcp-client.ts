@@ -25,6 +25,7 @@ import { MultiServerMCPClient, type Connection } from "@langchain/mcp-adapters";
 import type { StructuredTool } from "@langchain/core/tools";
 import { syncExternalTools } from "@/agents/tools.js";
 import { loadConfig, getLuckyDir } from "@/config/index.js";
+import { invalidate as invalidateCache } from "@/services/cache.js";
 import type { McpServerSpec } from "@/config/schemas.js";
 import { existsSync, readFileSync, writeFileSync, renameSync, statSync } from "fs";
 import { join } from "path";
@@ -331,6 +332,11 @@ export async function connectServer(id: string, spec: McpServerSpec): Promise<St
   const tools = await probeServer({ id, name: nameOf(id), spec, source: "ipc" }, true);
   for (const t of tools) toolPool.set(t.name, t);
   syncExternalTools(getManagedTools());
+  // The GET /tools route serves from `tools:list` (mtime-keyed on tools.json,
+  // which an MCP toggle never writes). Without this, the renderer's
+  // `mcp:enabled-changed` refetch returns the stale cached list with the
+  // disabled server's tools still showing.
+  invalidateCache("tools:list");
   return tools;
 }
 
@@ -349,6 +355,10 @@ export function disconnectServer(id: string): void {
   }
   statusCache.delete(id);
   syncExternalTools(getManagedTools());
+  // Same as connectServer: the renderer refreshes the Tools tab on
+  // `mcp:enabled-changed`; the backend cache must drop so the response
+  // reflects the now-shrunk tool pool.
+  invalidateCache("tools:list");
 }
 
 /** Snapshot of every currently-connected MCP tool. The agent reconciles its
