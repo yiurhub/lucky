@@ -68,8 +68,8 @@ export async function initCoreServices(): Promise<void> {
   //     ENOENT on a fresh install. Cheap (a JSON write only when
   //     the dir doesn't exist), runs before any session-touching
   //     service so subsequent code can assume it.
-  if (!getSession("main")) {
-    createSession("main");
+  if (!await getSession("main")) {
+    await createSession("main");
   }
 
   // 2. Persona + Live2D seeding. Persona stays inline (later steps read
@@ -138,7 +138,7 @@ export async function initCoreServices(): Promise<void> {
  *  interrupted by a previous crash. Runs once at the end of core init. */
 function wireSchedulers(): void {
   setCronCallback(async (job) => {
-    if (!getSession(job.id)) createSession(job.id);
+    if (!await getSession(job.id)) await createSession(job.id);
     const result = await invoke(job.task, { sessionId: job.id, unattended: true }) as string;
     // No [Cron: name] prefix — the event name IS the categorization
     // (every consumer knows it's a cron:result). Both live2d and the TUI
@@ -159,7 +159,7 @@ function wireSchedulers(): void {
   });
 
   setTaskExecutor(async (task) => {
-    if (!getSession(task.id)) createSession(task.id);
+    if (!await getSession(task.id)) await createSession(task.id);
     const result = await invoke(task.description || task.name, { sessionId: task.id, unattended: true }) as string;
     updateAgentState(task.sessionId, { messages: [
       new AIMessage({ content: result, response_metadata: { sourceSessionId: task.id } }),

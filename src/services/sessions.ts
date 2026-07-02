@@ -1,11 +1,12 @@
 import { join } from "path";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync } from "fs";
-import { stat } from "fs/promises";
+import { readFile, readdir, stat, writeFile, rm, mkdir } from "fs/promises";
 import { z } from "zod";
 import { getLuckyDir, loadConfig } from "@/config/index.js";
 import { getEffectiveModelConfig } from "@/services/providers.js";
 import { getAgentState } from "@/agents/index.js";
 import { countTokens } from "@/agents/token-utils.js";
+import { cachedByMtimes } from "@/services/cache.js";
 
 export const SessionConfigSchema = z.object({
   id: z.string(),
@@ -22,22 +23,22 @@ const sessionDir = (id: string) => join(SESSIONS_DIR, id);
 const configFile = (id: string) => join(sessionDir(id), "session.json");
 const historyFile = (id: string) => join(sessionDir(id), "history.jsonl");
 
-function ensureDir() { if (!existsSync(SESSIONS_DIR)) mkdirSync(SESSIONS_DIR, { recursive: true }); }
+async function ensureDir() { if (!existsSync(SESSIONS_DIR)) await mkdir(SESSIONS_DIR, { recursive: true }); }
 
-export function createSession(sessionId: string, persona?: string, model?: string): SessionConfig {
+export async function createSession(sessionId: string, persona?: string, model?: string): Promise<SessionConfig> {
   // Idempotent — callers no longer need to guard with `if (!getSession(id))`.
   // Returning the existing config when the session is already on disk
   // prevents a second call from clobbering `createdAt` and wiping
-  // `history.jsonl` (which the second `writeFileSync(..., "")` would
-  // do silently). The function's contract is now "ensure this session
-  // exists; return its config" — same shape either way.
-  const existing = getSession(sessionId);
+  // `history.jsonl` (which the second write would do silently). The
+  // function's contract is now "ensure this session exists; return its
+  // config" — same shape either way.
+  const existing = await getSession(sessionId);
   if (existing) return existing.config;
-  ensureDir();
+  await ensureDir();
   const cfg = loadConfig();
   const sid = sessionId || crypto.randomUUID();
   const now = Date.now();
-  mkdirSync(sessionDir(sid), { recursive: true });
+  await mkdir(sessionDir(sid), { recursive: true });
   const config = SessionConfigSchema.parse({
     id: sid,
     persona: persona || "lucky",
@@ -45,38 +46,44 @@ export function createSession(sessionId: string, persona?: string, model?: strin
     createdAt: now,
     updatedAt: now,
   });
-  writeFileSync(configFile(sid), JSON.stringify(config, null, 2));
-  writeFileSync(historyFile(sid), "");
+  await writeFile(configFile(sid), JSON.stringify(config, null, 2));
+  await writeFile(historyFile(sid), "");
   return config;
 }
 
-export function getSession(id: string): { config: SessionConfig } | null {
-  ensureDir();
+export async function getSession(id: string): Promise<{ config: SessionConfig } | null> {
   try {
-    const cf = configFile(id);
-    if (!existsSync(cf)) return null;
-    return { config: SessionConfigSchema.parse(JSON.parse(readFileSync(cf, "utf-8"))) };
+    const raw = await readFile(configFile(id), "utf-8");
+    return { config: SessionConfigSchema.parse(JSON.parse(raw)) };
   } catch { return null; }
 }
 
-export function listSessions(): SessionConfig[] {
-  ensureDir();
+export async function listSessions(): Promise<SessionConfig[]> {
   try {
-    return readdirSync(SESSIONS_DIR, { withFileTypes: true })
-      .filter(d => d.isDirectory())
-      .map(d => { try { return SessionConfigSchema.parse(JSON.parse(readFileSync(configFile(d.name), "utf-8"))); } catch { return null; } })
-      .filter(Boolean) as SessionConfig[];
+    const entries = await readdir(SESSIONS_DIR, { withFileTypes: true });
+    const dirs = entries.filter((d) => d.isDirectory());
+    // Parallel reads — each session.json is a small file but the
+    // sync version blocks the event loop for N×fs time on every
+    // settings-panel refresh. Cached at the caller (sessions:list
+    // route) on mtime, so this only fires on cache miss.
+    const rows = await Promise.all(
+      dirs.map(async (d) => {
+        try {
+          const raw = await readFile(configFile(d.name), "utf-8");
+          return SessionConfigSchema.parse(JSON.parse(raw));
+        } catch { return null; }
+      }),
+    );
+    return rows.filter((r): r is SessionConfig => r !== null);
   } catch { return []; }
 }
 
-export function getOrCreateSession(id: string): SessionConfig {
-  return getSession(id)?.config || createSession(id);
+export async function getOrCreateSession(id: string): Promise<SessionConfig> {
+  return (await getSession(id))?.config || createSession(id);
 }
 
-export function deleteSession(id: string): boolean {
-  const dir = sessionDir(id);
-  if (!existsSync(dir)) return false;
-  try { rmSync(dir, { recursive: true, force: true }); return true; } catch { return false; }
+export async function deleteSession(id: string): Promise<boolean> {
+  try { await rm(sessionDir(id), { recursive: true, force: true }); return true; } catch { return false; }
 }
 
 /** Wipe a session's history without removing the session itself.
@@ -87,30 +94,32 @@ export function deleteSession(id: string): boolean {
  *  Returns false when the session does not exist (caller should
  *  surface as a 404); true on success. */
 export async function resetSession(id: string): Promise<boolean> {
-  const session = getSession(id);
+  const session = await getSession(id);
   if (!session) return false;
   try {
     const { getCheckpointer } = await import("@/agents/checkpoint.js");
     await getCheckpointer().deleteThread(id);
   } catch { /* agent cold — checkpoint may not exist yet, that's fine */ }
-  try { writeFileSync(historyFile(id), ""); } catch { /* nothing to clear */ }
+  try { await writeFile(historyFile(id), ""); } catch { /* nothing to clear */ }
   return true;
 }
 
-export function appendHistory(sessionId: string, input: string): void {
+export async function appendHistory(sessionId: string, input: string): Promise<void> {
   try {
     const dir = sessionDir(sessionId);
-    if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-    writeFileSync(historyFile(sessionId), JSON.stringify({ input, timestamp: Date.now() }) + "\n", { flag: "a" });
+    if (!existsSync(dir)) await mkdir(dir, { recursive: true });
+    await writeFile(historyFile(sessionId), JSON.stringify({ input, timestamp: Date.now() }) + "\n", { flag: "a" });
   } catch {}
 }
 
-export function loadHistory(sessionId: string, limit = 50): string[] {
+export async function loadHistory(sessionId: string, limit = 50): Promise<string[]> {
   try {
     const f = historyFile(sessionId);
     if (!existsSync(f)) return [];
-    const lines = readFileSync(f, "utf-8").trim().split("\n").filter(Boolean);
-    return lines.slice(-limit).map(l => { try { return JSON.parse(l).input; } catch { return ""; } }).filter(Boolean);
+    const text = (await readFile(f, "utf-8")).trim();
+    if (!text) return [];
+    const lines = text.split("\n").filter(Boolean);
+    return lines.slice(-limit).map((l) => { try { return JSON.parse(l).input; } catch { return ""; } }).filter(Boolean);
   } catch { return []; }
 }
 
@@ -186,26 +195,30 @@ function estimateTokens(s: string): number {
  *  must use the full-history walker below, which reads the on-disk
  *  checkpoint store. */
 export async function loadFullMessages(sessionId: string): Promise<SessionMessage[]> {
-  try {
-    const state = await getAgentState(sessionId);
-    const messages = (state?.values as { messages?: unknown[] } | undefined)?.messages ?? [];
-    if (messages.length === 0) return [];
-    const fallback = Date.now();
-    // First pass: build a `tool_call_id → tool_name` index from the
-    // assistant messages' `tool_calls` array. LangChain serialises
-    // tool invocations on the AIMessage (not on the resulting
-    // ToolMessage), so the tool name lives in the AI message that
-    // *requested* the call. The ToolMessage only carries the
-    // `tool_call_id` (a UUID) — the name was lost when LangGraph's
-    // SqliteSaver round-tripped the message, because `name` is
-    // stripped from the constructor kwargs at toJSON() time. This
-    // backfill is the only way the renderer can show a meaningful
-    // tool name on each tool card / TOP TOOLS counter.
-    const toolCallIndex = buildToolCallIndex(messages);
-    return messages.map((raw, i) => normalizeMessage(raw, i, fallback, toolCallIndex));
-  } catch {
-    return [];
-  }
+  const dir = join(SESSIONS_DIR, sessionId);
+  const files = [join(dir, "checkpoints.db"), join(dir, "checkpoints.db-wal")];
+  return cachedByMtimes(`full:${sessionId}`, files, async () => {
+    try {
+      const state = await getAgentState(sessionId);
+      const messages = (state?.values as { messages?: unknown[] } | undefined)?.messages ?? [];
+      if (messages.length === 0) return [];
+      const fallback = Date.now();
+      // First pass: build a `tool_call_id → tool_name` index from the
+      // assistant messages' `tool_calls` array. LangChain serialises
+      // tool invocations on the AIMessage (not on the resulting
+      // ToolMessage), so the tool name lives in the AI message that
+      // *requested* the call. The ToolMessage only carries the
+      // `tool_call_id` (a UUID) — the name was lost when LangGraph's
+      // SqliteSaver round-tripped the message, because `name` is
+      // stripped from the constructor kwargs at toJSON() time. This
+      // backfill is the only way the renderer can show a meaningful
+      // tool name on each tool card / TOP TOOLS counter.
+      const toolCallIndex = buildToolCallIndex(messages);
+      return messages.map((raw, i) => normalizeMessage(raw, i, fallback, toolCallIndex));
+    } catch {
+      return [];
+    }
+  });
 }
 
 /** Walk every checkpoint ever written for this session, union their
@@ -339,62 +352,76 @@ export interface SessionStats {
 }
 
 export async function computeSessionStats(id: string, historical = true): Promise<SessionStats | null> {
-  const session = getSession(id);
+  const session = await getSession(id);
   if (!session) return null;
-  const modelId = session.config.model;
-  const cfg = getEffectiveModelConfig(modelId);
-  const contextWindow = cfg?.model.contextWindow ?? 0;
-  const maxTokens = cfg?.model.maxTokens ?? 0;
+  const dir = sessionDir(id);
+  // Key off session.json + checkpoints.db(+wal) — model binding lives
+  // in session.json, the messages in the SQLite file. Cached both at
+  // this layer and at the inner loadFullMessages / loadAllHistoricalMessages
+  // layers; the outer wrap collapses the per-session N+1 read pattern
+  // (list endpoint hits this once per session per render) into one
+  // mtime check per request.
+  const files = [
+    configFile(id),
+    join(dir, "checkpoints.db"),
+    join(dir, "checkpoints.db-wal"),
+  ];
+  return cachedByMtimes(`stats:${id}:${historical ? "h" : "n"}`, files, async () => {
+    const modelId = session.config.model;
+    const cfg = getEffectiveModelConfig(modelId);
+    const contextWindow = cfg?.model.contextWindow ?? 0;
+    const maxTokens = cfg?.model.maxTokens ?? 0;
 
-  const currentMessages = await loadFullMessages(id);
-  const byRole = { user: 0, assistant: 0, tool: 0, system: 0 };
-  // Walk newest-first: tally every role, and stop at the first
-  // assistant carrying `inputTokens` — that single value IS the
-  // current prompt size (older messages are a subset of it).
-  let currentTokens = 0;
-  for (let i = currentMessages.length - 1; i >= 0; i--) {
-    const m = currentMessages[i];
-    byRole[m.role] = (byRole[m.role] ?? 0) + 1;
-    if (m.role === "assistant" && typeof m.inputTokens === "number") {
-      currentTokens = m.inputTokens;
-      break;
+    const currentMessages = await loadFullMessages(id);
+    const byRole = { user: 0, assistant: 0, tool: 0, system: 0 };
+    // Walk newest-first: tally every role, and stop at the first
+    // assistant carrying `inputTokens` — that single value IS the
+    // current prompt size (older messages are a subset of it).
+    let currentTokens = 0;
+    for (let i = currentMessages.length - 1; i >= 0; i--) {
+      const m = currentMessages[i];
+      byRole[m.role] = (byRole[m.role] ?? 0) + 1;
+      if (m.role === "assistant" && typeof m.inputTokens === "number") {
+        currentTokens = m.inputTokens;
+        break;
+      }
     }
-  }
-  // Fresh session, no assistant yet: estimate from the loaded
-  // messages so the ring has a number before the first real call.
-  if (currentTokens === 0) {
-    for (const m of currentMessages) {
-      if (typeof m.tokenCount === "number") currentTokens += m.tokenCount;
+    // Fresh session, no assistant yet: estimate from the loaded
+    // messages so the ring has a number before the first real call.
+    if (currentTokens === 0) {
+      for (const m of currentMessages) {
+        if (typeof m.tokenCount === "number") currentTokens += m.tokenCount;
+      }
     }
-  }
 
-  let inputTokens = 0;
-  let outputTokens = 0;
-  let cacheRead = 0;
-  let cacheWrite = 0;
-  if (historical) {
-    const historicalMessages = await loadAllHistoricalMessages(id);
-    for (const m of historicalMessages) {
-      if (m.role !== "assistant") continue;
-      if (typeof m.usageTokens === "number") inputTokens += m.usageTokens;
-      if (typeof m.outputTokens === "number") outputTokens += m.outputTokens;
-      if (typeof m.cacheRead === "number") cacheRead += m.cacheRead;
-      if (typeof m.cacheWrite === "number") cacheWrite += m.cacheWrite;
+    let inputTokens = 0;
+    let outputTokens = 0;
+    let cacheRead = 0;
+    let cacheWrite = 0;
+    if (historical) {
+      const historicalMessages = await loadAllHistoricalMessages(id);
+      for (const m of historicalMessages) {
+        if (m.role !== "assistant") continue;
+        if (typeof m.usageTokens === "number") inputTokens += m.usageTokens;
+        if (typeof m.outputTokens === "number") outputTokens += m.outputTokens;
+        if (typeof m.cacheRead === "number") cacheRead += m.cacheRead;
+        if (typeof m.cacheWrite === "number") cacheWrite += m.cacheWrite;
+      }
     }
-  }
 
-  return {
-    id,
-    modelId,
-    contextWindow,
-    maxTokens,
-    currentTokens,
-    usage: contextWindow > 0 ? currentTokens / contextWindow : 0,
-    byRole,
-    tokensByRole: { input: inputTokens, output: outputTokens },
-    cacheRead,
-    cacheWrite,
-  };
+    return {
+      id,
+      modelId,
+      contextWindow,
+      maxTokens,
+      currentTokens,
+      usage: contextWindow > 0 ? currentTokens / contextWindow : 0,
+      byRole,
+      tokensByRole: { input: inputTokens, output: outputTokens },
+      cacheRead,
+      cacheWrite,
+    };
+  });
 }
 
 /** Walk every assistant message and collect each `tool_calls[i].id`

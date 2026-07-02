@@ -758,7 +758,7 @@ export const editPersonaTool = ToolMeta({ displayKeys: ["name"] })(lcTool(
     // *current* persona, not for bootstrapping a missing one. (The
     // persona service initialises a default on first run; if it's
     // missing at this point something's wrong upstream.)
-    const personaId = getSessionPersona(sid)?.id;
+    const personaId = (await getSessionPersona(sid))?.id;
     if (!personaId) {
       return `Error: no persona is attached to session "${sid}". ` +
         `Nothing to edit.`;

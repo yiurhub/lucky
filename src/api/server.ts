@@ -1,6 +1,5 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { logger } from "hono/logger";
 import { Scalar } from "@scalar/hono-api-reference";
 import { serve as honoServe } from "@hono/node-server";
 import { Server as HttpServer } from "node:http";
@@ -8,6 +7,8 @@ import { getApiPort } from "@/config/index.js";
 import { initCoreServices } from "@/services/bootstrap.js";
 import { listSessions } from "@/services/sessions.js";
 import { openapiSpec } from "@/api/openapi.js";
+import { withSlot } from "@/api/concurrency.js";
+import logger from "@/utils/logger.js";
 
 import healthRoute from "@/api/routes/health.js";
 import chatRoute from "@/api/routes/chat.js";
@@ -63,14 +64,49 @@ export async function serve(): Promise<void> {
   await initTTS();
   startup.ok("TTS ready");
 
-  const sessions = listSessions();
+  const sessions = await listSessions();
   startup.ok("sessions", `${sessions.length}`);
+
+  // Pre-warm the hot read-side caches so the renderer's first
+  // settings-panel paint (sessions list, usage aggregate, tools,
+  // skills, personas) lands in the cache-hit path. Fire-and-forget;
+  // the server binds below regardless and any pre-warm error is
+  // swallowed — the worst case is a cold first request, which the
+  // regular request path handles correctly.
+  void prewarmHotCaches(sessions.map((s) => s.id));
 
   const port = getApiPort();
   const app = new Hono();
 
   app.use("*", cors());
-  app.use(logger());
+  // Skip hono/logger (it does console.log on every request — sync
+  // stdout I/O is 1-3 ms per request and stacks under high
+  // concurrency). Roll a tiny replacement that only logs slow
+  // requests (>50 ms) and non-2xx responses.
+  app.use("*", async (c, next) => {
+    const start = performance.now();
+    await next();
+    const ms = performance.now() - start;
+    const status = c.res.status;
+    if (ms > 50 || status >= 400) {
+      logger("http").warn({ method: c.req.method, path: c.req.path, status, ms: Math.round(ms) }, "slow/err");
+    }
+  });
+  // Process-wide in-flight cap. A backed-up chat queue (LLM /
+  // TTS / MCP probe) must never bleed latency into the read-only
+  // endpoints. The middleware is a fast 503 on overflow — slow
+  // handlers keep running, no per-request timeout. The renderer
+  // retries on 503; the cap is the bleed-stop, not a quality tax.
+  app.use("*", async (c, next) => {
+    try {
+      return await withSlot(() => next());
+    } catch (e: any) {
+      if (e?.message === "server busy") {
+        return c.json({ error: "Server busy, retry shortly" }, 503);
+      }
+      throw e;
+    }
+  });
 
   // OpenAPI spec
   app.get("/openapi.json", (c) => c.json(openapiSpec));
@@ -179,3 +215,33 @@ export async function serve(): Promise<void> {
 
 // Re-exports
 export { createSession, getSession, listSessions, setActiveSession, getActiveSession } from "@/services/sessions.js";
+
+/** Background cache warm-up. Hits the underlying service functions
+ *  the hot routes depend on, so the first user request lands on a
+ *  filled cache. Wrapped in try/catch — a single failure is logged
+ *  but doesn't abort the rest. */
+async function prewarmHotCaches(sessionIds: string[]): Promise<void> {
+  try {
+    const [{ computeSessionStats, loadAllHistoricalMessages, loadFullMessages },
+           { listPersonas },
+           { list: listSkills }] = await Promise.all([
+      import("@/services/sessions.js"),
+      import("@/services/persona.js"),
+      import("@/services/skill.js"),
+    ]);
+    // Inner service caches first — the route-level outer caches
+    // (sessions:list, usage:aggregate, tools:list, skills:list)
+    // compose on top of these. Each call site is wrapped in
+    // .catch() so one failure doesn't poison the batch.
+    const tasks: Array<Promise<unknown>> = [
+      Promise.resolve(listPersonas()),
+      listSkills().catch(() => []),
+      ...sessionIds.map((id) => computeSessionStats(id, false).catch(() => null)),
+      ...sessionIds.map((id) => loadAllHistoricalMessages(id).catch(() => [])),
+      ...sessionIds.map((id) => loadFullMessages(id).catch(() => [])),
+    ];
+    await Promise.allSettled(tasks);
+  } catch (e) {
+    startup.info(`prewarm: ${(e as Error).message}`);
+  }
+}

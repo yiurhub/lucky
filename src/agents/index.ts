@@ -52,11 +52,11 @@ let initialized = false;
 const inflight = new Map<string, AbortController>();
 
 // ── LLM factory ──
-export function createLLM(streaming: boolean, sessionId?: string, signal?: AbortSignal) {
+export async function createLLM(streaming: boolean, sessionId?: string, signal?: AbortSignal) {
   const config = loadConfig();
   let modelId = config.defaults?.model?.primary || "";
   if (sessionId) {
-    const s = getSession(sessionId);
+    const s = await getSession(sessionId);
     if (s?.config?.model) modelId = s.config.model;
   }
   const modelInfo = getEffectiveModelConfig(modelId);
@@ -90,13 +90,13 @@ export async function initAgent(): Promise<void> {
   const ctxWindow = modelCfg?.contextWindow ?? 64000;
   const maxOut = modelCfg?.maxTokens ?? 0;
 
-  compiled = compileGraph(createLLM(false), ctxWindow, maxOut);
-  compiledStreaming = compileGraph(createLLM(true), ctxWindow, maxOut);
+  compiled = compileGraph(await createLLM(false), ctxWindow, maxOut);
+  compiledStreaming = compileGraph(await createLLM(true), ctxWindow, maxOut);
   initialized = true;
 }
 
 // ── Helpers ──
-function ensureSession(sid: string) { if (!getSession(sid)) createSession(sid); }
+async function ensureSession(sid: string) { if (!await getSession(sid)) await createSession(sid); }
 
 // ── Types ──
 export interface InvokeOptions {
@@ -147,7 +147,7 @@ export async function invoke(message: string, options: InvokeOptions): Promise<s
 }
 
 async function runMessage(message: string, options: InvokeOptions): Promise<string | AsyncGenerator<StreamChunk>> {
-  ensureSession(options.sessionId);
+  await ensureSession(options.sessionId);
   const sid = options.sessionId;
 
   // Per-thread gate: if a previous run is still active on this session,
@@ -468,7 +468,7 @@ export async function compactSession(sessionId: string, prompt?: string): Promis
   const msgs: BaseMessage[] = (state?.values as any)?.messages ?? [];
   if (msgs.length < 4) return "History too short";
 
-  const llm = createLLM(false);
+  const llm = await createLLM(false);
   const compacted = await compactMessages(msgs, prompt ?? DEFAULT_COMPACT_PROMPT, (m) => llm.invoke(m), 4, 2000);
   if (!compacted) return "Nothing to compact";
 

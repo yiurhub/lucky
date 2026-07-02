@@ -17,6 +17,7 @@
 
 import { Hono } from "hono";
 import { z } from "zod";
+import { join } from "path";
 import {
   listSessions,
   getSession,
@@ -29,11 +30,14 @@ import {
   loadAllHistoricalMessages,
   computeSessionStats,
 } from "@/services/sessions.js";
-import { getSessionPersona, loadConfig, writeConfig, reloadConfig } from "@/config/index.js";
+import { getSessionPersona, loadConfig, writeConfig, reloadConfig, getLuckyDir } from "@/config/index.js";
 import { getPersona } from "@/services/persona.js";
+import { cachedJsonString } from "@/services/cache.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("sessions-route");
+
+const SESSIONS_DIR = join(getLuckyDir(), "sessions");
 
 const app = new Hono();
 
@@ -45,27 +49,38 @@ const app = new Hono();
 // per session). The detail modal reads its heavier breakdown from
 // /:id/history, so it never needed per-session /stats anyway.
 app.get("/", async (c) => {
+  // Cached on the sessions dir + every session.json + the active
+  // session id. listSessions does N parallel readFile (no longer
+  // sync-blocking) and computeSessionStats is mtime-cached at
+  // the service layer; wrapping the whole response collapses the
+  // per-render N+1 read pattern into one mtime check on cache hit.
   const active = getActiveSessionId();
-  const sessions = listSessions();
-  // `allSettled`, not `all` — a single corrupt / not-yet-initialised
-  // checkpoint mustn't blank the entire list for the other sessions.
-  // The renderer reads `stats` as nullable per row and renders an
-  // empty ring / bar when it's missing.
-  const results = await Promise.allSettled(sessions.map((s) => computeSessionStats(s.id, false)));
-  const rows = sessions.map((s, i) => ({
-    ...s,
-    boundPersona: getSessionPersona(s.id),
-    active: s.id === active,
-    stats: results[i].status === "fulfilled" ? results[i].value : null,
-  }));
-  return c.json({ sessions: rows });
+  const sessions = await listSessions();
+  const files = [SESSIONS_DIR, ...sessions.map((s) => join(SESSIONS_DIR, s.id, "session.json"))];
+  // Pre-serialised — the renderer polls this on every settings paint.
+  const body = await cachedJsonString(`sessions:list:${active ?? ""}`, files, async () => {
+    // `allSettled`, not `all` — a single corrupt / not-yet-initialised
+    // checkpoint mustn't blank the entire list for the other sessions.
+    // The renderer reads `stats` as nullable per row and renders an
+    // empty ring / bar when it's missing.
+    const results = await Promise.allSettled(sessions.map((s) => computeSessionStats(s.id, false)));
+    return {
+      sessions: sessions.map((s, i) => ({
+        ...s,
+        boundPersona: getSessionPersona(s.id),
+        active: s.id === active,
+        stats: results[i].status === "fulfilled" ? results[i].value : null,
+      })),
+    };
+  });
+  return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
 });
 
 // GET /api/v1/sessions/:id — single session detail. 404 when the
 // session directory doesn't exist (treat as "never created" — the
 // renderer can fall back to "create on first use").
-app.get("/:id", (c) => {
-  const s = getSession(c.req.param("id"));
+app.get("/:id", async (c) => {
+  const s = await getSession(c.req.param("id"));
   if (!s) return c.json({ error: "Session not found" }, 404);
   return c.json({
     ...s.config,
@@ -86,7 +101,7 @@ app.get("/:id", (c) => {
 // window and disagree with the list.
 app.get("/:id/history", async (c) => {
   const id = c.req.param("id");
-  if (!getSession(id)) return c.json({ error: "Session not found" }, 404);
+  if (!await getSession(id)) return c.json({ error: "Session not found" }, 404);
   // `limit` is optional. When absent we return the full message
   // list — the detail view wants to see every message, not the
   // last 200. The renderer's history is bounded only by the
@@ -152,7 +167,7 @@ app.post("/", async (c) => {
   if (!parsed.success) {
     return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   }
-  const cfg = createSession(parsed.data.id ?? "", parsed.data.persona, parsed.data.model);
+  const cfg = await createSession(parsed.data.id ?? "", parsed.data.persona, parsed.data.model);
   return c.json(cfg, 201);
 });
 
@@ -160,9 +175,9 @@ app.post("/", async (c) => {
 // renderer calls this when the user picks a different session in
 // the Personas panel; downstream code (agent runtime, Live2D
 // watcher) reacts to the active-session change.
-app.post("/:id/bind", (c) => {
+app.post("/:id/bind", async (c) => {
   const id = c.req.param("id");
-  const s = getSession(id);
+  const s = await getSession(id);
   if (!s) return c.json({ error: "Session not found" }, 404);
   setActiveSession(id);
   log.info({ sessionId: id }, "session bound");
@@ -175,9 +190,9 @@ app.post("/:id/bind", (c) => {
  *  session's persona binding; the chat input keeps talking to the
  *  same `sessionId`. */
 const BindPersonaSchema = z.object({ persona: z.string().min(1) });
-app.post("/:id/persona", (c) => {
+app.post("/:id/persona", async (c) => {
   const id = c.req.param("id");
-  const session = getSession(id);
+  const session = await getSession(id);
   if (!session) return c.json({ error: "Session not found" }, 404);
   const parsed = BindPersonaSchema.safeParse(c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
@@ -197,10 +212,10 @@ app.post("/:id/persona", (c) => {
 
 // DELETE /api/v1/sessions/:id — remove a session directory.
 // Destructive: callers should confirm with the user.
-app.delete("/:id", (c) => {
+app.delete("/:id", async (c) => {
   const id = c.req.param("id");
   if (id === "main") return c.json({ error: "Cannot delete the default session" }, 400);
-  const ok = deleteSession(id);
+  const ok = await deleteSession(id);
   if (!ok) return c.json({ error: "Session not found" }, 404);
   return c.json({ ok: true });
 });

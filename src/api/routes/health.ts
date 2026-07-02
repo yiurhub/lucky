@@ -4,11 +4,11 @@ import { listSessions } from "@/services/sessions.js";
 
 const app = new Hono();
 
-app.get("/", (c) => {
+app.get("/", async (c) => {
   return c.json({
     status: "ok",
     agent: isAgentInitialized() ? "ready" : "not_initialized",
-    sessions: listSessions().length,
+    sessions: (await listSessions()).length,
   });
 });
 

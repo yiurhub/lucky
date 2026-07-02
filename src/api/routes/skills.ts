@@ -7,21 +7,40 @@
 
 import { Hono } from "hono";
 import { z } from "zod";
+import { join } from "path";
 import * as skill from "@/services/skill.js";
 import * as registry from "@/services/registry.js";
+import { cachedJsonString } from "@/services/cache.js";
+import { getLuckyDir } from "@/config/index.js";
 import logger from "@/utils/logger.js";
 import { dispatch, EVENTS } from "@/services/events.js";
 
 const log = logger("skills-route");
 
+const SKILLS_DIR = join(getLuckyDir(), "workspaces", "skills");
+const SKILL_STATE_FILE = join(getLuckyDir(), "skills.json");
+
 const app = new Hono();
 
 app.get("/", async (c) => {
-  const skills = await skill.list();
-  const disabled = skill.getDisabled();
-  return c.json({
-    skills: skills.map((s) => ({ ...s, enabled: !disabled.has(s.name) })),
-  });
+  // Cached on the skills dir + the disabled-state file. New install
+  // changes the dir mtime; a toggle invalidates via the state file.
+  // The renderer polls this on every settings paint — without the
+  // cache it does an N-way readdirSync + readFileSync + JSON.parse
+  // per skill every time. Pre-serialised to skip the per-poll
+  // JSON.stringify the cache hit would otherwise pay through c.json.
+  const body = await cachedJsonString(
+    "skills:list",
+    [SKILLS_DIR, SKILL_STATE_FILE],
+    async () => {
+      const skills = await skill.list();
+      const disabled = skill.getDisabled();
+      return {
+        skills: skills.map((s) => ({ ...s, enabled: !disabled.has(s.name) })),
+      };
+    },
+  );
+  return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
 });
 
 /** Local search across installed skills. The hub has its own /search

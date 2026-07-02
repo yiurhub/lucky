@@ -20,10 +20,12 @@ interface SessionHook {
 // always runs before the TUI module is imported. We just read — no
 // imperative creation here, that responsibility lives in one place.
 let sessionList: Session[] = [];
-for (const meta of listSessions()) {
-  sessionList.push({ id: meta.id, name: meta.id, createdAt: meta.createdAt });
-}
-let currentId: string = sessionList.find((s) => s.id === "main")?.id ?? sessionList[0]?.id ?? "main";
+let currentId: string = "main";
+void (async () => {
+  const metas = await listSessions();
+  sessionList = metas.map((m) => ({ id: m.id, name: m.id, createdAt: m.createdAt }));
+  currentId = sessionList.find((s) => s.id === "main")?.id ?? sessionList[0]?.id ?? "main";
+})();
 
 export function useSession(): SessionHook {
   const [sessions, setSessions] = useState<Session[]>(sessionList);
@@ -31,11 +33,11 @@ export function useSession(): SessionHook {
 
   // Listen for cron/task results — track session existence for the list
   useEffect(() => {
-    const handler = (payload: { sessionId: string; userMsg: any; assistantMsg: any }) => {
+    const handler = async (payload: { sessionId: string; userMsg: any; assistantMsg: any }) => {
       const { sessionId } = payload;
       // Ensure session exists in the list
       if (!sessionList.find((s) => s.id === sessionId)) {
-        const s = createSessionInStore(sessionId);
+        const s = await createSessionInStore(sessionId);
         sessionList = [...sessionList, { id: s.id, name: s.id, createdAt: s.createdAt }];
         setSessions([...sessionList]);
       }
@@ -48,8 +50,8 @@ export function useSession(): SessionHook {
     };
   }, []);
 
-  const switchSession = useCallback((id: string) => {
-    const s = getSessionFromStore(id);
+  const switchSession = useCallback(async (id: string) => {
+    const s = await getSessionFromStore(id);
     if (!s) return;
     currentId = id;
     setActiveId(id);
@@ -65,8 +67,8 @@ export function useSession(): SessionHook {
     setSessions([...sessionList]);
   }, []);
 
-  const newSession = useCallback(() => {
-    const s = createSessionInStore(crypto.randomUUID());
+  const newSession = useCallback(async () => {
+    const s = await createSessionInStore(crypto.randomUUID());
     const sess: Session = {
       id: s.id,
       name: s.id,
@@ -90,7 +92,7 @@ export function getSession(id: string): Session | undefined {
 
 export async function createNewSession(name?: string): Promise<string> {
   const { createSession: cs } = await import("@/services/sessions.js");
-  const s = cs(name || crypto.randomUUID());
+  const s = await cs(name || crypto.randomUUID());
   return s.id;
 }
 

@@ -126,9 +126,9 @@ export function setActivePersona(id: string): boolean {
   activeCharId = id; return true;
 }
 
-export function setSessionPersona(sid: string, pid: string): boolean {
+export async function setSessionPersona(sid: string, pid: string): Promise<boolean> {
   if (!getPersona(pid)) return false;
-  const s = getSession(sid);
+  const s = await getSession(sid);
   if (!s) return false;
   s.config.persona = pid;
   // Persist the binding so the change survives a restart. session.json
@@ -143,8 +143,8 @@ export function setSessionPersona(sid: string, pid: string): boolean {
   return true;
 }
 
-export function getSessionPersona(sid: string): Persona {
-  const s = getSession(sid);
+export async function getSessionPersona(sid: string): Promise<Persona> {
+  const s = await getSession(sid);
   const id = s?.config?.persona || activeCharId;
   return id ? (getPersona(id) || DEFAULT_PERSONA) : DEFAULT_PERSONA;
 }
@@ -173,7 +173,7 @@ function normalizeExpressions(e: unknown): Record<string, string[]> {
 export async function buildPersonaPrompt(personaId?: string, sessionId?: string): Promise<string> {
   const persona = personaId
     ? (getPersona(personaId) || DEFAULT_PERSONA)
-    : sessionId ? getSessionPersona(sessionId) : getActivePersona();
+    : sessionId ? await getSessionPersona(sessionId) : getActivePersona();
 
   if (!persona) return "";
 

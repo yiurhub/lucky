@@ -8,10 +8,12 @@
 // date. No file log, no event store — single source of truth.
 
 import { Hono } from "hono";
+import { join } from "path";
 import { listSessions } from "@/services/sessions.js";
 import { loadAllHistoricalMessages, type SessionMessage } from "@/services/sessions.js";
-import { loadConfig } from "@/config/index.js";
+import { loadConfig, getLuckyDir } from "@/config/index.js";
 import { getEffectiveModelConfig } from "@/services/providers.js";
+import { cachedJsonString } from "@/services/cache.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("usage-route");
@@ -176,38 +178,60 @@ app.get("/aggregate", async (c) => {
   }
   const sessionFilter = c.req.query("session");
   const buckets = buildDailyBuckets(Math.floor(days));
-  const cost = readCostTable();
-  const all = listSessions();
+  // The aggregate walks every session's full checkpoint history.
+  // The renderer can poll this on every settings paint, so the
+  // WHOLE computation is cached on the union of (sessions dir +
+  // every checkpoints.db + every checkpoints.db-wal). One mtime
+  // check skips the entire walk; a fresh session turn only
+  // invalidates its own two files.
+  const all = await listSessions();
+  const sessionsDir = join(getLuckyDir(), "sessions");
+  const sessionFiles: string[] = [sessionsDir];
+  for (const s of all) {
+    sessionFiles.push(join(sessionsDir, s.id, "checkpoints.db"));
+    sessionFiles.push(join(sessionsDir, s.id, "checkpoints.db-wal"));
+  }
+  // Cache key includes the days + session filter so different
+  // ranges don't collide in the same entry.
+  const cacheKey = `usage:aggregate:${Math.floor(days)}:${sessionFilter ?? "all"}`;
 
-  // Read each session's checkpoint in parallel and fold its AI
-  // messages into the per-day buckets. For a single-user local
-  // tool with a handful of sessions this is bounded IO; the
-  // alternative (a JSONL event log) added disk churn without
-  // changing the answer.
-  const parts: SessionUsage[] = await Promise.all(
-    all.map(async (s) => {
-      try {
-        // Read the full checkpoint history (union of every AI
-        // message the session has ever produced, deduped by id)
-        // so the per-day buckets stay correct across compactions.
-        // `loadFullMessages` would drop pre-compaction turns; we
-        // do NOT want that here.
-        const msgs = await loadAllHistoricalMessages(s.id);
-        const u = foldMessages(msgs, buckets, cost);
-        return { ...u, id: s.id };
-      } catch (e) {
-        log.warn({ sessionId: s.id, err: (e as Error).message }, "aggregate: skip session");
-        return zeroUsage(s.id, buckets);
-      }
-    }),
-  );
-  const filtered = sessionFilter ? parts.filter((p) => p.id === sessionFilter) : parts;
-  const total = sumUsage(filtered);
-  const rangeStart = buckets[0]?.date ?? "";
-  const rangeEnd = buckets[buckets.length - 1]?.date ?? "";
-  const body: AggregateUsage = { days, rangeStart, rangeEnd, all: total, bySession: filtered };
-  log.info({ days, sessions: filtered.length }, "aggregate");
-  return c.json(body);
+  // Pre-serialised: usage.aggregate can be 100 KB+ for a busy
+  // month. `c.json` would re-stringify on every poll; we pay
+  // JSON.stringify exactly once per cache fill.
+  const body = await cachedJsonString(cacheKey, sessionFiles, async () => {
+    const cost = readCostTable();
+
+    // Read each session's checkpoint in parallel and fold its AI
+    // messages into the per-day buckets. For a single-user local
+    // tool with a handful of sessions this is bounded IO; the
+    // alternative (a JSONL event log) added disk churn without
+    // changing the answer.
+    const parts: SessionUsage[] = await Promise.all(
+      all.map(async (s) => {
+        try {
+          // Read the full checkpoint history (union of every AI
+          // message the session has ever produced, deduped by id)
+          // so the per-day buckets stay correct across compactions.
+          // `loadFullMessages` would drop pre-compaction turns; we
+          // do NOT want that here.
+          const msgs = await loadAllHistoricalMessages(s.id);
+          const u = foldMessages(msgs, buckets, cost);
+          return { ...u, id: s.id };
+        } catch (e) {
+          log.warn({ sessionId: s.id, err: (e as Error).message }, "aggregate: skip session");
+          return zeroUsage(s.id, buckets);
+        }
+      }),
+    );
+    const filtered = sessionFilter ? parts.filter((p) => p.id === sessionFilter) : parts;
+    const total = sumUsage(filtered);
+    const rangeStart = buckets[0]?.date ?? "";
+    const rangeEnd = buckets[buckets.length - 1]?.date ?? "";
+    const out: AggregateUsage = { days, rangeStart, rangeEnd, all: total, bySession: filtered };
+    log.info({ days, sessions: filtered.length }, "aggregate");
+    return out;
+  });
+  return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
 });
 
 export default app;
