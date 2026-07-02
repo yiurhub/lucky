@@ -30,7 +30,7 @@ app.get("/", (c) => {
     displayName: p.displayName ?? name,
     baseUrl: p.baseUrl,
     api: p.api,
-    apiKeySet: !!p.apiKey && p.apiKey !== "your-api-key",
+    apiKey: p.apiKey,
     icon: p.icon,
     source: p.source,
     models: p.models.map((m) => ({
