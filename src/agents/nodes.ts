@@ -41,7 +41,7 @@ function rebuildMessage(m: any): BaseMessage {
   switch (type) {
     case "system": return new SystemMessage({ content, additional_kwargs: additional, response_metadata: metadata, id: msgId });
     case "human": return new HumanMessage({ content, additional_kwargs: additional, response_metadata: metadata, id: msgId });
-    case "ai": return new AIMessage({ content, additional_kwargs: additional, response_metadata: metadata, id: msgId, tool_calls: k.tool_calls ?? m.tool_calls });
+    case "ai": return new AIMessage({ content, additional_kwargs: additional, response_metadata: metadata, id: msgId, tool_calls: k.tool_calls ?? m.tool_calls, usage_metadata: k.usage_metadata ?? m.usage_metadata });
     case "tool": return new ToolMessage({ content, additional_kwargs: additional, response_metadata: metadata, id: msgId, tool_call_id: k.tool_call_id ?? m.tool_call_id ?? "" });
     default: return m as BaseMessage;
   }
@@ -633,6 +633,12 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
       const raw = response as any;
       if (!raw.additional_kwargs || typeof raw.additional_kwargs !== 'object') raw.additional_kwargs = {};
       if (typeof raw.additional_kwargs.createdAt !== 'number') raw.additional_kwargs.createdAt = Date.now();
+      // Mirror usage_metadata into additional_kwargs so it survives
+      // LangGraph serialization; rebuildMessage on the next turn rebuilds
+      // prior AIMessages via `new AIMessage({...})` without this field.
+      if (raw.usage_metadata && typeof raw.usage_metadata === 'object' && !raw.additional_kwargs.usage_metadata) {
+        raw.additional_kwargs.usage_metadata = raw.usage_metadata;
+      }
     }
 
     return { messages: [...orphanRemovals, response], pendingApprovals: pending };
