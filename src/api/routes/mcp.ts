@@ -241,15 +241,8 @@ app.delete("/:id", (c) => {
 });
 
 /** Edit an existing IPC-managed server. Implemented as a remove + add
- *  under the same id so the on-disk shape (one row per server, deduped
- *  by id) stays canonical — the only way a row's identity changes is if
- *  the caller renames, which is a real user intent. Config-sourced
- *  entries (`source: "config"`) are read-only; the renderer blocks
- *  the edit affordance for them but the route enforces it too.
- *
- *  AMEND also pulls the id out of the top-level `disabled` list when
- *  present: editing a manifest is a deliberate act that implies the
- *  server should be live. Toggle remains the explicit way to disable. */
+ *  under the same id so on-disk identity stays canonical; config-sourced
+ *  entries (`source: "config"`) are read-only and rejected up here. */
 const UpdateSchema = z.union([StdioAddSchema, HttpAddSchema]);
 app.put("/:id", async (c) => {
   const id = c.req.param("id");
@@ -259,18 +252,11 @@ app.put("/:id", async (c) => {
   const raw = await c.req.json().catch(() => ({}));
   const parsed = UpdateSchema.safeParse(raw);
   if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
-  // Tear down the old server first (id may be the same; if it's been
-  // renamed, the old connection still needs to die under its old name).
   disconnectServer(id);
   cfg.servers.splice(idx, 1, { id, ...parsed.data, source: "ipc" as const });
-  // AMEND = bring the server back to life. A disabled entry that the
-  // user is actively editing is one they want active — `connectServer`
-  // below already wires the live tool pool, so persist that intent by
-  // pulling the id out of the top-level `disabled` list before saving.
-  // Toggle stays the explicit way to disable.
-  if ((cfg.disabled ?? []).includes(id)) {
-    cfg.disabled = (cfg.disabled ?? []).filter((n) => n !== id);
-  }
+  // AMEND lifts the id out of `disabled` — editing a manifest implies
+  // the user wants this server live; toggle stays the explicit disable.
+  if (cfg.disabled?.includes(id)) cfg.disabled = cfg.disabled.filter((n) => n !== id);
   saveIpcConfig(cfg);
   const d = parsed.data;
   const spec: McpServerSpec = "command" in d
