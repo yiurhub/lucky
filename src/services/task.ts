@@ -232,7 +232,9 @@ export async function executeTask(id: string): Promise<Task | null> {
   try {
     const result = _executor ? await _executor(task) : "No executor registered";
     const done = await completeTask(id, result);
-    if (done) await deleteSession(id); // 仅完成时清理 task 专属执行 session(结果已回写到 task.sessionId)
+    // 仅完成时清理 task 专属执行 session(结果已回写到 task.sessionId)。
+    // 失败路径保留 scratch — 用户需要看 crash 现场 / 手动恢复。
+    if (done) await deleteSession(id);
     return done;
   } catch (e: any) {
     return failTask(id, e.message);

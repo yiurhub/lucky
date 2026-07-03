@@ -9,14 +9,64 @@
  */
 import { getLuckyDir } from "@/config/index.js";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, unlinkSync, watch } from "fs";
+import { mkdir, readFile, writeFile, unlink } from "fs/promises";
 import { join, extname } from "path";
 import { Cron } from "croner";
 import { deleteSession } from "@/services/sessions.js";
+import { cachedByMtimes } from "@/services/cache.js";
 import { onceProcessOn, captureBootLog } from "@/utils/logger.js";
 import createLogger from "@/utils/logger.js";
 
 const log = createLogger("cron");
 const CRON_DIR = join(getLuckyDir(), "cron");
+const HISTORY_DIR = join(CRON_DIR, "history");
+
+/** One cron fire record. Append-only at cron/history/<jobId>.jsonl;
+ *  capped at 200 lines (rotated to 150 on append) so the file never
+ *  grows unbounded. `usage` carries the scratch session's last
+ *  assistant usage_metadata so the renderer can show lifetime totals
+ *  without re-reading checkpoints. `result` is the raw LLM output
+ *  for the run — kept inline so the cron detail modal can render
+ *  it without a second checkpoint read. */
+export interface CronRun {
+  ts: number;
+  durationMs: number;
+  ok: boolean;
+  error?: string;
+  result?: string;
+  usage?: { input?: number; output?: number };
+}
+
+const historyFile = (id: string) => join(HISTORY_DIR, `${id}.jsonl`);
+
+/** Append a single run record and rotate the file if it grows past
+ *  the cap. Rotation is a tail-rewrite (last 150 lines) — only fires
+ *  when the cap is exceeded, so steady-state cost is one writeFile. */
+export async function appendCronRun(jobId: string, run: CronRun): Promise<void> {
+  await mkdir(HISTORY_DIR, { recursive: true });
+  const file = historyFile(jobId);
+  await writeFile(file, JSON.stringify(run) + "\n", { flag: "a" });
+  try {
+    const text = await readFile(file, "utf-8");
+    const lines = text.split("\n").filter(Boolean);
+    if (lines.length > 200) await writeFile(file, lines.slice(-150).join("\n") + "\n");
+  } catch { /* rotation is best-effort */ }
+}
+
+/** Read the most recent N runs (newest first) from the history file.
+ *  mtime-cached so the cron list endpoint doesn't re-parse on every
+ *  poll; cleared by appendCronRun's mtime bump. */
+export async function readCronRuns(jobId: string, limit = 50): Promise<CronRun[]> {
+  const file = historyFile(jobId);
+  return cachedByMtimes(`cronRuns:${jobId}`, [file], async () => {
+    try {
+      const text = (await readFile(file, "utf-8")).trim();
+      if (!text) return [];
+      const lines = text.split("\n").filter(Boolean);
+      return lines.slice(-limit).reverse().map((l) => { try { return JSON.parse(l) as CronRun; } catch { return null; } }).filter(Boolean) as CronRun[];
+    } catch { return []; }
+  });
+}
 
 export interface CronJob {
   id: string;
@@ -38,6 +88,17 @@ let onCronTrigger: CronCallback | null = null;
 /** Register the agent-invoke callback that every cron trigger calls. */
 export function setCronCallback(fn: CronCallback): void {
   onCronTrigger = fn;
+}
+
+/** Fire a cron job immediately, routing through the same callback
+ *  croner uses for scheduled ticks. IPC `POST /:id/run` calls this
+ *  instead of going through task machinery — one path means one
+ *  history record, one scratch-session lifecycle, one deleteSession
+ *  fire (runOnce or removeCronJob). */
+export async function triggerCronNow(id: string): Promise<string | null> {
+  const job = getCronJob(id);
+  if (!job || !onCronTrigger) return null;
+  return onCronTrigger(job);
 }
 
 function ensureDir() {
@@ -70,6 +131,11 @@ async function scheduleJob(job: CronJob): Promise<void> {
       (instance as any).stop();
       activeJobs.delete(job.id);
       try { unlinkSync(jobPath(job.id)); } catch {}
+      // History file lives in cron/history/ (separate dir from session);
+      // unlink it here so runOnce doesn't leave an orphan pointing at a
+      // deleted job. The history is also gone if the user views the
+      // session list — but runOnce jobs are gone from there too.
+      await unlink(historyFile(job.id)).catch(() => undefined);
       await deleteSession(job.id).catch(() => undefined);
       log.info({ job: job.name, id: job.id }, "one-shot job removed");
     }
@@ -81,6 +147,10 @@ async function scheduleJob(job: CronJob): Promise<void> {
 export async function initCron(callback?: CronCallback): Promise<void> {
   if (callback) onCronTrigger = callback;
   ensureDir();
+  // History dir sits next to job configs but is layout-distinct (JSONL,
+  // not JSON), so the file watcher at the bottom of this module
+  // naturally ignores it.
+  if (!existsSync(HISTORY_DIR)) mkdirSync(HISTORY_DIR, { recursive: true });
   startCronWatcher();
   const files = readdirSync(CRON_DIR).filter(f => f.endsWith(".json"));
   for (const file of files) {
@@ -156,6 +226,10 @@ export async function removeCronJob(id: string): Promise<void> {
   const instance = activeJobs.get(id);
   if (instance) { instance.stop(); activeJobs.delete(id); }
   try { unlinkSync(jobPath(id)); } catch {}
+  // History file lives in a subdir — use async to satisfy the
+  // fs/promises rule on the service hot path. The job is already gone
+  // if this throws; we just don't want to mask the deletion success.
+  await unlink(historyFile(id)).catch(() => undefined);
   await deleteSession(id);
 }
 
@@ -179,6 +253,7 @@ function startCronWatcher() {
         // File deleted externally — stop cron
         const instance = activeJobs.get(id);
         if (instance) { instance.stop(); activeJobs.delete(id); }
+        await unlink(historyFile(id)).catch(() => undefined);
         await deleteSession(id).catch(() => undefined);
         captureBootLog("cron", `file deleted: ${filename} — cron stopped`);
         return;

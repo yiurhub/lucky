@@ -245,7 +245,11 @@ app.delete("/:id", (c) => {
  *  by id) stays canonical — the only way a row's identity changes is if
  *  the caller renames, which is a real user intent. Config-sourced
  *  entries (`source: "config"`) are read-only; the renderer blocks
- *  the edit affordance for them but the route enforces it too. */
+ *  the edit affordance for them but the route enforces it too.
+ *
+ *  AMEND also pulls the id out of the top-level `disabled` list when
+ *  present: editing a manifest is a deliberate act that implies the
+ *  server should be live. Toggle remains the explicit way to disable. */
 const UpdateSchema = z.union([StdioAddSchema, HttpAddSchema]);
 app.put("/:id", async (c) => {
   const id = c.req.param("id");
@@ -259,6 +263,14 @@ app.put("/:id", async (c) => {
   // renamed, the old connection still needs to die under its old name).
   disconnectServer(id);
   cfg.servers.splice(idx, 1, { id, ...parsed.data, source: "ipc" as const });
+  // AMEND = bring the server back to life. A disabled entry that the
+  // user is actively editing is one they want active — `connectServer`
+  // below already wires the live tool pool, so persist that intent by
+  // pulling the id out of the top-level `disabled` list before saving.
+  // Toggle stays the explicit way to disable.
+  if ((cfg.disabled ?? []).includes(id)) {
+    cfg.disabled = (cfg.disabled ?? []).filter((n) => n !== id);
+  }
   saveIpcConfig(cfg);
   const d = parsed.data;
   const spec: McpServerSpec = "command" in d

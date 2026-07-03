@@ -13,6 +13,9 @@
 
 import { AIMessage } from "@langchain/core/messages";
 import { installProcessLog, startup } from "@/utils/logger.js";
+import createLogger from "@/utils/logger.js";
+
+const log = createLogger("bootstrap");
 import { loadConfig } from "@/config/index.js";
 import { initFilesystem } from "./filesystem.js";
 import { initPersona } from "./persona.js";
@@ -23,9 +26,10 @@ import { initDefaultSkills } from "./skill.js";
 import { loadExternalMcpTools } from "./mcp-client.js";
 import { initAgent, invoke, updateAgentState } from "@/agents/index.js";
 import { createSession, getSession } from "./sessions.js";
-import { initCron, setCronCallback } from "./cron.js";
+import { initCron, setCronCallback, appendCronRun } from "./cron.js";
 import { setTaskExecutor, recoverStaleTasks } from "./task.js";
 import { dispatch, EVENTS } from "./events.js";
+import { resetSession, loadFullMessages, type SessionMessage } from "./sessions.js";
 
 // Set true on the first initCoreServices() call; see the latch at the top of
 // the function for why this must gate every entry point.
@@ -134,41 +138,101 @@ export async function initCoreServices(): Promise<void> {
   }, "wiring");
 }
 
+/** Read the scratch session's last assistant message and forward
+ *  the result + its `usage_metadata` to the user's real session.
+ *  Single source of truth for "result lands in the user-visible
+ *  thread" — used by both the cron and task callbacks so the
+ *  usage panel sees scheduler-triggered spend with no extra wiring. */
+async function propagateResult(userSessionId: string, scratchSessionId: string, result: string) {
+  const msgs = await loadFullMessages(scratchSessionId);
+  let last: SessionMessage | undefined;
+  for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === "assistant") { last = msgs[i]; break; }
+  const ai = new AIMessage({ content: result, response_metadata: { sourceSessionId: scratchSessionId } });
+  if (last && (last.usageTokens || last.inputTokens || last.outputTokens || last.cacheRead || last.cacheWrite)) {
+    (ai as any).usage_metadata = {
+      total_tokens: last.usageTokens,
+      input_tokens: last.inputTokens,
+      output_tokens: last.outputTokens,
+      input_token_details: {
+        ...(last.cacheRead ? { cache_read: last.cacheRead } : {}),
+        ...(last.cacheWrite ? { cache_creation: last.cacheWrite } : {}),
+      },
+    };
+  }
+  // Log on failure (not silent) — silent catch was masking the case
+  // where updateAgentState throws (e.g. checkpoint schema mismatch,
+  // uninitialized graph) so propagated messages never landed in the
+  // user session and the bug went unnoticed. The thrown error still
+  // propagates up to the caller.
+  try {
+    await updateAgentState(userSessionId, { messages: [ai] });
+  } catch (e: any) {
+    log.error({ err: e?.message ?? String(e), userSessionId, scratchSessionId }, "propagateResult: updateAgentState failed");
+    throw e;
+  }
+  return {
+    text: result,
+    assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: result },
+    usage: last ? { input: last.inputTokens, output: last.outputTokens } : undefined,
+  };
+}
+
 /** Register the agent executor for cron + task triggers and recover any jobs
  *  interrupted by a previous crash. Runs once at the end of core init. */
 function wireSchedulers(): void {
   setCronCallback(async (job) => {
+    // 1. Ensure scratch session + reset → every fire starts from a
+    //    clean checkpoint so context never accumulates across runs.
     if (!await getSession(job.id)) await createSession(job.id);
-    const result = await invoke(job.task, { sessionId: job.id, unattended: true }) as string;
-    // No [Cron: name] prefix — the event name IS the categorization
-    // (every consumer knows it's a cron:result). Both live2d and the TUI
-    // get clean text.
-    updateAgentState(job.sessionId, { messages: [
-      new AIMessage({ content: result, response_metadata: { sourceSessionId: job.id } }),
-    ] }).catch(() => {});
-    // Unified EVENTS dispatch: every event the bus fires reaches
-    // live2d via the /events SSE stream. `text` is the flat string every
-    // consumer wants; `assistantMsg` is the rich shape for backends that
-    // splice the result into chat history.
+    else await resetSession(job.id);
+
+    // 2. Run on scratch, capture timing + error for the history record.
+    //    invoke internally catches exceptions and returns "Error: ..." as
+    //    a string (agents/index.ts:251), so the try/catch here only
+    //    handles synchronous throws — agent-side errors come back as a
+    //    result string and we have to detect them by prefix.
+    const start = Date.now();
+    let result = "", err: string | undefined, ok = true;
+    try {
+      result = await invoke(job.task, { sessionId: job.id, unattended: true }) as string;
+      if (result.startsWith("Error: ")) {
+        ok = false; err = result;
+      }
+    } catch (e: any) {
+      ok = false; err = e?.message ?? String(e); throw e;
+    } finally {
+      // 3. Append the run record (awaited — the runOnce cleanup that
+      //    runs right after this callback returns unlinks the history
+      //    file, so we must finish the write first to avoid a race
+      //    where the unlink lands mid-append).
+      const usage = await loadFullMessages(job.id).then((msgs) => {
+        for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === "assistant") return { input: msgs[i].inputTokens, output: msgs[i].outputTokens };
+        return undefined;
+      }).catch(() => undefined);
+      await appendCronRun(job.id, { ts: start, durationMs: Date.now() - start, ok, error: err, result: ok ? result : undefined, usage }).catch((e) => log.error({ err: String(e), jobId: job.id }, "appendCronRun failed"));
+    }
+
+    // 4. Propagate (with usage_metadata) to the user session and dispatch.
+    const propagated = await propagateResult(job.sessionId, job.id, ok ? result : (err ?? "(no result)"));
     dispatch(EVENTS.CRON_RESULT, {
-      text: result,
+      text: propagated.text,
       sessionId: job.sessionId,
-      assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: result },
+      assistantMsg: propagated.assistantMsg,
     });
     return result;
   });
 
   setTaskExecutor(async (task) => {
+    // Tasks keep their scratch between runs (recoverStaleTasks can
+    // resume a crashed task from its existing checkpoint) — no reset.
     if (!await getSession(task.id)) await createSession(task.id);
     const result = await invoke(task.description || task.name, { sessionId: task.id, unattended: true }) as string;
-    updateAgentState(task.sessionId, { messages: [
-      new AIMessage({ content: result, response_metadata: { sourceSessionId: task.id } }),
-    ]}).catch(() => {});
+    const propagated = await propagateResult(task.sessionId, task.id, result);
     dispatch(EVENTS.TASK_RESULT, {
-      text: result,
+      text: propagated.text,
       sessionId: task.sessionId,
       taskId: task.id,
-      assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: result },
+      assistantMsg: propagated.assistantMsg,
     });
     return result;
   });

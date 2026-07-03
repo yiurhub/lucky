@@ -11,6 +11,8 @@ import {
   toggleCronJob,
   removeCronJob,
   getCronJob,
+  readCronRuns,
+  triggerCronNow,
 } from "@/services/cron.js";
 import { executeTask, createTask, getTask } from "@/services/task.js";
 import { getActiveSessionId } from "@/services/sessions.js";
@@ -22,7 +24,11 @@ const app = new Hono();
 
 app.get("/", async (c) => {
   const jobs = await listCronJobs();
-  return c.json({ jobs });
+  // Embed per-job run history in the list response so the cron-detail
+  // modal opens with zero extra round-trips. readCronRuns is mtime-
+  // cached, so N jobs cost N cache hits after the first request.
+  const withRuns = await Promise.all(jobs.map(async (j) => ({ ...j, runs: await readCronRuns(j.id) })));
+  return c.json({ jobs: withRuns });
 });
 
 const CreateSchema = z.object({
@@ -107,10 +113,19 @@ app.post("/:id/run", async (c) => {
   const id = c.req.param("id");
   const job = getCronJob(id);
   if (!job) return c.json({ error: "Not found" }, 404);
-  // Create a task that mirrors the cron's prompt and execute it.
-  const task = await createTask(job.sessionId, `cron:${job.name}`, job.task, { cronId: id });
-  const executed = await executeTask(task.id);
-  return c.json(executed ?? { error: "Execution failed" }, executed ? 200 : 500);
+  // Route through the same callback croner uses — one path means
+  // manual runs show up in the cron history with the actual LLM
+  // result (and the scratch session is reset before each fire).
+  // task machinery is for free-form background work, not cron
+  // ticks; using it here would have hidden the run from the
+  // cron detail view.
+  try {
+    const result = await triggerCronNow(id);
+    if (result === null) return c.json({ error: "No cron callback registered" }, 503);
+    return c.json({ ok: true, text: result });
+  } catch (e: any) {
+    return c.json({ error: e?.message ?? "Execution failed" }, 500);
+  }
 });
 
 app.post("/:id/toggle", async (c) => {
