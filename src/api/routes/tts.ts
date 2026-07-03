@@ -76,11 +76,16 @@ app.post("/engines", async (c) => {
 /** Edit an existing TTS engine — patch the underlying model's displayName
  *  + url while preserving every other model field (cost / contextWindow
  *  / output / …). Engine identity = (providerId, modelId); both are
- *  path params, neither is editable here. `setActive` (optional) also
- *  moves defaults.tts.primary to this engine — same semantics as create. */
+ *  path params, neither is editable here. `url` is optional because
+ *  the built-in `edge` engine has none — sending `""` would 400 on
+ *  the URL validator, so the modal omits the field for url-less
+ *  engines and the route only writes the new value when present.
+ *  The list's 切换 button also flows through here with
+ *  `setActive: true` + the current displayName / url — keeps the
+ *  engine-edit endpoint as the single mutation point. */
 const UpdateEngineSchema = z.object({
   displayName: z.string().min(1),
-  url: z.string().url(),
+  url: z.string().url().optional(),
   setActive: z.boolean().optional(),
 });
 app.put("/engines/:providerId/:modelId", async (c) => {
@@ -88,29 +93,42 @@ app.put("/engines/:providerId/:modelId", async (c) => {
   const modelId = c.req.param("modelId");
   const parsed = UpdateEngineSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  // Provider-backed engines: rewrite the model's displayName + url
+  // in providers.json. Edge has no provider entry, so the user can
+  // only change activation on it — displayName is read-only code.
   const provider = getEffectiveProvider(providerId);
-  if (!provider) return c.json({ error: `Provider "${providerId}" not found` }, 404);
-  const idx = provider.models.findIndex((m) => m.id === modelId);
-  if (idx < 0) return c.json({ error: `Model "${modelId}" not found in provider "${providerId}"` }, 404);
-  const updated = { ...provider, models: provider.models.map((m, i) => i === idx ? { ...m, name: parsed.data.displayName, url: parsed.data.url } : m) };
-  try {
-    updateProvider(providerId, updated);
-  } catch (e: any) {
-    return c.json({ error: e.message ?? String(e) }, 409);
+  if (provider) {
+    const idx = provider.models.findIndex((m) => m.id === modelId);
+    if (idx < 0) return c.json({ error: `Model "${modelId}" not found in provider "${providerId}"` }, 404);
+    const modelPatch: { name: string; url?: string } = { name: parsed.data.displayName };
+    if (parsed.data.url !== undefined) modelPatch.url = parsed.data.url;
+    const updated = { ...provider, models: provider.models.map((m, i) => i === idx ? { ...m, ...modelPatch } : m) };
+    try {
+      updateProvider(providerId, updated);
+    } catch (e: any) {
+      return c.json({ error: e.message ?? String(e) }, 409);
+    }
   }
   ttsService.rebuild();
-  const engineId = `${providerId}/${modelId}`;
   let active = loadConfig().defaults.tts.primary;
   if (parsed.data.setActive) {
-    const cfg = loadConfig();
-    cfg.defaults.tts.primary = engineId;
-    writeConfig(cfg);
-    reloadConfig();
-    active = engineId;
+    const engine = ttsService.listEngines().find((e) => e.providerId === providerId && e.modelId === modelId);
+    if (engine) {
+      const cfg = loadConfig();
+      cfg.defaults.tts.primary = engine.id;
+      writeConfig(cfg);
+      reloadConfig();
+      active = engine.id;
+    }
   }
-  const engine = ttsService.listEngines().find((e) => e.id === engineId);
+  const engine = ttsService.listEngines().find((e) => e.providerId === providerId && e.modelId === modelId);
   return c.json({ ok: true, engine, engines: ttsService.listEngines(), active });
 });
+
+/** Promote an engine to `defaults.tts.primary`. The PATCH route
+ *  above already accepts `setActive: true` and writes the primary
+ *  config; the list's 切换 button reuses that path with the row's
+ *  current displayName + url, so no separate endpoint is needed. */
 
 /** Remove a TTS engine from its provider. If the deleted engine was
  *  `defaults.tts.primary`, the primary rolls back to the first remaining

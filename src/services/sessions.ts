@@ -22,7 +22,14 @@ export type SessionConfig = z.infer<typeof SessionConfigSchema>;
 const SESSIONS_DIR = join(getLuckyDir(), "sessions");
 const sessionDir = (id: string) => join(SESSIONS_DIR, id);
 const configFile = (id: string) => join(sessionDir(id), "session.json");
-const historyFile = (id: string) => join(sessionDir(id), "history.jsonl");
+// Single shared user-input log — analogous to Claude Code's
+// `~/.claude/history.jsonl`. Every session's inputs append into one
+// append-only file so the TUI's ↑/↓ recall and `/history` work across
+// the whole workspace, not just the currently-bound session. Each line
+// carries its sessionId so callers can filter per-session when needed.
+// The TUI owns the file lifecycle (create / write / read / prune); the
+// service layer just appends.
+const HISTORY_FILE = join(SESSIONS_DIR, "history.jsonl");
 
 async function ensureDir() { if (!existsSync(SESSIONS_DIR)) await mkdir(SESSIONS_DIR, { recursive: true }); }
 
@@ -47,7 +54,8 @@ export async function createSession(sessionId: string, persona?: string, model?:
     updatedAt: now,
   });
   await writeFile(configFile(sid), JSON.stringify(config, null, 2));
-  await writeFile(historyFile(sid), "");
+  // No per-session history.jsonl — append-only log lives at
+  // ~/.lucky/sessions/history.jsonl and the TUI owns it. See HISTORY_FILE.
   return config;
 }
 
@@ -84,9 +92,11 @@ export async function deleteSession(id: string): Promise<boolean> {
 }
 
 /** Wipe a session's history without removing the session itself.
- *  Clears both the LangGraph checkpoint and the history.jsonl log;
- *  the session.json (id / persona / model / timestamps) is left
- *  intact so the row re-appears in the SessionsPanel immediately.
+ *  Clears the LangGraph checkpoint; the session.json (id / persona /
+ *  model / timestamps) is left intact so the row re-appears in the
+ *  SessionsPanel immediately. The shared history.jsonl is NOT touched
+ *  here — the user's prior inputs are an audit log, not part of the
+ *  conversation state, and resetting a session shouldn't erase them.
  *
  *  Returns false when the session does not exist (caller should
  *  surface as a 404); true on success. */
@@ -97,7 +107,6 @@ export async function resetSession(id: string): Promise<boolean> {
     const { getCheckpointer } = await import("@/agents/checkpoint.js");
     await getCheckpointer().deleteThread(id);
   } catch { /* agent cold — checkpoint may not exist yet, that's fine */ }
-  try { await writeFile(historyFile(id), ""); } catch { /* nothing to clear */ }
   // SQL DELETE inside the checkpointer doesn't bump checkpoints.db mtime
   // reliably, so the mtime-keyed cache won't notice on its own.
   invalidateCacheFor(id);
@@ -113,20 +122,28 @@ function invalidateCacheFor(id: string): void {
 
 export async function appendHistory(sessionId: string, input: string): Promise<void> {
   try {
-    const dir = sessionDir(sessionId);
-    if (!existsSync(dir)) await mkdir(dir, { recursive: true });
-    await writeFile(historyFile(sessionId), JSON.stringify({ input, timestamp: Date.now() }) + "\n", { flag: "a" });
+    await ensureDir();
+    await writeFile(HISTORY_FILE, JSON.stringify({ sessionId, input, timestamp: Date.now() }) + "\n", { flag: "a" });
   } catch {}
 }
 
 export async function loadHistory(sessionId: string, limit = 50): Promise<string[]> {
   try {
-    const f = historyFile(sessionId);
-    if (!existsSync(f)) return [];
-    const text = (await readFile(f, "utf-8")).trim();
+    if (!existsSync(HISTORY_FILE)) return [];
+    const text = (await readFile(HISTORY_FILE, "utf-8")).trim();
     if (!text) return [];
     const lines = text.split("\n").filter(Boolean);
-    return lines.slice(-limit).map((l) => { try { return JSON.parse(l).input; } catch { return ""; } }).filter(Boolean);
+    // Filter to the requested session, then keep the most recent `limit`
+    // inputs. Reverse so newest is last in the returned array (matches
+    // TUI's "↑ walks backward" expectation when it slices the tail).
+    const filtered: string[] = [];
+    for (const line of lines) {
+      try {
+        const row = JSON.parse(line);
+        if (row?.sessionId === sessionId && typeof row.input === "string") filtered.push(row.input);
+      } catch { /* skip malformed lines */ }
+    }
+    return filtered.slice(-limit);
   } catch { return []; }
 }
 
@@ -138,6 +155,11 @@ export interface SessionMessage {
   role: "user" | "assistant" | "tool" | "system";
   content: string;
   toolName?: string;
+  /** Special message kind recognised by the renderer — currently only
+   *  "compaction_summary" (the HumanMessage that holds a compacted
+   *  history block; the modal renders it as a folded "summary" card
+   *  rather than a regular user turn). */
+  kind?: "compaction_summary";
   /** Best-effort token estimate (length / 4). Frontend renders this
    *  as a small badge; the number is for display only. */
   tokenCount: number;
@@ -202,20 +224,51 @@ function estimateTokens(s: string): number {
  *  must use the full-history walker below, which reads the on-disk
  *  checkpoint store. */
 export async function loadFullMessages(sessionId: string): Promise<SessionMessage[]> {
-  const dir = join(SESSIONS_DIR, sessionId);
-  const files = [join(dir, "checkpoints.db"), join(dir, "checkpoints.db-wal")];
+  // Cache key MUST NOT include -wal: SQLite recreates / truncates the WAL
+  // on every checkpoint, so its mtime shifts on writes unrelated to the
+  // caller, forcing a cache miss after every LLM turn. The .db mtime is
+  // bumped by checkpoint writes too (PRAGMA wal_autocheckpoint), so it's
+  // a sufficient invalidation signal on its own.
+  //
+  // Read the LATEST checkpoint's `channel_values.messages` directly via
+  // readonly SQL — no LangGraph hydration, no `getAgentState` round-trip.
+  // Hydration rebuilds pending writes + channels + state schema and adds
+  // ~30× heap on long sessions. The renderer only needs the visible
+  // message list (which is exactly what the latest checkpoint carries).
+  // Use a dedicated function so the SQL is one statement and the diff
+  // with `readAllCheckpointMessagesFromSqlite` is obvious.
+  const files = [join(SESSIONS_DIR, sessionId, "checkpoints.db")];
   return cachedByMtimes(`full:${sessionId}`, files, async () => {
-    try {
-      const state = await getAgentState(sessionId);
-      const messages = (state?.values as { messages?: unknown[] } | undefined)?.messages ?? [];
-      if (messages.length === 0) return [];
-      const fallback = Date.now();
-      const toolCallIndex = buildToolCallIndex(messages);
-      return messages.map((raw, i) => normalizeMessage(raw, i, fallback, toolCallIndex));
-    } catch {
-      return [];
-    }
+    const dbPath = join(SESSIONS_DIR, sessionId, "checkpoints.db");
+    if (!existsSync(dbPath)) return [];
+    return readLatestCheckpointMessagesFromSqlite(dbPath, sessionId);
   });
+}
+
+/** Single-row reader for the latest checkpoint's `channel_values.messages`.
+ *  Same shape as `readAllCheckpointMessagesFromSqlite` but limits the
+ *  scan to one row — used by the live SessionDetail view, which only
+ *  wants what the LATEST checkpoint carries (current state, post any
+ *  compaction). One SQL `SELECT` + one `JSON.parse` per call. */
+async function readLatestCheckpointMessagesFromSqlite(dbPath: string, threadId: string): Promise<SessionMessage[]> {
+  const mod = await import("better-sqlite3");
+  const Database = (mod as unknown as { default?: unknown }).default ?? mod;
+  const db = new (Database as new (p: string, opts?: { readonly?: boolean }) => any)(dbPath, { readonly: true });
+  try {
+    const row = db.prepare(
+      `SELECT checkpoint FROM checkpoints WHERE thread_id = ? AND checkpoint IS NOT NULL ORDER BY created_at DESC LIMIT 1`,
+    ).get(threadId) as { checkpoint: string } | undefined;
+    if (!row) return [];
+    let cp: any;
+    try { cp = JSON.parse(row.checkpoint); } catch { return []; }
+    const messages: unknown[] = cp?.channel_values?.messages ?? [];
+    if (messages.length === 0) return [];
+    const toolCallIndex = buildToolCallIndex(messages);
+    const fallback = Date.now();
+    return messages.map((raw, i) => normalizeMessage(raw, i, fallback, toolCallIndex));
+  } finally {
+    db.close();
+  }
 }
 
 /** Walk every checkpoint ever written for this session, union their
@@ -235,15 +288,25 @@ export async function loadFullMessages(sessionId: string): Promise<SessionMessag
  *  channels). The direct read pulls only `channel_values.messages`,
  *  which is the only field the usage aggregator needs.
  *
+ *  After `pruneOldCheckpoints` has run, older rows have `checkpoint =
+ *  NULL` (state stripped) but the per-message usage has been migrated
+ *  into the `usage_log` table. We union messages from any non-pruned
+ *  row with stub `SessionMessage`s hydrated from `usage_log` so the
+ *  usage aggregator still sees every assistant turn ever billed by
+ *  the provider. Result: same totalTokens / cacheRead / cacheWrite as
+ *  before the prune, but the db file is now in tens of MB instead of
+ *  GB.
+ *
  *  mtime-cached so the settings window can poll without re-walking
  *  SQLite; invalidated explicitly on reset. */
 export async function loadAllHistoricalMessages(sessionId: string): Promise<SessionMessage[]> {
   const dir = join(SESSIONS_DIR, sessionId);
   const dbPath = join(dir, "checkpoints.db");
-  const files = [dbPath, join(dir, "checkpoints.db-wal")];
+  // Drop -wal from cache key (see loadFullMessages — same reason).
+  const files = [dbPath];
   return cachedByMtimes(`hist:${sessionId}`, files, async () => {
     if (!existsSync(dbPath)) return [];
-    return readAllCheckpointMessagesFromSqlite(dbPath);
+    return readAllCheckpointMessagesFromSqlite(dbPath, sessionId);
   });
 }
 
@@ -251,16 +314,27 @@ export async function loadAllHistoricalMessages(sessionId: string): Promise<Sess
  *  `channel_values.messages` arrays. Uses better-sqlite3 sync, called
  *  inside the cache loader's microtask — fast for sessions up to a
  *  few thousand checkpoints. Order doesn't matter for the result
- *  because we dedupe by id afterwards. */
-async function readAllCheckpointMessagesFromSqlite(dbPath: string): Promise<SessionMessage[]> {
+ *  because we dedupe by id afterwards.
+ *
+ *  Two data sources, merged by message id:
+ *   - Messages from non-pruned checkpoints (full payload + content).
+ *     After pruneOldCheckpoints this is just the kept window plus
+ *     whatever the graph has written since.
+ *   - Stub messages hydrated from `usage_log` for assistant turns
+ *     whose parent checkpoint was pruned. Each stub carries the real
+ *     usage_metadata the provider returned (extracted before prune)
+ *     so cumulative rollups stay accurate. */
+async function readAllCheckpointMessagesFromSqlite(dbPath: string, threadId: string): Promise<SessionMessage[]> {
   const mod = await import("better-sqlite3");
   const Database = (mod as unknown as { default?: unknown }).default ?? mod;
   const db = new (Database as new (p: string, opts?: { readonly?: boolean }) => any)(dbPath, { readonly: true });
   try {
-    const rows = db.prepare(
-      `SELECT checkpoint FROM checkpoints ORDER BY created_at ASC`,
-    ).all() as Array<{ checkpoint: string }>;
     const all: { msg: SessionMessage; ts: number }[] = [];
+    const rows = db.prepare(
+      `SELECT checkpoint, created_at FROM checkpoints
+       WHERE thread_id = ? AND checkpoint IS NOT NULL
+       ORDER BY created_at ASC`,
+    ).all(threadId) as Array<{ checkpoint: string; created_at: number }>;
     for (const row of rows) {
       let cp: any;
       try { cp = JSON.parse(row.checkpoint); } catch { continue; }
@@ -273,10 +347,48 @@ async function readAllCheckpointMessagesFromSqlite(dbPath: string): Promise<Sess
         all.push({ msg, ts: msg.createdAt });
       });
     }
+    // Hydrate pruned assistant turns from usage_log so the usage
+    // aggregator sees every billed turn even after pruneOldCheckpoints
+    // nulled the parent checkpoint's payload. Stubs carry real usage
+    // numbers but empty content — UI never displays them, only the
+    // cumulative counters consume them.
+    const usageRows = db.prepare(
+      `SELECT message_id, created_at, total_tokens, input_tokens, output_tokens, cache_read, cache_write
+       FROM usage_log WHERE thread_id = ? ORDER BY created_at ASC`,
+    ).all(threadId) as Array<{
+      message_id: string;
+      created_at: number;
+      total_tokens: number | null;
+      input_tokens: number | null;
+      output_tokens: number | null;
+      cache_read: number | null;
+      cache_write: number | null;
+    }>;
+    for (const u of usageRows) {
+      const ts = u.created_at;
+      const stub: SessionMessage = {
+        id: u.message_id,
+        role: "assistant",
+        content: "",
+        tokenCount: 0,
+        createdAt: ts,
+        ...(u.total_tokens != null ? { usageTokens: u.total_tokens } : {}),
+        ...(u.output_tokens != null ? { outputTokens: u.output_tokens } : {}),
+        ...(u.input_tokens != null ? { inputTokens: u.input_tokens } : {}),
+        ...(u.cache_read != null ? { cacheRead: u.cache_read } : {}),
+        ...(u.cache_write != null ? { cacheWrite: u.cache_write } : {}),
+      };
+      all.push({ msg: stub, ts });
+    }
     all.sort((a, b) => a.ts - b.ts);
     const byId = new Map<string, SessionMessage>();
     for (const { msg } of all) {
-      if (!byId.has(msg.id)) byId.set(msg.id, msg);
+      const existing = byId.get(msg.id);
+      // Prefer the full-content version; only fall back to the stub
+      // (no content) when no in-checkpoint copy survived the prune.
+      if (!existing || (existing.content === "" && msg.content !== "")) {
+        byId.set(msg.id, msg);
+      }
     }
     return [...byId.values()];
   } finally {
@@ -321,10 +433,11 @@ export async function computeSessionStats(id: string, historical = true): Promis
   const session = await getSession(id);
   if (!session) return null;
   const dir = sessionDir(id);
+  // Drop -wal from cache key — SQLite recreates it on every checkpoint,
+  // so its mtime shifts on writes that don't invalidate the cached value.
   const files = [
     configFile(id),
     join(dir, "checkpoints.db"),
-    join(dir, "checkpoints.db-wal"),
   ];
   return cachedByMtimes(`stats:${id}:${historical ? "h" : "n"}`, files, async () => {
     const modelId = session.config.model;
@@ -334,13 +447,26 @@ export async function computeSessionStats(id: string, historical = true): Promis
 
     const currentMessages = await loadFullMessages(id);
     const byRole = { user: 0, assistant: 0, tool: 0, system: 0 };
-    // Walk newest-first; the latest assistant's `inputTokens` is the
-    // current prompt size (older messages are a subset of it).
+    // byRole counts every message — independent of which assistant
+    // message carries the current token count. Two separate loops so a
+    // `break` for `currentTokens` doesn't truncate the role tally.
+    for (const m of currentMessages) {
+      byRole[m.role] = (byRole[m.role] ?? 0) + 1;
+    }
+    // Walk newest-first for the live prompt size. Two skip cases:
+    //   (a) `inputTokens` undefined — provider didn't bill this chunk
+    //       (mid-stream, no usage_metadata attached)
+    //   (b) `inputTokens === 0` — streaming chunks report 0 because the
+    //       parent `AIMessage` already credited the input; the
+    //       *parent* is the one that carries the real number.
+    // We keep walking until we find an assistant turn with a positive
+    // `inputTokens` — that's the last completed turn's prompt size,
+    // which IS what the next call would send. Fall back to a BPE
+    // estimate across all messages when no positive number exists.
     let currentTokens = 0;
     for (let i = currentMessages.length - 1; i >= 0; i--) {
       const m = currentMessages[i];
-      byRole[m.role] = (byRole[m.role] ?? 0) + 1;
-      if (m.role === "assistant" && typeof m.inputTokens === "number") {
+      if (m.role === "assistant" && typeof m.inputTokens === "number" && m.inputTokens > 0) {
         currentTokens = m.inputTokens;
         break;
       }
@@ -413,7 +539,8 @@ function normalizeMessage(raw: unknown, i: number, fallbackTs: number, toolCallI
     role?: string;
     content?: unknown;
     name?: string;
-    lc_kwargs?: { name?: string; tool_call_id?: string };
+    lc_kwargs?: { name?: string; tool_call_id?: string; content?: unknown };
+    kwargs?: { content?: unknown; id?: string; name?: string; tool_call_id?: string; tool_calls?: unknown[]; additional_kwargs?: { createdAt?: number; tool_calls?: unknown[] } };
     tool_call_id?: string;
     tool_calls?: Array<{ id?: string; name?: string; args?: unknown }>;
     id?: string;
@@ -426,12 +553,21 @@ function normalizeMessage(raw: unknown, i: number, fallbackTs: number, toolCallI
   // {lc:1, type:"constructor", id:[...]} dicts read straight from the
   // checkpoint, so we don't need a parallel role resolver here.
   const role = normaliseRole(getMsgType(m));
-  const content = extractContent(m.content);
-  const tcId = m.tool_call_id ?? m.lc_kwargs?.tool_call_id;
+  // Content lives at top-level on live BaseMessage instances
+  // (`m.content`) but at `m.kwargs.content` on raw {lc:1,...} dicts
+  // read straight from the checkpoint. The previous code only read
+  // the top-level path, which silently returned "" for every
+  // message after we switched to direct-SQL reads — making the
+  // SessionDetail modal render an empty conversation. Fall through
+  // both shapes so both readers get the same content.
+  const content = extractContent(m.content ?? m.kwargs?.content ?? m.lc_kwargs?.content);
+  const tcId = m.tool_call_id ?? m.lc_kwargs?.tool_call_id ?? m.kwargs?.tool_call_id;
   const toolName = m.name
+    ?? m.kwargs?.name
     ?? m.lc_kwargs?.name
     ?? m.tool_calls?.[0]?.name
     ?? m.additional_kwargs?.tool_calls?.[0]?.name
+    ?? m.kwargs?.additional_kwargs?.tool_calls?.[0] as any
     ?? (tcId ? toolCallIndex.get(tcId) : undefined);
   const usage = extractUsage(raw);
   // Prefer the explicit stamp the backend writes at message creation;
@@ -446,6 +582,12 @@ function normalizeMessage(raw: unknown, i: number, fallbackTs: number, toolCallI
   const createdAt = typeof explicitTs === "number" && explicitTs > 0
     ? explicitTs
     : (raw as { createdAt?: number })?.createdAt ?? fallbackTs;
+  // Compaction summary rides as a HumanMessage but is rendered as a
+  // folded "summary" card — surface the kind so the frontend doesn't
+  // have to grep the content prefix. Read from either shape (live
+  // BaseMessage or {lc:1, kwargs:{...}} dict).
+  const rawKind = (ak as any).kind;
+  const kind = rawKind === "compaction_summary" ? "compaction_summary" as const : undefined;
   return {
     id: m.id ?? `msg_${i}`,
     role,
@@ -453,6 +595,7 @@ function normalizeMessage(raw: unknown, i: number, fallbackTs: number, toolCallI
     toolName: role === "tool" ? toolName : undefined,
     tokenCount: estimateTokens(content),
     createdAt,
+    ...(kind ? { kind } : {}),
     ...(usage.usageTokens !== undefined ? { usageTokens: usage.usageTokens } : {}),
     ...(usage.outputTokens !== undefined ? { outputTokens: usage.outputTokens } : {}),
     ...(usage.inputTokens !== undefined ? { inputTokens: usage.inputTokens } : {}),

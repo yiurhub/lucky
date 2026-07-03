@@ -82,9 +82,13 @@ function getDefaultConfig(): LuckyConfig {
       keepRecent: 4,
       summaryMaxChars: 2000,
       maxPasses: 3,
+      threshold: 0.50,
     },
     memory: {
       dataDir: join(LUCKY_DIR, "workspaces", "memory"),
+      mode: "md_and_mem0",
+      memoryCharLimit: 2200,
+      userCharLimit: 1375,
       embedder: {
         provider: EmbedderProvider.ollama,
         model: "qwen3-embedding:0.6b",

@@ -290,9 +290,20 @@ export async function compactMessages(
   const older = msgs.slice(0, -keepRecent);
   if (older.length < 1) return null;
   const olderClean = older.filter((m: any) => getMsgType(m) !== "system").map(rebuildMessage);
-  const resp = await llmCall([new SystemMessage(prompt), ...olderClean]);
+  const resp = await llmCall([new SystemMessage({ content: prompt, id: "__compaction_prompt__" }), ...olderClean]);
   const summary = extractText(resp.content || "").slice(0, summaryMaxChars);
-  return [new SystemMessage(summary), ...msgs.slice(-keepRecent)];
+  // Summary rides as a HumanMessage (Hermes `flush_memories` pattern):
+  // a SystemMessage would shadow the persona system prompt on the next
+  // ensureSystemFirst pass, and would shift the cache-stable prefix on
+  // every compaction. As a HumanMessage it joins the conversation
+  // stream — the LLM treats it as prior context the user surfaced.
+  // Stable id so messagesStateReducer replaces a prior summary in place
+  // instead of stacking one per compaction cycle.
+  return [new HumanMessage({
+    content: `[Earlier conversation summarized]\n\n${summary}`,
+    id: "__compaction_summary__",
+    additional_kwargs: { kind: "compaction_summary" } as any,
+  }), ...msgs.slice(-keepRecent)];
 }
 
 // ── Circuit breaker (shared across all graph instances — same LLM backend) ──
@@ -567,20 +578,62 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
 
     // compactContext writes its summary into metadata rather than into
     // the messages list (a SystemMessage would shadow the persona /
-    // knowledge / skills / memory system prompt). When we get here
-    // from a Command.goto following compaction, prepend the summary
-    // as a *temporary* SystemMessage for this one LLM call only, then
-    // clear the metadata field so the next callModel invocation
-    // doesn't double-inject it.
+    // knowledge / skills system prompt). When we get here from a
+    // Command.goto following compaction, prepend the summary as a
+    // *temporary* SystemMessage for this one LLM call only, then clear
+    // the metadata field so the next callModel invocation doesn't
+    // double-inject it.
+    //
+    // Memory recall follows the same one-shot pattern: compute it from
+    // the latest human message right here, prepend as a temporary
+    // SystemMessage, and never write it into the persisted state.
+    // Embedding memory in buildSystemPrompt would (a) bloat the
+    // checkpoint's stable system message, and (b) let it accumulate
+    // across turns under messagesStateReducer. Inserted AFTER
+    // cachedMessages[0] so the cache marker stays on the stable prefix.
     const pendingSummary = state.metadata?.compactionSummary;
-    const messagesForLLM = pendingSummary
-      ? [
-          new SystemMessage(
-            `[Compacted context — earlier turns summarized]\n\n${pendingSummary}\n\n--- end summary ---`,
-          ),
-          ...cachedMessages,
-        ]
-      : cachedMessages;
+    const memoryMessages: BaseMessage[] = [];
+    // Memory recall is best-effort and degrades silently on failure —
+    // never block the LLM call on a mem0 roundtrip. The system prompt
+    // already carries long-term context; this is just-in-time retrieval
+    // for the current turn's topic.
+    try {
+      const { buildMemoryContext } = await import("@/services/memory.js");
+      const lastHuman = [...state.messages].reverse().find((m: any) => getMsgType(m) === "human");
+      const memoryQuery = lastHuman ? extractText(lastHuman.content) : "";
+      if (memoryQuery) {
+        const block = await buildMemoryContext(state.sessionId, memoryQuery, 3);
+        if (block) memoryMessages.push(new SystemMessage(block));
+      }
+    } catch { /* memory is best-effort — degrade silently */ }
+    // Compaction summary goes in as a HumanMessage (per Hermes Agent's
+    // flush_memories pattern) — NOT a SystemMessage. Reasons:
+    //   - The system prompt prefix stays byte-identical across the whole
+    //     conversation, so Anthropic prompt caching hits on every call.
+    //     A SystemMessage would shift the prefix and bust the cache.
+    //   - ensureSystemFirst drops all but the last SystemMessage, so a
+    //     SystemMessage injection here would either shadow the persona
+    //     system prompt or get dropped next turn.
+    //   - As a HumanMessage the summary rides the conversation stream
+    //     like any other turn — the LLM treats it as prior context the
+    //     user surfaced, which is the semantic we want anyway.
+    // Skip if the summary is already in `cachedMessages` (the persisted
+    // state carries it after compactMessages wrote it). Pending-in-metadata
+    // is the cold-start case where we crash before commit; even there
+    // a second injection is harmless but wasteful.
+    const summaryAlreadyInState = (cachedMessages as any[]).some(
+      (m) => m?.id === "__compaction_summary__" || m?.kwargs?.id === "__compaction_summary__",
+    );
+    const summaryMessages = pendingSummary && !summaryAlreadyInState
+      ? [new HumanMessage({
+          content: `[Earlier conversation summarized]\n\n${pendingSummary}`,
+          id: "__compaction_summary__",
+          additional_kwargs: { kind: "compaction_summary" } as any,
+        })]
+      : [];
+    const head = cachedMessages.length > 0 ? [cachedMessages[0]] : [];
+    const tail = cachedMessages.length > 1 ? cachedMessages.slice(1) : [];
+    const messagesForLLM = [...head, ...memoryMessages, ...summaryMessages, ...tail];
 
     let response: any;
     try {
@@ -733,14 +786,18 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     }
 
     const totalTokens = estimateTokens(msgs as BaseMessage[]);
-    const threshold = Math.floor(_contextWindow * 0.95);
+    // Hermes-style configurable trigger: defaults to 0.50 (was 0.95)
+    // so the system-prompt prefix stays cache-hot more often. loadConfig
+    // is the cached singleton so this is effectively free.
+    const cfg = loadConfig();
+    const threshold = Math.floor(_contextWindow * cfg.compaction.threshold);
     // Overflow-path from callModel always wins — that path means the LLM
     // just rejected our context; we MUST compact, even if our local
-    // estimate says we're under 95%.
+    // estimate says we're under the configured threshold.
     const needsCompaction = state.metadata?.needsCompaction || totalTokens > threshold;
 
     if (needsCompaction) {
-      log.info({ totalTokens, threshold, overflow: state.metadata?.needsCompaction }, "Context compaction needed");
+      log.info({ totalTokens, threshold, ratio: cfg.compaction.threshold, overflow: state.metadata?.needsCompaction }, "Context compaction needed");
     }
 
     return {

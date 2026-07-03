@@ -17,7 +17,16 @@ import logger from "@/utils/logger.js";
 const log = logger("agent");
 
 const systemPromptTemplate = SystemMessagePromptTemplate.fromTemplate(
-  ["<caller>{caller}</caller>", "{persona}", "{knowledge_context}", "{skills}", "{memory_context}"].join("\n\n")
+  // Order matters for cache stability. Caller / persona / knowledge /
+  // skills / notes / memory all sit BEFORE the per-turn `memory_context`
+  // (which can change every turn when mem0 fires), so the prefix that
+  // Anthropic prompt caching keys on stays byte-identical across the
+  // whole session as long as the user doesn't mutate MEMORY.md /
+  // USER.md / knowledge / skills. Notes are sandwiched between skills
+  // and mem0 because they're curated / human-edited and the user
+  // can rewrite them — when they do, the cache invalidates for that
+  // turn only and re-warms on the next.
+  ["<caller>{caller}</caller>", "{persona}", "{knowledge_context}", "{skills}", "{notes_block}", "{memory_context}"].join("\n\n")
 );
 
 async function buildSystemPrompt(sessionId: string, personaId: string, userMessage?: string, caller?: string): Promise<string> {
@@ -25,14 +34,44 @@ async function buildSystemPrompt(sessionId: string, personaId: string, userMessa
   try { const { loadKnowledgeContext } = await import("@/services/knowledge.js"); knowledge = loadKnowledgeContext(); } catch {}
   try { const { loadAll } = await import("@/services/skill.js"); skills = await loadAll(); } catch {}
   const persona = await buildPersonaPrompt(personaId, sessionId);
+  // Strategy-aware memory injection. The MD notes layer is
+  // cache-friendly (frozen snapshot, no per-turn cost) so we always
+  // inject it when the mode includes MD. The mem0 layer fires only on
+  // user turns — `buildMemoryContext` is a vector-store round-trip
+  // with non-trivial latency, so it's gated on `userMessage` AND on
+  // the mode being `mem0_only` or `md_and_mem0`.
+  const cfg = loadConfig();
+  const mode = cfg.memory.mode;
   let mem = "";
-  if (userMessage) mem = await buildMemoryContext(sessionId, userMessage);
+  let notesBlock = "";
+  if (mode === "md_only" || mode === "md_and_mem0") {
+    try {
+      const { buildPromptBlock, ensureNotesDir } = await import("@/services/memory-notes.js");
+      ensureNotesDir();
+      notesBlock = buildPromptBlock(sessionId) ?? "";
+    } catch { /* notes dir missing — render empty section */ }
+  }
+  if (userMessage && (mode === "mem0_only" || mode === "md_and_mem0")) {
+    // Provider path: the active Provider owns the semantic recall.
+    // `firePrefetch` returns `{ block, matches }`; we inject the block
+    // into the system prompt just like `buildMemoryContext` used to.
+    // When no Provider is active, fall back to the legacy mem0 path
+    // so the bundled semantic-recall UX still works.
+    try {
+      const { firePrefetch } = await import("@/services/provider-hooks.js");
+      const ctx = { sessionId };
+      const { block } = await firePrefetch(ctx, userMessage);
+      if (block) mem = block;
+      else mem = await buildMemoryContext(sessionId, userMessage);
+    } catch { mem = await buildMemoryContext(sessionId, userMessage); }
+  }
 
   const msg = await systemPromptTemplate.format({
     persona: persona,
     knowledge_context: knowledge,
     skills: skills,
     memory_context: mem,
+    notes_block: notesBlock,
     caller: caller ?? "",
   });
   return msg.content as string;
@@ -149,6 +188,17 @@ export async function invoke(message: string, options: InvokeOptions): Promise<s
 async function runMessage(message: string, options: InvokeOptions): Promise<string | AsyncGenerator<StreamChunk>> {
   await ensureSession(options.sessionId);
   const sid = options.sessionId;
+  // Drop any stale MD-notes snapshot from a prior bind. The frozen-
+  // snapshot semantics (Hermes §"刷新延迟") say the next `buildSystemPrompt`
+  // call captures the on-disk file bytes afresh — so the system prompt
+  // for THIS turn reflects the user's most recent MEMORY.md / USER.md
+  // edits, even though subsequent turns keep using that new snapshot
+  // verbatim. We don't drop after every turn because that's the whole
+  // point of the frozen cache-friendly read.
+  try {
+    const { dropSnapshot } = await import("@/services/memory-notes.js");
+    dropSnapshot(sid);
+  } catch { /* memory-notes disabled or service not ready */ }
 
   // Per-thread gate: if a previous run is still active on this session,
   // abort it before starting the new one. Aborting the prior run is
@@ -191,10 +241,30 @@ async function runMessage(message: string, options: InvokeOptions): Promise<stri
   // instead of "today" for every old message.
   const userTs = Date.now();
   const human = new HumanMessage({ content: userContent, additional_kwargs: { createdAt: userTs } } as any);
+  // Stable id on the system message so messagesStateReducer replaces the
+  // prior turn's prompt in place instead of appending — without this,
+  // every runMessage() call leaves a stale SystemMessage in the
+  // checkpoint, which the live2d SessionDetail view renders as N copies
+  // (one per turn — hundreds after a long session).
   state.messages = prompt
-    ? [new SystemMessage(prompt), human]
+    ? [new SystemMessage({ content: prompt, id: "__system_prompt__" }), human]
     : [human];
   log.info({ sid, promptLen: prompt.length, fromCaller: !!options.system, contentBlocks: userContent.length }, "system prompt built");
+
+  // ── Gateway Session Hygiene (Hermes §"双重压缩") ──────────────────
+  // Pre-flight check before the agent runs: if the session bloated to
+  // ≥ 85% of the context window BETWEEN turns (e.g. the user pasted a
+  // long document while idle), compress NOW so the agent's first call
+  // doesn't blow up. The 85% threshold is intentionally higher than
+  // the agent-internal 50% trigger — the safety net catches only what
+  // the primary trigger missed. Without this layer, sessions that grow
+  // between turns hard-fail on the first LLM call. See the 50%-vs-85%
+  // note on `config.compaction.threshold` for the design rationale.
+  try {
+    await maybeGatewayCompress(sid);
+  } catch (e) {
+    log.warn({ sessionId: sid, err: (e as Error).message }, "gateway compress failed — proceeding without");
+  }
 
   const unattended = options.unattended ?? false;
   // Downstream helpers read `options.signal` themselves, so we don't need
@@ -209,6 +279,91 @@ async function runMessage(message: string, options: InvokeOptions): Promise<stri
   } finally {
     if (inflight.get(sid) === controller) inflight.delete(sid);
   }
+}
+
+/** Gateway Session Hygiene — runs BEFORE the agent processes a message.
+ *  If the session's live prompt size has crossed the FIXED 85% token
+ *  threshold OR has exceeded 400 messages, run the same Hermes-style
+ *  5-phase compression flow (`compactMessages`) and persist the
+ *  result. The next `loadFullMessages` call returns the compacted
+ *  state, so the agent's first LLM call sees a smaller prompt.
+ *
+ *  Both thresholds are non-configurable per Hermes spec (see
+ *  `gateway-hygiene.ts`): the 50% trigger is the user's knob, the
+ *  85% / 400-msg safety net is the last line of defence. This is
+ *  the catch-all for sessions that bloated between turns — the
+ *  agent-internal 50% trigger only fires AFTER the LLM starts
+ *  streaming, so without this layer a 1M-token session that
+ *  crosses 85% during idle time would hard-fail on the first call.
+ *
+ *  Best-effort: any error is logged and swallowed so a bad compact
+ *  never blocks the user's request — they get a degraded turn
+ *  instead of a 500. */
+async function maybeGatewayCompress(sessionId: string): Promise<void> {
+  const { GATEWAY_TOKEN_THRESHOLD, GATEWAY_MSG_LIMIT, GATEWAY_MIN_MESSAGES } = await import("@/services/gateway-hygiene.js");
+  const { loadFullMessages } = await import("@/services/sessions.js");
+  const { getEffectiveModelConfig } = await import("@/services/providers.js");
+  const { compactMessages } = await import("./nodes.js");
+  const { updateAgentState } = await import("./index.js");
+  const messages = await loadFullMessages(sessionId);
+  if (messages.length < GATEWAY_MIN_MESSAGES) return; // cold / too short to compress
+  // Hard message-count cap — fires regardless of token ratio, so a
+  // runaway tool loop or test-fixture bulk-load doesn't slip past.
+  if (messages.length > GATEWAY_MSG_LIMIT) {
+    log.warn({ sessionId, msgCount: messages.length, limit: GATEWAY_MSG_LIMIT }, "gateway hygiene: msg count exceeded limit");
+    await runGatewayCompact(sessionId, messages, "msg-limit");
+    return;
+  }
+  // Estimate current tokens: prefer the latest assistant's `inputTokens`
+  // (real provider-reported size of the last call), fall back to BPE.
+  let currentTokens = 0;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.role === "assistant" && typeof m.inputTokens === "number" && m.inputTokens > 0) {
+      currentTokens = m.inputTokens;
+      break;
+    }
+  }
+  if (currentTokens === 0) {
+    for (const m of messages) {
+      if (typeof m.tokenCount === "number") currentTokens += m.tokenCount;
+    }
+  }
+  // Pull contextWindow from the model config the session is bound to.
+  const { getSession } = await import("@/services/sessions.js");
+  const session = await getSession(sessionId);
+  if (!session) return;
+  const modelInfo = getEffectiveModelConfig(session.config.model);
+  const window = modelInfo?.model.contextWindow ?? 0;
+  if (window <= 0) return;
+  const ratio = currentTokens / window;
+  if (ratio < GATEWAY_TOKEN_THRESHOLD) return;
+  log.warn({ sessionId, currentTokens, window, ratio, threshold: GATEWAY_TOKEN_THRESHOLD }, "gateway hygiene: token ratio exceeded");
+  await runGatewayCompact(sessionId, messages, "token-ratio");
+}
+
+/** Shared compact + persist path for both triggers. */
+async function runGatewayCompact(sessionId: string, messages: any[], reason: string): Promise<void> {
+  const cfg = loadConfig();
+  const { compactMessages } = await import("./nodes.js");
+  const { updateAgentState } = await import("./index.js");
+  const llmCall = async (msgs: any[]) => {
+    const { invoke: agentInvoke } = await import("./index.js");
+    return await agentInvoke("__gateway_compact__", {
+      sessionId,
+      unattended: true,
+      streaming: false,
+      system: "You are a precise summariser. Output ONLY the summary, no preamble.",
+    });
+  };
+  const summaryPrompt = "Summarise the earlier conversation into a compact paragraph that preserves the user's intent, decisions made, and any open threads.";
+  const compacted = await compactMessages(messages, summaryPrompt, llmCall, cfg.compaction.keepRecent, cfg.compaction.summaryMaxChars);
+  if (!compacted) return;
+  const { REMOVE_ALL_MESSAGES } = await import("@langchain/langgraph");
+  await updateAgentState(sessionId, {
+    messages: [REMOVE_ALL_MESSAGES, ...compacted],
+  });
+  log.info({ sessionId, reason, before: messages.length, after: compacted.length }, "gateway hygiene: compaction done");
 }
 
 function graphConfig(sessionId: string, unattended: boolean, options: InvokeOptions = {} as InvokeOptions): RunnableConfig {

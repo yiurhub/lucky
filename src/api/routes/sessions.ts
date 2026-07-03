@@ -41,22 +41,31 @@ const SESSIONS_DIR = join(getLuckyDir(), "sessions");
 
 const app = new Hono();
 
-// GET /api/v1/sessions — list every session, each inlined with a
-// lightweight stats snapshot (`historical: false` → latest checkpoint
-// only, no per-session history walk). One request returns the whole
-// list plus the per-session role bars / usage rings, replacing the
-// renderer's old 1 + N pattern (one list call, then one stats call
-// per session). The detail modal reads its heavier breakdown from
-// /:id/history, so it never needed per-session /stats anyway.
+// GET /api/v1/sessions — list every session, each inlined with a stats
+// snapshot. We pass `historical: true` so the cumulative usage
+// (tokensByRole / cacheRead / cacheWrite) reflects every assistant
+// turn the session has ever billed — the renderer's role bars and
+// usage rings depend on these numbers being non-zero.
+//
+// Why not `historical: false` (latest-checkpoint-only)? Because
+// after context compaction the LATEST checkpoint's assistant
+// messages carry only the post-compaction usage; older turns'
+// usage_metadata lives in older checkpoints. The list view needs
+// the cumulative number — that's exactly what `historical: true`
+// computes.
+//
+// Cost: each session is one direct-SQL read of `usage_log` (after
+// the `pruneOldCheckpoints` migration; before that it's a
+// checkpoint walk). The whole list is mtime-cached on every
+// session.json + the active id, so it only re-fires on real
+// changes. The renderer polls this on a short interval and the
+// cache hit path costs ~0.
 app.get("/", async (c) => {
-  // Cache on sessions dir + every session.json + active id — one
-  // mtime check skips the per-render N+1 reads.
   const active = getActiveSessionId();
   const sessions = await listSessions();
   const files = [SESSIONS_DIR, ...sessions.map((s) => join(SESSIONS_DIR, s.id, "session.json"))];
   const body = await cachedJsonString(`sessions:list:${active ?? ""}`, files, async () => {
-    // allSettled: one corrupt checkpoint must not blank the rest.
-    const results = await Promise.allSettled(sessions.map((s) => computeSessionStats(s.id, false)));
+    const results = await Promise.allSettled(sessions.map((s) => computeSessionStats(s.id, true)));
     return {
       sessions: sessions.map((s, i) => ({
         ...s,
@@ -113,13 +122,14 @@ app.get("/:id/history", async (c) => {
   // `currentTokens` mirrors the metric `/stats` returns (the most
   // recent assistant's `inputTokens` — the real prompt size the
   // provider saw on the last call, which IS what the next call
-  // would send). Falls back to a BPE sum of the loaded messages
-  // for sessions with no assistant yet (fresh user input waiting
-  // for the first LLM call).
+  // would send). Skip streaming chunks (input_tokens === 0) since
+  // they credit zero input — the parent AIMessage holds the real
+  // count. Falls back to a BPE sum of the loaded messages for
+  // sessions with no positive assistant input yet.
   let currentTokens = 0;
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
-    if (m.role === "assistant" && typeof m.inputTokens === "number") {
+    if (m.role === "assistant" && typeof m.inputTokens === "number" && m.inputTokens > 0) {
       currentTokens = m.inputTokens;
       break;
     }

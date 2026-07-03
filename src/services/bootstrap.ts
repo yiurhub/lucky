@@ -19,6 +19,7 @@ import { initPersona } from "./persona.js";
 import { initDefaultLive2DModel } from "./live2d.js";
 import { initMemory } from "./memory.js";
 import { initKnowledge } from "./knowledge.js";
+import { activateDefaultProvider } from "./mem0-provider.js";
 import { initDefaultSkills } from "./skill.js";
 import { loadExternalMcpTools } from "./mcp-client.js";
 import { initAgent, invoke, updateAgentState } from "@/agents/index.js";
@@ -101,6 +102,7 @@ export async function initCoreServices(): Promise<void> {
     ["memory",     (r) => initMemory(r)],
     ["knowledge",  () => initKnowledge()],
     ["skills",     (r) => initDefaultSkills(r)],
+    ["provider",   () => activateDefaultProvider()],
   ];
   bgPhases.forEach(([name, fn]) => void startup.phase(name, fn));
 

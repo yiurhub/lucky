@@ -867,6 +867,168 @@ export const memoryViewTool = ToolMeta({ displayKeys: ["id", "action"] })(lcTool
   },
 ));
 
+// ── Bounded Markdown notes (Hermes Layer 1) ────────────────────────────
+//
+// The agent's curated notes live in two bounded files: MEMORY.md (the
+// agent's own notes) and USER.md (the user's profile). They ride as a
+// FROZEN SNAPSHOT in the system prompt — the snapshot is captured at
+// session bind and stays byte-stable for the session's lifetime, even
+// if you mutate the files mid-session. The next session reads the
+// (possibly mutated) file fresh.
+//
+// Why bounded? The whole point is curation. When a write would push
+// the file over the cap, the tool returns an error so you decide how
+// to merge / drop / replace — never silent truncation.
+//
+// There is no `memory_md_read` tool — the content is already in your
+// system prompt; calling it would just be a duplicate prompt read.
+
+const memoryMdAvailable = () => {
+  // Lazy import so tools.ts doesn't fail to load when memory config
+  // is in transition. The function gates both the build-time check
+  // and the run-time no-op so the tool surface stays consistent.
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { loadConfig } = require("@/config/index.js");
+    const mode = loadConfig().memory.mode;
+    return mode === "md_only" || mode === "md_and_mem0";
+  } catch { return false; }
+};
+
+export const memoryMdAddTool = ToolMeta({ displayKeys: ["target", "content"] })(lcTool(
+  async ({ target, content }: { target: "memory" | "user"; content: string }, config?: any) => {
+    if (!memoryMdAvailable()) {
+      return "memory_md tools are disabled — config.memory.mode is not 'md_only' or 'md_and_mem0'.";
+    }
+    const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { addEntry, dropSnapshot } = require("@/services/memory-notes.js");
+    // Drop this session's frozen snapshot so subsequent reads pick up
+    // the new bytes — but the SYSTEM PROMPT for the CURRENT call still
+    // holds the pre-mutation snapshot (Hermes §"刷新延迟"). Other
+    // live sessions keep their independent snapshots.
+    const r = addEntry(target, content);
+    dropSnapshot(sid);
+    if (!r.ok) {
+      return JSON.stringify({
+        ok: false,
+        error: "limit_exceeded",
+        target,
+        current: r.current,
+        attempted: r.attempted,
+        charLimit: r.charLimit,
+        hint: "merge / drop / rewrite an existing entry to free space, then retry",
+      });
+    }
+    return JSON.stringify({ ok: true, target, charCount: r.charCount, charLimit: r.charLimit });
+  },
+  {
+    name: "memory_md_add",
+    description:
+      "Append a single entry to MEMORY.md (your notes) or USER.md (the user profile). " +
+      "Both files are bounded (2200 / 1375 chars by default); over-cap writes return an error so you can decide how to curate, not silently truncate. " +
+      "Each call writes one entry; multi-line observations are kept verbatim. " +
+      "Notes are surfaced as a FROZEN SNAPSHOT in your system prompt for the rest of this session — other live sessions see the new bytes on their next bind.",
+    schema: z.object({
+      target: z
+        .enum(["memory", "user"])
+        .describe("Which bounded file to append to. 'memory' = your personal notes; 'user' = the user profile."),
+      content: z
+        .string()
+        .min(1)
+        .describe("The entry to append. Single sentence/paragraph; newlines are preserved. Trimmed before length check."),
+    }),
+  },
+));
+
+export const memoryMdReplaceTool = ToolMeta({ displayKeys: ["target", "old_text", "new_text"] })(lcTool(
+  async ({ target, old_text, new_text }: { target: "memory" | "user"; old_text: string; new_text: string }, config?: any) => {
+    if (!memoryMdAvailable()) {
+      return "memory_md tools are disabled — config.memory.mode is not 'md_only' or 'md_and_mem0'.";
+    }
+    const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { replaceEntry, dropSnapshot } = require("@/services/memory-notes.js");
+    const r = replaceEntry(target, old_text, new_text);
+    dropSnapshot(sid);
+    if (!r.ok) {
+      return JSON.stringify({
+        ok: false,
+        error: r.reason,
+        target,
+        current: r.current,
+        charLimit: r.charLimit,
+        hint: r.reason === "not_found"
+          ? "anchor not present in the file — pick a more specific old_text or call memory_md_add instead"
+          : r.reason === "ambiguous"
+          ? "old_text matched more than once — use a longer / more specific anchor"
+          : "replacement would push the file over its cap — shorten new_text or drop another entry first",
+      });
+    }
+    return JSON.stringify({ ok: true, target, charCount: r.charCount, charLimit: r.charLimit });
+  },
+  {
+    name: "memory_md_replace",
+    description:
+      "Replace a substring in MEMORY.md or USER.md. Match is exact-substring, first-occurrence only — ambiguous matches (the anchor appears more than once) return an error so you broaden the anchor instead of accidentally clobbering the wrong entry. " +
+      "Cap is enforced: an over-cap replacement is rejected, not silently truncated. " +
+      "Snapshot for the current session is dropped so the next read picks up the change; the in-flight system prompt still holds the pre-mutation snapshot.",
+    schema: z.object({
+      target: z
+        .enum(["memory", "user"])
+        .describe("Which bounded file to mutate."),
+      old_text: z
+        .string()
+        .min(1)
+        .describe("Exact substring to find. Must occur exactly once in the file. Use a long enough anchor to disambiguate from nearby entries."),
+      new_text: z
+        .string()
+        .describe("Replacement text. Trimmed before length check."),
+    }),
+  },
+));
+
+export const memoryMdRemoveTool = ToolMeta({ displayKeys: ["target", "old_text"] })(lcTool(
+  async ({ target, old_text }: { target: "memory" | "user"; old_text: string }, config?: any) => {
+    if (!memoryMdAvailable()) {
+      return "memory_md tools are disabled — config.memory.mode is not 'md_only' or 'md_and_mem0'.";
+    }
+    const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { removeEntry, dropSnapshot } = require("@/services/memory-notes.js");
+    const r = removeEntry(target, old_text);
+    dropSnapshot(sid);
+    if (!r.ok) {
+      return JSON.stringify({
+        ok: false,
+        error: r.reason,
+        target,
+        current: r.current,
+        charLimit: r.charLimit,
+        hint: r.reason === "not_found"
+          ? "anchor not present in the file"
+          : "old_text matched more than once — use a longer / more specific anchor",
+      });
+    }
+    return JSON.stringify({ ok: true, target, charCount: r.charCount, charLimit: r.charLimit });
+  },
+  {
+    name: "memory_md_remove",
+    description:
+      "Remove a substring entry from MEMORY.md or USER.md (including its surrounding `§` separator). Same exact-substring, first-occurrence match contract as `memory_md_replace`. " +
+      "Snapshot for the current session is dropped.",
+    schema: z.object({
+      target: z
+        .enum(["memory", "user"])
+        .describe("Which bounded file to mutate."),
+      old_text: z
+        .string()
+        .min(1)
+        .describe("Exact substring to remove. Must occur exactly once in the file."),
+    }),
+  },
+));
+
 // --- cron tool ---
 export const cronAddTool = ToolMeta({ displayKeys: ["name", "cron"] })(lcTool(
   async ({ name, cron, task, runOnce }: { name: string; cron: string; task: string; runOnce?: boolean }, config?: any) => {
@@ -1132,7 +1294,7 @@ export const editPersonaTool = ToolMeta({ displayKeys: ["name"] })(lcTool(
   },
 ));
 
-export const tools: StructuredTool[] = [bashTool, bashOutputTool, readTool, writeTool, updateTool, findTool, memorySearchTool, memoryAddTool, memoryViewTool, memoryUpdateTool, memoryDeleteTool, cronAddTool, taskAddTool, skillTool, askTool, webSearchTool, editPersonaTool];
+export const tools: StructuredTool[] = [bashTool, bashOutputTool, readTool, writeTool, updateTool, findTool, memorySearchTool, memoryAddTool, memoryViewTool, memoryUpdateTool, memoryDeleteTool, memoryMdAddTool, memoryMdReplaceTool, memoryMdRemoveTool, cronAddTool, taskAddTool, skillTool, askTool, webSearchTool, editPersonaTool];
 
 /** Wrap a frontend-supplied tool schema (no backend impl) as a passthrough
  *  StructuredTool. The schema is exposed to the LLM via bindTools so it can

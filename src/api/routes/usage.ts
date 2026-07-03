@@ -178,14 +178,14 @@ app.get("/aggregate", async (c) => {
   }
   const sessionFilter = c.req.query("session");
   const buckets = buildDailyBuckets(Math.floor(days));
-  // Cache the whole walk on sessions dir + every checkpoints.db(+wal).
-  // One mtime check skips it; a fresh turn invalidates just its own files.
+  // Cache the whole walk on sessions dir + every checkpoints.db.
+  // WAL mtime is unstable (SQLite recreates it on every checkpoint) —
+  // exclude it from the cache key, see loadFullMessages in sessions.ts.
   const all = await listSessions();
   const sessionsDir = join(getLuckyDir(), "sessions");
   const sessionFiles: string[] = [sessionsDir];
   for (const s of all) {
     sessionFiles.push(join(sessionsDir, s.id, "checkpoints.db"));
-    sessionFiles.push(join(sessionsDir, s.id, "checkpoints.db-wal"));
   }
   const cacheKey = `usage:aggregate:${Math.floor(days)}:${sessionFilter ?? "all"}`;
 

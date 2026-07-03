@@ -160,6 +160,15 @@ export async function initMemory(reporter?: PhaseReporter): Promise<void> {
   // its .db files inside it.
   const dataDir = config.memory.dataDir;
   if (!existsSync(dataDir)) mkdirSync(dataDir, { recursive: true });
+  // Create the bounded MD-notes directory on bootstrap. The user can
+  // delete `~/.lucky/memory/` and restart to wipe both layers — the
+  // system rebuilds an empty dir on next launch. mem0 has its own
+  // dataDir above; these are intentionally separate so deleting one
+  // doesn't wipe the other.
+  try {
+    const { ensureNotesDir } = await import("./memory-notes.js");
+    ensureNotesDir();
+  } catch { /* memory-notes not present (older build) — non-fatal */ }
   // Pull required Ollama models in the BACKGROUND. A fresh model can take
   // minutes to download and must not block startup or the first chat. The
   // mem0 client is constructed lazily on first use (client()); if a memory

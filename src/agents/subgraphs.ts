@@ -97,7 +97,7 @@ export function createSubgraphNodes(llm: any): SubgraphNodes {
     log.debug({ sessionId: state.sessionId }, "Cron context loaded");
     const nonSystem = state.messages.filter((m: any) => getMsgType(m) !== "system");
     return {
-      messages: [new SystemMessage("Execute this scheduled task efficiently."), ...nonSystem],
+      messages: [new SystemMessage({ content: "Execute this scheduled task efficiently.", id: "__cron_system__" }), ...nonSystem],
       phase: "executing",
     };
   }

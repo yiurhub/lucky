@@ -18,14 +18,20 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
   const interruptActive = useInterruptActive();
 
   useEffect(() => {
+    // Single shared history file at ~/.lucky/sessions/history.jsonl,
+    // filtered per sessionId so ↑/↓ recall walks the current session's
+    // inputs (TUI owns the file lifecycle).
     try {
-      const path = join(getLuckyDir(), "sessions", sessionId, "history.jsonl");
+      const path = join(getLuckyDir(), "sessions", "history.jsonl");
       if (existsSync(path)) {
         const raw = readFileSync(path, "utf-8");
         const inputs = raw.split("\n").filter(Boolean).map((l: string) => {
-          try { return JSON.parse(l).input; } catch { return l; }
-        }).reverse();
-        setHistory(inputs.filter((x: string) => x));
+          try {
+            const row = JSON.parse(l);
+            return row?.sessionId === sessionId && typeof row.input === "string" ? row.input : null;
+          } catch { return null; }
+        }).filter((x: string | null): x is string => !!x).reverse();
+        setHistory(inputs);
       }
     } catch {}
   }, [sessionId]);
@@ -75,9 +81,10 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
     if (!trimmed.startsWith("/")) {
       setHistory((h) => [trimmed, ...h.filter((x) => x !== trimmed)].slice(0, 100));
       try {
-        const dir = join(getLuckyDir(), "sessions", sessionId);
-        if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-        appendFileSync(join(dir, "history.jsonl"), JSON.stringify({ input: trimmed, timestamp: Date.now() }) + "\n");
+        // Single shared append-only log at ~/.lucky/sessions/history.jsonl;
+        // each line carries its sessionId. TUI owns the file lifecycle.
+        const path = join(getLuckyDir(), "sessions", "history.jsonl");
+        appendFileSync(path, JSON.stringify({ sessionId, input: trimmed, timestamp: Date.now() }) + "\n");
       } catch {}
     }
     setHistIdx(-1);
