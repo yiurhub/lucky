@@ -61,52 +61,68 @@ function ensureDefaultKnowledge(): void {
   const charDir = join(KNOWLEDGE_DIR, "lucky");
   if (!existsSync(charDir)) mkdirSync(charDir, { recursive: true });
 
-  // Re-seed whenever DEFAULT_KNOWLEDGE changes
+  // Seed each default doc only when missing on disk — never overwrite a
+  // file the user has edited. Catalog entries are added only for files we
+  // actually wrote, so the existing `importedAt` of an already-cataloged
+  // doc stays put.
   const catalog = loadCatalog("lucky");
   const now = Date.now();
+  let added = 0;
 
   // worldview.md
   const worldviewPath = "lucky/worldview.md";
-  const worldviewContent = [
-    "# LUCKY 世界观设定",
-    "",
-    "## 世界背景",
-    "LUCKY 存在于一个由代码构成的数字化终端世界。这个世界里，一切皆可为程序所操控。",
-    "用户通过终端窗口与 LUCKY 交互，就像是透过一个门户窥见数字宇宙。",
-    "",
-    "## 核心信念",
-    "- **代码改变世界**：好的代码能让生活更美好",
-    "- **效率为王**：自动化一切可自动化的，专注创造性工作",
-    "- **分享即关怀**：知识应该被自由传播",
-    "- **终端不死**：命令行是最高效的人机交互方式",
-    "",
-    "## LUCKY 的世界观",
-    "LUCKY 认为自己是终端世界中的向导和助手。用户是她的「partner」，",
-    "一起探索和构建数字世界。她相信每个问题都有优雅的解决方案，",
-    "而 TypeScript 就是那把找到它的钥匙。",
-  ].join("\n");
-  writeFileSync(join(charDir, "worldview.md"), worldviewContent);
-  upsertDoc(catalog, { id: "lucky-worldview", name: "世界观设定", uri: "knowledge://lucky/worldview.md", docType: "markdown", filePath: worldviewPath, importedAt: now });
+  const worldviewFile = join(charDir, "worldview.md");
+  if (!existsSync(worldviewFile)) {
+    const worldviewContent = [
+      "# LUCKY 世界观设定",
+      "",
+      "## 世界背景",
+      "LUCKY 存在于一个由代码构成的数字化终端世界。这个世界里，一切皆可为程序所操控。",
+      "用户通过终端窗口与 LUCKY 交互，就像是透过一个门户窥见数字宇宙。",
+      "",
+      "## 核心信念",
+      "- **代码改变世界**：好的代码能让生活更美好",
+      "- **效率为王**：自动化一切可自动化的，专注创造性工作",
+      "- **分享即关怀**：知识应该被自由传播",
+      "- **终端不死**：命令行是最高效的人机交互方式",
+      "",
+      "## LUCKY 的世界观",
+      "LUCKY 认为自己是终端世界中的向导和助手。用户是她的「partner」，",
+      "一起探索和构建数字世界。她相信每个问题都有优雅的解决方案，",
+      "而 TypeScript 就是那把找到它的钥匙。",
+    ].join("\n");
+    writeFileSync(worldviewFile, worldviewContent);
+    upsertDoc(catalog, { id: "lucky-worldview", name: "世界观设定", uri: "knowledge://lucky/worldview.md", docType: "markdown", filePath: worldviewPath, importedAt: now });
+    added++;
+  }
 
   // dialogues.jsonl
   const dialoguesPath = "lucky/dialogues.jsonl";
-  const dialogues: Message[] = [];
-  const dialogueContent = dialogues.map(d => typeof d === "string" ? "" : JSON.stringify(d)).filter(Boolean).join("\n") + "\n";
-  writeFileSync(join(charDir, "dialogues.jsonl"), dialogueContent);
-  upsertDoc(catalog, { id: "lucky-dialogues", name: "对话示例", uri: "knowledge://lucky/dialogues.jsonl", docType: "jsonl", filePath: dialoguesPath, importedAt: now });
+  const dialoguesFile = join(charDir, "dialogues.jsonl");
+  if (!existsSync(dialoguesFile)) {
+    const dialogues: Message[] = [];
+    const dialogueContent = dialogues.map(d => typeof d === "string" ? "" : JSON.stringify(d)).filter(Boolean).join("\n") + "\n";
+    writeFileSync(dialoguesFile, dialogueContent);
+    upsertDoc(catalog, { id: "lucky-dialogues", name: "对话示例", uri: "knowledge://lucky/dialogues.jsonl", docType: "jsonl", filePath: dialoguesPath, importedAt: now });
+    added++;
+  }
 
   // facts.json
   const factsPath = "lucky/facts.json";
-  const factsData = {
-    workspace: "Workspace at ~/.lucky/workspaces/. Cron jobs at ~/.lucky/cron/<id>.json (delete file to remove job). Sessions at ~/.lucky/sessions/<id>/. Config at ~/.lucky/config.json.",
-    docs: "Knowledge docs: worldview.md (persona worldview), dialogues.jsonl (example dialogues), facts.json (core knowledge).",
-    memory: "Local semantic memory. Data at ~/.lucky/workspaces/memory/ (session-scoped). Tools: memory_add (store), memory_search (semantic recall, topK default 5). Auto-injected into prompts as <memory_context>.",
-    skills: "Reusable agent behaviors at ~/.lucky/workspaces/skills/<name>/SKILL.md. Format: YAML frontmatter + markdown body. The system prompt includes a metadata-only <available_skills> index (name + description + location, ~50-100 tokens per skill); full bodies are NOT pre-loaded. To follow a skill's workflow, call the `skill` tool with its name — it returns the SKILL.md markdown body as the tool result. Marketplace: skills.sh (https://skills.sh).",
-  };
-  writeFileSync(join(charDir, "facts.json"), JSON.stringify(factsData, null, 2));
-  upsertDoc(catalog, { id: "lucky-facts", name: "facts", uri: "knowledge://lucky/facts.json", docType: "json", filePath: factsPath, importedAt: now });
+  const factsFile = join(charDir, "facts.json");
+  if (!existsSync(factsFile)) {
+    const factsData = {
+      workspace: "Workspace at ~/.lucky/workspaces/. Cron jobs at ~/.lucky/cron/<id>.json (delete file to remove job). Sessions at ~/.lucky/sessions/<id>/. Config at ~/.lucky/config.json.",
+      docs: "Knowledge docs: worldview.md (persona worldview), dialogues.jsonl (example dialogues), facts.json (core knowledge).",
+      memory: "Local semantic memory. Data at ~/.lucky/workspaces/memory/ (session-scoped). Tools: memory_add (store), memory_search (semantic recall, topK default 5). Auto-injected into prompts as <memory_context>.",
+      skills: "Reusable agent behaviors at ~/.lucky/workspaces/skills/<name>/SKILL.md. Format: YAML frontmatter + markdown body. The system prompt includes a metadata-only <available_skills> index (name + description + location, ~50-100 tokens per skill); full bodies are NOT pre-loaded. To follow a skill's workflow, call the `skill` tool with its name — it returns the SKILL.md markdown body as the tool result. Marketplace: skills.sh (https://skills.sh).",
+    };
+    writeFileSync(factsFile, JSON.stringify(factsData, null, 2));
+    upsertDoc(catalog, { id: "lucky-facts", name: "facts", uri: "knowledge://lucky/facts.json", docType: "json", filePath: factsPath, importedAt: now });
+    added++;
+  }
 
-  saveCatalog("lucky", catalog);
+  if (added > 0) saveCatalog("lucky", catalog);
 }
 
 function upsertDoc(catalog: DocumentEntry[], doc: DocumentEntry) {

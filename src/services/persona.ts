@@ -59,14 +59,17 @@ function ensureDir() {
   if (!existsSync(CHARS_DIR)) mkdirSync(CHARS_DIR, { recursive: true });
 }
 
-/** initPersona — seed or refresh the built-in `lucky` persona. The default
- *  persona is rewritten from `DEFAULT_PERSONA` on every startup so source
- *  edits land on disk without manual intervention. Other persona ids are
- *  untouched here; `writePersona` owns their lifecycle. */
+/** initPersona — seed the built-in `lucky` persona on first run only. The
+ *  file is written from `DEFAULT_PERSONA` only when it doesn't already
+ *  exist on disk; any user-edited persona survives subsequent restarts.
+ *  To roll a default change out, delete `~/.lucky/characters/lucky/persona.json`
+ *  and restart. Other persona ids are untouched here; `writePersona` owns
+ *  their lifecycle. */
 export function initPersona(): void {
   const luckyDir = join(CHARS_DIR, "lucky");
   if (!existsSync(luckyDir)) mkdirSync(luckyDir, { recursive: true });
   const p = join(luckyDir, "persona.json");
+  if (existsSync(p)) return;
   writeFileSync(p, JSON.stringify(DEFAULT_PERSONA, null, 2));
 }
 
