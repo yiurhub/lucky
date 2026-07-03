@@ -41,16 +41,21 @@ const historyFile = (id: string) => join(HISTORY_DIR, `${id}.jsonl`);
 
 /** Append a single run record and rotate the file if it grows past
  *  the cap. Rotation is a tail-rewrite (last 150 lines) — only fires
- *  when the cap is exceeded, so steady-state cost is one writeFile. */
+ *  when the cap is exceeded, so steady-state cost is one writeFile.
+ *  Best-effort: the run already happened by the time we get here, so
+ *  a write failure is logged and swallowed rather than rethrown to
+ *  the croner callback. */
 export async function appendCronRun(jobId: string, run: CronRun): Promise<void> {
-  await mkdir(HISTORY_DIR, { recursive: true });
   const file = historyFile(jobId);
-  await writeFile(file, JSON.stringify(run) + "\n", { flag: "a" });
   try {
+    await mkdir(HISTORY_DIR, { recursive: true });
+    await writeFile(file, JSON.stringify(run) + "\n", { flag: "a" });
     const text = await readFile(file, "utf-8");
     const lines = text.split("\n").filter(Boolean);
     if (lines.length > 200) await writeFile(file, lines.slice(-150).join("\n") + "\n");
-  } catch { /* rotation is best-effort */ }
+  } catch (e: any) {
+    log.error({ err: e?.message ?? String(e), jobId }, "appendCronRun failed");
+  }
 }
 
 /** Read the most recent N runs (newest first) from the history file.

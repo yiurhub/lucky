@@ -13,9 +13,6 @@
 
 import { AIMessage } from "@langchain/core/messages";
 import { installProcessLog, startup } from "@/utils/logger.js";
-import createLogger from "@/utils/logger.js";
-
-const log = createLogger("bootstrap");
 import { loadConfig } from "@/config/index.js";
 import { initFilesystem } from "./filesystem.js";
 import { initPersona } from "./persona.js";
@@ -138,11 +135,9 @@ export async function initCoreServices(): Promise<void> {
   }, "wiring");
 }
 
-/** Read the scratch session's last assistant message and forward
- *  the result + its `usage_metadata` to the user's real session.
- *  Single source of truth for "result lands in the user-visible
- *  thread" — used by both the cron and task callbacks so the
- *  usage panel sees scheduler-triggered spend with no extra wiring. */
+/** Forward the scratch's last assistant message + usage_metadata to
+ *  the user's real session — single source of truth for "result lands
+ *  in the user-visible thread" used by both cron and task callbacks. */
 async function propagateResult(userSessionId: string, scratchSessionId: string, result: string) {
   const msgs = await loadFullMessages(scratchSessionId);
   let last: SessionMessage | undefined;
@@ -159,17 +154,7 @@ async function propagateResult(userSessionId: string, scratchSessionId: string, 
       },
     };
   }
-  // Log on failure (not silent) — silent catch was masking the case
-  // where updateAgentState throws (e.g. checkpoint schema mismatch,
-  // uninitialized graph) so propagated messages never landed in the
-  // user session and the bug went unnoticed. The thrown error still
-  // propagates up to the caller.
-  try {
-    await updateAgentState(userSessionId, { messages: [ai] });
-  } catch (e: any) {
-    log.error({ err: e?.message ?? String(e), userSessionId, scratchSessionId }, "propagateResult: updateAgentState failed");
-    throw e;
-  }
+  await updateAgentState(userSessionId, { messages: [ai] });
   return {
     text: result,
     assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: result },
@@ -186,33 +171,26 @@ function wireSchedulers(): void {
     if (!await getSession(job.id)) await createSession(job.id);
     else await resetSession(job.id);
 
-    // 2. Run on scratch, capture timing + error for the history record.
-    //    invoke internally catches exceptions and returns "Error: ..." as
-    //    a string (agents/index.ts:251), so the try/catch here only
-    //    handles synchronous throws — agent-side errors come back as a
-    //    result string and we have to detect them by prefix.
+    // invoke returns "Error: ..." as a string for agent-side failures
+    // (agents/index.ts:251) — detect by prefix so the history record
+    // reflects the real outcome.
     const start = Date.now();
     let result = "", err: string | undefined, ok = true;
     try {
       result = await invoke(job.task, { sessionId: job.id, unattended: true }) as string;
-      if (result.startsWith("Error: ")) {
-        ok = false; err = result;
-      }
+      if (result.startsWith("Error: ")) { ok = false; err = result; }
     } catch (e: any) {
       ok = false; err = e?.message ?? String(e); throw e;
     } finally {
-      // 3. Append the run record (awaited — the runOnce cleanup that
-      //    runs right after this callback returns unlinks the history
-      //    file, so we must finish the write first to avoid a race
-      //    where the unlink lands mid-append).
+      // Awaited so the runOnce cleanup that unlinks the file after this
+      // callback returns doesn't race with the append.
       const usage = await loadFullMessages(job.id).then((msgs) => {
         for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === "assistant") return { input: msgs[i].inputTokens, output: msgs[i].outputTokens };
         return undefined;
       }).catch(() => undefined);
-      await appendCronRun(job.id, { ts: start, durationMs: Date.now() - start, ok, error: err, result: ok ? result : undefined, usage }).catch((e) => log.error({ err: String(e), jobId: job.id }, "appendCronRun failed"));
+      await appendCronRun(job.id, { ts: start, durationMs: Date.now() - start, ok, error: err, result: ok ? result : undefined, usage });
     }
 
-    // 4. Propagate (with usage_metadata) to the user session and dispatch.
     const propagated = await propagateResult(job.sessionId, job.id, ok ? result : (err ?? "(no result)"));
     dispatch(EVENTS.CRON_RESULT, {
       text: propagated.text,
@@ -223,8 +201,7 @@ function wireSchedulers(): void {
   });
 
   setTaskExecutor(async (task) => {
-    // Tasks keep their scratch between runs (recoverStaleTasks can
-    // resume a crashed task from its existing checkpoint) — no reset.
+    // No reset — recoverStaleTasks resumes from the existing checkpoint.
     if (!await getSession(task.id)) await createSession(task.id);
     const result = await invoke(task.description || task.name, { sessionId: task.id, unattended: true }) as string;
     const propagated = await propagateResult(task.sessionId, task.id, result);
