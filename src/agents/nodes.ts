@@ -588,17 +588,12 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     // messagesStateReducer. Inserted AFTER cachedMessages[0] so the cache
     // marker stays on the stable prefix.
     const pendingSummary = state.metadata?.compactionSummary;
-    const memoryMessages: BaseMessage[] = [];
-    // Memory recall is best-effort and degrades silently on failure.
-    try {
-      const { buildMemoryContext } = await import("@/services/providers/mem0-provider.js");
-      const lastHuman = [...state.messages].reverse().find((m: any) => getMsgType(m) === "human");
-      const memoryQuery = lastHuman ? extractText(lastHuman.content) : "";
-      if (memoryQuery) {
-        const block = await buildMemoryContext(state.sessionId, memoryQuery, 3);
-        if (block) memoryMessages.push(new SystemMessage(block));
-      }
-    } catch { /* memory is best-effort — degrade silently */ }
+    // Memory recall is owned by buildSystemPrompt → firePrefetch →
+    // buildMemoryContext (mem0 prefetch hook). It rides inside the
+    // system prompt template's `{memory_context}` slot, not as a
+    // standalone message here — keeps the messages list clean and
+    // avoids the "SystemMessage mid-list" rejection.
+    //
     // Compaction summary rides as a HumanMessage (flush_memories pattern), NOT
     // a SystemMessage: the system prompt prefix must stay byte-identical for
     // Anthropic prompt caching to hit, and ensureSystemFirst drops all but
@@ -614,8 +609,13 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
         })]
       : [];
     const head = cachedMessages.length > 0 ? [cachedMessages[0]] : [];
-    const tail = cachedMessages.length > 1 ? cachedMessages.slice(1) : [];
-    const messagesForLLM = [...head, ...memoryMessages, ...summaryMessages, ...tail];
+    // Tail-safe: defensive strip of any rogue SystemMessage — Anthropic
+    // rejects SystemMessage anywhere but position 0. Should never trigger
+    // (ensureSystemFirst keeps only the last SystemMessage) but costs
+    // nothing as a guard against checkpoint corruption / migrations.
+    const tailSafe = (cachedMessages.length > 1 ? cachedMessages.slice(1) : [])
+      .filter((m) => getMsgType(m) !== "system");
+    const messagesForLLM = [...head, ...summaryMessages, ...tailSafe];
 
     let response: any;
     try {
@@ -793,7 +793,7 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     // Fallback: if the LLM summary itself fails, drop the oldest messages
     // outright — losing history is strictly better than failing the turn.
     let messages = state.messages as BaseMessage[];
-    let summary = "";
+    let summary: string;
     // Single pass — keepRecent is token-budgeted so the kept tail is
     // predictable; summary cap is token-based so the result is bounded.
     // No loop: between passes the input + cap are unchanged, so a retry
@@ -821,8 +821,7 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
         // strictly better than failing the turn.
         log.warn({ err: e.message }, "LLM summary failed — falling back to truncation");
         summary = "[Earlier context truncated to fit the model window; only the most recent turns remain below.]";
-        const tail = keepRecentByTokens(messages, _keepRecentTokens);
-        messages = tail;
+        messages = keepRecentByTokens(messages, _keepRecentTokens);
       }
     }
 
