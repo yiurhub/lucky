@@ -2,11 +2,12 @@ import { MemorySaver } from "@langchain/langgraph";
 import type { RunnableConfig } from "@langchain/core/runnables";
 import Database from "better-sqlite3";
 import { join } from "path";
-import { existsSync, mkdirSync } from "fs";
+import { existsSync, mkdirSync, unlinkSync, renameSync } from "fs";
 import { readdir } from "node:fs/promises";
 import { deflateSync, inflateSync } from "node:zlib";
 import logger from "@/utils/logger.js";
-import { getLuckyDir } from "@/config/index.js";
+import { getLuckyDir, loadConfig } from "@/config/index.js";
+import { externalizeStateMessages } from "@/services/blobs.js";
 
 const SESSIONS_DIR = join(getLuckyDir(), "sessions");
 
@@ -333,8 +334,13 @@ export function pruneOldCheckpoints(threadId: string, keepRecent = KEEP_RECENT_C
         } catch { /* leave as-is if a legacy row won't round-trip */ }
       }
     }
-    // Reclaim freed pages — VACUUM rebuilds the file in place.
-    db.exec(`VACUUM`);
+    // Sweep all orphan writes (parent checkpoint gone) — covers rows that
+    // survived earlier prunes whose `deleteOrphanWrites` only cleaned up
+    // orphans of the checkpoints just deleted in this run.
+    db.prepare(`DELETE FROM writes WHERE thread_id = ? AND checkpoint_id NOT IN (SELECT checkpoint_id FROM checkpoints WHERE thread_id = ?)`).run(threadId, threadId);
+    // Reclaim freed pages — only when enough to justify VACUUM's full rewrite.
+    const freeBytes = (db.prepare("SELECT freelist_count*page_size AS b FROM pragma_freelist_count(), pragma_page_size()").get() as { b: number }).b;
+    if (freeBytes >= VACUUM_MIN_FREE_BYTES) db.exec(`VACUUM`);
     const bytesAfter = (db.prepare("SELECT page_count * page_size AS b FROM pragma_page_count(), pragma_page_size()").get() as { b: number }).b;
     return { threadId, totalRows: rows.length, prunedRows, prunedWrites, usageRows, bytesBefore, bytesAfter };
   } finally {
@@ -378,7 +384,10 @@ export function syncCheckpoint(threadId: string, checkpointPayload: unknown): vo
             ?? Date.now();
           // Archive every message, whatever its content shape (lossless).
           archiveUpsert.run(id, threadId, role, encodeCheckpoint(m), createdAt);
-          // FTS only indexes text-bearing messages.
+          // FTS skips AIMessageChunk — streaming intermediates fully superseded
+          // by their parent AIMessage; indexing them doubles FTS size with
+          // duplicate hits. Archive keeps them; search still finds the final.
+          if (role === "aimessagechunk") continue;
           const content = extractMessageContentForFts(m);
           if (content) {
             ftsDelete.run(id);
@@ -468,26 +477,45 @@ export function searchFts(opts: {
 /** How much freed space (bytes) justifies a VACUUM. VACUUM rewrites the whole
  *  file, so we only pay it once dead pages exceed this — keeps background
  *  sweeps a couple of cheap reads when a session is already compact. */
-const VACUUM_MIN_FREE_BYTES = 1_000_000;
+const VACUUM_MIN_FREE_BYTES = 100_000;
+
+/** Force a full FTS5 rebuild via the special `'rebuild'` command. Used after
+ *  dropping the trigram-tokenised index: rebuilds the shadow tables from
+ *  scratch so the old trigram payloads (which `DROP TABLE` alone doesn't
+ *  always purge in FTS5) actually go away. */
+export function rebuildFts(threadId: string): void {
+  if (!existsSync(dbPath(threadId))) return;
+  const db = openDb(threadId);
+  try {
+    // Drop streaming-intermediate rows that the new sync logic skips, so the
+    // index doesn't carry dead entries from older checkpoint writes.
+    db.exec(`DELETE FROM messages_fts WHERE role = 'aimessagechunk'`);
+    // FTS5 optimize — merges segments and reclaims shadow-table pages.
+    db.exec(`INSERT INTO messages_fts(messages_fts) VALUES('optimize')`);
+  } catch { /* table missing */ } finally { db.close(); }
+}
 
 /** Rebuild the FTS index with the current `unicode61` tokenizer when a session
- *  was created with the older, larger `trigram` one. Copies stored content
- *  across (lossless), then swaps tables. Idempotent via a sqlite_master check. */
+ *  was created with the older, much larger `trigram` one — or when shadow data
+ *  from a prior trigram install is still bloating the file (FTS5's DROP+CREATE
+ *  alone leaves the old shadow blocks orphaned). Detects both via schema scan
+ *  and shadow-data size sanity check. Idempotent. */
 export function migrateFtsTokenizer(threadId: string): boolean {
   if (!existsSync(dbPath(threadId))) return false;
   const db = openDb(threadId);
   try {
-    const row = db.prepare("SELECT sql FROM sqlite_master WHERE name='messages_fts'").get() as { sql: string } | undefined;
-    if (!row || !/tokenize\s*=\s*'trigram'/i.test(row.sql)) return false;
-    db.exec(`
-      CREATE VIRTUAL TABLE messages_fts_rebuild USING fts5(
+    const schema = db.prepare("SELECT sql FROM sqlite_master WHERE name='messages_fts'").get() as { sql: string } | undefined;
+    const mainRows = (db.prepare("SELECT count(*) AS c FROM messages_fts").get() as { c: number }).c;
+    const shadowRows = (db.prepare("SELECT count(*) AS c FROM messages_fts_data").get() as { c: number }).c;
+    const trigramSchema = schema && /tokenize\s*=\s*'trigram'/i.test(schema.sql);
+    // trigram indexes every 3-gram → ~30× more shadow rows than unicode61 for
+    // the same corpus. Threshold: shadow > 4× main means leftover trigram payload.
+    const trigramShadow = mainRows > 0 && shadowRows > mainRows * 4;
+    if (!trigramSchema && !trigramShadow) return false;
+    db.exec(`DROP TABLE IF EXISTS messages_fts`);
+    db.exec(`CREATE VIRTUAL TABLE messages_fts USING fts5(
         message_id UNINDEXED, thread_id UNINDEXED, role UNINDEXED, created_at UNINDEXED,
-        content, tokenize = 'unicode61 remove_diacritics 1');
-      INSERT INTO messages_fts_rebuild (message_id, thread_id, role, created_at, content)
-        SELECT message_id, thread_id, role, created_at, content FROM messages_fts;
-      DROP TABLE messages_fts;
-      ALTER TABLE messages_fts_rebuild RENAME TO messages_fts;
-    `);
+        content, tokenize = 'unicode61 remove_diacritics 1')`);
     return true;
   } catch (e) {
     log.warn({ threadId, err: (e as Error).message }, "FTS tokenizer migration failed");
@@ -495,27 +523,12 @@ export function migrateFtsTokenizer(threadId: string): boolean {
   } finally { db.close(); }
 }
 
-/** Idempotent per-session maintenance: migrate the FTS tokenizer, backfill the
- *  message archive for legacy sessions, then prune + recompress + VACUUM only
- *  when there's real work (extra live checkpoints or meaningful dead space).
- *  An already-compact session costs a few reads and a no-op — safe every sweep. */
-export function maintainSession(threadId: string): PruneResult | null {
+/** Force-prune: always keeps 1 checkpoint, recompresses, and VACUUMs — bypasses
+ *  the "already compact" early return. Called after every graph finalize so each
+ *  turn starts clean. Best-effort; runs in its own db connection so it doesn't
+ *  contend with the live SessionStore write. */
+export function forceSessionPrune(threadId: string): PruneResult | null {
   if (!existsSync(dbPath(threadId))) return null;
-  migrateFtsTokenizer(threadId);
-  const db = openDb(threadId);
-  let liveCount = 0, freeBytes = 0, archived = 0, uncompressed = 0;
-  try {
-    liveCount = (db.prepare("SELECT count(*) AS c FROM checkpoints WHERE checkpoint IS NOT NULL").get() as { c: number }).c;
-    freeBytes = (db.prepare("SELECT freelist_count*page_size AS b FROM pragma_freelist_count(), pragma_page_size()").get() as { b: number }).b;
-    archived = (db.prepare("SELECT count(*) AS c FROM messages WHERE thread_id = ?").get(threadId) as { c: number }).c;
-    uncompressed = (db.prepare("SELECT count(*) AS c FROM checkpoints WHERE checkpoint IS NOT NULL AND typeof(checkpoint)='text'").get() as { c: number }).c;
-  } finally { db.close(); }
-  // One-time backfill: sessions written before the archive existed have their
-  // surviving checkpoint content copied in before prune can delete it.
-  if (archived === 0 && liveCount > 0) reindexThreadFts(threadId);
-  // Prune when there are extra checkpoints, dead pages to reclaim, or a legacy
-  // uncompressed checkpoint to recompress; otherwise it's already compact.
-  if (liveCount <= KEEP_RECENT_CHECKPOINTS && freeBytes < VACUUM_MIN_FREE_BYTES && uncompressed === 0) return null;
   return pruneOldCheckpoints(threadId);
 }
 
@@ -546,6 +559,110 @@ export function startBackgroundMaintenance(intervalMs = 10 * 60_000): void {
   void sweepSessionMaintenance().catch(() => {});
   _maintenanceTimer = setInterval(() => { void sweepSessionMaintenance().catch(() => {}); }, intervalMs);
   _maintenanceTimer.unref?.();
+}
+
+/** One-time migration for legacy sessions: walk every archived message, find
+ *  ones with oversized ToolMessage content still embedded, externalise to
+ *  blob storage, and rewrite the row in place. Idempotent — already-externalised
+ *  rows (content is a serialised BlobRef) are skipped on re-run. Safe to call
+ *  before prune: archive survives, and rewrite is atomic per row. */
+export function migrateExternalizeBlobs(threadId: string, threshold: number): { scanned: number; externalised: number; bytesSaved: number } {
+  if (threshold <= 0 || !existsSync(dbPath(threadId))) return { scanned: 0, externalised: 0, bytesSaved: 0 };
+  // IMPORTANT: only touch archive rows, NOT the live checkpoint. The live
+  // checkpoint's `channel_values.messages` is the next-turn LLM context —
+  // replacing `image_url.url` data URLs with `{blob, mime, size}` refs breaks
+  // image rendering (the provider gets an invalid URL). Archive rows are for
+  // the `/history` view, never fed to the model.
+  let scanned = 0;
+  let externalised = 0;
+  let bytesSaved = 0;
+  const db = openDb(threadId);
+  try {
+    const rows = db.prepare(`SELECT message_id, message FROM messages WHERE thread_id = ?`).all(threadId) as Array<{ message_id: string; message: Buffer | string }>;
+    const update = db.prepare(`UPDATE messages SET message = ? WHERE message_id = ?`);
+    for (const r of rows) {
+      scanned++;
+      let raw: any;
+      try { raw = JSON.parse(Buffer.isBuffer(r.message) ? inflateSync(r.message).toString("utf8") : String(r.message)); } catch { continue; }
+      const ext = externalizeStateMessages(threadId, [raw], threshold);
+      if (!ext.changed || !ext.externalized) continue;
+      const rewritten = ext.messages[0];
+      if (!rewritten || rewritten === raw) continue;
+      update.run(deflateSync(Buffer.from(JSON.stringify(rewritten), "utf8")), r.message_id);
+      bytesSaved += ext.bytesSaved;
+      externalised += ext.externalized;
+    }
+  } finally { db.close(); }
+  return { scanned, externalised, bytesSaved };
+}
+
+/** One-time page_size shrink: rebuild the db with `page_size = 2048` via
+ *  `VACUUM INTO`, halving the unused tail of each page (the largest single
+ *  source of bloat in already-compact small dbs — main 1.3M → ~1.15M).
+ *  Skipped silently when another process holds the db (file lock) or the
+ *  page_size is already ≤ 2048. Idempotent. */
+export function migratePageSize(threadId: string): boolean {
+  if (!existsSync(dbPath(threadId))) return false;
+  let cur: number;
+  try { const probe = new Database(dbPath(threadId), { readonly: true }); cur = Number(probe.pragma("page_size", { simple: true })); probe.close(); } catch { return false; }
+  if (cur <= 2048) return false;
+  const src = dbPath(threadId);
+  const dst = `${src}.new`;
+  let db: Database.Database;
+  try { db = new Database(src); } catch { return false; }
+  try {
+    try { unlinkSync(dst); } catch { /* absent */ }
+    db.pragma("journal_mode = DELETE");
+    db.pragma("page_size = 2048");
+    db.exec(`VACUUM INTO '${dst.replace(/\\/g, "/")}'`);
+    db.close();
+    try { unlinkSync(src + "-wal"); } catch { /* absent */ }
+    try { unlinkSync(src + "-shm"); } catch { /* absent */ }
+    unlinkSync(src);
+    renameSync(dst, src);
+    return true;
+  } catch (e) {
+    log.warn({ threadId, err: (e as Error).message }, "page_size migration skipped (db locked?)");
+    try { db.close(); } catch { /* already closed */ }
+    return false;
+  }
+}
+
+/** Idempotent per-session maintenance: migrate FTS tokenizer + externalise
+ *  legacy blobs + backfill archive, then prune + recompress + VACUUM only when
+ *  there's real work. */
+export function maintainSession(threadId: string): PruneResult | null {
+  if (!existsSync(dbPath(threadId))) return null;
+  const ftsRebuilt = migrateFtsTokenizer(threadId);
+  const db = openDb(threadId);
+  let liveCount = 0, freeBytes = 0, archived = 0, uncompressed = 0;
+  try {
+    liveCount = (db.prepare("SELECT count(*) AS c FROM checkpoints WHERE checkpoint IS NOT NULL").get() as { c: number }).c;
+    freeBytes = (db.prepare("SELECT freelist_count*page_size AS b FROM pragma_freelist_count(), pragma_page_size()").get() as { b: number }).b;
+    archived = (db.prepare("SELECT count(*) AS c FROM messages WHERE thread_id = ?").get(threadId) as { c: number }).c;
+    uncompressed = (db.prepare("SELECT count(*) AS c FROM checkpoints WHERE checkpoint IS NOT NULL AND typeof(checkpoint)='text'").get() as { c: number }).c;
+  } finally { db.close(); }
+  if ((archived === 0 && liveCount > 0) || ftsRebuilt) { reindexThreadFts(threadId); rebuildFts(threadId); }
+  // Always optimize FTS — cheap (`'optimize'` merges segments) and reclaims
+  // shadow-table pages even when no trigram rebuild is needed.
+  rebuildFts(threadId);
+  // After a trigram FTS rebuild the freed shadow pages need VACUUM to reclaim
+  // them. Open a fresh connection — the earlier one is closed by now.
+  if (ftsRebuilt) { const vdb = openDb(threadId); try { vdb.exec(`VACUUM`); } catch { /* locked — defer */ } finally { vdb.close(); } }
+  // Externalise legacy embedded content (idempotent — already-externalised rows skipped).
+  try {
+    const threshold = loadConfig().compaction.blobExternalizeBytes;
+    const m = migrateExternalizeBlobs(threadId, threshold);
+    if (m.externalised > 0) log.info({ threadId, ...m }, "legacy blobs externalised");
+  } catch (e) { log.warn({ threadId, err: (e as Error).message }, "externalise failed"); }
+  // One-time page_size shrink (4096 → 2048). Skipped when db is locked.
+  if (migratePageSize(threadId)) log.info({ threadId }, "page_size migrated to 2048");
+  // Always run pruneOldCheckpoints — it now does conditional VACUUM inside,
+  // so already-compact sessions only pay the orphan-writes sweep + a couple of
+  // cheap reads. The early-return we used to short-circuit here cost us the
+  // orphan sweep on sessions whose free space had been reclaimed by an earlier
+  // FTS optimize.
+  return pruneOldCheckpoints(threadId);
 }
 
 /** Backfill FTS for every checkpoint of a thread. Idempotent — safe to re-run

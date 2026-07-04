@@ -40,7 +40,6 @@ if (sIdx !== -1 && args[sIdx + 1]) {
 if (args.length === 0 || (args.length === 2 && sIdx !== -1) || (args.length === 2 && args.indexOf("--session") !== -1)) {
   // TUI mode
   initServices().then(() => {
-    import("./agents/checkpoint.js").then(({ startBackgroundMaintenance }) => startBackgroundMaintenance());
     import("./tui/index.js").then(({ startTUI }) => startTUI(tuiSession));
   });
 } else {

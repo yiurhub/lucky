@@ -329,6 +329,11 @@ export const LuckyConfigSchema = z.object({
      *  0.50 — lowered from the previous 0.95 so the stable
      *  system-prompt prefix hits cache more often. */
     threshold: z.number().min(0.1).max(0.95).default(0.50),
+    /** Tool-message content (text or base64 image) above this size is
+     *  externalised to ~/.lucky/blobs/<sha1>; the message itself keeps
+     *  a small {blob,mime,size} reference so the LLM context stays
+     *  cheap. 0 disables externalisation. Default 32 KB. */
+    blobExternalizeBytes: z.number().int().nonnegative().default(32_000),
   }).default({}),
   /** Memory subsystem: built-in layers always run; an optional external
    *  Provider amplifies. `memory.provider` picks which one ("" = none). */

@@ -75,12 +75,6 @@ export async function serve(): Promise<void> {
   // regular request path handles correctly.
   void prewarmHotCaches(sessions.map((s) => s.id));
 
-  // Keep session checkpoint dbs compact: prune old checkpoints, compress the
-  // live payload, migrate the FTS tokenizer, and VACUUM — on a background
-  // sweep so it never touches the request path.
-  const { startBackgroundMaintenance } = await import("@/agents/checkpoint.js");
-  startBackgroundMaintenance();
-
   const port = getApiPort();
   const app = new Hono();
 

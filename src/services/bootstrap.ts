@@ -93,6 +93,10 @@ export async function initCoreServices(): Promise<void> {
     await initCron();
     wireSchedulers();
   }, "wiring");
+
+  // 7. Background session maintenance (timer unref'd → short-lived processes exit freely).
+  const { startBackgroundMaintenance } = await import("@/agents/checkpoint.js");
+  startBackgroundMaintenance();
 }
 
 /** Forward the scratch's final reply to the user's real session, accumulating

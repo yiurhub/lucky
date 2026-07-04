@@ -404,7 +404,7 @@ export interface GraphNodes {
   reviewOutput: (state: AgentStateType) => Partial<AgentStateType>;
   afterReview: (state: AgentStateType) => string;
   compactContext: (state: AgentStateType, config?: any) => Promise<Partial<AgentStateType>>;
-  finalize: (state: AgentStateType) => Partial<AgentStateType>;
+  finalize: (state: AgentStateType) => Promise<Partial<AgentStateType>>;
 }
 
 export function createNodes(llm: any, contextWindow: number, maxTokens = 0): GraphNodes {
@@ -859,12 +859,23 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     }) as Partial<AgentStateType>;
   }
 
-  function finalize(state: AgentStateType): Partial<AgentStateType> {
+  async function finalize(state: AgentStateType): Promise<Partial<AgentStateType>> {
     if (state.errors?.length) {
       log.warn({ errors: state.errors.map(e => e.node) }, "Graph completed with errors");
     }
     log.debug({ phase: "done", msgCount: state.messages.length }, "Graph finalized");
-    return { phase: "done", metadata: { ...state.metadata, needsCompaction: false, finalizedAt: Date.now() } };
+    // Force-prune the session after every turn: keeps only the latest
+    // checkpoint + recompresses + VACUUM. Externalising tool content would
+    // replace `image_url.url` data URLs with `{blob, mime, size}` refs —
+    // which the provider rejects on the next turn. So we don't touch
+    // state.messages here; archive-only externalisation is handled by
+    // maintainSession's historical sweep.
+    const baseMeta = { ...state.metadata, needsCompaction: false, finalizedAt: Date.now() };
+    try {
+      const { forceSessionPrune } = await import("@/agents/checkpoint.js");
+      void forceSessionPrune(state.sessionId);
+    } catch { /* non-fatal */ }
+    return { phase: "done", metadata: baseMeta };
   }
 
   return {

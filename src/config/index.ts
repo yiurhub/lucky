@@ -84,6 +84,7 @@ function getDefaultConfig(): LuckyConfig {
       summaryMaxTokens: 500,
       toolOutputTrimChars: 500,
       threshold: 0.50,
+      blobExternalizeBytes: 32_000,
     },
     memory: {
       dataDir: join(LUCKY_DIR, "workspaces", "memory"),
