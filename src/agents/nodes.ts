@@ -292,7 +292,9 @@ export async function compactMessages(
   const olderClean = older.filter((m: any) => getMsgType(m) !== "system").map(rebuildMessage);
   const resp = await llmCall([new SystemMessage({ content: prompt, id: "__compaction_prompt__" }), ...olderClean]);
   const summary = extractText(resp.content || "").slice(0, summaryMaxChars);
-  // Summary rides as a HumanMessage (Hermes `flush_memories` pattern):
+  // Summary rides as a HumanMessage (the "flush_memories" pattern):
+  //   - a SystemMessage would shadow the persona system prompt on the
+  //     next ensureSystemFirst pass
   // a SystemMessage would shadow the persona system prompt on the next
   // ensureSystemFirst pass, and would shift the cache-stable prefix on
   // every compaction. As a HumanMessage it joins the conversation
@@ -606,7 +608,7 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
         if (block) memoryMessages.push(new SystemMessage(block));
       }
     } catch { /* memory is best-effort — degrade silently */ }
-    // Compaction summary goes in as a HumanMessage (per Hermes Agent's
+    // Compaction summary goes in as a HumanMessage (matching the
     // flush_memories pattern) — NOT a SystemMessage. Reasons:
     //   - The system prompt prefix stays byte-identical across the whole
     //     conversation, so Anthropic prompt caching hits on every call.
@@ -786,7 +788,7 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     }
 
     const totalTokens = estimateTokens(msgs as BaseMessage[]);
-    // Hermes-style configurable trigger: defaults to 0.50 (was 0.95)
+    // Configurable trigger: defaults to 0.50 (was 0.95 in earlier builds)
     // so the system-prompt prefix stays cache-hot more often. loadConfig
     // is the cached singleton so this is effectively free.
     const cfg = loadConfig();

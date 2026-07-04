@@ -867,7 +867,7 @@ export const memoryViewTool = ToolMeta({ displayKeys: ["id", "action"] })(lcTool
   },
 ));
 
-// ── Bounded Markdown notes (Hermes Layer 1) ────────────────────────────
+// ── Bounded Markdown notes (curated long-term memory) ────────────────────────────
 //
 // The agent's curated notes live in two bounded files: MEMORY.md (the
 // agent's own notes) and USER.md (the user's profile). They ride as a
@@ -905,8 +905,8 @@ export const memoryMdAddTool = ToolMeta({ displayKeys: ["target", "content"] })(
     const { addEntry, dropSnapshot } = require("@/services/memory-notes.js");
     // Drop this session's frozen snapshot so subsequent reads pick up
     // the new bytes — but the SYSTEM PROMPT for the CURRENT call still
-    // holds the pre-mutation snapshot (Hermes §"刷新延迟"). Other
-    // live sessions keep their independent snapshots.
+    // holds the pre-mutation snapshot. Other live sessions keep their
+    // independent snapshots.
     const r = addEntry(target, content);
     dropSnapshot(sid);
     if (!r.ok) {
@@ -1294,7 +1294,62 @@ export const editPersonaTool = ToolMeta({ displayKeys: ["name"] })(lcTool(
   },
 ));
 
-export const tools: StructuredTool[] = [bashTool, bashOutputTool, readTool, writeTool, updateTool, findTool, memorySearchTool, memoryAddTool, memoryViewTool, memoryUpdateTool, memoryDeleteTool, memoryMdAddTool, memoryMdReplaceTool, memoryMdRemoveTool, cronAddTool, taskAddTool, skillTool, askTool, webSearchTool, editPersonaTool];
+// ── session_search (Session Archive cold recall) ───────────────
+//
+// Full-text search the persisted conversation archive (FTS5-indexed
+// checkpoints.db). NOT the same as memory_search (which hits the
+// mem0 vector store for curated facts). session_search returns raw
+// transcript hits — use it when the user references a past conversation
+// by topic, phrase, or partial quote and the current checkpoint doesn't
+// have what you need.
+//
+// Cold recall: results come from disk, NOT the in-memory hot path,
+// so they don't bloat the system prompt. The agent decides which
+// hits to fetch explicitly via this tool — opt-in only.
+const sessionSearchTool = ToolMeta({ displayKeys: ["query"] })(lcTool(
+  async ({ query, sessions, roles, limit }: { query: string; sessions?: string[]; roles?: string[]; limit?: number }, config?: any) => {
+    try {
+      const { searchFts } = await import("@/agents/checkpoint.js");
+      const hits = searchFts({
+        query,
+        threadIds: sessions,
+        roles,
+        limit: limit ?? 10,
+      });
+      if (hits.length === 0) return `No matches for "${query}".`;
+      // Format: one line per hit, newest first. Snippets bounded at 120
+      // chars to keep the LLM's parse cost predictable on long
+      // archives.
+      return hits.map((h, i) => {
+        const ts = new Date(h.created_at).toISOString().slice(0, 19).replace("T", " ");
+        const snip = h.snippet.length > 120 ? h.snippet.slice(0, 120) + "..." : h.snippet;
+        return `[${i + 1}] ${ts} ${h.role} (${h.thread_id}): ${snip}`;
+      }).join("\n");
+    } catch (e) {
+      return `session_search error: ${(e as Error).message}`;
+    }
+  },
+  {
+    name: "session_search",
+    description:
+      "Full-text search the archived conversation history across one or more sessions. " +
+      "Use this when the user references a past conversation by topic, phrase, or partial quote " +
+      "and the current checkpoint doesn't carry the relevant context. " +
+      "Returns up to N hits with timestamp + role + snippet + session id. " +
+      "Unlike memory_search (which hits the semantic mem0 store for curated facts), " +
+      "session_search is a verbatim transcript lookup — fast, exact, and cold. " +
+      "Filter by `sessions` (comma-separated session ids, default 'main') or `roles` " +
+      "(comma-separated: humanmessage / aimessage / systemmessage / toolmessage).",
+    schema: z.object({
+      query: z.string().describe("Full-text search query. Tokens are prefix-matched (so 'lucky' matches 'luckyChar')."),
+      sessions: z.array(z.string()).optional().describe("Session ids to search. Default: ['main']. Pass multiple for cross-session search."),
+      roles: z.array(z.string()).optional().describe("Filter by role: humanmessage / aimessage / systemmessage / toolmessage."),
+      limit: z.number().int().positive().max(50).optional().describe("Max hits to return (default 10)."),
+    }),
+  },
+));
+
+export const tools: StructuredTool[] = [bashTool, bashOutputTool, readTool, writeTool, updateTool, findTool, memorySearchTool, memoryAddTool, memoryViewTool, memoryUpdateTool, memoryDeleteTool, memoryMdAddTool, memoryMdReplaceTool, memoryMdRemoveTool, sessionSearchTool, cronAddTool, taskAddTool, skillTool, askTool, webSearchTool, editPersonaTool];
 
 /** Wrap a frontend-supplied tool schema (no backend impl) as a passthrough
  *  StructuredTool. The schema is exposed to the LLM via bindTools so it can

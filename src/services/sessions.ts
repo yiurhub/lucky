@@ -530,6 +530,26 @@ function buildToolCallIndex(messages: unknown[]): Map<string, string> {
   return idx;
 }
 
+/** Resolve a stable message id from a raw LangChain message.
+ *  Raw `{lc:1, type:"constructor", id:[...], kwargs:{...}}` dicts
+ *  read straight from the checkpoint put the CLASS IDENTIFIER at
+ *  the top-level `id` field (an array like `["langchain_core",
+ *  "messages", "ToolMessage"]` that Array.toString renders as
+ *  "langchain_core,messages,ToolMessage"). Using it as the React
+ *  key collides across every ToolMessage that didn't get an
+ *  explicit id, which produces the "two children with the same
+ *  key" warning AND silently drops rows on the session-detail
+ *  timeline. Live BaseMessage instances keep the real id at the
+ *  top level. The actual message id lives at `kwargs.id` on the
+ *  raw dict and at `m.id` on the live instance — read both and
+ *  fall back to a synthetic `msg_<i>` only when neither is set. */
+function extractMessageId(m: { id?: string | string[]; kwargs?: { id?: string }; lc_kwargs?: { id?: string } | { name?: string; tool_call_id?: string; content?: unknown } }, i: number): string {
+  const kwargsId = m.kwargs?.id ?? (m.lc_kwargs && "id" in m.lc_kwargs ? m.lc_kwargs.id : undefined);
+  if (typeof kwargsId === "string" && kwargsId.length > 0) return kwargsId;
+  if (typeof m.id === "string" && m.id.length > 0) return m.id;
+  return `msg_${i}`;
+}
+
 /** Map a single LangChain BaseMessage to the SessionMessage shape
  *  the renderer expects. Pulled out so the field names live in
  *  one place; the call site stays a one-liner. */
@@ -543,7 +563,7 @@ function normalizeMessage(raw: unknown, i: number, fallbackTs: number, toolCallI
     kwargs?: { content?: unknown; id?: string; name?: string; tool_call_id?: string; tool_calls?: unknown[]; additional_kwargs?: { createdAt?: number; tool_calls?: unknown[] } };
     tool_call_id?: string;
     tool_calls?: Array<{ id?: string; name?: string; args?: unknown }>;
-    id?: string;
+    id?: string | string[];
     additional_kwargs?: {
       tool_calls?: Array<{ id?: string; name?: string; args?: unknown }>;
       createdAt?: number;
@@ -589,7 +609,7 @@ function normalizeMessage(raw: unknown, i: number, fallbackTs: number, toolCallI
   const rawKind = (ak as any).kind;
   const kind = rawKind === "compaction_summary" ? "compaction_summary" as const : undefined;
   return {
-    id: m.id ?? `msg_${i}`,
+    id: extractMessageId(m, i),
     role,
     content,
     toolName: role === "tool" ? toolName : undefined,

@@ -156,7 +156,26 @@ skillCmd
     const r = await install(name);
     if (!r.ok) console.log(r.error);
     else console.log(`Installed "${name}".`);
-  }));
+  }))
+  // Toggle auto-learn (skill auto-generation pipeline). Off by default
+  // — turning it on lets the agent crystallise successful trajectories
+  // into reusable SKILL.md files via the 5-stage pipeline.
+  .addCommand(new Command("autolearn")
+    .arguments("<enabled>")
+    .description("Enable or disable skill auto-generation: lucky skill autolearn on|off")
+    .action(async (enabled: string) => {
+      const on = enabled.toLowerCase() === "on" || enabled === "true" || enabled === "1";
+      const off = enabled.toLowerCase() === "off" || enabled === "false" || enabled === "0";
+      if (!on && !off) {
+        console.log(`Invalid value "${enabled}". Use "on" or "off".`);
+        process.exitCode = 1;
+        return;
+      }
+      const { loadConfig, writeConfig } = await import("@/config/index.js");
+      const cfg = loadConfig();
+      writeConfig({ ...cfg, skill: { ...(cfg.skill ?? { autoLearn: false, minToolCalls: 5 }), autoLearn: on } });
+      console.log(`skill.autoLearn = ${on}`);
+    }));
 program.addCommand(skillCmd);
 
 const memoryCmd = new Command("memory");
@@ -335,41 +354,5 @@ program
     const result = await compactSession(sessionIdArg ?? options.session, options.prompt);
     console.log(result);
   });
-
-// Migrate a session's checkpoints.db: extract per-message usage into
-// usage_log, NULL the payload on every checkpoint outside the kept
-// window, then VACUUM to reclaim the freed pages. Safe to re-run.
-// Use when a session's checkpoints.db has grown to hundreds of MB / GB
-// from LangGraph's per-turn full-state snapshots — after this it
-// settles to ~one-checkpoint-worth (~1-2 MB) + usage_log (~1 MB).
-const sessionCmd = new Command("session");
-sessionCmd.description("Session maintenance commands");
-sessionCmd
-  .command("compact-db")
-  .arguments("[sessionId]")
-  .option("-s, --session <id>", "Session ID (positional arg takes precedence)", "main")
-  .description("Extract usage, prune old checkpoint payloads, and VACUUM to shrink checkpoints.db")
-  .action(async (sessionIdArg: string | undefined, options: { session: string }) => {
-    const { pruneOldCheckpoints } = await import("@/agents/checkpoint.js");
-    const id = sessionIdArg ?? options.session;
-    const before = Date.now();
-    const result = pruneOldCheckpoints(id);
-    const elapsed = Date.now() - before;
-    const mb = (n: number) => (n / 1024 / 1024).toFixed(2);
-    console.log(JSON.stringify({
-      sessionId: result.threadId,
-      totalRows: result.totalRows,
-      prunedRows: result.prunedRows,
-      prunedWrites: result.prunedWrites,
-      usageRows: result.usageRows,
-      bytesBefore: result.bytesBefore,
-      bytesAfter: result.bytesAfter,
-      sizeBeforeMB: mb(result.bytesBefore),
-      sizeAfterMB: mb(result.bytesAfter),
-      savedMB: mb(result.bytesBefore - result.bytesAfter),
-      elapsedMs: elapsed,
-    }, null, 2));
-  });
-program.addCommand(sessionCmd);
 
 export default program;

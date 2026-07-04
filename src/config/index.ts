@@ -78,6 +78,7 @@ function getDefaultConfig(): LuckyConfig {
       tts:   { primary: "minimax/speech-2.8-hd" },
     },
     personas: [{ sessionId: "main", name: "lucky" }],
+    skill: { autoLearn: false, minToolCalls: 5 },
     compaction: {
       keepRecent: 4,
       summaryMaxChars: 2000,

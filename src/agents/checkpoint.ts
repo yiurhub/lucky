@@ -55,7 +55,8 @@ function openDb(threadId: string): Database.Database {
     cache_write INTEGER
   )`);
   db.exec(`CREATE INDEX IF NOT EXISTS usage_log_thread_ts ON usage_log(thread_id, created_at)`);
-  // Layer 2 — Session Archive FTS5 (Hermes §"FTS5 全文索引"). External
+  // Session Archive FTS5 — full-text search index for cold recall.
+  // External
   // content table so we can filter by thread_id / role / created_at
   // without re-indexing content on every message read. Tokenised with
   // unicode61 (built-in, handles CJK via trigram when combined with
@@ -158,7 +159,7 @@ export class SqliteSaver extends MemorySaver {
   async put(config: RunnableConfig, checkpoint: any, metadata: any): Promise<RunnableConfig> {
     this.store(config).put(checkpoint, metadata, config);
     // Mirror the new checkpoint payload into the FTS5 archive
-    // (Hermes Layer 2). Best-effort — a sync failure must never
+    // Best-effort — a sync failure must never
     // break the agent run.
     const tid = (config.configurable?.thread_id as string) || this.store(config).threadId;
     syncCheckpointToFts(tid, checkpoint);
@@ -346,7 +347,7 @@ export function pruneOldCheckpoints(threadId: string, keepRecent = KEEP_RECENT_C
   }
 }
 
-// ── FTS5 index sync + query (Hermes Layer 2 cold recall) ──────────────
+// ── FTS5 index sync + query (Session Archive cold recall) ───────────────
 
 /** Push messages from a checkpoint payload into the FTS5 index.
  *  Called on every SqliteSaver.put so the index stays current with
@@ -364,11 +365,6 @@ export function syncCheckpointToFts(threadId: string, checkpointPayload: unknown
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
     const db = openDb(threadId);
     try {
-      // DELETE-then-INSERT makes re-sync idempotent without depending on
-      // hash collisions producing unique rowids (FTS5 uses rowid as
-      // primary key; INSERT OR REPLACE on a contentless FTS table
-      // doesn't always do what you want). Cheap because the message_id
-      // lookup is a constant-time hash join.
       const deleteStmt = db.prepare("DELETE FROM messages_fts WHERE message_id = ?");
       const insert = db.prepare(
         "INSERT INTO messages_fts (message_id, thread_id, role, created_at, content) VALUES (?, ?, ?, ?, ?)",
@@ -420,7 +416,7 @@ export interface FtsHit {
   rank: number;
 }
 
-/** FTS5 search (Hermes §"session_search tool"). Filters by
+/** FTS5 search for session_search. Filters by
  *  thread_id(s) + role. Returns snippet + ts + role + id. Caller
  *  feeds hits into the LLM for summarisation. */
 export function searchFts(opts: {
@@ -432,7 +428,8 @@ export function searchFts(opts: {
   const { query, threadIds, roles, limit = 10 } = opts;
   if (!query?.trim()) return [];
   // Tokenize + prefix-match: "what was the user" → "what"* AND "was"* AND "user"*
-  // Hermes §"LLM 摘要": callers typically type fragments, not full phrases.
+  // Callers typically type fragments, not full phrases — prefix-match
+  // each token so a partial word still finds the full thought.
   const ftsQuery = query.trim().split(/\s+/).filter(Boolean).map((t) => {
     const safe = t.replace(/[^\p{L}\p{N}_]/gu, " ").trim();
     return safe ? `"${safe}"*` : "";
@@ -450,7 +447,7 @@ export function searchFts(opts: {
       const roleFilter = roles && roles.length > 0 ? `AND role IN (${roles.map(() => "?").join(",")})` : "";
       const params: any[] = [ftsQuery, ...(roles ?? [])];
       const rows = db.prepare(
-        `SELECT message_id, thread_id, role, created_at, snippet(messages_fts, 5, '...', '...', '...') AS snippet, rank
+        `SELECT message_id, thread_id, role, created_at, snippet(messages_fts, 4, '...', '...', '...', 16) AS snippet, rank
          FROM messages_fts
          WHERE messages_fts MATCH ? ${roleFilter}
          ORDER BY rank ASC LIMIT ?`,

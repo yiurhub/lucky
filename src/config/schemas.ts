@@ -321,13 +321,13 @@ export const LuckyConfigSchema = z.object({
     maxPasses: z.number().int().positive().default(3),
     /** Trigger: fraction of context window that fires the
      *  compression flow (trim tool output, protect head/tail,
-     *  LLM-summarise the middle, flush as user message). Hermes
-     *  default 0.50 — lowered from the previous 0.95 so the
-     *  stable system-prompt prefix hits cache more often. */
+     *  LLM-summarise the middle, flush as user message). Default
+     *  0.50 — lowered from the previous 0.95 so the stable
+     *  system-prompt prefix hits cache more often. */
     threshold: z.number().min(0.1).max(0.95).default(0.50),
   }).default({}),
-  /** Memory subsystem. Hermes-style layered model: bounded Markdown
-   *  notes (MEMORY.md / USER.md) for curated, cache-friendly facts;
+  /** Memory subsystem. Layered model: bounded Markdown notes
+   *  (MEMORY.md / USER.md) for curated, cache-friendly facts;
    *  semantic recall (mem0) for fuzzy lookups. The `mode` knob picks
    *  which layer(s) are active — `md_only`, `mem0_only`, or the
    *  default `md_and_mem0`. The two layers coexist; MD notes ride in
@@ -346,10 +346,10 @@ export const LuckyConfigSchema = z.object({
     customInstructions: z.string().optional(),
     /** Layer selector. Default `md_and_mem0` activates both. */
     mode: z.enum(["md_only", "mem0_only", "md_and_mem0"]).default("md_and_mem0"),
-    /** MEMORY.md char cap. Hermes uses 2200; exposed for tuning.
+    /** MEMORY.md char cap. Default 2200; exposed for tuning.
      *  Writes that exceed the cap return an error — never truncate. */
     memoryCharLimit: z.number().int().positive().default(2200),
-    /** USER.md char cap. Hermes uses 1375; exposed for tuning. */
+    /** USER.md char cap. Default 1375; exposed for tuning. */
     userCharLimit: z.number().int().positive().default(1375),
     /** Path to the directory holding MEMORY.md + USER.md. Default
      *  `~/.lucky/memory/` — separate from `~/.lucky/knowledge/`
@@ -359,6 +359,16 @@ export const LuckyConfigSchema = z.object({
   /** External MCP servers to connect to as a client (Claude Code-style).
    *  Tools from these servers are injected into the agent at startup. */
   mcpServers: z.record(z.string(), McpServerSchema).optional(),
+  /** Skill auto-generation. Off by default so the workspace doesn't
+   *  quietly grow skill files without the user's say-so. Enable with
+   *  `lucky skill autolearn on` (writes `skill.autoLearn: true`). */
+  skill: z.object({
+    autoLearn: z.boolean().default(false),
+    /** Minimum tool calls in a turn before we crystallise it into
+     *  a skill. Below this the trajectory is too short to be a
+     *  reusable procedure. Tunable per workspace. */
+    minToolCalls: z.number().int().positive().default(5),
+  }).default({}),
 });
 
 export type LuckyConfig = z.infer<typeof LuckyConfigSchema>;

@@ -1,4 +1,4 @@
-/** Bounded Markdown memory notes — Hermes Agent's Layer 1.
+/** Bounded Markdown memory notes — curated long-term memory.
  *
  *  Co-located with mem0 in `memory.dataDir` (default
  *  `~/.lucky/workspaces/memory/`); override via `memory.notesDir`
@@ -19,7 +19,7 @@ const log = logger("memory-notes");
 const SNAPSHOT_PREFIX = "memnotes:snapshot:";
 const snapshots = new LRUCache<string, string>({ max: 256 });
 
-// Hermes Layer 1 file-name convention — fixed, not configurable.
+// File-name convention — fixed, not configurable.
 // The names show up in the system-prompt banner ("MEMORY (your
 // personal notes)") and any external tooling that reads the notes
 // directly. Renaming would break those contracts.

@@ -189,7 +189,7 @@ async function runMessage(message: string, options: InvokeOptions): Promise<stri
   await ensureSession(options.sessionId);
   const sid = options.sessionId;
   // Drop any stale MD-notes snapshot from a prior bind. The frozen-
-  // snapshot semantics (Hermes §"刷新延迟") say the next `buildSystemPrompt`
+  // snapshot semantics (write-then-snapshot) say the next `buildSystemPrompt`
   // call captures the on-disk file bytes afresh — so the system prompt
   // for THIS turn reflects the user's most recent MEMORY.md / USER.md
   // edits, even though subsequent turns keep using that new snapshot
@@ -251,7 +251,7 @@ async function runMessage(message: string, options: InvokeOptions): Promise<stri
     : [human];
   log.info({ sid, promptLen: prompt.length, fromCaller: !!options.system, contentBlocks: userContent.length }, "system prompt built");
 
-  // ── Gateway Session Hygiene (Hermes §"双重压缩") ──────────────────
+  // ── Gateway Session Hygiene (pre-flight safety net) ───────────────
   // Pre-flight check before the agent runs: if the session bloated to
   // ≥ 85% of the context window BETWEEN turns (e.g. the user pasted a
   // long document while idle), compress NOW so the agent's first call
@@ -283,13 +283,13 @@ async function runMessage(message: string, options: InvokeOptions): Promise<stri
 
 /** Gateway Session Hygiene — runs BEFORE the agent processes a message.
  *  If the session's live prompt size has crossed the FIXED 85% token
- *  threshold OR has exceeded 400 messages, run the same Hermes-style
- *  5-phase compression flow (`compactMessages`) and persist the
- *  result. The next `loadFullMessages` call returns the compacted
- *  state, so the agent's first LLM call sees a smaller prompt.
+ *  threshold OR has exceeded 400 messages, run the same
+ *  compression flow (`compactMessages`) and persist the result.
+ *  The next `loadFullMessages` call returns the compacted state,
+ *  so the agent's first LLM call sees a smaller prompt.
  *
- *  Both thresholds are non-configurable per Hermes spec (see
- *  `gateway-hygiene.ts`): the 50% trigger is the user's knob, the
+ *  Both thresholds are non-configurable (see `gateway-hygiene.ts`):
+ *  the 50% trigger is the user's knob, the
  *  85% / 400-msg safety net is the last line of defence. This is
  *  the catch-all for sessions that bloated between turns — the
  *  agent-internal 50% trigger only fires AFTER the LLM starts
@@ -388,8 +388,18 @@ function graphConfig(sessionId: string, unattended: boolean, options: InvokeOpti
 }
 
 async function runInvoke(state: any, sessionId: string, unattended: boolean, options: InvokeOptions = {} as InvokeOptions): Promise<string> {
+  // Snapshot pre-messages for the skill-learn diff. We capture the
+  // full message objects (not just ids) because buildTrajectory needs
+  // to walk `.kwargs.tool_calls` / `.kwargs.content` to reconstruct
+  // the tool-call sequence — ids alone would always produce an empty
+  // trajectory. Cheap: loadFullMessages is a single readonly SQL.
+  let preMessages: any[] = [];
+  const start = Date.now();
   try {
-    const start = Date.now();
+    const { loadFullMessages } = await import("@/services/sessions.js");
+    preMessages = await loadFullMessages(sessionId);
+  } catch { /* module not ready — fine */ }
+  try {
     const result = await compiled!.invoke(state, graphConfig(sessionId, unattended, options));
 
     if (isInterrupted(result)) {
@@ -400,6 +410,28 @@ async function runInvoke(state: any, sessionId: string, unattended: boolean, opt
     const lastAi = [...result.messages].reverse().find((m: any) => getMsgType(m) === "ai");
     const errors = result.errors?.length ? `\n[Errors: ${result.errors.map((e: any) => `${e.node}: ${e.message}`).join("; ")}]` : "";
     log.debug({ sessionId, elapsed: Date.now() - start }, "Invoke complete");
+    // Fire-and-forget the 5-stage skill auto-generation. Skipped
+    // entirely when the user hasn't enabled autoLearn in config.
+    // `preMessages` is the pre-turn snapshot (full message objects).
+    // `postMessages` is the graph's full result.messages — diffing
+    // post.slice(preLen) gives the messages produced during this turn
+    // without an extra SQL read.
+    try {
+      const preLen = preMessages.length;
+      const postMessages = (result.messages ?? []).slice(preLen);
+      const userInput = typeof state?.messages?.[state.messages.length - 1]?.content === "string"
+        ? state.messages[state.messages.length - 1].content
+        : "";
+      const { runPipeline } = await import("@/services/skill-learner.js");
+      void runPipeline({
+        sessionId,
+        userInput,
+        preMessages,
+        postMessages,
+        startedAt: start,
+        endedAt: Date.now(),
+      }).catch((e: any) => log.warn({ err: e?.message }, "skill learn failed"));
+    } catch {}
     return (extractText(lastAi?.content || "") || "No response") + errors;
   } catch (e: any) {
     log.error({ err: e.message, sessionId }, "Invoke failed");

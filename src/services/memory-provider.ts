@@ -1,10 +1,10 @@
-/** MemoryProvider ABC — Hermes Agent's Layer 4 ("External Provider").
+/** MemoryProvider ABC — pluggable cross-session memory backend.
  *
- *  Built-in memory layers (bounded MD notes → Layer 1, LangGraph
- *  checkpoints → Layer 2, skills → Layer 3) ALWAYS run. An external
- *  Provider rides on top, providing cross-session semantic recall,
- *  user modelling, dialectic reasoning, etc. ONE provider is active
- *  at a time (Hermes design: one amplifier on the stack).
+ *  Built-in memory layers (bounded MD notes → curated, LangGraph
+ *  checkpoints → session archive, skills → procedural) ALWAYS run. An
+ *  external Provider rides on top, providing cross-session semantic
+ *  recall, user modelling, dialectic reasoning, etc. ONE provider is
+ *  active at a time (one amplifier on the stack).
  *
  *  The hooks fire from the agent's main loop and the bootstrap /
  *  request paths — see `provider-hooks.ts` for the wiring. The
@@ -14,7 +14,7 @@
  *  custom) live in their own files and are switched via
  *  `registerProvider()`.
  *
- *  Lifecycle (matches Hermes):
+ *  Lifecycle:
  *    - initialize()        — once, at startup
  *    - on_turn_start       — every user message, before LLM call
  *    - prefetch            — sync, inject per-call context
@@ -54,7 +54,7 @@ export interface ProviderPrefetch {
   matches?: Array<{ id: string; text: string; score?: number }>;
 }
 
-/** Schema descriptor for the interactive setup UI (mirrors Hermes'
+/** Schema descriptor for the interactive setup UI
  *  `get_config_schema`). Rendered as a form by `lucky memory setup`
  *  and stored under `memory.provider.<name>.config` in
  *  `~/.lucky/config.json`. */
@@ -107,7 +107,7 @@ export abstract class MemoryProvider {
   abstract save_config(config: Record<string, unknown>): Promise<void>;
 
   /** Static block injected into the system prompt once per build.
-   *  Return "" to skip. Hermes calls this `system_prompt_block`. */
+   *  Return "" to skip. */
   abstract system_prompt_block(ctx: ProviderContext): Promise<string>;
   /** Recall relevant context for `query` and return it as a block to
    *  merge into the system prompt + matches for tool provenance.
@@ -150,7 +150,7 @@ export function registerProvider(p: MemoryProvider): void {
 }
 
 /** Set the active provider. Called after `initialize()` succeeds.
- *  Only ONE provider may be active at a time — Hermes design. */
+ *  Only ONE provider may be active at a time — one amplifier on the stack. */
 export function activateProvider(name: string): boolean {
   const p = _registered.get(name);
   if (!p) return false;
