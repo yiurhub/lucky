@@ -1,19 +1,6 @@
 // Sessions — list / get / create / bind / delete + history + stats.
-//
-// The live2d settings window's "Sessions" panel reads this
-// endpoint to populate its list. The bind call writes the active
-// sessionId into the persona binding — equivalent to calling
-// `persona-switch` for the persona on the other end.
-//
-// Storage: each session is a directory under ~/.lucky/sessions/{id}/
-// with session.json (config) + checkpoints.db (LangGraph state, the
-// source of truth for full conversation context). The TUI-only
-// history.jsonl log is separate and not exposed through the
-// sessions:history IPC — the live2d SessionDetail modal reads
-// full messages from the checkpoint via `loadFullMessages` below.
-//
-// The full session service lives in @/services/sessions.ts; this
-// route is a thin HTTP wrapper.
+// Thin HTTP wrapper over @/services/sessions.ts. The live2d settings
+// Sessions panel and SessionDetail modal are the primary consumers.
 
 import { Hono } from "hono";
 import { z } from "zod";
@@ -28,6 +15,7 @@ import {
   getActiveSessionId,
   loadFullMessages,
   loadAllHistoricalMessages,
+  loadArchivedMessages,
   computeSessionStats,
 } from "@/services/sessions.js";
 import { getSessionPersona, getLuckyDir } from "@/config/index.js";
@@ -41,25 +29,11 @@ const SESSIONS_DIR = join(getLuckyDir(), "sessions");
 
 const app = new Hono();
 
-// GET /api/v1/sessions — list every session, each inlined with a stats
-// snapshot. We pass `historical: true` so the cumulative usage
-// (tokensByRole / cacheRead / cacheWrite) reflects every assistant
-// turn the session has ever billed — the renderer's role bars and
-// usage rings depend on these numbers being non-zero.
-//
-// Why not `historical: false` (latest-checkpoint-only)? Because
-// after context compaction the LATEST checkpoint's assistant
-// messages carry only the post-compaction usage; older turns'
-// usage_metadata lives in older checkpoints. The list view needs
-// the cumulative number — that's exactly what `historical: true`
-// computes.
-//
-// Cost: each session is one direct-SQL read of `usage_log` (after
-// the `pruneOldCheckpoints` migration; before that it's a
-// checkpoint walk). The whole list is mtime-cached on every
-// session.json + the active id, so it only re-fires on real
-// changes. The renderer polls this on a short interval and the
-// cache hit path costs ~0.
+// List every session inlined with cumulative stats. `historical: true`
+// so tokensByRole/cacheRead/cacheWrite reflect every billed turn —
+// after compaction, the latest checkpoint's usage drops to only
+// post-compaction turns, so `false` would zero the usage rings.
+// mtime-cached on every session.json + the active id; renderer polls.
 app.get("/", async (c) => {
   const active = getActiveSessionId();
   const sessions = await listSessions();
@@ -78,9 +52,7 @@ app.get("/", async (c) => {
   return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
 });
 
-// GET /api/v1/sessions/:id — single session detail. 404 when the
-// session directory doesn't exist (treat as "never created" — the
-// renderer can fall back to "create on first use").
+// Single session detail. 404 when the session directory doesn't exist.
 app.get("/:id", async (c) => {
   const s = await getSession(c.req.param("id"));
   if (!s) return c.json({ error: "Session not found" }, 404);
@@ -91,27 +63,21 @@ app.get("/:id", async (c) => {
   });
 });
 
-// GET /api/v1/sessions/:id/history — full conversation from the
-// LangGraph checkpoint (user / assistant / tool / system). Powers
-// the SessionDetail modal in the settings window. `totalTokens` is
-// the cumulative sum of provider-reported `usageTokens` over every
-// assistant message the session has ever produced (NOT bounded by
-// `limit`, and NOT pruned by compaction — uses the full checkpoint
-// history) — the same metric `/stats` reports as `tokensByRole.input`
-// and the number the session-list ring shows. Without this, the
-// detail view would re-derive a different number from the sliced
-// window and disagree with the list.
+// Full conversation from the LangGraph checkpoint. `totalTokens` is the
+// cumulative sum over every assistant turn (not bounded by `limit`, not
+// pruned by compaction) — must match `/stats`.tokensByRole.input so the
+// detail view agrees with the list ring.
 app.get("/:id/history", async (c) => {
   const id = c.req.param("id");
   if (!await getSession(id)) return c.json({ error: "Session not found" }, 404);
-  // `limit` is optional. When absent we return the full message
-  // list — the detail view wants to see every message, not the
-  // last 200. The renderer's history is bounded only by the
-  // LangGraph checkpoint for that session, which is the natural
-  // upper bound.
+  // `limit` omitted → return the full list; the checkpoint is the natural bound.
   const limitParam = c.req.query("limit");
   const limit = limitParam !== undefined ? Number(limitParam) : undefined;
-  const [messages, allMessages] = await Promise.all([
+  // `complete` = full archived transcript (survives compaction/prune) for the
+  // detail view. `current` = live checkpoint window, used only to derive the
+  // real prompt size. `allMessages` = usage-bearing rows for cumulative totals.
+  const [complete, current, allMessages] = await Promise.all([
+    loadArchivedMessages(id),
     loadFullMessages(id),
     loadAllHistoricalMessages(id),
   ]);
@@ -119,36 +85,28 @@ app.get("/:id/history", async (c) => {
   for (const m of allMessages) {
     if (m.role === "assistant" && typeof m.usageTokens === "number") totalTokens += m.usageTokens;
   }
-  // `currentTokens` mirrors the metric `/stats` returns (the most
-  // recent assistant's `inputTokens` — the real prompt size the
-  // provider saw on the last call, which IS what the next call
-  // would send). Skip streaming chunks (input_tokens === 0) since
-  // they credit zero input — the parent AIMessage holds the real
-  // count. Falls back to a BPE sum of the loaded messages for
-  // sessions with no positive assistant input yet.
+  // `currentTokens` mirrors `/stats`: most recent assistant's `inputTokens`,
+  // skipping streaming chunks (input_tokens === 0). Falls back to BPE sum.
   let currentTokens = 0;
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const m = messages[i];
+  for (let i = current.length - 1; i >= 0; i--) {
+    const m = current[i];
     if (m.role === "assistant" && typeof m.inputTokens === "number" && m.inputTokens > 0) {
       currentTokens = m.inputTokens;
       break;
     }
   }
   if (currentTokens === 0) {
-    for (const m of messages) {
+    for (const m of current) {
       if (typeof m.tokenCount === "number") currentTokens += m.tokenCount;
     }
   }
-  const out = limit !== undefined ? messages.slice(-limit) : messages;
+  const out = limit !== undefined ? complete.slice(-limit) : complete;
   return c.json({ id, count: out.length, totalTokens, currentTokens, messages: out });
 });
 
-// GET /api/v1/sessions/:id/stats — full single-session breakdown:
-// model + per-role counts + real token totals from the LangGraph
-// checkpoint + the live context-window usage. `historical: true`
-// sums the cumulative counters over every checkpoint so they survive
-// compaction. Logic lives in `computeSessionStats` so the list
-// endpoint and this route share one implementation.
+// Single-session breakdown: model + per-role counts + real token totals
+// from the checkpoint. `historical: true` sums across every checkpoint
+// so totals survive compaction. Shares `computeSessionStats` with list.
 app.get("/:id/stats", async (c) => {
   const id = c.req.param("id");
   const stats = await computeSessionStats(id, true);
@@ -156,9 +114,7 @@ app.get("/:id/stats", async (c) => {
   return c.json(stats);
 });
 
-// POST /api/v1/sessions — create a new session. Body is optional;
-// an empty body produces a uuid-keyed session with default
-// persona + model. Returns the new config.
+// Create a new session. Empty body → uuid-keyed session with defaults.
 const CreateSchema = z.object({
   id: z.string().optional(),
   persona: z.string().optional(),
@@ -174,10 +130,8 @@ app.post("/", async (c) => {
   return c.json(cfg, 201);
 });
 
-// POST /api/v1/sessions/:id/bind — switch the active session. The
-// renderer calls this when the user picks a different session in
-// the Personas panel; downstream code (agent runtime, Live2D
-// watcher) reacts to the active-session change.
+// Switch the active session. Downstream (agent runtime, Live2D watcher)
+// reacts to the active-session change.
 app.post("/:id/bind", async (c) => {
   const id = c.req.param("id");
   const s = await getSession(id);
@@ -187,31 +141,24 @@ app.post("/:id/bind", async (c) => {
   return c.json({ ok: true, activeId: id });
 });
 
-/** POST /api/v1/sessions/:id/persona — rebind the persona on a single
- *  session WITHOUT changing the active session. This is the flyout
- *  path: the user picks a character and the renderer updates the
- *  session's persona binding; the chat input keeps talking to the
- *  same `sessionId`. */
+/** Rebind the persona on a session WITHOUT changing the active session.
+ *  Chat input keeps talking to the same sessionId; only the persona flips. */
 const BindPersonaSchema = z.object({ persona: z.string().min(1) });
 app.post("/:id/persona", async (c) => {
   const id = c.req.param("id");
   const session = await getSession(id);
   if (!session) return c.json({ error: "Session not found" }, 404);
-  const parsed = BindPersonaSchema.safeParse(c.req.json().catch(() => null));
+  const parsed = BindPersonaSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
-  // Persist both session.json and config.json personas binding through
-  // the single source of truth (setSessionPersona). Pre-refactor, this
-  // route mutated session.config in memory but never wrote it back to
-  // session.json — getSessionPersona() reads session.json, so the
-  // binding silently no-op'd after a restart.
+  // Persist via setSessionPersona so BOTH session.json and config.json update;
+  // getSessionPersona reads session.json, so an in-memory-only write would no-op after restart.
   const ok = await persona.setSessionPersona(id, parsed.data.persona);
   if (!ok) return c.json({ error: `Persona "${parsed.data.persona}" not found` }, 404);
   log.info({ sessionId: id, persona: parsed.data.persona }, "session persona bound");
   return c.json({ ok: true, sessionId: id, persona: parsed.data.persona });
 });
 
-// DELETE /api/v1/sessions/:id — remove a session directory.
-// Destructive: callers should confirm with the user.
+// Remove a session directory. Destructive — callers must confirm.
 app.delete("/:id", async (c) => {
   const id = c.req.param("id");
   if (id === "main") return c.json({ error: "Cannot delete the default session" }, 400);
@@ -220,10 +167,8 @@ app.delete("/:id", async (c) => {
   return c.json({ ok: true });
 });
 
-// POST /api/v1/sessions/:id/reset — wipe the session's history
-// (LangGraph checkpoint + history.jsonl) but keep the session row
-// (id / persona / model / timestamps). The user starts a fresh
-// conversation thread against the same persona.
+// Wipe the session's history (checkpoint + history.jsonl) but keep the
+// session row (id / persona / model / timestamps). Fresh thread, same persona.
 app.post("/:id/reset", async (c) => {
   const id = c.req.param("id");
   const ok = await resetSession(id);

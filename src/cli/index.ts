@@ -185,12 +185,16 @@ memoryCmd
     .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
     .description("Add a memory")
     .action(async (content: string, options: { session: string }) => {
-      const { addMemory } = await import("@/services/providers/mem0-provider.js");
-      const result = await addMemory(options.session, content);
-      if (!result.results.length) { console.log("Memory save failed"); return; }
-      console.log(result.results.length === 1
-        ? `Memory saved: ${result.results[0].id}`
-        : `Saved ${result.results.length} memories: ${result.results.map((r) => r.id).join(", ")}`);
+      try {
+        const { addMemory } = await import("@/services/providers/mem0-provider.js");
+        const result = await addMemory(options.session, content);
+        console.log(result.results.length === 1
+          ? `Memory saved: ${result.results[0].id}`
+          : `Saved ${result.results.length} memories: ${result.results.map((r) => r.id).join(", ")}`);
+      } catch (e: any) {
+        console.log(`Memory save failed: [${e.code ?? "unknown"}] ${e.message}${e.attempts > 1 ? ` (after ${e.attempts} attempts)` : ""}`);
+        process.exitCode = 1;
+      }
     }))
   .addCommand(new Command("search").arguments("<query>")
     .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)

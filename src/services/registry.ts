@@ -1,31 +1,10 @@
-/**
- * Pluggable install sources for Skills + MCP.
- *
- * Both Skills and MCP used to be wired to a single hardcoded hub (skills.sh for
- * skills; nothing for MCP). This module generalises that into a list of
- * "sources" — each a small fetch-based adapter behind a uniform `search()`
- * contract — so the settings window can search/install across multiple
- * registries, toggle built-ins on/off, and add custom ones.
- *
- * Two KINDS of source, each with one built-in adapter (selected by `kind`,
- * parameterised by `baseUrl`):
- *
- *   - `skill`  → skills.sh-compatible hub:  GET {base}/api/search?q=…
- *   - `mcp`    → official-registry-compatible endpoint: GET {base}/v0/servers
- *                (the official registry has NO server-side keyword search — it
- *                returns a cursor-paginated list — so we fetch a bounded number
- *                of pages once, cache them for the process, and filter
- *                client-side. A custom mcp source is assumed to speak the same
- *                /v0/servers shape.)
- *
- * User overrides live in `~/.lucky/registries.json` (mirrors the mcp.json /
- * tools.json convention): only the disabled built-in ids + any custom sources.
- * Built-in defaults are defined in code here, never written to disk.
- *
- * Install is NOT centralised here: a skill install downloads files (handled in
- * skill.ts, resolving this hub's baseUrl by registryId); an MCP install just
- * writes the hit's resolved `spec` (handled by the mcp route's existing add).
- */
+/** Pluggable install sources for Skills + MCP. Each source is a fetch-based
+ *  adapter behind a uniform `search()` contract so the settings window can
+ *  search/install across multiple registries, toggle built-ins on/off, and
+ *  add custom ones. User overrides live in `~/.lucky/registries.json`;
+ *  built-in defaults are defined in code and never persisted. Install is
+ *  not centralised — skills download files in skill.ts, MCP writes the
+ *  hit's `spec` via the mcp route. */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
 import { getLuckyDir } from "@/config/index.js";
@@ -69,16 +48,14 @@ export interface RegistryHit {
   transport?: string;
 }
 
-// ── Built-in sources ─────────────────────────────────────────────
-// baseUrl values are ADAPTER DEFAULTS (overridable by a custom source of the
-// same id); they are data, not magic numbers baked into call sites.
+// Built-in sources — baseUrl values are adapter defaults, overridable by a
+// custom source of the same id.
 export const BUILTIN_SOURCES: readonly RegistrySource[] = [
   { id: "skills.sh", kind: "skill", name: "skills.sh", baseUrl: "https://skills.sh", builtin: true },
   { id: "mcp-official", kind: "mcp", name: "MCP Registry · official", baseUrl: "https://registry.modelcontextprotocol.io", builtin: true },
   { id: "models.dev", kind: "provider", name: "models.dev", baseUrl: "https://models.dev/api.json", builtin: true, adapter: "modelsdev" },
 ];
 
-// ── registries.json (user overrides only) ────────────────────────
 interface RegistriesDisk {
   /** Built-in ids the user has turned off. */
   disabled?: string[];
@@ -143,7 +120,7 @@ export function sourceBaseUrl(registryId?: string): string {
   return found?.baseUrl ?? BUILTIN_SOURCES[0].baseUrl;
 }
 
-// ── HTTP helper ──────────────────────────────────────────────────
+// HTTP helper with timeout — aborts the request when TIMEOUT_MS elapses.
 async function httpGet<T>(url: string): Promise<T> {
   const c = new AbortController();
   const t = setTimeout(() => c.abort(), TIMEOUT_MS);
@@ -154,7 +131,7 @@ async function httpGet<T>(url: string): Promise<T> {
   } finally { clearTimeout(t); }
 }
 
-// ── skill adapter (skills.sh-compatible) ─────────────────────────
+// Skill adapter — skills.sh-compatible hub: GET {base}/api/search?q=…
 interface SkillHubHit { id: string; skillId: string; name: string; source: string; installs: number }
 async function skillHubSearch(src: RegistrySource, q: string): Promise<RegistryHit[]> {
   const query = q.trim();
@@ -166,7 +143,8 @@ async function skillHubSearch(src: RegistrySource, q: string): Promise<RegistryH
   }));
 }
 
-// ── mcp adapter (official-registry-compatible) ───────────────────
+// MCP adapter — official-registry-compatible: GET {base}/v0/servers.
+// No server-side keyword search exists, so we page-bounded-fetch and dedupe.
 interface OfficialRemote { type?: string; url: string }
 interface OfficialPkgArg { value?: string; type?: string }
 interface OfficialPackage {
@@ -190,26 +168,23 @@ interface OfficialServer {
 }
 interface OfficialResp { servers?: OfficialServer[]; metadata?: { nextCursor?: string } }
 
-// Page size + cap for a single search. The official registry exposes a
-// server-side `search` (substring on name), so each query is narrow; we still
-// follow the cursor to drain a multi-page result set, bounded so a wildcard-y
-// query can't crawl forever.
+// Page size + cap for a single search. The registry exposes a server-side
+// `search` (substring on name) but the cursor may still spill to multiple
+// pages — bounded so a wildcard-y query can't crawl forever.
 const MCP_PAGE_LIMIT = 50;
 const MCP_MAX_PAGES = 4;
 
-// registryType → default runner. The official registry's stdio packages carry
-// the package name + host but NOT a pre-resolved command (no transport.command),
-// so the command is derived from the host's standard runner. Data, not magic —
-// same shape as BUILTIN_SOURCES' baseUrl defaults. Hosts without a known runner
-// fall through to null and the UI hides their install button.
+// registryType → default runner. The registry's stdio packages carry the
+// package name + host but NOT a pre-resolved command, so the command is
+// derived from the host's standard runner. Hosts without a known runner
+// return null and the UI hides their install button.
 const PACKAGE_RUNNERS: Record<string, string> = { npm: "npx", pypi: "uvx" };
 
 /** Map one registry server entry to a connection spec + transport label.
- *  Prefers a remote (http/sse) endpoint; falls back to the first stdio package
- *  whose runner we can resolve (explicit transport.command, then runtimeHint,
- *  then the host's default runner). Servers with neither (or an unsupported
- *  host) return null — the UI then hides the install button rather than
- *  writing a name-only / empty-command entry. */
+ *  Prefers a remote (http/sse) endpoint; falls back to the first stdio
+ *  package whose runner we can resolve (transport.command → runtimeHint →
+ *  host's default runner). Servers with neither return null — the UI hides
+ *  the install button rather than writing a name-only entry. */
 function specFromOfficial(s: OfficialServer["server"]): { spec: McpServerSpec; transport: string } | null {
   const remote = s.remotes?.find((r) => r.url);
   if (remote) {
@@ -235,8 +210,8 @@ function specFromOfficial(s: OfficialServer["server"]): { spec: McpServerSpec; t
 async function mcpOfficialSearch(src: RegistrySource, q: string): Promise<RegistryHit[]> {
   const k = q.trim();
   if (k.length < 2) return [];
-  // Dedupe by server.name across the paginated result set, keeping the
-  // isLatest version when several exist (the registry lists every version).
+  // Dedupe by server.name, keeping the isLatest version (the registry
+  // lists every version).
   const byName = new Map<string, OfficialServer>();
   let cursor: string | undefined;
   for (let page = 0; page < MCP_MAX_PAGES; page++) {
@@ -270,7 +245,7 @@ async function mcpOfficialSearch(src: RegistrySource, q: string): Promise<Regist
   return hits.slice(0, 50);
 }
 
-// ── Aggregate search across all enabled sources of a kind ─────────
+// Aggregate search across all enabled sources of a kind.
 export interface SearchOutcome { results: RegistryHit[]; errors: string[] }
 
 export async function search(kind: RegistryKind, q: string): Promise<SearchOutcome> {

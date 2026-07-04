@@ -11,6 +11,7 @@ import { buildPersonaPrompt } from "@/services/persona.js";
 import { getSession, createSession } from "@/services/sessions.js";
 import { compileGraph } from "./graph.js";
 import { DEFAULT_COMPACT_PROMPT, compactMessages, extractText, getMsgType } from "./nodes.js";
+import { countTokens } from "./token-utils.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("agent");
@@ -340,7 +341,7 @@ async function runGatewayCompact(sessionId: string, messages: any[], reason: str
     });
   };
   const summaryPrompt = "Summarise the earlier conversation into a compact paragraph that preserves the user's intent, decisions made, and any open threads.";
-  const compacted = await compactMessages(messages, summaryPrompt, llmCall, cfg.compaction.keepRecent, cfg.compaction.summaryMaxChars);
+  const compacted = await compactMessages(messages, summaryPrompt, llmCall, cfg.compaction.keepRecentTokens, cfg.compaction.summaryMaxTokens, cfg.compaction.toolOutputTrimChars, countTokens);
   if (!compacted) return;
   const { REMOVE_ALL_MESSAGES } = await import("@langchain/langgraph");
   await updateAgentState(sessionId, {
@@ -650,7 +651,7 @@ export async function compactSession(sessionId: string, prompt?: string): Promis
   if (msgs.length < 4) return "History too short";
 
   const llm = await createLLM(false);
-  const compacted = await compactMessages(msgs, prompt ?? DEFAULT_COMPACT_PROMPT, (m) => llm.invoke(m), 4, 2000);
+  const compacted = await compactMessages(msgs, prompt ?? DEFAULT_COMPACT_PROMPT, (m) => llm.invoke(m), loadConfig().compaction.keepRecentTokens, loadConfig().compaction.summaryMaxTokens, loadConfig().compaction.toolOutputTrimChars, countTokens);
   if (!compacted) return "Nothing to compact";
 
   await compiled.updateState(

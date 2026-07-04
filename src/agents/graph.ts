@@ -28,6 +28,8 @@ import { createCheckpointer } from "./checkpoint.js";
  *      │
  *   __end__
  */
+/** Compile the agent StateGraph (see ASCII diagram above). `contextWindow`
+ *  drives the compaction trigger; `maxTokens` is the per-response cap (0 = model default). */
 export function compileGraph(llm: any, contextWindow = 64000, maxTokens = 0) {
   const n = createNodes(llm, contextWindow, maxTokens);
   const sub = createSubgraphNodes(llm);

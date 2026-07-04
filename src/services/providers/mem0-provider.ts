@@ -5,6 +5,9 @@
 
 import { Memory } from "mem0ai/oss";
 import type { MemoryConfig, SearchResult, MemoryItem } from "mem0ai/oss";
+import { tool } from "langchain";
+import type { StructuredTool } from "@langchain/core/tools";
+import { z } from "zod";
 import { existsSync, mkdirSync } from "fs";
 import { join } from "path";
 import { config, loadConfig, writeConfig } from "@/config/index.js";
@@ -14,11 +17,33 @@ import {
   type ProviderContext,
   type ProviderPrefetch,
   type ProviderConfigField,
-  type ProviderToolSchema,
 } from "./memory-provider.js";
 import { registerProvider, activateProvider, getActiveProvider, deactivateProvider } from "./memory-provider.js";
+import { DEFAULT_SESSION } from "@/agents/state.js";
 
 const log = logger("mem0-provider");
+
+/** Pull the sessionId from a LangChain RunnableConfig. Provider tool
+ *  calls receive the full config; we only need the sessionId. */
+const sidOf = (config?: any) => config?.configurable?.sessionId || DEFAULT_SESSION;
+
+/** Render a thrown error as a structured JSON envelope for the LLM.
+ *  Always include `error` + `message` so the agent can self-correct;
+ *  add `hint` only for the common failure modes. */
+function formatError(e: unknown): string {
+  const err = e instanceof MemoryError ? e : new MemoryError("unknown", String((e as Error)?.message ?? e), e);
+  return JSON.stringify({
+    ok: false,
+    error: err.code,
+    message: err.message,
+    attempts: err.attempts,
+    hint: err.code === "extraction_failed"
+      ? "no facts extracted — try shorter, more declarative phrasing"
+      : err.code === "timeout" || err.code === "network"
+        ? "transient — retry after a moment"
+        : "see logs",
+  });
+}
 
 // ── mem0 client wiring (lazy) ──────────────────────────────────────
 
@@ -64,18 +89,23 @@ async function client(): Promise<Memory> {
   if (!config) loadConfig();
   if (!ready) {
     mem = new Memory(buildConfig());
-    const rawGenerate = (mem as any).llm.generateResponse.bind((mem as any).llm);
-    (mem as any).llm.generateResponse = async function (messages: any[], format?: any) {
+    const llmAny = (mem as any).llm;
+    if (llmAny?.ollama?.chat) {
+      // Disable the model's "thinking" pass — qwen3.5 ships thinking on
+      // by default, which makes the JSON extraction call take ~90s and
+      // trip undici's header timeout. `think: false` keeps the same
+      // JSON enforcement via `format: "json"` while staying under a
+      // second per call.
+      const rawChat = llmAny.ollama.chat.bind(llmAny.ollama);
+      llmAny.ollama.chat = (params: any) => rawChat({ think: false, ...params });
+    }
+    const rawGenerate = llmAny.generateResponse.bind(llmAny);
+    llmAny.generateResponse = async function (messages: any[], format?: any) {
       const ci = config.memory.customInstructions;
-      const cleanSystem = `You are a precise memory extraction system.
-Extract ONLY facts explicitly stated in the "New Messages" section.
-- NEVER fabricate or infer. Only use information present in the input.
-- Create separate entries for each distinct fact.
-- If no new facts, return empty array.
-- Output ONLY valid JSON: { "memory": [{"id":"0","text":"fact"},{"id":"1","text":"another"}] }` +
-        (ci ? `\n\n## Custom Instructions\n${ci}` : "");
       const result = await rawGenerate(
-        messages[0]?.role === "system" ? [{ role: "system", content: cleanSystem }, ...messages.slice(1)] : messages,
+        ci && messages[0]?.role === "system"
+          ? [{ role: "system", content: messages[0].content + `\n\n## Custom Instructions\n${ci}` }, ...messages.slice(1)]
+          : messages,
         format,
       );
       if (typeof result !== "string" || !result.trim()) {
@@ -167,12 +197,84 @@ async function ensureOllamaSetup(reporter?: PhaseReporter): Promise<void> {
 
 // ── Public module-level helpers (callable directly by agent/CLI/TUI) ─
 
-export async function addMemory(sessionId: string, content: string, metadata?: Record<string, any>): Promise<SearchResult> {
+/** Structured error from the memory subsystem. Callers can `instanceof`-check
+ *  and surface a real cause to the LLM instead of "Memory save failed".
+ *  `attempts` > 1 means the call was retried before failing. */
+export class MemoryError extends Error {
+  constructor(
+    public readonly code: "extraction_failed" | "network" | "rate_limit" | "timeout" | "unknown",
+    message: string,
+    public readonly cause?: unknown,
+    public readonly attempts: number = 1,
+  ) {
+    super(message);
+    this.name = "MemoryError";
+  }
+}
+
+/** Retry a memory op with exponential backoff. Network / timeout / rate-limit
+ *  errors get retried; extraction_failed (LLM returned 0 facts) and structural
+ *  errors do NOT — retrying won't change the LLM's mind on the same input. */
+async function withRetry<T>(
+  fn: () => Promise<T>,
+  opts: { attempts?: number; baseDelayMs?: number; retryOn?: (e: unknown) => boolean } = {},
+): Promise<T> {
+  const { attempts = 3, baseDelayMs = 200, retryOn } = opts;
+  const isRetryable = retryOn ?? ((e) => {
+    if (e instanceof MemoryError) return e.code === "network" || e.code === "timeout" || e.code === "rate_limit";
+    return true;
+  });
+  let lastErr: unknown;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      lastErr = e;
+      if (i === attempts - 1 || !isRetryable(e)) throw e;
+      await new Promise((r) => setTimeout(r, baseDelayMs * Math.pow(2, i)));
+    }
+  }
+  throw lastErr;
+}
+
+function classifyError(e: any): MemoryError["code"] {
+  const msg = String(e?.message ?? e);
+  if (/abort|timeout|UND_ERR_HEADERS/i.test(msg)) return "timeout";
+  if (/rate.?limit|429/i.test(msg)) return "rate_limit";
+  if (/fetch failed|network|ECONN|ENOTFOUND|ECONNREFUSED/i.test(msg)) return "network";
+  if (/MemoryError|extraction_failed/i.test(msg)) return "extraction_failed";
+  return "unknown";
+}
+
+/** Persist one or more facts in a single mem0 round-trip. Accepts either
+ *  a single string or an array — the LLM extraction pass sees all entries
+ *  at once and returns a combined fact list, so N inputs cost 1 Ollama
+ *  call instead of N. Retries on transient failures (3× exp backoff);
+ *  throws `MemoryError` on persistent failure so the caller decides how
+ *  to surface it (silent `{ results: [] }` masks real problems). */
+export async function addMemory(sessionId: string, content: string | string[], metadata?: Record<string, any>): Promise<SearchResult> {
+  const contents = Array.isArray(content) ? content.filter(Boolean) : [content];
+  if (!contents.length) return { results: [] };
+  const messages = contents.map((c) => ({ role: "user", content: c }));
   try {
-    return await (await client()).add(content, { agentId: sessionId, metadata });
-  } catch (e: any) {
-    log.error("addMemory failed: %s", e.message);
-    return { results: [] };
+    return await withRetry(async () => {
+      try {
+        const r = await (await client()).add(messages, { agentId: sessionId, metadata });
+        if (!r.results?.length) {
+          throw new MemoryError("extraction_failed", `LLM extracted no facts from ${contents.length} input(s)`, undefined, 1);
+        }
+        return r;
+      } catch (e: any) {
+        if (e instanceof MemoryError) throw e;
+        throw new MemoryError(classifyError(e), e?.message ?? String(e), e);
+      }
+    }, { attempts: 3, baseDelayMs: 500 });
+  } catch (e) {
+    if (e instanceof MemoryError) {
+      log.error("addMemory(%d) failed after %d attempts: [%s] %s", contents.length, e.attempts, e.code, e.message);
+      throw e;
+    }
+    throw new MemoryError("unknown", String((e as Error)?.message ?? e), e);
   }
 }
 
@@ -232,6 +334,111 @@ export async function buildMemoryContext(sessionId: string, message: string, lim
 
 // ── ABC impl ────────────────────────────────────────────────────────
 
+const searchTool = tool(
+  async ({ query, limit = 5 }: { query: string; limit?: number }, config?: any) => {
+    try {
+      const { results } = await searchMemory(sidOf(config), query, limit);
+      return results.length ? results.map((r) => `[${r.id}] ${r.memory}`).join("\n") : "No memories";
+    } catch (e) { return `memory_search error: ${(e as Error).message}`; }
+  },
+  {
+    name: "memory_search",
+    description:
+      "Search the agent's long-term memory for entries relevant to the given query. " +
+      "Returns semantically relevant results, each prefixed with a truncated ID. " +
+      "Memory is scoped to the current session. " +
+      "Use this tool to recall past user preferences, decisions, task context, or any information " +
+      "previously stored via memory_add. " +
+      "The IDs returned here are the entry point for memory_update (edit) and " +
+      "memory_delete (remove) — call this first when you need a specific entry's id.",
+    schema: z.object({
+      query: z.string().describe("Natural language query to search memory with."),
+      limit: z.number().optional().describe("Maximum number of results to return. Defaults to 5."),
+    }),
+  },
+);
+
+const addTool = tool(
+  async ({ content, contents }: { content?: string; contents?: string[] }, config?: any) => {
+    const batch = Array.isArray(contents) ? contents.map(String).filter(Boolean) : null;
+    const single = typeof content === "string" && content.trim() ? content : null;
+    if (!batch && !single) {
+      return JSON.stringify({ ok: false, error: "missing_input", hint: "provide `content` (string) or `contents` (string[])" });
+    }
+    try {
+      const result = await addMemory(sidOf(config), batch ?? single!);
+      const ids = result.results.map((r: any) => r.id);
+      return JSON.stringify({ ok: true, count: ids.length, ids, idsCsv: ids.join(", ") });
+    } catch (e) { return formatError(e); }
+  },
+  {
+    name: "memory_add",
+    description:
+      "Persist information to the agent's long-term memory for later recall. " +
+      "Stored entries are scoped to the current session and can be retrieved via memory_search. " +
+      "Pass either `content` (single fact) or `contents` (array of facts — batched into one extraction pass). " +
+      "Avoid storing transient information or large data blobs — keep entries concise and fact-oriented.",
+    schema: z.object({
+      content: z.string().optional().describe("A single fact to store. Mutually exclusive with `contents`."),
+      contents: z.array(z.string()).optional().describe("Multiple facts to store in one batched call (one LLM extraction pass). Mutually exclusive with `content`."),
+    }),
+  },
+);
+
+const updateTool = tool(
+  async ({ id, content }: { id: string; content: string }, config?: any) => {
+    try {
+      const newId = await updateMemory(sidOf(config), id, content);
+      return newId ? `Memory updated. New ID: ${newId}` : JSON.stringify({ ok: false, error: "update_failed", hint: "id not found or storage error" });
+    } catch (e) { return formatError(e); }
+  },
+  {
+    name: "memory_update",
+    description:
+      "Update an existing memory entry. Since memories are immutable, this creates a new entry " +
+      "with the updated content while soft-deleting the old one. " +
+      "Returns the new memory ID on success.",
+    schema: z.object({
+      id: z.string().describe("The ID of the existing memory entry to update."),
+      content: z.string().describe("The new, updated content."),
+    }),
+  },
+);
+
+const deleteTool = tool(
+  async (args: { ids?: string[]; all?: boolean }, config?: any) => {
+    const sid = sidOf(config);
+    if (!args.all && (!args.ids || args.ids.length === 0)) {
+      return JSON.stringify({ ok: false, error: "missing_input", hint: "provide `ids: string[]` to delete specific entries, or `all: true` to wipe the session" });
+    }
+    if (args.all && args.ids?.length) {
+      return JSON.stringify({ ok: false, error: "conflicting_input", hint: "`all` and `ids` are mutually exclusive" });
+    }
+    try {
+      if (args.all) {
+        const ok = await deleteAllMemories(sid);
+        return ok ? "All memories for this session deleted" : JSON.stringify({ ok: false, error: "delete_all_failed" });
+      }
+      const results = await Promise.allSettled((args.ids!).map((id) => deleteMemory(sid, id)));
+      const succeeded = results.filter((r) => r.status === "fulfilled" && r.value).length;
+      const failed = results.length - succeeded;
+      return failed === 0
+        ? `Deleted ${succeeded} memor${succeeded === 1 ? "y" : "ies"}: ${args.ids!.join(", ")}`
+        : `Deleted ${succeeded}/${results.length}; ${failed} failed (likely already gone): ${args.ids!.join(", ")}`;
+    } catch (e) { return formatError(e); }
+  },
+  {
+    name: "memory_delete",
+    description:
+      "Delete memory entries. Pass `ids` (array) to remove specific entries, or `all: true` to wipe the session. " +
+      "`ids` and `all` are mutually exclusive. Single delete is soft (entry stays in storage but disappears from search).",
+    schema: z.object({
+      ids: z.array(z.string()).optional().describe("IDs of memory entries to delete."),
+      all: z.boolean().optional().describe("Set to true to delete every memory for the current session. Cannot be undone."),
+    }),
+  },
+);
+
 export class Mem0Provider extends MemoryProvider {
   name_ = "mem0";
 
@@ -260,129 +467,8 @@ export class Mem0Provider extends MemoryProvider {
     log.info("Mem0Provider initialised");
   }
 
-  get_tool_schemas(): ProviderToolSchema[] {
-    return [
-      {
-        name: "memory_search",
-        description:
-          "Search the agent's long-term memory for entries relevant to the given query. " +
-          "Returns semantically relevant results, each prefixed with a truncated ID. " +
-          "Memory is scoped to the current session. " +
-          "Use this tool to recall past user preferences, decisions, task context, or any information " +
-          "previously stored via memory_add. " +
-          "The IDs returned here are the entry point for memory_view (read), memory_update (edit), and " +
-          "memory_delete (remove) — call this first when you need a specific entry's id.",
-        riskLevel: "low",
-        schema: {
-          type: "object",
-          properties: {
-            query: { type: "string", description: "Natural language query to search memory with." },
-            limit: { type: "number", description: "Maximum number of results to return. Defaults to 5." },
-          },
-          required: ["query"],
-        },
-      },
-      {
-        name: "memory_add",
-        description:
-          "Persist information to the agent's long-term memory for later recall. " +
-          "Stored entries are scoped to the current session and can be retrieved via memory_search. " +
-          "Avoid storing transient information or large data blobs — keep entries concise and fact-oriented.",
-        riskLevel: "low",
-        schema: {
-          type: "object",
-          properties: { content: { type: "string", description: "The information to store." } },
-          required: ["content"],
-        },
-      },
-      {
-        name: "memory_view",
-        description:
-          "Read a single memory entry by its ID. action='get' (default) returns the current content; " +
-          "action='history' returns the change log. If you don't have the id, call memory_search first.",
-        riskLevel: "low",
-        schema: {
-          type: "object",
-          properties: {
-            id: { type: "string", description: "The ID of the memory entry to read." },
-            action: { type: "string", enum: ["get", "history"], description: "'get' (default) returns current content; 'history' returns change log." },
-          },
-          required: ["id"],
-        },
-      },
-      {
-        name: "memory_update",
-        description:
-          "Update an existing memory entry. Since memories are immutable, this creates a new entry " +
-          "with the updated content while soft-deleting the old one. " +
-          "Returns the new memory ID on success.",
-        riskLevel: "low",
-        schema: {
-          type: "object",
-          properties: {
-            id: { type: "string", description: "The ID of the existing memory entry to update." },
-            content: { type: "string", description: "The new, updated content." },
-          },
-          required: ["id", "content"],
-        },
-      },
-      {
-        name: "memory_delete",
-        description:
-          "Delete a memory entry. Pass `id` to remove a single entry, or omit `id` to drop every memory for the current session. " +
-          "Single delete is soft (entry stays in storage but disappears from search); session-wide delete cannot be undone.",
-        riskLevel: "medium",
-        schema: {
-          type: "object",
-          properties: { id: { type: "string", description: "ID of the memory entry to delete. Omit to delete every memory for the current session." } },
-        },
-      },
-    ];
-  }
-
-  async handle_tool_call(name: string, args: Record<string, unknown>, ctx: ProviderContext): Promise<string> {
-    if (name === "memory_search") {
-      const query = String(args.query ?? "");
-      const limit = Number(args.limit ?? 5);
-      const { results } = await searchMemory(ctx.sessionId, query, limit);
-      return results.length ? results.map((r) => `[${r.id}] ${r.memory}`).join("\n") : "No memories";
-    }
-    if (name === "memory_add") {
-      const content = String(args.content ?? "");
-      const result = await addMemory(ctx.sessionId, content);
-      const count = result.results.length;
-      return count === 0
-        ? "Memory save failed"
-        : `Saved ${count} ${count === 1 ? "memory" : "memories"}: ${result.results.map((r) => r.id).join(", ")}`;
-    }
-    if (name === "memory_view") {
-      const id = String(args.id ?? "");
-      const action = String(args.action ?? "get");
-      if (action === "history") {
-        const entries = await getMemoryHistory(id);
-        return entries.length
-          ? entries.map((e: any) => `[${e.action}] ${String(e.newValue || e.previousValue || "")}`).join("\n")
-          : "No history for this memory";
-      }
-      const item = await getMemory(id);
-      return item ? `[${item.id}] ${item.memory}` : "Memory not found";
-    }
-    if (name === "memory_update") {
-      const id = String(args.id ?? "");
-      const content = String(args.content ?? "");
-      const newId = await updateMemory(ctx.sessionId, id, content);
-      return newId ? `Memory updated. New ID: ${newId}` : "Memory update failed";
-    }
-    if (name === "memory_delete") {
-      const id = args.id;
-      if (!id) {
-        const ok = await deleteAllMemories(ctx.sessionId);
-        return ok ? "All memories for this session deleted" : "Failed to delete memories";
-      }
-      const ok = await deleteMemory(ctx.sessionId, String(id));
-      return ok ? `Memory ${id} deleted` : `Memory ${id} not found or deletion failed`;
-    }
-    return `unknown mem0 tool: ${name}`;
+  getTools(): StructuredTool[] {
+    return [searchTool, addTool, updateTool, deleteTool];
   }
 
   get_config_schema(): ProviderConfigField[] {

@@ -717,17 +717,11 @@ export const findTool = ToolMeta({ displayKeys: ["keyword"] })(lcTool(
 export const memoryMdAddTool = ToolMeta({ displayKeys: ["target", "content"], riskLevel: "low" })(lcTool(
   async ({ target, content }: { target: "memory" | "user"; content: string }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const { addEntry, dropSnapshot } = require("@/services/memory-notes.js");
+    const { addEntry, dropSnapshot } = await import("@/services/memory-notes.js");
+    const { fireMemoryWrite } = await import("@/services/providers/memory-provider-hooks.js");
     const r = addEntry(target, content);
     dropSnapshot(sid);
-    if (r.ok) {
-      try {
-        // eslint-disable-next-line @typescript-eslint/no-var-requires
-        const { fireMemoryWrite } = require("@/services/providers/memory-provider-hooks.js");
-        void fireMemoryWrite({ sessionId: sid }, target, content);
-      } catch {}
-    }
+    if (r.ok) void fireMemoryWrite({ sessionId: sid }, target, content);
     return JSON.stringify(r.ok
       ? { ok: true, target, charCount: r.charCount, charLimit: r.charLimit }
       : { ok: false, error: "limit_exceeded", target, current: r.current, attempted: r.attempted, charLimit: r.charLimit, hint: "merge / drop / rewrite an existing entry to free space, then retry" });
@@ -748,17 +742,11 @@ export const memoryMdAddTool = ToolMeta({ displayKeys: ["target", "content"], ri
 export const memoryMdReplaceTool = ToolMeta({ displayKeys: ["target", "old_text", "new_text"], riskLevel: "low" })(lcTool(
   async ({ target, old_text, new_text }: { target: "memory" | "user"; old_text: string; new_text: string }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const { replaceEntry, dropSnapshot } = require("@/services/memory-notes.js");
+    const { replaceEntry, dropSnapshot } = await import("@/services/memory-notes.js");
+    const { fireMemoryWrite } = await import("@/services/providers/memory-provider-hooks.js");
     const r = replaceEntry(target, old_text, new_text);
     dropSnapshot(sid);
-    if (r.ok) {
-      try {
-        // eslint-disable-next-line @typescript-eslint/no-var-requires
-        const { fireMemoryWrite } = require("@/services/providers/memory-provider-hooks.js");
-        void fireMemoryWrite({ sessionId: sid }, target, new_text);
-      } catch {}
-    }
+    if (r.ok) void fireMemoryWrite({ sessionId: sid }, target, new_text);
     return JSON.stringify(r.ok
       ? { ok: true, target, charCount: r.charCount, charLimit: r.charLimit }
       : { ok: false, error: r.reason, target, current: r.current, charLimit: r.charLimit,
@@ -782,8 +770,7 @@ export const memoryMdReplaceTool = ToolMeta({ displayKeys: ["target", "old_text"
 export const memoryMdRemoveTool = ToolMeta({ displayKeys: ["target", "old_text"], riskLevel: "low" })(lcTool(
   async ({ target, old_text }: { target: "memory" | "user"; old_text: string }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const { removeEntry, dropSnapshot } = require("@/services/memory-notes.js");
+    const { removeEntry, dropSnapshot } = await import("@/services/memory-notes.js");
     const r = removeEntry(target, old_text);
     dropSnapshot(sid);
     return JSON.stringify(r.ok
@@ -1154,24 +1141,17 @@ export function wrapAsPassthrough(def: {
   );
 }
 
-/** Convert a Provider's tool schemas into LangChain StructuredTools and
- *  append them to the shared `tools` array. Built-in core tools
- *  (memory_md_*, bash, read, etc.) live directly in this file; only the
- *  Provider's own tools come through here. Each generated tool's
- *  handler dispatches to `provider.handle_tool_call` — actual logic
- *  stays inside the Provider. Idempotent — re-calling with the same
+/** Append the Provider's LangChain tools to the shared `tools` array.
+ *  Built-in core tools (memory_md_*, bash, read, etc.) live directly in
+ *  this file — Provider tools come through here as ready-to-bind
+ *  StructuredTool instances. Idempotent — re-calling with the same
  *  Provider is a no-op. */
 export function registerProviderTools(provider: import("@/services/providers/memory-provider.js").MemoryProvider): void {
   const existing = new Set(tools.map((t) => t.name));
-  for (const schema of provider.get_tool_schemas()) {
-    if (existing.has(schema.name)) continue;
-    tools.push(lcTool(
-      async (args: any, config?: any) => {
-        const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
-        return provider.handle_tool_call(schema.name, args ?? {}, { sessionId: sid });
-      },
-      { name: schema.name, description: schema.description, schema: schema.schema as any },
-    ));
+  for (const t of provider.getTools()) {
+    if (existing.has(t.name)) continue;
+    tools.push(t);
+    existing.add(t.name);
   }
 }
 

@@ -309,16 +309,20 @@ export const LuckyConfigSchema = z.object({
    *  `~/.lucky/config.json` — the agent reads them per turn and
    *  never assumes defaults in code paths. */
   compaction: z.object({
-    /** How many recent messages to preserve verbatim when
-     *  summarising. Mirrors LangChain ConversationSummaryBufferMemory's
-     *  default, but exposed so the user can tune for their workload. */
-    keepRecent: z.number().int().positive().default(4),
-    /** Hard cap on the summary's character length. The LLM is asked
-     *  for concise output; we truncate defensively if it runs long. */
-    summaryMaxChars: z.number().int().positive().default(2000),
-    /** Maximum number of compaction passes per turn. One pass is
-     *  usually enough; for very long histories we loop. */
-    maxPasses: z.number().int().positive().default(3),
+    /** Token budget for the kept-tail block. The compressor walks back
+     *  from the latest message, summing tokens (BPE estimate), until
+     *  this budget is filled. Token-based (not message-count) because
+     *  one tool result can be 8K tokens and four messages can be 100. */
+    keepRecentTokens: z.number().int().positive().default(2000),
+    /** Token cap on the LLM-generated summary. Truncated defensively
+     *  if the model runs long. Token-based — chars and tokens diverge
+     *  ~4× across languages. */
+    summaryMaxTokens: z.number().int().positive().default(500),
+    /** When a tool message's text content exceeds this length, the
+     *  compressor replaces it with a one-line placeholder before sending
+     *  the older slice to the summariser. The full text stays in the
+     *  checkpoint (history.jsonl) — only the summary input is trimmed. */
+    toolOutputTrimChars: z.number().int().positive().default(500),
     /** Trigger: fraction of context window that fires the
      *  compression flow (trim tool output, protect head/tail,
      *  LLM-summarise the middle, flush as user message). Default

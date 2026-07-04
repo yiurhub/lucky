@@ -1,17 +1,9 @@
-// Persona HTTP routes — list / create / update / remove.
-//
-// Wraps the persona service (`@/services/persona.ts`) over HTTP so the
-// lucky-live2d renderer flows through the same backend layer as cron,
-// skills, and MCP. Previously the persona IPC handlers in the renderer
-// wrote directly to the persona.json file, bypassing the HTTP layer
-// entirely — fine on paper but means the renderer never sees the
-// validation the backend layers on, and any future logging /
-// audit / cache middleware wouldn't fire.
-//
-// Validation: the inbound payload matches a Partial<Persona> — only
-// the mutable fields are accepted, and the on-disk shape is rebuilt
-// inside writePersona() so renderer-supplied extra fields never
-// leak into persona.json.
+/** Persona HTTP routes — list / create / update / remove. Wraps the persona
+ *  service over HTTP so the lucky-live2d renderer flows through the same
+ *  backend layer as cron, skills, and MCP (and benefits from validation +
+ *  logging/audit middleware). Inbound payload matches a Partial<Persona>;
+ *  only mutable fields are accepted, and writePersona rebuilds the on-disk
+ *  shape so renderer-supplied extras never leak into persona.json. */
 
 import { Hono } from "hono";
 import { z } from "zod";
@@ -30,22 +22,15 @@ app.get("/", (c) => {
 });
 
 app.get("/current", (c) => {
-  // The persona the active session is currently talking to. Pulled
-  // server-side from the session config so the renderer doesn't have
-  // to know the session↔persona binding format.
   return c.json({ persona: persona.getActivePersona() });
 });
 
-// The persona schema has a strict live2d_config shape; the renderer
-// only ever sends the mutable fields (name / character / voice /
-// traits / backstory), so we don't validate live2d_config here —
-// writePersona merges onto the existing on-disk record and the
-// strict shape is preserved by the service layer.
-// `character` is optional — the persona's character prompt is shown to the LLM
-// at chat time and a missing/empty value is harmless (buildPersonaPrompt
-// already guards on it). Keeping it required forced every save to ship a
-// non-empty description and made the renderer's "leave blank" path fail with
-// a misleading 400 that the IPC layer reported as "后端不可达".
+// The persona schema has a strict live2d_config shape; the renderer only
+// sends mutable fields, so live2d_config isn't validated here — writePersona
+// merges onto the existing record and the strict shape is preserved by the
+// service layer. `character` is optional — buildPersonaPrompt already guards
+// on missing/empty values, and a required field caused misleading 400s on
+// the renderer's "leave blank" path.
 const CreateSchema = z.object({
   id: z.string().min(1).max(64).regex(/^[a-z0-9][a-z0-9_-]*$/, "id must be kebab-case"),
   name: z.string().min(1),
@@ -71,8 +56,6 @@ app.post("/", async (c) => {
   if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   const data = parsed.data;
   if (persona.getPersona(data.id)) return c.json({ error: `persona already exists: ${data.id}` }, 409);
-  // Merge onto the service-defaulted live2d config + emotion vector
-  // so the renderer doesn't have to rebuild the whole persona.
   const existing = persona.getPersona(data.id);
   persona.writePersona({ ...(existing ?? {}), ...data, id: data.id } as Parameters<typeof persona.writePersona>[0]);
   log.info({ id: data.id }, "persona created");
@@ -88,8 +71,6 @@ app.put("/:id", async (c) => {
   const parsed = UpdateSchema.safeParse(raw);
   if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   const data = parsed.data;
-  // Preserve the existing live2d_config + emotionVector — only the
-  // mutable fields flow through from the renderer.
   persona.writePersona({ ...existing, ...data, id } as Parameters<typeof persona.writePersona>[0]);
   log.info({ id }, "persona updated");
   return c.json({ ok: true, id, persona: persona.getPersona(id) });

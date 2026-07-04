@@ -1,15 +1,7 @@
-// Shared backend bootstrap. Both src/index.ts (TUI/CLI) and src/api/server.ts
-// (HTTP API) call initCoreServices() to bring up the same backing services —
-// config, git history store, default persona + model, memory, knowledge,
-// skills, external MCP tools, agent runtime, and the cron/task schedulers
-// wired to the agent. Each entry point then layers its own additions on top
-// (API: TTS + sessions + Hono).
-//
-// No central directory pre-create step. The ~/.lucky/ root is ensured by
-// loadConfig(); every data subdirectory is owned by the service that uses it
-// and created inside its own initXxx() (filesystem → file-history/<sid>,
-// cron → cron/, knowledge → knowledge/, skill → workspaces/skills/,
-// live2d → live2d/, task → tasks/, memory → its vector store dir).
+/** Shared backend bootstrap. Both src/index.ts (TUI/CLI) and src/api/server.ts
+ *  (HTTP API) call initCoreServices() to bring up the same backing services.
+ *  No central directory pre-create: the ~/.lucky/ root is ensured by
+ *  loadConfig(); every data subdirectory is owned by the service that uses it. */
 
 import { AIMessage } from "@langchain/core/messages";
 import { installProcessLog, startup } from "@/utils/logger.js";
@@ -29,74 +21,49 @@ import { setTaskExecutor, recoverStaleTasks } from "./task.js";
 import { dispatch, EVENTS } from "./events.js";
 import { resetSession, loadFullMessages, type SessionMessage } from "./sessions.js";
 
-// Set true on the first initCoreServices() call; see the latch at the top of
-// the function for why this must gate every entry point.
+/** Idempotency latch — `lucky serve` reaches initCoreServices through TWO call
+ *  sites (main entry + serve action). Without a guard every external MCP
+ *  server spawns a second stdio child and tools re-register with duplicate
+ *  name warnings. Flag flips before the first await so a concurrent re-entry
+ *  is also a no-op. */
 let coreInitialised = false;
 
+/** Boots config, persona, memory, knowledge, skills, MCP tools, the agent,
+ *  and cron/task schedulers. Steps are numbered and order matters:
+ *  external MCP tools must load before initAgent() compiles the graph
+ *  (callModel rebinds tools each turn, but builtins are baked in at compile). */
 export async function initCoreServices(): Promise<void> {
-  // Idempotency latch. `lucky serve` reaches this through TWO call sites —
-  // the main entry (src/index.ts → initServices) and the `serve` action
-  // (src/api/server.ts) — both before the HTTP server binds. Without a guard
-  // the stack boots twice: every external MCP server spawns a SECOND stdio
-  // child (the duplicate "MCP server connected" lines), the first set of
-  // clients is orphaned (their stdio children then error on shutdown), and
-  // every MCP tool is re-registered with a flood of duplicate-name warnings.
-  // The flag flips before the first await so a concurrent re-entry (the two
-  // call sites race during `serve`) is also a no-op.
   if (coreInitialised) return;
   coreInitialised = true;
 
-  // 0. Catch-all process event bridge — installed BEFORE any other
-  //    init step so an async failure during config/persona/MCP bring-up
-  //    still lands a structured record in ~/.lucky/logs/process.log.
-  //    Idempotent — safe across the TUI + serve re-entry race.
+  // 0. Process event bridge — installed first so async failures during
+  //    bring-up still land in ~/.lucky/logs/process.log. Idempotent.
   installProcessLog();
 
-  // 0b. One-time top-of-screen banner — sets the visual tone for the
-  //     boot trail. In animated mode this is the gradient wordmark in
-  //     a thin box; in non-TTY / production it collapses to a single
-  //     dim line. Must come BEFORE any phase so the very first thing
+  // 0b. Top-of-screen banner — must precede any phase so the first thing
   //     the user sees is the wordmark, not a lone spinner.
   startup.banner("starting up");
 
-  // 1. Config — ensures ~/.lucky/ exists and seeds the default config.json
-  //    on first run.
+  // 1. Config — ensures ~/.lucky/ exists and seeds default config.json.
   loadConfig();
 
-  // 1b. Default session — every lucky process has a "main" session
-  //     dir on disk. Created idempotently; without this the
-  //     live2d settings window's `personas:current` IPC reads
-  //     `~/.lucky/sessions/main/session.json` and crashes with
-  //     ENOENT on a fresh install. Cheap (a JSON write only when
-  //     the dir doesn't exist), runs before any session-touching
-  //     service so subsequent code can assume it.
+  // 1b. Default session — created idempotently so the live2d settings
+  //     window's personas:current IPC doesn't ENOENT on a fresh install.
   if (!await getSession("main")) {
     await createSession("main");
   }
 
-  // 2. Persona + Live2D seeding. Persona stays inline (later steps read
-  //    the characters dir); Live2D model extraction is fire-and-forget
-  //    — nothing downstream blocks on the model dir, and wrapping it
-  //    as a phase gives the boot screen a per-phase unzip animation.
-  //    A genuine failure (zip missing / unzip error) throws here so the
-  //    phase lands in the catch → red failStrip; the wrapper keeps it
-  //    non-fatal (never blocks the rest of init).
+  // 2. Persona + Live2D seeding. Persona inline (later steps read it);
+  //    Live2D extraction is fire-and-forget — wrapping as a phase gives
+  //    the boot screen a per-phase unzip animation. Non-fatal.
   initPersona();
   void startup.phase("live2d", async () => {
     const reason = initDefaultLive2DModel();
     if (reason) throw new Error(reason);
   });
 
-  // 3-5. Independent data services — fire-and-forget. None of them
-  //      gate agent readiness: the agent compiles and starts serving
-  //      requests with the builtins; filesystem / memory / knowledge
-  //      / skills warm up in parallel and reconcile when ready.
-  //      Memory no longer blocks on Ollama — it warms up in the
-  //      background (see initMemory). Any failure is logged but
-  //      must NOT delay or break startup. Each phase renders its own
-  //      spinner → ✓/! morph via startup.phase, with sub-rows for the
-  //      work that has internal sub-steps (mcp per-server, memory
-  //      per-ollama-model, skills per-source-skill).
+  // 3-5. Independent data services — fire-and-forget, never gate agent
+  //      readiness. Each renders its own spinner via startup.phase.
   const bgPhases: Array<[string, (report: import("@/utils/logger.js").PhaseReporter) => Promise<unknown>]> = [
     ["filesystem", () => initFilesystem("main")],
     ["memory",     (r) => initMemory(r)],
@@ -106,13 +73,9 @@ export async function initCoreServices(): Promise<void> {
   ];
   bgPhases.forEach(([name, fn]) => void startup.phase(name, fn));
 
-  // 5b. External MCP servers connect in the BACKGROUND. A hung/slow stdio
-  //     server (npx package download, up to the 30s connect timeout) must
-  //     not delay agent readiness. This is safe because callModel re-binds
-  //     tools every turn from the live `tools` array — once a server lands
-  //     its tools are reconciled in via syncExternalTools and are callable
-  //     on the NEXT turn, with no graph recompile. initAgent compiles
-  //     immediately with builtins only. Always non-fatal.
+  // 5b. External MCP — background connect so a slow stdio server doesn't
+  //     delay agent readiness. Tools sync in via syncExternalTools on the
+  //     next turn (callModel rebinds each turn). Always non-fatal.
   void startup.phase("MCP tools", async (report) => {
     const externalTools = await loadExternalMcpTools(report);
     if (externalTools.length) {
@@ -122,10 +85,8 @@ export async function initCoreServices(): Promise<void> {
     return externalTools.length;
   }, "loading");
 
-  // 6. Compile the agent (LLM + builtins + checkpointer). MCP tools sync in
-  //    as their servers connect above. Wrapped in a phase so the user
-  //    sees a single spinner instead of a silent pause while the graph
-  //    compiles.
+  // 6. Compile the agent (LLM + builtins + checkpointer). MCP tools
+  //    sync in above as their servers connect.
   await startup.phase("agent", () => initAgent(), "compiling");
 
   await startup.phase("scheduler", async () => {
@@ -134,20 +95,13 @@ export async function initCoreServices(): Promise<void> {
   }, "wiring");
 }
 
-/** Forward the scratch's final reply to the user's real session,
- *  accumulating usage across every assistant turn the scratch produced.
- *  Cron and task runs can span multiple LLM turns (tool-call chains,
- *  task resumes). The user session's lifetime counter sums every
- *  assistant message's usage, so the propagated AIMessage must carry
- *  the FULL run cost — not just the final-turn token slice — or every
- *  intermediate turn is silently under-billed.
- *  `input_tokens` is intentionally omitted on the propagated message:
- *  it semantically means "prompt size of this turn", and the scratch's
- *  turn prompts have no relation to the user session's actual prompt.
- *  Letting `currentTokens` fall back to a BPE estimate (or the prior
- *  real assistant's input_tokens) is more honest than a fake number.
- *  Single source of truth for "result lands in the user-visible thread"
- *  used by both cron and task callbacks. */
+/** Forward the scratch's final reply to the user's real session, accumulating
+ *  usage across every assistant turn. Cron/task runs can span multiple LLM
+ *  turns, so the propagated message carries the full run cost (final-turn
+ *  slice alone would silently under-bill intermediate turns). `input_tokens`
+ *  is intentionally omitted — the scratch's prompts have no relation to the
+ *  user session's actual prompt, and a BPE fallback is more honest than a
+ *  fake number. Used by both cron and task callbacks. */
 async function propagateResult(userSessionId: string, scratchSessionId: string, result: string) {
   const msgs = await loadFullMessages(scratchSessionId);
   let totalTokens = 0, outputTokens = 0, cacheRead = 0, cacheWrite = 0;

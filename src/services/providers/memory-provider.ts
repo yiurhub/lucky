@@ -13,6 +13,7 @@
  *  amplifier on the stack). */
 
 import type { BaseMessage } from "@langchain/core/messages";
+import type { StructuredTool } from "@langchain/core/tools";
 import type { PhaseReporter } from "@/utils/logger.js";
 
 /** Context handed to every hook call. Sessions are the natural
@@ -50,18 +51,6 @@ export interface ProviderConfigField {
   hint?: string;
 }
 
-/** Tool schema a Provider contributes. `registerProviderTools` in
- *  agents/tools.ts converts these into LangChain StructuredTools whose
- *  handlers delegate to `provider.handle_tool_call`. Built-in core
- *  tools (memory_md_*, bash, etc.) live directly in tools.ts — only
- *  Provider-owned tools go through this interface. */
-export interface ProviderToolSchema {
-  name: string;
-  description: string;
-  schema: unknown;
-  riskLevel: "low" | "medium" | "high";
-}
-
 export abstract class MemoryProvider {
   /** Display name for logs / UI ("mem0", "honcho", ...). */
   abstract name(): string;
@@ -79,13 +68,13 @@ export abstract class MemoryProvider {
   /** Persist user-supplied config (write to disk, env, etc.). */
   abstract save_config(config: Record<string, unknown>): Promise<void>;
 
-  /** Tool schemas this Provider contributes to the agent's tool list.
-   *  Consumed by `registerProviderTools` after activation. Empty array
-   *  = no Provider-specific tools (built-ins still available). */
-  abstract get_tool_schemas(): ProviderToolSchema[];
-  /** Dispatch a Provider-owned tool call. The agent routes by name
-   *  through `registerProviderTools` — actual logic lives here. */
-  abstract handle_tool_call(name: string, args: Record<string, unknown>, ctx: ProviderContext): Promise<string>;
+  /** LangChain StructuredTools this Provider contributes to the agent's
+   *  tool list. Return real `tool()` instances so the agent graph binds
+   *  them directly — no name-based dispatch indirection. Each tool's
+   *  callable should resolve `sessionId` from `config.configurable`
+   *  and call the Provider's service functions. Empty array = no
+   *  Provider-specific tools (built-ins still available). */
+  abstract getTools(): StructuredTool[];
 
   /** Static block injected into the system prompt once per build.
    *  Return "" to skip. */

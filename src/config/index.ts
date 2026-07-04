@@ -80,9 +80,9 @@ function getDefaultConfig(): LuckyConfig {
     personas: [{ sessionId: "main", name: "lucky" }],
     skill: { autoLearn: false, minToolCalls: 5 },
     compaction: {
-      keepRecent: 4,
-      summaryMaxChars: 2000,
-      maxPasses: 3,
+      keepRecentTokens: 2000,
+      summaryMaxTokens: 500,
+      toolOutputTrimChars: 500,
       threshold: 0.50,
     },
     memory: {
@@ -142,12 +142,34 @@ export function writeConfig(config: LuckyConfig): void {
 
 /** Fill missing fields from defaults, validate, and return the complete config. */
 function normalize(raw: string): LuckyConfig {
-  const merged = deepMerge(getDefaultConfig(), JSON.parse(raw));
+  const parsed = JSON.parse(raw);
+  // Migration: old `compaction.keepRecent` (message count) +
+  // `summaryMaxChars` (chars) + `maxPasses` (no-op loop) → new token-based
+  // schema. Run before merge so the new keys aren't shadowed.
+  migrateCompaction(parsed);
+  const merged = deepMerge(getDefaultConfig(), parsed);
   // Ollama doesn't require a real API key, but mem0's OpenAI client won't init without one.
   if (merged.memory?.llm?.provider === "ollama" && !merged.memory.llm.apiKey) {
     merged.memory.llm.apiKey = "ollama";
   }
   return LuckyConfigSchema.parse(merged);
+}
+
+/** Drop deprecated `compaction.*` keys, map old names to the new
+ *  token-based equivalents. Idempotent. */
+function migrateCompaction(raw: any): void {
+  if (!raw.compaction) return;
+  const c = raw.compaction;
+  if (typeof c.keepRecent === "number" && typeof c.keepRecentTokens !== "number") {
+    c.keepRecentTokens = c.keepRecent * 500;
+    delete c.keepRecent;
+  }
+  if (typeof c.summaryMaxChars === "number" && typeof c.summaryMaxTokens !== "number") {
+    c.summaryMaxTokens = Math.max(1, Math.floor(c.summaryMaxChars / 4));
+    delete c.summaryMaxChars;
+  }
+  delete c.maxPasses;
+  if (typeof c.toolOutputTrimChars !== "number") c.toolOutputTrimChars = 500;
 }
 
 /** Load config with mtime-based hot-reload. Re-reads the file only if it changed since last read.

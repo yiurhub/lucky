@@ -7,31 +7,15 @@ import { isBinaryFileSync } from "isbinaryfile";
 import { getLuckyDir } from "@/config/index.js";
 import { logFileOp } from "@/services/operations-logger.js";
 
-// File version history — full-content snapshots, no VCS.
-//
-// Each write saves a full snapshot of the resulting file content under
-// ~/.lucky/file-history/<sessionId>/<pathHash>/<contentHash>@v<n>, where
-// <pathHash> is a stable hash of the absolute path (so a path maps to one
-// directory regardless of separators) and <n> is a per-path, monotonically
-// increasing version number. A ".path" marker in each directory stores the
-// original path so history listings can display it. rollback reads a
-// snapshot directly; diff compares two snapshots.
-
-// --- read options ---
-// Row-based only: full read (no opts) or line range (startLine + lines).
-// Byte offsets were removed — the LLM thinks in lines, not bytes.
+/** Full-content file snapshots under `~/.lucky/file-history/<sessionId>/<pathHash>/<contentHash>@v<n>`.
+ *  Not a VCS — each write saves a complete copy; rollback reads a snapshot, diff compares two. */
 export interface ReadOptions {
-  startLine?: number; // 0-based line index to start at
-  lines?: number;     // max lines from startLine
+  startLine?: number;
+  lines?: number;
 }
+
 export interface ReadLinesResult { lines: string[]; hasMore: boolean; totalLines: number }
 
-// Result of a write: enough info for the tool layer to format a response
-// that surfaces the state transition (old/new line count, snapshot) to the
-// LLM. Without this, an LLM that reasons about line indices has no
-// authoritative way to know whether a write landed where it expected —
-// the diff alone is easy to misread, especially when the same line
-// appears multiple times in the file.
 export interface WriteResult {
   diff: string;
   mode: "overwrite" | "replace";
@@ -42,43 +26,27 @@ export interface WriteResult {
   snapshotHash?: string;
 }
 
-// --- write options ---
-// Row-based only: full overwrite (no opts), line-range replace (startLine +
-// lines), or noGit to skip the version snapshot.
 export interface WriteOptions {
-  startLine?: number; // 0-based line index where replacement begins
-  lines?: number;     // number of existing lines to replace (0 = pure insert)
-  noGit?: boolean;    // skip the version snapshot
+  startLine?: number;
+  lines?: number;
+  noGit?: boolean;
 }
 
-// --- internal helpers ---
-
-// Per-session history root: ~/.lucky/file-history/<sessionId>/
 function historyDir(sessionId: string): string {
   const dir = join(getLuckyDir(), "file-history", sessionId);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   return dir;
 }
 
-// Stable hash (full sha1 hex, 40 chars) for content or paths. Never truncated
-// — a truncated hash used as a directory/snapshot name collides and would mix
-// up or overwrite unrelated file histories.
+// Full 40-char sha1 hex — truncated hashes as directory/snapshot names collide and merge unrelated histories.
 function hash(s: string): string {
   return createHash("sha1").update(s, "utf-8").digest("hex");
 }
 
-// Directory holding all snapshots of one file path: historyDir/<pathHash>/
 function snapshotDir(sessionId: string, absPath: string): string {
   return join(historyDir(sessionId), hash(absPath));
 }
 
-// Standard git-format unified diff used by both writeFile() and diff().
-// Strict parsers (parse-diff, diff2html, …) reject the legacy
-// `Index: …\n===` header from createTwoFilesPatch, so we go through
-// formatPatch with isGit:true, which emits the
-// `diff --git …\n--- …\n+++ …\n@@ …` shape every parser expects.
-// The diff library is the single source of the hunk math; we just hand
-// it the structured patch and let it serialize.
 function buildGitDiff(absPath: string, oldContent: string, newContent: string): string {
   const relPath = relative(process.cwd(), absPath).replace(/\\/g, "/");
   const patch = structuredPatch(`a/${relPath}`, `b/${relPath}`, oldContent, newContent);
@@ -88,8 +56,6 @@ function buildGitDiff(absPath: string, oldContent: string, newContent: string): 
 
 const VERSION_RE = /@v(\d+)$/;
 
-// Persist a full-content snapshot for the current write. Creates a new file
-// named <contentHash>@v<n>; n is per-path and monotonically increasing.
 function saveSnapshot(sessionId: string, absPath: string, content: string): { hash: string; version: number } {
   const dir = snapshotDir(sessionId, absPath);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
@@ -101,8 +67,6 @@ function saveSnapshot(sessionId: string, absPath: string, content: string): { ha
   return { hash: contentHash, version };
 }
 
-// Resolve the snapshot file for a path + version label. Accepts "2", "v2",
-// or "<hash>@v2".
 function snapshotFile(sessionId: string, absPath: string, ref: string): string | null {
   const dir = snapshotDir(sessionId, absPath);
   if (!fs.existsSync(dir)) return null;
@@ -111,51 +75,33 @@ function snapshotFile(sessionId: string, absPath: string, ref: string): string |
   return found ? join(dir, found) : null;
 }
 
-// --- exports ---
-
 export async function initFilesystem(sessionId: string): Promise<void> {
   historyDir(sessionId);
 }
 
-/** Read file: full or line-range. */
+/** Read file: full text or line range. Binary files are rejected with a size message. */
 export function readFile(path: string, sessionId: string, opts?: ReadOptions): string | ReadLinesResult {
   const rp = resolve(path);
   let buf: Buffer;
   try { buf = fs.readFileSync(rp); } catch { return "Not found: " + path; }
-  // isbinaryfile: magic bytes + null-byte heuristic, sync. Without this guard
-  // a 50MB ZIP would land in the LLM context as UTF-8 replacement chars and
-  // blow the context window on the next model call.
+  // Without this guard a 50MB ZIP would land in the LLM context as UTF-8 replacement chars.
   if (isBinaryFileSync(buf, buf.length)) {
     return `Error: ${path} appears to be a binary file (${buf.length} bytes). ` +
       `Use a specialized skill (pdf, xlsx, etc.) for binary content.`;
   }
   const text = buf.toString("utf-8");
-  // line mode
   if (opts?.startLine !== undefined) {
-    // Split on \n then drop a single trailing empty element so totalLines
-    // matches the count of *visible* lines. Files ending with "\n" would
-    // otherwise inflate the count by one and mislead callers that use
-    // `totalLines` to compute an append-at-end startLine.
-    // CRLF files: lines still carry a trailing "\r" — that's fine for
-    // indexing because we split on "\n", but the caller may want to strip
-    // the "\r" when displaying. We leave stripping to the agent tool
-    // (readTool) since the full-read path wants bytes verbatim.
+    // Drop a single trailing empty element so totalLines matches *visible* line count for files ending in "\n".
     let all = text.split("\n");
     if (all.length > 0 && all[all.length - 1] === "") all.pop();
     const end = opts.lines ? opts.startLine + opts.lines : all.length;
     logFileOp(sessionId, "read_lines", `${path} L${opts.startLine}-${end}`);
     return { lines: all.slice(opts.startLine, end), hasMore: end < all.length, totalLines: all.length };
   }
-  // full read
   logFileOp(sessionId, "read", path);
   return text;
 }
 
-// Byte offset of line index `i` (start of that line). If `i` is past the
-// last line, returns text.length. Pure byte math — no awareness of the
-// file's line-ending style (CRLF vs LF) is needed here because we split
-// on "\n" and skip past the "\n" itself; the "\r" of a CRLF terminator
-// stays inside the preceding line.
 function lineOffset(text: string, i: number): number {
   if (i <= 0) return 0;
   let off = 0;
@@ -167,18 +113,9 @@ function lineOffset(text: string, i: number): number {
   return off;
 }
 
-/** Replace [startLine, startLine + lines) with `content` in an existing file.
- *  No-op on a missing file — caller is expected to validate path.
- *
- *  Line-terminator handling: if `content` does NOT end with a `\n` AND
- *  there is more file content after the splice region, we auto-append
- *  the file's line terminator (`\n` for LF files, `\r\n` for CRLF files)
- *  so the inserted text doesn't glue onto the first character of the
- *  next kept line. Without this, `lines=1 content="B"` on `"a\nb\nc\n"`
- *  produces `"a\nBc\n"` — a real correctness bug that bites LLMs hard.
- *  The caller can opt out of the auto-append by always providing a
- *  trailing newline; we never strip one they did provide. Splice at the
- *  end of the file is left alone so `lines=0` stays a clean append. */
+/** Replace [startLine, startLine + lines) with `content`. Auto-appends the file's line terminator
+ *  when `content` lacks a trailing newline and more file content follows, so the insert doesn't
+ *  glue onto the next kept line. Splice at EOF is left alone so `lines=0` stays a clean append. */
 function applyLineEdit(text: string, startLine: number, lines: number, content: string): string {
   const start = lineOffset(text, startLine);
   const end = lineOffset(text, startLine + lines);
@@ -189,33 +126,10 @@ function applyLineEdit(text: string, startLine: number, lines: number, content: 
   return text.slice(0, start) + normalized + tail;
 }
 
-/** Write content, then save a full-content snapshot for version history
- *  (unless opts.noGit). Returns a unified diff of old → new for display.
- *  Three modes: full overwrite (no opts), line-range replace (startLine +
- *  lines; lines=0 = pure insert at startLine). Byte offset and append were
- *  removed — row-based edit is the only local-edit primitive.
- *
- *  CRLF handling for line-range edits: if the existing file uses CRLF
- *  line endings, we normalize the spliced `finalContent` so every line
- *  ends with `\r\n` (turning any bare `\n` the LLM emitted into CRLF,
- *  leaving existing `\r\n` alone via negative lookbehind). Without this
- *  step, an LF-only `content` spliced into a CRLF file leaves mixed
- *  endings; the resulting diff marks every line as "changed" because the
- *  line terminator differs, which the LLM misreads as a massive edit and
- *  tries to "fix" by rewriting the file (introducing real misalignment).
- *  Full-overwrite mode is left alone — when the LLM creates a file from
- *  scratch it picks its own line endings.
- *
- *  Bounds checking (line-range mode only): if `lines > 0` and the
- *  requested range [startLine, startLine+lines) extends past the end of
- *  the file, we throw a descriptive Error instead of silently truncating
- *  the replacement. This catches the common LLM mistake of using
- *  stale/guessed line counts that no longer match the file (after prior
- *  edits grew the file, or after the LLM simply miscounted). Without
- *  this check, the splice still runs but produces an output the LLM did
- *  not intend — usually with content shifted to the wrong line. Pure
- *  inserts (`lines === 0`) are exempt; `startLine > totalLines` collapses
- *  to end-of-file via lineOffset(). */
+/** Write content and snapshot (unless opts.noGit). Returns a unified diff for display.
+ *  Modes: full overwrite, line-range replace (lines=0 = pure insert). For CRLF files the
+ *  spliced content is normalized so every line ends with `\r\n` — otherwise a mixed-ending
+ *  file makes the diff look like every line changed. Bounds-checked in line-range mode. */
 export async function writeFile(path: string, content: string, sessionId: string, opts?: WriteOptions): Promise<WriteResult> {
   const rp = resolve(path);
   const dirP = join(rp, "..");
@@ -233,11 +147,7 @@ export async function writeFile(path: string, content: string, sessionId: string
     if (!fs.existsSync(rp)) {
       throw new Error(`writeFile: cannot line-edit; file does not exist: ${path}`);
     }
-    // Bounds check (only for non-pure-insert replaces). Catches the LLM
-    // miscount / stale-line-number class of bugs before they corrupt the
-    // file. We measure against `oldTotalLines` (visible-line count) — if
-    // startLine + lines goes beyond that, the splice would silently drop
-    // or shift content.
+    // Catches stale/guessed line counts from prior edits; pure inserts (lines=0) skip this check.
     if (opts.lines > 0 && opts.startLine + opts.lines > oldTotalLines) {
       throw new Error(
         `writeFile: line range out of bounds for ${path}: ` +
@@ -280,13 +190,10 @@ export function getFileSize(path: string): number {
   try { return fs.statSync(resolve(path)).size; } catch { return -1; }
 }
 
-/** Walk `dirPath` and return all file paths. Replaces the old recursive
- *  readdirSync walk. fast-glob gives us concurrent traversal and glob
- *  handling. We skip node_modules + .git (industry-standard — every
- *  build tool does this); honoring a project's full .gitignore would
- *  need a parser, which is more machinery than this listFiles is worth. */
+// Industry-standard skips; honoring a full .gitignore would need a parser — more machinery than this is worth.
 const BUILTIN_IGNORES = ["**/node_modules/**", "**/.git/**"];
 
+/** Walk `dirPath` and return all file paths. Skips node_modules + .git. */
 export async function listFiles(dirPath: string): Promise<string[]> {
   return fg("**/*", {
     cwd: resolve(dirPath),

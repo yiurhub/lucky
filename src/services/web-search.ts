@@ -1,16 +1,7 @@
-/**
- * Web search via Bing's public HTML endpoint.
- *
- * Bing is reachable from networks where DuckDuckGo isn't, which is the
- * common failure case for this tool. The implementation is plain `fetch`
- * + regex parsing — same shape as the original DDG implementation, so
- * the public surface (`searchWeb`) and the result format stay identical.
- *
- * Bing serves a captcha challenge when the request looks bot-shaped;
- * a real browser User-Agent + Accept-Language keeps the path open for
- * plain text searches. Layout changes are caught by the zero-result
- * guard in `searchWeb` and surfaced as an error so the LLM can recover.
- */
+/** Web search via Bing's public HTML endpoint. Bing is reachable from
+ *  networks where DuckDuckGo often isn't. Bing serves a captcha when the
+ *  request looks bot-shaped — a real-browser UA + Accept-Language keeps
+ *  the path open. Layout changes surface as a zero-result parse error. */
 import createLogger from "@/utils/logger.js";
 
 const log = createLogger("websearch");
@@ -24,8 +15,8 @@ export interface SearchResult {
 const ENDPOINT = "https://www.bing.com/search";
 const DEFAULT_LIMIT = 8;
 const MAX_LIMIT = 20;
-// Real-browser UA + zh-CN Accept-Language — Bing serves captcha when
-// the request looks like a bot.
+// Real-browser UA + zh-CN Accept-Language — Bing serves captcha when the
+// request looks like a bot.
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
   "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
@@ -53,10 +44,9 @@ export async function searchWeb(query: string, limit = DEFAULT_LIMIT): Promise<S
 }
 
 /** Extract result blocks from Bing's HTML. Each organic result lives in
- *  `<h2><a href="URL">TITLE</a></h2>` followed by a caption paragraph —
- *  we pair the h2 with the first `<p>` after it and stop at the next h2
- *  or end of the result list. Regex over the raw HTML keeps the
- *  dependency footprint flat (no HTML parser pulled in). */
+ *  `<h2><a href="URL">TITLE</a></h2>` followed by a caption paragraph — pair
+ *  the h2 with the first `<p>` after it, stop at the next h2 or </ol>.
+ *  Regex keeps the dependency footprint flat (no HTML parser pulled in). */
 function parseResults(html: string, limit: number): SearchResult[] {
   const out: SearchResult[] = [];
   // Match each h2's anchor plus everything up to the next h2 or </ol>.
