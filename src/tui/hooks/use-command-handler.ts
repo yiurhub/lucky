@@ -53,7 +53,7 @@ export function useCommandHandler(options: CommandHandlerOptions) {
         }
         case "memory": {
           if (parts[1] === "search" || parts[1] === "add" || parts[1] === "list") {
-            const { searchMemory, addMemory, listMemory } = await import("@/services/memory.js");
+            const { searchMemory, addMemory, listMemory } = await import("@/services/providers/mem0-provider.js");
             const sid = options.sessionId || "main";
             if (parts[1] === "search") {
               const { results: r } = await searchMemory(sid, arg || "");
@@ -124,7 +124,7 @@ export function useCommandHandler(options: CommandHandlerOptions) {
         case "search": {
           if (!arg) return { handled: true, result: "Usage: /search <keyword>" };
           const { findFiles } = await import("@/services/filesystem.js");
-          const { searchMemory } = await import("@/services/memory.js");
+          const { searchMemory } = await import("@/services/providers/mem0-provider.js");
           const files = await findFiles(arg);
           const { results: memory } = await searchMemory(options.sessionId || "main", arg, 5);
           const lines: string[] = [];

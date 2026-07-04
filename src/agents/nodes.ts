@@ -600,7 +600,7 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     // already carries long-term context; this is just-in-time retrieval
     // for the current turn's topic.
     try {
-      const { buildMemoryContext } = await import("@/services/memory.js");
+      const { buildMemoryContext } = await import("@/services/providers/mem0-provider.js");
       const lastHuman = [...state.messages].reverse().find((m: any) => getMsgType(m) === "human");
       const memoryQuery = lastHuman ? extractText(lastHuman.content) : "";
       if (memoryQuery) {
@@ -817,6 +817,12 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     const prompt = typeof configured === "string" && configured.length > 0
       ? configured
       : DEFAULT_COMPACT_PROMPT;
+
+    const currentTokens = estimateTokens(state.messages as BaseMessage[]);
+    try {
+      const { firePreCompress } = await import("@/services/providers/memory-provider-hooks.js");
+      void firePreCompress({ sessionId: state.sessionId }, currentTokens, _contextWindow);
+    } catch {}
 
     // Multi-pass compaction with a fallback path. Pass 1 calls the
     // LLM to summarise the older messages; if the resulting array

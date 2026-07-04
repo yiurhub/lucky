@@ -87,7 +87,7 @@ function getDefaultConfig(): LuckyConfig {
     },
     memory: {
       dataDir: join(LUCKY_DIR, "workspaces", "memory"),
-      mode: "md_and_mem0",
+      provider: "mem0",
       memoryCharLimit: 2200,
       userCharLimit: 1375,
       embedder: {

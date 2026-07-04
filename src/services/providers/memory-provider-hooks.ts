@@ -7,7 +7,7 @@
  *  bearing. */
 
 import type { BaseMessage } from "@langchain/core/messages";
-import { getActiveProvider, type ProviderContext, type ProviderPrefetch } from "./provider.js";
+import { getActiveProvider, type ProviderContext, type ProviderPrefetch } from "./memory-provider.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("provider-hooks");

@@ -88,7 +88,15 @@ export async function getOrCreateSession(id: string): Promise<SessionConfig> {
 }
 
 export async function deleteSession(id: string): Promise<boolean> {
-  try { await rm(sessionDir(id), { recursive: true, force: true }); invalidateCacheFor(id); return true; } catch { return false; }
+  try {
+    await rm(sessionDir(id), { recursive: true, force: true });
+    invalidateCacheFor(id);
+    try {
+      const { fireSessionEnd } = await import("@/services/providers/memory-provider-hooks.js");
+      void fireSessionEnd({ sessionId: id });
+    } catch {}
+    return true;
+  } catch { return false; }
 }
 
 /** Wipe a session's history without removing the session itself.
@@ -107,9 +115,11 @@ export async function resetSession(id: string): Promise<boolean> {
     const { getCheckpointer } = await import("@/agents/checkpoint.js");
     await getCheckpointer().deleteThread(id);
   } catch { /* agent cold — checkpoint may not exist yet, that's fine */ }
-  // SQL DELETE inside the checkpointer doesn't bump checkpoints.db mtime
-  // reliably, so the mtime-keyed cache won't notice on its own.
   invalidateCacheFor(id);
+  try {
+    const { fireSessionEnd } = await import("@/services/providers/memory-provider-hooks.js");
+    void fireSessionEnd({ sessionId: id });
+  } catch {}
   return true;
 }
 

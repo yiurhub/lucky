@@ -185,7 +185,7 @@ memoryCmd
     .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
     .description("Add a memory")
     .action(async (content: string, options: { session: string }) => {
-      const { addMemory } = await import("@/services/memory.js");
+      const { addMemory } = await import("@/services/providers/mem0-provider.js");
       const result = await addMemory(options.session, content);
       if (!result.results.length) { console.log("Memory save failed"); return; }
       console.log(result.results.length === 1
@@ -196,7 +196,7 @@ memoryCmd
     .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
     .description("Semantic memory search")
     .action(async (query: string, options: { session: string }) => {
-      const { searchMemory } = await import("@/services/memory.js");
+      const { searchMemory } = await import("@/services/providers/mem0-provider.js");
       const { results } = await searchMemory(options.session, query);
       console.log(results.map((r) => `[${r.id}] ${r.memory}`).join("\n") || "No results");
     }))
@@ -204,7 +204,7 @@ memoryCmd
     .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
     .description("List all memories for a session")
     .action(async (options: { session: string }) => {
-      const { listMemory } = await import("@/services/memory.js");
+      const { listMemory } = await import("@/services/providers/mem0-provider.js");
       const { results } = await listMemory(options.session);
       results.forEach((e) => console.log(`[${e.id}] ${e.memory.slice(0, 120)}`));
       if (!results.length) console.log("No memories");
@@ -213,7 +213,7 @@ memoryCmd
     .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
     .description("Update a memory entry")
     .action(async (id: string, content: string, options: { session: string }) => {
-      const { updateMemory } = await import("@/services/memory.js");
+      const { updateMemory } = await import("@/services/providers/mem0-provider.js");
       const newId = await updateMemory(options.session, id, content);
       console.log(newId ? `Memory updated. New ID: ${newId}` : "Memory update failed");
     }))
@@ -221,21 +221,21 @@ memoryCmd
     .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
     .description("Delete a memory entry")
     .action(async (id: string, options: { session: string }) => {
-      const { deleteMemory } = await import("@/services/memory.js");
+      const { deleteMemory } = await import("@/services/providers/mem0-provider.js");
       const ok = await deleteMemory(options.session, id);
       console.log(ok ? `Memory ${id} deleted` : "Memory delete failed");
     }))
   .addCommand(new Command("get").arguments("<id>")
     .description("Get a memory by ID")
     .action(async (id: string) => {
-      const { getMemory } = await import("@/services/memory.js");
+      const { getMemory } = await import("@/services/providers/mem0-provider.js");
       const item = await getMemory(id);
       console.log(item ? `[${item.id}] ${item.memory}` : "Memory not found");
     }))
   .addCommand(new Command("history").arguments("<id>")
     .description("View memory change history")
     .action(async (id: string) => {
-      const { getMemoryHistory } = await import("@/services/memory.js");
+      const { getMemoryHistory } = await import("@/services/providers/mem0-provider.js");
       const entries = await getMemoryHistory(id);
       if (!entries.length) { console.log("No history"); return; }
       entries.forEach((e: any) => console.log(`[${e.action}] ${new Date(e.createdAt || "").toLocaleString()}\n  ${String(e.newValue || e.previousValue || "").slice(0, 200)}`));
@@ -244,7 +244,7 @@ memoryCmd
     .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
     .description("Delete all memories for a session")
     .action(async (options: { session: string }) => {
-      const { deleteAllMemories } = await import("@/services/memory.js");
+      const { deleteAllMemories } = await import("@/services/providers/mem0-provider.js");
       const ok = await deleteAllMemories(options.session);
       console.log(ok ? "All memories deleted" : "Delete failed");
     }));
@@ -287,7 +287,8 @@ cronCmd
     .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
     .description("Get cron execution history from memory")
     .action(async (jobId: string | undefined, options: { session: string }) => {
-      const { initMemory, listMemory } = await import("@/services/memory.js");
+      const { initMemory } = await import("@/services/providers/memory-provider.js");
+      const { listMemory } = await import("@/services/providers/mem0-provider.js");
       await initMemory();
       const { results } = await listMemory(options.session);
       const cronEps = results.filter((e) => e.metadata?.source === "cron" && (!jobId || (e.metadata as any)?.jobId === jobId));

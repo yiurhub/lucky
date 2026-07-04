@@ -326,13 +326,8 @@ export const LuckyConfigSchema = z.object({
      *  system-prompt prefix hits cache more often. */
     threshold: z.number().min(0.1).max(0.95).default(0.50),
   }).default({}),
-  /** Memory subsystem. Layered model: bounded Markdown notes
-   *  (MEMORY.md / USER.md) for curated, cache-friendly facts;
-   *  semantic recall (mem0) for fuzzy lookups. The `mode` knob picks
-   *  which layer(s) are active — `md_only`, `mem0_only`, or the
-   *  default `md_and_mem0`. The two layers coexist; MD notes ride in
-   *  the frozen system-prompt snapshot (zero per-turn cost), mem0
-   *  fires on `buildMemoryContext` at call time. */
+  /** Memory subsystem: built-in layers always run; an optional external
+   *  Provider amplifies. `memory.provider` picks which one ("" = none). */
   memory: z.object({
     /** Data directory for vector DB + history DB files */
     dataDir: z.string(),
@@ -344,8 +339,8 @@ export const LuckyConfigSchema = z.object({
     llm: llmSchema,
     /** Custom instructions appended to the fact-extraction prompt */
     customInstructions: z.string().optional(),
-    /** Layer selector. Default `md_and_mem0` activates both. */
-    mode: z.enum(["md_only", "mem0_only", "md_and_mem0"]).default("md_and_mem0"),
+    /** Provider name matching `MemoryProvider.name()`. "" = built-ins only. */
+    provider: z.string().default("mem0"),
     /** MEMORY.md char cap. Default 2200; exposed for tuning.
      *  Writes that exceed the cap return an error — never truncate. */
     memoryCharLimit: z.number().int().positive().default(2200),

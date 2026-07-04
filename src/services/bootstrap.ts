@@ -17,9 +17,9 @@ import { loadConfig } from "@/config/index.js";
 import { initFilesystem } from "./filesystem.js";
 import { initPersona } from "./persona.js";
 import { initDefaultLive2DModel } from "./live2d.js";
-import { initMemory } from "./memory.js";
+import { initMemory } from "./providers/memory-provider.js";
 import { initKnowledge } from "./knowledge.js";
-import { activateDefaultProvider } from "./providers/mem0-provider.js";
+import { initProvider } from "./providers/mem0-provider.js";
 import { initDefaultSkills } from "./skill.js";
 import { loadExternalMcpTools } from "./mcp-client.js";
 import { initAgent, invoke, updateAgentState } from "@/agents/index.js";
@@ -102,7 +102,7 @@ export async function initCoreServices(): Promise<void> {
     ["memory",     (r) => initMemory(r)],
     ["knowledge",  () => initKnowledge()],
     ["skills",     (r) => initDefaultSkills(r)],
-    ["provider",   () => activateDefaultProvider()],
+    ["provider",   () => initProvider()],
   ];
   bgPhases.forEach(([name, fn]) => void startup.phase(name, fn));
 
@@ -128,9 +128,6 @@ export async function initCoreServices(): Promise<void> {
   //    compiles.
   await startup.phase("agent", () => initAgent(), "compiling");
 
-  // 7. Start the cron/task schedulers and wire their triggers to the agent
-  //    so jobs actually execute. Without the wiring the scheduler fires but
-  //    the trigger callback is null (silent no-op).
   await startup.phase("scheduler", async () => {
     await initCron();
     wireSchedulers();
@@ -168,14 +165,14 @@ async function propagateResult(userSessionId: string, scratchSessionId: string, 
  *  interrupted by a previous crash. Runs once at the end of core init. */
 function wireSchedulers(): void {
   setCronCallback(async (job) => {
-    // 1. Ensure scratch session + reset → every fire starts from a
-    //    clean checkpoint so context never accumulates across runs.
     if (!await getSession(job.id)) await createSession(job.id);
     else await resetSession(job.id);
 
-    // invoke returns "Error: ..." as a string for agent-side failures
-    // (agents/index.ts:251) — detect by prefix so the history record
-    // reflects the real outcome.
+    try {
+      const { fireDelegation } = await import("@/services/providers/memory-provider-hooks.js");
+      void fireDelegation({ sessionId: job.id }, { type: "cron", taskId: job.id });
+    } catch { /* provider module not loaded — built-ins run alone */ }
+
     const start = Date.now();
     let result = "", err: string | undefined, ok = true;
     try {
@@ -184,8 +181,6 @@ function wireSchedulers(): void {
     } catch (e: any) {
       ok = false; err = e?.message ?? String(e); throw e;
     } finally {
-      // Awaited so the runOnce cleanup that unlinks the file after this
-      // callback returns doesn't race with the append.
       const usage = await loadFullMessages(job.id).then((msgs) => {
         for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === "assistant") return { input: msgs[i].inputTokens, output: msgs[i].outputTokens };
         return undefined;
@@ -203,8 +198,11 @@ function wireSchedulers(): void {
   });
 
   setTaskExecutor(async (task) => {
-    // No reset — recoverStaleTasks resumes from the existing checkpoint.
     if (!await getSession(task.id)) await createSession(task.id);
+    try {
+      const { fireDelegation } = await import("@/services/providers/memory-provider-hooks.js");
+      void fireDelegation({ sessionId: task.id }, { type: "task", taskId: task.id });
+    } catch { /* provider module not loaded — built-ins run alone */ }
     const result = await invoke(task.description || task.name, { sessionId: task.id, unattended: true }) as string;
     const propagated = await propagateResult(task.sessionId, task.id, result);
     dispatch(EVENTS.TASK_RESULT, {

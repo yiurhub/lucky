@@ -33,7 +33,7 @@ start → initSession → routeIntent → {callModel | taskExecutor | cronExecut
 callModel ⇄ approveTool ⇄ tools → reviewOutput → {compactContext | finalize} → end
 ```
 - `state.ts`: `AgentState` (messages reducer, `phase`, `taskContext`, `pendingApprovals`, accumulating `errors`).
-- `nodes.ts`: `createNodes(llm, contextWindow)` factory — LLM call has retry (3×, exp backoff), 120s timeout, shared circuit breaker (5 rate-limit → 30s open). Interactive tools `interrupt()`; resume via `Command({resume})`; rejection read from `state.metadata.toolRejected`. Compaction triggers at 95% of context window.
+- `nodes.ts`: `createNodes(llm, contextWindow)` factory — LLM call has retry (3×, exp backoff), 120s timeout, shared circuit breaker (5 rate-limit → 30s open). Interactive tools `interrupt()`; resume via `Command({resume})`; rejection read from `state.metadata.toolRejected`.
 - `tools.ts`: ~15 builtin tools (`bash`, `read`/`write`/`find`, `memory_*`, `cron_add`, `task_add`, `skill`, `ask`). `ToolMeta` decorator carries render hints (riskLevel, interactive, showDiff) read by the TUI + graph. `registerExternalTools(extra)` appends MCP tools, dedupes by name (builtins win).
 - `index.ts` `createLLM` / `invoke`: model selection is config-driven (`config.defaults.model.primary`, format `"provider/modelId"`), overridable per-session. Provider `api` field picks `ChatOpenAI` vs `ChatAnthropic`. `invoke()` returns `string` or `AsyncGenerator<StreamChunk>` (token/thinking/tool_start/tool_end/interrupt/phase/error). `InvokeOptions.unattended: true` skips approvals (cron/task path).
 - `checkpoint.ts`: `SqliteSaver extends MemorySaver` — hot cache + per-thread SQLite at `~/.lucky/sessions/<threadId>/checkpoints.db` (WAL).

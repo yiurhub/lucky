@@ -9,7 +9,6 @@ import { getEffectiveProvider, getEffectiveModelConfig } from "@/services/provid
 import { wrapAsPassthrough } from "./tools.js";
 import { buildPersonaPrompt } from "@/services/persona.js";
 import { getSession, createSession } from "@/services/sessions.js";
-import { buildMemoryContext } from "@/services/memory.js";
 import { compileGraph } from "./graph.js";
 import { DEFAULT_COMPACT_PROMPT, compactMessages, extractText, getMsgType } from "./nodes.js";
 import logger from "@/utils/logger.js";
@@ -17,16 +16,7 @@ import logger from "@/utils/logger.js";
 const log = logger("agent");
 
 const systemPromptTemplate = SystemMessagePromptTemplate.fromTemplate(
-  // Order matters for cache stability. Caller / persona / knowledge /
-  // skills / notes / memory all sit BEFORE the per-turn `memory_context`
-  // (which can change every turn when mem0 fires), so the prefix that
-  // Anthropic prompt caching keys on stays byte-identical across the
-  // whole session as long as the user doesn't mutate MEMORY.md /
-  // USER.md / knowledge / skills. Notes are sandwiched between skills
-  // and mem0 because they're curated / human-edited and the user
-  // can rewrite them — when they do, the cache invalidates for that
-  // turn only and re-warms on the next.
-  ["<caller>{caller}</caller>", "{persona}", "{knowledge_context}", "{skills}", "{notes_block}", "{memory_context}"].join("\n\n")
+  ["<caller>{caller}</caller>", "{persona}", "{knowledge_context}", "{skills}", "{notes_block}", "{provider_block}", "{memory_context}"].join("\n\n")
 );
 
 async function buildSystemPrompt(sessionId: string, personaId: string, userMessage?: string, caller?: string): Promise<string> {
@@ -34,36 +24,24 @@ async function buildSystemPrompt(sessionId: string, personaId: string, userMessa
   try { const { loadKnowledgeContext } = await import("@/services/knowledge.js"); knowledge = loadKnowledgeContext(); } catch {}
   try { const { loadAll } = await import("@/services/skill.js"); skills = await loadAll(); } catch {}
   const persona = await buildPersonaPrompt(personaId, sessionId);
-  // Strategy-aware memory injection. The MD notes layer is
-  // cache-friendly (frozen snapshot, no per-turn cost) so we always
-  // inject it when the mode includes MD. The mem0 layer fires only on
-  // user turns — `buildMemoryContext` is a vector-store round-trip
-  // with non-trivial latency, so it's gated on `userMessage` AND on
-  // the mode being `mem0_only` or `md_and_mem0`.
-  const cfg = loadConfig();
-  const mode = cfg.memory.mode;
-  let mem = "";
   let notesBlock = "";
-  if (mode === "md_only" || mode === "md_and_mem0") {
+  try {
+    const { buildPromptBlock, ensureNotesDir } = await import("@/services/memory-notes.js");
+    ensureNotesDir();
+    notesBlock = buildPromptBlock(sessionId) ?? "";
+  } catch {}
+  let providerBlock = "";
+  try {
+    const { fireSystemPromptBlock } = await import("@/services/providers/memory-provider-hooks.js");
+    providerBlock = await fireSystemPromptBlock({ sessionId });
+  } catch {}
+  let mem = "";
+  if (userMessage) {
     try {
-      const { buildPromptBlock, ensureNotesDir } = await import("@/services/memory-notes.js");
-      ensureNotesDir();
-      notesBlock = buildPromptBlock(sessionId) ?? "";
-    } catch { /* notes dir missing — render empty section */ }
-  }
-  if (userMessage && (mode === "mem0_only" || mode === "md_and_mem0")) {
-    // Provider path: the active Provider owns the semantic recall.
-    // `firePrefetch` returns `{ block, matches }`; we inject the block
-    // into the system prompt just like `buildMemoryContext` used to.
-    // When no Provider is active, fall back to the legacy mem0 path
-    // so the bundled semantic-recall UX still works.
-    try {
-      const { firePrefetch } = await import("@/services/providers/provider-hooks.js");
-      const ctx = { sessionId };
-      const { block } = await firePrefetch(ctx, userMessage);
+      const { firePrefetch } = await import("@/services/providers/memory-provider-hooks.js");
+      const { block } = await firePrefetch({ sessionId }, userMessage);
       if (block) mem = block;
-      else mem = await buildMemoryContext(sessionId, userMessage);
-    } catch { mem = await buildMemoryContext(sessionId, userMessage); }
+    } catch {}
   }
 
   const msg = await systemPromptTemplate.format({
@@ -72,6 +50,7 @@ async function buildSystemPrompt(sessionId: string, personaId: string, userMessa
     skills: skills,
     memory_context: mem,
     notes_block: notesBlock,
+    provider_block: providerBlock,
     caller: caller ?? "",
   });
   return msg.content as string;
@@ -188,6 +167,10 @@ export async function invoke(message: string, options: InvokeOptions): Promise<s
 async function runMessage(message: string, options: InvokeOptions): Promise<string | AsyncGenerator<StreamChunk>> {
   await ensureSession(options.sessionId);
   const sid = options.sessionId;
+  try {
+    const { fireTurnStart } = await import("@/services/providers/memory-provider-hooks.js");
+    void fireTurnStart({ sessionId: sid });
+  } catch {}
   // Drop any stale MD-notes snapshot from a prior bind. The frozen-
   // snapshot semantics (write-then-snapshot) say the next `buildSystemPrompt`
   // call captures the on-disk file bytes afresh — so the system prompt
@@ -410,6 +393,17 @@ async function runInvoke(state: any, sessionId: string, unattended: boolean, opt
     const lastAi = [...result.messages].reverse().find((m: any) => getMsgType(m) === "ai");
     const errors = result.errors?.length ? `\n[Errors: ${result.errors.map((e: any) => `${e.node}: ${e.message}`).join("; ")}]` : "";
     log.debug({ sessionId, elapsed: Date.now() - start }, "Invoke complete");
+    {
+      const assistantText = extractText(lastAi?.content || "");
+      const userInput = typeof state?.messages?.[state.messages.length - 1]?.content === "string"
+        ? state.messages[state.messages.length - 1].content
+        : "";
+      try {
+        const { fireSyncTurn, fireQueuePrefetch } = await import("@/services/providers/memory-provider-hooks.js");
+        void fireSyncTurn({ sessionId }, userInput, assistantText);
+        void fireQueuePrefetch({ sessionId }, userInput);
+      } catch {}
+    }
     // Fire-and-forget the 5-stage skill auto-generation. Skipped
     // entirely when the user hasn't enabled autoLearn in config.
     // `preMessages` is the pre-turn snapshot (full message objects).
