@@ -372,7 +372,7 @@ export function syncCheckpoint(threadId: string, checkpointPayload: unknown): vo
         for (const m of messages) {
           const id = m?.kwargs?.id ?? m?.id;
           if (typeof id !== "string" || !id) continue;
-          const role = String(m?.id?.[m.id.length - 1] ?? m?.type ?? "unknown").toLowerCase();
+          const role = String(Array.isArray(m?.id) ? m.id[m.id.length - 1] : (m?.type ?? "unknown")).toLowerCase();
           const createdAt = m?.kwargs?.additional_kwargs?.createdAt
             ?? m?.additional_kwargs?.createdAt
             ?? Date.now();
@@ -503,16 +503,19 @@ export function maintainSession(threadId: string): PruneResult | null {
   if (!existsSync(dbPath(threadId))) return null;
   migrateFtsTokenizer(threadId);
   const db = openDb(threadId);
-  let liveCount = 0, freeBytes = 0, archived = 0;
+  let liveCount = 0, freeBytes = 0, archived = 0, uncompressed = 0;
   try {
     liveCount = (db.prepare("SELECT count(*) AS c FROM checkpoints WHERE checkpoint IS NOT NULL").get() as { c: number }).c;
     freeBytes = (db.prepare("SELECT freelist_count*page_size AS b FROM pragma_freelist_count(), pragma_page_size()").get() as { b: number }).b;
     archived = (db.prepare("SELECT count(*) AS c FROM messages WHERE thread_id = ?").get(threadId) as { c: number }).c;
+    uncompressed = (db.prepare("SELECT count(*) AS c FROM checkpoints WHERE checkpoint IS NOT NULL AND typeof(checkpoint)='text'").get() as { c: number }).c;
   } finally { db.close(); }
   // One-time backfill: sessions written before the archive existed have their
   // surviving checkpoint content copied in before prune can delete it.
   if (archived === 0 && liveCount > 0) reindexThreadFts(threadId);
-  if (liveCount <= KEEP_RECENT_CHECKPOINTS && freeBytes < VACUUM_MIN_FREE_BYTES) return null;
+  // Prune when there are extra checkpoints, dead pages to reclaim, or a legacy
+  // uncompressed checkpoint to recompress; otherwise it's already compact.
+  if (liveCount <= KEEP_RECENT_CHECKPOINTS && freeBytes < VACUUM_MIN_FREE_BYTES && uncompressed === 0) return null;
   return pruneOldCheckpoints(threadId);
 }
 

@@ -102,10 +102,16 @@ async function client(): Promise<Memory> {
     const rawGenerate = llmAny.generateResponse.bind(llmAny);
     llmAny.generateResponse = async function (messages: any[], format?: any) {
       const ci = config.memory.customInstructions;
+      // qwen3.5 with think:false invents its own JSON shape ("new_memories")
+      // unless we spell out the schema. Mirror mem0's AdditiveExtractionSchema:
+      // {"memory": [{"id": "...", "text": "...", "attributed_to"?: "user"|"assistant"}]}.
+      const jsonDirective = '\n\n## Output format\nRespond with ONLY this JSON shape and nothing else — no prose, no markdown fences:\n{"memory": [{"id": "0", "text": "<fact>", "attributed_to": "user"}]}\nIf no facts to extract, return {"memory": []}.';
       const result = await rawGenerate(
         ci && messages[0]?.role === "system"
-          ? [{ role: "system", content: messages[0].content + `\n\n## Custom Instructions\n${ci}` }, ...messages.slice(1)]
-          : messages,
+          ? [{ role: "system", content: messages[0].content + jsonDirective + `\n\n## Custom Instructions\n${ci}` }, ...messages.slice(1)]
+          : messages[0]?.role === "system"
+            ? [{ role: "system", content: messages[0].content + jsonDirective }, ...messages.slice(1)]
+            : messages,
         format,
       );
       if (typeof result !== "string" || !result.trim()) {
@@ -202,7 +208,7 @@ async function ensureOllamaSetup(reporter?: PhaseReporter): Promise<void> {
  *  `attempts` > 1 means the call was retried before failing. */
 export class MemoryError extends Error {
   constructor(
-    public readonly code: "extraction_failed" | "network" | "rate_limit" | "timeout" | "unknown",
+    public readonly code: "extraction_failed" | "network" | "rate_limit" | "timeout" | "storage_failed" | "unknown",
     message: string,
     public readonly cause?: unknown,
     public readonly attempts: number = 1,
@@ -259,9 +265,13 @@ export async function addMemory(sessionId: string, content: string | string[], m
   try {
     return await withRetry(async () => {
       try {
-        const r = await (await client()).add(messages, { agentId: sessionId, metadata });
+        // infer:false skips mem0's LLM extraction pass — the agent has
+        // already curated what to save, and qwen3.5:4b with think:false
+        // is unreliable at the extraction schema. Raw storage is
+        // faster and 100% reliable.
+        const r = await (await client()).add(messages, { agentId: sessionId, metadata, infer: false });
         if (!r.results?.length) {
-          throw new MemoryError("extraction_failed", `LLM extracted no facts from ${contents.length} input(s)`, undefined, 1);
+          throw new MemoryError("storage_failed", `mem0 returned 0 results for ${contents.length} input(s)`, undefined, 1);
         }
         return r;
       } catch (e: any) {

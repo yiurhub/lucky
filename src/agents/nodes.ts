@@ -57,11 +57,18 @@ export function extractText(content: any): string {
  *  HumanMessages so the provider's per-call moderation only sees the
  *  current turn's images — past multimodal attachments otherwise flip
  *  borderline inputs into "sensitive" rejections (Anthropic 1026).
- *  Pure: returns a new array, original messages are not mutated. */
+ /** Drop media blocks (image_url / input_audio / file) from PRIOR-turn
+ *  HumanMessages AND ToolMessages. The current turn's media stays —
+ *  the LLM still needs to see the latest screenshot / file the user
+ *  just attached. Without the ToolMessage strip, a screenshot tool
+ *  that returns a 25 MB base64 PNG blocks the next LLM call (provider
+ *  payload too large / takes forever), which is exactly the hang the
+ *  test session exhibited. Pure: returns a new array. */
 function stripMediaFromPriorHumanMessages(messages: BaseMessage[]): BaseMessage[] {
   return messages.map((m: any, i) => {
     if (i === messages.length - 1) return m;
-    if (getMsgType(m) !== "human") return m;
+    const type = getMsgType(m);
+    if (type !== "human" && type !== "tool") return m;
     const c = m.content;
     if (!Array.isArray(c)) return m;
     const kept = c.filter((b: any) => b && b.type === "text");

@@ -17,7 +17,7 @@ import logger from "@/utils/logger.js";
 const log = logger("agent");
 
 const systemPromptTemplate = SystemMessagePromptTemplate.fromTemplate(
-  ["<caller>{caller}</caller>", "{persona}", "{knowledge_context}", "{skills}", "{notes_block}", "{provider_block}", "{memory_context}"].join("\n\n")
+  ["<caller>\n{caller}\n</caller>", "{persona}", "{knowledge_context}", "{skills}", "{notes_block}", "{provider_block}", "{memory_context}"].join("\n\n")
 );
 
 async function buildSystemPrompt(sessionId: string, personaId: string, userMessage?: string, caller?: string): Promise<string> {

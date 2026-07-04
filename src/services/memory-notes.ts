@@ -30,9 +30,6 @@ const HEADERS = { memory: "MEMORY (your personal notes)", user: "USER (user prof
 // Entry separator on disk + in the prompt — fixed; substring-match
 // replace/remove relies on a deterministic byte between entries.
 const SEP = "§ ";
-// Banner rule. Cosmetic but kept stable so the diff between two
-// `buildPromptBlock()` outputs stays minimal (cache-friendly).
-const RULE = "══════════════════════════════════════════════";
 
 const notesDir = () => loadConfig().memory.notesDir ?? loadConfig().memory.dataDir;
 const fileFor = (t: "memory" | "user") => join(notesDir(), FILE_NAMES[t]);
@@ -124,16 +121,20 @@ export function ensureNotesDir(): void {
 }
 
 /** Render the notes block for the system prompt. Returns null when
- *  both files are empty so the caller can skip the section header. */
+ *  both files are empty so the caller can skip the section header.
+ *  Wrapped in `<notes>...</notes>` to match the `<memory_context>` /
+ *  `<caller>` tag convention used by every other block in the system
+ *  prompt — explicit opening/closing makes block boundaries parseable
+ *  for the LLM and keeps the wrapping pattern uniform across blocks. */
 export function buildPromptBlock(sessionId: string): string | null {
   const mem = readSnapshot(sessionId, "memory");
   const usr = readSnapshot(sessionId, "user");
   if (!mem && !usr) return null;
   const { memoryCharLimit, userCharLimit } = loadConfig().memory;
   const lines: string[] = [];
-  if (mem) lines.push(RULE, `${HEADERS.memory} [${pct(mem.length, memoryCharLimit)} — ${mem.length}/${memoryCharLimit} chars]`, RULE, mem);
-  if (usr) lines.push(RULE, `${HEADERS.user} [${pct(usr.length, userCharLimit)} — ${usr.length}/${userCharLimit} chars]`, RULE, usr);
-  return lines.join("\n");
+  if (mem) lines.push(`# MEMORY (your personal notes) [${pct(mem.length, memoryCharLimit)} — ${mem.length}/${memoryCharLimit} chars]\n${mem}`);
+  if (usr) lines.push(`# USER (user profile) [${pct(usr.length, userCharLimit)} — ${usr.length}/${userCharLimit} chars]\n${usr}`);
+  return `<notes>\n${lines.join("\n\n")}\n</notes>`;
 }
 
 const pct = (n: number, cap: number) => `${Math.round((n / cap) * 100)}%`;
