@@ -1,0 +1,53 @@
+import { readdir } from "node:fs/promises";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// Re-exec self under tsx so path aliases (@/...) resolve, then run.
+const here = dirname(fileURLToPath(import.meta.url));
+const self = join(here, "migrate.mjs");
+if (!process.env.LUCKY_RUN) {
+  const { spawnSync } = await import("node:child_process");
+  const r = spawnSync(
+    process.execPath,
+    ["--import", "tsx", "--no-warnings", self, ...process.argv.slice(2)],
+    { stdio: "inherit", env: { ...process.env, LUCKY_RUN: "1" } },
+  );
+  process.exit(r.status ?? 1);
+}
+
+const { pruneOldCheckpoints, reindexThreadFts } = await import(
+  "@/agents/checkpoint.js"
+);
+const { getLuckyDir } = await import("@/config/index.js");
+
+const sessionsDir = join(getLuckyDir(), "sessions");
+const filter = process.argv[2];
+
+const names = (await readdir(sessionsDir, { withFileTypes: true }))
+  .filter((e) => e.isDirectory())
+  .map((e) => e.name);
+const todo = filter ? names.filter((n) => n === filter) : names;
+if (todo.length === 0) {
+  console.log(`No sessions in ${sessionsDir}${filter ? ` matching "${filter}"` : ""}.`);
+  process.exit(0);
+}
+
+const mb = (n) => (n / 1024 / 1024).toFixed(2);
+const start = Date.now();
+console.log(`Migrating ${todo.length} session(s) in ${sessionsDir}\n`);
+let totalBefore = 0;
+let totalAfter = 0;
+for (const name of todo) {
+  const t = Date.now();
+  try {
+    const r = pruneOldCheckpoints(name);
+    reindexThreadFts(name);
+    totalBefore += r.bytesBefore;
+    totalAfter += r.bytesAfter;
+    console.log(`  ✓ ${name.padEnd(20)} ${mb(r.bytesBefore).padStart(8)} MB → ${mb(r.bytesAfter).padStart(8)} MB  (saved ${mb(r.bytesBefore - r.bytesAfter)} MB)  [${Date.now() - t}ms]`);
+  } catch (e) {
+    console.error(`  ✗ ${name}: ${e.message}`);
+  }
+}
+console.log(`\nDone in ${Date.now() - start}ms — total ${mb(totalBefore)} MB → ${mb(totalAfter)} MB (saved ${mb(totalBefore - totalAfter)} MB)`);
+console.log(`\nNew sessions auto-index on every turn; you can run \`lucky serve\` now.`);

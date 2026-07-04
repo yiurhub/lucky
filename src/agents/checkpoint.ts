@@ -55,16 +55,10 @@ function openDb(threadId: string): Database.Database {
     cache_write INTEGER
   )`);
   db.exec(`CREATE INDEX IF NOT EXISTS usage_log_thread_ts ON usage_log(thread_id, created_at)`);
-  // Session Archive FTS5 — full-text search index for cold recall.
-  // External
-  // content table so we can filter by thread_id / role / created_at
-  // without re-indexing content on every message read. Tokenised with
-  // unicode61 (built-in, handles CJK via trigram when combined with
-  // `tokenchars`). Inserts happen on every checkpoint put so the
-  // search index stays current; pruned checkpoints leave their
-  // messages in FTS (small, no big-blob payload) — cold recall
-  // returns snippet + role + ts even when the underlying
-  // checkpoint was deleted.
+  // Session Archive FTS5 — verbatim transcript search for cold recall.
+  // Synced on every checkpoint put (see syncCheckpointToFts); pruned
+  // checkpoints leave their messages here (small payload) so cold
+  // recall still finds them.
   db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
     message_id UNINDEXED,
     thread_id UNINDEXED,

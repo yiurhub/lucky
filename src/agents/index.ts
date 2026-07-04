@@ -58,7 +58,7 @@ async function buildSystemPrompt(sessionId: string, personaId: string, userMessa
     // When no Provider is active, fall back to the legacy mem0 path
     // so the bundled semantic-recall UX still works.
     try {
-      const { firePrefetch } = await import("@/services/provider-hooks.js");
+      const { firePrefetch } = await import("@/services/providers/provider-hooks.js");
       const ctx = { sessionId };
       const { block } = await firePrefetch(ctx, userMessage);
       if (block) mem = block;

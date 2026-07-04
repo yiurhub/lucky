@@ -20,8 +20,8 @@
  *  visible tools. The agent calls them via the provider's
  *  handle_tool_call dispatcher. */
 
-import { MemoryProvider, type ProviderContext, type ProviderPrefetch, type ProviderConfigField, type ProviderToolSchema } from "./memory-provider.js";
-import { registerProvider, activateProvider } from "./memory-provider.js";
+import { MemoryProvider, type ProviderContext, type ProviderPrefetch, type ProviderConfigField, type ProviderToolSchema } from "./provider.js";
+import { registerProvider, activateProvider } from "./provider.js";
 import { loadConfig } from "@/config/index.js";
 import logger from "@/utils/logger.js";
 
@@ -43,7 +43,7 @@ export class Mem0Provider extends MemoryProvider {
     // The wrapped service lazy-inits; trigger init now so the first
     // request doesn't pay the cold-start tax.
     try {
-      const { initMemory } = await import("./memory.js");
+      const { initMemory } = await import("../memory.js");
       await initMemory();
       log.info("Mem0Provider initialised");
     } catch (e) {
@@ -87,7 +87,7 @@ export class Mem0Provider extends MemoryProvider {
   }
 
   async handle_tool_call(name: string, args: Record<string, unknown>, ctx: ProviderContext): Promise<string> {
-    const { searchMemory, deleteMemory } = await import("./memory.js");
+    const { searchMemory, deleteMemory } = await import("../memory.js");
     if (name === "mem0_search") {
       const query = String(args.query ?? "");
       const limit = Number(args.limit ?? 5);
@@ -152,7 +152,7 @@ export class Mem0Provider extends MemoryProvider {
   async prefetch(ctx: ProviderContext, query: string): Promise<ProviderPrefetch> {
     if (!query) return {};
     try {
-      const { buildMemoryContext } = await import("./memory.js");
+      const { buildMemoryContext } = await import("../memory.js");
       const block = await buildMemoryContext(ctx.sessionId, query, 3);
       return block ? { block } : {};
     } catch (e) {
@@ -163,7 +163,7 @@ export class Mem0Provider extends MemoryProvider {
 
   async sync_turn(ctx: ProviderContext, user: string, assistant: string): Promise<void> {
     try {
-      const { addMemory } = await import("./memory.js");
+      const { addMemory } = await import("../memory.js");
       await addMemory(ctx.sessionId, `User: ${user}\nAssistant: ${assistant}`.slice(0, 4000));
     } catch (e) {
       log.warn({ err: (e as Error).message }, "mem0 sync_turn failed");
@@ -176,7 +176,7 @@ export class Mem0Provider extends MemoryProvider {
     const mode = loadConfig().memory.mode;
     if (mode === "md_only") return;
     try {
-      const { addMemory } = await import("./memory.js");
+      const { addMemory } = await import("../memory.js");
       await addMemory(ctx.sessionId, `${target}: ${content}`.slice(0, 4000));
     } catch (e) {
       log.warn({ err: (e as Error).message }, "mem0 on_memory_write failed");

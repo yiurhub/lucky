@@ -19,7 +19,7 @@ import { initPersona } from "./persona.js";
 import { initDefaultLive2DModel } from "./live2d.js";
 import { initMemory } from "./memory.js";
 import { initKnowledge } from "./knowledge.js";
-import { activateDefaultProvider } from "./mem0-provider.js";
+import { activateDefaultProvider } from "./providers/mem0-provider.js";
 import { initDefaultSkills } from "./skill.js";
 import { loadExternalMcpTools } from "./mcp-client.js";
 import { initAgent, invoke, updateAgentState } from "@/agents/index.js";
