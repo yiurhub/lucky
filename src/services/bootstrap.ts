@@ -134,22 +134,42 @@ export async function initCoreServices(): Promise<void> {
   }, "wiring");
 }
 
-/** Forward the scratch's last assistant message + usage_metadata to
- *  the user's real session — single source of truth for "result lands
- *  in the user-visible thread" used by both cron and task callbacks. */
+/** Forward the scratch's final reply to the user's real session,
+ *  accumulating usage across every assistant turn the scratch produced.
+ *  Cron and task runs can span multiple LLM turns (tool-call chains,
+ *  task resumes). The user session's lifetime counter sums every
+ *  assistant message's usage, so the propagated AIMessage must carry
+ *  the FULL run cost — not just the final-turn token slice — or every
+ *  intermediate turn is silently under-billed.
+ *  `input_tokens` is intentionally omitted on the propagated message:
+ *  it semantically means "prompt size of this turn", and the scratch's
+ *  turn prompts have no relation to the user session's actual prompt.
+ *  Letting `currentTokens` fall back to a BPE estimate (or the prior
+ *  real assistant's input_tokens) is more honest than a fake number.
+ *  Single source of truth for "result lands in the user-visible thread"
+ *  used by both cron and task callbacks. */
 async function propagateResult(userSessionId: string, scratchSessionId: string, result: string) {
   const msgs = await loadFullMessages(scratchSessionId);
+  let totalTokens = 0, outputTokens = 0, cacheRead = 0, cacheWrite = 0;
+  let hasUsage = false;
   let last: SessionMessage | undefined;
-  for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === "assistant") { last = msgs[i]; break; }
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const m = msgs[i];
+    if (m.role !== "assistant") continue;
+    if (typeof m.usageTokens === "number") { totalTokens += m.usageTokens; hasUsage = true; }
+    if (typeof m.outputTokens === "number") outputTokens += m.outputTokens;
+    if (typeof m.cacheRead === "number") cacheRead += m.cacheRead;
+    if (typeof m.cacheWrite === "number") cacheWrite += m.cacheWrite;
+    if (!last) last = m;
+  }
   const ai = new AIMessage({ content: result, response_metadata: { sourceSessionId: scratchSessionId } });
-  if (last && (last.usageTokens || last.inputTokens || last.outputTokens || last.cacheRead || last.cacheWrite)) {
+  if (hasUsage) {
     (ai as any).usage_metadata = {
-      total_tokens: last.usageTokens,
-      input_tokens: last.inputTokens,
-      output_tokens: last.outputTokens,
+      total_tokens: totalTokens,
+      output_tokens: outputTokens,
       input_token_details: {
-        ...(last.cacheRead ? { cache_read: last.cacheRead } : {}),
-        ...(last.cacheWrite ? { cache_creation: last.cacheWrite } : {}),
+        ...(cacheRead ? { cache_read: cacheRead } : {}),
+        ...(cacheWrite ? { cache_creation: cacheWrite } : {}),
       },
     };
   }
