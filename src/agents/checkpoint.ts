@@ -70,19 +70,16 @@ function openDb(threadId: string): Database.Database {
   // Session Archive FTS5 — verbatim transcript search for cold recall.
   // Synced on every checkpoint put alongside the message archive; pruned
   // checkpoints leave their messages here so cold recall still finds them.
-  // Tokenizer is `trigram` (built into SQLite FTS5) so CJK / Cyrillic /
-  // any non-space-delimited script matches. The earlier `unicode61`
-  // tokenizer was fast but treated "测试GUI截图" as one opaque token and
-  // returned 0 hits for any CJK substring — unusable for Chinese recall.
-  // Trigram's downside is ~30× more shadow rows than unicode61; on the
-  // test_vision corpus (4 messages, 2.6K shadow rows) that's still trivial.
+  // Tokenizer matches Hermes: SQLite FTS5 default `unicode61` with
+  // diacritics stripped. No artificial length threshold (unlike `trigram`,
+  // which silently drops tokens shorter than 3 chars).
   db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
     message_id UNINDEXED,
     thread_id UNINDEXED,
     role UNINDEXED,
     created_at UNINDEXED,
     content,
-    tokenize = 'trigram'
+    tokenize = 'unicode61 remove_diacritics 1'
   )`);
   // Complete message archive — every message stored once by id, deflated,
   // never pruned: the permanent transcript that survives compaction and
@@ -567,17 +564,21 @@ export function rebuildFts(threadId: string): void {
  *  `unicode61` tokenizer — drop the index, recreate with `trigram` so
  *  CJK / non-space-delimited scripts become searchable. Idempotent: a
  *  session already on trigram is a no-op. */
+/** Older sessions may have been built with the `trigram` tokenizer
+ *  (silent ≥3-char floor). Detect + rebuild to `unicode61` so no token
+ *  is artificially dropped. Idempotent: sessions already on unicode61
+ *  are skipped. */
 export function migrateFtsTokenizer(threadId: string): boolean {
   if (!existsSync(dbPath(threadId))) return false;
   const db = openDb(threadId);
   try {
     const schema = db.prepare("SELECT sql FROM sqlite_master WHERE name='messages_fts'").get() as { sql: string } | undefined;
-    const unicodeSchema = schema && /tokenize\s*=\s*'unicode61'/i.test(schema.sql);
-    if (!unicodeSchema) return false;
+    const trigramSchema = schema && /tokenize\s*=\s*'trigram'/i.test(schema.sql);
+    if (!trigramSchema) return false;
     db.exec(`DROP TABLE IF EXISTS messages_fts`);
     db.exec(`CREATE VIRTUAL TABLE messages_fts USING fts5(
         message_id UNINDEXED, thread_id UNINDEXED, role UNINDEXED, created_at UNINDEXED,
-        content, tokenize = 'trigram')`);
+        content, tokenize = 'unicode61 remove_diacritics 1')`);
     return true;
   } catch (e) {
     log.warn({ threadId, err: (e as Error).message }, "FTS tokenizer migration failed");

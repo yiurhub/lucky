@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, writeFileSync, readFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { parseBase64DataUrl } from "@langchain/core/messages";
+import { HumanMessage, ToolMessage, parseBase64DataUrl } from "@langchain/core/messages";
 import { getLuckyDir } from "@/config/index.js";
 
 /** Blob directory for a session — under its existing `file-history/<sid>/` tree
@@ -74,14 +74,14 @@ export function externalizeStateMessages(
   let externalized = 0;
   let bytesSaved = 0;
   const out = messages.map((m: any) => {
-    // Both shapes must pass:
-    //   - Live BaseMessage instances: `.type` is the lowercase role ("human"|"tool"|"ai"|"system"), no .lc, no .id array
-    //   - LangChain-serialised lc=1 dicts: `m.type === "constructor"` and `m.id = [..., "HumanMessage"]`
-    // The original check missed live messages because it compared lowercase to capitalized.
-    const cls = Array.isArray(m?.id) ? m.id[m.id.length - 1] : m?.type;
-    const isCandidate = m?.lc === 1
-      || cls === "HumanMessage" || cls === "ToolMessage"
-      || cls === "human" || cls === "tool";
+    // Live instances carry the class; lc=1 dicts (LangChain's serialised form
+    // produced by JSON.stringify) carry `m.lc === 1` + the class name in m.id.
+    // Compare against `Class.name` (not a hard-coded string) so a class rename
+    // in @langchain/core stays in sync with the check.
+    const isCandidate = m instanceof HumanMessage || m instanceof ToolMessage
+      || (m?.lc === 1 && Array.isArray(m?.id)
+          && (m.id[m.id.length - 1] === HumanMessage.name
+              || m.id[m.id.length - 1] === ToolMessage.name));
     if (!isCandidate) return m;
     const kw = m?.kwargs ?? {};
     const content = kw.content ?? m?.content;
