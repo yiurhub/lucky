@@ -559,19 +559,6 @@ export class Mem0Provider extends MemoryProvider {
     }
   }
 
-  async on_pre_compress(ctx: ProviderContext, currentTokens: number, _window: number): Promise<void> {
-    // Defensive flush point. sync_turn mirrors every completed turn
-    // into mem0 already, but a transient failure (network blip,
-    // provider restart) can leave a gap. Compaction throws the older
-    // messages away forever — once they're gone from the checkpoint,
-    // the only record of them is whatever the Provider stored. We
-    // can't reconstruct the lost turns here (state.messages hasn't
-    // been compacted yet, but rebuilding them via the LLM would
-    // duplicate work); we just log so post-mortem traces show we
-    // hit this path. Best-effort.
-    log.debug({ sessionId: ctx.sessionId, currentTokens }, "mem0: on_pre_compress");
-  }
-
   async on_delegation(ctx: ProviderContext, task: { type: string; taskId: string }): Promise<void> {
     // Cron / task scratch sessions get a fresh sessionId each tick and
     // start with a clean checkpoint (cron resets; tasks recover from
@@ -582,6 +569,17 @@ export class Mem0Provider extends MemoryProvider {
   async on_session_end(ctx: ProviderContext): Promise<void> {
     log.info({ sessionId: ctx.sessionId }, "mem0: session ended");
     // mem0 keeps its store on disk; nothing to flush.
+  }
+
+  async on_pre_compress(ctx: ProviderContext, currentTokens: number, _window: number): Promise<void> {
+    // Defensive flush point. sync_turn mirrors every completed turn
+    // into mem0 already, but a transient failure (network blip,
+    // provider restart) can leave a gap. Compaction throws the older
+    // messages away forever — once they're gone from the checkpoint,
+    // the only record of them is whatever the Provider stored. Real
+    // implementation would mirror the older messages here; we log
+    // so post-mortem traces show we hit this path. Best-effort.
+    log.debug({ sessionId: ctx.sessionId, currentTokens }, "mem0: on_pre_compress");
   }
 }
 

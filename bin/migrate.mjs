@@ -15,9 +15,15 @@ if (!process.env.LUCKY_RUN) {
   process.exit(r.status ?? 1);
 }
 
-const { pruneOldCheckpoints, reindexThreadFts } = await import(
-  "@/agents/checkpoint.js"
-);
+const {
+  pruneOldCheckpoints,
+  reindexThreadFts,
+  rebuildFts,
+  migrateFtsTokenizer,
+  migrateExternalizeBlobs,
+  migratePageSize,
+} = await import("@/agents/checkpoint.js");
+const { loadConfig } = await import("@/config/index.js");
 const { getLuckyDir } = await import("@/config/index.js");
 
 const sessionsDir = join(getLuckyDir(), "sessions");
@@ -33,6 +39,7 @@ if (todo.length === 0) {
 }
 
 const mb = (n) => (n / 1024 / 1024).toFixed(2);
+const threshold = loadConfig().compaction.blobExternalizeBytes;
 const start = Date.now();
 console.log(`Migrating ${todo.length} session(s) in ${sessionsDir}\n`);
 let totalBefore = 0;
@@ -40,8 +47,14 @@ let totalAfter = 0;
 for (const name of todo) {
   const t = Date.now();
   try {
+    // One-time schema/data migrations — idempotent, no-op when not needed.
+    const ftsRebuilt = migrateFtsTokenizer(name);
+    if (ftsRebuilt) reindexThreadFts(name);
+    migrateExternalizeBlobs(name, threshold);
+    migratePageSize(name);
+    rebuildFts(name);
+    // Runtime compaction + recompress + conditional VACUUM.
     const r = pruneOldCheckpoints(name);
-    reindexThreadFts(name);
     totalBefore += r.bytesBefore;
     totalAfter += r.bytesAfter;
     console.log(`  ✓ ${name.padEnd(20)} ${mb(r.bytesBefore).padStart(8)} MB → ${mb(r.bytesAfter).padStart(8)} MB  (saved ${mb(r.bytesBefore - r.bytesAfter)} MB)  [${Date.now() - t}ms]`);

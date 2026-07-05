@@ -34,18 +34,17 @@ import { getActivePersona } from "@/services/persona.js";
 import { config as cfg } from "@/config/index.js";
 
 export async function serve(): Promise<void> {
-  // Mount the Ink boot screen FIRST, before any phase.phase() call
-  // below — the renderer polls `startup.getActivePhases()` on its
-  // 80ms tick and re-renders, so any phase that lands after mount
-  // appears immediately. If the caller is non-interactive (CI /
-  // log capture), skip the Ink mount entirely and let phase()
-  // populate state into the void.
+  // Defer Ink mount by one tick so the React first-frame render (~10-50ms)
+  // doesn't run inline before initCoreServices() kicks off its bgPhases.
+  // The phases populate `activePhases`; the renderer's 80ms poll reads it
+  // and re-renders, so the user sees spinners appear within one tick of
+  // mount regardless of order. Non-interactive callers skip Ink entirely.
   if (process.env.LUCKY_ANIM !== "0" && (process.env.LUCKY_ANIM === "1" || Boolean(process.stdout.isTTY))) {
-    mountBoot(() => startup.getActivePhases(), {
+    setImmediate(() => mountBoot(() => startup.getActivePhases(), {
       persona: getActivePersona().id,
       model: cfg.defaults.model.primary,
       port: getApiPort(),
-    });
+    }));
   } else {
     startup.info("starting up");
   }
@@ -66,14 +65,6 @@ export async function serve(): Promise<void> {
 
   const sessions = await listSessions();
   startup.ok("sessions", `${sessions.length}`);
-
-  // Pre-warm the hot read-side caches so the renderer's first
-  // settings-panel paint (sessions list, usage aggregate, tools,
-  // skills, personas) lands in the cache-hit path. Fire-and-forget;
-  // the server binds below regardless and any pre-warm error is
-  // swallowed — the worst case is a cold first request, which the
-  // regular request path handles correctly.
-  void prewarmHotCaches(sessions.map((s) => s.id));
 
   const port = getApiPort();
   const app = new Hono();
@@ -197,6 +188,13 @@ export async function serve(): Promise<void> {
   // mid-close. Without the graceful path the third-party MCP servers
   // print raw KeyboardInterrupt tracebacks on the way down (their
   // anyio.run has no KeyboardInterrupt handler installed).
+
+  // Pre-warm AFTER bind so a fat session archive doesn't starve the
+  // event loop while `whenIdle` is waiting on background phases. The
+  // HTTP listener is already up — first user requests get cache-miss
+  // until prewarm catches up, which is exactly the same behaviour as
+  // a cold cache hit.
+  void prewarmHotCaches(sessions.map((s) => s.id));
   await new Promise<void>((resolve) => {
     const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
       startup.info(`shutting down (${signal})`);
@@ -217,25 +215,33 @@ export async function serve(): Promise<void> {
 export { createSession, getSession, listSessions, setActiveSession, getActiveSession } from "@/services/sessions.js";
 
 /** Pre-warm the inner service caches so the renderer's first paint
- *  lands on a cache hit. .catch() each so one failure doesn't
- *  poison the batch. */
+ *  lands on a cache hit. Only prewarms what's needed for the sessions
+ *  list and detail views — `loadAllHistoricalMessages` (full archive
+ *  walk) is deferred to first usage request since it's the slowest
+ *  path on fat sessions and the usage page isn't the default route.
+ *  Yields to the event loop between sessions so a 50 MB checkpoint
+ *  JSON.parse doesn't starve other I/O. */
 async function prewarmHotCaches(sessionIds: string[]): Promise<void> {
   try {
-    const [{ computeSessionStats, loadAllHistoricalMessages, loadFullMessages },
+    const [{ computeSessionStats, loadFullMessages },
            { listPersonas },
            { list: listSkills }] = await Promise.all([
       import("@/services/sessions.js"),
       import("@/services/persona.js"),
       import("@/services/skill.js"),
     ]);
-    const tasks: Array<Promise<unknown>> = [
+    await Promise.all([
       Promise.resolve(listPersonas()),
       listSkills().catch(() => []),
-      ...sessionIds.map((id) => computeSessionStats(id, false).catch(() => null)),
-      ...sessionIds.map((id) => loadAllHistoricalMessages(id).catch(() => [])),
-      ...sessionIds.map((id) => loadFullMessages(id).catch(() => [])),
-    ];
-    await Promise.allSettled(tasks);
+    ]);
+    for (const id of sessionIds) {
+      // Yield between sessions so MCP / ollama / other bg phases can interleave.
+      await new Promise<void>((r) => setImmediate(r));
+      await Promise.all([
+        computeSessionStats(id, false).catch(() => null),
+        loadFullMessages(id).catch(() => []),
+      ]);
+    }
   } catch (e) {
     startup.info(`prewarm: ${(e as Error).message}`);
   }

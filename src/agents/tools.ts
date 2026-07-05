@@ -1073,9 +1073,14 @@ const sessionSearchTool = ToolMeta({ displayKeys: ["query"] })(lcTool(
   async ({ query, sessions, roles, limit }: { query: string; sessions?: string[]; roles?: string[]; limit?: number }, config?: any) => {
     try {
       const { searchFts } = await import("@/agents/checkpoint.js");
+      const sid = config?.configurable?.sessionId;
+      // Default to the active session — searching across every session
+      // by default is rarely what the user wants. Pass an explicit
+      // `sessions` list for cross-session queries.
+      const threadIds = sessions ?? (sid ? [sid] : undefined);
       const hits = searchFts({
         query,
-        threadIds: sessions,
+        threadIds,
         roles,
         limit: limit ?? 10,
       });
@@ -1105,7 +1110,7 @@ const sessionSearchTool = ToolMeta({ displayKeys: ["query"] })(lcTool(
       "(comma-separated: humanmessage / aimessage / systemmessage / toolmessage).",
     schema: z.object({
       query: z.string().describe("Full-text search query. Tokens are prefix-matched (so 'lucky' matches 'luckyChar')."),
-      sessions: z.array(z.string()).optional().describe("Session ids to search. Default: ['main']. Pass multiple for cross-session search."),
+      sessions: z.array(z.string()).optional().describe("Session ids to search. Defaults to the active session. Pass multiple for cross-session search."),
       roles: z.array(z.string()).optional().describe("Filter by role: humanmessage / aimessage / systemmessage / toolmessage."),
       limit: z.number().int().positive().max(50).optional().describe("Max hits to return (default 10)."),
     }),

@@ -53,30 +53,6 @@ export function extractText(content: any): string {
   return String(content || "");
 }
 
-/** Drop media blocks (`image_url`, `input_audio`, `file`) from prior-turn
- *  HumanMessages so the provider's per-call moderation only sees the
- *  current turn's images — past multimodal attachments otherwise flip
- *  borderline inputs into "sensitive" rejections (Anthropic 1026).
- /** Drop media blocks (image_url / input_audio / file) from PRIOR-turn
- *  HumanMessages AND ToolMessages. The current turn's media stays —
- *  the LLM still needs to see the latest screenshot / file the user
- *  just attached. Without the ToolMessage strip, a screenshot tool
- *  that returns a 25 MB base64 PNG blocks the next LLM call (provider
- *  payload too large / takes forever), which is exactly the hang the
- *  test session exhibited. Pure: returns a new array. */
-function stripMediaFromPriorHumanMessages(messages: BaseMessage[]): BaseMessage[] {
-  return messages.map((m: any, i) => {
-    if (i === messages.length - 1) return m;
-    const type = getMsgType(m);
-    if (type !== "human" && type !== "tool") return m;
-    const c = m.content;
-    if (!Array.isArray(c)) return m;
-    const kept = c.filter((b: any) => b && b.type === "text");
-    if (kept.length === c.length) return m;
-    return { ...m, content: kept };
-  });
-}
-
 function ensureSystemFirst(msgs: BaseMessage[]): BaseMessage[] {
   const nonSystem = msgs.filter((m: any) => getMsgType(m) !== "system");
   const lastSystem = [...msgs].reverse().find((m: any) => getMsgType(m) === "system");
@@ -261,7 +237,36 @@ function keepRecentByTokens(msgs: BaseMessage[], tokenBudget: number): BaseMessa
     budget -= estimateTokens([msgs[i]]);
     if (budget < 0 && i < msgs.length - 1) { i++; break; }
   }
-  return msgs.slice(Math.max(i, 0));
+  const tail = msgs.slice(Math.max(i, 0));
+  // The tail must be a structurally valid turn for the LLM to make sense
+  // of it — a trailing ToolMessage without its AIMessage is an orphan
+  // (sanitizeToolMessages drops it on the way out → empty messages → 400).
+  // Extend the tail to include the matching AIMessage + the HumanMessage
+  // that prompted it, regardless of the token budget (these are required
+  // for the LLM to interpret the tool result).
+  if (tail.length === 0) return tail;
+  const lastType = getMsgType(tail[tail.length - 1]);
+  if (lastType === "tool") {
+    const toolCallId = (tail[tail.length - 1] as any).tool_call_id;
+    // Walk back into the older slice to find the matching AIMessage.
+    for (let j = msgs.length - tail.length - 1; j >= 0; j--) {
+      const m = msgs[j] as any;
+      if (getMsgType(m) !== "ai") continue;
+      const ids = (m.tool_calls ?? []).map((t: any) => t.id);
+      if (ids.includes(toolCallId)) {
+        // Extend tail to include the AIMessage + its preceding HumanMessage.
+        const start = Math.max(0, j - 1);
+        return msgs.slice(start);
+      }
+    }
+  } else if (lastType === "ai") {
+    // Trailing AIMessage without a preceding user turn — include the
+    // HumanMessage that prompted it so the model sees the question.
+    for (let j = msgs.length - tail.length - 1; j >= 0; j--) {
+      if (getMsgType(msgs[j]) === "human") return msgs.slice(j);
+    }
+  }
+  return tail;
 }
 
 /** Stage 1 of compaction: replace tool messages whose content exceeds
@@ -556,27 +561,18 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
       log.info({ sessionId: state.sessionId, before: msgTypes.slice(0, 4).join(","), after: safeMessages.slice(0, 4).map((m: any) => getMsgType(m) ?? "?").join(",") }, "callModel: messages fixed");
     }
 
-    // Defang prior turns' media so the provider's per-call moderation only
-    // sees the *current* turn's image blocks — past multimodal attachments
-    // otherwise pollute the safety filter and flip the request into a
-    // "sensitive" rejection (Anthropic 1026).
-    const trimmedMessages = stripMediaFromPriorHumanMessages(safeMessages);
-    if (trimmedMessages.some((m, i) => m !== safeMessages[i])) {
-      log.debug({ sessionId: state.sessionId }, "callModel: stripped media from prior turns for moderation hygiene");
-    }
-
     // Anthropic prompt caching: mark up to 2 cache breakpoints so the
     // stable prefix (system prompt + tools + early conversation) is
     // cached across turns. Cache hits cost 1/10 of normal input.
     // The markers ride as content blocks; the Anthropic adapter reads
     // `cache_control` and emits the cache header automatically.
-    const cachedMessages = applyCacheControl(trimmedMessages);
+    const cachedMessages = applyCacheControl(safeMessages);
 
     // Proactive compaction: trigger ONLY when the next call would
     // overflow. The check is `current + max_output > window` — no
     // hardcoded percentage, no safety margin. The model config is the
     // source of truth for both numbers.
-    const inputTokens = estimateTokens(trimmedMessages);
+    const inputTokens = estimateTokens(safeMessages);
     if (inputTokens + _maxTokens > _contextWindow) {
       log.info({ sessionId: state.sessionId, inputTokens, maxOutput: _maxTokens, window: _contextWindow, deficit: inputTokens + _maxTokens - _contextWindow }, "proactive compaction: next call would overflow");
       return { phase: "executing", metadata: { ...state.metadata, needsCompaction: true } };
@@ -588,33 +584,17 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     // for this one LLM call only, then clear the metadata field so the next
     // callModel invocation doesn't double-inject it.
     //
-    // Memory recall follows the same one-shot pattern: compute it from the
-    // latest human message right here and never write it into the persisted
-    // state. Embedding memory in buildSystemPrompt would bloat the checkpoint's
-    // stable system message and let it accumulate across turns under
-    // messagesStateReducer. Inserted AFTER cachedMessages[0] so the cache
-    // marker stays on the stable prefix.
-    const pendingSummary = state.metadata?.compactionSummary;
     // Memory recall is owned by buildSystemPrompt → firePrefetch →
     // buildMemoryContext (mem0 prefetch hook). It rides inside the
     // system prompt template's `{memory_context}` slot, not as a
     // standalone message here — keeps the messages list clean and
     // avoids the "SystemMessage mid-list" rejection.
     //
-    // Compaction summary rides as a HumanMessage (flush_memories pattern), NOT
-    // a SystemMessage: the system prompt prefix must stay byte-identical for
-    // Anthropic prompt caching to hit, and ensureSystemFirst drops all but
-    // the last SystemMessage. Skip if the summary is already in cachedMessages.
-    const summaryAlreadyInState = (cachedMessages as any[]).some(
-      (m) => m?.id === "__compaction_summary__" || m?.kwargs?.id === "__compaction_summary__",
-    );
-    const summaryMessages = pendingSummary && !summaryAlreadyInState
-      ? [new HumanMessage({
-          content: `[Earlier conversation summarized]\n\n${pendingSummary}`,
-          id: "__compaction_summary__",
-          additional_kwargs: { kind: "compaction_summary" } as any,
-        })]
-      : [];
+    // Compaction summary: persisted in messages as a HumanMessage with
+    // stable id "__compaction_summary__". messagesStateReducer replaces it
+    // in place on every compact so we never accumulate. NOT a SystemMessage
+    // — ensureSystemFirst drops all but the last SystemMessage, which would
+    // shadow the persona / knowledge / skills system prompt.
     const head = cachedMessages.length > 0 ? [cachedMessages[0]] : [];
     // Tail-safe: defensive strip of any rogue SystemMessage — Anthropic
     // rejects SystemMessage anywhere but position 0. Should never trigger
@@ -622,7 +602,7 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     // nothing as a guard against checkpoint corruption / migrations.
     const tailSafe = (cachedMessages.length > 1 ? cachedMessages.slice(1) : [])
       .filter((m) => getMsgType(m) !== "system");
-    const messagesForLLM = [...head, ...summaryMessages, ...tailSafe];
+    const messagesForLLM = [...head, ...tailSafe];
 
     let response: any;
     try {
@@ -691,9 +671,6 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     return {
       messages: [...orphanRemovals, response],
       pendingApprovals: pending,
-      // Consume the one-shot summary we just prepended so the next
-      // callModel invocation does not double-inject it.
-      metadata: pendingSummary ? { ...state.metadata, compactionSummary: undefined } : state.metadata,
     };
   }
 
@@ -800,54 +777,57 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     // Fallback: if the LLM summary itself fails, drop the oldest messages
     // outright — losing history is strictly better than failing the turn.
     let messages = state.messages as BaseMessage[];
-    let summary: string;
     // Single pass — keepRecent is token-budgeted so the kept tail is
     // predictable; summary cap is token-based so the result is bounded.
     // No loop: between passes the input + cap are unchanged, so a retry
     // can't shrink further — that's why maxPasses was removed.
     const inputTokens = estimateTokens(messages);
+    let compactedOut: BaseMessage[] | null = null;
     if (inputTokens + _maxTokens <= _contextWindow) {
       log.info({ sessionId: state.sessionId, inputTokens, window: _contextWindow }, "compact skipped (already fits)");
-      summary = "[No prior conversation summary available.]";
     } else {
       log.info({ sessionId: state.sessionId, inputTokens, window: _contextWindow, keepRecentTokens: _keepRecentTokens }, "compact pass");
       try {
-        const compacted = await compactMessages(
+        compactedOut = await compactMessages(
           messages, prompt, llmInvoke,
           _keepRecentTokens, _summaryMaxTokens, _toolOutputTrimChars, _tokenEst,
         );
-        if (compacted) {
-          summary = extractText((compacted[0] as any).content).replace(/^\[Earlier conversation summarized\]\n\n/, "");
-          messages = compacted.slice(1);
-        } else {
-          summary = "[No prior conversation summary available.]";
+        if (!compactedOut) {
+          // compactMessages returns null only when there's nothing worth
+          // summarising — keep the existing messages and treat as no-op.
         }
       } catch (e: any) {
         // LLM summary call itself failed (context too big for the LLM,
         // timeout, etc.). Degrade to truncation — losing history is
         // strictly better than failing the turn.
         log.warn({ err: e.message }, "LLM summary failed — falling back to truncation");
-        summary = "[Earlier context truncated to fit the model window; only the most recent turns remain below.]";
-        messages = keepRecentByTokens(messages, _keepRecentTokens);
+        compactedOut = [
+          new HumanMessage({
+            content: "[Earlier context truncated to fit the model window; only the most recent turns remain below.]",
+            id: "__compaction_summary__",
+            additional_kwargs: { kind: "compaction_summary" } as any,
+          }),
+          ...keepRecentByTokens(messages, _keepRecentTokens),
+        ];
       }
     }
 
-    log.info({ before: state.messages.length, after: messages.length }, "Context compacted");
+    const finalMessages = compactedOut ?? (messages as BaseMessage[]);
+    log.info({ before: state.messages.length, after: finalMessages.length }, "Context compacted");
     // Push a compact event so bus listeners (e.g. frontend usage display)
     // can refresh. ws-events.ts auto-bridges bus.onAny to WebSocket.
-    dispatch(EVENTS.COMPACTION_DONE, { sessionId: state.sessionId, before: state.messages.length, after: messages.length });
-    // Summary goes to metadata, NOT into the messages list — writing it
-    // as SystemMessage would shadow the persona / knowledge / skills /
-    // memory system prompt (ensureSystemFirst keeps only the last
-    // SystemMessage). callModel reads metadata.compactionSummary on its
-    // next invocation and prepends it as a temporary HumanMessage.
+    dispatch(EVENTS.COMPACTION_DONE, { sessionId: state.sessionId, before: state.messages.length, after: finalMessages.length });
+    // Summary rides as a persistent HumanMessage with stable id
+    // "__compaction_summary__" — messagesStateReducer replaces it in place
+    // on the next compact so we never accumulate. NOT a SystemMessage:
+    // ensureSystemFirst keeps only the last SystemMessage, which would
+    // shadow the persona / knowledge / skills system prompt.
     return new Command({
       update: {
-        messages: [REMOVE_ALL_MSG, ...messages],
+        messages: [REMOVE_ALL_MSG, ...finalMessages],
         metadata: {
           ...state.metadata,
           needsCompaction: false,
-          compactionSummary: summary,
           compactionSummaryAt: Date.now(),
           preCompactionCount: state.messages.length,
         },
@@ -864,18 +844,7 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
       log.warn({ errors: state.errors.map(e => e.node) }, "Graph completed with errors");
     }
     log.debug({ phase: "done", msgCount: state.messages.length }, "Graph finalized");
-    // Force-prune the session after every turn: keeps only the latest
-    // checkpoint + recompresses + VACUUM. Externalising tool content would
-    // replace `image_url.url` data URLs with `{blob, mime, size}` refs —
-    // which the provider rejects on the next turn. So we don't touch
-    // state.messages here; archive-only externalisation is handled by
-    // maintainSession's historical sweep.
-    const baseMeta = { ...state.metadata, needsCompaction: false, finalizedAt: Date.now() };
-    try {
-      const { forceSessionPrune } = await import("@/agents/checkpoint.js");
-      void forceSessionPrune(state.sessionId);
-    } catch { /* non-fatal */ }
-    return { phase: "done", metadata: baseMeta };
+    return { phase: "done", metadata: { ...state.metadata, needsCompaction: false, finalizedAt: Date.now() } };
   }
 
   return {
@@ -930,10 +899,16 @@ export function makeToolsNode(): (state: AgentStateType, config?: any) => Promis
       // responses that lost it), fall back to a stable synthetic id.
       const toolCallId = call.id || (call.id = `tc_${crypto.randomUUID()}`);
       try {
-        let output: string;
+        // Pass tool result through as-is: string | ContentBlock[] | object.
+        // LangChain / ChatAnthropic serialise arrays into provider-native
+        // blocks (e.g. image_url → Anthropic image), but JSON.stringify
+        // would flatten arrays into opaque text and the LLM would lose
+        // every image / audio / file block in the result.
+        let output: any;
         if (tool) {
-          const result = await tool.invoke(call.args ?? {}, config);
-          output = typeof result === "string" ? result : JSON.stringify(result);
+          output = await tool.invoke(call.args ?? {}, config);
+          if (output == null) output = "";
+          else if (typeof output !== "string" && !Array.isArray(output)) output = JSON.stringify(output);
         } else {
           output = `Tool "${call.name}" not available.`;
         }

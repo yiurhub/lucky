@@ -15,7 +15,7 @@ import { initProvider } from "./providers/mem0-provider.js";
 import { initDefaultSkills } from "./skill.js";
 import { loadExternalMcpTools } from "./mcp-client.js";
 import { initAgent, invoke, updateAgentState } from "@/agents/index.js";
-import { createSession, getSession } from "./sessions.js";
+import { createSession, getSession, getActiveSessionId } from "./sessions.js";
 import { initCron, setCronCallback, appendCronRun } from "./cron.js";
 import { setTaskExecutor, recoverStaleTasks } from "./task.js";
 import { dispatch, EVENTS } from "./events.js";
@@ -47,11 +47,10 @@ export async function initCoreServices(): Promise<void> {
   // 1. Config — ensures ~/.lucky/ exists and seeds default config.json.
   loadConfig();
 
-  // 1b. Default session — created idempotently so the live2d settings
-  //     window's personas:current IPC doesn't ENOENT on a fresh install.
-  if (!await getSession("main")) {
-    await createSession("main");
-  }
+  // 1b. Default session — createSession is idempotent (returns existing
+  //     or creates). Done so the live2d settings window's personas:current
+  //     IPC doesn't ENOENT on a fresh install.
+  await createSession("main");
 
   // 2. Persona + Live2D seeding. Persona inline (later steps read it);
   //    Live2D extraction is fire-and-forget — wrapping as a phase gives
@@ -93,10 +92,6 @@ export async function initCoreServices(): Promise<void> {
     await initCron();
     wireSchedulers();
   }, "wiring");
-
-  // 7. Background session maintenance (timer unref'd → short-lived processes exit freely).
-  const { startBackgroundMaintenance } = await import("@/agents/checkpoint.js");
-  startBackgroundMaintenance();
 }
 
 /** Forward the scratch's final reply to the user's real session, accumulating
@@ -143,8 +138,9 @@ async function propagateResult(userSessionId: string, scratchSessionId: string, 
  *  interrupted by a previous crash. Runs once at the end of core init. */
 function wireSchedulers(): void {
   setCronCallback(async (job) => {
-    if (!await getSession(job.id)) await createSession(job.id);
-    else await resetSession(job.id);
+    // Idempotent: reset if exists (wipe checkpoint scratch), else create.
+    if (await getSession(job.id)) await resetSession(job.id);
+    else await createSession(job.id);
 
     try {
       const { fireDelegation } = await import("@/services/providers/memory-provider-hooks.js");
@@ -167,28 +163,34 @@ function wireSchedulers(): void {
     }
 
     const propagated = await propagateResult(job.sessionId, job.id, ok ? result : (err ?? "(no result)"));
-    dispatch(EVENTS.CRON_RESULT, {
-      text: propagated.text,
-      sessionId: job.sessionId,
-      assistantMsg: propagated.assistantMsg,
-    });
+    const active = getActiveSessionId();
+    if (job.sessionId === active) {
+      dispatch(EVENTS.CRON_RESULT, {
+        text: propagated.text,
+        sessionId: job.sessionId,
+        assistantMsg: propagated.assistantMsg,
+      });
+    }
     return result;
   });
 
   setTaskExecutor(async (task) => {
-    if (!await getSession(task.id)) await createSession(task.id);
+    if (!(await getSession(task.id))) await createSession(task.id);
     try {
       const { fireDelegation } = await import("@/services/providers/memory-provider-hooks.js");
       void fireDelegation({ sessionId: task.id }, { type: "task", taskId: task.id });
     } catch { /* provider module not loaded — built-ins run alone */ }
     const result = await invoke(task.description || task.name, { sessionId: task.id, unattended: true }) as string;
     const propagated = await propagateResult(task.sessionId, task.id, result);
-    dispatch(EVENTS.TASK_RESULT, {
-      text: propagated.text,
-      sessionId: task.sessionId,
-      taskId: task.id,
-      assistantMsg: propagated.assistantMsg,
-    });
+    const active = getActiveSessionId();
+    if (task.sessionId === active) {
+      dispatch(EVENTS.TASK_RESULT, {
+        text: propagated.text,
+        sessionId: task.sessionId,
+        taskId: task.id,
+        assistantMsg: propagated.assistantMsg,
+      });
+    }
     return result;
   });
 

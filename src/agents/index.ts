@@ -115,7 +115,7 @@ export async function initAgent(): Promise<void> {
 }
 
 // ── Helpers ──
-async function ensureSession(sid: string) { if (!await getSession(sid)) await createSession(sid); }
+async function ensureSession(sid: string) { await createSession(sid); }
 
 // ── Types ──
 export interface InvokeOptions {
@@ -172,17 +172,12 @@ async function runMessage(message: string, options: InvokeOptions): Promise<stri
     const { fireTurnStart } = await import("@/services/providers/memory-provider-hooks.js");
     void fireTurnStart({ sessionId: sid });
   } catch {}
-  // Drop any stale MD-notes snapshot from a prior bind. The frozen-
-  // snapshot semantics (write-then-snapshot) say the next `buildSystemPrompt`
-  // call captures the on-disk file bytes afresh — so the system prompt
-  // for THIS turn reflects the user's most recent MEMORY.md / USER.md
-  // edits, even though subsequent turns keep using that new snapshot
-  // verbatim. We don't drop after every turn because that's the whole
-  // point of the frozen cache-friendly read.
-  try {
-    const { dropSnapshot } = await import("@/services/memory-notes.js");
-    dropSnapshot(sid);
-  } catch { /* memory-notes disabled or service not ready */ }
+  // The MD-notes snapshot is per-session and frozen for the session
+  // lifetime — buildSystemPrompt caches it under the sessionId key.
+  // The memory_md_* tools already dropSnapshot() on write so an
+  // in-session edit invalidates the cache. We deliberately do NOT
+  // dropSnapshot() here on every turn: doing so would invalidate
+  // Anthropic prompt cache on the system prompt prefix.
 
   // Per-thread gate: if a previous run is still active on this session,
   // abort it before starting the new one. Aborting the prior run is
@@ -284,20 +279,13 @@ async function runMessage(message: string, options: InvokeOptions): Promise<stri
  *  never blocks the user's request — they get a degraded turn
  *  instead of a 500. */
 async function maybeGatewayCompress(sessionId: string): Promise<void> {
-  const { GATEWAY_TOKEN_THRESHOLD, GATEWAY_MSG_LIMIT, GATEWAY_MIN_MESSAGES } = await import("@/services/gateway-hygiene.js");
+  const { GATEWAY_TOKEN_THRESHOLD, GATEWAY_MIN_MESSAGES } = await import("@/services/gateway-hygiene.js");
   const { loadFullMessages } = await import("@/services/sessions.js");
   const { getEffectiveModelConfig } = await import("@/services/providers.js");
   const { compactMessages } = await import("./nodes.js");
   const { updateAgentState } = await import("./index.js");
   const messages = await loadFullMessages(sessionId);
   if (messages.length < GATEWAY_MIN_MESSAGES) return; // cold / too short to compress
-  // Hard message-count cap — fires regardless of token ratio, so a
-  // runaway tool loop or test-fixture bulk-load doesn't slip past.
-  if (messages.length > GATEWAY_MSG_LIMIT) {
-    log.warn({ sessionId, msgCount: messages.length, limit: GATEWAY_MSG_LIMIT }, "gateway hygiene: msg count exceeded limit");
-    await runGatewayCompact(sessionId, messages, "msg-limit");
-    return;
-  }
   // Estimate current tokens: prefer the latest assistant's `inputTokens`
   // (real provider-reported size of the last call), fall back to BPE.
   let currentTokens = 0;
@@ -331,14 +319,13 @@ async function runGatewayCompact(sessionId: string, messages: any[], reason: str
   const cfg = loadConfig();
   const { compactMessages } = await import("./nodes.js");
   const { updateAgentState } = await import("./index.js");
+  // Summariser runs as a direct LLM call, NOT through invoke(). Recursing
+  // through the graph re-enters runMessage → maybeGatewayCompress → another
+  // compact, with the per-thread inflight gate aborting each prior run
+  // before it completes (the deadlock test_vision hit).
   const llmCall = async (msgs: any[]) => {
-    const { invoke: agentInvoke } = await import("./index.js");
-    return await agentInvoke("__gateway_compact__", {
-      sessionId,
-      unattended: true,
-      streaming: false,
-      system: "You are a precise summariser. Output ONLY the summary, no preamble.",
-    });
+    const llm = await createLLM(false, sessionId);
+    return await llm.invoke(msgs);
   };
   const summaryPrompt = "Summarise the earlier conversation into a compact paragraph that preserves the user's intent, decisions made, and any open threads.";
   const compacted = await compactMessages(messages, summaryPrompt, llmCall, cfg.compaction.keepRecentTokens, cfg.compaction.summaryMaxTokens, cfg.compaction.toolOutputTrimChars, countTokens);

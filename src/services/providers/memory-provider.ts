@@ -97,7 +97,9 @@ export abstract class MemoryProvider {
   /** When MEMORY.md / USER.md are mutated. Providers can mirror to
    *  their own store (Honcho writes a peer card, etc.). */
   on_memory_write?(ctx: ProviderContext, target: "memory" | "user", content: string): Promise<void>;
-  /** Before each compaction pass (50% / 85% / inline). */
+  /** Before each compaction pass (50% / 85% / inline). Defensive flush
+   *  point — older messages about to be discarded from the checkpoint
+   *  can be mirrored to the provider's durable store here. */
   on_pre_compress?(ctx: ProviderContext, currentTokens: number, window: number): Promise<void>;
   /** When the agent routes to a task / cron executor. */
   on_delegation?(ctx: ProviderContext, task: { type: string; taskId: string }): Promise<void>;

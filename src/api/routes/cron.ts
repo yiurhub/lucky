@@ -8,6 +8,7 @@ import { z } from "zod";
 import {
   listCronJobs,
   addCronJob,
+  updateCronJob,
   toggleCronJob,
   removeCronJob,
   getCronJob,
@@ -80,23 +81,16 @@ app.put("/:id", async (c) => {
   if (!parsed.success) {
     return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   }
-  const existing = getCronJob(id);
-  if (!existing) return c.json({ error: "Not found" }, 404);
-  // remove + re-add keeps the existing on-disk fields (createdAt, etc.)
-  // that aren't in the UpdateSchema, so they aren't lost on edit.
-  // Explicit enabled/runOnce in the body win; otherwise the prior values carry over.
-  removeCronJob(id);
-  await addCronJob(
-    parsed.data.name ?? existing.name,
-    parsed.data.schedule ?? existing.cron,
-    parsed.data.prompt ?? existing.task,
-    parsed.data.sessionId ?? existing.sessionId,
-    {
-      enabled: parsed.data.enabled ?? existing.enabled,
-      runOnce: parsed.data.runOnce ?? existing.runOnce ?? false,
-    },
-  );
-  return c.json({ ok: true });
+  const updated = await updateCronJob(id, {
+    name: parsed.data.name,
+    cron: parsed.data.schedule,
+    task: parsed.data.prompt,
+    sessionId: parsed.data.sessionId,
+    enabled: parsed.data.enabled,
+    runOnce: parsed.data.runOnce,
+  });
+  if (!updated) return c.json({ error: "Not found" }, 404);
+  return c.json({ ok: true, job: updated });
 });
 
 app.delete("/:id", (c) => {
@@ -113,12 +107,6 @@ app.post("/:id/run", async (c) => {
   const id = c.req.param("id");
   const job = getCronJob(id);
   if (!job) return c.json({ error: "Not found" }, 404);
-  // Route through the same callback croner uses — one path means
-  // manual runs show up in the cron history with the actual LLM
-  // result (and the scratch session is reset before each fire).
-  // task machinery is for free-form background work, not cron
-  // ticks; using it here would have hidden the run from the
-  // cron detail view.
   try {
     const result = await triggerCronNow(id);
     if (result === null) return c.json({ error: "No cron callback registered" }, 503);

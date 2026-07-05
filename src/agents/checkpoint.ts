@@ -2,12 +2,12 @@ import { MemorySaver } from "@langchain/langgraph";
 import type { RunnableConfig } from "@langchain/core/runnables";
 import Database from "better-sqlite3";
 import { join } from "path";
-import { existsSync, mkdirSync, unlinkSync, renameSync } from "fs";
+import { existsSync, mkdirSync, unlinkSync, renameSync, readdirSync } from "fs";
 import { readdir } from "node:fs/promises";
 import { deflateSync, inflateSync } from "node:zlib";
 import logger from "@/utils/logger.js";
 import { getLuckyDir, loadConfig } from "@/config/index.js";
-import { externalizeStateMessages } from "@/services/blobs.js";
+import { externalizeStateMessages, inflateMessages } from "@/services/blobs.js";
 
 const SESSIONS_DIR = join(getLuckyDir(), "sessions");
 
@@ -70,13 +70,19 @@ function openDb(threadId: string): Database.Database {
   // Session Archive FTS5 — verbatim transcript search for cold recall.
   // Synced on every checkpoint put alongside the message archive; pruned
   // checkpoints leave their messages here so cold recall still finds them.
+  // Tokenizer is `trigram` (built into SQLite FTS5) so CJK / Cyrillic /
+  // any non-space-delimited script matches. The earlier `unicode61`
+  // tokenizer was fast but treated "测试GUI截图" as one opaque token and
+  // returned 0 hits for any CJK substring — unusable for Chinese recall.
+  // Trigram's downside is ~30× more shadow rows than unicode61; on the
+  // test_vision corpus (4 messages, 2.6K shadow rows) that's still trivial.
   db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
     message_id UNINDEXED,
     thread_id UNINDEXED,
     role UNINDEXED,
     created_at UNINDEXED,
     content,
-    tokenize = 'unicode61 remove_diacritics 1'
+    tokenize = 'trigram'
   )`);
   // Complete message archive — every message stored once by id, deflated,
   // never pruned: the permanent transcript that survives compaction and
@@ -103,9 +109,29 @@ class SessionStore {
     const cp = checkpoint.checkpoint ?? checkpoint;
     const cid = cp.id ?? cp.checkpoint_id ?? crypto.randomUUID();
     const parent = cp.parent_checkpoint_id ?? null;
+    // Externalise image data URLs BEFORE writing — vision chats were
+    // stacking ~3 MB of base64 per turn in `channel_values.messages`,
+    // producing 30-50 MB checkpoints after 10-15 rounds. externalize is
+    // idempotent and best-effort: a failure leaves the original payload
+    // intact (no data loss), so we swallow errors and proceed.
+    try {
+      const messages = cp?.channel_values?.messages;
+      if (Array.isArray(messages) && messages.length > 0) {
+        const threshold = loadConfig().compaction.blobExternalizeBytes;
+        const ext = externalizeStateMessages(thread_id, messages, threshold);
+        if (ext.changed) cp.channel_values.messages = ext.messages;
+      }
+    } catch { /* non-fatal — checkpoint stays with original messages */ }
     this.db.prepare(
       `INSERT OR REPLACE INTO checkpoints (thread_id, checkpoint_ns, checkpoint_id, parent_checkpoint_id, checkpoint, metadata, created_at) VALUES (?, ?, ?, ?, ?, ?, unixepoch()*1000)`,
     ).run(thread_id, checkpoint_ns, cid, parent, encodeCheckpoint(checkpoint), JSON.stringify(metadata));
+    // Drop intermediate checkpoints left over from LangGraph's per-node
+    // writes (after each tool call / model response). Linear chat never
+    // walks back to them — `getTuple` reads the latest — so keeping the
+    // whole chain around just lets 3 MB base64 blobs stack during a
+    // heavy-tool turn. The full state lives in the archive + is
+    // externalised by `bin/migrate.mjs` if/when the user wants.
+    try { pruneOldCheckpoints(thread_id); } catch { /* non-fatal */ }
   }
 
   putWrites(writes: Array<[string, unknown]>, taskId: string, config?: RunnableConfig): void {
@@ -133,16 +159,32 @@ class SessionStore {
         const latest = this.db.prepare("SELECT * FROM checkpoints WHERE thread_id=? AND checkpoint_ns=? ORDER BY created_at DESC LIMIT 1").get(thread_id, checkpoint_ns);
         if (!latest) return undefined;
         try {
-          return { checkpoint: decodeCheckpoint((latest as any).checkpoint), metadata: JSON.parse((latest as any).metadata) };
+          const cp = decodeCheckpoint((latest as any).checkpoint);
+          return { checkpoint: this.inflate(cp), metadata: JSON.parse((latest as any).metadata) };
         } catch { return undefined; }
       }
       return undefined;
     }
     try {
-      return { checkpoint: decodeCheckpoint((row as any).checkpoint), metadata: JSON.parse((row as any).metadata) };
+      const cp = decodeCheckpoint((row as any).checkpoint);
+      return { checkpoint: this.inflate(cp), metadata: JSON.parse((row as any).metadata) };
     } catch {
       return undefined;
     }
+  }
+
+  /** Inverse of the externalise-on-put step: re-inflate BlobRef strings in
+   *  `channel_values.messages` back to data URLs so the LLM provider receives
+   *  real image bytes for vision. Sync IO (one readFileSync per blob per
+   *  cold load) — after this returns, MemorySaver caches the inflated state,
+   *  so subsequent hot-path reads skip the disk entirely. */
+  private inflate(cp: any): any {
+    const messages = cp?.channel_values?.messages;
+    if (!Array.isArray(messages) || messages.length === 0) return cp;
+    try {
+      cp.channel_values.messages = inflateMessages(this.threadId, messages);
+    } catch { /* non-fatal — LLM sees refs, vision degrades but chat works */ }
+    return cp;
   }
 
   deleteThread(): void {
@@ -150,6 +192,7 @@ class SessionStore {
     this.db.prepare("DELETE FROM writes WHERE thread_id=?").run(this.threadId);
     this.db.prepare("DELETE FROM usage_log WHERE thread_id=?").run(this.threadId);
     this.db.prepare("DELETE FROM messages WHERE thread_id=?").run(this.threadId);
+    this.db.prepare("DELETE FROM messages_fts WHERE thread_id=?").run(this.threadId);
   }
 
   close(): void {
@@ -206,12 +249,19 @@ export class SqliteSaver extends MemorySaver {
 
   async deleteThread(threadId: string): Promise<void> {
     await super.deleteThread(threadId);
-    const s = this.stores.get(threadId);
-    if (s) {
-      s.deleteThread();
-      s.close();
-      this.stores.delete(threadId);
+    let s = this.stores.get(threadId);
+    if (!s) {
+      // No cached store → no SQL DELETE has ever run for this thread.
+      // Build the store so resetSession actually wipes the on-disk
+      // checkpoints/writes/messages/messages_fts rows, even when the
+      // session was last touched by a now-defunct serve process or
+      // was deleted out from under a live handle.
+      s = new SessionStore(threadId);
+      this.stores.set(threadId, s);
     }
+    s.deleteThread();
+    s.close();
+    this.stores.delete(threadId);
   }
 
   get stats() {
@@ -338,9 +388,15 @@ export function pruneOldCheckpoints(threadId: string, keepRecent = KEEP_RECENT_C
     // survived earlier prunes whose `deleteOrphanWrites` only cleaned up
     // orphans of the checkpoints just deleted in this run.
     db.prepare(`DELETE FROM writes WHERE thread_id = ? AND checkpoint_id NOT IN (SELECT checkpoint_id FROM checkpoints WHERE thread_id = ?)`).run(threadId, threadId);
-    // Reclaim freed pages — only when enough to justify VACUUM's full rewrite.
-    const freeBytes = (db.prepare("SELECT freelist_count*page_size AS b FROM pragma_freelist_count(), pragma_page_size()").get() as { b: number }).b;
-    if (freeBytes >= VACUUM_MIN_FREE_BYTES) db.exec(`VACUUM`);
+    // Flush the WAL → main db so the write-ahead log doesn't accumulate
+    // unbounded across many writes (was leaving 30 MB+ WALs on heavy-tool
+    // sessions). wal_checkpoint(TRUNCATE) is cheap (no file rewrite) — it
+    // only moves WAL pages to the main db.
+    try { db.pragma("wal_checkpoint(TRUNCATE)"); } catch { /* non-fatal */ }
+    // No VACUUM here — VACUUM takes an exclusive lock and would block the
+    // live SessionStore's writes (cascading into API 503s under load). The
+    // user runs VACUUM via `bin/migrate.mjs` during a quiet window.
+    void VACUUM_MIN_FREE_BYTES;
     const bytesAfter = (db.prepare("SELECT page_count * page_size AS b FROM pragma_page_count(), pragma_page_size()").get() as { b: number }).b;
     return { threadId, totalRows: rows.length, prunedRows, prunedWrites, usageRows, bytesBefore, bytesAfter };
   } finally {
@@ -448,8 +504,20 @@ export function searchFts(opts: {
   }).filter(Boolean).join(" AND ");
   if (!ftsQuery) return [];
 
-  const dbPaths = (threadIds && threadIds.length > 0 ? threadIds : ["main"])
-    .map((t) => join(SESSIONS_DIR, t, "checkpoints.db"));
+  // No threadIds → walk every session directory under ~/.lucky/sessions/.
+  // Hermes design: session_search is a verbatim transcript lookup; defaulting
+  // to a single hard-coded "main" session silently hides hits from every
+  // other session. The caller can still pin a specific session list when
+  // they want a scoped search.
+  const sessionDirs = (threadIds && threadIds.length > 0)
+    ? threadIds.map((t) => join(SESSIONS_DIR, t))
+    : (() => {
+        try { return readdirSync(SESSIONS_DIR, { withFileTypes: true })
+          .filter((d) => d.isDirectory())
+          .map((d) => join(SESSIONS_DIR, d.name)); }
+        catch { return []; }
+      })();
+  const dbPaths = sessionDirs.map((d) => join(d, "checkpoints.db"));
   const hits: FtsHit[] = [];
   for (const dbPath of dbPaths) {
     if (!existsSync(dbPath)) continue;
@@ -495,70 +563,26 @@ export function rebuildFts(threadId: string): void {
   } catch { /* table missing */ } finally { db.close(); }
 }
 
-/** Rebuild the FTS index with the current `unicode61` tokenizer when a session
- *  was created with the older, much larger `trigram` one — or when shadow data
- *  from a prior trigram install is still bloating the file (FTS5's DROP+CREATE
- *  alone leaves the old shadow blocks orphaned). Detects both via schema scan
- *  and shadow-data size sanity check. Idempotent. */
+/** Rebuild the FTS index on a session that was created with the older
+ *  `unicode61` tokenizer — drop the index, recreate with `trigram` so
+ *  CJK / non-space-delimited scripts become searchable. Idempotent: a
+ *  session already on trigram is a no-op. */
 export function migrateFtsTokenizer(threadId: string): boolean {
   if (!existsSync(dbPath(threadId))) return false;
   const db = openDb(threadId);
   try {
     const schema = db.prepare("SELECT sql FROM sqlite_master WHERE name='messages_fts'").get() as { sql: string } | undefined;
-    const mainRows = (db.prepare("SELECT count(*) AS c FROM messages_fts").get() as { c: number }).c;
-    const shadowRows = (db.prepare("SELECT count(*) AS c FROM messages_fts_data").get() as { c: number }).c;
-    const trigramSchema = schema && /tokenize\s*=\s*'trigram'/i.test(schema.sql);
-    // trigram indexes every 3-gram → ~30× more shadow rows than unicode61 for
-    // the same corpus. Threshold: shadow > 4× main means leftover trigram payload.
-    const trigramShadow = mainRows > 0 && shadowRows > mainRows * 4;
-    if (!trigramSchema && !trigramShadow) return false;
+    const unicodeSchema = schema && /tokenize\s*=\s*'unicode61'/i.test(schema.sql);
+    if (!unicodeSchema) return false;
     db.exec(`DROP TABLE IF EXISTS messages_fts`);
     db.exec(`CREATE VIRTUAL TABLE messages_fts USING fts5(
         message_id UNINDEXED, thread_id UNINDEXED, role UNINDEXED, created_at UNINDEXED,
-        content, tokenize = 'unicode61 remove_diacritics 1')`);
+        content, tokenize = 'trigram')`);
     return true;
   } catch (e) {
     log.warn({ threadId, err: (e as Error).message }, "FTS tokenizer migration failed");
     return false;
   } finally { db.close(); }
-}
-
-/** Force-prune: always keeps 1 checkpoint, recompresses, and VACUUMs — bypasses
- *  the "already compact" early return. Called after every graph finalize so each
- *  turn starts clean. Best-effort; runs in its own db connection so it doesn't
- *  contend with the live SessionStore write. */
-export function forceSessionPrune(threadId: string): PruneResult | null {
-  if (!existsSync(dbPath(threadId))) return null;
-  return pruneOldCheckpoints(threadId);
-}
-
-/** Run maintainSession across every session dir, yielding to the event loop
- *  between sessions so a large sweep never blocks request handling. */
-export async function sweepSessionMaintenance(): Promise<void> {
-  if (!existsSync(SESSIONS_DIR)) return;
-  let names: string[] = [];
-  try {
-    names = (await readdir(SESSIONS_DIR, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name);
-  } catch { return; }
-  for (const name of names) {
-    try {
-      const r = maintainSession(name);
-      if (r && (r.prunedRows > 0 || r.bytesBefore !== r.bytesAfter)) log.info({ threadId: name, prunedRows: r.prunedRows, bytesBefore: r.bytesBefore, bytesAfter: r.bytesAfter }, "session maintained");
-    } catch (e) { log.warn({ threadId: name, err: (e as Error).message }, "maintenance failed"); }
-    await new Promise((res) => setImmediate(res));
-  }
-}
-
-let _maintenanceTimer: NodeJS.Timeout | null = null;
-
-/** Start background session maintenance: an immediate sweep plus a periodic
- *  one. The timer is unref'd so it never keeps a short-lived process alive.
- *  Called by long-lived entry points (serve/TUI); a no-op if already started. */
-export function startBackgroundMaintenance(intervalMs = 10 * 60_000): void {
-  if (_maintenanceTimer) return;
-  void sweepSessionMaintenance().catch(() => {});
-  _maintenanceTimer = setInterval(() => { void sweepSessionMaintenance().catch(() => {}); }, intervalMs);
-  _maintenanceTimer.unref?.();
 }
 
 /** One-time migration for legacy sessions: walk every archived message, find
@@ -568,11 +592,8 @@ export function startBackgroundMaintenance(intervalMs = 10 * 60_000): void {
  *  before prune: archive survives, and rewrite is atomic per row. */
 export function migrateExternalizeBlobs(threadId: string, threshold: number): { scanned: number; externalised: number; bytesSaved: number } {
   if (threshold <= 0 || !existsSync(dbPath(threadId))) return { scanned: 0, externalised: 0, bytesSaved: 0 };
-  // IMPORTANT: only touch archive rows, NOT the live checkpoint. The live
-  // checkpoint's `channel_values.messages` is the next-turn LLM context —
-  // replacing `image_url.url` data URLs with `{blob, mime, size}` refs breaks
-  // image rendering (the provider gets an invalid URL). Archive rows are for
-  // the `/history` view, never fed to the model.
+  // Archive rows only — the live checkpoint is externalised on every put
+  // (see SessionStore.put), so a separate migration pass is unnecessary.
   let scanned = 0;
   let externalised = 0;
   let bytesSaved = 0;
@@ -626,43 +647,6 @@ export function migratePageSize(threadId: string): boolean {
     try { db.close(); } catch { /* already closed */ }
     return false;
   }
-}
-
-/** Idempotent per-session maintenance: migrate FTS tokenizer + externalise
- *  legacy blobs + backfill archive, then prune + recompress + VACUUM only when
- *  there's real work. */
-export function maintainSession(threadId: string): PruneResult | null {
-  if (!existsSync(dbPath(threadId))) return null;
-  const ftsRebuilt = migrateFtsTokenizer(threadId);
-  const db = openDb(threadId);
-  let liveCount = 0, freeBytes = 0, archived = 0, uncompressed = 0;
-  try {
-    liveCount = (db.prepare("SELECT count(*) AS c FROM checkpoints WHERE checkpoint IS NOT NULL").get() as { c: number }).c;
-    freeBytes = (db.prepare("SELECT freelist_count*page_size AS b FROM pragma_freelist_count(), pragma_page_size()").get() as { b: number }).b;
-    archived = (db.prepare("SELECT count(*) AS c FROM messages WHERE thread_id = ?").get(threadId) as { c: number }).c;
-    uncompressed = (db.prepare("SELECT count(*) AS c FROM checkpoints WHERE checkpoint IS NOT NULL AND typeof(checkpoint)='text'").get() as { c: number }).c;
-  } finally { db.close(); }
-  if ((archived === 0 && liveCount > 0) || ftsRebuilt) { reindexThreadFts(threadId); rebuildFts(threadId); }
-  // Always optimize FTS — cheap (`'optimize'` merges segments) and reclaims
-  // shadow-table pages even when no trigram rebuild is needed.
-  rebuildFts(threadId);
-  // After a trigram FTS rebuild the freed shadow pages need VACUUM to reclaim
-  // them. Open a fresh connection — the earlier one is closed by now.
-  if (ftsRebuilt) { const vdb = openDb(threadId); try { vdb.exec(`VACUUM`); } catch { /* locked — defer */ } finally { vdb.close(); } }
-  // Externalise legacy embedded content (idempotent — already-externalised rows skipped).
-  try {
-    const threshold = loadConfig().compaction.blobExternalizeBytes;
-    const m = migrateExternalizeBlobs(threadId, threshold);
-    if (m.externalised > 0) log.info({ threadId, ...m }, "legacy blobs externalised");
-  } catch (e) { log.warn({ threadId, err: (e as Error).message }, "externalise failed"); }
-  // One-time page_size shrink (4096 → 2048). Skipped when db is locked.
-  if (migratePageSize(threadId)) log.info({ threadId }, "page_size migrated to 2048");
-  // Always run pruneOldCheckpoints — it now does conditional VACUUM inside,
-  // so already-compact sessions only pay the orphan-writes sweep + a couple of
-  // cheap reads. The early-return we used to short-circuit here cost us the
-  // orphan sweep on sessions whose free space had been reclaimed by an earlier
-  // FTS optimize.
-  return pruneOldCheckpoints(threadId);
 }
 
 /** Backfill FTS for every checkpoint of a thread. Idempotent — safe to re-run

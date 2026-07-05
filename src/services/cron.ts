@@ -184,6 +184,20 @@ export function getCronJob(id: string): CronJob | undefined {
   try { return JSON.parse(readFileSync(jobPath(id), "utf-8")) as CronJob; } catch { return undefined; }
 }
 
+/** In-place update of an existing cron job. Preserves id and createdAt,
+ *  and crucially does NOT touch the history file (`cron/history/<id>.jsonl`)
+ *  or the cron's scratch session — those survive every save. The previous
+ *  remove+add pattern silently wiped both and minted a new id on every edit. */
+export async function updateCronJob(id: string, patch: Partial<Omit<CronJob, "id" | "createdAt">>): Promise<CronJob | null> {
+  const existing = getCronJob(id);
+  if (!existing) return null;
+  const next: CronJob = { ...existing, ...patch, id: existing.id, createdAt: existing.createdAt };
+  await mkdir(CRON_DIR, { recursive: true });
+  await writeFile(jobPath(id), JSON.stringify(next, null, 2));
+  await scheduleJob(next);
+  return next;
+}
+
 export async function addCronJob(
   name: string,
   cron: string,
