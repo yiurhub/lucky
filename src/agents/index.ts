@@ -10,7 +10,7 @@ import { wrapAsPassthrough } from "./tools.js";
 import { buildPersonaPrompt } from "@/services/persona.js";
 import { getSession, createSession } from "@/services/sessions.js";
 import { compileGraph } from "./graph.js";
-import { DEFAULT_COMPACT_PROMPT, compactMessages, extractText, getMsgType } from "./nodes.js";
+import { DEFAULT_COMPACT_PROMPT, SUMMARY_INPUT_FRACTION, compactMessages, extractText, getMsgType } from "./nodes.js";
 import { countTokens } from "./token-utils.js";
 import logger from "@/utils/logger.js";
 
@@ -330,11 +330,11 @@ async function maybeGatewayCompress(sessionId: string): Promise<void> {
   const ratio = currentTokens / window;
   if (ratio < GATEWAY_TOKEN_THRESHOLD) return;
   log.warn({ sessionId, currentTokens, window, ratio, threshold: GATEWAY_TOKEN_THRESHOLD }, "gateway hygiene: token ratio exceeded");
-  await runGatewayCompact(sessionId, messages, "token-ratio");
+  await runGatewayCompact(sessionId, messages, "token-ratio", window);
 }
 
 /** Shared compact + persist path for both triggers. */
-async function runGatewayCompact(sessionId: string, messages: any[], reason: string): Promise<void> {
+async function runGatewayCompact(sessionId: string, messages: any[], reason: string, window: number): Promise<void> {
   const cfg = loadConfig();
   const { compactMessages } = await import("./nodes.js");
   const { updateAgentState } = await import("./index.js");
@@ -347,7 +347,7 @@ async function runGatewayCompact(sessionId: string, messages: any[], reason: str
     return await llm.invoke(msgs);
   };
   const summaryPrompt = "Summarise the earlier conversation into a compact paragraph that preserves the user's intent, decisions made, and any open threads.";
-  const compacted = await compactMessages(messages, summaryPrompt, llmCall, cfg.compaction.keepRecentTokens, cfg.compaction.summaryMaxTokens, cfg.compaction.toolOutputTrimChars, countTokens);
+  const compacted = await compactMessages(messages, summaryPrompt, llmCall, cfg.compaction.keepRecentTokens, cfg.compaction.summaryMaxTokens, cfg.compaction.toolOutputTrimChars, countTokens, Math.floor(window * SUMMARY_INPUT_FRACTION));
   if (!compacted) return;
   const { REMOVE_ALL_MESSAGES } = await import("@langchain/langgraph");
   await updateAgentState(sessionId, {

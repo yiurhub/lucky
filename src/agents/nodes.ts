@@ -311,9 +311,17 @@ function trimToolOutputs(msgs: BaseMessage[], trimChars: number): BaseMessage[] 
   });
 }
 
+/** Fraction of the context window fed to the summariser in one call.
+ *  Beyond this the older slice is trimmed to its most recent tokens — a
+ *  near-window-sized input can't finish inside the LLM timeout, and the
+ *  summary is token-capped regardless. */
+export const SUMMARY_INPUT_FRACTION = 0.1;
+
 /** Summarize `msgs` into a compacted array: one HumanMessage containing
  *  the summary followed by the most recent tail (token-budgeted). Caller
  *  supplies the summarization `prompt` verbatim and the `llmCall` function.
+ *  `summaryInputMaxTokens` (>0) bounds the older slice fed to the summariser
+ *  so a single call finishes within the LLM timeout; 0 leaves it uncapped.
  *  Returns null when there is nothing worth compacting. */
 export async function compactMessages(
   msgs: BaseMessage[],
@@ -323,6 +331,7 @@ export async function compactMessages(
   summaryMaxTokens: number,
   toolOutputTrimChars: number,
   tokenEstimate: (text: string) => number,
+  summaryInputMaxTokens: number = 0,
 ): Promise<BaseMessage[] | null> {
   if (msgs.length < 3) return null;
   const tail = keepRecentByTokens(msgs, keepRecentTokens);
@@ -331,9 +340,15 @@ export async function compactMessages(
   // Stage 1: trim long tool outputs from the older slice so the
   // summariser doesn't burn context on 8K tool result blobs.
   const olderTrimmed = trimToolOutputs(older, toolOutputTrimChars);
-  const olderClean = olderTrimmed
+  let olderClean = olderTrimmed
     .filter((m: any) => getMsgType(m) !== "system")
     .map(rebuildMessage);
+  // Stage 2: bound the summariser input — a single call can't ingest a
+  // near-window-sized older slice within the LLM timeout, so keep the most
+  // recent tokens and drop the ancient tail (the summary is capped anyway).
+  if (summaryInputMaxTokens > 0) {
+    olderClean = keepRecentByTokens(olderClean, summaryInputMaxTokens);
+  }
   const resp = await llmCall([new SystemMessage({ content: prompt, id: "__compaction_prompt__" }), ...olderClean]);
   const summary = extractText(resp.content || "");
   // Truncate by tokens, not chars — stable across languages.
@@ -822,6 +837,7 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
         compactedOut = await compactMessages(
           messages, prompt, llmInvoke,
           _keepRecentTokens, _summaryMaxTokens, _toolOutputTrimChars, _tokenEst,
+          Math.floor(_contextWindow * SUMMARY_INPUT_FRACTION),
         );
         if (!compactedOut) {
           // compactMessages returns null only when there's nothing worth
