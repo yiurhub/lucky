@@ -1,4 +1,5 @@
 import { readdir } from "node:fs/promises";
+import { statSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -46,21 +47,37 @@ let totalBefore = 0;
 let totalAfter = 0;
 for (const name of todo) {
   const t = Date.now();
+  const dbFile = join(sessionsDir, name, "checkpoints.db");
   try {
     // One-time schema/data migrations — idempotent, no-op when not needed.
     const ftsRebuilt = migrateFtsTokenizer(name);
     if (ftsRebuilt) reindexThreadFts(name);
-    migrateExternalizeBlobs(name, threshold);
+    const ext = migrateExternalizeBlobs(name, threshold);
     migratePageSize(name);
     rebuildFts(name);
-    // Runtime compaction + recompress + conditional VACUUM.
-    const r = pruneOldCheckpoints(name);
-    totalBefore += r.bytesBefore;
-    totalAfter += r.bytesAfter;
-    console.log(`  ✓ ${name.padEnd(20)} ${mb(r.bytesBefore).padStart(8)} MB → ${mb(r.bytesAfter).padStart(8)} MB  (saved ${mb(r.bytesBefore - r.bytesAfter)} MB)  [${Date.now() - t}ms]`);
+    pruneOldCheckpoints(name);
+    // VACUUM rebuilds the db file, releasing the pages UPDATE/DELETE marked
+    // free (lc_kwargs strips + externalise rewrites). Measure the real
+    // before/after on the file itself — page_count*page_size doesn't drop
+    // until VACUUM runs, so it would report zero savings mid-loop.
+    const before = existsSync(dbFile) ? statSync(dbFile).size : 0;
+    if (before > 0) {
+      const vdb = new (await import("better-sqlite3")).default(dbFile);
+      // System prompts aren't archived (regenerated each turn) — drop any
+      // legacy rows so the archive holds only real conversation messages.
+      vdb.prepare(`DELETE FROM messages WHERE role IN ('system', 'systemmessage')`).run();
+      vdb.prepare(`DELETE FROM messages_fts WHERE role IN ('system', 'systemmessage')`).run();
+      vdb.exec("VACUUM");
+      vdb.close();
+    }
+    const after = existsSync(dbFile) ? statSync(dbFile).size : 0;
+    totalBefore += before;
+    totalAfter += after;
+    console.log(`  ✓ ${name.padEnd(20)} ${mb(before).padStart(8)} MB → ${mb(after).padStart(8)} MB  (saved ${mb(before - after)} MB)  rewrote ${ext.rewritten}/${ext.scanned}  [${Date.now() - t}ms]`);
   } catch (e) {
     console.error(`  ✗ ${name}: ${e.message}`);
   }
 }
 console.log(`\nDone in ${Date.now() - start}ms — total ${mb(totalBefore)} MB → ${mb(totalAfter)} MB (saved ${mb(totalBefore - totalAfter)} MB)`);
 console.log(`\nNew sessions auto-index on every turn; you can run \`lucky serve\` now.`);
+process.exit(0);

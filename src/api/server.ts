@@ -36,11 +36,13 @@ import { config as cfg } from "@/config/index.js";
 export async function serve(): Promise<void> {
   // Defer Ink mount by one tick so the React first-frame render (~10-50ms)
   // doesn't run inline before initCoreServices() kicks off its bgPhases.
-  // The phases populate `activePhases`; the renderer's 80ms poll reads it
-  // and re-renders, so the user sees spinners appear within one tick of
-  // mount regardless of order. Non-interactive callers skip Ink entirely.
-  if (process.env.LUCKY_ANIM !== "0" && (process.env.LUCKY_ANIM === "1" || Boolean(process.stdout.isTTY))) {
-    setImmediate(() => mountBoot(() => startup.getActivePhases(), {
+  // The phases populate `activePhases`; the boot screen subscribes via
+  // useSyncExternalStore and re-renders on every reporter mutation, so
+  // the user sees spinners appear within one tick of mount regardless
+  // of order. Non-interactive callers skip Ink entirely.
+  const useAnim = process.env.LUCKY_ANIM !== "0" && (process.env.LUCKY_ANIM === "1" || Boolean(process.stdout.isTTY));
+  if (useAnim) {
+    setImmediate(() => mountBoot({
       persona: getActivePersona().id,
       model: cfg.defaults.model.primary,
       port: getApiPort(),
@@ -126,36 +128,13 @@ export async function serve(): Promise<void> {
   app.route("/api/v1/providers", providersRoute);
   app.route("/api/v1/usage", usageRoute);
 
-  // Wait for the background phases (MCP / ollama / skills) to settle
-  // so the summary tree reflects every outcome, not just the
-  // synchronous ones. The HTTP listener binds below regardless — the
-  // server is up; we just want the visual finish to be honest.
-  await startup.whenIdle();
-  // Give the boot screen one more poll + commit cycle to render the
-  // final "ok" state before we drop the alt-screen. The Ink renderer
-  // reads activePhases on a fixed 80ms tick and React commits the
-  // resulting setPhases asynchronously — without this drain the user
-  // sees the alt-screen's last frame (still "1/2 › connecting" for a
-  // phase that just resolved to done) and the "✓ ready" line land in
-  // the same glance, which reads as the server racing ahead of the
-  // MCP client. 200ms covers the worst-case poll+commit at 80ms×1
-  // + React render slack; the HTTP listener still binds right after
-  // summary() so user-perceived startup latency barely changes.
-  await new Promise<void>((resolve) => setTimeout(resolve, 200));
-  // Unmount the Ink boot screen BEFORE the summary card prints, so
-  // the card lands on the main screen buffer (Ink's alt-screen gets
-  // dropped and the terminal returns to scrollback). Idempotent.
-  unmountBoot();
-  startup.summary(`http://localhost:${port}`, Date.now() - startup.bootStarted);
-
-  // honoServe calls http.Server.listen() and returns a Promise that
-  // resolves with the underlying server. EADDRINUSE doesn't reject
-  // the promise — Node's http.Server emits it as an async 'error'
-  // event after listen() returns, so a try/catch around honoServe
-  // never sees it. We attach a one-shot 'error' handler that
-  // surfaces the failure cleanly (and shuts the process down) so
-  // the user gets an actionable message instead of the unhandled
-  // 'error' event crash.
+  // Bind the HTTP listener BEFORE the background phases settle: the
+  // server is reachable while MCP / mem0 / skills are still loading,
+  // and EADDRINUSE surfaces immediately instead of after the boot
+  // animation. honoServe resolves with the underlying server;
+  // EADDRINUSE doesn't reject it (Node emits it as an async 'error'
+  // event after listen() returns), so a one-shot handler exits with an
+  // actionable message instead of the unhandled-'error' crash.
   const served = await honoServe({ fetch: app.fetch, port });
   served?.on("error", (e) => {
     const err = e as NodeJS.ErrnoException;
@@ -167,8 +146,8 @@ export async function serve(): Promise<void> {
       console.error(`  then: taskkill /F /PID <pid>`);
       process.exit(1);
     }
-    // Other listen errors: re-throw so the existing global handler
-    // logs the stack trace. Rare in practice (EACCES, ENOTFOUND).
+    // Other listen errors: re-throw so the global handler logs the
+    // stack. Rare in practice (EACCES, ENOTFOUND).
     throw e;
   });
   if (served instanceof HttpServer) {
@@ -180,6 +159,34 @@ export async function serve(): Promise<void> {
     console.warn("ws-events: HTTP/2 server detected, skipping WS attach");
   }
 
+  // Capture bind time for the summary card. readyMs reflects when the
+  // listener bound (frontend can connect), not when the background
+  // phases finish — MCP/agent keep refreshing in the animation above
+  // until whenIdle() settles.
+  const readyMs = Date.now() - startup.bootStarted;
+
+  // Pre-warm the read-side caches now the listener is up. First user
+  // requests get cache-miss until this catches up — same as a cold hit.
+  void prewarmHotCaches(sessions.map((s) => s.id));
+
+  // Wait for EVERY phase — including the fire-and-forget MCP handshake
+  // — to settle before dropping the boot screen. whenIdle no longer
+  // skips background phases, so a slow connect renders its ✓ in the
+  // animation instead of tearing the screen down at "0/2 › connecting"
+  // and leaking the late result to stdout beside the frozen frame. The
+  // listener is already bound, so this wait doesn't gate the port.
+  await startup.whenIdle();
+  // One more commit cycle so the boot screen paints each phase's final
+  // state before unmount drops the alt-screen.
+  await new Promise<void>((resolve) => setTimeout(resolve, 200));
+  // Unmount leaves the final frame (headline + integrated tree +
+  // endpoints, all ✓) on the buffer — the whole ready card lives in
+  // that one frame, so the animated path prints nothing else here. The
+  // plain-text path (no TTY / LUCKY_ANIM=0) never mounted a frame, so
+  // it falls through to summary()'s full card. Idempotent.
+  unmountBoot();
+  if (!useAnim) startup.summary(`http://localhost:${port}`, readyMs);
+
   // Block until shutdown signal — prevents parseAsync from resolving
   // early. SIGINT/SIGTERM each: log the start, give the running HTTP
   // server a moment to drain in-flight requests, then close every live
@@ -188,13 +195,6 @@ export async function serve(): Promise<void> {
   // mid-close. Without the graceful path the third-party MCP servers
   // print raw KeyboardInterrupt tracebacks on the way down (their
   // anyio.run has no KeyboardInterrupt handler installed).
-
-  // Pre-warm AFTER bind so a fat session archive doesn't starve the
-  // event loop while `whenIdle` is waiting on background phases. The
-  // HTTP listener is already up — first user requests get cache-miss
-  // until prewarm catches up, which is exactly the same behaviour as
-  // a cold cache hit.
-  void prewarmHotCaches(sessions.map((s) => s.id));
   await new Promise<void>((resolve) => {
     const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
       startup.info(`shutting down (${signal})`);

@@ -3,7 +3,6 @@ import type { RunnableConfig } from "@langchain/core/runnables";
 import Database from "better-sqlite3";
 import { join } from "path";
 import { existsSync, mkdirSync, unlinkSync, renameSync, readdirSync } from "fs";
-import { readdir } from "node:fs/promises";
 import { deflateSync, inflateSync } from "node:zlib";
 import logger from "@/utils/logger.js";
 import { getLuckyDir, loadConfig } from "@/config/index.js";
@@ -20,7 +19,7 @@ const log = logger("checkpoint");
  *  still decode (a Buffer is inflated, a string is parsed as-is), so reads are
  *  backward-compatible with no migration required. */
 function encodeCheckpoint(obj: unknown): Buffer {
-  return deflateSync(Buffer.from(JSON.stringify(obj), "utf8"));
+  return deflateSync(Buffer.from(JSON.stringify(obj), "utf8"), { level: 9 });
 }
 export function decodeCheckpoint(v: unknown): any {
   if (v == null) return undefined;
@@ -101,7 +100,7 @@ class SessionStore {
     this.db = openDb(threadId);
   }
 
-  put(checkpoint: any, metadata: any, config?: RunnableConfig): void {
+  put(checkpoint: any, metadata: any, config?: RunnableConfig): any {
     const { thread_id = this.threadId, checkpoint_ns = "" } = config?.configurable ?? {};
     const cp = checkpoint.checkpoint ?? checkpoint;
     const cid = cp.id ?? cp.checkpoint_id ?? crypto.randomUUID();
@@ -111,17 +110,30 @@ class SessionStore {
     // producing 30-50 MB checkpoints after 10-15 rounds. externalize is
     // idempotent and best-effort: a failure leaves the original payload
     // intact (no data loss), so we swallow errors and proceed.
+    //
+    // Build a SQLite-only payload with the externalised messages array;
+    // do NOT mutate the caller's checkpoint — the same reference flows
+    // into `super.put()` (MemorySaver) and the LLM must see inflated
+    // data URLs on the next turn. Returning the payload lets the caller
+    // also feed it to the message archive (syncCheckpoint) so the
+    // `messages` table doesn't stack full base64 row after row.
+    let payload: any = checkpoint;
     try {
       const messages = cp?.channel_values?.messages;
       if (Array.isArray(messages) && messages.length > 0) {
         const threshold = loadConfig().compaction.blobExternalizeBytes;
         const ext = externalizeStateMessages(thread_id, messages, threshold);
-        if (ext.changed) cp.channel_values.messages = ext.messages;
+        if (ext.changed) {
+          const cv = { ...cp.channel_values, messages: ext.messages };
+          payload = cp === checkpoint
+            ? { ...checkpoint, channel_values: cv }
+            : { ...checkpoint, checkpoint: { ...cp, channel_values: cv } };
+        }
       }
     } catch { /* non-fatal — checkpoint stays with original messages */ }
     this.db.prepare(
       `INSERT OR REPLACE INTO checkpoints (thread_id, checkpoint_ns, checkpoint_id, parent_checkpoint_id, checkpoint, metadata, created_at) VALUES (?, ?, ?, ?, ?, ?, unixepoch()*1000)`,
-    ).run(thread_id, checkpoint_ns, cid, parent, encodeCheckpoint(checkpoint), JSON.stringify(metadata));
+    ).run(thread_id, checkpoint_ns, cid, parent, encodeCheckpoint(payload), JSON.stringify(metadata));
     // Drop intermediate checkpoints left over from LangGraph's per-node
     // writes (after each tool call / model response). Linear chat never
     // walks back to them — `getTuple` reads the latest — so keeping the
@@ -129,6 +141,7 @@ class SessionStore {
     // heavy-tool turn. The full state lives in the archive + is
     // externalised by `bin/migrate.mjs` if/when the user wants.
     try { pruneOldCheckpoints(thread_id); } catch { /* non-fatal */ }
+    return payload;
   }
 
   putWrites(writes: Array<[string, unknown]>, taskId: string, config?: RunnableConfig): void {
@@ -213,10 +226,14 @@ export class SqliteSaver extends MemorySaver {
   }
 
   async put(config: RunnableConfig, checkpoint: any, metadata: any): Promise<RunnableConfig> {
-    this.store(config).put(checkpoint, metadata, config);
+    // store.put returns the externalised payload — pass that to the archive
+    // so the `messages` table doesn't stack full base64 row after row.
+    // MemorySaver (super.put) still receives the original, inflated checkpoint
+    // so the LLM sees real data URLs on the next turn.
+    const payload = this.store(config).put(checkpoint, metadata, config);
     // Mirror messages into the archive + FTS index (best-effort).
     const tid = (config.configurable?.thread_id as string) || this.store(config).threadId;
-    syncCheckpoint(tid, checkpoint);
+    syncCheckpoint(tid, payload);
     return super.put(config, checkpoint, metadata);
   }
 
@@ -416,10 +433,15 @@ export function syncCheckpoint(threadId: string, checkpointPayload: unknown): vo
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
     const db = openDb(threadId);
     try {
-      const ftsDelete = db.prepare("DELETE FROM messages_fts WHERE message_id = ?");
       const ftsInsert = db.prepare(
         "INSERT INTO messages_fts (message_id, thread_id, role, created_at, content) VALUES (?, ?, ?, ?, ?)",
       );
+      // Index FTS only when a message is first archived. syncCheckpoint fires
+      // on every put carrying the FULL message list (LangGraph rewrites all
+      // channel_values each step); re-writing already-indexed rows piles FTS5
+      // tombstones that the segment btree never reclaims until a VACUUM, so
+      // _data grew with turn-count rather than message-count.
+      const archiveExists = db.prepare("SELECT 1 FROM messages WHERE message_id = ? LIMIT 1");
       // UPSERT keeps rowid stable (order preserved) while letting a later,
       // fuller version of the same message id (e.g. usage stamped after a
       // stream) overwrite the earlier one.
@@ -427,25 +449,27 @@ export function syncCheckpoint(threadId: string, checkpointPayload: unknown): vo
         `INSERT INTO messages (message_id, thread_id, role, message, created_at) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT(message_id) DO UPDATE SET message=excluded.message, role=excluded.role, created_at=excluded.created_at`,
       );
+      // The system prompt is regenerated each turn — not a conversation turn,
+      // so never archive or FTS-index it; the history view loads the current
+      // prompt from the live checkpoint instead.
       const tx = db.transaction(() => {
         for (const m of messages) {
           const id = m?.kwargs?.id ?? m?.id;
           if (typeof id !== "string" || !id) continue;
           const role = String(Array.isArray(m?.id) ? m.id[m.id.length - 1] : (m?.type ?? "unknown")).toLowerCase();
+          if (role === "system" || role === "systemmessage") continue;
           const createdAt = m?.kwargs?.additional_kwargs?.createdAt
             ?? m?.additional_kwargs?.createdAt
             ?? Date.now();
+          const isNew = !archiveExists.get(id);
           // Archive every message, whatever its content shape (lossless).
           archiveUpsert.run(id, threadId, role, encodeCheckpoint(m), createdAt);
-          // FTS skips AIMessageChunk — streaming intermediates fully superseded
-          // by their parent AIMessage; indexing them doubles FTS size with
-          // duplicate hits. Archive keeps them; search still finds the final.
-          if (role === "aimessagechunk") continue;
+          // One FTS insert per id (first archive only). AIMessageChunk is
+          // skipped regardless — streaming intermediates are superseded by
+          // their parent AIMessage; archive keeps them, search finds the final.
+          if (!isNew || role === "aimessagechunk") continue;
           const content = extractMessageContentForFts(m);
-          if (content) {
-            ftsDelete.run(id);
-            ftsInsert.run(id, threadId, role, createdAt, content);
-          }
+          if (content) ftsInsert.run(id, threadId, role, createdAt, content);
         }
       });
       tx();
@@ -586,36 +610,54 @@ export function migrateFtsTokenizer(threadId: string): boolean {
   } finally { db.close(); }
 }
 
-/** One-time migration for legacy sessions: walk every archived message, find
- *  ones with oversized ToolMessage content still embedded, externalise to
- *  blob storage, and rewrite the row in place. Idempotent — already-externalised
- *  rows (content is a serialised BlobRef) are skipped on re-run. Safe to call
- *  before prune: archive survives, and rewrite is atomic per row. */
-export function migrateExternalizeBlobs(threadId: string, threshold: number): { scanned: number; externalised: number; bytesSaved: number } {
-  if (threshold <= 0 || !existsSync(dbPath(threadId))) return { scanned: 0, externalised: 0, bytesSaved: 0 };
-  // Archive rows only — the live checkpoint is externalised on every put
-  // (see SessionStore.put), so a separate migration pass is unnecessary.
+/** Normalise + externalise every message in a legacy session, rewriting rows
+ *  in place. Two passes — the permanent `messages` archive and each live
+ *  checkpoint's channel_values.messages — share one normaliser that strips
+ *  the spread-form lc_kwargs duplication and externalises oversized content.
+ *  Idempotent; safe before prune (archive survives, rewrites are atomic/row). */
+export function migrateExternalizeBlobs(threadId: string, threshold: number): { scanned: number; rewritten: number; externalised: number; bytesSaved: number } {
+  if (threshold <= 0 || !existsSync(dbPath(threadId))) return { scanned: 0, rewritten: 0, externalised: 0, bytesSaved: 0 };
   let scanned = 0;
+  let rewritten = 0;
   let externalised = 0;
   let bytesSaved = 0;
   const db = openDb(threadId);
   try {
     const rows = db.prepare(`SELECT message_id, message FROM messages WHERE thread_id = ?`).all(threadId) as Array<{ message_id: string; message: Buffer | string }>;
-    const update = db.prepare(`UPDATE messages SET message = ? WHERE message_id = ?`);
+    const updateMsg = db.prepare(`UPDATE messages SET message = ? WHERE message_id = ?`);
     for (const r of rows) {
       scanned++;
       let raw: any;
       try { raw = JSON.parse(Buffer.isBuffer(r.message) ? inflateSync(r.message).toString("utf8") : String(r.message)); } catch { continue; }
       const ext = externalizeStateMessages(threadId, [raw], threshold);
-      if (!ext.changed || !ext.externalized) continue;
-      const rewritten = ext.messages[0];
-      if (!rewritten || rewritten === raw) continue;
-      update.run(deflateSync(Buffer.from(JSON.stringify(rewritten), "utf8")), r.message_id);
+      if (!ext.changed) continue;
+      const next = ext.messages[0];
+      if (!next || next === raw) continue;
+      updateMsg.run(deflateSync(Buffer.from(JSON.stringify(next), "utf8")), r.message_id);
+      rewritten++;
+      bytesSaved += ext.bytesSaved;
+      externalised += ext.externalized;
+    }
+    // Live checkpoint rows carry the same spread-form messages in
+    // channel_values; run the identical pass so the current state row reclaims
+    // the lc_kwargs duplication the archive pass above doesn't reach.
+    const cps = db.prepare(`SELECT rowid, checkpoint FROM checkpoints WHERE thread_id = ? AND checkpoint IS NOT NULL`).all(threadId) as Array<{ rowid: number; checkpoint: Buffer | string }>;
+    const updateCp = db.prepare(`UPDATE checkpoints SET checkpoint = ? WHERE rowid = ?`);
+    for (const c of cps) {
+      let cp: any;
+      try { cp = decodeCheckpoint(c.checkpoint); } catch { continue; }
+      const msgs = cp?.channel_values?.messages;
+      if (!Array.isArray(msgs) || msgs.length === 0) continue;
+      const ext = externalizeStateMessages(threadId, msgs, threshold);
+      if (!ext.changed) continue;
+      const next = { ...cp, channel_values: { ...cp.channel_values, messages: ext.messages } };
+      updateCp.run(encodeCheckpoint(next), c.rowid);
+      rewritten++;
       bytesSaved += ext.bytesSaved;
       externalised += ext.externalized;
     }
   } finally { db.close(); }
-  return { scanned, externalised, bytesSaved };
+  return { scanned, rewritten, externalised, bytesSaved };
 }
 
 /** One-time page_size shrink: rebuild the db with `page_size = 2048` via

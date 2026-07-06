@@ -335,7 +335,7 @@ export const LuckyConfigSchema = z.object({
      *  Applied to BOTH the live checkpoint (on every put) AND the
      *  archive — the read path re-inflates refs to data URLs for the
      *  LLM, so vision calls still see real image bytes. */
-    blobExternalizeBytes: z.number().int().nonnegative().default(32_000),
+    blobExternalizeBytes: z.number().int().nonnegative().default(4_000),
   }).default({}),
   /** Memory subsystem: built-in layers always run; an optional external
    *  Provider amplifies. `memory.provider` picks which one ("" = none). */

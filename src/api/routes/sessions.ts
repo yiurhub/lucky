@@ -100,8 +100,13 @@ app.get("/:id/history", async (c) => {
       if (typeof m.tokenCount === "number") currentTokens += m.tokenCount;
     }
   }
-  const out = limit !== undefined ? complete.slice(-limit) : complete;
-  return c.json({ id, count: out.length, totalTokens, currentTokens, messages: out });
+  // The system prompt is not archived; pin the current one from the live
+  // checkpoint on top so /history still shows it.
+  const transcript = complete.filter((m) => m.role !== "system");
+  const limited = limit !== undefined ? transcript.slice(-limit) : transcript;
+  const systemMsg = current.find((m) => m.role === "system");
+  const messages = systemMsg ? [systemMsg, ...limited] : limited;
+  return c.json({ id, count: messages.length, totalTokens, currentTokens, messages });
 });
 
 // Single-session breakdown: model + per-role counts + real token totals

@@ -111,6 +111,11 @@ function bar(ratio: number, width = 16): string {
 }
 
 function stepLine(glyph: string, color: string, label: string, detail?: string, lineEnd: "\n" | "\r\x1b[2K" = "\n"): void {
+  // Ink owns stdout while the boot screen is mounted — a raw write here
+  // interleaves with the animation frame. Skip in animated mode; the same
+  // calls still print when no renderer is mounted (CI / LUCKY_ANIM=0),
+  // where they are the only visual feedback.
+  if (bootRendererMounted) return;
   const g = `${c(color)}${glyph}${r}`;
   const d = detail ? `  ${c(A.dim)}${detail}${r}` : "";
   process.stdout.write(`${TAG} ${g} ${label}${d}${lineEnd}`);
@@ -131,8 +136,31 @@ function stepLine(glyph: string, color: string, label: string, detail?: string, 
 // phase offset by tick) so motion reads in three layers: shape (each
 // tick), color (each 360° cycle), and stream (each new sub-row).
 type SubState = { id: number; label: string; detail?: string; ratio?: number; state: "run" | "ok" | "fail"; frame: number };
-type PhaseState = { label: string; detail?: string; nonBlocking?: boolean; frame: number; started: number; done?: { ok: boolean; ms: number; summary?: string }; subs: Map<number, SubState>; nextSubId: number };
+type PhaseState = { label: string; detail?: string; frame: number; started: number; done?: { ok: boolean; ms: number; summary?: string }; subs: Map<number, SubState>; nextSubId: number };
 const activePhases = new Map<symbol, PhaseState>();
+/** Snapshot shapes the boot screen reads via useSyncExternalStore.
+ *  Defined here so the Ink side can import a single source of truth
+ *  rather than re-declaring structural types. */
+export interface SnapshotSub { label: string; detail?: string; ratio?: number; state: "run" | "ok" | "fail" }
+export interface SnapshotPhase { label: string; detail?: string; started: number; done?: { ok: boolean; ms: number; summary?: string }; subs: Map<number, SnapshotSub> }
+export interface SnapshotLog { t: number; tag?: string; text: string }
+export interface Snapshot { phases: SnapshotPhase[]; logs: SnapshotLog[]; frame: number }
+/** Event-driven subscription for the boot screen. notify() advances
+ *  `bootVersion`; useSyncExternalStore's snapshot rebuilds once per
+ *  advance and the cache returns the same reference until then, so
+ *  no-op re-renders are skipped. Replaces the 80ms polling wheel —
+ *  a mutation made by reporter.ok() / captureBootLog() / phase-setup
+ *  return reaches React on the SAME tick, not the next 80ms later. */
+const bootSubscribers = new Set<() => void>();
+let bootVersion = 0;
+function notify(): void { bootVersion++; for (const s of bootSubscribers) s(); }
+/** Register a listener that fires on every state mutation. The boot
+ *  screen calls this through useSyncExternalStore; tests can use it
+ *  to assert "after reporter.ok the snapshot reflects the change". */
+export function subscribeBoot(listener: () => void): () => void {
+  bootSubscribers.add(listener);
+  return () => { bootSubscribers.delete(listener); };
+}
 // After the last phase resolves, the user wants a one-shot summary
 // (the "tree of ✓" at the bottom). Bootstrap records the
 // (label, summary) of every phase here; renderSummary() reads it.
@@ -159,6 +187,38 @@ export const PHASE_MIN_VISUAL_MS = 600;
  *  events (cron file-watch reloaded, …) stay visible after boot. */
 let bootRendererMounted = false;
 export function setBootRendererMounted(v: boolean): void { bootRendererMounted = v; }
+/** Cached snapshot for useSyncExternalStore. Returns the SAME reference
+ *  until `bootVersion` advances (next notify()), so React's identity
+ *  check short-circuits no-op re-renders. The boot screen polls this
+ *  on every commit; without caching, every render would allocate a
+ *  fresh `phases[]` + `Map<…>` tree and force Ink to re-diff rows
+ *  that haven't actually changed. */
+let cachedBootSnapshot: Snapshot | null = null;
+let cachedBootVersion = -1;
+export function getBootSnapshot(): Snapshot {
+  if (bootVersion === cachedBootVersion && cachedBootSnapshot) return cachedBootSnapshot;
+  const phases: SnapshotPhase[] = [];
+  for (const [, p] of activePhases) {
+    phases.push({
+      label: p.label,
+      detail: p.detail,
+      started: p.started,
+      done: p.done,
+      subs: new Map<number, SnapshotSub>(
+        [...p.subs.entries()].map(([k, s]) => [k, { label: s.label, detail: s.detail, ratio: s.ratio, state: s.state }]),
+      ),
+    });
+  }
+  cachedBootSnapshot = {
+    phases,
+    logs: bootLog.slice(-BOOT_LOG_LIMIT).map((l) => ({ t: l.t, tag: l.tag, text: l.text })),
+    frame: bootVersion,
+  };
+  cachedBootVersion = bootVersion;
+  return cachedBootSnapshot;
+}
+/** Reset the snapshot cache (test-only — fresh state, no subscribers yet). */
+export function resetBootSnapshot(): void { cachedBootSnapshot = null; cachedBootVersion = -1; }
 // Should the live renderer (spinner stream + cursor-up redraws)
 // actually tick? Two opt-in knobs:
 //   LUCKY_ANIM=0  → never animate (CI, log capture, journald)
@@ -235,16 +295,14 @@ export const startup = {
    *  Also tears down the live renderer's tick so the printed card
    *  isn't overwritten by the next animation frame. */
   summary: (url: string, totalMs: number): void => {
-    // The Ink boot screen owns its own lifecycle — callers (server.ts)
-    // must unmount it BEFORE calling summary() so this card lands on
-    // the main screen buffer, not the (now-stale) alt-screen.
+    // Plain-text path only (CI / no TTY): the full card — gradient ready
+    // headline, the phase tree, then the endpoints. The animated path
+    // renders all of this inside the boot screen's frozen frame instead,
+    // so server.ts skips this call entirely when animation is on.
     const lines: string[] = [];
-    const ok = phaseHistory.filter((p) => p.ok).length;
-    const total = phaseHistory.length;
     const head = totalMs >= 1000 ? `${(totalMs / 1000).toFixed(1)}s` : `${totalMs}ms`;
     const headWord = ` ✓ ready in ${head} `;
-    const headline = PRETTY ? gradient(headWord, 140, 200, 0) : headWord;
-    lines.push(headline);
+    lines.push(PRETTY ? gradient(headWord, 140, 200, 0) : headWord);
     phaseHistory.forEach((p, i) => {
       const isLast = i === phaseHistory.length - 1;
       const branch = isLast ? "└─" : "├─";
@@ -259,25 +317,18 @@ export const startup = {
     lines.push(`  ${c(A.dim)}tts:   ${url}/api/v1/tts`);
     process.stdout.write(`\n${lines.join("\n")}\n`);
   },
-  /** Resolve once no phase is in flight — used by the server entry
-   *  point to wait for the background init trail to finish before
-   *  printing the "ready" summary, so the tree reflects every phase
-   *  outcome (mcp loaded, ollama ready, etc.) and not just the
-   *  synchronous ones. The TUI path ignores this and launches
-   *  immediately; the spinner stream plays during the gap. */
+  /** Resolve once EVERY phase — including fire-and-forget background
+   *  ones (MCP handshake, mem0 probe, skill load) — has reached its
+   *  done state AND passed the visual floor. The server entry point
+   *  awaits this before tearing down the boot screen so a slow
+   *  background phase still gets its ✓ rendered instead of the screen
+   *  freezing on its last "connecting" frame with the late result
+   *  leaking to stdout beside it. The HTTP listener binds before this
+   *  wait, so a long handshake doesn't gate the port. */
   whenIdle: (): Promise<void> => {
-    // "Idle" = every phase both finished AND past its visual floor
-    // (PHASE_MIN_VISUAL_MS). The floor keeps instant init steps from
-    // flashing their done-state in a single frame — the boot screen
-    // plays the per-phase animation first. Real init completes at full
-    // speed; only the unmount waits out the visual.
     if (activePhases.size === 0) return Promise.resolve();
-    // Non-blocking phases are excluded from the wait — they run in the
-    // background (lazy compile, async migration, etc.) and don't gate
-    // bind. The boot animation still renders their spinner until they
-    // resolve naturally.
     const allDone = () => [...activePhases.values()].every((p) =>
-      p.nonBlocking || (p.done && (Date.now() - p.started) >= PHASE_MIN_VISUAL_MS));
+      p.done && (Date.now() - p.started) >= PHASE_MIN_VISUAL_MS);
     if (allDone()) return Promise.resolve();
     return new Promise((resolve) => {
       const watch = setInterval(() => {
@@ -297,30 +348,31 @@ export const startup = {
    *  (CI, pipes, journald) or in production; set `LUCKY_ANIM=1` to
    *  force-enable (some Windows shells mis-detect TTY but still
    *  render VT correctly). */
-  phase: async (label: string, setup: (report: PhaseReporter) => Promise<unknown>, opts?: string | { detail?: string; nonBlocking?: boolean }): Promise<void> => {
+  phase: async (label: string, setup: (report: PhaseReporter) => Promise<unknown>, opts?: string | { detail?: string }): Promise<void> => {
     const detail = typeof opts === "string" ? opts : opts?.detail;
-    const nonBlocking = typeof opts === "object" && opts?.nonBlocking === true;
     // No more isInteractive() gate here — the bootstrap path always
     // populates state into activePhases, and the Ink boot screen
     // (or the no-op no-renderer case) decides whether to draw it.
     // The non-TTY / no-Ink-mounter case just leaves state orphaned,
     // which is what we want (no animation, no leak).
     const key = Symbol(label);
-    const state: PhaseState = { label, detail, nonBlocking, frame: 0, started: Date.now(), subs: new Map(), nextSubId: 1 };
+    const state: PhaseState = { label, detail, frame: 0, started: Date.now(), subs: new Map(), nextSubId: 1 };
     activePhases.set(key, state);
+    notify();
     let phaseSummary: string | undefined;
     const report: PhaseReporter = Object.assign(
       (l: string, d?: string) => {
         const id = state.nextSubId++;
         state.subs.set(id, { id, label: l, detail: d, state: "run", frame: 0 });
+        notify();
         return id;
       },
       {
-        ok:    (id: number, d?: string) => { const s = state.subs.get(id); if (s) { s.state = "ok"; if (d !== undefined) s.detail = d; } },
-        fail:  (id: number, d?: string) => { const s = state.subs.get(id); if (s) { s.state = "fail"; if (d !== undefined) s.detail = d; } },
-        detail:(id: number, d: string)  => { const s = state.subs.get(id); if (s) s.detail = d; },
-        progress: (id: number, ratio: number, d?: string) => { const s = state.subs.get(id); if (s) { s.ratio = Math.max(0, Math.min(1, ratio)); if (d !== undefined) s.detail = d; } },
-        summary: (text: string) => { phaseSummary = text; },
+        ok:    (id: number, d?: string) => { const s = state.subs.get(id); if (s) { s.state = "ok"; if (d !== undefined) s.detail = d; notify(); } },
+        fail:  (id: number, d?: string) => { const s = state.subs.get(id); if (s) { s.state = "fail"; if (d !== undefined) s.detail = d; notify(); } },
+        detail:(id: number, d: string)  => { const s = state.subs.get(id); if (s) { s.detail = d; notify(); } },
+        progress: (id: number, ratio: number, d?: string) => { const s = state.subs.get(id); if (s) { s.ratio = Math.max(0, Math.min(1, ratio)); if (d !== undefined) s.detail = d; notify(); } },
+        summary: (text: string) => { phaseSummary = text; notify(); },
       },
     );
     try {
@@ -329,6 +381,7 @@ export const startup = {
       const sumText = phaseSummary ?? (ms >= 200 ? `${ms}ms` : undefined);
       state.done = { ok: true, ms, ...(sumText ? { summary: sumText } : {}) };
       phaseHistory.push({ label, ms, ok: true, ...(phaseSummary ? { summary: phaseSummary } : {}) });
+      notify();
     } catch (e: any) {
       // Keep the phase in activePhases with done.ok=false (rather than
       // delete it) so the boot screen renders its red failStrip — a
@@ -340,6 +393,7 @@ export const startup = {
       state.done = { ok: false, ms, summary: msg };
       phaseHistory.push({ label, ms, ok: false, summary: msg });
       startup.warn(`${label} init failed`, msg);
+      notify();
       return;
     }
     // No eviction timer — the Ink renderer keeps the completed
@@ -367,12 +421,11 @@ export const startup = {
     // know which one is in play.
     activePhases.clear();
   },
-  /** Live snapshot of the phase tree. The Ink boot screen (see
-   *  src/tui/boot-renderer.tsx) reads this on its 80ms tick and
-   *  re-renders. Read-only contract — callers MUST NOT mutate the
-   *  returned Map (use the phase/ok/fail/progress/summary API
-   *  instead). Returns the same Map reference across calls so
-   *  React's identity check is stable. */
+  /** Live snapshot of the phase tree. Kept for non-Ink callers (tests,
+   *  CLI introspection) — the boot screen subscribes via useSyncExternalStore
+   *  + getBootSnapshot instead, which gives it a stable, immutable snapshot
+   *  per notify() tick. Read-only contract — callers MUST NOT mutate the
+   *  returned Map (use the phase/ok/fail/progress/summary API instead). */
   getActivePhases: (): typeof activePhases => activePhases,
   /** Snapshot of the unified boot-time log buffer. The Ink boot
    *  screen renders the trailing few lines beneath the phases so
@@ -393,6 +446,7 @@ export function captureBootLog(tag: string, text: string): void {
   bootLog.push({ t: Date.now(), tag, text });
   if (bootLog.length > BOOT_LOG_LIMIT) bootLog.splice(0, bootLog.length - BOOT_LOG_LIMIT);
   if (!bootRendererMounted) process.stdout.write(`${c(A.dim)}[${tag}] ${text}${r}\n`);
+  notify();
 }
 
 const fileLoggerCache = new Map<string, Logger>();

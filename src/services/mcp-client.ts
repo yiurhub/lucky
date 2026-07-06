@@ -170,12 +170,13 @@ async function probeServer(srv: ManagedServer, keep: boolean): Promise<Structure
     for (const t of tools) { (t as any)._mcpServer = srv.name; (t as any)._mcpServerId = srv.id; }
     if (keep) clients.set(srv.id, client);
     else await client.close().catch(() => {});
-    log.info({ server: srv.name, transport, count: tools.length }, "MCP server connected");
+    // Visibility flows through captureBootLog + the Ink sub-row (reporter.ok
+    // below) — pino would race stdout against Ink's render and leak a
+    // duplicate "[…] INFO … MCP server connected" line beside the animation.
     captureBootLog("mcp", `${srv.name} ✓ ${tools.length} tool${tools.length === 1 ? "" : "s"}`);
     statusCache.set(srv.id, { status: "connected", toolNames: tools.map((t) => t.name) });
     return tools;
   } catch (e: any) {
-    log.error({ server: srv.name, transport, err: e?.message ?? String(e) }, "MCP server failed — skipping");
     captureBootLog("mcp", `${srv.name} ✗ ${e?.message ?? "failed"}`);
     statusCache.set(srv.id, { status: "error", toolNames: [], error: e?.message ?? String(e) });
     return [];

@@ -21,7 +21,7 @@
 // Symbols use fractional Unicode blocks (`▏▎▍▌▋▊▉█`) for smooth
 // leading edges and hairline `─` rules for empty runs; the leading
 // filled cell is bold for a neon "tip".
-import React from "react";
+import React, { useState, useEffect } from "react";
 import { Box, Text } from "ink";
 import { Logo } from "./components/logo.js";
 import { PHASE_MIN_VISUAL_MS } from "@/utils/logger.js";
@@ -191,7 +191,21 @@ function phaseCtx(p: BootPhase): PhaseCtx {
 }
 const elapsedSince = (t: number): number => Math.floor((Date.now() - t) / 1000);
 
-const LABEL_W = 13, SUB_LABEL_W = 11;
+/** Status text beside a phase — done → its summary/elapsed, running →
+ *  sub-progress or the phase's own detail. Shared by the bar row and
+ *  the tree row so the two never disagree on what a phase is doing. */
+function phaseSuffix(p: BootPhase, done: Done, ctx: PhaseCtx): string | undefined {
+  if (p.done) return p.done.summary ?? (p.done.ms >= 200 ? `${p.done.ms}ms` : undefined);
+  if (ctx.subs.total === 0) return p.detail;
+  if (ctx.subs.run > 0) {
+    const e = elapsedSince(p.started);
+    return `${ctx.subs.ok}/${ctx.subs.total} › connecting${e > 2 ? ` (${e}s)` : ""}`;
+  }
+  if (ctx.subs.fail > 0) return `${ctx.subs.ok}/${ctx.subs.total} ✗`;
+  return "ok";
+}
+
+const LABEL_W = 13;
 
 function renderCells(cells: Cell[]): React.ReactElement {
   // Per-cell keys keep Ink diffs minimal — without them React
@@ -206,15 +220,36 @@ function renderCells(cells: Cell[]): React.ReactElement {
   );
 }
 
-function row(key: string, label: string, cells: React.ReactElement, indent: number, suffix?: string, primary = false): React.ReactElement {
-  const w = indent ? SUB_LABEL_W : LABEL_W;
+const SPIN_FRAMES = "◐◓◑◒";
+const SPIN_TICK_MS = 100;
+
+/** One line whose colour interpolates hueA→hueB across its graphemes —
+ *  the same HSL curve the plain-text summary gradient uses (s=0.7), so
+ *  the boot headline matches that card's "ready" line exactly. */
+function gradientLine(s: string, hueA: number, hueB: number): React.ReactElement {
+  const chars = [...s];
   return (
-    <Box key={key} marginLeft={indent}>
-      <Text color={primary ? "whiteBright" : undefined} bold={primary}>{label.padEnd(w)}</Text>
-      {cells}
-      {suffix ? <Text dimColor>{"  " + suffix}</Text> : null}
-    </Box>
+    <Text>
+      {chars.map((ch, i) => {
+        const t = chars.length === 1 ? 0 : i / (chars.length - 1);
+        return <Text key={i} color={hueHex(hueA + (hueB - hueA) * t, 0.7)}>{ch}</Text>;
+      })}
+    </Text>
   );
+}
+
+/** Self-running spinner for running-phase glyphs. The frame is derived
+ *  from wall time so every spinner stays in sync; the interval just
+ *  nudges a re-render, and incrementalRendering rewrites only this one
+ *  cell instead of the whole tree. */
+function Spinner({ hue }: { hue: number }): React.ReactElement {
+  const [, setN] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setN((n) => n + 1), SPIN_TICK_MS);
+    return () => clearInterval(id);
+  }, []);
+  const frame = Math.floor(Date.now() / SPIN_TICK_MS) % SPIN_FRAMES.length;
+  return <Text color={hueHex(hue)} bold>{SPIN_FRAMES[frame]}</Text>;
 }
 
 export function BootScreen({ phases, logs = [], meta }: BootScreenProps): React.ReactElement {
@@ -223,7 +258,12 @@ export function BootScreen({ phases, logs = [], meta }: BootScreenProps): React.
     const line = [meta.persona && `persona=${meta.persona}`, meta.model && `model=${meta.model}`, meta.port && `port=${meta.port}`].filter(Boolean).join("  ·  ");
     if (line) rows.push(<Text key="meta" dimColor>{`  ${line}`}</Text>);
   }
-  rows.push(<Text key="blank"> </Text>);
+
+  // Resolve each phase once — status, hue, bar cells, suffix text, the
+  // sub-row context. One resolution drives the headline, the phase row,
+  // and its nested sub-rows, so the whole tree stays self-consistent on
+  // every notify() re-render.
+  const infos: Array<{ p: BootPhase; done: Done; hue: number; ctx: PhaseCtx; suffix?: string; cells: Cell[] }> = [];
   for (const [, p] of phases) {
     const { factory, hue } = resolve(p.label);
     const done: Done = p.done ? (p.done.ok ? "ok" : "fail") : undefined;
@@ -231,22 +271,82 @@ export function BootScreen({ phases, logs = [], meta }: BootScreenProps): React.
     const vis = done ? 1
       : ctx.subs.total > 0 ? (ctx.subs.ok + ctx.subs.fail) / ctx.subs.total
       : clamp((Date.now() - p.started) / PHASE_MIN_VISUAL_MS, 0, 1);
-    const suffix = p.done
-      ? (p.done.summary ?? (p.done.ms >= 200 ? `${p.done.ms}ms` : undefined))
-      : ctx.subs.total === 0 ? p.detail
-      : ctx.subs.run > 0
-        ? `${ctx.subs.ok}/${ctx.subs.total} › connecting${elapsedSince(p.started) > 2 ? ` (${elapsedSince(p.started)}s)` : ""}`
-      : ctx.subs.fail > 0 ? `${ctx.subs.ok}/${ctx.subs.total} ✗`
-      : "ok";
-    rows.push(row(`p:${p.label}`, p.label, renderCells(factory(vis, hue, done, ctx)), 0, suffix, true));
-    if (p.subs.size > 0) for (const [, s] of p.subs) {
-      const sDone: Done = s.state === "ok" ? "ok" : s.state === "fail" ? "fail" : undefined;
-      const cells = s.state === "run" && s.ratio !== undefined
-        ? subRatioBar(s.ratio, hue, undefined, ctx)
-        : subBar(s.state === "ok" ? 1 : 0, hue, sDone, ctx);
-      rows.push(row(`s:${p.label}:${s.label}`, s.label, renderCells(cells), 2, s.detail));
+    infos.push({ p, done, hue, ctx, suffix: phaseSuffix(p, done, ctx), cells: factory(vis, hue, done, ctx) });
+  }
+
+  // Headline first: live elapsed while any phase runs, the ready time
+  // once all are done. Gradient (140→200) matches the plain-text summary
+  // card so the "ready" line's colour doesn't shift between the two.
+  const origin = infos.length > 0 ? Math.min(...infos.map((it) => it.p.started)) : Date.now();
+  const allDone = infos.length > 0 && infos.every((it) => it.done);
+  if (infos.length > 0) {
+    rows.push(<Text key="blank"> </Text>);
+    const secs = (Date.now() - origin) / 1000;
+    const head = allDone ? ` ✓ ready in ${secs.toFixed(1)}s ` : ` ◐ booting… ${Math.floor(secs)}s `;
+    rows.push(<Text key="head">{gradientLine(head, 140, 200)}</Text>);
+    // Endpoints sit directly under the headline (the ready line once
+    // every phase is done) and above the phase tree — actionable
+    // takeaway first, load detail below. Always rendered (the listener
+    // binds before the bg phases settle), so the booting→ready flip
+    // doesn't snap the tree down to make room for them.
+    if (meta?.port) {
+      const base = `http://localhost:${meta.port}`;
+      const link = hueHex(190, 0.7);
+      const endpoint = (label: string, path: string, key: string): React.ReactElement => (
+        <Box key={key}>
+          <Text color={link}>{"  › "}</Text>
+          <Text dimColor>{label.padEnd(5)}</Text>
+          <Text color={link}>{`${base}${path}`}</Text>
+        </Box>
+      );
+      rows.push(endpoint("docs", "/docs", "urls:docs"));
+      rows.push(endpoint("chat", "/api/v1/chat", "urls:chat"));
+      rows.push(endpoint("tts", "/api/v1/tts", "urls:tts"));
     }
   }
+
+  // Integrated phase tree: branch (├─/└─) + status marker (✓/✗/◐) +
+  // label + the bar animation + status text on one line — the bar lives
+  // inside the tree node, so structure and progress are a single view,
+  // not two stacked blocks. Sub-rows nest under their phase with a
+  // continuation prefix (│  / spaces) so the tree stays connected.
+  infos.forEach((info, i) => {
+    const { p, done, hue, ctx, suffix, cells } = info;
+    const isLast = i === infos.length - 1;
+    const cont = isLast ? "   " : "│  ";
+    const glyph = done === "ok" ? "✓" : done === "fail" ? "✗" : "◐";
+    const glyphColor = done === "ok" ? DONE : done === "fail" ? FAIL : hueHex(hue);
+    rows.push(
+      <Box key={`p:${p.label}`}>
+        <Text dimColor>{isLast ? "└─ " : "├─ "}</Text>
+        {done === undefined
+          ? <Spinner hue={hue} />
+          : <Text color={glyphColor} bold>{glyph}</Text>}
+        <Text bold>{` ${p.label.padEnd(LABEL_W)}`}</Text>
+        {renderCells(cells)}
+        {suffix ? <Text dimColor>{`  ${suffix}`}</Text> : null}
+      </Box>,
+    );
+    if (p.subs.size > 0) {
+      const subs = [...p.subs.values()];
+      subs.forEach((s, j) => {
+        const sLast = j === subs.length - 1;
+        const sDone: Done = s.state === "ok" ? "ok" : s.state === "fail" ? "fail" : undefined;
+        const subCells = s.state === "run" && s.ratio !== undefined
+          ? subRatioBar(s.ratio, hue, undefined, ctx)
+          : subBar(s.state === "ok" ? 1 : 0, hue, sDone, ctx);
+        rows.push(
+          <Box key={`s:${p.label}:${s.label}`}>
+            <Text dimColor>{`${cont}${sLast ? "└─ " : "├─ "}`}</Text>
+            <Text dimColor>{s.label.padEnd(LABEL_W + 2)}</Text>
+            {renderCells(subCells)}
+            {s.detail ? <Text dimColor>{`  ${s.detail}`}</Text> : null}
+          </Box>,
+        );
+      });
+    }
+  });
+
   if (logs.length > 0) {
     rows.push(<Text key="log:spacer"> </Text>);
     rows.push(<Text key="log:head" dimColor>{"  ── log ──"}</Text>);

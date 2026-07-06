@@ -59,11 +59,28 @@ export function detectDataUrl(s: string): { mime: string; buf: Buffer } | undefi
   return { mime: du.mime_type, buf: Buffer.from(du.data, "base64") };
 }
 
+/** Collapse a message's serialised shape into the canonical lc=1 dict so its
+ *  content lives in exactly one place. Live instances go through `toJSON`; the
+ *  flat `{...instance}` spread form keeps a redundant `lc_kwargs` copy of the
+ *  constructor args (which re-holds the original image bytes) — that copy is
+ *  dropped, leaving only the top-level fields storage/inflate/search read. */
+function toStorageForm(m: any): any {
+  if (!m || typeof m !== "object") return m;
+  if (m.lc === 1 && Array.isArray(m.id)) return m;
+  if (typeof m.toJSON === "function") {
+    try { const d = m.toJSON(); if (d && d.lc === 1) return d; } catch { /* fall through */ }
+  }
+  if (m.lc_serializable === true && m.lc_kwargs) {
+    const rest = { ...m };
+    delete rest.lc_kwargs;
+    return rest;
+  }
+  return m;
+}
+
 /** Externalise large content (data URLs, oversized strings) in HumanMessage
- *  and ToolMessage entries to a blob file. Without HumanMessage support,
- *  every vision turn stacked ~3 MB base64 in the checkpoint. The inverse
- *  {@link inflateMessages} runs on the LLM read path so vision calls see
- *  real image bytes. */
+ *  and ToolMessage entries to a blob file. The inverse {@link inflateMessages}
+ *  runs on the LLM read path so vision calls see real image bytes. */
 export function externalizeStateMessages(
   sessionId: string,
   messages: unknown[],
@@ -74,24 +91,39 @@ export function externalizeStateMessages(
   let externalized = 0;
   let bytesSaved = 0;
   const out = messages.map((m: any) => {
-    // Live instances carry the class; lc=1 dicts (LangChain's serialised form
-    // produced by JSON.stringify) carry `m.lc === 1` + the class name in m.id.
-    // Compare against `Class.name` (not a hard-coded string) so a class rename
-    // in @langchain/core stays in sync with the check.
-    const isCandidate = m instanceof HumanMessage || m instanceof ToolMessage
-      || (m?.lc === 1 && Array.isArray(m?.id)
-          && (m.id[m.id.length - 1] === HumanMessage.name
-              || m.id[m.id.length - 1] === ToolMessage.name));
+    // Normalise BEFORE externalising: a live BaseMessage spread as
+    // {...m, content} enumerates its lc_kwargs — a copy of the constructor
+    // args still holding the original image bytes — and the resulting plain
+    // object skips Serializable.toJSON, so JSON.stringify stored the bytes
+    // twice (lc_kwargs.content + its own nested lc_kwargs) even after
+    // externalise "succeeded" on the top-level content. The dict has content
+    // in exactly one place (kwargs.content); the flat spread form drops
+    // lc_kwargs for the same reason.
+    const norm = toStorageForm(m);
+    // lc=1 dict carries the class name in id[-1]; the flat form carries the
+    // lowercase lc kind in `type`. Both are LangChain serialisation protocol
+    // identifiers paired with the class name, not business values.
+    const idTail = Array.isArray(norm?.id) ? norm.id[norm.id.length - 1] : null;
+    const isCandidate = idTail === HumanMessage.name || idTail === ToolMessage.name
+      || norm?.type === "human" || norm?.type === "tool";
     if (!isCandidate) return m;
-    const kw = m?.kwargs ?? {};
-    const content = kw.content ?? m?.content;
+    const kw = norm.kwargs;
+    const content = kw ? kw.content : norm.content;
     const externalised = externalizeContent(sessionId, content, threshold);
-    if (!externalised) return m;
-    changed = true;
-    bytesSaved += externalised.bytesSaved;
-    externalized++;
-    if (kw.content !== undefined) return { ...m, kwargs: { ...kw, content: externalised.content } };
-    return { ...m, content: externalised.content };
+    if (externalised) {
+
+      changed = true;
+      bytesSaved += externalised.bytesSaved;
+      externalized++;
+      return kw
+        ? { ...norm, kwargs: { ...kw, content: externalised.content } }
+        : { ...norm, content: externalised.content };
+    }
+    // Candidate with nothing to externalise — still return the normalised
+    // form when it dropped lc_kwargs (flat spread input), so the caller writes
+    // back the smaller object instead of the nested-copy original.
+    if (norm !== m) { changed = true; return norm; }
+    return m;
   });
   return { messages: changed ? out : messages, changed, externalized, bytesSaved };
 }
@@ -143,6 +175,18 @@ const DATA_FIELDS: ReadonlyArray<{
   { path: ["reasoning"], inflateAs: "raw" },
 ];
 
+/** True when a content block carries a media payload (image / audio / file)
+ *  under any provider shape DATA_FIELDS recognises. Refs count too — the
+ *  payload exists even if the blob file is gone. */
+export function isMediaBlock(block: any): boolean {
+  if (!block || typeof block !== "object") return false;
+  for (const f of DATA_FIELDS) {
+    if (f.path[0] === "text" || f.path[0] === "reasoning") continue;
+    if (typeof readPath(block, f.path) === "string") return true;
+  }
+  return false;
+}
+
 /** Identify the data field in a content block + how to re-hydrate it on read.
  *  Returns undefined when no field qualifies (e.g. https URL, fileId, tool args). */
 function pickData(block: any): { value: string; mime: string | undefined; inflateAs: "dataUrl" | "raw"; apply: (v: string) => any } | undefined {
@@ -179,8 +223,13 @@ function writePath(obj: any, path: readonly string[], value: any): any {
 function inflateContent(dir: string, content: unknown): unknown {
   if (typeof content === "string") {
     const ref = parseRef(content);
-    if (ref) return readBlob(dir, ref, "raw");
-    return content;
+    if (!ref) return content;
+    const inflated = readBlob(dir, ref, "raw");
+    // readBlob falls back to the serialised ref when the file is gone —
+    // detect that case and surface it as a plain-text marker so the LLM
+    // sees a readable message instead of a malformed image_url / data URL.
+    if (parseRef(inflated)) return `[Content deleted — blob ${ref.blob.slice(0, 8)} not found]`;
+    return inflated;
   }
   if (Array.isArray(content)) {
     let touched = false;
@@ -190,8 +239,15 @@ function inflateContent(dir: string, content: unknown): unknown {
       if (!field) return block;
       const ref = parseRef(field.value);
       if (!ref) return block;
+      const inflated = readBlob(dir, ref, field.inflateAs);
+      // Same file-missing fallback as the string branch — swap the block
+      // for a text marker so the LLM provider never sees a malformed URL.
+      if (parseRef(inflated)) {
+        touched = true;
+        return { type: "text", text: `[Image deleted — blob ${ref.blob.slice(0, 8)} not found]` };
+      }
       touched = true;
-      return field.apply(readBlob(dir, ref, field.inflateAs));
+      return field.apply(inflated);
     });
     return touched ? next : content;
   }

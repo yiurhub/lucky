@@ -7,6 +7,7 @@ import { tools, toolMeta, InteractiveType } from "./tools.js";
 import { getSessionPersona, loadConfig, getLuckyDir } from "@/config/index.js";
 import { countTokens } from "./token-utils.js";
 import { dispatch, EVENTS } from "@/services/events.js";
+import { isMediaBlock } from "@/services/blobs.js";
 import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 import logger from "@/utils/logger.js";
@@ -222,6 +223,30 @@ export function applyCacheControl(messages: BaseMessage[]): BaseMessage[] {
     if (getMsgType(out[i]) === "human") { out[i] = withCacheMarker(out[i]); break; }
   }
   return out;
+}
+
+/** Replace media blocks in messages older than the most recent `keepLast`
+ *  with a text placeholder. Pure: returns a new array, leaves the input
+ *  alone. */
+export function stripOldImages(messages: BaseMessage[], keepLast = 1): BaseMessage[] {
+  if (messages.length <= keepLast) return messages;
+  const stripFrom = messages.length - keepLast;
+  let touched = false;
+  const out = messages.map((m, i) => {
+    if (i >= stripFrom) return m;
+    const content = (m as any).content;
+    if (!Array.isArray(content)) return m;
+    let blockTouched = false;
+    const next = content.map((b: any) => {
+      if (!isMediaBlock(b)) return b;
+      blockTouched = true;
+      return { type: "text", text: "[media from earlier turn — not re-sent]" };
+    });
+    if (!blockTouched) return m;
+    touched = true;
+    return { ...(m as any), content: next } as BaseMessage;
+  });
+  return touched ? out : messages;
 }
 
 /** Walk back from the end of `msgs`, summing estimated tokens per message,
@@ -568,6 +593,12 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     // `cache_control` and emits the cache header automatically.
     const cachedMessages = applyCacheControl(safeMessages);
 
+    // Strip image blocks from messages older than the most recent one so a
+    // multi-turn image chat doesn't re-upload every previous base64 image
+    // on each call. Persisted state is untouched — only the LLM payload
+    // is slimmed, and the user can still scroll back to see all images.
+    const slimmed = stripOldImages(cachedMessages, 1);
+
     // Proactive compaction: trigger ONLY when the next call would
     // overflow. The check is `current + max_output > window` — no
     // hardcoded percentage, no safety margin. The model config is the
@@ -595,12 +626,12 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     // in place on every compact so we never accumulate. NOT a SystemMessage
     // — ensureSystemFirst drops all but the last SystemMessage, which would
     // shadow the persona / knowledge / skills system prompt.
-    const head = cachedMessages.length > 0 ? [cachedMessages[0]] : [];
+    const head = slimmed.length > 0 ? [slimmed[0]] : [];
     // Tail-safe: defensive strip of any rogue SystemMessage — Anthropic
     // rejects SystemMessage anywhere but position 0. Should never trigger
     // (ensureSystemFirst keeps only the last SystemMessage) but costs
     // nothing as a guard against checkpoint corruption / migrations.
-    const tailSafe = (cachedMessages.length > 1 ? cachedMessages.slice(1) : [])
+    const tailSafe = (slimmed.length > 1 ? slimmed.slice(1) : [])
       .filter((m) => getMsgType(m) !== "system");
     const messagesForLLM = [...head, ...tailSafe];
 
