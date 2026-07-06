@@ -13,12 +13,11 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { listExternalServers, snapshotExternalServers, connectServer, disconnectServer, setServerEnabled, winResolveCommand, readMcpFile, invalidateMcpFileCache } from "@/services/mcp-client.js";
 import * as registry from "@/services/registry.js";
-import { loadConfig } from "@/config/index.js";
+import { loadConfig, getLuckyDir } from "@/config/index.js";
 import type { McpServerSpec } from "@/config/schemas.js";
 import { join } from "path";
-import { writeFileSync, existsSync, mkdirSync } from "fs";
 import { spawn } from "child_process";
-import { getLuckyDir } from "@/config/index.js";
+import { mkdir, writeFile } from "fs/promises";
 import { bus, dispatch, EVENTS } from "@/services/events.js";
 import logger from "@/utils/logger.js";
 
@@ -48,15 +47,15 @@ function loadIpcConfig(): { servers: McpEntry[]; disabled: string[] } {
   };
 }
 
-function saveIpcConfig(cfg: { servers: McpEntry[]; disabled: string[] }): void {
+function saveIpcConfig(cfg: { servers: McpEntry[]; disabled: string[] }): Promise<void> {
   const dir = getLuckyDir();
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
   // Strip the `source` discriminator — it's an API-only tag.
-  writeFileSync(MCP_FILE, JSON.stringify({
+  const body = JSON.stringify({
     servers: cfg.servers.map(({ source, ...rest }) => rest),
     disabled: cfg.disabled,
-  }, null, 2));
+  }, null, 2);
   invalidateMcpFileCache();
+  return mkdir(dir, { recursive: true }).then(() => writeFile(MCP_FILE, body));
 }
 
 /** Build the merged McpEntry list from BOTH sources. Config servers
@@ -202,7 +201,7 @@ app.post("/", async (c) => {
     return c.json({ error: "MCP server with this name already exists" }, 409);
   }
   cfg.servers.push({ id, ...parsed.data, source: "ipc" as const });
-  saveIpcConfig(cfg);
+  await saveIpcConfig(cfg);
   log.info({ name: id }, "mcp added");
 
   // Connect immediately + inject into the agent's live tool set so the new
@@ -257,7 +256,7 @@ app.put("/:id", async (c) => {
   // AMEND lifts the id out of `disabled` — editing a manifest implies
   // the user wants this server live; toggle stays the explicit disable.
   if (cfg.disabled?.includes(id)) cfg.disabled = cfg.disabled.filter((n) => n !== id);
-  saveIpcConfig(cfg);
+  await saveIpcConfig(cfg);
   const d = parsed.data;
   const spec: McpServerSpec = "command" in d
     ? { command: d.command, args: d.args ?? [], ...(d.env ? { env: d.env } : {}) }

@@ -1,7 +1,7 @@
 import { homedir } from "os";
 import { join } from "path";
 import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, statSync, watchFile } from "fs";
-import { LuckyConfigSchema, EmbedderProvider, VectorStoreProvider, LLMProvider, type LuckyConfig, type Provider, type Model, type Persona, type SessionPersona } from "./schemas.js";
+import { LuckyConfigSchema, type LuckyConfig, type Provider, type Model, type Persona, type SessionPersona } from "./schemas.js";
 
 export type { Persona, LuckyConfig, Provider, Model, SessionPersona };
 
@@ -91,21 +91,6 @@ function getDefaultConfig(): LuckyConfig {
       provider: "mem0",
       memoryCharLimit: 2200,
       userCharLimit: 1375,
-      embedder: {
-        provider: EmbedderProvider.ollama,
-        model: "qwen3-embedding:0.6b",
-        baseUrl: "http://127.0.0.1:11434",
-        dimensions: 1024,
-      },
-      vectorStore: {
-        provider: VectorStoreProvider.memory,
-        collectionName: "lucky_memories",
-      },
-      llm: {
-        provider: LLMProvider.ollama,
-        model: "qwen3.5:4b",
-        baseUrl: "http://127.0.0.1:11434",
-      },
     },
     mcpServers: {
       context7: {
@@ -149,10 +134,6 @@ function normalize(raw: string): LuckyConfig {
   // schema. Run before merge so the new keys aren't shadowed.
   migrateCompaction(parsed);
   const merged = deepMerge(getDefaultConfig(), parsed);
-  // Ollama doesn't require a real API key, but mem0's OpenAI client won't init without one.
-  if (merged.memory?.llm?.provider === "ollama" && !merged.memory.llm.apiKey) {
-    merged.memory.llm.apiKey = "ollama";
-  }
   return LuckyConfigSchema.parse(merged);
 }
 

@@ -213,63 +213,13 @@ const SessionPersonaSchema = z.object({
   name: z.string(),
 });
 
-// ── Memory provider enums ──
-
-/** Supported embedding providers for mem0 */
-export enum EmbedderProvider {
-  ollama = "ollama",
-  openai = "openai",
-  lmstudio = "lmstudio",
-  google = "google",
-}
-
-/** Supported vector store backends for mem0 */
-export enum VectorStoreProvider {
-  /** Local SQLite via better-sqlite3 */
-  memory = "memory",
-  /** Requires running Qdrant instance */
-  qdrant = "qdrant",
-  /** Requires PostgreSQL + pgvector */
-  pgvector = "pgvector",
-  /** Requires Redis with RediSearch */
-  redis = "redis",
-}
-
-/** Supported LLM providers for mem0 fact extraction */
-export enum LLMProvider {
-  ollama = "ollama",
-  openai = "openai",
-  anthropic = "anthropic",
-  google = "google",
-}
-
-// ── memory section schemas ──
-
-const embedderSchema = z.object({
-  provider: z.nativeEnum(EmbedderProvider),
-  /** Model name, e.g. "qwen3-embedding:0.6b" */
-  model: z.string(),
-  /** API base URL */
-  baseUrl: z.string(),
-  apiKey: z.string().optional(),
-  /** Embedding vector dimension */
-  dimensions: z.number(),
-});
-
-const vectorStoreSchema = z.object({
-  provider: z.nativeEnum(VectorStoreProvider),
-  /** Collection/table name for vector data */
-  collectionName: z.string().optional(),
-});
-
-const llmSchema = z.object({
-  provider: z.nativeEnum(LLMProvider),
-  /** Model name, e.g. "qwen3:0.6b" */
-  model: z.string(),
-  /** API base URL */
-  baseUrl: z.string(),
-  apiKey: z.string().optional(),
-});
+// ── Memory section (core owns only the slots it uses itself) ──
+//
+//   `embedder` / `vectorStore` / `llm` are NOT validated here — they're
+//   mem0 (or other memory-plugin) implementation details and now live
+//   in the active plugin. `.passthrough()` preserves whatever the user
+//   wrote so an upgrade doesn't drop their values; the plugin re-parses
+//   and self-degrades on schema mismatch.
 
 // ── Top-level config ──
 // ── external MCP server config (Claude Code-style client) ──
@@ -338,19 +288,15 @@ export const LuckyConfigSchema = z.object({
     blobExternalizeBytes: z.number().int().nonnegative().default(4_000),
   }).default({}),
   /** Memory subsystem: built-in layers always run; an optional external
-   *  Provider amplifies. `memory.provider` picks which one ("" = none). */
+   *  Provider amplifies. `memory.provider` picks which one ("" = none).
+   *  Plugin-specific fields (embedder / vectorStore / llm / ...) are
+   *  passed through unchanged — the plugin owns their schema. */
   memory: z.object({
-    /** Data directory for vector DB + history DB files */
+    /** Data directory for the plugin's vector DB + history files */
     dataDir: z.string(),
-    /** Embedding model config */
-    embedder: embedderSchema,
-    /** Vector store backend */
-    vectorStore: vectorStoreSchema,
-    /** LLM for fact extraction during memory.add() */
-    llm: llmSchema,
-    /** Custom instructions appended to the fact-extraction prompt */
-    customInstructions: z.string().optional(),
-    /** Provider name matching `MemoryProvider.name()`. "" = built-ins only. */
+    /** Provider name matching `MemoryProvider.name()`. Default
+     *  "mem0" — the convention name; the community mem0 plugin
+     *  registers under that name when installed. "" = built-ins only. */
     provider: z.string().default("mem0"),
     /** MEMORY.md char cap. Default 2200; exposed for tuning.
      *  Writes that exceed the cap return an error — never truncate. */
@@ -361,7 +307,7 @@ export const LuckyConfigSchema = z.object({
      *  `~/.lucky/memory/` — separate from `~/.lucky/knowledge/`
      *  (skills / RAG corpora) and `~/.lucky/characters/` (personas). */
     notesDir: z.string().optional(),
-  }),
+  }).passthrough(),
   /** External MCP servers to connect to as a client (Claude Code-style).
    *  Tools from these servers are injected into the agent at startup. */
   mcpServers: z.record(z.string(), McpServerSchema).optional(),

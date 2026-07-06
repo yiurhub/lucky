@@ -1,10 +1,8 @@
 // Cron Jobs — list / create / update / delete / run / toggle.
-//
-// Backed by `@/services/cron.ts` which uses node-cron under the
-// hood. Each cron entry maps to a Task that fires on schedule.
 
 import { Hono } from "hono";
 import { z } from "zod";
+import { join } from "path";
 import {
   listCronJobs,
   addCronJob,
@@ -15,33 +13,35 @@ import {
   readCronRuns,
   triggerCronNow,
 } from "@/services/cron.js";
-import { executeTask, createTask, getTask } from "@/services/task.js";
 import { getActiveSessionId } from "@/services/sessions.js";
+import { getLuckyDir } from "@/config/index.js";
+import { cachedJsonString, invalidate } from "@/services/cache.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("cron-route");
+const CRON_DIR = join(getLuckyDir(), "cron");
+const LIST_KEY = "cron:list";
 
 const app = new Hono();
 
 app.get("/", async (c) => {
-  const jobs = await listCronJobs();
-  // Embed per-job run history in the list response so the cron-detail
-  // modal opens with zero extra round-trips. readCronRuns is mtime-
-  // cached, so N jobs cost N cache hits after the first request.
-  const withRuns = await Promise.all(jobs.map(async (j) => ({ ...j, runs: await readCronRuns(j.id) })));
-  return c.json({ jobs: withRuns });
+  // readCronRuns is already mtime-cached inside cron.ts; the list+history
+  // envelope is pre-serialised so per-poll cost is a string copy, not a
+  // JSON.stringify of the full body. mtime-on-CRON_DIR handles invalidation
+  // on every create / update / delete.
+  const body = await cachedJsonString(LIST_KEY, [CRON_DIR], async () => {
+    const jobs = await listCronJobs();
+    const withRuns = await Promise.all(jobs.map(async (j) => ({ ...j, runs: await readCronRuns(j.id) })));
+    return { jobs: withRuns };
+  });
+  return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
 });
 
 const CreateSchema = z.object({
   name: z.string().min(1),
-  schedule: z.string().min(1),  // 5-field cron
+  schedule: z.string().min(1),
   prompt: z.string().min(1),
   runOnce: z.boolean().optional(),
-  /** Target session for the cron trigger. When omitted, falls back
-   *  to the active session (or "main" if none). Stored on the job
-   *  and read at fire time by the task that mirrors the cron's
-   *  prompt — this decides which persona / history the agent runs
-   *  against when the cron ticks. */
   sessionId: z.string().min(1).optional(),
 });
 
@@ -59,6 +59,7 @@ app.post("/", async (c) => {
     sessionId,
     { runOnce: parsed.data.runOnce },
   );
+  invalidate(LIST_KEY);
   log.info({ name: parsed.data.name, id, sessionId }, "cron created");
   return c.json({ ok: true, id }, 201);
 });
@@ -67,9 +68,7 @@ const UpdateSchema = z.object({
   name: z.string().min(1).optional(),
   schedule: z.string().min(1).optional(),
   prompt: z.string().min(1).optional(),
-  /** Optional re-targeting. Omit to keep the existing session. */
   sessionId: z.string().min(1).optional(),
-  /** Optional flag overrides; omit to keep the existing value. */
   enabled: z.boolean().optional(),
   runOnce: z.boolean().optional(),
 });
@@ -90,6 +89,7 @@ app.put("/:id", async (c) => {
     runOnce: parsed.data.runOnce,
   });
   if (!updated) return c.json({ error: "Not found" }, 404);
+  invalidate(LIST_KEY);
   return c.json({ ok: true, job: updated });
 });
 
@@ -97,6 +97,7 @@ app.delete("/:id", (c) => {
   const id = c.req.param("id");
   try {
     removeCronJob(id);
+    invalidate(LIST_KEY);
     return c.json({ ok: true });
   } catch {
     return c.json({ error: "Not found" }, 404);
@@ -122,6 +123,7 @@ app.post("/:id/toggle", async (c) => {
   const enabled = typeof raw === "object" && raw && "enabled" in raw ? Boolean((raw as { enabled: unknown }).enabled) : false;
   const updated = await toggleCronJob(id, enabled);
   if (!updated) return c.json({ error: "Not found" }, 404);
+  invalidate(LIST_KEY);
   return c.json({ ok: true, job: updated });
 });
 

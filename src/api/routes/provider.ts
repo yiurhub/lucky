@@ -1,67 +1,72 @@
 // Providers — CRUD over ~/.lucky/providers.json + models.dev catalog browse.
-//
-// Endpoints:
-//
-//   GET    /              list effective providers (seed + local merged)
-//   GET    /catalog?q=    fetch + filter models.dev catalog
-//   POST   /              add a provider (body = full ProviderSchema payload)
-//   PUT    /:name         update a provider
-//   DELETE /:name         remove a provider
-//   POST   /:name/default set defaults.model.primary to "<name>/<modelId>"
-//
-// The seed providers (from config.json) are returned with source="seed" —
-// the UI disables edit/delete on those rows. Only "local" providers are
-// mutable here.
 
 import { Hono } from "hono";
 import { z } from "zod";
+import { join } from "path";
 import {
   addProvider, deleteProvider, fetchCatalog, getEffectiveProviders,
   searchCatalog, updateProvider,
 } from "@/services/providers.js";
 import { effectiveSources } from "@/services/registry.js";
-import { loadConfig, reloadConfig, writeConfig } from "@/config/index.js";
+import { loadConfig, reloadConfig, writeConfig, getLuckyDir } from "@/config/index.js";
+import { cachedJsonString, invalidate } from "@/services/cache.js";
 
 const app = new Hono();
+const PROVIDERS_FILE = join(getLuckyDir(), "providers.json");
+const CONFIG_FILE = join(getLuckyDir(), "config.json");
+const REGISTRIES_FILE = join(getLuckyDir(), "registries.json");
+const LIST_KEY = "providers:list";
+const SOURCES_KEY = "providers:sources";
 
-app.get("/", (c) => {
-  const providers = Object.entries(getEffectiveProviders()).map(([name, p]) => ({
-    id: name,
-    displayName: p.displayName ?? name,
-    baseUrl: p.baseUrl,
-    api: p.api,
-    apiKey: p.apiKey,
-    icon: p.icon,
-    source: p.source,
-    models: p.models.map((m) => ({
-      id: m.id, name: m.name, input: m.input,
-      cost: m.cost, contextWindow: m.contextWindow, maxTokens: m.maxTokens, url: m.url,
-    })),
-  }));
-  return c.json({ providers });
+app.get("/", async (c) => {
+  const body = await cachedJsonString(LIST_KEY, [PROVIDERS_FILE, CONFIG_FILE], async () => {
+    const providers = Object.entries(getEffectiveProviders()).map(([name, p]) => ({
+      id: name,
+      displayName: p.displayName ?? name,
+      baseUrl: p.baseUrl,
+      api: p.api,
+      apiKey: p.apiKey,
+      icon: p.icon,
+      source: p.source,
+      models: p.models.map((m) => ({
+        id: m.id, name: m.name, input: m.input,
+        cost: m.cost, contextWindow: m.contextWindow, maxTokens: m.maxTokens, url: m.url,
+      })),
+    }));
+    return { providers };
+  });
+  return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
 });
 
+// ponytail: every request re-downloads the full models.dev JSON (~5MB) and
+// re-runs the local filter. Pagination on the wire is fixed here; the upstream
+// fetch should move to a TTL cache when traffic warrants.
+const CATALOG_PAGE = 60;
 app.get("/catalog", async (c) => {
   const q = c.req.query("q") ?? "";
   const sourceId = c.req.query("source") ?? "";
+  const offset = Math.max(0, Number.parseInt(c.req.query("offset") ?? "0", 10) || 0);
+  const limit = Math.max(1, Math.min(200, Number.parseInt(c.req.query("limit") ?? String(CATALOG_PAGE), 10) || CATALOG_PAGE));
   const sources = effectiveSources("provider");
   const src = sourceId ? sources.find((s) => s.id === sourceId) : sources[0];
-  if (!src) return c.json({ results: [], error: "no provider source enabled" }, 503);
+  if (!src) return c.json({ results: [], total: 0, error: "no provider source enabled" }, 503);
   const adapter = src.adapter ?? "modelsdev";
   try {
     const catalog = await fetchCatalog(src.baseUrl, adapter);
-    return c.json({ results: searchCatalog(catalog, q), source: src.id });
+    const filtered = searchCatalog(catalog, q);
+    return c.json({ results: filtered.slice(offset, offset + limit), total: filtered.length, source: src.id });
   } catch (e: any) {
-    return c.json({ results: [], error: e?.message ?? String(e), source: src.id }, 502);
+    return c.json({ results: [], total: 0, error: e?.message ?? String(e), source: src.id }, 502);
   }
 });
 
-app.get("/sources", (c) => {
-  return c.json({ sources: effectiveSources("provider") });
+app.get("/sources", async (c) => {
+  const body = await cachedJsonString(SOURCES_KEY, [REGISTRIES_FILE, CONFIG_FILE], async () => ({
+    sources: effectiveSources("provider"),
+  }));
+  return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
 });
 
-// Body shape for POST/PUT — same as a single ProviderSchema payload.
-// baseUrl + api + at least one model are required.
 const ProviderBodySchema = z.object({
   baseUrl: z.string().min(1),
   apiKey: z.string(),
@@ -90,6 +95,7 @@ app.post("/", async (c) => {
   if (!name) return c.json({ error: "Missing ?name= query param" }, 400);
   try {
     const p = addProvider(name, parsed.data);
+    invalidate(LIST_KEY);
     return c.json({ ok: true, provider: p }, 201);
   } catch (e: any) {
     return c.json({ error: e.message ?? String(e) }, 409);
@@ -102,6 +108,7 @@ app.put("/:name", async (c) => {
   if (!parsed.success) return c.json({ error: "Invalid provider payload", details: parsed.error.issues }, 400);
   try {
     const p = updateProvider(c.req.param("name"), parsed.data);
+    invalidate(LIST_KEY);
     return c.json({ ok: true, provider: p });
   } catch (e: any) {
     return c.json({ error: e.message ?? String(e) }, 404);
@@ -111,6 +118,7 @@ app.put("/:name", async (c) => {
 app.delete("/:name", (c) => {
   try {
     deleteProvider(c.req.param("name"));
+    invalidate(LIST_KEY);
     return c.json({ ok: true });
   } catch (e: any) {
     return c.json({ error: e.message ?? String(e) }, 404);
@@ -129,6 +137,7 @@ app.post("/:name/default", async (c) => {
   cfg.defaults.model.primary = `${name}/${parsed.data.modelId}`;
   writeConfig(cfg);
   reloadConfig();
+  invalidate(LIST_KEY);
   return c.json({ ok: true, primary: cfg.defaults.model.primary });
 });
 

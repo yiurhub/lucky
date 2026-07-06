@@ -13,6 +13,9 @@ import { bus, EVENTS } from "@/services/events.js";
 import { DEFAULT_SESSION } from "./state.js";
 import type { Persona } from "@/config/schemas.js";
 import type { ReadLinesResult } from "@/services/filesystem.js";
+import logger from "@/utils/logger.js";
+
+const log = logger("tools");
 
 export enum InteractiveType {
   Ask = "ask",
@@ -1157,6 +1160,25 @@ export function registerProviderTools(provider: import("@/services/providers/mem
     if (existing.has(t.name)) continue;
     tools.push(t);
     existing.add(t.name);
+  }
+}
+
+/** Append plugin-contributed tools. Tagged with `_source="plugin"` so
+ *  `syncExternalTools`'s reconcile loop (which only splices `_source="mcp"`)
+ *  leaves them alone — MCP server up/down events must NOT delete plugin
+ *  tools. Builtins still win on name collisions. */
+export function registerPluginTools(pluginTools: StructuredTool[]): void {
+  const existing = new Set(tools.map((t) => t.name));
+  let added = 0;
+  for (const t of pluginTools) {
+    if (existing.has(t.name)) continue;
+    (t as any)._source = "plugin";
+    tools.push(t);
+    existing.add(t.name);
+    added++;
+  }
+  if (added < pluginTools.length) {
+    log.warn({ skipped: pluginTools.length - added }, "plugin tools skipped (name collision with builtin)");
   }
 }
 

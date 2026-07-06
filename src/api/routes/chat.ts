@@ -5,6 +5,9 @@ import { getCheckpointer } from "@/agents/checkpoint.js";
 import { loadConfig } from "@/config/index.js";
 import { getEffectiveModelConfig } from "@/services/providers.js";
 import { ChatRequestSchema } from "@/api/schemas.js";
+import { cachedJsonString } from "@/services/cache.js";
+import { join } from "path";
+import { getLuckyDir } from "@/config/index.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("chat-route");
@@ -150,18 +153,29 @@ app.get("/health", async (c) => {
   return c.json({ ...health, status: allOk ? "ok" : "degraded" }, allOk ? 200 : 503);
 });
 
-// GET /api/v1/chat/state/:sessionId — current checkpoint state
+// GET /api/v1/chat/state/:sessionId — current checkpoint state. mtime-cached
+// against the per-session checkpoints.db so repeated polls (the renderer
+// shows a task panel that pings this) skip the SQLite roundtrip.
 app.get("/state/:sessionId", async (c) => {
   if (!isAgentInitialized()) return c.json({ error: "Not initialized" }, 503);
-  const state = await getAgentState(c.req.param("sessionId"));
-  return c.json(state ?? { error: "No state" });
+  const id = c.req.param("sessionId");
+  const db = join(getLuckyDir(), "sessions", id, "checkpoints.db");
+  const body = await cachedJsonString(`chat:state:${id}`, [db], async () => {
+    const state = await getAgentState(id);
+    return state ?? { error: "No state" };
+  });
+  return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
 });
 
 // GET /api/v1/chat/state/:sessionId/history — checkpoint lineage
 app.get("/state/:sessionId/history", async (c) => {
   if (!isAgentInitialized()) return c.json({ error: "Not initialized" }, 503);
-  const history = await getAgentStateHistory(c.req.param("sessionId"));
-  return c.json(history);
+  const id = c.req.param("sessionId");
+  const db = join(getLuckyDir(), "sessions", id, "checkpoints.db");
+  const body = await cachedJsonString(`chat:state:${id}:history`, [db], async () =>
+    await getAgentStateHistory(id),
+  );
+  return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
 });
 
 // PUT /api/v1/chat/state/:sessionId — manual state update (debug)

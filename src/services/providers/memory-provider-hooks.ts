@@ -25,7 +25,7 @@ const safe = async (label: string, hookName: string, ctx: ProviderContext, ...ar
 
 export const fireTurnStart = (ctx: ProviderContext) => safe("on_turn_start", "on_turn_start", ctx);
 export const fireSessionEnd = (ctx: ProviderContext, messages?: BaseMessage[]) => safe("on_session_end", "on_session_end", ctx, messages);
-export const firePreCompress = (ctx: ProviderContext, currentTokens: number, window: number) => safe("on_pre_compress", "on_pre_compress", ctx, currentTokens, window);
+export const firePreCompress = (ctx: ProviderContext, currentTokens: number, window: number, older?: BaseMessage[]) => safe("on_pre_compress", "on_pre_compress", ctx, currentTokens, window, older);
 export const fireMemoryWrite = (ctx: ProviderContext, target: "memory" | "user", content: string) => safe("on_memory_write", "on_memory_write", ctx, target, content);
 export const fireDelegation = (ctx: ProviderContext, task: { type: string; taskId: string }) => safe("on_delegation", "on_delegation", ctx, task);
 

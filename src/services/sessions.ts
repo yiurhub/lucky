@@ -80,6 +80,16 @@ export async function getOrCreateSession(id: string): Promise<SessionConfig> {
 
 export async function deleteSession(id: string): Promise<boolean> {
   try {
+    // Close any open SqliteSaver handle for this thread first — on Windows
+    // an open SQLite file locks the dir entry, and rm returns EBUSY even
+    // with force:true (the surrounding try/catch would then swallow the
+    // failure and leak the scratch dir, e.g. task executor's
+    // post-completion deleteSession). deleteThread also wipes the
+    // per-thread SQL rows so the next createSession() starts clean.
+    try {
+      const { getCheckpointer } = await import("@/agents/checkpoint.js");
+      await getCheckpointer().deleteThread(id);
+    } catch { /* agent cold — no checkpointer yet, fine */ }
     await rm(sessionDir(id), { recursive: true, force: true });
     invalidateCacheFor(id);
     try {

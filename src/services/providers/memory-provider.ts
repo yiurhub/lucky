@@ -15,6 +15,7 @@
 import type { BaseMessage } from "@langchain/core/messages";
 import type { StructuredTool } from "@langchain/core/tools";
 import type { PhaseReporter } from "@/utils/logger.js";
+import type { MemoryItemShape, MemorySearchResult } from "./memory-types.js";
 
 /** Context handed to every hook call. Sessions are the natural
  *  scope; userId is reserved for Providers that model cross-session
@@ -76,6 +77,19 @@ export abstract class MemoryProvider {
    *  Provider-specific tools (built-ins still available). */
   abstract getTools(): StructuredTool[];
 
+  // Optional CRUD surface — providers that support direct `lucky memory *`
+  // CLI ops implement these. All take a ProviderContext so the agent /
+  // CLI / TUI all pass through the same channel. Optional: providers
+  // that only ship hooks can leave these out.
+  addMemory?(ctx: ProviderContext, content: string | string[], metadata?: Record<string, unknown>): Promise<MemorySearchResult>;
+  searchMemory?(ctx: ProviderContext, query: string, limit?: number): Promise<MemorySearchResult>;
+  getMemory?(ctx: ProviderContext, id: string): Promise<MemoryItemShape | null>;
+  getMemoryHistory?(ctx: ProviderContext, id: string): Promise<unknown[]>;
+  listMemory?(ctx: ProviderContext, limit?: number): Promise<MemorySearchResult>;
+  updateMemory?(ctx: ProviderContext, id: string, content: string, metadata?: Record<string, unknown>): Promise<string>;
+  deleteMemory?(ctx: ProviderContext, id: string): Promise<boolean>;
+  deleteAllMemories?(ctx: ProviderContext): Promise<boolean>;
+
   /** Static block injected into the system prompt once per build.
    *  Return "" to skip. */
   abstract system_prompt_block(ctx: ProviderContext): Promise<string>;
@@ -98,9 +112,10 @@ export abstract class MemoryProvider {
    *  their own store (Honcho writes a peer card, etc.). */
   on_memory_write?(ctx: ProviderContext, target: "memory" | "user", content: string): Promise<void>;
   /** Before each compaction pass (50% / 85% / inline). Defensive flush
-   *  point — older messages about to be discarded from the checkpoint
-   *  can be mirrored to the provider's durable store here. */
-  on_pre_compress?(ctx: ProviderContext, currentTokens: number, window: number): Promise<void>;
+   *  point — `older` are the messages about to be discarded from the
+   *  checkpoint so providers can mirror them to their durable store.
+   *  Undefined when there's nothing to mirror (<2 older or <3 total). */
+  on_pre_compress?(ctx: ProviderContext, currentTokens: number, window: number, older?: BaseMessage[]): Promise<void>;
   /** When the agent routes to a task / cron executor. */
   on_delegation?(ctx: ProviderContext, task: { type: string; taskId: string }): Promise<void>;
   /** When the session is deleted or reset. */

@@ -1,8 +1,11 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
+import { compress } from "hono/compress";
 import { Scalar } from "@scalar/hono-api-reference";
 import { serve as honoServe } from "@hono/node-server";
 import { Server as HttpServer } from "node:http";
+import cluster from "node:cluster";
+import { availableParallelism } from "node:os";
 import { getApiPort } from "@/config/index.js";
 import { initCoreServices } from "@/services/bootstrap.js";
 import { listSessions } from "@/services/sessions.js";
@@ -34,13 +37,14 @@ import { getActivePersona } from "@/services/persona.js";
 import { config as cfg } from "@/config/index.js";
 
 export async function serve(): Promise<void> {
-  // Defer Ink mount by one tick so the React first-frame render (~10-50ms)
-  // doesn't run inline before initCoreServices() kicks off its bgPhases.
-  // The phases populate `activePhases`; the boot screen subscribes via
-  // useSyncExternalStore and re-renders on every reporter mutation, so
-  // the user sees spinners appear within one tick of mount regardless
-  // of order. Non-interactive callers skip Ink entirely.
-  const useAnim = process.env.LUCKY_ANIM !== "0" && (process.env.LUCKY_ANIM === "1" || Boolean(process.stdout.isTTY));
+  // Single process + Node `worker_threads` for the heavy CPU path
+  // (/usage/aggregate). HTTP server, boot animation, single TTY log
+  // — all as before. CPU-bound work runs on a Node Worker that gets
+  // its OWN stdio (not inherited from us), so its logs cannot leak
+  // here. When cluster.isPrimary && N>1 is unreachable (because we
+  // don't fork), no workers exist to mass-emit logs.
+  const useAnim = process.env.LUCKY_ANIM !== "0"
+    && (process.env.LUCKY_ANIM === "1" || Boolean(process.stdout.isTTY));
   if (useAnim) {
     setImmediate(() => mountBoot({
       persona: getActivePersona().id,
@@ -51,67 +55,35 @@ export async function serve(): Promise<void> {
     startup.info("starting up");
   }
 
-  // Same backing services as the TUI/CLI entry point (src/index.ts):
-  // filesystem, default persona + Live2D model, memory, agent runtime, cron.
-  // Without these the lucky-live2d frontend reads an empty/stale
-  // ~/.lucky/characters/lucky/persona.json and there's no model to load.
-  // Idempotent (latch inside initCoreServices): the main entry has already
-  // brought the stack up by the time `lucky serve` reaches here, so this is
-  // normally a no-op. The first-call path is for callers who import serve()
-  // directly from a script.
   await initCoreServices();
-
-  // API-only additions: TTS for spoken responses + the session system.
   await initTTS();
-  startup.ok("TTS ready");
-
   const sessions = await listSessions();
-  startup.ok("sessions", `${sessions.length}`);
 
   const port = getApiPort();
   const app = new Hono();
 
   app.use("*", cors());
-  // Skip hono/logger (it does console.log on every request — sync
-  // stdout I/O is 1-3 ms per request and stacks under high
-  // concurrency). Roll a tiny replacement that only logs slow
-  // requests (>50 ms) and non-2xx responses.
+  app.use("*", compress());
   app.use("*", async (c, next) => {
     const start = performance.now();
     await next();
     const ms = performance.now() - start;
-    const status = c.res.status;
-    if (ms > 50 || status >= 400) {
-      logger("http").warn({ method: c.req.method, path: c.req.path, status, ms: Math.round(ms) }, "slow/err");
+    if (ms > 50 || c.res.status >= 400) {
+      logger("http").warn({ method: c.req.method, path: c.req.path, status: c.res.status, ms: Math.round(ms) }, "slow/err");
     }
   });
-  // Process-wide in-flight cap. Skips the long-lived chat SSE stream
-  // (it holds a slot for its full duration; capping it would 503 the
-  // user's own stream under load). 503 is a fast reject so the
-  // renderer can retry; the slow handler keeps running.
   app.use("*", async (c, next) => {
     if (c.req.path.startsWith("/api/v1/chat")) return next();
     try {
       return await withSlot(() => next());
     } catch (e: any) {
-      if (e?.message === "server busy") {
-        return c.json({ error: "Server busy, retry shortly" }, 503);
-      }
+      if (e?.message === "server busy") return c.json({ error: "Server busy, retry shortly" }, 503);
       throw e;
     }
   });
 
-  // OpenAPI spec
   app.get("/openapi.json", (c) => c.json(openapiSpec));
-
-  // Scalar docs
-  app.get("/docs", Scalar({
-    spec: { url: "/openapi.json" },
-    theme: "purple",
-    pageTitle: "Lucky API Docs",
-  }));
-
-  // Routes
+  app.get("/docs", Scalar({ spec: { url: "/openapi.json" }, theme: "purple", pageTitle: "Lucky API Docs" }));
   app.route("/health", healthRoute);
   app.route("/api/v1/chat", chatRoute);
   app.route("/api/v1/tts", ttsRoute);
@@ -128,14 +100,7 @@ export async function serve(): Promise<void> {
   app.route("/api/v1/providers", providersRoute);
   app.route("/api/v1/usage", usageRoute);
 
-  // Bind the HTTP listener BEFORE the background phases settle: the
-  // server is reachable while MCP / mem0 / skills are still loading,
-  // and EADDRINUSE surfaces immediately instead of after the boot
-  // animation. honoServe resolves with the underlying server;
-  // EADDRINUSE doesn't reject it (Node emits it as an async 'error'
-  // event after listen() returns), so a one-shot handler exits with an
-  // actionable message instead of the unhandled-'error' crash.
-  const served = await honoServe({ fetch: app.fetch, port });
+  const served = (await honoServe({ fetch: app.fetch, port })) as HttpServer | undefined;
   served?.on("error", (e) => {
     const err = e as NodeJS.ErrnoException;
     if (err.code === "EADDRINUSE") {
@@ -146,60 +111,20 @@ export async function serve(): Promise<void> {
       console.error(`  then: taskkill /F /PID <pid>`);
       process.exit(1);
     }
-    // Other listen errors: re-throw so the global handler logs the
-    // stack. Rare in practice (EACCES, ENOTFOUND).
     throw e;
   });
-  if (served instanceof HttpServer) {
-    attachEventsWebSocket(served);
-  } else {
-    // WebSocket events stream disabled in HTTP/2 mode — fall back to
-    // the SSE endpoint at /api/v1/chat/events (registered as a no-op
-    // here, left for backward compat with older clients).
-    console.warn("ws-events: HTTP/2 server detected, skipping WS attach");
-  }
+  if (served instanceof HttpServer) attachEventsWebSocket(served);
 
-  // Capture bind time for the summary card. readyMs reflects when the
-  // listener bound (frontend can connect), not when the background
-  // phases finish — MCP/agent keep refreshing in the animation above
-  // until whenIdle() settles.
   const readyMs = Date.now() - startup.bootStarted;
-
-  // Pre-warm the read-side caches now the listener is up. First user
-  // requests get cache-miss until this catches up — same as a cold hit.
   void prewarmHotCaches(sessions.map((s) => s.id));
 
-  // Wait for EVERY phase — including the fire-and-forget MCP handshake
-  // — to settle before dropping the boot screen. whenIdle no longer
-  // skips background phases, so a slow connect renders its ✓ in the
-  // animation instead of tearing the screen down at "0/2 › connecting"
-  // and leaking the late result to stdout beside the frozen frame. The
-  // listener is already bound, so this wait doesn't gate the port.
   await startup.whenIdle();
-  // One more commit cycle so the boot screen paints each phase's final
-  // state before unmount drops the alt-screen.
   await new Promise<void>((resolve) => setTimeout(resolve, 200));
-  // Unmount leaves the final frame (headline + integrated tree +
-  // endpoints, all ✓) on the buffer — the whole ready card lives in
-  // that one frame, so the animated path prints nothing else here. The
-  // plain-text path (no TTY / LUCKY_ANIM=0) never mounted a frame, so
-  // it falls through to summary()'s full card. Idempotent.
   unmountBoot();
   if (!useAnim) startup.summary(`http://localhost:${port}`, readyMs);
 
-  // Block until shutdown signal — prevents parseAsync from resolving
-  // early. SIGINT/SIGTERM each: log the start, give the running HTTP
-  // server a moment to drain in-flight requests, then close every live
-  // stdio MCP connection via cleanupMcpClients() so the children get a
-  // SIGTERM-and-quit cycle instead of being TerminateProcess'd
-  // mid-close. Without the graceful path the third-party MCP servers
-  // print raw KeyboardInterrupt tracebacks on the way down (their
-  // anyio.run has no KeyboardInterrupt handler installed).
   await new Promise<void>((resolve) => {
     const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
-      startup.info(`shutting down (${signal})`);
-      // Give in-flight HTTP handlers ~500ms to settle, but cap so a
-      // stuck request can't hold the process open forever.
       const drain = new Promise<void>((r) => setTimeout(r, 500));
       await Promise.race([drain, served?.close?.() ?? drain]);
       await cleanupMcpClients();
@@ -211,16 +136,8 @@ export async function serve(): Promise<void> {
   process.exit(0);
 }
 
-// Re-exports
 export { createSession, getSession, listSessions, setActiveSession, getActiveSession } from "@/services/sessions.js";
 
-/** Pre-warm the inner service caches so the renderer's first paint
- *  lands on a cache hit. Only prewarms what's needed for the sessions
- *  list and detail views — `loadAllHistoricalMessages` (full archive
- *  walk) is deferred to first usage request since it's the slowest
- *  path on fat sessions and the usage page isn't the default route.
- *  Yields to the event loop between sessions so a 50 MB checkpoint
- *  JSON.parse doesn't starve other I/O. */
 async function prewarmHotCaches(sessionIds: string[]): Promise<void> {
   try {
     const [{ computeSessionStats, loadFullMessages },
@@ -235,7 +152,6 @@ async function prewarmHotCaches(sessionIds: string[]): Promise<void> {
       listSkills().catch(() => []),
     ]);
     for (const id of sessionIds) {
-      // Yield between sessions so MCP / ollama / other bg phases can interleave.
       await new Promise<void>((r) => setImmediate(r));
       await Promise.all([
         computeSessionStats(id, false).catch(() => null),
@@ -246,3 +162,4 @@ async function prewarmHotCaches(sessionIds: string[]): Promise<void> {
     startup.info(`prewarm: ${(e as Error).message}`);
   }
 }
+

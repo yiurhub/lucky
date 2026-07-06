@@ -7,22 +7,32 @@
 
 import { Hono } from "hono";
 import { z } from "zod";
-import { existsSync, rmSync } from "fs";
+import { rm } from "fs/promises";
 import { join } from "path";
 import * as persona from "@/services/persona.js";
+import { cachedJsonString, invalidate } from "@/services/cache.js";
 import { getLuckyDir } from "@/config/index.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("personas-route");
 
+const PERSONAS_DIR = join(getLuckyDir(), "characters");
+const CONFIG_FILE = join(getLuckyDir(), "config.json");
+
 const app = new Hono();
 
-app.get("/", (c) => {
-  return c.json({ personas: persona.listPersonas() });
+app.get("/", async (c) => {
+  const body = await cachedJsonString("personas:list", [PERSONAS_DIR, CONFIG_FILE], async () => ({
+    personas: persona.listPersonas(),
+  }));
+  return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
 });
 
-app.get("/current", (c) => {
-  return c.json({ persona: persona.getActivePersona() });
+app.get("/current", async (c) => {
+  const body = await cachedJsonString("personas:current", [CONFIG_FILE], async () => ({
+    persona: persona.getActivePersona(),
+  }));
+  return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
 });
 
 // The persona schema has a strict live2d_config shape; the renderer only
@@ -58,6 +68,7 @@ app.post("/", async (c) => {
   if (persona.getPersona(data.id)) return c.json({ error: `persona already exists: ${data.id}` }, 409);
   const existing = persona.getPersona(data.id);
   persona.writePersona({ ...(existing ?? {}), ...data, id: data.id } as Parameters<typeof persona.writePersona>[0]);
+  invalidate("personas:list");
   log.info({ id: data.id }, "persona created");
   return c.json({ ok: true, id: data.id, persona: persona.getPersona(data.id) });
 });
@@ -72,16 +83,18 @@ app.put("/:id", async (c) => {
   if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   const data = parsed.data;
   persona.writePersona({ ...existing, ...data, id } as Parameters<typeof persona.writePersona>[0]);
+  invalidate("personas:list");
   log.info({ id }, "persona updated");
   return c.json({ ok: true, id, persona: persona.getPersona(id) });
 });
 
-app.delete("/:id", (c) => {
+app.delete("/:id", async (c) => {
   const id = c.req.param("id");
   if (!id.match(/^[a-z0-9][a-z0-9_-]*$/)) return c.json({ error: "Invalid id" }, 400);
   if (!persona.getPersona(id)) return c.json({ error: "Persona not found" }, 404);
   const dir = join(getLuckyDir(), "characters", id);
-  if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
+  await rm(dir, { recursive: true, force: true });
+  invalidate("personas:list");
   log.info({ id }, "persona removed");
   return c.json({ ok: true });
 });

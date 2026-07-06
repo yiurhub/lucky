@@ -815,7 +815,18 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     const currentTokens = estimateTokens(state.messages as BaseMessage[]);
     try {
       const { firePreCompress } = await import("@/services/providers/memory-provider-hooks.js");
-      void firePreCompress({ sessionId: state.sessionId }, currentTokens, _contextWindow);
+      // Mirror compactMessages's split so the provider sees the exact
+      // older slice about to be discarded. Guard <2 older or <3 total
+      // matches compactMessages's own guard.
+      const msgs = state.messages as BaseMessage[];
+      const tail = keepRecentByTokens(msgs, _keepRecentTokens);
+      const older = msgs.slice(0, msgs.length - tail.length);
+      void firePreCompress(
+        { sessionId: state.sessionId },
+        currentTokens,
+        _contextWindow,
+        older.length >= 2 && msgs.length >= 3 ? older : undefined,
+      );
     } catch {}
 
     // Multi-pass compaction: if the result would still overflow on resume

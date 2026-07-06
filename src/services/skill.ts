@@ -133,7 +133,7 @@ export async function searchHub(query: string, baseUrl: string = sourceBaseUrl("
 
 /** Resolve a hub id `owner/repo/slug` into its files. Throws on network
  *  or HTTP failure so the caller can decide whether to surface the error. */
-async function downloadHub(id: string, baseUrl: string = sourceBaseUrl("skills.sh")): Promise<Array<{ path: string; contents: string }>> {
+export async function downloadHub(id: string, baseUrl: string = sourceBaseUrl("skills.sh")): Promise<Array<{ path: string; contents: string }>> {
   const parts = id.split("/");
   if (parts.length !== 3) throw new Error(`invalid hub id "${id}" (expected owner/repo/slug)`);
   const [owner, repo, slug] = parts;

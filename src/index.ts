@@ -1,4 +1,5 @@
 import { execSync } from "node:child_process";
+import { availableParallelism } from "node:os";
 
 // Windows console defaults to the system code page (GBK/936 on Chinese
 // Windows); Node writes UTF-8, so non-ASCII output — status banners,
@@ -9,6 +10,14 @@ import { execSync } from "node:child_process";
 // Mirrors the per-child-process `chcp 65001` prefix the bash tool applies.
 if (process.platform === "win32") {
   try { execSync("chcp 65001", { stdio: "ignore" }); } catch {}
+}
+
+// Bump libuv's thread pool so fs/dns/crypto parallelism matches the host.
+// Default size 4 starves any host with >4 cores during burst I/O (parallel
+// session checkpoints, parallel persona reads). Setting before any fs/dns
+// import is essential — the value is captured at module-load time.
+if (!process.env.UV_THREADPOOL_SIZE) {
+  process.env.UV_THREADPOOL_SIZE = String(Math.max(4, availableParallelism()));
 }
 
 // Entry point. All backing services — config, data dirs, persona, model,

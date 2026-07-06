@@ -53,18 +53,23 @@ export function useCommandHandler(options: CommandHandlerOptions) {
         }
         case "memory": {
           if (parts[1] === "search" || parts[1] === "add" || parts[1] === "list") {
-            const { searchMemory, addMemory, listMemory } = await import("@/services/providers/mem0-provider.js");
-            const sid = options.sessionId || "main";
+            const { getActiveProvider } = await import("@/services/providers/memory-provider.js");
+            const p = getActiveProvider();
+            if (!p) return { handled: true, result: "No memory plugin installed. Run `lucky plugin install <name>`." };
+            const ctx = { sessionId: options.sessionId || "main" };
             if (parts[1] === "search") {
-              const { results: r } = await searchMemory(sid, arg || "");
+              if (!p.searchMemory) return { handled: true, result: "Active memory plugin doesn't support search." };
+              const { results: r } = await p.searchMemory(ctx, arg || "");
               return { handled: true, result: r.map((m) => `  [${m.id.slice(0, 8)}] ${m.memory.slice(0, 60)}`).join("\n") || "No results" };
             }
             if (parts[1] === "add") {
-              await addMemory(sid, arg);
+              if (!p.addMemory) return { handled: true, result: "Active memory plugin doesn't support add." };
+              await p.addMemory(ctx, arg);
               return { handled: true, result: `Memory added: ${arg.slice(0, 60)}` };
             }
             if (parts[1] === "list") {
-              const { results: list } = await listMemory(sid, 20);
+              if (!p.listMemory) return { handled: true, result: "Active memory plugin doesn't support list." };
+              const { results: list } = await p.listMemory(ctx, 20);
               return { handled: true, result: list.map((m) => `  [${m.id.slice(0, 8)}] ${m.memory.slice(0, 60)}`).join("\n") || "No memory" };
             }
           }
@@ -124,15 +129,18 @@ export function useCommandHandler(options: CommandHandlerOptions) {
         case "search": {
           if (!arg) return { handled: true, result: "Usage: /search <keyword>" };
           const { findFiles } = await import("@/services/filesystem.js");
-          const { searchMemory } = await import("@/services/providers/mem0-provider.js");
+          const { getActiveProvider } = await import("@/services/providers/memory-provider.js");
           const files = await findFiles(arg);
-          const { results: memory } = await searchMemory(options.sessionId || "main", arg, 5);
           const lines: string[] = [];
           if (files.length > 0) {
             lines.push("Files:", ...files.slice(0, 5).map((f: string) => `  ${f}`));
           }
-          if (memory.length > 0) {
-            lines.push("Memory:", ...memory.slice(0, 5).map((m) => `  [${m.id.slice(0, 8)}] ${m.memory.slice(0, 50)}`));
+          const p = getActiveProvider();
+          if (p?.searchMemory) {
+            const { results: memory } = await p.searchMemory({ sessionId: options.sessionId || "main" }, arg, 5);
+            if (memory.length > 0) {
+              lines.push("Memory:", ...memory.slice(0, 5).map((m) => `  [${m.id.slice(0, 8)}] ${m.memory.slice(0, 50)}`));
+            }
           }
           return { handled: true, result: lines.join("\n") || `No results for "${arg}"` };
         }

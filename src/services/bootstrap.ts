@@ -11,15 +11,15 @@ import { initPersona } from "./persona.js";
 import { initDefaultLive2DModel } from "./live2d.js";
 import { initMemory } from "./providers/memory-provider.js";
 import { initKnowledge } from "./knowledge.js";
-import { initProvider } from "./providers/mem0-provider.js";
 import { initDefaultSkills } from "./skill.js";
+import { loadPlugins, initProvider } from "./plugin-loader.js";
 import { loadExternalMcpTools } from "./mcp-client.js";
 import { initAgent, invoke, updateAgentState } from "@/agents/index.js";
 import { createSession, getSession, getActiveSessionId, setActiveSession } from "./sessions.js";
 import { initCron, setCronCallback, appendCronRun } from "./cron.js";
 import { setTaskExecutor, recoverStaleTasks } from "./task.js";
 import { dispatch, EVENTS } from "./events.js";
-import { resetSession, loadFullMessages, type SessionMessage } from "./sessions.js";
+import { resetSession, loadFullMessages } from "./sessions.js";
 
 /** Idempotency latch — `lucky serve` reaches initCoreServices through TWO call
  *  sites (main entry + serve action). Without a guard every external MCP
@@ -73,6 +73,7 @@ export async function initCoreServices(): Promise<void> {
   //      turn is the deliberate trade-off vs the old "wait 30s for MCP".
   const bgPhases: Array<[string, (report: import("@/utils/logger.js").PhaseReporter) => Promise<unknown>]> = [
     ["filesystem", () => initFilesystem("main")],
+    ["plugins",    () => loadPlugins()],
     ["memory",     (r) => initMemory(r)],
     ["knowledge",  () => initKnowledge()],
     ["skills",     (r) => initDefaultSkills(r)],
@@ -111,28 +112,27 @@ export async function initCoreServices(): Promise<void> {
 /** Forward the scratch's final reply to the user's real session, accumulating
  *  usage across every assistant turn. Cron/task runs can span multiple LLM
  *  turns, so the propagated message carries the full run cost (final-turn
- *  slice alone would silently under-bill intermediate turns). `input_tokens`
- *  is intentionally omitted — the scratch's prompts have no relation to the
- *  user session's actual prompt, and a BPE fallback is more honest than a
- *  fake number. Used by both cron and task callbacks. */
+ *  slice alone would silently under-bill intermediate turns). Every field
+ *  is set from real provider-reported numbers — aggregate input_tokens too,
+ *  not just total/output, so the user session's cumulative cost reads
+ *  honestly instead of relying on extractUsage's `total - output` fallback. */
 async function propagateResult(userSessionId: string, scratchSessionId: string, result: string) {
   const msgs = await loadFullMessages(scratchSessionId);
-  let totalTokens = 0, outputTokens = 0, cacheRead = 0, cacheWrite = 0;
+  let totalTokens = 0, inputTokens = 0, outputTokens = 0, cacheRead = 0, cacheWrite = 0;
   let hasUsage = false;
-  let last: SessionMessage | undefined;
-  for (let i = msgs.length - 1; i >= 0; i--) {
-    const m = msgs[i];
+  for (const m of msgs) {
     if (m.role !== "assistant") continue;
     if (typeof m.usageTokens === "number") { totalTokens += m.usageTokens; hasUsage = true; }
+    if (typeof m.inputTokens === "number") inputTokens += m.inputTokens;
     if (typeof m.outputTokens === "number") outputTokens += m.outputTokens;
     if (typeof m.cacheRead === "number") cacheRead += m.cacheRead;
     if (typeof m.cacheWrite === "number") cacheWrite += m.cacheWrite;
-    if (!last) last = m;
   }
   const ai = new AIMessage({ content: result, response_metadata: { sourceSessionId: scratchSessionId } });
   if (hasUsage) {
     (ai as any).usage_metadata = {
       total_tokens: totalTokens,
+      input_tokens: inputTokens,
       output_tokens: outputTokens,
       input_token_details: {
         ...(cacheRead ? { cache_read: cacheRead } : {}),
@@ -144,7 +144,7 @@ async function propagateResult(userSessionId: string, scratchSessionId: string, 
   return {
     text: result,
     assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: result },
-    usage: last ? { input: last.inputTokens, output: last.outputTokens } : undefined,
+    usage: hasUsage ? { input: inputTokens, output: outputTokens } : undefined,
   };
 }
 
@@ -170,8 +170,13 @@ function wireSchedulers(): void {
       ok = false; err = e?.message ?? String(e); throw e;
     } finally {
       const usage = await loadFullMessages(job.id).then((msgs) => {
-        for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === "assistant") return { input: msgs[i].inputTokens, output: msgs[i].outputTokens };
-        return undefined;
+        let input = 0, output = 0;
+        for (const m of msgs) {
+          if (m.role !== "assistant") continue;
+          if (typeof m.inputTokens === "number") input += m.inputTokens;
+          if (typeof m.outputTokens === "number") output += m.outputTokens;
+        }
+        return input > 0 || output > 0 ? { input, output } : undefined;
       }).catch(() => undefined);
       await appendCronRun(job.id, { ts: start, durationMs: Date.now() - start, ok, error: err, result: ok ? result : undefined, usage });
     }

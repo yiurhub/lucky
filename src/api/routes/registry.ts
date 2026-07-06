@@ -1,17 +1,21 @@
 // Install sources management — unified across Skills + MCP.
-//
-// A "source" is a registry the settings window searches/installs from
-// (skills.sh for skills, the official MCP registry for MCP, plus any
-// user-added custom ones). Both kinds share one manage surface here so the
-// settings "来源管理" modal lists/toggles/adds them together. Per-kind
-// effective lists are also exposed on /skills/sources and /mcp/sources; this
-// route owns the read/write of the user overrides in ~/.lucky/registries.json.
 
 import { Hono } from "hono";
 import { z } from "zod";
+import { join } from "path";
 import { listManageableSources, setManageableSources, type RegistrySource } from "@/services/registry.js";
+import { cachedJsonString, invalidate } from "@/services/cache.js";
+import { getLuckyDir } from "@/config/index.js";
 
 const app = new Hono();
+const REGISTRIES_FILE = join(getLuckyDir(), "registries.json");
+
+app.get("/", async (c) => {
+  const body = await cachedJsonString("registries:manageable", [REGISTRIES_FILE], async () => ({
+    sources: listManageableSources(),
+  }));
+  return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
+});
 
 const SourceSchema = z.object({
   id: z.string().min(1),
@@ -20,10 +24,6 @@ const SourceSchema = z.object({
   baseUrl: z.string().url(),
   builtin: z.boolean(),
   enabled: z.boolean(),
-});
-
-app.get("/", (c) => {
-  return c.json({ sources: listManageableSources() });
 });
 
 const BodySchema = z.object({ sources: z.array(SourceSchema) });
@@ -35,6 +35,7 @@ app.put("/", async (c) => {
     return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   }
   setManageableSources(parsed.data.sources as Array<RegistrySource & { enabled: boolean }>);
+  invalidate("registries:manageable");
   return c.json({ sources: listManageableSources() });
 });
 

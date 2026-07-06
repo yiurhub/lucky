@@ -5,8 +5,22 @@ import { getLuckyDir } from "@/config/index.js";
 
 const prettyPrint = process.env.NODE_ENV !== "production";
 
-/** Stdout logger — pretty-prints in dev, raw JSON in production. */
+/** Stdout logger — pretty-prints in dev, raw JSON in production.
+ *  Cluster workers detect `LUCKY_WORKER_LOG_FILE` and route pino
+ *  writes directly to that file via SonicBoom (no stdout, no
+ *  pino-pretty transport, no fd 1 leak). */
 export default function logger(name: string) {
+  const workerFile = process.env.LUCKY_WORKER_LOG_FILE;
+  if (workerFile) {
+    // SonicBoom writes via fs — bypasses the worker's stdout/fd 1
+    // entirely, so the parent TTY never receives a single byte.
+    try {
+      return pino({ name: `lucky:${name}` }, pino.destination(workerFile)) as unknown as ReturnType<typeof pino>;
+    } catch {
+      // Fallback if the destination can't be opened (rare) — keeps
+      // the worker functional without crashing.
+    }
+  }
   return pino({
     name: `lucky:${name}`,
     transport: prettyPrint

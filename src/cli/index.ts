@@ -186,7 +186,7 @@ memoryCmd
     .description("Add a memory")
     .action(async (content: string, options: { session: string }) => {
       try {
-        const { addMemory } = await import("@/services/providers/mem0-provider.js");
+        const { addMemory } = await import("./memory-actions.js");
         const result = await addMemory(options.session, content);
         console.log(result.results.length === 1
           ? `Memory saved: ${result.results[0].id}`
@@ -200,7 +200,7 @@ memoryCmd
     .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
     .description("Semantic memory search")
     .action(async (query: string, options: { session: string }) => {
-      const { searchMemory } = await import("@/services/providers/mem0-provider.js");
+      const { searchMemory } = await import("./memory-actions.js");
       const { results } = await searchMemory(options.session, query);
       console.log(results.map((r) => `[${r.id}] ${r.memory}`).join("\n") || "No results");
     }))
@@ -208,7 +208,7 @@ memoryCmd
     .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
     .description("List all memories for a session")
     .action(async (options: { session: string }) => {
-      const { listMemory } = await import("@/services/providers/mem0-provider.js");
+      const { listMemory } = await import("./memory-actions.js");
       const { results } = await listMemory(options.session);
       results.forEach((e) => console.log(`[${e.id}] ${e.memory.slice(0, 120)}`));
       if (!results.length) console.log("No memories");
@@ -217,7 +217,7 @@ memoryCmd
     .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
     .description("Update a memory entry")
     .action(async (id: string, content: string, options: { session: string }) => {
-      const { updateMemory } = await import("@/services/providers/mem0-provider.js");
+      const { updateMemory } = await import("./memory-actions.js");
       const newId = await updateMemory(options.session, id, content);
       console.log(newId ? `Memory updated. New ID: ${newId}` : "Memory update failed");
     }))
@@ -225,21 +225,21 @@ memoryCmd
     .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
     .description("Delete a memory entry")
     .action(async (id: string, options: { session: string }) => {
-      const { deleteMemory } = await import("@/services/providers/mem0-provider.js");
+      const { deleteMemory } = await import("./memory-actions.js");
       const ok = await deleteMemory(options.session, id);
       console.log(ok ? `Memory ${id} deleted` : "Memory delete failed");
     }))
   .addCommand(new Command("get").arguments("<id>")
     .description("Get a memory by ID")
     .action(async (id: string) => {
-      const { getMemory } = await import("@/services/providers/mem0-provider.js");
+      const { getMemory } = await import("./memory-actions.js");
       const item = await getMemory(id);
       console.log(item ? `[${item.id}] ${item.memory}` : "Memory not found");
     }))
   .addCommand(new Command("history").arguments("<id>")
     .description("View memory change history")
     .action(async (id: string) => {
-      const { getMemoryHistory } = await import("@/services/providers/mem0-provider.js");
+      const { getMemoryHistory } = await import("./memory-actions.js");
       const entries = await getMemoryHistory(id);
       if (!entries.length) { console.log("No history"); return; }
       entries.forEach((e: any) => console.log(`[${e.action}] ${new Date(e.createdAt || "").toLocaleString()}\n  ${String(e.newValue || e.previousValue || "").slice(0, 200)}`));
@@ -248,7 +248,7 @@ memoryCmd
     .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
     .description("Delete all memories for a session")
     .action(async (options: { session: string }) => {
-      const { deleteAllMemories } = await import("@/services/providers/mem0-provider.js");
+      const { deleteAllMemories } = await import("./memory-actions.js");
       const ok = await deleteAllMemories(options.session);
       console.log(ok ? "All memories deleted" : "Delete failed");
     }));
@@ -292,7 +292,7 @@ cronCmd
     .description("Get cron execution history from memory")
     .action(async (jobId: string | undefined, options: { session: string }) => {
       const { initMemory } = await import("@/services/providers/memory-provider.js");
-      const { listMemory } = await import("@/services/providers/mem0-provider.js");
+      const { listMemory } = await import("./memory-actions.js");
       await initMemory();
       const { results } = await listMemory(options.session);
       const cronEps = results.filter((e) => e.metadata?.source === "cron" && (!jobId || (e.metadata as any)?.jobId === jobId));
@@ -300,6 +300,36 @@ cronCmd
       cronEps.forEach((e) => console.log(`[${e.id}] ${(e.metadata as any)?.jobName || ''} | ${new Date(e.createdAt || '').toLocaleString()}\n  ${e.memory.slice(0, 200)}`));
     }));
 program.addCommand(cronCmd);
+
+// Plugin commands — commander supports `.alias()` so "plugin" and
+// "plugins" share one registration (Hermes/Codex convention).
+const pluginCmd = new Command("plugin");
+pluginCmd.alias("plugins");
+pluginCmd.description("Plugin management commands");
+pluginCmd
+  .addCommand(new Command("install").arguments("<source>")
+    .description("Install a plugin from file/git/archive/registry (Claude Code + Hermes auto-detected)")
+    .action(async (source: string) => {
+      const { install } = await import("@/services/plugin-install.js");
+      const r = await install(source);
+      if (!r.ok) { console.log(r.error); process.exitCode = 1; return; }
+      console.log(`Installed "${r.plugin?.name}" [${r.plugin?.provides.join(", ")}]`);
+    }))
+  .addCommand(new Command("list").description("List installed plugins").action(async () => {
+    const { list } = await import("@/services/plugin-install.js");
+    const plugins = list();
+    if (!plugins.length) { console.log("No plugins installed."); return; }
+    for (const p of plugins) {
+      console.log(`  ${p.name} (${p.version}) — [${p.provides.join(", ")}]  source: ${p.source}`);
+    }
+  }))
+  .addCommand(new Command("uninstall").arguments("<name>").description("Uninstall a plugin by name").action(async (name: string) => {
+    const { uninstall } = await import("@/services/plugin-install.js");
+    const r = await uninstall(name);
+    if (!r.ok) { console.log(r.error); process.exitCode = 1; return; }
+    console.log(`Uninstalled "${name}".`);
+  }));
+program.addCommand(pluginCmd);
 
 // Knowledge base command
 const { createKnowledgeCommand } = await import("./commands/knowledge.js");
