@@ -49,8 +49,10 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
 
   const [personaName, setPersona] = useState(() => getActivePersona()?.name);
 
+  // Bootstrap creates + activates the default session, so only act when the
+  // TUI was started pointed at a different one (-s/--session).
   useEffect(() => {
-    if (!initialSession) return;
+    if (!initialSession || initialSession === "main") return;
     (async () => {
       const { getSession: gs, createSession: cs } = await import("@/services/sessions.js");
       if (!gs(initialSession)) cs(initialSession);

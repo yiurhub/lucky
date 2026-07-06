@@ -15,7 +15,7 @@ import { initProvider } from "./providers/mem0-provider.js";
 import { initDefaultSkills } from "./skill.js";
 import { loadExternalMcpTools } from "./mcp-client.js";
 import { initAgent, invoke, updateAgentState } from "@/agents/index.js";
-import { createSession, getSession, getActiveSessionId } from "./sessions.js";
+import { createSession, getSession, getActiveSessionId, setActiveSession } from "./sessions.js";
 import { initCron, setCronCallback, appendCronRun } from "./cron.js";
 import { setTaskExecutor, recoverStaleTasks } from "./task.js";
 import { dispatch, EVENTS } from "./events.js";
@@ -51,6 +51,10 @@ export async function initCoreServices(): Promise<void> {
   //     or creates). Done so the live2d settings window's personas:current
   //     IPC doesn't ENOENT on a fresh install.
   await createSession("main");
+  // Seed the active session so server-side "current" lookups (the cron/task
+  // dispatch gate, the sessions list's active flag) resolve to a real id
+  // until a client explicitly binds another.
+  setActiveSession("main");
 
   // 2. Persona + Live2D seeding. Persona inline (later steps read it);
   //    Live2D extraction is fire-and-forget — wrapping as a phase gives
