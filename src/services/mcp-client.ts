@@ -10,6 +10,7 @@ import type { StructuredTool } from "@langchain/core/tools";
 import { syncExternalTools } from "@/agents/tools.js";
 import { loadConfig, getLuckyDir } from "@/config/index.js";
 import { invalidate as invalidateCache } from "@/services/cache.js";
+import { captureBootLog } from "@/utils/logger.js";
 import type { McpServerSpec } from "@/config/schemas.js";
 import { existsSync, readFileSync, writeFileSync, renameSync, statSync } from "fs";
 import { join } from "path";
@@ -158,6 +159,11 @@ function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
  *  through renames) and the display name (for the Tools route's grouping). */
 async function probeServer(srv: ManagedServer, keep: boolean): Promise<StructuredTool[]> {
   const transport = transportOf(srv.spec);
+  // Stream per-server progress to stdout so it stays visible after the
+  // Ink boot screen unmounts (the MCP phase is non-blocking — bind
+  // happens before servers finish). captureBootLog auto-mirrors to
+  // stdout when no boot renderer is mounted.
+  captureBootLog("mcp", `${srv.name} (${transport}) connecting…`);
   try {
     const client = new MultiServerMCPClient({ [srv.name]: buildConnection(srv.spec) });
     const tools = await withTimeout(client.getTools(), CONNECT_TIMEOUT_MS, `MCP server "${srv.name}"`);
@@ -165,10 +171,12 @@ async function probeServer(srv: ManagedServer, keep: boolean): Promise<Structure
     if (keep) clients.set(srv.id, client);
     else await client.close().catch(() => {});
     log.info({ server: srv.name, transport, count: tools.length }, "MCP server connected");
+    captureBootLog("mcp", `${srv.name} ✓ ${tools.length} tool${tools.length === 1 ? "" : "s"}`);
     statusCache.set(srv.id, { status: "connected", toolNames: tools.map((t) => t.name) });
     return tools;
   } catch (e: any) {
     log.error({ server: srv.name, transport, err: e?.message ?? String(e) }, "MCP server failed — skipping");
+    captureBootLog("mcp", `${srv.name} ✗ ${e?.message ?? "failed"}`);
     statusCache.set(srv.id, { status: "error", toolNames: [], error: e?.message ?? String(e) });
     return [];
   }
