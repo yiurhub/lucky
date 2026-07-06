@@ -80,16 +80,12 @@ export async function getOrCreateSession(id: string): Promise<SessionConfig> {
 
 export async function deleteSession(id: string): Promise<boolean> {
   try {
-    // Close any open SqliteSaver handle for this thread first — on Windows
-    // an open SQLite file locks the dir entry, and rm returns EBUSY even
-    // with force:true (the surrounding try/catch would then swallow the
-    // failure and leak the scratch dir, e.g. task executor's
-    // post-completion deleteSession). deleteThread also wipes the
-    // per-thread SQL rows so the next createSession() starts clean.
+    // Close SqliteSaver's handle first — on Windows an open SQLite file
+    // locks the dir and rm returns EBUSY even with force:true.
     try {
       const { getCheckpointer } = await import("@/agents/checkpoint.js");
       await getCheckpointer().deleteThread(id);
-    } catch { /* agent cold — no checkpointer yet, fine */ }
+    } catch { /* agent cold — fine */ }
     await rm(sessionDir(id), { recursive: true, force: true });
     invalidateCacheFor(id);
     try {
@@ -387,13 +383,12 @@ export async function computeSessionStats(id: string, historical = true): Promis
     let cacheRead = 0;
     let cacheWrite = 0;
     if (historical) {
-      const historicalMessages = await loadAllHistoricalMessages(id);
-      for (const m of historicalMessages) {
-        if (m.role !== "assistant") continue;
-        if (typeof m.usageTokens === "number") inputTokens += m.usageTokens;
-        if (typeof m.outputTokens === "number") outputTokens += m.outputTokens;
-        if (typeof m.cacheRead === "number") cacheRead += m.cacheRead;
-        if (typeof m.cacheWrite === "number") cacheWrite += m.cacheWrite;
+      const agg = aggregateUsage(await loadAllHistoricalMessages(id));
+      if (agg) {
+        inputTokens = agg.total;
+        outputTokens = agg.output;
+        cacheRead = agg.cacheRead;
+        cacheWrite = agg.cacheWrite;
       }
     }
 
@@ -538,6 +533,27 @@ function normaliseRole(t: string | undefined): SessionMessage["role"] {
     case "tool": return "tool";
     default: return "system";
   }
+}
+
+/** Sum every assistant message's usage fields. `total` = sum of
+ *  `usageTokens` (= provider total_tokens per turn); used by both
+ *  stats aggregation and the propagated message written back to the
+ *  user session after a delegated run. Returns undefined when no
+ *  assistant reported any usage. */
+export function aggregateUsage(msgs: SessionMessage[]): {
+  input: number; output: number; total: number; cacheRead: number; cacheWrite: number;
+} | undefined {
+  let input = 0, output = 0, total = 0, cacheRead = 0, cacheWrite = 0;
+  let seen = false;
+  for (const m of msgs) {
+    if (m.role !== "assistant") continue;
+    if (typeof m.usageTokens === "number") { total += m.usageTokens; seen = true; }
+    if (typeof m.inputTokens === "number") { input += m.inputTokens; seen = true; }
+    if (typeof m.outputTokens === "number") { output += m.outputTokens; seen = true; }
+    if (typeof m.cacheRead === "number") { cacheRead += m.cacheRead; seen = true; }
+    if (typeof m.cacheWrite === "number") { cacheWrite += m.cacheWrite; seen = true; }
+  }
+  return seen ? { input, output, total, cacheRead, cacheWrite } : undefined;
 }
 
 /** BaseMessage.content is `string | Array<{ type, text?, ... }>`. */

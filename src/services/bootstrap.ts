@@ -19,7 +19,7 @@ import { createSession, getSession, getActiveSessionId, setActiveSession } from 
 import { initCron, setCronCallback, appendCronRun } from "./cron.js";
 import { setTaskExecutor, recoverStaleTasks } from "./task.js";
 import { dispatch, EVENTS } from "./events.js";
-import { resetSession, loadFullMessages } from "./sessions.js";
+import { resetSession, loadFullMessages, aggregateUsage } from "./sessions.js";
 
 /** Idempotency latch — `lucky serve` reaches initCoreServices through TWO call
  *  sites (main entry + serve action). Without a guard every external MCP
@@ -110,33 +110,19 @@ export async function initCoreServices(): Promise<void> {
 }
 
 /** Forward the scratch's final reply to the user's real session, accumulating
- *  usage across every assistant turn. Cron/task runs can span multiple LLM
- *  turns, so the propagated message carries the full run cost (final-turn
- *  slice alone would silently under-bill intermediate turns). Every field
- *  is set from real provider-reported numbers — aggregate input_tokens too,
- *  not just total/output, so the user session's cumulative cost reads
- *  honestly instead of relying on extractUsage's `total - output` fallback. */
+ *  usage across every assistant turn so multi-turn delegated runs don't
+ *  under-bill intermediate turns. */
 async function propagateResult(userSessionId: string, scratchSessionId: string, result: string) {
-  const msgs = await loadFullMessages(scratchSessionId);
-  let totalTokens = 0, inputTokens = 0, outputTokens = 0, cacheRead = 0, cacheWrite = 0;
-  let hasUsage = false;
-  for (const m of msgs) {
-    if (m.role !== "assistant") continue;
-    if (typeof m.usageTokens === "number") { totalTokens += m.usageTokens; hasUsage = true; }
-    if (typeof m.inputTokens === "number") inputTokens += m.inputTokens;
-    if (typeof m.outputTokens === "number") outputTokens += m.outputTokens;
-    if (typeof m.cacheRead === "number") cacheRead += m.cacheRead;
-    if (typeof m.cacheWrite === "number") cacheWrite += m.cacheWrite;
-  }
+  const agg = aggregateUsage(await loadFullMessages(scratchSessionId));
   const ai = new AIMessage({ content: result, response_metadata: { sourceSessionId: scratchSessionId } });
-  if (hasUsage) {
+  if (agg) {
     (ai as any).usage_metadata = {
-      total_tokens: totalTokens,
-      input_tokens: inputTokens,
-      output_tokens: outputTokens,
+      total_tokens: agg.total,
+      input_tokens: agg.input,
+      output_tokens: agg.output,
       input_token_details: {
-        ...(cacheRead ? { cache_read: cacheRead } : {}),
-        ...(cacheWrite ? { cache_creation: cacheWrite } : {}),
+        ...(agg.cacheRead ? { cache_read: agg.cacheRead } : {}),
+        ...(agg.cacheWrite ? { cache_creation: agg.cacheWrite } : {}),
       },
     };
   }
@@ -144,7 +130,7 @@ async function propagateResult(userSessionId: string, scratchSessionId: string, 
   return {
     text: result,
     assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: result },
-    usage: hasUsage ? { input: inputTokens, output: outputTokens } : undefined,
+    usage: agg ? { input: agg.input, output: agg.output } : undefined,
   };
 }
 
@@ -169,16 +155,8 @@ function wireSchedulers(): void {
     } catch (e: any) {
       ok = false; err = e?.message ?? String(e); throw e;
     } finally {
-      const usage = await loadFullMessages(job.id).then((msgs) => {
-        let input = 0, output = 0;
-        for (const m of msgs) {
-          if (m.role !== "assistant") continue;
-          if (typeof m.inputTokens === "number") input += m.inputTokens;
-          if (typeof m.outputTokens === "number") output += m.outputTokens;
-        }
-        return input > 0 || output > 0 ? { input, output } : undefined;
-      }).catch(() => undefined);
-      await appendCronRun(job.id, { ts: start, durationMs: Date.now() - start, ok, error: err, result: ok ? result : undefined, usage });
+      const usage = aggregateUsage(await loadFullMessages(job.id).catch(() => []));
+      await appendCronRun(job.id, { ts: start, durationMs: Date.now() - start, ok, error: err, result: ok ? result : undefined, usage: usage ? { input: usage.input, output: usage.output } : undefined });
     }
 
     const propagated = await propagateResult(job.sessionId, job.id, ok ? result : (err ?? "(no result)"));

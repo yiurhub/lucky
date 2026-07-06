@@ -125,13 +125,21 @@ export async function serve(): Promise<void> {
 
   await new Promise<void>((resolve) => {
     const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
+      // Node registers a default SIGINT/SIGTERM handler that calls
+      // process.exit(130). Strip it BEFORE installing ours so the exit
+      // code stays 0 (set explicitly below) instead of being raced by
+      // Node's internal listener.
+      process.removeAllListeners("SIGINT");
+      process.removeAllListeners("SIGTERM");
+      process.exitCode = 0;
+      startup.info(`shutting down (${signal})`);
       const drain = new Promise<void>((r) => setTimeout(r, 500));
       await Promise.race([drain, served?.close?.() ?? drain]);
       await cleanupMcpClients();
       resolve();
     };
-    process.once("SIGINT", () => { void shutdown("SIGINT"); });
-    process.once("SIGTERM", () => { void shutdown("SIGTERM"); });
+    process.on("SIGINT", () => { void shutdown("SIGINT"); });
+    process.on("SIGTERM", () => { void shutdown("SIGTERM"); });
   });
   process.exit(0);
 }
