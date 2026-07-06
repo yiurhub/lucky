@@ -95,8 +95,19 @@ export async function createLLM(streaming: boolean, sessionId?: string, signal?:
   return new ChatAnthropic({ apiKey: provider!.apiKey, model: modelInfo!.model.id, maxTokens, clientOptions: { baseURL: provider!.baseUrl }, streaming, signal, ...baseConfig } as any);
 }
 
-// ── Init ──
+// ── Init (lazy, single-flight) ──
+// initAgent used to run inline at startup and block bind via whenIdle.
+// Now it kicks off on first `agentReady()` call (single-flight — concurrent
+// callers share the same Promise) so the graph compile happens lazily and
+// the server can bind before graph is ready. First chat pays a one-shot
+// compile cost; subsequent chats hit the cached `compiled` immediately.
+let initPromise: Promise<void> | null = null;
+
 export async function initAgent(): Promise<void> {
+  return (initPromise ??= doInit());
+}
+
+async function doInit(): Promise<void> {
   if (initialized) return;
   const config = loadConfig();
   if (!getEffectiveModelConfig(config.defaults?.model?.primary || "")) {
@@ -112,6 +123,13 @@ export async function initAgent(): Promise<void> {
   compiled = compileGraph(await createLLM(false), ctxWindow, maxOut);
   compiledStreaming = compileGraph(await createLLM(true), ctxWindow, maxOut);
   initialized = true;
+}
+
+/** Awaitable gate: returns the init Promise (already in-flight or done).
+ *  Every entry point that needs `compiled` / `compiledStreaming` ready
+ *  must `await agentReady()` first. */
+export function agentReady(): Promise<void> {
+  return (initPromise ??= doInit());
 }
 
 // ── Helpers ──
@@ -160,7 +178,8 @@ export async function invoke(message: string, options: InvokeOptions & { streami
 export async function invoke(message: string, options: InvokeOptions & { streaming?: false }): Promise<string>;
 export async function invoke(message: string, options: InvokeOptions): Promise<string | AsyncGenerator<StreamChunk>>;
 export async function invoke(message: string, options: InvokeOptions): Promise<string | AsyncGenerator<StreamChunk>> {
-  if (!compiled || !compiledStreaming) throw new Error("Agent not initialized — call initAgent() first");
+  await agentReady();
+  if (!compiled || !compiledStreaming) throw new Error("Agent init failed — check model config");
   if (options.resume) return runResume(options);
   return runMessage(message, options);
 }

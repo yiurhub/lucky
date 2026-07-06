@@ -61,8 +61,12 @@ export async function initCoreServices(): Promise<void> {
     if (reason) throw new Error(reason);
   });
 
-  // 3-5. Independent data services — fire-and-forget, never gate agent
-  //      readiness. Each renders its own spinner via startup.phase.
+  // 3-5. Independent data services — fire-and-forget AND non-blocking.
+  //      Each renders its own spinner via startup.phase but `whenIdle`
+  //      skips them, so a slow mem0 probe / MCP handshake / skills load
+  //      doesn't gate the HTTP listener. Tools sync in lazily via
+  //      `callModel` rebinding per turn; missing tools on the very first
+  //      turn is the deliberate trade-off vs the old "wait 30s for MCP".
   const bgPhases: Array<[string, (report: import("@/utils/logger.js").PhaseReporter) => Promise<unknown>]> = [
     ["filesystem", () => initFilesystem("main")],
     ["memory",     (r) => initMemory(r)],
@@ -70,11 +74,12 @@ export async function initCoreServices(): Promise<void> {
     ["skills",     (r) => initDefaultSkills(r)],
     ["provider",   () => initProvider()],
   ];
-  bgPhases.forEach(([name, fn]) => void startup.phase(name, fn));
+  bgPhases.forEach(([name, fn]) => void startup.phase(name, fn, { nonBlocking: true }));
 
-  // 5b. External MCP — background connect so a slow stdio server doesn't
-  //     delay agent readiness. Tools sync in via syncExternalTools on the
-  //     next turn (callModel rebinds each turn). Always non-fatal.
+  // 5b. External MCP — non-blocking so a slow stdio handshake doesn't gate
+  //     bind. Tools sync in via `syncExternalTools` on the next turn
+  //     (callModel rebinds each turn); first chat may not see MCP tools
+  //     until the next turn. Always non-fatal.
   void startup.phase("MCP tools", async (report) => {
     const externalTools = await loadExternalMcpTools(report);
     if (externalTools.length) {
@@ -82,11 +87,15 @@ export async function initCoreServices(): Promise<void> {
       syncExternalTools(externalTools);
     }
     return externalTools.length;
-  }, "loading");
+  }, { detail: "loading", nonBlocking: true });
 
-  // 6. Compile the agent (LLM + builtins + checkpointer). MCP tools
-  //    sync in above as their servers connect.
-  await startup.phase("agent", () => initAgent(), "compiling");
+  // 6. Compile the agent (LLM + builtins + checkpointer) in the background.
+  //    `initAgent` is single-flight (returns the same Promise to every caller)
+  //    and the first `invoke()` awaits `agentReady()` before using the
+  //    compiled graph. Marked non-blocking so `whenIdle` doesn't gate the
+  //    HTTP listener on graph compile (which pays for two `createLLM`
+  //    calls + two `compileGraph` passes).
+  void startup.phase("agent", () => initAgent(), { detail: "compiling", nonBlocking: true });
 
   await startup.phase("scheduler", async () => {
     await initCron();

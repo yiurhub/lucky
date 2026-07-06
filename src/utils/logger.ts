@@ -131,7 +131,7 @@ function stepLine(glyph: string, color: string, label: string, detail?: string, 
 // phase offset by tick) so motion reads in three layers: shape (each
 // tick), color (each 360° cycle), and stream (each new sub-row).
 type SubState = { id: number; label: string; detail?: string; ratio?: number; state: "run" | "ok" | "fail"; frame: number };
-type PhaseState = { label: string; detail?: string; frame: number; started: number; done?: { ok: boolean; ms: number; summary?: string }; subs: Map<number, SubState>; nextSubId: number };
+type PhaseState = { label: string; detail?: string; nonBlocking?: boolean; frame: number; started: number; done?: { ok: boolean; ms: number; summary?: string }; subs: Map<number, SubState>; nextSubId: number };
 const activePhases = new Map<symbol, PhaseState>();
 // After the last phase resolves, the user wants a one-shot summary
 // (the "tree of ✓" at the bottom). Bootstrap records the
@@ -272,7 +272,12 @@ export const startup = {
     // plays the per-phase animation first. Real init completes at full
     // speed; only the unmount waits out the visual.
     if (activePhases.size === 0) return Promise.resolve();
-    const allDone = () => [...activePhases.values()].every((p) => p.done && (Date.now() - p.started) >= PHASE_MIN_VISUAL_MS);
+    // Non-blocking phases are excluded from the wait — they run in the
+    // background (lazy compile, async migration, etc.) and don't gate
+    // bind. The boot animation still renders their spinner until they
+    // resolve naturally.
+    const allDone = () => [...activePhases.values()].every((p) =>
+      p.nonBlocking || (p.done && (Date.now() - p.started) >= PHASE_MIN_VISUAL_MS));
     if (allDone()) return Promise.resolve();
     return new Promise((resolve) => {
       const watch = setInterval(() => {
@@ -292,14 +297,16 @@ export const startup = {
    *  (CI, pipes, journald) or in production; set `LUCKY_ANIM=1` to
    *  force-enable (some Windows shells mis-detect TTY but still
    *  render VT correctly). */
-  phase: async (label: string, setup: (report: PhaseReporter) => Promise<unknown>, detail?: string): Promise<void> => {
+  phase: async (label: string, setup: (report: PhaseReporter) => Promise<unknown>, opts?: string | { detail?: string; nonBlocking?: boolean }): Promise<void> => {
+    const detail = typeof opts === "string" ? opts : opts?.detail;
+    const nonBlocking = typeof opts === "object" && opts?.nonBlocking === true;
     // No more isInteractive() gate here — the bootstrap path always
     // populates state into activePhases, and the Ink boot screen
     // (or the no-op no-renderer case) decides whether to draw it.
     // The non-TTY / no-Ink-mounter case just leaves state orphaned,
     // which is what we want (no animation, no leak).
     const key = Symbol(label);
-    const state: PhaseState = { label, detail, frame: 0, started: Date.now(), subs: new Map(), nextSubId: 1 };
+    const state: PhaseState = { label, detail, nonBlocking, frame: 0, started: Date.now(), subs: new Map(), nextSubId: 1 };
     activePhases.set(key, state);
     let phaseSummary: string | undefined;
     const report: PhaseReporter = Object.assign(
