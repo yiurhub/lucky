@@ -4,7 +4,6 @@ import { DiffPrimitive } from "@assistant-ui/react-ink";
 import { MarkdownText } from "@assistant-ui/react-ink-markdown";
 import parseDiff from "gitdiff-parser";
 import { colors, sizes, glyphs, spacing } from "../design/tokens.js";
-import { useReveal } from "../anim/index.js";
 
 // ── FoldResult ──
 
@@ -18,14 +17,13 @@ export const FoldResult: FC<{ text: string }> = ({ text }) => {
  *  window grows over ~30 ticks so a fresh tool result "draws in" under its
  *  `⎿` connector, then settles with a `... more lines` fold for the tail. */
 const FoldedView: FC<{ lines: string[] }> = ({ lines }) => {
-  const visible = useReveal(sizes.foldMax);
   const file = { lines: lines.map((content): any => ({ type: "normal" as const, content })), additions: 0, deletions: 0 };
   return (
     <DiffPrimitive.Root files={[file]} width="100%">
       <DiffPrimitive.Content
         fileIndex={0}
         showLineNumbers={false}
-        maxLines={Math.max(1, Math.min(visible, sizes.foldMax))}
+        maxLines={Math.max(1, sizes.foldMax)}
         renderLine={({ line }) => (
           <Box width="100%"><Text dimColor>{line.content}</Text></Box>
         )}
