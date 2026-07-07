@@ -172,7 +172,10 @@ export async function loadPlugins(): Promise<number> {
             continue;
           }
           const { registerPluginMcpServers } = await import("@/services/mcp-client.js");
-          await registerPluginMcpServers(name, servers);
+          // Specs register synchronously; the per-server connect (up to a 30s
+          // handshake) runs in the background so a slow MCP server doesn't gate
+          // later plugins' skills/commands. Tools sync on the next agent turn.
+          void registerPluginMcpServers(name, servers);
           log.info({ plugin: name, count: Object.keys(servers).length }, "loaded plugin [mcp]");
           loaded++;
         }

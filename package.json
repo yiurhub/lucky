@@ -49,6 +49,7 @@
     "iconv-lite": "^0.7.2",
     "ink": "^7.0.5",
     "ink-prompt": "^0.3.0",
+    "ink-spinner": "^5.0.0",
     "isbinaryfile": "^5.0.7",
     "langchain": "^1.4.2",
     "lru-cache": "^11.5.1",

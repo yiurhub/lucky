@@ -109,7 +109,27 @@ function createTokenHandler(parts: any[]) {
     }
   }
 
+  // Part indices where a new AI reply (message_start) begins — the renderer
+  // splits the flat parts array into one bubble per entry. The first reply
+  // is implicit (index 0) so it is not recorded.
+  const bubbleBounds: number[] = [];
+  let firstMessage = true;
+
   function handle(t: any) {
+    if (t.type === "message_start") {
+      // Flush pending so parts reflects everything before the boundary, then
+      // record the split index for every reply after the first.
+      flush();
+      if (!firstMessage && parts.length > 0) bubbleBounds.push(parts.length);
+      firstMessage = false;
+      return;
+    }
+    if (t.type === "thinking_start") {
+      // Close any open text/thinking so the next thinking tokens form a fresh
+      // reasoning part — one ThinkingBlock per thought, never concatenated.
+      flush();
+      return;
+    }
     if (typeof t === "string") {
       flush(); parts.push({ type: "text", text: t });
     } else if (t.type === "token") {
@@ -128,7 +148,7 @@ function createTokenHandler(parts: any[]) {
     }
   }
 
-  return { handle, flush };
+  return { handle, flush, getBounds: () => bubbleBounds };
 }
 
 /** Convert agent interrupt token → TUI InterruptData */
@@ -146,8 +166,21 @@ async function* streamAgent(
   onInterrupt?: (data: InterruptData) => Promise<InterruptResolve>,
 ): AsyncGenerator<any, void> {
   const parts: any[] = [];
+  // Yield cadence caps the render rate so a token flood doesn't drown React
+  // in re-renders. Chunks update `parts` immediately; only the yield is
+  // throttled — ~33ms ≈ 30fps, smooth without backlog.
+  const FRAME_MS = 33;
   let lastYieldTime = 0;
-  const { handle, flush } = createTokenHandler(parts);
+  const { handle, flush, getBounds } = createTokenHandler(parts);
+
+  // Snapshot parts + current bubble boundaries. The local runtime replaces
+  // message content each yield and merges metadata.custom, so bubbleBounds
+  // reaches the renderer live.
+  const snap = (extra?: Record<string, unknown>) => ({
+    content: [...parts],
+    metadata: { custom: { bubbleBounds: getBounds() } },
+    ...extra,
+  });
 
   for await (const token of generator) {
     if (abortSignal.aborted) break;
@@ -156,7 +189,7 @@ async function* streamAgent(
       flush();
       const interruptData = toInterruptData(token);
       setInterruptDataGlobal(interruptData);
-      yield { content: [...parts] } as any;
+      yield snap() as any;
 
       if (!onInterrupt) return;
       const choice = await onInterrupt(interruptData);
@@ -171,18 +204,18 @@ async function* streamAgent(
       for await (const rt of resumeGen) {
         if (abortSignal.aborted) break;
         handle(rt as any);
-        if (Date.now() - lastYieldTime >= 80) { lastYieldTime = Date.now(); yield { content: [...parts] } as any; }
+        if (Date.now() - lastYieldTime >= FRAME_MS) { lastYieldTime = Date.now(); yield snap() as any; }
       }
 
       flush();
-      yield { content: parts, status: { type: "complete", reason: "stop" } as const } as any;
+      yield snap({ status: { type: "complete", reason: "stop" } as const }) as any;
       return;
     }
 
     handle(token as any);
-    if (Date.now() - lastYieldTime >= 80) { lastYieldTime = Date.now(); yield { content: [...parts] } as any; }
+    if (Date.now() - lastYieldTime >= FRAME_MS) { lastYieldTime = Date.now(); yield snap() as any; }
   }
 
   flush();
-  yield { content: parts, status: { type: "complete", reason: "stop" } as const } as any;
+  yield snap({ status: { type: "complete", reason: "stop" } as const }) as any;
 }

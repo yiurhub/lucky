@@ -8,12 +8,12 @@ import {
   type ChatModelAdapter,
 } from "@assistant-ui/react-ink";
 import { createChatModelAdapter } from "../adapters/chat-model-adapter.js";
-import { useCommandHandler, getCommands } from "../hooks/use-command-handler.js";
+import { useCommandHandler } from "../hooks/use-command-handler.js";
 import { useSession } from "../hooks/use-session.js";
 import { getActivePersona } from "@/services/persona.js";
 import { loadConfig, onConfigChange, getLuckyDir } from "@/config/index.js";
 import { bus, EVENTS } from "@/services/events.js";
-import { Logo } from "./logo.js";
+import { Welcome } from "./Welcome.js";
 import { StatusBar } from "./StatusBar.js";
 import { InputArea } from "./InputArea.js";
 import { MessageLine } from "./MessageLine.js";
@@ -21,7 +21,8 @@ import { InterruptProvider, useInterruptData, useInterruptActions, useSetInterru
 import type { InterruptResolve } from "./InterruptProvider.js";
 import { InterruptRenderer } from "./InterruptRenderer.js";
 import { langChainToThreadLike } from "../langchain-bridge.js";
-import { sizes, spacing } from "../design/tokens.js";
+import { colors, sizes, spacing } from "../design/tokens.js";
+import { Spinner } from "./primitives/index.js";
 
 /** Renders tool_approval interrupts that don't come through tool-call UI (ask is handled by ToolCallCard). */
 const GlobalInterrupt: FC = () => {
@@ -151,18 +152,7 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
           <GlobalInterrupt />
           <ThreadPrimitive.Root>
             <ThreadPrimitive.Empty>
-              <Box flexDirection="column" marginBottom={spacing.sectionGap}>
-                <Logo />
-                <Box flexDirection="row" marginTop={spacing.sectionGap}>
-                  {getCommands().map((prompt) => (
-                    <ThreadPrimitive.Suggestion key={prompt} prompt={prompt}>
-                      <Box paddingX={1}>
-                        <Text dimColor>{prompt}</Text>
-                      </Box>
-                    </ThreadPrimitive.Suggestion>
-                  ))}
-                </Box>
-              </Box>
+              <Welcome personaName={personaName} modelName={modelName} />
             </ThreadPrimitive.Empty>
 
             <Box flexDirection="column" marginTop={spacing.sectionGap}>
@@ -172,8 +162,9 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
             </Box>
 
             <LoadingPrimitive.Root>
-              <Box marginY={spacing.sectionGap} marginLeft={spacing.messageIndent} marginRight={spacing.messageIndent} >
-                <LoadingPrimitive.Spinner variant="dots" />
+              <Box marginY={spacing.sectionGap} marginLeft={spacing.messageIndent} flexDirection="row">
+                <Spinner context="loader" />
+                <LoadingPrimitive.ElapsedTime dimColor />
               </Box>
             </LoadingPrimitive.Root>
 

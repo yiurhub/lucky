@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, type FC } from "react";
+import React, { useState, useEffect, useMemo, useRef, type FC } from "react";
 import { Box, Text, useInput } from "ink";
 import { ComposerPrimitive, useAui, useAuiState } from "@assistant-ui/react-ink";
 import { MultilineInput } from "ink-prompt";
@@ -7,7 +7,8 @@ import { join } from "path";
 import { getLuckyDir } from "@/config/index.js";
 import { colors, border, sizes } from "../design/tokens.js";
 import { useInterruptActive } from "./InterruptProvider.js";
-import { getCommands } from "../hooks/use-command-handler.js";
+import { getCommandDefs, type CommandDef } from "../commands-registry.js";
+import { CommandMenu } from "./primitives/index.js";
 
 export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
   const aui = useAui();
@@ -37,20 +38,38 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
   }, [sessionId]);
 
   const showCommands = storeText.startsWith("/");
-  const query = showCommands ? storeText.slice(1).toLowerCase() : "";
-  const matches = showCommands ? getCommands().filter((s) => s.toLowerCase().includes(query)) : [];
+  const lower = showCommands ? storeText.slice(1).toLowerCase() : "";
+  const spaceIdx = lower.indexOf(" ");
+  const parentToken = spaceIdx >= 0 ? `/${lower.slice(0, spaceIdx)}` : "";
+  const allDefs = useMemo(() => getCommandDefs(), []);
+  // Level 2: text is `/parent …` and that parent has subcommands → show them.
+  const parent = parentToken
+    ? allDefs.find((d) => d.subcommands && d.name.toLowerCase() === parentToken)
+    : undefined;
+  const matches = useMemo(() => {
+    if (!showCommands) return [];
+    if (parent) {
+      const subQuery = lower.slice(spaceIdx + 1).trim();
+      return parent.subcommands!.filter((s) => s.name.toLowerCase().includes(subQuery));
+    }
+    return allDefs.filter((d) => d.name.toLowerCase().includes(lower));
+  }, [showCommands, lower, parent, allDefs, spaceIdx]);
   const idx = Math.min(sel, Math.max(0, matches.length - 1));
   const commandActive = matches.length > 0;
 
   useInput(
     (_, key) => {
       if (commandActive) {
+        // Insert value depends on level: L2 → `/parent sub`; L1 parent →
+        // `/parent ` (trailing space reveals the second step); L1 leaf → name.
+        const insert = (m: CommandDef) =>
+          parent ? `/${parent.name} ${m.name}` : m.subcommands ? `${m.name} ` : m.name;
         if (key.upArrow) setSel((s) => Math.max(0, s - 1));
         else if (key.downArrow) setSel((s) => Math.min(matches.length - 1, s + 1));
-        else if (key.tab) aui.composer().setText(matches[idx]);
+        else if (key.tab) aui.composer().setText(insert(matches[idx]));
         else if (key.return) {
           submittingRef.current = true;
-          aui.composer().setText(matches[idx]);
+          aui.composer().setText(insert(matches[idx]));
           aui.composer().send();
           setTimeout(() => { submittingRef.current = false; }, 0);
         }
@@ -110,7 +129,7 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
           paddingRight={1}
           width="100%"
         >
-          <Text color={colors.bright}>{"❯"}</Text>
+          <Text color={colors.brand}>{"❯"}</Text>
           <Box paddingLeft={1} paddingRight={1} width="100%">
             {interruptActive ? (
               <Text dimColor>{"Waiting for your response above..."}</Text>
@@ -121,7 +140,7 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
                 onSubmit={handleSubmit}
                 ignoreInput={ignoreInput}
                 showCursor
-                placeholder="Type message (Enter=send, Shift+Enter=newline) or / for commands..."
+                placeholder="Message…  (/ for commands)"
                 maxHeight={sizes.multilineMaxHeight}
                 pasteThreshold={sizes.pasteThreshold}
                 formatPastePlaceholder={(n: number) => `[Pasted block #${n}]`}
@@ -130,17 +149,7 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
           </Box>
         </Box>
 
-        {matches.length > 0 && (
-          <Box flexDirection="column" paddingLeft={2} paddingRight={2}>
-            {matches.map((cmd, i) => (
-              <Box key={cmd} paddingX={1}>
-                <Text color={i === idx ? colors.command.active : undefined} dimColor={i !== idx} inverse={i === idx}>
-                  {cmd}
-                </Text>
-              </Box>
-            ))}
-          </Box>
-        )}
+        <CommandMenu defs={matches} selected={idx} />
       </Box>
     </ComposerPrimitive.Root>
   );

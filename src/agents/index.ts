@@ -166,6 +166,7 @@ export type StreamChunk =
   | string
   | { type: "token"; content: string }
   | { type: "thinking"; content: string }
+  | { type: "thinking_start" }
   | { type: "message_start" }
   | { type: "tool_start"; name: string; toolCallId: string; input: any; argsText?: string }
   | { type: "tool_end"; name: string; toolCallId?: string; output: string }
@@ -519,6 +520,9 @@ async function* processStream(stream: AsyncIterable<any>, sessionId: string, sig
   // bubble per AI reply. Streaming chunks for one message share an id,
   // so the !== check fires once per message, not per chunk.
   let lastAiId: string | null = null;
+  // Tracks which AI message we last emitted thinking_start for — one
+  // thinking_start per message demarcates a new reasoning region.
+  let thinkingFor: string | null = null;
 
   for await (const chunk of stream) {
     if (signal?.aborted) return;
@@ -540,7 +544,10 @@ async function* processStream(stream: AsyncIterable<any>, sessionId: string, sig
         yield { type: "token", content: msg.content };
       }
       for (const b of blocks) {
-        if (b.thinking) yield { type: "thinking", content: b.thinking };
+        if (b.thinking) {
+          if (thinkingFor !== msg.id) { thinkingFor = msg.id; yield { type: "thinking_start" }; }
+          yield { type: "thinking", content: b.thinking };
+        }
         if (b.text) yield { type: "token", content: b.text };
       }
       // Accumulate incremental tool_call_chunks (args streamed in fragments — concatenate)

@@ -1,39 +1,8 @@
 import { useCallback } from "react";
-import { getPluginCommands } from "@/services/commands.js";
 
-/** 所有可用命令（供 InputArea 补全 和 App 建议列表），从本文件 switch case 派生 */
-export const COMMANDS = [
-  "/help",
-  "/persona list",
-  "/memory search",
-  "/memory add",
-  "/memory list",
-  "/task list",
-  "/task stats",
-  "/file list",
-  "/file read",
-  "/skill list",
-  "/cron list",
-  "/search",
-  "/config",
-  "/model",
-  "/new",
-  "/session",
-  "/quit",
-];
-
-/** Builtin slash prefixes above + plugin-contributed /<name> commands.
- *  Called at render so newly-registered plugin commands show up with no
- *  reload; builtin wins on exact-name collision. */
-export function getCommands(): string[] {
-  const merged = [...COMMANDS];
-  const seen = new Set(COMMANDS);
-  for (const c of getPluginCommands()) {
-    const slug = `/${c.name}`;
-    if (!seen.has(slug)) { merged.push(slug); seen.add(slug); }
-  }
-  return merged;
-}
+/** Backward-compatible flat command list, re-exported from the structured
+ *  registry (`commands-registry.ts`) which is now the single display truth. */
+export { getCommands } from "../commands-registry.js";
 
 export interface CommandHandlerOptions {
   sessionId: string;
