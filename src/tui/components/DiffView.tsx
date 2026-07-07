@@ -58,21 +58,24 @@ function convertToDiffFiles(parsed: any): any[] {
   });
 }
 
+/** One-line diff summary ("+12 -3  path"). Sits flush under the tree
+ *  connector — no second `⎿`, which `TreeBranch` already owns. */
+function summaryOf(file: any): string {
+  const counts: string[] = [];
+  if (file.additions) counts.push(`+${file.additions}`);
+  if (file.deletions) counts.push(`-${file.deletions}`);
+  const name = file.newName || file.oldName;
+  return [counts.join(" "), name].filter(Boolean).join("  ");
+}
+
 export const DiffBlock: FC<{ text: string }> = ({ text }) => {
   const files = convertToDiffFiles((parseDiff as any).parse(text));
   return (
     <DiffPrimitive.Root files={files} width="100%">
-      {files.map((file: any, i: number) =>
+      {files.map((file: any, i: number) => (
         <Box key={i} flexDirection="column" width="100%">
           {(file.additions > 0 || file.deletions > 0) && (
-            <Box>
-              <Text dimColor>{"⎿"}</Text>
-              <Box marginLeft={1}>
-                <Text dimColor>
-                  {[file.additions ? `Added ${file.additions} line` : "", file.deletions ? `removed ${file.deletions} line` : ""].filter(Boolean).join(" ")}
-                </Text>
-              </Box>
-            </Box>
+            <Text dimColor>{summaryOf(file)}</Text>
           )}
           <DiffPrimitive.Content
             fileIndex={i}
@@ -80,18 +83,18 @@ export const DiffBlock: FC<{ text: string }> = ({ text }) => {
             width="100%"
             renderLine={({ line }) => {
               const lineNum = line.type === "del" ? line.oldLineNumber : line.type === "add" ? line.newLineNumber : line.oldLineNumber;
-              const num = String(lineNum ?? "").padStart(4);
+              const num = String(lineNum ?? "").padStart(3);
               const prefix = line.type === "add" ? "+" : line.type === "del" ? "-" : " ";
               const bg = line.type === "add" ? colors.diff.add : line.type === "del" ? colors.diff.del : undefined;
               return (
                 <Box backgroundColor={bg} width="100%">
-                  <Text color={colors.diff.text}>{`${num} ${prefix}  ${line.content}`}</Text>
+                  <Text color={colors.diff.text}>{`${num} ${prefix} ${line.content}`}</Text>
                 </Box>
               );
             }}
           />
-        </Box>,
-      )}
+        </Box>
+      ))}
     </DiffPrimitive.Root>
   );
 };

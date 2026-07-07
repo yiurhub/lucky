@@ -152,7 +152,7 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
           <GlobalInterrupt />
           <ThreadPrimitive.Root>
             <ThreadPrimitive.Empty>
-              <Welcome personaName={personaName} modelName={modelName} />
+              <Welcome />
             </ThreadPrimitive.Empty>
 
             <Box flexDirection="column" marginTop={spacing.sectionGap}>

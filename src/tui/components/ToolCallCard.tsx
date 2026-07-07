@@ -58,7 +58,7 @@ export const ToolCallCard: FC<{ part: any }> = ({ part }) => {
     <Box flexDirection="column" marginBottom={spacing.sectionGap}>
       <Box flexDirection="row">
         <StatusGlyph status={status} />
-        <Text dimColor> {p.toolName}</Text>
+        <Text color={colors.tool}> {p.toolName}</Text>
         {argLabel && <Text dimColor> {argLabel.slice(0, 80)}</Text>}
         {!done ? (
           <Elapsed active />
