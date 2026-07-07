@@ -1,9 +1,10 @@
 /** Plugin lifecycle: install / uninstall / list.
  *
- *  install(source) runs the full SourceResolver → staging → validate →
- *  copy → npm-install → skill-materialise pipeline. uninstall(name)
- *  removes the plugin dir and any materialised skill. list() scans the
- *  plugin dir and reports each plugin's manifest. */
+ *  install(source) runs source-resolve → stage → adapt → validate →
+ *  copy-into-plugins-dir → npm-install, then hot-loads the new plugin so a
+ *  long-running process picks it up without restart. uninstall(name)
+ *  removes the plugin dir and unregisters every capability it contributed.
+ *  list() scans the plugin dir and reports each plugin's manifest. */
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "fs";
 import { basename, join } from "path";
@@ -84,10 +85,10 @@ async function npmInstall(cwd: string): Promise<void> {
 /** Install a plugin from any supported source URI. Validates the
  *  manifest (or upgrades to "skill-only" when only SKILL.md is present),
  *  refuses to overwrite an existing plugin, copies the staging dir into
- *  ~/.lucky/plugins/<name>/, runs `npm install --production` if a
- *  package.json is present, and materialises SKILL.md for skill
- *  plugins. Writes a `.plugin-source.json` sidecar so uninstall can
- *  correlate. */
+ *  ~/.lucky/plugins/<name>/, runs `npm install --production` when a
+ *  package.json ships, then hot-loads the plugin so its capabilities
+ *  register in the running process. Writes a `.plugin-source.json` sidecar
+ *  so uninstall can correlate. */
 export async function install(source: string): Promise<InstallResult> {
   if (!existsSync(PLUGINS_DIR)) mkdirSync(PLUGINS_DIR, { recursive: true });
 
@@ -156,6 +157,17 @@ export async function install(source: string): Promise<InstallResult> {
       installedAt: Date.now(),
     }, null, 2));
 
+    // Hot-load into the running process so a long-lived server/TUI picks the
+    // plugin up without restart. A one-shot CLI invocation exits right after,
+    // so this is a no-op there; a hot-load failure never undoes the install —
+    // the files are on disk and the next boot's loadPlugins() picks them up.
+    try {
+      const { loadPlugin } = await import("./plugin-loader.js");
+      await loadPlugin(manifest.name);
+    } catch (e: any) {
+      console.warn(`[plugin] hot-load failed for "${manifest.name}" (will load on next restart): ${e?.message ?? e}`);
+    }
+
     return {
       ok: true,
       plugin: {
@@ -173,8 +185,8 @@ export async function install(source: string): Promise<InstallResult> {
   }
 }
 
-/** Uninstall a plugin by name. Removes the plugin dir and any
- *  materialised `plugin-<name>` skill. */
+/** Uninstall a plugin by name. Removes the plugin dir and unregisters every
+ *  capability (skill root, commands, MCP servers) the plugin contributed. */
 export async function uninstall(name: string): Promise<InstallResult> {
   const dir = pluginDir(name);
   if (!existsSync(dir)) return { ok: false, error: `plugin "${name}" not installed` };
