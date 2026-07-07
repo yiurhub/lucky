@@ -144,14 +144,32 @@ export async function loadPlugins(): Promise<number> {
             for (const entry of readdirSync(cmdsDir, { withFileTypes: true })) {
               if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
               const cmdName = entry.name.replace(/\.md$/, "");
-              const { properties, body } = parseSkillContent(readFileSync(join(cmdsDir, entry.name), "utf-8"));
+              const raw = readFileSync(join(cmdsDir, entry.name), "utf-8");
+              // parseSkillContent validates SKILL frontmatter (requires `name`);
+              // a Claude-style command .md may carry only `description` (its name
+              // is the filename), so a parse failure must not abort the whole
+              // plugin's load — fall back to a hand-written frontmatter strip.
+              let description = "";
+              let body = "";
+              try {
+                const parsed = parseSkillContent(raw);
+                description = parsed.properties.description ?? "";
+                body = parsed.body;
+              } catch {
+                const m = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
+                if (m) {
+                  const desc = m[1].match(/^description:\s*(.+)$/m);
+                  description = desc?.[1]?.trim() ?? "";
+                  body = m[2];
+                } else body = raw;
+              }
               const trimmed = body.trim();
               // An empty body is a malformed command (the body IS the prompt);
               // skip it so the dispatcher never invokes the agent with "".
               if (!trimmed) { log.warn({ plugin: name, cmd: cmdName }, "command has empty body — skipped"); continue; }
               cmds.push({
                 name: cmdName,
-                description: properties.description || `Plugin command: ${cmdName}`,
+                description: description || `Plugin command: ${cmdName}`,
                 body: trimmed,
                 source: name,
               });
