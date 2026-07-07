@@ -1,9 +1,9 @@
 import React, { type FC } from "react";
-import { Box, Text } from "ink";
+import { Box, Text, useWindowSize } from "ink";
 import { DiffPrimitive } from "@assistant-ui/react-ink";
 import { MarkdownText } from "@assistant-ui/react-ink-markdown";
 import parseDiff from "gitdiff-parser";
-import { colors, sizes } from "../design/tokens.js";
+import { colors, sizes, glyphs, spacing } from "../design/tokens.js";
 import { useReveal } from "../anim/index.js";
 
 // ── FoldResult ──
@@ -39,6 +39,25 @@ const FoldedView: FC<{ lines: string[] }> = ({ lines }) => {
 
 // ── Diff ──
 
+/** Strip the write/update tool's metadata preamble (`[WRITE OK]…`, `mode:`,
+ *  `snapshot:…`) so `parseDiff` sees only the git-diff body — those leading
+ *  non-diff lines would otherwise corrupt path/hunk parsing. Slices from the
+ *  first git diff header. */
+function stripPreamble(text: string): string {
+  const m = text.match(/^(diff --git|--- )/m);
+  return m?.index ? text.slice(m.index) : text;
+}
+
+/** Width of the line-number gutter: digits of the largest line number, ≥3. */
+function lineNumberWidth(lines: { oldLineNumber?: number; newLineNumber?: number }[]): number {
+  let max = 0;
+  for (const l of lines) {
+    const n = Math.max(l.oldLineNumber ?? 0, l.newLineNumber ?? 0);
+    if (n > max) max = n;
+  }
+  return Math.max(3, String(max).length);
+}
+
 function convertToDiffFiles(parsed: any): any[] {
   return parsed.map((f: any) => {
     let additions = 0;
@@ -69,7 +88,15 @@ function summaryOf(file: any): string {
 }
 
 export const DiffBlock: FC<{ text: string }> = ({ text }) => {
-  const files = convertToDiffFiles((parseDiff as any).parse(text));
+  const { columns } = useWindowSize();
+  const files = convertToDiffFiles((parseDiff as any).parse(stripPreamble(text)));
+  // Explicit line-box width derived from the terminal, minus the left indent
+  // the surrounding TreeBranch + message indent consume. With a numeric width
+  // the background fills the whole bar (left gutter and right edge both
+  // controlled → symmetric); width="100%" alone was content-derived and left
+  // the right side short.
+  const leftOffset = spacing.messageIndent + spacing.resultIndent + glyphs.branch.length + 1;
+  const lineWidth = Math.max(20, columns - leftOffset);
   return (
     <DiffPrimitive.Root files={files} width="100%">
       {files.map((file: any, i: number) => (
@@ -79,16 +106,16 @@ export const DiffBlock: FC<{ text: string }> = ({ text }) => {
           )}
           <DiffPrimitive.Content
             fileIndex={i}
-            showLineNumbers
+            showLineNumbers={false}
             width="100%"
             renderLine={({ line }) => {
               const lineNum = line.type === "del" ? line.oldLineNumber : line.type === "add" ? line.newLineNumber : line.oldLineNumber;
-              const num = String(lineNum ?? "").padStart(3);
+              const num = String(lineNum ?? "").padStart(lineNumberWidth(file.lines));
               const prefix = line.type === "add" ? "+" : line.type === "del" ? "-" : " ";
               const bg = line.type === "add" ? colors.diff.add : line.type === "del" ? colors.diff.del : undefined;
               return (
-                <Box backgroundColor={bg} width="100%">
-                  <Text color={colors.diff.text}>{`${num} ${prefix} ${line.content}`}</Text>
+                <Box backgroundColor={bg} width={lineWidth}>
+                  <Text color={colors.diff.text} wrap="truncate">{`${num} ${prefix} ${line.content}`}</Text>
                 </Box>
               );
             }}

@@ -151,8 +151,42 @@ export function useCommandHandler(options: CommandHandlerOptions) {
           options.onSwitchSession?.(parts[1]);
           return { handled: true };
         }
+        case "plugin": {
+          const sub = parts[1];
+          if (sub === "marketplace") {
+            const { addMarketplace, removeMarketplace, listMarketplaces } = await import("@/services/plugin-marketplace.js");
+            const msub = parts[2];
+            if (msub === "add" && parts[3]) {
+              const r = await addMarketplace(parts.slice(3).join(" "));
+              return { handled: true, result: r.ok ? `Added marketplace "${r.name ?? r.id}" (${r.plugins ?? 0} plugins)` : `Add failed: ${r.error}` };
+            }
+            if (msub === "remove" && parts[3]) {
+              const r = removeMarketplace(parts[3]);
+              return { handled: true, result: r.ok ? `Removed marketplace "${parts[3]}"` : `Remove failed: ${r.error}` };
+            }
+            if (msub === "list" || !msub) {
+              const mks = listMarketplaces();
+              return { handled: true, result: mks.length ? mks.map((m) => `  ${m.id} — ${m.name} (${m.pluginCount} plugins)`).join("\n") : "No marketplaces added" };
+            }
+            return { handled: true, result: "Usage: /plugin marketplace add <repo> | remove <id> | list" };
+          }
+          const { list, install, uninstall } = await import("@/services/plugin-install.js");
+          if (sub === "install" && parts[2]) {
+            const r = await install(parts.slice(2).join(" "));
+            return { handled: true, result: r.ok ? `Installed "${r.plugin?.name}" [${r.plugin?.provides.join(", ") || "?"}]` : `Install failed: ${r.error}` };
+          }
+          if (sub === "uninstall" && parts[2]) {
+            const r = await uninstall(parts[2]);
+            return { handled: true, result: r.ok ? `Uninstalled "${parts[2]}"` : `Uninstall failed: ${r.error}` };
+          }
+          if (sub === "list" || !sub) {
+            const plugins = list();
+            return { handled: true, result: plugins.length ? plugins.map((p) => `  ${p.name} (${p.version}) [${p.provides.join(", ")}]`).join("\n") : "No plugins installed" };
+          }
+          return { handled: true, result: "Usage: /plugin install <src> | list | uninstall <name> | marketplace add <repo> | remove <id> | list" };
+        }
         case "help":
-          return { handled: true, result: "Commands: /persona /memory /task /file /skill /cron /search /config /model /new /session /help /quit" };
+          return { handled: true, result: "Commands: /persona /memory /task /file /skill /cron /search /config /model /new /session /plugin /help /quit" };
         case "quit":
         case "exit":
           process.exit(0);

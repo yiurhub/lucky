@@ -1,28 +1,40 @@
 import React, { type FC } from "react";
 import { Box, Text } from "ink";
-import { colors, border } from "../design/tokens.js";
+import { colors, border, glyphs } from "../design/tokens.js";
+import type { AgentMode } from "@/agents/state.js";
 
-/** Claude-Code-style top status bar. One line, `│` dim separators, each
+const MODE_DISPLAY: Record<AgentMode, { label: string; color: string }> = {
+  default: { label: "default", color: colors.muted },
+  plan: { label: "plan", color: colors.brand },
+};
+
+/** Claude-Code-style top status bar. One line, dim `│` separators, each
  *  segment painted by its semantic role colour (brand=identity, warn=persona,
- *  ok=sandbox health). Wide namespace dir is shortened to its last segment. */
+ *  ok=sandbox health). The trailing segment is the active agent mode. Wide
+ *  namespace dir is shortened to its last segment. */
 export const StatusBar: FC<{
   sessionId: string;
   personaName: string;
   modelName: string;
   sandboxStatus: string;
   namespaceDir: string;
-}> = ({ sessionId, personaName, modelName, sandboxStatus, namespaceDir }) => {
+  mode: AgentMode;
+}> = ({ sessionId, personaName, modelName, sandboxStatus, namespaceDir, mode }) => {
   const shortNs = namespaceDir.replace(/\\/g, "/").split("/").pop() || "";
+  const md = MODE_DISPLAY[mode];
+  const Sep = () => <Text dimColor> {glyphs.sep} </Text>;
   return (
     <Box borderStyle={border.statusBar} paddingLeft={1} paddingRight={1} flexDirection="column">
       <Box>
         <Text color={colors.brand}>sid:{sessionId}</Text>
-        {personaName && (<><Text dimColor> {"│"} </Text><Text color={colors.warn}>{personaName}</Text></>)}
-        <Text dimColor> {"│"} </Text>
+        {personaName && (<><Sep /><Text color={colors.warn}>{personaName}</Text></>)}
+        <Sep />
         <Text color={colors.ok}>{sandboxStatus} sandbox</Text>
-        {shortNs && (<><Text dimColor> {"│"} </Text><Text dimColor>ns:{shortNs}</Text></>)}
-        <Text dimColor> {"│"} </Text>
+        {shortNs && (<><Sep /><Text dimColor>ns:{shortNs}</Text></>)}
+        <Sep />
         <Text dimColor>{modelName}</Text>
+        <Sep />
+        <Text color={md.color}>{md.label}</Text>
       </Box>
     </Box>
   );

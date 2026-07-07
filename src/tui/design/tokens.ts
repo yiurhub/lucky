@@ -53,12 +53,8 @@ export const sizes = {
   foldMax: 20,
   multilineMaxHeight: 15,
   pasteThreshold: 200,
+  argLabelMax: 80,
 };
-
-// ── Animation timing ──
-
-/** Live-cursor blink period (ms). Terminal-appropriate cadence. */
-export const caretBlinkMs = 530;
 
 // ── Glyph vocabulary ──
 // Single source for the Unicode marks used across the TUI so no component
@@ -72,7 +68,7 @@ export const glyphs = {
   thinking: "✻", // reasoning block
   select: "▶", // menu / option selection marker
   prompt: "❯", // input caret
-  caret: "▋", // streaming-text block cursor
+  sep: "│", // status-bar segment separator
 } as const;
 
 // ── Role markers ──

@@ -452,6 +452,13 @@ export interface GraphNodes {
   finalize: (state: AgentStateType) => Promise<Partial<AgentStateType>>;
 }
 
+/** Tools available in PLAN MODE — read-only, plus `ask` (the plan-approval
+ *  channel). Applied per callModel-turn in the bindTools filter as an
+ *  explicit allowlist so the plan set is read-only by construction — a tool
+ *  not listed here cannot run in plan mode, even if newly added. Subgraphs
+ *  run unattended and bypass this entirely. */
+const PLAN_MODE_READONLY = new Set(["read", "find", "session_search", "web_search", "skill", "ask"]);
+
 export function createNodes(llm: any, contextWindow: number, maxTokens = 0): GraphNodes {
 
   const _contextWindow = contextWindow;
@@ -486,7 +493,11 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
       }
     } catch { /* file missing or malformed → no opt-outs */ }
     const filtered = tools.filter((t) => !disabled.has(t.name));
-    const allTools = passedTools.length > 0 ? [...filtered, ...passedTools] : filtered;
+    const visible = passedTools.length > 0 ? [...filtered, ...passedTools] : filtered;
+    // PLAN MODE restricts the bound set to read-only tools; takes effect on
+    // the next callModel turn (bindTools runs per turn). Other modes bind all.
+    const mode = config?.configurable?.mode ?? "default";
+    const allTools = mode === "plan" ? visible.filter((t) => PLAN_MODE_READONLY.has(t.name)) : visible;
     const llmWithTools = llm.bindTools(allTools);
     let lastErr: Error | null = null;
 
@@ -684,12 +695,18 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     }
 
     const unattended = config?.configurable?.unattended;
+    const mode = config?.configurable?.mode ?? "default";
     const toolCalls = response.tool_calls;
 
     // No file-side usage log — the AI response carries the provider's
     // `usage_metadata` (real token counts) and the per-day aggregator
     // reads these directly from the LangGraph checkpoint.
 
+    // Approval gate. `unattended` (cron/task) skips it. Only an explicitly
+    // interactive tool call (interactive: ToolApproval) is held — the default
+    // mode runs every tool straight through (Claude Code parity; lucky has no
+    // per-tool permission prompt). Plan-mode approval is a separate flow via
+    // the `ask` tool, not this gate, so this stays dormant in practice.
     const pending: ToolApproval[] = [];
     if (toolCalls?.length && !unattended) {
       for (const tc of toolCalls) {
@@ -697,7 +714,7 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
         if (meta?.interactive === InteractiveType.ToolApproval) {
           pending.push({
             toolCallId: tc.id, toolName: tc.name, args: tc.args ?? {},
-            riskLevel: meta.riskLevel ?? "medium",
+            riskLevel: meta?.riskLevel ?? "medium",
             reason: `${tc.name} requires approval`,
           });
         }

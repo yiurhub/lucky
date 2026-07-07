@@ -49,6 +49,16 @@ const ToolMeta = (meta: ToolMeta) => <T extends { name: string }>(tool: T): T =>
   return tool;
 };
 
+/** Inline label shown after a tool name (e.g. `bash (npx tsc)`), built from the
+ *  tool's declared displayKeys and the call args. Shared by ToolCallCard and
+ *  SubAgentCard so a nested tool call renders identically to a top-level one. */
+export function toolDisplayLabel(name: string, args: any): string {
+  const keys = toolMeta[name]?.displayKeys;
+  if (!keys) return "";
+  const a = (args ?? {}) as Record<string, unknown>;
+  return keys.map((k) => String(a[k] ?? "")).filter(Boolean).join(" ");
+}
+
 function decodeBuffer(buf: Buffer): string {
   const utf8 = buf.toString("utf-8");
   if (!/[^\x00-\x7F]/.test(utf8)) return utf8;
@@ -916,6 +926,59 @@ export const taskAddTool = ToolMeta({ displayKeys: ["name"] })(lcTool(
   },
 ));
 
+// --- task tool: spawn a nested sub-agent (Claude Code "Task" semantics) ---
+// Runs a fresh, checkpoint-isolated agent run (new thread_id) and streams its
+// chunks live to the TUI via the SUBAGENT_STREAM bus event. The tool body
+// blocks the parent's tools node for the sub-agent's full duration; isolation
+// comes from the distinct sessionId → distinct checkpointer thread, so the
+// parent's inflight gate never aborts the child. `invoke` is imported lazily
+// to avoid the tools.ts ↔ index.ts cycle (same idiom as taskAddTool).
+export const taskTool = ToolMeta({ displayKeys: ["description"] })(lcTool(
+  async ({ description }: { description: string }, config?: any) => {
+    const parentSessionId = (config?.configurable?.sessionId as string | undefined) ?? DEFAULT_SESSION;
+    const subId = crypto.randomUUID().slice(0, 8);
+    const subSessionId = `task-sub-${subId}`;
+    const { createSession } = await import("@/services/sessions.js");
+    await createSession(subSessionId);
+    const { invoke } = await import("./index.js");
+    const gen = await invoke(description, {
+      sessionId: subSessionId,
+      streaming: true,
+      // Unattended: the sub-agent cannot ask the user (each level owns its
+      // own thread; a nested interrupt would need a resume on the child
+      // thread the parent can't route). It runs autonomously, so the agent
+      // approval mode is irrelevant here — the gate is gated on !unattended.
+      unattended: true,
+      signal: config?.signal as AbortSignal | undefined,
+    }) as AsyncGenerator<any>;
+
+    const acc: string[] = [];
+    for await (const chunk of gen) {
+      // Relay every chunk to the TUI for inline rendering under this tool card.
+      bus.emit(EVENTS.SUBAGENT_STREAM, { parentSessionId, subId, chunk });
+      if (typeof chunk === "string") acc.push(chunk);
+      else if (chunk?.type === "token") acc.push(chunk.content ?? "");
+      else if (chunk?.type === "tool_end") acc.push(`\n[${chunk.name}] ${String(chunk.output).slice(0, 200)}`);
+    }
+    return `[Sub-agent ${subId} finished]\n${acc.join("").slice(0, 2000) || "(no output)"}`;
+  },
+  {
+    name: "task",
+    description:
+      "Spawn a NESTED sub-agent in its own isolated thread to perform a focused sub-task. " +
+      "The sub-agent runs autonomously (it cannot ask the user questions) and streams its " +
+      "thinking / tool calls / text live under this tool card. Use it to decompose a large " +
+      "task into independent sub-problems, run parallel research, or delegate side work. " +
+      "The sub-agent starts with a fresh context (no parent history) — pass everything it " +
+      "needs in `description`.",
+    schema: z.object({
+      description: z
+        .string()
+        .describe("The full, self-contained prompt for the sub-agent. Include goal, constraints, and any context — the sub-agent has no parent history."),
+    }),
+  },
+));
+
 // --- ask tool ---
 export const askTool = ToolMeta({ displayKeys: ["message"], interactive: InteractiveType.Ask })(lcTool(
   async ({ message, options, allowCustom }: { message: string; options: string[]; allowCustom?: boolean }) => {
@@ -1120,7 +1183,7 @@ const sessionSearchTool = ToolMeta({ displayKeys: ["query"] })(lcTool(
   },
 ));
 
-export const tools: StructuredTool[] = [bashTool, bashOutputTool, readTool, writeTool, updateTool, findTool, memoryMdAddTool, memoryMdReplaceTool, memoryMdRemoveTool, sessionSearchTool, cronAddTool, taskAddTool, skillTool, askTool, webSearchTool, editPersonaTool];
+export const tools: StructuredTool[] = [bashTool, bashOutputTool, readTool, writeTool, updateTool, findTool, memoryMdAddTool, memoryMdReplaceTool, memoryMdRemoveTool, sessionSearchTool, cronAddTool, taskAddTool, taskTool, skillTool, askTool, webSearchTool, editPersonaTool];
 
 /** Wrap a frontend-supplied tool schema (no backend impl) as a passthrough
  *  StructuredTool. The schema is exposed to the LLM via bindTools so it can

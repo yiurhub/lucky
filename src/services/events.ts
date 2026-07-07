@@ -41,6 +41,11 @@ export const EVENTS = {
   BG_TASK_DONE: "bg:task:done",
   /** Streaming data chunk from a running background bash task. */
   BG_TASK_OUTPUT: "bg:task:output",
+  /** Live stream chunk from a nested sub-agent (the `task` tool). Payload
+   *  carries the parent session + a correlation id + the StreamChunk, so the
+   *  TUI can render the sub-agent's thinking/tools/text inline under the
+   *  tool card — mirrors the BG_TASK_OUTPUT pattern. */
+  SUBAGENT_STREAM: "subagent:stream",
   SKILL_INSTALL_PROGRESS: "skill:install:progress",
   /** LangGraph checkpoint was rewritten by the compactContext node. */
   COMPACTION_DONE: "compaction:done",

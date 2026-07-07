@@ -1,35 +1,25 @@
 /** Plugin lifecycle: install / uninstall / list.
  *
- *  install(source) runs source-resolve → stage → adapt → validate →
- *  copy-into-plugins-dir → npm-install, then hot-loads the new plugin so a
- *  long-running process picks it up without restart. uninstall(name)
+ *  install(source) runs source-resolve → stage → validate →
+ *  copy-into-plugins-dir, then hot-loads the new plugin so a long-running
+ *  process picks it up without restart. Plugins are SELF-CONTAINED — lucky
+ *  runs NO package manager (no npm/pnpm/yarn); authors bundle or vendor
+ *  their deps, and an unbundled plugin whose entry imports bare specifiers
+ *  throws ERR_MODULE_NOT_FOUND at load time, by design. uninstall(name)
  *  removes the plugin dir and unregisters every capability it contributed.
  *  list() scans the plugin dir and reports each plugin's manifest. */
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "fs";
 import { basename, join } from "path";
 import { getLuckyDir } from "@/config/index.js";
-import { PluginManifestSchema, type PluginManifest, type PluginListEntry, type InstallResult } from "./plugin-types.js";
+import { readPluginManifest, probeStaticCaps, type PluginManifest, type PluginListEntry, type InstallResult } from "./plugin-types.js";
 
-export { PluginManifestSchema };
 export type { PluginManifest, PluginListEntry, InstallResult };
 
 export const PLUGINS_DIR = join(getLuckyDir(), "plugins");
 
 function pluginDir(name: string): string { return join(PLUGINS_DIR, name); }
 function sourceMetaFile(name: string): string { return join(pluginDir(name), ".plugin-source.json"); }
-
-function readManifest(name: string): PluginManifest | null {
-  const dir = pluginDir(name);
-  const manifestPath = join(dir, "plugin.json");
-  if (!existsSync(manifestPath)) return null;
-  try {
-    const raw = JSON.parse(readFileSync(manifestPath, "utf-8"));
-    return PluginManifestSchema.parse(raw);
-  } catch {
-    return null;
-  }
-}
 
 function readSourceMeta(name: string): { source: string; installedAt: number } {
   try { return JSON.parse(readFileSync(sourceMetaFile(name), "utf-8")); }
@@ -44,15 +34,15 @@ export function list(): PluginListEntry[] {
   const out: PluginListEntry[] = [];
   for (const entry of readdirSync(PLUGINS_DIR, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
-    const m = readManifest(entry.name);
-    if (!m) continue;
+    const dir = pluginDir(entry.name);
+    const m = readPluginManifest(dir);
     const meta = readSourceMeta(entry.name);
     out.push({
-      name: m.name,
-      version: m.version,
-      provides: m.provides,
-      ...(m.description ? { description: m.description } : {}),
-      path: pluginDir(entry.name),
+      name: m?.name ?? entry.name,
+      version: m?.version ?? "0.0.0",
+      provides: probeStaticCaps(dir, m),
+      ...(m?.description ? { description: m.description } : {}),
+      path: dir,
       source: meta.source,
       installedAt: meta.installedAt,
     });
@@ -60,36 +50,45 @@ export function list(): PluginListEntry[] {
   return out;
 }
 
-/** Spawn `npm install --production` in `cwd`. Windows uses `cmd /d /s /c npm.cmd`
- *  (npm.cmd is a batch file — Node 20's bare `spawn("npm.cmd", …)` returns EINVAL
- *  on Windows). Unix uses `npm` directly. 180s timeout. */
-async function npmInstall(cwd: string): Promise<void> {
-  const { spawn } = await import("child_process");
-  const isWin = process.platform === "win32";
-  return new Promise<void>((resolve, reject) => {
-    const proc = isWin
-      ? spawn("cmd", ["/d", "/s", "/c", "npm.cmd install --production --no-audit --no-fund"], { cwd, stdio: "ignore" })
-      : spawn("npm", ["install", "--production", "--no-audit", "--no-fund"], { cwd, stdio: "ignore" });
-    const timer = setTimeout(() => {
-      try { proc.kill("SIGKILL"); } catch {}
-      reject(new Error("npm install timed out after 180s"));
-    }, 180_000);
-    proc.on("error", (e) => { clearTimeout(timer); reject(e); });
-    proc.on("exit", (code) => {
-      clearTimeout(timer);
-      code === 0 ? resolve() : reject(new Error(`npm install exited ${code}`));
-    });
-  });
-}
-
-/** Install a plugin from any supported source URI. Validates the
- *  manifest (or upgrades to "skill-only" when only SKILL.md is present),
- *  refuses to overwrite an existing plugin, copies the staging dir into
- *  ~/.lucky/plugins/<name>/, runs `npm install --production` when a
- *  package.json ships, then hot-loads the plugin so its capabilities
- *  register in the running process. Writes a `.plugin-source.json` sidecar
- *  so uninstall can correlate. */
+/** Install a plugin from a direct source (file/git/archive/registry) or
+ *  `<plugin>@<marketplace>` resolved against an added marketplace (see
+ *  plugin-marketplace.ts). Accepts a manifest (plugin.json or
+ *  .claude-plugin/plugin.json), a SKILL.md, or a commands/ dir; refuses to
+ *  overwrite an existing plugin; copies the staging dir into
+ *  ~/.lucky/plugins/<name>/; then hot-loads the plugin so its capabilities
+ *  register in the running process. Capabilities are detected at load — no
+ *  manifest field declares them. lucky installs NO dependencies — a shipped
+ *  package.json only earns a self-containment warning. Writes a
+ *  `.plugin-source.json` sidecar so uninstall can correlate. */
 export async function install(source: string): Promise<InstallResult> {
+  // `<plugin>@<marketplace>` resolves against an added marketplace BEFORE the
+  // source fetcher runs — otherwise `resolve()` would route a bare `x@y`
+  // string to the skills.sh hub. The Claude-Code form is exactly `name@id`
+  // (no scheme, slash, or colon) so SSH git URLs like `git@host:path` and
+  // anything else containing `@` falls through to the normal fetchers.
+  if (/^[\w.-]+@[\w.-]+$/.test(source)) {
+    const at = source.lastIndexOf("@");
+    const pluginName = source.slice(0, at);
+    const marketId = source.slice(at + 1);
+    const { resolveMarketplacePlugin } = await import("./plugin-marketplace.js");
+    let resolved;
+    try {
+      resolved = resolveMarketplacePlugin(marketId, pluginName);
+    } catch (e: any) {
+      return { ok: false, error: `marketplace: ${e?.message ?? e}` };
+    }
+    const r = await install(resolved.fetchSource);
+    if (r.ok && r.plugin) {
+      // Stamp marketplace provenance onto the sidecar after the recursive
+      // install wrote its own {source, installedAt}.
+      try {
+        const { writeMarketplaceProvenance } = await import("./plugin-marketplace.js");
+        writeMarketplaceProvenance(r.plugin.name, marketId, pluginName);
+      } catch {}
+    }
+    return r;
+  }
+
   if (!existsSync(PLUGINS_DIR)) mkdirSync(PLUGINS_DIR, { recursive: true });
 
   let fetchResult;
@@ -102,80 +101,63 @@ export async function install(source: string): Promise<InstallResult> {
 
   try {
     const stagingDir = fetchResult.stagingDir;
-    const manifestPath = join(stagingDir, "plugin.json");
-    const skillPath = join(stagingDir, "SKILL.md");
+    const manifest = readPluginManifest(stagingDir);
+    const hasSkillSrc = existsSync(join(stagingDir, "skills")) || existsSync(join(stagingDir, "SKILL.md"));
+    const hasCommands = existsSync(join(stagingDir, "commands"));
 
-    // Ecosystem adapters run first — they translate non-canonical formats
-    // (Claude Code, Hermes) into a synthetic plugin.json. Order doesn't
-    // matter since each detects via its own marker file.
-    const { isClaudePlugin, adaptClaudePlugin, isHermesPlugin, adaptHermesPlugin } = await import("./plugin-adapter.js");
-    if (isClaudePlugin(stagingDir)) {
-      const adapted = adaptClaudePlugin(stagingDir);
-      for (const w of adapted.warnings) console.warn(`[plugin-adapter] ${w}`);
-      writeFileSync(manifestPath, JSON.stringify(adapted.syntheticManifest, null, 2));
-    } else if (isHermesPlugin(stagingDir)) {
-      const adapted = adaptHermesPlugin(stagingDir);
-      for (const w of adapted.warnings) console.warn(`[plugin-adapter] ${w}`);
-      writeFileSync(manifestPath, JSON.stringify(adapted.syntheticManifest, null, 2));
-    }
-
-    let manifest: PluginManifest;
-    if (existsSync(manifestPath)) {
-      try {
-        const raw = JSON.parse(readFileSync(manifestPath, "utf-8"));
-        manifest = PluginManifestSchema.parse(raw);
-      } catch (e: any) {
-        return { ok: false, error: `invalid plugin.json: ${e?.message ?? String(e)}` };
+    // A valid plugin exposes a manifest, a skill source, or a commands dir.
+    // None of those + a plugin.yaml = a Hermes/Python plugin the loader can't
+    // run (Node ≠ Python) — point the user at MCP instead of installing an
+    // empty shell.
+    if (!manifest && !hasSkillSrc && !hasCommands) {
+      if (existsSync(join(stagingDir, "plugin.yaml"))) {
+        return { ok: false, error: "Hermes/Python plugin not supported — wrap its tools as an MCP server or a native lucky plugin (docs/plugin-porting.md)" };
       }
-    } else if (existsSync(skillPath)) {
-      // Pure-skill plugin — synthesise a manifest.
-      manifest = { name: basename(stagingDir), version: "0.0.1", entry: "SKILL.md", provides: ["skill"] };
-    } else {
-      return { ok: false, error: "no plugin.json or SKILL.md found in source" };
+      return { ok: false, error: "no plugin.json / .claude-plugin/plugin.json / SKILL.md / commands/ found in source" };
     }
 
-    if (existsSync(pluginDir(manifest.name))) {
-      return { ok: false, error: `plugin "${manifest.name}" already installed — uninstall first` };
+    const name = manifest?.name ?? basename(stagingDir);
+    if (existsSync(pluginDir(name))) {
+      return { ok: false, error: `plugin "${name}" already installed — uninstall first` };
     }
 
-    // Move staging → plugin dir. Use rmSync + recursive copy via fs.
     const { cp } = await import("fs/promises");
-    await cp(stagingDir, pluginDir(manifest.name), { recursive: true });
+    await cp(stagingDir, pluginDir(name), { recursive: true });
 
-    // npm install when a package.json ships with the plugin.
-    if (existsSync(join(pluginDir(manifest.name), "package.json"))) {
-      try {
-        await npmInstall(pluginDir(manifest.name));
-      } catch (e: any) {
-        return { ok: false, error: `npm install failed: ${e?.message ?? String(e)} (files preserved at ${pluginDir(manifest.name)}; retry manually)` };
-      }
+    // Plugins are self-contained — lucky installs no dependencies. A shipped
+    // package.json only signals the author expects deps to resolve; warn so the
+    // user knows why a bare-importing entry will fail at load time.
+    if (existsSync(join(pluginDir(name), "package.json"))) {
+      console.warn(`[plugin] "${name}" ships package.json — lucky installs no deps; the plugin must be self-contained`);
     }
 
     // Sidecar: original URI + install timestamp.
-    writeFileSync(sourceMetaFile(manifest.name), JSON.stringify({
+    writeFileSync(sourceMetaFile(name), JSON.stringify({
       source,
       installedAt: Date.now(),
     }, null, 2));
 
     // Hot-load into the running process so a long-lived server/TUI picks the
-    // plugin up without restart. A one-shot CLI invocation exits right after,
-    // so this is a no-op there; a hot-load failure never undoes the install —
-    // the files are on disk and the next boot's loadPlugins() picks them up.
+    // plugin up without restart. A one-shot CLI exits right after, so this is
+    // a no-op there; a hot-load failure never undoes the install — the files
+    // are on disk and the next boot's loadPlugins() picks them up. loadPlugin
+    // returns the caps it actually registered, which is the precise `provides`.
+    let caps: string[] = [];
     try {
       const { loadPlugin } = await import("./plugin-loader.js");
-      await loadPlugin(manifest.name);
+      caps = await loadPlugin(name);
     } catch (e: any) {
-      console.warn(`[plugin] hot-load failed for "${manifest.name}" (will load on next restart): ${e?.message ?? e}`);
+      console.warn(`[plugin] hot-load failed for "${name}" (will load on next restart): ${e?.message ?? e}`);
     }
 
     return {
       ok: true,
       plugin: {
-        name: manifest.name,
-        version: manifest.version,
-        provides: manifest.provides,
-        ...(manifest.description ? { description: manifest.description } : {}),
-        path: pluginDir(manifest.name),
+        name,
+        version: manifest?.version ?? "0.0.0",
+        provides: caps.length ? caps : probeStaticCaps(pluginDir(name), manifest),
+        ...(manifest?.description ? { description: manifest.description } : {}),
+        path: pluginDir(name),
         source,
         installedAt: Date.now(),
       },

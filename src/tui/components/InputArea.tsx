@@ -113,7 +113,12 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
   };
 
   const ignoreInput = (_input: string, key: any) => {
-    return commandActive ? (key.upArrow || key.downArrow || key.tab || key.return) : (history.length > 0 && (key.upArrow || key.downArrow));
+    if (commandActive) return key.upArrow || key.downArrow || key.tab || key.return;
+    // During an interrupt the approval/ask UI above owns the arrow keys;
+    // ignore them here so typing stays available without fighting the
+    // selector. Return is kept so a typed message can still override.
+    if (interruptActive) return key.upArrow || key.downArrow;
+    return history.length > 0 && (key.upArrow || key.downArrow);
   };
 
   return (
@@ -131,21 +136,17 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
         >
           <Text color={colors.brand}>{"❯"}</Text>
           <Box paddingLeft={1} paddingRight={1} width="100%">
-            {interruptActive ? (
-              <Text dimColor>{"Waiting for your response above..."}</Text>
-            ) : (
-              <MultilineInput
-                value={storeText}
-                onChange={handleChange}
-                onSubmit={handleSubmit}
-                ignoreInput={ignoreInput}
-                showCursor
-                placeholder="Message…  (/ for commands)"
-                maxHeight={sizes.multilineMaxHeight}
-                pasteThreshold={sizes.pasteThreshold}
-                formatPastePlaceholder={(n: number) => `[Pasted block #${n}]`}
-              />
-            )}
+            <MultilineInput
+              value={storeText}
+              onChange={handleChange}
+              onSubmit={handleSubmit}
+              ignoreInput={ignoreInput}
+              showCursor
+              placeholder={interruptActive ? "Respond above, or type to override…" : "Message…  (/ for commands)"}
+              maxHeight={sizes.multilineMaxHeight}
+              pasteThreshold={sizes.pasteThreshold}
+              formatPastePlaceholder={(n: number) => `[Pasted block #${n}]`}
+            />
           </Box>
         </Box>
 

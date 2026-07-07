@@ -10,6 +10,8 @@ import { wrapAsPassthrough } from "./tools.js";
 import { buildPersonaPrompt } from "@/services/persona.js";
 import { getSession, createSession } from "@/services/sessions.js";
 import { compileGraph } from "./graph.js";
+import type { AgentMode } from "./state.js";
+import { PLAN_APPROVE, PLAN_REJECT } from "./state.js";
 import { DEFAULT_COMPACT_PROMPT, SUMMARY_INPUT_FRACTION, compactMessages, extractText, getMsgType } from "./nodes.js";
 import { countTokens } from "./token-utils.js";
 import logger from "@/utils/logger.js";
@@ -140,6 +142,10 @@ export interface InvokeOptions {
   sessionId: string;
   streaming?: boolean;
   unattended?: boolean;
+  /** Interactive approval mode (TUI only — cron/task always run unattended).
+   *  Threads into `configurable.mode`, read by callModel's approval gate and
+   *  bindTools filter. Defaults to "default". */
+  mode?: AgentMode;
   resume?: { approved?: boolean; feedback?: string; selected?: number; custom?: string };
   task?: { name: string; description: string };
   tools?: Array<{ type: string; function?: any; name?: string; description?: string; input_schema?: any }>;
@@ -232,7 +238,17 @@ async function runMessage(message: string, options: InvokeOptions): Promise<stri
   // text portion for memory recall — otherwise we'd query memory with an
   // empty string and lose relevance.
   const memoryQuery = message || extractText(options.content ?? []);
-  const prompt = await buildSystemPrompt(sid, state.personaId, memoryQuery, options.system);
+  // PLAN MODE injects its constraint through the caller ({caller}) slot so
+  // the shared template stays untouched. The bindTools filter has already
+  // removed non-read-only tools, so the prompt only states the constraint in
+  // prose (the LLM sees the actual available set via bindTools) — no tool
+  // list is duplicated here. It finishes with an `ask` whose option labels
+  // are the PLAN_APPROVE/PLAN_REJECT constants the TUI matches on.
+  const planMode = options.mode === "plan"
+    ? `You are in PLAN MODE. Only read-only tools are available; do NOT execute changes. Investigate, then produce a concise, concrete step-by-step plan. When it is ready, call the \`ask\` tool with message "Approve this plan?" and options ["${PLAN_APPROVE}", "${PLAN_REJECT}"].`
+    : "";
+  const caller = options.system ? `${planMode}\n\n${options.system}` : planMode;
+  const prompt = await buildSystemPrompt(sid, state.personaId, memoryQuery, caller);
   const userContent: any[] = options.content ?? (message ? [{ type: "text", text: message }] : []);
   // Stamp the user message with the wall-clock time it was sent. The
   // usage aggregation reads this back via `additional_kwargs.createdAt`
@@ -369,6 +385,7 @@ function graphConfig(sessionId: string, unattended: boolean, options: InvokeOpti
       thread_id: sessionId,
       sessionId,
       unattended,
+      mode: options.mode ?? "default",
       ...(passedTools.length > 0 ? { extraTools: passedTools } : {}),
     },
     // LangGraph accepts `signal` at the top level of the RunnableConfig

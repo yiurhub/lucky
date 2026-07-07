@@ -33,6 +33,17 @@ export interface GraphError {
 export const DEFAULT_SESSION = "main";
 export type AgentPhase = "init" | "routing" | "executing" | "reviewing" | "done";
 
+/** Agent mode (shift+tab). `default` = run tools straight through;
+ *  `plan` = read-only, present a plan and require approval via `ask`. */
+export type AgentMode = "default" | "plan";
+
+/** Option labels the plan-mode `ask` prompt offers. Single source for the
+ *  cross-layer contract: `runMessage` tells the LLM these exact strings, and
+ *  the TUI's ToolCallCard matches on them to flip the mode — any drift would
+ *  silently break plan approval. */
+export const PLAN_APPROVE = "Approve and execute";
+export const PLAN_REJECT = "Reject";
+
 export const AgentState = Annotation.Root({
   // ── conversation ──
   messages: Annotation<BaseMessage[]>({

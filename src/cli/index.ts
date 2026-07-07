@@ -308,7 +308,8 @@ pluginCmd.alias("plugins");
 pluginCmd.description("Plugin management commands");
 pluginCmd
   .addCommand(new Command("install").arguments("<source>")
-    .description("Install a plugin from file/git/archive/registry (Claude Code + Hermes auto-detected)")
+    .option("--enable", "compat no-op: install always hot-loads (Hermes/Codex CLI flag)")
+    .description("Install from file/git/archive/registry or <plugin>@<marketplace> (native lucky, Claude Code .claude-plugin, SKILL.md, or commands/ dir)")
     .action(async (source: string) => {
       const { install } = await import("@/services/plugin-install.js");
       const r = await install(source);
@@ -329,6 +330,10 @@ pluginCmd
     if (!r.ok) { console.log(r.error); process.exitCode = 1; return; }
     console.log(`Uninstalled "${name}".`);
   }));
+// Nested `plugin marketplace add|remove|list` — Claude Code convention; the
+// first two-level command in this CLI.
+const { createMarketplaceCommand } = await import("./commands/marketplace.js");
+pluginCmd.addCommand(createMarketplaceCommand());
 program.addCommand(pluginCmd);
 
 // Knowledge base command

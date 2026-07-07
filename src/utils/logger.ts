@@ -32,6 +32,10 @@ export default function logger(name: string) {
   });
 }
 
+/** The logger function's return type — exported so callers (e.g. the plugin
+ *  contract) can name it without value-importing this module. */
+export type LuckyLogger = ReturnType<typeof logger>;
+
 // ── Startup banner ───────────────────────────────────────────────────
 // Unified boot trail — one `lucky` tag, consistent glyphs, dim detail —
 // replacing the scattered console.log banners in bootstrap/server/index

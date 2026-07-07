@@ -4,6 +4,18 @@ import type { AgentPhase } from "@/agents/state.js";
 import type { InterruptResolve, InterruptData } from "@/tui/components/InterruptProvider.js";
 import { setInterruptDataGlobal } from "@/tui/components/InterruptProvider.js";
 import { setPhase, clearPhase } from "../phase-store.js";
+import { getModeSnapshot } from "../mode-store.js";
+
+/** Parent-side correlation: a `task` tool-call id for the currently-running
+ *  sub-agent, keyed by parent session. The LangChain tool executor never sees
+ *  its own `tool_call_id`, so the adapter stamps it here on `tool_start:task`,
+ *  the App.tsx SUBAGENT_STREAM handler reads it to route each live chunk into
+ *  the subagent-store under the right card, and it is cleared on `tool_end`. */
+const activeTaskBySession = new Map<string, string>();
+
+export function getActiveTaskToolCallId(sessionId: string): string | undefined {
+  return activeTaskBySession.get(sessionId);
+}
 
 export interface ChatModelAdapterOptions {
   sessionId: string;
@@ -31,7 +43,7 @@ export function createChatModelAdapter(options: ChatModelAdapterOptions): ChatMo
           if (prompt != null) {
             // Plugin slash command: the body IS the user prompt — run the
             // agent on it instead of echoing an assistant message.
-            const generator = await invoke(prompt, { sessionId: options.sessionId, streaming: true });
+            const generator = await invoke(prompt, { sessionId: options.sessionId, streaming: true, mode: getModeSnapshot(), signal: abortSignal });
             yield* streamAgent(generator, options.sessionId, abortSignal, options.onInterrupt);
             return;
           }
@@ -40,14 +52,14 @@ export function createChatModelAdapter(options: ChatModelAdapterOptions): ChatMo
         }
       }
 
-      const generator = await invoke(trimmed, { sessionId: options.sessionId, streaming: true });
+      const generator = await invoke(trimmed, { sessionId: options.sessionId, streaming: true, mode: getModeSnapshot(), signal: abortSignal });
       yield* streamAgent(generator, options.sessionId, abortSignal, options.onInterrupt);
     },
   };
 }
 
 /** Shared token handler — eliminates code duplication between normal and resume streams. */
-function createTokenHandler(parts: any[]) {
+function createTokenHandler(parts: any[], sessionId: string) {
   const timers = new Map<string, number>();
   const emittedToolIds = new Set<string>(); // deduplicate tool_start across chunks
   let pendingText = "";
@@ -70,6 +82,10 @@ function createTokenHandler(parts: any[]) {
         ? (() => { try { return JSON.parse(input); } catch { return {}; } })()
         : {};
     timers.set(tcId, Date.now());
+    // Stamp the active `task` tool-call id so the SUBAGENT_STREAM bus handler
+    // can route live sub-agent chunks to this card (LangChain gives the tool
+    // body no access to its own id).
+    if (name === "task") activeTaskBySession.set(sessionId, tcId);
     parts.push({
       type: "tool-call", toolCallId: tcId, toolName: name || "",
       args: parsed,
@@ -79,6 +95,11 @@ function createTokenHandler(parts: any[]) {
 
   function addToolEnd(name: string, output: any, toolCallId?: string) {
     flush();
+    // A `task` tool finished → its sub-agent stream is drained, so drop the
+    // active slot. Sequential tool execution (the tools node awaits each
+    // invoke) guarantees no other task is streaming concurrently in this
+    // session, so the single per-session slot never collides.
+    if (name === "task") activeTaskBySession.delete(sessionId);
     const result = typeof output === "string" ? output : String(output ?? "");
     // Match by toolCallId first (exact), fall back to name (last unresolved)
     for (let k = parts.length - 1; k >= 0; k--) {
@@ -181,7 +202,7 @@ async function* streamAgent(
   // throttled — ~33ms ≈ 30fps, smooth without backlog.
   const FRAME_MS = 33;
   let lastYieldTime = 0;
-  const { handle, flush, getBounds } = createTokenHandler(parts);
+  const { handle, flush, getBounds } = createTokenHandler(parts, sessionId);
 
   // Snapshot parts + current bubble boundaries. The local runtime replaces
   // message content each yield and merges metadata.custom, so bubbleBounds
@@ -205,7 +226,7 @@ async function* streamAgent(
       const choice = await onInterrupt(interruptData);
       setInterruptDataGlobal(null);
 
-      const resumeArgs: any = { sessionId, streaming: true, resume: {} };
+      const resumeArgs: any = { sessionId, streaming: true, resume: {}, mode: getModeSnapshot(), signal: abortSignal };
       resumeArgs.resume = choice.type === "ask"
         ? (choice.value.custom ? { custom: choice.value.custom } : { selected: choice.value.selected })
         : choice.value;

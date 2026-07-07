@@ -21,8 +21,11 @@ import { InterruptProvider, useInterruptData, useInterruptActions, useSetInterru
 import type { InterruptResolve } from "./InterruptProvider.js";
 import { InterruptRenderer } from "./InterruptRenderer.js";
 import { langChainToThreadLike } from "../langchain-bridge.js";
-import { colors, sizes, spacing } from "../design/tokens.js";
+import { colors, sizes, spacing, glyphs } from "../design/tokens.js";
 import { PhaseLoader } from "./primitives/index.js";
+import { cycleMode, useMode } from "../mode-store.js";
+import { appendSubagentChunk } from "../subagent-store.js";
+import { getActiveTaskToolCallId } from "../adapters/chat-model-adapter.js";
 
 /** Renders tool_approval interrupts that don't come through tool-call UI (ask is handled by ToolCallCard). */
 const GlobalInterrupt: FC = () => {
@@ -49,6 +52,7 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
   useEffect(() => onConfigChange((c) => setModelName(c.defaults.model.primary)), []);
 
   const [personaName, setPersona] = useState(() => getActivePersona()?.name);
+  const mode = useMode();
 
   // Bootstrap creates + activates the default session, so only act when the
   // TUI was started pointed at a different one (-s/--session).
@@ -131,10 +135,34 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
     return () => { bus.off(EVENTS.CRON_RESULT, handler); bus.off(EVENTS.TASK_RESULT, handler); };
   }, [sessionId]);
 
+  // Route live sub-agent stream chunks into the subagent-store under the
+  // active `task` tool-call id (stamped by the adapter on tool_start:task).
+  // The bus is the only channel a nested invoke can reach the parent TUI
+  // through — it crosses the adapter's per-frame batch boundary.
+  useEffect(() => {
+    const handler = (payload: { parentSessionId: string; subId: string; chunk: any }) => {
+      if (payload.parentSessionId !== sessionId) return;
+      const tcId = getActiveTaskToolCallId(sessionId);
+      if (!tcId) return;
+      appendSubagentChunk(tcId, payload.chunk);
+    };
+    bus.on(EVENTS.SUBAGENT_STREAM, handler);
+    return () => { bus.off(EVENTS.SUBAGENT_STREAM, handler); };
+  }, [sessionId]);
+
   // Keyboard shortcuts
   useInput((char, key) => {
     if (key.ctrl && char === "c") process.exit(0);
     if (key.ctrl && char === "n") newSession();
+    // Esc aborts the running turn (Claude Code parity). cancelRun aborts the
+    // adapter's abortSignal, which rides the signal pipe just connected in
+    // the adapter (InvokeOptions.signal → graph RunnableConfig → tool
+    // config.signal) — so a running bash process is killed, not merely the
+    // stream discarded. isRunning guards it so idle Esc stays free for the
+    // composer (e.g. exiting multiline).
+    if (key.escape && runtimeRef.current.thread.getState().isRunning) runtimeRef.current.thread.cancelRun();
+    // shift+tab cycles the agent mode (default → plan).
+    if (key.shift && key.tab) cycleMode();
   });
 
   return (
@@ -143,8 +171,9 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
         sessionId={sessionId}
         personaName={personaName}
         modelName={modelName}
-        sandboxStatus="●"
+        sandboxStatus={glyphs.bullet}
         namespaceDir={getLuckyDir()}
+        mode={mode}
       />
 
       <AssistantRuntimeProvider key={sessionId} runtime={runtime}>

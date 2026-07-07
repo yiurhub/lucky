@@ -6,8 +6,6 @@ import { MarkdownText } from "@assistant-ui/react-ink-markdown";
 import { roles, spacing } from "../design/tokens.js";
 import { ToolCallCard } from "./ToolCallCard.js";
 import { ThinkingBlock } from "./ThinkingBlock.js";
-import { LiveCaret } from "./primitives/index.js";
-
 /** Split a flat parts array into one group per AI reply, using the
  *  message_start boundary indices the adapter carries in metadata. User
  *  messages and single-reply turns collapse to a single group. */
@@ -25,9 +23,8 @@ function splitGroups(parts: any[], bounds: number[]): any[][] {
 
 /** One reply bubble. Role is conveyed by a glyph, never a word label:
  *  user input is prefixed by a dim bullet, assistant content flows
- *  label-free. Only the trailing part is "live" while the message streams,
- *  so a prior reasoning region collapses instead of spinning and the live
- *  text alone carries the blinking caret. */
+ *  label-free. Streaming bubbles have no cursor glyph — the streaming
+ *  state is conveyed by the incoming text itself, not a blink marker. */
 const BubbleGroup: FC<{
   parts: any[];
   isUser: boolean;
@@ -48,7 +45,6 @@ const BubbleGroup: FC<{
         return (
           <Box key={i} flexDirection="column">
             <MarkdownText text={part.text} />
-            {live && <LiveCaret />}
           </Box>
         );
       }

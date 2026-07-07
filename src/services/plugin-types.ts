@@ -1,24 +1,29 @@
-/** Shared plugin types — manifest schema, install/load shapes.
- *  Single source of truth: plugin-loader.ts (load) and plugin-install.ts
- *  (install) both import from here. */
+/** Shared plugin types + manifest discovery.
+ *
+ *  A plugin's capabilities are DETECTED, not declared: skill/commands/mcp
+ *  from the dir layout + manifest, tools/memory-provider from importing the
+ *  entry and duck-typing. There is no `provides` flag — the loader and the
+ *  list view both call probeStaticCaps / loadPlugin, so they always agree. */
 
+import { existsSync, readFileSync } from "fs";
+import { join } from "path";
 import { z } from "zod";
 import { McpServerSchema } from "@/config/schemas.js";
+import { loadConfig, writeConfig } from "@/config/index.js";
+import type { StructuredTool } from "@langchain/core/tools";
+import type { LuckyLogger } from "@/utils/logger.js";
 
+/** Accepts lucky's plugin.json and Claude Code's .claude-plugin/plugin.json
+ *  (their mcpServers field names line up with McpServerSchema). `entry` is
+ *  optional — declarative plugins have no code; code plugins point it at a
+ *  module exporting getTools() and/or a MemoryProvider-shaped default. */
 export const PluginManifestSchema = z.object({
   name: z.string().min(1),
-  version: z.string(),
-  entry: z.string().default("index.js"),
+  version: z.string().optional(),
   description: z.string().optional(),
-  provides: z.array(z.enum(["memory-provider", "tools", "skill", "commands", "mcp"])).default([]),
+  entry: z.string().optional(),
   mcpServers: z.record(z.string(), McpServerSchema).optional(),
-  capabilities: z.object({
-    memory: z.array(z.enum([
-      "addMemory", "searchMemory", "getMemory", "getMemoryHistory",
-      "listMemory", "updateMemory", "deleteMemory", "deleteAllMemories",
-    ])).optional(),
-  }).optional(),
-});
+}).passthrough();
 export type PluginManifest = z.infer<typeof PluginManifestSchema>;
 
 export interface PluginListEntry {
@@ -38,7 +43,7 @@ export interface InstallResult {
 }
 
 /** A plugin-contributed slash command. The TUI dispatches `/<name>` by sending
- *  `body` as the next user message (Claude Code `/` semantics). */
+ *  body as the next user message (Claude Code `/` semantics). */
 export interface PluginCommand {
   /** Slash name (e.g. "commit") — typed as `/<name>` in the TUI. */
   name: string;
@@ -47,4 +52,58 @@ export interface PluginCommand {
   body: string;
   /** Owning plugin name — used by unregisterPluginCommands on uninstall. */
   source: string;
+}
+
+/** Services lucky injects into a code plugin's entry instance before any
+ *  capability call — plugins reach core services through this rather than
+ *  importing lucky internals (the loader runs outside path-alias resolution). */
+export interface PluginCore {
+  config: ReturnType<typeof loadConfig>;
+  loadConfig: typeof loadConfig;
+  writeConfig: typeof writeConfig;
+  /** Pino logger tagged with the plugin's id. */
+  log: (tag: string) => LuckyLogger;
+  DEFAULT_SESSION: string;
+  injectedAt: number;
+}
+
+/** The contract a code plugin's entry default-export conforms to. Declarative
+ *  plugins (skill/commands/mcp) ship no entry. Authors get type safety via
+ *  `export default { … } satisfies Plugin`; the loader duck-types every field,
+ *  so untyped or foreign entries load too. A memory-backend plugin conforms to
+ *  the MemoryProvider shape instead and is detected separately. */
+export interface Plugin {
+  /** lucky injects core services before any capability call. */
+  injectCore?(core: PluginCore): void;
+  /** Contribute LangChain tools, registered on the agent's tool set. */
+  getTools?(): Promise<StructuredTool[]>;
+}
+
+/** Read a plugin manifest from `dir`, trying the native path first then the
+ *  Claude Code path. null when neither file is present (a pure-SKILL.md
+ *  plugin) or a present file fails to parse — callers treat both as "no
+ *  manifest" and fall back to dir-name + declarative detection. */
+export function readPluginManifest(dir: string): PluginManifest | null {
+  for (const rel of ["plugin.json", join(".claude-plugin", "plugin.json")]) {
+    const file = join(dir, rel);
+    if (!existsSync(file)) continue;
+    try {
+      return PluginManifestSchema.parse(JSON.parse(readFileSync(file, "utf-8")));
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/** Detect declarative capabilities without importing any code — shared by the
+ *  loader (to register) and list (to report) so the two never diverge. Code
+ *  caps (tools/memory-provider) need an entry import and are detected only in
+ *  the loader. */
+export function probeStaticCaps(dir: string, manifest: PluginManifest | null): string[] {
+  const caps: string[] = [];
+  if (existsSync(join(dir, "skills")) || existsSync(join(dir, "SKILL.md"))) caps.push("skill");
+  if (existsSync(join(dir, "commands"))) caps.push("commands");
+  if (manifest?.mcpServers && Object.keys(manifest.mcpServers).length > 0) caps.push("mcp");
+  return caps;
 }

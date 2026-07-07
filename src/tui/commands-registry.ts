@@ -60,6 +60,16 @@ export const BUILTIN_COMMAND_DEFS: CommandDef[] = [
     description: "Cron jobs",
     subcommands: [{ name: "list", description: "List cron jobs" }],
   },
+  {
+    name: "/plugin",
+    description: "Plugins",
+    subcommands: [
+      { name: "install", args: "<src>", description: "Install a plugin" },
+      { name: "list", description: "List installed plugins" },
+      { name: "uninstall", args: "<name>", description: "Uninstall a plugin" },
+      { name: "marketplace", args: "add <repo> | remove <id> | list", description: "Manage marketplaces" },
+    ],
+  },
   { name: "/search", args: "<keyword>", description: "Find files & memories" },
   { name: "/config", description: "Show current config" },
   { name: "/model", description: "Show model + providers" },
