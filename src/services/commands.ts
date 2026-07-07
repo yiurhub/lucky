@@ -1,13 +1,11 @@
-/** Plugin slash-command registry. Plugins contributing `commands/*.md` (or a
- *  `commands.json` sidecar written by the Claude adapter) register them here
- *  at load time; the TUI merges the set into its `/` autocomplete and, on a
- *  hit, sends the command's body as the next user message (Claude Code `/`
- *  semantics).
+/** Plugin slash-command registry. Plugins contributing `commands/*.md` register
+ *  them here at load time (the loader parses each .md via parseSkillContent);
+ *  the TUI merges the set into its `/` autocomplete and, on a hit, sends the
+ *  command's body as the next user message (Claude Code `/` semantics).
  *
  *  Mirrors the registration pattern of `registerPluginTools`: a module-level
  *  array keyed by name, with `source` (= plugin name) for bulk removal on
- *  uninstall. No materialisation — the .md bodies live in the plugin dir and
- *  are read at load time. */
+ *  uninstall. No materialisation — the .md bodies live in the plugin dir. */
 
 import type { PluginCommand } from "./plugin-types.js";
 
@@ -36,5 +34,8 @@ export function getPluginCommands(): readonly PluginCommand[] {
 }
 
 export function getPluginCommand(name: string): PluginCommand | undefined {
-  return commands.find((c) => c.name === name);
+  // Case-insensitive: the TUI lowercases the typed action, but plugin command
+  // names are the .md filename verbatim — /commit must still match Commit.md.
+  const lc = name.toLowerCase();
+  return commands.find((c) => c.name.toLowerCase() === lc);
 }

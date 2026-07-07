@@ -2,9 +2,9 @@
  *  entry, injects a PluginCore handle, then dispatches by `provides`:
  *    - memory-provider → registerProvider(instance)
  *    - tools          → registerPluginTools(getTools?.() ?? default[])
- *    - skill          → no-op (install-time materialisation lands the
- *                        SKILL.md in workspaces/skills/, which skill.ts
- *                        auto-scans at bootstrap).
+ *    - skill          → registerSkillRoot (plugin dir is the skill source)
+ *    - commands       → registerPluginCommands (commands/*.md parsed at boot)
+ *    - mcp            → registerPluginMcpServers (manifest.mcpServers, in-memory)
  *
  *  Loader failures are SKIPPED — a broken plugin must not block the
  *  agent (same posture as mcp-client.ts: a missing/broken optional
@@ -145,10 +145,14 @@ export async function loadPlugins(): Promise<number> {
               if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
               const cmdName = entry.name.replace(/\.md$/, "");
               const { properties, body } = parseSkillContent(readFileSync(join(cmdsDir, entry.name), "utf-8"));
+              const trimmed = body.trim();
+              // An empty body is a malformed command (the body IS the prompt);
+              // skip it so the dispatcher never invokes the agent with "".
+              if (!trimmed) { log.warn({ plugin: name, cmd: cmdName }, "command has empty body — skipped"); continue; }
               cmds.push({
                 name: cmdName,
                 description: properties.description || `Plugin command: ${cmdName}`,
-                body: body.trim(),
+                body: trimmed,
                 source: name,
               });
             }

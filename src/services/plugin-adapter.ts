@@ -16,9 +16,6 @@ import { existsSync, readdirSync, readFileSync, rmSync } from "fs";
 import { basename, join } from "path";
 import { z } from "zod";
 import YAML from "yaml";
-import logger from "@/utils/logger.js";
-
-const log = logger("plugin-adapter");
 
 const ClaudePluginSchema = z.object({
   name: z.string(),

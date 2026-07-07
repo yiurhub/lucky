@@ -24,6 +24,7 @@ import { getLuckyDir } from "@/config/index.js";
 import { sourceBaseUrl } from "@/services/registry.js";
 import logger, { type PhaseReporter } from "@/utils/logger.js";
 import { invalidate as invalidateCache } from "@/services/cache.js";
+import { PLUGINS_DIR } from "./plugin-install.js";
 
 const log = logger("skill");
 /** Canonical user-installed skills root. Plugin-contributed skills are
@@ -439,7 +440,6 @@ export async function initDefaultSkills(reporter?: PhaseReporter): Promise<void>
  *  find nothing. */
 export async function migratePluginSkillCopies(): Promise<void> {
   if (!existsSync(SKILLS_DIR)) return;
-  const pluginsDir = join(getLuckyDir(), "plugins"); // mirrors plugin-install.PLUGINS_DIR
   const removed: string[] = [];
   const kept: string[] = [];
   for (const entry of readdirSync(SKILLS_DIR, { withFileTypes: true })) {
@@ -452,7 +452,7 @@ export async function migratePluginSkillCopies(): Promise<void> {
     if (!source || !source.startsWith("plugin:")) continue;
     const pluginName = source.split(":")[1];
     if (!pluginName) continue;
-    if (existsSync(join(pluginsDir, pluginName))) {
+    if (existsSync(join(PLUGINS_DIR, pluginName))) {
       try { rmSync(dir, { recursive: true, force: true }); removed.push(entry.name); }
       catch (e: any) { kept.push(`${entry.name} (rm failed: ${e?.message ?? e})`); }
     } else {
