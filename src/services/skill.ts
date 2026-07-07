@@ -23,9 +23,15 @@ import { parseSkillContent, validateSkillContent, toPrompt, type SkillProperties
 import { getLuckyDir } from "@/config/index.js";
 import { sourceBaseUrl } from "@/services/registry.js";
 import logger, { type PhaseReporter } from "@/utils/logger.js";
+import { invalidate as invalidateCache } from "@/services/cache.js";
 
 const log = logger("skill");
-const SKILLS_DIR = join(getLuckyDir(), "workspaces", "skills");
+/** Canonical user-installed skills root. Plugin-contributed skills are
+ *  registered as additional roots via {@link registerSkillRoot} — this is
+ *  the only root the hub install/uninstall path writes to. */
+export const USER_SKILLS_DIR = join(getLuckyDir(), "workspaces", "skills");
+// Internal alias so the local references in this file stay short.
+const SKILLS_DIR = USER_SKILLS_DIR;
 const SKILL_STATE_FILE = join(getLuckyDir(), "skills.json");
 const TIMEOUT_MS = 30_000;
 
@@ -73,6 +79,9 @@ export interface InstalledSkill {
   name: string;
   description: string;
   source: string;
+  /** Which root contributed this skill — "user" or "plugin:<name>". User
+   *  skills win on name collisions; the value flows to the API + prompt. */
+  origin: string;
   path: string;
   /** Wall-clock time of install (ms since epoch), read from
    *  the per-skill `.skill-source.json` sidecar; falls back to
@@ -149,40 +158,89 @@ function readSourceMeta(skillDir: string): { source: string; installedAt?: numbe
   catch { return { source: "local" }; }
 }
 
+/** A skill source root. The user root (`workspaces/skills`) is always present;
+ *  plugin roots are added by the plugin loader for each `provides: ["skill"]`
+ *  plugin. Roots are scanned live on every {@link list} call. */
+export interface SkillRoot {
+  origin: string;
+  dir: string;
+}
+
+const skillRoots: SkillRoot[] = [{ origin: "user", dir: USER_SKILLS_DIR }];
+
+/** Register an additional skill root (a plugin's `skills/` dir, or the plugin
+ *  dir itself when it carries a root-level SKILL.md). Idempotent by origin.
+ *  The dir is read on every {@link list} call, so edits land next turn — no
+ *  materialisation, no watcher. */
+export function registerSkillRoot(origin: string, dir: string): void {
+  // Dedupe by dir (the physical entity); a plugin may register both its
+  // skills/ subdir and its own root under one origin.
+  if (skillRoots.some((r) => r.dir === dir)) return;
+  skillRoots.push({ origin, dir });
+  invalidateCache("skills:list");
+}
+
+/** Drop every root tagged with `origin` (e.g. on plugin uninstall — a plugin
+ *  may have registered more than one). The dirs themselves are untouched. */
+export function unregisterSkillRoot(origin: string): void {
+  for (let i = skillRoots.length - 1; i >= 0; i--) {
+    if (skillRoots[i].origin === origin) skillRoots.splice(i, 1);
+  }
+  invalidateCache("skills:list");
+}
+
+/** Parse one SKILL.md into an InstalledSkill tagged with its origin. Shared by
+ *  the root-level and per-child scan paths of {@link list}. */
+function parseOne(skillDir: string, skillMd: string, origin: string, fallbackName: string): InstalledSkill | null {
+  try {
+    const content = readFileSync(skillMd, "utf-8");
+    const { properties, body } = parseSkillContent(content);
+    // install() writes a sidecar with the hub id + wall-clock time; plugin
+    // skills have none, so installedAt falls back to the dir mtime.
+    const meta = readSourceMeta(skillDir);
+    let installedAt: number = meta.installedAt ?? 0;
+    if (!installedAt) try { installedAt = statSync(skillDir).mtimeMs; } catch { /* leave 0 */ }
+    return {
+      name: properties.name || fallbackName,
+      description: properties.description || "",
+      source: meta.source,
+      origin,
+      path: skillDir,
+      installedAt,
+      properties,
+      body,
+    };
+  } catch (e: any) {
+    log.warn({ skill: fallbackName, err: e?.message }, "installed parse failed");
+    return null;
+  }
+}
+
+/** Every skill across all registered roots, user-root first. A root may carry
+ *  a root-level SKILL.md (single-skill plugin) and/or `<child>/SKILL.md`
+ *  entries (the user dir + multi-skill plugins); both shapes are scanned.
+ *  Name collisions resolve to the earliest root, so user skills always win. */
 export async function list(): Promise<InstalledSkill[]> {
   ensureDir(SKILLS_DIR);
-  const out: InstalledSkill[] = [];
-  for (const entry of readdirSync(SKILLS_DIR, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
-    const skillDir = join(SKILLS_DIR, entry.name);
-    const skillMd = join(skillDir, "SKILL.md");
-    if (!existsSync(skillMd)) continue;
-    try {
-      const content = readFileSync(skillMd, "utf-8");
-      const { properties, body } = parseSkillContent(content);
-      // The install() flow writes a sidecar metadata file with
-      // the hub id + the wall-clock install time. Read it so the
-      // renderer's installed list has a real "installed N days
-      // ago" timestamp; the file is missing for very old installs
-      // (pre-2026) — fall back to the directory mtime so we
-      // still get a sensible number; 0 if even that fails.
-      const meta = readSourceMeta(skillDir);
-      let installedAt: number = meta.installedAt ?? 0;
-      if (!installedAt) try { installedAt = statSync(skillDir).mtimeMs; } catch { /* leave 0 */ }
-      out.push({
-        name: properties.name || entry.name,
-        description: properties.description || "",
-        source: meta.source,
-        path: skillDir,
-        installedAt,
-        properties,
-        body,
-      });
-    } catch (e: any) {
-      log.warn({ skill: entry.name, err: e?.message }, "installed parse failed");
+  const collected: InstalledSkill[] = [];
+  for (const root of skillRoots) {
+    if (!existsSync(root.dir)) continue;
+    const rootMd = join(root.dir, "SKILL.md");
+    if (existsSync(rootMd)) {
+      const s = parseOne(root.dir, rootMd, root.origin, root.origin.split(":")[1] ?? root.origin);
+      if (s) collected.push(s);
+    }
+    for (const entry of readdirSync(root.dir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const childMd = join(root.dir, entry.name, "SKILL.md");
+      if (!existsSync(childMd)) continue;
+      const s = parseOne(join(root.dir, entry.name), childMd, root.origin, entry.name);
+      if (s) collected.push(s);
     }
   }
-  return out;
+  const seen = new Map<string, InstalledSkill>();
+  for (const s of collected) if (!seen.has(s.name)) seen.set(s.name, s);
+  return [...seen.values()];
 }
 
 export async function search(keyword: string): Promise<InstalledSkill[]> {
@@ -295,7 +353,7 @@ export async function loadAll(): Promise<string> {
   if (skills.length === 0) return "";
   return toPrompt(skills.map(s => ({
     content: readFileSync(join(s.path, "SKILL.md"), "utf-8"),
-    location: join("skills", s.name, "SKILL.md"),
+    location: s.origin === "user" ? join("skills", s.name, "SKILL.md") : `${s.origin}/${s.name}/SKILL.md`,
   })));
 }
 
@@ -368,5 +426,40 @@ export async function initDefaultSkills(reporter?: PhaseReporter): Promise<void>
     const failed = results.length - ok;
     const sum = failed > 0 ? `${ok} installed, ${failed} failed` : `${ok} installed`;
     reporter.summary(sum);
+  }
+}
+
+/** One-shot migration: remove stale `plugin-*` skill copies left by the old
+ *  materialisation. Pre-refactor, install copied each plugin skill/command into
+ *  workspaces/skills/plugin-<p>[-<slug>|-cmd-<c>]/ with a sidecar whose
+ *  `source` was `plugin:<p>[:...]`. Now the plugin dir IS the skill source
+ *  (registered live), so a copy whose plugin is still installed is stale
+ *  duplication; a copy whose plugin is gone is the only remaining artefact and
+ *  is kept. Idempotent — removing a copy takes its sidecar with it, so re-runs
+ *  find nothing. */
+export async function migratePluginSkillCopies(): Promise<void> {
+  if (!existsSync(SKILLS_DIR)) return;
+  const pluginsDir = join(getLuckyDir(), "plugins"); // mirrors plugin-install.PLUGINS_DIR
+  const removed: string[] = [];
+  const kept: string[] = [];
+  for (const entry of readdirSync(SKILLS_DIR, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const dir = join(SKILLS_DIR, entry.name);
+    let source: string | undefined;
+    try {
+      source = (JSON.parse(readFileSync(join(dir, ".skill-source.json"), "utf-8")) ?? {}).source;
+    } catch { /* no sidecar → not a plugin copy */ }
+    if (!source || !source.startsWith("plugin:")) continue;
+    const pluginName = source.split(":")[1];
+    if (!pluginName) continue;
+    if (existsSync(join(pluginsDir, pluginName))) {
+      try { rmSync(dir, { recursive: true, force: true }); removed.push(entry.name); }
+      catch (e: any) { kept.push(`${entry.name} (rm failed: ${e?.message ?? e})`); }
+    } else {
+      kept.push(`${entry.name} (plugin "${pluginName}" uninstalled — orphan kept)`);
+    }
+  }
+  if (removed.length || kept.length) {
+    log.info({ removed, kept }, "migrated stale plugin skill copies");
   }
 }

@@ -70,12 +70,17 @@ interface ManagedServer {
   id: string;
   name: string;
   spec: McpServerSpec;
-  source: "config" | "ipc";
+  source: "config" | "ipc" | "plugin";
 }
 
 // mtime cache — the settings window paints GET /mcp on every tick; explicit
 // invalidate after the route writes (Windows mtime can miss rapid
 // write-then-read).
+// Plugin-contributed MCP servers: registered by plugin-loader (cap="mcp") at
+// load time, dropped on uninstall. Merged into loadManagedServers so the
+// existing snapshot/nameOf/list paths cover them with no special-casing.
+const pluginServers = new Map<string, { plugin: string; name: string; spec: McpServerSpec }>();
+
 let mcpFileCache: { data: McpFile; mtime: number } | null = null;
 
 /** Drop the mcp.json cache. Call after any direct write (the route's
@@ -138,6 +143,12 @@ function loadManagedServers(): Map<string, ManagedServer> {
       : { url: s.url!, ...(s.type ? { type: s.type } : {}) };
     byName.set(s.name, { id, name: s.name, spec, source: "ipc" });
   }
+  // Plugin-contributed servers (registered at plugin-load time). Namespaced
+  // id/name so they never collide with user config; source="plugin" marks them
+  // as install/uninstall-managed (the settings toggle rejects them).
+  for (const [id, ps] of pluginServers) {
+    byName.set(ps.name, { id, name: ps.name, spec: ps.spec, source: "plugin" });
+  }
   const byId = new Map<string, ManagedServer>();
   for (const m of byName.values()) byId.set(m.id, m);
   return byId;
@@ -189,24 +200,30 @@ async function probeServer(srv: ManagedServer, keep: boolean): Promise<Structure
  *  setup must not block the agent). When `reporter` is supplied each server
  *  becomes a sub-row the user can watch connect in sequence. */
 export async function loadExternalMcpTools(reporter?: PhaseReporter): Promise<StructuredTool[]> {
-  toolPool.clear();
+  // Evict only config/ipc tools — plugin tools are owned by
+  // registerPluginMcpServers (concurrent at boot) and must survive this refresh.
+  for (const [toolName, t] of toolPool) {
+    if (!pluginServers.has((t as any)._mcpServerId)) toolPool.delete(toolName);
+  }
   const servers = loadManagedServers();
   if (servers.size === 0) {
     log.info("No external MCP servers configured");
     return [];
   }
+  // Plugin servers connect via registerPluginMcpServers at plugin-load time;
+  // probing them here too would leak a second client per id.
+  const probeable = [...servers.values()].filter((s) => s.source !== "plugin");
 
   // One sub-row per server up front so the user sees the full list immediately
   // (better than rows appearing one-by-one mid-startup).
   const ids = new Map<string, number>();
   if (reporter) {
-    for (const srv of servers.values()) {
+    for (const srv of probeable) {
       ids.set(srv.id, reporter(srv.name, transportOf(srv.spec)));
     }
   }
-  const all = [...servers.values()];
   const perServer = await Promise.all(
-    all.map(async (srv) => {
+    probeable.map(async (srv) => {
       const tools = await probeServer(srv, true);
       const id = ids.get(srv.id);
       if (id !== undefined && reporter) {
@@ -275,6 +292,32 @@ export function disconnectServer(id: string): void {
   invalidateCache("tools:list");
 }
 
+/** Register a plugin's MCP servers (manifest.mcpServers) and connect each.
+ *  id = `plugin:<plugin>:<name>`, display name `<plugin>:<name>` (namespaced so
+ *  it never collides with user config). Specs live in the registry so
+ *  loadManagedServers / nameOf / snapshot cover them; connection reuses
+ *  connectServer. Fire-and-forget from loadPlugins — bootstrap doesn't block. */
+export async function registerPluginMcpServers(plugin: string, servers: Record<string, McpServerSpec>): Promise<void> {
+  const entries: Array<{ id: string; spec: McpServerSpec }> = [];
+  for (const [name, spec] of Object.entries(servers)) {
+    const id = `plugin:${plugin}:${name}`;
+    pluginServers.set(id, { plugin, name: `${plugin}:${name}`, spec });
+    entries.push({ id, spec });
+  }
+  // Specs registered first so nameOf(id) resolves during connect.
+  await Promise.all(entries.map(({ id, spec }) => connectServer(id, spec)));
+}
+
+/** Disconnect + drop every server contributed by `plugin` (uninstall). */
+export function unregisterPluginMcpServers(plugin: string): void {
+  for (const id of [...pluginServers.keys()]) {
+    if (pluginServers.get(id)?.plugin === plugin) {
+      pluginServers.delete(id);
+      disconnectServer(id);
+    }
+  }
+}
+
 /** Snapshot of every currently-connected MCP tool. The agent reconciles its
  *  `tools` array against this (syncExternalTools) after any add/remove. */
 export function getManagedTools(): StructuredTool[] {
@@ -323,6 +366,9 @@ export function snapshotExternalServers(): Array<McpServerInfo & { neverProbed: 
  *  Keyed by id (not name) so collisions and PUT-renames don't desync state.
  *  Idempotent. */
 export async function setServerEnabled(id: string, enabled: boolean): Promise<{ ok: boolean; error?: string }> {
+  if (loadManagedServers().get(id)?.source === "plugin") {
+    return { ok: false, error: "plugin-contributed MCP servers are managed by install/uninstall" };
+  }
   const file = join(getLuckyDir(), "mcp.json");
   if (!existsSync(file)) return { ok: false, error: "no mcp.json" };
   let parsed: McpFile;

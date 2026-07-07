@@ -5,7 +5,7 @@ import { setInterruptDataGlobal } from "@/tui/components/InterruptProvider.js";
 
 export interface ChatModelAdapterOptions {
   sessionId: string;
-  onCommand?: (text: string) => Promise<{ handled: boolean; result?: string }>;
+  onCommand?: (text: string) => Promise<{ handled: boolean; result?: string; prompt?: string }>;
   onInterrupt?: (data: InterruptData) => Promise<InterruptResolve>;
 }
 
@@ -24,8 +24,15 @@ export function createChatModelAdapter(options: ChatModelAdapterOptions): ChatMo
       }
 
       if (trimmed.startsWith("/") && options.onCommand) {
-        const { handled, result } = await options.onCommand(trimmed);
+        const { handled, result, prompt } = await options.onCommand(trimmed);
         if (handled) {
+          if (prompt != null) {
+            // Plugin slash command: the body IS the user prompt — run the
+            // agent on it instead of echoing an assistant message.
+            const generator = await invoke(prompt, { sessionId: options.sessionId, streaming: true });
+            yield* streamAgent(generator, options.sessionId, abortSignal, options.onInterrupt);
+            return;
+          }
           yield { content: result != null ? [{ type: "text", text: result }] : [], status: { type: "complete", reason: "stop" } };
           return;
         }

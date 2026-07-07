@@ -28,13 +28,12 @@
 
 import { mkdir, readFile, writeFile, readdir } from "fs/promises";
 import { join } from "path";
-import { getLuckyDir, loadConfig } from "@/config/index.js";
+import { loadConfig } from "@/config/index.js";
 import logger from "@/utils/logger.js";
 import { invoke } from "@/agents/index.js";
+import { USER_SKILLS_DIR } from "@/services/skill.js";
 
 const log = logger("skill-learner");
-
-const SKILLS_DIR = join(getLuckyDir(), "workspaces", "skills");
 
 // ── Stage 1: Tracker ───────────────────────────────────────────────
 
@@ -180,12 +179,12 @@ export async function evaluate(t: Trajectory): Promise<EvalResult> {
 
 async function listExistingSkills(): Promise<Array<[string, string]>> {
   try {
-    const entries = await readdir(SKILLS_DIR, { withFileTypes: true });
+    const entries = await readdir(USER_SKILLS_DIR, { withFileTypes: true });
     const out: Array<[string, string]> = [];
     for (const e of entries) {
       if (!e.isDirectory()) continue;
       try {
-        const skill = await readFile(join(SKILLS_DIR, e.name, "SKILL.md"), "utf-8");
+        const skill = await readFile(join(USER_SKILLS_DIR, e.name, "SKILL.md"), "utf-8");
         // Pull the description field from frontmatter.
         const match = skill.match(/^description:\s*(.+)$/m);
         if (match) out.push([e.name, match[1]]);
@@ -292,7 +291,7 @@ export async function crystallize(t: Trajectory, refl: Reflection): Promise<Skil
  *  Format matches the existing `@mcp-b/agent-skills` loader —
  *  YAML frontmatter + markdown body. */
 export async function store(skill: SkillMd): Promise<string> {
-  const dir = join(SKILLS_DIR, skill.name);
+  const dir = join(USER_SKILLS_DIR, skill.name);
   await mkdir(dir, { recursive: true });
   const frontmatter = [
     "---",

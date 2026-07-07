@@ -19,7 +19,7 @@ import logger from "@/utils/logger.js";
 import { DEFAULT_SESSION } from "@/agents/state.js";
 import { registerProvider, getActiveProvider, activateProvider, deactivateProvider, type MemoryProvider } from "./providers/memory-provider.js";
 import type { StructuredTool } from "@langchain/core/tools";
-import { PluginManifestSchema, type PluginManifest } from "./plugin-types.js";
+import { PluginManifestSchema, type PluginManifest, type PluginCommand } from "./plugin-types.js";
 
 // Built-in providers — importing them fires their self-registration
 // (last writer wins; community plugins override). Centralised here so
@@ -123,9 +123,53 @@ export async function loadPlugins(): Promise<number> {
           log.info({ plugin: name, count: tools.length }, "loaded plugin [tools]");
           loaded++;
         } else if (cap === "skill") {
-          // No-op at load time — SKILL.md was materialised at install
-          // time into workspaces/skills/, which skill.ts auto-scans.
+          // The plugin dir is the skill source of truth. Register its
+          // skills/ subdir (multi-skill) and/or its own root (root-level
+          // SKILL.md) as skill roots — skill.ts scans them live, so edits
+          // land next turn with no materialisation.
+          const { registerSkillRoot } = await import("@/services/skill.js");
+          const skillsSubdir = join(PLUGINS_DIR, name, "skills");
+          if (existsSync(skillsSubdir)) registerSkillRoot(`plugin:${name}`, skillsSubdir);
+          if (existsSync(join(PLUGINS_DIR, name, "SKILL.md"))) registerSkillRoot(`plugin:${name}`, join(PLUGINS_DIR, name));
           log.info({ plugin: name }, "loaded plugin [skill]");
+          loaded++;
+        } else if (cap === "commands") {
+          // commands/<c>.md is the source of truth — parse each at boot and
+          // register the set; the TUI dispatches /<c> by sending the body as
+          // the next user message (Claude Code `/` semantics). No materialisation.
+          const cmdsDir = join(PLUGINS_DIR, name, "commands");
+          const cmds: PluginCommand[] = [];
+          if (existsSync(cmdsDir)) {
+            const { parseSkillContent } = await import("@mcp-b/agent-skills");
+            for (const entry of readdirSync(cmdsDir, { withFileTypes: true })) {
+              if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
+              const cmdName = entry.name.replace(/\.md$/, "");
+              const { properties, body } = parseSkillContent(readFileSync(join(cmdsDir, entry.name), "utf-8"));
+              cmds.push({
+                name: cmdName,
+                description: properties.description || `Plugin command: ${cmdName}`,
+                body: body.trim(),
+                source: name,
+              });
+            }
+          }
+          if (!cmds.length) { log.warn({ plugin: name }, "provides commands but commands/*.md is empty/missing"); continue; }
+          const { registerPluginCommands } = await import("@/services/commands.js");
+          registerPluginCommands(cmds);
+          log.info({ plugin: name, count: cmds.length }, "loaded plugin [commands]");
+          loaded++;
+        } else if (cap === "mcp") {
+          // MCP servers travel in the manifest (plugin-adapter put them there);
+          // register them in-memory — the loader never writes mcp.json. Each
+          // server connects via the existing connectServer primitive.
+          const servers = manifest.mcpServers;
+          if (!servers || !Object.keys(servers).length) {
+            log.warn({ plugin: name }, "provides mcp but mcpServers is empty/missing");
+            continue;
+          }
+          const { registerPluginMcpServers } = await import("@/services/mcp-client.js");
+          await registerPluginMcpServers(name, servers);
+          log.info({ plugin: name, count: Object.keys(servers).length }, "loaded plugin [mcp]");
           loaded++;
         }
       }

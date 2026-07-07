@@ -8,7 +8,7 @@ import {
   type ChatModelAdapter,
 } from "@assistant-ui/react-ink";
 import { createChatModelAdapter } from "../adapters/chat-model-adapter.js";
-import { useCommandHandler, COMMANDS } from "../hooks/use-command-handler.js";
+import { useCommandHandler, getCommands } from "../hooks/use-command-handler.js";
 import { useSession } from "../hooks/use-session.js";
 import { getActivePersona } from "@/services/persona.js";
 import { loadConfig, onConfigChange, getLuckyDir } from "@/config/index.js";
@@ -154,7 +154,7 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
               <Box flexDirection="column" marginBottom={spacing.sectionGap}>
                 <Logo />
                 <Box flexDirection="row" marginTop={spacing.sectionGap}>
-                  {COMMANDS.map((prompt) => (
+                  {getCommands().map((prompt) => (
                     <ThreadPrimitive.Suggestion key={prompt} prompt={prompt}>
                       <Box paddingX={1}>
                         <Text dimColor>{prompt}</Text>

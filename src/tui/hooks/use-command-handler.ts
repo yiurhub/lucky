@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import { getPluginCommands } from "@/services/commands.js";
 
 /** 所有可用命令（供 InputArea 补全 和 App 建议列表），从本文件 switch case 派生 */
 export const COMMANDS = [
@@ -21,6 +22,19 @@ export const COMMANDS = [
   "/quit",
 ];
 
+/** Builtin slash prefixes above + plugin-contributed /<name> commands.
+ *  Called at render so newly-registered plugin commands show up with no
+ *  reload; builtin wins on exact-name collision. */
+export function getCommands(): string[] {
+  const merged = [...COMMANDS];
+  const seen = new Set(COMMANDS);
+  for (const c of getPluginCommands()) {
+    const slug = `/${c.name}`;
+    if (!seen.has(slug)) { merged.push(slug); seen.add(slug); }
+  }
+  return merged;
+}
+
 export interface CommandHandlerOptions {
   sessionId: string;
   onSwitchSession?: (id: string) => void;
@@ -30,7 +44,11 @@ export interface CommandHandlerOptions {
 
 export interface CommandResult {
   handled: boolean;
+  /** Displayed inline as an assistant message (builtin /commands). */
   result?: string;
+  /** Sent as the next user message to the agent (plugin /commands — the
+   *  command body becomes the prompt, Claude Code `/` semantics). */
+  prompt?: string;
 }
 
 export function useCommandHandler(options: CommandHandlerOptions) {
@@ -168,8 +186,12 @@ export function useCommandHandler(options: CommandHandlerOptions) {
         case "quit":
         case "exit":
           process.exit(0);
-        default:
+        default: {
+          const { getPluginCommand } = await import("@/services/commands.js");
+          const cmd = getPluginCommand(action);
+          if (cmd) return { handled: true, prompt: cmd.body };
           return { handled: true, result: `Unknown: /${action}. Try /help` };
+        }
       }
     },
     [options.sessionId, options.onSwitchSession, options.onNewSession, options.onPersonaChange],

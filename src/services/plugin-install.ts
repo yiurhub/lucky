@@ -13,12 +13,10 @@ import { PluginManifestSchema, type PluginManifest, type PluginListEntry, type I
 export { PluginManifestSchema };
 export type { PluginManifest, PluginListEntry, InstallResult };
 
-const PLUGINS_DIR = join(getLuckyDir(), "plugins");
-const SKILLS_DIR = join(getLuckyDir(), "workspaces", "skills");
+export const PLUGINS_DIR = join(getLuckyDir(), "plugins");
 
 function pluginDir(name: string): string { return join(PLUGINS_DIR, name); }
 function sourceMetaFile(name: string): string { return join(pluginDir(name), ".plugin-source.json"); }
-function skillSidecarFile(skillDir: string): string { return join(skillDir, ".skill-source.json"); }
 
 function readManifest(name: string): PluginManifest | null {
   const dir = pluginDir(name);
@@ -81,20 +79,6 @@ async function npmInstall(cwd: string): Promise<void> {
       code === 0 ? resolve() : reject(new Error(`npm install exited ${code}`));
     });
   });
-}
-
-/** Move SKILL.md from a plugin into the workspaces/skills dir as
- *  `plugin-<name>/`, with a sidecar marking its plugin origin so
- *  uninstall can find it back. */
-function materialiseSkill(pluginName: string, sourceSkillPath: string): void {
-  const targetDir = join(SKILLS_DIR, `plugin-${pluginName}`);
-  mkdirSync(targetDir, { recursive: true });
-  const content = readFileSync(sourceSkillPath, "utf-8");
-  writeFileSync(join(targetDir, "SKILL.md"), content);
-  writeFileSync(skillSidecarFile(targetDir), JSON.stringify({
-    source: `plugin:${pluginName}`,
-    installedAt: Date.now(),
-  }, null, 2));
 }
 
 /** Install a plugin from any supported source URI. Validates the
@@ -166,11 +150,6 @@ export async function install(source: string): Promise<InstallResult> {
       }
     }
 
-    // Materialise SKILL.md if the plugin provides "skill".
-    if (manifest.provides.includes("skill") && existsSync(skillPath)) {
-      materialiseSkill(manifest.name, skillPath);
-    }
-
     // Sidecar: original URI + install timestamp.
     writeFileSync(sourceMetaFile(manifest.name), JSON.stringify({
       source,
@@ -201,8 +180,11 @@ export async function uninstall(name: string): Promise<InstallResult> {
   if (!existsSync(dir)) return { ok: false, error: `plugin "${name}" not installed` };
   try {
     rmSync(dir, { recursive: true, force: true });
-    const skillDir = join(SKILLS_DIR, `plugin-${name}`);
-    if (existsSync(skillDir)) rmSync(skillDir, { recursive: true, force: true });
+    // The plugin's skills/commands were registered from its dir at load
+    // time — drop them so they vanish from the live indices.
+    try { (await import("@/services/skill.js")).unregisterSkillRoot(`plugin:${name}`); } catch {}
+    try { (await import("@/services/commands.js")).unregisterPluginCommands(name); } catch {}
+    try { (await import("@/services/mcp-client.js")).unregisterPluginMcpServers(name); } catch {}
     return { ok: true };
   } catch (e: any) {
     return { ok: false, error: `uninstall failed: ${e?.message ?? String(e)}` };

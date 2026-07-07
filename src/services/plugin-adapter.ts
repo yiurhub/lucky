@@ -1,25 +1,21 @@
-/** Claude Code plugin adapter.
+/** Claude Code / Hermes plugin adapter.
  *
- *  Translates a Claude Code plugin (`.claude-plugin/plugin.json` +
- *  sibling subdirs) into lucky's plugin model. Mapping:
+ *  Translates a non-canonical plugin manifest into lucky's model. Writes ONLY
+ *  a synthetic lucky `plugin.json` (declaring `provides`) into staging — no
+ *  skills/commands are materialised; the loader reads the plugin's own dirs
+ *  at load time. MCP servers travel in the manifest's `mcpServers` field and
+ *  are registered in-memory by the loader (nothing is written to mcp.json —
+ *  that file stays the user's manual settings layer).
  *
- *    skills/<n>/SKILL.md   → ~/.lucky/workspaces/skills/plugin-<p>-<n>/
- *    commands/<c>.md       → materialised as a skill plugin-<p>-cmd-<c>/
- *                             AND registered in TUI COMMANDS for autocomplete.
- *                             Body is the .md prompt — Claude Code's /<c>
- *                             sends it as the user message.
- *    mcpServers            → merged into ~/.lucky/mcp.json (existing MCP client).
- *    agents/ | hooks/ | lspServers/   → no lucky analog — dropped with a warn.
- *
- *  The adapter writes a synthetic lucky `plugin.json` into the staging
- *  dir so the rest of plugin-install.ts runs unchanged. */
+ *    skills/<n>/SKILL.md   → loader registers plugins/<p>/skills as a skill root
+ *    commands/<c>.md       → loader registers plugins/<p>/commands at boot
+ *    mcpServers            → loader registers plugins/<p> MCP servers in-memory
+ *    agents/ | hooks/ | lspServers/   → no lucky analog — dropped with a warn. */
 
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "fs";
+import { existsSync, readdirSync, readFileSync, rmSync } from "fs";
 import { basename, join } from "path";
 import { z } from "zod";
 import YAML from "yaml";
-import { parseSkillContent } from "@mcp-b/agent-skills";
-import { getLuckyDir } from "@/config/index.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("plugin-adapter");
@@ -31,18 +27,6 @@ const ClaudePluginSchema = z.object({
   mcpServers: z.record(z.string(), z.any()).optional(),
 }).passthrough();
 
-export interface ClaudeCommand {
-  /** Slash-command name (e.g. "commit"). */
-  name: string;
-  /** Description parsed from .md frontmatter, or a fallback. */
-  description: string;
-  /** The .md body (excluding frontmatter) — what Claude Code sends as
-   *  the user message when the user types `/<name>`. */
-  body: string;
-  /** Plugin identifier (e.g. "my-plugin"). */
-  source: string;
-}
-
 export interface AdaptedClaudePlugin {
   syntheticManifest: {
     name: string;
@@ -50,14 +34,10 @@ export interface AdaptedClaudePlugin {
     provides: string[];
     entry: string;
     description?: string;
+    mcpServers?: Record<string, unknown>;
   };
-  commands: ClaudeCommand[];
-  mcpServersWritten: number;
   warnings: string[];
 }
-
-const SKILLS_DIR = () => join(getLuckyDir(), "workspaces", "skills");
-const MCP_FILE = () => join(getLuckyDir(), "mcp.json");
 
 /** True when `stagingDir` carries a Claude Code plugin manifest. */
 export function isClaudePlugin(stagingDir: string): boolean {
@@ -69,20 +49,12 @@ export function isClaudePlugin(stagingDir: string): boolean {
 // can't import Python — the adapter extracts metadata only and drops
 // the Python entry with a warning. Hermes plugins install as
 // "metadata-only" lucky plugins: provides=[], entry set to a no-op
-// stub. MCP server entries from `mcpServers:` go to mcp.json.
-
-/** Parse command frontmatter via @mcp-b/agent-skills — same parser
- *  skill.ts already uses, so command descriptions match what the skill
- *  tool renders. */
-function parseMdCommand(raw: string): { description: string; body: string } {
-  const { properties, body } = parseSkillContent(raw);
-  return { description: properties.description || "", body: body.trim() };
-}
+// stub.
 
 /** Translate a Claude Code plugin staging dir into lucky's format.
- *  Side-effects: writes synthetic plugin.json into staging, materialises
- *  skills + commands as workspaces/skills entries, merges MCP servers
- *  into mcp.json, cleans up unsupported subdirs. */
+ *  Side-effects: writes synthetic plugin.json into staging, cleans up
+ *  unsupported subdirs. Skills/commands stay in place for the loader to
+ *  scan; MCP servers travel in the manifest for the loader to register. */
 export function adaptClaudePlugin(stagingDir: string): AdaptedClaudePlugin {
   const claudeManifestPath = join(stagingDir, ".claude-plugin", "plugin.json");
   const raw = JSON.parse(readFileSync(claudeManifestPath, "utf-8"));
@@ -103,88 +75,18 @@ export function adaptClaudePlugin(stagingDir: string): AdaptedClaudePlugin {
   if (existsSync(hooksDir)) warnings.push(`Claude Code hooks/ has no lucky analog — dropped (${claude.name})`);
   if (existsSync(lspDir)) warnings.push(`Claude Code lspServers/ has no lucky analog — dropped (${claude.name})`);
 
-  // Materialise skills/<n>/SKILL.md → workspaces/skills/plugin-<p>-<n>/
-  if (hasSkills) {
-    for (const entry of readdirSync(skillsDir, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
-      const skillMd = join(skillsDir, entry.name, "SKILL.md");
-      if (!existsSync(skillMd)) continue;
-      const targetDir = join(SKILLS_DIR(), `plugin-${claude.name}-${entry.name}`);
-      mkdirSync(targetDir, { recursive: true });
-      writeFileSync(join(targetDir, "SKILL.md"), readFileSync(skillMd, "utf-8"));
-      writeFileSync(join(targetDir, ".skill-source.json"), JSON.stringify({
-        source: `plugin:${claude.name}:${entry.name}`,
-        installedAt: Date.now(),
-      }));
-    }
-  }
-
-  // Materialise commands/<c>.md → skill (so /skill list sees it) + collect
-  // for TUI command registration.
-  const commands: ClaudeCommand[] = [];
-  if (hasCommands) {
-    for (const entry of readdirSync(commandsDir, { withFileTypes: true })) {
-      if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
-      const cmdName = entry.name.replace(/\.md$/, "");
-      const raw = readFileSync(join(commandsDir, entry.name), "utf-8");
-      const { description, body } = parseMdCommand(raw);
-      const targetDir = join(SKILLS_DIR(), `plugin-${claude.name}-cmd-${cmdName}`);
-      mkdirSync(targetDir, { recursive: true });
-      writeFileSync(join(targetDir, "SKILL.md"), raw);
-      writeFileSync(join(targetDir, ".skill-source.json"), JSON.stringify({
-        source: `plugin:${claude.name}:cmd:${cmdName}`,
-        installedAt: Date.now(),
-      }));
-      commands.push({
-        name: cmdName,
-        description: description || `Plugin command: ${cmdName}`,
-        body,
-        source: claude.name,
-      });
-    }
-  }
-
-  // MCP servers → merge into ~/.lucky/mcp.json (existing MCP client picks them up).
-  let mcpServersWritten = 0;
-  if (hasMcpServers) {
-    let existing: any = { servers: [], disabled: [] };
-    if (existsSync(MCP_FILE())) {
-      try { existing = JSON.parse(readFileSync(MCP_FILE(), "utf-8")); } catch {}
-    }
-    existing.servers = Array.isArray(existing.servers) ? existing.servers : [];
-    existing.disabled = Array.isArray(existing.disabled) ? existing.disabled : [];
-    for (const [name, spec] of Object.entries(claude.mcpServers!)) {
-      const entry = spec as any;
-      const ipcEntry: any = {
-        id: `plugin-${claude.name}-${name}`,
-        name: `${claude.name}:${name}`,
-      };
-      if (entry.command) {
-        ipcEntry.command = entry.command;
-        ipcEntry.args = entry.args ?? [];
-        if (entry.env) ipcEntry.env = entry.env;
-      } else if (entry.url) {
-        ipcEntry.url = entry.url;
-        if (entry.type) ipcEntry.type = entry.type;
-      } else {
-        warnings.push(`MCP server "${name}" in ${claude.name} has neither command nor url — skipped`);
-        continue;
-      }
-      existing.servers.push(ipcEntry);
-      mcpServersWritten++;
-    }
-    writeFileSync(MCP_FILE(), JSON.stringify(existing, null, 2));
-  }
-
   // Drop unsupported subdirs from staging so they don't pollute the plugin dir.
   for (const dir of [agentsDir, hooksDir, lspDir]) {
     if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
   }
 
-  // Synthetic lucky plugin.json — provides=["skill"] if there's any skill-shaped
-  // content. Pure-MCP-only plugins don't need a provides slot.
+  // Synthetic lucky plugin.json — `provides` lists each capability the loader
+  // wires up. MCP servers travel in `mcpServers` (Claude Code's field names
+  // match McpServerSchema verbatim, so they pass through untransformed).
   const provides: string[] = [];
-  if (hasSkills || hasCommands) provides.push("skill");
+  if (hasSkills) provides.push("skill");
+  if (hasCommands) provides.push("commands");
+  if (hasMcpServers) provides.push("mcp");
 
   return {
     syntheticManifest: {
@@ -193,9 +95,8 @@ export function adaptClaudePlugin(stagingDir: string): AdaptedClaudePlugin {
       provides,
       entry: "index.js",
       ...(claude.description ? { description: claude.description } : {}),
+      ...(hasMcpServers ? { mcpServers: claude.mcpServers as Record<string, unknown> } : {}),
     },
-    commands,
-    mcpServersWritten,
     warnings,
   };
 }
@@ -230,10 +131,11 @@ function readHermesManifest(path: string): { name?: string; version?: string; de
 }
 
 /** Translate a Hermes plugin into lucky's format. Same mapping rules
- *  as Claude Code (MCP servers → mcp.json, agents/hooks dropped), but
- *  Hermes has no `commands/` or `skills/` subdirs — the plugin is
- *  Python code only. The Python entry is dropped with a warning;
- *  metadata becomes a synthetic plugin.json with provides=[]. */
+ *  as Claude Code (MCP servers → manifest.mcpServers, agents/hooks
+ *  dropped), but Hermes has no `commands/` or `skills/` subdirs — the
+ *  plugin is Python code only. The Python entry is dropped with a
+ *  warning; metadata becomes a synthetic plugin.json (provides=["mcp"]
+ *  only when it declares servers). */
 export function adaptHermesPlugin(stagingDir: string): AdaptedClaudePlugin {
   let manifestPath = join(stagingDir, "plugin.yaml");
   if (!existsSync(manifestPath)) {
@@ -250,47 +152,20 @@ export function adaptHermesPlugin(stagingDir: string): AdaptedClaudePlugin {
   const warnings: string[] = [];
   warnings.push(`Hermes plugin "${name}" uses Python — Node can't import Python, plugin installs as metadata-only (entry dropped)`);
 
-  // Hermes may declare MCP servers via `mcpServers:` block. Merge into mcp.json.
-  let mcpServersWritten = 0;
   const mcpServers = meta.mcpServers;
-  if (mcpServers && typeof mcpServers === "object") {
-    let existing: any = { servers: [], disabled: [] };
-    if (existsSync(MCP_FILE())) {
-      try { existing = JSON.parse(readFileSync(MCP_FILE(), "utf-8")); } catch {}
-    }
-    existing.servers = Array.isArray(existing.servers) ? existing.servers : [];
-    existing.disabled = Array.isArray(existing.disabled) ? existing.disabled : [];
-    for (const [srvName, spec] of Object.entries(mcpServers as Record<string, any>)) {
-      const entry = spec as any;
-      const ipcEntry: any = {
-        id: `plugin-${name}-${srvName}`,
-        name: `${name}:${srvName}`,
-      };
-      if (entry.command) {
-        ipcEntry.command = entry.command;
-        ipcEntry.args = entry.args ?? [];
-        if (entry.env) ipcEntry.env = entry.env;
-      } else if (entry.url) {
-        ipcEntry.url = entry.url;
-        if (entry.type) ipcEntry.type = entry.type;
-      }
-      existing.servers.push(ipcEntry);
-      mcpServersWritten++;
-    }
-    writeFileSync(MCP_FILE(), JSON.stringify(existing, null, 2));
-  }
+  const hasMcpServers = !!mcpServers && typeof mcpServers === "object" && Object.keys(mcpServers).length > 0;
+  const provides: string[] = [];
+  if (hasMcpServers) provides.push("mcp");
 
-  // Synthetic plugin.json — metadata-only, no JS entry, no provides.
   return {
     syntheticManifest: {
       name,
       version: meta.version ?? "0.0.0",
-      provides: [],
+      provides,
       entry: "index.js",
       ...(meta.description ? { description: String(meta.description) } : {}),
+      ...(hasMcpServers ? { mcpServers: mcpServers as Record<string, unknown> } : {}),
     },
-    commands: [],
-    mcpServersWritten,
     warnings,
   };
 }
