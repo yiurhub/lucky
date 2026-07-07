@@ -1,3 +1,5 @@
+import type { AgentPhase } from "@/agents/state.js";
+
 // ── Color card ──
 // Role-mapped palette: each color owns one semantic job (no scattered accents).
 // undefined means "use dim / default terminal color" at the call site.
@@ -53,6 +55,11 @@ export const sizes = {
   pasteThreshold: 200,
 };
 
+// ── Animation timing ──
+
+/** Live-cursor blink period (ms). Terminal-appropriate cadence. */
+export const caretBlinkMs = 530;
+
 // ── Glyph vocabulary ──
 // Single source for the Unicode marks used across the TUI so no component
 // hardcodes a character (consistency + no emoji as icons).
@@ -65,6 +72,14 @@ export const glyphs = {
   thinking: "✻", // reasoning block
   select: "▶", // menu / option selection marker
   prompt: "❯", // input caret
+  caret: "▋", // streaming-text block cursor
+} as const;
+
+// ── Role markers ──
+// Claude-Code-style: role is conveyed by a glyph, never a word label.
+// Assistant is label-free (no entry) — its content flows directly.
+export const roles = {
+  user: { glyph: glyphs.bullet, color: colors.muted },
 } as const;
 
 // ── Spinner types ──
@@ -79,4 +94,20 @@ export const spinnerTypes: Record<SpinnerContext, SpinnerType> = {
   loader: "dots",
   tool: "dots",
   thinking: "aesthetic",
+};
+
+// ── Phase display ──
+// Maps the agent's coarse graph phase to the bottom status line. `done`
+// hides the loader entirely. Fine-grained per-thought / per-tool state
+// stays inline (ThinkingBlock / ToolCallCard) — this is only the coarse
+// "what is the agent doing" line.
+export const phases: Record<
+  AgentPhase,
+  { label: string; spinner: SpinnerContext; color: string; hide?: true }
+> = {
+  init: { label: "Thinking", spinner: "thinking", color: colors.thinking },
+  routing: { label: "Thinking", spinner: "loader", color: colors.brand },
+  executing: { label: "Working", spinner: "tool", color: colors.tool },
+  reviewing: { label: "Reviewing", spinner: "loader", color: colors.brand },
+  done: { label: "", spinner: "loader", color: colors.brand, hide: true },
 };

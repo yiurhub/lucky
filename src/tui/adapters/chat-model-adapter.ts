@@ -1,7 +1,9 @@
 import type { ChatModelAdapter } from "@assistant-ui/react-ink";
 import { invoke } from "@/agents/index.js";
+import type { AgentPhase } from "@/agents/state.js";
 import type { InterruptResolve, InterruptData } from "@/tui/components/InterruptProvider.js";
 import { setInterruptDataGlobal } from "@/tui/components/InterruptProvider.js";
+import { setPhase, clearPhase } from "../phase-store.js";
 
 export interface ChatModelAdapterOptions {
   sessionId: string;
@@ -130,6 +132,11 @@ function createTokenHandler(parts: any[]) {
       flush();
       return;
     }
+    if (t.type === "phase") {
+      // Coarse graph phase → bottom status line (see phase-store / PhaseLoader).
+      setPhase(t.phase as AgentPhase);
+      return;
+    }
     if (typeof t === "string") {
       flush(); parts.push({ type: "text", text: t });
     } else if (t.type === "token") {
@@ -165,6 +172,9 @@ async function* streamAgent(
   abortSignal: AbortSignal,
   onInterrupt?: (data: InterruptData) => Promise<InterruptResolve>,
 ): AsyncGenerator<any, void> {
+  // Reset coarse phase for the new turn — the store otherwise holds the
+  // previous turn's terminal phase until the first `phase` chunk arrives.
+  clearPhase();
   const parts: any[] = [];
   // Yield cadence caps the render rate so a token flood doesn't drown React
   // in re-renders. Chunks update `parts` immediately; only the yield is
@@ -208,6 +218,7 @@ async function* streamAgent(
       }
 
       flush();
+      clearPhase();
       yield snap({ status: { type: "complete", reason: "stop" } as const }) as any;
       return;
     }
@@ -217,5 +228,6 @@ async function* streamAgent(
   }
 
   flush();
+  clearPhase();
   yield snap({ status: { type: "complete", reason: "stop" } as const }) as any;
 }

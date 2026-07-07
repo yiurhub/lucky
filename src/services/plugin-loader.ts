@@ -107,21 +107,24 @@ export async function loadPlugins(): Promise<number> {
       };
       if (typeof instance.injectCore === "function") instance.injectCore(core);
 
-      for (const cap of manifest.provides) {
+      // Per-cap isolation: one capability throwing must not skip the plugin's
+      // other capabilities. applyCap registers a single cap and returns true on
+      // success; a failed/thrown cap is caught by the loop below, not its siblings.
+      const applyCap = async (cap: string): Promise<boolean> => {
         if (cap === "memory-provider") {
-          if (!looksLikeMemoryProvider(instance)) { log.warn({ plugin: name }, "provides memory-provider but shape doesn't match"); continue; }
+          if (!looksLikeMemoryProvider(instance)) { log.warn({ plugin: name }, "provides memory-provider but shape doesn't match"); return false; }
           registerProvider(instance);
           log.info({ plugin: name, capabilities: manifest.capabilities?.memory }, "loaded plugin [memory-provider]");
-          loaded++;
+          return true;
         } else if (cap === "tools") {
           const tools: StructuredTool[] = typeof instance.getTools === "function"
             ? await instance.getTools()
             : Array.isArray(instance) ? instance : [];
-          if (!tools.length) { log.warn({ plugin: name }, "provides tools but getTools() returned []"); continue; }
+          if (!tools.length) { log.warn({ plugin: name }, "provides tools but getTools() returned []"); return false; }
           const { registerPluginTools } = await import("@/agents/tools.js");
           registerPluginTools(tools);
           log.info({ plugin: name, count: tools.length }, "loaded plugin [tools]");
-          loaded++;
+          return true;
         } else if (cap === "skill") {
           // The plugin dir is the skill source of truth. Register its
           // skills/ subdir (multi-skill) and/or its own root (root-level
@@ -132,7 +135,7 @@ export async function loadPlugins(): Promise<number> {
           if (existsSync(skillsSubdir)) registerSkillRoot(`plugin:${name}`, skillsSubdir);
           if (existsSync(join(PLUGINS_DIR, name, "SKILL.md"))) registerSkillRoot(`plugin:${name}`, join(PLUGINS_DIR, name));
           log.info({ plugin: name }, "loaded plugin [skill]");
-          loaded++;
+          return true;
         } else if (cap === "commands") {
           // commands/<c>.md is the source of truth — parse each at boot and
           // register the set; the TUI dispatches /<c> by sending the body as
@@ -175,11 +178,11 @@ export async function loadPlugins(): Promise<number> {
               });
             }
           }
-          if (!cmds.length) { log.warn({ plugin: name }, "provides commands but commands/*.md is empty/missing"); continue; }
+          if (!cmds.length) { log.warn({ plugin: name }, "provides commands but commands/*.md is empty/missing"); return false; }
           const { registerPluginCommands } = await import("@/services/commands.js");
           registerPluginCommands(cmds);
           log.info({ plugin: name, count: cmds.length }, "loaded plugin [commands]");
-          loaded++;
+          return true;
         } else if (cap === "mcp") {
           // MCP servers travel in the manifest (plugin-adapter put them there);
           // register them in-memory — the loader never writes mcp.json. Each
@@ -187,7 +190,7 @@ export async function loadPlugins(): Promise<number> {
           const servers = manifest.mcpServers;
           if (!servers || !Object.keys(servers).length) {
             log.warn({ plugin: name }, "provides mcp but mcpServers is empty/missing");
-            continue;
+            return false;
           }
           const { registerPluginMcpServers } = await import("@/services/mcp-client.js");
           // Specs register synchronously; the per-server connect (up to a 30s
@@ -195,7 +198,15 @@ export async function loadPlugins(): Promise<number> {
           // later plugins' skills/commands. Tools sync on the next agent turn.
           void registerPluginMcpServers(name, servers);
           log.info({ plugin: name, count: Object.keys(servers).length }, "loaded plugin [mcp]");
-          loaded++;
+          return true;
+        }
+        return false;
+      };
+      for (const cap of manifest.provides) {
+        try {
+          if (await applyCap(cap)) loaded++;
+        } catch (e: any) {
+          log.warn({ plugin: name, cap, err: e?.message ?? String(e) }, "capability load failed — skipped");
         }
       }
     } catch (e: any) {

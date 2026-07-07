@@ -22,7 +22,7 @@ import type { InterruptResolve } from "./InterruptProvider.js";
 import { InterruptRenderer } from "./InterruptRenderer.js";
 import { langChainToThreadLike } from "../langchain-bridge.js";
 import { colors, sizes, spacing } from "../design/tokens.js";
-import { Spinner } from "./primitives/index.js";
+import { PhaseLoader } from "./primitives/index.js";
 
 /** Renders tool_approval interrupts that don't come through tool-call UI (ask is handled by ToolCallCard). */
 const GlobalInterrupt: FC = () => {
@@ -157,15 +157,12 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
 
             <Box flexDirection="column" marginTop={spacing.sectionGap}>
               <ThreadPrimitive.Messages windowSize={sizes.messageWindow}>
-                {() => <MessageLine personaName={personaName} />}
+                {() => <MessageLine />}
               </ThreadPrimitive.Messages>
             </Box>
 
             <LoadingPrimitive.Root>
-              <Box marginY={spacing.sectionGap} marginLeft={spacing.messageIndent} flexDirection="row">
-                <Spinner context="loader" />
-                <LoadingPrimitive.ElapsedTime dimColor />
-              </Box>
+              <PhaseLoader />
             </LoadingPrimitive.Root>
 
             <InputArea sessionId={sessionId} />

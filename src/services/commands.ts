@@ -39,3 +39,14 @@ export function getPluginCommand(name: string): PluginCommand | undefined {
   const lc = name.toLowerCase();
   return commands.find((c) => c.name.toLowerCase() === lc);
 }
+
+/** Claude Code slash-command placeholder: the body authors a prompt and
+ *  `$ARGUMENTS` is where the caller's trailing args land. No placeholder +
+ *  args present → append the args (don't silently drop them); no args →
+ *  leave the body untouched. */
+const ARGUMENTS_PLACEHOLDER = "$ARGUMENTS";
+
+export function renderCommandBody(body: string, arg: string): string {
+  if (body.includes(ARGUMENTS_PLACEHOLDER)) return body.replaceAll(ARGUMENTS_PLACEHOLDER, arg);
+  return arg ? `${body}\n\n${arg}` : body;
+}

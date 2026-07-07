@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import { getPluginCommand, renderCommandBody } from "@/services/commands.js";
 
 /** Backward-compatible flat command list, re-exported from the structured
  *  registry (`commands-registry.ts`) which is now the single display truth. */
@@ -156,9 +157,8 @@ export function useCommandHandler(options: CommandHandlerOptions) {
         case "exit":
           process.exit(0);
         default: {
-          const { getPluginCommand } = await import("@/services/commands.js");
           const cmd = getPluginCommand(action);
-          if (cmd) return { handled: true, prompt: cmd.body };
+          if (cmd) return { handled: true, prompt: renderCommandBody(cmd.body, arg) };
           return { handled: true, result: `Unknown: /${action}. Try /help` };
         }
       }
