@@ -6,12 +6,14 @@ import type { AgentMode } from "@/agents/state.js";
 const MODE_DISPLAY: Record<AgentMode, { label: string; color: string }> = {
   default: { label: "default", color: colors.muted },
   plan: { label: "plan", color: colors.brand },
+  "accept-edits": { label: "accept-edits", color: colors.tool },
+  "bypass-permissions": { label: "bypass", color: colors.muted },
 };
 
-/** Claude-Code-style top status bar. One line, dim `│` separators, each
- *  segment painted by its semantic role colour (brand=identity, warn=persona,
- *  ok=sandbox health). The trailing segment is the active agent mode. Wide
- *  namespace dir is shortened to its last segment. */
+/** One-line status: session · persona · sandbox · namespace · model · mode.
+ *  Agent orchestration lives behind `/agents` (text list) and `/tasks`
+ *  (toggle panel) — kept out of the always-on bar so the bar stays
+ *  one compact line. */
 export const StatusBar: FC<{
   sessionId: string;
   personaName: string;

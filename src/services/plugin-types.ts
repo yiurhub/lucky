@@ -80,9 +80,12 @@ export interface Plugin {
 }
 
 /** Read a plugin manifest from `dir`, trying the native path first then the
- *  Claude Code path. null when neither file is present (a pure-SKILL.md
- *  plugin) or a present file fails to parse — callers treat both as "no
- *  manifest" and fall back to dir-name + declarative detection. */
+ *  Claude Code path then the Hermes path. null when none are present (a
+ *  pure-SKILL.md plugin) or any present file fails to parse — callers
+ *  treat both as "no manifest" and fall back to dir-name + declarative
+ *  detection. The Hermes path extracts a subset (name/version/description/
+ *  requiresEnv) — Hermes's `provides` field is informational only, lucky
+ *  detects capabilities from the dir layout. */
 export function readPluginManifest(dir: string): PluginManifest | null {
   for (const rel of ["plugin.json", join(".claude-plugin", "plugin.json")]) {
     const file = join(dir, rel);
@@ -92,6 +95,23 @@ export function readPluginManifest(dir: string): PluginManifest | null {
     } catch {
       return null;
     }
+  }
+  // Hermes fallback — `plugin.yaml` at the plugin root. We only carry the
+  // fields lucky cares about; Hermes's `provides`/`hooks` are detected
+  // by dir layout + our plugin-loader, not by manifest fields.
+  const hermesFile = join(dir, "plugin.yaml");
+  if (existsSync(hermesFile)) {
+    try {
+      const yaml = require("yaml") as typeof import("yaml");
+      const parsed = yaml.parse(readFileSync(hermesFile, "utf-8")) as Record<string, unknown> | null;
+      if (parsed && typeof parsed.name === "string") {
+        return PluginManifestSchema.parse({
+          name: parsed.name,
+          version: typeof parsed.version === "string" ? parsed.version : "0.0.0",
+          description: typeof parsed.description === "string" ? parsed.description : undefined,
+        });
+      }
+    } catch { /* fall through */ }
   }
   return null;
 }

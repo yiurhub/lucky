@@ -1,14 +1,12 @@
 import React, { type FC } from "react";
 import { Box, Text } from "ink";
 import { toolMeta, toolDisplayLabel } from "@/agents/tools.js";
-import { PLAN_APPROVE, PLAN_REJECT } from "@/agents/state.js";
 import { colors, sizes, spacing } from "../design/tokens.js";
 import { InterruptRenderer } from "./InterruptRenderer.js";
 import { useInterruptActions, useSetInterruptActive } from "./InterruptProvider.js";
 import { DiffBlock, FoldResult } from "./DiffView.js";
 import { SubAgentCard } from "./SubAgentCard.js";
 import { StatusGlyph, Elapsed, TreeBranch, type ToolStatus } from "./primitives/index.js";
-import { setMode } from "../mode-store.js";
 
 export const ToolCallCard: FC<{ part: any }> = ({ part }) => {
   const p = part;
@@ -41,13 +39,6 @@ export const ToolCallCard: FC<{ part: any }> = ({ part }) => {
             const lbl = resolve.type === "ask"
               ? resolve.value.custom ?? options[resolve.value.selected ?? 0] ?? ""
               : "resolved";
-            // Plan-mode approval contract (labels defined by PLAN_APPROVE /
-            // PLAN_REJECT so this stays in sync with the agent's prompt):
-            // approve flips to execution mode for the next (resume) invoke;
-            // reject stays in plan mode so the agent re-plans. Other ask
-            // calls are unaffected.
-            if (lbl === PLAN_APPROVE) setMode("default");
-            else if (lbl === PLAN_REJECT) setMode("plan");
             markResolved(tcId, lbl);
             onResolve(resolve);
           }}
@@ -73,13 +64,13 @@ export const ToolCallCard: FC<{ part: any }> = ({ part }) => {
           meta?.timing && timing && <Text dimColor> {timing}</Text>
         )}
       </Box>
-      {p.toolName === "task" ? (
+      {p.toolName === "subagent" ? (
         <SubAgentCard toolCallId={p.toolCallId} done={done} summary={done ? String(p.result ?? "") : undefined} />
       ) : done && (
         <TreeBranch>
           {p.isError ? (
             <Text color={colors.err}>{String(p.result)}</Text>
-          ) : meta?.showDiff ? (
+          ) : meta?.showDiff && !p.skipDiff ? (
             <DiffBlock text={String(p.result)} />
           ) : (
             <FoldResult text={String(p.result)} />

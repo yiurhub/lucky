@@ -28,6 +28,7 @@ import tasksRoute from "@/api/routes/tasks.js";
 import modelsRoute from "@/api/routes/model.js";
 import providersRoute from "@/api/routes/provider.js";
 import usageRoute from "@/api/routes/usage.js";
+import agentsRoute from "@/api/routes/agents.js";
 import { attachEventsWebSocket } from "@/api/ws-events.js";
 import { initTTS } from "@/services/tts.js";
 import { cleanupMcpClients } from "@/services/mcp-client.js";
@@ -99,6 +100,7 @@ export async function serve(): Promise<void> {
   app.route("/api/v1/models", modelsRoute);
   app.route("/api/v1/providers", providersRoute);
   app.route("/api/v1/usage", usageRoute);
+  app.route("/api/v1/agents", agentsRoute);
 
   const served = (await honoServe({ fetch: app.fetch, port })) as HttpServer | undefined;
   served?.on("error", (e) => {

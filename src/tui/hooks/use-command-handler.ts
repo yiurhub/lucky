@@ -25,7 +25,10 @@ export function useCommandHandler(options: CommandHandlerOptions) {
   return useCallback(
     async (cmd: string): Promise<CommandResult> => {
       const parts = cmd.slice(1).trim().split(/\s+/);
-      const action = parts[0]?.toLowerCase();
+      // Strip any leading `/` from the action so `//memory list` (which
+      // the input autocomplete can produce on edge cases) is treated the
+      // same as `/memory list`.
+      const action = parts[0]?.toLowerCase().replace(/^\/+/, "");
       const arg = parts.slice(1).join(" ");
 
       switch (action) {
@@ -75,24 +78,9 @@ export function useCommandHandler(options: CommandHandlerOptions) {
           }
           return { handled: true, result: "Usage: /task list | /task stats" };
         }
-        case "file": {
-          if (parts[1] === "list") {
-            const { listFiles } = await import("@/services/filesystem.js");
-            const files = await listFiles("/");
-            return { handled: true, result: files.filter((f: string) => !f.startsWith("/.git")).join("\n") || "No files" };
-          }
-          if (parts[1] === "read" && parts[2]) {
-            const { readFile } = await import("@/services/filesystem.js");
-            const content = await readFile(parts[2], options.sessionId || "main") as string;
-            if (content) return { handled: true, result: content };
-            try {
-              const { readFileSync, existsSync } = await import("fs");
-              if (existsSync(parts[2])) return { handled: true, result: readFileSync(parts[2], "utf-8") };
-            } catch {}
-            return { handled: true, result: "File not found: " + parts[2] };
-          }
-          return { handled: true, result: "Usage: /file list | /file read <path>" };
-        }
+        // `/file` removed — dev shortcut for listing/reading files without
+        // going through the agent. Was unused; the agent's `read`/`find`
+        // tools cover the same need.
         case "skill": {
           if (parts[1] === "list") {
             const { list } = await import("@/services/skill.js");
@@ -133,9 +121,14 @@ export function useCommandHandler(options: CommandHandlerOptions) {
           return { handled: true, result: lines.join("\n") || `No results for "${arg}"` };
         }
         case "model": {
-          const { loadConfig } = await import("@/config/index.js");
-          const cfg = loadConfig();
-          return { handled: true, result: `Current model: ${cfg.defaults?.model?.primary || ""}\nProviders: ${Object.keys((cfg as any).models.providers).join(", ")}` };
+          const { openPicker } = await import("../picker-store.js");
+          openPicker("model");
+          return { handled: true };
+        }
+        case "mode": {
+          const { openPicker } = await import("../picker-store.js");
+          openPicker("mode");
+          return { handled: true };
         }
         case "new": {
           options.onNewSession?.();
@@ -185,8 +178,54 @@ export function useCommandHandler(options: CommandHandlerOptions) {
           }
           return { handled: true, result: "Usage: /plugin install <src> | list | uninstall <name> | marketplace add <repo> | remove <id> | list" };
         }
-        case "help":
-          return { handled: true, result: "Commands: /persona /memory /task /file /skill /cron /search /config /model /new /session /plugin /help /quit" };
+        case "help": {
+          const { getCommandDefs } = await import("../commands-registry.js");
+          const defs = getCommandDefs();
+          return {
+            handled: true,
+            result: defs.map((d) => {
+              const subs = d.subcommands?.map((s) => `  /${d.name.slice(1)} ${s.name}  ${s.description}`).join("\n") ?? "";
+              return `/${d.name.slice(1)}  ${d.description}${subs ? "\n" + subs : ""}`;
+            }).join("\n"),
+          };
+        }
+        case "agents": {
+          // Open the Agents picker (picker-store). Same pattern as
+          // /model and /mode — user can Esc to close.
+          const { openPicker } = await import("../picker-store.js");
+          openPicker("agents");
+          return { handled: true };
+        }
+        case "tasks": {
+          // Open the Tasks picker (picker-store). Same pattern as
+          // /model and /mode — user can Esc to close.
+          const { openPicker } = await import("../picker-store.js");
+          openPicker("tasks");
+          return { handled: true };
+        }
+        // Multi-level commands open CommandSubPicker. The picker lists
+        // the parent's subcommands; selecting one dispatches the full
+        // `/parent sub` text through onRun (the same handleCommand the
+        // slash command would have called directly).
+        case "plugin": case "cron": case "persona":
+        case "memory": case "skill": {
+          const { openPicker } = await import("../picker-store.js");
+          openPicker(action as "plugin" | "cron" | "persona" | "memory" | "skill");
+          return { handled: true };
+        }
+        case "command": {
+          // `/command <agentName> <message...>` — inject a directive into a
+          // running sub-agent's next turn. The sub-agent tool body's loop
+          // consumes `pendingCommand` between turns, so the message lands
+          // on the sub-agent's next LLM call (not mid-stream — that needs
+          // LangGraph interrupt, deferred to a future phase).
+          if (!parts[1] || !parts.slice(2).join(" ")) {
+            return { handled: true, result: "Usage: /command <agentName> <message...>" };
+          }
+          const { queueCommand } = await import("@/agents/registry.js");
+          const ok = queueCommand(parts[1], parts.slice(2).join(" "));
+          return { handled: true, result: ok ? `Queued command for "${parts[1]}"` : `No agent named "${parts[1]}"` };
+        }
         case "quit":
         case "exit":
           process.exit(0);

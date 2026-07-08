@@ -926,55 +926,200 @@ export const taskAddTool = ToolMeta({ displayKeys: ["name"] })(lcTool(
   },
 ));
 
-// --- task tool: spawn a nested sub-agent (Claude Code "Task" semantics) ---
-// Runs a fresh, checkpoint-isolated agent run (new thread_id) and streams its
-// chunks live to the TUI via the SUBAGENT_STREAM bus event. The tool body
-// blocks the parent's tools node for the sub-agent's full duration; isolation
-// comes from the distinct sessionId → distinct checkpointer thread, so the
-// parent's inflight gate never aborts the child. `invoke` is imported lazily
-// to avoid the tools.ts ↔ index.ts cycle (same idiom as taskAddTool).
-export const taskTool = ToolMeta({ displayKeys: ["description"] })(lcTool(
-  async ({ description }: { description: string }, config?: any) => {
+// --- subagent tool: spawn a named nested sub-agent (Claude Code "Task" semantics) ---
+// The sub-agent runs in the SAME session as the parent (shared context,
+// shared tool set, shared abort signal). Cycle detection via the agent
+// registry prevents the agent from recursively spawning itself or any
+// ancestor — no fixed depth cap, recursion is fine, infinite loops are not.
+// If the sub-agent needs clarification, it returns `[needs input: ...]`
+// in its final text; the parent LLM sees the marker, calls its own `ask`
+// tool, then re-invokes this tool with `previousAnswer` so the sub-agent
+// picks up where it left off. (Direct interrupt passthrough across invoke
+// boundaries would require LangGraph's interrupt() to bubble, which the
+// current architecture doesn't support — the structured return is the
+// lazy equivalent.)
+//
+// Distinct from `task_add` (state-machine task with status, async). `subagent`
+// is sync, in-foreground, and tracked in the agent registry so the TUI
+// multi-agent panel can list it.
+export const subagentTool = ToolMeta({ displayKeys: ["description"] })(lcTool(
+  async (
+    {
+      description,
+      name,
+      previousAnswer,
+    }: { description: string; name?: string; previousAnswer?: string },
+    config?: any,
+  ) => {
+    const { registerAgent, getAgent, setAgentStatus, wouldCreateCycle } = await import("./registry.js");
     const parentSessionId = (config?.configurable?.sessionId as string | undefined) ?? DEFAULT_SESSION;
-    const subId = crypto.randomUUID().slice(0, 8);
-    const subSessionId = `task-sub-${subId}`;
-    const { createSession } = await import("@/services/sessions.js");
-    await createSession(subSessionId);
-    const { invoke } = await import("./index.js");
-    const gen = await invoke(description, {
-      sessionId: subSessionId,
-      streaming: true,
-      // Unattended: the sub-agent cannot ask the user (each level owns its
-      // own thread; a nested interrupt would need a resume on the child
-      // thread the parent can't route). It runs autonomously, so the agent
-      // approval mode is irrelevant here — the gate is gated on !unattended.
-      unattended: true,
-      signal: config?.signal as AbortSignal | undefined,
-    }) as AsyncGenerator<any>;
+    const parentName = (config?.configurable?.agentName as string | undefined) ?? "main";
 
-    const acc: string[] = [];
-    for await (const chunk of gen) {
-      // Relay every chunk to the TUI for inline rendering under this tool card.
-      bus.emit(EVENTS.SUBAGENT_STREAM, { parentSessionId, subId, chunk });
-      if (typeof chunk === "string") acc.push(chunk);
-      else if (chunk?.type === "token") acc.push(chunk.content ?? "");
-      else if (chunk?.type === "tool_end") acc.push(`\n[${chunk.name}] ${String(chunk.output).slice(0, 200)}`);
+    if (name && wouldCreateCycle(parentName, name)) {
+      return `[subagent] refusing to spawn "${name}" — would create a cycle (it is an ancestor of "${parentName}").`;
     }
-    return `[Sub-agent ${subId} finished]\n${acc.join("").slice(0, 2000) || "(no output)"}`;
+    const agentName = name ?? `sub-${crypto.randomUUID().slice(0, 6)}`;
+    if (getAgent(agentName)) {
+      return `[subagent] name "${agentName}" already in use. Pick a different name.`;
+    }
+
+    const fullPrompt = previousAnswer
+      ? `${description}\n\n[Answer to your previous question: ${previousAnswer}]`
+      : description;
+
+    registerAgent({
+      name: agentName,
+      sessionId: parentSessionId,
+      parentName,
+      persona: (config?.configurable?.persona as string | undefined) ?? "lucky",
+      model: (config?.configurable?.model as string | undefined) ?? "",
+      description: description.slice(0, 200),
+      status: "running",
+    });
+
+    try {
+      const { invoke } = await import("./index.js");
+      // Loop: each iteration is one LLM turn. Between turns, the sub-agent
+      // checks the registry for a `pendingCommand` injected by the TUI's
+      // `/command` or the API's POST /agents/:name/messages. This is the
+      // "main agent (or user) can direct a running sub-agent mid-run"
+      // pattern — cheap, no LangGraph interrupt plumbing. The loop exits
+      // when (a) the sub-agent replies with `[needs input: ...]` and we
+      // have no queued command, (b) the abort signal fires, or (c) 20
+      // turns elapse (YAGNI cap, increase if real workflows need more).
+      const { consumeCommand } = await import("./registry.js");
+      let prompt = fullPrompt;
+      let turn = 0;
+      const MAX_TURNS = 20;
+      let lastText = "";
+      while (turn < MAX_TURNS) {
+        turn++;
+        const gen = await invoke(prompt, {
+          sessionId: parentSessionId,
+          streaming: true,
+          agentName,
+          mode: config?.configurable?.mode,
+          signal: config?.signal as AbortSignal | undefined,
+        }) as AsyncGenerator<any>;
+        const acc: string[] = [];
+        for await (const chunk of gen) {
+          if (typeof chunk === "string") acc.push(chunk);
+          else if (chunk?.type === "token") acc.push(chunk.content ?? "");
+          // Honor parent abort: if the abort signal fires mid-stream, the
+          // for-await throws, which propagates up and unwinds the loop.
+        }
+        lastText = acc.join("").slice(0, 4000) || "(no text output)";
+
+        const queued = consumeCommand(agentName);
+        if (queued) {
+          // Mid-run command: re-invoke with the queued instruction appended.
+          // The sub-agent sees its previous reply + the new command in the
+          // next prompt, so it can pivot (e.g. "also check X" or "stop, do Y").
+          prompt = `${lastText}\n\n[New command from parent/user: ${queued}]`;
+          continue;
+        }
+        break;
+      }
+
+      const needsInput = lastText.match(/\[needs input:\s*([^\]]+)\]/);
+      if (needsInput) {
+        setAgentStatus(agentName, "idle");
+        return `[subagent "${agentName}" needs your input]\n\n${needsInput[1].trim()}\n\nRe-invoke this tool with the answer as \`previousAnswer\` to continue.`;
+      }
+      setAgentStatus(agentName, "done");
+      return `[subagent "${agentName}" finished (${turn} turn${turn > 1 ? "s" : ""})]\n${lastText}`;
+    } catch (e: any) {
+      setAgentStatus(agentName, "failed");
+      throw e;
+    }
+    // Note: agent stays in the registry (status: done/failed) so the TUI
+    // can show recently-finished agents in the list. Cleanup happens when
+    // the parent's session is reset.
   },
   {
-    name: "task",
+    name: "subagent",
     description:
-      "Spawn a NESTED sub-agent in its own isolated thread to perform a focused sub-task. " +
-      "The sub-agent runs autonomously (it cannot ask the user questions) and streams its " +
-      "thinking / tool calls / text live under this tool card. Use it to decompose a large " +
-      "task into independent sub-problems, run parallel research, or delegate side work. " +
-      "The sub-agent starts with a fresh context (no parent history) — pass everything it " +
-      "needs in `description`.",
+      "Spawn a NESTED sub-agent that runs in the same session so it can call more sub-agents (recursively, no fixed depth cap) and stream text live under this tool card. " +
+      "The sub-agent sees the full conversation history (it shares the parent's session) — pass only what's specific to its task. " +
+      "Use it to decompose a large task into focused sub-problems, run parallel research, or delegate side work. " +
+      "The parent can abort at any time via the standard Esc key — the abort propagates to the running sub-agent. " +
+      "If the sub-agent needs clarification, return `[needs input: <question>]` in your reply; the parent will surface it via the `ask` tool, then re-invoke this with `previousAnswer`.",
     schema: z.object({
       description: z
         .string()
-        .describe("The full, self-contained prompt for the sub-agent. Include goal, constraints, and any context — the sub-agent has no parent history."),
+        .describe("The prompt for the sub-agent. It shares the conversation history, so include only what's specific to this sub-task."),
+      name: z
+        .string()
+        .optional()
+        .describe("Optional unique name for the sub-agent. Other agents can later reference it via the registry. Auto-generated if omitted."),
+      previousAnswer: z
+        .string()
+        .optional()
+        .describe("On a follow-up call, the answer to a `[needs input: ...]` question the sub-agent asked in its previous turn."),
+    }),
+  },
+));
+
+// --- delegate tool: call a registered agent by @[name] ---
+// The LLM can also call this when it sees the user reference another agent
+// by `@[name]`. Cycle detection via the registry prevents the agent from
+// delegating back to itself or any ancestor. The sub-agent's `subagent`
+// tool calls would propagate the parentName chain naturally — same
+// detection logic.
+export const delegateTool = ToolMeta({ displayKeys: ["name"] })(lcTool(
+  async ({ name, prompt }: { name: string; prompt: string }, config?: any) => {
+    const { getAgent, wouldCreateCycle, setAgentStatus, registerAgent } = await import("./registry.js");
+    const target = getAgent(name);
+    if (!target) {
+      return `[delegate] no agent registered under "@${name}". Use \`/agents\` to list registered agents.`;
+    }
+    const parentName = (config?.configurable?.agentName as string | undefined) ?? "main";
+    if (wouldCreateCycle(parentName, name)) {
+      return `[delegate] refusing to delegate to "@${name}" — would create a cycle (it is an ancestor of "@${parentName}").`;
+    }
+    setAgentStatus(name, "running");
+    try {
+      const { invoke } = await import("./index.js");
+      const gen = await invoke(prompt, {
+        sessionId: target.sessionId,
+        streaming: true,
+        agentName: name,
+        mode: config?.configurable?.mode,
+        signal: config?.signal as AbortSignal | undefined,
+      }) as AsyncGenerator<any>;
+      const acc: string[] = [];
+      for await (const chunk of gen) {
+        if (typeof chunk === "string") acc.push(chunk);
+        else if (chunk?.type === "token") acc.push(chunk.content ?? "");
+      }
+      const text = acc.join("").slice(0, 4000) || "(no output)";
+      const needsInput = text.match(/\[needs input:\s*([^\]]+)\]/);
+      if (needsInput) {
+        setAgentStatus(name, "idle");
+        return `[@${name} needs input]\n\n${needsInput[1].trim()}\n\nCall \`delegate(name="${name}", prompt="<answer>")\` to continue.`;
+      }
+      setAgentStatus(name, "done");
+      return `[@${name} replied]\n${text}`;
+    } catch (e: any) {
+      setAgentStatus(name, "failed");
+      throw e;
+    }
+  },
+  {
+    name: "delegate",
+    description:
+      "Call a registered agent by `@[name]` and have it process the prompt in its own session. " +
+      "Use this when the user references another agent (e.g. \"ask @researcher about X\") or " +
+      "you want to dispatch focused work to a specialized agent. Cycle detection prevents " +
+      "an agent from delegating to itself or any of its ancestors. " +
+      "If the target needs clarification, its reply contains `[needs input: ...]` — re-invoke with the answer as `prompt`.",
+    schema: z.object({
+      name: z
+        .string()
+        .describe("The agent's registered name (without the leading `@`)."),
+      prompt: z
+        .string()
+        .describe("The prompt to send to the target agent. The agent sees its own conversation history."),
     }),
   },
 ));
@@ -1183,7 +1328,7 @@ const sessionSearchTool = ToolMeta({ displayKeys: ["query"] })(lcTool(
   },
 ));
 
-export const tools: StructuredTool[] = [bashTool, bashOutputTool, readTool, writeTool, updateTool, findTool, memoryMdAddTool, memoryMdReplaceTool, memoryMdRemoveTool, sessionSearchTool, cronAddTool, taskAddTool, taskTool, skillTool, askTool, webSearchTool, editPersonaTool];
+export const tools: StructuredTool[] = [bashTool, bashOutputTool, readTool, writeTool, updateTool, findTool, memoryMdAddTool, memoryMdReplaceTool, memoryMdRemoveTool, sessionSearchTool, cronAddTool, taskAddTool, subagentTool, delegateTool, skillTool, askTool, webSearchTool, editPersonaTool];
 
 /** Wrap a frontend-supplied tool schema (no backend impl) as a passthrough
  *  StructuredTool. The schema is exposed to the LLM via bindTools so it can

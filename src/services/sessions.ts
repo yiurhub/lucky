@@ -51,6 +51,21 @@ export async function createSession(sessionId: string, persona?: string, model?:
   return config;
 }
 
+/** Set the per-session model. Writes session.json + invalidates the cached
+ *  stats snapshot so the next computeSessionStats() reads the new model.
+ *  Returns false if the session id is unknown. The new model takes effect
+ *  on the NEXT invoke (the in-flight LLM call, if any, finishes with the
+ *  old model). */
+export async function setSessionModel(sessionId: string, modelId: string): Promise<boolean> {
+  const s = await getSession(sessionId);
+  if (!s) return false;
+  s.config.model = modelId;
+  s.config.updatedAt = Date.now();
+  await writeFile(configFile(sessionId), JSON.stringify(s.config, null, 2));
+  invalidateCacheFor(sessionId);
+  return true;
+}
+
 export async function getSession(id: string): Promise<{ config: SessionConfig } | null> {
   try {
     const raw = await readFile(configFile(id), "utf-8");

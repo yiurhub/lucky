@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { useFrameLoop } from "./use-frame-loop.js";
+import { useState, useEffect } from "react";
 
 /** Self-contained elapsed-seconds counter. Complements
  *  `LoadingPrimitive.ElapsedTime` (which is thread-scoped and reads the last
@@ -10,7 +9,11 @@ import { useFrameLoop } from "./use-frame-loop.js";
 export function useElapsed(active: boolean, since?: number): number {
   const [start] = useState(() => since ?? Date.now());
   const [now, setNow] = useState(() => Date.now());
-  useFrameLoop(active, 1000, () => setNow(Date.now()));
+  useEffect(() => {
+    if (!active) return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [active]);
   if (!active) return 0;
   return Math.max(0, Math.floor((now - start) / 1000));
 }

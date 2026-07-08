@@ -7,11 +7,13 @@ import { join } from "path";
 import { getLuckyDir } from "@/config/index.js";
 import { colors, border, sizes } from "../design/tokens.js";
 import { useInterruptActive } from "./InterruptProvider.js";
+import { useOpenPicker } from "../picker-store.js";
 import { getCommandDefs, type CommandDef } from "../commands-registry.js";
 import { CommandMenu } from "./primitives/index.js";
 
 export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
   const aui = useAui();
+  const pickerOpen = useOpenPicker();
   const storeText = useAuiState((s) => s.composer.text);
   const [sel, setSel] = useState(0);
   const [history, setHistory] = useState<string[]>([]);
@@ -60,10 +62,13 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
   useInput(
     (_, key) => {
       if (commandActive) {
-        // Insert value depends on level: L2 → `/parent sub`; L1 parent →
-        // `/parent ` (trailing space reveals the second step); L1 leaf → name.
+        // Insert value depends on level: L2 → `parent sub`; L1 parent →
+        // `parent ` (trailing space reveals the second step); L1 leaf → name.
+        // `parent.name` and `m.name` already include the leading `/`, so
+        // concatenating as-is gives exactly one slash at the start — the
+        // previous code did `/${parent.name}` which produced `//memory list`.
         const insert = (m: CommandDef) =>
-          parent ? `/${parent.name} ${m.name}` : m.subcommands ? `${m.name} ` : m.name;
+          parent ? `${parent.name} ${m.name}` : m.subcommands ? `${m.name} ` : m.name;
         if (key.upArrow) setSel((s) => Math.max(0, s - 1));
         else if (key.downArrow) setSel((s) => Math.min(matches.length - 1, s + 1));
         else if (key.tab) aui.composer().setText(insert(matches[idx]));
@@ -83,7 +88,11 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
       setHistIdx(nextIdx);
       aui.composer().setText(nextIdx >= 0 ? history[nextIdx] : "");
     },
-    { isActive: !interruptActive },
+    // Disable the input while a picker is open — the picker's own
+    // useInput owns the keyboard. Without this, typing reaches the
+    // composer behind the picker, and the history up/down shortcut
+    // still scrolls the picker's index, causing the two UIs to fight.
+    { isActive: !interruptActive && pickerOpen === null },
   );
 
   const submittingRef = useRef(false);
@@ -118,6 +127,9 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
     // ignore them here so typing stays available without fighting the
     // selector. Return is kept so a typed message can still override.
     if (interruptActive) return key.upArrow || key.downArrow;
+    // Picker open — picker's own useInput owns every key. Block all
+    // input from reaching this composer so the two UIs don't fight.
+    if (pickerOpen !== null) return true;
     return history.length > 0 && (key.upArrow || key.downArrow);
   };
 

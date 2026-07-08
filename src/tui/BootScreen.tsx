@@ -4,8 +4,6 @@
 // per-cell compute. The shared `makeStrip` primitive handles fail-state
 // rendering + per-cell colour application uniformly, so every per-phase
 // factory is a tiny spec — pure intent, no boilerplate.
-//
-//   filesystem/memory  sub-glyph fill bar — `subFill` shared engine
 //   skills             sub-glyph + `▌` accent on the loading sub-row
 //   MCP tools          wire + `●` pulse pins the connecting server
 //   knowledge          scan beam: left `━`, head `▸` slides only forward
@@ -21,9 +19,10 @@
 // Symbols use fractional Unicode blocks (`▏▎▍▌▋▊▉█`) for smooth
 // leading edges and hairline `─` rules for empty runs; the leading
 // filled cell is bold for a neon "tip".
-import React, { useState, useEffect } from "react";
+import React from "react";
 import { Box, Text } from "ink";
 import { Logo } from "./components/logo.js";
+import { Spinner } from "./components/primitives/Spinner.js";
 import { PHASE_MIN_VISUAL_MS } from "@/utils/logger.js";
 
 const W = 18;
@@ -220,9 +219,6 @@ function renderCells(cells: Cell[]): React.ReactElement {
   );
 }
 
-const SPIN_FRAMES = "◐◓◑◒";
-const SPIN_TICK_MS = 100;
-
 /** One line whose colour interpolates hueA→hueB across its graphemes —
  *  the same HSL curve the plain-text summary gradient uses (s=0.7), so
  *  the boot headline matches that card's "ready" line exactly. */
@@ -238,19 +234,6 @@ function gradientLine(s: string, hueA: number, hueB: number): React.ReactElement
   );
 }
 
-/** Self-running spinner for running-phase glyphs. The frame is derived
- *  from wall time so every spinner stays in sync; the interval just
- *  nudges a re-render, and incrementalRendering rewrites only this one
- *  cell instead of the whole tree. */
-function Spinner({ hue }: { hue: number }): React.ReactElement {
-  const [, setN] = useState(0);
-  useEffect(() => {
-    const id = setInterval(() => setN((n) => n + 1), SPIN_TICK_MS);
-    return () => clearInterval(id);
-  }, []);
-  const frame = Math.floor(Date.now() / SPIN_TICK_MS) % SPIN_FRAMES.length;
-  return <Text color={hueHex(hue)} bold>{SPIN_FRAMES[frame]}</Text>;
-}
 
 export function BootScreen({ phases, logs = [], meta }: BootScreenProps): React.ReactElement {
   const rows: React.ReactElement[] = [<Logo key="logo" />];
@@ -320,7 +303,7 @@ export function BootScreen({ phases, logs = [], meta }: BootScreenProps): React.
       <Box key={`p:${p.label}`}>
         <Text dimColor>{isLast ? "└─ " : "├─ "}</Text>
         {done === undefined
-          ? <Spinner hue={hue} />
+          ? <Spinner context="loader" color={hueHex(hue)} />
           : <Text color={glyphColor} bold>{glyph}</Text>}
         <Text bold>{` ${p.label.padEnd(LABEL_W)}`}</Text>
         {renderCells(cells)}

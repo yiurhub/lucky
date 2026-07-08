@@ -495,7 +495,9 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     const filtered = tools.filter((t) => !disabled.has(t.name));
     const visible = passedTools.length > 0 ? [...filtered, ...passedTools] : filtered;
     // PLAN MODE restricts the bound set to read-only tools; takes effect on
-    // the next callModel turn (bindTools runs per turn). Other modes bind all.
+    // the next callModel turn (bindTools runs per turn). `bypass-permissions`
+    // is an alias of `default` — kept in the type for Claude Code parity
+    // but identical at the tool-binding layer.
     const mode = config?.configurable?.mode ?? "default";
     const allTools = mode === "plan" ? visible.filter((t) => PLAN_MODE_READONLY.has(t.name)) : visible;
     const llmWithTools = llm.bindTools(allTools);
@@ -731,9 +733,17 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
       if (typeof raw.additional_kwargs.createdAt !== 'number') raw.additional_kwargs.createdAt = Date.now();
     }
 
+    // ACCEPT-EDITS mode: the file-write tools (write, update, edit_persona)
+    // skip the inline diff preview — the result is the post-write content,
+    // not a "about to write" diff. Other tools are unaffected. The flag
+    // rides on the AIMessage's metadata so the TUI's ToolCallCard reads it
+    // when rendering the result.
+    const acceptEdits = mode === "accept-edits";
+
     return {
       messages: [...orphanRemovals, response],
       pendingApprovals: pending,
+      metadata: { ...(state.metadata as Record<string, unknown>), acceptEdits },
     };
   }
 

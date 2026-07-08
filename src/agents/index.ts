@@ -11,7 +11,6 @@ import { buildPersonaPrompt } from "@/services/persona.js";
 import { getSession, createSession } from "@/services/sessions.js";
 import { compileGraph } from "./graph.js";
 import type { AgentMode } from "./state.js";
-import { PLAN_APPROVE, PLAN_REJECT } from "./state.js";
 import { DEFAULT_COMPACT_PROMPT, SUMMARY_INPUT_FRACTION, compactMessages, extractText, getMsgType } from "./nodes.js";
 import { countTokens } from "./token-utils.js";
 import logger from "@/utils/logger.js";
@@ -157,6 +156,10 @@ export interface InvokeOptions {
    *  how a slow provider — or a renderer that navigated away — stops
    *  consuming the event loop. */
   signal?: AbortSignal;
+  /** Name of the current agent (registry key). `"main"` for the top-level
+   *  user session; the `subagent` tool sets it on recursive spawns so
+   *  cycle detection can walk the parent chain. */
+  agentName?: string;
   /** Multimodal content blocks (text + image_url + input_audio + file + ...).
    *  When provided, takes precedence over the string `message` for the
    *  constructed HumanMessage. Each block is forwarded as-is to the LLM. */
@@ -240,12 +243,13 @@ async function runMessage(message: string, options: InvokeOptions): Promise<stri
   const memoryQuery = message || extractText(options.content ?? []);
   // PLAN MODE injects its constraint through the caller ({caller}) slot so
   // the shared template stays untouched. The bindTools filter has already
-  // removed non-read-only tools, so the prompt only states the constraint in
-  // prose (the LLM sees the actual available set via bindTools) — no tool
-  // list is duplicated here. It finishes with an `ask` whose option labels
-  // are the PLAN_APPROVE/PLAN_REJECT constants the TUI matches on.
+  // removed non-read-only tools, so the prompt only states the constraint
+  // (the LLM sees the actual available set via bindTools) and asks for the
+  // plan as a text response — matching Claude Code's plan mode, which never
+  // routes through an `ask` tool. The user shifts out of plan mode manually
+  // to execute.
   const planMode = options.mode === "plan"
-    ? `You are in PLAN MODE. Only read-only tools are available; do NOT execute changes. Investigate, then produce a concise, concrete step-by-step plan. When it is ready, call the \`ask\` tool with message "Approve this plan?" and options ["${PLAN_APPROVE}", "${PLAN_REJECT}"].`
+    ? "You are in PLAN MODE. Only read-only tools are available; do NOT execute changes. Investigate, then output a concrete step-by-step plan as your response. The user will switch out of plan mode to execute it."
     : "";
   const caller = options.system ? `${planMode}\n\n${options.system}` : planMode;
   const prompt = await buildSystemPrompt(sid, state.personaId, memoryQuery, caller);
@@ -386,6 +390,7 @@ function graphConfig(sessionId: string, unattended: boolean, options: InvokeOpti
       sessionId,
       unattended,
       mode: options.mode ?? "default",
+      agentName: options.agentName ?? "main",
       ...(passedTools.length > 0 ? { extraTools: passedTools } : {}),
     },
     // LangGraph accepts `signal` at the top level of the RunnableConfig

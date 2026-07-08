@@ -12,8 +12,8 @@ interface SessionHook {
   sessions: Session[];
   currentSession: Session | null;
   loaded: boolean;
-  switchSession: (id: string) => void;
-  newSession: () => void;
+  switchSession: (id: string) => Promise<void>;
+  newSession: () => Promise<void>;
 }
 
 export function useSession(): SessionHook {
@@ -66,7 +66,7 @@ export function useSession(): SessionHook {
     setSessions((prev) => prev.find((x) => x.id === id) ? prev : [{ id, name: id, createdAt: s.config?.createdAt || Date.now() }, ...prev]);
   }, []);
 
-  const newSession = useCallback(async () => {
+  const newSession = useCallback(async (): Promise<void> => {
     const s = await createSessionInStore(crypto.randomUUID());
     const sess: Session = { id: s.id, name: s.id, createdAt: s.createdAt };
     setSessions((prev) => [sess, ...prev]);

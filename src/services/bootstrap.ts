@@ -103,6 +103,23 @@ export async function initCoreServices(): Promise<void> {
   //    binds before it settles.
   void startup.phase("agent", () => initAgent(), { detail: "compiling" });
 
+  // Register the "main" agent so the TUI multi-agent panel and the
+  // /agents command always have at least one entry. Done synchronously
+  // here (no I/O) — the agent's session is created on first invoke.
+  {
+    const { registerAgent } = await import("@/agents/registry.js");
+    const { loadConfig } = await import("@/config/index.js");
+    const cfg = loadConfig();
+    registerAgent({
+      name: "main",
+      sessionId: "main",
+      persona: cfg.personas?.[0]?.name ?? "lucky",
+      model: cfg.defaults.model.primary,
+      description: "user's primary session",
+      status: "idle",
+    });
+  }
+
   await startup.phase("scheduler", async () => {
     await initCron();
     wireSchedulers();

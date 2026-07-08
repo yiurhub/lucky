@@ -24,8 +24,13 @@ import { langChainToThreadLike } from "../langchain-bridge.js";
 import { colors, sizes, spacing, glyphs } from "../design/tokens.js";
 import { PhaseLoader } from "./primitives/index.js";
 import { cycleMode, useMode } from "../mode-store.js";
-import { appendSubagentChunk } from "../subagent-store.js";
-import { getActiveTaskToolCallId } from "../adapters/chat-model-adapter.js";
+import { useOpenPicker } from "../picker-store.js";
+import { ModelPicker } from "./pickers/ModelPicker.js";
+import { ModePicker } from "./pickers/ModePicker.js";
+import { TasksPanel } from "./TasksPanel.js";
+import { AgentsPanel } from "./AgentsPanel.js";
+import { CommandSubPicker } from "./CommandSubPicker.js";
+import { listAgents } from "@/agents/registry.js";
 
 /** Renders tool_approval interrupts that don't come through tool-call UI (ask is handled by ToolCallCard). */
 const GlobalInterrupt: FC = () => {
@@ -53,6 +58,7 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
 
   const [personaName, setPersona] = useState(() => getActivePersona()?.name);
   const mode = useMode();
+  const openPicker = useOpenPicker();
 
   // Bootstrap creates + activates the default session, so only act when the
   // TUI was started pointed at a different one (-s/--session).
@@ -60,10 +66,12 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
     if (!initialSession || initialSession === "main") return;
     (async () => {
       const { getSession: gs, createSession: cs } = await import("@/services/sessions.js");
-      if (!gs(initialSession)) cs(initialSession);
-      switchSession(initialSession);
-    })();
+      if (!gs(initialSession)) await cs(initialSession);
+      await switchSession(initialSession);
+    })().catch(() => { /* initial session fallback already in place */ });
   }, []);
+
+  const [activeAgent, setActiveAgent] = useState("main");
 
   const handleCommand = useCommandHandler({
     sessionId,
@@ -80,17 +88,27 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
     interruptDeferred.current = null;
   }, []);
 
+  const activeSessionId = (() => {
+    try {
+      // Synchronous require to keep deps stable: registry is a module-level Map.
+      // Lazy import would race the first render.
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { getAgent } = require("@/agents/registry.js") as typeof import("@/agents/registry.js");
+      return getAgent(activeAgent)?.sessionId ?? sessionId;
+    } catch { return sessionId; }
+  })();
+
   const chatModel: ChatModelAdapter = useMemo(
     () =>
       createChatModelAdapter({
-        sessionId,
+        sessionId: activeSessionId,
         onCommand: handleCommand,
         onInterrupt: (_data) =>
           new Promise<InterruptResolve>((resolve) => {
             interruptDeferred.current = { resolve };
           }),
       }),
-    [sessionId, handleCommand],
+    [activeSessionId, handleCommand],
   );
 
   const runtime = useLocalRuntime(chatModel);
@@ -135,25 +153,10 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
     return () => { bus.off(EVENTS.CRON_RESULT, handler); bus.off(EVENTS.TASK_RESULT, handler); };
   }, [sessionId]);
 
-  // Route live sub-agent stream chunks into the subagent-store under the
-  // active `task` tool-call id (stamped by the adapter on tool_start:task).
-  // The bus is the only channel a nested invoke can reach the parent TUI
-  // through — it crosses the adapter's per-frame batch boundary.
-  useEffect(() => {
-    const handler = (payload: { parentSessionId: string; subId: string; chunk: any }) => {
-      if (payload.parentSessionId !== sessionId) return;
-      const tcId = getActiveTaskToolCallId(sessionId);
-      if (!tcId) return;
-      appendSubagentChunk(tcId, payload.chunk);
-    };
-    bus.on(EVENTS.SUBAGENT_STREAM, handler);
-    return () => { bus.off(EVENTS.SUBAGENT_STREAM, handler); };
-  }, [sessionId]);
-
   // Keyboard shortcuts
   useInput((char, key) => {
     if (key.ctrl && char === "c") process.exit(0);
-    if (key.ctrl && char === "n") newSession();
+    if (key.ctrl && char === "n") { void newSession(); }
     // Esc aborts the running turn (Claude Code parity). cancelRun aborts the
     // adapter's abortSignal, which rides the signal pipe just connected in
     // the adapter (InvokeOptions.signal → graph RunnableConfig → tool
@@ -163,6 +166,13 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
     if (key.escape && runtimeRef.current.thread.getState().isRunning) runtimeRef.current.thread.cancelRun();
     // shift+tab cycles the agent mode (default → plan).
     if (key.shift && key.tab) cycleMode();
+    // Ctrl+1..9 switches the viewing agent (registry key 1..9 → agent name).
+    // Slot 1 is always "main" so Ctrl+1 returns to the primary session.
+    if (key.ctrl && char && char >= "1" && char <= "9") {
+      const slot = Number(char);
+      const names = ["main", ...listAgents().map((a) => a.name).filter((n) => n !== "main")];
+      if (slot <= names.length) setActiveAgent(names[slot - 1]);
+    }
   });
 
   return (
@@ -176,7 +186,7 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
         mode={mode}
       />
 
-      <AssistantRuntimeProvider key={sessionId} runtime={runtime}>
+      <AssistantRuntimeProvider key={activeSessionId} runtime={runtime}>
         <InterruptProvider onResolve={handleResolve}>
           <GlobalInterrupt />
           <ThreadPrimitive.Root>
@@ -198,6 +208,30 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
           </ThreadPrimitive.Root>
         </InterruptProvider>
       </AssistantRuntimeProvider>
+
+      {openPicker === "model" && (
+        <ModelPicker sessionId={sessionId} current={modelName} />
+      )}
+      {openPicker === "mode" && <ModePicker current={mode} />}
+      {openPicker === "tasks" && (
+        <TasksPanel
+          active={activeAgent}
+          onSwitch={setActiveAgent}
+          onClose={() => { /* TasksPanel closes via its own useInput → closePicker */ }}
+        />
+      )}
+      {openPicker === "agents" && (
+        <AgentsPanel
+          active={activeAgent}
+          onSwitch={setActiveAgent}
+          onClose={() => { /* AgentsPanel closes via its own useInput → closePicker */ }}
+        />
+      )}
+      {openPicker === "plugin" && <CommandSubPicker parentName="/plugin" onRun={handleCommand} />}
+      {openPicker === "cron" && <CommandSubPicker parentName="/cron" onRun={handleCommand} />}
+      {openPicker === "persona" && <CommandSubPicker parentName="/persona" onRun={handleCommand} />}
+      {openPicker === "memory" && <CommandSubPicker parentName="/memory" onRun={handleCommand} />}
+      {openPicker === "skill" && <CommandSubPicker parentName="/skill" onRun={handleCommand} />}
     </Box>
   );
 };

@@ -33,16 +33,21 @@ export interface GraphError {
 export const DEFAULT_SESSION = "main";
 export type AgentPhase = "init" | "routing" | "executing" | "reviewing" | "done";
 
-/** Agent mode (shift+tab). `default` = run tools straight through;
- *  `plan` = read-only, present a plan and require approval via `ask`. */
-export type AgentMode = "default" | "plan";
-
-/** Option labels the plan-mode `ask` prompt offers. Single source for the
- *  cross-layer contract: `runMessage` tells the LLM these exact strings, and
- *  the TUI's ToolCallCard matches on them to flip the mode — any drift would
- *  silently break plan approval. */
-export const PLAN_APPROVE = "Approve and execute";
-export const PLAN_REJECT = "Reject";
+/** Agent mode (shift+tab or `/mode`). Aligned with Claude Code:
+ *  - `default`     — run tools straight through.
+ *  - `plan`        — read-only tools; the LLM produces a plan as its text
+ *                    response and the user shifts back to `default` to execute.
+ *  - `accept-edits`— file-write tools skip the inline diff preview (the
+ *                    user wants to see the result not the "about to write"
+ *                    diff). Same tool set as `default`, just skips the
+ *                    preview overlay. (Claude Code parity.)
+ *  - `bypass-permissions` — alias of `default` today: lucky has no
+ *                    per-tool permission gate, so the behavior is
+ *                    identical. Kept in the type for forward compat
+ *                    (and so the picker mirrors Claude Code's choices);
+ *                    the bindTools filter treats it the same as `default`.
+ *  No fake `ask` approval flow in any mode — read-only is the only gate. */
+export type AgentMode = "default" | "plan" | "accept-edits" | "bypass-permissions";
 
 export const AgentState = Annotation.Root({
   // ── conversation ──
@@ -72,12 +77,21 @@ export const AgentState = Annotation.Root({
     reducer: (_prev, next) => next,
     default: () => null,
   }),
-  /** Populated by callModel when tool calls need approval; consumed by afterCallModel routing */
+  /** Populated by callModel when a tool declares
+   *  `interactive: ToolApproval`; consumed by afterCallModel routing. */
   pendingApprovals: Annotation<ToolApproval[]>({
     reducer: (_prev, next) => next,
     default: () => [],
   }),
-
+  /** Current sub-agent nesting depth. 0 at the top-level invoke, +1 each
+   *  time a `subagent` tool is called. Used to cap recursion (see
+   *  MAX_SUBAGENT_DEPTH in tools.ts) and to label messages with their
+   *  depth so the TUI can indent sub-agent output under the parent
+   *  tool card. */
+  subagentDepth: Annotation<number>({
+    reducer: (_prev, next) => next,
+    default: () => 0,
+  }),
   // ── diagnostics ──
   /** Errors accumulated within the current turn. Stale entries from
    *  prior turns are cleared at the start of each turn via

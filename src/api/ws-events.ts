@@ -17,25 +17,39 @@ const EVENTS_PATH = "/api/v1/chat/events";
 /** Attach a WebSocket server to the given HTTP server. Each client
  *  connection subscribes to bus.onAny and receives every event as a
  *  JSON text frame `{ event, data }`. On disconnect the subscription
- *  is removed — no event delivery to dead clients, no leak. */
+ *  is removed — no event delivery to dead clients, no leak.
+ *
+ *  Per-client sessionId filter: the upgrade URL carries a `sessionId`
+ *  query param (e.g. `ws://host/api/v1/chat/events?sessionId=main`).
+ *  Events whose payload has a `sessionId` field are forwarded only when
+ *  it matches. Events without a `sessionId` field (system-wide broadcasts
+ *  like `ready`, `compaction:done`) are forwarded to every client. This
+ *  stops a cron task result (sessionId = cron's job id) from being
+ *  rendered as an "agent reply" in the main session's chat. */
 export function attachEventsWebSocket(http: HttpServer): void {
   const wss = new WebSocketServer({ noServer: true });
 
   http.on("upgrade", (req, socket, head) => {
     // Only handle our events path; let other WS upgrades (HMR etc.)
-    // fall through to their own handlers.
-    const url = req.url ?? "";
-    if (!url.startsWith(EVENTS_PATH)) return;
+    // fall through to their own handlers. Strip the query string so the
+    // path match is exact; sessionId lives in the query.
+    const url = new URL(req.url ?? "", "http://localhost");
+    if (url.pathname !== EVENTS_PATH) return;
     wss.handleUpgrade(req, socket, head, (ws) => {
-      wss.emit("connection", ws, req);
+      wss.emit("connection", ws, req, url.searchParams.get("sessionId"));
     });
   });
 
-  wss.on("connection", (ws) => {
-    log.info(`events ws: client connected (total=${wss.clients.size})`);
+  wss.on("connection", (ws: import("ws").WebSocket, _req: import("http").IncomingMessage, clientSessionId: string | null) => {
+    log.info({ clientSessionId }, `events ws: client connected (total=${wss.clients.size})`);
 
     const onAny = (event: string, payload: unknown): void => {
       if (ws.readyState !== ws.OPEN) return;
+      // Per-client filter: drop events that are scoped to a different
+      // session. Events without a sessionId field (system-wide broadcasts)
+      // pass through to everyone.
+      const payloadSid = (payload as { sessionId?: string } | null)?.sessionId;
+      if (clientSessionId && payloadSid && payloadSid !== clientSessionId) return;
       try {
         ws.send(JSON.stringify({ event, data: payload ?? null }));
       } catch (e: any) {
@@ -48,14 +62,14 @@ export function attachEventsWebSocket(http: HttpServer): void {
 
     // Send a "ready" frame so the client knows the stream is open
     // before any real event arrives.
-    try { ws.send(JSON.stringify({ event: "ready", data: null })); }
+    try { ws.send(JSON.stringify({ event: "ready", data: { sessionId: clientSessionId } })); }
     catch { /* handshake-time failure — client will retry on its own */ }
 
     ws.on("close", () => {
       bus.offAny(onAny);
-      log.info(`events ws: client disconnected (total=${wss.clients.size})`);
+      log.info({ clientSessionId }, `events ws: client disconnected (total=${wss.clients.size})`);
     });
-    ws.on("error", (err) => {
+    ws.on("error", (err: Error) => {
       log.warn(`events ws: socket error: ${err.message}`);
     });
   });

@@ -6,17 +6,6 @@ import { setInterruptDataGlobal } from "@/tui/components/InterruptProvider.js";
 import { setPhase, clearPhase } from "../phase-store.js";
 import { getModeSnapshot } from "../mode-store.js";
 
-/** Parent-side correlation: a `task` tool-call id for the currently-running
- *  sub-agent, keyed by parent session. The LangChain tool executor never sees
- *  its own `tool_call_id`, so the adapter stamps it here on `tool_start:task`,
- *  the App.tsx SUBAGENT_STREAM handler reads it to route each live chunk into
- *  the subagent-store under the right card, and it is cleared on `tool_end`. */
-const activeTaskBySession = new Map<string, string>();
-
-export function getActiveTaskToolCallId(sessionId: string): string | undefined {
-  return activeTaskBySession.get(sessionId);
-}
-
 export interface ChatModelAdapterOptions {
   sessionId: string;
   onCommand?: (text: string) => Promise<{ handled: boolean; result?: string; prompt?: string }>;
@@ -52,6 +41,29 @@ export function createChatModelAdapter(options: ChatModelAdapterOptions): ChatMo
         }
       }
 
+      // `@[name] prompt` syntax — direct delegate to a registered agent
+      // without LLM intermediation. The user types `@researcher check X`
+      // and the message goes straight to the `researcher` agent, with
+      // its reply streamed back as a normal turn. Falls through to the
+      // normal invoke if the name isn't registered.
+      const delegateMatch = trimmed.match(/^@([\w-]+)\s+([\s\S]+)$/);
+      if (delegateMatch) {
+        const [, targetName, targetPrompt] = delegateMatch;
+        const { getAgent } = await import("@/agents/registry.js");
+        if (getAgent(targetName)) {
+          const generator = await invoke(targetPrompt, {
+            sessionId: getAgent(targetName)!.sessionId,
+            streaming: true,
+            agentName: targetName,
+            mode: getModeSnapshot(),
+            signal: abortSignal,
+          });
+          yield { content: [{ type: "text", text: `→ @${targetName}: ${targetPrompt}\n\n` }] };
+          yield* streamAgent(generator, options.sessionId, abortSignal, options.onInterrupt);
+          return;
+        }
+      }
+
       const generator = await invoke(trimmed, { sessionId: options.sessionId, streaming: true, mode: getModeSnapshot(), signal: abortSignal });
       yield* streamAgent(generator, options.sessionId, abortSignal, options.onInterrupt);
     },
@@ -82,24 +94,21 @@ function createTokenHandler(parts: any[], sessionId: string) {
         ? (() => { try { return JSON.parse(input); } catch { return {}; } })()
         : {};
     timers.set(tcId, Date.now());
-    // Stamp the active `task` tool-call id so the SUBAGENT_STREAM bus handler
-    // can route live sub-agent chunks to this card (LangChain gives the tool
-    // body no access to its own id).
-    if (name === "task") activeTaskBySession.set(sessionId, tcId);
+    // Tag the tool-call with the current mode so the TUI's ToolCallCard can
+    // decide whether to render a diff preview (default/plan) or fold raw
+    // text (accept-edits — Claude Code parity: the user already trusts the
+    // edit, skip the about-to-write diff and just show the result).
+    const mode = getModeSnapshot();
     parts.push({
       type: "tool-call", toolCallId: tcId, toolName: name || "",
       args: parsed,
       argsText: argsText ?? (typeof input === "string" ? input : JSON.stringify(input ?? {})),
+      skipDiff: mode === "accept-edits",
     });
   }
 
   function addToolEnd(name: string, output: any, toolCallId?: string) {
     flush();
-    // A `task` tool finished → its sub-agent stream is drained, so drop the
-    // active slot. Sequential tool execution (the tools node awaits each
-    // invoke) guarantees no other task is streaming concurrently in this
-    // session, so the single per-session slot never collides.
-    if (name === "task") activeTaskBySession.delete(sessionId);
     const result = typeof output === "string" ? output : String(output ?? "");
     // Match by toolCallId first (exact), fall back to name (last unresolved)
     for (let k = parts.length - 1; k >= 0; k--) {

@@ -35,22 +35,6 @@ export const BUILTIN_COMMAND_DEFS: CommandDef[] = [
     ],
   },
   {
-    name: "/task",
-    description: "Tasks",
-    subcommands: [
-      { name: "list", description: "List tasks" },
-      { name: "stats", description: "Show task statistics" },
-    ],
-  },
-  {
-    name: "/file",
-    description: "Files",
-    subcommands: [
-      { name: "list", description: "List files" },
-      { name: "read", args: "<path>", description: "Read a file" },
-    ],
-  },
-  {
     name: "/skill",
     description: "Skills",
     subcommands: [{ name: "list", description: "List installed skills" }],
@@ -72,7 +56,10 @@ export const BUILTIN_COMMAND_DEFS: CommandDef[] = [
   },
   { name: "/search", args: "<keyword>", description: "Find files & memories" },
   { name: "/config", description: "Show current config" },
-  { name: "/model", description: "Show model + providers" },
+  { name: "/model", description: "Pick model" },
+  { name: "/mode", description: "Pick agent mode (default / plan / accept-edits / bypass)" },
+  { name: "/agents", description: "List registered agents" },
+  { name: "/tasks", description: "Toggle the Tasks panel" },
   { name: "/new", description: "Start a new session" },
   { name: "/session", args: "<id>", description: "Switch session" },
   { name: "/quit", description: "Exit" },

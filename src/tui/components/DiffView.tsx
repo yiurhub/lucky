@@ -13,9 +13,9 @@ export const FoldResult: FC<{ text: string }> = ({ text }) => {
   return <FoldedView lines={lines} />;
 };
 
-/** Folded (>foldMax) result with a bounded line-reveal animation: the visible
- *  window grows over ~30 ticks so a fresh tool result "draws in" under its
- *  `⎿` connector, then settles with a `... more lines` fold for the tail. */
+/** Folded (>foldMax) result. Renders the first `foldMax` lines and a
+ *  `... more lines` fold for the tail. No reveal animation — the streaming
+ *  text already conveys the "fresh result" feel without a cursor blink. */
 const FoldedView: FC<{ lines: string[] }> = ({ lines }) => {
   const file = { lines: lines.map((content): any => ({ type: "normal" as const, content })), additions: 0, deletions: 0 };
   return (
