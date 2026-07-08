@@ -32,6 +32,8 @@ import { AgentsPanel } from "./AgentsPanel.js";
 import { CommandSubPicker } from "./CommandSubPicker.js";
 import { listAgents } from "@/agents/registry.js";
 
+const COMMAND_PICKERS = ["plugin", "cron", "persona", "memory", "skill"];
+
 /** Renders tool_approval interrupts that don't come through tool-call UI (ask is handled by ToolCallCard). */
 const GlobalInterrupt: FC = () => {
   const interruptData = useInterruptData();
@@ -214,24 +216,14 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
       )}
       {openPicker === "mode" && <ModePicker current={mode} />}
       {openPicker === "tasks" && (
-        <TasksPanel
-          active={activeAgent}
-          onSwitch={setActiveAgent}
-          onClose={() => { /* TasksPanel closes via its own useInput → closePicker */ }}
-        />
+        <TasksPanel active={activeAgent} onSwitch={setActiveAgent} />
       )}
       {openPicker === "agents" && (
-        <AgentsPanel
-          active={activeAgent}
-          onSwitch={setActiveAgent}
-          onClose={() => { /* AgentsPanel closes via its own useInput → closePicker */ }}
-        />
+        <AgentsPanel active={activeAgent} onSwitch={setActiveAgent} />
       )}
-      {openPicker === "plugin" && <CommandSubPicker parentName="/plugin" onRun={handleCommand} />}
-      {openPicker === "cron" && <CommandSubPicker parentName="/cron" onRun={handleCommand} />}
-      {openPicker === "persona" && <CommandSubPicker parentName="/persona" onRun={handleCommand} />}
-      {openPicker === "memory" && <CommandSubPicker parentName="/memory" onRun={handleCommand} />}
-      {openPicker === "skill" && <CommandSubPicker parentName="/skill" onRun={handleCommand} />}
+      {openPicker && COMMAND_PICKERS.includes(openPicker) && (
+        <CommandSubPicker parentName={`/${openPicker}`} onRun={handleCommand} />
+      )}
     </Box>
   );
 };

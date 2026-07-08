@@ -32,8 +32,7 @@ function fmtAgo(ts: number): string {
 export const AgentsPanel: FC<{
   active: string;
   onSwitch: (name: string) => void;
-  onClose: () => void;
-}> = ({ active, onSwitch, onClose: _onClose }) => {
+}> = ({ active, onSwitch }) => {
   const [agents, setAgents] = useState<AgentRecord[]>(() => {
     try { return listAgents(); } catch { return []; }
   });
