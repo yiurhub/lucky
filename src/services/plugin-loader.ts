@@ -16,7 +16,7 @@ import logger from "@/utils/logger.js";
 import { DEFAULT_SESSION } from "@/agents/state.js";
 import { registerProvider, getActiveProvider, activateProvider, deactivateProvider, type MemoryProvider } from "./providers/memory-provider.js";
 import type { StructuredTool } from "@langchain/core/tools";
-import { readPluginManifest, type PluginManifest, type PluginCommand, type PluginCore } from "./plugin-types.js";
+import { readPluginManifest, detectPluginFormat, type PluginManifest, type PluginCommand, type PluginCore } from "./plugin-types.js";
 
 // Built-in providers — importing them fires their self-registration
 // (last writer wins; community plugins override). Centralised here so
@@ -88,6 +88,11 @@ export async function loadPlugins(): Promise<number> {
  *  to hot-load a freshly-installed plugin into the running process. */
 export async function loadPlugin(name: string): Promise<string[]> {
   const dir = join(PLUGINS_DIR, name);
+  const format = detectPluginFormat(dir);
+  if (format === "python") {
+    log.warn({ plugin: name }, "Python plugins are not supported directly — wrap as an MCP server via `lucky mcp add` (e.g. python -m your_pkg as the stdio command)");
+    return [];
+  }
   const manifest = readPluginManifest(dir);
   const registered: string[] = [];
 
@@ -192,7 +197,7 @@ export async function loadPlugin(name: string): Promise<string[]> {
     }
   }
 
-  if (registered.length) log.info({ plugin: name, caps: registered }, "loaded plugin");
+  if (registered.length) log.info({ plugin: name, format, caps: registered }, "loaded plugin");
   return registered;
 }
 

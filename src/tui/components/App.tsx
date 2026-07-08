@@ -25,6 +25,7 @@ import { colors, sizes, spacing, glyphs } from "../design/tokens.js";
 import { PhaseLoader } from "./primitives/index.js";
 import { cycleMode, useMode } from "../mode-store.js";
 import { useOpenPicker } from "../picker-store.js";
+import { useMonitorAgent, toggleWatch } from "../hooks/use-split.js";
 import { ModelPicker } from "./pickers/ModelPicker.js";
 import { ModePicker } from "./pickers/ModePicker.js";
 import { PersonaPicker } from "./pickers/PersonaPicker.js";
@@ -33,6 +34,7 @@ import { CronPicker } from "./pickers/CronPicker.js";
 import { PluginPicker } from "./pickers/PluginPicker.js";
 import { TasksPanel } from "./TasksPanel.js";
 import { AgentsPanel } from "./AgentsPanel.js";
+import { MonitorPane } from "./MonitorPane.js";
 import { CommandSubPicker } from "./CommandSubPicker.js";
 import { listAgents } from "@/agents/registry.js";
 import type { PickerKind } from "../picker-store.js";
@@ -64,6 +66,7 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
   const [personaName, setPersona] = useState(() => getActivePersona()?.name);
   const mode = useMode();
   const openPicker = useOpenPicker();
+  const monitorAgent = useMonitorAgent();
 
   // Bootstrap creates + activates the default session, so only act when the
   // TUI was started pointed at a different one (-s/--session).
@@ -162,6 +165,7 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
   useInput((char, key) => {
     if (key.ctrl && char === "c") process.exit(0);
     if (key.ctrl && char === "n") { void newSession(); }
+    if (key.ctrl && char === "\\") toggleWatch();
     // Esc aborts the running turn (Claude Code parity). cancelRun aborts the
     // adapter's abortSignal, which rides the signal pipe just connected in
     // the adapter (InvokeOptions.signal → graph RunnableConfig → tool
@@ -186,7 +190,7 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
   const PICKERS: Record<PickerKind, () => React.ReactNode> = {
     model:   () => <ModelPicker sessionId={sessionId} current={modelName} />,
     mode:    () => <ModePicker current={mode} />,
-    tasks:   () => <TasksPanel active={activeAgent} onSwitch={setActiveAgent} />,
+    tasks:   () => <TasksPanel sessionId={sessionId} />,
     agents:  () => <AgentsPanel active={activeAgent} onSwitch={setActiveAgent} />,
     persona: () => <PersonaPicker onRun={handleCommand} />,
     memory:  () => <CommandSubPicker parentName="/memory" onRun={handleCommand} />,
@@ -209,28 +213,35 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
 
       <AssistantRuntimeProvider key={activeSessionId} runtime={runtime}>
         <InterruptProvider onResolve={handleResolve}>
-          <GlobalInterrupt />
-          <ThreadPrimitive.Root>
-            <ThreadPrimitive.Empty>
-              <Welcome />
-            </ThreadPrimitive.Empty>
+          <Box flexDirection="row" width="100%">
+            <Box flexDirection="column" flexGrow={1} flexBasis={0}>
+              <GlobalInterrupt />
+              <ThreadPrimitive.Root>
+                <ThreadPrimitive.Empty>
+                  <Welcome />
+                </ThreadPrimitive.Empty>
 
-            <Box flexDirection="column" marginTop={spacing.sectionGap}>
-              <ThreadPrimitive.Messages windowSize={sizes.messageWindow}>
-                {() => <MessageLine />}
-              </ThreadPrimitive.Messages>
+                <Box flexDirection="column" marginTop={spacing.sectionGap}>
+                  <ThreadPrimitive.Messages windowSize={sizes.messageWindow}>
+                    {() => <MessageLine />}
+                  </ThreadPrimitive.Messages>
+                </Box>
+
+                <LoadingPrimitive.Root>
+                  <PhaseLoader />
+                </LoadingPrimitive.Root>
+
+                <InputArea sessionId={sessionId} />
+              </ThreadPrimitive.Root>
             </Box>
-
-            <LoadingPrimitive.Root>
-              <PhaseLoader />
-            </LoadingPrimitive.Root>
-
-            <InputArea sessionId={sessionId} />
-          </ThreadPrimitive.Root>
+            {monitorAgent && (
+              <Box flexDirection="column" flexGrow={1} flexBasis={0} borderStyle="single" borderColor={colors.muted} borderLeft borderTop={false} borderBottom={false} borderRight={false}>
+                <MonitorPane agentName={monitorAgent} />
+              </Box>
+            )}
+          </Box>
         </InterruptProvider>
       </AssistantRuntimeProvider>
-
-      {openPicker && (PICKERS[openPicker] as () => React.ReactNode)()}
     </Box>
   );
 };

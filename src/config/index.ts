@@ -44,61 +44,17 @@ function startConfigWatcher() {
   });
 }
 
-/** Build the default config with current schema shape. */
+/** Build the minimal seed config for first run. Zod fills every leaf
+ *  default via the schema — no business values are hardcoded here.
+ *  Only the path-dependent bits (memory.dataDir) live in code because
+ *  they reference the lucky home dir. */
 function getDefaultConfig(): LuckyConfig {
-  return {
-    models: {
-      providers: {
-        minimax: {
-          baseUrl: "https://api.minimaxi.com/anthropic",
-          apiKey: "your-api-key",
-          api: "anthropic-messages",
-          models: [
-            {
-              id: "MiniMax-M3",
-              name: "MiniMax M3",
-              input: ["text"],
-              cost: { input: 0.3, output: 1.2, cacheRead: 0.06, cacheWrite: 0 },
-              contextWindow: 1000000,
-              maxTokens: 131072,
-            },
-            {
-              id: "speech-2.8-hd",
-              name: "MiniMax Speech 2.8 HD",
-              input: ["tts"],
-              url: "https://api.minimaxi.com/v1/t2a_v2",
-            },
-          ],
-        },
-      },
-    },
+  return LuckyConfigSchema.parse({
+    models: { providers: {} },
     api: { port: 14521 },
-    defaults: {
-      model: { primary: "minimax/MiniMax-M3" },
-      tts:   { primary: "minimax/speech-2.8-hd" },
-    },
-    personas: [{ sessionId: "main", name: "lucky" }],
-    skill: { autoLearn: false, minToolCalls: 5 },
-    compaction: {
-      keepRecentTokens: 2000,
-      summaryMaxTokens: 500,
-      toolOutputTrimChars: 500,
-      threshold: 0.50,
-      blobExternalizeBytes: 32_000,
-    },
-    memory: {
-      dataDir: join(LUCKY_DIR, "workspaces", "memory"),
-      provider: "mem0",
-      memoryCharLimit: 2200,
-      userCharLimit: 1375,
-    },
-    mcpServers: {
-      context7: {
-        command: "npx",
-        args: ["-y", "@upstash/context7-mcp"]
-      }
-    },
-  };
+    defaults: { model: { primary: "" }, tts: { primary: "" } },
+    memory: { dataDir: join(LUCKY_DIR, "workspaces", "memory") },
+  });
 }
 
 const BAK_PATH = CONFIG_PATH + ".bak";
@@ -155,9 +111,14 @@ function migrateCompaction(raw: any): void {
 }
 
 /** Load config with mtime-based hot-reload. Re-reads the file only if it changed since last read.
- *  On first load or file change: validates against schema, deep-merges with defaults to fill
- *  missing optional fields, and writes the complete config back to disk.
- *  Updates the module-level `config` export so consumers can import { config } directly. */
+ *  On first load: writes a minimal seed (schema defaults filled by Zod) so the file
+ *  exists for the watcher. On hot reload: parses the user's edits, validates, and updates
+ *  the in-memory `config` — NEVER writes back. This is the fix for the previous bug
+ *  where `writeConfig(result)` was called on every load, silently overwriting user
+ *  edits with the deep-merged default set.
+ *  On parse failure: tries the `.bak` in-memory; if that also fails, throws to the
+ *  caller so bootstrap can exit cleanly with a fix-this-file message instead of
+ *  clobbering the user's broken config with hardcoded defaults. */
 export function loadConfig(): LuckyConfig {
   ensureLuckyDir();
 
@@ -185,27 +146,19 @@ export function loadConfig(): LuckyConfig {
       try {
         const bakRaw = readFileSync(BAK_PATH, "utf-8");
         result = normalize(bakRaw);
-        console.error(`[Config] Recovered from backup`);
-        writeConfig(result);
+        console.error(`[Config] Recovered from backup (in-memory only — fix config.json to persist)`);
         config = result;
-        cachedMtime = statSync(CONFIG_PATH).mtimeMs;
+        cachedMtime = mtime;
         startConfigWatcher();
         return result;
       } catch (bakErr: any) {
         console.error(`[Config] Backup also corrupted: ${bakErr.message}`);
       }
     }
-    console.error(`[Config] Regenerating defaults`);
-    result = getDefaultConfig();
-    writeConfig(result);
-    config = result;
-    cachedMtime = statSync(CONFIG_PATH).mtimeMs;
-    startConfigWatcher();
-    return result;
+    throw new Error(`config.json is unparseable and no valid backup exists at ${CONFIG_PATH}.bak — fix ${CONFIG_PATH} manually before starting.`);
   }
-  writeConfig(result);
   config = result;
-  cachedMtime = statSync(CONFIG_PATH).mtimeMs;
+  cachedMtime = mtime;
   startConfigWatcher();
   return result;
 }

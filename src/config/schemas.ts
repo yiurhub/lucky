@@ -240,18 +240,26 @@ const McpServerHttpSchema = z.object({
 export const McpServerSchema = z.union([McpServerStdioSchema, McpServerHttpSchema]);
 export type McpServerSpec = z.infer<typeof McpServerSchema>;
 
+/** Provider map schema, extracted so `services/providers.ts` can validate
+ *  a single provider without round-tripping through the full config schema. */
+export const ProvidersRecordSchema = z.record(z.string(), ProviderSchema);
+
 export const LuckyConfigSchema = z.object({
-  /** LLM provider definitions */
+  /** LLM provider definitions. Empty by default — bootstrap prompts the
+   *  user to add one on first run (or via the settings UI). Hardcoded
+   *  provider seeds previously lived in `getDefaultConfig()` and were
+   *  force-merged back into user files on every load. */
   models: z.object({
-    providers: z.record(z.string(), ProviderSchema),
+    providers: ProvidersRecordSchema,
   }),
   /** REST / WebSocket server config */
-  api: z.object({ port: z.number() }),
-  /** Default selections (LLM model + active TTS engine/model) */
+  api: z.object({ port: z.number().int().positive().default(14521) }),
+  /** Default selections. Empty `primary` means "not chosen yet" — the
+   *  agent layer treats this as "no default, prompt the user". */
   defaults: z.object({
-    model: z.object({ primary: z.string() }),
+    model: z.object({ primary: z.string().default("") }),
     /** TTS selection in "provider/model" format */
-    tts: z.object({ primary: z.string() }),
+    tts: z.object({ primary: z.string().default("") }),
   }),
   /** Session → persona mappings */
   personas: z.array(SessionPersonaSchema).default([]),
@@ -309,8 +317,9 @@ export const LuckyConfigSchema = z.object({
     notesDir: z.string().optional(),
   }).passthrough(),
   /** External MCP servers to connect to as a client (Claude Code-style).
-   *  Tools from these servers are injected into the agent at startup. */
-  mcpServers: z.record(z.string(), McpServerSchema).optional(),
+   *  Tools from these servers are injected into the agent at startup.
+   *  Empty by default — no servers connected unless user opts in. */
+  mcpServers: z.record(z.string(), McpServerSchema).default({}),
   /** Skill auto-generation. Off by default so the workspace doesn't
    *  quietly grow skill files without the user's say-so. Enable with
    *  `lucky skill autolearn on` (writes `skill.autoLearn: true`). */

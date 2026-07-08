@@ -1,4 +1,5 @@
 import React, { useState, useEffect, type FC } from "react";
+import { readFileSync } from "fs";
 import { Box, Text, useInput } from "ink";
 import { MarkdownText } from "@assistant-ui/react-ink-markdown";
 import { colors, glyphs, spacing } from "../design/tokens.js";
@@ -71,6 +72,60 @@ const ToolApprovalView: FC<{
   );
 };
 
+/** Renders an `ExitPlanMode` interrupt: plan-file header + mono plan body, then approve/reject.
+ *  Treated as the single approval it is (ExitPlanMode is always one tool call) — no multi-select. */
+const ExitPlanModeView: FC<{
+  data: ToolApprovalInterrupt;
+  onResolve: (resolve: InterruptResolve) => void;
+}> = ({ data, onResolve }) => {
+  const approval = data.approvals[0];
+  const planFile = String(approval.args.planFile ?? "");
+  let plan = String(approval.args.plan ?? "");
+  try {
+    if (planFile) plan = readFileSync(planFile, "utf-8");
+  } catch {
+    /* fall back to args.plan (already in payload) */
+  }
+  const MAX = 80;
+  const lines = plan.split("\n");
+  const truncated = lines.length > MAX;
+  const shown = truncated ? lines.slice(0, MAX) : lines;
+
+  useInput(
+    (char, key) => {
+      if (key.return || char === "y" || char === "Y") {
+        onResolve({ type: "tool_approval", value: { approved: true } });
+        return;
+      }
+      if (char === "n" || char === "N") {
+        onResolve({ type: "tool_approval", value: { approved: false } });
+        return;
+      }
+    },
+    { isActive: true },
+  );
+
+  return (
+    <Box flexDirection="column" paddingLeft={1}>
+      <Box marginBottom={spacing.sectionGap}>
+        <Text color={colors.warn}>{`${glyphs.bullet} `}ExitPlanMode</Text>
+        <Text dimColor> · {planFile}</Text>
+      </Box>
+      <Box flexDirection="column" marginLeft={2} marginBottom={spacing.sectionGap}>
+        {shown.map((line, i) => (
+          <Text key={i}>{line || " "}</Text>
+        ))}
+        {truncated && (
+          <Text dimColor>{`[... ${lines.length - MAX} more lines truncated — read at ${planFile} to view full]`}</Text>
+        )}
+      </Box>
+      <Box>
+        <Text dimColor>y=approve  n=reject  Enter=approve</Text>
+      </Box>
+    </Box>
+  );
+};
+
 /** Renders ask / tool_approval interrupts. `ask` (free-form or picker) renders
  *  the reusable `SelectList`; `tool_approval` renders `ToolApprovalView`. */
 export const InterruptRenderer: FC<InterruptRendererProps> = ({ data, onResolve, onActiveChange }) => {
@@ -80,6 +135,17 @@ export const InterruptRenderer: FC<InterruptRendererProps> = ({ data, onResolve,
   }, [onActiveChange]);
 
   if (data.type === "tool_approval") {
+    const isExitPlan = data.approvals.length === 1 && data.approvals[0].toolName === "ExitPlanMode";
+    if (isExitPlan) {
+      return (
+        <Box flexDirection="column" marginLeft={spacing.messageIndent} marginY={spacing.sectionGap}>
+          <Box marginBottom={spacing.sectionGap}>
+            <Text dimColor>The agent wants you to approve a plan. Review:</Text>
+          </Box>
+          <ExitPlanModeView data={data} onResolve={onResolve} />
+        </Box>
+      );
+    }
     return (
       <Box flexDirection="column" marginLeft={spacing.messageIndent} marginY={spacing.sectionGap}>
         <Box marginBottom={spacing.sectionGap}>

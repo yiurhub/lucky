@@ -4,6 +4,8 @@ import { AIMessage, HumanMessage, SystemMessage, ToolMessage, RemoveMessage, typ
 import type { StructuredTool } from "@langchain/core/tools";
 import { DEFAULT_SESSION, type AgentStateType, type ToolApproval } from "./state.js";
 import { tools, toolMeta, InteractiveType } from "./tools.js";
+import { getModeSnapshot } from "./mode-store.js";
+import * as registry from "./registry.js";
 import { getSessionPersona, loadConfig, getLuckyDir } from "@/config/index.js";
 import { countTokens } from "./token-utils.js";
 import { dispatch, EVENTS } from "@/services/events.js";
@@ -452,12 +454,10 @@ export interface GraphNodes {
   finalize: (state: AgentStateType) => Promise<Partial<AgentStateType>>;
 }
 
-/** Tools available in PLAN MODE — read-only, plus `ask` (the plan-approval
- *  channel). Applied per callModel-turn in the bindTools filter as an
- *  explicit allowlist so the plan set is read-only by construction — a tool
- *  not listed here cannot run in plan mode, even if newly added. Subgraphs
- *  run unattended and bypass this entirely. */
-const PLAN_MODE_READONLY = new Set(["read", "find", "session_search", "web_search", "skill", "ask"]);
+// Plan-mode filter + accept-edits auto-approval are driven by flags on
+// each tool's `ToolMeta` (`readOnly` / `mutates`) — tools declare
+// themselves, no hardcoded name lists. New tools pick up the right
+// behaviour by setting the right flag.
 
 export function createNodes(llm: any, contextWindow: number, maxTokens = 0): GraphNodes {
 
@@ -499,7 +499,7 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     // is an alias of `default` — kept in the type for Claude Code parity
     // but identical at the tool-binding layer.
     const mode = config?.configurable?.mode ?? "default";
-    const allTools = mode === "plan" ? visible.filter((t) => PLAN_MODE_READONLY.has(t.name)) : visible;
+    const allTools = mode === "plan" ? visible.filter((t) => toolMeta[t.name]?.readOnly === true) : visible;
     const llmWithTools = llm.bindTools(allTools);
     let lastErr: Error | null = null;
 
@@ -761,7 +761,41 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     const approvals = state.pendingApprovals ?? [];
     if (!approvals.length) return { pendingApprovals: [] };
 
-    log.info({ approvals: approvals.map(a => a.toolName) }, "Interrupt - awaiting human approval");
+    // Mode-aware auto-approval (Claude Code parity):
+    //   bypass-permissions → auto-approve everything
+    //   accept-edits       → auto-approve file-write tools (write/update/edit_persona)
+    //                        still prompt for bash / network / etc.
+    // Read the current mode from the shared store so a /mode flip in
+    // another window takes effect on the next approval.
+    const mode = getModeSnapshot();
+    if (mode === "bypass-permissions") {
+      log.info({ approvals: approvals.map((a) => a.toolName) }, "Auto-approved (bypass-permissions)");
+      return { pendingApprovals: [], metadata: { ...(state.metadata ?? {}), autoApproved: approvals.map((a) => a.toolCallId) } };
+    }
+    if (mode === "accept-edits") {
+      const auto = approvals.filter((a) => toolMeta[a.toolName]?.mutates === true);
+      const stillNeeding = approvals.filter((a) => toolMeta[a.toolName]?.mutates !== true);
+      log.info({ auto: auto.map((a) => a.toolName), stillNeeding: stillNeeding.map((a) => a.toolName) }, "accept-edits mode: auto edits, prompt rest");
+      if (stillNeeding.length === 0) {
+        return { pendingApprovals: [], metadata: { ...(state.metadata ?? {}), autoApproved: approvals.map((a) => a.toolCallId) } };
+      }
+      // Mixed batch: fall through to interrupt with only the non-edit ones.
+      return interruptForApprovals(state, stillNeeding, auto.map((a) => a.toolCallId));
+    }
+
+    return interruptForApprovals(state, approvals);
+  }
+
+  /** The pre-mode-aware interrupt path. Extracted so the mixed
+   *  accept-edits batch can call it with a subset of approvals. The
+   *  optional `autoApproved` IDs ride in metadata so afterApproveTool
+   *  can synthesize success ToolMessages for them. */
+  function interruptForApprovals(
+    state: AgentStateType,
+    approvals: ToolApproval[],
+    autoApproved?: string[],
+  ): any {
+    log.info({ approvals: approvals.map((a) => a.toolName) }, "Interrupt - awaiting human approval");
 
     const resumed = interrupt({
       type: "tool_approval",
@@ -772,10 +806,6 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
 
     if (resumed?.approved === false) {
       log.info({ feedback: resumed.feedback }, "Tool rejected by user");
-      // A rejection aborts the ENTIRE tool batch — plain tools in the same
-      // AIMessage still declared a tool_use with no result, which Anthropic
-      // rejects as 2013. Answer every tool_call: "[Rejected]" for the
-      // interactive ones the user refused, "[Skipped]" for the rest.
       const suffix = resumed.feedback ? ` ${resumed.feedback}` : "";
       const interactiveIds = new Set(approvals.map(a => a.toolCallId));
       const lastAi = [...state.messages].reverse().find((m: any) => getMsgType(m) === "ai") as any;
@@ -787,11 +817,21 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
           tool_call_id: id,
         });
       });
-      return new Command({ update: { pendingApprovals: [], messages: rejections, metadata: { toolRejected: true } }, goto: "callModel" });
+      return new Command({
+        update: {
+          pendingApprovals: [],
+          messages: rejections,
+          metadata: { ...(state.metadata ?? {}), toolRejected: true, ...(autoApproved ? { autoApproved } : {}) },
+        },
+        goto: "callModel",
+      });
     }
 
     log.info("Tool approved");
-    return { pendingApprovals: [] };
+    return {
+      pendingApprovals: [],
+      metadata: { ...(state.metadata ?? {}), ...(autoApproved ? { autoApproved } : {}) },
+    };
   }
 
   function afterApproveTool(state: AgentStateType): string {
@@ -927,6 +967,31 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
   async function finalize(state: AgentStateType): Promise<Partial<AgentStateType>> {
     if (state.errors?.length) {
       log.warn({ errors: state.errors.map(e => e.node) }, "Graph completed with errors");
+    }
+    // Agent-to-agent @mention routing: when the AI's last message addresses
+    // another registered agent via @name, queue the message as a pending
+    // command on that agent. The target agent picks it up at its next turn
+    // boundary via consumeCommand(). Mirrors how the TUI /command routes
+    // mid-run steering to a child agent.
+    const last = state.messages[state.messages.length - 1];
+    if (last && (last as any).role === "ai") {
+      const text = typeof (last as any).content === "string"
+        ? (last as any).content
+        : ((last as any).content ?? []).filter((p: any) => p?.type === "text").map((p: any) => p.text).join("");
+      if (text) {
+        const registered = new Set(registry.listAgents().map((a) => a.name));
+        if (registered.size > 0) {
+          const seen = new Set<string>();
+          for (const m of text.matchAll(/(?:^|\s)@([\w-]+)/g)) {
+            const name = m[1];
+            if (seen.has(name) || !registered.has(name)) continue;
+            seen.add(name);
+            if (registry.queueCommand(name, text)) {
+              log.debug({ target: name }, "Queued @mention command");
+            }
+          }
+        }
+      }
     }
     log.debug({ phase: "done", msgCount: state.messages.length }, "Graph finalized");
     return { phase: "done", metadata: { ...state.metadata, needsCompaction: false, finalizedAt: Date.now() } };

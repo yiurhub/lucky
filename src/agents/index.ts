@@ -4,7 +4,8 @@ import { SystemMessagePromptTemplate } from "@langchain/core/prompts";
 import { ChatOpenAI } from "@langchain/openai";
 import { ChatAnthropic } from "@langchain/anthropic";
 import { INTERRUPT, isInterrupted, Command } from "@langchain/langgraph";
-import { loadConfig, getSessionPersona } from "@/config/index.js";
+import { join } from "path";
+import { loadConfig, getLuckyDir, getSessionPersona } from "@/config/index.js";
 import { getEffectiveProvider, getEffectiveModelConfig } from "@/services/providers.js";
 import { wrapAsPassthrough } from "./tools.js";
 import { buildPersonaPrompt } from "@/services/persona.js";
@@ -189,7 +190,17 @@ export async function invoke(message: string, options: InvokeOptions & { streami
 export async function invoke(message: string, options: InvokeOptions): Promise<string | AsyncGenerator<StreamChunk>>;
 export async function invoke(message: string, options: InvokeOptions): Promise<string | AsyncGenerator<StreamChunk>> {
   await agentReady();
-  if (!compiled || !compiledStreaming) throw new Error("Agent init failed — check model config");
+  if (!compiled || !compiledStreaming) {
+    // Distinguish "no provider" (user-fixable via providers.json) from
+    // other init failures (compile error, bad schema) so the renderer
+    // can prompt the user to add a provider instead of just showing
+    // "check model config".
+    const cfg = loadConfig();
+    if (!getEffectiveModelConfig(cfg.defaults?.model?.primary || "")) {
+      throw new Error(`No LLM provider configured — add one to ${join(getLuckyDir(), "providers.json")} (see schema in src/config/schemas.ts) and set defaults.model.primary in ${join(getLuckyDir(), "config.json")}`);
+    }
+    throw new Error("Agent init failed — check model config");
+  }
   if (options.resume) return runResume(options);
   return runMessage(message, options);
 }

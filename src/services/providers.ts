@@ -15,7 +15,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync, watchFile } from "fs";
 import { join } from "path";
 import { getLuckyDir, loadConfig } from "@/config/index.js";
-import { LuckyConfigSchema, type Model, type Provider } from "@/config/schemas.js";
+import { LuckyConfigSchema, ProvidersRecordSchema, type Model, type Provider } from "@/config/schemas.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("providers");
@@ -131,7 +131,7 @@ function writeStore(store: StoreShape): void {
  *  value (with defaults filled) or throws ZodError. */
 function parseProvider(name: string, payload: unknown): Provider {
   const wrapped = { [name]: payload };
-  const parsed = LuckyConfigSchema.shape.models.shape.providers.parse(wrapped);
+  const parsed = ProvidersRecordSchema.parse(wrapped);
   return parsed[name];
 }
 

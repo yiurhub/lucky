@@ -29,6 +29,9 @@ export type PluginManifest = z.infer<typeof PluginManifestSchema>;
 export interface PluginListEntry {
   name: string;
   version: string;
+  /** Detected format — "claude-code" | "hermes" | "declarative" | "python" | "unknown".
+   *  Helps users see at a glance which plugin shape they installed. */
+  format?: "claude-code" | "hermes" | "python" | "declarative" | "unknown";
   provides: string[];
   description?: string;
   path: string;
@@ -126,4 +129,23 @@ export function probeStaticCaps(dir: string, manifest: PluginManifest | null): s
   if (existsSync(join(dir, "commands"))) caps.push("commands");
   if (manifest?.mcpServers && Object.keys(manifest.mcpServers).length > 0) caps.push("mcp");
   return caps;
+}
+
+/** Detect plugin format from the directory layout. Used by the loader
+ *  to surface a clear error for unsupported shapes (Python, in
+ *  particular) instead of failing deep inside an import call.
+ *  Returns one of:
+ *    - "claude-code": plugin.json or .claude-plugin/plugin.json present
+ *    - "hermes":      plugin.yaml present
+ *    - "python":      setup.py / pyproject.toml — NOT supported, must be
+ *                     wrapped as an MCP server via `lucky mcp add`
+ *    - "declarative": no manifest but has SKILL.md / commands/ — treated
+ *                     as a Claude-style skill bundle without an entry
+ *    - "unknown":     none of the above — loader will skip with a warning */
+export function detectPluginFormat(dir: string): "claude-code" | "hermes" | "python" | "declarative" | "unknown" {
+  if (existsSync(join(dir, "plugin.json")) || existsSync(join(dir, ".claude-plugin", "plugin.json"))) return "claude-code";
+  if (existsSync(join(dir, "plugin.yaml"))) return "hermes";
+  if (existsSync(join(dir, "setup.py")) || existsSync(join(dir, "pyproject.toml"))) return "python";
+  if (existsSync(join(dir, "SKILL.md")) || existsSync(join(dir, "skills")) || existsSync(join(dir, "commands"))) return "declarative";
+  return "unknown";
 }

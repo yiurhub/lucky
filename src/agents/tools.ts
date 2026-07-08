@@ -3,6 +3,8 @@ import type { StructuredTool } from "@langchain/core/tools";
 import { z } from "zod";
 import { interrupt } from "@langchain/langgraph";
 import { spawn, type ChildProcess } from "child_process";
+import { mkdir as mkdirAsync, writeFile as writeFileAsync } from "fs/promises";
+import { join } from "path";
 import iconv from "iconv-lite";
 import { writeFile, readFile, findFiles, getFileSize } from "@/services/filesystem.js";
 import { searchWeb } from "@/services/web-search.js";
@@ -10,6 +12,8 @@ import { getPersona, getSessionPersona, writePersona } from "@/services/persona.
 import { findGitBash } from "@/services/shell.js";
 import { drainWithCap } from "@/services/stream.js";
 import { bus, EVENTS } from "@/services/events.js";
+import { getLuckyDir } from "@/config/index.js";
+import { setMode } from "./mode-store.js";
 import { DEFAULT_SESSION } from "./state.js";
 import type { Persona } from "@/config/schemas.js";
 import type { ReadLinesResult } from "@/services/filesystem.js";
@@ -39,6 +43,14 @@ export interface ToolMeta {
   /** If true, render actual execution time as a footer below the tool result.
    *  Measured by the adapter between tool_start and tool_end events. */
   timing?: boolean;
+  /** True if the tool mutates a file (write/update/edit_persona). In
+   *  `accept-edits` mode these are auto-approved; other tools still
+   *  prompt. Tools declare this on themselves — no hardcoded name list. */
+  mutates?: boolean;
+  /** True if the tool is read-only (read/find/web_search/skill/ask).
+   *  In `plan` mode the bound tool set is filtered to these. Tools
+   *  declare this on themselves — no hardcoded name list. */
+  readOnly?: boolean;
 }
 
 export const toolMeta: Record<string, ToolMeta> = {};
@@ -464,7 +476,7 @@ const bashStatusSchema = z.object({
     ),
 });
 
-export const bashOutputTool = ToolMeta({ displayKeys: ["id", "action"] })(lcTool(
+export const bashOutputTool = ToolMeta({ displayKeys: ["id", "action"], readOnly: true })(lcTool(
   async ({ id, action }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
     const entry = getBgTask(id, sid);
@@ -539,7 +551,7 @@ const readSchema = z.object({
     .describe("If true, return only the file size in bytes without reading any content."),
 });
 
-export const readTool = ToolMeta({ displayKeys: ["path"] })(lcTool(
+export const readTool = ToolMeta({ displayKeys: ["path"], readOnly: true })(lcTool(
   async (args: z.infer<typeof readSchema>, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
     if (args.size) return `${getFileSize(args.path)} bytes`;
@@ -600,7 +612,7 @@ const writeSchema = z.object({
     .describe("If true, skip automatic git commit for this write. Use for temporary or intermediate files."),
 });
 
-export const writeTool = ToolMeta({ displayKeys: ["path"], showDiff: true })(lcTool(
+export const writeTool = ToolMeta({ displayKeys: ["path"], showDiff: true, mutates: true })(lcTool(
   async ({ path, content, noGit }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
     const opts = noGit ? { noGit: true } : undefined;
@@ -662,7 +674,7 @@ const updateSchema = z.object({
     .describe("If true, skip automatic git commit for this update. Use for temporary or intermediate files."),
 });
 
-export const updateTool = ToolMeta({ displayKeys: ["path"], showDiff: true })(lcTool(
+export const updateTool = ToolMeta({ displayKeys: ["path"], showDiff: true, mutates: true })(lcTool(
   async ({ path, content, startLine, lines, noGit }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
     const mode = lines === 0 ? "insert" : "replace";
@@ -701,7 +713,7 @@ export const updateTool = ToolMeta({ displayKeys: ["path"], showDiff: true })(lc
   },
 ));
 
-export const findTool = ToolMeta({ displayKeys: ["keyword"] })(lcTool(
+export const findTool = ToolMeta({ displayKeys: ["keyword"], readOnly: true })(lcTool(
   async ({ keyword }: { keyword: string }) => {
     const files = await findFiles(keyword);
     const sep = process.platform === "win32" ? "\\" : "/";
@@ -727,7 +739,7 @@ export const findTool = ToolMeta({ displayKeys: ["keyword"] })(lcTool(
 // Three atomic operations on MEMORY.md / USER.md. No read: content is
 // already in the system prompt as a frozen snapshot. Writes notify the
 // active external Provider (fireMemoryWrite) for L1 → L4 mirroring.
-export const memoryMdAddTool = ToolMeta({ displayKeys: ["target", "content"], riskLevel: "low" })(lcTool(
+export const memoryMdAddTool = ToolMeta({ displayKeys: ["target", "content"], riskLevel: "low", mutates: true })(lcTool(
   async ({ target, content }: { target: "memory" | "user"; content: string }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
     const { addEntry, dropSnapshot } = await import("@/services/memory-notes.js");
@@ -752,7 +764,7 @@ export const memoryMdAddTool = ToolMeta({ displayKeys: ["target", "content"], ri
   },
 ));
 
-export const memoryMdReplaceTool = ToolMeta({ displayKeys: ["target", "old_text", "new_text"], riskLevel: "low" })(lcTool(
+export const memoryMdReplaceTool = ToolMeta({ displayKeys: ["target", "old_text", "new_text"], riskLevel: "low", mutates: true })(lcTool(
   async ({ target, old_text, new_text }: { target: "memory" | "user"; old_text: string; new_text: string }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
     const { replaceEntry, dropSnapshot } = await import("@/services/memory-notes.js");
@@ -780,7 +792,7 @@ export const memoryMdReplaceTool = ToolMeta({ displayKeys: ["target", "old_text"
   },
 ));
 
-export const memoryMdRemoveTool = ToolMeta({ displayKeys: ["target", "old_text"], riskLevel: "low" })(lcTool(
+export const memoryMdRemoveTool = ToolMeta({ displayKeys: ["target", "old_text"], riskLevel: "low", mutates: true })(lcTool(
   async ({ target, old_text }: { target: "memory" | "user"; old_text: string }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
     const { removeEntry, dropSnapshot } = await import("@/services/memory-notes.js");
@@ -806,7 +818,7 @@ export const memoryMdRemoveTool = ToolMeta({ displayKeys: ["target", "old_text"]
 
 
 // --- cron tool ---
-export const cronAddTool = ToolMeta({ displayKeys: ["name", "cron"] })(lcTool(
+export const cronAddTool = ToolMeta({ displayKeys: ["name", "cron"], mutates: true })(lcTool(
   async ({ name, cron, task, runOnce }: { name: string; cron: string; task: string; runOnce?: boolean }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
     const { addCronJob } = await import("@/services/cron.js");
@@ -857,7 +869,7 @@ export const cronAddTool = ToolMeta({ displayKeys: ["name", "cron"] })(lcTool(
 
 
 // --- skills tool ---
-export const skillTool = ToolMeta({ displayKeys: ["name"] })(lcTool(
+export const skillTool = ToolMeta({ displayKeys: ["name"], readOnly: true })(lcTool(
   async ({ name }: { name: string }) => {
     const { load, list } = await import("@/services/skill.js");
     const prompt = await load(name);
@@ -885,7 +897,7 @@ export const skillTool = ToolMeta({ displayKeys: ["name"] })(lcTool(
 ));
 
 // --- task tool ---
-export const taskAddTool = ToolMeta({ displayKeys: ["name"] })(lcTool(
+export const taskAddTool = ToolMeta({ displayKeys: ["name"], mutates: true })(lcTool(
   async ({ name, description }: { name: string; description: string }, config?: any) => {
     const { createTask } = await import("@/services/task.js");
     // Pass RunnableConfig directly — task service extracts sessionId + threadId
@@ -1124,8 +1136,79 @@ export const delegateTool = ToolMeta({ displayKeys: ["name"] })(lcTool(
   },
 ));
 
+// --- plan mode tools (Claude Code parity) -----------------------------
+// EnterPlanMode and ExitPlanMode are callable by the LLM so it can
+// drive its own plan → execute cycle instead of waiting for the user
+// to shift+tab. EnterPlanMode just flips the agent mode; ExitPlanMode
+// persists the plan to disk + prompts the user to approve before
+// switching back to execution mode.
+
+export const enterPlanModeTool = ToolMeta({ displayKeys: [], riskLevel: "low" })(lcTool(
+  async (_args: Record<string, never>, config?: any) => {
+    setMode("plan");
+    return [
+      "Switched to PLAN mode.",
+      "Tools are now read-only (read/find/web_search/skill/ask).",
+      "Use your next turn to produce a concrete step-by-step plan as your text response.",
+      "When the plan is ready, call ExitPlanMode with the plan text to persist it to disk and request user approval.",
+    ].join("\n");
+  },
+  {
+    name: "EnterPlanMode",
+    description:
+      "Enter plan mode (Claude Code parity). Tool set is restricted to read-only operations; " +
+      "use your next turn to produce a concrete step-by-step plan as text. Call ExitPlanMode " +
+      "with the plan text to persist it and request user approval. Returns a short reminder of " +
+      "the rules; the actual mode switch is applied before the next callModel turn.",
+    schema: z.object({}),
+  },
+));
+
+export const exitPlanModeTool = ToolMeta({ displayKeys: ["plan"], riskLevel: "medium" })(lcTool(
+  async ({ plan }: { plan: string }, config?: any) => {
+    const sessionId: string = config?.configurable?.sessionId ?? DEFAULT_SESSION;
+    const dir = join(getLuckyDir(), "sessions", sessionId);
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const planFile = join(dir, `plan-${stamp}.md`);
+    await mkdirAsync(dir, { recursive: true });
+    await writeFileAsync(planFile, plan, "utf-8");
+    // Interrupt for user approval. On approve we switch to execution
+    // mode (default); on reject we stay in plan mode and the LLM can
+    // revise. The approval payload carries the plan path so the
+    // renderer / TUI can preview it.
+    const choice = interrupt({
+      type: "tool_approval",
+      approvals: [{
+        toolCallId: `exit-plan-${crypto.randomUUID()}`,
+        toolName: "ExitPlanMode",
+        args: { plan, planFile },
+        riskLevel: "medium",
+        reason: `Plan written to ${planFile}. Approve to switch to execution mode and start implementing.`,
+      }],
+    }) as { approved?: boolean; feedback?: string } | undefined;
+
+    if (choice?.approved === false) {
+      return `Plan saved at ${planFile} but NOT approved${choice.feedback ? ` — feedback: ${choice.feedback}` : ""}. Stay in plan mode to revise.`;
+    }
+    setMode("default");
+    return `Plan approved and persisted at ${planFile}. Switched to execution mode — proceed with implementation.`;
+  },
+  {
+    name: "ExitPlanMode",
+    description:
+      "Exit plan mode and present the plan to the user for approval (Claude Code parity). " +
+      "Pass the complete plan as `plan`; it is persisted to " +
+      "~/.lucky/sessions/<sessionId>/plan-<timestamp>.md and the user is prompted to approve " +
+      "or reject. On approval the agent mode switches to `default` so you can implement the plan. " +
+      "On rejection you stay in plan mode and may revise.",
+    schema: z.object({
+      plan: z.string().describe("The complete plan text the user should review."),
+    }),
+  },
+));
+
 // --- ask tool ---
-export const askTool = ToolMeta({ displayKeys: ["message"], interactive: InteractiveType.Ask })(lcTool(
+export const askTool = ToolMeta({ displayKeys: ["message"], interactive: InteractiveType.Ask, readOnly: true })(lcTool(
   async ({ message, options, allowCustom }: { message: string; options: string[]; allowCustom?: boolean }) => {
     // Trigger interrupt — user's selection is returned as the tool result
     const choice = interrupt({
@@ -1156,7 +1239,7 @@ export const askTool = ToolMeta({ displayKeys: ["message"], interactive: Interac
 ));
 
 // --- web search tool ---
-export const webSearchTool = ToolMeta({ displayKeys: ["query"], timing: true })(lcTool(
+export const webSearchTool = ToolMeta({ displayKeys: ["query"], timing: true, readOnly: true })(lcTool(
   async ({ query, limit }: { query: string; limit?: number }) => {
     try {
       const results = await searchWeb(query, limit);
@@ -1215,7 +1298,7 @@ const editPersonaSchema = z
     { message: "At least one field must be provided" },
   );
 
-export const editPersonaTool = ToolMeta({ displayKeys: ["name"] })(lcTool(
+export const editPersonaTool = ToolMeta({ displayKeys: ["name"], mutates: true })(lcTool(
   async (patch, config) => {
     const sid = (config?.configurable?.sessionId as string | undefined) ?? DEFAULT_SESSION;
     // Resolve the active persona's id from the session. If the session
@@ -1280,7 +1363,7 @@ export const editPersonaTool = ToolMeta({ displayKeys: ["name"] })(lcTool(
 // Cold recall: results come from disk, NOT the in-memory hot path,
 // so they don't bloat the system prompt. The agent decides which
 // hits to fetch explicitly via this tool — opt-in only.
-const sessionSearchTool = ToolMeta({ displayKeys: ["query"] })(lcTool(
+const sessionSearchTool = ToolMeta({ displayKeys: ["query"], readOnly: true })(lcTool(
   async ({ query, sessions, roles, limit }: { query: string; sessions?: string[]; roles?: string[]; limit?: number }, config?: any) => {
     try {
       const { searchFts } = await import("@/agents/checkpoint.js");
@@ -1328,7 +1411,7 @@ const sessionSearchTool = ToolMeta({ displayKeys: ["query"] })(lcTool(
   },
 ));
 
-export const tools: StructuredTool[] = [bashTool, bashOutputTool, readTool, writeTool, updateTool, findTool, memoryMdAddTool, memoryMdReplaceTool, memoryMdRemoveTool, sessionSearchTool, cronAddTool, taskAddTool, subagentTool, delegateTool, skillTool, askTool, webSearchTool, editPersonaTool];
+export const tools: StructuredTool[] = [bashTool, bashOutputTool, readTool, writeTool, updateTool, findTool, memoryMdAddTool, memoryMdReplaceTool, memoryMdRemoveTool, sessionSearchTool, cronAddTool, taskAddTool, subagentTool, delegateTool, skillTool, askTool, webSearchTool, editPersonaTool, enterPlanModeTool, exitPlanModeTool];
 
 /** Wrap a frontend-supplied tool schema (no backend impl) as a passthrough
  *  StructuredTool. The schema is exposed to the LLM via bindTools so it can

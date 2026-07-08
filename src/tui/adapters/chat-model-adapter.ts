@@ -1,5 +1,6 @@
 import type { ChatModelAdapter } from "@assistant-ui/react-ink";
 import { invoke } from "@/agents/index.js";
+import { getAgent } from "@/agents/registry.js";
 import type { AgentPhase } from "@/agents/state.js";
 import type { InterruptResolve, InterruptData } from "@/tui/components/InterruptProvider.js";
 import { setInterruptDataGlobal } from "@/tui/components/InterruptProvider.js";
@@ -41,26 +42,28 @@ export function createChatModelAdapter(options: ChatModelAdapterOptions): ChatMo
         }
       }
 
-      // `@[name] prompt` syntax — direct delegate to a registered agent
-      // without LLM intermediation. The user types `@researcher check X`
-      // and the message goes straight to the `researcher` agent, with
-      // its reply streamed back as a normal turn. Falls through to the
-      // normal invoke if the name isn't registered.
-      const delegateMatch = trimmed.match(/^@([\w-]+)\s+([\s\S]+)$/);
-      if (delegateMatch) {
-        const [, targetName, targetPrompt] = delegateMatch;
-        const { getAgent } = await import("@/agents/registry.js");
-        if (getAgent(targetName)) {
-          const generator = await invoke(targetPrompt, {
-            sessionId: getAgent(targetName)!.sessionId,
-            streaming: true,
-            agentName: targetName,
-            mode: getModeSnapshot(),
-            signal: abortSignal,
-          });
-          yield { content: [{ type: "text", text: `→ @${targetName}: ${targetPrompt}\n\n` }] };
-          yield* streamAgent(generator, options.sessionId, abortSignal, options.onInterrupt);
-          return;
+      // `@[name]` syntax — direct delegate to a registered agent without
+      // LLM intermediation. Matches at start of message OR after whitespace
+      // (avoids email-like `foo@bar` false positives). The full message is
+      // forwarded as the prompt — the target agent sees the @name as part
+      // of the context. First registered match wins; falls through to the
+      // normal invoke if none of the mentioned agents are registered.
+      const delegateMatches = [...trimmed.matchAll(/(?:^|\s)@([\w-]+)/g)];
+      if (delegateMatches.length > 0) {
+        for (const m of delegateMatches) {
+          const targetName = m[1];
+          if (getAgent(targetName)) {
+            const generator = await invoke(trimmed, {
+              sessionId: getAgent(targetName)!.sessionId,
+              streaming: true,
+              agentName: targetName,
+              mode: getModeSnapshot(),
+              signal: abortSignal,
+            });
+            yield { content: [{ type: "text", text: `→ @${targetName}: ${trimmed}\n\n` }] };
+            yield* streamAgent(generator, options.sessionId, abortSignal, options.onInterrupt);
+            return;
+          }
         }
       }
 

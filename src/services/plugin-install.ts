@@ -18,7 +18,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "fs";
 import { basename, join, resolve } from "path";
 import { getLuckyDir } from "@/config/index.js";
-import { readPluginManifest, probeStaticCaps, type PluginManifest, type PluginListEntry, type InstallResult } from "./plugin-types.js";
+import { readPluginManifest, probeStaticCaps, detectPluginFormat, type PluginManifest, type PluginListEntry, type InstallResult } from "./plugin-types.js";
 
 export type { PluginManifest, PluginListEntry, InstallResult };
 
@@ -47,6 +47,7 @@ export function list(): PluginListEntry[] {
     out.push({
       name: m?.name ?? entry.name,
       version: m?.version ?? "0.0.0",
+      format: detectPluginFormat(dir),
       provides: probeStaticCaps(dir, m),
       ...(m?.description ? { description: m.description } : {}),
       path: dir,

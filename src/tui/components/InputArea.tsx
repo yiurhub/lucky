@@ -9,7 +9,8 @@ import { colors, border, sizes } from "../design/tokens.js";
 import { useInterruptActive } from "./InterruptProvider.js";
 import { useOpenPicker } from "../picker-store.js";
 import { getCommandDefs, type CommandDef } from "../commands-registry.js";
-import { CommandMenu } from "./primitives/index.js";
+import { CommandMenu, MentionMenu } from "./primitives/index.js";
+import { listAgents } from "@/agents/registry.js";
 
 export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
   const aui = useAui();
@@ -59,6 +60,38 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
   const idx = Math.min(sel, Math.max(0, matches.length - 1));
   const commandActive = matches.length > 0;
 
+  // @ mention popover — scan for the last `@` at a word boundary and
+  // filter agents by the partial name typed after it. Skips email-like
+  // `foo@bar` by requiring the preceding character (if any) to be
+  // whitespace or start-of-string. If the user has typed past the
+  // partial (whitespace appears after), the popover closes.
+  const mentionActive = !commandActive && (() => {
+    const atIdx = storeText.lastIndexOf("@");
+    if (atIdx < 0) return false;
+    if (atIdx > 0 && !/\s/.test(storeText[atIdx - 1])) return false;
+    const partial = storeText.slice(atIdx + 1);
+    if (/\s/.test(partial)) return false;
+    return true;
+  })();
+  const mentionMatches = useMemo(() => {
+    if (!mentionActive) return [];
+    const atIdx = storeText.lastIndexOf("@");
+    const partial = storeText.slice(atIdx + 1).toLowerCase();
+    const all = listAgents().map((a) => a.name);
+    return partial ? all.filter((n) => n.toLowerCase().startsWith(partial)) : all;
+  }, [mentionActive, storeText]);
+  const mentionIdx = mentionActive ? Math.min(sel, Math.max(0, mentionMatches.length - 1)) : 0;
+
+  const insertMention = (name: string): void => {
+    const atIdx = storeText.lastIndexOf("@");
+    if (atIdx < 0) return;
+    const after = storeText.slice(atIdx + 1);
+    const spaceIdx = after.indexOf(" ");
+    const partialEnd = spaceIdx >= 0 ? atIdx + 1 + spaceIdx : storeText.length;
+    const next = storeText.slice(0, atIdx) + `@${name} ` + storeText.slice(partialEnd);
+    aui.composer().setText(next);
+  };
+
   useInput(
     (_, key) => {
       if (commandActive) {
@@ -79,6 +112,12 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
           setTimeout(() => { submittingRef.current = false; }, 0);
         }
         return;
+      }
+      if (mentionActive) {
+        if (key.upArrow) setSel((s) => Math.max(0, s - 1));
+        else if (key.downArrow) setSel((s) => Math.min(mentionMatches.length - 1, s + 1));
+        else if (key.tab) { insertMention(mentionMatches[mentionIdx]); return; }
+        // Don't intercept Enter when no matches — let normal submit happen.
       }
       if (!key.upArrow && !key.downArrow) return;
       if (history.length === 0) return;
@@ -123,6 +162,7 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
 
   const ignoreInput = (_input: string, key: any) => {
     if (commandActive) return key.upArrow || key.downArrow || key.tab || key.return;
+    if (mentionActive) return key.upArrow || key.downArrow || key.tab;
     // During an interrupt the approval/ask UI above owns the arrow keys;
     // ignore them here so typing stays available without fighting the
     // selector. Return is kept so a typed message can still override.
@@ -163,6 +203,7 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
         </Box>
 
         <CommandMenu defs={matches} selected={idx} />
+        <MentionMenu names={mentionMatches} selected={mentionIdx} />
       </Box>
     </ComposerPrimitive.Root>
   );

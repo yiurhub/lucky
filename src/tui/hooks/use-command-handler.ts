@@ -223,6 +223,21 @@ export function useCommandHandler(options: CommandHandlerOptions) {
           openPicker("tasks");
           return { handled: true };
         }
+        case "watch": {
+          // `/watch <name>` opens the split-pane monitor on a registered
+          // agent. `/unwatch` (or `/watch` with no arg) closes it.
+          const { watch, unwatch } = await import("../hooks/use-split.js");
+          if (!parts[1]) { unwatch(); return { handled: true, result: "Monitor closed" }; }
+          const { getAgent } = await import("@/agents/registry.js");
+          if (!getAgent(parts[1])) return { handled: true, result: `No agent "${parts[1]}". /agents to list.` };
+          watch(parts[1]);
+          return { handled: true, result: `Watching @${parts[1]}` };
+        }
+        case "unwatch": {
+          const { unwatch } = await import("../hooks/use-split.js");
+          unwatch();
+          return { handled: true, result: "Monitor closed" };
+        }
         // Multi-level commands open CommandSubPicker. The picker lists
         // the parent's subcommands; selecting one dispatches the full
         // `/parent sub` text through onRun (the same handleCommand the
