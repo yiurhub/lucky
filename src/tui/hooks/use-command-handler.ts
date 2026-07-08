@@ -33,11 +33,16 @@ export function useCommandHandler(options: CommandHandlerOptions) {
 
       switch (action) {
         case "persona": {
-          const { listPersonas, setActivePersona } = await import("@/services/persona.js");
-          const personas = listPersonas();
-          if (parts[1] === "list" || !parts[1]) {
-            return { handled: true, result: personas.map((p) => `  ${p.id} -- ${p.name}`).join("\n") || "No personas configured" };
+          if (!parts[1]) {
+            const { openPicker } = await import("../picker-store.js");
+            openPicker("persona");
+            return { handled: true };
           }
+          if (parts[1] === "list") {
+            const { listPersonas } = await import("@/services/persona.js");
+            return { handled: true, result: listPersonas().map((p) => `  ${p.id} -- ${p.name}`).join("\n") || "No personas configured" };
+          }
+          const { setActivePersona } = await import("@/services/persona.js");
           setActivePersona(parts[1]);
           options.onPersonaChange?.(parts[1]);
           return { handled: true, result: `Persona switched to: ${parts[1]}` };
@@ -82,43 +87,47 @@ export function useCommandHandler(options: CommandHandlerOptions) {
         // going through the agent. Was unused; the agent's `read`/`find`
         // tools cover the same need.
         case "skill": {
+          if (!parts[1]) {
+            const { openPicker } = await import("../picker-store.js");
+            openPicker("skill");
+            return { handled: true };
+          }
           if (parts[1] === "list") {
             const { list } = await import("@/services/skill.js");
             const skills = await list();
             return { handled: true, result: skills.map((s: any) => `  ${s.name} -- ${s.description}`).join("\n") || "No skills installed" };
           }
-          return { handled: true, result: "Usage: /skill list" };
+          if (parts[1] === "info" && parts[2]) {
+            const { get } = await import("@/services/skill.js");
+            const s = await get(parts[2]);
+            if (!s) return { handled: true, result: `Skill "${parts[2]}" not found` };
+            return { handled: true, result: `${s.name}\n  ${s.description}\n  origin: ${s.origin}\n  path: ${s.path}` };
+          }
+          return { handled: true, result: "Usage: /skill list | /skill info <name>" };
         }
         case "cron": {
+          if (!parts[1]) {
+            const { openPicker } = await import("../picker-store.js");
+            openPicker("cron");
+            return { handled: true };
+          }
           if (parts[1] === "list") {
             const { listCronJobs } = await import("@/services/cron.js");
             const jobs = await listCronJobs();
             return { handled: true, result: jobs.map((j: any) => `  [${j.id}] ${j.name} -- ${j.cron}`).join("\n") || "No cron jobs" };
           }
-          return { handled: true, result: "Usage: /cron list" };
+          if (parts[1] === "info" && parts[2]) {
+            const { getCronJob } = await import("@/services/cron.js");
+            const j = getCronJob(parts[2]);
+            if (!j) return { handled: true, result: `Cron job "${parts[2]}" not found` };
+            return { handled: true, result: `${j.name}\n  cron: ${j.cron}\n  enabled: ${j.enabled}\n  session: ${j.sessionId}\n  task: ${j.task}` };
+          }
+          return { handled: true, result: "Usage: /cron list | /cron info <id>" };
         }
         case "config": {
           const { showConfig } = await import("@/services/config.js");
           await showConfig();
           return { handled: true };
-        }
-        case "search": {
-          if (!arg) return { handled: true, result: "Usage: /search <keyword>" };
-          const { findFiles } = await import("@/services/filesystem.js");
-          const { getActiveProvider } = await import("@/services/providers/memory-provider.js");
-          const files = await findFiles(arg);
-          const lines: string[] = [];
-          if (files.length > 0) {
-            lines.push("Files:", ...files.slice(0, 5).map((f: string) => `  ${f}`));
-          }
-          const p = getActiveProvider();
-          if (p?.searchMemory) {
-            const { results: memory } = await p.searchMemory({ sessionId: options.sessionId || "main" }, arg, 5);
-            if (memory.length > 0) {
-              lines.push("Memory:", ...memory.slice(0, 5).map((m) => `  [${m.id.slice(0, 8)}] ${m.memory.slice(0, 50)}`));
-            }
-          }
-          return { handled: true, result: lines.join("\n") || `No results for "${arg}"` };
         }
         case "model": {
           const { openPicker } = await import("../picker-store.js");
@@ -145,6 +154,11 @@ export function useCommandHandler(options: CommandHandlerOptions) {
           return { handled: true };
         }
         case "plugin": {
+          if (!parts[1]) {
+            const { openPicker } = await import("../picker-store.js");
+            openPicker("plugin");
+            return { handled: true };
+          }
           const sub = parts[1];
           if (sub === "marketplace") {
             const { addMarketplace, removeMarketplace, listMarketplaces } = await import("@/services/plugin-marketplace.js");
@@ -176,7 +190,13 @@ export function useCommandHandler(options: CommandHandlerOptions) {
             const plugins = list();
             return { handled: true, result: plugins.length ? plugins.map((p) => `  ${p.name} (${p.version}) [${p.provides.join(", ")}]`).join("\n") : "No plugins installed" };
           }
-          return { handled: true, result: "Usage: /plugin install <src> | list | uninstall <name> | marketplace add <repo> | remove <id> | list" };
+          if (sub === "info" && parts[2]) {
+            const plugins = list();
+            const p = plugins.find((x) => x.name === parts[2]);
+            if (!p) return { handled: true, result: `Plugin "${parts[2]}" not found` };
+            return { handled: true, result: `${p.name} (${p.version})\n  provides: ${p.provides.join(", ")}\n  source: ${p.source}\n  path: ${p.path}${p.description ? "\n  " + p.description : ""}` };
+          }
+          return { handled: true, result: "Usage: /plugin install <src> | list | uninstall <name> | info <name> | marketplace add <repo> | remove <id> | list" };
         }
         case "help": {
           const { getCommandDefs } = await import("../commands-registry.js");
@@ -207,12 +227,9 @@ export function useCommandHandler(options: CommandHandlerOptions) {
         // the parent's subcommands; selecting one dispatches the full
         // `/parent sub` text through onRun (the same handleCommand the
         // slash command would have called directly).
-        case "plugin": case "cron": case "persona":
-        case "memory": case "skill": {
-          const { openPicker } = await import("../picker-store.js");
-          openPicker(action as "plugin" | "cron" | "persona" | "memory" | "skill");
-          return { handled: true };
-        }
+        // (No longer needed — /memory opens its picker via the explicit
+        // `memory` case above; /persona /skill /cron /plugin open their
+        // data pickers from their own cases. Dead fall-through removed.)
         case "command": {
           // `/command <agentName> <message...>` — inject a directive into a
           // running sub-agent's next turn. The sub-agent tool body's loop

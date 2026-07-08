@@ -54,7 +54,6 @@ export const BUILTIN_COMMAND_DEFS: CommandDef[] = [
       { name: "marketplace", args: "add <repo> | remove <id> | list", description: "Manage marketplaces" },
     ],
   },
-  { name: "/search", args: "<keyword>", description: "Find files & memories" },
   { name: "/config", description: "Show current config" },
   { name: "/model", description: "Pick model" },
   { name: "/mode", description: "Pick agent mode (default / plan / accept-edits / bypass)" },

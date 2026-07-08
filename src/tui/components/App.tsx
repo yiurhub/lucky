@@ -27,12 +27,15 @@ import { cycleMode, useMode } from "../mode-store.js";
 import { useOpenPicker } from "../picker-store.js";
 import { ModelPicker } from "./pickers/ModelPicker.js";
 import { ModePicker } from "./pickers/ModePicker.js";
+import { PersonaPicker } from "./pickers/PersonaPicker.js";
+import { SkillPicker } from "./pickers/SkillPicker.js";
+import { CronPicker } from "./pickers/CronPicker.js";
+import { PluginPicker } from "./pickers/PluginPicker.js";
 import { TasksPanel } from "./TasksPanel.js";
 import { AgentsPanel } from "./AgentsPanel.js";
 import { CommandSubPicker } from "./CommandSubPicker.js";
 import { listAgents } from "@/agents/registry.js";
-
-const COMMAND_PICKERS = ["plugin", "cron", "persona", "memory", "skill"];
+import type { PickerKind } from "../picker-store.js";
 
 /** Renders tool_approval interrupts that don't come through tool-call UI (ask is handled by ToolCallCard). */
 const GlobalInterrupt: FC = () => {
@@ -68,7 +71,7 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
     if (!initialSession || initialSession === "main") return;
     (async () => {
       const { getSession: gs, createSession: cs } = await import("@/services/sessions.js");
-      if (!gs(initialSession)) await cs(initialSession);
+      if (!(await gs(initialSession))) await cs(initialSession);
       await switchSession(initialSession);
     })().catch(() => { /* initial session fallback already in place */ });
   }, []);
@@ -177,8 +180,24 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
     }
   });
 
+  // PickerKind → render fn. Closures capture current session state. The
+  // Record type forces a matching entry for every PickerKind at compile
+  // time, so adding a new kind breaks the build here.
+  const PICKERS: Record<PickerKind, () => React.ReactNode> = {
+    model:   () => <ModelPicker sessionId={sessionId} current={modelName} />,
+    mode:    () => <ModePicker current={mode} />,
+    tasks:   () => <TasksPanel active={activeAgent} onSwitch={setActiveAgent} />,
+    agents:  () => <AgentsPanel active={activeAgent} onSwitch={setActiveAgent} />,
+    persona: () => <PersonaPicker onRun={handleCommand} />,
+    memory:  () => <CommandSubPicker parentName="/memory" onRun={handleCommand} />,
+    skill:   () => <SkillPicker onRun={handleCommand} />,
+    cron:    () => <CronPicker onRun={handleCommand} />,
+    plugin:  () => <PluginPicker onRun={handleCommand} />,
+  };
+
   return (
     <Box flexDirection="column" width="100%">
+      {openPicker && PICKERS[openPicker]()}
       <StatusBar
         sessionId={sessionId}
         personaName={personaName}
@@ -211,19 +230,7 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
         </InterruptProvider>
       </AssistantRuntimeProvider>
 
-      {openPicker === "model" && (
-        <ModelPicker sessionId={sessionId} current={modelName} />
-      )}
-      {openPicker === "mode" && <ModePicker current={mode} />}
-      {openPicker === "tasks" && (
-        <TasksPanel active={activeAgent} onSwitch={setActiveAgent} />
-      )}
-      {openPicker === "agents" && (
-        <AgentsPanel active={activeAgent} onSwitch={setActiveAgent} />
-      )}
-      {openPicker && COMMAND_PICKERS.includes(openPicker) && (
-        <CommandSubPicker parentName={`/${openPicker}`} onRun={handleCommand} />
-      )}
+      {openPicker && (PICKERS[openPicker] as () => React.ReactNode)()}
     </Box>
   );
 };
