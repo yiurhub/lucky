@@ -15,8 +15,8 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.100.1",
-    "@assistant-ui/react-ink": "^0.0.21",
-    "@assistant-ui/react-ink-markdown": "^0.0.20",
+    "@assistant-ui/react-ink": "^0.0.31",
+    "@assistant-ui/react-ink-markdown": "^0.0.30",
     "@azure/identity": "^4.13.1",
     "@azure/search-documents": "^13.0.0",
     "@google/genai": "^2.8.0",
