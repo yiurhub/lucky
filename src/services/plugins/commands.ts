@@ -7,18 +7,30 @@
  *  array keyed by name, with `source` (= plugin name) for bulk removal on
  *  uninstall. No materialisation — the .md bodies live in the plugin dir. */
 
-import type { PluginCommand } from "./plugin-types.js";
+import type { PluginCommand } from "./types.js";
 
 const commands: PluginCommand[] = [];
 
-/** Register plugin-contributed commands. Name collisions keep the first
- *  registration (a plugin never shadows a builtin or an earlier plugin). */
+/** Register plugin-contributed commands. A bare name is claimed first-wins (a
+ *  plugin never shadows a builtin or an earlier plugin); on collision the new
+ *  command is still reachable under `<plugin>:<name>` so nothing is silently
+ *  dropped — the user types `/<plugin>:<name>` to fire the shadowed one.
+ *  Case-insensitive on both keys. */
 export function registerPluginCommands(cmds: PluginCommand[]): void {
-  const existing = new Set(commands.map((c) => c.name));
+  const taken = new Map(commands.map((c) => [c.name.toLowerCase(), c]));
   for (const c of cmds) {
-    if (existing.has(c.name)) continue;
-    commands.push(c);
-    existing.add(c.name);
+    const lc = c.name.toLowerCase();
+    if (!taken.has(lc)) {
+      commands.push(c);
+      taken.set(lc, c);
+      continue;
+    }
+    const namespaced = `${c.source}:${c.name}`;
+    const nsLc = namespaced.toLowerCase();
+    if (taken.has(nsLc)) continue;
+    const aliased = { ...c, name: namespaced };
+    commands.push(aliased);
+    taken.set(nsLc, aliased);
   }
 }
 

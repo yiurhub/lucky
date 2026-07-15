@@ -1,14 +1,15 @@
 /** Bounded Markdown memory notes — curated long-term memory.
  *
- *  Co-located with mem0 in `memory.dataDir` (default
- *  `~/.lucky/workspaces/memory/`); override via `memory.notesDir`
- *  when you want to keep them separate. Two files, hard char caps,
- *  write-time enforcement — over-cap writes return an error, never
- *  silently truncate. Snapshots are frozen at session bind so the
+ *  Two files (MEMORY.md / USER.md), hard char caps, write-time
+ *  enforcement — over-cap writes return an error, never silently
+ *  truncate. Entries are an ordered list joined by `SEP`; replace/
+ *  remove identify a whole entry by a short unique substring and act
+ *  on the whole entry. Snapshots are frozen at first read so the
  *  system-prompt prefix stays byte-stable for the whole session
- *  (cache-friendly). */
+ *  (cache-friendly); mid-session writes land on disk + tool responses
+ *  but never re-enter the prompt. */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "fs";
 import { join } from "path";
 import { LRUCache } from "lru-cache";
 import { loadConfig } from "@/config/index.js";
@@ -27,93 +28,208 @@ const FILE_NAMES = { memory: "MEMORY.md", user: "USER.md" } as const;
 // Section headers shown in the system prompt — fixed strings for
 // the same reason. Translators / rebranders fork the module.
 const HEADERS = { memory: "MEMORY (your personal notes)", user: "USER (user profile)" } as const;
-// Entry separator on disk + in the prompt — fixed; substring-match
-// replace/remove relies on a deterministic byte between entries.
+// Entry separator on disk + in the prompt — fixed; kept as-is so
+// existing on-disk files keep round-tripping. Whole-entry replace/
+// remove split + rejoin on this byte, so it must be deterministic.
 const SEP = "§ ";
 
-const notesDir = () => loadConfig().memory.notesDir ?? loadConfig().memory.dataDir;
-const fileFor = (t: "memory" | "user") => join(notesDir(), FILE_NAMES[t]);
+// Per-turn consolidation cap (hermes _MAX_CONSOLIDATION_FAILURES_PER_TURN=3):
+// a fragile add/replace that keeps hitting the char cap can loop the model
+// inside one turn until the graph's iteration budget is spent and the user's
+// reply is suppressed. After FAIL_CAP at-cap returns within FAIL_WINDOW_MS,
+// return a terminal result so the model stops retrying and replies now. The
+// window approximates a turn boundary; successes don't reset (hermes counts
+// every failure in a turn, resetting only at the turn start).
+const FAIL_CAP = 3;
+const FAIL_WINDOW_MS = 90_000;
+let failCount = 0;
+let failFirstAt = 0;
+/** Count an at-cap failure; true once the per-turn cap is exceeded. */
+function bumpFail(): boolean {
+  const now = Date.now();
+  if (now - failFirstAt > FAIL_WINDOW_MS) { failCount = 0; failFirstAt = now; }
+  failCount += 1;
+  return failCount > FAIL_CAP;
+}
 
-const readFile = (t: "memory" | "user"): { content: string; charLimit: number } => {
+export type Target = "memory" | "user";
+
+export interface MemOp {
+  action: "add" | "replace" | "remove";
+  content?: string;
+  old_text?: string;
+}
+
+/** Flat result shape — serialised verbatim by the `memory` tool. */
+export interface MemResult {
+  ok: boolean;
+  target: Target;
+  reason?: "empty" | "not_found" | "ambiguous" | "limit";
+  /** True once the per-turn consolidation cap is exceeded — caller should stop retrying. */
+  terminal?: boolean;
+  charCount: number;
+  charLimit: number;
+  entryCount?: number;
+  attempted?: number;
+  currentEntries?: string[];
+  note?: string;
+}
+
+const notesDir = () => loadConfig().memory.notesDir ?? loadConfig().memory.dataDir;
+const fileFor = (t: Target) => join(notesDir(), FILE_NAMES[t]);
+
+/** Load a target's entries: split on SEP, trim, drop empty, de-dupe
+ *  keeping the first occurrence. Dedup runs on every load so a re-
+ *  added or hand-edited duplicate never compounds across writes. */
+const loadEntries = (t: Target): { entries: string[]; charLimit: number } => {
   const cfg = loadConfig().memory;
   const charLimit = t === "memory" ? cfg.memoryCharLimit : cfg.userCharLimit;
   const p = fileFor(t);
-  return { content: existsSync(p) ? readFileSync(p, "utf-8") : "", charLimit };
+  const raw = existsSync(p) ? readFileSync(p, "utf-8") : "";
+  const seen = new Set<string>();
+  const entries: string[] = [];
+  for (const e of raw.split(SEP)) {
+    const x = e.trim();
+    if (x && !seen.has(x)) { seen.add(x); entries.push(x); }
+  }
+  return { entries, charLimit };
 };
 
-const persist = (t: "memory" | "user", content: string) => {
+/** Atomic write: tmp file + rename so a crash mid-write can't leave
+ *  the notes half-written (same pattern as skill.ts / config). */
+const persistEntries = (t: Target, entries: string[]): void => {
+  const dest = fileFor(t);
   mkdirSync(notesDir(), { recursive: true });
-  writeFileSync(fileFor(t), content);
+  const tmp = dest + ".tmp";
+  writeFileSync(tmp, entries.join(SEP));
+  renameSync(tmp, dest);
 };
 
-export type AddResult =
-  | { ok: true; charCount: number; charLimit: number }
-  | { ok: false; reason: "limit"; target: "memory" | "user"; current: number; charLimit: number; attempted: number };
+const totalChars = (entries: string[]) => entries.join(SEP).length;
 
-export function addEntry(target: "memory" | "user", entry: string): AddResult {
-  const trimmed = entry.trim();
-  if (!trimmed) return { ok: false, reason: "limit", target, current: 0, charLimit: 0, attempted: 0 };
-  const f = readFile(target);
-  const next = f.content ? f.content + SEP + trimmed : trimmed;
-  if (next.length > f.charLimit) {
-    return { ok: false, reason: "limit", target, current: f.content.length, charLimit: f.charLimit, attempted: next.length };
+/** Build the at-cap result, upgrading to a terminal "stop retrying" result
+ *  once the per-turn consolidation cap is exceeded. */
+function overLimit(target: Target, entries: string[], attempted: number, charLimit: number): MemResult {
+  if (bumpFail()) {
+    return {
+      ok: false, target, reason: "limit", terminal: true,
+      charCount: totalChars(entries), charLimit, currentEntries: entries,
+      note: "Memory consolidation has failed several times this turn — stop retrying memory calls; leave memory unchanged and continue your reply. Save the fact in a later turn.",
+    };
   }
-  persist(target, next);
-  log.info({ target, delta: trimmed.length, total: next.length, cap: f.charLimit }, "memory entry appended");
-  return { ok: true, charCount: next.length, charLimit: f.charLimit };
+  return { ok: false, target, reason: "limit", charCount: totalChars(entries), charLimit, attempted, currentEntries: entries };
 }
 
-export type ReplaceResult =
-  | { ok: true; charCount: number; charLimit: number }
-  | { ok: false; reason: "not_found" | "limit" | "ambiguous"; target: "memory" | "user"; current: number; charLimit: number };
+/** Indices of entries containing `sub` as a substring. */
+const matchIndices = (entries: string[], sub: string): number[] => {
+  const out: number[] = [];
+  for (let i = 0; i < entries.length; i++) if (entries[i].includes(sub)) out.push(i);
+  return out;
+};
 
-export function replaceEntry(target: "memory" | "user", oldText: string, newText: string): ReplaceResult {
-  const f = readFile(target);
-  const occ = f.content.split(oldText).length - 1;
-  if (occ === 0) return { ok: false, reason: "not_found", target, current: f.content.length, charLimit: f.charLimit };
-  if (occ > 1) return { ok: false, reason: "ambiguous", target, current: f.content.length, charLimit: f.charLimit };
-  const next = f.content.replace(oldText, newText.trim());
-  if (next.length > f.charLimit) {
-    return { ok: false, reason: "limit", target, current: f.content.length, charLimit: f.charLimit };
+/** Append a new entry. An exact duplicate already on disk is a no-op.
+ *  Over-cap returns the live entries so the caller can consolidate. */
+export function addEntry(target: Target, content: string): MemResult {
+  const trimmed = content.trim();
+  const { entries, charLimit } = loadEntries(target);
+  if (!trimmed) return { ok: false, target, reason: "empty", charCount: totalChars(entries), charLimit };
+  if (entries.includes(trimmed)) {
+    return { ok: true, target, charCount: totalChars(entries), charLimit, entryCount: entries.length, note: "duplicate — no change" };
   }
-  persist(target, next);
-  return { ok: true, charCount: next.length, charLimit: f.charLimit };
+  const next = [...entries, trimmed];
+  if (totalChars(next) > charLimit) return overLimit(target, entries, totalChars(next), charLimit);
+  persistEntries(target, next);
+  log.info({ target, delta: trimmed.length, total: totalChars(next), cap: charLimit }, "memory entry added");
+  return { ok: true, target, charCount: totalChars(next), charLimit, entryCount: next.length, note: "added" };
 }
 
-export type RemoveResult =
-  | { ok: true; charCount: number; charLimit: number }
-  | { ok: false; reason: "not_found" | "ambiguous"; target: "memory" | "user"; current: number; charLimit: number };
+/** Replace the whole entry identified by a short unique substring
+ *  `oldText`. Zero matches → not_found; matches in distinct entries →
+ *  ambiguous. Identical duplicate matches resolve to the first. */
+export function replaceEntry(target: Target, oldText: string, newContent: string): MemResult {
+  const old = oldText.trim();
+  const neo = newContent.trim();
+  const { entries, charLimit } = loadEntries(target);
+  if (!old) return { ok: false, target, reason: "empty", charCount: totalChars(entries), charLimit, note: "old_text is required" };
+  if (!neo) return { ok: false, target, reason: "empty", charCount: totalChars(entries), charLimit, note: "content is required (use remove to delete)" };
+  const idxs = matchIndices(entries, old);
+  if (!idxs.length) return { ok: false, target, reason: "not_found", charCount: totalChars(entries), charLimit, currentEntries: entries };
+  if (new Set(idxs.map((i) => entries[i])).size > 1) return { ok: false, target, reason: "ambiguous", charCount: totalChars(entries), charLimit, currentEntries: entries };
+  const next = entries.slice();
+  next[idxs[0]] = neo;
+  if (totalChars(next) > charLimit) return overLimit(target, entries, totalChars(next), charLimit);
+  persistEntries(target, next);
+  return { ok: true, target, charCount: totalChars(next), charLimit, entryCount: next.length, note: "replaced" };
+}
 
-export function removeEntry(target: "memory" | "user", oldText: string): RemoveResult {
-  const f = readFile(target);
-  const occ = f.content.split(oldText).length - 1;
-  if (occ === 0) return { ok: false, reason: "not_found", target, current: f.content.length, charLimit: f.charLimit };
-  if (occ > 1) return { ok: false, reason: "ambiguous", target, current: f.content.length, charLimit: f.charLimit };
-  const idx = f.content.indexOf(oldText);
-  const sepRe = new RegExp(`§\\s*$`);
-  const leadingSepRe = new RegExp(`^\\s*§`);
-  const before = f.content.slice(0, idx).replace(sepRe, "");
-  const after = f.content.slice(idx + oldText.length).replace(leadingSepRe, "");
-  const next = (before + after).trim();
-  persist(target, next);
-  return { ok: true, charCount: next.length, charLimit: f.charLimit };
+/** Remove the whole entry identified by a short unique substring. */
+export function removeEntry(target: Target, oldText: string): MemResult {
+  const old = oldText.trim();
+  const { entries, charLimit } = loadEntries(target);
+  if (!old) return { ok: false, target, reason: "empty", charCount: totalChars(entries), charLimit, note: "old_text is required" };
+  const idxs = matchIndices(entries, old);
+  if (!idxs.length) return { ok: false, target, reason: "not_found", charCount: totalChars(entries), charLimit, currentEntries: entries };
+  if (new Set(idxs.map((i) => entries[i])).size > 1) return { ok: false, target, reason: "ambiguous", charCount: totalChars(entries), charLimit, currentEntries: entries };
+  const next = entries.slice();
+  next.splice(idxs[0], 1);
+  persistEntries(target, next);
+  return { ok: true, target, charCount: totalChars(next), charLimit, entryCount: next.length, note: "removed" };
+}
+
+/** Apply a sequence of add/replace/remove ops to one target
+ *  atomically: validate + apply against a working copy, check the
+ *  char budget only on the FINAL state, commit nothing if any op
+ *  fails. Lets the model free space and add new entries in one call
+ *  instead of a consolidate-then-retry dance. */
+export function applyBatch(target: Target, operations: MemOp[]): MemResult {
+  const { entries, charLimit } = loadEntries(target);
+  if (!operations.length) return { ok: false, target, reason: "empty", charCount: totalChars(entries), charLimit, note: "operations list is empty" };
+  const working = entries.slice();
+  for (let i = 0; i < operations.length; i++) {
+    const op = operations[i] ?? {};
+    const act = op.action;
+    const content = (op.content ?? "").trim();
+    const oldText = (op.old_text ?? "").trim();
+    const pos = `Operation ${i + 1} (${act || "unknown"})`;
+    if (act === "add") {
+      if (!content) return { ok: false, target, reason: "empty", charCount: totalChars(entries), charLimit, currentEntries: entries, note: `${pos}: content is required` };
+      if (working.includes(content)) continue; // idempotent skip, don't fail the batch
+      working.push(content);
+    } else if (act === "replace") {
+      if (!oldText) return { ok: false, target, reason: "empty", charCount: totalChars(entries), charLimit, currentEntries: entries, note: `${pos}: old_text is required` };
+      if (!content) return { ok: false, target, reason: "empty", charCount: totalChars(entries), charLimit, currentEntries: entries, note: `${pos}: content is required (use remove to delete)` };
+      const idxs = matchIndices(working, oldText);
+      if (!idxs.length) return { ok: false, target, reason: "not_found", charCount: totalChars(entries), charLimit, currentEntries: entries, note: `${pos}: no entry matched '${oldText}'` };
+      if (new Set(idxs.map((j) => working[j])).size > 1) return { ok: false, target, reason: "ambiguous", charCount: totalChars(entries), charLimit, currentEntries: entries, note: `${pos}: '${oldText}' matched multiple distinct entries` };
+      working[idxs[0]] = content;
+    } else if (act === "remove") {
+      if (!oldText) return { ok: false, target, reason: "empty", charCount: totalChars(entries), charLimit, currentEntries: entries, note: `${pos}: old_text is required` };
+      const idxs = matchIndices(working, oldText);
+      if (!idxs.length) return { ok: false, target, reason: "not_found", charCount: totalChars(entries), charLimit, currentEntries: entries, note: `${pos}: no entry matched '${oldText}'` };
+      if (new Set(idxs.map((j) => working[j])).size > 1) return { ok: false, target, reason: "ambiguous", charCount: totalChars(entries), charLimit, currentEntries: entries, note: `${pos}: '${oldText}' matched multiple distinct entries` };
+      working.splice(idxs[0], 1);
+    } else {
+      return { ok: false, target, reason: "empty", charCount: totalChars(entries), charLimit, currentEntries: entries, note: `${pos}: unknown action (use add, replace, or remove)` };
+    }
+  }
+  if (totalChars(working) > charLimit) return overLimit(target, entries, totalChars(working), charLimit);
+  persistEntries(target, working);
+  log.info({ target, ops: operations.length, total: totalChars(working), cap: charLimit }, "memory batch applied");
+  return { ok: true, target, charCount: totalChars(working), charLimit, entryCount: working.length, note: `applied ${operations.length} operation(s)` };
 }
 
 /** Read the FROZEN snapshot for a session. Cached by sessionId so
- *  multiple live sessions see independent copies. Drops the snapshot
- *  on session bind so the next system-prompt build reads fresh. */
-export function readSnapshot(sessionId: string, target: "memory" | "user"): string | null {
+ *  multiple live sessions see independent copies. Frozen for the
+ *  whole session — mid-session writes land on disk + tool responses
+ *  but never re-enter the prompt, keeping the system-prompt prefix
+ *  byte-stable (cache-friendly). New content shows up next session. */
+export function readSnapshot(sessionId: string, target: Target): string | null {
   const key = `${SNAPSHOT_PREFIX}${target}:${sessionId}`;
   const cached = snapshots.get(key);
   if (cached !== undefined) return cached;
-  const content = readFile(target).content;
+  const content = loadEntries(target).entries.join(SEP);
   snapshots.set(key, content);
   return content;
-}
-
-export function dropSnapshot(sessionId: string): void {
-  snapshots.delete(`${SNAPSHOT_PREFIX}memory:${sessionId}`);
-  snapshots.delete(`${SNAPSHOT_PREFIX}user:${sessionId}`);
 }
 
 export function ensureNotesDir(): void {
@@ -122,7 +238,7 @@ export function ensureNotesDir(): void {
 
 /** Render the notes block for the system prompt. Returns null when
  *  both files are empty so the caller can skip the section header.
- *  Wrapped in `<notes>...</notes>` to match the `<memory_context>` /
+ *  Wrapped in `<notes>...</notes>` to match the `<memory-context>` /
  *  `<caller>` tag convention used by every other block in the system
  *  prompt — explicit opening/closing makes block boundaries parseable
  *  for the LLM and keeps the wrapping pattern uniform across blocks. */

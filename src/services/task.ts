@@ -37,6 +37,13 @@ export const TaskSchema = z.object({
   completedAt: z.number().optional(),
   result: z.string().optional(),
   metadata: z.record(z.any()),
+  usage: z.object({
+    input: z.number(),
+    output: z.number(),
+    cacheRead: z.number().optional(),
+    cacheWrite: z.number().optional(),
+    cost: z.number().optional(),
+  }).optional(),
 });
 
 export type Task = z.infer<typeof TaskSchema>;
@@ -194,6 +201,45 @@ export async function completeTask(id: string, result?: string): Promise<Task | 
   if (result) saveTask({ ...t, result, updatedAt: Date.now() });
   return transitionTask(t.sessionId, id, "complete");
 }
+
+/** Complete a task with usage data captured from the scratch session.
+ *  This is called by the task executor before the scratch session is deleted. */
+export async function completeTaskWithUsage(
+  id: string,
+  result: string,
+  usage: { input: number; output: number; cacheRead?: number; cacheWrite?: number } | null,
+): Promise<Task | null> {
+  const t = findTaskById(id);
+  if (!t) return null;
+  let cost: number | undefined = undefined;
+  if (usage) {
+    try {
+      const { getSession } = await import("@/services/sessions.js");
+      const { getEffectiveModelConfig } = await import("@/services/providers.js");
+      const session = await getSession(id);
+      if (session) {
+        const modelCfg = getEffectiveModelConfig(session.config.model);
+        const modelCost = modelCfg?.model.cost;
+        if (modelCost) {
+          const nonCachedInput = Math.max(0, usage.input - (usage.cacheRead ?? 0));
+          cost = (nonCachedInput * modelCost.input + usage.output * (modelCost.output ?? 0) + (usage.cacheRead ?? 0) * (modelCost.cacheRead ?? 0) + (usage.cacheWrite ?? 0) * (modelCost.cacheWrite ?? 0)) / 1_000_000;
+        }
+      }
+    } catch {}
+  }
+  const patch: Partial<Task> = { result, updatedAt: Date.now() };
+  if (usage) {
+    patch.usage = {
+      input: usage.input,
+      output: usage.output,
+      cacheRead: usage.cacheRead,
+      cacheWrite: usage.cacheWrite,
+      cost,
+    };
+  }
+  saveTask({ ...t, ...patch });
+  return transitionTask(t.sessionId, id, "complete");
+}
 export async function failTask(id: string, error: string): Promise<Task | null> {
   const t = findTaskById(id);
   if (!t) return null;
@@ -231,10 +277,12 @@ export async function executeTask(id: string): Promise<Task | null> {
   await startTask(id);
   try {
     const result = _executor ? await _executor(task) : "No executor registered";
-    const done = await completeTask(id, result);
+    // The executor now calls completeTaskWithUsage internally, so we just
+    // need to fetch the updated task and clean up the scratch session.
+    const done = await getTask(id);
     // 仅完成时清理 task 专属执行 session(结果已回写到 task.sessionId)。
     // 失败路径保留 scratch — 用户需要看 crash 现场 / 手动恢复。
-    if (done) await deleteSession(id);
+    if (done && done.status === "completed") await deleteSession(id);
     return done;
   } catch (e: any) {
     return failTask(id, e.message);

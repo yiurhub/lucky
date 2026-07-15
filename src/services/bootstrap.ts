@@ -4,22 +4,23 @@
  *  loadConfig(); every data subdirectory is owned by the service that uses it. */
 
 import { AIMessage } from "@langchain/core/messages";
-import { installProcessLog, startup } from "@/utils/logger.js";
+import createLogger, { installProcessLog, startup } from "@/utils/logger.js";
 import { loadConfig } from "@/config/index.js";
 import { initFilesystem } from "./filesystem.js";
 import { initPersona } from "./persona.js";
 import { initDefaultLive2DModel } from "./live2d.js";
-import { initMemory } from "./providers/memory-provider.js";
+import { initMemory } from "./providers/memory/provider.js";
 import { initKnowledge } from "./knowledge.js";
 import { initDefaultSkills, migratePluginSkillCopies } from "./skill.js";
-import { loadPlugins, initProvider } from "./plugin-loader.js";
+import { loadBuiltinPlugins, loadPlugins, initProvider } from "./plugins/loader.js";
 import { loadExternalMcpTools } from "./mcp-client.js";
-import { initAgent, invoke, updateAgentState } from "@/agents/index.js";
+import { initAgent, invoke, updateAgentState, whenSessionIdle } from "@/agents/index.js";
 import { createSession, getSession, getActiveSessionId, setActiveSession } from "./sessions.js";
 import { initCron, setCronCallback, appendCronRun } from "./cron.js";
 import { setTaskExecutor, recoverStaleTasks } from "./task.js";
 import { dispatch, EVENTS } from "./events.js";
 import { resetSession, loadFullMessages, aggregateUsage } from "./sessions.js";
+import { getEffectiveModelConfig } from "./providers.js";
 
 /** Idempotency latch — `lucky serve` reaches initCoreServices through TWO call
  *  sites (main entry + serve action). Without a guard every external MCP
@@ -71,6 +72,12 @@ export async function initCoreServices(): Promise<void> {
   //      load doesn't gate the port. Tools sync in lazily via
   //      `callModel` rebinding per turn; missing tools on the very first
   //      turn is the deliberate trade-off vs the old "wait 30s for MCP".
+  // Builtins register AHEAD of the fire-and-forget phases so the "provider"
+  // phase (initProvider) finds mem0 already in the registry. Awaited rather
+  // than fire-and-forget for that reason; the cost is one entry import, the
+  // same work the old static import paid at module load. User plugins still
+  // load concurrently below and override on the next boot (last writer wins).
+  await loadBuiltinPlugins();
   const bgPhases: Array<[string, (report: import("@/utils/logger.js").PhaseReporter) => Promise<unknown>]> = [
     ["filesystem", () => initFilesystem("main")],
     ["plugins",    () => loadPlugins()],
@@ -126,9 +133,14 @@ export async function initCoreServices(): Promise<void> {
   }, "wiring");
 }
 
+const log = createLogger("scheduler");
+
 /** Forward the scratch's final reply to the user's real session, accumulating
  *  usage across every assistant turn so multi-turn delegated runs don't
- *  under-bill intermediate turns. */
+ *  under-bill intermediate turns. The reply is persisted only once the user's
+ *  session is idle (persistResultWhenIdle) so it never races an in-flight turn
+ *  on the same checkpoint; the CRON_RESULT/TASK_RESULT dispatch below still
+ *  surfaces it to the UI immediately. */
 async function propagateResult(userSessionId: string, scratchSessionId: string, result: string) {
   const agg = aggregateUsage(await loadFullMessages(scratchSessionId));
   const ai = new AIMessage({ content: result, response_metadata: { sourceSessionId: scratchSessionId } });
@@ -143,12 +155,25 @@ async function propagateResult(userSessionId: string, scratchSessionId: string, 
       },
     };
   }
-  await updateAgentState(userSessionId, { messages: [ai] });
+  void persistResultWhenIdle(userSessionId, ai);
   return {
     text: result,
     assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: result },
     usage: agg ? { input: agg.input, output: agg.output } : undefined,
   };
+}
+
+/** Write the propagated reply into the user's session once it's idle, so the
+ *  result lands in the conversation history without derailing a turn the user
+ *  is in the middle of. Fire-and-forget: a long user turn must not block the
+ *  scheduler callback and delay the result's UI event. */
+async function persistResultWhenIdle(userSessionId: string, ai: AIMessage): Promise<void> {
+  try {
+    await whenSessionIdle(userSessionId);
+    await updateAgentState(userSessionId, { messages: [ai] });
+  } catch (e) {
+    log.warn({ sessionId: userSessionId, err: (e as Error).message }, "deferred result propagation failed");
+  }
 }
 
 /** Register the agent executor for cron + task triggers and recover any jobs
@@ -160,8 +185,8 @@ function wireSchedulers(): void {
     else await createSession(job.id);
 
     try {
-      const { fireDelegation } = await import("@/services/providers/memory-provider-hooks.js");
-      void fireDelegation({ sessionId: job.id }, { type: "cron", taskId: job.id });
+      const { fireDelegation, kwargsFrom } = await import("@/services/providers/memory/hooks.js");
+      void fireDelegation(kwargsFrom({ sessionId: job.id, taskContext: { type: "cron", taskId: job.id } }), { type: "cron", taskId: job.id });
     } catch { /* provider module not loaded — built-ins run alone */ }
 
     const start = Date.now();
@@ -173,7 +198,19 @@ function wireSchedulers(): void {
       ok = false; err = e?.message ?? String(e); throw e;
     } finally {
       const usage = aggregateUsage(await loadFullMessages(job.id).catch(() => []));
-      await appendCronRun(job.id, { ts: start, durationMs: Date.now() - start, ok, error: err, result: ok ? result : undefined, usage: usage ? { input: usage.input, output: usage.output } : undefined });
+      let cost: number | undefined = undefined;
+      if (usage) {
+        const session = await getSession(job.id);
+        if (session) {
+          const modelCfg = getEffectiveModelConfig(session.config.model);
+          const modelCost = modelCfg?.model.cost;
+          if (modelCost) {
+            const nonCachedInput = Math.max(0, usage.input - (usage.cacheRead ?? 0));
+            cost = (nonCachedInput * modelCost.input + usage.output * (modelCost.output ?? 0) + (usage.cacheRead ?? 0) * (modelCost.cacheRead ?? 0) + (usage.cacheWrite ?? 0) * (modelCost.cacheWrite ?? 0)) / 1_000_000;
+          }
+        }
+      }
+      await appendCronRun(job.id, { ts: start, durationMs: Date.now() - start, ok, error: err, result: ok ? result : undefined, usage: usage ? { input: usage.input, output: usage.output, cost } : undefined });
     }
 
     const propagated = await propagateResult(job.sessionId, job.id, ok ? result : (err ?? "(no result)"));
@@ -191,10 +228,14 @@ function wireSchedulers(): void {
   setTaskExecutor(async (task) => {
     if (!(await getSession(task.id))) await createSession(task.id);
     try {
-      const { fireDelegation } = await import("@/services/providers/memory-provider-hooks.js");
-      void fireDelegation({ sessionId: task.id }, { type: "task", taskId: task.id });
+      const { fireDelegation, kwargsFrom } = await import("@/services/providers/memory/hooks.js");
+      void fireDelegation(kwargsFrom({ sessionId: task.id, taskContext: { type: "task", taskId: task.id } }), { type: "task", taskId: task.id });
     } catch { /* provider module not loaded — built-ins run alone */ }
     const result = await invoke(task.description || task.name, { sessionId: task.id, unattended: true }) as string;
+    // Capture usage before task completes (and scratch session is deleted)
+    const usage = aggregateUsage(await loadFullMessages(task.id).catch(() => [])) ?? null;
+    const { completeTaskWithUsage } = await import("@/services/task.js");
+    await completeTaskWithUsage(task.id, result, usage);
     const propagated = await propagateResult(task.sessionId, task.id, result);
     const active = getActiveSessionId();
     if (task.sessionId === active) {

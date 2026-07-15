@@ -64,23 +64,43 @@ function runCmd(cmd: string, args: string[], opts: { cwd?: string } = {}): Promi
 }
 
 const fetchGit: SourceFetcher = async (source) => {
+  // CC github objects encode ref/sha inline (`github:owner/repo@ref#sha`).
+  // Strip them so url construction sees a clean locator, then hand ref/sha
+  // to git: ref → `--branch`; sha → `--no-checkout` + `fetch --depth 1` +
+  // checkout (lets a marketplace pin a commit). SSH `git@host:` forms never
+  // reach here (resolve() routes only github:/git:///*.git/user-repo).
+  const shaMatch = source.match(/#([a-f0-9]{7,40})$/i);
+  const noSha = shaMatch ? source.slice(0, shaMatch.index) : source;
+  const refMatch = noSha.match(/@([^@#]+)$/);
+  const noRef = refMatch ? noSha.slice(0, refMatch.index) : noSha;
+  const ref = refMatch?.[1];
+  const sha = shaMatch?.[1];
+
   let url: string;
-  if (source.startsWith("github:")) url = `https://github.com/${source.slice("github:".length)}`;
-  else if (/^[\w.-]+\/[\w.-]+$/.test(source)) url = `https://github.com/${source}`; // bare user/repo shorthand
-  else url = source;
+  if (noRef.startsWith("github:")) url = `https://github.com/${noRef.slice("github:".length)}`;
+  else if (/^[\w.-]+\/[\w.-]+$/.test(noRef)) url = `https://github.com/${noRef}`; // bare user/repo shorthand
+  else url = noRef;
+
   const stagingDir = await makeStagingDir("git");
-  if (process.platform === "win32") {
-    // Windows: route through Git Bash so PATHEXT/.shims resolve correctly.
-    const { findGitBash } = await import("@/services/shell.js");
-    const bash = findGitBash();
-    if (!bash) throw new Error("git fetch on Windows needs Git Bash — set up git or use a file:// source");
-    await new Promise<void>((resolve, reject) => {
-      const proc = spawn(bash, ["-lc", `git clone --depth=1 "${url}" "${stagingDir}"`], { stdio: "ignore" });
-      proc.on("error", reject);
-      proc.on("exit", (code) => code === 0 ? resolve() : reject(new Error(`git clone exited ${code}`)));
-    });
+  const git = async (args: string[]): Promise<void> => {
+    if (process.platform === "win32") {
+      const { findGitBash } = await import("@/services/shell.js");
+      const bash = findGitBash();
+      if (!bash) throw new Error("git on Windows needs Git Bash — set up git or use a file:// source");
+      await runCmd(bash, ["-lc", `git ${args.map((a) => `"${a}"`).join(" ")}`]);
+    } else {
+      await runCmd("git", args);
+    }
+  };
+  if (sha) {
+    await git(["clone", "--no-checkout", url, stagingDir]);
+    await git(["-C", stagingDir, "fetch", "--depth", "1", "origin", sha]);
+    await git(["-C", stagingDir, "checkout", sha]);
   } else {
-    await runCmd("git", ["clone", "--depth=1", url, stagingDir]);
+    const args = ["clone", "--depth=1"];
+    if (ref) args.push("--branch", ref);
+    args.push(url, stagingDir);
+    await git(args);
   }
   return { stagingDir, cleanup: () => rm(stagingDir, { recursive: true, force: true }) };
 };
@@ -99,10 +119,14 @@ async function fetchArchiveInner(source: string): Promise<string> {
   const isZip = /\.zip$/i.test(source);
   if (isZip) {
     // adm-zip is already in dependencies (used by skill installer).
-    // ponytail: minimal adm-zip usage; if more zip features are needed
-    //           later, declare its types in src/types/.
     const AdmZip = (await import("adm-zip" as any)).default;
     const zip = new AdmZip(archivePath);
+    // Path-traversal guard — reject entries that escape staging before
+    // extraction (a malicious archive with ../../etc/x). adm-zip's own
+    // sanitize is inconsistent across versions, so check explicitly.
+    for (const e of zip.getEntries()) {
+      if (e.entryName.includes("..")) throw new Error(`archive contains path-traversal entry: ${e.entryName}`);
+    }
     zip.extractAllTo(stagingDir, true);
   } else {
     // .tgz / .tar.gz — use system tar (Git Bash on Windows).

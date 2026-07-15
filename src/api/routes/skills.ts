@@ -9,7 +9,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { join } from "path";
 import * as skill from "@/services/skill.js";
-import { PLUGINS_DIR } from "@/services/plugin-install.js";
+import { PLUGINS_DIR } from "@/services/plugins/install.js";
 import * as registry from "@/services/registry.js";
 import { cachedJsonString } from "@/services/cache.js";
 import { getLuckyDir } from "@/config/index.js";

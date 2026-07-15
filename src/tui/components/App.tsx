@@ -24,7 +24,7 @@ import { langChainToThreadLike } from "../langchain-bridge.js";
 import { colors, sizes, spacing, glyphs } from "../design/tokens.js";
 import { PhaseLoader } from "./primitives/index.js";
 import { cycleMode, useMode } from "../mode-store.js";
-import { useOpenPicker } from "../picker-store.js";
+import { useOpenPicker, closePicker } from "../picker-store.js";
 import { useMonitorAgent, toggleWatch } from "../hooks/use-split.js";
 import { ModelPicker } from "./pickers/ModelPicker.js";
 import { ModePicker } from "./pickers/ModePicker.js";
@@ -38,6 +38,8 @@ import { MonitorPane } from "./MonitorPane.js";
 import { CommandSubPicker } from "./CommandSubPicker.js";
 import { listAgents } from "@/agents/registry.js";
 import type { PickerKind } from "../picker-store.js";
+import { Usage } from "./Usage.js";
+import { Stats } from "./Stats.js";
 
 /** Renders tool_approval interrupts that don't come through tool-call UI (ask is handled by ToolCallCard). */
 const GlobalInterrupt: FC = () => {
@@ -161,6 +163,28 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
     return () => { bus.off(EVENTS.CRON_RESULT, handler); bus.off(EVENTS.TASK_RESULT, handler); };
   }, [sessionId]);
 
+  // Live compaction banner: the compaction summary is graph-internal (never a
+  // streamed token), so the only live signal is the bus event. Append the same
+  // metadata.custom.compaction-flagged shape the bridge produces on reload — a
+  // later thread.reset() (session switch / remount) replaces it with the
+  // checkpoint copy, so there is no double display.
+  useEffect(() => {
+    const handler = (payload: { sessionId?: string; summary?: string; before?: number; after?: number }) => {
+      if (payload.sessionId && payload.sessionId !== sessionId) return;
+      const summary = payload.summary || "Conversation compacted.";
+      const compaction: Record<string, unknown> = { summary };
+      if (typeof payload.before === "number") compaction.before = payload.before;
+      if (typeof payload.after === "number") compaction.after = payload.after;
+      runtimeRef.current.thread.append({
+        role: "assistant",
+        content: [{ type: "text", text: summary }],
+        metadata: { custom: { compaction } },
+      });
+    };
+    bus.on(EVENTS.COMPACTION_DONE, handler);
+    return () => { bus.off(EVENTS.COMPACTION_DONE, handler); };
+  }, [sessionId]);
+
   // Keyboard shortcuts
   useInput((char, key) => {
     if (key.ctrl && char === "c") process.exit(0);
@@ -197,11 +221,12 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
     skill:   () => <SkillPicker onRun={handleCommand} />,
     cron:    () => <CronPicker onRun={handleCommand} />,
     plugin:  () => <PluginPicker onRun={handleCommand} />,
+    usage:   () => <Usage onClose={closePicker} />,
+    stats:   () => <Stats onClose={closePicker} />,
   };
 
   return (
     <Box flexDirection="column" width="100%">
-      {openPicker && PICKERS[openPicker]()}
       <StatusBar
         sessionId={sessionId}
         personaName={personaName}
@@ -231,7 +256,9 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
                   <PhaseLoader />
                 </LoadingPrimitive.Root>
 
-                <InputArea sessionId={sessionId} />
+                {openPicker && PICKERS[openPicker]()}
+
+                {!openPicker && <InputArea sessionId={sessionId} />}
               </ThreadPrimitive.Root>
             </Box>
             {monitorAgent && (

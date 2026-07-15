@@ -19,10 +19,10 @@ import logger from "@/utils/logger.js";
 const log = logger("agent");
 
 const systemPromptTemplate = SystemMessagePromptTemplate.fromTemplate(
-  ["<caller>\n{caller}\n</caller>", "{persona}", "{knowledge_context}", "{skills}", "{notes_block}", "{provider_block}", "{memory_context}"].join("\n\n")
+  ["<caller>\n{caller}\n</caller>", "{persona}", "{knowledge_context}", "{skills}", "{team}", "{notes_block}", "{provider_block}"].join("\n\n")
 );
 
-async function buildSystemPrompt(sessionId: string, personaId: string, userMessage?: string, caller?: string): Promise<string> {
+async function buildSystemPrompt(sessionId: string, personaId: string, caller?: string, selfName = "main"): Promise<string> {
   let knowledge = "", skills = "";
   try { const { loadKnowledgeContext } = await import("@/services/knowledge.js"); knowledge = loadKnowledgeContext(); } catch {}
   try { const { loadAll } = await import("@/services/skill.js"); skills = await loadAll(); } catch {}
@@ -35,23 +35,42 @@ async function buildSystemPrompt(sessionId: string, personaId: string, userMessa
   } catch {}
   let providerBlock = "";
   try {
-    const { fireSystemPromptBlock } = await import("@/services/providers/memory-provider-hooks.js");
+    const { fireSystemPromptBlock } = await import("@/services/providers/memory/hooks.js");
     providerBlock = await fireSystemPromptBlock({ sessionId });
   } catch {}
-  let mem = "";
-  if (userMessage) {
+  // Team roster (Claude Code subagent model): list the OTHER registered
+  // agents so this one can self-dispatch without a user @mention — the
+  // leader picks a specialist from this list and calls `subagent`. Computed
+  // fresh each turn from the in-memory registry, so it's stable across turns
+  // except when an agent is added/removed (a one-time prompt-cache miss).
+  // Empty when this is the only agent — no block, no token cost.
+  let team = "";
+  try {
+    const { listAgents } = await import("@/agents/registry.js");
+    const peers = listAgents().filter((a) => a.name !== selfName);
+    // Plugin-contributed agent templates are dispatchable the same way as live
+    // peers (the subagent tool spawns them on demand) — advertise them too.
+    let pluginLines: string[] = [];
     try {
-      const { firePrefetch } = await import("@/services/providers/memory-provider-hooks.js");
-      const { block } = await firePrefetch({ sessionId }, userMessage);
-      if (block) mem = block;
+      const { getPluginAgents } = await import("@/services/plugins/agents.js");
+      pluginLines = getPluginAgents()
+        .filter((a) => a.name !== selfName && !peers.some((p) => p.name === a.name))
+        .map((a) => `- @${a.name}${a.description ? ` — ${a.description}` : ""}`);
     } catch {}
-  }
+    if (peers.length || pluginLines.length) {
+      const lines = [
+        ...peers.map((a) => `- @${a.name}${a.description ? ` — ${a.description}` : ""}`),
+        ...pluginLines,
+      ];
+      team = "<team>\nRegistered agents you can dispatch focused work to via the `subagent(name, prompt)` tool. Each runs in its own session and its reply returns to you as the tool result — pick the specialist that fits, or fan out to several in one call with `name=[\"a\",\"b\"]` and a parallel `prompt` array.\n" + lines.join("\n") + "\n</team>";
+    }
+  } catch {}
 
   const msg = await systemPromptTemplate.format({
     persona: persona,
     knowledge_context: knowledge,
     skills: skills,
-    memory_context: mem,
+    team,
     notes_block: notesBlock,
     provider_block: providerBlock,
     caller: caller ?? "",
@@ -66,11 +85,36 @@ let initialized = false;
 
 // ── Per-thread in-flight gate ──
 // Two requests against the same sessionId would each spawn a LangGraph
-// run, double-charge the LLM, and race on the SQLite checkpoint. We
+// run, double-charge the LLM, and race the SQLite checkpoint. We
 // keep at most one live run per thread — a new request aborts the
 // previous one and takes over. The previous run is told via `signal`
-// so it can unwind its `for await` loop and stop emitting chunks.
-const inflight = new Map<string, AbortController>();
+// so it can unwind its `for await` loop and stop emitting chunks. Each
+// entry also carries a completion promise so a background writer can
+// defer its checkpoint update via whenSessionIdle until the turn ends,
+// instead of racing the same checkpoint mid-run.
+type InflightEntry = { controller: AbortController; completion: Promise<void>; resolve: () => void };
+const inflight = new Map<string, InflightEntry>();
+
+/** Release a run's gate entry. Resolves the completion promise
+ *  unconditionally so a deferred writer (whenSessionIdle) is never
+ *  stranded; only deletes the entry when this run is still the newest
+ *  on the thread — an aborted predecessor was already superseded and
+ *  must not evict the newer run's entry. */
+function releaseRun(sid: string, entry: InflightEntry): void {
+  const cur = inflight.get(sid);
+  if (cur?.controller === entry.controller) inflight.delete(sid);
+  entry.resolve();
+}
+
+/** Resolve once no run is live on `sid`. Re-checks after each completion
+ *  settles so a run spawned while awaiting is also waited out — only a
+ *  genuinely idle checkpoint is safe to write without derailing the
+ *  in-flight turn. */
+export async function whenSessionIdle(sid: string): Promise<void> {
+  while (inflight.has(sid)) {
+    await inflight.get(sid)!.completion;
+  }
+}
 
 // ── LLM factory ──
 export async function createLLM(streaming: boolean, sessionId?: string, signal?: AbortSignal) {
@@ -89,7 +133,12 @@ export async function createLLM(streaming: boolean, sessionId?: string, signal?:
   // args mid-output (the "write tool truncated my content" symptom; the tool itself never truncates).
   const maxTokens = streaming ? modelInfo!.model.maxTokens : 21333;
   if (provider!.api.startsWith("openai") || provider!.api === "ollama") {
-    return new ChatOpenAI({ apiKey: provider!.apiKey || "not-needed", model: modelInfo!.model.id, maxTokens, ...baseConfig, streaming, signal } as any);
+    // streamUsage makes the OpenAI-compatible stream emit a trailing usage
+    // chunk so the checkpointed AIMessage carries usage_metadata — without it
+    // every streaming turn (the main chat path) records zero tokens. Ollama
+    // skips it: older builds reject stream_options.
+    const streamUsage = streaming && provider!.api !== "ollama";
+    return new ChatOpenAI({ apiKey: provider!.apiKey || "not-needed", model: modelInfo!.model.id, maxTokens, ...baseConfig, streaming, streamUsage, signal } as any);
   }
   // For Anthropic, `signal` is plumbed at the top level so per-call
   // invokes abort; `clientOptions.signal` only governs the underlying
@@ -142,6 +191,12 @@ export interface InvokeOptions {
   sessionId: string;
   streaming?: boolean;
   unattended?: boolean;
+  /** Re-entrant invoke: a nested `subagent` call that runs inside its
+   *  CALLER's graph on the SAME session. The caller's run already owns the
+   *  per-thread inflight gate, so a re-entrant invoke neither aborts the
+   *  prior entry nor sets/clears its own — otherwise the sub-tool would tear
+   *  down its own parent mid-turn. The caller's `signal` still governs abort. */
+  reentrant?: boolean;
   /** Interactive approval mode (TUI only — cron/task always run unattended).
    *  Threads into `configurable.mode`, read by callModel's approval gate and
    *  bindTools filter. Defaults to "default". */
@@ -170,19 +225,25 @@ export interface InvokeOptions {
    *  renderer's selection. The renderer is the source of truth
    *  for these preferences. */
   tts?: { provider: string; voice: string; speed: number; volume: number; pitch: number; extras?: Record<string, unknown> };
+  /** Stream hook used by the subagent tool to forward tagged peer
+   *  chunks back to the home SSE consumer. Only meaningful when the
+   *  call is initiated from inside the subagent dispatch loop —
+   *  the home user-facing chat route leaves it undefined and reads
+   *  chunks directly from the generator. */
+  onChunk?: (chunk: StreamChunk) => void;
 }
 
 export type StreamChunk =
   | string
-  | { type: "token"; content: string }
-  | { type: "thinking"; content: string }
-  | { type: "thinking_start" }
-  | { type: "message_start" }
-  | { type: "tool_start"; name: string; toolCallId: string; input: any; argsText?: string }
-  | { type: "tool_end"; name: string; toolCallId?: string; output: string }
-  | { type: "interrupt"; approvals: Array<{ toolCallId: string; toolName: string; args: any; riskLevel: string; reason: string }> }
-  | { type: "phase"; phase: string }
-  | { type: "error"; errors: Array<{ node: string; message: string; timestamp: number }> };
+  | { type: "token"; content: string; agent?: string }
+  | { type: "thinking"; content: string; agent?: string }
+  | { type: "thinking_start"; agent?: string }
+  | { type: "message_start"; agent?: string }
+  | { type: "tool_start"; name: string; toolCallId: string; input: any; argsText?: string; agent?: string }
+  | { type: "tool_end"; name: string; toolCallId?: string; output: string; agent?: string }
+  | { type: "interrupt"; approvals: Array<{ toolCallId: string; toolName: string; args: any; riskLevel: string; reason: string }>; agent?: string }
+  | { type: "phase"; phase: string; agent?: string }
+  | { type: "error"; errors: Array<{ node: string; message: string; timestamp: number }>; agent?: string };
 
 // ── Public API ──
 export async function invoke(message: string, options: InvokeOptions & { streaming: true }): Promise<AsyncGenerator<StreamChunk>>;
@@ -208,28 +269,41 @@ export async function invoke(message: string, options: InvokeOptions): Promise<s
 async function runMessage(message: string, options: InvokeOptions): Promise<string | AsyncGenerator<StreamChunk>> {
   await ensureSession(options.sessionId);
   const sid = options.sessionId;
+  // Warm the memory prefetch BEFORE the graph runs so the embedding search
+  // has the whole initSession→routeIntent gap to finish; callModel consumes
+  // the cache with a bounded wait (Hermes mem0-plugin parity). Multimodal
+  // content falls back to its text portion so recall still has a query.
+  const memoryQuery = message || extractText(options.content ?? []);
   try {
-    const { fireTurnStart } = await import("@/services/providers/memory-provider-hooks.js");
-    void fireTurnStart({ sessionId: sid });
+    const { fireTurnStart } = await import("@/services/providers/memory/hooks.js");
+    void fireTurnStart({ sessionId: sid }, memoryQuery);
   } catch {}
-  // The MD-notes snapshot is per-session and frozen for the session
-  // lifetime — buildSystemPrompt caches it under the sessionId key.
-  // The memory_md_* tools already dropSnapshot() on write so an
-  // in-session edit invalidates the cache. We deliberately do NOT
-  // dropSnapshot() here on every turn: doing so would invalidate
-  // Anthropic prompt cache on the system prompt prefix.
+  // The MD-notes snapshot is per-session and frozen for the whole session
+  // (Hermes parity: writes land on disk + tool responses, never back in the
+  // prompt mid-session) so the system-prompt prefix stays byte-stable and
+  // Anthropic prompt cache survives across turns.
 
+  const reentrant = options.reentrant ?? false;
   // Per-thread gate: if a previous run is still active on this session,
   // abort it before starting the new one. Aborting the prior run is
   // preferable to a 409 — the user's new message is the one they want
-  // answered; the old stream is no longer relevant.
-  const prev = inflight.get(sid);
-  if (prev && !prev.signal.aborted) {
-    log.info({ sessionId: sid }, "chat: aborting prior in-flight run for thread");
-    prev.abort();
-  }
+  // answered; the old stream is no longer relevant. Skipped for a re-entrant
+  // nested invoke (same session as the caller) — the caller's graph run
+  // already holds this session's entry, and re-entering would abort the
+  // caller's own turn.
   const controller = new AbortController();
-  inflight.set(sid, controller);
+  let runEntry: InflightEntry | null = null;
+  if (!reentrant) {
+    const prev = inflight.get(sid);
+    if (prev && !prev.controller.signal.aborted) {
+      log.info({ sessionId: sid }, "chat: aborting prior in-flight run for thread");
+      prev.controller.abort();
+    }
+    let resolveDone!: () => void;
+    const completion = new Promise<void>((r) => { resolveDone = r; });
+    runEntry = { controller, completion, resolve: resolveDone };
+    inflight.set(sid, runEntry);
+  }
   // Caller-supplied `signal` (from Hono's AbortController) composes with
   // our per-thread gate via `AbortSignal.any(...)` — either fires, the
   // run unwinds.
@@ -245,13 +319,10 @@ async function runMessage(message: string, options: InvokeOptions): Promise<stri
   }
 
   // Compose the system prompt through buildSystemPrompt — the template
-  // owns the layout (persona + knowledge + skills + memory + caller
+  // owns the layout (persona + knowledge + skills + notes + caller
   // system). runMessage just hands `options.system` through; no manual
-  // concatenation at the call site.
-  // When the call carries multimodal content, fall back to extracting the
-  // text portion for memory recall — otherwise we'd query memory with an
-  // empty string and lose relevance.
-  const memoryQuery = message || extractText(options.content ?? []);
+  // concatenation at the call site. Recall (memory_context) is NOT here —
+  // it's injected into the user message at callModel time (Hermes parity).
   // PLAN MODE injects its constraint through the caller ({caller}) slot so
   // the shared template stays untouched. The bindTools filter has already
   // removed non-read-only tools, so the prompt only states the constraint
@@ -263,7 +334,7 @@ async function runMessage(message: string, options: InvokeOptions): Promise<stri
     ? "You are in PLAN MODE. Only read-only tools are available; do NOT execute changes. Investigate, then output a concrete step-by-step plan as your response. The user will switch out of plan mode to execute it."
     : "";
   const caller = options.system ? `${planMode}\n\n${options.system}` : planMode;
-  const prompt = await buildSystemPrompt(sid, state.personaId, memoryQuery, caller);
+  const prompt = await buildSystemPrompt(sid, state.personaId, caller, options.agentName);
   const userContent: any[] = options.content ?? (message ? [{ type: "text", text: message }] : []);
   // Stamp the user message with the wall-clock time it was sent. The
   // usage aggregation reads this back via `additional_kwargs.createdAt`
@@ -297,17 +368,28 @@ async function runMessage(message: string, options: InvokeOptions): Promise<stri
   }
 
   const unattended = options.unattended ?? false;
-  // Downstream helpers read `options.signal` themselves, so we don't need
-  // to re-thread it through `runInvoke` / `runStream`. We do however
-  // OWN the inflight-controller and need to clear the map when this
-  // call completes (success, failure, or abort) so the next request
-  // doesn't find a stale entry.
   const opts = { ...options, signal };
+  // Streaming returns an UNCONSUMED async generator: a `finally` on this
+  // synchronous return path would fire before the caller iterates a single
+  // chunk, dropping the inflight entry while the turn is still live (two
+  // concurrent runs on one thread would then double-charge the LLM and race
+  // the checkpoint). Top-level cleanup therefore moves into the generator's
+  // own lifecycle — it runs on exhaustion, an early `return()` from a
+  // `break`, or a throw. A re-entrant nested invoke never owned the entry,
+  // so it returns the stream as-is and leaves cleanup to its caller.
+  if (opts.streaming) {
+    const stream = runStream(state, sid, unattended, opts);
+    if (reentrant) return stream;
+    return (async function* () {
+      const gen = await stream;
+      try { yield* gen; }
+      finally { if (runEntry) releaseRun(sid, runEntry); }
+    })();
+  }
   try {
-    if (opts.streaming) return runStream(state, sid, unattended, opts);
     return await runInvoke(state, sid, unattended, opts);
   } finally {
-    if (inflight.get(sid) === controller) inflight.delete(sid);
+    if (runEntry) releaseRun(sid, runEntry);
   }
 }
 
@@ -403,6 +485,11 @@ function graphConfig(sessionId: string, unattended: boolean, options: InvokeOpti
       mode: options.mode ?? "default",
       agentName: options.agentName ?? "main",
       ...(passedTools.length > 0 ? { extraTools: passedTools } : {}),
+      // Subagent peer-dispatch reads `onChunk` from configurable so it can
+      // re-tag and forward peer chunks back to the home SSE consumer. Only
+      // present on the top-level user-facing call (the chat route wires it);
+      // nested invokes and cron/task runs leave it absent.
+      ...(options.onChunk ? { onChunk: options.onChunk } : {}),
     },
     // LangGraph accepts `signal` at the top level of the RunnableConfig
     // and forwards it to every node that takes one. Without this the
@@ -440,7 +527,7 @@ async function runInvoke(state: any, sessionId: string, unattended: boolean, opt
         ? state.messages[state.messages.length - 1].content
         : "";
       try {
-        const { fireSyncTurn, fireQueuePrefetch } = await import("@/services/providers/memory-provider-hooks.js");
+        const { fireSyncTurn, fireQueuePrefetch } = await import("@/services/providers/memory/hooks.js");
         void fireSyncTurn({ sessionId }, userInput, assistantText);
         void fireQueuePrefetch({ sessionId }, userInput);
       } catch {}
@@ -478,7 +565,7 @@ async function runStream(state: any, sessionId: string, unattended: boolean, opt
   return (async function* () {
     const cfg = graphConfig(sessionId, unattended, options);
     const stream = await compiledStreaming!.stream(state, { ...cfg, streamMode: ["messages", "values"] as any } as any);
-    yield* processStream(stream, sessionId, options.signal);
+    yield* processStream(stream, sessionId, options.signal, options.agentName);
   })();
 }
 
@@ -492,7 +579,7 @@ async function runResume(options: InvokeOptions): Promise<string | AsyncGenerato
   if (options.streaming) {
     return (async function* () {
       const stream = await compiledStreaming!.stream(cmd as any, { ...cfg, streamMode: ["messages", "values"] as any } as any);
-      yield* processStream(stream, options.sessionId, options.signal);
+      yield* processStream(stream, options.sessionId, options.signal, options.agentName);
     })();
   }
 
@@ -533,10 +620,23 @@ function extractInterrupt(obj: any): StreamChunk | null {
   return { type: "interrupt", approvals };
 }
 
-async function* processStream(stream: AsyncIterable<any>, sessionId: string, signal?: AbortSignal): AsyncGenerator<StreamChunk> {
+async function* processStream(stream: AsyncIterable<any>, sessionId: string, signal?: AbortSignal, agentName?: string): AsyncGenerator<StreamChunk> {
   let collected: BaseMessage[] | null = null;
   let errorCount = 0;
   const start = Date.now();
+  // Stamp every chunk with the owning agent. `agentName` is set on the
+  // recursive subagent-dispatch path so peer chunks carry `agent` for the
+  // renderer to route into a per-agent bubble. processStream is a pure
+  // generator — forwarding to the home SSE consumer is the caller's job
+  // (the chat route reads home chunks straight off the generator; the
+  // subagent tool's dispatch loop forwards peer chunks via its own
+  // `forwardChunk`). An `onChunk` side-effect here would write every chunk
+  // twice on the home path — once here, once in the route's own loop.
+  const tag = (c: StreamChunk): StreamChunk => {
+    if (typeof c === "string") return agentName ? { type: "token", content: c, agent: agentName } : c;
+    return agentName ? ({ ...c, agent: agentName } as StreamChunk) : c;
+  };
+  const emit = (c: StreamChunk): StreamChunk => tag(c);
   // Accumulate tool_call_chunks across stream chunks (Anthropic streams args incrementally)
   const toolAcc: Map<number, { id?: string; name?: string; argsStr?: string }> = new Map();
   // Track emitted tool IDs to deduplicate across streaming chunks
@@ -560,7 +660,7 @@ async function* processStream(stream: AsyncIterable<any>, sessionId: string, sig
   for await (const chunk of stream) {
     if (signal?.aborted) return;
     const i = extractInterrupt(chunk) ?? (Array.isArray(chunk) ? extractInterrupt((chunk as any)[1]) : null);
-    if (i) { yield i; return; }
+    if (i) { yield emit(i); return; }
 
     if (!Array.isArray(chunk)) continue;
     const [mode, data] = chunk as [string, any];
@@ -569,19 +669,30 @@ async function* processStream(stream: AsyncIterable<any>, sessionId: string, sig
       const msg = data["0"];
       if (msg.id && msg.id !== lastAiId) {
         lastAiId = msg.id;
-        yield { type: "message_start" };
+        yield emit({ type: "message_start" });
       }
       const blocks = Array.isArray(msg.content) ? msg.content : [];
       // String content: yield as a single text token (non-streaming full message)
       if (typeof msg.content === "string" && msg.content.length > 0) {
-        yield { type: "token", content: msg.content };
+        yield emit({ type: "token", content: msg.content });
       }
       for (const b of blocks) {
         if (b.thinking) {
-          if (thinkingFor !== msg.id) { thinkingFor = msg.id; yield { type: "thinking_start" }; }
-          yield { type: "thinking", content: b.thinking };
+          if (thinkingFor !== msg.id) { thinkingFor = msg.id; yield emit({ type: "thinking_start" }); }
+          yield emit({ type: "thinking", content: b.thinking });
         }
-        if (b.text) yield { type: "token", content: b.text };
+        if (b.text) yield emit({ type: "token", content: b.text });
+      }
+      // OpenAI-compatible reasoning models (minimax / o-series / deepseek-r1)
+      // stream reasoning through additional_kwargs.reasoning_content per delta
+      // (@langchain/openai maps delta.reasoning_content → additional_kwargs);
+      // Anthropic instead emits content blocks with .thinking, handled above.
+      const ak = (msg.additional_kwargs ?? {}) as { reasoning_content?: unknown; reasoning?: unknown };
+      const rk = typeof ak.reasoning_content === "string" ? ak.reasoning_content
+        : typeof ak.reasoning === "string" ? ak.reasoning : "";
+      if (rk) {
+        if (thinkingFor !== msg.id) { thinkingFor = msg.id; yield emit({ type: "thinking_start" }); }
+        yield emit({ type: "thinking", content: rk });
       }
       // Accumulate incremental tool_call_chunks (args streamed in fragments — concatenate)
       const chunks = msg.tool_call_chunks;
@@ -604,7 +715,7 @@ async function* processStream(stream: AsyncIterable<any>, sessionId: string, sig
           const input = JSON.parse(acc.argsStr);
           if (typeof input !== "object" || !input || Object.keys(input).length === 0) continue;
           emittedToolIds.add(tcId);
-          yield { type: "tool_start", name: acc.name, toolCallId: tcId, input, argsText: acc.argsStr };
+          yield emit({ type: "tool_start", name: acc.name, toolCallId: tcId, input, argsText: acc.argsStr });
         } catch {
           // args not yet complete JSON — wait for more chunks
         }
@@ -622,7 +733,7 @@ async function* processStream(stream: AsyncIterable<any>, sessionId: string, sig
               : null;
           if (!input || typeof input !== "object" || Object.keys(input).length === 0) continue;
           emittedToolIds.add(tcId);
-          yield { type: "tool_start", name: tc.name, toolCallId: tcId, input, argsText: JSON.stringify(input) };
+          yield emit({ type: "tool_start", name: tc.name, toolCallId: tcId, input, argsText: JSON.stringify(input) });
         }
       }
     }
@@ -630,11 +741,11 @@ async function* processStream(stream: AsyncIterable<any>, sessionId: string, sig
     if (mode === "values" && data) {
       if (data.phase && data.phase !== lastEmittedPhase) {
         lastEmittedPhase = data.phase;
-        yield { type: "phase", phase: data.phase };
+        yield emit({ type: "phase", phase: data.phase });
       }
       if (data.errors?.length) {
         errorCount += data.errors.length;
-        yield { type: "error", errors: data.errors };
+        yield emit({ type: "error", errors: data.errors });
       }
       if (data.messages) {
         // First values event: seed collected from the actual checkpoint state, don't replay old tool_end
@@ -646,7 +757,7 @@ async function* processStream(stream: AsyncIterable<any>, sessionId: string, sig
             if (getMsgType(m) === "tool" || (m as any).type === "tool") {
               const content = typeof (m as any).content === "string" ? (m as any).content : String((m as any).content || "");
               const tcId = (m as any).tool_call_id as string | undefined;
-              yield { type: "tool_end", name: (m as any).name || "tool", toolCallId: tcId, output: content };
+              yield emit({ type: "tool_end", name: (m as any).name || "tool", toolCallId: tcId, output: content });
             }
           }
           collected = data.messages;

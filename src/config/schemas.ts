@@ -330,6 +330,57 @@ export const LuckyConfigSchema = z.object({
      *  reusable procedure. Tunable per workspace. */
     minToolCalls: z.number().int().positive().default(5),
   }).default({}),
+  /** Plugin subsystem (Claude-Code-aligned). `enabledPlugins` keys a plugin
+   *  by its dir name (= manifest name); the loader skips any key explicitly
+   *  `false` — absent or `true` means loaded, so already-installed plugins
+   *  keep working without re-enabling (disable is opt-in, unlike Claude
+   *  Code's explicit-enable). `extraKnownMarketplaces` mirrors CC's team-share
+   *  field; `addMarketplace` also writes here. `pluginConfigs` holds non-
+   *  sensitive `userConfig` values keyed by plugin name. */
+  plugins: z.object({
+    enabledPlugins: z.record(z.string(), z.boolean()).default({}),
+    extraKnownMarketplaces: z.record(z.string(), z.object({
+      source: z.union([z.string(), z.object({ source: z.string(), ref: z.string().optional(), path: z.string().optional() })]),
+      autoUpdate: z.boolean().optional(),
+    })).default({}),
+    pluginConfigs: z.record(z.string(), z.record(z.string(), z.unknown())).default({}),
+  }).default({}),
+  /** Permission rules for auto-approving tools. 5-layer hierarchy aligned
+   *  with Claude Code: policy > user > project > local > session. Each
+   *  rule has a pattern (shell-matcher style, e.g. "bash(*)" or "write(path:/tmp/*)")
+   *  a decision (allow/deny), and metadata. First-match wins per layer. */
+  permissions: z.object({
+    /** Session-level rules — cleared when the session ends. */
+    session: z.array(z.object({
+      pattern: z.string(),
+      decision: z.enum(["allow", "deny"]),
+      createdAt: z.number().int().positive(),
+    })).default([]),
+    /** Project-level rules — persisted in config.json. */
+    project: z.array(z.object({
+      pattern: z.string(),
+      decision: z.enum(["allow", "deny"]),
+      createdAt: z.number().int().positive(),
+    })).default([]),
+    /** Future: user-level rules (synced across devices) */
+    user: z.array(z.object({
+      pattern: z.string(),
+      decision: z.enum(["allow", "deny"]),
+      createdAt: z.number().int().positive(),
+    })).default([]),
+    /** Future: local overrides (workspace-specific) */
+    local: z.array(z.object({
+      pattern: z.string(),
+      decision: z.enum(["allow", "deny"]),
+      createdAt: z.number().int().positive(),
+    })).default([]),
+    /** Future: policy rules (org-admin controlled) */
+    policy: z.array(z.object({
+      pattern: z.string(),
+      decision: z.enum(["allow", "deny"]),
+      createdAt: z.number().int().positive(),
+    })).default([]),
+  }).default({}),
 });
 
 export type LuckyConfig = z.infer<typeof LuckyConfigSchema>;

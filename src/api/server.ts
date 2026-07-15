@@ -29,6 +29,8 @@ import modelsRoute from "@/api/routes/model.js";
 import providersRoute from "@/api/routes/provider.js";
 import usageRoute from "@/api/routes/usage.js";
 import agentsRoute from "@/api/routes/agents.js";
+import live2dRoute from "@/api/routes/live2d.js";
+import permissionsRoute from "@/api/routes/permissions.js";
 import { attachEventsWebSocket } from "@/api/ws-events.js";
 import { initTTS } from "@/services/tts.js";
 import { cleanupMcpClients } from "@/services/mcp-client.js";
@@ -74,7 +76,10 @@ export async function serve(): Promise<void> {
     }
   });
   app.use("*", async (c, next) => {
-    if (c.req.path.startsWith("/api/v1/chat")) return next();
+    // Bypass concurrency slot for chat (long-running streams are expected) and
+    // for agent message streams (peer dispatch should not starve read endpoints).
+    if (c.req.path.startsWith("/api/v1/chat") ||
+        c.req.path.match(/^\/api\/v1\/agents\/[^/]+\/messages$/)) return next();
     try {
       return await withSlot(() => next());
     } catch (e: any) {
@@ -101,6 +106,8 @@ export async function serve(): Promise<void> {
   app.route("/api/v1/providers", providersRoute);
   app.route("/api/v1/usage", usageRoute);
   app.route("/api/v1/agents", agentsRoute);
+  app.route("/api/v1/live2d", live2dRoute);
+  app.route("/api/v1/permissions", permissionsRoute);
 
   const served = (await honoServe({ fetch: app.fetch, port })) as HttpServer | undefined;
   served?.on("error", (e) => {

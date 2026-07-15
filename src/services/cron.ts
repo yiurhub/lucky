@@ -34,7 +34,7 @@ export interface CronRun {
   ok: boolean;
   error?: string;
   result?: string;
-  usage?: { input?: number; output?: number };
+  usage?: { input?: number; output?: number; cost?: number };
 }
 
 const historyFile = (id: string) => join(HISTORY_DIR, `${id}.jsonl`);

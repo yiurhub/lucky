@@ -56,15 +56,45 @@ function buildGitDiff(absPath: string, oldContent: string, newContent: string): 
 
 const VERSION_RE = /@v(\d+)$/;
 
+/** Per-file FIFO cap on full-content snapshots. lucky's history is per-file
+ *  (each write stores one @v<n>), unlike Claude Code's per-turn snapshot model,
+ *  so a per-file bound is what keeps a hot file's versions from growing without
+ *  limit. Compaction-independent: rollback always retains a recent window. */
+const MAX_VERSIONS_PER_FILE = 100;
+
 function saveSnapshot(sessionId: string, absPath: string, content: string): { hash: string; version: number } {
   const dir = snapshotDir(sessionId, absPath);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   const marker = join(dir, ".path");
   if (!fs.existsSync(marker)) fs.writeFileSync(marker, absPath);
-  const version = fs.readdirSync(dir).filter((f) => VERSION_RE.test(f)).length + 1;
+  // Version = highest existing + 1, NOT file-count + 1: pruning drops old
+  // `@v<n>`, and a count-based scheme would then reuse a number and overwrite a
+  // newer snapshot. Monotonic numbering survives pruning.
+  const maxV = fs.readdirSync(dir).reduce((mx, f) => {
+    const m = f.match(VERSION_RE);
+    return m ? Math.max(mx, parseInt(m[1], 10)) : mx;
+  }, 0);
+  const version = maxV + 1;
   const contentHash = hash(content);
   fs.writeFileSync(join(dir, `${contentHash}@v${version}`), content);
+  pruneOldestSnapshots(dir, MAX_VERSIONS_PER_FILE);
   return { hash: contentHash, version };
+}
+
+/** Delete the lowest-versioned snapshots until at most `keep` remain. Version
+ *  numbers are monotonic, so this never renumbers later copies. */
+function pruneOldestSnapshots(dir: string, keep: number): void {
+  const entries = fs.readdirSync(dir)
+    .map((f) => {
+      const m = f.match(VERSION_RE);
+      return m ? { file: f, version: parseInt(m[1], 10) } : null;
+    })
+    .filter((v): v is { file: string; version: number } => v !== null);
+  if (entries.length <= keep) return;
+  entries.sort((a, b) => a.version - b.version);
+  for (const { file } of entries.slice(0, entries.length - keep)) {
+    try { fs.unlinkSync(join(dir, file)); } catch {}
+  }
 }
 
 function snapshotFile(sessionId: string, absPath: string, ref: string): string | null {
@@ -77,6 +107,14 @@ function snapshotFile(sessionId: string, absPath: string, ref: string): string |
 
 export async function initFilesystem(sessionId: string): Promise<void> {
   historyDir(sessionId);
+}
+
+/** Remove the entire file-history tree for a session — per-file snapshot dirs
+ *  plus the session-owned blob store beneath `__blobs__`. Called on session
+ *  deletion so neither orphans. No-op when the session never wrote anything. */
+export async function removeSessionFileHistory(sessionId: string): Promise<void> {
+  const dir = join(getLuckyDir(), "file-history", sessionId);
+  try { await fs.promises.rm(dir, { recursive: true, force: true }); } catch {}
 }
 
 /** Read file: full text or line range. Binary files are rejected with a size message. */

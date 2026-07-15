@@ -189,7 +189,7 @@ export function isMediaBlock(block: any): boolean {
 
 /** Identify the data field in a content block + how to re-hydrate it on read.
  *  Returns undefined when no field qualifies (e.g. https URL, fileId, tool args). */
-function pickData(block: any): { value: string; mime: string | undefined; inflateAs: "dataUrl" | "raw"; apply: (v: string) => any } | undefined {
+export function pickData(block: any): { value: string; mime: string | undefined; inflateAs: "dataUrl" | "raw"; apply: (v: string) => any } | undefined {
   if (!block || typeof block !== "object") return undefined;
   for (const f of DATA_FIELDS) {
     const value = readPath(block, f.path);

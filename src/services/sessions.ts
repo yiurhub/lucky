@@ -9,6 +9,7 @@ import { getMsgType } from "@/agents/nodes.js";
 import { decodeCheckpoint } from "@/agents/checkpoint.js";
 import { countTokens } from "@/agents/token-utils.js";
 import { cachedByMtimes, invalidate } from "@/services/cache.js";
+import { inflateMessages, isMediaBlock, pickData } from "@/services/blobs.js";
 
 export const SessionConfigSchema = z.object({
   id: z.string(),
@@ -101,11 +102,18 @@ export async function deleteSession(id: string): Promise<boolean> {
       const { getCheckpointer } = await import("@/agents/checkpoint.js");
       await getCheckpointer().deleteThread(id);
     } catch { /* agent cold — fine */ }
-    await rm(sessionDir(id), { recursive: true, force: true });
+    // Drop the cache BEFORE rm: deleteThread already wiped the checkpoint
+    // rows, so if rm then fails (locked file on Windows) a stale cached
+    // transcript must not mask the now-empty store.
     invalidateCacheFor(id);
+    await rm(sessionDir(id), { recursive: true, force: true });
     try {
-      const { fireSessionEnd } = await import("@/services/providers/memory-provider-hooks.js");
-      void fireSessionEnd({ sessionId: id });
+      const { removeSessionFileHistory } = await import("@/services/filesystem.js");
+      await removeSessionFileHistory(id);
+    } catch { /* file-history may not exist for this session */ }
+    try {
+      const { fireSessionEnd, kwargsFrom } = await import("@/services/providers/memory/hooks.js");
+      void fireSessionEnd(kwargsFrom({ sessionId: id }));
     } catch {}
     return true;
   } catch { return false; }
@@ -122,8 +130,8 @@ export async function resetSession(id: string): Promise<boolean> {
   } catch { /* agent cold — checkpoint may not exist yet, that's fine */ }
   invalidateCacheFor(id);
   try {
-    const { fireSessionEnd } = await import("@/services/providers/memory-provider-hooks.js");
-    void fireSessionEnd({ sessionId: id });
+    const { fireSessionEnd, kwargsFrom } = await import("@/services/providers/memory/hooks.js");
+    void fireSessionEnd(kwargsFrom({ sessionId: id }));
   } catch {}
   return true;
 }
@@ -162,10 +170,24 @@ export async function loadHistory(sessionId: string, limit = 50): Promise<string
 
 /** Renderer-facing shape for one message in a session's full conversation.
  *  Keep stable — SessionDetail modal consumes this directly. */
+/** A recovered file/image attachment on a stored message — mirrors the
+ *  renderer's AgentAttachment so /history can rehydrate the same thumbnails
+ *  the live send path renders. `dataUrl` is the inflated blob bytes. */
+export interface SessionAttachment {
+  id: string;
+  name: string;
+  kind: "image" | "file";
+  dataUrl: string;
+  size: number;
+}
+
 export interface SessionMessage {
   id: string;
   role: "user" | "assistant" | "tool" | "system";
   content: string;
+  /** Inflated image/media blocks — only populated on the /history inflate
+   *  path, where BlobRefs have been resolved back to data URLs. */
+  attachments?: SessionAttachment[];
   toolName?: string;
   /** Rendered as a folded "summary" card instead of a regular user turn. */
   kind?: "compaction_summary";
@@ -184,6 +206,8 @@ export interface SessionMessage {
   cacheWrite?: number;
   /** Unix ms; falls back to checkpoint-read time when BaseMessage has none. */
   createdAt: number;
+  /** Model identifier from `response_metadata.model_name` (assistant only). */
+  modelName?: string;
 }
 
 /** Per-message BPE token estimate; renderer uses it for timeline badges.
@@ -248,9 +272,10 @@ export async function loadAllHistoricalMessages(sessionId: string): Promise<Sess
  *  is what the session-detail / `/history` view shows — it survives compaction
  *  and checkpoint pruning. Falls back to the latest checkpoint window when the
  *  archive is empty (a brand-new session before its first sync). */
-export async function loadArchivedMessages(sessionId: string): Promise<SessionMessage[]> {
+export async function loadArchivedMessages(sessionId: string, opts?: { inflate?: boolean }): Promise<SessionMessage[]> {
   const dbPath = join(SESSIONS_DIR, sessionId, "checkpoints.db");
-  return cachedByMtimes(`archive:${sessionId}`, [dbPath], async () => {
+  const inflate = !!opts?.inflate;
+  return cachedByMtimes(`archive:${sessionId}:${inflate ? "i" : "n"}`, [dbPath], async () => {
     if (!existsSync(dbPath)) return [];
     const mod = await import("better-sqlite3");
     const Database = (mod as unknown as { default?: unknown }).default ?? mod;
@@ -263,9 +288,13 @@ export async function loadArchivedMessages(sessionId: string): Promise<SessionMe
       for (const r of rows) { try { raws.push(decodeCheckpoint(r.message)); } catch { /* skip corrupt row */ } }
     } catch { /* archive table absent on legacy dbs — fall back below */ } finally { db.close(); }
     if (raws.length === 0) return readLatestCheckpointMessagesFromSqlite(dbPath, sessionId);
+    // Resolve BlobRefs back to real bytes (images → data URLs, large tool/text
+    // → original content) BEFORE normalising — /history is the only reader that
+    // shows stored content, and it must match what the LLM saw on the read path.
+    const rows = inflate ? (inflateMessages(sessionId, raws) as unknown[]) : raws;
     const toolCallIndex = buildToolCallIndex(raws);
     const fallback = Date.now();
-    return raws.map((raw, i) => normalizeMessage(raw, i, fallback, toolCallIndex));
+    return rows.map((raw, i) => normalizeMessage(raw, i, fallback, toolCallIndex, inflate ? { extractMedia: true } : undefined));
   });
 }
 
@@ -356,6 +385,8 @@ export interface SessionStats {
   tokensByRole: { input: number; output: number };
   cacheRead: number;
   cacheWrite: number;
+  /** Total cost in USD (historical only, based on model's cost table). */
+  cost?: number;
 }
 
 export async function computeSessionStats(id: string, historical = true): Promise<SessionStats | null> {
@@ -407,6 +438,17 @@ export async function computeSessionStats(id: string, historical = true): Promis
       }
     }
 
+    // Calculate cost using the model's cost table (historical only)
+    let cost: number | undefined = undefined;
+    if (historical && inputTokens > 0) {
+      const modelCost = cfg?.model.cost;
+      if (modelCost) {
+        // Cost calculation: (non-cached input * input_rate + output * output_rate + cache_read * cache_read_rate + cache_write * cache_write_rate) / 1M
+        const nonCachedInput = Math.max(0, inputTokens - cacheRead);
+        cost = (nonCachedInput * modelCost.input + outputTokens * (modelCost.output ?? 0) + cacheRead * (modelCost.cacheRead ?? 0) + cacheWrite * (modelCost.cacheWrite ?? 0)) / 1_000_000;
+      }
+    }
+
     return {
       id,
       modelId,
@@ -418,6 +460,7 @@ export async function computeSessionStats(id: string, historical = true): Promis
       tokensByRole: { input: inputTokens, output: outputTokens },
       cacheRead,
       cacheWrite,
+      cost,
     };
   });
 }
@@ -454,7 +497,7 @@ function extractMessageId(m: { id?: string | string[]; kwargs?: { id?: string };
 }
 
 /** Map a single LangChain BaseMessage to the renderer-facing SessionMessage shape. */
-function normalizeMessage(raw: unknown, i: number, fallbackTs: number, toolCallIndex: Map<string, string>): SessionMessage {
+function normalizeMessage(raw: unknown, i: number, fallbackTs: number, toolCallIndex: Map<string, string>, opts?: { extractMedia?: boolean }): SessionMessage {
   const m = raw as {
     type?: string;
     role?: string;
@@ -473,7 +516,14 @@ function normalizeMessage(raw: unknown, i: number, fallbackTs: number, toolCallI
   const role = normaliseRole(getMsgType(m));
   // Content lives at m.content on live BaseMessage but at m.kwargs.content on
   // raw {lc:1,...} dicts from SQLite; fall through both shapes.
-  const content = extractContent(m.content ?? m.kwargs?.content ?? m.lc_kwargs?.content);
+  const rawContent = m.content ?? m.kwargs?.content ?? m.lc_kwargs?.content;
+  const content = extractContent(rawContent);
+  // On the /history inflate path the BlobRefs are already resolved to data
+  // URLs — surface image blocks as attachments so the renderer rehydrates the
+  // same thumbnails the live send path shows. Off-path (stats/usage) this is
+  // skipped: content there still carries raw BlobRef strings and counting
+  // them as media would be wrong.
+  const attachments = opts?.extractMedia ? extractAttachments(rawContent) : undefined;
   const tcId = m.tool_call_id ?? m.lc_kwargs?.tool_call_id ?? m.kwargs?.tool_call_id;
   const toolName = m.name
     ?? m.kwargs?.name
@@ -502,11 +552,13 @@ function normalizeMessage(raw: unknown, i: number, fallbackTs: number, toolCallI
     tokenCount: estimateTokens(content),
     createdAt,
     ...(kind ? { kind } : {}),
+    ...(attachments && attachments.length > 0 ? { attachments } : {}),
     ...(usage.usageTokens !== undefined ? { usageTokens: usage.usageTokens } : {}),
     ...(usage.outputTokens !== undefined ? { outputTokens: usage.outputTokens } : {}),
     ...(usage.inputTokens !== undefined ? { inputTokens: usage.inputTokens } : {}),
     ...(usage.cacheRead !== undefined ? { cacheRead: usage.cacheRead } : {}),
     ...(usage.cacheWrite !== undefined ? { cacheWrite: usage.cacheWrite } : {}),
+    ...(usage.modelName ? { modelName: usage.modelName } : {}),
   };
 }
 
@@ -520,24 +572,27 @@ interface UsageMeta {
   output_token_details?: Record<string, number>;
 }
 
-/** Pull real token usage + cache fields from `usage_metadata`. Returns only
+/** Pull real token usage + cache fields from `usage_metadata` and model name from `response_metadata`. Returns only
  *  fields actually present so callers can fall back to the length-based estimate.
  *  Latest assistant's inputTokens IS the current context size at rest. */
-function extractUsage(raw: unknown): { usageTokens?: number; outputTokens?: number; inputTokens?: number; cacheRead?: number; cacheWrite?: number } {
+function extractUsage(raw: unknown): { usageTokens?: number; outputTokens?: number; inputTokens?: number; cacheRead?: number; cacheWrite?: number; modelName?: string } {
   // {lc:1, kwargs:{usage_metadata}} dicts nest inside kwargs; live BaseMessage exposes at top.
-  const r = raw as { usage_metadata?: UsageMeta; kwargs?: { usage_metadata?: UsageMeta } };
+  const r = raw as { usage_metadata?: UsageMeta; kwargs?: { usage_metadata?: UsageMeta; response_metadata?: { model_name?: string } }; response_metadata?: { model_name?: string } };
   const um = r.usage_metadata ?? r.kwargs?.usage_metadata;
+  const rm = r.response_metadata ?? r.kwargs?.response_metadata;
   if (!um) return {};
   const total = um.total_tokens ?? (um.input_tokens ?? 0) + (um.output_tokens ?? 0);
   const inputTokens = um.input_tokens ?? (typeof um.total_tokens === "number" && typeof um.output_tokens === "number"
     ? um.total_tokens - um.output_tokens
     : undefined);
+  const modelName = rm?.model_name;
   return {
     ...(total > 0 ? { usageTokens: total } : {}),
     ...(um.output_tokens !== undefined ? { outputTokens: um.output_tokens } : {}),
     ...(typeof inputTokens === "number" ? { inputTokens } : {}),
     ...(um.input_token_details?.cache_read ? { cacheRead: um.input_token_details.cache_read } : {}),
     ...(um.input_token_details?.cache_creation ? { cacheWrite: um.input_token_details.cache_creation } : {}),
+    ...(modelName ? { modelName } : {}),
   };
 }
 
@@ -584,6 +639,36 @@ function extractContent(c: unknown): string {
       .join("");
   }
   return "";
+}
+
+/** File extension for a mime type, for synthesising attachment filenames on
+ *  messages that lost their original name in storage. */
+function mimeExt(mime?: string): string {
+  const base = (mime ?? "").split(";")[0].trim().toLowerCase();
+  if (base === "image/png") return ".png";
+  if (base === "image/jpeg" || base === "image/jpg") return ".jpg";
+  if (base === "image/gif") return ".gif";
+  if (base === "image/webp") return ".webp";
+  if (base === "image/svg+xml") return ".svg";
+  return base.startsWith("image/") ? ".bin" : "";
+}
+
+/** Pull image/media blocks out of (already-inflated) multimodal content into
+ *  the attachment shape the renderer renders. Reuses blobs' block walkers so
+ *  every provider shape (OpenAI image_url, Anthropic source, …) is covered. */
+function extractAttachments(c: unknown): SessionAttachment[] {
+  if (!Array.isArray(c)) return [];
+  const out: SessionAttachment[] = [];
+  c.forEach((block, i) => {
+    if (!isMediaBlock(block)) return;
+    const field = pickData(block);
+    if (!field) return;
+    const dataUrl = field.inflateAs === "dataUrl"
+      ? field.value
+      : `data:${field.mime ?? "image/png"};base64,${field.value}`;
+    out.push({ id: `att-${i}`, name: `image-${i + 1}${mimeExt(field.mime)}`, kind: "image", dataUrl, size: dataUrl.length });
+  });
+  return out;
 }
 
 let _activeId: string | null = null;

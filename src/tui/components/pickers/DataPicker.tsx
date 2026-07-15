@@ -5,9 +5,9 @@ import { colors, glyphs, spacing } from "../../design/tokens.js";
 
 /** Generic selectable list picker — the shared spine for every picker that
  *  enumerates domain objects (personas, skills, cron jobs, plugins).
- *  Per-item action is the caller's: pass `onSelect` and do whatever (route
- *  through the command handler, mutate state, etc.). Esc closes via
- *  closePicker, same pattern as the other top-level pickers. */
+ *  Per-item action is the caller's: pass `onSelect` (Enter / 1-9, closes the
+ *  picker) and optionally `onToggle` (Space, stays open so the caller can
+ *  flip state and refresh the list). Esc closes via closePicker. */
 export function DataPicker<T>({
   title,
   items,
@@ -15,6 +15,7 @@ export function DataPicker<T>({
   render,
   renderDetail,
   onSelect,
+  onToggle,
   empty = "no items",
 }: {
   title: string;
@@ -23,6 +24,9 @@ export function DataPicker<T>({
   render: (item: T) => string;
   renderDetail?: (item: T) => string;
   onSelect: (item: T) => Promise<unknown> | unknown;
+  /** Non-closing secondary action (Space) — for flip-and-refresh flows like
+   *  enable/disable. The caller re-renders `items` to reflect the new state. */
+  onToggle?: (item: T) => Promise<unknown> | unknown;
   empty?: string;
 }): ReturnType<FC> {
   const [idx, setIdx] = useState(0);
@@ -32,6 +36,11 @@ export function DataPicker<T>({
       if (key.escape) { closePicker(); return; }
       if (key.upArrow) { setIdx((i) => Math.max(0, i - 1)); return; }
       if (key.downArrow) { setIdx((i) => Math.min(items.length - 1, i + 1)); return; }
+      if (onToggle && ch === " ") {
+        const chosen = items[idx];
+        if (chosen) void Promise.resolve(onToggle(chosen));
+        return;
+      }
       if (key.return) {
         const chosen = items[idx];
         if (chosen) void Promise.resolve(onSelect(chosen)).finally(closePicker);
@@ -53,7 +62,7 @@ export function DataPicker<T>({
       <Box>
         <Text bold>{title}</Text>
         <Box flexGrow={1} />
-        <Text dimColor>↑/↓ · 1-9 · Enter · Esc</Text>
+        <Text dimColor>{`↑/↓ · 1-9 · Enter${onToggle ? " · Space(toggle)" : ""} · Esc`}</Text>
       </Box>
       {items.length === 0 ? (
         <Text dimColor>  {empty}</Text>

@@ -51,6 +51,8 @@ export interface ToolMeta {
    *  In `plan` mode the bound tool set is filtered to these. Tools
    *  declare this on themselves — no hardcoded name list. */
   readOnly?: boolean;
+  /** Human-readable label for the tool in approval prompts (e.g. "Bash" instead of "bash"). */
+  userFacingName?: string;
 }
 
 export const toolMeta: Record<string, ToolMeta> = {};
@@ -77,9 +79,6 @@ function decodeBuffer(buf: Buffer): string {
   if (!utf8.includes("\ufffd")) return utf8;
   try { return iconv.decode(buf, "gbk"); } catch { return utf8; }
 }
-
-// `findGitBash` lives in `@/services/shell.js` (imported above); shared
-// with live2d.ts which needs the same Windows shell probe.
 
 // ── Bash execution ──
 // Async streaming, timeout-bound, output-capped, abort-aware. Background
@@ -189,7 +188,7 @@ function decodeStream(
 
 // Background task service. Caller (bashTool) hands off commands, gets a
 // task id back. The internal Promise never resolves to the tool — the tool
-// returns immediately. `bash_status` queries `getBgTask(id, sessionId)` later.
+// returns immediately. `bashOutput` queries `getBgTask(id, sessionId)` later.
 function spawnBackground(
   commands: string[],
   description: string | undefined,
@@ -222,7 +221,7 @@ function spawnBackground(
     child.stdout, BASH_BG_OUTPUT_CAP,
     (delta) => { entry.stdoutSeen += delta; },
     // Stream every chunk to the bus so the WS bridge / live2d frontend can
-    // surface live output without waiting for the LLM to poll bash_status.
+    // surface live output without waiting for the LLM to poll bashOutput.
     (chunk) => bus.emit(EVENTS.BG_TASK_OUTPUT, {
       sessionId, id, stream: "stdout" as const, data: chunk.toString("utf-8"), bytesSeen: entry.stdoutSeen,
     }),
@@ -257,7 +256,7 @@ function spawnBackground(
         stderr: decodeStream(stderrDrain, BASH_BG_OUTPUT_CAP),
         exitCode: code,
         signal,
-        // `interrupted` only when WE killed the process via bash_status —
+        // `interrupted` only when WE killed the process via bashOutput —
         // a child that crashes / gets SIGPIPE / SIGSEGV is not us.
         interrupted: entry.killedByUs,
       });
@@ -364,7 +363,8 @@ const bashSchema = z.object({
       "The shell command to execute. Can include pipes / redirects / chaining operators " +
         "(e.g. `cd dir && build && test`). Must be self-contained. " +
         "`~` expands to the user's home directory on every platform. " +
-        "Avoid interactive or long-running commands unless you set `run_in_background`. " +
+        "Avoid interactive or long-running commands (browser automation, external URLs, GUI apps, " +
+        "installs/builds, servers, watchers, daemons) unless you set `run_in_background`. " +
         "For scheduling use cron_add, not bash with sleep.",
     ),
   timeout: z
@@ -392,12 +392,13 @@ const bashSchema = z.object({
     .describe(
       "If true, spawn the command detached and return a task id immediately. " +
         "Output streams live via the `bg:task:output` event (consumed by the WS bridge → frontend); " +
-        "use `bash_status(id='<id>')` to poll, action='kill' to terminate. " +
-        "Use this for long-running processes (dev servers, watchers, daemons) that would otherwise block the agent.",
+        "use `bashOutput(id='<id>')` to poll, action='kill' to terminate. " +
+        "Use this for any command that blocks until an external/GUI process resolves — browser automation, " +
+        "external URLs, GUI apps, installs/builds, servers, watchers, daemons.",
     ),
 });
 
-export const bashTool = ToolMeta({ displayKeys: ["command"], timing: true })(lcTool(
+export const bashTool = ToolMeta({ displayKeys: ["command"], timing: true, interactive: InteractiveType.ToolApproval, riskLevel: "high", userFacingName: "Bash" })(lcTool(
   async (args: z.infer<typeof bashSchema>, config?: any) => {
     const command = args.command.trim();
     if (!command) return "(empty command)";
@@ -412,7 +413,7 @@ export const bashTool = ToolMeta({ displayKeys: ["command"], timing: true })(lcT
           `command: ${command}\n` +
           (args.description ? `description: ${args.description}\n` : "") +
           `cwd: ${args.cwd ? expandHome(args.cwd) : process.cwd()}\n` +
-          `Output streams live via bg:task:output; use bash_status(id='${id}') to poll, action='kill' to terminate.`;
+          `Output streams live via bg:task:output; use bashOutput(id='${id}') to poll, action='kill' to terminate.`;
       }
 
       const signal = config?.signal as AbortSignal | undefined;
@@ -445,8 +446,10 @@ export const bashTool = ToolMeta({ displayKeys: ["command"], timing: true })(lcT
       "is killed the same way. Timeout is ignored when `run_in_background: true`.\n\n" +
       "run_in_background: when true, the command is spawned detached and the tool returns a task id immediately. " +
       "Output streams live via the `bg:task:output` event (consumed by the WS bridge → frontend); " +
-      "use `bash_status(id='<id>')` to poll, action='kill' to terminate. Use this for long-running processes " +
-      "(dev servers, watchers, daemons) that would otherwise block the agent. Background output is capped at " +
+      "use `bashOutput(id='<id>')` to poll, action='kill' to terminate. Use this for any command that blocks " +
+      "until an external or GUI process resolves — browser automation, navigating an external URL, launching a " +
+      "GUI app, installing/compiling packages, dev servers, watchers, daemons. The tool returns at once, so tell " +
+      "the user the task has started and poll `bashOutput` to report completion. Background output is capped at " +
       "1MB/stream and retained for 1h after completion.\n\n" +
       "Paths: tilde (`~`) at a token boundary expands to the user's home directory on every platform — works " +
       "in both Git Bash and the cmd.exe fallback. `cwd` also accepts `~`. Prefer absolute paths; `cd` chains compound, " +
@@ -461,8 +464,8 @@ export const bashTool = ToolMeta({ displayKeys: ["command"], timing: true })(lcT
   },
 ));
 
-// --- bash_status: poll / kill background bash tasks ---
-const bashStatusSchema = z.object({
+// --- bashOutput: poll / kill background bash tasks ---
+const bashOutputSchema = z.object({
   id: z
     .string()
     .describe("Background task id returned by `bash` with `run_in_background: true`."),
@@ -525,7 +528,7 @@ export const bashOutputTool = ToolMeta({ displayKeys: ["id", "action"], readOnly
       "'kill' terminates the task with SIGTERM (5s SIGKILL escalation); " +
       "'is_running' returns a plain 'true'/'false'. Tasks are retained for 1h after completion; " +
       "after that the id is GC'd and this tool returns 'No such background task'.",
-    schema: bashStatusSchema,
+    schema: bashOutputSchema,
   },
 ));
 
@@ -551,7 +554,7 @@ const readSchema = z.object({
     .describe("If true, return only the file size in bytes without reading any content."),
 });
 
-export const readTool = ToolMeta({ displayKeys: ["path"], readOnly: true })(lcTool(
+export const readTool = ToolMeta({ displayKeys: ["path"], readOnly: true, userFacingName: "Read" })(lcTool(
   async (args: z.infer<typeof readSchema>, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
     if (args.size) return `${getFileSize(args.path)} bytes`;
@@ -612,7 +615,7 @@ const writeSchema = z.object({
     .describe("If true, skip automatic git commit for this write. Use for temporary or intermediate files."),
 });
 
-export const writeTool = ToolMeta({ displayKeys: ["path"], showDiff: true, mutates: true })(lcTool(
+export const writeTool = ToolMeta({ displayKeys: ["path"], showDiff: true, mutates: true, interactive: InteractiveType.ToolApproval, riskLevel: "medium", userFacingName: "Write" })(lcTool(
   async ({ path, content, noGit }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
     const opts = noGit ? { noGit: true } : undefined;
@@ -674,7 +677,7 @@ const updateSchema = z.object({
     .describe("If true, skip automatic git commit for this update. Use for temporary or intermediate files."),
 });
 
-export const updateTool = ToolMeta({ displayKeys: ["path"], showDiff: true, mutates: true })(lcTool(
+export const updateTool = ToolMeta({ displayKeys: ["path"], showDiff: true, mutates: true, interactive: InteractiveType.ToolApproval, riskLevel: "medium", userFacingName: "Update" })(lcTool(
   async ({ path, content, startLine, lines, noGit }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
     const mode = lines === 0 ? "insert" : "replace";
@@ -735,89 +738,103 @@ export const findTool = ToolMeta({ displayKeys: ["keyword"], readOnly: true })(l
   },
 ));
 
-// --- memory tools (curated MD notes — always on, like bash/web_search) ---
-// Three atomic operations on MEMORY.md / USER.md. No read: content is
-// already in the system prompt as a frozen snapshot. Writes notify the
-// active external Provider (fireMemoryWrite) for L1 → L4 mirroring.
-export const memoryMdAddTool = ToolMeta({ displayKeys: ["target", "content"], riskLevel: "low", mutates: true })(lcTool(
-  async ({ target, content }: { target: "memory" | "user"; content: string }, config?: any) => {
+// --- memory tool (curated MD notes — always on, like bash/web_search) ---
+// Single entry point with two shapes: a lone action+content/old_text,
+// or an `operations` batch applied atomically against the final char
+// budget. Whole-entry semantics: old_text is a short unique substring
+// identifying an entry; the WHOLE entry is replaced/removed. No read
+// tool — content is already in the system prompt as a frozen snapshot.
+// Writes notify the active external Provider (fireMemoryWrite) for
+// L1 → L4 mirroring.
+export const memoryTool = ToolMeta({ displayKeys: ["target", "action", "operations"], riskLevel: "low", mutates: true })(lcTool(
+  async ({
+    target = "memory",
+    action,
+    content,
+    old_text,
+    operations,
+  }: {
+    target?: "memory" | "user";
+    action?: "add" | "replace" | "remove";
+    content?: string;
+    old_text?: string;
+    operations?: Array<{ action: "add" | "replace" | "remove"; content?: string; old_text?: string }>;
+  }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
-    const { addEntry, dropSnapshot } = await import("@/services/memory-notes.js");
-    const { fireMemoryWrite } = await import("@/services/providers/memory-provider-hooks.js");
-    const r = addEntry(target, content);
-    dropSnapshot(sid);
-    if (r.ok) void fireMemoryWrite({ sessionId: sid }, target, content);
-    return JSON.stringify(r.ok
-      ? { ok: true, target, charCount: r.charCount, charLimit: r.charLimit }
-      : { ok: false, error: "limit_exceeded", target, current: r.current, attempted: r.attempted, charLimit: r.charLimit, hint: "merge / drop / rewrite an existing entry to free space, then retry" });
+    const mn = await import("@/services/memory-notes.js");
+    const { fireMemoryWrite } = await import("@/services/providers/memory/hooks.js");
+    let r: ReturnType<typeof mn.addEntry>;
+    if (operations && operations.length) r = mn.applyBatch(target, operations);
+    else if (action === "add") r = mn.addEntry(target, content ?? "");
+    else if (action === "replace") r = mn.replaceEntry(target, old_text ?? "", content ?? "");
+    else if (action === "remove") r = mn.removeEntry(target, old_text ?? "");
+    else r = { ok: false, target, reason: "empty", charCount: 0, charLimit: 0, note: "provide action+content/old_text, or operations" };
+    if (r.ok) {
+      // Mirror non-remove writes to the active Provider (L1 → L4).
+      const written = operations && operations.length
+        ? operations.filter((o) => o.action !== "remove").map((o) => o.content ?? "")
+        : action === "remove" ? [] : [content ?? ""];
+      for (const w of written.filter(Boolean)) void fireMemoryWrite({ sessionId: sid }, target, w);
+    }
+    return JSON.stringify(r);
   },
   {
-    name: "memory_md_add",
+    name: "memory",
     description:
-      "Append a single entry to MEMORY.md (your notes) or USER.md (the user profile). " +
-      "Both files are bounded (2200 / 1375 chars); over-cap writes return an error so you decide how to curate. " +
-      "Notes are surfaced as a FROZEN SNAPSHOT in your system prompt for the rest of this session.",
+      "Save durable facts to persistent memory (MEMORY.md / USER.md) that survive across sessions. " +
+      "Memory is injected into every future turn as a frozen snapshot, so keep entries compact and high-signal.\n\n" +
+      "HOW: make ALL changes in ONE call via an 'operations' array (each item: {action, content?, old_text?}). " +
+      "The batch applies atomically and the char limit is checked only on the FINAL result — so one call can " +
+      "remove/replace stale entries to free room AND add new ones, even when an add alone would overflow. " +
+      "Use the bare action/content/old_text fields only for a single lone change.\n\n" +
+      "WHEN: save proactively when the user states a preference, correction, or personal detail, or you learn a " +
+      "stable fact about their environment, conventions, or workflow. Priority: user preferences & corrections > " +
+      "environment facts > procedures. The best memory stops the user repeating themselves.\n\n" +
+      "IF FULL: an add is rejected with the current entries shown. Reissue as ONE batch that removes or shortens " +
+      "enough stale entries and adds the new one together.\n\n" +
+      "TARGETS: 'user' = who the user is (name, role, preferences, style). 'memory' = your notes (environment, " +
+      "conventions, tool quirks, lessons).\n\n" +
+      "replace/remove: old_text is a SHORT UNIQUE SUBSTRING identifying the WHOLE entry — the entire entry is " +
+      "replaced or removed, not just the substring. Skip trivial/obvious info, raw data dumps, and task progress.",
     schema: z.object({
       target: z.enum(["memory", "user"]).describe("'memory' = your personal notes; 'user' = the user profile."),
-      content: z.string().min(1).describe("The entry to append. Single sentence/paragraph; newlines preserved. Trimmed before length check."),
-    }),
-  },
-));
-
-export const memoryMdReplaceTool = ToolMeta({ displayKeys: ["target", "old_text", "new_text"], riskLevel: "low", mutates: true })(lcTool(
-  async ({ target, old_text, new_text }: { target: "memory" | "user"; old_text: string; new_text: string }, config?: any) => {
-    const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
-    const { replaceEntry, dropSnapshot } = await import("@/services/memory-notes.js");
-    const { fireMemoryWrite } = await import("@/services/providers/memory-provider-hooks.js");
-    const r = replaceEntry(target, old_text, new_text);
-    dropSnapshot(sid);
-    if (r.ok) void fireMemoryWrite({ sessionId: sid }, target, new_text);
-    return JSON.stringify(r.ok
-      ? { ok: true, target, charCount: r.charCount, charLimit: r.charLimit }
-      : { ok: false, error: r.reason, target, current: r.current, charLimit: r.charLimit,
-          hint: r.reason === "not_found" ? "anchor not present — pick a more specific old_text or use memory_md_add"
-              : r.reason === "ambiguous" ? "old_text matched more than once — use a longer anchor"
-              : "replacement would push the file over its cap — shorten new_text or drop another entry first" });
-  },
-  {
-    name: "memory_md_replace",
-    description:
-      "Replace a substring in MEMORY.md or USER.md. Match is exact-substring, first-occurrence only; ambiguous matches return an error. " +
-      "Replacement is also subject to the file's char cap.",
-    schema: z.object({
-      target: z.enum(["memory", "user"]).describe("Which bounded file to mutate."),
-      old_text: z.string().min(1).describe("Exact substring to replace. Must occur exactly once in the file."),
-      new_text: z.string().min(1).describe("Replacement text. Trimmed before length check."),
-    }),
-  },
-));
-
-export const memoryMdRemoveTool = ToolMeta({ displayKeys: ["target", "old_text"], riskLevel: "low", mutates: true })(lcTool(
-  async ({ target, old_text }: { target: "memory" | "user"; old_text: string }, config?: any) => {
-    const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
-    const { removeEntry, dropSnapshot } = await import("@/services/memory-notes.js");
-    const r = removeEntry(target, old_text);
-    dropSnapshot(sid);
-    return JSON.stringify(r.ok
-      ? { ok: true, target, charCount: r.charCount, charLimit: r.charLimit }
-      : { ok: false, error: r.reason, target, current: r.current, charLimit: r.charLimit,
-          hint: r.reason === "not_found" ? "anchor not present in the file"
-              : "old_text matched more than once — use a longer anchor" });
-  },
-  {
-    name: "memory_md_remove",
-    description:
-      "Remove a substring entry from MEMORY.md or USER.md (including its surrounding `§` separator). " +
-      "Same exact-substring, first-occurrence match contract as memory_md_replace.",
-    schema: z.object({
-      target: z.enum(["memory", "user"]).describe("Which bounded file to mutate."),
-      old_text: z.string().min(1).describe("Exact substring to remove. Must occur exactly once in the file."),
+      action: z.enum(["add", "replace", "remove"]).optional().describe("Single-op action. Omit when using 'operations'."),
+      content: z.string().optional().describe("Entry content. Required for add/replace (single-op)."),
+      old_text: z.string().optional().describe("Short unique substring identifying the whole entry to replace/remove (single-op)."),
+      operations: z.array(z.object({
+        action: z.enum(["add", "replace", "remove"]),
+        content: z.string().optional().describe("Entry content for add/replace."),
+        old_text: z.string().optional().describe("Substring identifying the entry for replace/remove."),
+      })).optional().describe("Batch applied atomically in one call; char limit checked on the FINAL result. Preferred for multiple changes or consolidating to make room."),
     }),
   },
 ));
 
 
 // --- cron tool ---
+
+export const cronListTool = ToolMeta({ displayKeys: [], readOnly: true })(lcTool(
+  async (_args: Record<string, never>, config?: any) => {
+    const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
+    const { listCronJobs } = await import("@/services/cron.js");
+    // Session-scoped: only jobs this session created (cron_add stamps the
+    // sessionId on create). One line per job — id first so cron_remove can
+    // lift it directly.
+    const jobs = (await listCronJobs()).filter((j) => j.sessionId === sid);
+    if (!jobs.length) return "No cron jobs in this session.";
+    return jobs.map((j) =>
+      `[${j.id}] ${j.name} | ${j.cron}${j.runOnce ? " | one-shot" : ""} | ${j.enabled ? "enabled" : "disabled"} | ${new Date(j.createdAt).toISOString().slice(0, 19)} | ${j.task.slice(0, 100)}`,
+    ).join("\n");
+  },
+  {
+    name: "cron_list",
+    description:
+      "List the cron jobs created in the current session with id, name, schedule, enabled state, and prompt. " +
+      "Use before cron_remove to discover job ids. One line per job.",
+    schema: z.object({}),
+  },
+));
+
 export const cronAddTool = ToolMeta({ displayKeys: ["name", "cron"], mutates: true })(lcTool(
   async ({ name, cron, task, runOnce }: { name: string; cron: string; task: string; runOnce?: boolean }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
@@ -867,6 +884,25 @@ export const cronAddTool = ToolMeta({ displayKeys: ["name", "cron"], mutates: tr
   },
 ));
 
+export const cronRemoveTool = ToolMeta({ displayKeys: ["id"], mutates: true })(lcTool(
+  async ({ id }: { id: string }) => {
+    const { removeCronJob, getCronJob } = await import("@/services/cron.js");
+    const existing = getCronJob(id);
+    if (!existing) return `Cron job ${id} not found.`;
+    await removeCronJob(id);
+    return `Cron job removed — id: ${id} | name: ${existing.name}`;
+  },
+  {
+    name: "cron_remove",
+    description:
+      "Permanently delete a cron job by id: stops the schedule, deletes its job file + run history, and removes its scratch session. " +
+      "Find the id with cron_list first. Irreversible.",
+    schema: z.object({
+      id: z.string().describe("The cron job id (from cron_list)."),
+    }),
+  },
+));
+
 
 // --- skills tool ---
 export const skillTool = ToolMeta({ displayKeys: ["name"], readOnly: true })(lcTool(
@@ -897,6 +933,28 @@ export const skillTool = ToolMeta({ displayKeys: ["name"], readOnly: true })(lcT
 ));
 
 // --- task tool ---
+
+export const taskListTool = ToolMeta({ displayKeys: [], readOnly: true })(lcTool(
+  async (_args: Record<string, never>, config?: any) => {
+    const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
+    const { listAllTasks } = await import("@/services/task.js");
+    // Session-scoped: only tasks this session created. id first so task_remove
+    // can lift it directly; status is the lifecycle verb.
+    const tasks = (await listAllTasks()).filter((t) => t.sessionId === sid);
+    if (!tasks.length) return "No tasks in this session.";
+    return tasks.map((t) =>
+      `[${t.id}] ${t.name} | ${t.status} | ${new Date(t.createdAt).toISOString().slice(0, 19)} | ${t.description.slice(0, 100)}`,
+    ).join("\n");
+  },
+  {
+    name: "task_list",
+    description:
+      "List the tasks created in the current session with id, name, lifecycle status (pending/running/paused/completed/failed/cancelled), and description. " +
+      "Use before task_remove to find ids. One line per task.",
+    schema: z.object({}),
+  },
+));
+
 export const taskAddTool = ToolMeta({ displayKeys: ["name"], mutates: true })(lcTool(
   async ({ name, description }: { name: string; description: string }, config?: any) => {
     const { createTask } = await import("@/services/task.js");
@@ -938,43 +996,217 @@ export const taskAddTool = ToolMeta({ displayKeys: ["name"], mutates: true })(lc
   },
 ));
 
-// --- subagent tool: spawn a named nested sub-agent (Claude Code "Task" semantics) ---
-// The sub-agent runs in the SAME session as the parent (shared context,
-// shared tool set, shared abort signal). Cycle detection via the agent
-// registry prevents the agent from recursively spawning itself or any
-// ancestor — no fixed depth cap, recursion is fine, infinite loops are not.
-// If the sub-agent needs clarification, it returns `[needs input: ...]`
-// in its final text; the parent LLM sees the marker, calls its own `ask`
-// tool, then re-invokes this tool with `previousAnswer` so the sub-agent
-// picks up where it left off. (Direct interrupt passthrough across invoke
-// boundaries would require LangGraph's interrupt() to bubble, which the
-// current architecture doesn't support — the structured return is the
-// lazy equivalent.)
-//
-// Distinct from `task_add` (state-machine task with status, async). `subagent`
-// is sync, in-foreground, and tracked in the agent registry so the TUI
-// multi-agent panel can list it.
-export const subagentTool = ToolMeta({ displayKeys: ["description"] })(lcTool(
+export const taskRemoveTool = ToolMeta({ displayKeys: ["id"], mutates: true })(lcTool(
+  async ({ id }: { id: string }) => {
+    const { cancelTask } = await import("@/services/task.js");
+    // The task store is a state machine with no hard delete; "remove" cancels
+    // (transitions to terminal 'cancelled'). Only non-terminal tasks can move.
+    const t = await cancelTask(id);
+    if (!t) return `Task ${id} not found or already in a terminal state.`;
+    return `Task cancelled — id: ${t.id} | name: ${t.name} | status: ${t.status}`;
+  },
+  {
+    name: "task_remove",
+    description:
+      "Remove a task from the active set. The task store has no hard delete, so this cancels it — transitioning to terminal status 'cancelled'. " +
+      "Tasks already completed/failed/cancelled are unaffected. Find the id with task_list first.",
+    schema: z.object({
+      id: z.string().describe("The task id (from task_list)."),
+    }),
+  },
+));
+
+/** Truncate to `max` UTF-16 code units without splitting a surrogate pair.
+ *  A naive `slice(0, max)` can leave a lone high surrogate (emoji, astral
+ *  CJK) that renders as U+FFFD and breaks JSON round-trips through the
+ *  checkpoint. `codePointAt(max-1) > 0xFFFF` is true iff that index holds a
+ *  high surrogate, in which case its low surrogate sits at `max`. Shared by
+ *  both subagent paths. */
+export function truncateSafe(s: string, max: number): string {
+  if (s.length <= max) return s;
+  return s.codePointAt(max - 1)! > 0xFFFF ? s.slice(0, max - 1) : s.slice(0, max);
+}
+
+// --- subagent tool: the single Claude Code delegation primitive ----------
+// Two modes share one tool so the LLM is never offered overlapping dispatch
+// options:
+//  - Peer dispatch (`name` = one or more REGISTERED agents): each target runs
+//    in its OWN session and returns an `[@name …]` block. This is how the
+//    multi-agent panel's named peers are reached — the home agent reads the
+//    `<team>` roster and fans work out to specialists.
+//  - Nested Task (no `name`): spawn a fresh sub-agent in the PARENT session
+//    (shared history), auto-named, multi-turn with mid-run command injection
+//    and `previousAnswer` needs-input resumption. Claude Code "Task" semantics.
+// Cycle detection (registry parentName chain) guards both. Distinct from
+// `task_add` (async state-machine task). `subagent` is sync + in-foreground.
+export const subagentTool = ToolMeta({ displayKeys: ["name", "description"] })(lcTool(
   async (
     {
       description,
       name,
+      prompt,
       previousAnswer,
-    }: { description: string; name?: string; previousAnswer?: string },
+    }: {
+      description?: string;
+      name?: string | string[];
+      prompt?: string | string[];
+      previousAnswer?: string;
+    },
     config?: any,
   ) => {
-    const { registerAgent, getAgent, setAgentStatus, wouldCreateCycle } = await import("./registry.js");
+    const { registerAgent, getAgent, setAgentStatus, wouldCreateCycle, consumeCommand } = await import("./registry.js");
+    const { invoke } = await import("./index.js");
     const parentSessionId = (config?.configurable?.sessionId as string | undefined) ?? DEFAULT_SESSION;
     const parentName = (config?.configurable?.agentName as string | undefined) ?? "main";
+    const signal = config?.signal as AbortSignal | undefined;
+    const mode = config?.configurable?.mode;
 
-    if (name && wouldCreateCycle(parentName, name)) {
-      return `[subagent] refusing to spawn "${name}" — would create a cycle (it is an ancestor of "${parentName}").`;
-    }
-    const agentName = name ?? `sub-${crypto.randomUUID().slice(0, 6)}`;
-    if (getAgent(agentName)) {
-      return `[subagent] name "${agentName}" already in use. Pick a different name.`;
+    // ── Peer dispatch: `name` targets registered agents, each in its own session.
+    const names = (Array.isArray(name) ? name : name ? [name] : [])
+      .map((n) => String(n).trim()).filter(Boolean);
+    if (names.length) {
+      const broadcast = !Array.isArray(prompt);
+      const prompts = broadcast
+        ? names.map(() => String(prompt ?? ""))
+        : (prompt as string[]).map((p) => String(p));
+      if (prompts.length !== names.length) {
+        return `[subagent] \`prompt\` array length (${prompts.length}) must match \`name\` (${names.length}), or pass a single \`prompt\` string to broadcast to all.`;
+      }
+      if (prompts.some((p) => !p.trim())) {
+        return `[subagent] every \`prompt\` must be non-empty.`;
+      }
+      // Parallel run — each peer lives in its OWN session, so they share no
+      // inflight gate (the only gate is the process-wide `withSlot` cap of
+      // 64 in api/concurrency.ts, far above any realistic fan-out). The
+      // earlier "per-thread deadlock" claim was wrong: that gate doesn't
+      // exist, and serialising peers was an N× latency penalty on every
+      // dispatch. Aborts propagate via the shared `signal`; in-flight peers
+      // are stopped, queued peers are skipped, and the result list keeps
+      // original name order so the home agent can map blocks → targets.
+      //
+      // `forwardChunk` re-tags every peer chunk with the peer's name and
+      // hands it to the home's `onChunk` (plumbed in by the SSE chat route
+      // for the top-level user-facing call). The renderer's chat store
+      // routes each chunk by `agent` into a per-peer bubble inside the
+      // delegate card, so the home user sees peers stream live instead of
+      // dropping in a single block at the end of the dispatch.
+      const { getPluginAgent } = await import("@/services/plugins/agents.js");
+      const blocks: string[] = new Array(names.length);
+      // The home SSE consumer installs `onChunk` via configurable when it
+      // dispatches the top-level call (see graphConfig in agents/index.ts).
+      // The subagent tool reads it back here to forward peer chunks
+      // tagged with the peer's name back to the home renderer.
+      const onChunk: ((c: any) => void) | undefined = config?.configurable?.onChunk;
+      await Promise.all(names.map(async (n, i) => {
+        // Re-tag every peer's chunk with the peer's display name and
+        // hand it to the home's `onChunk`. Declared inside the map so it
+        // closes over the per-iteration `n` (TS doesn't hoist the param).
+        const forwardChunk = (chunk: any) => {
+          if (!onChunk) return;
+          if (typeof chunk === "string") onChunk({ type: "token", content: chunk, agent: n });
+          else if (chunk && typeof chunk === "object" && "type" in chunk) onChunk({ ...chunk, agent: n });
+        };
+        if (signal?.aborted) { blocks[i] = `[@${n} stopped]`; return; }
+        const target = getAgent(n);
+        // No live peer but a plugin-agent template → seeded nested invoke: the
+        // template's systemPrompt front-loads the specialist's role, then a
+        // single unattended invoke runs the graph's own callModel⇄tools loop to
+        // completion (multi-tool work, no outer turn loop needed).
+        const pluginAgent = !target ? getPluginAgent(n) : undefined;
+        if (!target && !pluginAgent) { blocks[i] = `[@${n} error] no agent registered under "@${n}".`; return; }
+        if (pluginAgent) {
+          if (signal?.aborted) { blocks[i] = `[@${n} stopped]`; return; }
+          const tempName = `plug-${crypto.randomUUID().slice(0, 6)}`;
+          registerAgent({ name: tempName, sessionId: parentSessionId, parentName, persona: (config?.configurable?.persona as string | undefined) ?? "lucky", model: pluginAgent.model ?? "", description: pluginAgent.description.slice(0, 200), status: "running" });
+          try {
+            const gen = await invoke(`${pluginAgent.systemPrompt}\n\n# Task\n${prompts[i]}`, { sessionId: parentSessionId, streaming: true, agentName: tempName, mode, unattended: true, reentrant: true, signal, onChunk: forwardChunk }) as AsyncGenerator<any>;
+            const acc: string[] = [];
+            let paused = false;
+            for await (const chunk of gen) {
+              if (signal?.aborted) break;
+              forwardChunk(chunk);
+              if (typeof chunk === "string") acc.push(chunk);
+              else if (chunk?.type === "token") acc.push(chunk.content ?? "");
+              else if (chunk?.type === "interrupt") { paused = true; break; }
+            }
+            if (paused) { setAgentStatus(tempName, "idle"); blocks[i] = `[@${n} needs input]\n\nPaused mid-turn for a question or approval a dispatch can't answer.`; return; }
+            const text = truncateSafe(acc.join(""), 4000) || "(no output)";
+            if (signal?.aborted) { setAgentStatus(tempName, "idle"); blocks[i] = `[@${n} stopped]\n${text}`; }
+            else { setAgentStatus(tempName, "done"); blocks[i] = `[@${n} replied]\n${text}`; }
+          } catch (e: any) {
+            if (signal?.aborted || e?.name === "AbortError") { setAgentStatus(tempName, "idle"); blocks[i] = `[@${n} stopped]`; }
+            else { setAgentStatus(tempName, "failed"); blocks[i] = `[@${n} error] ${e?.message ?? String(e)}`; }
+          }
+          return;
+        }
+        if (wouldCreateCycle(parentName, n)) { blocks[i] = `[@${n} skipped] would create a cycle ("@${n}" is an ancestor of "@${parentName}").`; return; }
+        if (signal?.aborted) { blocks[i] = `[@${n} stopped]`; return; }
+        // Narrows `target` from `AgentRecord | undefined` to `AgentRecord` — the
+        // earlier `if (!target && !pluginAgent) return;` excluded undefined,
+        // and we just took the `pluginAgent` branch above which leaves `target`
+        // truthy. The explicit cast is for TS's flow analysis to see it.
+        if (!target) { blocks[i] = `[@${n} error] target lost mid-dispatch`; return; }
+        setAgentStatus(n, "running");
+        try {
+          const gen = await invoke(prompts[i], {
+            sessionId: target.sessionId,
+            streaming: true,
+            agentName: n,
+            mode,
+            // A dispatched peer has no human at a window to answer approvals;
+            // run it unattended so its tools auto-execute and never pause.
+            unattended: true,
+            signal,
+            onChunk: forwardChunk,
+          }) as AsyncGenerator<any>;
+          const acc: string[] = [];
+          let paused = false;
+          for await (const chunk of gen) {
+            if (signal?.aborted) break;
+            forwardChunk(chunk);
+            if (typeof chunk === "string") acc.push(chunk);
+            else if (chunk?.type === "token") acc.push(chunk.content ?? "");
+            // Unattended skips approvals, but an `ask` or resume-time guard
+            // can still pause the graph — capture it instead of dropping the
+            // chunk and mislabelling the peer "done" with "(no output)".
+            else if (chunk?.type === "interrupt") { paused = true; break; }
+          }
+          if (paused) {
+            setAgentStatus(n, "idle");
+            blocks[i] = `[@${n} needs input]\n\nPaused mid-turn for a question or approval a dispatch can't answer. Open "@${n}" in its own window to resume.`;
+            return;
+          }
+          const text = truncateSafe(acc.join(""), 4000) || "(no output)";
+          const needsInput = text.match(/\[needs input:\s*([^\]]+)\]/);
+          if (needsInput) {
+            setAgentStatus(n, "idle");
+            blocks[i] = `[@${n} needs input]\n\n${needsInput[1].trim()}\n\nCall \`subagent(name="${n}", prompt="<answer>")\` to continue.`;
+          } else if (signal?.aborted) {
+            // Stop arrived mid-stream — keep the partial, don't mark `failed`.
+            setAgentStatus(n, "idle");
+            blocks[i] = `[@${n} stopped]\n${text}`;
+          } else {
+            setAgentStatus(n, "done");
+            blocks[i] = `[@${n} replied]\n${text}`;
+          }
+        } catch (e: any) {
+          if (signal?.aborted || e?.name === "AbortError") {
+            setAgentStatus(n, "idle");
+            blocks[i] = `[@${n} stopped]`;
+          } else {
+            setAgentStatus(n, "failed");
+            blocks[i] = `[@${n} error] ${e?.message ?? String(e)}`;
+          }
+        }
+      }));
+      return blocks.join("\n\n---\n\n");
     }
 
+    // ── Nested Task: spawn a fresh sub-agent in the parent's session.
+    if (!description?.trim()) {
+      return `[subagent] either \`name\` (a registered peer to dispatch to) or \`description\` (a task for a fresh sub-agent) is required.`;
+    }
+    const agentName = `sub-${crypto.randomUUID().slice(0, 6)}`;
     const fullPrompt = previousAnswer
       ? `${description}\n\n[Answer to your previous question: ${previousAnswer}]`
       : description;
@@ -990,44 +1222,55 @@ export const subagentTool = ToolMeta({ displayKeys: ["description"] })(lcTool(
     });
 
     try {
-      const { invoke } = await import("./index.js");
-      // Loop: each iteration is one LLM turn. Between turns, the sub-agent
+      // Loop: each iteration is one LLM turn. Between turns the sub-agent
       // checks the registry for a `pendingCommand` injected by the TUI's
-      // `/command` or the API's POST /agents/:name/messages. This is the
-      // "main agent (or user) can direct a running sub-agent mid-run"
-      // pattern — cheap, no LangGraph interrupt plumbing. The loop exits
-      // when (a) the sub-agent replies with `[needs input: ...]` and we
-      // have no queued command, (b) the abort signal fires, or (c) 20
-      // turns elapse (YAGNI cap, increase if real workflows need more).
-      const { consumeCommand } = await import("./registry.js");
-      let prompt = fullPrompt;
+      // `/command` or the API's POST /agents/:name/messages — the "parent
+      // can redirect a running sub-agent mid-run" pattern, cheap, no
+      // LangGraph interrupt plumbing. Exits on `[needs input:]` with no
+      // queued command, abort, or 20 turns (YAGNI cap).
+      let turnPrompt = fullPrompt;
       let turn = 0;
       const MAX_TURNS = 20;
       let lastText = "";
       while (turn < MAX_TURNS) {
         turn++;
-        const gen = await invoke(prompt, {
+        const gen = await invoke(turnPrompt, {
           sessionId: parentSessionId,
           streaming: true,
           agentName,
-          mode: config?.configurable?.mode,
-          signal: config?.signal as AbortSignal | undefined,
+          mode,
+          // The sub-agent shares the caller's session, so this is a
+          // re-entrant invoke (must not abort the caller's inflight entry)
+          // and it runs unattended (no window to answer its own approvals).
+          unattended: true,
+          reentrant: true,
+          signal,
         }) as AsyncGenerator<any>;
         const acc: string[] = [];
+        let paused = false;
         for await (const chunk of gen) {
+          if (signal?.aborted) break;
           if (typeof chunk === "string") acc.push(chunk);
           else if (chunk?.type === "token") acc.push(chunk.content ?? "");
-          // Honor parent abort: if the abort signal fires mid-stream, the
-          // for-await throws, which propagates up and unwinds the loop.
+          else if (chunk?.type === "interrupt") { paused = true; break; }
         }
-        lastText = acc.join("").slice(0, 4000) || "(no text output)";
+        // Stop on parent abort before consumeCommand would kick off another
+        // invoke on the now-aborted signal (which throws and masks the
+        // partial text already captured this turn).
+        if (signal?.aborted) {
+          setAgentStatus(agentName, "idle");
+          return `[subagent "${agentName}" stopped]`;
+        }
+        if (paused) {
+          setAgentStatus(agentName, "idle");
+          return `[subagent "${agentName}" paused]\n\nIt hit a question or approval a dispatch can't answer. Re-invoke with the answer as \`previousAnswer\` to continue, or run it in its own window.`;
+        }
+        lastText = truncateSafe(acc.join(""), 4000) || "(no text output)";
 
         const queued = consumeCommand(agentName);
         if (queued) {
           // Mid-run command: re-invoke with the queued instruction appended.
-          // The sub-agent sees its previous reply + the new command in the
-          // next prompt, so it can pivot (e.g. "also check X" or "stop, do Y").
-          prompt = `${lastText}\n\n[New command from parent/user: ${queued}]`;
+          turnPrompt = `${lastText}\n\n[New command from parent/user: ${queued}]`;
           continue;
         }
         break;
@@ -1051,95 +1294,35 @@ export const subagentTool = ToolMeta({ displayKeys: ["description"] })(lcTool(
   {
     name: "subagent",
     description:
-      "Spawn a NESTED sub-agent that runs in the same session so it can call more sub-agents (recursively, no fixed depth cap) and stream text live under this tool card. " +
-      "The sub-agent sees the full conversation history (it shares the parent's session) — pass only what's specific to its task. " +
-      "Use it to decompose a large task into focused sub-problems, run parallel research, or delegate side work. " +
-      "The parent can abort at any time via the standard Esc key — the abort propagates to the running sub-agent. " +
-      "If the sub-agent needs clarification, return `[needs input: <question>]` in your reply; the parent will surface it via the `ask` tool, then re-invoke this with `previousAnswer`.",
+      "The single delegation primitive (Claude Code model). Two modes: " +
+      "(1) PEER DISPATCH — pass `name` (one registered agent, or an array to fan out) plus `prompt` (a single string broadcast to all, or a parallel array paired positionally with `name`); each target runs in its OWN session and returns an `[@name replied|error|stopped|skipped|needs input]` block. Pick specialists from the `<team>` roster in your system prompt. " +
+      "(2) NESTED TASK — omit `name` and pass `description`; a fresh sub-agent spawns in YOUR session (shared history), runs up to 20 turns, and streams live. Use it to decompose a hard problem or run side work. " +
+      "Cycle detection blocks dispatching to yourself or any ancestor. If a target/sub-agent needs clarification it emits `[needs input: …]`; re-invoke with `previousAnswer` (nested) or `prompt` (peer) to continue.",
     schema: z.object({
+      name: z
+        .union([z.string(), z.array(z.string())])
+        .optional()
+        .describe("Peer-dispatch mode: one registered agent name or an array of them (without the leading `@`). Omit for a fresh nested task."),
+      prompt: z
+        .union([z.string(), z.array(z.string())])
+        .optional()
+        .describe("Peer-dispatch: one prompt broadcast to every `name`, or a parallel array paired positionally with `name`."),
       description: z
         .string()
-        .describe("The prompt for the sub-agent. It shares the conversation history, so include only what's specific to this sub-task."),
-      name: z
-        .string()
         .optional()
-        .describe("Optional unique name for the sub-agent. Other agents can later reference it via the registry. Auto-generated if omitted."),
+        .describe("Nested-task mode: the task for a fresh sub-agent (it shares your conversation history, so include only what's specific to the sub-task)."),
       previousAnswer: z
         .string()
         .optional()
-        .describe("On a follow-up call, the answer to a `[needs input: ...]` question the sub-agent asked in its previous turn."),
-    }),
-  },
-));
-
-// --- delegate tool: call a registered agent by @[name] ---
-// The LLM can also call this when it sees the user reference another agent
-// by `@[name]`. Cycle detection via the registry prevents the agent from
-// delegating back to itself or any ancestor. The sub-agent's `subagent`
-// tool calls would propagate the parentName chain naturally — same
-// detection logic.
-export const delegateTool = ToolMeta({ displayKeys: ["name"] })(lcTool(
-  async ({ name, prompt }: { name: string; prompt: string }, config?: any) => {
-    const { getAgent, wouldCreateCycle, setAgentStatus, registerAgent } = await import("./registry.js");
-    const target = getAgent(name);
-    if (!target) {
-      return `[delegate] no agent registered under "@${name}". Use \`/agents\` to list registered agents.`;
-    }
-    const parentName = (config?.configurable?.agentName as string | undefined) ?? "main";
-    if (wouldCreateCycle(parentName, name)) {
-      return `[delegate] refusing to delegate to "@${name}" — would create a cycle (it is an ancestor of "@${parentName}").`;
-    }
-    setAgentStatus(name, "running");
-    try {
-      const { invoke } = await import("./index.js");
-      const gen = await invoke(prompt, {
-        sessionId: target.sessionId,
-        streaming: true,
-        agentName: name,
-        mode: config?.configurable?.mode,
-        signal: config?.signal as AbortSignal | undefined,
-      }) as AsyncGenerator<any>;
-      const acc: string[] = [];
-      for await (const chunk of gen) {
-        if (typeof chunk === "string") acc.push(chunk);
-        else if (chunk?.type === "token") acc.push(chunk.content ?? "");
-      }
-      const text = acc.join("").slice(0, 4000) || "(no output)";
-      const needsInput = text.match(/\[needs input:\s*([^\]]+)\]/);
-      if (needsInput) {
-        setAgentStatus(name, "idle");
-        return `[@${name} needs input]\n\n${needsInput[1].trim()}\n\nCall \`delegate(name="${name}", prompt="<answer>")\` to continue.`;
-      }
-      setAgentStatus(name, "done");
-      return `[@${name} replied]\n${text}`;
-    } catch (e: any) {
-      setAgentStatus(name, "failed");
-      throw e;
-    }
-  },
-  {
-    name: "delegate",
-    description:
-      "Call a registered agent by `@[name]` and have it process the prompt in its own session. " +
-      "Use this when the user references another agent (e.g. \"ask @researcher about X\") or " +
-      "you want to dispatch focused work to a specialized agent. Cycle detection prevents " +
-      "an agent from delegating to itself or any of its ancestors. " +
-      "If the target needs clarification, its reply contains `[needs input: ...]` — re-invoke with the answer as `prompt`.",
-    schema: z.object({
-      name: z
-        .string()
-        .describe("The agent's registered name (without the leading `@`)."),
-      prompt: z
-        .string()
-        .describe("The prompt to send to the target agent. The agent sees its own conversation history."),
+        .describe("Nested-task follow-up: the answer to a `[needs input: …]` the sub-agent asked last turn."),
     }),
   },
 ));
 
 // --- plan mode tools (Claude Code parity) -----------------------------
-// EnterPlanMode and ExitPlanMode are callable by the LLM so it can
+// enter_plan_mode and exit_plan_mode are callable by the LLM so it can
 // drive its own plan → execute cycle instead of waiting for the user
-// to shift+tab. EnterPlanMode just flips the agent mode; ExitPlanMode
+// to shift+tab. enter_plan_mode just flips the agent mode; exit_plan_mode
 // persists the plan to disk + prompts the user to approve before
 // switching back to execution mode.
 
@@ -1150,14 +1333,14 @@ export const enterPlanModeTool = ToolMeta({ displayKeys: [], riskLevel: "low" })
       "Switched to PLAN mode.",
       "Tools are now read-only (read/find/web_search/skill/ask).",
       "Use your next turn to produce a concrete step-by-step plan as your text response.",
-      "When the plan is ready, call ExitPlanMode with the plan text to persist it to disk and request user approval.",
+      "When the plan is ready, call exit_plan_mode with the plan text to persist it to disk and request user approval.",
     ].join("\n");
   },
   {
-    name: "EnterPlanMode",
+    name: "enter_plan_mode",
     description:
       "Enter plan mode (Claude Code parity). Tool set is restricted to read-only operations; " +
-      "use your next turn to produce a concrete step-by-step plan as text. Call ExitPlanMode " +
+      "use your next turn to produce a concrete step-by-step plan as text. Call exit_plan_mode " +
       "with the plan text to persist it and request user approval. Returns a short reminder of " +
       "the rules; the actual mode switch is applied before the next callModel turn.",
     schema: z.object({}),
@@ -1180,7 +1363,7 @@ export const exitPlanModeTool = ToolMeta({ displayKeys: ["plan"], riskLevel: "me
       type: "tool_approval",
       approvals: [{
         toolCallId: `exit-plan-${crypto.randomUUID()}`,
-        toolName: "ExitPlanMode",
+        toolName: "exit_plan_mode",
         args: { plan, planFile },
         riskLevel: "medium",
         reason: `Plan written to ${planFile}. Approve to switch to execution mode and start implementing.`,
@@ -1194,7 +1377,7 @@ export const exitPlanModeTool = ToolMeta({ displayKeys: ["plan"], riskLevel: "me
     return `Plan approved and persisted at ${planFile}. Switched to execution mode — proceed with implementation.`;
   },
   {
-    name: "ExitPlanMode",
+    name: "exit_plan_mode",
     description:
       "Exit plan mode and present the plan to the user for approval (Claude Code parity). " +
       "Pass the complete plan as `plan`; it is persisted to " +
@@ -1351,6 +1534,45 @@ export const editPersonaTool = ToolMeta({ displayKeys: ["name"], mutates: true }
   },
 ));
 
+/** Resolve a `date` ("today" / "yesterday" / "2026-07-10") to a ms-epoch
+ *  [start, start+24h) range for that calendar day. Day bounds are local so
+ *  the user's 'yesterday' tracks their timezone, not UTC; created_at is
+ *  stored as Date.now() (UTC ms) so the comparison holds. */
+function resolveTimeRange(date: string | undefined): { sinceMs?: number; untilMs?: number } {
+  if (!date) return {};
+  const dayMs = 86_400_000;
+  const localMidnight = (y: number, m0: number, d: number): number => new Date(y, m0, d).getTime();
+  const startOfToday = (): number => { const n = new Date(); return localMidnight(n.getFullYear(), n.getMonth(), n.getDate()); };
+  const s = date.trim().toLowerCase();
+  let start: number | undefined;
+  if (s === "today") start = startOfToday();
+  else if (s === "yesterday") start = startOfToday() - dayMs;
+  else {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date.trim());
+    if (m) start = localMidnight(+m[1], +m[2] - 1, +m[3]);
+  }
+  return start !== undefined ? { sinceMs: start, untilMs: start + dayMs } : {};
+}
+
+/** LLM-facing role names (Hermes `session_search` parity: user/assistant/tool)
+ *  mapped to the literal `role` values stored in messages_fts — LangChain
+ *  message `.type` lowercased. SystemMessage never reaches the FTS index, so
+ *  it has no mapping. The default omits tool output (large, rarely what the
+ *  caller wants); pass role_filter="tool" to opt in. */
+const ROLE_ALIASES: Record<string, string> = {
+  user: "human", human: "human",
+  assistant: "ai", ai: "ai",
+  tool: "tool",
+};
+function resolveRoles(filter?: string): string[] {
+  if (!filter || !filter.trim()) return ["human", "ai"];
+  const mapped = filter
+    .split(",")
+    .map((s) => ROLE_ALIASES[s.trim().toLowerCase()] ?? null)
+    .filter((r): r is string => r !== null);
+  return mapped.length ? Array.from(new Set(mapped)) : ["human", "ai"];
+}
+
 // ── session_search (Session Archive cold recall) ───────────────
 //
 // Full-text search the persisted conversation archive (FTS5-indexed
@@ -1363,29 +1585,44 @@ export const editPersonaTool = ToolMeta({ displayKeys: ["name"], mutates: true }
 // Cold recall: results come from disk, NOT the in-memory hot path,
 // so they don't bloat the system prompt. The agent decides which
 // hits to fetch explicitly via this tool — opt-in only.
-const sessionSearchTool = ToolMeta({ displayKeys: ["query"], readOnly: true })(lcTool(
-  async ({ query, sessions, roles, limit }: { query: string; sessions?: string[]; roles?: string[]; limit?: number }, config?: any) => {
+export const sessionSearchTool = ToolMeta({ displayKeys: ["query"], readOnly: true })(lcTool(
+  async ({ query, role_filter, date, limit }: { query?: string; role_filter?: string; date?: string; limit?: number }, config?: any) => {
     try {
       const { searchFts } = await import("@/agents/checkpoint.js");
       const sid = config?.configurable?.sessionId;
-      // Default to the active session — searching across every session
-      // by default is rarely what the user wants. Pass an explicit
-      // `sessions` list for cross-session queries.
-      const threadIds = sessions ?? (sid ? [sid] : undefined);
+      // Always scope to the active session — the caller already knows which
+      // conversation it's in; exposing a session picker just invites the LLM
+      // to guess wrong ids.
+      const threadIds = sid ? [sid] : undefined;
+      const { sinceMs, untilMs } = resolveTimeRange(date);
       const hits = searchFts({
         query,
         threadIds,
-        roles,
+        roles: resolveRoles(role_filter),
+        since: sinceMs,
+        until: untilMs,
         limit: limit ?? 10,
       });
-      if (hits.length === 0) return `No matches for "${query}".`;
+      if (hits.length === 0) {
+        const when = (sinceMs || untilMs) ? " on that day" : "";
+        return query ? `No matches for "${query}"${when}.` : `No messages found${when}.`;
+      }
       // Format: one line per hit, newest first. Snippets bounded at 120
-      // chars to keep the LLM's parse cost predictable on long
-      // archives.
+      // chars to keep the LLM's parse cost predictable on long archives.
+      // A compaction-summary hit is flagged so the caller knows it's a
+      // condensed recap, not verbatim — the original turns it summarised
+      // are still individually searchable (the archive is never pruned).
       return hits.map((h, i) => {
         const ts = new Date(h.created_at).toISOString().slice(0, 19).replace("T", " ");
-        const snip = h.snippet.length > 120 ? h.snippet.slice(0, 120) + "..." : h.snippet;
-        return `[${i + 1}] ${ts} ${h.role} (${h.thread_id}): ${snip}`;
+        // Prefix emitted by the context-compaction summarizer; hardcoded here
+        // (not imported) to avoid the checkpoint/tools cycle. Best-effort —
+        // FTS5 snippets window around the match, so a late-windowed summary
+        // hit may not carry the prefix.
+        const isSummary = h.snippet.startsWith("[CONTEXT COMPACTION");
+        const cap = isSummary ? 280 : 120;
+        const snip = h.snippet.length > cap ? h.snippet.slice(0, cap) + "..." : h.snippet;
+        const tag = isSummary ? " ⟨compaction summary⟩" : "";
+        return `[${i + 1}] ${ts} ${h.role}${tag} (${h.thread_id}): ${snip}`;
       }).join("\n");
     } catch (e) {
       return `session_search error: ${(e as Error).message}`;
@@ -1394,24 +1631,27 @@ const sessionSearchTool = ToolMeta({ displayKeys: ["query"], readOnly: true })(l
   {
     name: "session_search",
     description:
-      "Full-text search the archived conversation history across one or more sessions. " +
-      "Use this when the user references a past conversation by topic, phrase, or partial quote " +
-      "and the current checkpoint doesn't carry the relevant context. " +
-      "Returns up to N hits with timestamp + role + snippet + session id. " +
-      "Unlike memory_search (which hits the semantic mem0 store for curated facts), " +
-      "session_search is a verbatim transcript lookup — fast, exact, and cold. " +
-      "Filter by `sessions` (comma-separated session ids, default 'main') or `roles` " +
-      "(comma-separated: humanmessage / aimessage / systemmessage / toolmessage).",
+      "Full-text search the active session's archived conversation history, optionally bounded " +
+      "to a calendar day. Use this when the user references a past turn by topic, phrase, partial " +
+      "quote, OR by when it happened ('yesterday', 'what did I do on July 10'). Returns up to N hits " +
+      "with timestamp + role + snippet. For a time-based lookup with no specific phrase, leave " +
+      "`query` empty and pass `date` — the tool returns the newest messages from that day. " +
+      "Unlike memory_search (which hits the semantic mem0 store for curated facts), session_search " +
+      "is a verbatim transcript lookup — fast, exact, and cold.",
     schema: z.object({
-      query: z.string().describe("Full-text search query. Tokens are prefix-matched (so 'lucky' matches 'luckyChar')."),
-      sessions: z.array(z.string()).optional().describe("Session ids to search. Defaults to the active session. Pass multiple for cross-session search."),
-      roles: z.array(z.string()).optional().describe("Filter by role: humanmessage / aimessage / systemmessage / toolmessage."),
+      query: z.string().optional().describe("Full-text search query. Tokens are prefix-matched (so 'lucky' matches 'luckyChar'). Omit for a pure day-based lookup (pass date)."),
+      date: z.string().optional().describe("A calendar day to search: 'today', 'yesterday', or an ISO date like '2026-07-10'. Expands to that full local day. Use this for 'what did I do on <day>'."),
+      role_filter: z.string().optional().describe(
+        "Optional comma-separated roles to include. Defaults to 'user,assistant' (tool output is usually noise). " +
+        "Pass 'user,assistant,tool' to include tool output, or 'tool' to search tool output only. " +
+        "user=human, assistant=ai.",
+      ),
       limit: z.number().int().positive().max(50).optional().describe("Max hits to return (default 10)."),
     }),
   },
 ));
 
-export const tools: StructuredTool[] = [bashTool, bashOutputTool, readTool, writeTool, updateTool, findTool, memoryMdAddTool, memoryMdReplaceTool, memoryMdRemoveTool, sessionSearchTool, cronAddTool, taskAddTool, subagentTool, delegateTool, skillTool, askTool, webSearchTool, editPersonaTool, enterPlanModeTool, exitPlanModeTool];
+export const tools: StructuredTool[] = [bashTool, bashOutputTool, readTool, writeTool, updateTool, findTool, memoryTool, sessionSearchTool, cronListTool, cronAddTool, cronRemoveTool, taskListTool, taskAddTool, taskRemoveTool, subagentTool, skillTool, askTool, webSearchTool, editPersonaTool, enterPlanModeTool, exitPlanModeTool];
 
 /** Wrap a frontend-supplied tool schema (no backend impl) as a passthrough
  *  StructuredTool. The schema is exposed to the LLM via bindTools so it can
@@ -1441,17 +1681,57 @@ export function wrapAsPassthrough(def: {
 }
 
 /** Append the Provider's LangChain tools to the shared `tools` array.
- *  Built-in core tools (memory_md_*, bash, read, etc.) live directly in
+ *  Built-in core tools (memory, bash, read, etc.) live directly in
  *  this file — Provider tools come through here as ready-to-bind
  *  StructuredTool instances. Idempotent — re-calling with the same
- *  Provider is a no-op. */
-export function registerProviderTools(provider: import("@/services/providers/memory-provider.js").MemoryProvider): void {
+ *  Provider is a no-op.
+ *
+ *  Hermes-aligned model: providers expose tool schemas via
+ *  `provider.getToolSchemas()` and dispatch calls through
+ *  `provider.handleToolCall(name, args, kwargs)`. Each schema becomes a
+ *  LangChain tool whose body forwards into the provider's dispatcher —
+ *  the LLM only ever sees one StructuredTool per provider tool, but the
+ *  execution path is uniform with hermes. */
+export function registerProviderTools(provider: import("@/services/providers/memory/provider.js").MemoryProvider): void {
   const existing = new Set(tools.map((t) => t.name));
-  for (const t of provider.getTools()) {
-    if (existing.has(t.name)) continue;
-    tools.push(t);
-    existing.add(t.name);
+  for (const schema of provider.getToolSchemas()) {
+    if (existing.has(schema.name)) continue;
+    const wrapped = lcTool(
+      async (args: Record<string, unknown>, config?: { configurable?: { sessionId?: string } }) => {
+        const sid = config?.configurable?.sessionId ?? DEFAULT_SESSION;
+        const result = await provider.handleToolCall!(schema.name, args, { sessionId: sid });
+        return typeof result === "string" ? result : JSON.stringify(result);
+      },
+      {
+        name: schema.name,
+        description: schema.description,
+        schema: schemaToZod(schema.parameters),
+      },
+    );
+    (wrapped as any)._source = "provider";
+    tools.push(wrapped);
+    existing.add(schema.name);
   }
+}
+
+/** Translate an OpenAI-style JSON schema (provider's `parameters`) into
+ *  the Zod shape LangChain's tool factory needs. Mirrors the OpenAI
+ *  function-calling shape we receive from `provider.getToolSchemas()`;
+ *  primitive types covered, deep object/array validation skipped
+ *  (LangChain's tool() serialises whatever zod returns back into a JSON
+ *  schema that the LLM reads anyway — runtime coercion isn't lost, only
+ *  the intellisense). */
+function schemaToZod(params: { type: "object"; properties: Record<string, any>; required?: string[] }) {
+  const shape: Record<string, any> = {};
+  for (const [key, raw] of Object.entries(params.properties ?? {})) {
+    const t = raw?.type;
+    if (t === "string") shape[key] = z.string().optional();
+    else if (t === "integer" || t === "number") shape[key] = z.number().optional();
+    else if (t === "boolean") shape[key] = z.boolean().optional();
+    else if (t === "array") shape[key] = z.array(z.any()).optional();
+    else shape[key] = z.any();
+  }
+  return z.object(shape);
 }
 
 /** Append plugin-contributed tools. Tagged with `_source="plugin"` so

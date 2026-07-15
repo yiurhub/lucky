@@ -6,6 +6,21 @@ import { MarkdownText } from "@assistant-ui/react-ink-markdown";
 import { roles, spacing } from "../design/tokens.js";
 import { ToolCallCard } from "./ToolCallCard.js";
 import { ThinkingBlock } from "./ThinkingBlock.js";
+
+/** Dim banner for a context-compaction summary. The summary is reference-only
+ *  background for the model; shown in full here since it is token-capped at
+ *  compaction time. Counts come from the event / stamped message when present. */
+const CompactionBanner: FC<{ summary: string; before?: number; after?: number }> = ({ summary, before, after }) => {
+  const head = before != null && after != null
+    ? `Context compacted ${before}→${after} messages`
+    : "Context compacted";
+  return (
+    <Box marginLeft={spacing.messageIndent} marginRight={spacing.messageIndent} marginBottom={spacing.sectionGap} flexDirection="column">
+      <Text dimColor>⏷ {head}</Text>
+      {summary ? <Text dimColor>{summary}</Text> : null}
+    </Box>
+  );
+};
 /** Split a flat parts array into one group per AI reply, using the
  *  message_start boundary indices the adapter carries in metadata. User
  *  messages and single-reply turns collapse to a single group. */
@@ -65,9 +80,17 @@ const BubbleGroup: FC<{
 export const MessageLine: FC = () => {
   const message = useAuiState<ThreadMessage>((s) => s.message);
 
+  const compaction = (message as any).metadata?.custom?.compaction as
+    | { summary?: string; before?: number; after?: number }
+    | undefined;
   const isUser = message.role === "user";
   const streaming = (message as any).status?.type === "running";
   const bounds: number[] = (message as any).metadata?.custom?.bubbleBounds ?? [];
+
+  if (compaction) {
+    return <CompactionBanner summary={compaction.summary ?? ""} before={compaction.before} after={compaction.after} />;
+  }
+
   const groups = splitGroups([...message.content], bounds);
 
   return (

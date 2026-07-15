@@ -43,4 +43,31 @@ app.post("/retry", async (c) => {
   return c.json(retried ?? { error: "Retry failed" }, retried ? 200 : 500);
 });
 
+// Aggregate stats across all tasks. taskIndex is in-memory + write-through, so
+// the fresh data already lives in memory and the cache only short-circuits JSON
+// serialisation. Keyed off every task file's mtime, not TASKS_DIR — a usage
+// capture / status transition rewrites an existing file inside an existing
+// session subdir, which never bumps the grandparent dir's mtime, so a dir key
+// would freeze the totals the instant usage lands.
+app.get("/stats", async (c) => {
+  const all = await listAllTasks();
+  const files = all.map((t) => join(TASKS_DIR, t.sessionId, `${t.id}.json`));
+  const body = await cachedJsonString("tasks:stats", files, async () => {
+    const { getTaskStats } = await import("@/services/task.js");
+    const tasks = await listAllTasks();
+    let totalCost = 0;
+    let totalTokens = 0;
+    let tasksWithUsage = 0;
+    for (const t of tasks) {
+      if (t.status === "completed" && t.usage) {
+        tasksWithUsage++;
+        totalCost += t.usage.cost ?? 0;
+        totalTokens += t.usage.input + t.usage.output;
+      }
+    }
+    return { ...(await getTaskStats()), totalCost, totalTokens, tasksWithUsage };
+  });
+  return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
+});
+
 export default app;

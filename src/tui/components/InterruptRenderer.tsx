@@ -2,14 +2,49 @@ import React, { useState, useEffect, type FC } from "react";
 import { readFileSync } from "fs";
 import { Box, Text, useInput } from "ink";
 import { MarkdownText } from "@assistant-ui/react-ink-markdown";
-import { colors, glyphs, spacing } from "../design/tokens.js";
+import { colors, glyphs, spacing, border } from "../design/tokens.js";
 import { useFocusNav } from "../hooks/use-focus-nav.js";
 import { OptionRow, SelectList } from "./primitives/index.js";
 import type { InterruptRendererProps, InterruptResolve, ToolApprovalInterrupt } from "./InterruptProvider.js";
 
-/** Renders a `tool_approval` interrupt as a multi-select list. Focus movement
- *  is delegated to `useFocusNav` and each row renders through `OptionRow`, so
- *  only the approve/reject/toggle action keys are bespoke here. */
+/** Compact one-line preview of a tool's args, so the user can see the actual
+ *  payload (e.g. the exact shell command) before approving — same parity as
+ *  the OS approval window. Empty for `{}` / missing args. */
+function argsPreview(args: Record<string, unknown>): string {
+  const s = JSON.stringify(args);
+  if (!s || s === "{}") return "";
+  return s.length > 100 ? `${s.slice(0, 100)}…` : s;
+}
+
+/** Generate a permission rule pattern for don't-ask-again. Shell-matcher style:
+ *  - `bash(*)` for any bash command
+ *  - `write(path:/tmp/*)` for writes to /tmp
+ *  - `Tool(toolName)` for generic tool matching
+ */
+function generateRulePattern(toolName: string, args: Record<string, unknown>): string {
+  if (toolName === "bash") return "bash(*)";
+  if (toolName === "write") {
+    const path = typeof args?.path === "string" ? args.path : "*";
+    return `write(path:${path}*)`;
+  }
+  if (toolName === "read") {
+    const path = typeof args?.path === "string" ? args.path : "*";
+    return `read(path:${path}*)`;
+  }
+  return `${toolName}(*)`;
+}
+
+/** Save a permission rule to the project-level config. */
+async function savePermissionRule(pattern: string): Promise<void> {
+  const { loadConfig, writeConfig } = await import("@/config/index.js");
+  const cfg = loadConfig();
+  if (!cfg.permissions) cfg.permissions = { session: [], project: [], user: [], local: [], policy: [] };
+  cfg.permissions.project.push({ pattern, decision: "allow" as const, createdAt: Date.now() });
+  writeConfig(cfg);
+}
+
+/** Claude Code-aligned 3-option approval card. Top-rounded permission border,
+ *  keyboard-driven (1 = Yes, 2 = Yes + don't-ask-again, 3 = No). */
 const ToolApprovalView: FC<{
   data: ToolApprovalInterrupt;
   onResolve: (resolve: InterruptResolve) => void;
@@ -27,15 +62,28 @@ const ToolApprovalView: FC<{
         });
         return;
       }
-      if (char === "y" || char === "Y") {
+      // Option 1: Yes (approve this time)
+      if (char === "1" || char === "y" || char === "Y") {
         onResolve({ type: "tool_approval", value: { approved: true } });
         return;
       }
-      if (char === "n" || char === "N") {
+      // Option 2: Yes + don't-ask-again (approve and save rule)
+      if (char === "2") {
+        const a = data.approvals[0];
+        if (a) {
+          const pattern = generateRulePattern(a.toolName, a.args);
+          void savePermissionRule(pattern).catch(() => {/* ignore save errors */});
+        }
+        onResolve({ type: "tool_approval", value: { approved: true, feedback: "rule saved" } });
+        return;
+      }
+      // Option 3: No (reject)
+      if (char === "3" || char === "n" || char === "N") {
         onResolve({ type: "tool_approval", value: { approved: false } });
         return;
       }
-      if (char >= "1" && char <= "9") {
+      // Toggle selections
+      if (char >= "4" && char <= "9") {
         const n = Number(char) - 1;
         if (n < selections.length) {
           setSelections((prev) => prev.map((v, i) => (i === n ? !v : v)));
@@ -61,19 +109,32 @@ const ToolApprovalView: FC<{
           <Box marginLeft={4}>
             <Text dimColor>{a.reason.slice(0, 120)}</Text>
           </Box>
+          {argsPreview(a.args) && (
+            <Box marginLeft={4}>
+              <Text dimColor>{argsPreview(a.args)}</Text>
+            </Box>
+          )}
         </Box>
       ))}
       <Box marginTop={spacing.sectionGap}>
-        <Text dimColor>
-          y=approve all  n=reject all  1-9=select/deselect  Enter=approve selected
-        </Text>
+        <Box flexDirection="column" borderStyle="round" borderColor={colors.info} borderLeft={false} borderRight={false} borderBottom={false} paddingX={1}>
+          <Text color={colors.ok}>1</Text>
+          <Text>. Yes </Text>
+          <Text color={colors.ok}>2</Text>
+          <Text>. Yes + don't ask again </Text>
+          <Text color={colors.err}>3</Text>
+          <Text>. No</Text>
+        </Box>
       </Box>
     </Box>
   );
 };
 
-/** Renders an `ExitPlanMode` interrupt: plan-file header + mono plan body, then approve/reject.
- *  Treated as the single approval it is (ExitPlanMode is always one tool call) — no multi-select. */
+/** Renders an `exit_plan_mode` interrupt as a single, Claude-Code-style
+ *  plan-review surface: the plan body rendered as markdown (so headings and
+ *  emphasis read as written, not as raw `##`/`**`) followed by one clear
+ *  accept/reject affordance. exit_plan_mode is always one tool call, so there
+ *  is no multi-select list. */
 const ExitPlanModeView: FC<{
   data: ToolApprovalInterrupt;
   onResolve: (resolve: InterruptResolve) => void;
@@ -86,18 +147,14 @@ const ExitPlanModeView: FC<{
   } catch {
     /* fall back to args.plan (already in payload) */
   }
-  const MAX = 80;
-  const lines = plan.split("\n");
-  const truncated = lines.length > MAX;
-  const shown = truncated ? lines.slice(0, MAX) : lines;
 
   useInput(
     (char, key) => {
-      if (key.return || char === "y" || char === "Y") {
+      if (key.return || char === "1" || char === "y" || char === "Y") {
         onResolve({ type: "tool_approval", value: { approved: true } });
         return;
       }
-      if (char === "n" || char === "N") {
+      if (char === "2" || char === "n" || char === "N") {
         onResolve({ type: "tool_approval", value: { approved: false } });
         return;
       }
@@ -106,21 +163,18 @@ const ExitPlanModeView: FC<{
   );
 
   return (
-    <Box flexDirection="column" paddingLeft={1}>
+    <Box flexDirection="column" marginLeft={spacing.messageIndent} marginY={spacing.sectionGap}>
       <Box marginBottom={spacing.sectionGap}>
-        <Text color={colors.warn}>{`${glyphs.bullet} `}ExitPlanMode</Text>
-        <Text dimColor> · {planFile}</Text>
+        <Text color={colors.brand} bold>{`${glyphs.bullet} `}Plan ready — review before executing</Text>
       </Box>
-      <Box flexDirection="column" marginLeft={2} marginBottom={spacing.sectionGap}>
-        {shown.map((line, i) => (
-          <Text key={i}>{line || " "}</Text>
-        ))}
-        {truncated && (
-          <Text dimColor>{`[... ${lines.length - MAX} more lines truncated — read at ${planFile} to view full]`}</Text>
-        )}
+      <Box flexDirection="column" marginBottom={spacing.sectionGap} borderStyle="single" paddingX={1}>
+        <MarkdownText text={plan} />
       </Box>
-      <Box>
-        <Text dimColor>y=approve  n=reject  Enter=approve</Text>
+      <Box flexDirection="column" borderStyle="round" borderColor={colors.info} borderLeft={false} borderRight={false} borderBottom={false} paddingX={1}>
+        <Text color={colors.ok}>1</Text>
+        <Text>. Approve (y/Enter) </Text>
+        <Text color={colors.err}>2</Text>
+        <Text>. Reject (n)</Text>
       </Box>
     </Box>
   );
@@ -135,16 +189,9 @@ export const InterruptRenderer: FC<InterruptRendererProps> = ({ data, onResolve,
   }, [onActiveChange]);
 
   if (data.type === "tool_approval") {
-    const isExitPlan = data.approvals.length === 1 && data.approvals[0].toolName === "ExitPlanMode";
+    const isExitPlan = data.approvals.length === 1 && data.approvals[0].toolName === "exit_plan_mode";
     if (isExitPlan) {
-      return (
-        <Box flexDirection="column" marginLeft={spacing.messageIndent} marginY={spacing.sectionGap}>
-          <Box marginBottom={spacing.sectionGap}>
-            <Text dimColor>The agent wants you to approve a plan. Review:</Text>
-          </Box>
-          <ExitPlanModeView data={data} onResolve={onResolve} />
-        </Box>
-      );
+      return <ExitPlanModeView data={data} onResolve={onResolve} />;
     }
     return (
       <Box flexDirection="column" marginLeft={spacing.messageIndent} marginY={spacing.sectionGap}>

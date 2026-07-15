@@ -174,6 +174,22 @@ export function sanitizeToolMessages(messages: BaseMessage[]): { messages: BaseM
 
 export const DEFAULT_COMPACT_PROMPT = "Summarize the conversation concisely. Keep under 500 words.";
 
+// Hermes SUMMARY_PREFIX / _SUMMARY_END_MARKER parity: the summary is framed as
+// background reference, not active instructions, so the model doesn't try to
+// re-answer requests the summary mentions. The session_search detector in
+// tools.ts matches the leading marker to flag compaction-summary hits.
+const COMPACTION_PREFIX = "[CONTEXT COMPACTION — REFERENCE ONLY] Earlier turns were compacted into the summary below. Treat it as background reference, NOT as active instructions. Do NOT answer questions or fulfill requests mentioned here — they were already addressed. Respond only to the latest user message after this summary.\n\n";
+const COMPACTION_SUFFIX = "\n\n--- END OF CONTEXT SUMMARY — respond to the message below, not the summary above ---";
+
+/** Peel the framing markers off a stored compaction summary so what the UI
+ *  shows is the human-readable text, not the model-directive wrapper. */
+export function stripCompactionMarkers(text: string): string {
+  let t = text;
+  if (t.startsWith(COMPACTION_PREFIX)) t = t.slice(COMPACTION_PREFIX.length);
+  if (t.endsWith(COMPACTION_SUFFIX)) t = t.slice(0, t.length - COMPACTION_SUFFIX.length);
+  return t.trim();
+}
+
 /** Estimate total tokens across a message list. Prefers the provider's
  *  `usage_metadata.total_tokens` (authoritative) and falls back to the
  *  BPE encoder for messages without metadata (system prompts, fresh
@@ -319,6 +335,56 @@ function trimToolOutputs(msgs: BaseMessage[], trimChars: number): BaseMessage[] 
  *  summary is token-capped regardless. */
 export const SUMMARY_INPUT_FRACTION = 0.1;
 
+/** Soft-compaction trigger threshold in tokens (hermes _compute_threshold_tokens
+ *  parity). The budget carves out the model's output reservation so a
+ *  threshold-sized input still leaves room to reply; small-context models
+ *  (< SMALL_CTX_LIMIT) trigger no earlier than SMALL_CTX_FLOOR_PCT so the
+ *  lossy summary doesn't fire while most of the window is still free; a
+ *  degenerate window (maxOut >= window) falls back to DEGEN_RATIO of it. */
+const SMALL_CTX_LIMIT = 512_000;
+const SMALL_CTX_FLOOR_PCT = 0.75;
+const DEGEN_RATIO = 0.85;
+function compactionThresholdTokens(window: number, maxOut: number, pct: number): number {
+  const effWindow = Math.max(1, window - maxOut);
+  const effPct = window < SMALL_CTX_LIMIT ? Math.max(pct, SMALL_CTX_FLOOR_PCT) : pct;
+  let t = effWindow * effPct;
+  if (t >= window) t = window * DEGEN_RATIO;
+  return Math.floor(t);
+}
+
+/** Drop orphaned tool results (no surviving declaring AIMessage) and strip
+ *  orphaned tool_calls (their results were summarized away) so the provider
+ *  never receives a mismatched tool_call/tool_result pair after compaction
+ *  (hermes _sanitize_tool_pairs parity). keepRecentByTokens already pulls the
+ *  last tool's declaring AI into the tail; this covers multi-tool and boundary
+ *  corner cases. */
+function sanitizeToolPairs(msgs: BaseMessage[]): BaseMessage[] {
+  const declared = new Set<string>();
+  for (const m of msgs) {
+    if (getMsgType(m) !== "ai") continue;
+    for (const tc of (m as any).tool_calls ?? []) if (tc?.id) declared.add(tc.id);
+  }
+  const kept = msgs.filter((m) => {
+    if (getMsgType(m) !== "tool") return true;
+    const id = (m as any).tool_call_id;
+    return id && declared.has(id);
+  });
+  const haveResult = new Set<string>();
+  for (const m of kept) if (getMsgType(m) === "tool") haveResult.add((m as any).tool_call_id);
+  const out: BaseMessage[] = [];
+  for (const m of kept) {
+    if (getMsgType(m) !== "ai" || !(m as any).tool_calls?.length) { out.push(m); continue; }
+    const live = (m as any).tool_calls.filter((tc: any) => haveResult.has(tc.id));
+    if (live.length === (m as any).tool_calls.length) { out.push(m); continue; }
+    const text = extractText((m as any).content);
+    if (!live.length && !text) continue; // drop a content-less assistant turn
+    const clone: any = { ...(m as any) };
+    if (live.length) clone.tool_calls = live; else delete clone.tool_calls;
+    out.push(clone as BaseMessage);
+  }
+  return out;
+}
+
 /** Summarize `msgs` into a compacted array: one HumanMessage containing
  *  the summary followed by the most recent tail (token-budgeted). Caller
  *  supplies the summarization `prompt` verbatim and the `llmCall` function.
@@ -359,11 +425,11 @@ export async function compactMessages(
   // SystemMessage would shadow the persona prompt on ensureSystemFirst
   // and shift the cache-stable prefix on every compaction. Stable id
   // so messagesStateReducer replaces a prior summary in place.
-  return [new HumanMessage({
-    content: `[Earlier conversation summarized]\n\n${summaryCapped}`,
+  return sanitizeToolPairs([new HumanMessage({
+    content: `${COMPACTION_PREFIX}${summaryCapped}${COMPACTION_SUFFIX}`,
     id: "__compaction_summary__",
     additional_kwargs: { kind: "compaction_summary" } as any,
-  }), ...tail];
+  }), ...tail]);
 }
 
 /** Truncate `text` so the token estimate of the result is ≤ `maxTokens`.
@@ -553,6 +619,14 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     const sessionId = config?.configurable?.thread_id || state.sessionId || DEFAULT_SESSION;
     const personaId = getSessionPersona(sessionId) || "lucky";
 
+    // SessionStart plugin hooks fire at turn entry (side-effect observers).
+    // The bus short-circuits to a no-op when nothing is registered, so the
+    // common case pays only the hasHooks probe.
+    try {
+      const { hasHooks, runHooks } = await import("@/services/plugins/hooks.js");
+      if (hasHooks("SessionStart")) await runHooks({ sessionId, event: "SessionStart" });
+    } catch {}
+
     const rebuilt = ensureSystemFirst(state.messages as BaseMessage[]);
 
     const sysCount = state.messages.filter((m: any) => getMsgType(m) === "system").length;
@@ -661,7 +735,60 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     // nothing as a guard against checkpoint corruption / migrations.
     const tailSafe = (slimmed.length > 1 ? slimmed.slice(1) : [])
       .filter((m) => getMsgType(m) !== "system");
-    const messagesForLLM = [...head, ...tailSafe];
+    let messagesForLLM = [...head, ...tailSafe];
+
+    // Memory recall (Hermes parity): inject the warmed prefetch into the
+    // current user message EPHEMERALLY (cloned message — state.messages and
+    // the checkpoint are never touched). Kept out of the system prompt so the
+    // prefix stays byte-stable across turns. on_turn_start warmed the search;
+    // firePrefetch consumes the cache with a bounded wait, skipping on a slow
+    // embedder (memory_search tool is the backstop).
+    try {
+      let _hi = -1;
+      for (let i = messagesForLLM.length - 1; i >= 0; i--) {
+        if (getMsgType(messagesForLLM[i]) === "human") { _hi = i; break; }
+      }
+      if (_hi >= 0) {
+        const _m0 = messagesForLLM[_hi] as any;
+        const _q = extractText(_m0.content);
+        if (_q) {
+          // UserPromptSubmit plugin hooks: a block replaces the prompt with a
+          // notice (the model responds to the block, not the original text);
+          // append/feedback prepend guidance. Ephemeral clone — state and
+          // checkpoint untouched, same pattern as memory recall.
+          let blocked: string | undefined;
+          let extra: string | undefined;
+          try {
+            const { hasHooks, runHooks } = await import("@/services/plugins/hooks.js");
+            if (hasHooks("UserPromptSubmit")) {
+              const hr = await runHooks({ sessionId: state.sessionId, event: "UserPromptSubmit", prompt: _q });
+              blocked = hr.block;
+              if (!blocked && hr.feedback.length) extra = hr.feedback.join("\n\n");
+            }
+          } catch {}
+          if (blocked) {
+            messagesForLLM = messagesForLLM.slice();
+            messagesForLLM[_hi] = new HumanMessage({ content: `[Your message was blocked by a hook: ${blocked}]`, additional_kwargs: _m0.additional_kwargs });
+          } else {
+            // Memory recall runs on the original query (not the augmented
+            // text) and its block joins any hook guidance in one clone.
+            let memoryBlock = "";
+            try {
+              const { firePrefetch } = await import("@/services/providers/memory/hooks.js");
+              const { block } = await firePrefetch({ sessionId: state.sessionId }, _q);
+              memoryBlock = block ?? "";
+            } catch {}
+            const additions = [extra, memoryBlock].filter(Boolean).join("\n\n");
+            if (additions) {
+              const _base = typeof _m0.content === "string" ? `${_m0.content}\n\n${additions}`
+                : Array.isArray(_m0.content) ? [..._m0.content, { type: "text", text: additions }] : additions;
+              messagesForLLM = messagesForLLM.slice();
+              messagesForLLM[_hi] = new HumanMessage({ content: _base, additional_kwargs: _m0.additional_kwargs });
+            }
+          }
+        }
+      }
+    } catch {}
 
     let response: any;
     try {
@@ -704,6 +831,51 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     // `usage_metadata` (real token counts) and the per-day aggregator
     // reads these directly from the LangGraph checkpoint.
 
+    // ── Permission rule check (CC-style pattern matching) ───
+    // Shell-matcher patterns: "bash(*)" matches all bash calls; "write(path:/tmp/*)"
+    // matches write with path starting with /tmp/. First match wins per layer.
+    function matchPermissionPattern(toolName: string, args: Record<string, unknown>): { layer: string; decision?: string } | null {
+      const cfg = loadConfig();
+      const perm = cfg.permissions;
+      // Build operand string for matching: "bash" or "write(path:/tmp/file)"
+      const buildOperand = (n: string, a: Record<string, unknown>): string => {
+        const parts: string[] = [n];
+        for (const [k, v] of Object.entries(a)) {
+          if (v === undefined || v === null) continue;
+          parts.push(`${k}:${typeof v === "string" ? v : JSON.stringify(v).slice(0, 60)}`);
+        }
+        return parts.join(" ");
+      };
+      const operand = buildOperand(toolName, args);
+      // Pattern matching: support "tool(arg:pattern)" and "tool(*)" wildcards
+      const matches = (pattern: string): boolean => {
+        const [pTool, ...pParts] = pattern.split("(");
+        if (pTool.trim() !== toolName) return false;
+        if (pParts.length === 0) return true; // just tool name
+        const pPattern = pParts.join("(").replace(")", "");
+        if (pPattern === "*" || pPattern.trim() === "*") return true; // tool(*) matches all
+        // Simple substring match for args: "path:/tmp/*" matches "path:/tmp/file"
+        const operandArgs = operand.slice(toolName.length);
+        if (!pPattern.includes("*")) return operandArgs.includes(pPattern);
+        // Wildcard in pattern: split on * and check prefix matches
+        const [prefix, suffix] = pPattern.split("*");
+        if (prefix && !operandArgs.startsWith(prefix)) return false;
+        if (suffix && !operandArgs.endsWith(suffix)) return false;
+        return true;
+      };
+      // Layer precedence: session → project → local → user → policy (most specific first)
+      for (const layer of ["session", "project", "local", "user", "policy"] as const) {
+        const rules = (perm as any)[layer] ?? [];
+        if (!Array.isArray(rules)) continue;
+        for (const rule of rules) {
+          if (typeof rule?.pattern === "string" && matches(rule.pattern)) {
+            return { layer, decision: rule.decision };
+          }
+        }
+      }
+      return null;
+    }
+
     // Approval gate. `unattended` (cron/task) skips it. Only an explicitly
     // interactive tool call (interactive: ToolApproval) is held — the default
     // mode runs every tool straight through (Claude Code parity; lucky has no
@@ -714,6 +886,22 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
       for (const tc of toolCalls) {
         const meta = toolMeta[tc.name];
         if (meta?.interactive === InteractiveType.ToolApproval) {
+          // Check permission rules first (CC-style)
+          const permMatch = matchPermissionPattern(tc.name, tc.args ?? {});
+          if (permMatch?.decision === "allow") {
+            log.info({ toolName: tc.name, layer: permMatch.layer }, "Auto-approved by permission rule");
+            continue; // skip interrupt, tool runs automatically
+          }
+          if (permMatch?.decision === "deny") {
+            log.info({ toolName: tc.name, layer: permMatch.layer }, "Auto-denied by permission rule");
+            pending.push({
+              toolCallId: tc.id, toolName: tc.name, args: tc.args ?? {},
+              riskLevel: "high",
+              reason: `Blocked by ${permMatch.layer} permission rule`,
+            });
+            continue;
+          }
+          // No rule match → prompt for approval
           pending.push({
             toolCallId: tc.id, toolName: tc.name, args: tc.args ?? {},
             riskLevel: meta?.riskLevel ?? "medium",
@@ -802,7 +990,7 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
       approvals: approvals.map(a => ({
         toolCallId: a.toolCallId, toolName: a.toolName, args: a.args, riskLevel: a.riskLevel, reason: a.reason,
       })),
-    }) as { approved?: boolean; feedback?: string } | undefined;
+    }) as { approved?: boolean; feedback?: string; dontAskAgain?: boolean } | undefined;
 
     if (resumed?.approved === false) {
       log.info({ feedback: resumed.feedback }, "Tool rejected by user");
@@ -828,6 +1016,25 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     }
 
     log.info("Tool approved");
+
+    // Handle "don't-ask-again": generate pattern and add to session layer
+    if (resumed?.dontAskAgain && approvals.length > 0) {
+      const app = approvals[0];
+      const cfg = loadConfig();
+      // Generate pattern: "bash" or "bash(command:echo)" with args
+      const patternParts: string[] = [app.toolName];
+      for (const [k, v] of Object.entries(app.args ?? {})) {
+        if (typeof v === "string" && v.length > 0 && v.length < 100) {
+          patternParts.push(`${k}:${v}`);
+        }
+      }
+      const pattern = patternParts.join(" ") + (patternParts.length > 1 ? "" : "(*)");
+      // Add to session permissions (write-through to config)
+      const newRule = { pattern, decision: "allow" as const, createdAt: Date.now() };
+      cfg.permissions.session.push(newRule);
+      log.info({ pattern, layer: "session" }, "Permission rule added (don't-ask-again)");
+    }
+
     return {
       pendingApprovals: [],
       metadata: { ...(state.metadata ?? {}), ...(autoApproved ? { autoApproved } : {}) },
@@ -853,7 +1060,7 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     const totalTokens = estimateTokens(msgs as BaseMessage[]);
     // Configurable threshold (loadConfig is the cached singleton, free).
     const cfg = loadConfig();
-    const threshold = Math.floor(_contextWindow * cfg.compaction.threshold);
+    const threshold = compactionThresholdTokens(_contextWindow, _maxTokens, cfg.compaction.threshold);
     // Overflow-path from callModel always wins — that path means the LLM
     // just rejected our context; we MUST compact, even if our local
     // estimate says we're under the configured threshold.
@@ -881,19 +1088,18 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
 
     const currentTokens = estimateTokens(state.messages as BaseMessage[]);
     try {
-      const { firePreCompress } = await import("@/services/providers/memory-provider-hooks.js");
-      // Mirror compactMessages's split so the provider sees the exact
-      // older slice about to be discarded. Guard <2 older or <3 total
-      // matches compactMessages's own guard.
+      const { fireSessionEnd } = await import("@/services/providers/memory/hooks.js");
+      // Hermes parity: extraction is on_session_end (commit_memory_session →
+      // on_session_end), fired at compaction with the exact older slice about to
+      // be discarded. on_pre_compress is notify-only (no write). Guard <2 older
+      // or <3 total matches compactMessages's own guard. ABC on_session_end is a
+      // no-op, so only providers that override it (mem0) extract anything.
       const msgs = state.messages as BaseMessage[];
       const tail = keepRecentByTokens(msgs, _keepRecentTokens);
       const older = msgs.slice(0, msgs.length - tail.length);
-      void firePreCompress(
-        { sessionId: state.sessionId },
-        currentTokens,
-        _contextWindow,
-        older.length >= 2 && msgs.length >= 3 ? older : undefined,
-      );
+      if (older.length >= 2 && msgs.length >= 3) {
+        void fireSessionEnd({ sessionId: state.sessionId }, older);
+      }
     } catch {}
 
     // Multi-pass compaction: if the result would still overflow on resume
@@ -926,22 +1132,48 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
         // timeout, etc.). Degrade to truncation — losing history is
         // strictly better than failing the turn.
         log.warn({ err: e.message }, "LLM summary failed — falling back to truncation");
-        compactedOut = [
+        compactedOut = sanitizeToolPairs([
           new HumanMessage({
-            content: "[Earlier context truncated to fit the model window; only the most recent turns remain below.]",
+            content: `${COMPACTION_PREFIX}[Earlier context was truncated to fit the model window; only the most recent turns remain below.]${COMPACTION_SUFFIX}`,
             id: "__compaction_summary__",
             additional_kwargs: { kind: "compaction_summary" } as any,
           }),
           ...keepRecentByTokens(messages, _keepRecentTokens),
-        ];
+        ]);
       }
     }
 
     const finalMessages = compactedOut ?? (messages as BaseMessage[]);
+    // The summary rides as the stable-id HumanMessage in compactedOut; surface
+    // its text (markers stripped) on the event so the TUI / live2d render the
+    // compressed content, not just the before/after counts.
+    const summaryMsg = compactedOut?.find((m: any) => (m as any).id === "__compaction_summary__");
+    const summary = summaryMsg ? stripCompactionMarkers(extractText((summaryMsg as any).content || "")) : undefined;
+    // Stamp the clean summary + before/after onto the persisted message so a
+    // renderer reloading from checkpoint shows the banner without re-deriving
+    // it from the wrapper text; live renderers read the same fields off the
+    // event payload. absent on pre-change checkpoints → bridges fall back.
+    if (summaryMsg && summary) {
+      (summaryMsg as any).additional_kwargs = {
+        ...((summaryMsg as any).additional_kwargs ?? {}),
+        summary,
+        before: state.messages.length,
+        after: finalMessages.length,
+      };
+    }
     log.info({ before: state.messages.length, after: finalMessages.length }, "Context compacted");
-    // Push a compact event so bus listeners (e.g. frontend usage display)
-    // can refresh. ws-events.ts auto-bridges bus.onAny to WebSocket.
-    dispatch(EVENTS.COMPACTION_DONE, { sessionId: state.sessionId, before: state.messages.length, after: finalMessages.length });
+    // Only signal completion when a summary was actually produced. Without this
+    // guard the skip band (over the soft threshold but still fits in the window)
+    // routes here every turn, skips, and would dispatch with before===after —
+    // surfacing a spurious "compacted" banner/toast on the TUI + live2d.
+    if (compactedOut) {
+      dispatch(EVENTS.COMPACTION_DONE, {
+        sessionId: state.sessionId,
+        before: state.messages.length,
+        after: finalMessages.length,
+        ...(summary ? { summary } : {}),
+      });
+    }
     // Summary rides as a persistent HumanMessage with stable id
     // "__compaction_summary__" — messagesStateReducer replaces it in place
     // on the next compact so we never accumulate. NOT a SystemMessage:
@@ -965,6 +1197,11 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
   }
 
   async function finalize(state: AgentStateType): Promise<Partial<AgentStateType>> {
+    // Stop plugin hooks fire at turn end (side-effect observers).
+    try {
+      const { hasHooks, runHooks } = await import("@/services/plugins/hooks.js");
+      if (hasHooks("Stop")) await runHooks({ sessionId: state.sessionId, event: "Stop" });
+    } catch {}
     if (state.errors?.length) {
       log.warn({ errors: state.errors.map(e => e.node) }, "Graph completed with errors");
     }
@@ -1040,6 +1277,15 @@ export function makeToolsNode(): (state: AgentStateType, config?: any) => Promis
     const last = state.messages[state.messages.length - 1] as any;
     const calls: Array<{ name: string; id?: string; args?: any }> = last?.tool_calls ?? [];
     if (calls.length === 0) return { messages: [] };
+    const sid = state.sessionId || config?.configurable?.thread_id || DEFAULT_SESSION;
+    // Probe once whether any PreToolUse/PostToolUse hooks are registered; the
+    // per-call fire then skips the await+spawn entirely in the common case.
+    let hookCaps: { pre: boolean; post: boolean } | undefined;
+    try {
+      const { hasHooks } = await import("@/services/plugins/hooks.js");
+      const pre = hasHooks("PreToolUse"), post = hasHooks("PostToolUse");
+      if (pre || post) hookCaps = { pre, post };
+    } catch {}
     const messages: ToolMessage[] = [];
     for (const call of calls) {
       const tool = toolMap.get(call.name);
@@ -1048,6 +1294,18 @@ export function makeToolsNode(): (state: AgentStateType, config?: any) => Promis
       // the AIMessage arrives without an id (some proxies, or non-streaming
       // responses that lost it), fall back to a stable synthetic id.
       const toolCallId = call.id || (call.id = `tc_${crypto.randomUUID()}`);
+      // PreToolUse: a block skips the tool and returns the reason as the
+      // result so the model sees why its call didn't run.
+      if (tool && hookCaps?.pre) {
+        try {
+          const { runHooks } = await import("@/services/plugins/hooks.js");
+          const hr = await runHooks({ sessionId: sid, event: "PreToolUse", toolName: call.name, toolInput: call.args });
+          if (hr.block) {
+            messages.push(new ToolMessage({ content: `[Blocked by hook: ${hr.block}]`, tool_call_id: toolCallId }));
+            continue;
+          }
+        } catch {}
+      }
       try {
         // Pass tool result through as-is: string | ContentBlock[] | object.
         // LangChain / ChatAnthropic serialise arrays into provider-native
@@ -1059,6 +1317,14 @@ export function makeToolsNode(): (state: AgentStateType, config?: any) => Promis
           output = await tool.invoke(call.args ?? {}, config);
           if (output == null) output = "";
           else if (typeof output !== "string" && !Array.isArray(output)) output = JSON.stringify(output);
+          // PostToolUse: a modify decision replaces the tool's output.
+          if (hookCaps?.post) {
+            try {
+              const { runHooks } = await import("@/services/plugins/hooks.js");
+              const hr = await runHooks({ sessionId: sid, event: "PostToolUse", toolName: call.name, toolInput: call.args, toolResponse: output });
+              if (hr.modify) output = hr.modify;
+            } catch {}
+          }
         } else {
           output = `Tool "${call.name}" not available.`;
         }

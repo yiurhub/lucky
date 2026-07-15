@@ -127,4 +127,40 @@ app.post("/:id/toggle", async (c) => {
   return c.json({ ok: true, job: updated });
 });
 
+// Aggregate stats across all cron jobs. Same mtime-on-CRON_DIR cache surface
+// as the list endpoint; readCronRuns is uncapped so totals aren't truncated.
+app.get("/stats", async (c) => {
+  const body = await cachedJsonString("cron:stats", [CRON_DIR], async () => {
+    const jobs = await listCronJobs();
+    let totalRuns = 0;
+    let successRuns = 0;
+    let failedRuns = 0;
+    let totalCost = 0;
+    let totalTokens = 0;
+    let totalDuration = 0;
+
+    for (const job of jobs) {
+      for (const run of await readCronRuns(job.id)) {
+        totalRuns++;
+        if (run.ok) successRuns++; else failedRuns++;
+        totalCost += run.usage?.cost ?? 0;
+        totalTokens += (run.usage?.input ?? 0) + (run.usage?.output ?? 0);
+        totalDuration += run.durationMs;
+      }
+    }
+
+    return {
+      totalJobs: jobs.length,
+      totalRuns,
+      successRuns,
+      failedRuns,
+      successRate: totalRuns > 0 ? successRuns / totalRuns : 0,
+      totalCost,
+      totalTokens,
+      avgDuration: totalRuns > 0 ? totalDuration / totalRuns : 0,
+    };
+  });
+  return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
+});
+
 export default app;

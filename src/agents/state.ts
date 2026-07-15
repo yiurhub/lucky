@@ -84,10 +84,11 @@ export const AgentState = Annotation.Root({
     default: () => [],
   }),
   /** Current sub-agent nesting depth. 0 at the top-level invoke, +1 each
-   *  time a `subagent` tool is called. Used to cap recursion (see
-   *  MAX_SUBAGENT_DEPTH in tools.ts) and to label messages with their
-   *  depth so the TUI can indent sub-agent output under the parent
-   *  tool card. */
+   *  time a `subagent` tool spawns a nested sub-agent. Recursion is bounded
+   *  by registry cycle detection (wouldCreateCycle) rather than a fixed
+   *  cap; the nested-task loop itself is capped at 20 turns per spawn.
+   *  Used to label messages with their depth so the TUI can indent
+   *  sub-agent output under the parent tool card. */
   subagentDepth: Annotation<number>({
     reducer: (_prev, next) => next,
     default: () => 0,

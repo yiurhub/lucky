@@ -23,6 +23,7 @@ const {
   migrateFtsTokenizer,
   migrateExternalizeBlobs,
   migratePageSize,
+  backfillTrigramFts,
 } = await import("@/agents/checkpoint.js");
 const { loadConfig } = await import("@/config/index.js");
 const { getLuckyDir } = await import("@/config/index.js");
@@ -54,6 +55,7 @@ for (const name of todo) {
     if (ftsRebuilt) reindexThreadFts(name);
     const ext = migrateExternalizeBlobs(name, threshold);
     migratePageSize(name);
+    backfillTrigramFts(name);
     rebuildFts(name);
     pruneOldCheckpoints(name);
     // VACUUM rebuilds the db file, releasing the pages UPDATE/DELETE marked

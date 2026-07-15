@@ -80,6 +80,20 @@ function openDb(threadId: string): Database.Database {
     content,
     tokenize = 'unicode61 remove_diacritics 1'
   )`);
+  // CJK sidecar of the table above. `unicode61` splits on whitespace, so a
+  // CJK sentence (no inter-word spaces) becomes one giant token and never
+  // matches a substring query. `trigram` indexes 3-char substrings and so
+  // finds CJK; kept as a separate table rather than replacing unicode61
+  // because trigram's ≥3-char floor would silently drop short Latin tokens
+  // that unicode61 keeps. searchFts queries both and merges by message_id.
+  db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts_trigram USING fts5(
+    message_id UNINDEXED,
+    thread_id UNINDEXED,
+    role UNINDEXED,
+    created_at UNINDEXED,
+    content,
+    tokenize = 'trigram'
+  )`);
   // Complete message archive — every message stored once by id, deflated,
   // never pruned: the permanent transcript that survives compaction and
   // checkpoint pruning. rowid preserves first-seen (transcript) order.
@@ -203,6 +217,7 @@ class SessionStore {
     this.db.prepare("DELETE FROM usage_log WHERE thread_id=?").run(this.threadId);
     this.db.prepare("DELETE FROM messages WHERE thread_id=?").run(this.threadId);
     this.db.prepare("DELETE FROM messages_fts WHERE thread_id=?").run(this.threadId);
+    this.db.prepare("DELETE FROM messages_fts_trigram WHERE thread_id=?").run(this.threadId);
   }
 
   close(): void {
@@ -436,6 +451,10 @@ export function syncCheckpoint(threadId: string, checkpointPayload: unknown): vo
       const ftsInsert = db.prepare(
         "INSERT INTO messages_fts (message_id, thread_id, role, created_at, content) VALUES (?, ?, ?, ?, ?)",
       );
+      // CJK sidecar gets the same first-archive-only treatment as unicode61.
+      const ftsInsertTri = db.prepare(
+        "INSERT INTO messages_fts_trigram (message_id, thread_id, role, created_at, content) VALUES (?, ?, ?, ?, ?)",
+      );
       // Index FTS only when a message is first archived. syncCheckpoint fires
       // on every put carrying the FULL message list (LangGraph rewrites all
       // channel_values each step); re-writing already-indexed rows piles FTS5
@@ -469,7 +488,10 @@ export function syncCheckpoint(threadId: string, checkpointPayload: unknown): vo
           // their parent AIMessage; archive keeps them, search finds the final.
           if (!isNew || role === "aimessagechunk") continue;
           const content = extractMessageContentForFts(m);
-          if (content) ftsInsert.run(id, threadId, role, createdAt, content);
+          if (content) {
+            ftsInsert.run(id, threadId, role, createdAt, content);
+            ftsInsertTri.run(id, threadId, role, createdAt, content);
+          }
         }
       });
       tx();
@@ -505,25 +527,40 @@ export interface FtsHit {
   rank: number;
 }
 
-/** FTS5 search for session_search. Filters by
- *  thread_id(s) + role. Returns snippet + ts + role + id. Caller
+/** FTS5 search for session_search. Filters by thread_id(s) + role + an
+ *  optional created_at range. Returns snippet + ts + role + id. Caller
  *  feeds hits into the LLM for summarisation. */
 export function searchFts(opts: {
-  query: string;
+  query?: string;
   threadIds?: string[];
   roles?: string[];
+  /** Inclusive lower bound on created_at (ms epoch). */
+  since?: number;
+  /** Inclusive upper bound on created_at (ms epoch). */
+  until?: number;
   limit?: number;
 }): FtsHit[] {
-  const { query, threadIds, roles, limit = 10 } = opts;
-  if (!query?.trim()) return [];
+  const { query, threadIds, roles, since, until, limit = 10 } = opts;
+  const q = query?.trim() ?? "";
   // Tokenize + prefix-match: "what was the user" → "what"* AND "was"* AND "user"*
   // Callers typically type fragments, not full phrases — prefix-match
   // each token so a partial word still finds the full thought.
-  const ftsQuery = query.trim().split(/\s+/).filter(Boolean).map((t) => {
+  const ftsQuery = q ? q.split(/\s+/).filter(Boolean).map((t) => {
     const safe = t.replace(/[^\p{L}\p{N}_]/gu, " ").trim();
     return safe ? `"${safe}"*` : "";
-  }).filter(Boolean).join(" AND ");
-  if (!ftsQuery) return [];
+  }).filter(Boolean).join(" AND ") : "";
+  const hasRange = (typeof since === "number" && since > 0) || (typeof until === "number" && until > 0);
+  // No text and no time bound → nothing to look for.
+  if (!ftsQuery && !hasRange) return [];
+
+  // created_at is an UNINDEXED stored column on messages_fts, so a plain
+  // comparison filters it without touching the FTS index. Used both to
+  // narrow a text search and to drive the time-only path below.
+  const rangeClauses: string[] = [];
+  const rangeParams: any[] = [];
+  if (typeof since === "number" && since > 0) { rangeClauses.push("created_at >= ?"); rangeParams.push(since); }
+  if (typeof until === "number" && until > 0) { rangeClauses.push("created_at <= ?"); rangeParams.push(until); }
+  const rangeSql = rangeClauses.length ? `AND ${rangeClauses.join(" AND ")}` : "";
 
   // No threadIds → walk every session directory under ~/.lucky/sessions/.
   // Hermes design: session_search is a verbatim transcript lookup; defaulting
@@ -546,18 +583,52 @@ export function searchFts(opts: {
     try {
       db = new Database(dbPath, { readonly: true });
       const roleFilter = roles && roles.length > 0 ? `AND role IN (${roles.map(() => "?").join(",")})` : "";
-      const params: any[] = [ftsQuery, ...(roles ?? [])];
-      const rows = db.prepare(
-        `SELECT message_id, thread_id, role, created_at, snippet(messages_fts, 4, '...', '...', '...', 16) AS snippet, rank
-         FROM messages_fts
-         WHERE messages_fts MATCH ? ${roleFilter}
-         ORDER BY rank ASC LIMIT ?`,
-      ).all(...params, limit) as any[];
+      let rows: any[];
+      if (ftsQuery) {
+        // Text path queries BOTH indexes and merges by message_id:
+        //  • unicode61: prefix-match on whitespace tokens (Latin / scripts with
+        //    word boundaries); CJK collapses to one token and never matches.
+        //  • trigram: substring match on the raw phrase (CJK). Quoted so FTS5
+        //    treats it as a literal phrase; inner quotes doubled to escape.
+        // Each query is independently guarded — a cold db whose sidecar table
+        // doesn't exist yet degrades to unicode61-only instead of failing all.
+        const triQuery = `"${q.replace(/"/g, '""')}"`;
+        const sel = (tbl: string) =>
+          `SELECT message_id, thread_id, role, created_at, snippet(${tbl}, 4, '...', '...', '...', 16) AS snippet, rank
+           FROM ${tbl}
+           WHERE ${tbl} MATCH ? ${roleFilter} ${rangeSql}
+           ORDER BY rank ASC LIMIT ?`;
+        let uniRows: any[] = [];
+        let triRows: any[] = [];
+        try { uniRows = db.prepare(sel("messages_fts")).all(ftsQuery, ...(roles ?? []), ...rangeParams, limit) as any[]; } catch { /* unicode61 missing on cold dbs */ }
+        try { triRows = db.prepare(sel("messages_fts_trigram")).all(triQuery, ...(roles ?? []), ...rangeParams, limit) as any[]; } catch { /* trigram sidecar missing on cold dbs */ }
+        // Merge by message_id, keeping the better (lower) rank of the two.
+        const byId = new Map<string, any>();
+        for (const r of [...uniRows, ...triRows]) {
+          const ex = byId.get(r.message_id);
+          if (!ex || r.rank < ex.rank) byId.set(r.message_id, r);
+        }
+        rows = [...byId.values()];
+      } else {
+        // Time-only path (no text): the user asked "what did I do on X" —
+        // return the newest messages in the range. No MATCH, so snippet()
+        // is unavailable; substr bounds the raw content instead.
+        rows = db.prepare(
+          `SELECT message_id, thread_id, role, created_at, substr(content, 1, 200) AS snippet, 0 AS rank
+           FROM messages_fts
+           WHERE 1=1 ${roleFilter} ${rangeSql}
+           ORDER BY created_at DESC LIMIT ?`,
+        ).all(...(roles ?? []), ...rangeParams, limit) as any[];
+      }
       for (const r of rows) hits.push(r);
     } catch {
       // FTS table may not exist on cold sessions — skip silently.
     } finally { db?.close(); }
   }
+  // Text path merges two indexes per db — rank-sort so the most relevant
+  // surface first; time-only path stays newest-first across dbs.
+  if (ftsQuery) hits.sort((a, b) => a.rank - b.rank);
+  else hits.sort((a, b) => b.created_at - a.created_at);
   return hits.slice(0, limit);
 }
 
@@ -579,19 +650,18 @@ export function rebuildFts(threadId: string): void {
     // Drop streaming-intermediate rows that the new sync logic skips, so the
     // index doesn't carry dead entries from older checkpoint writes.
     db.exec(`DELETE FROM messages_fts WHERE role = 'aimessagechunk'`);
+    db.exec(`DELETE FROM messages_fts_trigram WHERE role = 'aimessagechunk'`);
     // FTS5 optimize — merges segments and reclaims shadow-table pages.
     db.exec(`INSERT INTO messages_fts(messages_fts) VALUES('optimize')`);
+    db.exec(`INSERT INTO messages_fts_trigram(messages_fts_trigram) VALUES('optimize')`);
   } catch { /* table missing */ } finally { db.close(); }
 }
 
-/** Rebuild the FTS index on a session that was created with the older
- *  `unicode61` tokenizer — drop the index, recreate with `trigram` so
- *  CJK / non-space-delimited scripts become searchable. Idempotent: a
- *  session already on trigram is a no-op. */
 /** Older sessions may have been built with the `trigram` tokenizer
  *  (silent ≥3-char floor). Detect + rebuild to `unicode61` so no token
  *  is artificially dropped. Idempotent: sessions already on unicode61
- *  are skipped. */
+ *  are skipped. Only touches the primary index — the trigram CJK sidecar
+ *  is a separate table left intact. */
 export function migrateFtsTokenizer(threadId: string): boolean {
   if (!existsSync(dbPath(threadId))) return false;
   const db = openDb(threadId);
@@ -607,6 +677,48 @@ export function migrateFtsTokenizer(threadId: string): boolean {
   } catch (e) {
     log.warn({ threadId, err: (e as Error).message }, "FTS tokenizer migration failed");
     return false;
+  } finally { db.close(); }
+}
+
+/** Populate the CJK sidecar (`messages_fts_trigram`) for sessions written
+ *  before the dual-table schema. Reads the permanent `messages` archive —
+ *  which survives checkpoint pruning, so this covers messages reindex-from-
+ *  checkpoints misses — and inserts any id the trigram index lacks. Skips the
+ *  same roles the live insert path skips (system / streaming intermediates).
+ *  Idempotent: only touches ids not already present. */
+export function backfillTrigramFts(threadId: string): number {
+  if (!existsSync(dbPath(threadId))) return 0;
+  const db = openDb(threadId);
+  try {
+    const triCount = (db.prepare("SELECT COUNT(*) AS n FROM messages_fts_trigram").get() as { n: number }).n;
+    const msgCount = (db.prepare("SELECT COUNT(*) AS n FROM messages").get() as { n: number }).n;
+    if (triCount >= msgCount) return 0;
+    const triInsert = db.prepare(
+      "INSERT INTO messages_fts_trigram (message_id, thread_id, role, created_at, content) VALUES (?, ?, ?, ?, ?)",
+    );
+    const triExists = db.prepare("SELECT 1 FROM messages_fts_trigram WHERE message_id = ? LIMIT 1");
+    // Mirror the live insert path's skip rules so the sidecar holds exactly
+    // what unicode61 holds — no system rows, no streaming intermediates.
+    const rows = db.prepare(
+      `SELECT message_id, thread_id, role, message, created_at FROM messages
+       WHERE role NOT IN ('system', 'systemmessage', 'aimessagechunk')`,
+    ).all() as Array<{ message_id: string; thread_id: string; role: string; message: Buffer | string; created_at: number }>;
+    let added = 0;
+    const tx = db.transaction(() => {
+      for (const r of rows) {
+        if (triExists.get(r.message_id)) continue;
+        let raw: any;
+        try { raw = JSON.parse(Buffer.isBuffer(r.message) ? inflateSync(r.message).toString("utf8") : String(r.message)); } catch { continue; }
+        const content = extractMessageContentForFts(raw);
+        if (content) { triInsert.run(r.message_id, r.thread_id, r.role, r.created_at, content); added++; }
+      }
+    });
+    tx();
+    if (added) log.info({ threadId, added }, "trigram FTS sidecar backfilled");
+    return added;
+  } catch (e) {
+    log.warn({ threadId, err: (e as Error).message }, "trigram FTS backfill failed");
+    return 0;
   } finally { db.close(); }
 }
 

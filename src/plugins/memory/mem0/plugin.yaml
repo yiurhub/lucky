@@ -1,0 +1,4 @@
+name: mem0
+version: 1.3.0
+description: "Mem0 memory provider — server-side LLM fact extraction with semantic search and dedup (hermes-style builtin)."
+entry: index.js

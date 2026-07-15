@@ -1,4 +1,4 @@
-import { getMsgType } from "@/agents/nodes.js";
+import { getMsgType, stripCompactionMarkers } from "@/agents/nodes.js";
 import type { ThreadMessageLike } from "@assistant-ui/react-ink";
 
 export function textOf(c: unknown): string {
@@ -28,6 +28,27 @@ export function langChainToThreadLike(raw: any[]): ThreadMessageLike[] {
     const getToolCalls = (msg: any) => msg._getType ? (msg.tool_calls || []) : (msg?.kwargs?.tool_calls ?? msg.tool_calls ?? []);
 
     if (type === "human") {
+      const id = (m as any).id ?? (m as any).kwargs?.id;
+      const ak = (m as any).additional_kwargs ?? (m as any).kwargs?.additional_kwargs ?? {};
+      // The compaction summary rides as a stable-id HumanMessage for the LLM,
+      // but the UI must not render it as a plain user turn. Map it to an
+      // assistant message flagged metadata.custom.compaction so MessageLine
+      // draws a banner. The clean text + counts are stamped on additional_kwargs
+      // at compaction time; fall back to stripping the wrapper for old checkpoints.
+      if (id === "__compaction_summary__" || ak.kind === "compaction_summary") {
+        const summary = typeof ak.summary === "string"
+          ? ak.summary
+          : stripCompactionMarkers(textOf(getContent(m)));
+        const compaction: Record<string, unknown> = { summary: summary || "Conversation compacted." };
+        if (typeof ak.before === "number") compaction.before = ak.before;
+        if (typeof ak.after === "number") compaction.after = ak.after;
+        out.push({
+          role: "assistant",
+          content: [{ type: "text", text: compaction.summary as string }],
+          metadata: { custom: { compaction } },
+        });
+        continue;
+      }
       out.push({ role: "user", content: [{ type: "text", text: textOf(getContent(m)) }] });
     } else if (type === "ai") {
       // Collect consecutive AI+Tool messages. Break when adjacent AI messages

@@ -3,7 +3,7 @@ import { Box, Text } from "ink";
 import { toolMeta, toolDisplayLabel } from "@/agents/tools.js";
 import { colors, sizes, spacing } from "../design/tokens.js";
 import { InterruptRenderer } from "./InterruptRenderer.js";
-import { useInterruptActions, useSetInterruptActive } from "./InterruptProvider.js";
+import { useInterruptActions, useSetInterruptActive, useInterruptActive } from "./InterruptProvider.js";
 import { DiffBlock, FoldResult } from "./DiffView.js";
 import { SubAgentCard } from "./SubAgentCard.js";
 import { StatusGlyph, Elapsed, TreeBranch, type ToolStatus } from "./primitives/index.js";
@@ -12,6 +12,7 @@ export const ToolCallCard: FC<{ part: any }> = ({ part }) => {
   const p = part;
   const { onResolve, resolvedIds, resolvedLabels, markResolved } = useInterruptActions();
   const setActive = useSetInterruptActive();
+  const interruptActive = useInterruptActive();
   const meta = toolMeta[p.toolName];
   const done = p.result !== undefined;
 
@@ -49,7 +50,14 @@ export const ToolCallCard: FC<{ part: any }> = ({ part }) => {
   }
 
   // ── Tool ──
-  const status: ToolStatus = p.isError ? "error" : done ? "ok" : "running";
+  // A tool that interrupted for approval is NOT still running — surface it as
+  // paused (⏸) so the card never reads as "loading" while it waits on the
+  // user. exit_plan_mode is the exception: the global interrupt renders it as a
+  // dedicated plan-review surface (plan body + accept keys), so the tool card
+  // is suppressed while paused to avoid stacking two surfaces — a single ✓
+  // confirmation line shows once it's resolved.
+  if (p.toolName === "exit_plan_mode" && !done) return null;
+  const status: ToolStatus = p.isError ? "error" : done ? "ok" : interruptActive ? "paused" : "running";
   const timing = (p as any)._timing as string | undefined;
 
   return (
@@ -59,7 +67,9 @@ export const ToolCallCard: FC<{ part: any }> = ({ part }) => {
         <Text color={colors.tool}> {p.toolName}</Text>
         {argLabel && <Text dimColor> {argLabel.slice(0, sizes.argLabelMax)}</Text>}
         {!done ? (
-          <Elapsed active />
+          interruptActive
+            ? <Text dimColor> awaiting approval</Text>
+            : <Elapsed active />
         ) : (
           meta?.timing && timing && <Text dimColor> {timing}</Text>
         )}

@@ -24,7 +24,7 @@ import { getLuckyDir } from "@/config/index.js";
 import { sourceBaseUrl } from "@/services/registry.js";
 import logger, { type PhaseReporter } from "@/utils/logger.js";
 import { invalidate as invalidateCache } from "@/services/cache.js";
-import { PLUGINS_DIR } from "./plugin-install.js";
+import { PLUGINS_DIR } from "./plugins/install.js";
 
 const log = logger("skill");
 /** Canonical user-installed skills root. Plugin-contributed skills are

@@ -77,7 +77,7 @@ app.get("/:id/history", async (c) => {
   // detail view. `current` = live checkpoint window, used only to derive the
   // real prompt size. `allMessages` = usage-bearing rows for cumulative totals.
   const [complete, current, allMessages] = await Promise.all([
-    loadArchivedMessages(id),
+    loadArchivedMessages(id, { inflate: true }),
     loadFullMessages(id),
     loadAllHistoricalMessages(id),
   ]);
@@ -117,6 +117,25 @@ app.get("/:id/stats", async (c) => {
   const stats = await computeSessionStats(id, true);
   if (!stats) return c.json({ error: "Session not found" }, 404);
   return c.json(stats);
+});
+
+// Single-session usage endpoint returning cost, tokens, context window fill %, and model.
+// Historical totals survive compaction. Cached per-session.
+app.get("/:id/usage", async (c) => {
+  const id = c.req.param("id");
+  const stats = await computeSessionStats(id, true);
+  if (!stats) return c.json({ error: "Session not found" }, 404);
+  return c.json({
+    cost: stats.cost ?? 0,
+    tokens: {
+      input: stats.tokensByRole.input,
+      output: stats.tokensByRole.output,
+      cacheRead: stats.cacheRead,
+      cacheWrite: stats.cacheWrite,
+    },
+    contextWindowFillPct: stats.usage,
+    model: stats.modelId,
+  });
 });
 
 // Create a new session. Empty body → uuid-keyed session with defaults.

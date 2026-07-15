@@ -6,7 +6,8 @@ import { useSyncExternalStore } from "react";
  *  mode-store: a primitive so `Object.is` short-circuits no-op re-renders. */
 export type PickerKind =
   | "model" | "mode" | "tasks" | "agents"
-  | "plugin" | "cron" | "persona" | "memory" | "skill";
+  | "plugin" | "cron" | "persona" | "memory" | "skill"
+  | "usage" | "stats";
 
 let open: PickerKind | null = null;
 const listeners = new Set<() => void>();
@@ -33,4 +34,15 @@ export function getOpenPicker(): PickerKind | null { return open; }
 
 export function useOpenPicker(): PickerKind | null {
   return useSyncExternalStore(subscribePicker, getOpenPicker);
+}
+
+// Convenience functions for usage/stats (mapped to picker system)
+export function setUsageOpen(value: boolean): void {
+  open = value ? "usage" : null;
+  notify();
+}
+
+export function setStatsOpen(value: boolean): void {
+  open = value ? "stats" : null;
+  notify();
 }

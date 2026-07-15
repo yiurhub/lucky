@@ -49,6 +49,7 @@ const CreateSchema = z.object({
   traits: z.array(z.string()).optional(),
   backstory: z.string().optional(),
   emotionVector: z.array(z.string()).optional(),
+  live2d_model: z.string().optional(),
 });
 
 const UpdateSchema = z.object({
@@ -58,6 +59,7 @@ const UpdateSchema = z.object({
   traits: z.array(z.string()).optional(),
   backstory: z.string().optional(),
   emotionVector: z.array(z.string()).optional(),
+  live2d_model: z.string().optional(),
 });
 
 app.post("/", async (c) => {

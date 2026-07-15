@@ -1,13 +1,23 @@
 /** Agent registry — every running agent has a name + sessionId. The user's
- *  primary session is `"main"`; `subagent` tool spawns named child agents
- *  into the same registry, and a future `delegate` tool will call a
- *  registered agent by `@[name]`. The TUI renders the list; the live2d
- *  frontend binds a window per agent. Held in a module-level Map so any
- *  module can read without prop drilling — write paths are bootstrap
- *  (register main), subagent (register child), and graph nodes
- *  (status flips on phase changes). */
+ *  primary session is `"main"`; the `subagent` tool both spawns fresh nested
+ *  children into this registry and dispatches to already-registered peers by
+ *  `@[name]`. The TUI renders the list; the live2d frontend binds a window
+ *  per agent. Held in a module-level Map so any module can read without prop
+ *  drilling — write paths are bootstrap (register main), subagent (register
+ *  child / dispatch to peer), and graph nodes (status flips on phase
+ *  changes). */
 
 export type AgentStatus = "running" | "idle" | "done" | "failed";
+
+/** Wire shape of a paused tool approval — mirrors the `interrupt` StreamChunk
+ *  approval entry so the frontend can rehydrate its ApprovalCard verbatim. */
+export interface PendingApprovalWire {
+  toolCallId: string;
+  toolName: string;
+  args?: unknown;
+  riskLevel: string;
+  reason: string;
+}
 
 export interface AgentRecord {
   /** Globally unique, used as the registry key and the LLM's `@[name]` target. */
@@ -32,6 +42,11 @@ export interface AgentRecord {
    *  and the API's POST /agents/:name/messages write to this; the loop
    *  reads + clears after consumption. */
   pendingCommand?: string;
+  /** Set when the agent's last turn paused on a tool-approval interrupt.
+   *  Surfaced via GET /agents so a frontend that reloaded mid-approval can
+   *  rehydrate the decision card and resume the paused turn. Cleared when a
+   *  resume/fresh message starts, or on abort/failure. */
+  pendingApproval?: PendingApprovalWire;
 }
 
 const agents = new Map<string, AgentRecord>();
@@ -56,6 +71,17 @@ export function setAgentStatus(name: string, status: AgentStatus): void {
   const a = agents.get(name);
   if (!a) return;
   a.status = status;
+  a.lastActiveAt = Date.now();
+}
+
+/** Stash (or clear) a paused tool approval on the agent record. Set when the
+ *  streaming turn yields an interrupt; cleared when a resume/fresh turn
+ *  starts, or on abort/failure. The frontend reads it via GET /agents to
+ *  rehydrate its ApprovalCard after a renderer reload. */
+export function setPendingApproval(name: string, approval: PendingApprovalWire | null): void {
+  const a = agents.get(name);
+  if (!a) return;
+  a.pendingApproval = approval ?? undefined;
   a.lastActiveAt = Date.now();
 }
 
