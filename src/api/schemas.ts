@@ -20,7 +20,14 @@ export const ChatRequestSchema = z.object({
    *  last interrupt point with this resume payload. */
   resume: z
     .object({
-      approved: z.boolean(),
+      /** CC-parity approval decision: 'allow' proceeds, 'deny' rejects with feedback. */
+      behavior: z.enum(["allow", "deny"]).optional(),
+      /** accept-once proceeds without persisting; accept-session writes a CC-parity
+       *  allow rule (command prefix for bash, whole-tool otherwise). 'reject' = deny. */
+      option: z.enum(["accept-once", "accept-session", "reject"]).optional(),
+      /** Where accept-session persists the rule (CC PermissionUpdateDestination).
+       *  Defaults to localSettings — CC's "don't ask again" default. */
+      destination: z.enum(["userSettings", "projectSettings", "localSettings", "session"]).optional(),
       feedback: z.string().optional(),
       /** ask tool interrupt: index into options. */
       selected: z.number().int().nonnegative().optional(),

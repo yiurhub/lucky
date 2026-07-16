@@ -7,7 +7,7 @@ import { useSyncExternalStore } from "react";
 export type PickerKind =
   | "model" | "mode" | "tasks" | "agents"
   | "plugin" | "cron" | "persona" | "memory" | "skill"
-  | "usage" | "stats";
+  | "usage" | "stats" | "permissions";
 
 let open: PickerKind | null = null;
 const listeners = new Set<() => void>();

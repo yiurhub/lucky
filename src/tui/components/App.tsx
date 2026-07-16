@@ -10,7 +10,7 @@ import {
 import { createChatModelAdapter } from "../adapters/chat-model-adapter.js";
 import { useCommandHandler } from "../hooks/use-command-handler.js";
 import { useSession } from "../hooks/use-session.js";
-import { getActivePersona } from "@/services/persona.js";
+import { getActivePersona, getSessionPersona } from "@/services/persona.js";
 import { loadConfig, onConfigChange, getLuckyDir } from "@/config/index.js";
 import { bus, EVENTS } from "@/services/events.js";
 import { Welcome } from "./Welcome.js";
@@ -32,6 +32,7 @@ import { PersonaPicker } from "./pickers/PersonaPicker.js";
 import { SkillPicker } from "./pickers/SkillPicker.js";
 import { CronPicker } from "./pickers/CronPicker.js";
 import { PluginPicker } from "./pickers/PluginPicker.js";
+import { PermissionsPicker } from "./pickers/PermissionsPicker.js";
 import { TasksPanel } from "./TasksPanel.js";
 import { AgentsPanel } from "./AgentsPanel.js";
 import { MonitorPane } from "./MonitorPane.js";
@@ -63,9 +64,20 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
   const sessionId = currentSession?.id || 'main';
 
   const [modelName, setModelName] = useState(() => loadConfig().defaults.model.primary);
-  useEffect(() => onConfigChange((c) => setModelName(c.defaults.model.primary)), []);
-
   const [personaName, setPersona] = useState(() => getActivePersona()?.name);
+  // Persona is per-session: `setSessionPersona` binds it in
+  // sessions/<id>/session.json, so read it for the active session (not the
+  // global default) and re-read on switch. The config listener also re-reads
+  // it because setSessionPersona touches config.json + reloadConfig.
+  useEffect(() => {
+    let mounted = true;
+    void (async () => { const p = await getSessionPersona(sessionId); if (mounted) setPersona(p.name); })();
+    return () => { mounted = false; };
+  }, [sessionId]);
+  useEffect(() => onConfigChange((c) => {
+    setModelName(c.defaults.model.primary);
+    void getSessionPersona(sessionId).then((p) => setPersona(p.name));
+  }), [sessionId]);
   const mode = useMode();
   const openPicker = useOpenPicker();
   const monitorAgent = useMonitorAgent();
@@ -83,10 +95,18 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
 
   const [activeAgent, setActiveAgent] = useState("main");
 
+  // Declared ahead of useLocalRuntime (which depends on handleCommand →
+  // chatModel) so /clear can capture it; assigned once the runtime exists.
+  const runtimeRef = useRef<ReturnType<typeof useLocalRuntime>>(null!);
+  const clearThread = useCallback(() => {
+    runtimeRef.current?.thread.reset?.([]);
+  }, []);
+
   const handleCommand = useCommandHandler({
     sessionId,
     onSwitchSession: switchSession,
     onNewSession: newSession,
+    onClearThread: clearThread,
     onPersonaChange: setPersona,
   });
 
@@ -122,7 +142,6 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
   );
 
   const runtime = useLocalRuntime(chatModel);
-  const runtimeRef = useRef(runtime);
   runtimeRef.current = runtime;
 
   // Load conversation history from checkpoint on mount / session switch
@@ -221,8 +240,9 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
     skill:   () => <SkillPicker onRun={handleCommand} />,
     cron:    () => <CronPicker onRun={handleCommand} />,
     plugin:  () => <PluginPicker onRun={handleCommand} />,
-    usage:   () => <Usage onClose={closePicker} />,
-    stats:   () => <Stats onClose={closePicker} />,
+    permissions: () => <PermissionsPicker />,
+    usage:   () => <Usage sessionId={sessionId} onClose={closePicker} />,
+    stats:   () => <Stats sessionId={sessionId} onClose={closePicker} />,
   };
 
   return (
@@ -243,7 +263,7 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
               <GlobalInterrupt />
               <ThreadPrimitive.Root>
                 <ThreadPrimitive.Empty>
-                  <Welcome />
+                  <Welcome modelName={modelName} />
                 </ThreadPrimitive.Empty>
 
                 <Box flexDirection="column" marginTop={spacing.sectionGap}>

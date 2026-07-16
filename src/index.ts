@@ -1,5 +1,6 @@
 import { execSync } from "node:child_process";
 import { availableParallelism } from "node:os";
+import type { AgentMode } from "./agents/state.js";
 
 // Windows console defaults to the system code page (GBK/936 on Chinese
 // Windows); Node writes UTF-8, so non-ASCII output — status banners,
@@ -26,15 +27,51 @@ if (!process.env.UV_THREADPOOL_SIZE) {
 // (src/api/server.ts). Nothing entry-point-specific runs here for the MCP
 // layer: external MCP tools load inside initCoreServices() so both the TUI
 // and the API agent see them.
+/** Map a --permission-mode token (kebab or camelCase, CC's vocabulary) to
+ *  the internal AgentMode union. Unknown → null (caller warns). */
+function normalizePermissionMode(raw: string): AgentMode | null {
+  const m = raw.toLowerCase().replace(/[_\s]/g, "-");
+  if (["bypasspermissions", "bypass-permissions", "dangerously-skip-permissions"].includes(m)) return "bypass-permissions";
+  if (["acceptedits", "accept-edits"].includes(m)) return "accept-edits";
+  if (m === "plan") return "plan";
+  if (m === "default") return "default";
+  return null;
+}
+
 async function initServices() {
   try {
     const { initCoreServices } = await import("./services/bootstrap.js");
     await initCoreServices();
+    // Precedence (Claude Code parity): --dangerously-skip-permissions beats
+    // --permission-mode. Applied for both TUI and CLI/serve entry points.
+    const { setMode } = await import("./agents/mode-store.js");
+    if (dangerouslySkipPermissions) setMode("bypass-permissions");
+    else if (permissionMode) setMode(permissionMode);
   } catch (e: any) { console.log("Core:", e.message); }
 }
 
 // Start
 const args = process.argv.slice(2);
+
+// --dangerously-skip-permissions (Claude Code parity): start the process
+// in bypass-permissions mode. Read globally here; initServices() applies
+// it. Lives outside the TUI/CLI branch so it covers BOTH entry points.
+const DANGER_FLAGS = new Set(["--dangerously-skip-permissions"]);
+const dangerouslySkipPermissions = args.some((a) => DANGER_FLAGS.has(a));
+
+// --permission-mode <mode> (Claude Code parity): default|plan|acceptEdits|
+// bypassPermissions. --dangerously-skip-permissions takes precedence.
+let permissionMode: AgentMode | null = null;
+{
+  const i = args.findIndex((a) => a === "--permission-mode" || a.startsWith("--permission-mode="));
+  if (i !== -1) {
+    const raw = args[i].startsWith("--permission-mode=") ? args[i].slice("--permission-mode=".length) : args[i + 1];
+    if (raw) {
+      permissionMode = normalizePermissionMode(raw);
+      if (!permissionMode) console.log(`Unknown --permission-mode "${raw}" (expected default|plan|acceptEdits|bypassPermissions)`);
+    }
+  }
+}
 
 // Parse -s/--session flag for TUI mode
 let tuiSession = "main";
@@ -46,7 +83,22 @@ if (sIdx !== -1 && args[sIdx + 1]) {
   if (sLong !== -1 && args[sLong + 1]) tuiSession = args[sLong + 1];
 }
 
-if (args.length === 0 || (args.length === 2 && sIdx !== -1) || (args.length === 2 && args.indexOf("--session") !== -1)) {
+// TUI vs CLI dispatcher. Strip the "non-substantive" flags (the session
+// pair + the permission flag, including the session id VALUE that follows
+// -s/--session) — whatever remains is a subcommand token for commander.
+// Empty remainder → TUI (covers bare `lucky`, `lucky -s x`, and
+// `lucky --dangerously-skip-permissions [-s x]`); anything else → CLI.
+const substantive = args.filter((a, i) => {
+  if (DANGER_FLAGS.has(a)) return false;
+  if (a === "--permission-mode" || a.startsWith("--permission-mode=")) return false;
+  if (a === "-s" || a === "--session") return false;
+  const prev = args[i - 1];
+  if (prev === "-s" || prev === "--session") return false;
+  if (prev === "--permission-mode") return false;
+  return true;
+});
+
+if (substantive.length === 0) {
   // TUI mode
   initServices().then(() => {
     import("./tui/index.js").then(({ startTUI }) => startTUI(tuiSession));

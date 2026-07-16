@@ -62,7 +62,7 @@ async function buildSystemPrompt(sessionId: string, personaId: string, caller?: 
         ...peers.map((a) => `- @${a.name}${a.description ? ` — ${a.description}` : ""}`),
         ...pluginLines,
       ];
-      team = "<team>\nRegistered agents you can dispatch focused work to via the `subagent(name, prompt)` tool. Each runs in its own session and its reply returns to you as the tool result — pick the specialist that fits, or fan out to several in one call with `name=[\"a\",\"b\"]` and a parallel `prompt` array.\n" + lines.join("\n") + "\n</team>";
+      team = "<team>\nRegistered agents you can dispatch focused work to via the `subagent(name, prompt)` tool. Each runs in its own session and its reply returns to you as the tool result — pick the specialist that fits, or fan out to several in one call with `name=[\"a\",\"b\"]` and a parallel `prompt` array. When the user addresses a message to `@name`, route it to that agent with `subagent(name, prompt)` and then continue from its reply.\n" + lines.join("\n") + "\n</team>";
     }
   } catch {}
 
@@ -201,7 +201,7 @@ export interface InvokeOptions {
    *  Threads into `configurable.mode`, read by callModel's approval gate and
    *  bindTools filter. Defaults to "default". */
   mode?: AgentMode;
-  resume?: { approved?: boolean; feedback?: string; selected?: number; custom?: string };
+  resume?: { behavior?: "allow" | "deny"; option?: "accept-once" | "accept-session" | "reject"; destination?: "userSettings" | "projectSettings" | "localSettings" | "session"; feedback?: string; selected?: number; custom?: string };
   task?: { name: string; description: string };
   tools?: Array<{ type: string; function?: any; name?: string; description?: string; input_schema?: any }>;
   system?: string;
@@ -574,7 +574,7 @@ async function runResume(options: InvokeOptions): Promise<string | AsyncGenerato
   const cmd = new Command({ resume: r });
   const unattended = options.unattended ?? false;
   const cfg = graphConfig(options.sessionId, unattended, options);
-  log.info({ sessionId: options.sessionId, approved: r.approved, unattended }, "Resuming after interrupt");
+  log.info({ sessionId: options.sessionId, behavior: r.behavior, unattended }, "Resuming after interrupt");
 
   if (options.streaming) {
     return (async function* () {

@@ -157,7 +157,7 @@ const Live2DConfigSchema = z.object({
   /** Motion group names the runtime tries for idle motions.
    *  Each tick the renderer calls m.motion(group); missing groups
    *  are silently skipped (model has no .motion3.json for them). */
-  idleMotionGroups: z.array(z.string()).default([]),
+  idleMotionGroups: z.array(z.string()).default(() => []),
 
   /** Click → part-id → ClickAction map. Key is the Cubism Part id the
    *  renderer resolves under the cursor (parent Part of the topmost
@@ -262,7 +262,7 @@ export const LuckyConfigSchema = z.object({
     tts: z.object({ primary: z.string().default("") }),
   }),
   /** Session → persona mappings */
-  personas: z.array(SessionPersonaSchema).default([]),
+  personas: z.array(SessionPersonaSchema).default(() => []),
   /** Context-compaction behaviour. All values are user-tunable from
    *  `~/.lucky/config.json` — the agent reads them per turn and
    *  never assumes defaults in code paths. */
@@ -344,42 +344,6 @@ export const LuckyConfigSchema = z.object({
       autoUpdate: z.boolean().optional(),
     })).default({}),
     pluginConfigs: z.record(z.string(), z.record(z.string(), z.unknown())).default({}),
-  }).default({}),
-  /** Permission rules for auto-approving tools. 5-layer hierarchy aligned
-   *  with Claude Code: policy > user > project > local > session. Each
-   *  rule has a pattern (shell-matcher style, e.g. "bash(*)" or "write(path:/tmp/*)")
-   *  a decision (allow/deny), and metadata. First-match wins per layer. */
-  permissions: z.object({
-    /** Session-level rules — cleared when the session ends. */
-    session: z.array(z.object({
-      pattern: z.string(),
-      decision: z.enum(["allow", "deny"]),
-      createdAt: z.number().int().positive(),
-    })).default([]),
-    /** Project-level rules — persisted in config.json. */
-    project: z.array(z.object({
-      pattern: z.string(),
-      decision: z.enum(["allow", "deny"]),
-      createdAt: z.number().int().positive(),
-    })).default([]),
-    /** Future: user-level rules (synced across devices) */
-    user: z.array(z.object({
-      pattern: z.string(),
-      decision: z.enum(["allow", "deny"]),
-      createdAt: z.number().int().positive(),
-    })).default([]),
-    /** Future: local overrides (workspace-specific) */
-    local: z.array(z.object({
-      pattern: z.string(),
-      decision: z.enum(["allow", "deny"]),
-      createdAt: z.number().int().positive(),
-    })).default([]),
-    /** Future: policy rules (org-admin controlled) */
-    policy: z.array(z.object({
-      pattern: z.string(),
-      decision: z.enum(["allow", "deny"]),
-      createdAt: z.number().int().positive(),
-    })).default([]),
   }).default({}),
 });
 

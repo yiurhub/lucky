@@ -1,16 +1,16 @@
 import React, { type FC } from "react";
 import { Box, Text } from "ink";
-import { LoadingPrimitive } from "@assistant-ui/react-ink";
 import { usePhase } from "../../phase-store.js";
-import { phases, spacing, colors, glyphs } from "../../design/tokens.js";
+import { spacing, colors, glyphs } from "../../design/tokens.js";
 import { useInterruptActive } from "../InterruptProvider.js";
-import { Spinner } from "./Spinner.js";
+import { SpinnerRow } from "./Spinner.js";
 
-/** Bottom status line: reflects the agent's coarse phase via a context
- *  spinner + label + thread-scoped elapsed. Returns null on hidden phases
- *  (`done`) so the row vanishes cleanly between turns. Sits inside
- *  `LoadingPrimitive.Root`, which gates the whole block to "thread is
- *  running" — so this only paints while a turn is in flight.
+/** Bottom status line: a CC SpinnerAnimationRow (rotating verb + shimmer +
+ *  elapsed/↓tokens suffix) driven by the agent's coarse phase. Returns null
+ *  on the hidden `done` phase so the row vanishes cleanly between turns. Sits
+ *  inside `LoadingPrimitive.Root`, which gates the block to "thread is
+ *  running" — so this only paints while a turn is in flight. Compaction flips
+ *  the row to the blue "Compacting conversation" system spinner.
  *
  *  When an interrupt paused the turn, the working spinner is replaced with a
  *  static "awaiting your decision" marker — otherwise the spinner + climbing
@@ -18,9 +18,8 @@ import { Spinner } from "./Spinner.js";
  *  user's approve/reject (the plan-approval "hang" symptom). */
 export const PhaseLoader: FC = () => {
   const phase = usePhase();
-  const def = phases[phase];
   const interruptActive = useInterruptActive();
-  if (def.hide) return null;
+  if (phase === "done") return null;
   if (interruptActive) {
     return (
       <Box marginY={spacing.sectionGap} marginLeft={spacing.messageIndent} flexDirection="row">
@@ -29,11 +28,5 @@ export const PhaseLoader: FC = () => {
       </Box>
     );
   }
-  return (
-    <Box marginY={spacing.sectionGap} marginLeft={spacing.messageIndent} flexDirection="row">
-      <Spinner context={def.spinner} />
-      <Text color={def.color}> {def.label}</Text>
-      <LoadingPrimitive.ElapsedTime dimColor />
-    </Box>
-  );
+  return <SpinnerRow phase={phase} />;
 };

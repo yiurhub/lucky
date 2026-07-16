@@ -20,6 +20,7 @@ const SOURCES_KEY = "providers:sources";
 
 app.get("/", async (c) => {
   const body = await cachedJsonString(LIST_KEY, [PROVIDERS_FILE, CONFIG_FILE], async () => {
+    const cfg = loadConfig();
     const providers = Object.entries(getEffectiveProviders()).map(([name, p]) => ({
       id: name,
       displayName: p.displayName ?? name,
@@ -33,7 +34,10 @@ app.get("/", async (c) => {
         cost: m.cost, contextWindow: m.contextWindow, maxTokens: m.maxTokens, url: m.url,
       })),
     }));
-    return { providers };
+    // Surface the live default so the list can badge the card that currently
+    // holds it. The cache is keyed off CONFIG_FILE, so a setDefault write
+    // (which mutates config.json) invalidates this row on the next read.
+    return { providers, defaultModel: cfg.defaults?.model?.primary ?? "" };
   });
   return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
 });

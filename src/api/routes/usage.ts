@@ -71,6 +71,10 @@ function foldMessages(messages: SessionMessage[], buckets: { date: string; start
   const daily: DailyBucket[] = buckets.map((b) => ({ date: b.date, messages: 0, tokens: 0, inputTokens: 0, cacheRead: 0, cacheWrite: 0, cacheHitRate: 0, cost: 0 }));
   const heat = emptyHeatmap();
   const byModelMap = new Map<string, ModelUsage>();
+  // Per-fold cost-table memo: modelId set is tiny but message count can be in
+  // the hundreds, so without this readCostTable re-queries the catalog once per
+  // message (N calls for a finite model set). Key is "" for messages with none.
+  const costCache = new Map<string, ReturnType<typeof readCostTable>>();
   let totalMessages = 0;
   let totalTokens = 0;
   let totalCacheRead = 0;
@@ -98,7 +102,9 @@ function foldMessages(messages: SessionMessage[], buckets: { date: string; start
     const total = inTok;
     // Per-message model lookup: use message's modelName if present, else fall back to session default
     const modelId = m.modelName || defaultModel;
-    const cost = readCostTable(modelId);
+    const key = modelId ?? "";
+    let cost = costCache.get(key);
+    if (cost === undefined) { cost = readCostTable(modelId); costCache.set(key, cost); }
     const callCost = cost ? (nonCachedInput * cost.input + outTok * cost.output + cacheRead * cost.cacheRead + cacheWrite * cost.cacheWrite) / 1_000_000 : 0;
     totalMessages++;
     totalTokens += total;

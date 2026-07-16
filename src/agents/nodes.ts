@@ -4,6 +4,7 @@ import { AIMessage, HumanMessage, SystemMessage, ToolMessage, RemoveMessage, typ
 import type { StructuredTool } from "@langchain/core/tools";
 import { DEFAULT_SESSION, type AgentStateType, type ToolApproval } from "./state.js";
 import { tools, toolMeta, InteractiveType } from "./tools.js";
+import { evaluateToolApproval, applyPermissionUpdates, extractBashPrefix, type PermissionRuleValue, type PermissionOption, type PermissionUpdateDestination } from "./permissions.js";
 import { getModeSnapshot } from "./mode-store.js";
 import * as registry from "./registry.js";
 import { getSessionPersona, loadConfig, getLuckyDir } from "@/config/index.js";
@@ -831,81 +832,32 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     // `usage_metadata` (real token counts) and the per-day aggregator
     // reads these directly from the LangGraph checkpoint.
 
-    // ── Permission rule check (CC-style pattern matching) ───
-    // Shell-matcher patterns: "bash(*)" matches all bash calls; "write(path:/tmp/*)"
-    // matches write with path starting with /tmp/. First match wins per layer.
-    function matchPermissionPattern(toolName: string, args: Record<string, unknown>): { layer: string; decision?: string } | null {
-      const cfg = loadConfig();
-      const perm = cfg.permissions;
-      // Build operand string for matching: "bash" or "write(path:/tmp/file)"
-      const buildOperand = (n: string, a: Record<string, unknown>): string => {
-        const parts: string[] = [n];
-        for (const [k, v] of Object.entries(a)) {
-          if (v === undefined || v === null) continue;
-          parts.push(`${k}:${typeof v === "string" ? v : JSON.stringify(v).slice(0, 60)}`);
-        }
-        return parts.join(" ");
-      };
-      const operand = buildOperand(toolName, args);
-      // Pattern matching: support "tool(arg:pattern)" and "tool(*)" wildcards
-      const matches = (pattern: string): boolean => {
-        const [pTool, ...pParts] = pattern.split("(");
-        if (pTool.trim() !== toolName) return false;
-        if (pParts.length === 0) return true; // just tool name
-        const pPattern = pParts.join("(").replace(")", "");
-        if (pPattern === "*" || pPattern.trim() === "*") return true; // tool(*) matches all
-        // Simple substring match for args: "path:/tmp/*" matches "path:/tmp/file"
-        const operandArgs = operand.slice(toolName.length);
-        if (!pPattern.includes("*")) return operandArgs.includes(pPattern);
-        // Wildcard in pattern: split on * and check prefix matches
-        const [prefix, suffix] = pPattern.split("*");
-        if (prefix && !operandArgs.startsWith(prefix)) return false;
-        if (suffix && !operandArgs.endsWith(suffix)) return false;
-        return true;
-      };
-      // Layer precedence: session → project → local → user → policy (most specific first)
-      for (const layer of ["session", "project", "local", "user", "policy"] as const) {
-        const rules = (perm as any)[layer] ?? [];
-        if (!Array.isArray(rules)) continue;
-        for (const rule of rules) {
-          if (typeof rule?.pattern === "string" && matches(rule.pattern)) {
-            return { layer, decision: rule.decision };
-          }
-        }
-      }
-      return null;
-    }
-
     // Approval gate. `unattended` (cron/task) skips it. Only an explicitly
-    // interactive tool call (interactive: ToolApproval) is held — the default
-    // mode runs every tool straight through (Claude Code parity; lucky has no
-    // per-tool permission prompt). Plan-mode approval is a separate flow via
-    // the `ask` tool, not this gate, so this stays dormant in practice.
+    // interactive tool call (interactive: ToolApproval) is held. The decision
+    // — read-only auto-allow, then deny-wins rule match, else prompt — lives
+    // in ./permissions.ts, shared with the /api/v1/permissions route.
     const pending: ToolApproval[] = [];
     if (toolCalls?.length && !unattended) {
       for (const tc of toolCalls) {
         const meta = toolMeta[tc.name];
         if (meta?.interactive === InteractiveType.ToolApproval) {
-          // Check permission rules first (CC-style)
-          const permMatch = matchPermissionPattern(tc.name, tc.args ?? {});
-          if (permMatch?.decision === "allow") {
-            log.info({ toolName: tc.name, layer: permMatch.layer }, "Auto-approved by permission rule");
-            continue; // skip interrupt, tool runs automatically
-          }
-          if (permMatch?.decision === "deny") {
-            log.info({ toolName: tc.name, layer: permMatch.layer }, "Auto-denied by permission rule");
-            pending.push({
-              toolCallId: tc.id, toolName: tc.name, args: tc.args ?? {},
-              riskLevel: "high",
-              reason: `Blocked by ${permMatch.layer} permission rule`,
-            });
+          const verdict = evaluateToolApproval(tc.name, tc.args ?? {});
+          if (verdict.verdict === "allow") {
+            log.info({ toolName: tc.name, layer: verdict.layer, reason: verdict.reason }, "Auto-approved");
             continue;
           }
-          // No rule match → prompt for approval
+          if (verdict.verdict === "deny") {
+            // A deny rule means the call must never run — don't hold it for
+            // human review (that would let the user approve a denied call).
+            // It is omitted from pending; the tools node re-checks and emits
+            // a [Blocked] ToolMessage so the model sees the refusal.
+            log.info({ toolName: tc.name, layer: verdict.layer }, "Auto-denied by permission rule — will block at execution");
+            continue;
+          }
           pending.push({
             toolCallId: tc.id, toolName: tc.name, args: tc.args ?? {},
             riskLevel: meta?.riskLevel ?? "medium",
-            reason: `${tc.name} requires approval`,
+            reason: verdict.reason,
           });
         }
       }
@@ -958,14 +910,14 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     const mode = getModeSnapshot();
     if (mode === "bypass-permissions") {
       log.info({ approvals: approvals.map((a) => a.toolName) }, "Auto-approved (bypass-permissions)");
-      return { pendingApprovals: [], metadata: { ...(state.metadata ?? {}), autoApproved: approvals.map((a) => a.toolCallId) } };
+      return { pendingApprovals: [], metadata: { ...(state.metadata ?? {}), toolRejected: false, autoApproved: approvals.map((a) => a.toolCallId) } };
     }
     if (mode === "accept-edits") {
       const auto = approvals.filter((a) => toolMeta[a.toolName]?.mutates === true);
       const stillNeeding = approvals.filter((a) => toolMeta[a.toolName]?.mutates !== true);
       log.info({ auto: auto.map((a) => a.toolName), stillNeeding: stillNeeding.map((a) => a.toolName) }, "accept-edits mode: auto edits, prompt rest");
       if (stillNeeding.length === 0) {
-        return { pendingApprovals: [], metadata: { ...(state.metadata ?? {}), autoApproved: approvals.map((a) => a.toolCallId) } };
+        return { pendingApprovals: [], metadata: { ...(state.metadata ?? {}), toolRejected: false, autoApproved: approvals.map((a) => a.toolCallId) } };
       }
       // Mixed batch: fall through to interrupt with only the non-edit ones.
       return interruptForApprovals(state, stillNeeding, auto.map((a) => a.toolCallId));
@@ -990,9 +942,9 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
       approvals: approvals.map(a => ({
         toolCallId: a.toolCallId, toolName: a.toolName, args: a.args, riskLevel: a.riskLevel, reason: a.reason,
       })),
-    }) as { approved?: boolean; feedback?: string; dontAskAgain?: boolean } | undefined;
+    }) as { behavior?: "allow" | "deny"; option?: PermissionOption; destination?: PermissionUpdateDestination; feedback?: string } | undefined;
 
-    if (resumed?.approved === false) {
+    if (resumed?.behavior === "deny") {
       log.info({ feedback: resumed.feedback }, "Tool rejected by user");
       const suffix = resumed.feedback ? ` ${resumed.feedback}` : "";
       const interactiveIds = new Set(approvals.map(a => a.toolCallId));
@@ -1017,27 +969,29 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
 
     log.info("Tool approved");
 
-    // Handle "don't-ask-again": generate pattern and add to session layer
-    if (resumed?.dontAskAgain && approvals.length > 0) {
+    // accept-session: persist a CC-parity allow rule for this tool call so the
+    // next similar call auto-allows. Bash rules carry the command prefix as
+    // ruleContent (CC getCommandPrefixStatic parity); other tools get a whole-
+    // tool allow (CC FallbackPermissionRequest parity). Default destination is
+    // localSettings — CC's "don't ask again" default.
+    if (resumed?.option === "accept-session" && approvals.length > 0) {
       const app = approvals[0];
-      const cfg = loadConfig();
-      // Generate pattern: "bash" or "bash(command:echo)" with args
-      const patternParts: string[] = [app.toolName];
-      for (const [k, v] of Object.entries(app.args ?? {})) {
-        if (typeof v === "string" && v.length > 0 && v.length < 100) {
-          patternParts.push(`${k}:${v}`);
-        }
-      }
-      const pattern = patternParts.join(" ") + (patternParts.length > 1 ? "" : "(*)");
-      // Add to session permissions (write-through to config)
-      const newRule = { pattern, decision: "allow" as const, createdAt: Date.now() };
-      cfg.permissions.session.push(newRule);
-      log.info({ pattern, layer: "session" }, "Permission rule added (don't-ask-again)");
+      const ruleValue: PermissionRuleValue =
+        app.toolName === "bash" && typeof app.args?.command === "string"
+          ? { toolName: app.toolName, ruleContent: extractBashPrefix(app.args.command) }
+          : { toolName: app.toolName };
+      const destination = resumed.destination ?? "localSettings";
+      applyPermissionUpdates([{ type: "addRules", destination, rules: [ruleValue], behavior: "allow" }]);
+      log.info({ toolName: ruleValue.toolName, ruleContent: ruleValue.ruleContent, destination }, "Permission rule added (accept-session)");
     }
 
     return {
       pendingApprovals: [],
-      metadata: { ...(state.metadata ?? {}), ...(autoApproved ? { autoApproved } : {}) },
+      // Clear any stale toolRejected from a prior turn. The metadata reducer
+      // merges (never drops keys), so a rejection in turn N would otherwise
+      // leave toolRejected=true forever — making afterApproveTool route every
+      // LATER approval to callModel and silently skip tool execution.
+      metadata: { ...(state.metadata ?? {}), toolRejected: false, ...(autoApproved ? { autoApproved } : {}) },
     };
   }
 
@@ -1070,8 +1024,12 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
       log.info({ totalTokens, threshold, ratio: cfg.compaction.threshold, overflow: state.metadata?.needsCompaction }, "Context compaction needed");
     }
 
+    // Surface compaction as a live phase BEFORE the slow compactContext node
+    // runs — the phase chunk reaches the TUI this turn so the bottom spinner
+    // swaps to the blue "Compacting conversation" state during the summary
+    // call, not after it completes.
     return {
-      phase: "reviewing",
+      phase: needsCompaction ? "compacting" : "reviewing",
       metadata: { ...state.metadata, totalTokens, threshold, needsCompaction, reviewedAt: Date.now() },
     };
   }
@@ -1306,6 +1264,16 @@ export function makeToolsNode(): (state: AgentStateType, config?: any) => Promis
           }
         } catch {}
       }
+      // Permission deny: block without executing (mirrors the hook-block
+      // path). Re-checked at the execution authority so a rule added or
+      // hot-reloaded mid-turn still holds; allow/prompt fall through to run.
+      try {
+        const v = evaluateToolApproval(call.name, call.args ?? {});
+        if (v.verdict === "deny") {
+          messages.push(new ToolMessage({ content: `[Blocked: ${v.reason}]`, tool_call_id: toolCallId }));
+          continue;
+        }
+      } catch {}
       try {
         // Pass tool result through as-is: string | ContentBlock[] | object.
         // LangChain / ChatAnthropic serialise arrays into provider-native

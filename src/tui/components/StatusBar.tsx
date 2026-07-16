@@ -3,6 +3,7 @@ import { Box, Text } from "ink";
 import { colors, border, glyphs } from "../design/tokens.js";
 import type { AgentMode } from "@/agents/state.js";
 import { computeSessionStats } from "@/services/sessions.js";
+import { useUsageVersion } from "../usage-store.js";
 
 const MODE_DISPLAY: Record<AgentMode, { label: string; color: string }> = {
   default: { label: "default", color: colors.muted },
@@ -25,6 +26,7 @@ export const StatusBar: FC<{
 }> = ({ sessionId, personaName, modelName, sandboxStatus, namespaceDir, mode }) => {
   const shortNs = namespaceDir.replace(/\\/g, "/").split("/").pop() || "";
   const md = MODE_DISPLAY[mode];
+  const usageVersion = useUsageVersion();
   const [cost, setCost] = useState<string | null>(null);
   const [ctxFill, setCtxFill] = useState<number | null>(null);
 
@@ -45,7 +47,7 @@ export const StatusBar: FC<{
       }
     })();
     return () => { mounted = false; };
-  }, [sessionId]);
+  }, [sessionId, usageVersion]);
 
   const Sep = () => <Text dimColor> {glyphs.sep} </Text>;
   return (

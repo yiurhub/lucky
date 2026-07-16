@@ -3,7 +3,7 @@ import { Box, Text } from "ink";
 import { useAuiState } from "@assistant-ui/react-ink";
 import type { ThreadMessage } from "@assistant-ui/react-ink";
 import { MarkdownText } from "@assistant-ui/react-ink-markdown";
-import { roles, spacing } from "../design/tokens.js";
+import { colors, spacing } from "../design/tokens.js";
 import { ToolCallCard } from "./ToolCallCard.js";
 import { ThinkingBlock } from "./ThinkingBlock.js";
 
@@ -36,43 +36,49 @@ function splitGroups(parts: any[], bounds: number[]): any[][] {
   return out.length ? out : [parts];
 }
 
-/** One reply bubble. Role is conveyed by a glyph, never a word label:
- *  user input is prefixed by a dim bullet, assistant content flows
- *  label-free. Streaming bubbles have no cursor glyph — the streaming
- *  state is conveyed by the incoming text itself, not a blink marker. */
+/** One reply group, CC-aligned. Assistant: a white BLACK_CIRCLE in a
+ *  minWidth=2 left gutter + flowing markdown, no background (CC
+ *  AssistantTextMessage). User: a userMessageBackground bubble with
+ *  paddingRight=1, no leading dot (CC UserPromptMessage). Role is conveyed
+ *  by layout, never a word label; streaming bubbles carry no cursor glyph. */
 const BubbleGroup: FC<{
   parts: any[];
   isUser: boolean;
   streaming: boolean;
-}> = ({ parts, isUser, streaming }) => (
-  <Box marginLeft={spacing.messageIndent} marginRight={spacing.messageIndent} flexDirection="column">
-    {parts.map((part, i) => {
-      const live = streaming && i === parts.length - 1;
-      if (part.type === "text") {
-        if (isUser) {
-          return (
-            <Box key={i}>
-              <Text color={roles.user.color}>{roles.user.glyph} </Text>
-              <Text dimColor>{part.text}</Text>
-            </Box>
-          );
-        }
-        return (
-          <Box key={i} flexDirection="column">
-            <MarkdownText text={part.text} />
-          </Box>
-        );
-      }
-      if (part.type === "reasoning") {
-        return <ThinkingBlock key={i} text={(part as any).text} streaming={live} />;
-      }
-      if (part.type === "tool-call") {
-        return <ToolCallCard key={i} part={part} />;
-      }
-      return null;
-    })}
-  </Box>
-);
+}> = ({ parts, isUser, streaming }) => {
+  const content = parts.map((part, i) => {
+    const live = streaming && i === parts.length - 1;
+    if (part.type === "text") {
+      if (isUser) return <Text key={i}>{part.text}</Text>;
+      return <MarkdownText key={i} text={part.text} />;
+    }
+    if (part.type === "reasoning") {
+      return <ThinkingBlock key={i} text={(part as any).text} streaming={live} />;
+    }
+    if (part.type === "tool-call") {
+      return <ToolCallCard key={i} part={part} />;
+    }
+    return null;
+  });
+
+  if (isUser) {
+    return (
+      <Box marginLeft={spacing.messageIndent} marginRight={spacing.messageIndent} flexDirection="column" backgroundColor={colors.userMessageBackground} paddingRight={1}>
+        {content}
+      </Box>
+    );
+  }
+  return (
+    <Box marginLeft={spacing.messageIndent} marginRight={spacing.messageIndent} flexDirection="row" width="100%">
+      <Box minWidth={2}>
+        <Text color={colors.text}>⏺</Text>
+      </Box>
+      <Box flexDirection="column" flexGrow={1}>
+        {content}
+      </Box>
+    </Box>
+  );
+};
 
 /** Renders a thread message as one or more reply bubbles. AI turns split
  *  into a bubble per message_start (each ReAct step reads as its own

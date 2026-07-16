@@ -83,7 +83,7 @@ function decodeBuffer(buf: Buffer): string {
 // ── Bash execution ──
 // Async streaming, timeout-bound, output-capped, abort-aware. Background
 // tasks live in a session-scoped registry and are polled / killed via the
-// `bashOutput` tool.
+// `bash_output` tool.
 
 const BASH_OUTPUT_CAP = 30 * 1024;
 const BASH_BG_OUTPUT_CAP = 1024 * 1024;
@@ -188,7 +188,7 @@ function decodeStream(
 
 // Background task service. Caller (bashTool) hands off commands, gets a
 // task id back. The internal Promise never resolves to the tool — the tool
-// returns immediately. `bashOutput` queries `getBgTask(id, sessionId)` later.
+// returns immediately. `bash_output` queries `getBgTask(id, sessionId)` later.
 function spawnBackground(
   commands: string[],
   description: string | undefined,
@@ -221,7 +221,7 @@ function spawnBackground(
     child.stdout, BASH_BG_OUTPUT_CAP,
     (delta) => { entry.stdoutSeen += delta; },
     // Stream every chunk to the bus so the WS bridge / live2d frontend can
-    // surface live output without waiting for the LLM to poll bashOutput.
+    // surface live output without waiting for the LLM to poll bash_output.
     (chunk) => bus.emit(EVENTS.BG_TASK_OUTPUT, {
       sessionId, id, stream: "stdout" as const, data: chunk.toString("utf-8"), bytesSeen: entry.stdoutSeen,
     }),
@@ -256,7 +256,7 @@ function spawnBackground(
         stderr: decodeStream(stderrDrain, BASH_BG_OUTPUT_CAP),
         exitCode: code,
         signal,
-        // `interrupted` only when WE killed the process via bashOutput —
+        // `interrupted` only when WE killed the process via bash_output —
         // a child that crashes / gets SIGPIPE / SIGSEGV is not us.
         interrupted: entry.killedByUs,
       });
@@ -275,7 +275,7 @@ function spawnBackground(
   return id;
 }
 
-// Service-method facade for bashOutput — keeps the tool from poking
+// Service-method facade for bash_output — keeps the tool from poking
 // module state directly (review finding #8).
 function getBgTask(id: string, sessionId: string): BgTask | null {
   return bgTasksFor(sessionId).get(id) ?? null;
@@ -392,7 +392,7 @@ const bashSchema = z.object({
     .describe(
       "If true, spawn the command detached and return a task id immediately. " +
         "Output streams live via the `bg:task:output` event (consumed by the WS bridge → frontend); " +
-        "use `bashOutput(id='<id>')` to poll, action='kill' to terminate. " +
+        "use `bash_output(id='<id>')` to poll, action='kill' to terminate. " +
         "Use this for any command that blocks until an external/GUI process resolves — browser automation, " +
         "external URLs, GUI apps, installs/builds, servers, watchers, daemons.",
     ),
@@ -413,7 +413,7 @@ export const bashTool = ToolMeta({ displayKeys: ["command"], timing: true, inter
           `command: ${command}\n` +
           (args.description ? `description: ${args.description}\n` : "") +
           `cwd: ${args.cwd ? expandHome(args.cwd) : process.cwd()}\n` +
-          `Output streams live via bg:task:output; use bashOutput(id='${id}') to poll, action='kill' to terminate.`;
+          `Output streams live via bg:task:output; use bash_output(id='${id}') to poll, action='kill' to terminate.`;
       }
 
       const signal = config?.signal as AbortSignal | undefined;
@@ -446,10 +446,10 @@ export const bashTool = ToolMeta({ displayKeys: ["command"], timing: true, inter
       "is killed the same way. Timeout is ignored when `run_in_background: true`.\n\n" +
       "run_in_background: when true, the command is spawned detached and the tool returns a task id immediately. " +
       "Output streams live via the `bg:task:output` event (consumed by the WS bridge → frontend); " +
-      "use `bashOutput(id='<id>')` to poll, action='kill' to terminate. Use this for any command that blocks " +
+      "use `bash_output(id='<id>')` to poll, action='kill' to terminate. Use this for any command that blocks " +
       "until an external or GUI process resolves — browser automation, navigating an external URL, launching a " +
       "GUI app, installing/compiling packages, dev servers, watchers, daemons. The tool returns at once, so tell " +
-      "the user the task has started and poll `bashOutput` to report completion. Background output is capped at " +
+      "the user the task has started and poll `bash_output` to report completion. Background output is capped at " +
       "1MB/stream and retained for 1h after completion.\n\n" +
       "Paths: tilde (`~`) at a token boundary expands to the user's home directory on every platform — works " +
       "in both Git Bash and the cmd.exe fallback. `cwd` also accepts `~`. Prefer absolute paths; `cd` chains compound, " +
@@ -464,7 +464,7 @@ export const bashTool = ToolMeta({ displayKeys: ["command"], timing: true, inter
   },
 ));
 
-// --- bashOutput: poll / kill background bash tasks ---
+// --- bash_output: poll / kill background bash tasks ---
 const bashOutputSchema = z.object({
   id: z
     .string()
@@ -521,7 +521,7 @@ export const bashOutputTool = ToolMeta({ displayKeys: ["id", "action"], readOnly
     return `${statusLine}\n--- stdout ---\n${stdout || "(empty)"}\n--- stderr ---\n${stderr || "(empty)"}`;
   },
   {
-    name: "bashOutput",
+    name: "bash_output",
     description:
       "Poll or kill a background task started by `bash` with `run_in_background: true`. " +
       "Three actions: 'output' (default) returns current stdout/stderr and a status header; " +
@@ -1368,9 +1368,9 @@ export const exitPlanModeTool = ToolMeta({ displayKeys: ["plan"], riskLevel: "me
         riskLevel: "medium",
         reason: `Plan written to ${planFile}. Approve to switch to execution mode and start implementing.`,
       }],
-    }) as { approved?: boolean; feedback?: string } | undefined;
+    }) as { behavior?: "allow" | "deny"; feedback?: string } | undefined;
 
-    if (choice?.approved === false) {
+    if (choice?.behavior === "deny") {
       return `Plan saved at ${planFile} but NOT approved${choice.feedback ? ` — feedback: ${choice.feedback}` : ""}. Stay in plan mode to revise.`;
     }
     setMode("default");

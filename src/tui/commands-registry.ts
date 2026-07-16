@@ -15,6 +15,7 @@ export interface LocalJSXContext {
   sessionId: string;
   onSwitchSession?: (id: string) => void;
   onNewSession?: () => void;
+  onClearThread?: () => void;
   onPersonaChange?: (name: string) => void;
 }
 
@@ -134,13 +135,14 @@ export const BUILTIN_COMMAND_DEFS: CommandDef[] = [
   { name: "/config", description: "Show current config", type: "local", load: lazyCommand("config") },
   { name: "/model", description: "Pick model", type: "local-jsx", load: lazyCommand("model") },
   { name: "/mode", description: "Pick agent mode (default / plan / accept-edits / bypass)", type: "local-jsx", load: lazyCommand("mode") },
+  { name: "/permissions", description: "Manage allow/deny tool permission rules", type: "local", load: lazyCommand("permissions") },
   { name: "/agents", description: "List registered agents", type: "local-jsx", load: lazyCommand("agents") },
   { name: "/tasks", description: "Toggle the Tasks panel", type: "local-jsx", load: lazyCommand("tasks") },
   { name: "/usage", description: "Show usage statistics", type: "local-jsx", load: lazyCommand("usage") },
   { name: "/stats", description: "Show fullscreen usage stats", type: "local-jsx", load: lazyCommand("stats") },
   { name: "/new", description: "Start a new session", type: "local", load: lazyCommand("new") },
+  { name: "/clear", description: "Clear conversation (keep session)", type: "local", load: lazyCommand("clear") },
   { name: "/session", args: "<id>", description: "Switch session", type: "local", load: lazyCommand("session") },
-  { name: "/command", args: "<agent> <message>", description: "Send command to sub-agent", type: "local", load: lazyCommand("command") },
   { name: "/watch", args: "<name>", description: "Watch sub-agent output", type: "local", load: lazyCommand("watch") },
   { name: "/unwatch", description: "Stop watching sub-agent", type: "local", load: lazyCommand("unwatch") },
   { name: "/quit", description: "Exit", type: "local", load: lazyCommand("quit") },
@@ -255,8 +257,10 @@ export async function executeCommand(
       }
     }
 
-    // For local commands, call the handler
-    if (def.type === "local" || !def.type) {
+    // For local commands (and local-jsx commands without a `render`, e.g. the
+    // picker openers /model /mode /agents /tasks /usage /stats /persona /cron),
+    // call the handler.
+    if (def.type === "local" || !def.type || def.type === "local-jsx") {
       const localMod = mod as LocalCommandModule;
       if (localMod.call) {
         return localMod.call(args, context);

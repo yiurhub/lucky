@@ -1,11 +1,13 @@
 import type { AgentMode } from "@/agents/state.js";
+import { loadPermissionMode, writePermissionMode } from "@/agents/permissions.js";
 
-/** Active agent mode — held outside React so the agent graph and the
- *  TUI status bar both read the same value without polling. Cycle is
- *  default → plan → default (Claude Code parity — accept-edits and
- *  bypass-permissions are explicit picks, not cycle stops). The graph
- *  reads `getModeSnapshot()` per turn via `config.configurable.mode`,
- *  so a flip via `setMode()` takes effect on the very next callModel. */
+/** Active agent mode — held outside React so the agent graph and the TUI
+ *  status bar read the same value without polling. Persisted to
+ *  permissions.json (CC settings.permissions.defaultMode parity): a flip via
+ *  setMode survives restart, and hydrateMode() restores it at boot. Cycle is
+ *  default → plan → default (accept-edits and bypass-permissions are explicit
+ *  picks, not cycle stops). The graph reads getModeSnapshot() per turn, so a
+ *  flip takes effect on the next callModel. */
 let mode: AgentMode = "default";
 const listeners = new Set<() => void>();
 const notify = (): void => {
@@ -14,12 +16,23 @@ const notify = (): void => {
 
 const CYCLE: AgentMode[] = ["default", "plan"];
 
+/** Restore the persisted mode at boot (after initPermissionStore ensures the
+ *  file). CC reads settings.permissions.defaultMode at startup — parity. */
+export function hydrateMode(): void {
+  const persisted = loadPermissionMode();
+  if (persisted !== mode) {
+    mode = persisted;
+    notify();
+  }
+}
+
 export function cycleMode(): void {
   setMode(CYCLE[(CYCLE.indexOf(mode) + 1) % CYCLE.length]);
 }
 
 export function setMode(next: AgentMode): void {
   if (next === mode) return;
+  writePermissionMode(next); // CC: persist mode on change
   mode = next;
   notify();
 }

@@ -1,8 +1,11 @@
-/** Permission rules API — CRUD for permission patterns across layers. */
+/** Permission rules API — CRUD for CC-parity rules across layers, backed by
+ *  the ~/.lucky/permissions.json store (NOT config.json). Sync store singleton,
+ *  so reads are in-memory; writes go through atomic writePermissions(). */
 
 import { Hono } from "hono";
 import { z } from "zod";
-import { loadConfig, writeConfig } from "@/config/index.js";
+import { loadPermissions, writePermissions, matchPermissionPattern } from "@/agents/permissions.js";
+import { getModeSnapshot, setMode } from "@/agents/mode-store.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("permissions-route");
@@ -10,9 +13,10 @@ const log = logger("permissions-route");
 const app = new Hono();
 
 const AddRuleSchema = z.object({
-  pattern: z.string().min(1).max(500),
-  decision: z.enum(["allow", "deny"]),
-  layer: z.enum(["session", "project", "local", "user", "policy"]).default("session"),
+  toolName: z.string().min(1).max(200),
+  ruleContent: z.string().max(500).optional(),
+  behavior: z.enum(["allow", "deny"]),
+  layer: z.enum(["session", "project", "local", "user", "policy"]).default("local"),
   /** Optional: index in the layer's array to insert at (default: append) */
   index: z.number().int().optional(),
 });
@@ -24,14 +28,13 @@ const DeleteRuleSchema = z.object({
 
 // GET /api/v1/permissions — list all rules by layer
 app.get("/", (c) => {
-  const cfg = loadConfig();
-  const perm = cfg.permissions;
+  const perm = loadPermissions();
   return c.json({
-    session: perm.session ?? [],
-    project: perm.project ?? [],
-    local: perm.local ?? [],
-    user: perm.user ?? [],
-    policy: perm.policy ?? [],
+    session: perm.session,
+    project: perm.project,
+    local: perm.local,
+    user: perm.user,
+    policy: perm.policy,
   });
 });
 
@@ -43,21 +46,20 @@ app.post("/", async (c) => {
     return c.json({ error: "invalid body", details: parsed.error.flatten() }, 400);
   }
 
-  const cfg = loadConfig();
-  const { pattern, decision, layer, index } = parsed.data;
-  const newRule = { pattern, decision, createdAt: Date.now() };
+  const { toolName, ruleContent, behavior, layer, index } = parsed.data;
+  const newRule = { toolName, ...(ruleContent ? { ruleContent } : {}), behavior, createdAt: Date.now() };
 
-  const rules = (cfg.permissions as any)[layer] ?? [];
+  const next = { ...loadPermissions() };
+  const rules = (next[layer] = [...next[layer]]);
   if (typeof index === "number" && index >= 0 && index <= rules.length) {
     rules.splice(index, 0, newRule);
   } else {
     rules.push(newRule);
   }
-  (cfg.permissions as any)[layer] = rules;
 
   try {
-    writeConfig(cfg);
-    log.info({ pattern, decision, layer }, "Permission rule added");
+    writePermissions(next);
+    log.info({ toolName, ruleContent, behavior, layer }, "Permission rule added");
     return c.json({ ok: true, rule: newRule, layer, count: rules.length }, 201);
   } catch (e: any) {
     log.error({ err: e?.message }, "Failed to save permission rule");
@@ -73,25 +75,42 @@ app.delete("/", async (c) => {
     return c.json({ error: "invalid body", details: parsed.error.flatten() }, 400);
   }
 
-  const cfg = loadConfig();
   const { layer, index } = parsed.data;
-  const rules = (cfg.permissions as any)[layer] ?? [];
+  const next = { ...loadPermissions() };
+  const rules = next[layer];
 
   if (index < 0 || index >= rules.length) {
     return c.json({ error: "index out of bounds", layer, index, count: rules.length }, 400);
   }
 
-  const removed = rules.splice(index, 1)[0];
-  (cfg.permissions as any)[layer] = rules;
+  const removed = rules[index];
+  next[layer] = rules.filter((_, i) => i !== index);
 
   try {
-    writeConfig(cfg);
-    log.info({ pattern: removed.pattern, layer, index }, "Permission rule deleted");
-    return c.json({ ok: true, removed, layer, count: rules.length });
+    writePermissions(next);
+    log.info({ toolName: removed?.toolName, layer, index }, "Permission rule deleted");
+    return c.json({ ok: true, removed, layer, count: next[layer].length });
   } catch (e: any) {
     log.error({ err: e?.message }, "Failed to delete permission rule");
     return c.json({ error: "failed to save", message: e?.message }, 500);
   }
+});
+
+const ModeBody = z.object({ mode: z.enum(["default", "plan", "accept-edits", "bypass-permissions"]) });
+
+// GET /api/v1/permissions/mode — the live permission mode (CC parity).
+app.get("/mode", (c) => c.json({ mode: getModeSnapshot() }));
+
+// PUT /api/v1/permissions/mode — flip the mode. bypass-permissions skips every
+// approval gate (CC's --dangerously-skip-permissions); the graph reads the mode
+// per turn, so the flip takes effect on the next callModel.
+app.put("/mode", async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = ModeBody.safeParse(body);
+  if (!parsed.success) return c.json({ error: "invalid body", details: parsed.error.flatten() }, 400);
+  setMode(parsed.data.mode);
+  log.info({ mode: parsed.data.mode }, "Permission mode set");
+  return c.json({ ok: true, mode: parsed.data.mode });
 });
 
 // POST /api/v1/permissions/match — test a tool call against current rules
@@ -106,46 +125,9 @@ app.post("/match", async (c) => {
   if (!parsed.success) {
     return c.json({ error: "invalid body", details: parsed.error.flatten() }, 400);
   }
-
   const { toolName, args = {} } = parsed.data;
-  const cfg = loadConfig();
-  const perm = cfg.permissions;
-
-  // Pattern matching logic (mirrors nodes.ts)
-  const buildOperand = (n: string, a: Record<string, unknown>): string => {
-    const parts: string[] = [n];
-    for (const [k, v] of Object.entries(a)) {
-      if (v === undefined || v === null) continue;
-      parts.push(`${k}:${typeof v === "string" ? v : JSON.stringify(v).slice(0, 60)}`);
-    }
-    return parts.join(" ");
-  };
-  const operand = buildOperand(toolName, args);
-  const matches = (pattern: string): boolean => {
-    const [pTool, ...pParts] = pattern.split("(");
-    if (pTool.trim() !== toolName) return false;
-    if (pParts.length === 0) return true;
-    const pPattern = pParts.join("(").replace(")", "");
-    if (pPattern === "*" || pPattern.trim() === "*") return true;
-    const operandArgs = operand.slice(toolName.length);
-    if (!pPattern.includes("*")) return operandArgs.includes(pPattern);
-    const [prefix, suffix] = pPattern.split("*");
-    if (prefix && !operandArgs.startsWith(prefix)) return false;
-    if (suffix && !operandArgs.endsWith(suffix)) return false;
-    return true;
-  };
-
-  for (const layer of ["session", "project", "local", "user", "policy"] as const) {
-    const rules = (perm as any)[layer] ?? [];
-    if (!Array.isArray(rules)) continue;
-    for (const rule of rules) {
-      if (typeof rule?.pattern === "string" && matches(rule.pattern)) {
-        return c.json({ match: true, layer, decision: rule.decision, pattern: rule.pattern });
-      }
-    }
-  }
-
-  return c.json({ match: false, operand });
+  const m = matchPermissionPattern(toolName, args);
+  return c.json(m ? { match: true, layer: m.layer, behavior: m.behavior, toolName: m.toolName, ruleContent: m.ruleContent } : { match: false });
 });
 
 export default app;

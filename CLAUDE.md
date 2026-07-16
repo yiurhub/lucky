@@ -93,3 +93,10 @@ file-history/<sid>/<pathHash>/<contentHash>@v<n>   cron/<id>.json   tasks/<sid>/
 
 ## Code review
 - **Code Review** → invoke `code-review` skill on non-trivial diffs
+
+## Source Code Repository
+- **TUI / Agent / Plugin** Core copy them exactly when aligned → "C:\Users\Administrator\WebstormProjects\Claude-Code"
+- **live2d front agent-panel** copy them exactly when aligned → "C:\Users\Administrator\WebstormProjects\open-webui"
+- **live2d front agent-panel generative ui** copy them exactly when aligned → "C:\Users\Administrator\WebstormProjects\agent-chat-ui"
+- **Plugin / Memory / Session** copy them exactly when aligned → "C:\Users\Administrator\WebstormProjects\hermes-agent"
+  - **Plugin** It is a high-performance, unified, universal, and multi-compatible (Claude Code / Hermes)

@@ -6,6 +6,8 @@
 import { AIMessage } from "@langchain/core/messages";
 import createLogger, { installProcessLog, startup } from "@/utils/logger.js";
 import { loadConfig } from "@/config/index.js";
+import { initPermissionStore } from "@/agents/permissions.js";
+import { hydrateMode } from "@/agents/mode-store.js";
 import { initFilesystem } from "./filesystem.js";
 import { initPersona } from "./persona.js";
 import { initDefaultLive2DModel } from "./live2d.js";
@@ -47,6 +49,14 @@ export async function initCoreServices(): Promise<void> {
 
   // 1. Config — ensures ~/.lucky/ exists and seeds default config.json.
   loadConfig();
+
+  // 1c. Permission store — separate ~/.lucky/permissions.json so runtime-added
+  //     "don't ask again" rules never pollute config.json (CC keeps them in
+  //     settings.local.json). Primes the in-memory store before any tool call.
+  //     hydrateMode restores the persisted runtime mode (CC defaultMode parity)
+  //     before initAgent compiles a graph that reads it per turn.
+  initPermissionStore();
+  hydrateMode();
 
   // 1b. Default session — createSession is idempotent (returns existing
   //     or creates). Done so the live2d settings window's personas:current

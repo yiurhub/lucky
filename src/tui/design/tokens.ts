@@ -48,7 +48,47 @@ export const colors = {
   agentOrange: "yellowBright",
   agentPink: "redBright",
   agentCyan: "cyan",
+
+  // ── Claude-Code-aligned palette (dark theme) ──
+  // Copied verbatim from Claude-Code/src/utils/theme.ts (darkTheme). `claude`
+  // is CC's signature accent; lucky keeps its own brand cyan there (per the
+  // "theme color = live2d global cyan, not black/orange" directive) but every
+  // other value is CC's exact rgb, so chrome built on these keys reads as CC.
+  // Names mirror CC's Theme keys so spinner/input/message components map 1:1.
+  claude: "cyan", // CC: rgb(215,119,87) orange — lucky reuses brand cyan here
+  claudeShimmer: "cyanBright", // CC: rgb(235,159,127)
+  claudeBlue: "rgb(147,165,255)", // CC system spinner / context compaction
+  claudeBlueShimmer: "rgb(177,195,255)",
+  autoAccept: "rgb(175,135,255)", // CC accept-edits mode indicator
+  permission: "rgb(177,185,249)",
+  permissionShimmer: "rgb(207,215,255)",
+  planMode: "rgb(72,150,140)",
+  promptBorder: "rgb(136,136,136)",
+  promptBorderShimmer: "rgb(166,166,166)",
+  text: "rgb(255,255,255)",
+  inverseText: "rgb(0,0,0)",
+  inactive: "rgb(153,153,153)",
+  inactiveShimmer: "rgb(193,193,193)",
+  subtle: "rgb(80,80,80)",
+  suggestion: "rgb(177,185,249)",
+  ccSuccess: "rgb(78,186,101)",
+  ccError: "rgb(255,107,128)",
+  ccWarning: "rgb(255,193,7)",
+  warningShimmer: "rgb(255,223,57)",
+  userMessageBackground: "rgb(55,55,55)",
+  userMessageBackgroundHover: "rgb(70,70,70)",
+  messageActionsBackground: "rgb(44,50,62)",
+  stalledRed: "rgb(171,43,63)", // CC ERROR_RED the spinner interpolates toward when stalled
 } as const;
+
+// ── CC spinner frames (SpinnerGlyph) ──
+// The 6-glyph ping-pong set; index 0..5 then 5..1 gives CC's breathing motion.
+// `*` is CC's non-darwin stand-in for ✳ (font-quirk avoidance); we use ✳ for
+// visual parity with CC's canonical look on modern terminals.
+export const SPINNER_FRAMES = ["·", "✢", "✳", "✶", "✻", "✽"] as const;
+export const SPINNER_FRAME_MS = 120; // CC: Math.floor(time / 120) advances a frame
+export const SPINNER_CLOCK_MS = 50; // CC useAnimationFrame(50) render cadence
+export const SHOW_TOKENS_AFTER_MS = 30_000; // CC: show "↓ N tokens" after 30s
 
 // ── Spacing tokens ──
 
@@ -62,7 +102,7 @@ export const spacing = {
 
 export const border = {
   statusBar: "round",
-  input: "single",
+  input: "round", // CC PromptInput: round, rendered bottom-only (no left/right border)
   logo: "round",
 } as const;
 
@@ -156,11 +196,14 @@ export const SPINNER_VERBS = [
 // "what is the agent doing" line.
 export const phases: Record<
   AgentPhase,
-  { label: string; spinner: SpinnerContext; color: string; hide?: true }
+  { label: string; spinner: SpinnerContext; color: string; shimmer: string; hide?: true }
 > = {
-  init: { label: "Thinking", spinner: "thinking", color: colors.thinking },
-  routing: { label: "Thinking", spinner: "loader", color: colors.brand },
-  executing: { label: "Working", spinner: "tool", color: colors.tool },
-  reviewing: { label: "Reviewing", spinner: "loader", color: colors.brand },
-  done: { label: "", spinner: "loader", color: colors.brand, hide: true },
+  init: { label: "Thinking", spinner: "thinking", color: colors.thinking, shimmer: colors.thinkingShimmer },
+  routing: { label: "Thinking", spinner: "loader", color: colors.brand, shimmer: colors.brandShimmer },
+  executing: { label: "Working", spinner: "tool", color: colors.tool, shimmer: colors.toolShimmer },
+  reviewing: { label: "Reviewing", spinner: "loader", color: colors.brand, shimmer: colors.brandShimmer },
+  // CC's system spinner is claudeBlue_FOR_SYSTEM_SPINNER — the compaction
+  // summary is a background LLM call, shown in that distinct blue.
+  compacting: { label: "Compacting conversation", spinner: "loader", color: colors.claudeBlue, shimmer: colors.claudeBlueShimmer },
+  done: { label: "", spinner: "loader", color: colors.brand, shimmer: colors.brandShimmer, hide: true },
 };

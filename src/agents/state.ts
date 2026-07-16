@@ -31,7 +31,7 @@ export interface GraphError {
 }
 
 export const DEFAULT_SESSION = "main";
-export type AgentPhase = "init" | "routing" | "executing" | "reviewing" | "done";
+export type AgentPhase = "init" | "routing" | "executing" | "reviewing" | "compacting" | "done";
 
 /** Agent mode (shift+tab or `/mode`). Aligned with Claude Code:
  *  - `default`     — run tools straight through.
@@ -41,11 +41,12 @@ export type AgentPhase = "init" | "routing" | "executing" | "reviewing" | "done"
  *                    user wants to see the result not the "about to write"
  *                    diff). Same tool set as `default`, just skips the
  *                    preview overlay. (Claude Code parity.)
- *  - `bypass-permissions` — alias of `default` today: lucky has no
- *                    per-tool permission gate, so the behavior is
- *                    identical. Kept in the type for forward compat
- *                    (and so the picker mirrors Claude Code's choices);
- *                    the bindTools filter treats it the same as `default`.
+ *  - `bypass-permissions` — auto-approve every approval-gated tool call
+ *                    (approveTool short-circuits to allow). Entered via
+ *                    `--dangerously-skip-permissions` at launch or via
+ *                    `/mode`. `ask` / `exit_plan_mode` are tool-internal
+ *                    interrupts, not the approval gate, so they still
+ *                    pause — bypass-immune, matching Claude Code.
  *  No fake `ask` approval flow in any mode — read-only is the only gate. */
 export type AgentMode = "default" | "plan" | "accept-edits" | "bypass-permissions";
 

@@ -23,7 +23,12 @@ export interface ToolApprovalInterrupt {
 
 export type InterruptResolve =
   | { type: "ask"; value: { selected?: number; custom?: string } }
-  | { type: "tool_approval"; value: { approved: boolean; feedback?: string } };
+  | { type: "tool_approval"; value: {
+      behavior: "allow" | "deny";
+      option?: "accept-once" | "accept-session" | "reject";
+      destination?: "userSettings" | "projectSettings" | "localSettings" | "session";
+      feedback?: string;
+    } };
 
 // ── InterruptRenderer props (used by InterruptRenderer.tsx) ──
 

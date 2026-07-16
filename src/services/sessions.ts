@@ -424,7 +424,12 @@ export async function computeSessionStats(id: string, historical = true): Promis
       }
     }
 
+    // `inputTokens` is the cumulative TOTAL (input+output) — kept this way so
+    // the list ring matches /:id/history.totalTokens (ring invariant). Cost
+    // must NOT use it: charging (input+output) at the input rate double-counts
+    // every output token. `costInputTokens` is the true prompt input for costing.
     let inputTokens = 0;
+    let costInputTokens = 0;
     let outputTokens = 0;
     let cacheRead = 0;
     let cacheWrite = 0;
@@ -432,19 +437,21 @@ export async function computeSessionStats(id: string, historical = true): Promis
       const agg = aggregateUsage(await loadAllHistoricalMessages(id));
       if (agg) {
         inputTokens = agg.total;
+        costInputTokens = agg.input > 0 ? agg.input : Math.max(0, agg.total - agg.output);
         outputTokens = agg.output;
         cacheRead = agg.cacheRead;
         cacheWrite = agg.cacheWrite;
       }
     }
 
-    // Calculate cost using the model's cost table (historical only)
+    // Calculate cost using the model's cost table (historical only).
+    // non-cached input = true input − cache_read (cache_read is a subset of
+    // input on OpenAI-compatible providers). Mirrors usage.ts foldMessages.
     let cost: number | undefined = undefined;
-    if (historical && inputTokens > 0) {
+    if (historical && costInputTokens > 0) {
       const modelCost = cfg?.model.cost;
       if (modelCost) {
-        // Cost calculation: (non-cached input * input_rate + output * output_rate + cache_read * cache_read_rate + cache_write * cache_write_rate) / 1M
-        const nonCachedInput = Math.max(0, inputTokens - cacheRead);
+        const nonCachedInput = Math.max(0, costInputTokens - cacheRead);
         cost = (nonCachedInput * modelCost.input + outputTokens * (modelCost.output ?? 0) + cacheRead * (modelCost.cacheRead ?? 0) + cacheWrite * (modelCost.cacheWrite ?? 0)) / 1_000_000;
       }
     }

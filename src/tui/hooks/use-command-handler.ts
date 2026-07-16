@@ -12,6 +12,7 @@ export interface CommandHandlerOptions {
   sessionId: string;
   onSwitchSession?: (id: string) => void;
   onNewSession?: () => void;
+  onClearThread?: () => void;
   onPersonaChange?: (name: string) => void;
 }
 
@@ -33,6 +34,7 @@ export function useCommandHandler(options: CommandHandlerOptions) {
         sessionId: options.sessionId,
         onSwitchSession: options.onSwitchSession,
         onNewSession: options.onNewSession,
+        onClearThread: options.onClearThread,
         onPersonaChange: options.onPersonaChange,
       };
 
@@ -51,6 +53,6 @@ export function useCommandHandler(options: CommandHandlerOptions) {
 
       return { handled: true };
     },
-    [options.sessionId, options.onSwitchSession, options.onNewSession, options.onPersonaChange],
+    [options.sessionId, options.onSwitchSession, options.onNewSession, options.onClearThread, options.onPersonaChange],
   );
 }

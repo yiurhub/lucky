@@ -13,6 +13,8 @@ program
 program
   .command("serve")
   .description("Start lucky server (API + WebSocket)")
+  .option("--dangerously-skip-permissions", "Bypass all tool permission prompts (bypass-permissions mode)")
+  .option("--permission-mode <mode>", "Permission mode: default|plan|acceptEdits|bypassPermissions")
   .action(async () => {
     const { serve } = await import("@/api/server.js");
     await serve();
@@ -434,11 +436,15 @@ usageCmd
         console.log(`  ${m.model}: $${m.cost.toFixed(4)} (${m.tokens.toLocaleString()} tokens)`);
       }
     }
-  })
+  });
+// Separate chain — Commander's `.action()` returns the command it was called
+// on, so chaining `.command("session")` after aggregate's action would nest
+// session UNDER aggregate (making `lucky usage session` unreachable).
+usageCmd
   .command("session").arguments("<sessionId>").description("Show usage for a specific session")
   .action(async (sessionId: string) => {
     const response = await fetch(`http://localhost:14521/api/v1/sessions/${sessionId}/usage`);
-    if (!response.status) {
+    if (!response.ok) {
       console.log(`Error: Session not found`);
       process.exitCode = 1;
       return;

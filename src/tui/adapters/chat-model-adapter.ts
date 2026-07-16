@@ -1,10 +1,11 @@
 import type { ChatModelAdapter } from "@assistant-ui/react-ink";
 import { invoke } from "@/agents/index.js";
-import { getAgent } from "@/agents/registry.js";
 import type { AgentPhase } from "@/agents/state.js";
 import type { InterruptResolve, InterruptData } from "@/tui/components/InterruptProvider.js";
 import { setInterruptDataGlobal } from "@/tui/components/InterruptProvider.js";
 import { setPhase, clearPhase } from "../phase-store.js";
+import { resetSpinnerActivity, markSpinnerActivity } from "../spinner-activity.js";
+import { bumpUsage } from "../usage-store.js";
 import { getModeSnapshot } from "../mode-store.js";
 
 export interface ChatModelAdapterOptions {
@@ -42,31 +43,14 @@ export function createChatModelAdapter(options: ChatModelAdapterOptions): ChatMo
         }
       }
 
-      // `@[name]` syntax — direct delegate to a registered agent without
-      // LLM intermediation. Matches at start of message OR after whitespace
-      // (avoids email-like `foo@bar` false positives). The full message is
-      // forwarded as the prompt — the target agent sees the @name as part
-      // of the context. First registered match wins; falls through to the
-      // normal invoke if none of the mentioned agents are registered.
-      const delegateMatches = [...trimmed.matchAll(/(?:^|\s)@([\w-]+)/g)];
-      if (delegateMatches.length > 0) {
-        for (const m of delegateMatches) {
-          const targetName = m[1];
-          if (getAgent(targetName)) {
-            const generator = await invoke(trimmed, {
-              sessionId: getAgent(targetName)!.sessionId,
-              streaming: true,
-              agentName: targetName,
-              mode: getModeSnapshot(),
-              signal: abortSignal,
-            });
-            yield { content: [{ type: "text", text: `→ @${targetName}: ${trimmed}\n\n` }] };
-            yield* streamAgent(generator, options.sessionId, abortSignal, options.onInterrupt);
-            return;
-          }
-        }
-      }
-
+      // CC model: `@name` mentions are plain text — the home agent's LLM
+      // reaches a registered peer via its `subagent` tool, whose result
+      // returns as a tool_result (exactly CC's Task tool). There is NO
+      // deterministic pre-dispatch / fan-out at the input layer; the backend
+      // agents route made the same call. The `<team>` roster + the @-dispatch
+      // hint in the system prompt tell the LLM to route `@name` to
+      // `subagent(name, …)`, so `@name` addressing works end-to-end without
+      // bypassing the model or mirroring the user's message.
       const generator = await invoke(trimmed, { sessionId: options.sessionId, streaming: true, mode: getModeSnapshot(), signal: abortSignal });
       yield* streamAgent(generator, options.sessionId, abortSignal, options.onInterrupt);
     },
@@ -151,6 +135,13 @@ function createTokenHandler(parts: any[], sessionId: string) {
   let firstMessage = true;
 
   function handle(t: any) {
+    // Feed the bottom spinner's live probe: streamed reply chars become the
+    // ↓N tokens proxy, any chunk keeps stall detection alive. Text-only delta
+    // so reasoning/tool chunks mark activity without inflating the reply count.
+    if (typeof t === "string") markSpinnerActivity(t.length);
+    else if (t.type === "token") markSpinnerActivity((t.content || "").length);
+    else markSpinnerActivity();
+
     if (t.type === "message_start") {
       // Flush pending so parts reflects everything before the boundary, then
       // record the split index for every reply after the first.
@@ -208,6 +199,8 @@ async function* streamAgent(
   // Reset coarse phase for the new turn — the store otherwise holds the
   // previous turn's terminal phase until the first `phase` chunk arrives.
   clearPhase();
+  // Zero the spinner's per-turn activity probe (token count + stall clock).
+  resetSpinnerActivity();
   const parts: any[] = [];
   // Yield cadence caps the render rate so a token flood doesn't drown React
   // in re-renders. Chunks update `parts` immediately; only the yield is
@@ -252,6 +245,7 @@ async function* streamAgent(
 
       flush();
       clearPhase();
+      bumpUsage();
       yield snap({ status: { type: "complete", reason: "stop" } as const }) as any;
       return;
     }
@@ -262,5 +256,6 @@ async function* streamAgent(
 
   flush();
   clearPhase();
+  bumpUsage();
   yield snap({ status: { type: "complete", reason: "stop" } as const }) as any;
 }

@@ -111,7 +111,9 @@ const MessageBody = z.object({
    *  the agent continues from its last interrupt instead of starting a new
    *  turn, so `prompt` is ignored when `resume` is present. */
   resume: z.object({
-    approved: z.boolean().optional(),
+    behavior: z.enum(["allow", "deny"]).optional(),
+    option: z.enum(["accept-once", "accept-session", "reject"]).optional(),
+    destination: z.enum(["userSettings", "projectSettings", "localSettings", "session"]).optional(),
     selected: z.number().optional(),
     custom: z.string().optional(),
     feedback: z.string().optional(),

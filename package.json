@@ -42,6 +42,7 @@
     "croner": "^2.0.37",
     "diff": "^9.0.0",
     "fast-glob": "^3.3.3",
+    "fuse.js": "^7.5.0",
     "gitdiff-parser": "^0.3.1",
     "gpt-tokenizer": "^3.4.0",
     "groq-sdk": "^1.2.1",

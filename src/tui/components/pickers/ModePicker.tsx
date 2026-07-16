@@ -12,7 +12,7 @@ const MODES: Array<{ value: AgentMode; label: string; hint: string }> = [
   { value: "default", label: "default", hint: "run tools straight through" },
   { value: "plan", label: "plan", hint: "read-only — LLM produces a plan, you shift out to execute" },
   { value: "accept-edits", label: "accept-edits", hint: "skip the diff preview for write/update — see the result, not the about-to-write diff" },
-  { value: "bypass-permissions", label: "bypass", hint: "alias of default today (no permission gate exists); kept for Claude Code parity" },
+  { value: "bypass-permissions", label: "bypass", hint: "skip ALL tool approvals (also via --dangerously-skip-permissions); ask/plan still pause" },
 ];
 
 export const ModePicker: FC<{ current: AgentMode }> = ({ current }) => {

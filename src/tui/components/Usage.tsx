@@ -1,38 +1,42 @@
 import React, { type FC, useEffect, useState } from "react";
 import { Box, Text, Newline } from "ink";
 import { colors } from "../design/tokens.js";
+import { computeSessionStats } from "@/services/sessions.js";
 
 interface UsageStats {
   cost: number;
-  usage: number;
   tokens: { input: number; output: number; cacheRead: number; cacheWrite: number };
   contextWindowFillPct: number;
   model: string;
 }
 
-export const Usage: FC<{ onClose: () => void }> = ({ onClose }) => {
+export const Usage: FC<{ sessionId: string; onClose: () => void }> = ({ sessionId, onClose }) => {
   const [stats, setStats] = useState<UsageStats | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // The TUI runs in the same process as the services — call the session
+  // service directly instead of HTTP-fetching our own API (the HTTP layer
+  // exists only for the separate live2d frontend).
   useEffect(() => {
     let mounted = true;
     void (async () => {
-      try {
-        const baseUrl = `http://localhost:14521`;
-        const sessionId = "main"; // TODO: get from context
-        const res = await fetch(`${baseUrl}/api/v1/usage/session/${sessionId}`);
-        if (res.ok && mounted) {
-          const data = await res.json() as UsageStats;
-          setStats(data);
-        }
-      } catch {
-        // Ignore fetch errors
-      } finally {
-        if (mounted) setLoading(false);
-      }
+      const s = await computeSessionStats(sessionId, true);
+      if (!mounted) return;
+      setStats(s ? {
+        cost: s.cost ?? 0,
+        tokens: {
+          input: s.tokensByRole.input,
+          output: s.tokensByRole.output,
+          cacheRead: s.cacheRead,
+          cacheWrite: s.cacheWrite,
+        },
+        contextWindowFillPct: s.usage,
+        model: s.modelId,
+      } : null);
+      setLoading(false);
     })();
     return () => { mounted = false; };
-  }, []);
+  }, [sessionId]);
 
   if (loading) {
     return (
