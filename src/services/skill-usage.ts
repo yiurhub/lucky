@@ -15,7 +15,7 @@ type SkillUsageMap = Record<string, SkillUsageEntry>;
 // Process-lifetime debounce cache (CC lastWriteBySkill).
 const lastWriteBySkill = new Map<string, number>();
 // In-memory cache of the parsed map so `getSkillUsageScore` (called per visible
-// command per keystroke in commandSuggestions) never hits the disk after the
+// command per keystroke in the ranker) never hits the disk after the
 // first read. Only `recordSkillUsage` mutates it, and it updates the cache in
 // place, so the process never sees a stale value (mirrors CC's cached
 // `getGlobalConfig` + `saveGlobalConfig` updating it).
