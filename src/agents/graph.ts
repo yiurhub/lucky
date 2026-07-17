@@ -4,6 +4,7 @@ import type { AgentStateType } from "./state.js";
 import { createNodes } from "./nodes.js";
 import { createSubgraphNodes } from "./subgraphs.js";
 import { createCheckpointer } from "./checkpoint.js";
+import type { ProviderTransport } from "./transports/index.js";
 
 /**
  *   __start__
@@ -29,10 +30,13 @@ import { createCheckpointer } from "./checkpoint.js";
  *   __end__
  */
 /** Compile the agent StateGraph (see ASCII diagram above). `contextWindow`
- *  drives the compaction trigger; `maxTokens` is the per-response cap (0 = model default). */
-export function compileGraph(llm: any, contextWindow = 64000, maxTokens = 0) {
-  const n = createNodes(llm, contextWindow, maxTokens);
-  const sub = createSubgraphNodes(llm);
+ *  drives the compaction trigger; `maxTokens` is the per-response cap (0 = model default).
+ *  `transport` prepares checkpointed messages for the compiled LLM's adapter
+ *  family — threaded in so every node that invokes the LLM (callModel + the
+ *  task/cron subgraphs) shapes messages the same way. */
+export function compileGraph(llm: any, transport: ProviderTransport, contextWindow = 64000, maxTokens = 0) {
+  const n = createNodes(llm, transport, contextWindow, maxTokens);
+  const sub = createSubgraphNodes(llm, transport);
 
   const taskExecutor = sub.compileTask();
   const cronExecutor = sub.compileCron();

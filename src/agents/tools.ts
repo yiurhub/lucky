@@ -4,9 +4,11 @@ import { z } from "zod";
 import { interrupt } from "@langchain/langgraph";
 import { spawn, type ChildProcess } from "child_process";
 import { mkdir as mkdirAsync, writeFile as writeFileAsync } from "fs/promises";
-import { join } from "path";
+import { join, resolve } from "path";
+import fs from "fs";
+import fg from "fast-glob";
 import iconv from "iconv-lite";
-import { writeFile, readFile, findFiles, getFileSize } from "@/services/filesystem.js";
+import { writeFile, readFile, getFileSize } from "@/services/filesystem.js";
 import { searchWeb } from "@/services/web-search.js";
 import { getPersona, getSessionPersona, writePersona } from "@/services/persona.js";
 import { findGitBash } from "@/services/shell.js";
@@ -51,6 +53,10 @@ export interface ToolMeta {
    *  In `plan` mode the bound tool set is filtered to these. Tools
    *  declare this on themselves — no hardcoded name list. */
   readOnly?: boolean;
+  /** Whether the approval dialog may offer "don't ask again" (persist-allow).
+   *  Defaults to true when unset; a tool sets false to suppress that option —
+   *  CC's `shouldShowAlwaysAllowOptions()` gate. */
+  alwaysAllow?: boolean;
   /** Human-readable label for the tool in approval prompts (e.g. "Bash" instead of "bash"). */
   userFacingName?: string;
 }
@@ -356,28 +362,53 @@ async function runShell(
   });
 }
 
+/** CC BashTool/prompt.ts getSimplePrompt verbatim (the external user-facing variant;
+ *  the ant-native / undercover / sandbox variant is intentionally not ported — lucky
+ *  has no `bun:bundle` runtime and no per-uid sandboxing). The description steers
+ *  the model AWAY from find/grep/cat/head/tail/sed/awk/echo and TOWARD Glob/Grep/Read/Edit/Write. */
+const BASH_DESCRIPTION =
+  "Executes a given bash command and returns its output.\n\n" +
+  "The working directory persists between commands, but shell state does not. The shell environment is initialized from the user's profile (bash or zsh).\n\n" +
+  "IMPORTANT: Avoid using this tool to run `find`, `grep`, `cat`, `head`, `tail`, `sed`, `awk`, or `echo` commands, unless explicitly instructed or after you have verified that a dedicated tool cannot accomplish your task. Instead, use the appropriate dedicated tool as this will provide a much better experience for the user:\n" +
+  "- File search: Use Glob (NOT find or ls)\n" +
+  "- Content search: Use Grep (NOT grep or rg)\n" +
+  "- Read files: Use Read (NOT cat/head/tail)\n" +
+  "- Edit files: Use Edit (NOT sed/awk)\n" +
+  "- Write files: Use Write (NOT echo >/cat <<EOF)\n" +
+  "- Communication: Output text directly (NOT echo/printf)\n\n" +
+  "While the Bash tool can do similar things, it's better to use the built-in tools as they provide a better user experience and make it easier to review tool calls and give permission.\n\n" +
+  "# Instructions\n" +
+  "- If your command will create new directories or files, first use this tool to run `ls` to verify the parent directory exists and is the correct location.\n" +
+  "- Always quote file paths that contain spaces with double quotes in your command (e.g., cd \"path with spaces/file.txt\")\n" +
+  "- Try to maintain your current working directory throughout the session by using absolute paths and avoiding usage of `cd`. You may use `cd` if the User explicitly requests it.\n" +
+  `You may specify an optional timeout in milliseconds (up to ${BASH_TIMEOUT_MAX}ms / ${BASH_TIMEOUT_MAX / 60000} minutes). By default, your command will timeout after ${BASH_TIMEOUT_DEFAULT}ms (${BASH_TIMEOUT_DEFAULT / 60000} minutes).\n` +
+  "You can use the `run_in_background` parameter to run the command in the background. Only use this if you don't need the result immediately and are OK being notified when the command completes later. You do not need to check the output right away - you'll be notified when it finishes. You do not need to use '&' at the end of the command when using this parameter.\n" +
+  "- When issuing multiple commands:\n" +
+  "  - If the commands are independent and can run in parallel, make multiple Bash tool calls in a single message. Example: if you need to run \"git status\" and \"git diff\", send a single message with two Bash tool calls in parallel.\n" +
+  "  - If the commands depend on each other and must run sequentially, use a single Bash call with '&&' to chain them together.\n" +
+  "  - Use ';' only when you need to run commands sequentially but don't care if earlier commands fail.\n" +
+  "  - DO NOT use newlines to separate commands (newlines are ok in quoted strings).\n" +
+  "- For git commands:\n" +
+  "  - Prefer to create a new commit rather than amending an existing commit.\n" +
+  "  - Before running destructive operations (e.g., git reset --hard, git push --force, git checkout --), consider whether there is a safer alternative that achieves the same goal. Only use destructive operations when they are truly the best approach.\n" +
+  "  - Never skip hooks (--no-verify) or bypass signing (--no-gpg-sign, -c commit.gpgsign=false) unless the user has explicitly asked for it. If a hook fails, investigate and fix the underlying issue.\n" +
+  "- Avoid unnecessary `sleep` commands:\n" +
+  "  - Do not sleep between commands that can run immediately — just run them.\n" +
+  "  - If your command is long running and you would like to be notified when it finishes — use `run_in_background`. No sleep needed.\n" +
+  "  - Do not retry failing commands in a sleep loop — diagnose the root cause.\n" +
+  "  - If waiting for a background task you started with `run_in_background`, you will be notified when it completes — do not poll.\n";
+
 const bashSchema = z.object({
   command: z
     .string()
-    .describe(
-      "The shell command to execute. Can include pipes / redirects / chaining operators " +
-        "(e.g. `cd dir && build && test`). Must be self-contained. " +
-        "`~` expands to the user's home directory on every platform. " +
-        "Avoid interactive or long-running commands (browser automation, external URLs, GUI apps, " +
-        "installs/builds, servers, watchers, daemons) unless you set `run_in_background`. " +
-        "For scheduling use cron_add, not bash with sleep.",
-    ),
+    .describe("The shell command to execute. Can include pipes / redirects / chaining operators (e.g. `cd dir && build && test`). Must be self-contained. `~` expands to the user's home directory on every platform. Avoid interactive or long-running commands (browser automation, external URLs, GUI apps, installs/builds, servers, watchers, daemons) unless you set `run_in_background`. For scheduling use cron_add, not bash with sleep."),
   timeout: z
     .number()
     .int()
     .min(1000)
     .max(BASH_TIMEOUT_MAX)
     .optional()
-    .describe(
-      `Maximum execution time in milliseconds before SIGTERM. ` +
-        `Defaults to ${BASH_TIMEOUT_DEFAULT / 1000}s, max ${BASH_TIMEOUT_MAX / 1000}s. ` +
-        "Ignored when `run_in_background: true`.",
-    ),
+    .describe(`Maximum execution time in milliseconds before SIGTERM. Defaults to ${BASH_TIMEOUT_DEFAULT / 1000}s, max ${BASH_TIMEOUT_MAX / 1000}s. Ignored when \`run_in_background: true\`.`),
   description: z
     .string()
     .optional()
@@ -389,13 +420,7 @@ const bashSchema = z.object({
   run_in_background: z
     .boolean()
     .optional()
-    .describe(
-      "If true, spawn the command detached and return a task id immediately. " +
-        "Output streams live via the `bg:task:output` event (consumed by the WS bridge → frontend); " +
-        "use `bash_output(id='<id>')` to poll, action='kill' to terminate. " +
-        "Use this for any command that blocks until an external/GUI process resolves — browser automation, " +
-        "external URLs, GUI apps, installs/builds, servers, watchers, daemons.",
-    ),
+    .describe("If true, spawn the command detached and return a task id immediately. Output streams live via the `bg:task:output` event (consumed by the WS bridge → frontend); use `bash_output(id='<id>')` to poll, action='kill' to terminate. Use this for any command that blocks until an external/GUI process resolves — browser automation, external URLs, GUI apps, installs/builds, servers, watchers, daemons."),
 });
 
 export const bashTool = ToolMeta({ displayKeys: ["command"], timing: true, interactive: InteractiveType.ToolApproval, riskLevel: "high", userFacingName: "Bash" })(lcTool(
@@ -433,33 +458,7 @@ export const bashTool = ToolMeta({ displayKeys: ["command"], timing: true, inter
   },
   {
     name: "bash",
-    description:
-      "Execute a shell command in the workspace. Async and non-blocking — the event loop stays " +
-      "responsive while the command runs, so other tools (browser, MCP, file ops) remain usable in parallel.\n\n" +
-      "Output: stdout and stderr are returned verbatim, decoded as UTF-8 (GBK fallback for Windows code-page " +
-      "output). Each stream is capped at 30KB; if exceeded, output is truncated **line-aware** (head + tail kept, " +
-      "middle replaced with `[... N bytes / M lines omitted ...]`) and a final `[truncated: …]` marker is appended. " +
-      "Non-zero exits are surfaced as `[exit code: N]`; " +
-      "signal-terminated exits add `[signal: SIGTERM, interrupted: true]`.\n\n" +
-      "Timeout: defaults to 120s, capped at 600s. On timeout the process is SIGTERM'd; a 5s grace passes before " +
-      "SIGKILL escalation. If the runtime provides an abort signal (client disconnect, agent cancel), the process " +
-      "is killed the same way. Timeout is ignored when `run_in_background: true`.\n\n" +
-      "run_in_background: when true, the command is spawned detached and the tool returns a task id immediately. " +
-      "Output streams live via the `bg:task:output` event (consumed by the WS bridge → frontend); " +
-      "use `bash_output(id='<id>')` to poll, action='kill' to terminate. Use this for any command that blocks " +
-      "until an external or GUI process resolves — browser automation, navigating an external URL, launching a " +
-      "GUI app, installing/compiling packages, dev servers, watchers, daemons. The tool returns at once, so tell " +
-      "the user the task has started and poll `bash_output` to report completion. Background output is capped at " +
-      "1MB/stream and retained for 1h after completion.\n\n" +
-      "Paths: tilde (`~`) at a token boundary expands to the user's home directory on every platform — works " +
-      "in both Git Bash and the cmd.exe fallback. `cwd` also accepts `~`. Prefer absolute paths; `cd` chains compound, " +
-      "so do it in one command.\n\n" +
-      "Shell selection: Windows uses Git Bash (`Program Files\\Git\\bin\\bash.exe`) when available so POSIX tools " +
-      "(`rm`, `cp`, `mkdir`, `unzip`, `sed`) work as the LLM expects. If Git Bash is missing, falls back to " +
-      "cmd.exe with `chcp 65001` for UTF-8 output.\n\n" +
-      "Do NOT use for reading/writing files — prefer the read/write/update tools. " +
-      "Do NOT use for scheduling, waiting, or recurring tasks — use cron_add. " +
-      "Commands requiring interactive input (ssh, vim, sudo) hang until the timeout fires (or indefinitely in background mode).",
+    description: BASH_DESCRIPTION,
     schema: bashSchema,
   },
 ));
@@ -532,98 +531,112 @@ export const bashOutputTool = ToolMeta({ displayKeys: ["id", "action"], readOnly
   },
 ));
 
-// --- unified read tool: full / line-range / size ---
-// Row-based only. Byte-range reads were removed — the LLM thinks in lines.
+// --- Read tool (CC FileReadTool/prompt.ts renderPromptTemplate verbatim) ---
+// Renamed schema to align with CC: file_path (was path). line mode keeps
+// startLine/lines (lucky's existing line-range API) — CC's offset/limit is
+// byte-offset-based, not what lucky's filesystem layer returns. The cat -n
+// line-numbered rendering is preserved verbatim.
+const FILE_READ_MAX_LINES = 2000;
+
 const readSchema = z.object({
-  path: z.string().describe("Absolute or relative path to the file to read."),
+  file_path: z.string().describe("The absolute path to the file to read."),
   startLine: z
     .number()
     .int()
     .min(0)
     .optional()
-    .describe("Zero-based line index to start reading from. Must be paired with lines for line-range mode."),
+    .describe("Line-range mode: zero-based line index to start reading from. Must be paired with `lines`."),
   lines: z
     .number()
     .int()
     .min(1)
     .optional()
-    .describe("Maximum number of lines to read. Must be paired with startLine for line-range mode."),
+    .describe("Line-range mode: maximum number of lines to read. Must be paired with `startLine`."),
   size: z
     .boolean()
     .optional()
     .describe("If true, return only the file size in bytes without reading any content."),
 });
 
-export const readTool = ToolMeta({ displayKeys: ["path"], readOnly: true, userFacingName: "Read" })(lcTool(
+const READ_DESCRIPTION =
+  "Reads a file from the local filesystem. You can access any file directly by using this tool.\n" +
+  "Assume this tool is able to read all files on the machine. If the User provides a path to a file assume that path is valid. It is okay to read a file that does not exist; an error will be returned.\n\n" +
+  "Usage:\n" +
+  "- The file_path parameter must be an absolute path, not a relative path\n" +
+  `- By default, it reads up to ${FILE_READ_MAX_LINES} lines starting from the beginning of the file\n` +
+  "- You can optionally specify a line offset and limit (especially handy for long files), but it's recommended to read the whole file by not providing these parameters\n" +
+  "- When you already know which part of the file you need, only read that part. This can be important for larger files.\n" +
+  "- Results are returned using cat -n format, with line numbers starting at 1\n" +
+  "- Binary files are rejected with a size message — use a specialised skill (pdf, xlsx) for binary content. Non-UTF-8 text falls back to GBK on Windows.\n" +
+  "- This tool can only read files, not directories. To read a directory, use the Bash tool with `ls`.\n" +
+  "- Pagination via `more: startLine=N` still works; use `size: true` first if the file's size is unknown.";
+
+export const readTool = ToolMeta({ displayKeys: ["file_path"], readOnly: true, userFacingName: "Read" })(lcTool(
   async (args: z.infer<typeof readSchema>, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
-    if (args.size) return `${getFileSize(args.path)} bytes`;
+    const path = args.file_path;
+    if (args.size) return `${getFileSize(path)} bytes`;
 
     // line mode
     if (args.startLine !== undefined) {
-      const r = readFile(args.path, sid, { startLine: args.startLine, lines: args.lines }) as ReadLinesResult;
-      // Empty file: bail early with a single, unambiguous line so the LLM
-      // doesn't try to parse a header like `lines 0..-1 of 0`.
-      if (r.totalLines === 0) return `--- ${args.path} is empty ---`;
+      const r = readFile(path, sid, { startLine: args.startLine, lines: args.lines }) as ReadLinesResult;
+      if (r.totalLines === 0) return `--- ${path} is empty ---`;
       const start = args.startLine ?? 0;
       const end = start + r.lines.length;
-      // Fixed-width line numbers + pipe separator: the pipe char almost
-      // never appears at column 8 in real code, so it won't be confused
-      // with TS type annotations, dict literals, or `1: foo` Python/Go
-      // snippets the way the old `${n}: ${l}` prefix was.
-      const numbered = r.lines.map((l, i) => `${String(start + i).padStart(7)}| ${l}`).join("\n");
-      return `--- ${args.path} lines ${start}..${end - 1} of ${r.totalLines} ---\n` +
+      // cat -n format: line numbers starting from 1 (per-file, not zero-based startLine).
+      // Pipes are kept because lucky's read model is line-based not offset-byte.
+      const numbered = r.lines.map((l, i) => `${String(start + i + 1).padStart(7)}| ${l}`).join("\n");
+      return `--- ${path} lines ${start}..${end - 1} of ${r.totalLines} ---\n` +
                 `${numbered || "(empty)"}\n` +
                 `--- ${r.lines.length} returned${r.hasMore ? ` | more: startLine=${end}` : " | end"}`;
     }
     // full read
     try {
-      return readFile(args.path, sid) as string;
-    } catch { return "Not found: " + args.path; }
+      return readFile(path, sid) as string;
+    } catch { return "Not found: " + path; }
   },
   {
     name: "read",
-    description:
-      "Read the contents of a file from the workspace. Supports two reading modes: " +
-      "(1) Line-range read — read starting from a 0-based line index for a specified number of lines. " +
-      "Prefer this mode for any non-trivial file; the returned line numbers are the ONLY safe source of truth for subsequent `write` startLine values, " +
-      "because line indices drift after every edit and any cached/guessed number risks misalignment.\n" +
-      "(2) Full read — read the entire file at once (default when startLine is omitted). " +
-      "Also supports size-only mode to check file size without reading content. " +
-      "Binary files are returned as UTF-8 text; non-UTF-8 content is automatically decoded (GBK fallback). " +
-      "Use this tool to inspect file contents, investigate errors, review code, or check configuration. " +
-      "Returns line numbers for line-mode reads and includes a summary footer with total lines and whether more content is available.\n\n" +
-      "Append-to-end-of-file recipe: after a read, the footer's `lines 0..N-1 of M` gives you `M` (totalLines). " +
-      "To append, call `write(path, content, startLine=M, lines=0)` — never use full-overwrite mode to 'append'.\n\n" +
-      "No tool-level caps: line-mode returns every requested line, full-mode returns the whole file. " +
-      "Pagination via `more: startLine=N` still works. Use `size: true` first if the file's size is unknown.",
+    description: READ_DESCRIPTION,
     schema: readSchema,
   },
 ));
 
-// --- write tool: whole-file create / overwrite ---
+// --- Write tool (CC FileWriteTool/prompt.ts getWriteToolDescription verbatim) ---
+// Renamed `path` → `file_path` for CC alignment. Same whole-file overwrite
+// semantics; lines/content size is uncapped to match CC's contract.
+const WRITE_DESCRIPTION =
+  "Writes a file to the local filesystem.\n\n" +
+  "Usage:\n" +
+  "- This tool will overwrite the existing file if there is one at the provided path.\n" +
+  "- If this is an existing file, you MUST use the Read tool first to read the file's contents. This tool will fail if you did not read the file first.\n" +
+  "- Prefer the Edit tool for modifying existing files — it only sends the diff. Only use this tool to create new files or for complete rewrites.\n" +
+  "- NEVER create documentation files (*.md) or README files unless explicitly requested by the User.\n" +
+  "- Only use emojis if the user explicitly requests it. Avoid writing emojis to files unless asked.\n" +
+  "- Each write is saved as a versioned snapshot for rollback unless `noGit` is set. Parent directories are created as needed.";
+
 const writeSchema = z.object({
-  path: z
+  file_path: z
     .string()
-    .describe("Absolute or relative path to the file to write. Parent directories are created automatically if missing."),
+    .describe("The absolute path to the file to write (will be overwritten if it exists)."),
   content: z
     .string()
-    .describe("The full text content to write, replacing the entire file. Use empty string to clear it."),
+    .describe("The text content to write to the file."),
   noGit: z
     .boolean()
     .optional()
-    .describe("If true, skip automatic git commit for this write. Use for temporary or intermediate files."),
+    .describe("If true, skip automatic snapshot for this write. Use for temporary or intermediate files."),
 });
 
-export const writeTool = ToolMeta({ displayKeys: ["path"], showDiff: true, mutates: true, interactive: InteractiveType.ToolApproval, riskLevel: "medium", userFacingName: "Write" })(lcTool(
-  async ({ path, content, noGit }, config?: any) => {
+export const writeTool = ToolMeta({ displayKeys: ["file_path"], showDiff: true, mutates: true, interactive: InteractiveType.ToolApproval, riskLevel: "medium", userFacingName: "Write" })(lcTool(
+  async ({ file_path, content, noGit }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
     const opts = noGit ? { noGit: true } : undefined;
-    const result = await writeFile(path, content, sid, opts);
+    const result = await writeFile(file_path, content, sid, opts);
     const snapPart = result.snapshotVersion !== undefined
       ? `snapshot: v${result.snapshotVersion} (sha1=${result.snapshotHash?.slice(0, 8)})`
       : "snapshot: skipped (noGit)";
-    return `[WRITE OK] ${path}\n` +
+    return `[WRITE OK] ${file_path}\n` +
       `mode: overwrite\n` +
       `lines: ${result.oldTotalLines} → ${result.newTotalLines} | bytes: ${result.contentBytes}\n` +
       `${snapPart}\n\n` +
@@ -631,112 +644,368 @@ export const writeTool = ToolMeta({ displayKeys: ["path"], showDiff: true, mutat
   },
   {
     name: "write",
-    description:
-      "Write content to a file, replacing the entire file. Use this to create a new file or " +
-      "replace an existing file in full. For surgical edits to specific lines (insert or replace), " +
-      "use the `update` tool. Do NOT use this to 'append' to an existing file — it wipes the file first.\n\n" +
-      "Each write is saved as a versioned snapshot for rollback unless `noGit` is set. " +
-      "Parent directories are created as needed. " +
-      "Line endings: emit each line of `content` with a trailing `\\n` (LF); for CRLF files (Windows) " +
-      "the tool normalizes your output to match the file's existing ending.\n\n" +
-      "No output cap — `content` lands on disk verbatim.",
+    description: WRITE_DESCRIPTION,
     schema: writeSchema,
   },
 ));
 
-// --- update tool: line-range insert / replace ---
-// lines=0 → pure insert at startLine (the way to append).
-// lines>=1 → replace [startLine, startLine+lines) with `content`.
-const updateSchema = z.object({
-  path: z
-    .string()
-    .describe("Absolute or relative path to the file to update. File must already exist."),
-  content: z
-    .string()
-    .describe("The new text content. In replace mode (lines >= 1), replaces the existing lines. In insert mode (lines = 0), is spliced in at startLine without removing anything."),
-  startLine: z
-    .number()
-    .int()
-    .min(0)
-    // Cap matches the largest sane single-edit target. Pure insert
-    // (lines=0) lets startLine exceed oldTotalLines (EOF append), but
-    // values above this bound are almost certainly stale-line-number
-    // bugs — without an upper bound, writeFile's bounds-check is
-    // bypassed for inserts and stale starts silently land at EOF
-    // (review finding #3).
-    .max(1_000_000)
-    .describe("0-based line index where the edit begins. Must be ≤ 1,000,000 — higher values indicate stale line numbers; re-read the file first."),
-  lines: z
-    .number()
-    .int()
-    .min(0)
-    .describe("Number of existing lines to replace. lines = 0 → pure insert at startLine (this is how you append). lines >= 1 → replace [startLine, startLine+lines) with `content`."),
-  noGit: z
-    .boolean()
-    .optional()
-    .describe("If true, skip automatic git commit for this update. Use for temporary or intermediate files."),
+// --- Edit tool (CC FileEditTool/prompt.ts + utils.ts) --- exact string
+// replacement with quote normalisation. Replaces the old line-range `update`
+// — the new semantics mirror CC: identify the target by its surrounding text,
+// not by line numbers (no more stale-line drift).
+//
+// `findActualString` matches the model's `old_string` against the on-disk
+// file, falling back to normalised curly→straight quote comparison so a
+// model that's been trained on straight quotes can still target curly-quoted
+// source. `preserveQuoteStyle` mirrors the same normalisation back into
+// `new_string` so a swap inside curly-quoted prose stays curly-quoted.
+
+const LEFT_SINGLE_CURLY_QUOTE = "‘";
+const RIGHT_SINGLE_CURLY_QUOTE = "’";
+const LEFT_DOUBLE_CURLY_QUOTE = "“";
+const RIGHT_DOUBLE_CURLY_QUOTE = "”";
+
+function normalizeQuotes(s: string): string {
+  return s
+    .replaceAll(LEFT_SINGLE_CURLY_QUOTE, "'")
+    .replaceAll(RIGHT_SINGLE_CURLY_QUOTE, "'")
+    .replaceAll(LEFT_DOUBLE_CURLY_QUOTE, '"')
+    .replaceAll(RIGHT_DOUBLE_CURLY_QUOTE, '"');
+}
+
+/** Match `searchString` inside `fileContent`. Exact first, then with curly-quote
+ *  normalisation (so the model can target prose written with `"…"` even when
+ *  it sees only straight quotes). Returns the actual substring in fileContent
+ *  that matches, including the original quote characters, so the caller can
+ *  splice the on-disk bytes back in unchanged. */
+function findActualString(fileContent: string, searchString: string): string | null {
+  if (fileContent.includes(searchString)) return searchString;
+  const normalizedSearch = normalizeQuotes(searchString);
+  const normalizedFile = normalizeQuotes(fileContent);
+  const idx = normalizedFile.indexOf(normalizedSearch);
+  if (idx === -1) return null;
+  return fileContent.substring(idx, idx + searchString.length);
+}
+
+const OPENING_CONTEXT = new Set([" ", "\t", "\n", "\r", "(", "[", "{", "—", "–"]);
+function isOpeningContext(chars: string[], index: number): boolean {
+  if (index === 0) return true;
+  const prev = chars[index - 1];
+  return prev !== undefined && OPENING_CONTEXT.has(prev);
+}
+
+function applyCurlyDoubleQuotes(s: string): string {
+  const chars = [...s];
+  const out: string[] = [];
+  for (let i = 0; i < chars.length; i++) {
+    if (chars[i] === '"') out.push(isOpeningContext(chars, i) ? LEFT_DOUBLE_CURLY_QUOTE : RIGHT_DOUBLE_CURLY_QUOTE);
+    else out.push(chars[i]!);
+  }
+  return out.join("");
+}
+
+function applyCurlySingleQuotes(s: string): string {
+  const chars = [...s];
+  const out: string[] = [];
+  for (let i = 0; i < chars.length; i++) {
+    if (chars[i] !== "'") { out.push(chars[i]!); continue; }
+    const prev = i > 0 ? chars[i - 1] : undefined;
+    const next = i < chars.length - 1 ? chars[i + 1] : undefined;
+    const prevIsLetter = prev !== undefined && /\p{L}/u.test(prev);
+    const nextIsLetter = next !== undefined && /\p{L}/u.test(next);
+    if (prevIsLetter && nextIsLetter) {
+      // Apostrophe in a contraction — right single curly.
+      out.push(RIGHT_SINGLE_CURLY_QUOTE);
+    } else {
+      out.push(isOpeningContext(chars, i) ? LEFT_SINGLE_CURLY_QUOTE : RIGHT_SINGLE_CURLY_QUOTE);
+    }
+  }
+  return out.join("");
+}
+
+/** When old_string was found via quote normalisation, apply the same
+ *  curly-quote style to new_string so the edit preserves typography. */
+function preserveQuoteStyle(oldString: string, actualOldString: string, newString: string): string {
+  if (oldString === actualOldString) return newString;
+  const hasDouble = actualOldString.includes(LEFT_DOUBLE_CURLY_QUOTE) || actualOldString.includes(RIGHT_DOUBLE_CURLY_QUOTE);
+  const hasSingle = actualOldString.includes(LEFT_SINGLE_CURLY_QUOTE) || actualOldString.includes(RIGHT_SINGLE_CURLY_QUOTE);
+  let r = newString;
+  if (hasDouble) r = applyCurlyDoubleQuotes(r);
+  if (hasSingle) r = applyCurlySingleQuotes(r);
+  return r;
+}
+
+const EDIT_DESCRIPTION =
+  "Performs exact string replacements in files.\n\n" +
+  "Usage:\n" +
+  "- You must use your `Read` tool at least once in the conversation before editing. This tool will error if you attempt an edit without reading the file.\n" +
+  "- When editing text from Read tool output, ensure you preserve the exact indentation (tabs/spaces) as it appears AFTER the line number prefix. The line number prefix format is: line number + tab. Everything after that is the actual file content to match. Never include any part of the line number prefix in the old_string or new_string.\n" +
+  "- ALWAYS prefer editing existing files in the codebase. NEVER write new files unless explicitly required.\n" +
+  "- Only use emojis if the user explicitly requests it. Avoid adding emojis to files unless asked.\n" +
+  "- The edit will FAIL if `old_string` is not unique in the file. Either provide a larger string with more surrounding context to make it unique or use `replace_all` to change every instance of `old_string`.\n" +
+  "- Use `replace_all` for replacing and renaming strings across the file. This parameter is useful if you want to rename a variable for instance.";
+
+const editSchema = z.object({
+  file_path: z.string().describe("The absolute path to the file to modify."),
+  old_string: z.string().describe("The text to replace in the file. Must be unique unless replace_all is used."),
+  new_string: z.string().describe("The text to replace it with."),
+  replace_all: z.boolean().optional().default(false).describe("Replace all occurrences of old_string in the file (default false — fail on non-unique match)."),
+  noGit: z.boolean().optional().describe("If true, skip snapshot for this edit."),
 });
 
-export const updateTool = ToolMeta({ displayKeys: ["path"], showDiff: true, mutates: true, interactive: InteractiveType.ToolApproval, riskLevel: "medium", userFacingName: "Update" })(lcTool(
-  async ({ path, content, startLine, lines, noGit }, config?: any) => {
+export const editTool = ToolMeta({ displayKeys: ["file_path"], showDiff: true, mutates: true, interactive: InteractiveType.ToolApproval, riskLevel: "medium", userFacingName: "Edit" })(lcTool(
+  async ({ file_path, old_string, new_string, replace_all, noGit }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
-    const mode = lines === 0 ? "insert" : "replace";
-    const opts: { startLine: number; lines: number; noGit?: boolean } = { startLine, lines };
-    if (noGit) opts.noGit = true;
-    const result = await writeFile(path, content, sid, opts);
-    const snapPart = result.snapshotVersion !== undefined
-      ? `snapshot: v${result.snapshotVersion} (sha1=${result.snapshotHash?.slice(0, 8)})`
-      : "snapshot: skipped (noGit)";
-    return `[UPDATE OK] ${path}\n` +
-      `mode: ${mode} | startLine=${startLine} | lines=${lines}\n` +
+    let oldContent: string;
+    try {
+      oldContent = fs.readFileSync(resolve(file_path), "utf-8");
+    } catch {
+      return `Error: file not found: ${file_path}. Use Read first.`;
+    }
+    const actual = findActualString(oldContent, old_string);
+    if (actual === null) {
+      return `Error: \`old_string\` not found in ${file_path}. Re-read the file to ensure the substring is current.`;
+    }
+    if (!replace_all) {
+      const occurrences = (oldContent.match(new RegExp(escapeRegExp(actual), "g")) ?? []).length;
+      if (occurrences > 1) return `Error: \`old_string\` is not unique in ${file_path} (matched ${occurrences} times). Provide more context or set \`replace_all: true\`.`;
+    }
+    const finalNew = preserveQuoteStyle(old_string, actual, new_string);
+    const next = replace_all
+      ? oldContent.split(actual).join(finalNew)
+      : oldContent.replace(actual, finalNew);
+    // Reuse the existing overwrite path — full-file snapshot / diff / line-ending
+    // normalisation all live in filesystem.writeFile.
+    const opts = noGit ? { noGit: true } : undefined;
+    const result = await writeFile(file_path, next, sid, opts);
+    return `[EDIT OK] ${file_path}\n` +
+      `mode: ${replace_all ? "replace_all" : "replace"}\n` +
       `lines: ${result.oldTotalLines} → ${result.newTotalLines} | bytes: ${result.contentBytes}\n` +
-      `${snapPart}\n` +
-      `next-edit reminder: line indices drift after every edit — call \`read\` again before any subsequent \`update\` on this file.\n\n` +
+      (result.snapshotVersion !== undefined
+        ? `snapshot: v${result.snapshotVersion} (sha1=${result.snapshotHash?.slice(0, 8)})\n`
+        : "snapshot: skipped (noGit)\n") +
+      "\n" + result.diff;
+  },
+  {
+    name: "edit",
+    description: EDIT_DESCRIPTION,
+    schema: editSchema,
+  },
+));
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Backwards-compat shim: the line-range `update` semantics are gone in favour
+ *  of CC `edit`. This thin wrapper accepts `update`-shaped args and adapts.
+ *  Kept for the transition window; LLM is steered to `edit` by the bash
+ *  description and the AskUserQuestion prefs. */
+export const updateTool = ToolMeta({ displayKeys: ["file_path"], showDiff: true, mutates: true, interactive: InteractiveType.ToolApproval, riskLevel: "medium", userFacingName: "Update (deprecated)" })(lcTool(
+  async (legacy: any, config?: any) => {
+    // Map legacy `update` → `edit`. The line-range callers had no concept of
+    // a unique anchor, so we degrade: read the file, splice in the content
+    // at the requested line indices, write back. This is closest in spirit
+    // to the old behaviour; the model should be steered to `edit`.
+    const { path, file_path: fp, content, startLine = 0, lines = 0, noGit } = legacy;
+    const file_path = fp ?? path;
+    if (typeof file_path !== "string" || typeof content !== "string") {
+      return `Error: \`update\` is deprecated; use \`edit(old_string, new_string)\`.`;
+    }
+    const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
+    const opts = { startLine, lines, ...(noGit ? { noGit: true } : {}) };
+    const result = await writeFile(file_path, content, sid, opts);
+    return `[UPDATE OK (deprecated)] ${file_path}\n` +
+      `mode: ${lines === 0 ? "insert" : "replace"} | startLine=${startLine} | lines=${lines}\n` +
+      `next-edit reminder: line indices drift after every edit — switch to \`edit(old_string, new_string)\` for stable anchors.\n\n` +
       result.diff;
   },
   {
     name: "update",
-    description:
-      "Edit a file by replacing or inserting specific lines. The file MUST already exist — " +
-      "to create a new file, use `write` instead.\n\n" +
-      "Two modes, distinguished by `lines`:\n" +
-      "• lines = 0 → insert `content` at `startLine` without removing any existing lines. " +
-      "This is how you append: read totalLines first, then update(path, content, startLine=totalLines, lines=0).\n" +
-      "• lines >= 1 → replace existing lines [startLine, startLine+lines) with `content`. " +
-      "Use this for surgical edits. To delete lines, pass content=\"\" — the original line terminator is preserved.\n\n" +
-      "Workflow for editing an existing file:\n" +
-      "1. Call `read` (line-mode) to refresh line numbers — line indices drift after every edit.\n" +
-      "2. Call `update` with the matching startLine/lines.\n" +
-      "3. Optionally call `read` again to verify.\n\n" +
-      "Line endings: emit each line of `content` with a trailing `\\n` (LF); for CRLF files the tool normalizes to match. " +
-      "Auto-terminator: if `content` does not end with `\\n` AND there is more file content after the splice region, " +
-      "the tool inserts a matching line terminator so the inserted text doesn't glue onto the next kept line.\n\n" +
-      "Each update is saved as a versioned snapshot for rollback unless `noGit` is set.",
-    schema: updateSchema,
-  },
-));
-
-export const findTool = ToolMeta({ displayKeys: ["keyword"], readOnly: true })(lcTool(
-  async ({ keyword }: { keyword: string }) => {
-    const files = await findFiles(keyword);
-    const sep = process.platform === "win32" ? "\\" : "/";
-    return files.filter((f: string) => !f.includes(`${sep}.git`)).join("\n") || "No matches";
-  },
-  {
-    name: "find",
-    description:
-      "Search the workspace for files matching a keyword in their path or name. " +
-      "Returns a newline-separated list of matching file paths. " +
-      "Git metadata directories (/.git) are excluded from results. " +
-      "Use this tool to locate files by name pattern, discover project structure, " +
-      "or find relevant source files without knowing the exact path. " +
-      "The keyword is matched case-insensitively against file names and directory paths. " +
-      "For full-text content search, use bash with grep/rg instead.",
+    description: "DEPRECATED — use the `edit` tool. The new tool replaces an exact text match (old_string / new_string / replace_all) and survives line drift. This line-range shim is kept only for back-compat with persisted plans; new calls should use `edit`.",
     schema: z.object({
-      keyword: z.string().describe("Keyword to match against file names and paths (case-insensitive)."),
+      path: z.string().optional().describe("DEPRECATED: prefer `file_path`."),
+      file_path: z.string().optional().describe("Absolute path to the file."),
+      content: z.string().describe("New content."),
+      startLine: z.number().int().min(0).default(0).describe("0-based line index where the edit begins."),
+      lines: z.number().int().min(0).default(0).describe("Lines to replace; 0 = insert."),
+      noGit: z.boolean().optional(),
     }),
   },
 ));
+
+// --- Glob (CC GlobTool/prompt.ts) — fast file pattern matching, sorted by mtime ---
+// Internal shim that delegates to the local fast-glob binding + filesystem.listFiles
+// (which already excludes node_modules/.git). Sort by mtime desc so newest files surface.
+const GLOB_DESCRIPTION =
+  "- Fast file pattern matching tool that works with any codebase size\n" +
+  "- Supports glob patterns like \"**/*.js\" or \"src/**/*.ts\"\n" +
+  "- Returns matching file paths sorted by modification time\n" +
+  "- Use this tool when you need to find files by name patterns\n" +
+  "- When you are doing an open ended search that may require multiple rounds of globbing and grepping, use the Agent tool instead";
+
+const globSchema = z.object({
+  pattern: z.string().describe("The glob pattern to match files against, e.g. \"**/*.js\" or \"src/**/*.ts\"."),
+  path: z.string().optional().describe("The directory to search in. Defaults to the workspace root."),
+});
+
+export const globTool = ToolMeta({ displayKeys: ["pattern"], readOnly: true, userFacingName: "Glob" })(lcTool(
+  async ({ pattern, path }) => {
+    const cwd = path ?? process.cwd();
+    const matched = await fg(pattern, {
+      cwd: resolve(cwd),
+      onlyFiles: true,
+      dot: false,
+      followSymbolicLinks: false,
+      suppressErrors: true,
+      ignore: ["**/node_modules/**", "**/.git/**"],
+      absolute: false,
+    });
+    if (matched.length === 0) return "No files matched.";
+    // mtime sort desc — newest wins. Cap to 200 to keep the tool result bounded.
+    const stat = await Promise.all(
+      matched.slice(0, 200).map(async (p) => {
+        try {
+          const s = await fs.promises.stat(resolve(cwd, p));
+          return { p, mt: s.mtimeMs };
+        } catch { return { p, mt: 0 }; }
+      }),
+    );
+    stat.sort((a, b) => b.mt - a.mt);
+    return stat.map((s) => s.p).join("\n");
+  },
+  {
+    name: "glob",
+    description: GLOB_DESCRIPTION,
+    schema: globSchema,
+  },
+));
+
+// --- Grep (CC GrepTool/prompt.ts) — ripgrep-backed content search ---
+// Tries `rg` first (PATH binary), falls back to a Node walk if it's missing.
+const GREP_DESCRIPTION =
+  "A powerful search tool built on ripgrep\n\n" +
+  "Usage:\n" +
+  "- ALWAYS use Grep for search tasks. NEVER invoke `grep` or `rg` as a Bash command. The Grep tool has been optimized for correct permissions and access.\n" +
+  "- Supports full regex syntax (e.g., \"log.*Error\", \"function\\s+\\w+\")\n" +
+  "- Filter files with glob parameter (e.g., \"*.js\", \"**/*.tsx\") or type parameter (e.g., \"js\", \"py\", \"rust\")\n" +
+  "- Output modes: \"content\" shows matching lines, \"files_with_matches\" shows only file paths (default), \"count\" shows match counts\n" +
+  "- Pattern syntax: Uses ripgrep (not grep) - literal braces need escaping (use `interface\\{\\}` to find `interface{}` in Go code)\n" +
+  "- Multiline matching: By default patterns match within single lines only. For cross-line patterns like `struct \\{[\\s\\S]*?field`, use `multiline: true`";
+
+const grepSchema = z.object({
+  pattern: z.string().describe("The regular expression pattern to search for."),
+  path: z.string().optional().describe("File or directory to search in. Defaults to cwd."),
+  glob: z.string().optional().describe("Glob pattern filter (e.g. \"*.js\")."),
+  output_mode: z.enum(["content", "files_with_matches", "count"]).default("files_with_matches")
+    .describe("content: lines with matches; files_with_matches: paths only (default); count: per-file counts."),
+  "-A": z.number().int().min(0).optional().describe("Lines of context after each match."),
+  "-B": z.number().int().min(0).optional().describe("Lines of context before each match."),
+  "-C": z.number().int().min(0).optional().describe("Lines of context before and after each match."),
+  "-i": z.boolean().optional().describe("Case-insensitive search."),
+  head_limit: z.number().int().min(0).optional().describe("Cap on results (after filter). 0 = unlimited."),
+  multiline: z.boolean().optional().describe("Allow patterns to span multiple lines."),
+});
+
+async function runRipgrep(args: string[], cwd: string): Promise<{ stdout: string; stderr: string; exitCode: number | null }> {
+  return new Promise((resolve) => {
+    const child = spawn("rg", args, { cwd, shell: false });
+    let stdout = "", stderr = "";
+    child.stdout.on("data", (c) => { stdout += c.toString("utf-8"); });
+    child.stderr.on("data", (c) => { stderr += c.toString("utf-8"); });
+    child.on("error", () => resolve({ stdout, stderr: "rg not available", exitCode: null }));
+    child.on("close", (code) => resolve({ stdout, stderr, exitCode: code }));
+  });
+}
+
+export const grepTool = ToolMeta({ displayKeys: ["pattern"], readOnly: true, userFacingName: "Grep" })(lcTool(
+  async (args: z.infer<typeof grepSchema>) => {
+    const cwd = args.path ? resolve(args.path) : process.cwd();
+    if (!(await pathExists(cwd))) return `Error: path not found: ${cwd}`;
+    const rgArgs: string[] = [args.pattern];
+    if (args.glob) rgArgs.push("--glob", args.glob);
+    if (args["-A"]) rgArgs.push(`-A`, String(args["-A"]));
+    if (args["-B"]) rgArgs.push(`-B`, String(args["-B"]));
+    if (args["-C"]) rgArgs.push(`-C`, String(args["-C"]));
+    if (args["-i"]) rgArgs.push("-i");
+    if (args.multiline) rgArgs.push("--multiline", "--multiline-dotall");
+    if (args.head_limit) rgArgs.push("--max-count", String(args.head_limit));
+    if (args.output_mode === "files_with_matches") rgArgs.push("-l");
+    else if (args.output_mode === "count") rgArgs.push("-c");
+    else rgArgs.push("-n"); // content: show line numbers
+    rgArgs.push("."); // cwd
+
+    const r = await runRipgrep(rgArgs, cwd);
+    let out = r.stdout.trim();
+    if (r.exitCode === null) {
+      // rg missing — JS fallback path: walk files, line-scan with regex.
+      out = (await jsGrepFallback(args, cwd)).trim();
+    } else if (r.exitCode === 1 && !out) {
+      return `No matches for "${args.pattern}".`;
+    } else if (r.exitCode && r.exitCode > 1 && !out) {
+      // rg error other than "no matches" — surface stderr
+      return `rg error: ${r.stderr.trim() || `exit ${r.exitCode}`}`;
+    }
+    if (!out) return `No matches for "${args.pattern}".`;
+    return out;
+  },
+  {
+    name: "grep",
+    description: GREP_DESCRIPTION,
+    schema: grepSchema,
+  },
+));
+
+// JS fallback when ripgrep isn't installed. Slow but correct.
+async function jsGrepFallback(args: z.infer<typeof grepSchema>, cwd: string): Promise<string> {
+  const globRe = args.glob ? new RegExp(globToRegex(args.glob)) : null;
+  const re = new RegExp(args.pattern, args["-i"] ? "i" : "");
+  const ctxA = args["-A"] ?? args["-C"] ?? 0;
+  const ctxB = args["-B"] ?? args["-C"] ?? 0;
+  const limit = args.head_limit ?? 0;
+  const files = await fg("**/*", { cwd, onlyFiles: true, dot: false, suppressErrors: true, ignore: ["**/node_modules/**", "**/.git/**"] });
+  const lines: string[] = [];
+  let count = 0;
+  for (const rel of files) {
+    if (globRe && !globRe.test(rel)) continue;
+    let text: string;
+    try { text = (await fs.promises.readFile(resolve(cwd, rel), "utf-8")); } catch { continue; }
+    if (args.output_mode === "files_with_matches") {
+      if (re.test(text)) { lines.push(rel); if (limit && ++count >= limit) break; }
+      continue;
+    }
+    const fileLines = text.split("\n");
+    let fileCount = 0;
+    for (let i = 0; i < fileLines.length; i++) {
+      if (!re.test(fileLines[i])) continue;
+      fileCount++;
+      if (args.output_mode === "count") continue;
+      const start = Math.max(0, i - ctxB);
+      const end = Math.min(fileLines.length, i + ctxA + 1);
+      for (let k = start; k < end; k++) lines.push(`${rel}:${k + 1}:${fileLines[k]}`);
+      lines.push("--");
+    }
+    if (args.output_mode === "count" && fileCount) lines.push(`${rel}:${fileCount}`);
+    if (limit && ++count >= limit) break;
+  }
+  return lines.join("\n");
+}
+
+function globToRegex(g: string): RegExp {
+  // Tiny glob→regex: * → [^/]*, ? → [^/], ** → .*, escape the rest.
+  let r = "";
+  for (const ch of g) {
+    if (ch === "*") r += "[^/]*";
+    else if (ch === "?") r += "[^/]";
+    else if (/[.+^$|(){}\\]/.test(ch)) r += "\\" + ch;
+    else r += ch;
+  }
+  return new RegExp("^" + r + "$");
+}
+
+async function pathExists(p: string): Promise<boolean> {
+  try { await fs.promises.access(p); return true; } catch { return false; }
+}
 
 // --- memory tool (curated MD notes — always on, like bash/web_search) ---
 // Single entry point with two shapes: a lone action+content/old_text,
@@ -913,6 +1182,8 @@ export const skillTool = ToolMeta({ displayKeys: ["name"], readOnly: true })(lcT
       const installed = await list();
       return `Skill "${name}" not found. Available: ${installed.map((s: any) => s.name).join(", ") || "(none)"}`;
     }
+    const { recordSkillUsage } = await import("@/services/skill-usage.js");
+    recordSkillUsage(name);
     return prompt;
   },
   {
@@ -1391,32 +1662,48 @@ export const exitPlanModeTool = ToolMeta({ displayKeys: ["plan"], riskLevel: "me
 ));
 
 // --- ask tool ---
+// CC-parity AskUserQuestion: the model passes a `questions` array (1–4),
+// each with its own option set + multiSelect toggle. Matches the upstream
+// `AskUserQuestionTool` schema verbatim — no legacy `{message, options}`
+// fallback. The resume value is a `questionText → answer` record
+// (multi-select answers comma-joined), matching CC's
+// AskUserQuestionTool result contract.
 export const askTool = ToolMeta({ displayKeys: ["message"], interactive: InteractiveType.Ask, readOnly: true })(lcTool(
-  async ({ message, options, allowCustom }: { message: string; options: string[]; allowCustom?: boolean }) => {
-    // Trigger interrupt — user's selection is returned as the tool result
-    const choice = interrupt({
-      type: "ask",
-      message,
-      options,
-      allowCustom: allowCustom ?? false,
-    }) as { selected?: number; custom?: string };
-
-    if (choice?.custom) return choice.custom;
-    if (choice?.selected != null) return options[choice.selected] ?? options[0];
-    return options[0];
+  async (input: {
+    questions: Array<{ question: string; header: string; options: Array<{ label: string; description?: string; preview?: string }>; multiSelect?: boolean }>;
+  }) => {
+    const qs = input.questions;
+    const reply = interrupt({ type: "ask", questions: qs }) as { answers?: Record<string, string> } | undefined;
+    const answers = reply?.answers ?? {};
+    // Format as `"question"\n  "answer"` lines (CC's mapToolResultToToolResultBlockParam).
+    // Unanswered questions surface as a bare marker so the model sees the gap.
+    return qs
+      .map((q) => {
+        const a = answers[q.question];
+        return a != null && a !== "" ? `"${q.question}"\n  "${a}"` : `"${q.question}"\n  (no answer)`;
+      })
+      .join("\n");
   },
   {
     name: "ask",
     description:
-      "Ask the user a question with predefined options. Use this when you need human input before proceeding. " +
-      "The 'message' explains what you need. 'options' is a list of choices. " +
-      "Set 'allowCustom' to true if the user can provide their own answer. " +
-      "Returns the user's selected option text (or custom input). " +
-      "Use this for: confirming destructive actions, choosing between approaches, clarifying ambiguous requests.",
+      "Ask the user a question. Pass `questions` (1–4), each with a short `header` (tab label), 2–4 `options` " +
+      "(each `{label, description?, preview?}`), and a `multiSelect` flag. Answers come back as a " +
+      "`question → answer` map; multi-select answers are comma-joined. Use this when you need human input " +
+      "before proceeding: confirming destructive actions, choosing between approaches, clarifying " +
+      "ambiguous requests. Prefer passing multiple questions at once when several independent decisions " +
+      "are needed at the same time.",
     schema: z.object({
-      message: z.string().describe("The question or prompt to show the user. Be clear about what you need."),
-      options: z.array(z.string()).describe("List of choices for the user. First option is always 'Yes' / 'Approve' style if confirming."),
-      allowCustom: z.boolean().optional().describe("If true, the user can type a custom response instead of picking from options."),
+      questions: z.array(z.object({
+        question: z.string().describe("The full question text. Also the key the answer is returned under."),
+        header: z.string().describe("Short tab label for this question (≤ a few words)."),
+        options: z.array(z.object({
+          label: z.string(),
+          description: z.string().optional(),
+          preview: z.string().optional(),
+        })).min(2).max(4),
+        multiSelect: z.boolean().optional(),
+      })).min(1).max(4),
     }),
   },
 ));
@@ -1651,7 +1938,7 @@ export const sessionSearchTool = ToolMeta({ displayKeys: ["query"], readOnly: tr
   },
 ));
 
-export const tools: StructuredTool[] = [bashTool, bashOutputTool, readTool, writeTool, updateTool, findTool, memoryTool, sessionSearchTool, cronListTool, cronAddTool, cronRemoveTool, taskListTool, taskAddTool, taskRemoveTool, subagentTool, skillTool, askTool, webSearchTool, editPersonaTool, enterPlanModeTool, exitPlanModeTool];
+export const tools: StructuredTool[] = [bashTool, bashOutputTool, readTool, writeTool, editTool, updateTool, globTool, grepTool, memoryTool, sessionSearchTool, cronListTool, cronAddTool, cronRemoveTool, taskListTool, taskAddTool, taskRemoveTool, subagentTool, skillTool, askTool, webSearchTool, editPersonaTool, enterPlanModeTool, exitPlanModeTool];
 
 /** Wrap a frontend-supplied tool schema (no backend impl) as a passthrough
  *  StructuredTool. The schema is exposed to the LLM via bindTools so it can

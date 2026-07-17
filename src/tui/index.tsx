@@ -1,6 +1,7 @@
 import { render } from "ink";
 import React from "react";
-import { App } from "./components/App.js";
+import { App } from "./screens/REPL.js";
+import { registerInkInstance } from "./utils/redraw.js";
 import { startup } from "@/utils/logger.js";
 
 export function startTUI(initialSession?: string): void {
@@ -10,7 +11,7 @@ export function startTUI(initialSession?: string): void {
   // summary doesn't apply to TUI mode — Ink takes over the visual
   // channel and the user sees the TUI, not a tree card.
   startup.stopAnim();
-  render(<App initialSession={initialSession} />, { exitOnCtrlC: false, incrementalRendering: true });
+  registerInkInstance(render(<App initialSession={initialSession} />, { exitOnCtrlC: false, incrementalRendering: true }));
 }
 
-export { App } from "./components/App.js";
+export { App } from "./screens/REPL.js";

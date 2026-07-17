@@ -1,8 +1,8 @@
 import React, { useState, type FC } from "react";
 import { Box, Text, useInput } from "ink";
 import type { AgentMode } from "@/agents/state.js";
-import { setMode } from "../../mode-store.js";
-import { closePicker } from "../../picker-store.js";
+import { setMode } from "../../stores/mode-store.js";
+import { closePicker } from "../../stores/picker-store.js";
 import { colors, glyphs, spacing } from "../../design/tokens.js";
 
 /** Mode picker — opened by `/mode`. Mirrors Claude Code's mode set:

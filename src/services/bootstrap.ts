@@ -16,7 +16,7 @@ import { initKnowledge } from "./knowledge.js";
 import { initDefaultSkills, migratePluginSkillCopies } from "./skill.js";
 import { loadBuiltinPlugins, loadPlugins, initProvider } from "./plugins/loader.js";
 import { loadExternalMcpTools } from "./mcp-client.js";
-import { initAgent, invoke, updateAgentState, whenSessionIdle } from "@/agents/index.js";
+import { initAgent, invoke, updateAgentState, withSessionWriteSlot } from "@/agents/index.js";
 import { createSession, getSession, getActiveSessionId, setActiveSession } from "./sessions.js";
 import { initCron, setCronCallback, appendCronRun } from "./cron.js";
 import { setTaskExecutor, recoverStaleTasks } from "./task.js";
@@ -145,12 +145,11 @@ export async function initCoreServices(): Promise<void> {
 
 const log = createLogger("scheduler");
 
-/** Forward the scratch's final reply to the user's real session, accumulating
- *  usage across every assistant turn so multi-turn delegated runs don't
- *  under-bill intermediate turns. The reply is persisted only once the user's
- *  session is idle (persistResultWhenIdle) so it never races an in-flight turn
- *  on the same checkpoint; the CRON_RESULT/TASK_RESULT dispatch below still
- *  surfaces it to the UI immediately. */
+/** Build the propagated reply AIMessage for the user's real session,
+ *  accumulating usage across every scratch turn so multi-turn delegated runs
+ *  don't under-bill intermediate turns. Does NOT persist — the caller hands the
+ *  message to `deliverResultWhenIdle`, which gates both the checkpoint write and
+ *  the UI dispatch on the session being idle. */
 async function propagateResult(userSessionId: string, scratchSessionId: string, result: string) {
   const agg = aggregateUsage(await loadFullMessages(scratchSessionId));
   const ai = new AIMessage({ content: result, response_metadata: { sourceSessionId: scratchSessionId } });
@@ -165,24 +164,33 @@ async function propagateResult(userSessionId: string, scratchSessionId: string, 
       },
     };
   }
-  void persistResultWhenIdle(userSessionId, ai);
   return {
+    ai,
     text: result,
     assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: result },
     usage: agg ? { input: agg.input, output: agg.output } : undefined,
   };
 }
 
-/** Write the propagated reply into the user's session once it's idle, so the
- *  result lands in the conversation history without derailing a turn the user
- *  is in the middle of. Fire-and-forget: a long user turn must not block the
- *  scheduler callback and delay the result's UI event. */
-async function persistResultWhenIdle(userSessionId: string, ai: AIMessage): Promise<void> {
+/** Persist the propagated reply into the user's session AND surface it to the
+ *  UI — both after the session goes idle, the write under an exclusive write
+ *  slot so it can't race the live graph's checkpoint. Together this means a
+ *  cron/task finishing mid-turn neither injects a bubble into the running turn
+ *  nor mutates its checkpoint underneath it. Fire-and-forget: a long user turn
+ *  must not block the scheduler callback, but the delivery itself waits. */
+async function deliverResultWhenIdle(
+  userSessionId: string,
+  ai: AIMessage,
+  eventName: typeof EVENTS.CRON_RESULT | typeof EVENTS.TASK_RESULT,
+  payload: Record<string, unknown>,
+): Promise<void> {
   try {
-    await whenSessionIdle(userSessionId);
-    await updateAgentState(userSessionId, { messages: [ai] });
+    await withSessionWriteSlot(userSessionId, () => updateAgentState(userSessionId, { messages: [ai] }));
+    if (userSessionId === getActiveSessionId()) {
+      dispatch(eventName, { ...payload, sessionId: userSessionId });
+    }
   } catch (e) {
-    log.warn({ sessionId: userSessionId, err: (e as Error).message }, "deferred result propagation failed");
+    log.warn({ sessionId: userSessionId, err: (e as Error).message }, "deferred result delivery failed");
   }
 }
 
@@ -224,14 +232,10 @@ function wireSchedulers(): void {
     }
 
     const propagated = await propagateResult(job.sessionId, job.id, ok ? result : (err ?? "(no result)"));
-    const active = getActiveSessionId();
-    if (job.sessionId === active) {
-      dispatch(EVENTS.CRON_RESULT, {
-        text: propagated.text,
-        sessionId: job.sessionId,
-        assistantMsg: propagated.assistantMsg,
-      });
-    }
+    void deliverResultWhenIdle(job.sessionId, propagated.ai, EVENTS.CRON_RESULT, {
+      text: propagated.text,
+      assistantMsg: propagated.assistantMsg,
+    });
     return result;
   });
 
@@ -247,15 +251,11 @@ function wireSchedulers(): void {
     const { completeTaskWithUsage } = await import("@/services/task.js");
     await completeTaskWithUsage(task.id, result, usage);
     const propagated = await propagateResult(task.sessionId, task.id, result);
-    const active = getActiveSessionId();
-    if (task.sessionId === active) {
-      dispatch(EVENTS.TASK_RESULT, {
-        text: propagated.text,
-        sessionId: task.sessionId,
-        taskId: task.id,
-        assistantMsg: propagated.assistantMsg,
-      });
-    }
+    void deliverResultWhenIdle(task.sessionId, propagated.ai, EVENTS.TASK_RESULT, {
+      text: propagated.text,
+      taskId: task.id,
+      assistantMsg: propagated.assistantMsg,
+    });
     return result;
   });
 

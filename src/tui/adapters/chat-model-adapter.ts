@@ -3,10 +3,10 @@ import { invoke } from "@/agents/index.js";
 import type { AgentPhase } from "@/agents/state.js";
 import type { InterruptResolve, InterruptData } from "@/tui/components/InterruptProvider.js";
 import { setInterruptDataGlobal } from "@/tui/components/InterruptProvider.js";
-import { setPhase, clearPhase } from "../phase-store.js";
-import { resetSpinnerActivity, markSpinnerActivity } from "../spinner-activity.js";
-import { bumpUsage } from "../usage-store.js";
-import { getModeSnapshot } from "../mode-store.js";
+import { setPhase, clearPhase } from "../stores/phase-store.js";
+import { resetSpinnerActivity, markSpinnerActivity } from "../stores/spinner-activity.js";
+import { bumpUsage } from "../stores/usage-store.js";
+import { getModeSnapshot } from "../stores/mode-store.js";
 
 export interface ChatModelAdapterOptions {
   sessionId: string;
@@ -182,12 +182,23 @@ function createTokenHandler(parts: any[], sessionId: string) {
   return { handle, flush, getBounds: () => bubbleBounds };
 }
 
-/** Convert agent interrupt token → TUI InterruptData */
+/** Convert an agent `interrupt` StreamChunk → TUI InterruptData. The graph
+ *  folds an ask into the approvals list as a `toolName:"ask"` entry (see
+ *  extractInterrupt); recognise it here so ask renders through the ask surface
+ *  rather than the tool-approval dialog. CC AskUserQuestion parity: the
+ *  interrupt payload always carries `args.questions: [...]`. */
 function toInterruptData(t: any): InterruptData {
   if (t._ask) {
-    return { type: "ask", message: t._ask.message, options: t._ask.options ?? [] };
+    return { type: "ask", questions: t._ask.questions ?? [] };
   }
-  return { type: "tool_approval", approvals: t.approvals ?? [] };
+  // `t.approvals` is an opaque stream token (ApprovalEntry[]); typed loosely
+  // here so the ask-detection read and the tool_approval return both type-check
+  // against the discriminated InterruptData union.
+  const approvals = (t.approvals ?? []) as any[];
+  if (approvals.length && approvals.every((a: any) => a.toolName === "ask")) {
+    return { type: "ask", questions: approvals[0]?.args?.questions ?? [] };
+  }
+  return { type: "tool_approval", approvals };
 }
 
 async function* streamAgent(
@@ -232,9 +243,11 @@ async function* streamAgent(
       setInterruptDataGlobal(null);
 
       const resumeArgs: any = { sessionId, streaming: true, resume: {}, mode: getModeSnapshot(), signal: abortSignal };
-      resumeArgs.resume = choice.type === "ask"
-        ? (choice.value.custom ? { custom: choice.value.custom } : { selected: choice.value.selected })
-        : choice.value;
+      // CC AskUserQuestion parity: ask resumes always carry the answers
+      // map keyed by full question text (multi-select labels are
+      // comma-joined by the picker to match the upstream tool's
+      // flatten-into-string contract).
+      resumeArgs.resume = choice.type === "ask" ? { answers: choice.value.answers } : choice.value;
 
       const resumeGen = await invoke("", resumeArgs);
       for await (const rt of resumeGen) {

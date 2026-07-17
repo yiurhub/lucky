@@ -2,8 +2,9 @@ import React, { type FC } from "react";
 import { Box, Text, useWindowSize } from "ink";
 import { DiffPrimitive } from "@assistant-ui/react-ink";
 import { MarkdownText } from "@assistant-ui/react-ink-markdown";
-import parseDiff from "gitdiff-parser";
-import { colors, sizes, glyphs, spacing } from "../design/tokens.js";
+import { structuredPatch, parsePatch, type StructuredPatchHunk } from "diff";
+import { sizes, glyphs, spacing } from "../design/tokens.js";
+import { StructuredDiffList as CcStructuredDiffList } from "./StructuredDiff/StructuredDiffList.js";
 
 // ── FoldResult ──
 
@@ -35,10 +36,156 @@ const FoldedView: FC<{ lines: string[] }> = ({ lines }) => {
   );
 };
 
-// ── Diff ──
+// ── CC diff utils (preserved for the per-tool *ToolDiff components) ──
+
+export type FileEdit = { old_string: string; new_string: string; replace_all?: boolean };
+
+const CONTEXT_LINES = 3;
+
+/** Compute the structured diff for `edits` applied to `fileContents`.
+ *  Mirrors CC's `getPatchForDisplay` but trimmed for the TUI: no ampersand
+ *  escape round-trip (terminal output preserves `&`), no analytics hook,
+ *  no timeout — small edits only, called from a Suspense body that already
+ *  off-loads to a microtask. Returns an empty array on diff failure. */
+export function getPatchForDisplay({
+  filePath,
+  fileContents,
+  edits,
+  ignoreWhitespace = false,
+}: {
+  filePath: string;
+  fileContents: string;
+  edits: FileEdit[];
+  ignoreWhitespace?: boolean;
+}): StructuredPatchHunk[] {
+  const next = edits.reduce((p, edit) => {
+    const replace_all = edit.replace_all ?? false;
+    return replace_all ? p.split(edit.old_string).join(edit.new_string) : p.replace(edit.old_string, edit.new_string);
+  }, fileContents);
+  const result = structuredPatch(
+    filePath,
+    filePath,
+    fileContents,
+    next,
+    undefined,
+    undefined,
+    { context: CONTEXT_LINES, ignoreWhitespace },
+  );
+  return result?.hunks ?? [];
+}
+
+/** Compute a structured patch between two arbitrary contents (no edits
+ *  applied). Used by FileWrite/SedEdit paths where the caller already knows
+ *  the before/after strings. */
+export function getPatchFromContents({
+  filePath,
+  oldContent,
+  newContent,
+  ignoreWhitespace = false,
+}: {
+  filePath: string;
+  oldContent: string;
+  newContent: string;
+  ignoreWhitespace?: boolean;
+}): StructuredPatchHunk[] {
+  const result = structuredPatch(
+    filePath,
+    filePath,
+    oldContent,
+    newContent,
+    undefined,
+    undefined,
+    { context: CONTEXT_LINES, ignoreWhitespace },
+  );
+  return result?.hunks ?? [];
+}
+
+/** Result shape every per-tool loader returns. `firstLine` is for shebang
+ *  detection in syntax highlighters (we don't highlight yet but CC-style
+ *  consumers may); `fileContent` is the full pre-edit text for downstream
+ *  context (multiline-string detection etc). */
+export type DiffData = {
+  patch: StructuredPatchHunk[];
+  firstLine: string | null;
+  fileContent: string | undefined;
+};
+
+/** Async loader used by *ToolDiff components: read the file (if it exists),
+ *  apply edits in-memory, diff against the on-disk content, and resolve with
+ *  the structured patch. Falls back to diffing the edit inputs against
+ *  themselves when the file is missing / unreadable — matches CC's
+ *  `diffToolInputsOnly` behaviour so users still see what changed even if the
+ *  path doesn't exist yet (e.g. write-before-create). */
+export async function loadFileDiffData(
+  filePath: string,
+  edits: FileEdit[],
+): Promise<DiffData> {
+  const valid = edits.filter(e => e.old_string != null && e.new_string != null);
+  if (valid.length === 0) {
+    return { patch: [], firstLine: null, fileContent: undefined };
+  }
+  let fileContent: string | undefined;
+  try {
+    const fs = await import("node:fs/promises");
+    fileContent = await fs.readFile(filePath, "utf8");
+  } catch {
+    fileContent = undefined;
+  }
+  const patch = getPatchForDisplay({
+    filePath,
+    fileContents: fileContent ?? "",
+    edits: valid,
+  });
+  return {
+    patch,
+    firstLine: fileContent ? (fileContent.split("\n", 1)[0] ?? null) : null,
+    fileContent,
+  };
+}
+
+/** Wrap a diff body in a dashed single border. `placeholder` is the
+ *  Suspense fallback content (`<Text dimColor>…</Text>`) shown while the
+ *  promise resolves — the surrounding `<Suspense>` boundary catches the
+ *  thrown promise and substitutes this. */
+export const DiffFrame: FC<{ children?: React.ReactNode; placeholder?: boolean }> = ({
+  children,
+  placeholder,
+}) => (
+  <Box flexDirection="column">
+    <Box
+      borderStyle="single"
+      flexDirection="column"
+      borderLeft={false}
+      borderRight={false}
+      borderTop={false}
+      borderBottom={false}
+    >
+      {placeholder ? <Text dimColor>…</Text> : children}
+    </Box>
+  </Box>
+);
+
+// ── StructuredDiffList facade ──
+
+/** Delegates to the verbatim CC renderer (`src/tui/cc/StructuredDiffList.js`),
+ *  defaulting `dim` / `firstLine` so call sites that omit them — the per-tool
+ *  `*ToolDiff` components — compile unchanged while now rendering through CC's
+ *  real word-level `StructuredDiffFallback`. */
+export const StructuredDiffList: FC<{
+  hunks: StructuredPatchHunk[];
+  filePath: string;
+  width: number;
+  dim?: boolean;
+  firstLine?: string | null;
+  fileContent?: string;
+}> = ({ dim = false, firstLine = null, ...rest }) => (
+  <CcStructuredDiffList {...rest} dim={dim} firstLine={firstLine} />
+);
+
+// ── Result / approval diff (CC StructuredDiffList over a unified-diff string) ──
 
 /** Strip the write/update tool's metadata preamble (`[WRITE OK]…`, `mode:`,
- *  `snapshot:…`) so `parseDiff` sees only the git-diff body — those leading
+ *  `snapshot:…`) so `parsePatch` sees only the git-diff body — those leading
  *  non-diff lines would otherwise corrupt path/hunk parsing. Slices from the
  *  first git diff header. */
 function stripPreamble(text: string): string {
@@ -46,80 +193,38 @@ function stripPreamble(text: string): string {
   return m?.index ? text.slice(m.index) : text;
 }
 
-/** Width of the line-number gutter: digits of the largest line number, ≥3. */
-function lineNumberWidth(lines: { oldLineNumber?: number; newLineNumber?: number }[]): number {
-  let max = 0;
-  for (const l of lines) {
-    const n = Math.max(l.oldLineNumber ?? 0, l.newLineNumber ?? 0);
-    if (n > max) max = n;
-  }
-  return Math.max(3, String(max).length);
-}
-
-function convertToDiffFiles(parsed: any): any[] {
-  return parsed.map((f: any) => {
-    let additions = 0;
-    let deletions = 0;
-    const lines: any[] = [];
-    for (const h of f.hunks) {
-      for (const c of h.changes) {
-        const type = c.isInsert ? "add" : c.isDelete ? "del" : "normal";
-        if (type === "add") additions++;
-        if (type === "del") deletions++;
-        const oldNum = c.isDelete ? c.lineNumber : c.isNormal ? (c as any).oldLineNumber : undefined;
-        const newNum = c.isInsert ? c.lineNumber : c.isNormal ? (c as any).newLineNumber : undefined;
-        lines.push({ type, content: c.content, oldLineNumber: oldNum, newLineNumber: newNum });
-      }
-    }
-    return { oldName: f.oldPath, newName: f.newPath, lines, additions, deletions };
-  });
-}
-
-/** One-line diff summary ("+12 -3  path"). Sits flush under the tree
- *  connector — no second `⎿`, which `TreeBranch` already owns. */
-function summaryOf(file: any): string {
-  const counts: string[] = [];
-  if (file.additions) counts.push(`+${file.additions}`);
-  if (file.deletions) counts.push(`-${file.deletions}`);
-  const name = file.newName || file.oldName;
-  return [counts.join(" "), name].filter(Boolean).join("  ");
-}
-
-export const DiffBlock: FC<{ text: string }> = ({ text }) => {
+/** Drop-in CC-faithful renderer for the result and approval paths: parses the
+ *  server's unified-diff string (a write/update tool result, or the `a.diff`
+ *  preview from `computeApprovalDiff`) into jsdiff hunks and draws each file
+ *  via the CC `StructuredDiffList` — `@@` headers, `+/-` line backgrounds and
+ *  word-level green/red highlighting, `…` hunk separators. Falls back to
+ *  `FoldResult` when the string isn't a parseable diff (a non-diff tool
+ *  result), so the card still shows something useful instead of nothing. The
+ *  tool card already names the path in its header, so no per-file summary
+ *  line is added. */
+export const ResultDiff: FC<{ text: string }> = ({ text }) => {
   const { columns } = useWindowSize();
-  const files = convertToDiffFiles((parseDiff as any).parse(stripPreamble(text)));
-  // Explicit line-box width derived from the terminal, minus the left indent
-  // the surrounding TreeBranch + message indent consume. With a numeric width
-  // the background fills the whole bar (left gutter and right edge both
-  // controlled → symmetric); width="100%" alone was content-derived and left
-  // the right side short.
+  const files = (parsePatch(stripPreamble(text)) ?? []).map((f) => ({
+    filePath: f.newFileName || f.oldFileName || "",
+    hunks: f.hunks as StructuredPatchHunk[],
+  }));
   const leftOffset = spacing.messageIndent + spacing.resultIndent + glyphs.branch.length + 1;
-  const lineWidth = Math.max(20, columns - leftOffset);
+  const width = Math.max(20, columns - leftOffset);
+  if (!files.length || files.every((f) => f.hunks.length === 0)) return <FoldResult text={text} />;
   return (
-    <DiffPrimitive.Root files={files} width="100%">
-      {files.map((file: any, i: number) => (
-        <Box key={i} flexDirection="column" width="100%">
-          {(file.additions > 0 || file.deletions > 0) && (
-            <Text dimColor>{summaryOf(file)}</Text>
-          )}
-          <DiffPrimitive.Content
-            fileIndex={i}
-            showLineNumbers={false}
-            width="100%"
-            renderLine={({ line }) => {
-              const lineNum = line.type === "del" ? line.oldLineNumber : line.type === "add" ? line.newLineNumber : line.oldLineNumber;
-              const num = String(lineNum ?? "").padStart(lineNumberWidth(file.lines));
-              const prefix = line.type === "add" ? "+" : line.type === "del" ? "-" : " ";
-              const bg = line.type === "add" ? colors.diff.add : line.type === "del" ? colors.diff.del : undefined;
-              return (
-                <Box backgroundColor={bg} width={lineWidth}>
-                  <Text color={colors.diff.text} wrap="truncate">{`${num} ${prefix} ${line.content}`}</Text>
-                </Box>
-              );
-            }}
+    <Box flexDirection="column">
+      {files.map((f, fi) =>
+        f.hunks.length === 0 ? null : (
+          <CcStructuredDiffList
+            key={fi}
+            hunks={f.hunks}
+            dim={false}
+            width={width}
+            filePath={f.filePath}
+            firstLine={null}
           />
-        </Box>
-      ))}
-    </DiffPrimitive.Root>
+        ),
+      )}
+    </Box>
   );
 };

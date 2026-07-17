@@ -1,5 +1,6 @@
-import { execSync } from "node:child_process";
+import { execSync, spawn } from "node:child_process";
 import { availableParallelism } from "node:os";
+import { fileURLToPath } from "node:url";
 import type { AgentMode } from "./agents/state.js";
 
 // Windows console defaults to the system code page (GBK/936 on Chinese
@@ -11,6 +12,29 @@ import type { AgentMode } from "./agents/state.js";
 // Mirrors the per-child-process `chcp 65001` prefix the bash tool applies.
 if (process.platform === "win32") {
   try { execSync("chcp 65001", { stdio: "ignore" }); } catch {}
+  setConsoleIcon();
+}
+
+/** Best-effort: stamp the backend's console window with the app icon.
+ *  Node exposes no API to set the console icon, so we shell out to a
+ *  PowerShell helper that P/Invokes the Win32 calls (GetConsoleWindow +
+ *  LoadImageW + SendMessage WM_SETICON). The child attaches to this
+ *  process's console, so its GetConsoleWindow returns our window. Spawned
+ *  stdio-ignored and never awaited — Add-Type's csc compile is slow, and a
+ *  cosmetic icon must never gate startup. */
+function setConsoleIcon(): void {
+  try {
+    const ps1 = fileURLToPath(new URL("../scripts/set-console-icon.ps1", import.meta.url));
+    const ico = fileURLToPath(new URL("../public/favicon.ico", import.meta.url));
+    const child = spawn("powershell.exe", [
+      "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+      "-File", ps1, "-Path", ico,
+    ], { stdio: "ignore" });
+    child.on("error", () => {});
+    child.unref();
+  } catch {
+    // cosmetic — never affect startup
+  }
 }
 
 // Bump libuv's thread pool so fs/dns/crypto parallelism matches the host.
@@ -98,6 +122,8 @@ const substantive = args.filter((a, i) => {
   return true;
 });
 
+process.title = "Lucky";
+
 if (substantive.length === 0) {
   // TUI mode
   initServices().then(() => {
@@ -106,10 +132,8 @@ if (substantive.length === 0) {
 } else {
   // CLI mode — init core services too so commands that depend on the
   // agent / checkpoint (e.g. `compact`) work without a running server.
-  initServices().then(() => {
-    import("./cli/index.js").then(async ({ default: program }) => {
-      await program.parseAsync(process.argv);
-      process.exit(0);
-    });
+  import("./cli/index.js").then(async ({ default: program }) => {
+    await program.parseAsync(process.argv);
+    process.exit(0);
   });
 }

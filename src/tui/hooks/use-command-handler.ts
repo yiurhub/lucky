@@ -1,12 +1,12 @@
 import { useCallback } from "react";
 import * as React from "react";
-import type { LocalResult } from "../commands-registry.js";
+import type { LocalResult } from "../commands/registry.js";
 
 /**
  * Command handler using the lazy-loaded command registry.
  * Commands are loaded on-demand via `load()` and executed.
  */
-export { getCommands, getCommandDefs } from "../commands-registry.js";
+export { getCommands, getCommandDefs } from "../commands/registry.js";
 
 export interface CommandHandlerOptions {
   sessionId: string;
@@ -29,7 +29,7 @@ export interface CommandResult {
 export function useCommandHandler(options: CommandHandlerOptions) {
   return useCallback(
     async (cmd: string): Promise<CommandResult> => {
-      const { executeCommand } = await import("../commands-registry.js");
+      const { executeCommand } = await import("../commands/registry.js");
       const context = {
         sessionId: options.sessionId,
         onSwitchSession: options.onSwitchSession,

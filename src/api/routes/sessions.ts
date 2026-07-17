@@ -11,6 +11,7 @@ import {
   createSession,
   deleteSession,
   resetSession,
+  deleteSessionMessage,
   setActiveSession,
   getActiveSessionId,
   loadFullMessages,
@@ -198,6 +199,18 @@ app.post("/:id/reset", async (c) => {
   const ok = await resetSession(id);
   if (!ok) return c.json({ error: "Session not found" }, 404);
   log.info({ sessionId: id }, "session reset");
+  return c.json({ ok: true });
+});
+
+// Permanently remove one message from the session — live checkpoint context
+// (RemoveMessage via the addMessages reducer) plus the permanent `messages`
+// archive + FTS sidecars, so the next /history load and a later turn both drop
+// it. The frontend's message id is the archive's message_id (LangChain id).
+app.delete("/:id/messages/:msgId", async (c) => {
+  const id = c.req.param("id");
+  const msgId = c.req.param("msgId");
+  if (!await getSession(id)) return c.json({ error: "Session not found" }, 404);
+  await deleteSessionMessage(id, msgId);
   return c.json({ ok: true });
 });
 

@@ -13,34 +13,36 @@ import { useSession } from "../hooks/use-session.js";
 import { getActivePersona, getSessionPersona } from "@/services/persona.js";
 import { loadConfig, onConfigChange, getLuckyDir } from "@/config/index.js";
 import { bus, EVENTS } from "@/services/events.js";
-import { Welcome } from "./Welcome.js";
-import { StatusBar } from "./StatusBar.js";
-import { InputArea } from "./InputArea.js";
-import { MessageLine } from "./MessageLine.js";
-import { InterruptProvider, useInterruptData, useInterruptActions, useSetInterruptActive } from "./InterruptProvider.js";
-import type { InterruptResolve } from "./InterruptProvider.js";
-import { InterruptRenderer } from "./InterruptRenderer.js";
-import { langChainToThreadLike } from "../langchain-bridge.js";
+import { Welcome } from "../components/Welcome.js";
+import { StatusBar } from "../components/StatusBar.js";
+import { InputArea } from "../components/PromptInput/InputArea.js";
+import { MessageLine } from "../components/MessageLine.js";
+import { InterruptProvider, useInterruptData, useInterruptActions, useSetInterruptActive } from "../components/InterruptProvider.js";
+import type { InterruptResolve } from "../components/InterruptProvider.js";
+import { InterruptRenderer } from "../components/InterruptRenderer.js";
+import { langChainToThreadLike } from "../adapters/langchain-bridge.js";
 import { colors, sizes, spacing, glyphs } from "../design/tokens.js";
-import { PhaseLoader } from "./primitives/index.js";
-import { cycleMode, useMode } from "../mode-store.js";
-import { useOpenPicker, closePicker } from "../picker-store.js";
+import { PhaseLoader } from "../components/Spinner/PhaseLoader.js";
+import { cycleMode, useMode } from "../stores/mode-store.js";
+import { useOpenPicker, closePicker } from "../stores/picker-store.js";
 import { useMonitorAgent, toggleWatch } from "../hooks/use-split.js";
-import { ModelPicker } from "./pickers/ModelPicker.js";
-import { ModePicker } from "./pickers/ModePicker.js";
-import { PersonaPicker } from "./pickers/PersonaPicker.js";
-import { SkillPicker } from "./pickers/SkillPicker.js";
-import { CronPicker } from "./pickers/CronPicker.js";
-import { PluginPicker } from "./pickers/PluginPicker.js";
-import { PermissionsPicker } from "./pickers/PermissionsPicker.js";
-import { TasksPanel } from "./TasksPanel.js";
-import { AgentsPanel } from "./AgentsPanel.js";
-import { MonitorPane } from "./MonitorPane.js";
-import { CommandSubPicker } from "./CommandSubPicker.js";
+import { ModelPicker } from "../components/pickers/ModelPicker.js";
+import { ModePicker } from "../components/pickers/ModePicker.js";
+import { PersonaPicker } from "../components/pickers/PersonaPicker.js";
+import { SkillPicker } from "../components/pickers/SkillPicker.js";
+import { CronPicker } from "../components/pickers/CronPicker.js";
+import { PluginPicker } from "../components/pickers/PluginPicker.js";
+import { PermissionsPicker } from "../components/pickers/PermissionsPicker.js";
+import { TasksPanel } from "../components/TasksPanel.js";
+import { AgentsPanel } from "../components/AgentsPanel.js";
+import { MonitorPane } from "../components/MonitorPane.js";
+import { CommandSubPicker } from "../components/CommandSubPicker.js";
 import { listAgents } from "@/agents/registry.js";
-import type { PickerKind } from "../picker-store.js";
-import { Usage } from "./Usage.js";
-import { Stats } from "./Stats.js";
+import type { PickerKind } from "../stores/picker-store.js";
+import { Usage } from "../components/Usage.js";
+import { Stats } from "../components/Stats.js";
+import { redrawScreen } from "../utils/redraw.js";
+import { useExitOnCtrlC } from "../hooks/use-exit-on-ctrl-c.js";
 
 /** Renders tool_approval interrupts that don't come through tool-call UI (ask is handled by ToolCallCard). */
 const GlobalInterrupt: FC = () => {
@@ -204,10 +206,29 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
     return () => { bus.off(EVENTS.COMPACTION_DONE, handler); };
   }, [sessionId]);
 
+  // CC useExitOnCtrlCD: ctrl+c cancels a running turn (interrupt); when idle the
+  // first press arms an exit ("Press Ctrl-C again to exit") and the second
+  // within DOUBLE_PRESS_TIMEOUT_MS exits. onInterrupt returns true to consume
+  // the press only while a turn is actually running — idle ctrl+c falls through
+  // to the double-press exit path (CC parity; the old `process.exit(0)` exited
+  // on a single press).
+  const { handleCtrlC, exitState } = useExitOnCtrlC(
+    () => {
+      const running = runtimeRef.current.thread.getState().isRunning;
+      if (running) runtimeRef.current.thread.cancelRun();
+      return running;
+    },
+    () => process.exit(0),
+  );
+
   // Keyboard shortcuts
   useInput((char, key) => {
-    if (key.ctrl && char === "c") process.exit(0);
+    if (key.ctrl && char === "c") { handleCtrlC(); return; }
     if (key.ctrl && char === "n") { void newSession(); }
+    // CC `app:redraw` (ctrl+l): clear screen + scrollback and force a full Ink
+    // repaint. Conversation is NOT cleared — that moved to /clear (CC parity;
+    // the old `clearThread()` destroyed the thread on ctrl+l).
+    if (key.ctrl && char === "l") { redrawScreen(); return; }
     if (key.ctrl && char === "\\") toggleWatch();
     // Esc aborts the running turn (Claude Code parity). cancelRun aborts the
     // adapter's abortSignal, which rides the signal pipe just connected in
@@ -278,7 +299,16 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
 
                 {openPicker && PICKERS[openPicker]()}
 
-                {!openPicker && <InputArea sessionId={sessionId} />}
+                {!openPicker && (
+                  <>
+                    {exitState.pending && (
+                      <Box marginTop={1}>
+                        <Text color={colors.warn} bold>Press Ctrl-C again to exit</Text>
+                      </Box>
+                    )}
+                    <InputArea sessionId={sessionId} />
+                  </>
+                )}
               </ThreadPrimitive.Root>
             </Box>
             {monitorAgent && (

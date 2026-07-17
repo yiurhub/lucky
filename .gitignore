@@ -6,6 +6,9 @@ out
 dist
 *.tgz
 
+# generated branded node copy (84MB; lazy-built by bin/lucky.mjs on first run)
+bin/Lucky.exe
+
 # code coverage
 coverage
 *.lcov

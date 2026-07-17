@@ -7,13 +7,14 @@ import { INTERRUPT, isInterrupted, Command } from "@langchain/langgraph";
 import { join } from "path";
 import { loadConfig, getLuckyDir, getSessionPersona } from "@/config/index.js";
 import { getEffectiveProvider, getEffectiveModelConfig } from "@/services/providers.js";
+import { getTransportForModel } from "./transports/index.js";
 import { wrapAsPassthrough } from "./tools.js";
 import { buildPersonaPrompt } from "@/services/persona.js";
 import { getSession, createSession } from "@/services/sessions.js";
 import { compileGraph } from "./graph.js";
 import type { AgentMode } from "./state.js";
 import { DEFAULT_COMPACT_PROMPT, SUMMARY_INPUT_FRACTION, compactMessages, extractText, getMsgType } from "./nodes.js";
-import { countTokens } from "./token-utils.js";
+import { countTokens } from "@/utils/token-utils.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("agent");
@@ -62,7 +63,7 @@ async function buildSystemPrompt(sessionId: string, personaId: string, caller?: 
         ...peers.map((a) => `- @${a.name}${a.description ? ` — ${a.description}` : ""}`),
         ...pluginLines,
       ];
-      team = "<team>\nRegistered agents you can dispatch focused work to via the `subagent(name, prompt)` tool. Each runs in its own session and its reply returns to you as the tool result — pick the specialist that fits, or fan out to several in one call with `name=[\"a\",\"b\"]` and a parallel `prompt` array. When the user addresses a message to `@name`, route it to that agent with `subagent(name, prompt)` and then continue from its reply.\n" + lines.join("\n") + "\n</team>";
+      team = "<team>\nRegistered agents you can dispatch focused work to via the `subagent(name, prompt)` tool. Each runs in its own session and its reply returns to you as the tool result — pick the specialist that fits, or fan out to several in one call with `name=[\"a\",\"b\"]` and a parallel `prompt` array. When the user addresses a message to `@name`, route it to that agent with `subagent(name, prompt)` and then continue from its reply. Synthesize the final answer yourself from each peer's reply — don't delegate understanding by re-dispatching the synthesis step; you own the conclusion.\n" + lines.join("\n") + "\n</team>";
     }
   } catch {}
 
@@ -92,7 +93,16 @@ let initialized = false;
 // entry also carries a completion promise so a background writer can
 // defer its checkpoint update via whenSessionIdle until the turn ends,
 // instead of racing the same checkpoint mid-run.
-type InflightEntry = { controller: AbortController; completion: Promise<void>; resolve: () => void };
+type InflightEntry = {
+  /** "run" = a live turn (abortable; a newer run supersedes it). "write" = a
+   *  background checkpoint writeback held for one updateAgentState — a newer
+   *  run WAITS for it so the mutation isn't torn down mid-write and doesn't
+   *  race the live graph's checkpoint writes. */
+  kind: "run" | "write";
+  controller: AbortController;
+  completion: Promise<void>;
+  resolve: () => void;
+};
 const inflight = new Map<string, InflightEntry>();
 
 /** Release a run's gate entry. Resolves the completion promise
@@ -113,6 +123,31 @@ function releaseRun(sid: string, entry: InflightEntry): void {
 export async function whenSessionIdle(sid: string): Promise<void> {
   while (inflight.has(sid)) {
     await inflight.get(sid)!.completion;
+  }
+}
+
+/** Run `fn` while holding a brief exclusive "write" slot on `sid`, so a turn
+ *  starting concurrently waits for the write instead of racing the same
+ *  checkpoint. Used by background cron/task result writeback: it waits for any
+ *  live run to drain, then claims the slot — the idle re-check to `inflight.set`
+ *  spans no `await`, so no turn can slip into that gap, and once the write entry
+ *  is set a new runMessage sees `kind:"write"` and waits for it to finish. */
+export async function withSessionWriteSlot<T>(sid: string, fn: () => Promise<T>): Promise<T> {
+  while (true) {
+    await whenSessionIdle(sid);
+    // Synchronous re-check → claim: a turn may have started between
+    // whenSessionIdle resolving and now, but nothing can interleave the check
+    // and the set below (no await between them), so the claim is atomic.
+    if (inflight.has(sid)) continue;
+    let resolveDone!: () => void;
+    const completion = new Promise<void>((r) => { resolveDone = r; });
+    const entry: InflightEntry = { kind: "write", controller: new AbortController(), completion, resolve: resolveDone };
+    inflight.set(sid, entry);
+    try {
+      return await fn();
+    } finally {
+      releaseRun(sid, entry);
+    }
   }
 }
 
@@ -170,9 +205,10 @@ async function doInit(): Promise<void> {
   const modelCfg = getEffectiveModelConfig(modelId)?.model;
   const ctxWindow = modelCfg?.contextWindow ?? 64000;
   const maxOut = modelCfg?.maxTokens ?? 0;
+  const transport = getTransportForModel(modelId);
 
-  compiled = compileGraph(await createLLM(false), ctxWindow, maxOut);
-  compiledStreaming = compileGraph(await createLLM(true), ctxWindow, maxOut);
+  compiled = compileGraph(await createLLM(false), transport, ctxWindow, maxOut);
+  compiledStreaming = compileGraph(await createLLM(true), transport, ctxWindow, maxOut);
   initialized = true;
 }
 
@@ -201,7 +237,7 @@ export interface InvokeOptions {
    *  Threads into `configurable.mode`, read by callModel's approval gate and
    *  bindTools filter. Defaults to "default". */
   mode?: AgentMode;
-  resume?: { behavior?: "allow" | "deny"; option?: "accept-once" | "accept-session" | "reject"; destination?: "userSettings" | "projectSettings" | "localSettings" | "session"; feedback?: string; selected?: number; custom?: string };
+  resume?: { behavior?: "allow" | "deny"; option?: "accept-once" | "accept-session" | "reject"; destination?: "userSettings" | "projectSettings" | "localSettings" | "session"; feedback?: string; selected?: number; custom?: string; answers?: Record<string, string> };
   task?: { name: string; description: string };
   tools?: Array<{ type: string; function?: any; name?: string; description?: string; input_schema?: any }>;
   system?: string;
@@ -233,6 +269,19 @@ export interface InvokeOptions {
   onChunk?: (chunk: StreamChunk) => void;
 }
 
+/** One entry in an `interrupt` chunk's approvals list. `args` is opaque (the
+ *  window pretty-prints it); `diff` is a precomputed unified-diff preview for
+ *  mutating file tools; `canAlwaysAllow` gates the "don't ask again" option. */
+export type ApprovalEntry = {
+  toolCallId: string;
+  toolName: string;
+  args: any;
+  riskLevel: string;
+  reason: string;
+  diff?: string;
+  canAlwaysAllow?: boolean;
+};
+
 export type StreamChunk =
   | string
   | { type: "token"; content: string; agent?: string }
@@ -241,7 +290,7 @@ export type StreamChunk =
   | { type: "message_start"; agent?: string }
   | { type: "tool_start"; name: string; toolCallId: string; input: any; argsText?: string; agent?: string }
   | { type: "tool_end"; name: string; toolCallId?: string; output: string; agent?: string }
-  | { type: "interrupt"; approvals: Array<{ toolCallId: string; toolName: string; args: any; riskLevel: string; reason: string }>; agent?: string }
+  | { type: "interrupt"; approvals: ApprovalEntry[]; agent?: string }
   | { type: "phase"; phase: string; agent?: string }
   | { type: "error"; errors: Array<{ node: string; message: string; timestamp: number }>; agent?: string };
 
@@ -294,14 +343,22 @@ async function runMessage(message: string, options: InvokeOptions): Promise<stri
   const controller = new AbortController();
   let runEntry: InflightEntry | null = null;
   if (!reentrant) {
+    // A background checkpoint writeback (kind "write") on this thread must
+    // finish before we touch the checkpoint — wait it out (it's a single
+    // updateAgentState, so brief). A prior RUN is aborted instead: the user's
+    // new message supersedes the stale stream. Tearing a write down mid-
+    // mutation would orphan an AIMessage on the live thread.
+    while (inflight.get(sid)?.kind === "write") {
+      await inflight.get(sid)!.completion;
+    }
     const prev = inflight.get(sid);
-    if (prev && !prev.controller.signal.aborted) {
+    if (prev && prev.kind === "run" && !prev.controller.signal.aborted) {
       log.info({ sessionId: sid }, "chat: aborting prior in-flight run for thread");
       prev.controller.abort();
     }
     let resolveDone!: () => void;
     const completion = new Promise<void>((r) => { resolveDone = r; });
-    runEntry = { controller, completion, resolve: resolveDone };
+    runEntry = { kind: "run", controller, completion, resolve: resolveDone };
     inflight.set(sid, runEntry);
   }
   // Caller-supplied `signal` (from Hono's AbortController) composes with
@@ -597,22 +654,22 @@ async function runResume(options: InvokeOptions): Promise<string | AsyncGenerato
 // ── Stream processor ──
 function extractInterrupt(obj: any): StreamChunk | null {
   if (!isInterrupted(obj)) return null;
-  const approvals: Array<{ toolCallId: string; toolName: string; args: any; riskLevel: string; reason: string }> = [];
+  const approvals: ApprovalEntry[] = [];
   for (const i of ((obj as any)[INTERRUPT] as Array<{ value?: any }> || [])) {
     const v = i.value;
     if (v?.type === "tool_approval") {
       for (const a of v.approvals ?? []) approvals.push(a);
     } else if (v?.type === "ask") {
-      // ask carries the question payload as `args` so every approval
-      // entry has the same wire shape — the renderer reads
-      // `args.message` / `args.options` / `args.allowCustom` for any
-      // entry whose toolName is "ask".
+      // ask carries the question payload as `args` so every approval entry has
+      // the same wire shape. CC AskUserQuestion parity: the only shape is
+      // `{questions: [{question, header, options, multiSelect?}]}` — single-
+      // question asks ride as a one-element `questions` array.
       approvals.push({
         toolCallId: "ask",
         toolName: "ask",
-        args: { message: v.message, options: v.options ?? [], allowCustom: v.allowCustom ?? false },
+        args: { questions: v.questions ?? [] },
         riskLevel: "low",
-        reason: v.message,
+        reason: v.questions?.[0]?.question ?? "",
       });
     }
   }

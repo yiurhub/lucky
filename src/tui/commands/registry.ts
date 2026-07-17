@@ -1,4 +1,5 @@
 import { getPluginCommand, getPluginCommands, renderCommandBody } from "@/services/plugins/commands.js";
+import { recordSkillUsage } from "@/services/skill-usage.js";
 
 /** Claude Code-aligned command type system with lazy loading.
  *  Three command types:
@@ -159,17 +160,28 @@ export function meetsAvailabilityRequirement(cmd: CommandDef): boolean {
   return true;
 }
 
+/** CC parity: when the process runs under a remote / bridge surface
+ *  (env LUCKY_REMOTE or LUCKY_BRIDGE) only commands in this whitelist
+ *  are exposed. Remote surfaces have no human at the keyboard, so any
+ *  command that could spawn UI / write files / change config is hidden
+ *  from typeahead AND rejected at executeCommand() — defense in depth
+ *  in case a caller bypasses the listing. */
+const REMOTE_WHITELIST = new Set(["/help", "/clear", "/compact", "/cost", "/usage"]);
+
 /** Builtin defs (top level only) + plugin-contributed commands as leaves.
- *  Builtin wins on exact-name collision. Filters by availability and isEnabled. */
+ *  Builtin wins on exact-name collision. Filters by availability, isEnabled,
+ *  and the REMOTE/BRIDGE whitelist. */
 export function getCommandDefs(): CommandDef[] {
   const merged: CommandDef[] = [];
   const seen = new Set<string>();
+  const remoteMode = process.env.LUCKY_REMOTE === "1" || process.env.LUCKY_BRIDGE === "1";
 
   // Add builtin commands that pass availability and isEnabled checks
   for (const d of BUILTIN_COMMAND_DEFS) {
     if (!meetsAvailabilityRequirement(d)) continue;
     if (d.isEnabled?.() === false) continue;
     if (d.isHidden) continue;
+    if (remoteMode && !REMOTE_WHITELIST.has(d.name)) continue;
     merged.push(d);
     seen.add(d.name);
   }
@@ -202,15 +214,20 @@ export function getCommands(): string[] {
 }
 
 /** Find a command definition by name. Supports both top-level names and
- *  subcommand paths like `/memory search`. */
+ *  subcommand paths like `/memory search`. Returns null when running
+ *  under REMOTE/BRIDGE for a non-whitelisted command (the listing path
+ *  also filters, but executeCommand calls findCommandDef directly in
+ *  some flows). */
 export function findCommandDef(input: string): CommandDef | null {
   const parts = input.trim().split(/\s+/);
   const baseName = parts[0];
   const subName = parts[1];
+  const remoteMode = process.env.LUCKY_REMOTE === "1" || process.env.LUCKY_BRIDGE === "1";
 
   const defs = getCommandDefs();
   const base = defs.find((d) => d.name === baseName);
   if (!base) return null;
+  if (remoteMode && !REMOTE_WHITELIST.has(base.name)) return null;
 
   // If it's a subcommand lookup, find the matching subcommand
   if (subName && base.subcommands) {
@@ -234,8 +251,23 @@ export async function executeCommand(
     return { type: "text", value: `Unknown command: ${input}. Try /help` };
   }
 
+  // REMOTE/BRIDGE defense in depth — findCommandDef already filtered, but a
+  // future refactor could route plugin commands through a different lookup;
+  // block here too so plugin-registered commands (which may write files /
+  // spawn UI) never execute under a headless surface.
+  const remoteMode = process.env.LUCKY_REMOTE === "1" || process.env.LUCKY_BRIDGE === "1";
+  if (remoteMode && !REMOTE_WHITELIST.has(def.name)) {
+    return { type: "text", value: `Command "${def.name}" not available in remote/bridge mode.` };
+  }
+
   const parts = input.trim().split(/\s+/);
   const args = parts.slice(1).join(" ");
+
+  // CC processSlashCommand.tsx:530 records usage for prompt-type commands so
+  // the suggestion ranking can prefer frequently-used skills. Builtins
+  // (local/local-jsx) are always present and excluded — only discoverable
+  // prompt commands (plugins/skills) carry tracking.
+  if (def.type === "prompt") recordSkillUsage(def.name);
 
   // Handle plugin commands (prompt type — expand to text)
   if (def.source === "plugin" && def.body) {

@@ -1,7 +1,7 @@
 import React, { type FC } from "react";
 import { Box, Text, useWindowSize } from "ink";
 import stringWidth from "string-width";
-import type { CommandDef } from "../../commands-registry.js";
+import type { CommandDef } from "../../commands/registry.js";
 import { colors, spacing } from "../../design/tokens.js";
 
 /** Inline max rows before the window scrolls (CC: `Math.min(6, rows - 3)`). */

@@ -1,7 +1,7 @@
 import React, { useRef, type FC } from "react";
 import { Box, Text } from "ink";
-import { Spinner } from "./primitives/Spinner.js";
-import { useElapsed } from "../anim/use-elapsed.js";
+import { Spinner } from "./Spinner/Spinner.js";
+import { useElapsed } from "./Spinner/use-elapsed.js";
 import { colors, glyphs, spacing } from "../design/tokens.js";
 
 /** Reasoning block with a live "thinking" animation. While `streaming`: a

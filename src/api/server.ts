@@ -4,6 +4,8 @@ import { compress } from "hono/compress";
 import { Scalar } from "@scalar/hono-api-reference";
 import { serve as honoServe } from "@hono/node-server";
 import { Server as HttpServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import cluster from "node:cluster";
 import { availableParallelism } from "node:os";
 import { getApiPort } from "@/config/index.js";
@@ -35,7 +37,7 @@ import { attachEventsWebSocket } from "@/api/ws-events.js";
 import { initTTS } from "@/services/tts.js";
 import { cleanupMcpClients } from "@/services/mcp-client.js";
 import { startup } from "@/utils/logger.js";
-import { mountBoot, unmountBoot } from "@/tui/boot-renderer.js";
+import { mountBoot, unmountBoot } from "@/tui/boot/index.js";
 import { getActivePersona } from "@/services/persona.js";
 import { config as cfg } from "@/config/index.js";
 
@@ -88,8 +90,19 @@ export async function serve(): Promise<void> {
     }
   });
 
+  // Brand icon (hermes convention: public/favicon.ico) — read once at boot
+  // so favicon requests never touch disk. The same file doubles as the
+  // Electron window icon and the console-window icon.
+  const iconBuf = await readFile(
+    fileURLToPath(new URL("../../public/favicon.ico", import.meta.url)),
+  ).catch(() => null);
+  if (iconBuf) {
+    const iconBytes = new Uint8Array(iconBuf);
+    const iconHeaders = { "Content-Type": "image/x-icon", "Cache-Control": "public, max-age=86400" };
+    app.get("/favicon.ico", (c) => c.body(iconBytes, 200, iconHeaders));
+  }
   app.get("/openapi.json", (c) => c.json(openapiSpec));
-  app.get("/docs", Scalar({ spec: { url: "/openapi.json" }, theme: "purple", pageTitle: "Lucky API Docs" }));
+  app.get("/docs", Scalar({ spec: { url: "/openapi.json" }, theme: "purple", pageTitle: "Lucky API Docs", favicon: "/favicon.ico" }));
   app.route("/health", healthRoute);
   app.route("/api/v1/chat", chatRoute);
   app.route("/api/v1/tts", ttsRoute);

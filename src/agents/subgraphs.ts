@@ -4,6 +4,7 @@ import { AgentState } from "./state.js";
 import type { AgentStateType } from "./state.js";
 import { extractText, getMsgType, makeToolsNode, sanitizeToolMessages } from "./nodes.js";
 import { tools } from "./tools.js";
+import type { ProviderTransport } from "./transports/index.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("subgraph");
@@ -30,7 +31,7 @@ export interface SubgraphNodes {
   compileCron: () => any;
 }
 
-export function createSubgraphNodes(llm: any): SubgraphNodes {
+export function createSubgraphNodes(llm: any, transport: ProviderTransport): SubgraphNodes {
   /** Plan node for the task subgraph. Injects a human turn that lays
    *  out the steps before any tool calls, so the LLM's first response
    *  is a plan rather than a tool_use block. */
@@ -62,7 +63,7 @@ export function createSubgraphNodes(llm: any): SubgraphNodes {
       // checkpoints to Anthropic.
       const { messages: clean } = sanitizeToolMessages(state.messages as any);
       const msgs: BaseMessage[] = [...clean, ctxMsg];
-      const response = await llmWithTools.invoke(msgs, config);
+      const response = await llmWithTools.invoke(transport.prepareMessages(msgs), config);
       return { messages: [response] };
     } catch (e: any) {
       log.error({ err: e.message, taskId: task?.taskId }, "Task step failed");
@@ -108,7 +109,7 @@ export function createSubgraphNodes(llm: any): SubgraphNodes {
     try {
       const llmWithTools = llm.bindTools(tools);
       const { messages: clean } = sanitizeToolMessages(state.messages as any);
-      const response = await llmWithTools.invoke(clean, config);
+      const response = await llmWithTools.invoke(transport.prepareMessages(clean), config);
       return { messages: [response] };
     } catch (e: any) {
       log.error({ err: e.message }, "Cron execution failed");

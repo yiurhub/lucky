@@ -44,14 +44,16 @@ export type LuckyLogger = ReturnType<typeof logger>;
 // Structured per-service logs still go through pino above. Stripped to
 // plain text when NODE_ENV=production (mirrors the pino pretty-print gate).
 const PRETTY = process.env.NODE_ENV !== "production";
-// The process accumulates 4 listeners (cron × 4 events) + 4 (mcp × 4)
-// + 2 (server SIGINT/SIGTERM via process.once) + Ink's stdin/resize
-// listeners = 11+, which trips Node's MaxListeners=10 default. The
-// extra listeners are all legitimate (graceful shutdown, file
-// watcher re-load, Ink signal handling) — bump the cap rather than
-// strip one of them. Set before any installProcessLog() call so the
-// warning never fires at boot.
-process.setMaxListeners(20);
+// The process accumulates listeners from our own code (4 cron + 4 mcp +
+// 2 server SIGINT/SIGTERM + Ink's stdin/resize = 11+) AND from npm
+// dependencies on `lucky serve` — pino-roll's worker thread, the
+// @langchain/mcp-adapters MultiServerMCPClient per-server cleanup, Ink's
+// stdin/raw-mode reset, and readline all register a `process.on('exit')`
+// or other event listener, totaling ~21 on a clean `lucky serve` start.
+// The default MaxListeners=10 fires on the first one. Bump to 50 to
+// keep `lucky serve` quiet; if a future bump crosses 50, trace with
+// `node --trace-warnings .../lucky serve` to identify the new contributor.
+process.setMaxListeners(50);
 const A = {
   cyan: "\x1b[36m", green: "\x1b[32m", yellow: "\x1b[33m",
   red: "\x1b[31m", dim: "\x1b[2m", bold: "\x1b[1m", reset: "\x1b[0m",
@@ -296,11 +298,10 @@ export const startup = {
    *  a single dim `lucky` tag in non-pretty / non-TTY mode. Also
    *  resets the boot timer used by `summary()`. */
   /** Resets the boot clock. The visual banner is rendered by the
-   *  Ink boot screen (mounted via `mountBoot()` in
-   *  @/tui/boot-renderer.tsx) — no stdout side-effect here, so
-   *  the banner never appears twice (once as ANSI text, once as
-   *  an Ink component). Non-mounted callers (CI, log capture,
-   *  programmatic use) see a single dim placeholder line. */
+   *  Ink boot screen (mounted via `mountBoot()` in the boot renderer)
+   *  — no stdout side-effect here, so the banner never appears twice
+   *  (once as ANSI text, once as an Ink component). Non-mounted callers
+   *  (CI, log capture, programmatic use) see a single dim placeholder line. */
   banner: (subline = "starting up"): void => {
     bootStarted = Date.now();
     if (!PRETTY) { process.stdout.write(`lucky — ${subline}\n`); return; }

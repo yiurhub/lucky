@@ -1,7 +1,7 @@
 import React, { useEffect, useState, type FC } from "react";
 import { Box, Text, useInput } from "ink";
 import { listAgents, type AgentRecord } from "@/agents/registry.js";
-import { closePicker } from "../picker-store.js";
+import { closePicker } from "../stores/picker-store.js";
 import { colors, spacing } from "../design/tokens.js";
 
 /** Multi-agent panel — mirrors ModelPicker / ModePicker pattern.

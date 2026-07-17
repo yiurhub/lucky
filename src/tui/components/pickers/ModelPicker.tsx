@@ -2,7 +2,7 @@ import React, { useMemo, useState, type FC } from "react";
 import { Box, Text, useInput } from "ink";
 import { getEffectiveProviders } from "@/services/providers.js";
 import { setSessionModel } from "@/services/sessions.js";
-import { closePicker } from "../../picker-store.js";
+import { closePicker } from "../../stores/picker-store.js";
 import { colors, glyphs, spacing } from "../../design/tokens.js";
 
 /** Model picker — opened by `/model`. Enumerates every `provider/modelId`

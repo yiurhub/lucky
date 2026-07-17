@@ -1,11 +1,11 @@
-import type { BuiltinCommandModule, LocalJSXContext } from "../commands-registry.js";
+import type { BuiltinCommandModule, LocalJSXContext } from "./registry.js";
 
 export const call = async (args: string, context: LocalJSXContext) => {
   const parts = args.trim().split(/\s+/);
   const sub = parts[0];
 
   if (!sub) {
-    const { openPicker } = await import("../picker-store.js");
+    const { openPicker } = await import("../stores/picker-store.js");
     openPicker("cron");
     return { type: "skip" };
   }

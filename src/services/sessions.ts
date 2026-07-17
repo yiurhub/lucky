@@ -7,7 +7,7 @@ import { getEffectiveModelConfig } from "@/services/providers.js";
 import { getAgentState } from "@/agents/index.js";
 import { getMsgType } from "@/agents/nodes.js";
 import { decodeCheckpoint } from "@/agents/checkpoint.js";
-import { countTokens } from "@/agents/token-utils.js";
+import { countTokens } from "@/utils/token-utils.js";
 import { cachedByMtimes, invalidate } from "@/services/cache.js";
 import { inflateMessages, isMediaBlock, pickData } from "@/services/blobs.js";
 
@@ -119,8 +119,10 @@ export async function deleteSession(id: string): Promise<boolean> {
   } catch { return false; }
 }
 
-/** Wipe a session's checkpoint history; session.json is kept so the row reappears.
- *  The shared history.jsonl is intentionally left intact (audit log, not conversation state). */
+/** Wipe a session's checkpoint history + file-history snapshots; session.json
+ *  is kept so the row reappears. The shared history.jsonl is intentionally left
+ *  intact (audit log, not conversation state). Used by /clear and by agent
+ *  delete for sessions that can't be rm'd (shared / active / main). */
 export async function resetSession(id: string): Promise<boolean> {
   const session = await getSession(id);
   if (!session) return false;
@@ -129,6 +131,10 @@ export async function resetSession(id: string): Promise<boolean> {
     await getCheckpointer().deleteThread(id);
   } catch { /* agent cold — checkpoint may not exist yet, that's fine */ }
   invalidateCacheFor(id);
+  try {
+    const { removeSessionFileHistory } = await import("@/services/filesystem.js");
+    await removeSessionFileHistory(id);
+  } catch { /* file-history may not exist for this session */ }
   try {
     const { fireSessionEnd, kwargsFrom } = await import("@/services/providers/memory/hooks.js");
     void fireSessionEnd(kwargsFrom({ sessionId: id }));
@@ -141,6 +147,43 @@ function invalidateCacheFor(id: string): void {
   invalidate(`hist:${id}`);
   invalidate(`stats:${id}:h`);
   invalidate(`stats:${id}:n`);
+  invalidate(`archive:${id}:i`);
+  invalidate(`archive:${id}:n`);
+}
+
+/** Permanently delete one message from a session: drop it from the live LLM
+ *  context (latest checkpoint) AND from the permanent `messages` archive + FTS
+ *  sidecars so /history and search stop returning it. The checkpoint edit goes
+ *  through `RemoveMessage` — LangGraph's sanctioned delete, applied by the
+ *  addMessages reducer without a model turn — so a later turn no longer sees
+ *  the removed message. The archive is append-only, so updateState alone leaves
+ *  the row behind; the direct DELETE closes that gap. Best-effort throughout:
+ *  a cold agent / missing table degrades to "removed where it exists". */
+export async function deleteSessionMessage(sessionId: string, msgId: string): Promise<boolean> {
+  if (!msgId) return false;
+  try {
+    const { updateAgentState } = await import("@/agents/index.js");
+    const { RemoveMessage } = await import("@langchain/core/messages");
+    await updateAgentState(sessionId, { messages: [new RemoveMessage({ id: msgId })] });
+  } catch { /* agent cold / id absent in checkpoint — archive pass still runs */ }
+  const dbPath = join(SESSIONS_DIR, sessionId, "checkpoints.db");
+  if (existsSync(dbPath)) {
+    try {
+      const mod = await import("better-sqlite3");
+      const Database = (mod as unknown as { default?: unknown }).default ?? mod;
+      const db = new (Database as new (p: string) => any)(dbPath);
+      try {
+        db.prepare("DELETE FROM messages WHERE thread_id = ? AND message_id = ?").run(sessionId, msgId);
+        for (const t of ["messages_fts", "messages_fts_trigram"]) {
+          try { db.prepare(`DELETE FROM ${t} WHERE thread_id = ? AND message_id = ?`).run(sessionId, msgId); } catch { /* sidecar table may not exist on a cold db */ }
+        }
+      } finally {
+        db.close();
+      }
+    } catch { /* db unreadable / locked — best-effort */ }
+  }
+  invalidateCacheFor(sessionId);
+  return true;
 }
 
 export async function appendHistory(sessionId: string, input: string): Promise<void> {
@@ -189,6 +232,18 @@ export interface SessionMessage {
    *  path, where BlobRefs have been resolved back to data URLs. */
   attachments?: SessionAttachment[];
   toolName?: string;
+  /** Arguments the caller passed to the tool (the assistant's
+   *  `tool_calls[i].args`), resolved via the tool-call index so a historic
+   *  tool row rehydrates its Input (path / old_string / new_string …) without
+   *  the result row having to carry them. */
+  toolArgs?: unknown;
+  /** Reasoning text recovered from the assistant's content blocks (Anthropic
+   *  `{type:"thinking"}` blocks). Surfaces as the agent-panel's ThinkingBlock
+   *  on reload, so a historic turn shows its chain-of-thought the same way the
+   *  live stream did. Empty when the model didn't emit reasoning or the
+   *  provider routed it through `additional_kwargs.reasoning_content` (that
+   *  path is not re-derivable from the archived shape — see extractReasoning). */
+  reasoning?: string;
   /** Rendered as a folded "summary" card instead of a regular user turn. */
   kind?: "compaction_summary";
   /** Best-effort BPE estimate, display-only. */
@@ -472,22 +527,37 @@ export async function computeSessionStats(id: string, historical = true): Promis
   });
 }
 
-/** Index assistant `tool_calls[i].id → name` so subsequent ToolMessages can resolve
- *  their tool name via `tool_call_id` after the checkpoint round-trip. */
-function buildToolCallIndex(messages: unknown[]): Map<string, string> {
-  const idx = new Map<string, string>();
+/** Pull a tool call's arguments out of either shape LangChain persists: the
+ *  parsed `args` object on `AIMessage.tool_calls`, or the raw OpenAI
+ *  `function.arguments` JSON string under `additional_kwargs`. */
+function extractToolArgs(tc: { args?: unknown; function?: { arguments?: unknown } } | undefined): unknown {
+  if (!tc) return undefined;
+  if (tc.args !== undefined) return tc.args;
+  const fn = tc.function;
+  if (typeof fn?.arguments === "string") {
+    try { return JSON.parse(fn.arguments); } catch { return fn.arguments; }
+  }
+  return fn?.arguments;
+}
+
+/** Index assistant `tool_calls[i].id → { name, args }` so subsequent
+ *  ToolMessages can resolve both their tool name and the args the caller
+ *  passed via `tool_call_id` after the checkpoint round-trip. */
+function buildToolCallIndex(messages: unknown[]): Map<string, { name: string; args?: unknown }> {
+  const idx = new Map<string, { name: string; args?: unknown }>();
   for (const raw of messages) {
     const m = raw as {
       type?: string;
-      tool_calls?: Array<{ id?: string; name?: string }>;
+      tool_calls?: Array<{ id?: string; name?: string; args?: unknown; function?: { name?: string; arguments?: unknown } }>;
       additional_kwargs?: {
-        tool_calls?: Array<{ id?: string; name?: string }>;
+        tool_calls?: Array<{ id?: string; name?: string; args?: unknown; function?: { name?: string; arguments?: unknown } }>;
       };
     };
     if (normaliseRole(m.type) !== 'assistant') continue;
     const tcs = m.tool_calls ?? m.additional_kwargs?.tool_calls ?? [];
     for (const tc of tcs) {
-      if (tc?.id && tc?.name) idx.set(tc.id, tc.name);
+      const name = tc?.name ?? tc?.function?.name;
+      if (tc?.id && name) idx.set(tc.id, { name, args: extractToolArgs(tc) });
     }
   }
   return idx;
@@ -504,7 +574,7 @@ function extractMessageId(m: { id?: string | string[]; kwargs?: { id?: string };
 }
 
 /** Map a single LangChain BaseMessage to the renderer-facing SessionMessage shape. */
-function normalizeMessage(raw: unknown, i: number, fallbackTs: number, toolCallIndex: Map<string, string>, opts?: { extractMedia?: boolean }): SessionMessage {
+function normalizeMessage(raw: unknown, i: number, fallbackTs: number, toolCallIndex: Map<string, { name: string; args?: unknown }>, opts?: { extractMedia?: boolean }): SessionMessage {
   const m = raw as {
     type?: string;
     role?: string;
@@ -531,14 +601,25 @@ function normalizeMessage(raw: unknown, i: number, fallbackTs: number, toolCallI
   // skipped: content there still carries raw BlobRef strings and counting
   // them as media would be wrong.
   const attachments = opts?.extractMedia ? extractAttachments(rawContent) : undefined;
+  // Recover Anthropic reasoning blocks. Only meaningful on assistant rows —
+  // user / tool / system rows don't carry chain-of-thought. Walked on every
+  // path (inflate and non-inflate) so the agent-panel's thinking block rehydrates
+  // from a checkpoint cache miss too, not only from the archive.
+  const reasoning = role === "assistant" ? extractReasoning(rawContent) : undefined;
   const tcId = m.tool_call_id ?? m.lc_kwargs?.tool_call_id ?? m.kwargs?.tool_call_id;
+  const tcEntry = tcId ? toolCallIndex.get(tcId) : undefined;
   const toolName = m.name
     ?? m.kwargs?.name
     ?? m.lc_kwargs?.name
     ?? m.tool_calls?.[0]?.name
     ?? m.additional_kwargs?.tool_calls?.[0]?.name
-    ?? m.kwargs?.additional_kwargs?.tool_calls?.[0] as any
-    ?? (tcId ? toolCallIndex.get(tcId) : undefined);
+    ?? (m.kwargs?.additional_kwargs?.tool_calls?.[0] as { name?: string } | undefined)?.name
+    ?? tcEntry?.name;
+  // Args only travel on the assistant's tool_calls; the result row resolves
+  // them back via the index so the historic card shows its Input.
+  const toolArgs = role === "tool"
+    ? (tcEntry?.args ?? extractToolArgs(m.tool_calls?.[0] ?? m.additional_kwargs?.tool_calls?.[0]))
+    : undefined;
   const usage = extractUsage(raw);
   // Prefer explicit stamp at message creation; without it, checkpoint reads can
   // re-interpret old messages as just-landed and the usage panel mis-buckets them.
@@ -556,9 +637,11 @@ function normalizeMessage(raw: unknown, i: number, fallbackTs: number, toolCallI
     role,
     content,
     toolName: role === "tool" ? toolName : undefined,
+    toolArgs: role === "tool" ? toolArgs : undefined,
     tokenCount: estimateTokens(content),
     createdAt,
     ...(kind ? { kind } : {}),
+    ...(reasoning ? { reasoning } : {}),
     ...(attachments && attachments.length > 0 ? { attachments } : {}),
     ...(usage.usageTokens !== undefined ? { usageTokens: usage.usageTokens } : {}),
     ...(usage.outputTokens !== undefined ? { outputTokens: usage.outputTokens } : {}),
@@ -646,6 +729,28 @@ function extractContent(c: unknown): string {
       .join("");
   }
   return "";
+}
+
+/** Pull reasoning text out of a content array. Anthropic ships it as content
+ *  blocks with `{type: "thinking", text: ...}` (or `{type: "thinking", thinking: ...}`
+ *  depending on the LangChain version); OpenAI-compatible providers (minimax /
+ *  o-series / deepseek-r1) stream it through `additional_kwargs.reasoning_content`
+ *  — that path is handled in the LLM emission layer (agents/index.ts) and is
+ *  not re-derivable from the archived message shape, so this walker only covers
+ *  the block-form reasoning. The walker tolerates both spellings so a future
+ *  LangChain upgrade doesn't strand archived reasoning. */
+function extractReasoning(c: unknown): string {
+  if (!Array.isArray(c)) return "";
+  let out = "";
+  for (const part of c) {
+    if (typeof part === "string") continue;
+    const p = part as { type?: string; text?: string; thinking?: string };
+    if (p.type !== "thinking") continue;
+    out += typeof p.text === "string" ? p.text
+      : typeof p.thinking === "string" ? p.thinking
+        : "";
+  }
+  return out;
 }
 
 /** File extension for a mime type, for synthesising attachment filenames on

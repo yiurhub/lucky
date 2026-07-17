@@ -1,7 +1,7 @@
-import type { BuiltinCommandModule, LocalResult, LocalJSXContext } from "../commands-registry.js";
+import type { BuiltinCommandModule, LocalResult, LocalJSXContext } from "./registry.js";
 
 export const call = async (args: string, context: LocalJSXContext): Promise<LocalResult> => {
-  const { getCommandDefs } = await import("../commands-registry.js");
+  const { getCommandDefs } = await import("./registry.js");
   const defs = getCommandDefs();
   const lines: string[] = [];
   for (const d of defs) {

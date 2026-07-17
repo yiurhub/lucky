@@ -1,7 +1,7 @@
 import React, { useEffect, useState, type FC } from "react";
 import { Box, Text, useInput } from "ink";
-import { getCommandDefs, type CommandDef } from "../commands-registry.js";
-import { closePicker } from "../picker-store.js";
+import { getCommandDefs, type CommandDef } from "../commands/registry.js";
+import { closePicker } from "../stores/picker-store.js";
 import { useCommandHandler } from "../hooks/use-command-handler.js";
 import { colors, glyphs, spacing } from "../design/tokens.js";
 

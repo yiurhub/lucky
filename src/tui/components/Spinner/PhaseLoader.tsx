@@ -1,8 +1,9 @@
 import React, { type FC } from "react";
 import { Box, Text } from "ink";
-import { usePhase } from "../../phase-store.js";
+import { usePhase } from "../../stores/phase-store.js";
 import { spacing, colors, glyphs } from "../../design/tokens.js";
 import { useInterruptActive } from "../InterruptProvider.js";
+import { useElapsed } from "./use-elapsed.js";
 import { SpinnerRow } from "./Spinner.js";
 
 /** Bottom status line: a CC SpinnerAnimationRow (rotating verb + shimmer +
@@ -28,5 +29,35 @@ export const PhaseLoader: FC = () => {
       </Box>
     );
   }
-  return <SpinnerRow phase={phase} />;
+  return (
+    <>
+      <SpinnerRow phase={phase} />
+      <SpinnerTip />
+      <Box marginLeft={spacing.messageIndent} flexDirection="row">
+        <Text dimColor>esc to interrupt</Text>
+      </Box>
+    </>
+  );
+};
+
+/** CC `effectiveTip`: a dim `⎿ Tip:` line beneath the spinner, surfaced after
+ *  coarse elapsed thresholds. Ported from CC's SpinnerWithVerb tip block —
+ *  /compact at 30s (lucky's context-summarising command) and CC's exact /clear
+ *  string at 30min (lucky has /clear). The /btw tip is omitted (lucky has no
+ *  /btw). Mounted in PhaseLoader's active branch so it remounts each turn and
+ *  the elapsed counter resets, mirroring CC's per-turn loadingStartTimeRef. */
+const SpinnerTip: FC = () => {
+  const elapsed = useElapsed(true);
+  const tip =
+    elapsed > 1800
+      ? "Use /clear to start fresh when switching topics and free up context"
+      : elapsed > 30
+        ? "Use /compact to summarize the conversation and free up context"
+        : null;
+  if (!tip) return null;
+  return (
+    <Box marginLeft={spacing.messageIndent} flexDirection="row">
+      <Text dimColor>{glyphs.branch} Tip: {tip}</Text>
+    </Box>
+  );
 };

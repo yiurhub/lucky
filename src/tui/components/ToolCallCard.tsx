@@ -4,9 +4,9 @@ import { toolMeta, toolDisplayLabel } from "@/agents/tools.js";
 import { colors, sizes, spacing } from "../design/tokens.js";
 import { InterruptRenderer } from "./InterruptRenderer.js";
 import { useInterruptActions, useSetInterruptActive, useInterruptActive } from "./InterruptProvider.js";
-import { DiffBlock, FoldResult } from "./DiffView.js";
+import { ResultDiff, FoldResult } from "./DiffView.js";
 import { SubAgentCard } from "./SubAgentCard.js";
-import { StatusGlyph, Elapsed, TreeBranch, type ToolStatus } from "./primitives/index.js";
+import { StatusGlyph, Elapsed, TreeBranch, type ToolStatus } from "./design-system/index.js";
 
 export const ToolCallCard: FC<{ part: any }> = ({ part }) => {
   const p = part;
@@ -32,13 +32,15 @@ export const ToolCallCard: FC<{ part: any }> = ({ part }) => {
     }
     if (!done) {
       const args = (p.args ?? {}) as Record<string, any>;
-      const options: string[] = args.options ?? [];
+      // CC AskUserQuestion parity: the tool's args always carry
+      // `questions: [...]` verbatim — pass through unchanged.
+      const questions = Array.isArray(args.questions) ? args.questions : [];
       return (
         <InterruptRenderer
-          data={{ type: "ask", message: args.message ?? "", options }}
+          data={{ type: "ask", questions }}
           onResolve={(resolve) => {
             const lbl = resolve.type === "ask"
-              ? resolve.value.custom ?? options[resolve.value.selected ?? 0] ?? ""
+              ? Object.values(resolve.value.answers)[0] ?? "answered"
               : "resolved";
             markResolved(tcId, lbl);
             onResolve(resolve);
@@ -81,7 +83,7 @@ export const ToolCallCard: FC<{ part: any }> = ({ part }) => {
           {p.isError ? (
             <Text color={colors.err}>{String(p.result)}</Text>
           ) : meta?.showDiff && !p.skipDiff ? (
-            <DiffBlock text={String(p.result)} />
+            <ResultDiff text={String(p.result)} />
           ) : (
             <FoldResult text={String(p.result)} />
           )}

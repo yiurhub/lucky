@@ -71,25 +71,17 @@ app.post("/", async (c) => {
           content: body.content,
           system: body.system,
           signal: controller.signal,
-          // Re-tag peer chunks emitted by the subagent tool's
-          // `forwardChunk` and stream them back to the renderer so the
-          // home user sees each peer's tokens/tool/thinking live. Each
-          // forward carries the same JSON shape as a top-level chunk
-          // (with `agent` set) so the renderer's chat store can route
-          // by name without a second channel. `safeWriteSSE` swallows
-          // disconnects so a closed socket doesn't crash the home run.
-          onChunk: (chunk: any) => {
-            void safeWriteSSE(JSON.stringify(chunk));
-          },
+          // No `onChunk` here — `processStream` is a pure generator and the
+          // route consumes chunks via `for await` below. Setting onChunk
+          // too would double-write every chunk to the SSE stream. Peer
+          // chunks emitted by the subagent tool's `forwardChunk` carry
+          // `agent` on the StreamChunk so the renderer routes them into
+          // per-peer bubbles; that's handled inside `processStream`'s tag().
           ...(body.resume ? { resume: body.resume } : {}),
         });
         for await (const chunk of gen) {
           if (closed) break;
-          if (typeof chunk === "string") {
-            await safeWriteSSE(JSON.stringify({ token: chunk }));
-          } else {
-            await safeWriteSSE(JSON.stringify(chunk));
-          }
+          await safeWriteSSE(JSON.stringify(chunk));
         }
         await safeWriteSSE("[DONE]");
       } catch (e: any) {

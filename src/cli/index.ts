@@ -323,10 +323,9 @@ cronCmd
     }));
 program.addCommand(cronCmd);
 
-// Plugin commands — commander supports `.alias()` so "plugin" and
-// "plugins" share one registration (Hermes/Codex convention).
+// Plugin command — single registration, no alias. `marketplace` is a
+// sub-command of `plugin` (registered below), not a top-level command.
 const pluginCmd = new Command("plugin");
-pluginCmd.alias("plugins");
 pluginCmd.description("Plugin management commands");
 pluginCmd
   .addCommand(new Command("install").arguments("<source>")

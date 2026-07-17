@@ -10,7 +10,7 @@ import { z } from "zod";
 import * as registry from "@/agents/registry.js";
 import { invoke, type StreamChunk, type InvokeOptions } from "@/agents/index.js";
 import { truncateSafe } from "@/agents/tools.js";
-import { createSession, deleteSession, getActiveSessionId } from "@/services/sessions.js";
+import { createSession, deleteSession, resetSession, getActiveSessionId } from "@/services/sessions.js";
 import { getPersona } from "@/services/persona.js";
 import logger from "@/utils/logger.js";
 
@@ -289,17 +289,18 @@ app.delete("/:name", async (c) => {
   // Refuse while a turn is in flight — yanking the registry entry mid-run
   // leaves an in-flight graph writing to a session that's about to be wiped.
   if (a.status === "running") return c.json({ error: "agent is running; stop it first" }, 409);
-  // Capture the session before unregister, then drop it iff this agent was
-  // its sole owner — shared sessions (a sub-agent bound via parentName, or an
-  // explicit bind to a session another live agent uses) stay put, as does
-  // `main` and the currently-active pet session. Best-effort: a failed rm
-  // (e.g. a locked checkpoint file on Windows) still unregisters the agent.
   const sid = a.sessionId;
   registry.unregisterAgent(name);
+  // Always wipe the conversation context — checkpoints, memory, file-history —
+  // so deleting an agent truly removes its messages (open-webui "delete chat"),
+  // including when the prior guard silently skipped it. A session that is still
+  // in use (shared with a surviving agent, the active pet session, or `main`)
+  // can't be rm'd without yanking state out from under its other users, so it
+  // is reset in place; an owned, inactive, non-main session is removed whole.
   const shared = registry.listAgents().some((x) => x.sessionId === sid);
-  if (sid !== "main" && !shared && getActiveSessionId() !== sid) {
-    await deleteSession(sid).catch((e) => log.error({ err: e?.message, sid }, "session delete failed"));
-  }
+  const removable = sid !== "main" && !shared && getActiveSessionId() !== sid;
+  const wipe = removable ? deleteSession(sid) : resetSession(sid);
+  await wipe.catch((e) => log.error({ err: e?.message, sid }, removable ? "session delete failed" : "session reset failed"));
   return c.json({ ok: true });
 });
 

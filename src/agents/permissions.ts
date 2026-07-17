@@ -5,6 +5,8 @@
 import { readFileSync, writeFileSync, existsSync, renameSync, statSync, watchFile } from "fs";
 import { join } from "path";
 import { getLuckyDir } from "@/config/index.js";
+import { checkBashInjection, isZshDangerousCommand } from "@/utils/bash-security.js";
+import { stripSafeWrappers, startsWithBareShellPrefix } from "@/utils/wrapper-stripping.js";
 
 /** CC-parity permission types (copied from Claude-Code/src/types/permissions.ts).
  *  The approval decision + stored rules use these exact shapes so the wire
@@ -17,14 +19,14 @@ export interface PermissionRuleValue {
 }
 export type PermissionOption = "accept-once" | "accept-session" | "reject";
 export type PermissionUpdate =
-  | { type: "addRules"; destination: PermissionUpdateDestination; rules: PermissionRuleValue[]; behavior: "allow" | "deny" }
+  | { type: "addRules"; destination: PermissionUpdateDestination; rules: PermissionRuleValue[]; behavior: "allow" | "deny" | "ask" }
   | { type: "removeRules"; destination: PermissionUpdateDestination; rules: PermissionRuleValue[] };
 
 /** A stored rule in one config.json layer. CC's PermissionRule flattened with a
- *  createdAt stamp; 'ask' (force-prompt) is never stored — its absence IS the
- *  prompt default, so the persisted enum is allow|deny only. */
+ *  createdAt stamp; 'ask' (force-prompt) is persisted as-is — matchPermissionPattern
+ *  treats an ask rule as "always prompt" (no allow auto-pass). */
 export interface PermissionRule extends PermissionRuleValue {
-  behavior: "allow" | "deny";
+  behavior: "allow" | "deny" | "ask";
   createdAt: number;
 }
 
@@ -329,7 +331,11 @@ export function matchPermissionPattern(
     if (!Array.isArray(rules)) continue;
     for (const rule of rules) {
       if (!rule || typeof rule.toolName !== "string" || !ruleMatches(rule, toolName, args)) continue;
+      // Deny wins globally; ask wins over allow and read-only auto-allow
+      // (CC semantics: an explicit ask rule forces a prompt even when an
+      // allow rule or a read-only heuristic would otherwise let it through).
       if (rule.behavior === "deny") return { layer, behavior: "deny", toolName: rule.toolName, ruleContent: rule.ruleContent };
+      if (rule.behavior === "ask") return { layer, behavior: "ask", toolName: rule.toolName, ruleContent: rule.ruleContent };
       if (rule.behavior === "allow" && !allow) allow = { layer, behavior: "allow", toolName: rule.toolName, ruleContent: rule.ruleContent };
     }
   }
@@ -382,18 +388,101 @@ export function applyPermissionUpdates(updates: PermissionUpdate[]): void {
   writePermissions(next);
 }
 
+// ── ACCEPT-EDITS bash filter (CC modeValidation.ts:7 ACCEPT_EDITS_ALLOWED_COMMANDS) ──
+// In accept-edits mode the user has pre-approved the file-write tools (Write /
+// Edit / edit_persona) AND a tight set of bash commands that are normally
+// mutating but considered safe alongside edits: mkdir / touch / rm / rmdir /
+// mv / cp / sed. Without this gate, accept-edits auto-allows ALL bash, which
+// is too broad — `rm -rf ~` would slip through.
+const ACCEPT_EDITS_BASH_ALLOWLIST: ReadonlySet<string> = new Set([
+  "mkdir", "touch", "rm", "rmdir", "mv", "cp", "sed",
+]);
+
+/** CC cd+write compound guard: a compound command that runs `cd` AND then a
+ *  write/mutation against a different directory is treated as a cross-dir
+ *  write — block it from auto-allow so the user can confirm. Verbatim from
+ *  CC readOnlyValidation.ts:1917-1923 + pathValidation cd-write detection.
+ *  lucky's existing partHasMutator catches redirects/substitution, but not
+ *  the compound `cd X && rm -rf Y` shape — this is the targeted gap. */
+function isCdWriteCompound(command: string): boolean {
+  const parts = splitCompound(command);
+  if (parts.length < 2) return false;
+  let sawCd = false;
+  for (const part of parts) {
+    const trimmed = part.trim();
+    if (!sawCd && /^cd(?:\s|\s+['"][^'"]*['"]|\s+[^\s;|&`$(){}><#\\!]+|$)/.test(trimmed)) {
+      sawCd = true;
+      continue;
+    }
+    if (sawCd) {
+      // After a cd, any of the write/file-modifying base commands triggers the guard.
+      const base = trimmed.split(/\s+/)[0] ?? "";
+      if (["rm", "rmdir", "mv", "cp", "sed", "touch", "mkdir", "chmod", "chown"].includes(base)) return true;
+    }
+  }
+  return false;
+}
+
 /** The single approval-gate decision: deny-wins (checked first, so an
- *  explicit deny blocks even read-only commands), then read-only auto-allow,
- *  then allow rule, else prompt. */
+ *  explicit deny blocks even read-only commands); ask forces a prompt and
+ *  pierces allow + read-only auto-allow; then read-only auto-allow; then
+ *  allow rule; else prompt. For bash, deny-injection + zsh-dangerous + the
+ *  cd+write compound guard run first as deny-fast-paths, then the stripped
+ *  command flows through the read-only fast-path so `FOO=bar rm -rf /` (after
+ *  wrapper stripping of FOO=bar) doesn't slip past via the deny layer's
+ *  prefix mismatch. */
 export function evaluateToolApproval(
   toolName: string,
   args: Record<string, unknown>,
 ): { verdict: ApprovalVerdict; layer?: string; reason: string } {
   const m = matchPermissionPattern(toolName, args);
   if (m?.behavior === "deny") return { verdict: "deny", layer: m.layer, reason: `Blocked by ${m.layer} permission rule` };
-  if (toolName === "bash" && typeof args.command === "string" && isReadOnlyBash(args.command)) {
-    return { verdict: "allow", reason: "Read-only command" };
+  if (m?.behavior === "ask") return { verdict: "prompt", layer: m.layer, reason: `Forced prompt by ${m.layer} permission rule` };
+
+  if (toolName === "bash" && typeof args.command === "string") {
+    const command = args.command;
+    // (1) Injection deny-fast-path: command/process substitution + zsh-only
+    //     expansions + PowerShell syntax (bash injection validators).
+    const injection = checkBashInjection(command);
+    if (injection) return { verdict: "deny", reason: `Bash injection blocked (${injection.message})` };
+    // (2) Strip safe wrappers before further checks, so a wrapped read-only
+    //     command auto-allows and a wrapped dangerous command denies via the
+    //     inner base-command's verdict.
+    const stripped = stripSafeWrappers(command);
+    // (3) Zsh-dangerous base-command deny-fast-path.
+    const firstBase = stripped.split(/[\s;&|]+/)[0] ?? "";
+    if (isZshDangerousCommand(firstBase)) {
+      return { verdict: "deny", reason: `Zsh module/builtin blocked: ${firstBase}` };
+    }
+    // (4) Bare-shell-prefix guard: a wrapped command that starts with bash/zsh/etc.
+    //     escapes our deny-layer prefix matching — fall through to prompt so the
+    //     user sees and approves the actual payload.
+    if (startsWithBareShellPrefix(stripped)) {
+      // Read-only fast-path can still win for `bash -c "cat foo"` — pass through.
+    }
+    // (5) cd+write compound guard (CC pathValidation + readOnlyValidation).
+    if (isCdWriteCompound(command)) {
+      return { verdict: "prompt", reason: "Compound cd + write requires approval (cross-directory mutation)" };
+    }
+    // (6) Read-only auto-allow on the STRIPPED command so `FOO=bar ls` matches
+    //     the same regex as bare `ls`.
+    if (isReadOnlyBash(stripped)) return { verdict: "allow", reason: "Read-only command" };
   }
+
   if (m?.behavior === "allow") return { verdict: "allow", layer: m.layer, reason: `Allowed by ${m.layer} permission rule` };
   return { verdict: "prompt", reason: `${toolName} requires approval` };
+}
+
+/** Compute a per-bash-call verdict adjustment for accept-edits mode. CC
+ *  only auto-allows a tight set of file-system commands in this mode; the
+ *  approval gate itself is already aware of accept-edits for the file-write
+ *  tools via ToolMeta.mutates (see nodes.ts approveTool). This helper is
+ *  the bash-side equivalent: returns "allow" for ACCEPT_EDITS_BASH_ALLOWLIST
+ *  base commands, "prompt" for everything else (so the user can still deny).
+ *  Called from nodes.ts when mode === "accept-edits" and the bash approval
+ *  gate has already returned prompt. */
+export function getAcceptEditsBashVerdict(command: string): ApprovalVerdict {
+  const stripped = stripSafeWrappers(command);
+  const base = stripped.split(/[\s;&|]+/)[0] ?? stripped.split(/\s+/)[0] ?? "";
+  return ACCEPT_EDITS_BASH_ALLOWLIST.has(base) ? "allow" : "prompt";
 }

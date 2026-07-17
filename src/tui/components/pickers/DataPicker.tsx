@@ -1,6 +1,6 @@
 import React, { useState, type FC } from "react";
 import { Box, Text, useInput } from "ink";
-import { closePicker } from "../../picker-store.js";
+import { closePicker } from "../../stores/picker-store.js";
 import { colors, glyphs, spacing } from "../../design/tokens.js";
 
 /** Generic selectable list picker — the shared spine for every picker that

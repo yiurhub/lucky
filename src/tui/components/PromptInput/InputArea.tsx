@@ -5,15 +5,16 @@ import { MultilineInput } from "ink-prompt";
 import { existsSync, readFileSync, appendFileSync, mkdirSync } from "fs";
 import { join } from "path";
 import { getLuckyDir } from "@/config/index.js";
-import { colors, border, sizes, glyphs } from "../design/tokens.js";
-import { useInterruptActive } from "./InterruptProvider.js";
-import { useMode } from "../mode-store.js";
+import { colors, border, sizes, glyphs } from "../../design/tokens.js";
+import { useInterruptActive } from "../InterruptProvider.js";
+import { useMode } from "../../stores/mode-store.js";
 import type { AgentMode } from "@/agents/state.js";
-import { useOpenPicker } from "../picker-store.js";
-import { useMonitorAgent } from "../hooks/use-split.js";
-import { getCommandDefs, type CommandDef } from "../commands-registry.js";
-import { rankCommandDefs } from "../commands/commandSuggestions.js";
-import { CommandMenu, MentionMenu } from "./primitives/index.js";
+import { useOpenPicker } from "../../stores/picker-store.js";
+import { useMonitorAgent } from "../../hooks/use-split.js";
+import { getCommandDefs, type CommandDef } from "../../commands/registry.js";
+import { rankCommandDefs } from "../../commands/command-suggestions.js";
+import { CommandMenu, MentionMenu } from "./index.js";
+import { PromptHint } from "./PromptHint.js";
 import { listAgents } from "@/agents/registry.js";
 
 export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
@@ -213,37 +214,10 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
           </Box>
         </Box>
 
-        <PromptHint suppress={storeText.length > 0} loading={interruptActive} mode={mode} />
+        <PromptHint suppress={storeText.length > 0} loading={interruptActive} mode={mode} composed={storeText.trim().length > 0 && !showCommands} />
         <CommandMenu defs={matches} selected={idx} />
         <MentionMenu names={mentionMatches} selected={mentionIdx} />
       </Box>
     </ComposerPrimitive.Root>
   );
-};
-
-// CC permissionMode symbols/titles/colors (PermissionMode.ts). default renders
-// no indicator; the other three show "<symbol> <title> on (shift+tab to cycle)".
-const MODE_META: Record<Exclude<AgentMode, "default">, { symbol: string; title: string; color: string }> = {
-  plan: { symbol: "⏸", title: "plan mode", color: colors.planMode },
-  "accept-edits": { symbol: "⏵⏵", title: "accept edits", color: colors.autoAccept },
-  "bypass-permissions": { symbol: "⏵⏵", title: "bypass permissions", color: colors.ccError },
-};
-
-/** CC PromptInputFooterLeftSide — a dim hint row under the input border.
- *  Empty input: an active mode shows its indicator (+ the cycle hint, which
- *  App.tsx binds to shift+tab), else "? for shortcuts". Loading: "esc to
- *  interrupt". Suppressed once the user types (CC suppressHint). */
-const PromptHint: FC<{ suppress: boolean; loading: boolean; mode: AgentMode }> = ({ suppress, loading, mode }) => {
-  if (suppress) return null;
-  if (loading) return <Text dimColor>esc to interrupt</Text>;
-  const meta = mode === "default" ? null : MODE_META[mode];
-  if (meta) {
-    return (
-      <Text>
-        <Text color={meta.color}>{meta.symbol} {meta.title} on</Text>
-        <Text dimColor> (shift+tab to cycle)</Text>
-      </Text>
-    );
-  }
-  return <Text dimColor>? for shortcuts</Text>;
 };

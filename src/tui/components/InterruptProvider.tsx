@@ -2,12 +2,25 @@ import React, { useState, useContext, createContext, useCallback, useMemo, type 
 
 // ── Interrupt types ──
 
+/** One question in a CC-parity multi-question ask. Mirrors the upstream
+ *  `AskUserQuestionTool` question shape; `multiSelect` is optional here (the
+ *  backend omits it) and normalised to `false` at the render boundary. */
+export interface AskQuestion {
+  question: string;
+  header: string;
+  options: Array<{ label: string; description?: string; preview?: string }>;
+  multiSelect?: boolean;
+}
+
 export type InterruptData = AskInterrupt | ToolApprovalInterrupt;
 
 export interface AskInterrupt {
   type: "ask";
-  message: string;
-  options: string[];
+  /** CC-parity multi-question set. Matches the upstream `AskUserQuestionTool`
+   *  shape verbatim — 1–4 questions, each with 2–4 options of `{label,
+   *  description?, preview?}` and an optional `multiSelect` flag. Single-
+   *  question asks ride as a one-element `questions` array. */
+  questions: AskQuestion[];
 }
 
 export interface ToolApprovalInterrupt {
@@ -18,11 +31,15 @@ export interface ToolApprovalInterrupt {
     args: Record<string, unknown>;
     riskLevel: "low" | "medium" | "high";
     reason: string;
+    /** Precomputed unified-diff preview for mutating file tools. */
+    diff?: string;
+    /** False ⇒ the "don't ask again" option is suppressed. */
+    canAlwaysAllow?: boolean;
   }>;
 }
 
 export type InterruptResolve =
-  | { type: "ask"; value: { selected?: number; custom?: string } }
+  | { type: "ask"; value: { answers: Record<string, string> } }
   | { type: "tool_approval"; value: {
       behavior: "allow" | "deny";
       option?: "accept-once" | "accept-session" | "reject";

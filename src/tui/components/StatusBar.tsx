@@ -3,7 +3,7 @@ import { Box, Text } from "ink";
 import { colors, border, glyphs } from "../design/tokens.js";
 import type { AgentMode } from "@/agents/state.js";
 import { computeSessionStats } from "@/services/sessions.js";
-import { useUsageVersion } from "../usage-store.js";
+import { useUsageVersion } from "../stores/usage-store.js";
 
 const MODE_DISPLAY: Record<AgentMode, { label: string; color: string }> = {
   default: { label: "default", color: colors.muted },

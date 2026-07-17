@@ -1,4 +1,4 @@
-import type { BuiltinCommandModule, LocalResult } from "../commands-registry.js";
+import type { BuiltinCommandModule, LocalResult } from "./registry.js";
 import type { PermissionLayers } from "@/agents/permissions.js";
 
 const LAYERS = ["session", "project", "local", "user", "policy"] as const;
@@ -21,7 +21,7 @@ export const call = async (args: string): Promise<LocalResult> => {
   const sub = parts[0];
 
   if (!sub) {
-    const { openPicker } = await import("../picker-store.js");
+    const { openPicker } = await import("../stores/picker-store.js");
     openPicker("permissions");
     return { type: "skip" };
   }

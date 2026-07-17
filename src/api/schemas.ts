@@ -33,6 +33,11 @@ export const ChatRequestSchema = z.object({
       selected: z.number().int().nonnegative().optional(),
       /** ask tool interrupt: free-form answer (when allowCustom). */
       custom: z.string().optional(),
+      /** ask tool interrupt (CC-parity multi-question): questionText → answer.
+       *  When present, `selected`/`custom` are ignored. Empty object means
+       *  the user cancelled without picking — the ask tool surfaces
+       *  "(no answer)" markers per question so the model can react. */
+      answers: z.record(z.string(), z.string()).optional(),
     })
     .optional(),
 }).refine(

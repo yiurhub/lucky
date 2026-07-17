@@ -20,7 +20,7 @@ import {
   formatDuration,
   formatNumber,
 } from "./spinner-utils.js";
-import { spinnerActivity } from "../../spinner-activity.js";
+import { spinnerActivity } from "../../stores/spinner-activity.js";
 
 /** CC SpinnerGlyph: `[...frames, ...reverse]` ping-pong. Index 0..5 then 5..0
  *  gives the breathing motion; Math.floor(time/120) advances one frame. */
@@ -130,11 +130,13 @@ export const SpinnerRow: FC<{ phase: AgentPhase; verbose?: boolean }> = ({ phase
   const mode = phase === "done" ? "thinking" : PHASE_MODE[phase as Exclude<AgentPhase, "done">];
 
   // Verb: mount-random offset + slow rotation so consecutive turns differ but
-  // the word stays stable long enough to read (CC rotates on a timer too).
+  // the word stays stable long enough to read (CC rotates on a timer too). CC
+  // appends a trailing ellipsis to the verb (Spinner.tsx:171
+  // `effectiveVerb + '…'`).
   const [offset] = useState(() => Math.floor(Math.random() * SPINNER_VERBS.length));
   const message = phase === "compacting"
     ? def.label
-    : SPINNER_VERBS[(offset + Math.floor(time / 8000)) % SPINNER_VERBS.length];
+    : SPINNER_VERBS[(offset + Math.floor(time / 8000)) % SPINNER_VERBS.length] + "…";
 
   // Glimmer position/speed (CC SpinnerAnimationRow).
   const glimmerSpeed = mode === "requesting" ? SPINNER_CLOCK_MS : 200;
@@ -161,6 +163,14 @@ export const SpinnerRow: FC<{ phase: AgentPhase; verbose?: boolean }> = ({ phase
   if (showTimerAndTokens && tokens > 0) {
     parts.push(<Text dimColor key="sep1"> · </Text>);
     parts.push(<Text dimColor key="tk">↓ {formatNumber(tokens)} tokens</Text>);
+  }
+  // CC SpinnerAnimationRow's trailing `thinking` slot — the `· thinking` part
+  // of the canonical `(elapsed · ↓ tokens · thinking)` status line. Shown
+  // while the spinner is in a thinking-phase mode; shimmer-coloured like CC's
+  // ThinkingShimmerText. Leading separator only when other parts precede it.
+  if (mode === "thinking") {
+    if (parts.length) parts.push(<Text dimColor key="sep2"> · </Text>);
+    parts.push(<Text key="th" color={colors.thinkingShimmer}>thinking</Text>);
   }
   const status = parts.length ? (
     <>

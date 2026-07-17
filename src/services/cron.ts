@@ -8,7 +8,7 @@
  *   4. Results are persisted in NeoMemory with metadata { source: 'cron', jobName, jobId }.
  */
 import { getLuckyDir } from "@/config/index.js";
-import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, unlinkSync, watch } from "fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, unlinkSync, watch, statSync } from "fs";
 import { mkdir, readFile, writeFile, unlink } from "fs/promises";
 import { join, extname } from "path";
 import { Cron } from "croner";
@@ -20,6 +20,15 @@ import createLogger from "@/utils/logger.js";
 const log = createLogger("cron");
 const CRON_DIR = join(getLuckyDir(), "cron");
 const HISTORY_DIR = join(CRON_DIR, "history");
+/** Runtime killswitch — touch this file (`touch ~/.lucky/cron/.disabled`)
+ *  to halt every scheduled job without unregistering them. The croner
+ *  callback re-checks the file on every fire so toggling the killswitch
+ *  is live (no cron restart needed). The TUI status bar reads the same
+ *  flag so the user can see the disabled state. */
+const KILLSWITCH_PATH = join(CRON_DIR, ".disabled");
+export function isCronKillswitchOn(): boolean {
+  try { statSync(KILLSWITCH_PATH); return true; } catch { return false; }
+}
 
 /** One cron fire record. Append-only at cron/history/<jobId>.jsonl;
  *  capped at 200 lines (rotated to 150 on append) so the file never
@@ -126,6 +135,13 @@ async function scheduleJob(job: CronJob): Promise<void> {
 
   const expr = job.cron.trim().split(/\s+/).length === 5 ? "0 " + job.cron.trim() : job.cron;
   const instance = new Cron(expr, async () => {
+    // Re-check the killswitch on every fire — a runtime touch of
+    // .disabled skips this job without unscheduling it, so the next
+    // process can pick it back up by deleting the file.
+    if (isCronKillswitchOn()) {
+      log.debug({ job: job.name, id: job.id }, "skip — cron killswitch on");
+      return;
+    }
     log.info({ job: job.name, id: job.id }, "triggered");
     try {
       if (onCronTrigger) await onCronTrigger(job);

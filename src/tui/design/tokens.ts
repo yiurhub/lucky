@@ -104,6 +104,9 @@ export const border = {
   statusBar: "round",
   input: "round", // CC PromptInput: round, rendered bottom-only (no left/right border)
   logo: "round",
+  // CC FileEditToolDiff/FilWriteToolDiff panels: dashed hairline to visually
+  // set the diff block apart from prose without adding ink chrome noise.
+  diff: "single" as const,
 } as const;
 
 // ── Size constants ──
@@ -167,7 +170,7 @@ export const SPINNER_VERBS = [
   "Cultivating", "Deciphering", "Deliberating", "Determining", "Dilly-dallying", "Discombobulating",
   "Doing", "Doodling", "Drizzling", "Ebbing", "Effecting", "Elucidating", "Embellishing",
   "Enchanting", "Envisioning", "Evaporating", "Fermenting", "Fiddle-faddling", "Finagling",
-  "Flambéing", "Flibbertigibbetting", "Flowing", "Flummoxing", "Fluttering", "Forging",
+  "Flambéing", "Flibbertigibbeting", "Flowing", "Flummoxing", "Fluttering", "Forging",
   "Forming", "Frolicking", "Frosting", "Gallivanting", "Galloping", "Garnishing",
   "Generating", "Gesticulating", "Germinating", "Gitifying", "Grooving", "Gusting",
   "Harmonizing", "Hashing", "Hatching", "Herding", "Honking", "Hullaballooing",

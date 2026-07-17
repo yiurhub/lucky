@@ -1,7 +1,7 @@
 import React, { useEffect, useState, type FC } from "react";
 import { Box, Text, useInput } from "ink";
 import { listAllTasks, type Task, type TaskStatus } from "@/services/task.js";
-import { closePicker } from "../picker-store.js";
+import { closePicker } from "../stores/picker-store.js";
 import { colors, spacing } from "../design/tokens.js";
 
 /** Tasks picker — opened by `/tasks`. Lists every task in the active

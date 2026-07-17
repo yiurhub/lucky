@@ -1,23 +1,148 @@
 import { Command, interrupt, REMOVE_ALL_MESSAGES, isGraphInterrupt, Overwrite } from "@langchain/langgraph";
 import type { GraphError } from "./state.js";
 import { AIMessage, HumanMessage, SystemMessage, ToolMessage, RemoveMessage, type BaseMessage } from "@langchain/core/messages";
+import type { ProviderTransport } from "./transports/index.js";
 import type { StructuredTool } from "@langchain/core/tools";
 import { DEFAULT_SESSION, type AgentStateType, type ToolApproval } from "./state.js";
 import { tools, toolMeta, InteractiveType } from "./tools.js";
-import { evaluateToolApproval, applyPermissionUpdates, extractBashPrefix, type PermissionRuleValue, type PermissionOption, type PermissionUpdateDestination } from "./permissions.js";
+import { evaluateToolApproval, applyPermissionUpdates, extractBashPrefix, getAcceptEditsBashVerdict, type PermissionRuleValue, type PermissionOption, type PermissionUpdateDestination } from "./permissions.js";
 import { getModeSnapshot } from "./mode-store.js";
 import * as registry from "./registry.js";
 import { getSessionPersona, loadConfig, getLuckyDir } from "@/config/index.js";
-import { countTokens } from "./token-utils.js";
+import { countTokens } from "@/utils/token-utils.js";
 import { dispatch, EVENTS } from "@/services/events.js";
 import { isMediaBlock } from "@/services/blobs.js";
 import { existsSync, readFileSync } from "fs";
+import { readFile } from "fs/promises";
+import { createPatch } from "diff";
 import { join } from "path";
 import logger from "@/utils/logger.js";
 
 const log = logger("graph");
 
 const REMOVE_ALL_MSG = new RemoveMessage({ id: REMOVE_ALL_MESSAGES });
+
+/** Compute a unified diff previewing a mutating file tool's proposed change, so
+ *  the approval dialog can show what is about to happen before it runs. Reads
+ *  the current file (treated as empty when new/missing) and diffs it against
+ *  the post-edit content derived from the tool args — `write`/`edit_persona`
+ *  replace wholesale, `edit` splices `old_string`→`new_string` with quote
+ *  normalization, `update` applies its line-range splice. Returns "" for tools
+ *  or args we can't render, which the dialog reads as "no diff pane". */
+async function computeApprovalDiff(toolName: string, args: Record<string, unknown>): Promise<string> {
+  const path = typeof args.file_path === "string" ? args.file_path : typeof args.path === "string" ? args.path : "";
+  if (!path) return "";
+  let oldContent = "";
+  try {
+    oldContent = await readFile(path, "utf-8");
+  } catch {
+    /* new or unreadable file → diff against empty */
+  }
+  let newContent: string;
+  if (toolName === "write" || toolName === "edit_persona") {
+    if (typeof args.content !== "string") return "";
+    newContent = args.content;
+  } else if (toolName === "edit") {
+    // CC FileEditTool semantics: exact-string replacement of `old_string` with
+    // `new_string`. `replace_all` rewrites every match. `old_string` is
+    // matched against the on-disk content with the same curly→straight quote
+    // fallback the tool body uses, so the approval preview matches what the
+    // tool will actually write. Empty oldContent → can't match, show empty diff.
+    if (typeof args.old_string !== "string" || typeof args.new_string !== "string") return "";
+    if (oldContent.length === 0) return "";
+    const actual = diffFindActualString(oldContent, args.old_string);
+    if (actual === null) return "";
+    const finalNew = diffPreserveQuoteStyle(args.old_string, actual, args.new_string);
+    const replaceAll = args.replace_all === true;
+    newContent = replaceAll
+      ? oldContent.split(actual).join(finalNew)
+      : oldContent.replace(actual, finalNew);
+  } else if (toolName === "update") {
+    // `update` is line-range: splice [startLine, startLine+lines) of the
+    // on-disk content with `content`'s lines — mirrors writeFile so the
+    // approval preview matches what the tool will actually write.
+    if (typeof args.content !== "string") return "";
+    const startLine = typeof args.startLine === "number" ? args.startLine : 0;
+    const lines = typeof args.lines === "number" ? args.lines : 0;
+    const oldSplit = oldContent.split("\n");
+    newContent = [
+      ...oldSplit.slice(0, startLine),
+      ...args.content.split("\n"),
+      ...oldSplit.slice(startLine + lines),
+    ].join("\n");
+  } else {
+    return "";
+  }
+  if (oldContent === newContent) return "";
+  return createPatch(path, oldContent, newContent, "current", "proposed");
+}
+
+// Curly→straight quote constants — mirrors tools.ts so the approval preview
+// matches what editTool will actually splice. Kept local to avoid dragging
+// the full edit tool machinery into this preview path.
+const DIFF_LEFT_SINGLE_CURLY = "‘";
+const DIFF_RIGHT_SINGLE_CURLY = "’";
+const DIFF_LEFT_DOUBLE_CURLY = "“";
+const DIFF_RIGHT_DOUBLE_CURLY = "”";
+
+function diffNormalizeQuotes(s: string): string {
+  return s
+    .replaceAll(DIFF_LEFT_SINGLE_CURLY, "'")
+    .replaceAll(DIFF_RIGHT_SINGLE_CURLY, "'")
+    .replaceAll(DIFF_LEFT_DOUBLE_CURLY, '"')
+    .replaceAll(DIFF_RIGHT_DOUBLE_CURLY, '"');
+}
+
+function diffFindActualString(fileContent: string, searchString: string): string | null {
+  if (fileContent.includes(searchString)) return searchString;
+  const nSearch = diffNormalizeQuotes(searchString);
+  const nFile = diffNormalizeQuotes(fileContent);
+  const idx = nFile.indexOf(nSearch);
+  if (idx === -1) return null;
+  return fileContent.substring(idx, idx + searchString.length);
+}
+
+const DIFF_OPENING_CONTEXT = new Set([" ", "\t", "\n", "\r", "(", "[", "{", "—", "–"]);
+function diffIsOpeningContext(chars: string[], i: number): boolean {
+  if (i === 0) return true;
+  const prev = chars[i - 1];
+  return prev !== undefined && DIFF_OPENING_CONTEXT.has(prev);
+}
+
+function diffApplyCurlyDouble(s: string): string {
+  const chars = [...s];
+  const out: string[] = [];
+  for (let i = 0; i < chars.length; i++) {
+    if (chars[i] === '"') out.push(diffIsOpeningContext(chars, i) ? DIFF_LEFT_DOUBLE_CURLY : DIFF_RIGHT_DOUBLE_CURLY);
+    else out.push(chars[i]!);
+  }
+  return out.join("");
+}
+
+function diffApplyCurlySingle(s: string): string {
+  const chars = [...s];
+  const out: string[] = [];
+  for (let i = 0; i < chars.length; i++) {
+    if (chars[i] !== "'") { out.push(chars[i]!); continue; }
+    const prev = i > 0 ? chars[i - 1] : undefined;
+    const next = i < chars.length - 1 ? chars[i + 1] : undefined;
+    const prevIsLetter = prev !== undefined && /\p{L}/u.test(prev);
+    const nextIsLetter = next !== undefined && /\p{L}/u.test(next);
+    if (prevIsLetter && nextIsLetter) out.push(DIFF_RIGHT_SINGLE_CURLY);
+    else out.push(diffIsOpeningContext(chars, i) ? DIFF_LEFT_SINGLE_CURLY : DIFF_RIGHT_SINGLE_CURLY);
+  }
+  return out.join("");
+}
+
+function diffPreserveQuoteStyle(oldString: string, actualOldString: string, newString: string): string {
+  if (oldString === actualOldString) return newString;
+  const hasDouble = actualOldString.includes(DIFF_LEFT_DOUBLE_CURLY) || actualOldString.includes(DIFF_RIGHT_DOUBLE_CURLY);
+  const hasSingle = actualOldString.includes(DIFF_LEFT_SINGLE_CURLY) || actualOldString.includes(DIFF_RIGHT_SINGLE_CURLY);
+  let r = newString;
+  if (hasDouble) r = diffApplyCurlyDouble(r);
+  if (hasSingle) r = diffApplyCurlySingle(r);
+  return r;
+}
 
 /** Resolve a message's role from either LangChain's _getType() or the
  *  lc-serialised shape (lc=1 / type="constructor" / id=["...","XMessage"]). */
@@ -526,10 +651,14 @@ export interface GraphNodes {
 // themselves, no hardcoded name lists. New tools pick up the right
 // behaviour by setting the right flag.
 
-export function createNodes(llm: any, contextWindow: number, maxTokens = 0): GraphNodes {
+export function createNodes(llm: any, transport: ProviderTransport, contextWindow: number, maxTokens = 0): GraphNodes {
 
   const _contextWindow = contextWindow;
   const _maxTokens = maxTokens;
+  // Provider transport — shapes checkpointed messages for the compiled LLM's
+  // adapter family before every invoke (see transports/). One per graph, set
+  // at compile time alongside the LLM it serves.
+  const _transport = transport;
   // Compact-config knobs read once at graph construction (re-loading per
   // turn would race with concurrent turns on the same compiled graph).
   // Changing knobs requires initAgent() to re-compile, which config
@@ -568,11 +697,15 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
     const mode = config?.configurable?.mode ?? "default";
     const allTools = mode === "plan" ? visible.filter((t) => toolMeta[t.name]?.readOnly === true) : visible;
     const llmWithTools = llm.bindTools(allTools);
+    // Shape messages for this provider's adapter (e.g. opt OpenAI-compatible
+    // payloads into LangChain's standard content-block path so cross-adapter
+    // checkpoint blocks don't leak). Pure — returns the input when untouched.
+    const payload = _transport.prepareMessages(messages);
     let lastErr: Error | null = null;
 
     for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
       try {
-        const promise = llmWithTools.invoke(messages, { timeout: LLM_TIMEOUT_MS, ...config });
+        const promise = llmWithTools.invoke(payload, { timeout: LLM_TIMEOUT_MS, ...config });
         const timeout = new Promise<never>((_, reject) =>
           setTimeout(() => reject(new Error(`LLM timeout after ${LLM_TIMEOUT_MS / 1000}s`)), LLM_TIMEOUT_MS + 5000),
         );
@@ -858,6 +991,8 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
             toolCallId: tc.id, toolName: tc.name, args: tc.args ?? {},
             riskLevel: meta?.riskLevel ?? "medium",
             reason: verdict.reason,
+            diff: await computeApprovalDiff(tc.name, tc.args ?? {}),
+            canAlwaysAllow: meta?.alwaysAllow !== false,
           });
         }
       }
@@ -913,8 +1048,20 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
       return { pendingApprovals: [], metadata: { ...(state.metadata ?? {}), toolRejected: false, autoApproved: approvals.map((a) => a.toolCallId) } };
     }
     if (mode === "accept-edits") {
-      const auto = approvals.filter((a) => toolMeta[a.toolName]?.mutates === true);
-      const stillNeeding = approvals.filter((a) => toolMeta[a.toolName]?.mutates !== true);
+      // CC modeValidation parity: in accept-edits the file-write tools
+      // (write / update / edit / edit_persona) auto-allow via mutates flag.
+      // For bash the auto-set is tight: mkdir / touch / rm / rmdir / mv / cp /
+      // sed. Anything else still prompts. Decision per-call is owned by
+      // permissions.getAcceptEditsBashVerdict.
+      const isAuto = (a: ToolApproval): boolean => {
+        if (toolMeta[a.toolName]?.mutates === true) return true;
+        if (a.toolName === "bash" && typeof a.args?.command === "string") {
+          return getAcceptEditsBashVerdict(a.args.command) === "allow";
+        }
+        return false;
+      };
+      const auto = approvals.filter(isAuto);
+      const stillNeeding = approvals.filter((a) => !isAuto(a));
       log.info({ auto: auto.map((a) => a.toolName), stillNeeding: stillNeeding.map((a) => a.toolName) }, "accept-edits mode: auto edits, prompt rest");
       if (stillNeeding.length === 0) {
         return { pendingApprovals: [], metadata: { ...(state.metadata ?? {}), toolRejected: false, autoApproved: approvals.map((a) => a.toolCallId) } };
@@ -941,6 +1088,8 @@ export function createNodes(llm: any, contextWindow: number, maxTokens = 0): Gra
       type: "tool_approval",
       approvals: approvals.map(a => ({
         toolCallId: a.toolCallId, toolName: a.toolName, args: a.args, riskLevel: a.riskLevel, reason: a.reason,
+        ...(a.diff ? { diff: a.diff } : {}),
+        ...(a.canAlwaysAllow === false ? { canAlwaysAllow: false } : {}),
       })),
     }) as { behavior?: "allow" | "deny"; option?: PermissionOption; destination?: PermissionUpdateDestination; feedback?: string } | undefined;
 

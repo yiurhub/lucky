@@ -7,6 +7,13 @@ export interface ToolApproval {
   args: Record<string, unknown>;
   riskLevel: "low" | "medium" | "high";
   reason: string;
+  /** Precomputed unified diff for mutating file tools (write/update/edit_persona).
+   *  Built once at approval assembly so both the TUI and the live2d approval
+   *  window render the same preview without either client reading the workspace. */
+  diff?: string;
+  /** Whether the "don't ask again" (persist-allow) option is offered. CC parity
+   *  with `shouldShowAlwaysAllowOptions()` — a tool suppresses it via ToolMeta. */
+  canAlwaysAllow?: boolean;
 }
 
 /** Set by caller to trigger subgraph execution via routeIntent. */

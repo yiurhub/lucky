@@ -15,7 +15,7 @@ const app = new Hono();
 const AddRuleSchema = z.object({
   toolName: z.string().min(1).max(200),
   ruleContent: z.string().max(500).optional(),
-  behavior: z.enum(["allow", "deny"]),
+  behavior: z.enum(["allow", "deny", "ask"]),
   layer: z.enum(["session", "project", "local", "user", "policy"]).default("local"),
   /** Optional: index in the layer's array to insert at (default: append) */
   index: z.number().int().optional(),
@@ -23,7 +23,9 @@ const AddRuleSchema = z.object({
 
 const DeleteRuleSchema = z.object({
   layer: z.enum(["session", "project", "local", "user", "policy"]),
-  index: z.number().int(),
+  toolName: z.string().min(1).max(200),
+  ruleContent: z.string().max(500).optional(),
+  behavior: z.enum(["allow", "deny", "ask"]),
 });
 
 // GET /api/v1/permissions — list all rules by layer
@@ -67,7 +69,10 @@ app.post("/", async (c) => {
   }
 });
 
-// DELETE /api/v1/permissions — remove a rule from a layer by index
+// DELETE /api/v1/permissions — remove a rule from a layer by
+// (toolName, ruleContent, behavior) match. Index-based removal drifted
+// after every add/remove and could delete the wrong rule; value-based
+// match is stable across list mutations.
 app.delete("/", async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = DeleteRuleSchema.safeParse(body);
@@ -75,20 +80,21 @@ app.delete("/", async (c) => {
     return c.json({ error: "invalid body", details: parsed.error.flatten() }, 400);
   }
 
-  const { layer, index } = parsed.data;
+  const { layer, toolName, ruleContent, behavior } = parsed.data;
   const next = { ...loadPermissions() };
   const rules = next[layer];
-
-  if (index < 0 || index >= rules.length) {
-    return c.json({ error: "index out of bounds", layer, index, count: rules.length }, 400);
+  const i = rules.findIndex(
+    (r) => r.toolName === toolName && (r.ruleContent ?? "") === (ruleContent ?? "") && r.behavior === behavior,
+  );
+  if (i < 0) {
+    return c.json({ error: "rule not found", layer, toolName, ruleContent, count: rules.length }, 404);
   }
-
-  const removed = rules[index];
-  next[layer] = rules.filter((_, i) => i !== index);
+  const removed = rules[i];
+  next[layer] = rules.filter((_, j) => j !== i);
 
   try {
     writePermissions(next);
-    log.info({ toolName: removed?.toolName, layer, index }, "Permission rule deleted");
+    log.info({ toolName: removed.toolName, layer }, "Permission rule deleted");
     return c.json({ ok: true, removed, layer, count: next[layer].length });
   } catch (e: any) {
     log.error({ err: e?.message }, "Failed to delete permission rule");
