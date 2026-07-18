@@ -7,17 +7,14 @@ import { colors, spacing } from "../design/tokens.js";
 import { ToolCallCard } from "./ToolCallCard.js";
 import { ThinkingBlock } from "./ThinkingBlock.js";
 
-/** Dim banner for a context-compaction summary. The summary is reference-only
- *  background for the model; shown in full here since it is token-capped at
- *  compaction time. Counts come from the event / stamped message when present. */
+/** CC CompactBoundaryMessage.tsx:10 verbatim. Single dim line with the
+ *  ✻ glyph and the transcript-mode shortcut hint. The summary itself is
+ *  only visible in transcript mode (isVisibleInTranscriptOnly); the
+ *  boundary line is the only thing visible in the main scrollback. */
 const CompactionBanner: FC<{ summary: string; before?: number; after?: number }> = ({ summary, before, after }) => {
-  const head = before != null && after != null
-    ? `Context compacted ${before}→${after} messages`
-    : "Context compacted";
   return (
-    <Box marginLeft={spacing.messageIndent} marginRight={spacing.messageIndent} marginBottom={spacing.sectionGap} flexDirection="column">
-      <Text dimColor>⏷ {head}</Text>
-      {summary ? <Text dimColor>{summary}</Text> : null}
+    <Box marginBottom={spacing.sectionGap}>
+      <Text dimColor>✻ Conversation compacted (ctrl+o for history)</Text>
     </Box>
   );
 };
@@ -36,11 +33,13 @@ function splitGroups(parts: any[], bounds: number[]): any[][] {
   return out.length ? out : [parts];
 }
 
-/** One reply group, CC-aligned. Assistant: a white BLACK_CIRCLE in a
- *  minWidth=2 left gutter + flowing markdown, no background (CC
- *  AssistantTextMessage). User: a userMessageBackground bubble with
- *  paddingRight=1, no leading dot (CC UserPromptMessage). Role is conveyed
- *  by layout, never a word label; streaming bubbles carry no cursor glyph. */
+/** One reply group, verbatim CC layout (AssistantTextMessage.tsx:230-265 +
+ *  UserPromptMessage.tsx:76). Assistant: BLACK_CIRCLE in a minWidth=2
+ *  gutter via NoSelect fromLeftEdge (no marginLeft — the dot IS the
+ *  gutter). User: backgroundColor=userMessageBackground, paddingRight=1,
+ *  no marginLeft (full-width, CC UserPromptMessage.tsx:76). Role is
+ *  conveyed by layout, never a word label; streaming bubbles carry no
+ *  cursor glyph. */
 const BubbleGroup: FC<{
   parts: any[];
   isUser: boolean;
@@ -61,21 +60,39 @@ const BubbleGroup: FC<{
     return null;
   });
 
+  // CC UserPromptMessage.tsx:76 — full width, backgroundColor, no marginLeft
   if (isUser) {
     return (
-      <Box marginLeft={spacing.messageIndent} marginRight={spacing.messageIndent} flexDirection="column" backgroundColor={colors.userMessageBackground} paddingRight={1}>
+      <Box flexDirection="column" backgroundColor={colors.userMessageBackground} paddingRight={1}>
         {content}
       </Box>
     );
   }
+  // CC AssistantTextMessage.tsx:230-265 — BLACK_CIRCLE in minWidth=2 gutter,
+  // no marginLeft (the dot IS the gutter, not margin)
   return (
-    <Box marginLeft={spacing.messageIndent} marginRight={spacing.messageIndent} flexDirection="row" width="100%">
-      <Box minWidth={2}>
-        <Text color={colors.text}>⏺</Text>
+    <Box alignItems="flex-start" flexDirection="row" justifyContent="space-between" width="100%">
+      <Box flexDirection="row">
+        <Box minWidth={2}>
+          <Text color={colors.text}>⏺</Text>
+        </Box>
+        <Box flexDirection="column">
+          {content}
+        </Box>
       </Box>
-      <Box flexDirection="column" flexGrow={1}>
-        {content}
-      </Box>
+    </Box>
+  );
+};
+
+/** CC parity: system prompt is NOT rendered in the main message list (CC
+ *  normalizes it away in normalizeMessagesForAPI). It's only visible in
+ *  the context visualization (/context command). For Lucky's TUI we show
+ *  a dim one-line indicator so the user knows the system prompt exists
+ *  without polluting the message list. */
+const SystemPromptBanner: FC<{ preview: string; length: number; id?: string }> = ({ preview, length, id }) => {
+  return (
+    <Box marginBottom={spacing.sectionGap}>
+      <Text dimColor>· System prompt ({length.toLocaleString()} chars)</Text>
     </Box>
   );
 };
@@ -89,12 +106,18 @@ export const MessageLine: FC = () => {
   const compaction = (message as any).metadata?.custom?.compaction as
     | { summary?: string; before?: number; after?: number }
     | undefined;
+  const systemPrompt = (message as any).metadata?.custom?.systemPrompt as
+    | { preview?: string; length?: number; id?: string } | undefined;
   const isUser = message.role === "user";
   const streaming = (message as any).status?.type === "running";
   const bounds: number[] = (message as any).metadata?.custom?.bubbleBounds ?? [];
 
   if (compaction) {
     return <CompactionBanner summary={compaction.summary ?? ""} before={compaction.before} after={compaction.after} />;
+  }
+  if (systemPrompt) {
+    const sp = systemPrompt as { preview?: string; length?: number; id?: string };
+    return <SystemPromptBanner preview={sp.preview ?? ""} length={sp.length ?? 0} id={sp.id} />;
   }
 
   const groups = splitGroups([...message.content], bounds);

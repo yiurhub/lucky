@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "fs";
-import { join } from "path";
+import { mkdir, readFile, writeFile, readdir, stat, access, rename } from "node:fs/promises";
+import { join } from "node:path";
 import { SystemMessagePromptTemplate } from "@langchain/core/prompts";
 import type { Persona } from "@/config/schemas.js";
 import { getLuckyDir } from "@/config/index.js";
@@ -7,44 +7,18 @@ import { getLuckyDir } from "@/config/index.js";
 export const DEFAULT_PERSONA: Persona = {
   id: "lucky",
   name: "LUCKY",
-  // Voice / emotion tags the LLM may use inline in replies to express
-  // non-verbal cues. Listed in the system prompt so the model knows the
-  // vocabulary; the renderer decides how to render them (strip, animate,
-  // or hand off to the TTS provider's emotion parameter).
-  emotionVector: [
-    "(laughs)", "(chuckle)", "(coughs)", "(clear-throat)", "(groans)",
-    "(breath)", "(pant)", "(inhale)", "(exhale)", "(gasps)",
-    "(sniffs)", "(sighs)", "(snorts)", "(burps)", "(lip-smacking)",
-    "(humming)", "(hissing)", "(emm)", "(sneezes)",
-  ],
   live2d_model: "lucky/model",
   live2d_config: {
-    // The single registry of registerable names. Grouped by category so the
-    // model can see what kinds of expressions exist; the renderer unions
-    // every value across categories and treats them as one flat registry.
-    expressions: {
-      emotions:   ["圈圈眼", "爱心眼", "黑化"],
-      outfits:    ["jk包", "脱外套", "裙子"],
-      hairstyles: ["马尾L隐藏", "马尾R隐藏"],
-      accessories: ["戴帽子", "手柄"],
-    },
-
-    // Runtime-owned motion groups (rendered when non-empty). Most
-    // models have none.
+    // idleMotionGroups + idleTriggerMs + lipSyncParam are runtime knobs;
+    // expressions / emotionVector / clickActions live on the frontend
+    // persona config and are appended by the renderer to the system
+    // message on every chat call (see buildPersonaPrompt — it deliberately
+    // doesn't render them; the system template's `{caller}` slot picks
+    // them up).
+    expressions: {},
     idleMotionGroups: [],
-    // Click → resolved-hit-id → reaction. The renderer walks the hit
-    // chain leaf→root and the FIRST configured ancestor wins; a hit
-    // with no configured action does nothing. See the schema's own
-    // comment for the value shape.
-    clickActions: {
-      "Part24": { expressions: ["戴帽子"] },
-      "ArtMesh161_Skinning": { expressions: ["马尾R隐藏"] },
-      "ArtMesh164_Skinning": { expressions: ["马尾L隐藏"] },
-      "Part34": { expressions: ["脱外套", "手柄"] },
-    },
+    clickActions: {},
     idleTriggerMs: 12_000,
-
-    // Mouth-shape param the renderer drives from TTS amplitude.
     lipSyncParam: "ParamMouthOpenY",
   },
 };
@@ -55,31 +29,31 @@ const log = createLogger("persona");
 const CHARS_DIR = join(getLuckyDir(), "characters");
 let activeCharId: string | null = null;
 
-function ensureDir() {
-  if (!existsSync(CHARS_DIR)) mkdirSync(CHARS_DIR, { recursive: true });
-}
-
 /** initPersona — seed the built-in `lucky` persona on first run only. The
  *  file is written from `DEFAULT_PERSONA` only when it doesn't already
  *  exist on disk; any user-edited persona survives subsequent restarts.
  *  To roll a default change out, delete `~/.lucky/characters/lucky/persona.json`
  *  and restart. Other persona ids are untouched here; `writePersona` owns
  *  their lifecycle. */
-export function initPersona(): void {
+export async function initPersona(): Promise<void> {
   const luckyDir = join(CHARS_DIR, "lucky");
-  if (!existsSync(luckyDir)) mkdirSync(luckyDir, { recursive: true });
+  await mkdir(luckyDir, { recursive: true });
   const p = join(luckyDir, "persona.json");
-  if (existsSync(p)) return;
-  writeFileSync(p, JSON.stringify(DEFAULT_PERSONA, null, 2));
+  if (await pathExists(p)) return;
+  await writeFile(p, JSON.stringify(DEFAULT_PERSONA, null, 2));
 }
 
 /** Persist a Persona to disk. Used by the persona edit tool; the
  *  caller is responsible for building a valid Persona (zod-validated at
- *  the IPC layer). Overwrites the existing file. */
-export function writePersona(persona: Persona): void {
+ *  the IPC layer). Atomic write via rename so a partial failure can't
+ *  corrupt the on-disk persona. */
+export async function writePersona(persona: Persona): Promise<void> {
   const dir = join(CHARS_DIR, persona.id);
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "persona.json"), JSON.stringify(persona, null, 2));
+  await mkdir(dir, { recursive: true });
+  const target = join(dir, "persona.json");
+  const tmp = `${target}.tmp.${process.pid}.${Date.now()}`;
+  await writeFile(tmp, JSON.stringify(persona, null, 2));
+  await rename(tmp, target);
   invalidatePersonaCache();
 }
 
@@ -90,47 +64,53 @@ export function writePersona(persona: Persona): void {
 // personas on disk (typically 1-3).
 let personasCache: { mtimeMs: number; entries: Persona[] } | null = null;
 
-export function listPersonas(): Persona[] {
-  ensureDir();
+export async function listPersonas(): Promise<Persona[]> {
+  await ensureDir();
   try {
-    const dirStat = statSync(CHARS_DIR);
+    const dirStat = await stat(CHARS_DIR);
     if (personasCache && personasCache.mtimeMs === dirStat.mtimeMs) {
       return personasCache.entries;
     }
-    const entries = readdirSync(CHARS_DIR, { withFileTypes: true })
-      .filter(d => d.isDirectory())
-      .map(d => {
-        const p = join(CHARS_DIR, d.name, "persona.json");
-        if (existsSync(p)) {
-          try { return { ...JSON.parse(readFileSync(p, "utf-8")), id: d.name }; } catch { return null; }
-        }
-        return null;
-      })
-      .filter(Boolean) as Persona[];
-    personasCache = { mtimeMs: dirStat.mtimeMs, entries };
-    return entries;
+    const dirs = await readdir(CHARS_DIR, { withFileTypes: true });
+    const out: Persona[] = [];
+    for (const d of dirs) {
+      if (!d.isDirectory()) continue;
+      const p = join(CHARS_DIR, d.name, "persona.json");
+      if (!(await pathExists(p))) continue;
+      try { out.push({ ...JSON.parse(await readFile(p, "utf-8")), id: d.name }); } catch {}
+    }
+    personasCache = { mtimeMs: dirStat.mtimeMs, entries: out };
+    return out;
   } catch { return []; }
 }
 
 function invalidatePersonaCache(): void { personasCache = null; }
 
-export function getPersona(id: string): Persona | undefined {
-  return listPersonas().find(p => p.id === id);
+export async function getPersona(id: string): Promise<Persona | undefined> {
+  return (await listPersonas()).find(p => p.id === id);
 }
 
-export function getActivePersona(): Persona {
-  if (activeCharId) return getPersona(activeCharId) || DEFAULT_PERSONA;
+export async function getActivePersona(): Promise<Persona> {
+  if (activeCharId) return (await getPersona(activeCharId)) || DEFAULT_PERSONA;
   return DEFAULT_PERSONA;
 }
 
-export function setActivePersona(id: string): boolean {
-  const c = getPersona(id);
+export async function setActivePersona(id: string): Promise<boolean> {
+  const c = await getPersona(id);
   if (!c) { log.warn(`Persona "${id}" not found`); return false; }
   activeCharId = id; return true;
 }
 
+async function ensureDir(): Promise<void> {
+  await mkdir(CHARS_DIR, { recursive: true });
+}
+
+async function pathExists(p: string): Promise<boolean> {
+  try { await access(p); return true; } catch { return false; }
+}
+
 export async function setSessionPersona(sid: string, pid: string): Promise<boolean> {
-  if (!getPersona(pid)) return false;
+  if (!(await getPersona(pid))) return false;
   const s = await getSession(sid);
   if (!s) return false;
   s.config.persona = pid;
@@ -138,7 +118,6 @@ export async function setSessionPersona(sid: string, pid: string): Promise<boole
   // of truth for getSessionPersona) and the top-level personas list
   // in config.json. Without both, the next read can return a stale
   // persona after a restart.
-  const { writeFile } = await import("fs/promises");
   try {
     await writeFile(
       join(getLuckyDir(), "sessions", sid, "session.json"),
@@ -161,7 +140,7 @@ export async function setSessionPersona(sid: string, pid: string): Promise<boole
 export async function getSessionPersona(sid: string): Promise<Persona> {
   const s = await getSession(sid);
   const id = s?.config?.persona || activeCharId;
-  return id ? (getPersona(id) || DEFAULT_PERSONA) : DEFAULT_PERSONA;
+  return id ? ((await getPersona(id)) || DEFAULT_PERSONA) : DEFAULT_PERSONA;
 }
 
 const template = SystemMessagePromptTemplate.fromTemplate(
@@ -170,51 +149,22 @@ You are roleplaying as: {name}
 {character}
 {traits}
 {voice}
-{expressions}
-{emotionVector}
 Always stay in character.
 </persona>`
 );
 
-/** Normalize expressions to map form for prompt rendering. Legacy flat
- *  arrays become a single "expressions" category so the prompt still shows
- *  them in a unified list. */
-function normalizeExpressions(e: unknown): Record<string, string[]> {
-  if (Array.isArray(e)) return e.length ? { expressions: e } : {};
-  if (e && typeof e === "object") return e as Record<string, string[]>;
-  return {};
-}
-
 export async function buildPersonaPrompt(personaId?: string, sessionId?: string): Promise<string> {
   const persona = personaId
-    ? (getPersona(personaId) || DEFAULT_PERSONA)
-    : sessionId ? await getSessionPersona(sessionId) : getActivePersona();
+    ? (await getPersona(personaId)) || DEFAULT_PERSONA
+    : sessionId ? await getSessionPersona(sessionId) : await getActivePersona();
 
   if (!persona) return "";
-
-  const exprMap = normalizeExpressions(persona.live2d_config?.expressions);
-  const expressionSection = Object.keys(exprMap).length === 0
-    ? ""
-    : `## Available Expressions (call live2d_expression with the name)\n${
-        Object.entries(exprMap)
-          .map(([cat, names]) => `- ${cat}: ${names.join(", ")}`)
-          .join("\n")
-      }`;
-
-  const emotionVectorSection = persona.emotionVector?.length
-    ? `## Emotion Vector Label (use inline in replies when natural)\n${persona.emotionVector.map((t) => `- ${t}`).join("\n")}`
-    : "";
 
   const msg = await template.format({
     name: persona.name,
     character: persona.character ? `## Character\n${persona.character}` : "",
     traits: persona.traits?.length ? `## Personality Traits\n${persona.traits.map((t: string) => `- ${t}`).join("\n")}` : "",
     voice: persona.voice ? `## Voice\n${persona.voice}` : "",
-    expressions: expressionSection,
-    emotionVector: emotionVectorSection,
   });
   return msg.content as string;
 }
-
-export const listPersonaNames = () => listPersonas().map(p => ({ id: p.id, name: p.name }));
-export async function getPersonaCharacter(id: string) { return buildPersonaPrompt(id); }

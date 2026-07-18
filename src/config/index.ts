@@ -2,6 +2,7 @@ import { homedir } from "os";
 import { join } from "path";
 import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, statSync, watchFile } from "fs";
 import { LuckyConfigSchema, type LuckyConfig, type Provider, type Model, type Persona, type SessionPersona } from "./schemas.js";
+import { deepMerge, migrateCompaction } from "./migrations.js";
 
 export type { Persona, LuckyConfig, Provider, Model, SessionPersona };
 
@@ -59,20 +60,6 @@ function getDefaultConfig(): LuckyConfig {
 
 const BAK_PATH = CONFIG_PATH + ".bak";
 
-function deepMerge<T extends Record<string, any>>(base: T, overlay: Partial<T>): T {
-  const out = { ...base } as any;
-  for (const key of Object.keys(overlay)) {
-    const ov = (overlay as any)[key];
-    if (ov === undefined) continue;
-    if (ov !== null && typeof ov === "object" && !Array.isArray(ov) && typeof out[key] === "object" && out[key] !== null && !Array.isArray(out[key])) {
-      out[key] = deepMerge(out[key], ov);
-    } else {
-      out[key] = ov;
-    }
-  }
-  return out;
-}
-
 /** Write config with atomic backup: rename old → .bak first, then write new.
  *  If write is interrupted (force exit), .bak preserves the last known good state. */
 export function writeConfig(config: LuckyConfig): void {
@@ -91,23 +78,6 @@ function normalize(raw: string): LuckyConfig {
   migrateCompaction(parsed);
   const merged = deepMerge(getDefaultConfig(), parsed);
   return LuckyConfigSchema.parse(merged);
-}
-
-/** Drop deprecated `compaction.*` keys, map old names to the new
- *  token-based equivalents. Idempotent. */
-function migrateCompaction(raw: any): void {
-  if (!raw.compaction) return;
-  const c = raw.compaction;
-  if (typeof c.keepRecent === "number" && typeof c.keepRecentTokens !== "number") {
-    c.keepRecentTokens = c.keepRecent * 500;
-    delete c.keepRecent;
-  }
-  if (typeof c.summaryMaxChars === "number" && typeof c.summaryMaxTokens !== "number") {
-    c.summaryMaxTokens = Math.max(1, Math.floor(c.summaryMaxChars / 4));
-    delete c.summaryMaxChars;
-  }
-  delete c.maxPasses;
-  if (typeof c.toolOutputTrimChars !== "number") c.toolOutputTrimChars = 500;
 }
 
 /** Load config with mtime-based hot-reload. Re-reads the file only if it changed since last read.

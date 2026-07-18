@@ -61,7 +61,8 @@ export function createSubgraphNodes(llm: any, transport: ProviderTransport): Sub
       // Same 2013 guard as callModel — subgraphs invoke the LLM directly
       // and would otherwise forward orphaned ToolMessages from poisoned
       // checkpoints to Anthropic.
-      const { messages: clean } = sanitizeToolMessages(state.messages as any);
+      const esMsgs: any[] = Array.isArray(state.messages) ? state.messages : [];
+      const { messages: clean } = sanitizeToolMessages(esMsgs);
       const msgs: BaseMessage[] = [...clean, ctxMsg];
       const response = await llmWithTools.invoke(transport.prepareMessages(msgs), config);
       return { messages: [response] };
@@ -74,7 +75,8 @@ export function createSubgraphNodes(llm: any, transport: ProviderTransport): Sub
   /** Task-router: if the latest AIMessage declared tool_calls, go to
    *  the tools node; otherwise finish with the review step. */
   function shouldContinueTask(state: AgentStateType): string {
-    const last = state.messages[state.messages.length - 1] as any;
+    const msgs: any[] = Array.isArray(state.messages) ? state.messages : [];
+    const last = msgs[msgs.length - 1];
     if (last?.tool_calls?.length) return "tools";
     return "reviewTask";
   }
@@ -82,7 +84,8 @@ export function createSubgraphNodes(llm: any, transport: ProviderTransport): Sub
   /** Task-review node: emits a one-line summary of the last AI turn
    *  and ends the subgraph. */
   async function reviewTask(state: AgentStateType): Promise<Partial<AgentStateType>> {
-    const lastAi = [...state.messages].reverse().find((m: any) => getMsgType(m) === "ai");
+    const rMsgs: any[] = Array.isArray(state.messages) ? state.messages : [];
+    const lastAi = [...rMsgs].reverse().find((m: any) => getMsgType(m) === "ai");
     const summary = `[Task done] ${extractText(lastAi?.content || "").slice(0, 500)}`;
     log.info({ taskId: state.taskContext?.taskId }, "Task completed");
     return new Command({
@@ -96,7 +99,8 @@ export function createSubgraphNodes(llm: any, transport: ProviderTransport): Sub
    *  on each tick. */
   async function loadContext(state: AgentStateType): Promise<Partial<AgentStateType>> {
     log.debug({ sessionId: state.sessionId }, "Cron context loaded");
-    const nonSystem = state.messages.filter((m: any) => getMsgType(m) !== "system");
+    const lcMsgs: any[] = Array.isArray(state.messages) ? state.messages : [];
+    const nonSystem = lcMsgs.filter((m: any) => getMsgType(m) !== "system");
     return {
       messages: [new SystemMessage({ content: "Execute this scheduled task efficiently.", id: "__cron_system__" }), ...nonSystem],
       phase: "executing",
@@ -108,7 +112,8 @@ export function createSubgraphNodes(llm: any, transport: ProviderTransport): Sub
   async function executeCron(state: AgentStateType, config?: any): Promise<Partial<AgentStateType>> {
     try {
       const llmWithTools = llm.bindTools(tools);
-      const { messages: clean } = sanitizeToolMessages(state.messages as any);
+      const ecMsgs: any[] = Array.isArray(state.messages) ? state.messages : [];
+      const { messages: clean } = sanitizeToolMessages(ecMsgs);
       const response = await llmWithTools.invoke(transport.prepareMessages(clean), config);
       return { messages: [response] };
     } catch (e: any) {
@@ -120,7 +125,8 @@ export function createSubgraphNodes(llm: any, transport: ProviderTransport): Sub
   /** Cron-router: tools if tool_calls present, otherwise persist the
    *  result and end. */
   function shouldContinueCron(state: AgentStateType): string {
-    const last = state.messages[state.messages.length - 1] as any;
+    const sccMsgs: any[] = Array.isArray(state.messages) ? state.messages : [];
+    const last = sccMsgs[sccMsgs.length - 1];
     if (last?.tool_calls?.length) return "tools";
     return "saveResult";
   }
@@ -129,7 +135,8 @@ export function createSubgraphNodes(llm: any, transport: ProviderTransport): Sub
    *  output (truncated to 1000 chars) and stamps `cronCompletedAt`
    *  on metadata for downstream persistence. */
   async function saveResult(state: AgentStateType): Promise<Partial<AgentStateType>> {
-    const lastAi = [...state.messages].reverse().find((m: any) => getMsgType(m) === "ai");
+    const srMsgs: any[] = Array.isArray(state.messages) ? state.messages : [];
+    const lastAi = [...srMsgs].reverse().find((m: any) => getMsgType(m) === "ai");
     const result = extractText(lastAi?.content || "");
     log.info("Cron completed");
     return new Command({

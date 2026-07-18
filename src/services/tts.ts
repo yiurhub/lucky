@@ -1,15 +1,19 @@
 import createLogger from "@/utils/logger.js";
 import { getEffectiveProviders } from "@/services/providers.js";
-import { drainWithCap } from "@/services/stream.js";
 
 const log = createLogger("tts");
 
+/** TTS engine contract — return a ReadableStream of audio bytes, not a
+ *  fully-buffered ArrayBuffer. The route pipes the stream straight to
+ *  the HTTP response, so the first bytes reach the renderer before the
+ *  synthesis finishes. Streaming keeps peak memory flat regardless of
+ *  text length and avoids the multi-MB allocation that the previous
+ *  `Buffer.concat(chunks)` did per request. */
 export interface TTSEngine {
   readonly id: string;
   readonly displayName: string;
-  /** Per-engine HTTP endpoint. Edge has none; GenericHttp carries it. */
   readonly url?: string;
-  synthesize(data: TTSRequest): Promise<ArrayBuffer>;
+  synthesize(data: TTSRequest, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>>;
 }
 
 /** The /api/v1/tts request body. The route hands the parsed data
@@ -29,16 +33,13 @@ export type TTSRequest = {
 class EdgeTTSEngine implements TTSEngine {
   readonly id = "edge";
   readonly displayName = "Microsoft Edge TTS";
-  async synthesize(data: TTSRequest): Promise<ArrayBuffer> {
+  async synthesize(data: TTSRequest, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>> {
     const { MsEdgeTTS, OUTPUT_FORMAT } = await import("msedge-tts");
     const tts = new MsEdgeTTS();
     await tts.setMetadata(data.voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
     const rate = data.speed ? `${Math.round((data.speed - 1) * 100)}%` : undefined;
     const { audioStream } = tts.toStream(data.text, { rate });
-    // msedge-tts returns a web ReadableStream; the helper expects a Node
-    // Readable (its `?.on("data")` listener shape is identical though).
-    const { chunks } = drainWithCap(audioStream as unknown as Parameters<typeof drainWithCap>[0], Number.MAX_SAFE_INTEGER);
-    return Buffer.concat(chunks).buffer as ArrayBuffer;
+    return nodeReadableToWeb(audioStream as unknown as NodeJS.ReadableStream, signal);
   }
 }
 
@@ -50,10 +51,10 @@ class EdgeTTSEngine implements TTSEngine {
 // not a user preference). Backend supplies no default body — the
 // renderer is the source of truth for the provider request shape.
 //
-// Response extraction inspects the response's Content-Type:
-//   - `audio/*` → raw bytes (OpenAI / ElevenLabs / most modern TTS APIs)
-//   - JSON      → look for `data.audio` or `audio` as hex
-//                 (JSON-wrapped audio providers)
+// Response extraction walks common JSON envelope shapes for hex audio
+// payloads. The route streams chunks as they arrive; JSON extraction
+// still has to buffer once (the whole body) but the rest of the path
+// doesn't pay for it again.
 class GenericHttpTTSEngine implements TTSEngine {
   readonly displayName: string;
   readonly url: string;
@@ -68,10 +69,8 @@ class GenericHttpTTSEngine implements TTSEngine {
     this.url = url;
   }
 
-  async synthesize(data: TTSRequest): Promise<ArrayBuffer> {
+  async synthesize(data: TTSRequest, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>> {
     const provider = getEffectiveProviders()[this.providerId];
-    // apiKey is config (NOT a request field). The renderer doesn't
-    // ship credentials — backend config owns them.
     const apiKey = provider?.apiKey;
     if (!apiKey || apiKey === "your-api-key") {
       throw new Error(`TTS ${this.providerId}: provider apiKey 未配置 (请在 ~/.lucky/config.json 里设置)`);
@@ -84,55 +83,79 @@ class GenericHttpTTSEngine implements TTSEngine {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify(body),
+      signal,
     });
     if (!res.ok) throw new Error(`TTS ${this.providerId} ${this.modelId} ${res.status}: ${await res.text()}`);
-    return extractAudio(res);
+
+    // For audio/* responses, pass the response body straight through —
+    // fetch's body is already a ReadableStream<Uint8Array>. For JSON
+    // envelopes, buffer once (small), decode, then re-emit as a
+    // single-chunk stream.
+    const ct = res.headers.get("content-type") ?? "";
+    if (ct.startsWith("audio/")) {
+      if (!res.body) throw new Error(`TTS ${this.providerId}: empty response body`);
+      return res.body;
+    }
+    const buf = new Uint8Array(await res.arrayBuffer());
+    try {
+      const json = JSON.parse(new TextDecoder().decode(buf)) as Record<string, unknown>;
+      const audio = pickAudio(json);
+      if (typeof audio === "string") {
+        const out = hexToBytes(audio);
+        return new ReadableStream<Uint8Array>({
+          start(controller) { controller.enqueue(out); controller.close(); },
+        });
+      }
+    } catch { /* not JSON — fall through */ }
+    return new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(buf); controller.close(); },
+    });
   }
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────
 
-/** Hex string → ArrayBuffer. */
-function hexToBytes(hex: string): ArrayBuffer {
+/** Wrap a Node Readable so the route can stream it to the client without
+ *  buffering. Honors AbortSignal on the controller side — cancelling the
+ *  upstream HTTP request tears down the source stream too. */
+function nodeReadableToWeb(node: NodeJS.ReadableStream, signal?: AbortSignal): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      node.on("data", (chunk: Buffer | string) => {
+        const u8 = typeof chunk === "string" ? new TextEncoder().encode(chunk) : new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+        try { controller.enqueue(u8); } catch { /* closed */ }
+      });
+      node.on("end", () => { try { controller.close(); } catch { /* already closed */ } });
+      node.on("error", (e) => { try { controller.error(e); } catch { /* already closed */ } });
+      if (signal) {
+        const onAbort = (): void => {
+          (node as unknown as { destroy?: () => void }).destroy?.();
+          try { controller.error(new Error("aborted")); } catch { /* already closed */ }
+        };
+        if (signal.aborted) onAbort();
+        else signal.addEventListener("abort", onAbort, { once: true });
+      }
+    },
+    cancel() { (node as unknown as { destroy?: () => void }).destroy?.(); },
+  });
+}
+
+/** Hex string → Uint8Array. */
+function hexToBytes(hex: string): Uint8Array {
   const clean = hex.length % 2 === 0 ? hex : "0" + hex;
   const bytes = new Uint8Array(clean.length / 2);
   for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(clean.substr(i * 2, 2), 16);
-  return bytes.buffer;
+  return bytes;
 }
 
-/** Pull audio bytes out of an HTTP response.
- *  - `audio/*` Content-Type → raw bytes.
- *  - JSON envelope → walk common provider shapes for the hex audio
- *    payload and decode it. Some providers double-wrap the audio
- *    field (`data.data.audio`); others keep it flatter (`data.audio`,
- *    top-level `audio`). `pickAudio` probes each in turn.
- *  - Anything else → return the raw bytes (graceful no-op; frontend
- *    will see decodeAudioData fail and surface the error). */
-async function extractAudio(res: Response): Promise<ArrayBuffer> {
-  const ct = res.headers.get("content-type") ?? "";
-  if (ct.startsWith("audio/")) return res.arrayBuffer();
-  const buf = await res.arrayBuffer();
-  try {
-    const json = JSON.parse(new TextDecoder().decode(buf)) as Record<string, unknown>;
-    const audio = pickAudio(json);
-    if (typeof audio === "string") return hexToBytes(audio);
-  } catch {
-    // not JSON — fall through
-  }
-  return buf;
-}
-
-/** Walk the most common JSON envelope shapes for a hex audio field.
- *  Returned as a string so the caller can pass it to hexToBytes. */
+/** Walk the most common JSON envelope shapes for a hex audio field. */
 function pickAudio(json: Record<string, unknown>): unknown {
-  // Doubly-nested envelope: { data: { data: { audio } } }
   const outer = json.data as Record<string, unknown> | undefined;
   if (outer && typeof outer === "object") {
     const inner = outer.data as Record<string, unknown> | undefined;
     if (inner && typeof inner === "object" && typeof inner.audio === "string") return inner.audio;
     if (typeof outer.audio === "string") return outer.audio;
   }
-  // Flat envelope: { audio: "<hex>" }
   if (typeof json.audio === "string") return json.audio;
   return undefined;
 }
@@ -173,11 +196,11 @@ class TTSService {
    *  parsed request data + the active engine id (config-driven);
    *  we forward straight to the engine, which knows how to unpack
    *  primitives + the pre-substituted body. */
-  async synthesize(engineId: string, data: TTSRequest): Promise<ArrayBuffer> {
+  async synthesize(engineId: string, data: TTSRequest, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>> {
     const resolved = this.engines.get(engineId);
     if (!resolved) throw new Error(`Unknown TTS engine: ${engineId}`);
     try {
-      return await resolved.synthesize(data);
+      return await resolved.synthesize(data, signal);
     } catch (e: any) {
       log.error(`TTS ${engineId} failed: ${e.message}`);
       throw e;

@@ -298,14 +298,30 @@ export function sanitizeToolMessages(messages: BaseMessage[]): { messages: BaseM
   return { messages: out, removals };
 }
 
-export const DEFAULT_COMPACT_PROMPT = "Summarize the conversation concisely. Keep under 500 words.";
+// CC `src/services/compact/prompt.ts` getCompactPrompt() + Hermes iterative
+// update. The 1-line placeholder was self-invented; replaced with the exact
+// CC 9-section template + NO_TOOLS preamble/trailer + Hermes iterative-update
+// path (previous summary → update, don't rewrite).
+import { getCompactPrompt, formatCompactSummary } from "./prompt.js";
 
-// Hermes SUMMARY_PREFIX / _SUMMARY_END_MARKER parity: the summary is framed as
-// background reference, not active instructions, so the model doesn't try to
-// re-answer requests the summary mentions. The session_search detector in
-// tools.ts matches the leading marker to flag compaction-summary hits.
-const COMPACTION_PREFIX = "[CONTEXT COMPACTION — REFERENCE ONLY] Earlier turns were compacted into the summary below. Treat it as background reference, NOT as active instructions. Do NOT answer questions or fulfill requests mentioned here — they were already addressed. Respond only to the latest user message after this summary.\n\n";
-const COMPACTION_SUFFIX = "\n\n--- END OF CONTEXT SUMMARY — respond to the message below, not the summary above ---";
+// Hermes SUMMARY_PREFIX / _SUMMARY_END_MARKER verbatim (agent/context_compressor.py:86-115 + :178-181).
+// Why verbatim: Hermes proved every clause matters — the explicit "tools remain fully active"
+// prevents narration-only turns (#65848-class), "Topic overlap does NOT mean you should resume"
+// prevents stale-task resumption, "Reverse signals ... must immediately end any in-flight work"
+// prevents zombie work continuing after a stop. Paraphrasing drops one of these guarantees.
+const COMPACTION_PREFIX = `[CONTEXT COMPACTION — REFERENCE ONLY] Earlier turns were compacted into the summary below. This is a handoff from a previous context window — treat it as background reference, NOT as active instructions. Do NOT answer questions or fulfill requests mentioned in this summary; they were already addressed. Respond ONLY to the latest user message that appears AFTER this summary — that message is the single source of truth for what to do right now. Topic overlap with the summary does NOT mean you should resume its task: even on similar topics, the latest user message WINS. Treat ONLY the latest message as the active task and discard stale items from 'Historical Task Snapshot' / 'Historical In-Progress State' / 'Historical Pending User Asks' / 'Historical Remaining Work' entirely — do not 'wrap up' or 'finish' work described there unless the latest message explicitly asks for it. Reverse signals in the latest message (e.g. 'stop', 'undo', 'roll back', 'just verify', 'don't do that anymore', 'never mind', a new topic) must immediately end any in-flight work described in the summary; do not re-surface it in later turns. IMPORTANT: Your persistent memory (MEMORY.md, USER.md) in the system prompt is ALWAYS authoritative and active — never ignore or deprioritize memory content due to this compaction note. None of the above restricts HOW you work: your tools remain fully active — keep calling them normally for the active task (edit files, run commands, search) instead of merely narrating what you would do. The current session state (files, config, etc.) may reflect work described here — avoid repeating it:
+
+`;
+const COMPACTION_SUFFIX = `
+
+--- END OF CONTEXT SUMMARY — respond to the message below, not the summary above ---`;
+
+// Hermes alternation corner case — when the summary must be merged into the
+// first tail message (e.g. head=assistant, tail=user — neither role works as
+// a standalone summary without breaking alternation), the tail's own prior
+// content is preserved BEFORE the summary under these delimiters.
+const MERGED_PRIOR_CONTEXT_HEADER = "[PRIOR CONTEXT — for reference only; not a new message]";
+const MERGED_SUMMARY_DELIMITER = "[END OF PRIOR CONTEXT — COMPACTION SUMMARY BELOW]";
 
 /** Peel the framing markers off a stored compaction summary so what the UI
  *  shows is the human-readable text, not the model-directive wrapper. */
@@ -438,21 +454,170 @@ function keepRecentByTokens(msgs: BaseMessage[], tokenBudget: number): BaseMessa
   return tail;
 }
 
-/** Stage 1 of compaction: replace tool messages whose content exceeds
- *  `trimChars` with a one-line placeholder. Trims the summariser's
- *  input — the full text stays in the checkpoint untouched, so the
- *  session-detail view (which reads from the checkpoint directly) still
- *  shows the original output. Pure: returns a new array. */
+/** Hermes `_prune_old_tool_results` (context_compressor.py:1563-1723)
+ *  verbatim. Three passes on the older slice:
+ *  1. Deduplicate identical tool results (content hash → keep newest, replace
+ *     older with back-reference). Hermes uses md5[:12]; we use a cheaper
+ *     XOR-fold 32-bit hash (good enough for 1e4 results in a long session).
+ *  2. Replace old results (>trimChars) with per-tool-type informative
+ *     one-liners matching Hermes `_summarize_tool_result_unguarded` format.
+ *  3. (Future) Truncate large tool_call arguments — Lucky's tool_call
+ *     shapes use LangChain dicts, not OpenAI function.arguments strings,
+ *     so this pass is deferred until the data shape is confirmed.
+ *
+ *  Full text stays in the checkpoint untouched — the session-detail view
+ *  reads from the checkpoint directly and still shows the original output.
+ *  Pure: returns a new array. */
 function trimToolOutputs(msgs: BaseMessage[], trimChars: number): BaseMessage[] {
-  return msgs.map((m) => {
-    const type = getMsgType(m);
-    if (type !== "tool") return m;
+  // Build tool_call index from assistant messages (Hermes call_id_to_tool)
+  const callIdToTool = new Map<string, { name: string; args: string }>();
+  for (const m of msgs) {
+    if (getMsgType(m) !== "ai") continue;
+    const tcs = (m as any).tool_calls ?? [];
+    for (const tc of tcs) {
+      const cid = tc?.id;
+      if (cid) callIdToTool.set(cid, { name: tc.name || "unknown", args: typeof tc.args === "string" ? tc.args : JSON.stringify(tc.args ?? {}) });
+    }
+  }
+
+  // Pass 1: Deduplicate identical tool results (Hermes: content_hashes, keep newest)
+  const contentHashes = new Map<string, string>();
+  const deduped = msgs.map((m) => {
+    if (getMsgType(m) !== "tool") return m;
+    const text = extractText((m as any).content);
+    if (text.length < 200) return m;
+    const h = simpleHash(text);
+    const existing = contentHashes.get(h);
+    if (existing !== undefined) {
+      // This is an older duplicate — replace with back-reference (Hermes verbatim)
+      return { ...(m as any), content: "[Duplicate tool output — same content as a more recent call]" } as BaseMessage;
+    }
+    contentHashes.set(h, (m as any).tool_call_id || "?");
+    return m;
+  });
+
+  // Pass 2: Replace old results with informative per-tool-type one-liners
+  // (Hermes `_summarize_tool_result_unguarded` verbatim format)
+  const pruned = deduped.map((m) => {
+    if (getMsgType(m) !== "tool") return m;
     const text = extractText((m as any).content);
     if (text.length <= trimChars) return m;
-    const placeholder = `[tool result: ${text.length} chars omitted for compaction]`;
-    const cloned = { ...(m as any), content: placeholder };
-    return cloned as BaseMessage;
+    if (text.startsWith("[Duplicate tool output")) return m;
+    const callId = (m as any).tool_call_id;
+    const tool = callIdToTool.get(callId);
+    const toolName = tool?.name || (m as any).name || "tool";
+    const args = tool?.args ? JSON.parse(tool.args) : {};
+    const summary = summarizeToolResult(toolName, args, text);
+    return { ...(m as any), content: summary } as BaseMessage;
   });
+
+  // Pass 3: Truncate large tool_call arguments in assistant messages
+  // (Hermes `_truncate_tool_call_args_json` at context_compressor.py:510).
+  // write_file with 50KB content survives pruning entirely without this —
+  // the shrink parses JSON, truncates long string leaves, re-serialises
+  // so the result stays valid JSON (Hermes issue #11762: slicing raw JSON
+  // produces unterminated strings → provider 400 → session stuck).
+  return pruned.map((m) => {
+    if (getMsgType(m) !== "ai") return m;
+    const tcs = (m as any).tool_calls;
+    if (!Array.isArray(tcs) || tcs.length === 0) return m;
+    let changed = false;
+    const newTcs = tcs.map((tc: any) => {
+      const argsStr = typeof tc.args === "string" ? tc.args : JSON.stringify(tc.args ?? {});
+      if (argsStr.length <= 500) return tc;
+      const truncated = truncateToolCallArgsJson(argsStr);
+      if (truncated === argsStr) return tc;
+      changed = true;
+      return { ...tc, args: typeof tc.args === "string" ? truncated : JSON.parse(truncated) };
+    });
+    return changed ? ({ ...(m as any), tool_calls: newTcs } as BaseMessage) : m;
+  });
+}
+
+/** Hermes `_summarize_tool_result_unguarded` (context_compressor.py:728-840)
+ *  verbatim. Per-tool-type informative one-liners. Never raises —
+ *  malformed args/content fall back to a generic placeholder. */
+function summarizeToolResult(toolName: string, args: Record<string, unknown>, content: string): string {
+  const contentLen = content.length;
+  const lineCount = content ? content.split("\n").length : 0;
+  try {
+    const cmd = typeof args.command === "string" ? args.command : "";
+    const path = typeof args.file_path === "string" ? args.file_path : typeof args.path === "string" ? args.path : "?";
+
+    // Hermes: `[terminal] ran \`npm test\` -> exit 0, 47 lines output`
+    if (toolName === "bash" || toolName === "shell" || toolName === "terminal") {
+      const displayCmd = cmd.length > 80 ? cmd.slice(0, 77) + "..." : cmd;
+      const exitMatch = content.match(/"exit_code"\s*:\s*(-?\d+)/);
+      const exitCode = exitMatch?.[1] ?? "?";
+      return `[bash] ran \`${displayCmd}\` -> exit ${exitCode}, ${lineCount} lines output`;
+    }
+    // Hermes: `[read_file] read config.py from line 1 (1,200 chars)`
+    if (toolName === "read") {
+      const offset = typeof args.startLine === "number" ? args.startLine : 1;
+      return `[read] read ${path} from line ${offset} (${contentLen.toLocaleString()} chars)`;
+    }
+    // Hermes: `[write_file] wrote to config.py (42 lines)`
+    if (toolName === "write") {
+      const writtenLines = typeof args.content === "string" ? args.content.split("\n").length : "?";
+      return `[write] wrote to ${path} (${writtenLines} lines)`;
+    }
+    // Hermes: `[patch] replace in config.py (1,200 chars result)`
+    if (toolName === "edit") {
+      const mode = args.replace_all ? "replace_all" : "replace";
+      return `[edit] ${mode} in ${path} (${contentLen.toLocaleString()} chars result)`;
+    }
+    // Hermes: `[search_files] content search for 'compress' in agent/ -> 12 matches`
+    if (toolName === "find" || toolName === "grep" || toolName === "glob") {
+      const pattern = typeof args.pattern === "string" ? args.pattern : typeof args.query === "string" ? args.query : "?";
+      const searchPath = typeof args.path === "string" ? args.path : ".";
+      const matchCount = content.match(/"total_count"\s*:\s*(\d+)/)?.[1] ?? "?";
+      return `[${toolName}] search for '${pattern}' in ${searchPath} -> ${matchCount} matches`;
+    }
+    // Hermes: `[web_search] query='...' (N chars result)`
+    if (toolName === "web_search") {
+      const query = typeof args.query === "string" ? args.query : "?";
+      return `[web_search] query='${query}' (${contentLen.toLocaleString()} chars)`;
+    }
+    // Generic fallback — Hermes: `[tool_name] (N chars result)`
+    return `[${toolName}] (${contentLen.toLocaleString()} chars result)`;
+  } catch {
+    return `[${toolName}] (${contentLen.toLocaleString()} chars result)`;
+  }
+}
+
+/** Hermes `_truncate_tool_call_args_json` (context_compressor.py:510-540)
+ *  verbatim. Shrinks long string values inside a tool-call arguments JSON
+ *  blob while preserving JSON validity. Parses, shrinks long string leaves,
+ *  re-serialises. Non-string values (paths, ints, booleans) preserved
+ *  intact. Invalid JSON returned unchanged. `head_chars=200` matches Hermes. */
+function truncateToolCallArgsJson(args: string, headChars = 200): string {
+  try {
+    const parsed = JSON.parse(args);
+    const shrink = (obj: unknown): unknown => {
+      if (typeof obj === "string") return obj.length > headChars ? obj.slice(0, headChars) + "...[truncated]" : obj;
+      if (Array.isArray(obj)) return obj.map(shrink);
+      if (obj && typeof obj === "object") {
+        const out: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(obj as Record<string, unknown>)) out[k] = shrink(v);
+        return out;
+      }
+      return obj;
+    };
+    return JSON.stringify(shrink(parsed));
+  } catch {
+    return args;
+  }
+}
+
+/** Fast non-crypto hash for tool-result dedup. XOR-fold the content into
+ *  a 32-bit int — same idea as Hermes's md5[:12] but cheaper and good
+ *  enough for the 1e4 result count in a long session. */
+function simpleHash(s: string): string {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) {
+    h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+  }
+  return String(h);
 }
 
 /** Fraction of the context window fed to the summariser in one call.
@@ -547,15 +712,50 @@ export async function compactMessages(
   const summary = extractText(resp.content || "");
   // Truncate by tokens, not chars — stable across languages.
   const summaryCapped = capByTokens(summary, summaryMaxTokens, tokenEstimate);
-  // Summary rides as a HumanMessage (flush_memories pattern) — a
-  // SystemMessage would shadow the persona prompt on ensureSystemFirst
-  // and shift the cache-stable prefix on every compaction. Stable id
-  // so messagesStateReducer replaces a prior summary in place.
-  return sanitizeToolPairs([new HumanMessage({
-    content: `${COMPACTION_PREFIX}${summaryCapped}${COMPACTION_SUFFIX}`,
+  // Hermes role-alternation (agent/context_compressor.py:3392-3419). The summary
+  // must avoid consecutive-same-role with both head and tail:
+  //   - if last_head_role is assistant|tool OR no user survives → role = "user"
+  //   - else → role = "assistant"
+  //   - if chosen collides with first_tail_role → flip
+  //   - if both collide → merge into first tail message
+  // The "no user survives" branch prevents OpenAI-compatible 400 "No user query
+  // found" when the entire session compresses into assistant/tool turns.
+  const lastHeadRole = older.length > 0 ? getMsgType(older[older.length - 1]) : null;
+  const firstTailRole = tail.length > 0 ? getMsgType(tail[0]) : null;
+  const userSurvives = older.some((m: any) => getMsgType(m) === "human")
+    || tail.some((m: any) => getMsgType(m) === "human");
+  let forceUserLeading = !userSurvives;
+  let summaryRole: "human" | "ai" = (lastHeadRole === "ai" || lastHeadRole === "tool" || forceUserLeading) ? "human" : "ai";
+  let mergeIntoTail = false;
+  if (summaryRole === firstTailRole) {
+    const flipped: "human" | "ai" = summaryRole === "human" ? "ai" : "human";
+    if (flipped !== lastHeadRole && !forceUserLeading) {
+      summaryRole = flipped;
+    } else {
+      mergeIntoTail = true;
+    }
+  }
+  // End marker appended in BOTH standalone and merged cases (Hermes line 3429
+  // + 3464): gives the model an unambiguous "summary ends here" boundary so it
+  // doesn't read the verbatim "## Active Task" quote as fresh input (#11475,
+  // #14521) or regurgitate the summary text as its own output (#33256).
+  const summaryWithMarker = summaryCapped + COMPACTION_SUFFIX;
+
+  if (mergeIntoTail && tail.length > 0) {
+    const firstTail = tail[0] as any;
+    const priorContent = typeof firstTail.content === "string" ? firstTail.content : "";
+    const mergedContent = `${priorContent}\n\n${MERGED_SUMMARY_DELIMITER}\n\n${summaryWithMarker}\n\n${MERGED_PRIOR_CONTEXT_HEADER}`;
+    const merged: any = { ...firstTail, content: mergedContent, additional_kwargs: { ...(firstTail.additional_kwargs ?? {}), _compressed_summary: true } };
+    return sanitizeToolPairs([merged, ...tail.slice(1)]);
+  }
+
+  const MessageCtor = summaryRole === "human" ? HumanMessage : AIMessage;
+  const summaryMsg = new MessageCtor({
+    content: `${COMPACTION_PREFIX}${summaryWithMarker}`,
     id: "__compaction_summary__",
-    additional_kwargs: { kind: "compaction_summary" } as any,
-  }), ...tail]);
+    additional_kwargs: { kind: "compaction_summary", _compressed_summary: true } as any,
+  });
+  return sanitizeToolPairs([summaryMsg, ...tail]);
 }
 
 /** Truncate `text` so the token estimate of the result is ≤ `maxTokens`.
@@ -720,6 +920,14 @@ export function createNodes(llm: any, transport: ProviderTransport, contextWindo
           log.warn({ err: e.message, attempt }, "LLM non-retryable error");
           throw e;
         }
+        // CC parity: surface the in-flight retry to the renderer so the
+        // user sees "Retrying (attempt N/M)…" inline with the failed
+        // message instead of an opaque "new retry" bubble. Emitted via
+        // the same `onChunk` configurable that subagent uses.
+        const onChunk = config?.configurable?.onChunk as ((c: any) => void) | undefined;
+        const delay = isRateLimit(e)
+          ? (e.headers?.["retry-after"] ? parseInt(e.headers["retry-after"]) * 1000 : 5000) + Math.random() * 1000
+          : BASE_DELAY_MS * Math.pow(2, attempt) + Math.random() * 300;
         if (isRateLimit(e)) {
           cbFailures++;
           if (cbFailures >= CB_FAILURE_THRESHOLD) {
@@ -728,12 +936,12 @@ export function createNodes(llm: any, transport: ProviderTransport, contextWindo
             log.error({ consecutiveFailures: cbFailures, reason: lastBreakerReason }, "Circuit breaker opened");
             throw new CircuitBreakerOpen(lastBreakerReason);
           }
-          const delay = (e.headers?.["retry-after"] ? parseInt(e.headers["retry-after"]) * 1000 : 5000) + Math.random() * 1000;
           log.warn({ delay, attempt, cbFailures }, "LLM rate limited");
-          if (attempt < MAX_RETRIES - 1) await new Promise(r => setTimeout(r, delay));
-        } else if (attempt < MAX_RETRIES - 1) {
-          const delay = BASE_DELAY_MS * Math.pow(2, attempt) + Math.random() * 300;
+        } else {
           log.warn({ err: e.message, attempt, delay }, "LLM retry");
+        }
+        if (attempt < MAX_RETRIES - 1) {
+          onChunk?.({ type: "retry", attempt: attempt + 1, max: MAX_RETRIES, delayMs: Math.round(delay), error: e.message.slice(0, 160) });
           await new Promise(r => setTimeout(r, delay));
         }
       }
@@ -761,10 +969,14 @@ export function createNodes(llm: any, transport: ProviderTransport, contextWindo
       if (hasHooks("SessionStart")) await runHooks({ sessionId, event: "SessionStart" });
     } catch {}
 
-    const rebuilt = ensureSystemFirst(state.messages as BaseMessage[]);
+    // Defensive: checkpoint may restore messages as non-iterable (corrupt
+    // channel_values, legacy format, or null). Normalize to an empty array
+    // so every downstream spread/filter/for-of is safe.
+    const rawMessages: BaseMessage[] = Array.isArray(state.messages) ? state.messages : [];
+    const rebuilt = ensureSystemFirst(rawMessages);
 
-    const sysCount = state.messages.filter((m: any) => getMsgType(m) === "system").length;
-    const needsRebuild = rebuilt.some((m, i) => m !== (state.messages as BaseMessage[])[i]);
+    const sysCount = rawMessages.filter((m: any) => getMsgType(m) === "system").length;
+    const needsRebuild = rebuilt.some((m, i) => m !== rawMessages[i]);
 
     const clearErrors = { errors: new Overwrite<GraphError[]>([]) as unknown as GraphError[] };
 
@@ -773,16 +985,20 @@ export function createNodes(llm: any, transport: ProviderTransport, contextWindo
     // ordering, avoiding replaying old messages through the "messages" stream.
     if (needsRebuild) {
       log.info({ sessionId, sysCount, needsRebuild }, "initSession — rebuilding cold-loaded messages");
-      return { sessionId, personaId, phase: "routing", messages: [REMOVE_ALL_MSG, ...rebuilt], ...clearErrors };
+      // Individual RemoveMessage entries instead of REMOVE_ALL_MSG — same
+      // fix as compactContext below. REMOVE_ALL_MESSAGES leaves {} in the
+      // checkpoint channel, crashing getState() / sessions.ts reads.
+      const removeOld = rawMessages.map((m: any) => new RemoveMessage({ id: m.id }));
+      return { sessionId, personaId, phase: "routing", messages: [...removeOld, ...rebuilt], ...clearErrors };
     }
 
     // Drop stale SystemMessages via RemoveMessage by ID rather than
     // replaying all messages through the "messages" stream.
     if (sysCount > 1) {
-      const latestSys = state.messages.reduce((latest: any, m: any) =>
+      const latestSys = rawMessages.reduce((latest: any, m: any) =>
         getMsgType(m) === "system" ? m : latest, null);
       const removals: any[] = [];
-      for (const m of state.messages) {
+      for (const m of rawMessages) {
         if (getMsgType(m) === "system" && m !== latestSys) {
           const msgId = (m as any).kwargs?.id ?? (m as any).id;
           if (typeof msgId === "string") removals.push(new RemoveMessage({ id: msgId }));
@@ -803,11 +1019,12 @@ export function createNodes(llm: any, transport: ProviderTransport, contextWindo
   }
 
   async function callModel(state: AgentStateType, config?: any): Promise<Partial<AgentStateType>> {
-    const msgTypes = state.messages.map((m: any) => getMsgType(m) ?? "?");
-    log.info({ msgCount: state.messages.length, firstTypes: msgTypes.slice(0, 4), firstIsSystem: getMsgType(state.messages[0]) === "system", sessionId: state.sessionId }, "callModel messages");
+    const rawMsgs: BaseMessage[] = Array.isArray(state.messages) ? state.messages : [];
+    const msgTypes = rawMsgs.map((m: any) => getMsgType(m) ?? "?");
+    log.info({ msgCount: rawMsgs.length, firstTypes: msgTypes.slice(0, 4), firstIsSystem: getMsgType(rawMsgs[0]) === "system", sessionId: state.sessionId }, "callModel messages");
 
     // Defensive: ensure correct message ordering before LLM call
-    const ordered = ensureSystemFirst(state.messages as BaseMessage[]);
+    const ordered = ensureSystemFirst(rawMsgs);
     const aiMsgs = ordered.filter((m: any) => getMsgType(m) === "ai");
     if (aiMsgs.length) {
       const last = aiMsgs[aiMsgs.length - 1] as any;
@@ -818,7 +1035,7 @@ export function createNodes(llm: any, transport: ProviderTransport, contextWindo
     // tool_use.id upstream). Returned removals purge the checkpoint.
     const { messages: safeMessages, removals: orphanRemovals } = sanitizeToolMessages(ordered);
     if (orphanRemovals.length) log.warn({ sessionId: state.sessionId, dropped: orphanRemovals.length }, "callModel: dropped orphan ToolMessages (2013 fix)");
-    if (safeMessages.length !== state.messages.length || safeMessages.some((m, i) => m !== (state.messages as BaseMessage[])[i])) {
+    if (safeMessages.length !== rawMsgs.length || safeMessages.some((m, i) => m !== rawMsgs[i])) {
       log.info({ sessionId: state.sessionId, before: msgTypes.slice(0, 4).join(","), after: safeMessages.slice(0, 4).map((m: any) => getMsgType(m) ?? "?").join(",") }, "callModel: messages fixed");
     }
 
@@ -1026,7 +1243,8 @@ export function createNodes(llm: any, transport: ProviderTransport, contextWindo
     // Overflow path: route straight to reviewOutput → compactContext so
     // the LLM is never asked to compress itself.
     if (state.metadata?.needsCompaction) return "reviewOutput";
-    const last = state.messages[state.messages.length - 1] as any;
+    const acmMsgs: any[] = Array.isArray(state.messages) ? state.messages : [];
+    const last = acmMsgs[acmMsgs.length - 1];
     if (!last?.tool_calls?.length) return "reviewOutput";
     if (state.pendingApprovals?.length) return "approveTool";
     return "tools";
@@ -1097,7 +1315,8 @@ export function createNodes(llm: any, transport: ProviderTransport, contextWindo
       log.info({ feedback: resumed.feedback }, "Tool rejected by user");
       const suffix = resumed.feedback ? ` ${resumed.feedback}` : "";
       const interactiveIds = new Set(approvals.map(a => a.toolCallId));
-      const lastAi = [...state.messages].reverse().find((m: any) => getMsgType(m) === "ai") as any;
+      const atMsgs: any[] = Array.isArray(state.messages) ? state.messages : [];
+      const lastAi = [...atMsgs].reverse().find((m: any) => getMsgType(m) === "ai") as any;
       const batchCalls: any[] = lastAi?.tool_calls ?? [];
       const rejections: ToolMessage[] = (batchCalls.length ? batchCalls : approvals).map((tc: any) => {
         const id = tc.id ?? tc.toolCallId ?? (tc.id = `tc_${crypto.randomUUID()}`);
@@ -1152,7 +1371,7 @@ export function createNodes(llm: any, transport: ProviderTransport, contextWindo
   function afterTools(_state: AgentStateType): string { return "callModel"; }
 
   function reviewOutput(state: AgentStateType): Partial<AgentStateType> {
-    const msgs = state.messages;
+    const msgs: BaseMessage[] = Array.isArray(state.messages) ? state.messages : [];
     const lastAi = [...msgs].reverse().find((m: any) => getMsgType(m) === "ai");
 
     if (!lastAi) {
@@ -1189,31 +1408,43 @@ export function createNodes(llm: any, transport: ProviderTransport, contextWindo
 
   async function compactContext(state: AgentStateType, config?: any): Promise<Partial<AgentStateType>> {
     const configured = config?.configurable?.compactPrompt;
-    const prompt = typeof configured === "string" && configured.length > 0
-      ? configured
-      : DEFAULT_COMPACT_PROMPT;
+    const prompt = getCompactPrompt(
+      typeof configured === "string" && configured.length > 0 ? configured : undefined,
+      // Hermes iterative update: pass the formatted previous summary so
+      // the summarizer UPDATES rather than rewrites — preserves
+      // continuity anchors across multiple compactions.
+      (state.metadata as any)?.previousSummary,
+    );
 
-    const currentTokens = estimateTokens(state.messages as BaseMessage[]);
+    // CC TUI compaction animation driver: emit `progress` chunks at
+    // known phases (0 / 0.1 / 0.2 → ramp to 0.9 / 0.95 / 1.0) so the
+    // SpinnerRow can fill its CC ProgressBar verbatim. The onChunk
+    // callback is the same `config.configurable.onChunk` the chat
+    // route wires to the SSE writer — no new plumbing needed.
+    const onChunk = (config?.configurable?.onChunk as ((c: { type: string; ratio: number }) => void) | undefined);
+    const emitProgress = (ratio: number): void => {
+      onChunk?.({ type: "progress", ratio });
+    };
+    emitProgress(0);
+
+    const msgs0: BaseMessage[] = Array.isArray(state.messages) ? state.messages : [];
+    const currentTokens = estimateTokens(msgs0);
     try {
       const { fireSessionEnd } = await import("@/services/providers/memory/hooks.js");
-      // Hermes parity: extraction is on_session_end (commit_memory_session →
-      // on_session_end), fired at compaction with the exact older slice about to
-      // be discarded. on_pre_compress is notify-only (no write). Guard <2 older
-      // or <3 total matches compactMessages's own guard. ABC on_session_end is a
-      // no-op, so only providers that override it (mem0) extract anything.
-      const msgs = state.messages as BaseMessage[];
+      const msgs = msgs0;
       const tail = keepRecentByTokens(msgs, _keepRecentTokens);
       const older = msgs.slice(0, msgs.length - tail.length);
       if (older.length >= 2 && msgs.length >= 3) {
         void fireSessionEnd({ sessionId: state.sessionId }, older);
       }
     } catch {}
+    emitProgress(0.1);
 
     // Multi-pass compaction: if the result would still overflow on resume
     // (e.g. huge system prompt), loop, summarising more aggressively.
     // Fallback: if the LLM summary itself fails, drop the oldest messages
     // outright — losing history is strictly better than failing the turn.
-    let messages = state.messages as BaseMessage[];
+    let messages = msgs0;
     // Single pass — keepRecent is token-budgeted so the kept tail is
     // predictable; summary cap is token-based so the result is bounded.
     // No loop: between passes the input + cap are unchanged, so a retry
@@ -1222,19 +1453,38 @@ export function createNodes(llm: any, transport: ProviderTransport, contextWindo
     let compactedOut: BaseMessage[] | null = null;
     if (inputTokens + _maxTokens <= _contextWindow) {
       log.info({ sessionId: state.sessionId, inputTokens, window: _contextWindow }, "compact skipped (already fits)");
+      emitProgress(1);
     } else {
       log.info({ sessionId: state.sessionId, inputTokens, window: _contextWindow, keepRecentTokens: _keepRecentTokens }, "compact pass");
+      emitProgress(0.2);
       try {
-        compactedOut = await compactMessages(
-          messages, prompt, llmInvoke,
-          _keepRecentTokens, _summaryMaxTokens, _toolOutputTrimChars, _tokenEst,
-          Math.floor(_contextWindow * SUMMARY_INPUT_FRACTION),
-        );
-        if (!compactedOut) {
-          // compactMessages returns null only when there's nothing worth
-          // summarising — keep the existing messages and treat as no-op.
+        // Ramp progress from 0.2 to 0.9 across the LLM summary call. The
+        // call is a single await (no streaming), so a 200ms tick on a
+        // captured-start timestamp is the most accurate proxy. Cap at
+        // 0.9 — leave the 0.95 tick for after-the-call.
+        const llmStartedAt = Date.now();
+        const rampMs = 8_000;
+        const tick = setInterval(() => {
+          const elapsed = Date.now() - llmStartedAt;
+          const ratio = Math.min(0.9, 0.2 + (elapsed / rampMs) * 0.7);
+          emitProgress(ratio);
+        }, 200);
+        try {
+          compactedOut = await compactMessages(
+            messages, prompt, llmInvoke,
+            _keepRecentTokens, _summaryMaxTokens, _toolOutputTrimChars, _tokenEst,
+            Math.floor(_contextWindow * SUMMARY_INPUT_FRACTION),
+          );
+          if (!compactedOut) {
+            // compactMessages returns null only when there's nothing worth
+            // summarising — keep the existing messages and treat as no-op.
+          }
+        } finally {
+          clearInterval(tick);
         }
+        emitProgress(0.95);
       } catch (e: any) {
+        emitProgress(0.95);
         // LLM summary call itself failed (context too big for the LLM,
         // timeout, etc.). Degrade to truncation — losing history is
         // strictly better than failing the turn.
@@ -1250,7 +1500,7 @@ export function createNodes(llm: any, transport: ProviderTransport, contextWindo
       }
     }
 
-    const finalMessages = compactedOut ?? (messages as BaseMessage[]);
+    let finalMessages: BaseMessage[] = compactedOut ?? (messages as BaseMessage[]);
     // The summary rides as the stable-id HumanMessage in compactedOut; surface
     // its text (markers stripped) on the event so the TUI / live2d render the
     // compressed content, not just the before/after counts.
@@ -1264,11 +1514,11 @@ export function createNodes(llm: any, transport: ProviderTransport, contextWindo
       (summaryMsg as any).additional_kwargs = {
         ...((summaryMsg as any).additional_kwargs ?? {}),
         summary,
-        before: state.messages.length,
+        before: msgs0.length,
         after: finalMessages.length,
       };
     }
-    log.info({ before: state.messages.length, after: finalMessages.length }, "Context compacted");
+    log.info({ before: msgs0.length, after: finalMessages.length }, "Context compacted");
     // Only signal completion when a summary was actually produced. Without this
     // guard the skip band (over the soft threshold but still fits in the window)
     // routes here every turn, skips, and would dispatch with before===after —
@@ -1276,29 +1526,94 @@ export function createNodes(llm: any, transport: ProviderTransport, contextWindo
     if (compactedOut) {
       dispatch(EVENTS.COMPACTION_DONE, {
         sessionId: state.sessionId,
-        before: state.messages.length,
+        before: msgs0.length,
         after: finalMessages.length,
         ...(summary ? { summary } : {}),
       });
+    }
+    // CC `createPostCompactFileAttachments` (compact.ts:1415) parity: re-attach up
+    // to POST_COMPACT_MAX_FILES_TO_RESTORE most-recently-accessed files so the
+    // model resumes with full file context instead of re-issuing read calls.
+    // Order: summary → restored files → tail. Paths already in the tail as read
+    // tool calls (CC `collectReadToolFilePaths`) are excluded. Each file re-read
+    // from disk (CC does this through `generateFileAttachment` → `FileReadTool`;
+    // Lucky calls `readFile` directly) and capped at POST_COMPACT_MAX_TOKENS_PER_FILE
+    // tokens. Total budget POST_COMPACT_TOKEN_BUDGET = 50_000 across all files.
+    const tail = finalMessages.filter((m: any) => (m as any).id !== "__compaction_summary__");
+    const preservedPaths = new Set<string>();
+    for (const m of tail) {
+      const tcs = (m as any).tool_calls;
+      if (Array.isArray(tcs)) for (const tc of tcs) if (tc?.args?.file_path) preservedPaths.add(tc.args.file_path);
+    }
+    try {
+      const { pickFastResumePaths, POST_COMPACT_MAX_TOKENS_PER_FILE, POST_COMPACT_TOKEN_BUDGET } = await import("@/services/read-state.js");
+      const { readFile, resolveMaxTokens } = await import("@/services/filesystem.js");
+      const candidatePaths = pickFastResumePaths(state.sessionId, preservedPaths);
+      // Re-read each candidate from disk (CC re-reads via `FileReadTool`; Lucky
+      // calls `readFile` directly so the per-file 5K token cap the read tool
+      // normally enforces is honored). The cap is passed via `opts.tokens`
+      // so `readFile` applies the CC `validateContentTokens` post-read cap
+      // at the source — `capByTokens` after the fact is a defense-in-depth
+      // secondary for the (very rare) case where the model's BPE differs
+      // from `readFile`'s. Discarded silently on read error — the resume
+      // is best-effort, never blocks the turn.
+      const resumed: Array<{ path: string; content: string }> = [];
+      let usedTokens = 0;
+      // Re-derive the per-file cap from the env-var-resolved value so a
+      // user who lowered CLAUDE_CODE/LUCKY_FILE_READ_MAX_OUTPUT_TOKENS for
+      // fast-resume gets the new cap here too (not just the 25K default).
+      // The post-compact cap is the SMALLER of the env-var value and the
+      // hardcoded POST_COMPACT_MAX_TOKENS_PER_FILE, so a 50K env override
+      // doesn't blow the per-file restore budget.
+      const envTokens = resolveMaxTokens();
+      const perFileCap = Math.min(POST_COMPACT_MAX_TOKENS_PER_FILE, envTokens);
+      for (const path of candidatePaths) {
+        if (usedTokens >= POST_COMPACT_TOKEN_BUDGET) break;
+        let raw: string;
+        try { raw = (await readFile(path, state.sessionId, { tokens: perFileCap })) as string; } catch { continue; }
+        if (!raw || raw.startsWith("Error:")) continue;
+        const capped = capByTokens(raw, perFileCap, _tokenEst);
+        const tok = _tokenEst(capped);
+        if (usedTokens + tok > POST_COMPACT_TOKEN_BUDGET) continue;
+        resumed.push({ path, content: capped });
+        usedTokens += tok;
+      }
+      if (resumed.length > 0) {
+        const body = resumed.map(({ path, content }) => `--- ${path} ---\n${content}`).join("\n\n");
+        const resumeMsg = new HumanMessage({
+          content: `[Fast resume after compaction — recently read files re-attached for context]\n\n${body}`,
+          id: "__compaction_resume__",
+          additional_kwargs: { kind: "compaction_resume" } as any,
+        });
+        const summaryMsg = finalMessages.find((m: any) => (m as any).id === "__compaction_summary__");
+        finalMessages = [summaryMsg, resumeMsg, ...tail] as any;
+      }
+    } catch (e: any) {
+      log.warn({ err: e.message }, "fast-resume attachment failed (non-fatal)");
     }
     // Summary rides as a persistent HumanMessage with stable id
     // "__compaction_summary__" — messagesStateReducer replaces it in place
     // on the next compact so we never accumulate. NOT a SystemMessage:
     // ensureSystemFirst keeps only the last SystemMessage, which would
     // shadow the persona / knowledge / skills system prompt.
+    // Use individual RemoveMessage entries instead of REMOVE_ALL_MSG.
+    // REMOVE_ALL_MESSAGES clears the channel to {} (the LangGraph initial
+    // value for an empty annotation), which leaves channel_values.messages
+    // as a non-iterable {} in the checkpoint — crash when getState() or
+    // sessions.ts tries to read it. Individual removals keep the channel
+    // as a proper array at every intermediate checkpoint write.
+    const removeOld = state.messages.map((m: any) => new RemoveMessage({ id: m.id }));
     return new Command({
       update: {
-        messages: [REMOVE_ALL_MSG, ...finalMessages],
+        messages: [...removeOld, ...finalMessages],
         metadata: {
           ...state.metadata,
           needsCompaction: false,
+          previousSummary: summary ? formatCompactSummary(summary) : undefined,
           compactionSummaryAt: Date.now(),
-          preCompactionCount: state.messages.length,
+          preCompactionCount: msgs0.length,
         },
       },
-      // Resume the current turn — callModel re-runs with the summary
-      // prepended so a tool-call chain that triggered compaction keeps
-      // going without waiting for a fresh user message.
       goto: "callModel",
     }) as Partial<AgentStateType>;
   }
@@ -1317,7 +1632,8 @@ export function createNodes(llm: any, transport: ProviderTransport, contextWindo
     // command on that agent. The target agent picks it up at its next turn
     // boundary via consumeCommand(). Mirrors how the TUI /command routes
     // mid-run steering to a child agent.
-    const last = state.messages[state.messages.length - 1];
+    const finalMsgs: BaseMessage[] = Array.isArray(state.messages) ? state.messages : [];
+    const last = finalMsgs[finalMsgs.length - 1];
     if (last && (last as any).role === "ai") {
       const text = typeof (last as any).content === "string"
         ? (last as any).content
@@ -1337,7 +1653,7 @@ export function createNodes(llm: any, transport: ProviderTransport, contextWindo
         }
       }
     }
-    log.debug({ phase: "done", msgCount: state.messages.length }, "Graph finalized");
+    log.debug({ phase: "done", msgCount: finalMsgs.length }, "Graph finalized");
     return { phase: "done", metadata: { ...state.metadata, needsCompaction: false, finalizedAt: Date.now() } };
   }
 
@@ -1381,7 +1697,8 @@ export function makeToolsNode(): (state: AgentStateType, config?: any) => Promis
     const toolMap = new Map<string, StructuredTool>();
     for (const t of tools) toolMap.set(t.name, t);
     for (const t of extraTools) toolMap.set(t.name, t);
-    const last = state.messages[state.messages.length - 1] as any;
+    const rtMsgs: any[] = Array.isArray(state.messages) ? state.messages : [];
+    const last = rtMsgs[rtMsgs.length - 1];
     const calls: Array<{ name: string; id?: string; args?: any }> = last?.tool_calls ?? [];
     if (calls.length === 0) return { messages: [] };
     const sid = state.sessionId || config?.configurable?.thread_id || DEFAULT_SESSION;

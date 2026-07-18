@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, writeFileSync, readFileSync, mkdirSync } from "node:fs";
+import { mkdir, readFile, writeFile, access } from "node:fs/promises";
 import { join } from "node:path";
 import { HumanMessage, ToolMessage, parseBase64DataUrl } from "@langchain/core/messages";
 import { getLuckyDir } from "@/config/index.js";
@@ -22,18 +22,22 @@ export interface BlobRef {
   size: number;
 }
 
-function ensureDir(d: string): void {
-  if (!existsSync(d)) mkdirSync(d, { recursive: true });
+async function ensureDir(d: string): Promise<void> {
+  await mkdir(d, { recursive: true });
+}
+
+async function fileExists(d: string): Promise<boolean> {
+  try { await access(d); return true; } catch { return false; }
 }
 
 /** Hash content and write if absent (deduped by sha1). Returns the ref. */
-export function putBlob(sessionId: string, content: Buffer | string, mime?: string): BlobRef {
+export async function putBlob(sessionId: string, content: Buffer | string, mime?: string): Promise<BlobRef> {
   const dir = blobDir(sessionId);
-  ensureDir(dir);
+  await ensureDir(dir);
   const buf = typeof content === "string" ? Buffer.from(content, "utf8") : content;
   const hash = createHash("sha1").update(buf).digest("hex");
   const fpath = join(dir, hash);
-  if (!existsSync(fpath)) writeFileSync(fpath, buf);
+  if (!(await fileExists(fpath))) await writeFile(fpath, buf);
   return { blob: hash, mime, size: buf.length };
 }
 
@@ -81,16 +85,17 @@ function toStorageForm(m: any): any {
 /** Externalise large content (data URLs, oversized strings) in HumanMessage
  *  and ToolMessage entries to a blob file. The inverse {@link inflateMessages}
  *  runs on the LLM read path so vision calls see real image bytes. */
-export function externalizeStateMessages(
+export async function externalizeStateMessages(
   sessionId: string,
   messages: unknown[],
   threshold: number,
-): { messages: unknown[]; changed: boolean; externalized: number; bytesSaved: number } {
+): Promise<{ messages: unknown[]; changed: boolean; externalized: number; bytesSaved: number }> {
   if (threshold <= 0) return { messages, changed: false, externalized: 0, bytesSaved: 0 };
   let changed = false;
   let externalized = 0;
   let bytesSaved = 0;
-  const out = messages.map((m: any) => {
+  const out: unknown[] = [];
+  for (const m of messages as any[]) {
     // Normalise BEFORE externalising: a live BaseMessage spread as
     // {...m, content} enumerates its lc_kwargs — a copy of the constructor
     // args still holding the original image bytes — and the resulting plain
@@ -106,40 +111,44 @@ export function externalizeStateMessages(
     const idTail = Array.isArray(norm?.id) ? norm.id[norm.id.length - 1] : null;
     const isCandidate = idTail === HumanMessage.name || idTail === ToolMessage.name
       || norm?.type === "human" || norm?.type === "tool";
-    if (!isCandidate) return m;
+    if (!isCandidate) { out.push(m); continue; }
     const kw = norm.kwargs;
     const content = kw ? kw.content : norm.content;
-    const externalised = externalizeContent(sessionId, content, threshold);
+    const externalised = await externalizeContent(sessionId, content, threshold);
     if (externalised) {
-
       changed = true;
       bytesSaved += externalised.bytesSaved;
       externalized++;
-      return kw
-        ? { ...norm, kwargs: { ...kw, content: externalised.content } }
-        : { ...norm, content: externalised.content };
+      out.push(
+        kw
+          ? { ...norm, kwargs: { ...kw, content: externalised.content } }
+          : { ...norm, content: externalised.content },
+      );
+      continue;
     }
     // Candidate with nothing to externalise — still return the normalised
     // form when it dropped lc_kwargs (flat spread input), so the caller writes
     // back the smaller object instead of the nested-copy original.
-    if (norm !== m) { changed = true; return norm; }
-    return m;
-  });
+    if (norm !== m) { changed = true; out.push(norm); continue; }
+    out.push(m);
+  }
   return { messages: changed ? out : messages, changed, externalized, bytesSaved };
 }
 
 /** Inverse of {@link externalizeStateMessages}: replace BlobRef strings
  *  with data URLs from blob storage. */
-export function inflateMessages(sessionId: string, messages: unknown[]): unknown[] {
+export async function inflateMessages(sessionId: string, messages: unknown[]): Promise<unknown[]> {
   const dir = blobDir(sessionId);
-  return messages.map((m: any) => {
+  const out: unknown[] = [];
+  for (const m of messages as any[]) {
     const kw = m?.kwargs ?? null;
     const content = kw ? kw.content : m?.content;
-    if (content === undefined) return m;
-    const inflated = inflateContent(dir, content);
-    if (inflated === content) return m;
-    return kw ? { ...m, kwargs: { ...kw, content: inflated } } : { ...m, content: inflated };
-  });
+    if (content === undefined) { out.push(m); continue; }
+    const inflated = await inflateContent(dir, content);
+    if (inflated === content) { out.push(m); continue; }
+    out.push(kw ? { ...m, kwargs: { ...kw, content: inflated } } : { ...m, content: inflated });
+  }
+  return out;
 }
 
 /** Field paths to data-bearing content across LangChain's normalised
@@ -220,11 +229,11 @@ function writePath(obj: any, path: readonly string[], value: any): any {
   return { ...obj, [head]: writePath(obj[head] ?? {}, rest, value) };
 }
 
-function inflateContent(dir: string, content: unknown): unknown {
+async function inflateContent(dir: string, content: unknown): Promise<unknown> {
   if (typeof content === "string") {
     const ref = parseRef(content);
     if (!ref) return content;
-    const inflated = readBlob(dir, ref, "raw");
+    const inflated = await readBlob(dir, ref, "raw");
     // readBlob falls back to the serialised ref when the file is gone —
     // detect that case and surface it as a plain-text marker so the LLM
     // sees a readable message instead of a malformed image_url / data URL.
@@ -233,67 +242,71 @@ function inflateContent(dir: string, content: unknown): unknown {
   }
   if (Array.isArray(content)) {
     let touched = false;
-    const next = content.map((block: any) => {
-      if (!block || typeof block !== "object") return block;
+    const next: unknown[] = [];
+    for (const block of content as any[]) {
+      if (!block || typeof block !== "object") { next.push(block); continue; }
       const field = pickData(block);
-      if (!field) return block;
+      if (!field) { next.push(block); continue; }
       const ref = parseRef(field.value);
-      if (!ref) return block;
-      const inflated = readBlob(dir, ref, field.inflateAs);
+      if (!ref) { next.push(block); continue; }
+      const inflated = await readBlob(dir, ref, field.inflateAs);
       // Same file-missing fallback as the string branch — swap the block
       // for a text marker so the LLM provider never sees a malformed URL.
       if (parseRef(inflated)) {
         touched = true;
-        return { type: "text", text: `[Image deleted — blob ${ref.blob.slice(0, 8)} not found]` };
+        next.push({ type: "text", text: `[Image deleted — blob ${ref.blob.slice(0, 8)} not found]` });
+        continue;
       }
       touched = true;
-      return field.apply(inflated);
-    });
+      next.push(field.apply(inflated));
+    }
     return touched ? next : content;
   }
   return content;
 }
 
-function readBlob(dir: string, ref: BlobRef, as: "dataUrl" | "raw"): string {
+async function readBlob(dir: string, ref: BlobRef, as: "dataUrl" | "raw"): Promise<string> {
   const fpath = join(dir, ref.blob);
-  if (!existsSync(fpath)) return serializeRef(ref);
+  if (!(await fileExists(fpath))) return serializeRef(ref);
   if (as === "dataUrl") {
     const mime = ref.mime ?? "application/octet-stream";
-    return `data:${mime};base64,${readFileSync(fpath).toString("base64")}`;
+    const buf = await readFile(fpath);
+    return `data:${mime};base64,${buf.toString("base64")}`;
   }
-  return readFileSync(fpath, "utf8");
+  return readFile(fpath, "utf8");
 }
 
-function externalizeContent(sessionId: string, content: unknown, threshold: number): { content: unknown; bytesSaved: number } | undefined {
+async function externalizeContent(sessionId: string, content: unknown, threshold: number): Promise<{ content: unknown; bytesSaved: number } | undefined> {
   if (typeof content === "string") {
     if (parseRef(content)) return undefined;
     if (content.length <= threshold) return undefined;
     const du = detectDataUrl(content);
-    if (du) { const ref = putBlob(sessionId, du.buf, du.mime); return { content: serializeRef(ref), bytesSaved: content.length }; }
-    if (content.length > threshold) { const ref = putBlob(sessionId, content, "text/plain"); return { content: serializeRef(ref), bytesSaved: content.length }; }
+    if (du) { const ref = await putBlob(sessionId, du.buf, du.mime); return { content: serializeRef(ref), bytesSaved: content.length }; }
+    if (content.length > threshold) { const ref = await putBlob(sessionId, content, "text/plain"); return { content: serializeRef(ref), bytesSaved: content.length }; }
     return undefined;
   }
   if (Array.isArray(content)) {
     let totalSaved = 0;
     let touched = false;
-    const next = content.map((block: any) => {
-      if (!block || typeof block !== "object") return block;
+    const next: unknown[] = [];
+    for (const block of content as any[]) {
+      if (!block || typeof block !== "object") { next.push(block); continue; }
       const field = pickData(block);
-      if (!field) return block;
-      if (parseRef(field.value)) return block;
-      if (field.value.length <= threshold) return block;
+      if (!field) { next.push(block); continue; }
+      if (parseRef(field.value)) { next.push(block); continue; }
+      if (field.value.length <= threshold) { next.push(block); continue; }
       // URL fields (image_url.url, source.url) accept both data: and https:
       // URLs — only the data: form has bytes we can externalise; https URLs
       // are pointers we must preserve verbatim. Raw fields (source.data,
       // input_audio.data, text) always externalise.
-      if (field.inflateAs === "dataUrl" && !detectDataUrl(field.value)) return block;
+      if (field.inflateAs === "dataUrl" && !detectDataUrl(field.value)) { next.push(block); continue; }
       const du = detectDataUrl(field.value);
       const mime = du?.mime ?? field.mime;
-      const ref = putBlob(sessionId, du?.buf ?? field.value, mime);
+      const ref = await putBlob(sessionId, du?.buf ?? field.value, mime);
       totalSaved += field.value.length;
       touched = true;
-      return field.apply(serializeRef(ref));
-    });
+      next.push(field.apply(serializeRef(ref)));
+    }
     if (!touched) return undefined;
     // Keep the array shape — HumanMessage multimodal content is an array
     // of blocks; the LLM provider rejects stringified arrays.

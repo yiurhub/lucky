@@ -14,7 +14,7 @@
  *     config.configurable.thread_id  → stored in task metadata for traceability
  */
 import { join } from "path";
-import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync } from "fs";
+import { mkdir, readFile, writeFile, readdir, access } from "fs/promises";
 import { z } from "zod";
 import type { RunnableConfig } from "@langchain/core/runnables";
 import { getLuckyDir } from "@/config/index.js";
@@ -87,7 +87,7 @@ function sessionDir(sid: string): string { return join(TASKS_DIR, sid); }
 
 function taskFilePath(sid: string, tid: string): string { return join(sessionDir(sid), `${tid}.json`); }
 
-function ensureDir(dir: string): void { if (!existsSync(dir)) mkdirSync(dir, { recursive: true }); }
+async function ensureDir(dir: string): Promise<void> { await mkdir(dir, { recursive: true }); }
 
 // In-memory index keyed by task id. Built once at startup (or first lookup)
 // and kept current by write-through on every saveTask. Avoids the N+1
@@ -95,57 +95,74 @@ function ensureDir(dir: string): void { if (!existsSync(dir)) mkdirSync(dir, { r
 // to do on every state transition. The on-disk JSON stays the source of
 // truth — the index is rebuildable from disk via rebuildTaskIndex().
 const taskIndex = new Map<string, Task>();
+let indexBuilt = false;
+let indexBuildPromise: Promise<void> | null = null;
 
-function rebuildTaskIndex(): void {
+async function rebuildTaskIndex(): Promise<void> {
   taskIndex.clear();
-  if (!existsSync(TASKS_DIR)) return;
+  if (!(await pathExists(TASKS_DIR))) return;
   try {
-    for (const d of readdirSync(TASKS_DIR, { withFileTypes: true }).filter((x) => x.isDirectory())) {
+    const dirs = (await readdir(TASKS_DIR, { withFileTypes: true })).filter((x) => x.isDirectory());
+    for (const d of dirs) {
       const dp = join(TASKS_DIR, d.name);
       try {
-        for (const f of readdirSync(dp).filter((x) => x.endsWith(".json"))) {
-          try { taskIndex.set(JSON.parse(readFileSync(join(dp, f), "utf-8")).id, TaskSchema.parse(JSON.parse(readFileSync(join(dp, f), "utf-8")))); } catch {}
+        const files = (await readdir(dp)).filter((x) => x.endsWith(".json"));
+        for (const f of files) {
+          try {
+            const text = await readFile(join(dp, f), "utf-8");
+            taskIndex.set(JSON.parse(text).id, TaskSchema.parse(JSON.parse(text)));
+          } catch {}
         }
       } catch {}
     }
   } catch {}
 }
 
-let indexBuilt = false;
-function ensureIndex(): void { if (!indexBuilt) { rebuildTaskIndex(); indexBuilt = true; } }
+async function ensureIndex(): Promise<void> {
+  if (indexBuilt) return;
+  if (indexBuildPromise) return indexBuildPromise;
+  indexBuildPromise = rebuildTaskIndex().then(() => { indexBuilt = true; });
+  return indexBuildPromise;
+}
 
-function saveTask(task: Task): void {
-  ensureDir(sessionDir(task.sessionId));
-  writeFileSync(taskFilePath(task.sessionId, task.id), JSON.stringify(task, null, 2));
-  ensureIndex();
+async function saveTask(task: Task): Promise<void> {
+  await ensureDir(sessionDir(task.sessionId));
+  await writeFile(taskFilePath(task.sessionId, task.id), JSON.stringify(task, null, 2));
+  await ensureIndex();
   taskIndex.set(task.id, task);
 }
 
-function loadTask(sid: string, id: string): Task | null {
-  try { return TaskSchema.parse(JSON.parse(readFileSync(taskFilePath(sid, id), "utf-8"))); } catch { return null; }
+async function loadTask(sid: string, id: string): Promise<Task | null> {
+  try {
+    return TaskSchema.parse(JSON.parse(await readFile(taskFilePath(sid, id), "utf-8")));
+  } catch { return null; }
 }
 
-function listTaskFiles(sessionId?: string): Task[] {
-  ensureIndex();
+async function listTaskFiles(sessionId?: string): Promise<Task[]> {
+  await ensureIndex();
   const all = [...taskIndex.values()];
   const filtered = sessionId ? all.filter((t) => t.sessionId === sessionId) : all;
   return filtered.sort((a, b) => b.createdAt - a.createdAt);
 }
 
-function findTaskById(id: string): Task | null {
-  ensureIndex();
+async function findTaskById(id: string): Promise<Task | null> {
+  await ensureIndex();
   return taskIndex.get(id) ?? null;
 }
 
 // ─── Transition ─────────────────────────────────────────────────────
 
-function transitionTask(sid: string, id: string, cmd: Command): Task | null {
-  const task = loadTask(sid, id);
+async function transitionTask(sid: string, id: string, cmd: Command): Promise<Task | null> {
+  const task = await loadTask(sid, id);
   if (!task) return null;
   if (!transitions[task.status]?.[cmd]) return null;
   const next = applyTransition(task, cmd);
-  saveTask(next);
+  await saveTask(next);
   return next;
+}
+
+async function pathExists(p: string): Promise<boolean> {
+  try { await access(p); return true; } catch { return false; }
 }
 
 // ─── Public API ─────────────────────────────────────────────────────
@@ -167,7 +184,7 @@ export async function createTask(
     sessionId, threadId, createdAt: Date.now(), updatedAt: Date.now(),
     metadata: metadata ?? {},
   });
-  saveTask(task);
+  await saveTask(task);
   // Event-driven: execute immediately, don't wait for polling
   setImmediate(() => executeTask(task.id));
   return task;
@@ -176,29 +193,29 @@ export async function createTask(
 export async function getTask(id: string): Promise<Task | null> { return findTaskById(id); }
 
 export async function listAllTasks(status?: TaskStatus): Promise<Task[]> {
-  const tasks = listTaskFiles();
+  const tasks = await listTaskFiles();
   return status ? tasks.filter((t) => t.status === status) : tasks;
 }
 
 export async function startTask(id: string): Promise<Task | null> {
-  const t = findTaskById(id);
+  const t = await findTaskById(id);
   if (!t) return null;
   return transitionTask(t.sessionId, id, "start");
 }
 export async function pauseTask(id: string): Promise<Task | null> {
-  const t = findTaskById(id);
+  const t = await findTaskById(id);
   if (!t) return null;
   return transitionTask(t.sessionId, id, "pause");
 }
 export async function resumeTask(id: string): Promise<Task | null> {
-  const t = findTaskById(id);
+  const t = await findTaskById(id);
   if (!t) return null;
   return transitionTask(t.sessionId, id, "resume");
 }
 export async function completeTask(id: string, result?: string): Promise<Task | null> {
-  const t = findTaskById(id);
+  const t = await findTaskById(id);
   if (!t) return null;
-  if (result) saveTask({ ...t, result, updatedAt: Date.now() });
+  if (result) await saveTask({ ...t, result, updatedAt: Date.now() });
   return transitionTask(t.sessionId, id, "complete");
 }
 
@@ -209,7 +226,7 @@ export async function completeTaskWithUsage(
   result: string,
   usage: { input: number; output: number; cacheRead?: number; cacheWrite?: number } | null,
 ): Promise<Task | null> {
-  const t = findTaskById(id);
+  const t = await findTaskById(id);
   if (!t) return null;
   let cost: number | undefined = undefined;
   if (usage) {
@@ -237,23 +254,23 @@ export async function completeTaskWithUsage(
       cost,
     };
   }
-  saveTask({ ...t, ...patch });
+  await saveTask({ ...t, ...patch });
   return transitionTask(t.sessionId, id, "complete");
 }
 export async function failTask(id: string, error: string): Promise<Task | null> {
-  const t = findTaskById(id);
+  const t = await findTaskById(id);
   if (!t) return null;
-  saveTask({ ...t, result: error, updatedAt: Date.now() });
+  await saveTask({ ...t, result: error, updatedAt: Date.now() });
   return transitionTask(t.sessionId, id, "fail");
 }
 export async function cancelTask(id: string): Promise<Task | null> {
-  const t = findTaskById(id);
+  const t = await findTaskById(id);
   if (!t) return null;
   return transitionTask(t.sessionId, id, "cancel");
 }
 
 export async function getTaskStats() {
-  const all = listTaskFiles();
+  const all = await listTaskFiles();
   return {
     total: all.length,
     pending: all.filter((t) => t.status === "pending").length,
@@ -272,7 +289,7 @@ let _executor: ((task: Task) => Promise<string>) | null = null;
 export function setTaskExecutor(fn: (task: Task) => Promise<string>): void { _executor = fn; }
 
 export async function executeTask(id: string): Promise<Task | null> {
-  const task = findTaskById(id);
+  const task = await findTaskById(id);
   if (!task || task.status !== "pending") return null;
   await startTask(id);
   try {
@@ -294,13 +311,13 @@ export async function executeTask(id: string): Promise<Task | null> {
 // user paused and resumed then never re-ran — leave it alone so the
 // user can decide whether to re-trigger.
 
-export function recoverStaleTasks(): void {
-  ensureDir(TASKS_DIR);
+export async function recoverStaleTasks(): Promise<void> {
+  await ensureDir(TASKS_DIR);
   try {
-    const all = listTaskFiles();
+    const all = await listTaskFiles();
     for (const t of all) {
       if (t.status === "running") {
-        saveTask({ ...t, status: "pending", updatedAt: Date.now() });
+        await saveTask({ ...t, status: "pending", updatedAt: Date.now() });
         setImmediate(() => executeTask(t.id));
       }
     }

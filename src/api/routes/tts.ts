@@ -141,21 +141,15 @@ app.post("/", async (c) => {
   const engineId = loadConfig().defaults.tts.primary;
 
   try {
-    const audio = await ttsService.synthesize(engineId, parsed.data);
-    const stream = new ReadableStream<Uint8Array>({
-      start(controller) {
-        for (let offset = 0; offset < audio.byteLength; offset += STREAM_CHUNK_BYTES) {
-          controller.enqueue(new Uint8Array(audio.slice(offset, offset + STREAM_CHUNK_BYTES)));
-        }
-        controller.close();
-      },
-    });
+    const stream = await ttsService.synthesize(engineId, parsed.data);
+    // Stream is already a ReadableStream<Uint8Array> from the engine — pipe
+    // it directly. Content-Length isn't known up front for a streamed body;
+    // Transfer-Encoding: chunked is the correct signal here.
     return new Response(stream, {
       status: 200,
       headers: {
         "Content-Type":     "audio/mpeg",
-        "Content-Length":   String(audio.byteLength),
-        "Cache-Control":     "no-store",
+        "Cache-Control":    "no-store",
         "Transfer-Encoding": "chunked",
       },
     });

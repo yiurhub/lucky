@@ -21,6 +21,11 @@ import {
   formatNumber,
 } from "./spinner-utils.js";
 import { spinnerActivity } from "../../stores/spinner-activity.js";
+import { ProgressBar } from "./ProgressBar.js";
+import { Byline } from "./Byline.js";
+import { figures } from "./figures.js";
+import { stringWidth } from "./stringWidth.js";
+import { useStalledAnimation } from "./useStalledAnimation.js";
 
 /** CC SpinnerGlyph: `[...frames, ...reverse]` ping-pong. Index 0..5 then 5..0
  *  gives the breathing motion; Math.floor(time/120) advances one frame. */
@@ -108,8 +113,9 @@ const GlimmerMessage: FC<{
 
 /** CC SpinnerMode — drives glimmer direction/speed and the tool-use flash.
  *  requesting: shimmer sweeps L→R at 50ms; thinking/responding: R→L at 200ms;
- *  tool-use: whole-message sine flash. */
-type SpinnerMode = "requesting" | "thinking" | "responding" | "tool-use";
+ *  tool-use: whole-message sine flash. `tool-input` is a CC sub-mode for
+ *  pending tool argument collection (SpinnerModeGlyph renders ↓ for it). */
+type SpinnerMode = "requesting" | "thinking" | "responding" | "tool-use" | "tool-input";
 
 const PHASE_MODE: Record<Exclude<AgentPhase, "done">, SpinnerMode> = {
   init: "thinking",
@@ -119,11 +125,31 @@ const PHASE_MODE: Record<Exclude<AgentPhase, "done">, SpinnerMode> = {
   compacting: "requesting",
 };
 
+/** CC `SpinnerModeGlyph` verbatim. Mode-specific leading character:
+ *  - requesting → `figures.arrowUp` (↑) — the model is asking for the next token
+ *  - thinking / responding / tool-use / tool-input → `figures.arrowDown` (↓)
+ *  Returned in a width=2 Box so the message bubble beside it never shifts
+ *  column as the glyph changes. */
+const SpinnerModeGlyph: FC<{ mode: SpinnerMode }> = ({ mode }) => {
+  switch (mode) {
+    case "tool-input":
+    case "tool-use":
+    case "responding":
+    case "thinking":
+      return <Box width={2}><Text dimColor>{figures.arrowDown}</Text></Box>;
+    case "requesting":
+      return <Box width={2}><Text dimColor>{figures.arrowUp}</Text></Box>;
+  }
+};
+
 /** CC SpinnerAnimationRow: glyph + glimmer verb + parenthesised status suffix
  *  (elapsed · ↓N tokens). Owns the 50ms clock; derives frame, glimmer index,
  *  stall intensity, live token proxy, and elapsed from `time` + the mutable
- *  spinnerActivity probe the adapter writes per chunk. */
-export const SpinnerRow: FC<{ phase: AgentPhase; verbose?: boolean }> = ({ phase, verbose = false }) => {
+ *  spinnerActivity probe the adapter writes per chunk. For the
+ *  `compacting` phase the verb is replaced with a CC ProgressBar (9-block
+ *  fractional fill) + percentage — see ProgressBar.tsx for the component
+ *  copied verbatim from CC `src/components/design-system/ProgressBar.tsx`. */
+export const SpinnerRow: FC<{ phase: AgentPhase; verbose?: boolean; compactionProgress?: number; columns?: number }> = ({ phase, verbose = false, compactionProgress = 0, columns = 80 }) => {
   const reducedMotion = false; // terminal has no reduced-motion pref; hook kept for parity
   const time = useAnimationFrame(reducedMotion ? null : SPINNER_CLOCK_MS);
   const def = phases[phase];
@@ -138,61 +164,108 @@ export const SpinnerRow: FC<{ phase: AgentPhase; verbose?: boolean }> = ({ phase
     ? def.label
     : SPINNER_VERBS[(offset + Math.floor(time / 8000)) % SPINNER_VERBS.length] + "…";
 
-  // Glimmer position/speed (CC SpinnerAnimationRow).
+  // CC `stringWidth` measurement (SpinnerAnimationRow:135). Glimmer
+  // window sweeps across the visible message columns; CJK chars count
+  // as 2 columns so the cycle stays in sync with the rendered layout.
+  const glimmerMessageWidth = stringWidth(message);
   const glimmerSpeed = mode === "requesting" ? SPINNER_CLOCK_MS : 200;
-  const cycleLength = message.length + 20;
+  const cycleLength = glimmerMessageWidth + 20;
   const cyclePosition = Math.floor(time / glimmerSpeed);
   const glimmerIndex = reducedMotion
     ? -100
     : mode === "requesting"
       ? (cyclePosition % cycleLength) - 10
-      : message.length + 10 - (cyclePosition % cycleLength);
+      : glimmerMessageWidth + 10 - (cyclePosition % cycleLength);
   const flashOpacity = reducedMotion ? 0 : mode === "tool-use" ? (Math.sin(time / 1000 * Math.PI) + 1) / 2 : 0;
 
-  // Stall + live tokens from the adapter's activity probe.
-  const now = Date.now();
-  const hasToolActivity = mode === "tool-use";
-  const stalled = stalledIntensity(spinnerActivity.lastActivityAt, now, hasToolActivity);
-  const tokens = Math.round(spinnerActivity.responseChars / 4);
+  // CC `useStalledAnimation` hook (SpinnerAnimationRow:127-130). Replaces
+  // the older `stalledIntensity()` helper — same semantic (red fade after
+  // 3s of no new tokens, 2s ramp) but driven by the shared animation
+  // clock so it slows down when the terminal is blurred.
+  const currentResponseLength = spinnerActivity.responseChars;
+  const { stalledIntensity: stalled } = useStalledAnimation(time, currentResponseLength, mode === "tool-use", reducedMotion);
 
-  // Elapsed since this row mounted ≈ turn elapsed (LoadingPrimitive gates the
-  // row to a running thread, so mount == turn start).
+  // CC token counter smooth animation (SpinnerAnimationRow:142-159). The
+  // counter eases toward the live value rather than snapping — small gaps
+  // step 3 tokens, medium gaps step 15% of the gap, large gaps step 50.
+  // Stored in a ref so it persists across renders without re-triggering
+  // the parent. Snap on reducedMotion.
+  const tokenCounterRef = React.useRef(currentResponseLength);
+  if (reducedMotion) {
+    tokenCounterRef.current = currentResponseLength;
+  } else {
+    const gap = currentResponseLength - tokenCounterRef.current;
+    if (gap > 0) {
+      let increment: number;
+      if (gap < 70) increment = 3;
+      else if (gap < 200) increment = Math.max(8, Math.ceil(gap * 0.15));
+      else increment = 50;
+      tokenCounterRef.current = Math.min(tokenCounterRef.current + increment, currentResponseLength);
+    }
+  }
+  const tokens = Math.round(tokenCounterRef.current / 4);
+
+  // CC status row assembly (SpinnerAnimationRow:202-225). Verb is
+  // shown unconditionally; suffix parts (elapsed · tokens · thinking)
+  // are added in display order, gated on available terminal width so a
+  // narrow terminal hides the less-important pieces.
+  const timerText = formatDuration(time);
   const showTimerAndTokens = verbose || time > SHOW_TOKENS_AFTER_MS;
-  const parts: React.ReactNode[] = [];
-  if (showTimerAndTokens) parts.push(<Text dimColor key="t">{formatDuration(time)}</Text>);
-  if (showTimerAndTokens && tokens > 0) {
-    parts.push(<Text dimColor key="sep1"> · </Text>);
-    parts.push(<Text dimColor key="tk">↓ {formatNumber(tokens)} tokens</Text>);
-  }
-  // CC SpinnerAnimationRow's trailing `thinking` slot — the `· thinking` part
-  // of the canonical `(elapsed · ↓ tokens · thinking)` status line. Shown
-  // while the spinner is in a thinking-phase mode; shimmer-coloured like CC's
-  // ThinkingShimmerText. Leading separator only when other parts precede it.
-  if (mode === "thinking") {
-    if (parts.length) parts.push(<Text dimColor key="sep2"> · </Text>);
-    parts.push(<Text key="th" color={colors.thinkingShimmer}>thinking</Text>);
-  }
-  const status = parts.length ? (
-    <>
-      <Text dimColor> (</Text>
-      {parts}
-      <Text dimColor>)</Text>
-    </>
-  ) : null;
+  const messageWidth = glimmerMessageWidth + 2;
+  const sepWidth = 3; // " · " CC
+  const availableSpace = columns - messageWidth - 5;
+  const showTimer = showTimerAndTokens && availableSpace > timerText.length;
+  const tokensText = showTimer && tokens > 0 ? `${formatNumber(tokens)} tokens` : null;
+  const showTokens = tokensText != null && availableSpace > timerText.length + sepWidth + tokensText.length;
+  const showThinking = mode === "thinking";
+  const thinkingOnly = showThinking && !showTimer && !showTokens;
+
+  const status = (
+    <Byline>
+      {showTimer ? <Text dimColor>{timerText}</Text> : null}
+      {showTokens ? <Text dimColor>{tokensText}</Text> : null}
+      {showThinking ? (
+        <Text color={def.color}>thinking</Text>
+      ) : null}
+    </Byline>
+  );
+  const wrapped = thinkingOnly
+    ? <Text dimColor>({status})</Text>
+    : showTimer || showTokens || showThinking
+      ? <><Text dimColor>(</Text>{status}<Text dimColor>)</Text></>
+      : null;
+
+  // CC ProgressBar parity: during compaction, render a second row below
+  // the spinner showing the 9-block fractional bar + percentage.
+  // Format matches CC exactly:
+  //   ✽ Compacting conversation… (3s)
+  //     ▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱ 4%
+  // The bar width adapts to terminal columns (~25% of width).
+  const isCompacting = phase === "compacting";
+  const barWidth = Math.max(8, Math.min(40, Math.floor((columns || 80) * 0.25)));
 
   return (
-    <Box flexDirection="row" flexWrap="wrap" marginTop={1} width="100%">
-      <SpinnerGlyph frame={frameAt(time)} color={def.color} stalled={stalled} reducedMotion={reducedMotion} time={time} />
-      <GlimmerMessage
-        message={message}
-        mode={mode}
-        messageColor={def.color}
-        shimmerColor={def.shimmer}
-        glimmerIndex={glimmerIndex}
-        flashOpacity={flashOpacity}
-        stalled={stalled}
-      />
-      {status}
+    <Box flexDirection="column" marginTop={1} width="100%">
+      <Box flexDirection="row" flexWrap="wrap">
+        <SpinnerGlyph frame={frameAt(time)} color={def.color} stalled={stalled} reducedMotion={reducedMotion} time={time} />
+        {isCompacting ? null : <SpinnerModeGlyph mode={mode} />}
+        <GlimmerMessage
+          message={message}
+          mode={mode}
+          messageColor={def.color}
+          shimmerColor={def.shimmer}
+          glimmerIndex={glimmerIndex}
+          flashOpacity={flashOpacity}
+          stalled={stalled}
+        />
+        {wrapped}
+      </Box>
+      {isCompacting ? (
+        <Box flexDirection="row" marginLeft={2}>
+          <ProgressBar ratio={compactionProgress} width={barWidth} fillColor={def.color} emptyColor={def.shimmer} />
+          <Text color={def.color}> {Math.round(Math.min(1, Math.max(0, compactionProgress)) * 100)}%</Text>
+        </Box>
+      ) : null}
     </Box>
   );
 };

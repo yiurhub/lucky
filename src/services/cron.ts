@@ -8,8 +8,8 @@
  *   4. Results are persisted in NeoMemory with metadata { source: 'cron', jobName, jobId }.
  */
 import { getLuckyDir } from "@/config/index.js";
-import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, unlinkSync, watch, statSync } from "fs";
-import { mkdir, readFile, writeFile, unlink } from "fs/promises";
+import { watch } from "fs";
+import { mkdir, readFile, writeFile, unlink, readdir, stat } from "fs/promises";
 import { join, extname } from "path";
 import { Cron } from "croner";
 import { deleteSession } from "@/services/sessions.js";
@@ -26,8 +26,8 @@ const HISTORY_DIR = join(CRON_DIR, "history");
  *  is live (no cron restart needed). The TUI status bar reads the same
  *  flag so the user can see the disabled state. */
 const KILLSWITCH_PATH = join(CRON_DIR, ".disabled");
-export function isCronKillswitchOn(): boolean {
-  try { statSync(KILLSWITCH_PATH); return true; } catch { return false; }
+export async function isCronKillswitchOn(): Promise<boolean> {
+  try { await stat(KILLSWITCH_PATH); return true; } catch { return false; }
 }
 
 /** One cron fire record. Append-only at cron/history/<jobId>.jsonl;
@@ -110,20 +110,20 @@ export function setCronCallback(fn: CronCallback): void {
  *  history record, one scratch-session lifecycle, one deleteSession
  *  fire (runOnce or removeCronJob). */
 export async function triggerCronNow(id: string): Promise<string | null> {
-  const job = getCronJob(id);
+  const job = await getCronJob(id);
   if (!job || !onCronTrigger) return null;
   return onCronTrigger(job);
 }
 
-function ensureDir() {
-  if (!existsSync(CRON_DIR)) mkdirSync(CRON_DIR, { recursive: true });
+async function ensureDir() {
+  await mkdir(CRON_DIR, { recursive: true });
 }
 
 function jobPath(id: string): string { return join(CRON_DIR, `${id}.json`); }
 
-function saveJob(job: CronJob) {
-  ensureDir();
-  writeFileSync(jobPath(job.id), JSON.stringify(job, null, 2));
+async function saveJob(job: CronJob): Promise<void> {
+  await ensureDir();
+  await writeFile(jobPath(job.id), JSON.stringify(job, null, 2));
 }
 
 async function scheduleJob(job: CronJob): Promise<void> {
@@ -138,7 +138,7 @@ async function scheduleJob(job: CronJob): Promise<void> {
     // Re-check the killswitch on every fire — a runtime touch of
     // .disabled skips this job without unscheduling it, so the next
     // process can pick it back up by deleting the file.
-    if (isCronKillswitchOn()) {
+    if (await isCronKillswitchOn()) {
       log.debug({ job: job.name, id: job.id }, "skip — cron killswitch on");
       return;
     }
@@ -151,7 +151,7 @@ async function scheduleJob(job: CronJob): Promise<void> {
     if (job.runOnce) {
       (instance as any).stop();
       activeJobs.delete(job.id);
-      try { unlinkSync(jobPath(job.id)); } catch {}
+      await unlink(jobPath(job.id)).catch(() => undefined);
       // History file lives in cron/history/ (separate dir from session);
       // unlink it here so runOnce doesn't leave an orphan pointing at a
       // deleted job. The history is also gone if the user views the
@@ -167,37 +167,39 @@ async function scheduleJob(job: CronJob): Promise<void> {
 /** Load persisted jobs and schedule enabled ones. */
 export async function initCron(callback?: CronCallback): Promise<void> {
   if (callback) onCronTrigger = callback;
-  ensureDir();
+  await ensureDir();
   // History dir sits next to job configs but is layout-distinct (JSONL,
   // not JSON), so the file watcher at the bottom of this module
   // naturally ignores it.
-  if (!existsSync(HISTORY_DIR)) mkdirSync(HISTORY_DIR, { recursive: true });
+  await mkdir(HISTORY_DIR, { recursive: true });
   startCronWatcher();
-  const files = readdirSync(CRON_DIR).filter(f => f.endsWith(".json"));
+  const files = (await readdir(CRON_DIR)).filter(f => f.endsWith(".json"));
   for (const file of files) {
     try {
-      const raw = JSON.parse(readFileSync(join(CRON_DIR, file), "utf-8"));
+      const raw = JSON.parse(await readFile(join(CRON_DIR, file), "utf-8"));
       // Strip stale legacy fields — results now live in NeoMemory
       delete raw.history;
       delete raw.lastRunAt;
       delete raw.lastResult;
       const job: CronJob = raw;
-      saveJob(job); // persist cleaned version
+      await saveJob(job); // persist cleaned version
       await scheduleJob(job);
     } catch {}
   }
 }
 
 export async function listCronJobs(): Promise<CronJob[]> {
-  ensureDir();
-  const files = readdirSync(CRON_DIR).filter(f => f.endsWith(".json"));
-  return files.map(f => {
-    try { return JSON.parse(readFileSync(join(CRON_DIR, f), "utf-8")) as CronJob; } catch { return null!; }
-  }).filter(Boolean);
+  await ensureDir();
+  const files = (await readdir(CRON_DIR)).filter(f => f.endsWith(".json"));
+  const out: CronJob[] = [];
+  for (const f of files) {
+    try { out.push(JSON.parse(await readFile(join(CRON_DIR, f), "utf-8")) as CronJob); } catch {}
+  }
+  return out;
 }
 
-export function getCronJob(id: string): CronJob | undefined {
-  try { return JSON.parse(readFileSync(jobPath(id), "utf-8")) as CronJob; } catch { return undefined; }
+export async function getCronJob(id: string): Promise<CronJob | undefined> {
+  try { return JSON.parse(await readFile(jobPath(id), "utf-8")) as CronJob; } catch { return undefined; }
 }
 
 /** In-place update of an existing cron job. Preserves id and createdAt,
@@ -205,7 +207,7 @@ export function getCronJob(id: string): CronJob | undefined {
  *  or the cron's scratch session — those survive every save. The previous
  *  remove+add pattern silently wiped both and minted a new id on every edit. */
 export async function updateCronJob(id: string, patch: Partial<Omit<CronJob, "id" | "createdAt">>): Promise<CronJob | null> {
-  const existing = getCronJob(id);
+  const existing = await getCronJob(id);
   if (!existing) return null;
   const next: CronJob = { ...existing, ...patch, id: existing.id, createdAt: existing.createdAt };
   await mkdir(CRON_DIR, { recursive: true });
@@ -233,16 +235,16 @@ export async function addCronJob(
     createdAt: Date.now(),
   };
 
-  saveJob(job);
+  await saveJob(job);
   await scheduleJob(job);
   return id;
 }
 
 export async function toggleCronJob(id: string, enabled: boolean): Promise<CronJob | null> {
-  const job = getCronJob(id);
+  const job = await getCronJob(id);
   if (!job) return null;
   job.enabled = enabled;
-  saveJob(job);
+  await saveJob(job);
   await scheduleJob(job);
   return job;
 }
@@ -260,10 +262,9 @@ export function stopAllCron(): number {
 export async function removeCronJob(id: string): Promise<void> {
   const instance = activeJobs.get(id);
   if (instance) { instance.stop(); activeJobs.delete(id); }
-  try { unlinkSync(jobPath(id)); } catch {}
-  // History file lives in a subdir — use async to satisfy the
-  // fs/promises rule on the service hot path. The job is already gone
-  // if this throws; we just don't want to mask the deletion success.
+  await unlink(jobPath(id)).catch(() => undefined);
+  // History file lives in a subdir — unlink it here so a removed job
+  // doesn't leave an orphan pointing at a deleted job.
   await unlink(historyFile(id)).catch(() => undefined);
   await deleteSession(id);
 }
@@ -273,7 +274,7 @@ let watcherStarted = false;
 function startCronWatcher() {
   if (watcherStarted) return;
   watcherStarted = true;
-  ensureDir();
+  void ensureDir();
   const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   watch(CRON_DIR, (eventType, filename) => {
     if (!filename || extname(filename) !== ".json") return;
@@ -284,7 +285,7 @@ function startCronWatcher() {
     debounceTimers.set(filename, setTimeout(async () => {
       debounceTimers.delete(filename);
       const path = jobPath(id);
-      if (!existsSync(path)) {
+      if (!(await pathExists(path))) {
         // File deleted externally — stop cron
         const instance = activeJobs.get(id);
         if (instance) { instance.stop(); activeJobs.delete(id); }
@@ -295,13 +296,17 @@ function startCronWatcher() {
       }
       // File modified externally — reload and reschedule
       try {
-        const job: CronJob = JSON.parse(readFileSync(path, "utf-8"));
+        const job: CronJob = JSON.parse(await readFile(path, "utf-8"));
         if (!job.cron || !job.name) return;
         await scheduleJob(job);
         captureBootLog("cron", `file changed: ${filename} — reloaded`);
       } catch {}
     }, 200));
   });
+}
+
+async function pathExists(p: string): Promise<boolean> {
+  try { await stat(p); return true; } catch { return false; }
 }
 
 // --- Process exit cleanup ---

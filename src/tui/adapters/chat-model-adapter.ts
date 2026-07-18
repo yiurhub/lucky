@@ -3,7 +3,7 @@ import { invoke } from "@/agents/index.js";
 import type { AgentPhase } from "@/agents/state.js";
 import type { InterruptResolve, InterruptData } from "@/tui/components/InterruptProvider.js";
 import { setInterruptDataGlobal } from "@/tui/components/InterruptProvider.js";
-import { setPhase, clearPhase } from "../stores/phase-store.js";
+import { setPhase, setProgress, clearPhase } from "../stores/phase-store.js";
 import { resetSpinnerActivity, markSpinnerActivity } from "../stores/spinner-activity.js";
 import { bumpUsage } from "../stores/usage-store.js";
 import { getModeSnapshot } from "../stores/mode-store.js";
@@ -159,6 +159,22 @@ function createTokenHandler(parts: any[], sessionId: string) {
     if (t.type === "phase") {
       // Coarse graph phase → bottom status line (see phase-store / PhaseLoader).
       setPhase(t.phase as AgentPhase);
+      return;
+    }
+    if (t.type === "progress") {
+      // Compaction progress ratio (0..1) — drives CC's ProgressBar in
+      // the PhaseLoader. Backend emits these as the LLM summary call
+      // streams, so the bar fills smoothly during compression.
+      setProgress(t.ratio);
+      return;
+    }
+    if (t.type === "retry") {
+      // CC parity: the retry chunk already keeps the spinner alive via the
+      // generic markSpinnerActivity() branch above (anything that isn't a
+      // token or string counts as activity). The key win is on the wire:
+      // the retry happens inside the same callModel invocation so the
+      // AIMessage id is reused and no new message_start fires — the user
+      // sees ONE bubble, not "retry → retry → retry → answer".
       return;
     }
     if (typeof t === "string") {

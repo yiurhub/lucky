@@ -18,6 +18,9 @@ export interface LocalJSXContext {
   onNewSession?: () => void;
   onClearThread?: () => void;
   onPersonaChange?: (name: string) => void;
+  /** Mutable ref to the assistant-ui runtime — commands that mutate the
+   *  thread (e.g. /compact reloading the checkpoint) need this. */
+  runtimeRef?: { current: any };
 }
 
 /** Result returned by local commands (text output only). */
@@ -80,7 +83,7 @@ export interface BuiltinCommandModule {
 
 /** Helper to lazy-load a builtin command from src/tui/commands/. */
 function lazyCommand(name: string): () => Promise<BuiltinCommandModule> {
-  return () => import(`./commands/${name.replace(/\//g, '-')}.js`);
+  return () => import(`./${name.replace(/\//g, '-')}.js`);
 }
 
 /** Builtin slash commands — the display truth (two-level). All commands
@@ -143,6 +146,7 @@ export const BUILTIN_COMMAND_DEFS: CommandDef[] = [
   { name: "/stats", description: "Show fullscreen usage stats", type: "local-jsx", load: lazyCommand("stats") },
   { name: "/new", description: "Start a new session", type: "local", load: lazyCommand("new") },
   { name: "/clear", description: "Clear conversation (keep session)", type: "local", load: lazyCommand("clear") },
+  { name: "/compact", args: "[instructions]", description: "Compact conversation with optional focus", type: "local", load: lazyCommand("compact") },
   { name: "/session", args: "<id>", description: "Switch session", type: "local", load: lazyCommand("session") },
   { name: "/watch", args: "<name>", description: "Watch sub-agent output", type: "local", load: lazyCommand("watch") },
   { name: "/unwatch", description: "Stop watching sub-agent", type: "local", load: lazyCommand("unwatch") },

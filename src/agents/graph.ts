@@ -70,7 +70,11 @@ export function compileGraph(llm: any, transport: ProviderTransport, contextWind
     .addConditionalEdges("approveTool", n.afterApproveTool, { tools: "tools", callModel: "callModel" })
     .addConditionalEdges("tools", n.afterTools, { callModel: "callModel" })
     .addConditionalEdges("reviewOutput", n.afterReview, { compactContext: "compactContext", finalize: "finalize" })
-    .addEdge("compactContext", "finalize")
+    // No static edge from compactContext — the node returns `Command({ goto: "callModel" })`
+    // (src/agents/nodes.ts) so a successful compact resumes the in-flight turn. A
+    // static edge here would shadow that and route every compact straight to
+    // `finalize`, killing the resumption. `finalize` is reached via the
+    // `else` branch of `afterReview` (when `state.metadata.needsCompaction` is false).
     .addEdge("finalize", "__end__")
     .addEdge("taskExecutor", "finalize")
     .addEdge("cronExecutor", "finalize")

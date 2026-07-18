@@ -51,7 +51,7 @@ app.get("/catalog", async (c) => {
   const sourceId = c.req.query("source") ?? "";
   const offset = Math.max(0, Number.parseInt(c.req.query("offset") ?? "0", 10) || 0);
   const limit = Math.max(1, Math.min(200, Number.parseInt(c.req.query("limit") ?? String(CATALOG_PAGE), 10) || CATALOG_PAGE));
-  const sources = effectiveSources("provider");
+  const sources = await effectiveSources("provider");
   const src = sourceId ? sources.find((s) => s.id === sourceId) : sources[0];
   if (!src) return c.json({ results: [], total: 0, error: "no provider source enabled" }, 503);
   const adapter = src.adapter ?? "modelsdev";

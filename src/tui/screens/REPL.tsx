@@ -6,6 +6,7 @@ import {
   ThreadPrimitive,
   LoadingPrimitive,
   type ChatModelAdapter,
+  type ThreadMessageLike,
 } from "@assistant-ui/react-ink";
 import { createChatModelAdapter } from "../adapters/chat-model-adapter.js";
 import { useCommandHandler } from "../hooks/use-command-handler.js";
@@ -23,6 +24,8 @@ import { InterruptRenderer } from "../components/InterruptRenderer.js";
 import { langChainToThreadLike } from "../adapters/langchain-bridge.js";
 import { colors, sizes, spacing, glyphs } from "../design/tokens.js";
 import { PhaseLoader } from "../components/Spinner/PhaseLoader.js";
+import { usePhase } from "../stores/phase-store.js";
+import { SpinnerRow } from "../components/Spinner/Spinner.js";
 import { cycleMode, useMode } from "../stores/mode-store.js";
 import { useOpenPicker, closePicker } from "../stores/picker-store.js";
 import { useMonitorAgent, toggleWatch } from "../hooks/use-split.js";
@@ -61,12 +64,21 @@ const GlobalInterrupt: FC = () => {
   );
 };
 
-export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
+/** Standalone compaction progress bar — renders outside LoadingPrimitive.Root
+ *  so it's visible during `/compact` (local command, thread not "running"). */
+const CompactionProgress: FC = () => {
+  const [phase, progress] = usePhase();
+  if (phase !== "compacting") return null;
+  return <SpinnerRow phase={phase} compactionProgress={progress} />;
+};
+
+export const App: FC<{ initialSession?: string; initialMessages?: readonly ThreadMessageLike[] }> = ({ initialSession, initialMessages }) => {
   const { currentSession, switchSession, newSession } = useSession();
   const sessionId = currentSession?.id || 'main';
 
   const [modelName, setModelName] = useState(() => loadConfig().defaults.model.primary);
-  const [personaName, setPersona] = useState(() => getActivePersona()?.name);
+  const [personaName, setPersona] = useState<string | undefined>(undefined);
+  useEffect(() => { void getActivePersona().then((p) => setPersona(p?.name)); }, []);
   // Persona is per-session: `setSessionPersona` binds it in
   // sessions/<id>/session.json, so read it for the active session (not the
   // global default) and re-read on switch. The config listener also re-reads
@@ -110,6 +122,7 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
     onNewSession: newSession,
     onClearThread: clearThread,
     onPersonaChange: setPersona,
+    runtimeRef,
   });
 
   // ── Interrupt handling: Promise-based, single adapter run ──
@@ -143,32 +156,10 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
     [activeSessionId, handleCommand],
   );
 
-  const runtime = useLocalRuntime(chatModel);
+  // CC parity: initialMessages loaded synchronously from archive in
+  // startTUI() and passed as props. No async useEffect, no thread.reset().
+  const runtime = useLocalRuntime(chatModel, { initialMessages });
   runtimeRef.current = runtime;
-
-  // Load conversation history from checkpoint on mount / session switch
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      for (let i = 0; i < 30; i++) {
-        try {
-          const { getAgentState, isAgentInitialized } = await import("@/agents/index.js");
-          if (isAgentInitialized()) {
-            const st = await getAgentState(sessionId);
-            if (!cancelled && st) {
-              const msgs = (st.values as any)?.messages;
-              if (msgs?.length) {
-                runtimeRef.current.thread.reset?.(langChainToThreadLike(msgs));
-              }
-            }
-            return;
-          }
-        } catch {}
-        await new Promise(r => setTimeout(r, 200));
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [sessionId]);
 
   // Listen for cron/task results — append assistant result directly
   useEffect(() => {
@@ -270,7 +261,7 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
     <Box flexDirection="column" width="100%">
       <StatusBar
         sessionId={sessionId}
-        personaName={personaName}
+        personaName={personaName ?? ""}
         modelName={modelName}
         sandboxStatus={glyphs.bullet}
         namespaceDir={getLuckyDir()}
@@ -296,6 +287,12 @@ export const App: FC<{ initialSession?: string }> = ({ initialSession }) => {
                 <LoadingPrimitive.Root>
                   <PhaseLoader />
                 </LoadingPrimitive.Root>
+
+                {/* Compaction progress: outside LoadingPrimitive.Root because
+                    /compact is a local command — the thread is never "running"
+                    so LoadingPrimitive.Root wouldn't render. PhaseLoader
+                    returns null when phase !== "compacting". */}
+                <CompactionProgress />
 
                 {openPicker && PICKERS[openPicker]()}
 

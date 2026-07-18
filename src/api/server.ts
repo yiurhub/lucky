@@ -51,8 +51,8 @@ export async function serve(): Promise<void> {
   const useAnim = process.env.LUCKY_ANIM !== "0"
     && (process.env.LUCKY_ANIM === "1" || Boolean(process.stdout.isTTY));
   if (useAnim) {
-    setImmediate(() => mountBoot({
-      persona: getActivePersona().id,
+    setImmediate(async () => mountBoot({
+      persona: (await getActivePersona()).id,
       model: cfg.defaults.model.primary,
       port: getApiPort(),
     }));

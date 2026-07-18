@@ -1,9 +1,9 @@
-import fs from "fs";
-import { resolve, join, relative } from "path";
-import { createHash } from "crypto";
+import { mkdir, readFile as nodeReadFile, writeFile as nodeWriteFile, readdir, stat, rm, unlink } from "node:fs/promises";
+import { resolve, join, relative } from "node:path";
+import { createHash } from "node:crypto";
 import { structuredPatch, formatPatch } from "diff";
 import fg from "fast-glob";
-import { isBinaryFileSync } from "isbinaryfile";
+import { isBinaryFile } from "isbinaryfile";
 import { getLuckyDir } from "@/config/index.js";
 import { logFileOp } from "@/services/operations-logger.js";
 
@@ -12,6 +12,45 @@ import { logFileOp } from "@/services/operations-logger.js";
 export interface ReadOptions {
   startLine?: number;
   lines?: number;
+  /** CC `FileReadingLimits` parity: callers in the post-compact fast-resume
+   *  path pass the 5K cap explicitly so the read tool's normal 25K-token
+   *  cap doesn't override the per-file restore budget. `tokens` falls
+   *  through to the configured default when omitted. */
+  tokens?: number;
+}
+
+/** CC `src/utils/file.ts:48` `MAX_OUTPUT_SIZE` verbatim. 256 KB total file
+ *  size, checked pre-read against the on-disk byte length. Anything
+ *  larger throws an error so the LLM gets a ~100-byte error tool-result
+ *  (CC comment in limits.ts:9-14 — the throw path yields lower tool-
+ *  result tokens than truncating at the cap, and the model recovers via
+ *  offset/limit parameters). */
+export const MAX_OUTPUT_SIZE = 0.25 * 1024 * 1024;
+
+/** CC `FileReadTool/limits.ts:18` `DEFAULT_MAX_OUTPUT_TOKENS` verbatim.
+ *  Post-read token cap, applied after the file is fully read and decoded
+ *  as UTF-8. Overridable via the `CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS`
+ *  env var (CC parity, namespaced as `LUCKY_*` so the same env doesn't
+ *  collide with a sibling CC install). */
+export const DEFAULT_MAX_OUTPUT_TOKENS = 25_000;
+
+/** Env var override. Mirrors CC's `getEnvMaxTokens` (limits.ts:24-33):
+ *  parse a positive integer; fall through to the next precedence tier
+ *  (default) on NaN / non-positive / unset. */
+function getEnvMaxTokens(): number | undefined {
+  const override = process.env.LUCKY_FILE_READ_MAX_OUTPUT_TOKENS ?? process.env.CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS;
+  if (override) {
+    const parsed = parseInt(override, 10);
+    if (!isNaN(parsed) && parsed > 0) return parsed;
+  }
+  return undefined;
+}
+
+/** Resolve the effective maxTokens for a `readFile` call. `opts.tokens`
+ *  (per-call, used by the post-compact restore path with POST_COMPACT_MAX_TOKENS_PER_FILE)
+ *  beats env var beats default — same precedence as CC's `getDefaultFileReadingLimits`. */
+export function resolveMaxTokens(optsTokens?: number): number {
+  return optsTokens ?? getEnvMaxTokens() ?? DEFAULT_MAX_OUTPUT_TOKENS;
 }
 
 export interface ReadLinesResult { lines: string[]; hasMore: boolean; totalLines: number }
@@ -32,9 +71,9 @@ export interface WriteOptions {
   noGit?: boolean;
 }
 
-function historyDir(sessionId: string): string {
+async function historyDir(sessionId: string): Promise<string> {
   const dir = join(getLuckyDir(), "file-history", sessionId);
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  await mkdir(dir, { recursive: true });
   return dir;
 }
 
@@ -43,8 +82,8 @@ function hash(s: string): string {
   return createHash("sha1").update(s, "utf-8").digest("hex");
 }
 
-function snapshotDir(sessionId: string, absPath: string): string {
-  return join(historyDir(sessionId), hash(absPath));
+async function snapshotDir(sessionId: string, absPath: string): Promise<string> {
+  return join(await historyDir(sessionId), hash(absPath));
 }
 
 function buildGitDiff(absPath: string, oldContent: string, newContent: string): string {
@@ -62,29 +101,30 @@ const VERSION_RE = /@v(\d+)$/;
  *  limit. Compaction-independent: rollback always retains a recent window. */
 const MAX_VERSIONS_PER_FILE = 100;
 
-function saveSnapshot(sessionId: string, absPath: string, content: string): { hash: string; version: number } {
-  const dir = snapshotDir(sessionId, absPath);
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+async function saveSnapshot(sessionId: string, absPath: string, content: string): Promise<{ hash: string; version: number }> {
+  const dir = await snapshotDir(sessionId, absPath);
+  await mkdir(dir, { recursive: true });
   const marker = join(dir, ".path");
-  if (!fs.existsSync(marker)) fs.writeFileSync(marker, absPath);
+  if (!(await pathExists(marker))) await nodeWriteFile(marker, absPath);
   // Version = highest existing + 1, NOT file-count + 1: pruning drops old
   // `@v<n>`, and a count-based scheme would then reuse a number and overwrite a
   // newer snapshot. Monotonic numbering survives pruning.
-  const maxV = fs.readdirSync(dir).reduce((mx, f) => {
+  const entries = await readdir(dir);
+  const maxV = entries.reduce((mx, f) => {
     const m = f.match(VERSION_RE);
     return m ? Math.max(mx, parseInt(m[1], 10)) : mx;
   }, 0);
   const version = maxV + 1;
   const contentHash = hash(content);
-  fs.writeFileSync(join(dir, `${contentHash}@v${version}`), content);
-  pruneOldestSnapshots(dir, MAX_VERSIONS_PER_FILE);
+  await nodeWriteFile(join(dir, `${contentHash}@v${version}`), content);
+  await pruneOldestSnapshots(dir, MAX_VERSIONS_PER_FILE);
   return { hash: contentHash, version };
 }
 
 /** Delete the lowest-versioned snapshots until at most `keep` remain. Version
  *  numbers are monotonic, so this never renumbers later copies. */
-function pruneOldestSnapshots(dir: string, keep: number): void {
-  const entries = fs.readdirSync(dir)
+async function pruneOldestSnapshots(dir: string, keep: number): Promise<void> {
+  const entries = (await readdir(dir))
     .map((f) => {
       const m = f.match(VERSION_RE);
       return m ? { file: f, version: parseInt(m[1], 10) } : null;
@@ -93,20 +133,25 @@ function pruneOldestSnapshots(dir: string, keep: number): void {
   if (entries.length <= keep) return;
   entries.sort((a, b) => a.version - b.version);
   for (const { file } of entries.slice(0, entries.length - keep)) {
-    try { fs.unlinkSync(join(dir, file)); } catch {}
+    try { await unlink(join(dir, file)); } catch {}
   }
 }
 
-function snapshotFile(sessionId: string, absPath: string, ref: string): string | null {
-  const dir = snapshotDir(sessionId, absPath);
-  if (!fs.existsSync(dir)) return null;
+async function snapshotFile(sessionId: string, absPath: string, ref: string): Promise<string | null> {
+  const dir = await snapshotDir(sessionId, absPath);
+  if (!(await pathExists(dir))) return null;
   const v = String(ref).replace(/^.*@v/, "").replace(/^v/, "");
-  const found = fs.readdirSync(dir).find((f) => VERSION_RE.test(f) && f.endsWith(`@v${v}`));
+  const entries = await readdir(dir);
+  const found = entries.find((f) => VERSION_RE.test(f) && f.endsWith(`@v${v}`));
   return found ? join(dir, found) : null;
 }
 
+async function pathExists(p: string): Promise<boolean> {
+  try { await stat(p); return true; } catch { return false; }
+}
+
 export async function initFilesystem(sessionId: string): Promise<void> {
-  historyDir(sessionId);
+  await historyDir(sessionId);
 }
 
 /** Remove the entire file-history tree for a session — per-file snapshot dirs
@@ -114,16 +159,30 @@ export async function initFilesystem(sessionId: string): Promise<void> {
  *  deletion so neither orphans. No-op when the session never wrote anything. */
 export async function removeSessionFileHistory(sessionId: string): Promise<void> {
   const dir = join(getLuckyDir(), "file-history", sessionId);
-  try { await fs.promises.rm(dir, { recursive: true, force: true }); } catch {}
+  try { await rm(dir, { recursive: true, force: true }); } catch {}
 }
 
-/** Read file: full text or line range. Binary files are rejected with a size message. */
-export function readFile(path: string, sessionId: string, opts?: ReadOptions): string | ReadLinesResult {
+/** Read file: full text or line range. CC `FileReadTool` parity —
+ *  two-tier limit (256 KB pre-read, 25K-token post-read) with env var
+ *  override; binary files rejected with a size message. */
+export async function readFile(path: string, sessionId: string, opts?: ReadOptions): Promise<string | ReadLinesResult> {
   const rp = resolve(path);
+  let stat: import("node:fs").Stats;
+  try { stat = await (await import("node:fs/promises")).stat(rp); } catch { return "Not found: " + path; }
+  // CC `MAX_OUTPUT_SIZE` 256 KB pre-read check (limits.ts:5-7). Throws
+  // rather than truncates — the LLM gets a tiny error tool-result and
+  // retries with offset/limit (CC limits.ts:9-14 rationale).
+  if (stat.size > MAX_OUTPUT_SIZE) {
+    const err =
+      `Error: ${path} is too large (${stat.size} bytes > ${MAX_OUTPUT_SIZE} byte cap). ` +
+      `Use offset and limit parameters to read specific portions, or search for specific content instead.`;
+    logFileOp(sessionId, "read_oversize", `${path} ${stat.size}B`);
+    return err;
+  }
   let buf: Buffer;
-  try { buf = fs.readFileSync(rp); } catch { return "Not found: " + path; }
+  try { buf = await nodeReadFile(rp); } catch { return "Not found: " + path; }
   // Without this guard a 50MB ZIP would land in the LLM context as UTF-8 replacement chars.
-  if (isBinaryFileSync(buf, buf.length)) {
+  if (await isBinaryFile(buf, buf.length)) {
     return `Error: ${path} appears to be a binary file (${buf.length} bytes). ` +
       `Use a specialized skill (pdf, xlsx, etc.) for binary content.`;
   }
@@ -135,6 +194,19 @@ export function readFile(path: string, sessionId: string, opts?: ReadOptions): s
     const end = opts.lines ? opts.startLine + opts.lines : all.length;
     logFileOp(sessionId, "read_lines", `${path} L${opts.startLine}-${end}`);
     return { lines: all.slice(opts.startLine, end), hasMore: end < all.length, totalLines: all.length };
+  }
+  // CC `validateContentTokens` (FileReadTool.ts:178) post-read token cap.
+  // 4 chars ≈ 1 token (BPE average) is CC's rough estimate; Lucky's
+  // countTokens() in src/utils/token-utils.ts is the same BPE path the
+  // LLM uses, so we lean on it for accuracy over the 4-chars shortcut.
+  const maxTokens = resolveMaxTokens(opts?.tokens);
+  const tokCount = await import("@/utils/token-utils.js").then((m) => m.countTokens(text));
+  if (tokCount > maxTokens) {
+    const err =
+      `Error: File content (${tokCount} tokens) exceeds maximum allowed tokens (${maxTokens}). ` +
+      `Use offset and limit parameters to read specific portions of the file, or search for specific content instead of reading the whole file.`;
+    logFileOp(sessionId, "read_overtokens", `${path} ${tokCount}t`);
+    return err;
   }
   logFileOp(sessionId, "read", path);
   return text;
@@ -171,9 +243,10 @@ function applyLineEdit(text: string, startLine: number, lines: number, content: 
 export async function writeFile(path: string, content: string, sessionId: string, opts?: WriteOptions): Promise<WriteResult> {
   const rp = resolve(path);
   const dirP = join(rp, "..");
-  if (!fs.existsSync(dirP)) fs.mkdirSync(dirP, { recursive: true });
+  await mkdir(dirP, { recursive: true });
 
-  const oldContent = fs.existsSync(rp) ? fs.readFileSync(rp, "utf-8") : "";
+  const fileExists = await pathExists(rp);
+  const oldContent = fileExists ? await nodeReadFile(rp, "utf-8") : "";
   const oldTotalLines = oldContent.length === 0 ? 0 : oldContent.split("\n").length - (oldContent.endsWith("\n") ? 1 : 0);
   let finalContent: string;
   let mode: "overwrite" | "replace";
@@ -182,7 +255,7 @@ export async function writeFile(path: string, content: string, sessionId: string
     if (opts.lines === undefined) {
       throw new Error("writeFile: startLine requires lines (count of lines to replace)");
     }
-    if (!fs.existsSync(rp)) {
+    if (!fileExists) {
       throw new Error(`writeFile: cannot line-edit; file does not exist: ${path}`);
     }
     // Catches stale/guessed line counts from prior edits; pure inserts (lines=0) skip this check.
@@ -198,18 +271,18 @@ export async function writeFile(path: string, content: string, sessionId: string
     if (oldContent.includes("\r\n")) {
       finalContent = finalContent.replace(/(?<!\r)\n/g, "\r\n");
     }
-    fs.writeFileSync(rp, finalContent, "utf-8");
+    await nodeWriteFile(rp, finalContent, "utf-8");
     logFileOp(sessionId, "write_lines", `${path} L${opts.startLine}+${opts.lines}`);
     mode = "replace";
   } else {
-    fs.writeFileSync(rp, content);
+    await nodeWriteFile(rp, content);
     finalContent = content;
     logFileOp(sessionId, "write", path, content.length);
     mode = "overwrite";
   }
 
   const newTotalLines = finalContent.length === 0 ? 0 : finalContent.split("\n").length - (finalContent.endsWith("\n") ? 1 : 0);
-  const snapshot = opts?.noGit ? undefined : saveSnapshot(sessionId, rp, finalContent);
+  const snapshot = opts?.noGit ? undefined : await saveSnapshot(sessionId, rp, finalContent);
 
   return {
     diff: buildGitDiff(rp, oldContent, finalContent),
@@ -222,10 +295,12 @@ export async function writeFile(path: string, content: string, sessionId: string
   };
 }
 
-export function exists(path: string): boolean { return fs.existsSync(resolve(path)); }
+export async function exists(path: string): Promise<boolean> {
+  return pathExists(resolve(path));
+}
 
-export function getFileSize(path: string): number {
-  try { return fs.statSync(resolve(path)).size; } catch { return -1; }
+export async function getFileSize(path: string): Promise<number> {
+  try { return (await stat(resolve(path))).size; } catch { return -1; }
 }
 
 // Industry-standard skips; honoring a full .gitignore would need a parser — more machinery than this is worth.
@@ -249,19 +324,19 @@ export async function findFiles(keyword: string): Promise<string[]> {
 
 /** List every saved snapshot version across all files in a session. */
 export async function fileHistory(sessionId: string): Promise<Array<{ path: string; hash: string; version: string; timestamp: number }>> {
-  const root = historyDir(sessionId);
-  if (!fs.existsSync(root)) return [];
+  const root = await historyDir(sessionId);
+  if (!(await pathExists(root))) return [];
   const out: Array<{ path: string; hash: string; version: string; timestamp: number }> = [];
-  for (const sub of fs.readdirSync(root, { withFileTypes: true })) {
+  for (const sub of await readdir(root, { withFileTypes: true })) {
     if (!sub.isDirectory()) continue;
     const dir = join(root, sub.name);
     const marker = join(dir, ".path");
-    const pathStr = fs.existsSync(marker) ? fs.readFileSync(marker, "utf-8") : sub.name;
-    for (const f of fs.readdirSync(dir)) {
+    const pathStr = (await pathExists(marker)) ? await nodeReadFile(marker, "utf-8") : sub.name;
+    for (const f of await readdir(dir)) {
       const m = f.match(VERSION_RE);
       if (!m || m.index === undefined) continue;
       let ts = 0;
-      try { ts = fs.statSync(join(dir, f)).mtimeMs; } catch {}
+      try { ts = (await stat(join(dir, f))).mtimeMs; } catch {}
       out.push({ path: pathStr, hash: f.slice(0, m.index), version: m[1], timestamp: ts });
     }
   }
@@ -273,11 +348,11 @@ export async function fileHistory(sessionId: string): Promise<Array<{ path: stri
 /** Show the unified diff between two versions of a file. */
 export async function diff(path: string, ref1: string, ref2: string, sessionId: string): Promise<string> {
   const rp = resolve(path);
-  const f1 = snapshotFile(sessionId, rp, ref1);
-  const f2 = snapshotFile(sessionId, rp, ref2);
+  const f1 = await snapshotFile(sessionId, rp, ref1);
+  const f2 = await snapshotFile(sessionId, rp, ref2);
   if (!f1 || !f2) { console.log(`Version not found: ${!f1 ? ref1 : ref2}`); return ""; }
-  const c1 = fs.readFileSync(f1, "utf-8");
-  const c2 = fs.readFileSync(f2, "utf-8");
+  const c1 = await nodeReadFile(f1, "utf-8");
+  const c2 = await nodeReadFile(f2, "utf-8");
   const out = buildGitDiff(rp, c1, c2);
   console.log(out);
   return out;
@@ -286,12 +361,12 @@ export async function diff(path: string, ref1: string, ref2: string, sessionId: 
 /** Restore a file to a previously saved version. */
 export async function rollback(path: string, ref: string, sessionId: string): Promise<boolean> {
   const rp = resolve(path);
-  const f = snapshotFile(sessionId, rp, ref);
+  const f = await snapshotFile(sessionId, rp, ref);
   if (!f) { console.log(`Version ${ref} not found for ${path}`); return false; }
-  const content = fs.readFileSync(f, "utf-8");
+  const content = await nodeReadFile(f, "utf-8");
   const dirP = join(rp, "..");
-  if (!fs.existsSync(dirP)) fs.mkdirSync(dirP, { recursive: true });
-  fs.writeFileSync(rp, content);
+  await mkdir(dirP, { recursive: true });
+  await nodeWriteFile(rp, content);
   logFileOp(sessionId, "rollback", `${path} → ${ref}`);
   console.log(`Rolled back ${path} to ${ref}`);
   return true;

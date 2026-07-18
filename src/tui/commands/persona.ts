@@ -13,14 +13,14 @@ export const call = async (args: string, context: LocalJSXContext) => {
 
   if (sub === "list") {
     const { listPersonas } = await import("@/services/persona.js");
-    const list = listPersonas();
-    const text = list.map((p) => `  ${p.id} — ${p.name}`).join("\n") || "No personas configured";
+    const list = await listPersonas();
+    const text = list.map((p: { id: string; name: string }) => `  ${p.id} — ${p.name}`).join("\n") || "No personas configured";
     return { type: "text", value: text };
   }
 
   // Switch persona
   const { setActivePersona } = await import("@/services/persona.js");
-  setActivePersona(sub);
+  await setActivePersona(sub);
   context.onPersonaChange?.(sub);
   return { type: "text", value: `Persona switched to: ${sub}` };
 };

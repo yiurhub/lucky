@@ -3,6 +3,7 @@
 
 import { stat } from "fs/promises";
 import { LRUCache } from "lru-cache";
+import { arraysEqual } from "@/utils/compare.js";
 
 interface Entry<T> {
   mtimes: number[];
@@ -15,12 +16,6 @@ async function mtimesOf(files: readonly string[]): Promise<number[]> {
   return Promise.all(files.map(async (f) => {
     try { return (await stat(f)).mtimeMs; } catch { return 0; }
   }));
-}
-
-function arraysEqual(a: readonly number[], b: readonly number[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
 }
 
 export async function cachedByMtimes<T>(key: string, files: readonly string[], loader: () => Promise<T>): Promise<T> {

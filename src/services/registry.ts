@@ -5,8 +5,8 @@
  *  built-in defaults are defined in code and never persisted. Install is
  *  not centralised — skills download files in skill.ts, MCP writes the
  *  hit's `spec` via the mcp route. */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
-import { join } from "path";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { getLuckyDir } from "@/config/index.js";
 import type { McpServerSpec } from "@/config/schemas.js";
 import logger from "@/utils/logger.js";
@@ -64,24 +64,22 @@ interface RegistriesDisk {
   custom?: Array<Omit<RegistrySource, "builtin">>;
 }
 
-function loadDisk(): RegistriesDisk {
+async function loadDisk(): Promise<RegistriesDisk> {
   try {
-    if (!existsSync(REGISTRIES_FILE)) return {};
-    return JSON.parse(readFileSync(REGISTRIES_FILE, "utf-8")) as RegistriesDisk;
+    return JSON.parse(await readFile(REGISTRIES_FILE, "utf-8")) as RegistriesDisk;
   } catch {
     return {};
   }
 }
 
-function saveDisk(d: RegistriesDisk): void {
-  const dir = getLuckyDir();
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-  writeFileSync(REGISTRIES_FILE, JSON.stringify(d, null, 2));
+async function saveDisk(d: RegistriesDisk): Promise<void> {
+  await mkdir(getLuckyDir(), { recursive: true });
+  await writeFile(REGISTRIES_FILE, JSON.stringify(d, null, 2));
 }
 
 /** Effective sources for a kind = enabled built-ins + custom sources of that kind. */
-export function effectiveSources(kind: RegistryKind): RegistrySource[] {
-  const d = loadDisk();
+export async function effectiveSources(kind: RegistryKind): Promise<RegistrySource[]> {
+  const d = await loadDisk();
   const disabled = new Set(d.disabled ?? []);
   const builtins = BUILTIN_SOURCES.filter((s) => s.kind === kind && !disabled.has(s.id));
   const customs = (d.custom ?? [])
@@ -91,8 +89,8 @@ export function effectiveSources(kind: RegistryKind): RegistrySource[] {
 }
 
 /** Every source (both kinds) with its current enabled flag — for the manage UI. */
-export function listManageableSources(): Array<RegistrySource & { enabled: boolean }> {
-  const d = loadDisk();
+export async function listManageableSources(): Promise<Array<RegistrySource & { enabled: boolean }>> {
+  const d = await loadDisk();
   const disabled = new Set(d.disabled ?? []);
   const builtins = BUILTIN_SOURCES.map((s) => ({ ...s, enabled: !disabled.has(s.id) }));
   const customs = (d.custom ?? [])
@@ -103,18 +101,18 @@ export function listManageableSources(): Array<RegistrySource & { enabled: boole
 
 /** Replace the user overrides. Built-ins are reconciled from `sources`'s
  *  enabled flags + custom entries; built-in definitions are never persisted. */
-export function setManageableSources(sources: Array<RegistrySource & { enabled: boolean }>): void {
+export async function setManageableSources(sources: Array<RegistrySource & { enabled: boolean }>): Promise<void> {
   const disabled = sources.filter((s) => s.builtin && !s.enabled).map((s) => s.id);
   const custom = sources.filter((s) => !s.builtin).map((s) => {
     const { id, kind, name, baseUrl, adapter } = s;
     return adapter ? { id, kind, name, baseUrl, adapter } : { id, kind, name, baseUrl };
   });
-  saveDisk({ disabled, custom });
+  await saveDisk({ disabled, custom });
 }
 
 /** Resolve a hub's baseUrl by source id (default skills.sh for skills). */
-export function sourceBaseUrl(registryId?: string): string {
-  const d = loadDisk();
+export async function sourceBaseUrl(registryId?: string): Promise<string> {
+  const d = await loadDisk();
   const all = [...BUILTIN_SOURCES, ...(d.custom ?? [])];
   const found = registryId ? all.find((s) => s.id === registryId) : undefined;
   return found?.baseUrl ?? BUILTIN_SOURCES[0].baseUrl;
@@ -249,7 +247,7 @@ async function mcpOfficialSearch(src: RegistrySource, q: string): Promise<Regist
 export interface SearchOutcome { results: RegistryHit[]; errors: string[] }
 
 export async function search(kind: RegistryKind, q: string): Promise<SearchOutcome> {
-  const sources = effectiveSources(kind);
+  const sources = await effectiveSources(kind);
   const results: RegistryHit[] = [];
   const errors: string[] = [];
   await Promise.all(

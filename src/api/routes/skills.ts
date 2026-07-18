@@ -31,7 +31,7 @@ app.get("/", async (c) => {
     [skill.USER_SKILLS_DIR, SKILL_STATE_FILE, PLUGINS_DIR],
     async () => {
       const skills = await skill.list();
-      const disabled = skill.getDisabled();
+      const disabled = await skill.getDisabled();
       return {
         skills: skills.map((s) => ({ ...s, enabled: !disabled.has(s.name) })),
       };
@@ -103,7 +103,7 @@ async function runInstallWithProgress(source: string, registryId?: string) {
   // Resolve to the canonical install list up front so we know what
   // "done" looks like before we start, then map each completion back
   // to its target id.
-  const baseUrl = registry.sourceBaseUrl(registryId ?? "skills.sh");
+  const baseUrl = await registry.sourceBaseUrl(registryId ?? "skills.sh");
   const targets: Array<{ id: string; promise: Promise<skill.InstallResult> }> =
     parts.length === 3
       ? [{ id: source, promise: skill.install(source, registryId) }]
@@ -163,7 +163,7 @@ app.get("/:name", async (c) => {
   const name = c.req.param("name");
   const skillRow = await skill.get(name);
   if (!skillRow) return c.json({ error: "Not found" }, 404);
-  return c.json({ skill: { ...skillRow, enabled: !skill.getDisabled().has(name) } });
+  return c.json({ skill: { ...skillRow, enabled: !(await skill.getDisabled()).has(name) } });
 });
 
 const ToggleSchema = z.object({

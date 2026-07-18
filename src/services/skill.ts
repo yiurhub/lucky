@@ -17,8 +17,8 @@
  * prompt rendering) is delegated to `@mcp-b/agent-skills` — same
  * library the rest of the agent context uses.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync, renameSync, statSync } from "fs";
-import { join, dirname } from "path";
+import { mkdir, readFile, writeFile, readdir, stat, rename, rm, access } from "node:fs/promises";
+import { join, dirname } from "node:path";
 import { parseSkillContent, validateSkillContent, toPrompt, type SkillProperties } from "@mcp-b/agent-skills";
 import { getLuckyDir } from "@/config/index.js";
 import { sourceBaseUrl } from "@/services/registry.js";
@@ -37,32 +37,30 @@ const SKILL_STATE_FILE = join(getLuckyDir(), "skills.json");
 const TIMEOUT_MS = 30_000;
 
 interface SkillState { disabled: string[] }
-function readSkillState(): SkillState {
+async function readSkillState(): Promise<SkillState> {
   try {
-    if (!existsSync(SKILL_STATE_FILE)) return { disabled: [] };
-    const parsed = JSON.parse(readFileSync(SKILL_STATE_FILE, "utf-8")) as { disabled?: string[] };
+    const parsed = JSON.parse(await readFile(SKILL_STATE_FILE, "utf-8")) as { disabled?: string[] };
     return { disabled: Array.isArray(parsed.disabled) ? parsed.disabled : [] };
   } catch { return { disabled: [] }; }
 }
-function writeSkillState(s: SkillState): void {
-  const dir = getLuckyDir();
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+async function writeSkillState(s: SkillState): Promise<void> {
+  await mkdir(getLuckyDir(), { recursive: true });
   // Atomic write via rename — same pattern as config/index.ts so a
   // half-written file can't leave the disabled set inconsistent.
   const tmp = SKILL_STATE_FILE + ".tmp";
-  writeFileSync(tmp, JSON.stringify(s, null, 2));
-  renameSync(tmp, SKILL_STATE_FILE);
+  await writeFile(tmp, JSON.stringify(s, null, 2));
+  await rename(tmp, SKILL_STATE_FILE);
 }
 
-export function getDisabled(): Set<string> {
-  return new Set(readSkillState().disabled);
+export async function getDisabled(): Promise<Set<string>> {
+  return new Set((await readSkillState()).disabled);
 }
 
-export function setDisabled(name: string, enabled: boolean): void {
-  const cur = readSkillState().disabled;
+export async function setDisabled(name: string, enabled: boolean): Promise<void> {
+  const cur = (await readSkillState()).disabled;
   const next = enabled ? cur.filter((n) => n !== name) : cur.includes(name) ? cur : [...cur, name];
   if (next.length === cur.length && next.every((n, i) => n === cur[i])) return;
-  writeSkillState({ disabled: next });
+  await writeSkillState({ disabled: next });
 }
 
 // ── Types ──────────────────────────────────────────────────────
@@ -135,27 +133,32 @@ interface HubDownload { files: Array<{ path: string; contents: string }> }
  *  installs; empty query is a no-op (hub rejects it anyway). `baseUrl` defaults
  *  to the configured skills.sh source. Multi-source aggregation lives in
  *  @/services/registry.ts; this is the single-hub primitive. */
-export async function searchHub(query: string, baseUrl: string = sourceBaseUrl("skills.sh")): Promise<HubSkill[]> {
+export async function searchHub(query: string, baseUrl?: string): Promise<HubSkill[]> {
   if (query.trim().length < 2) return [];
-  const j = await hubGet<{ skills: HubSkill[] }>(`/api/search?q=${encodeURIComponent(query.trim())}`, baseUrl);
+  const url = baseUrl ?? await sourceBaseUrl("skills.sh");
+  const j = await hubGet<{ skills: HubSkill[] }>(`/api/search?q=${encodeURIComponent(query.trim())}`, url);
   return j.skills ?? [];
 }
 
 /** Resolve a hub id `owner/repo/slug` into its files. Throws on network
  *  or HTTP failure so the caller can decide whether to surface the error. */
-export async function downloadHub(id: string, baseUrl: string = sourceBaseUrl("skills.sh")): Promise<Array<{ path: string; contents: string }>> {
+export async function downloadHub(id: string, baseUrl?: string): Promise<Array<{ path: string; contents: string }>> {
   const parts = id.split("/");
   if (parts.length !== 3) throw new Error(`invalid hub id "${id}" (expected owner/repo/slug)`);
   const [owner, repo, slug] = parts;
-  const j = await hubGet<HubDownload>(`/api/download/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeURIComponent(slug)}`, baseUrl);
+  const url = baseUrl ?? await sourceBaseUrl("skills.sh");
+  const j = await hubGet<HubDownload>(`/api/download/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeURIComponent(slug)}`, url);
   return j.files ?? [];
 }
 
 // ── Local install ──────────────────────────────────────────────
-function ensureDir(p: string) { if (!existsSync(p)) mkdirSync(p, { recursive: true }); }
+async function ensureDir(p: string): Promise<void> { await mkdir(p, { recursive: true }); }
+async function pathExists(p: string): Promise<boolean> {
+  try { await access(p); return true; } catch { return false; }
+}
 const metadataFile = (skillDir: string) => join(skillDir, ".skill-source.json");
-function readSourceMeta(skillDir: string): { source: string; installedAt?: number } {
-  try { return JSON.parse(readFileSync(metadataFile(skillDir), "utf-8")); }
+async function readSourceMeta(skillDir: string): Promise<{ source: string; installedAt?: number }> {
+  try { return JSON.parse(await readFile(metadataFile(skillDir), "utf-8")); }
   catch { return { source: "local" }; }
 }
 
@@ -192,15 +195,15 @@ export function unregisterSkillRoot(origin: string): void {
 
 /** Parse one SKILL.md into an InstalledSkill tagged with its origin. Shared by
  *  the root-level and per-child scan paths of {@link list}. */
-function parseOne(skillDir: string, skillMd: string, origin: string, fallbackName: string): InstalledSkill | null {
+async function parseOne(skillDir: string, skillMd: string, origin: string, fallbackName: string): Promise<InstalledSkill | null> {
   try {
-    const content = readFileSync(skillMd, "utf-8");
+    const content = await readFile(skillMd, "utf-8");
     const { properties, body } = parseSkillContent(content);
     // install() writes a sidecar with the hub id + wall-clock time; plugin
     // skills have none, so installedAt falls back to the dir mtime.
-    const meta = readSourceMeta(skillDir);
+    const meta = await readSourceMeta(skillDir);
     let installedAt: number = meta.installedAt ?? 0;
-    if (!installedAt) try { installedAt = statSync(skillDir).mtimeMs; } catch { /* leave 0 */ }
+    if (!installedAt) try { installedAt = (await stat(skillDir)).mtimeMs; } catch { /* leave 0 */ }
     return {
       name: properties.name || fallbackName,
       description: properties.description || "",
@@ -222,20 +225,21 @@ function parseOne(skillDir: string, skillMd: string, origin: string, fallbackNam
  *  entries (the user dir + multi-skill plugins); both shapes are scanned.
  *  Name collisions resolve to the earliest root, so user skills always win. */
 export async function list(): Promise<InstalledSkill[]> {
-  ensureDir(SKILLS_DIR);
+  await ensureDir(SKILLS_DIR);
   const collected: InstalledSkill[] = [];
   for (const root of skillRoots) {
-    if (!existsSync(root.dir)) continue;
+    if (!(await pathExists(root.dir))) continue;
     const rootMd = join(root.dir, "SKILL.md");
-    if (existsSync(rootMd)) {
-      const s = parseOne(root.dir, rootMd, root.origin, root.origin.split(":")[1] ?? root.origin);
+    if (await pathExists(rootMd)) {
+      const s = await parseOne(root.dir, rootMd, root.origin, root.origin.split(":")[1] ?? root.origin);
       if (s) collected.push(s);
     }
-    for (const entry of readdirSync(root.dir, { withFileTypes: true })) {
+    const entries = await readdir(root.dir, { withFileTypes: true });
+    for (const entry of entries) {
       if (!entry.isDirectory()) continue;
       const childMd = join(root.dir, entry.name, "SKILL.md");
-      if (!existsSync(childMd)) continue;
-      const s = parseOne(join(root.dir, entry.name), childMd, root.origin, entry.name);
+      if (!(await pathExists(childMd))) continue;
+      const s = await parseOne(join(root.dir, entry.name), childMd, root.origin, entry.name);
       if (s) collected.push(s);
     }
   }
@@ -254,7 +258,7 @@ export async function get(name: string): Promise<InstalledSkill | null> {
 }
 
 export async function exists(name: string): Promise<boolean> {
-  return existsSync(join(SKILLS_DIR, name, "SKILL.md"));
+  return pathExists(join(SKILLS_DIR, name, "SKILL.md"));
 }
 
 /** Check whether the local install is intact — directory present,
@@ -264,22 +268,23 @@ export async function exists(name: string): Promise<boolean> {
 export async function verify(name: string): Promise<SkillIntegrity> {
   const issues: string[] = [];
   const skillDir = join(SKILLS_DIR, name);
-  if (!existsSync(skillDir)) return { ok: false, name, issues: ["directory missing"] };
+  if (!(await pathExists(skillDir))) return { ok: false, name, issues: ["directory missing"] };
   const skillMd = join(skillDir, "SKILL.md");
-  if (!existsSync(skillMd)) return { ok: false, name, issues: ["SKILL.md missing"] };
+  if (!(await pathExists(skillMd))) return { ok: false, name, issues: ["SKILL.md missing"] };
   try {
-    const errs = validateSkillContent(readFileSync(skillMd, "utf-8"));
+    const errs = validateSkillContent(await readFile(skillMd, "utf-8"));
     if (errs.length > 0) issues.push(`invalid frontmatter: ${errs.join("; ")}`);
   } catch (e: any) { issues.push(`unreadable: ${e?.message ?? e}`); }
-  if (!existsSync(metadataFile(skillDir))) issues.push("source metadata missing");
+  if (!(await pathExists(metadataFile(skillDir)))) issues.push("source metadata missing");
   return { ok: issues.length === 0, name, issues };
 }
 
 /** Verify every installed skill. Returns the per-skill integrity report. */
 export async function verifyAll(): Promise<SkillIntegrity[]> {
-  ensureDir(SKILLS_DIR);
+  await ensureDir(SKILLS_DIR);
+  const entries = await readdir(SKILLS_DIR, { withFileTypes: true });
   return Promise.all(
-    readdirSync(SKILLS_DIR, { withFileTypes: true })
+    entries
       .filter(e => e.isDirectory())
       .map(e => verify(e.name)),
   );
@@ -294,31 +299,31 @@ export async function install(hubId: string, registryId?: string): Promise<Insta
   if (parts.length !== 3) return { ok: false, error: `invalid hub id "${hubId}" (expected owner/repo/slug)` };
   const name = parts[2];
 
-  ensureDir(SKILLS_DIR);
+  await ensureDir(SKILLS_DIR);
   const dst = join(SKILLS_DIR, name);
-  if (existsSync(dst)) return { ok: false, error: `Skill "${name}" is already installed. Uninstall first to overwrite.` };
+  if (await pathExists(dst)) return { ok: false, error: `Skill "${name}" is already installed. Uninstall first to overwrite.` };
 
-  const baseUrl = sourceBaseUrl(registryId ?? "skills.sh");
+  const baseUrl = await sourceBaseUrl(registryId ?? "skills.sh");
   let files: Array<{ path: string; contents: string }>;
   try { files = await downloadHub(hubId, baseUrl); }
   catch (e: any) { return { ok: false, error: `download failed: ${e?.message ?? e}` }; }
   if (files.length === 0) return { ok: false, error: `hub returned no files for "${hubId}"` };
 
-  ensureDir(dst);
+  await ensureDir(dst);
   for (const f of files) {
     const target = join(dst, f.path);
-    ensureDir(dirname(target));
-    writeFileSync(target, f.contents);
+    await ensureDir(dirname(target));
+    await writeFile(target, f.contents);
   }
-  writeFileSync(metadataFile(dst), JSON.stringify({ source: parts.slice(0, 2).join("/"), installedAt: Date.now() }, null, 2));
+  await writeFile(metadataFile(dst), JSON.stringify({ source: parts.slice(0, 2).join("/"), installedAt: Date.now() }, null, 2));
   const skill = await get(name);
   return skill ? { ok: true, skill } : { ok: false, error: "install completed but SKILL.md not found post-write" };
 }
 
 export async function uninstall(name: string): Promise<{ ok: boolean; error?: string }> {
   const p = join(SKILLS_DIR, name);
-  if (!existsSync(p)) return { ok: false, error: `Skill "${name}" not installed.` };
-  try { rmSync(p, { recursive: true, force: true }); return { ok: true }; }
+  if (!(await pathExists(p))) return { ok: false, error: `Skill "${name}" not installed.` };
+  try { await rm(p, { recursive: true, force: true }); return { ok: true }; }
   catch (e: any) { return { ok: false, error: e?.message ?? String(e) }; }
 }
 
@@ -328,7 +333,7 @@ export async function update(name: string): Promise<InstallResult> {
   const matches = await searchHub(name);
   const hit = matches.find(s => s.skillId === name) ?? matches[0];
   if (!hit) return { ok: false, error: `Skill "${name}" not found in hub.` };
-  rmSync(join(SKILLS_DIR, name), { recursive: true, force: true });
+  await rm(join(SKILLS_DIR, name), { recursive: true, force: true });
   return install(hit.id);
 }
 
@@ -337,7 +342,7 @@ export async function load(name: string): Promise<string | null> {
   // Disabled = treated as "not found" so the skill tool returns the
   // same error a deleted skill would — consistent with the user's
   // expectation that an off skill is invisible to the LLM.
-  if (getDisabled().has(name)) return null;
+  if ((await getDisabled()).has(name)) return null;
   const skill = await get(name);
   if (!skill) return null;
   // get() already populated `body` via list() → parseSkillContent, so the
@@ -349,13 +354,14 @@ export async function load(name: string): Promise<string | null> {
 }
 
 export async function loadAll(): Promise<string> {
-  const disabled = getDisabled();
+  const disabled = await getDisabled();
   const skills = (await list()).filter((s) => !disabled.has(s.name));
   if (skills.length === 0) return "";
-  return toPrompt(skills.map(s => ({
-    content: readFileSync(join(s.path, "SKILL.md"), "utf-8"),
+  const items = await Promise.all(skills.map(async (s) => ({
+    content: await readFile(join(s.path, "SKILL.md"), "utf-8"),
     location: s.origin === "user" ? join("skills", s.name, "SKILL.md") : `${s.origin}/${s.name}/SKILL.md`,
   })));
+  return toPrompt(items);
 }
 
 // ── Info ───────────────────────────────────────────────────────
@@ -417,8 +423,8 @@ export async function installSource(source: string, reporter?: PhaseReporter): P
  *  / `installSource` to add more. Re-running on every startup would
  *  be wasted hub traffic and noisy logs. */
 export async function initDefaultSkills(reporter?: PhaseReporter): Promise<void> {
-  ensureDir(SKILLS_DIR);
-  if (readdirSync(SKILLS_DIR).length > 0) return;
+  await ensureDir(SKILLS_DIR);
+  if ((await readdir(SKILLS_DIR)).length > 0) return;
   log.info({ source: DEFAULT_SOURCE }, "first boot, installing default skills");
   const results = await installSource(DEFAULT_SOURCE, reporter);
   const ok = results.filter(r => r.ok).length;
@@ -439,21 +445,22 @@ export async function initDefaultSkills(reporter?: PhaseReporter): Promise<void>
  *  is kept. Idempotent — removing a copy takes its sidecar with it, so re-runs
  *  find nothing. */
 export async function migratePluginSkillCopies(): Promise<void> {
-  if (!existsSync(SKILLS_DIR)) return;
+  if (!(await pathExists(SKILLS_DIR))) return;
   const removed: string[] = [];
   const kept: string[] = [];
-  for (const entry of readdirSync(SKILLS_DIR, { withFileTypes: true })) {
+  const entries = await readdir(SKILLS_DIR, { withFileTypes: true });
+  for (const entry of entries) {
     if (!entry.isDirectory()) continue;
     const dir = join(SKILLS_DIR, entry.name);
     let source: string | undefined;
     try {
-      source = (JSON.parse(readFileSync(join(dir, ".skill-source.json"), "utf-8")) ?? {}).source;
+      source = (JSON.parse(await readFile(join(dir, ".skill-source.json"), "utf-8")) ?? {}).source;
     } catch { /* no sidecar → not a plugin copy */ }
     if (!source || !source.startsWith("plugin:")) continue;
     const pluginName = source.split(":")[1];
     if (!pluginName) continue;
-    if (existsSync(join(PLUGINS_DIR, pluginName))) {
-      try { rmSync(dir, { recursive: true, force: true }); removed.push(entry.name); }
+    if (await pathExists(join(PLUGINS_DIR, pluginName))) {
+      try { await rm(dir, { recursive: true, force: true }); removed.push(entry.name); }
       catch (e: any) { kept.push(`${entry.name} (rm failed: ${e?.message ?? e})`); }
     } else {
       kept.push(`${entry.name} (plugin "${pluginName}" uninstalled — orphan kept)`);

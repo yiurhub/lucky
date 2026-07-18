@@ -16,7 +16,7 @@ import { initKnowledge } from "./knowledge.js";
 import { initDefaultSkills, migratePluginSkillCopies } from "./skill.js";
 import { loadBuiltinPlugins, loadPlugins, initProvider } from "./plugins/loader.js";
 import { loadExternalMcpTools } from "./mcp-client.js";
-import { initAgent, invoke, updateAgentState, withSessionWriteSlot } from "@/agents/index.js";
+import { initAgent, invoke, updateAgentState, withSessionWriteSlot, isSessionRunning } from "@/agents/index.js";
 import { createSession, getSession, getActiveSessionId, setActiveSession } from "./sessions.js";
 import { initCron, setCronCallback, appendCronRun } from "./cron.js";
 import { setTaskExecutor, recoverStaleTasks } from "./task.js";
@@ -70,7 +70,7 @@ export async function initCoreServices(): Promise<void> {
   // 2. Persona + Live2D seeding. Persona inline (later steps read it);
   //    Live2D extraction is fire-and-forget — wrapping as a phase gives
   //    the boot screen a per-phase unzip animation. Non-fatal.
-  initPersona();
+  await initPersona();
   void startup.phase("live2d", async () => {
     const reason = initDefaultLive2DModel();
     if (reason) throw new Error(reason);
@@ -140,6 +140,7 @@ export async function initCoreServices(): Promise<void> {
   await startup.phase("scheduler", async () => {
     await initCron();
     wireSchedulers();
+    await recoverStaleTasks();
   }, "wiring");
 }
 
@@ -177,7 +178,11 @@ async function propagateResult(userSessionId: string, scratchSessionId: string, 
  *  slot so it can't race the live graph's checkpoint. Together this means a
  *  cron/task finishing mid-turn neither injects a bubble into the running turn
  *  nor mutates its checkpoint underneath it. Fire-and-forget: a long user turn
- *  must not block the scheduler callback, but the delivery itself waits. */
+ *  must not block the scheduler callback, but the delivery itself waits.
+ *  Continuation: once the write completes, fire a follow-up invoke on the user
+ *  session so the agent processes the cron/task result rather than waiting for
+ *  the user's next input. Gated on `!isSessionRunning` — firing while a turn is
+ *  live would race the in-flight checkpoint. */
 async function deliverResultWhenIdle(
   userSessionId: string,
   ai: AIMessage,
@@ -188,6 +193,10 @@ async function deliverResultWhenIdle(
     await withSessionWriteSlot(userSessionId, () => updateAgentState(userSessionId, { messages: [ai] }));
     if (userSessionId === getActiveSessionId()) {
       dispatch(eventName, { ...payload, sessionId: userSessionId });
+    }
+    if (!isSessionRunning(userSessionId)) {
+      void invoke("[scheduled task completed] Review the latest assistant message in this session and respond to the user as appropriate.", { sessionId: userSessionId, unattended: true })
+        .catch((e: Error) => log.warn({ sessionId: userSessionId, err: e.message }, "continuation invoke failed"));
     }
   } catch (e) {
     log.warn({ sessionId: userSessionId, err: (e as Error).message }, "deferred result delivery failed");
@@ -258,6 +267,4 @@ function wireSchedulers(): void {
     });
     return result;
   });
-
-  recoverStaleTasks();
 }

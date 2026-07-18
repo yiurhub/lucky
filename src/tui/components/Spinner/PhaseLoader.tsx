@@ -18,7 +18,7 @@ import { SpinnerRow } from "./Spinner.js";
  *  elapsed reads as "still loading" while the agent is actually blocked on the
  *  user's approve/reject (the plan-approval "hang" symptom). */
 export const PhaseLoader: FC = () => {
-  const phase = usePhase();
+  const [phase, progress] = usePhase();
   const interruptActive = useInterruptActive();
   if (phase === "done") return null;
   if (interruptActive) {
@@ -31,7 +31,7 @@ export const PhaseLoader: FC = () => {
   }
   return (
     <>
-      <SpinnerRow phase={phase} />
+      <SpinnerRow phase={phase} compactionProgress={progress} />
       <SpinnerTip />
       <Box marginLeft={spacing.messageIndent} flexDirection="row">
         <Text dimColor>esc to interrupt</Text>

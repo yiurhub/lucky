@@ -50,6 +50,19 @@ export function langChainToThreadLike(raw: any[]): ThreadMessageLike[] {
         continue;
       }
       out.push({ role: "user", content: [{ type: "text", text: textOf(getContent(m)) }] });
+    } else if (type === "system") {
+      // CC parity: surface the system prompt (persona + knowledge + skills) as
+      // a collapsible system-prompt banner in the chat thread. Without this
+      // branch langchain-bridge silently dropped system rows, so the user
+      // couldn't see WHAT context the agent is actually running with — only
+      // the post-prompt conversation. The stable id "__system_prompt__" is
+      // set in runMessage so messagesStateReducer replaces it in place.
+      const text = textOf(getContent(m));
+      out.push({
+        role: "user",
+        content: [{ type: "text", text: text.slice(0, 280) + (text.length > 280 ? "…" : "") }],
+        metadata: { custom: { systemPrompt: true, length: text.length, id: (m as any).id, preview: text } },
+      });
     } else if (type === "ai") {
       // Collect consecutive AI+Tool messages. Break when adjacent AI messages
       // come from different source sessions (prevents merging cron/task results).

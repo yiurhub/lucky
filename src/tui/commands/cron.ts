@@ -19,7 +19,7 @@ export const call = async (args: string, context: LocalJSXContext) => {
 
   if (sub === "info" && parts[1]) {
     const { getCronJob } = await import("@/services/cron.js");
-    const j = getCronJob(parts[1]);
+    const j = await getCronJob(parts[1]);
     if (!j) return { type: "text", value: `Cron job "${parts[1]}" not found` };
     return { type: "text", value: `${j.name}\n  cron: ${j.cron}\n  enabled: ${j.enabled}\n  session: ${j.sessionId}\n  task: ${j.task}` };
   }

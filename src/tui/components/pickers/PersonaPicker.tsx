@@ -1,4 +1,4 @@
-import React, { type FC } from "react";
+import React, { type FC, useEffect, useState } from "react";
 import { listPersonas } from "@/services/persona.js";
 import type { Persona } from "@/config/schemas.js";
 import type { CommandResult } from "../../hooks/use-command-handler.js";
@@ -8,7 +8,8 @@ import { DataPicker } from "./DataPicker.js";
  *  command handler so the persona binding, the App state, and the
  *  inline "Persona switched to: …" echo all stay in one path. */
 export const PersonaPicker: FC<{ onRun: (cmd: string) => Promise<CommandResult> }> = ({ onRun }) => {
-  const personas: Persona[] = listPersonas();
+  const [personas, setPersonas] = useState<Persona[]>([]);
+  useEffect(() => { void listPersonas().then(setPersonas); }, []);
   return (
     <DataPicker<Persona>
       title="Personas"

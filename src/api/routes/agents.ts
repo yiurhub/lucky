@@ -18,8 +18,8 @@ const log = logger("agents-route");
 
 const app = new Hono();
 
-app.get("/", (c) => {
-  const agents = registry.listAgents().map((a) => ({
+app.get("/", async (c) => {
+  const agents = await Promise.all(registry.listAgents().map(async (a) => ({
     name: a.name,
     sessionId: a.sessionId,
     parentName: a.parentName,
@@ -28,8 +28,8 @@ app.get("/", (c) => {
     createdAt: a.createdAt,
     lastActiveAt: a.lastActiveAt,
     pendingApproval: a.pendingApproval,
-    personaName: getPersona(a.persona)?.name ?? null,
-  }));
+    personaName: (await getPersona(a.persona))?.name ?? null,
+  })));
   return c.json({ agents });
 });
 

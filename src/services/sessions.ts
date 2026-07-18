@@ -246,6 +246,9 @@ export interface SessionMessage {
   reasoning?: string;
   /** Rendered as a folded "summary" card instead of a regular user turn. */
   kind?: "compaction_summary";
+  /** Message counts before/after compaction (only on compaction_summary rows). */
+  before?: number;
+  after?: number;
   /** Best-effort BPE estimate, display-only. */
   tokenCount: number;
   /** Real token count from `usage_metadata.total_tokens` (assistant only). */
@@ -298,7 +301,8 @@ async function readLatestCheckpointMessagesFromSqlite(dbPath: string, threadId: 
     if (!row) return [];
     let cp: any;
     try { cp = decodeCheckpoint(row.checkpoint); } catch { return []; }
-    const messages: unknown[] = cp?.channel_values?.messages ?? [];
+    const raw = cp?.channel_values?.messages;
+    const messages: unknown[] = Array.isArray(raw) ? raw : [];
     if (messages.length === 0) return [];
     const toolCallIndex = buildToolCallIndex(messages);
     const fallback = Date.now();
@@ -346,7 +350,7 @@ export async function loadArchivedMessages(sessionId: string, opts?: { inflate?:
     // Resolve BlobRefs back to real bytes (images → data URLs, large tool/text
     // → original content) BEFORE normalising — /history is the only reader that
     // shows stored content, and it must match what the LLM saw on the read path.
-    const rows = inflate ? (inflateMessages(sessionId, raws) as unknown[]) : raws;
+    const rows = inflate ? await inflateMessages(sessionId, raws) : raws;
     const toolCallIndex = buildToolCallIndex(raws);
     const fallback = Date.now();
     return rows.map((raw, i) => normalizeMessage(raw, i, fallback, toolCallIndex, inflate ? { extractMedia: true } : undefined));
@@ -370,7 +374,8 @@ async function readAllCheckpointMessagesFromSqlite(dbPath: string, threadId: str
     for (const row of rows) {
       let cp: any;
       try { cp = decodeCheckpoint(row.checkpoint); } catch { continue; }
-      const messages: unknown[] = cp?.channel_values?.messages ?? [];
+      const rawMsgs = cp?.channel_values?.messages;
+      const messages: unknown[] = Array.isArray(rawMsgs) ? rawMsgs : [];
       if (messages.length === 0) continue;
       const toolCallIndex = buildToolCallIndex(messages);
       const fallback = Date.now();
@@ -545,6 +550,7 @@ function extractToolArgs(tc: { args?: unknown; function?: { arguments?: unknown 
  *  passed via `tool_call_id` after the checkpoint round-trip. */
 function buildToolCallIndex(messages: unknown[]): Map<string, { name: string; args?: unknown }> {
   const idx = new Map<string, { name: string; args?: unknown }>();
+  if (!Array.isArray(messages)) return idx;
   for (const raw of messages) {
     const m = raw as {
       type?: string;
@@ -632,6 +638,8 @@ function normalizeMessage(raw: unknown, i: number, fallbackTs: number, toolCallI
   // Surface the compaction_summary kind so the renderer doesn't have to grep content.
   const rawKind = (ak as any).kind;
   const kind = rawKind === "compaction_summary" ? "compaction_summary" as const : undefined;
+  const before = (ak as any).before;
+  const after = (ak as any).after;
   return {
     id: extractMessageId(m, i),
     role,
@@ -641,6 +649,8 @@ function normalizeMessage(raw: unknown, i: number, fallbackTs: number, toolCallI
     tokenCount: estimateTokens(content),
     createdAt,
     ...(kind ? { kind } : {}),
+    ...(typeof before === "number" ? { before } : {}),
+    ...(typeof after === "number" ? { after } : {}),
     ...(reasoning ? { reasoning } : {}),
     ...(attachments && attachments.length > 0 ? { attachments } : {}),
     ...(usage.usageTokens !== undefined ? { usageTokens: usage.usageTokens } : {}),

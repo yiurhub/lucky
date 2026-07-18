@@ -114,7 +114,7 @@ class SessionStore {
     this.db = openDb(threadId);
   }
 
-  put(checkpoint: any, metadata: any, config?: RunnableConfig): any {
+  async put(checkpoint: any, metadata: any, config?: RunnableConfig): Promise<any> {
     const { thread_id = this.threadId, checkpoint_ns = "" } = config?.configurable ?? {};
     const cp = checkpoint.checkpoint ?? checkpoint;
     const cid = cp.id ?? cp.checkpoint_id ?? crypto.randomUUID();
@@ -136,7 +136,7 @@ class SessionStore {
       const messages = cp?.channel_values?.messages;
       if (Array.isArray(messages) && messages.length > 0) {
         const threshold = loadConfig().compaction.blobExternalizeBytes;
-        const ext = externalizeStateMessages(thread_id, messages, threshold);
+        const ext = await externalizeStateMessages(thread_id, messages, threshold);
         if (ext.changed) {
           const cv = { ...cp.channel_values, messages: ext.messages };
           payload = cp === checkpoint
@@ -204,7 +204,14 @@ class SessionStore {
    *  so subsequent hot-path reads skip the disk entirely. */
   private inflate(cp: any): any {
     const messages = cp?.channel_values?.messages;
-    if (!Array.isArray(messages) || messages.length === 0) return cp;
+    // Corrupt checkpoints may store messages as {} or other non-array values.
+    // Normalize to [] so every downstream consumer (messagesStateReducer,
+    // initSession, callModel, reviewOutput, langChainToThreadLike) is safe.
+    if (!Array.isArray(messages)) {
+      if (cp?.channel_values) cp.channel_values.messages = [];
+      return cp;
+    }
+    if (messages.length === 0) return cp;
     try {
       cp.channel_values.messages = inflateMessages(this.threadId, messages);
     } catch { /* non-fatal — LLM sees refs, vision degrades but chat works */ }
@@ -245,7 +252,7 @@ export class SqliteSaver extends MemorySaver {
     // so the `messages` table doesn't stack full base64 row after row.
     // MemorySaver (super.put) still receives the original, inflated checkpoint
     // so the LLM sees real data URLs on the next turn.
-    const payload = this.store(config).put(checkpoint, metadata, config);
+    const payload = await this.store(config).put(checkpoint, metadata, config);
     // Mirror messages into the archive + FTS index (best-effort).
     const tid = (config.configurable?.thread_id as string) || this.store(config).threadId;
     syncCheckpoint(tid, payload);
@@ -727,7 +734,7 @@ export function backfillTrigramFts(threadId: string): number {
  *  checkpoint's channel_values.messages — share one normaliser that strips
  *  the spread-form lc_kwargs duplication and externalises oversized content.
  *  Idempotent; safe before prune (archive survives, rewrites are atomic/row). */
-export function migrateExternalizeBlobs(threadId: string, threshold: number): { scanned: number; rewritten: number; externalised: number; bytesSaved: number } {
+export async function migrateExternalizeBlobs(threadId: string, threshold: number): Promise<{ scanned: number; rewritten: number; externalised: number; bytesSaved: number }> {
   if (threshold <= 0 || !existsSync(dbPath(threadId))) return { scanned: 0, rewritten: 0, externalised: 0, bytesSaved: 0 };
   let scanned = 0;
   let rewritten = 0;
@@ -741,7 +748,7 @@ export function migrateExternalizeBlobs(threadId: string, threshold: number): { 
       scanned++;
       let raw: any;
       try { raw = JSON.parse(Buffer.isBuffer(r.message) ? inflateSync(r.message).toString("utf8") : String(r.message)); } catch { continue; }
-      const ext = externalizeStateMessages(threadId, [raw], threshold);
+      const ext = await externalizeStateMessages(threadId, [raw], threshold);
       if (!ext.changed) continue;
       const next = ext.messages[0];
       if (!next || next === raw) continue;
@@ -760,7 +767,7 @@ export function migrateExternalizeBlobs(threadId: string, threshold: number): { 
       try { cp = decodeCheckpoint(c.checkpoint); } catch { continue; }
       const msgs = cp?.channel_values?.messages;
       if (!Array.isArray(msgs) || msgs.length === 0) continue;
-      const ext = externalizeStateMessages(threadId, msgs, threshold);
+      const ext = await externalizeStateMessages(threadId, msgs, threshold);
       if (!ext.changed) continue;
       const next = { ...cp, channel_values: { ...cp.channel_values, messages: ext.messages } };
       updateCp.run(encodeCheckpoint(next), c.rowid);

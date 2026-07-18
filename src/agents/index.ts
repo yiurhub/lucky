@@ -13,7 +13,8 @@ import { buildPersonaPrompt } from "@/services/persona.js";
 import { getSession, createSession } from "@/services/sessions.js";
 import { compileGraph } from "./graph.js";
 import type { AgentMode } from "./state.js";
-import { DEFAULT_COMPACT_PROMPT, SUMMARY_INPUT_FRACTION, compactMessages, extractText, getMsgType } from "./nodes.js";
+import { SUMMARY_INPUT_FRACTION, compactMessages, extractText, getMsgType, stripCompactionMarkers } from "./nodes.js";
+import { getCompactPrompt } from "./prompt.js";
 import { countTokens } from "@/utils/token-utils.js";
 import logger from "@/utils/logger.js";
 
@@ -25,7 +26,7 @@ const systemPromptTemplate = SystemMessagePromptTemplate.fromTemplate(
 
 async function buildSystemPrompt(sessionId: string, personaId: string, caller?: string, selfName = "main"): Promise<string> {
   let knowledge = "", skills = "";
-  try { const { loadKnowledgeContext } = await import("@/services/knowledge.js"); knowledge = loadKnowledgeContext(); } catch {}
+  try { const { loadKnowledgeContext } = await import("@/services/knowledge.js"); knowledge = await loadKnowledgeContext(); } catch {}
   try { const { loadAll } = await import("@/services/skill.js"); skills = await loadAll(); } catch {}
   const persona = await buildPersonaPrompt(personaId, sessionId);
   let notesBlock = "";
@@ -93,37 +94,31 @@ let initialized = false;
 // entry also carries a completion promise so a background writer can
 // defer its checkpoint update via whenSessionIdle until the turn ends,
 // instead of racing the same checkpoint mid-run.
-type InflightEntry = {
-  /** "run" = a live turn (abortable; a newer run supersedes it). "write" = a
-   *  background checkpoint writeback held for one updateAgentState — a newer
-   *  run WAITS for it so the mutation isn't torn down mid-write and doesn't
-   *  race the live graph's checkpoint writes. */
-  kind: "run" | "write";
-  controller: AbortController;
-  completion: Promise<void>;
-  resolve: () => void;
-};
-const inflight = new Map<string, InflightEntry>();
+//
+// Implementation lives in `src/agents/runtime/inflight-gate.ts` (extracted
+// in v2 so the seam is unit-testable without spinning up LangGraph).
+import { InflightGate } from "./runtime/inflight-gate.js";
+import { resolveModelId } from "./runtime/model-resolver.js";
+const inflight = new InflightGate();
 
-/** Release a run's gate entry. Resolves the completion promise
- *  unconditionally so a deferred writer (whenSessionIdle) is never
- *  stranded; only deletes the entry when this run is still the newest
- *  on the thread — an aborted predecessor was already superseded and
- *  must not evict the newer run's entry. */
-function releaseRun(sid: string, entry: InflightEntry): void {
-  const cur = inflight.get(sid);
-  if (cur?.controller === entry.controller) inflight.delete(sid);
-  entry.resolve();
-}
+/** Back-compat surface — kept stable so existing callers (`cron` / `task`
+ *  writeback, registry meta) keep working. New callers should prefer the
+ *  gate instance directly. */
 
 /** Resolve once no run is live on `sid`. Re-checks after each completion
  *  settles so a run spawned while awaiting is also waited out — only a
  *  genuinely idle checkpoint is safe to write without derailing the
  *  in-flight turn. */
-export async function whenSessionIdle(sid: string): Promise<void> {
-  while (inflight.has(sid)) {
-    await inflight.get(sid)!.completion;
-  }
+export function whenSessionIdle(sid: string): Promise<void> {
+  return inflight.whenIdle(sid);
+}
+
+/** True iff `sid` has an active LLM call in flight. Background writers
+ *  (`kind:"write"`) don't count — they don't own the turn, the live run does.
+ *  Used by cron/task delivery to gate continuation: firing invoke while a run
+ *  is live would race the existing turn's checkpoint. */
+export function isSessionRunning(sid: string): boolean {
+  return inflight.isRunning(sid);
 }
 
 /** Run `fn` while holding a brief exclusive "write" slot on `sid`, so a turn
@@ -132,33 +127,14 @@ export async function whenSessionIdle(sid: string): Promise<void> {
  *  live run to drain, then claims the slot — the idle re-check to `inflight.set`
  *  spans no `await`, so no turn can slip into that gap, and once the write entry
  *  is set a new runMessage sees `kind:"write"` and waits for it to finish. */
-export async function withSessionWriteSlot<T>(sid: string, fn: () => Promise<T>): Promise<T> {
-  while (true) {
-    await whenSessionIdle(sid);
-    // Synchronous re-check → claim: a turn may have started between
-    // whenSessionIdle resolving and now, but nothing can interleave the check
-    // and the set below (no await between them), so the claim is atomic.
-    if (inflight.has(sid)) continue;
-    let resolveDone!: () => void;
-    const completion = new Promise<void>((r) => { resolveDone = r; });
-    const entry: InflightEntry = { kind: "write", controller: new AbortController(), completion, resolve: resolveDone };
-    inflight.set(sid, entry);
-    try {
-      return await fn();
-    } finally {
-      releaseRun(sid, entry);
-    }
-  }
+export function withSessionWriteSlot<T>(sid: string, fn: () => Promise<T>): Promise<T> {
+  return inflight.withWriteSlot(sid, fn);
 }
 
 // ── LLM factory ──
 export async function createLLM(streaming: boolean, sessionId?: string, signal?: AbortSignal) {
   const config = loadConfig();
-  let modelId = config.defaults?.model?.primary || "";
-  if (sessionId) {
-    const s = await getSession(sessionId);
-    if (s?.config?.model) modelId = s.config.model;
-  }
+  const modelId = await resolveModelId(sessionId, config.defaults?.model?.primary || "", getSession);
   const modelInfo = getEffectiveModelConfig(modelId);
   const provider = getEffectiveProvider(modelInfo!.provider);
   const baseConfig = { configuration: { baseURL: provider!.baseUrl }, timeout: 120_000 };
@@ -292,6 +268,7 @@ export type StreamChunk =
   | { type: "tool_end"; name: string; toolCallId?: string; output: string; agent?: string }
   | { type: "interrupt"; approvals: ApprovalEntry[]; agent?: string }
   | { type: "phase"; phase: string; agent?: string }
+  | { type: "retry"; attempt: number; max: number; delayMs: number; error: string; agent?: string }
   | { type: "error"; errors: Array<{ node: string; message: string; timestamp: number }>; agent?: string };
 
 // ── Public API ──
@@ -340,33 +317,10 @@ async function runMessage(message: string, options: InvokeOptions): Promise<stri
   // nested invoke (same session as the caller) — the caller's graph run
   // already holds this session's entry, and re-entering would abort the
   // caller's own turn.
-  const controller = new AbortController();
-  let runEntry: InflightEntry | null = null;
-  if (!reentrant) {
-    // A background checkpoint writeback (kind "write") on this thread must
-    // finish before we touch the checkpoint — wait it out (it's a single
-    // updateAgentState, so brief). A prior RUN is aborted instead: the user's
-    // new message supersedes the stale stream. Tearing a write down mid-
-    // mutation would orphan an AIMessage on the live thread.
-    while (inflight.get(sid)?.kind === "write") {
-      await inflight.get(sid)!.completion;
-    }
-    const prev = inflight.get(sid);
-    if (prev && prev.kind === "run" && !prev.controller.signal.aborted) {
-      log.info({ sessionId: sid }, "chat: aborting prior in-flight run for thread");
-      prev.controller.abort();
-    }
-    let resolveDone!: () => void;
-    const completion = new Promise<void>((r) => { resolveDone = r; });
-    runEntry = { kind: "run", controller, completion, resolve: resolveDone };
-    inflight.set(sid, runEntry);
-  }
-  // Caller-supplied `signal` (from Hono's AbortController) composes with
-  // our per-thread gate via `AbortSignal.any(...)` — either fires, the
-  // run unwinds.
-  const signal = options.signal
-    ? (AbortSignal.any ? AbortSignal.any([options.signal, controller.signal]) : controller.signal)
-    : controller.signal;
+  const acquired = reentrant
+    ? null
+    : await inflight.acquireRun(sid, { callerSignal: options.signal });
+  const signal = acquired?.signal ?? options.signal ?? new AbortController().signal;
 
   const state: any = { sessionId: sid, personaId: getSessionPersona(sid) || "lucky" };
 
@@ -440,13 +394,13 @@ async function runMessage(message: string, options: InvokeOptions): Promise<stri
     return (async function* () {
       const gen = await stream;
       try { yield* gen; }
-      finally { if (runEntry) releaseRun(sid, runEntry); }
+      finally { acquired?.finish(); }
     })();
   }
   try {
     return await runInvoke(state, sid, unattended, opts);
   } finally {
-    if (runEntry) releaseRun(sid, runEntry);
+    acquired?.finish();
   }
 }
 
@@ -520,9 +474,14 @@ async function runGatewayCompact(sessionId: string, messages: any[], reason: str
   const summaryPrompt = "Summarise the earlier conversation into a compact paragraph that preserves the user's intent, decisions made, and any open threads.";
   const compacted = await compactMessages(messages, summaryPrompt, llmCall, cfg.compaction.keepRecentTokens, cfg.compaction.summaryMaxTokens, cfg.compaction.toolOutputTrimChars, countTokens, Math.floor(window * SUMMARY_INPUT_FRACTION));
   if (!compacted) return;
-  const { REMOVE_ALL_MESSAGES } = await import("@langchain/langgraph");
+  // Individual RemoveMessage entries instead of REMOVE_ALL_MESSAGES —
+  // REMOVE_ALL_MESSAGES clears the channel to {} (non-iterable), crashing
+  // getState() / sessions.ts reads. Same fix as compactContext.
+  const { RemoveMessage } = await import("@langchain/core/messages");
+  const current = (await getAgentState(sessionId))?.values?.messages ?? [];
+  const removeOld = (Array.isArray(current) ? current : []).map((m: any) => new RemoveMessage({ id: m.id }));
   await updateAgentState(sessionId, {
-    messages: [REMOVE_ALL_MESSAGES, ...compacted],
+    messages: [...removeOld, ...compacted],
   });
   log.info({ sessionId, reason, before: messages.length, after: compacted.length }, "gateway hygiene: compaction done");
 }
@@ -829,7 +788,17 @@ async function* processStream(stream: AsyncIterable<any>, sessionId: string, sig
 // ── State inspection ──
 export async function getAgentState(sessionId: string) {
   if (!compiled) throw new Error("Not initialized");
-  return compiled.getState({ configurable: { thread_id: sessionId } });
+  const state = await compiled.getState({ configurable: { thread_id: sessionId } });
+  // Guard: REMOVE_ALL_MESSAGES can leave channel_values.messages as {} in the
+  // checkpoint. Normalize to [] so all callers (TUI load, sessions API, etc.)
+  // can safely iterate. Old corrupted checkpoints get wiped on next compaction.
+  if (state && state.values) {
+    const vals = state.values as Record<string, unknown>;
+    if (vals.messages && !Array.isArray(vals.messages)) {
+      vals.messages = [];
+    }
+  }
+  return state;
 }
 
 export async function getAgentStateHistory(sessionId: string, limit?: number) {
@@ -857,23 +826,82 @@ export function isAgentInitialized(): boolean { return initialized; }
 export function getChatAgent(): any { return compiled; }
 
 // ── Session compaction ──
-export async function compactSession(sessionId: string, prompt?: string): Promise<string> {
-  if (!compiled) return "Agent not initialized";
+/** Read raw BaseMessage[] from the archive SQLite — used when the checkpoint
+ *  is empty (e.g. after prune) but the archive has history. */
+async function readArchiveMessages(sessionId: string): Promise<BaseMessage[]> {
+  const { join } = await import("path");
+  const { existsSync } = await import("fs");
+  const { getLuckyDir } = await import("@/config/index.js");
+  const { decodeCheckpoint } = await import("./checkpoint.js");
+  const dbPath = join(getLuckyDir(), "sessions", sessionId, "checkpoints.db");
+  if (!existsSync(dbPath)) return [];
+  const mod = await import("better-sqlite3");
+  const Database = (mod as unknown as { default?: unknown }).default ?? mod;
+  const db = new (Database as new (p: string, opts?: { readonly?: boolean }) => any)(dbPath, { readonly: true });
+  try {
+    const rows = db.prepare(
+      `SELECT message FROM messages WHERE thread_id = ? ORDER BY rowid ASC`,
+    ).all(sessionId) as Array<{ message: Buffer | string }>;
+    const raws: BaseMessage[] = [];
+    for (const r of rows) {
+      try { raws.push(decodeCheckpoint(r.message)); } catch { /* skip corrupt */ }
+    }
+    return raws;
+  } catch { return []; }
+  finally { db.close(); }
+}
+
+export async function compactSession(
+  sessionId: string,
+  prompt?: string,
+  onChunk?: (chunk: { type: string; ratio: number }) => void,
+): Promise<{ text: string; before: number; after: number }> {
+  if (!compiled) return { text: "Agent not initialized", before: 0, after: 0 };
 
   const state = await compiled.getState({ configurable: { thread_id: sessionId } });
-  const msgs: BaseMessage[] = (state?.values as any)?.messages ?? [];
-  if (msgs.length < 4) return "History too short";
+  let msgs: BaseMessage[] = (state?.values as any)?.messages ?? [];
+
+  // Fallback: checkpoint empty but archive has history (e.g. after prune).
+  if (msgs.length < 4) {
+    const archive = await readArchiveMessages(sessionId);
+    if (archive.length >= 4) msgs = archive;
+    else return { text: "History too short", before: msgs.length, after: msgs.length };
+  }
 
   const llm = await createLLM(false);
-  const compacted = await compactMessages(msgs, prompt ?? DEFAULT_COMPACT_PROMPT, (m) => llm.invoke(m), loadConfig().compaction.keepRecentTokens, loadConfig().compaction.summaryMaxTokens, loadConfig().compaction.toolOutputTrimChars, countTokens);
-  if (!compacted) return "Nothing to compact";
+  const previousSummary = msgs.find((m: any) => m.id === "__compaction_summary__")
+    ? stripCompactionMarkers(extractText((msgs.find((m: any) => m.id === "__compaction_summary__") as any).content || ""))
+    : undefined;
+
+  // Emit progress chunks — same ramp as compactContext node (0→0.1→0.2→tick→0.95→1)
+  onChunk?.({ type: "progress", ratio: 0 });
+  onChunk?.({ type: "progress", ratio: 0.1 });
+  onChunk?.({ type: "progress", ratio: 0.2 });
+
+  const llmStartedAt = Date.now();
+  const rampMs = 8_000;
+  const tick = setInterval(() => {
+    const elapsed = Date.now() - llmStartedAt;
+    onChunk?.({ type: "progress", ratio: Math.min(0.9, 0.2 + (elapsed / rampMs) * 0.7) });
+  }, 200);
+
+  let compacted: BaseMessage[] | null;
+  try {
+    compacted = await compactMessages(msgs, getCompactPrompt(prompt, previousSummary), (m) => llm.invoke(m), loadConfig().compaction.keepRecentTokens, loadConfig().compaction.summaryMaxTokens, loadConfig().compaction.toolOutputTrimChars, countTokens);
+  } finally {
+    clearInterval(tick);
+  }
+  onChunk?.({ type: "progress", ratio: 0.95 });
+
+  if (!compacted) return { text: "Nothing to compact", before: msgs.length, after: msgs.length };
 
   await compiled.updateState(
     { configurable: { thread_id: sessionId } },
     { messages: compacted, errors: [] } as any,
   );
 
+  onChunk?.({ type: "progress", ratio: 1 });
   log.info({ sessionId, before: msgs.length, after: compacted.length }, "Session compacted");
-  return `Compacted. ${msgs.length} → ${compacted.length} messages`;
+  return { text: `Compacted. ${msgs.length} → ${compacted.length} messages`, before: msgs.length, after: compacted.length };
 }
 

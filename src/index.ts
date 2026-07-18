@@ -127,7 +127,7 @@ process.title = "Lucky";
 if (substantive.length === 0) {
   // TUI mode
   initServices().then(() => {
-    import("./tui/index.js").then(({ startTUI }) => startTUI(tuiSession));
+    import("./tui/index.js").then(({ startTUI }) => startTUI(tuiSession).catch(() => {}));
   });
 } else {
   // CLI mode — init core services too so commands that depend on the

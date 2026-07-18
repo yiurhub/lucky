@@ -14,6 +14,7 @@ export interface CommandHandlerOptions {
   onNewSession?: () => void;
   onClearThread?: () => void;
   onPersonaChange?: (name: string) => void;
+  runtimeRef?: { current: any };
 }
 
 export interface CommandResult {
@@ -36,6 +37,7 @@ export function useCommandHandler(options: CommandHandlerOptions) {
         onNewSession: options.onNewSession,
         onClearThread: options.onClearThread,
         onPersonaChange: options.onPersonaChange,
+        runtimeRef: options.runtimeRef,
       };
 
       const result = await executeCommand(cmd, context);
@@ -53,6 +55,6 @@ export function useCommandHandler(options: CommandHandlerOptions) {
 
       return { handled: true };
     },
-    [options.sessionId, options.onSwitchSession, options.onNewSession, options.onClearThread, options.onPersonaChange],
+    [options.sessionId, options.onSwitchSession, options.onNewSession, options.onClearThread, options.onPersonaChange, options.runtimeRef],
   );
 }

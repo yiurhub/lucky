@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync } from "fs";
-import { join } from "path";
-import { getLuckyDir } from "@/config/index.js";
+import { mkdir, readFile, writeFile, readdir } from "node:fs/promises";
+import { join } from "node:path";
 import { Message } from "@langchain/core/messages";
+import { getLuckyDir } from "@/config/index.js";
 
 const KNOWLEDGE_DIR = join(getLuckyDir(), "knowledge");
 
@@ -18,32 +18,31 @@ function catalogPath(charId: string): string {
   return join(KNOWLEDGE_DIR, charId, "catalog.json");
 }
 
-function loadCatalog(charId: string): DocumentEntry[] {
+async function loadCatalog(charId: string): Promise<DocumentEntry[]> {
   try {
     const p = catalogPath(charId);
-    if (existsSync(p)) return JSON.parse(readFileSync(p, "utf-8"));
-  } catch { /* ignore */ }
-  return [];
+    return JSON.parse(await readFile(p, "utf-8"));
+  } catch { return []; }
 }
 
-function saveCatalog(charId: string, docs: DocumentEntry[]): void {
+async function saveCatalog(charId: string, docs: DocumentEntry[]): Promise<void> {
   const dir = join(KNOWLEDGE_DIR, charId);
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-  writeFileSync(catalogPath(charId), JSON.stringify(docs, null, 2));
+  await mkdir(dir, { recursive: true });
+  await writeFile(catalogPath(charId), JSON.stringify(docs, null, 2));
 }
 
-function readDocContent(filePath: string): string {
+async function readDocContent(filePath: string): Promise<string> {
   try {
-    return readFileSync(join(KNOWLEDGE_DIR, filePath), "utf-8");
+    return await readFile(join(KNOWLEDGE_DIR, filePath), "utf-8");
   } catch { return ""; }
 }
 
 /** Load concise knowledge for system prompt (facts only, not full docs). */
-export function loadKnowledgeContext(charId = "lucky"): string {
-  const docs = loadCatalog(charId);
+export async function loadKnowledgeContext(charId = "lucky"): Promise<string> {
+  const docs = await loadCatalog(charId);
   const factsDoc = docs.find(d => d.filePath.endsWith("facts.json"));
   if (!factsDoc) return "";
-  const content = readDocContent(factsDoc.filePath);
+  const content = await readDocContent(factsDoc.filePath);
   if (!content) return "";
   // List available docs for on-demand reading. Path uses charId so non-default
   // characters (charId !== "lucky") resolve to the right directory.
@@ -53,26 +52,26 @@ export function loadKnowledgeContext(charId = "lucky"): string {
 }
 
 export async function initKnowledge(): Promise<void> {
-  if (!existsSync(KNOWLEDGE_DIR)) mkdirSync(KNOWLEDGE_DIR, { recursive: true });
-  ensureDefaultKnowledge();
+  await mkdir(KNOWLEDGE_DIR, { recursive: true });
+  await ensureDefaultKnowledge();
 }
 
-function ensureDefaultKnowledge(): void {
+async function ensureDefaultKnowledge(): Promise<void> {
   const charDir = join(KNOWLEDGE_DIR, "lucky");
-  if (!existsSync(charDir)) mkdirSync(charDir, { recursive: true });
+  await mkdir(charDir, { recursive: true });
 
   // Seed each default doc only when missing on disk — never overwrite a
   // file the user has edited. Catalog entries are added only for files we
   // actually wrote, so the existing `importedAt` of an already-cataloged
   // doc stays put.
-  const catalog = loadCatalog("lucky");
+  const catalog = await loadCatalog("lucky");
   const now = Date.now();
   let added = 0;
 
   // worldview.md
   const worldviewPath = "lucky/worldview.md";
   const worldviewFile = join(charDir, "worldview.md");
-  if (!existsSync(worldviewFile)) {
+  if (!(await pathExists(worldviewFile))) {
     const worldviewContent = [
       "# LUCKY 世界观设定",
       "",
@@ -91,7 +90,7 @@ function ensureDefaultKnowledge(): void {
       "一起探索和构建数字世界。她相信每个问题都有优雅的解决方案，",
       "而 TypeScript 就是那把找到它的钥匙。",
     ].join("\n");
-    writeFileSync(worldviewFile, worldviewContent);
+    await writeFile(worldviewFile, worldviewContent);
     upsertDoc(catalog, { id: "lucky-worldview", name: "世界观设定", uri: "knowledge://lucky/worldview.md", docType: "markdown", filePath: worldviewPath, importedAt: now });
     added++;
   }
@@ -99,10 +98,10 @@ function ensureDefaultKnowledge(): void {
   // dialogues.jsonl
   const dialoguesPath = "lucky/dialogues.jsonl";
   const dialoguesFile = join(charDir, "dialogues.jsonl");
-  if (!existsSync(dialoguesFile)) {
+  if (!(await pathExists(dialoguesFile))) {
     const dialogues: Message[] = [];
     const dialogueContent = dialogues.map(d => typeof d === "string" ? "" : JSON.stringify(d)).filter(Boolean).join("\n") + "\n";
-    writeFileSync(dialoguesFile, dialogueContent);
+    await writeFile(dialoguesFile, dialogueContent);
     upsertDoc(catalog, { id: "lucky-dialogues", name: "对话示例", uri: "knowledge://lucky/dialogues.jsonl", docType: "jsonl", filePath: dialoguesPath, importedAt: now });
     added++;
   }
@@ -110,19 +109,23 @@ function ensureDefaultKnowledge(): void {
   // facts.json
   const factsPath = "lucky/facts.json";
   const factsFile = join(charDir, "facts.json");
-  if (!existsSync(factsFile)) {
+  if (!(await pathExists(factsFile))) {
     const factsData = {
       workspace: "Workspace at ~/.lucky/workspaces/. Cron jobs at ~/.lucky/cron/<id>.json (delete file to remove job). Sessions at ~/.lucky/sessions/<id>/. Config at ~/.lucky/config.json.",
       docs: "Knowledge docs: worldview.md (persona worldview), dialogues.jsonl (example dialogues), facts.json (core knowledge).",
       memory: "Local semantic memory. Data at ~/.lucky/workspaces/memory/ (session-scoped). Tools: memory_add (store), memory_search (semantic recall, topK default 5). Auto-injected into prompts as <memory_context>.",
       skills: "Reusable agent behaviors. User-installed skills live at ~/.lucky/workspaces/skills/<name>/SKILL.md; plugin-contributed skills live in each plugin's own directory. Both merge into the same metadata-only <available_skills> index (name + description + location, ~50-100 tokens per skill). Format: YAML frontmatter + markdown body; full bodies are NOT pre-loaded. To follow a skill's workflow, call the `skill` tool with its name — it returns the SKILL.md markdown body as the tool result. Marketplace: skills.sh (https://skills.sh).",
     };
-    writeFileSync(factsFile, JSON.stringify(factsData, null, 2));
+    await writeFile(factsFile, JSON.stringify(factsData, null, 2));
     upsertDoc(catalog, { id: "lucky-facts", name: "facts", uri: "knowledge://lucky/facts.json", docType: "json", filePath: factsPath, importedAt: now });
     added++;
   }
 
-  if (added > 0) saveCatalog("lucky", catalog);
+  if (added > 0) await saveCatalog("lucky", catalog);
+}
+
+async function pathExists(p: string): Promise<boolean> {
+  try { await readFile(p); return true; } catch { return false; }
 }
 
 function upsertDoc(catalog: DocumentEntry[], doc: DocumentEntry) {
@@ -132,25 +135,29 @@ function upsertDoc(catalog: DocumentEntry[], doc: DocumentEntry) {
 }
 
 export async function searchKnowledge(query: string, charId = "lucky"): Promise<Array<DocumentEntry & { content: string }>> {
-  const docs = loadCatalog(charId);
+  const docs = await loadCatalog(charId);
   const q = query.toLowerCase();
-  return docs
-    .map(d => ({ ...d, content: readDocContent(d.filePath) }))
-    .filter(d => d.content.toLowerCase().includes(q) || d.name.toLowerCase().includes(q));
+  const out: Array<DocumentEntry & { content: string }> = [];
+  for (const d of docs) {
+    const content = await readDocContent(d.filePath);
+    if (content.toLowerCase().includes(q) || d.name.toLowerCase().includes(q)) {
+      out.push({ ...d, content });
+    }
+  }
+  return out;
 }
 
-export function listKnowledgeBases(): string[] {
+export async function listKnowledgeBases(): Promise<string[]> {
   try {
-    return readdirSync(KNOWLEDGE_DIR, { withFileTypes: true })
-      .filter(d => d.isDirectory())
-      .map(d => d.name);
+    const entries = await readdir(KNOWLEDGE_DIR, { withFileTypes: true });
+    return entries.filter(d => d.isDirectory()).map(d => d.name);
   } catch { return []; }
 }
 
 export async function addKnowledge(charId: string, name: string, content: string): Promise<DocumentEntry> {
-  const catalog = loadCatalog(charId);
+  const catalog = await loadCatalog(charId);
   const filePath = `${charId}/${name}`;
-  writeFileSync(join(KNOWLEDGE_DIR, filePath), content);
+  await writeFile(join(KNOWLEDGE_DIR, filePath), content);
   const doc: DocumentEntry = {
     id: `${charId}-${name}`,
     name,
@@ -160,15 +167,15 @@ export async function addKnowledge(charId: string, name: string, content: string
     importedAt: Date.now(),
   };
   catalog.push(doc);
-  saveCatalog(charId, catalog);
+  await saveCatalog(charId, catalog);
   return doc;
 }
 
 export async function getKnowledgeStats(): Promise<{ characters: string[]; documents: number }> {
   await initKnowledge();
-  const chars = listKnowledgeBases();
+  const chars = await listKnowledgeBases();
   let docs = 0;
-  for (const c of chars) docs += loadCatalog(c).length;
+  for (const c of chars) docs += (await loadCatalog(c)).length;
   return { characters: chars, documents: docs };
 }
 

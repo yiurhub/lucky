@@ -101,11 +101,28 @@ app.get("/:id/history", async (c) => {
       if (typeof m.tokenCount === "number") currentTokens += m.tokenCount;
     }
   }
+  // CC `getMessagesAfterCompactBoundary` parity (utils/messages.ts:4618-4655):
+  // slice the archive to the segment AFTER the most recent `compaction_summary`
+  // so the chat surface and Live2D SessionDetail show only post-compact content.
+  // Pre-compact rows stay in the archive for full-transcript readers (FTS,
+  // usage rollup) but the per-message transcript the user views shouldn't
+  // show what was already compressed into the summary (user brief #6).
   // The system prompt is not archived; pin the current one from the live
-  // checkpoint on top so /history still shows it.
-  const transcript = complete.filter((m) => m.role !== "system");
+  // checkpoint on top so /history still shows it. Fall back to the first
+  // system row in the archive (some checkpoints get pruned before the
+  // next one writes, so `current` can be empty while the archive still
+  // has the system prompt).
+  const systemMsg = current.find((m) => m.role === "system")
+    ?? complete.find((m) => m.role === "system");
+  let afterCompaction = complete;
+  for (let i = complete.length - 1; i >= 0; i--) {
+    if ((complete[i] as any).kind === "compaction_summary" || (complete[i] as any).id === "__compaction_summary__") {
+      afterCompaction = complete.slice(i);
+      break;
+    }
+  }
+  const transcript = afterCompaction.filter((m) => m.role !== "system");
   const limited = limit !== undefined ? transcript.slice(-limit) : transcript;
-  const systemMsg = current.find((m) => m.role === "system");
   const messages = systemMsg ? [systemMsg, ...limited] : limited;
   return c.json({ id, count: messages.length, totalTokens, currentTokens, messages });
 });

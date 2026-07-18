@@ -23,14 +23,14 @@ const app = new Hono();
 
 app.get("/", async (c) => {
   const body = await cachedJsonString("personas:list", [PERSONAS_DIR, CONFIG_FILE], async () => ({
-    personas: persona.listPersonas(),
+    personas: await persona.listPersonas(),
   }));
   return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
 });
 
 app.get("/current", async (c) => {
   const body = await cachedJsonString("personas:current", [CONFIG_FILE], async () => ({
-    persona: persona.getActivePersona(),
+    persona: await persona.getActivePersona(),
   }));
   return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
 });
@@ -41,6 +41,21 @@ app.get("/current", async (c) => {
 // service layer. `character` is optional — buildPersonaPrompt already guards
 // on missing/empty values, and a required field caused misleading 400s on
 // the renderer's "leave blank" path.
+const ClickActionSchema = z.object({
+  expressions: z.array(z.string()).optional(),
+  params: z.array(z.string()).optional(),
+  value: z.number().optional(),
+  durationMs: z.number().int().nonnegative().optional(),
+});
+
+const Live2DConfigSchema = z.object({
+  expressions: z.union([z.array(z.string()), z.record(z.string(), z.array(z.string()))]).optional(),
+  idleMotionGroups: z.array(z.string()).optional(),
+  clickActions: z.record(z.string(), ClickActionSchema).optional(),
+  idleTriggerMs: z.number().int().positive().optional(),
+  lipSyncParam: z.string().optional(),
+}).optional();
+
 const CreateSchema = z.object({
   id: z.string().min(1).max(64).regex(/^[a-z0-9][a-z0-9_-]*$/, "id must be kebab-case"),
   name: z.string().min(1),
@@ -50,6 +65,7 @@ const CreateSchema = z.object({
   backstory: z.string().optional(),
   emotionVector: z.array(z.string()).optional(),
   live2d_model: z.string().optional(),
+  live2d_config: Live2DConfigSchema,
 });
 
 const UpdateSchema = z.object({
@@ -60,6 +76,7 @@ const UpdateSchema = z.object({
   backstory: z.string().optional(),
   emotionVector: z.array(z.string()).optional(),
   live2d_model: z.string().optional(),
+  live2d_config: Live2DConfigSchema,
 });
 
 app.post("/", async (c) => {
@@ -67,33 +84,33 @@ app.post("/", async (c) => {
   const parsed = CreateSchema.safeParse(raw);
   if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   const data = parsed.data;
-  if (persona.getPersona(data.id)) return c.json({ error: `persona already exists: ${data.id}` }, 409);
-  const existing = persona.getPersona(data.id);
-  persona.writePersona({ ...(existing ?? {}), ...data, id: data.id } as Parameters<typeof persona.writePersona>[0]);
+  if (await persona.getPersona(data.id)) return c.json({ error: `persona already exists: ${data.id}` }, 409);
+  const existing = await persona.getPersona(data.id);
+  await persona.writePersona({ ...(existing ?? {}), ...data, id: data.id } as Parameters<typeof persona.writePersona>[0]);
   invalidate("personas:list");
   log.info({ id: data.id }, "persona created");
-  return c.json({ ok: true, id: data.id, persona: persona.getPersona(data.id) });
+  return c.json({ ok: true, id: data.id, persona: await persona.getPersona(data.id) });
 });
 
 app.put("/:id", async (c) => {
   const id = c.req.param("id");
   if (!id.match(/^[a-z0-9][a-z0-9_-]*$/)) return c.json({ error: "Invalid id" }, 400);
-  const existing = persona.getPersona(id);
+  const existing = await persona.getPersona(id);
   if (!existing) return c.json({ error: "Persona not found" }, 404);
   const raw = await c.req.json().catch(() => ({}));
   const parsed = UpdateSchema.safeParse(raw);
   if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   const data = parsed.data;
-  persona.writePersona({ ...existing, ...data, id } as Parameters<typeof persona.writePersona>[0]);
+  await persona.writePersona({ ...existing, ...data, id } as Parameters<typeof persona.writePersona>[0]);
   invalidate("personas:list");
   log.info({ id }, "persona updated");
-  return c.json({ ok: true, id, persona: persona.getPersona(id) });
+  return c.json({ ok: true, id, persona: await persona.getPersona(id) });
 });
 
 app.delete("/:id", async (c) => {
   const id = c.req.param("id");
   if (!id.match(/^[a-z0-9][a-z0-9_-]*$/)) return c.json({ error: "Invalid id" }, 400);
-  if (!persona.getPersona(id)) return c.json({ error: "Persona not found" }, 404);
+  if (!(await persona.getPersona(id))) return c.json({ error: "Persona not found" }, 404);
   const dir = join(getLuckyDir(), "characters", id);
   await rm(dir, { recursive: true, force: true });
   invalidate("personas:list");

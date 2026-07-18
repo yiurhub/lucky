@@ -1,17 +1,77 @@
 import { render } from "ink";
 import React from "react";
+import type { ThreadMessageLike } from "@assistant-ui/react-ink";
 import { App } from "./screens/REPL.js";
 import { registerInkInstance } from "./utils/redraw.js";
 import { startup } from "@/utils/logger.js";
 
-export function startTUI(initialSession?: string): void {
-  // Stop the boot animation's redraw tick before Ink mounts the
-  // alt-screen; otherwise the interval keeps writing to the main
-  // screen buffer while Ink owns the visible one. The boot
-  // summary doesn't apply to TUI mode — Ink takes over the visual
-  // channel and the user sees the TUI, not a tree card.
+/** Async archive loader — CC parity: messages are loaded from disk BEFORE
+ *  the REPL mounts and passed as `initialMessages` props. Uses
+ *  better-sqlite3 (sync read) inside an async wrapper so module imports
+ *  resolve reliably via the tsx loader. Returns undefined when the archive
+ *  is empty so useLocalRuntime starts with a clean thread.
+ *
+ *  Performance: reads only the last ~200 rows from SQLite (DESC), finds
+ *  the last compaction_summary boundary, returns everything after it. */
+async function loadInitialMessages(sessionId: string): Promise<ThreadMessageLike[] | undefined> {
+  try {
+    const { join } = await import("path");
+    const { existsSync } = await import("fs");
+    const { getLuckyDir } = await import("@/config/index.js");
+    const dbPath = join(getLuckyDir(), "sessions", sessionId, "checkpoints.db");
+    if (!existsSync(dbPath)) return undefined;
+
+    const mod = await import("better-sqlite3");
+    const Database = (mod as unknown as { default?: unknown }).default ?? mod;
+    const db = new (Database as new (p: string, opts?: { readonly?: boolean }) => any)(dbPath, { readonly: true });
+    try {
+      const { decodeCheckpoint } = await import("@/agents/checkpoint.js");
+
+      const LIMIT = 200;
+      const tail = db.prepare(
+        `SELECT rowid, message FROM messages WHERE thread_id = ? ORDER BY rowid DESC LIMIT ?`,
+      ).all(sessionId, LIMIT) as Array<{ rowid: number; message: Buffer | string }>;
+      if (tail.length === 0) return undefined;
+
+      const decoded: any[] = [];
+      for (const r of tail) { try { decoded.push(decodeCheckpoint(r.message)); } catch {} }
+      if (decoded.length === 0) return undefined;
+
+      // Find the last compaction_summary in the tail window (DESC order,
+      // so first match = most recent compaction).
+      let boundaryIdx = -1;
+      for (let j = 0; j < decoded.length; j++) {
+        const m = decoded[j];
+        const ak = m?.additional_kwargs ?? m?.kwargs?.additional_kwargs ?? {};
+        if (ak.kind === "compaction_summary" || m?.id === "__compaction_summary__") {
+          boundaryIdx = j;
+          break;
+        }
+      }
+
+      // Everything from the boundary forward (chronological).
+      let raws: any[];
+      if (boundaryIdx >= 0) {
+        raws = decoded.slice(0, boundaryIdx + 1).reverse();
+      } else {
+        raws = decoded.reverse();
+      }
+      if (raws.length === 0) return undefined;
+
+      // Convert raw LangChain messages → ThreadMessageLike.
+      const { langChainToThreadLike } = await import("./adapters/langchain-bridge.js");
+      const out = langChainToThreadLike(raws);
+      return out.length > 0 ? out : undefined;
+    } finally { db.close(); }
+  } catch { return undefined; }
+}
+
+export async function startTUI(initialSession?: string): Promise<void> {
   startup.stopAnim();
-  registerInkInstance(render(<App initialSession={initialSession} />, { exitOnCtrlC: false, incrementalRendering: true }));
+  const sessionId = initialSession || "main";
+  // CC parity: load messages before mounting the REPL.
+  const initialMessages = await loadInitialMessages(sessionId);
+  registerInkInstance(render(<App initialSession={initialSession} initialMessages={initialMessages} />, { exitOnCtrlC: false, incrementalRendering: true }));
 }
 
 export { App } from "./screens/REPL.js";

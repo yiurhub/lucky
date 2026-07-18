@@ -9,6 +9,7 @@ import fs from "fs";
 import fg from "fast-glob";
 import iconv from "iconv-lite";
 import { writeFile, readFile, getFileSize } from "@/services/filesystem.js";
+import { extractToolMeta } from "./runtime/tool-meta.js";
 import { searchWeb } from "@/services/web-search.js";
 import { getPersona, getSessionPersona, writePersona } from "@/services/persona.js";
 import { findGitBash } from "@/services/shell.js";
@@ -577,9 +578,11 @@ export const readTool = ToolMeta({ displayKeys: ["file_path"], readOnly: true, u
     const path = args.file_path;
     if (args.size) return `${getFileSize(path)} bytes`;
 
-    // line mode
+    // line mode — deliberately NOT recorded for fast-resume; a slice isn't
+    // a complete file and re-attaching a snippet would mislead the model
+    // after compaction. Full reads below are the only entry point.
     if (args.startLine !== undefined) {
-      const r = readFile(path, sid, { startLine: args.startLine, lines: args.lines }) as ReadLinesResult;
+      const r = await readFile(path, sid, { startLine: args.startLine, lines: args.lines }) as ReadLinesResult;
       if (r.totalLines === 0) return `--- ${path} is empty ---`;
       const start = args.startLine ?? 0;
       const end = start + r.lines.length;
@@ -592,7 +595,10 @@ export const readTool = ToolMeta({ displayKeys: ["file_path"], readOnly: true, u
     }
     // full read
     try {
-      return readFile(path, sid) as string;
+      const full = await readFile(path, sid) as string;
+      // Track for fast-resume (CC `extractReadFilesFromMessages` parity).
+      void import("@/services/read-state.js").then(({ recordAccess }) => recordAccess(sid, path));
+      return full;
     } catch { return "Not found: " + path; }
   },
   {
@@ -633,6 +639,9 @@ export const writeTool = ToolMeta({ displayKeys: ["file_path"], showDiff: true, 
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
     const opts = noGit ? { noGit: true } : undefined;
     const result = await writeFile(file_path, content, sid, opts);
+    // Track for fast-resume (CC `extractReadFilesFromMessages` parity — Write
+    // counts as access too, so the post-edit file content is re-attached).
+    void import("@/services/read-state.js").then(({ recordAccess }) => recordAccess(sid, file_path));
     const snapPart = result.snapshotVersion !== undefined
       ? `snapshot: v${result.snapshotVersion} (sha1=${result.snapshotHash?.slice(0, 8)})`
       : "snapshot: skipped (noGit)";
@@ -778,6 +787,9 @@ export const editTool = ToolMeta({ displayKeys: ["file_path"], showDiff: true, m
     // normalisation all live in filesystem.writeFile.
     const opts = noGit ? { noGit: true } : undefined;
     const result = await writeFile(file_path, next, sid, opts);
+    // Track for fast-resume (CC `extractReadFilesFromMessages` parity — Edit
+    // counts as access too, post-edit content re-attached after compaction).
+    void import("@/services/read-state.js").then(({ recordAccess }) => recordAccess(sid, file_path));
     return `[EDIT OK] ${file_path}\n` +
       `mode: ${replace_all ? "replace_all" : "replace"}\n` +
       `lines: ${result.oldTotalLines} → ${result.newTotalLines} | bytes: ${result.contentBytes}\n` +
@@ -1156,7 +1168,7 @@ export const cronAddTool = ToolMeta({ displayKeys: ["name", "cron"], mutates: tr
 export const cronRemoveTool = ToolMeta({ displayKeys: ["id"], mutates: true })(lcTool(
   async ({ id }: { id: string }) => {
     const { removeCronJob, getCronJob } = await import("@/services/cron.js");
-    const existing = getCronJob(id);
+    const existing = await getCronJob(id);
     if (!existing) return `Cron job ${id} not found.`;
     await removeCronJob(id);
     return `Cron job removed — id: ${id} | name: ${existing.name}`;
@@ -1781,7 +1793,7 @@ export const editPersonaTool = ToolMeta({ displayKeys: ["name"], mutates: true }
       return `Error: no persona is attached to session "${sid}". ` +
         `Nothing to edit.`;
     }
-    const current = getPersona(personaId);
+    const current = await getPersona(personaId);
     if (!current) {
       return `Error: persona "${personaId}" is attached to session "${sid}" ` +
         `but has no on-disk file. Nothing to edit.`;
@@ -1801,7 +1813,7 @@ export const editPersonaTool = ToolMeta({ displayKeys: ["name"], mutates: true }
       live2d_model: current.live2d_model,
       live2d_config: current.live2d_config,
     };
-    writePersona(updated);
+    await writePersona(updated);
     const changed = Object.keys(patch).join(", ");
     return `Persona "${personaId}" updated. Changed: ${changed}.`;
   },
@@ -1954,13 +1966,7 @@ export function wrapAsPassthrough(def: {
   description?: string;
   input_schema?: any;
 }): StructuredTool {
-  const name = def.function?.name ?? def.name;
-  if (!name) throw new Error("wrapAsPassthrough: tool name is required");
-  const description = def.function?.description ?? def.description ?? "";
-  // Pass the JSON schema straight through. LangChain's tool() factory
-  // accepts either a zod type or a plain object (JSON schema) and handles
-  // the conversion — no need for hand-rolled type-by-type mapping here.
-  const schema = def.function?.parameters ?? def.input_schema ?? z.any();
+  const { name, description, schema } = extractToolMeta(def);
   return lcTool(
     async () => `${name} (executed client-side via SSE)`,
     { name, description, schema },
