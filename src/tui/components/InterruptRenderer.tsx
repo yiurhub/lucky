@@ -7,15 +7,17 @@ import { AskUserQuestionPermissionRequest } from "./permissions/AskUserQuestionP
 import { PermissionRequest } from "./permissions/PermissionRequest.js";
 import { makePermissionRequestProps } from "./permissions/adapter.js";
 import { StructuredDiffList } from "./StructuredDiff/StructuredDiffList.js";
-import { MessageResponse } from "./MessageResponse.js";
 import type { InterruptRendererProps } from "./InterruptProvider.js";
 
 /** Shared diff rendering — CC `FileWriteToolUI.tsx`/`FileEditToolUI.tsx`
  *  verbatim shape. One component, used by approval preview (InterruptRenderer)
  *  AND post-execution result (ToolCallCard WriteResult/EditResult). Same
  *  patch parsing, same gutter width, same spacing — no duplicate renderer.
- *  Caller wraps the diff in `<MessageResponse>` to align left offset with
- *  the post-execution result card. */
+ *  Approval places the diff at the same content-start column as the result
+ *  card (`<MessageResponse>` renders `  ⎿  ` = 5 cols), so both surfaces
+ *  read as one continuous diff in the transcript. No `⎿` gutter here — the
+ *  tool hasn't run yet, CC keeps the pre-execution view flat. */
+const APPROVAL_DIFF_INDENT = 5;
 function FileDiffPreview({ diff, filePath, content, dim }: { diff: string; filePath: string; content?: string; dim?: boolean }) {
   const { columns } = useWindowSize();
   const hunks = useMemo<StructuredPatchHunk[]>(() => {
@@ -25,7 +27,7 @@ function FileDiffPreview({ diff, filePath, content, dim }: { diff: string; fileP
   const width = Math.max(20, (columns ?? 80) - 12);
   if (hunks.length === 0) return <Text dimColor>(No content)</Text>;
   return (
-    <Box flexDirection="column">
+    <Box flexDirection="column" marginLeft={APPROVAL_DIFF_INDENT}>
       <StructuredDiffList hunks={hunks} dim={dim ?? false} width={width} filePath={filePath} firstLine={firstLine} fileContent={content} />
     </Box>
   );
@@ -49,9 +51,7 @@ export const InterruptRenderer: FC<InterruptRendererProps> = ({ data, onResolve,
     return (
       <Box flexDirection="column">
         {diffText ? (
-          <MessageResponse>
-            <FileDiffPreview diff={diffText} filePath={filePath} content={String((first.args as any)?.content ?? "")} />
-          </MessageResponse>
+          <FileDiffPreview diff={diffText} filePath={filePath} content={String((first.args as any)?.content ?? "")} />
         ) : null}
         <PermissionRequest {...makePermissionRequestProps(data, onResolve)} />
       </Box>
