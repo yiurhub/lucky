@@ -1,5 +1,10 @@
-export function intersperse<A>(as: A[], separator: (index: number) => A): A[] {
-  return as.flatMap((a, i) => (i ? [separator(i), a] : [a]));
+export function intersperse<T, S>(items: T[], separator: (index: number) => S): Array<T | S> {
+  const out: Array<T | S> = [];
+  for (let i = 0; i < items.length; i++) {
+    if (i > 0) out.push(separator(i));
+    out.push(items[i]);
+  }
+  return out;
 }
 
 export function count<T>(arr: readonly T[], pred: (x: T) => unknown): number {

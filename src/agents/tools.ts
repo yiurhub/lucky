@@ -762,7 +762,7 @@ const editSchema = z.object({
   noGit: z.boolean().optional().describe("If true, skip snapshot for this edit."),
 });
 
-export const editTool = ToolMeta({ displayKeys: ["file_path"], showDiff: true, mutates: true, interactive: InteractiveType.ToolApproval, riskLevel: "medium", userFacingName: "Edit" })(lcTool(
+export const editTool = ToolMeta({ displayKeys: ["file_path"], showDiff: true, mutates: true, interactive: InteractiveType.ToolApproval, riskLevel: "medium", userFacingName: "Update" })(lcTool(
   async ({ file_path, old_string, new_string, replace_all, noGit }, config?: any) => {
     const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
     let oldContent: string;
@@ -1950,7 +1950,7 @@ export const sessionSearchTool = ToolMeta({ displayKeys: ["query"], readOnly: tr
   },
 ));
 
-export const tools: StructuredTool[] = [bashTool, bashOutputTool, readTool, writeTool, editTool, updateTool, globTool, grepTool, memoryTool, sessionSearchTool, cronListTool, cronAddTool, cronRemoveTool, taskListTool, taskAddTool, taskRemoveTool, subagentTool, skillTool, askTool, webSearchTool, editPersonaTool, enterPlanModeTool, exitPlanModeTool];
+export const tools: StructuredTool[] = [bashTool, bashOutputTool, readTool, writeTool, editTool, globTool, grepTool, memoryTool, sessionSearchTool, cronListTool, cronAddTool, cronRemoveTool, taskListTool, taskAddTool, taskRemoveTool, subagentTool, skillTool, askTool, webSearchTool, editPersonaTool, enterPlanModeTool, exitPlanModeTool];
 
 /** Wrap a frontend-supplied tool schema (no backend impl) as a passthrough
  *  StructuredTool. The schema is exposed to the LLM via bindTools so it can

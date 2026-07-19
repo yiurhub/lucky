@@ -30,40 +30,34 @@ function getProjectRoot(): string {
   return url.pathname.replace(/^\/+([A-Z]:)/i, "$1");
 }
 
-function unzipFile(src: string, dest: string): boolean {
+function unzipFile(src: string, dest: string): void {
   const uSrc = src.replace(/\\/g, "/");
   const uDest = dest.replace(/\\/g, "/");
   const shell = findGitBash();
-  if (!shell) {
-    captureBootLog("live2d", `unzip failed: Git Bash not found on Windows PATH`);
-    return false;
-  }
+  if (!shell) throw new Error("Git Bash not found on Windows PATH");
   try {
     execSync(`unzip -o -q "${uSrc}" -d "${uDest}"`, {
       stdio: "pipe",
       shell,
     });
-    return true;
   } catch (e: any) {
-    captureBootLog("live2d", `unzip failed: ${e.stderr?.toString() || e.message}`);
-    return false;
+    throw new Error(e.stderr?.toString() || e.message);
   }
 }
 
-/** Seed the bundled Live2D model into ~/.lucky/live2d/lucky. Returns
- *  undefined on success (skip or extracted — the unzip animation conveys
- *  both), or a short failure reason the boot phase throws so it shows a
- *  red failStrip. The detailed stderr/path is logged via captureBootLog. */
-export function initDefaultLive2DModel(): string | undefined {
+/** Seed the bundled Live2D model into ~/.lucky/live2d/lucky. Throws on
+ *  failure so the boot phase shows a red failStrip; details logged via
+ *  captureBootLog. */
+export function initDefaultLive2DModel(): void {
   const dest = join(getLuckyDir(), "live2d", "lucky");
-  if (existsSync(dest) && readdirSync(dest).length > 0) return undefined;
+  if (existsSync(dest) && readdirSync(dest).length > 0) return;
 
   const zipPath = join(getProjectRoot(), "public", "live2d", "model.zip");
   if (!existsSync(zipPath)) {
     captureBootLog("live2d", `default model zip not found at ${zipPath}`);
-    return "model zip not found";
+    throw new Error("model zip not found");
   }
 
   mkdirSync(dest, { recursive: true });
-  return unzipFile(zipPath, dest) ? undefined : "extraction failed";
+  unzipFile(zipPath, dest);
 }

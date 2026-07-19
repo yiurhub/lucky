@@ -17,42 +17,37 @@ export interface ChatModelAdapterOptions {
 export function createChatModelAdapter(options: ChatModelAdapterOptions): ChatModelAdapter {
   return {
     async *run({ messages, abortSignal }) {
-      const lastUserMsg = [...messages].reverse().find((m) => m.role === "user");
-      const text = lastUserMsg?.content.find(
-        (p): p is { type: "text"; text: string } => p.type === "text",
-      )?.text ?? "";
-      const trimmed = text.trim();
+      try {
+        const lastUserMsg = [...messages].reverse().find((m) => m.role === "user");
+        const text = lastUserMsg?.content.find(
+          (p): p is { type: "text"; text: string } => p.type === "text",
+        )?.text ?? "";
+        const trimmed = text.trim();
 
-      if (!trimmed) {
-        yield { status: { type: "complete", reason: "stop" } };
-        return;
-      }
-
-      if (trimmed.startsWith("/") && options.onCommand) {
-        const { handled, result, prompt } = await options.onCommand(trimmed);
-        if (handled) {
-          if (prompt != null) {
-            // Plugin slash command: the body IS the user prompt — run the
-            // agent on it instead of echoing an assistant message.
-            const generator = await invoke(prompt, { sessionId: options.sessionId, streaming: true, mode: getModeSnapshot(), signal: abortSignal });
-            yield* streamAgent(generator, options.sessionId, abortSignal, options.onInterrupt);
-            return;
-          }
-          yield { content: result != null ? [{ type: "text", text: result }] : [], status: { type: "complete", reason: "stop" } };
+        if (!trimmed) {
+          yield { status: { type: "complete", reason: "stop" } };
           return;
         }
-      }
 
-      // CC model: `@name` mentions are plain text — the home agent's LLM
-      // reaches a registered peer via its `subagent` tool, whose result
-      // returns as a tool_result (exactly CC's Task tool). There is NO
-      // deterministic pre-dispatch / fan-out at the input layer; the backend
-      // agents route made the same call. The `<team>` roster + the @-dispatch
-      // hint in the system prompt tell the LLM to route `@name` to
-      // `subagent(name, …)`, so `@name` addressing works end-to-end without
-      // bypassing the model or mirroring the user's message.
-      const generator = await invoke(trimmed, { sessionId: options.sessionId, streaming: true, mode: getModeSnapshot(), signal: abortSignal });
-      yield* streamAgent(generator, options.sessionId, abortSignal, options.onInterrupt);
+        if (trimmed.startsWith("/") && options.onCommand) {
+          const { handled, result, prompt } = await options.onCommand(trimmed);
+          if (handled) {
+            if (prompt != null) {
+              const generator = await invoke(prompt, { sessionId: options.sessionId, streaming: true, mode: getModeSnapshot(), signal: abortSignal });
+              yield* streamAgent(generator, options.sessionId, abortSignal, options.onInterrupt);
+              return;
+            }
+            yield { content: result != null ? [{ type: "text", text: result }] : [], status: { type: "complete", reason: "stop" } };
+            return;
+          }
+        }
+
+        const generator = await invoke(trimmed, { sessionId: options.sessionId, streaming: true, mode: getModeSnapshot(), signal: abortSignal });
+        yield* streamAgent(generator, options.sessionId, abortSignal, options.onInterrupt);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        yield { content: [{ type: "text", text: `⚠ Error: ${msg}` }], status: { type: "incomplete", reason: "error", error: msg } as any };
+      }
     },
   };
 }
@@ -65,7 +60,10 @@ function createTokenHandler(parts: any[], sessionId: string) {
   let pendingThinking = "";
 
   function flush() {
-    if (pendingText) { parts.push({ type: "text", text: pendingText }); pendingText = ""; }
+    // Filter whitespace-only text — LLM may emit spaces/newlines before tool
+    // calls, which would create empty text parts and trigger the ⏺ dot.
+    if (pendingText && pendingText.trim()) { parts.push({ type: "text", text: pendingText }); pendingText = ""; }
+    else { pendingText = ""; }
     if (pendingThinking) { parts.push({ type: "reasoning", text: pendingThinking }); pendingThinking = ""; }
   }
 
@@ -128,11 +126,9 @@ function createTokenHandler(parts: any[], sessionId: string) {
     }
   }
 
-  // Part indices where a new AI reply (message_start) begins — the renderer
-  // splits the flat parts array into one bubble per entry. The first reply
-  // is implicit (index 0) so it is not recorded.
-  const bubbleBounds: number[] = [];
-  let firstMessage = true;
+  // Track tool-call part indices so snap() can update existing messages
+  // in place when tool results arrive (instead of creating duplicates).
+  const toolCallMsgIndices = new Map<string, number>();
 
   function handle(t: any) {
     // Feed the bottom spinner's live probe: streamed reply chars become the
@@ -143,11 +139,8 @@ function createTokenHandler(parts: any[], sessionId: string) {
     else markSpinnerActivity();
 
     if (t.type === "message_start") {
-      // Flush pending so parts reflects everything before the boundary, then
-      // record the split index for every reply after the first.
+      // Flush pending so parts reflects everything before the boundary.
       flush();
-      if (!firstMessage && parts.length > 0) bubbleBounds.push(parts.length);
-      firstMessage = false;
       return;
     }
     if (t.type === "thinking_start") {
@@ -162,9 +155,11 @@ function createTokenHandler(parts: any[], sessionId: string) {
       return;
     }
     if (t.type === "progress") {
-      // Compaction progress ratio (0..1) — drives CC's ProgressBar in
-      // the PhaseLoader. Backend emits these as the LLM summary call
-      // streams, so the bar fills smoothly during compression.
+      // CC's compaction phase is just "Compacting conversation…" text + the
+      // ✶ glyph — NO progress bar in CC's actual UI. The progress ratio is
+      // kept in the store for backward compat but the renderer no longer
+      // draws it. Update the store anyway so a future "compact progress"
+      // surface (e.g. API doc) can read the latest ratio.
       setProgress(t.ratio);
       return;
     }
@@ -195,7 +190,7 @@ function createTokenHandler(parts: any[], sessionId: string) {
     }
   }
 
-  return { handle, flush, getBounds: () => bubbleBounds };
+  return { handle, flush };
 }
 
 /** Convert an agent `interrupt` StreamChunk → TUI InterruptData. The graph
@@ -204,16 +199,16 @@ function createTokenHandler(parts: any[], sessionId: string) {
  *  rather than the tool-approval dialog. CC AskUserQuestion parity: the
  *  interrupt payload always carries `args.questions: [...]`. */
 function toInterruptData(t: any): InterruptData {
+  // Only `_ask` interrupts (from the ask tool's own interrupt) route to the
+  // ask UI. The `approvals.every(toolName === "ask")` shortcut is removed
+  // — it was misidentifying tool_approval batches (where the write tool's
+  // `interactive: InteractiveType.ToolApproval` was being read as "ask"
+  // in a stale approvals array) as the ask picker, which then rendered
+  // SubmitQuestionsView instead of the Yes/Allow/No approval panel.
   if (t._ask) {
     return { type: "ask", questions: t._ask.questions ?? [] };
   }
-  // `t.approvals` is an opaque stream token (ApprovalEntry[]); typed loosely
-  // here so the ask-detection read and the tool_approval return both type-check
-  // against the discriminated InterruptData union.
   const approvals = (t.approvals ?? []) as any[];
-  if (approvals.length && approvals.every((a: any) => a.toolName === "ask")) {
-    return { type: "ask", questions: approvals[0]?.args?.questions ?? [] };
-  }
   return { type: "tool_approval", approvals };
 }
 
@@ -234,53 +229,72 @@ async function* streamAgent(
   // throttled — ~33ms ≈ 30fps, smooth without backlog.
   const FRAME_MS = 33;
   let lastYieldTime = 0;
-  const { handle, flush, getBounds } = createTokenHandler(parts, sessionId);
+  const { handle, flush } = createTokenHandler(parts, sessionId);
 
-  // Snapshot parts + current bubble boundaries. The local runtime replaces
-  // message content each yield and merges metadata.custom, so bubbleBounds
-  // reaches the renderer live.
+  // CC parity: each content part (text, tool-call, tool-result) is rendered
+  // as its OWN independent item in the message list. The runtime merges all
+  // parts into one assistant message — MessageLine.tsx renders each part
+  // separately inside that message.
   const snap = (extra?: Record<string, unknown>) => ({
     content: [...parts],
-    metadata: { custom: { bubbleBounds: getBounds() } },
     ...extra,
   });
 
-  for await (const token of generator) {
-    if (abortSignal.aborted) break;
+  try {
+    for await (const token of generator) {
+      if (abortSignal.aborted) break;
 
-    if ((token as any).type === "interrupt") {
-      flush();
-      const interruptData = toInterruptData(token);
-      setInterruptDataGlobal(interruptData);
-      yield snap() as any;
+      if ((token as any).type === "interrupt") {
+        flush();
+        const interruptData = toInterruptData(token);
+        setInterruptDataGlobal(interruptData);
+        // Yield with a fresh content array reference so the @assistant-ui/store
+        // snapshot comparison (Object.is) detects a change and triggers _notifySubscribers.
+        yield snap({ content: [...parts, ...parts.length ? [] : [{ type: "text", text: "" }]] }) as any;
 
-      if (!onInterrupt) return;
-      const choice = await onInterrupt(interruptData);
-      setInterruptDataGlobal(null);
+        if (!onInterrupt) return;
+        const choice = await onInterrupt(interruptData);
+        setInterruptDataGlobal(null);
 
-      const resumeArgs: any = { sessionId, streaming: true, resume: {}, mode: getModeSnapshot(), signal: abortSignal };
-      // CC AskUserQuestion parity: ask resumes always carry the answers
-      // map keyed by full question text (multi-select labels are
-      // comma-joined by the picker to match the upstream tool's
-      // flatten-into-string contract).
-      resumeArgs.resume = choice.type === "ask" ? { answers: choice.value.answers } : choice.value;
+        const resumeArgs: any = { sessionId, streaming: true, resume: {}, mode: getModeSnapshot(), signal: abortSignal };
+        // CC AskUserQuestion parity: ask resumes always carry the answers
+        // map keyed by full question text (multi-select labels are
+        // comma-joined by the picker to match the upstream tool's
+        // flatten-into-string contract).
+        resumeArgs.resume = choice.type === "ask" ? { answers: choice.value.answers } : choice.value;
 
-      const resumeGen = await invoke("", resumeArgs);
-      for await (const rt of resumeGen) {
-        if (abortSignal.aborted) break;
-        handle(rt as any);
-        if (Date.now() - lastYieldTime >= FRAME_MS) { lastYieldTime = Date.now(); yield snap() as any; }
+        const resumeGen = await invoke("", resumeArgs);
+        console.error(`[streamAgent] resume started, choice=${choice.type}/${(choice as any).value?.behavior}`);
+        let resumeEvents = 0;
+        for await (const rt of resumeGen) {
+          if (abortSignal.aborted) break;
+          resumeEvents++;
+          console.error(`[streamAgent] resume event #${resumeEvents}: type=${(rt as any).type} name=${(rt as any).name}`);
+          handle(rt as any);
+          if (Date.now() - lastYieldTime >= FRAME_MS) { lastYieldTime = Date.now(); yield snap() as any; }
+        }
+        console.error(`[streamAgent] resume done, total events=${resumeEvents}`);
+
+        flush();
+        clearPhase();
+        bumpUsage();
+        yield snap({ status: { type: "complete", reason: "stop" } as const }) as any;
+        return;
       }
 
-      flush();
-      clearPhase();
-      bumpUsage();
-      yield snap({ status: { type: "complete", reason: "stop" } as const }) as any;
-      return;
+      handle(token as any);
+      if (Date.now() - lastYieldTime >= FRAME_MS) { lastYieldTime = Date.now(); yield snap() as any; }
     }
-
-    handle(token as any);
-    if (Date.now() - lastYieldTime >= FRAME_MS) { lastYieldTime = Date.now(); yield snap() as any; }
+  } catch (err) {
+    // CC parity: surface the error in the message thread instead of crashing.
+    // The @assistant-ui runtime will set status to incomplete/error, but then
+    // re-throws — without this catch the process exits via installProcessLog.
+    const msg = err instanceof Error ? err.message : String(err);
+    parts.push({ type: "text", text: `\n⚠ Error: ${msg}` });
+    flush();
+    clearPhase();
+    yield snap({ status: { type: "incomplete", reason: "error", error: msg } as any }) as any;
+    return;
   }
 
   flush();

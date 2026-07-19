@@ -3,6 +3,7 @@ import { AIMessage, HumanMessage, SystemMessage, type BaseMessage } from "@langc
 import { AgentState } from "./state.js";
 import type { AgentStateType } from "./state.js";
 import { extractText, getMsgType, makeToolsNode, sanitizeToolMessages } from "./nodes.js";
+import { filterValidMessages, repairMessageSequence } from "./message-filter.js";
 import { tools } from "./tools.js";
 import type { ProviderTransport } from "./transports/index.js";
 import logger from "@/utils/logger.js";
@@ -63,8 +64,8 @@ export function createSubgraphNodes(llm: any, transport: ProviderTransport): Sub
       // checkpoints to Anthropic.
       const esMsgs: any[] = Array.isArray(state.messages) ? state.messages : [];
       const { messages: clean } = sanitizeToolMessages(esMsgs);
-      const msgs: BaseMessage[] = [...clean, ctxMsg];
-      const response = await llmWithTools.invoke(transport.prepareMessages(msgs), config);
+      const msgs: BaseMessage[] = [...repairMessageSequence(clean), ctxMsg];
+      const response = await llmWithTools.invoke(transport.prepareMessages(repairMessageSequence(msgs)), config);
       return { messages: [response] };
     } catch (e: any) {
       log.error({ err: e.message, taskId: task?.taskId }, "Task step failed");
@@ -114,7 +115,7 @@ export function createSubgraphNodes(llm: any, transport: ProviderTransport): Sub
       const llmWithTools = llm.bindTools(tools);
       const ecMsgs: any[] = Array.isArray(state.messages) ? state.messages : [];
       const { messages: clean } = sanitizeToolMessages(ecMsgs);
-      const response = await llmWithTools.invoke(transport.prepareMessages(clean), config);
+      const response = await llmWithTools.invoke(transport.prepareMessages(repairMessageSequence(clean)), config);
       return { messages: [response] };
     } catch (e: any) {
       log.error({ err: e.message }, "Cron execution failed");

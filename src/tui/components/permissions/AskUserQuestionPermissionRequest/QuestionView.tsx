@@ -1,131 +1,170 @@
-/** Renders a single AskQuestion: title + 1-4 option rows.
- *  Single-select: picking immediately calls `onAnswer(label)` and the parent
- *  advances to the next tab. Multi-select: each row toggles into a Set;
- *  Enter commits a comma-joined answer and advances; Submit text in the
- *  footer reflects whether this is the final question.
- *  Key handling: ↑/↓ move the cursor (clamped), 1-9 jump, Enter picks/toggles,
- *  Esc cancels. Tab navigation between questions is owned by the parent.
- *  Ported from CC's `QuestionView.tsx` minus IDE / plan-mode / image-paste. */
-import React, { useState, useEffect } from "react";
+/** CC `QuestionView.tsx` verbatim port — single AskQuestion view.
+ *  Renders question title, navigation bar, Select/SelectMulti for options,
+ *  and footer ("N. Chat about this"). Stripped: plan-mode, IDE editor,
+ *  image paste, Suspense/cliHighlight. */
+import React, { useCallback, useState } from "react";
 import { Box, Text, useInput } from "ink";
-import { colors, glyphs } from "../../../design/tokens.js";
+import { Select, SelectMulti } from "../CustomSelect/index.js";
+import { Divider } from "../../design-system/Divider.js";
 import { QuestionNavigationBar, type AskQuestion } from "./QuestionNavigationBar.js";
+import type { QuestionState } from "./use-multiple-choice-state.js";
+
+const figures = { pointer: "❯" } as const;
+
+type Props = {
+  question: AskQuestion;
+  questions: AskQuestion[];
+  currentQuestionIndex: number;
+  answers: Record<string, string>;
+  questionStates: Record<string, QuestionState>;
+  hideSubmitTab?: boolean;
+  onUpdateQuestionState: (questionText: string, updates: Partial<QuestionState>, isMultiSelect: boolean) => void;
+  onAnswer: (questionText: string, label: string | string[], textInput?: string, shouldAdvance?: boolean) => void;
+  onTextInputFocus: (isInInput: boolean) => void;
+  onCancel: () => void;
+  onSubmit: () => void;
+  onTabPrev?: () => void;
+  onTabNext?: () => void;
+};
 
 export function QuestionView({
   question,
   questions,
   currentQuestionIndex,
-  answeredCount,
+  answers,
+  questionStates,
+  hideSubmitTab = false,
+  onUpdateQuestionState,
   onAnswer,
+  onTextInputFocus,
   onCancel,
-}: {
-  question: AskQuestion;
-  questions: AskQuestion[];
-  currentQuestionIndex: number;
-  /** How many questions already have an answer; used to flip the footer copy. */
-  answeredCount: number;
-  onAnswer: (label: string | string[], multiSelect: boolean) => void;
-  onCancel: () => void;
-}) {
-  const max = question.options.length;
-  const multi = question.multiSelect;
+  onSubmit,
+}: Props) {
+  const [isFooterFocused, setIsFooterFocused] = useState(false);
 
-  const [cursor, setCursor] = useState(0);
-  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const handleDownFromLastItem = useCallback(() => setIsFooterFocused(true), []);
+  const handleUpFromFooter = useCallback(() => setIsFooterFocused(false), []);
 
-  useEffect(() => {
-    setCursor(0);
-    setPicked(new Set());
-  }, [question.question]);
-
-  useInput(
-    (char, key) => {
-      if (key.escape) { onCancel(); return; }
-      if (key.return) {
-        if (multi) {
-          const labels = [...picked].sort().map((i) => question.options[i].label);
-          if (labels.length === 0) return;
-          onAnswer(labels, true);
-        } else {
-          const opt = question.options[cursor];
-          if (opt) onAnswer(opt.label, false);
-        }
-        return;
-      }
-      if (key.upArrow) {
-        setCursor((c) => (c > 0 ? c - 1 : c));
-        return;
-      }
-      if (key.downArrow) {
-        setCursor((c) => (c < max - 1 ? c + 1 : c));
-        return;
-      }
-      if (char >= "1" && char <= "9") {
-        const n = Number(char) - 1;
-        if (n < max) {
-          if (multi) {
-            setPicked((prev) => {
-              const next = new Set(prev);
-              if (next.has(n)) next.delete(n); else next.add(n);
-              return next;
-            });
-          } else {
-            onAnswer(question.options[n].label, false);
-          }
-        }
-      }
+  const handleFocus = useCallback(
+    (value: string) => {
+      onTextInputFocus(value === "__other__");
     },
-    { isActive: true },
+    [onTextInputFocus],
   );
 
-  const isLast = currentQuestionIndex === questions.length - 1;
-  const submitLabel = multi ? (isLast ? "Submit" : "Next") : "Enter to select";
+  const questionText = question.question;
+  const questionState = questionStates[questionText];
+
+  const textOptions = question.options.map((opt) => ({
+    type: "text" as const,
+    value: opt.label,
+    label: opt.label,
+    description: opt.description,
+  }));
+
+  const otherOption = {
+    type: "input" as const,
+    value: "__other__",
+    label: "Other",
+    placeholder: question.multiSelect ? "Type something" : "Type something.",
+    initialValue: questionState?.textInputValue ?? "",
+    onChange: (value: string) => {
+      onUpdateQuestionState(questionText, { textInputValue: value }, question.multiSelect ?? false);
+    },
+  };
+
+  const options = [...textOptions, otherOption];
+
+  // Footer keyboard handler when footer is focused
+  useInput(
+    (_input, key) => {
+      if (!isFooterFocused) return;
+      if (key.upArrow || key.escape) { handleUpFromFooter(); return; }
+      if (key.return) { onSubmit(); }
+    },
+    { isActive: isFooterFocused },
+  );
 
   return (
-    <Box flexDirection="column" marginTop={1}>
-      <Box>
-        <Text dimColor>{"─".repeat(40)}</Text>
+    <Box flexDirection="column" marginTop={0}>
+      <Box marginTop={-1}>
+        <Divider color="inactive" />
       </Box>
-      <Box flexDirection="column">
+      <Box flexDirection="column" paddingTop={0}>
         <QuestionNavigationBar
           questions={questions}
           currentQuestionIndex={currentQuestionIndex}
-          answers={{}}
-          hideSubmitTab
+          answers={answers}
+          hideSubmitTab={hideSubmitTab}
         />
         <Box marginY={1}>
           <Text bold>{question.question}</Text>
         </Box>
 
-        <Box flexDirection="column" paddingLeft={1}>
-          {question.options.map((opt, i) => {
-            const active = i === cursor;
-            const selected = multi && picked.has(i);
-            const marker = active ? `${glyphs.select} ` : "  ";
-            return (
-              <Box key={opt.label} flexDirection="column">
-                <Box>
-                  <Text color={active ? colors.brand : undefined}>
-                    {marker}[{i + 1}] {opt.label}
-                    {multi && selected ? ` ${glyphs.ok}` : ""}
-                  </Text>
-                </Box>
-                {opt.description ? (
-                  <Box paddingLeft={6}>
-                    <Text dimColor>{opt.description}</Text>
-                  </Box>
-                ) : null}
-              </Box>
-            );
-          })}
-        </Box>
+        <Box flexDirection="column" minHeight={undefined}>
+          <Box marginTop={1}>
+            {question.multiSelect ? (
+              <SelectMulti
+                key={question.question}
+                options={options}
+                defaultValue={questionStates[question.question]?.selectedValue as string[] | undefined}
+                onChange={(values: string[]) => {
+                  onUpdateQuestionState(questionText, { selectedValue: values }, true);
+                  const textInput = values.includes("__other__")
+                    ? questionStates[questionText]?.textInputValue
+                    : undefined;
+                  const finalValues = values
+                    .filter((v) => v !== "__other__")
+                    .concat(textInput ? [textInput] : []);
+                  onAnswer(questionText, finalValues, undefined, false);
+                }}
+                onFocus={handleFocus}
+                onCancel={onCancel}
+                submitButtonText={currentQuestionIndex === questions.length - 1 ? "Submit" : "Next"}
+                onSubmit={onSubmit}
+                onDownFromLastItem={handleDownFromLastItem}
+                isDisabled={isFooterFocused}
+              />
+            ) : (
+              <Select
+                key={question.question}
+                options={options}
+                defaultValue={questionStates[question.question]?.selectedValue as string | undefined}
+                onChange={(value: string) => {
+                  onUpdateQuestionState(questionText, { selectedValue: value }, false);
+                  const textInput = value === "__other__"
+                    ? questionStates[questionText]?.textInputValue
+                    : undefined;
+                  onAnswer(questionText, value, textInput);
+                }}
+                onFocus={handleFocus}
+                onCancel={onCancel}
+                onDownFromLastItem={handleDownFromLastItem}
+                isDisabled={isFooterFocused}
+                layout="compact-vertical"
+              />
+            )}
+          </Box>
 
-        <Box marginTop={1} flexDirection="column">
-          <Box>
-            <Text dimColor>
-              {multi
-                ? `Space/1-9 toggle · ↑↓ move · Enter ${submitLabel.toLowerCase()} · Esc cancel · ${answeredCount}/${questions.length} answered`
-                : `${submitLabel} · ↑↓ move · 1-9 pick · Esc cancel · ${answeredCount}/${questions.length} answered`}
+          <Box flexDirection="column">
+            <Divider color="inactive" />
+            <Box flexDirection="row" gap={1}>
+              {isFooterFocused ? (
+                <Text color="suggestion">{figures.pointer}</Text>
+              ) : (
+                <Text> </Text>
+              )}
+              <Text color={isFooterFocused ? "suggestion" : undefined}>
+                {options.length + 1}. Chat about this
+              </Text>
+            </Box>
+          </Box>
+
+          <Box marginTop={1}>
+            <Text color="inactive" dimColor>
+              Enter to select{" · "}
+              {questions.length === 1 ? "↑/↓ to navigate" : "Tab/Arrow keys to navigate"}
+              {" · Esc to cancel"}
             </Text>
           </Box>
         </Box>

@@ -1,13 +1,12 @@
 import React, { type FC } from "react";
 import { Box, Text } from "ink";
-import { glyphs, spacing } from "../../design/tokens.js";
 
-/** Indented "⎿ ..." connector — the visual execution-tree line under a tool
- *  call or any nested result block. Replaces the ad-hoc connectors that were
- *  inlined in tool results / diff views. */
+/** CC `MessageResponse` verbatim: the `  ⎿  ` bracket prefix that wraps all
+ *  tool results. Layout matches CC exactly — dim prefix on the left
+ *  (flexShrink=0), content on the right (flexShrink=1, flexGrow=1). */
 export const TreeBranch: FC<{ children: React.ReactNode }> = ({ children }) => (
-  <Box marginLeft={spacing.resultIndent}>
-    <Text dimColor>{glyphs.branch} </Text>
+  <Box flexDirection="row">
+    <Text dimColor>{"  "}⎿  </Text>
     <Box flexDirection="column" flexGrow={1} flexShrink={1}>
       {children}
     </Box>

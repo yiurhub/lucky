@@ -136,11 +136,16 @@ export async function externalizeStateMessages(
 }
 
 /** Inverse of {@link externalizeStateMessages}: replace BlobRef strings
- *  with data URLs from blob storage. */
+ *  with data URLs from blob storage. Also filters malformed `{}` entries
+ *  (corrupt RemoveMessage sentinels) — the read-path seal that prevents
+ *  MESSAGE_COERCION_FAILURE on the next LLM call. */
 export async function inflateMessages(sessionId: string, messages: unknown[]): Promise<unknown[]> {
   const dir = blobDir(sessionId);
   const out: unknown[] = [];
   for (const m of messages as any[]) {
+    // Drop malformed entries — the exact symptom "Received: {}" from
+    // RemoveMessage({id: undefined}) that serialised as {}.
+    if (!isInflatableMessage(m)) continue;
     const kw = m?.kwargs ?? null;
     const content = kw ? kw.content : m?.content;
     if (content === undefined) { out.push(m); continue; }
@@ -149,6 +154,16 @@ export async function inflateMessages(sessionId: string, messages: unknown[]): P
     out.push(kw ? { ...m, kwargs: { ...kw, content: inflated } } : { ...m, content: inflated });
   }
   return out;
+}
+
+/** True for messages with a recognisable LangChain role marker — anything
+ *  else (null, primitives, `{}`, primitives without `_getType`/`type`) is
+ *  dropped by `inflateMessages` so it never reaches the LLM provider. */
+function isInflatableMessage(m: any): boolean {
+  if (!m || typeof m !== "object") return false;
+  // Real LangChain messages have at least one of these markers.
+  if (m.type || m._getType || m.kwargs || m.content || m.lc || m.tool_calls) return true;
+  return false;
 }
 
 /** Field paths to data-bearing content across LangChain's normalised

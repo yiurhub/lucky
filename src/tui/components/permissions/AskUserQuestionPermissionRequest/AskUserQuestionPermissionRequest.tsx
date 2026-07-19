@@ -1,32 +1,43 @@
-/** Top-level orchestrator for the multi-question picker.
- *  Renders the active question (regular or side-by-side preview) with tab
- *  navigation; once the user walks past the last tab it lands on the
- *  `SubmitQuestionsView` confirmation; Enter submits the full answers
- *  map. Cancel resolves with an empty object so the parent knows the
- *  user backed out.
- *  Ported from CC's `AskUserQuestionPermissionRequest.tsx` minus IDE,
- *  plan-mode interview, image paste, and the worker-badge integrations. */
-import React, { useEffect, useMemo } from "react";
-import { Box, useInput } from "ink";
-import { useMultipleChoiceState } from "./use-multiple-choice-state.js";
+/** CC `AskUserQuestionPermissionRequest.tsx` verbatim port.
+ *  Orchestrates multi-question picker with Tab/Shift+Tab navigation,
+ *  Submit confirmation view, and per-question state management via
+ *  `useMultipleChoiceState`. Stripped: plan-mode interview, image paste,
+ *  Suspense/cliHighlight, useTerminalSize chrome, convertImagesToBlocks. */
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Box } from "ink";
+import type { Question } from "../framework.js";
 import { QuestionView } from "./QuestionView.js";
-import { PreviewQuestionView } from "./PreviewQuestionView.js";
 import { SubmitQuestionsView } from "./SubmitQuestionsView.js";
-import type { AskQuestion } from "./QuestionNavigationBar.js";
+import { useMultipleChoiceState } from "./use-multiple-choice-state.js";
 
-export { type AskQuestion } from "./QuestionNavigationBar.js";
+type QuestionState = {
+  selectedValue?: string | string[];
+  textInputValue: string;
+};
+
+type Props = {
+  questions: Question[];
+  onResolve: (answers: Record<string, string>) => void;
+  onActiveChange?: (active: boolean) => void;
+};
 
 export function AskUserQuestionPermissionRequest({
   questions,
   onResolve,
   onActiveChange,
-}: {
-  questions: AskQuestion[];
-  onResolve: (answers: Record<string, string>) => void;
-  onActiveChange?: (active: boolean) => void;
-}) {
+}: Props) {
   const state = useMultipleChoiceState();
-  const { currentQuestionIndex, answers, setAnswer } = state;
+  const {
+    currentQuestionIndex,
+    answers,
+    questionStates,
+    isInTextInput,
+    nextQuestion,
+    prevQuestion,
+    updateQuestionState,
+    setAnswer,
+    setTextInputMode,
+  } = state;
 
   useEffect(() => {
     onActiveChange?.(true);
@@ -34,33 +45,53 @@ export function AskUserQuestionPermissionRequest({
   }, [onActiveChange]);
 
   const allAnswered = useMemo(
-    () => questions.every((q) => q?.question && answers[q.question] != null),
+    () => questions.every((q) => q?.question && !!answers[q.question]),
     [questions, answers],
   );
 
-  // Hide the Submit tab when there's exactly one question and it's
-  // single-select (auto-submit on pick — like CC).
   const hideSubmitTab = questions.length === 1 && !questions[0]?.multiSelect;
   const maxIndex = hideSubmitTab ? questions.length - 1 : questions.length;
-  const isOnSubmit = currentQuestionIndex >= questions.length;
-  const current = currentQuestionIndex < questions.length ? questions[currentQuestionIndex] : null;
-  const currentHasPreview = !!current && !current.multiSelect && current.options.some((o) => o.preview);
-  const answeredCount = questions.filter((q) => q?.question && answers[q.question] != null).length;
+  const isInSubmitView = currentQuestionIndex >= questions.length;
+  const current = currentQuestionIndex < questions.length
+    ? questions[currentQuestionIndex]
+    : null;
 
-  useInput(
-    (_char, key) => {
-      // Tab / Shift+Tab walk between question tabs (and onto Submit tab).
-      // Suspended on the submit view so OptionList owns the keys.
-      if (isOnSubmit) return;
-      if (key.tab && key.shift) { state.prevQuestion(); return; }
-      if (key.tab) {
-        if (currentQuestionIndex < maxIndex) state.nextQuestion();
-      }
+  const handleTabPrev = useCallback(() => {
+    if (currentQuestionIndex > 0) prevQuestion();
+  }, [currentQuestionIndex, prevQuestion]);
+
+  const handleTabNext = useCallback(() => {
+    if (currentQuestionIndex < maxIndex) nextQuestion();
+  }, [currentQuestionIndex, maxIndex, nextQuestion]);
+
+  const handleUpdateQuestionState = useCallback(
+    (questionText: string, updates: Partial<QuestionState>, isMultiSelect: boolean) => {
+      updateQuestionState(questionText, updates, isMultiSelect);
     },
-    { isActive: true },
+    [updateQuestionState],
   );
 
-  if (isOnSubmit) {
+  const handleAnswer = useCallback(
+    (questionText: string, label: string | string[], textInput?: string, shouldAdvance?: boolean) => {
+      const value = Array.isArray(label) ? label.join(", ") : label;
+      setAnswer(questionText, value, shouldAdvance ?? true);
+    },
+    [setAnswer],
+  );
+
+  const handleTextInputFocus = useCallback(
+    (isInInput: boolean) => setTextInputMode(isInInput),
+    [setTextInputMode],
+  );
+
+  const handleCancel = useCallback(() => onResolve({}), [onResolve]);
+  const handleSubmit = useCallback(() => onResolve(answers), [onResolve, answers]);
+
+  const answeredCount = questions.filter(
+    (q) => q?.question && !!answers[q.question],
+  ).length;
+
+  if (isInSubmitView) {
     return (
       <SubmitQuestionsView
         questions={questions}
@@ -77,34 +108,21 @@ export function AskUserQuestionPermissionRequest({
 
   if (!current) return null;
 
-  const handleAnswer = (label: string | string[], multiSelect: boolean) => {
-    const value = Array.isArray(label) ? label.join(", ") : label;
-    const isLast = currentQuestionIndex === questions.length - 1;
-    const shouldAdvance = !(multiSelect && !isLast);
-    setAnswer(current.question, value, shouldAdvance);
-  };
-
-  if (currentHasPreview) {
-    return (
-      <PreviewQuestionView
-        question={current}
-        questions={questions}
-        currentQuestionIndex={currentQuestionIndex}
-        answeredCount={answeredCount}
-        onAnswer={(label) => handleAnswer(label, false)}
-        onCancel={() => onResolve({})}
-      />
-    );
-  }
-
   return (
     <QuestionView
       question={current}
       questions={questions}
       currentQuestionIndex={currentQuestionIndex}
-      answeredCount={answeredCount}
+      answers={answers}
+      questionStates={questionStates}
+      hideSubmitTab={hideSubmitTab}
+      onUpdateQuestionState={handleUpdateQuestionState}
       onAnswer={handleAnswer}
-      onCancel={() => onResolve({})}
+      onTextInputFocus={handleTextInputFocus}
+      onCancel={handleCancel}
+      onSubmit={handleSubmit}
+      onTabPrev={handleTabPrev}
+      onTabNext={handleTabNext}
     />
   );
 }

@@ -16,7 +16,7 @@ import { initKnowledge } from "./knowledge.js";
 import { initDefaultSkills, migratePluginSkillCopies } from "./skill.js";
 import { loadBuiltinPlugins, loadPlugins, initProvider } from "./plugins/loader.js";
 import { loadExternalMcpTools } from "./mcp-client.js";
-import { initAgent, invoke, updateAgentState, withSessionWriteSlot, isSessionRunning } from "@/agents/index.js";
+import { initAgent, invoke, updateAgentState, withSessionWriteSlot, isSessionRunning, whenSessionIdle } from "@/agents/index.js";
 import { createSession, getSession, getActiveSessionId, setActiveSession } from "./sessions.js";
 import { initCron, setCronCallback, appendCronRun } from "./cron.js";
 import { setTaskExecutor, recoverStaleTasks } from "./task.js";
@@ -47,6 +47,49 @@ export async function initCoreServices(): Promise<void> {
   //     the user sees is the wordmark, not a lone spinner.
   startup.banner("starting up");
 
+  // 0c. Register every background phase SYNCHRONOUSLY (before the first
+  //     await). The boot screen's first render must show the full tree —
+  //     a partial registration is what caused the "logo first, phases
+  //     pop in" UX regression. Setup of each phase runs fire-and-forget
+  //     after registration; only state.done / notify() happen later.
+  // 3-6. Independent data services — fire-and-forget. Each renders its
+  //      own spinner via startup.phase; the HTTP listener binds before
+  //      any of them settle (server.ts), so a slow mem0 probe / skills
+  //      load doesn't gate the port. Tools sync in lazily via
+  //      `callModel` rebinding per turn; missing tools on the very first
+  //      turn is the deliberate trade-off vs the old "wait 30s for MCP".
+  // loadBuiltinPlugins chains inside the "provider" phase via seq so its
+  // builtins are registered before initProvider activates them — used to be
+  // an awaited block here.
+  type PhaseFn = (report: import("@/utils/logger.js").PhaseReporter) => Promise<unknown> | void;
+  const seq = (...fns: PhaseFn[]): PhaseFn => (r) => fns.reduce<Promise<unknown>>((p, fn) => p.then(() => fn(r)), Promise.resolve());
+  const bgPhases: Array<[string, PhaseFn, string?]> = [
+    ["live2d",     () => initDefaultLive2DModel()],
+    ["filesystem", () => initFilesystem("main")],
+    ["plugins",    () => loadPlugins()],
+    ["memory",     (r) => initMemory(r)],
+    ["knowledge",  () => initKnowledge()],
+    ["skills",     seq(migratePluginSkillCopies, (r) => initDefaultSkills(r))],
+    ["provider",   seq(loadBuiltinPlugins, () => initProvider())],
+    ["MCP tools",  async (r) => {
+      const externalTools = await loadExternalMcpTools(r);
+      if (externalTools.length) {
+        const { syncExternalTools } = await import("@/agents/tools.js");
+        syncExternalTools(externalTools);
+      }
+      return externalTools.length;
+    }, "loading"],
+    ["agent",      () => initAgent(), "compiling"],
+    ["scheduler",  async () => {
+      await initCron();
+      wireSchedulers();
+      await recoverStaleTasks();
+    }, "wiring"],
+  ];
+  bgPhases.forEach(([name, fn, detail]) =>
+    void startup.phase(name, fn, detail ? { detail } : undefined),
+  );
+
   // 1. Config — ensures ~/.lucky/ exists and seeds default config.json.
   loadConfig();
 
@@ -67,58 +110,8 @@ export async function initCoreServices(): Promise<void> {
   // until a client explicitly binds another.
   setActiveSession("main");
 
-  // 2. Persona + Live2D seeding. Persona inline (later steps read it);
-  //    Live2D extraction is fire-and-forget — wrapping as a phase gives
-  //    the boot screen a per-phase unzip animation. Non-fatal.
+  // 2. Persona — inline (later steps read it).
   await initPersona();
-  void startup.phase("live2d", async () => {
-    const reason = initDefaultLive2DModel();
-    if (reason) throw new Error(reason);
-  });
-
-  // 3-5. Independent data services — fire-and-forget. Each renders its
-  //      own spinner via startup.phase; the HTTP listener binds before
-  //      any of them settle (server.ts), so a slow mem0 probe / skills
-  //      load doesn't gate the port. Tools sync in lazily via
-  //      `callModel` rebinding per turn; missing tools on the very first
-  //      turn is the deliberate trade-off vs the old "wait 30s for MCP".
-  // Builtins register AHEAD of the fire-and-forget phases so the "provider"
-  // phase (initProvider) finds mem0 already in the registry. Awaited rather
-  // than fire-and-forget for that reason; the cost is one entry import, the
-  // same work the old static import paid at module load. User plugins still
-  // load concurrently below and override on the next boot (last writer wins).
-  await loadBuiltinPlugins();
-  const bgPhases: Array<[string, (report: import("@/utils/logger.js").PhaseReporter) => Promise<unknown>]> = [
-    ["filesystem", () => initFilesystem("main")],
-    ["plugins",    () => loadPlugins()],
-    ["memory",     (r) => initMemory(r)],
-    ["knowledge",  () => initKnowledge()],
-    ["skills",     async (r) => { await migratePluginSkillCopies(); await initDefaultSkills(r); }],
-    ["provider",   () => initProvider()],
-  ];
-  bgPhases.forEach(([name, fn]) => void startup.phase(name, fn));
-
-  // 5b. External MCP — fire-and-forget so a slow stdio handshake doesn't
-  //     gate bind. The boot screen keeps rendering its per-server progress
-  //     until it settles; tools sync in via `syncExternalTools` on the next
-  //     turn (callModel rebinds each turn), so first chat may not see MCP
-  //     tools until the next turn. Always non-fatal.
-  void startup.phase("MCP tools", async (report) => {
-    const externalTools = await loadExternalMcpTools(report);
-    if (externalTools.length) {
-      const { syncExternalTools } = await import("@/agents/tools.js");
-      syncExternalTools(externalTools);
-    }
-    return externalTools.length;
-  }, { detail: "loading" });
-
-  // 6. Compile the agent (LLM + builtins + checkpointer) in the background.
-  //    `initAgent` is single-flight (returns the same Promise to every caller)
-  //    and the first `invoke()` awaits `agentReady()` before using the
-  //    compiled graph. Fire-and-forget — graph compile pays for two
-  //    `createLLM` calls + two `compileGraph` passes, and the HTTP listener
-  //    binds before it settles.
-  void startup.phase("agent", () => initAgent(), { detail: "compiling" });
 
   // Register the "main" agent so the TUI multi-agent panel and the
   // /agents command always have at least one entry. Done synchronously
@@ -136,22 +129,16 @@ export async function initCoreServices(): Promise<void> {
       status: "idle",
     });
   }
-
-  await startup.phase("scheduler", async () => {
-    await initCron();
-    wireSchedulers();
-    await recoverStaleTasks();
-  }, "wiring");
 }
 
 const log = createLogger("scheduler");
 
-/** Build the propagated reply AIMessage for the user's real session,
+/** Build the propagated reply AIMessage from a scratch session's run,
  *  accumulating usage across every scratch turn so multi-turn delegated runs
  *  don't under-bill intermediate turns. Does NOT persist — the caller hands the
  *  message to `deliverResultWhenIdle`, which gates both the checkpoint write and
  *  the UI dispatch on the session being idle. */
-async function propagateResult(userSessionId: string, scratchSessionId: string, result: string) {
+async function propagateResult(scratchSessionId: string, result: string) {
   const agg = aggregateUsage(await loadFullMessages(scratchSessionId));
   const ai = new AIMessage({ content: result, response_metadata: { sourceSessionId: scratchSessionId } });
   if (agg) {
@@ -173,16 +160,38 @@ async function propagateResult(userSessionId: string, scratchSessionId: string, 
   };
 }
 
+/** Per-session queue of pending cron/task continuations. CC parity —
+ *  `src/hooks/useInboxPoller.ts:855,914` (Hermes parallel:
+ *  `agent_runtime_helpers.py:turn_gate.py`). When a scheduled run finishes
+ *  while the user session is mid-turn, the reply is queued here and drained
+ *  once the live turn ends, so the scheduler NEVER races the in-flight
+ *  checkpoint and the NEVER prematurely aborts (Hermes note_turn_start is
+ *  diagnostic-only — Lucky drains via whenSessionIdle which is the runtime
+ *  gate that backs both writeback and continuation). Drains run while
+ *  holding no other lock; the continuation invoke re-enters acquireRun
+ *  which sees the queue-empty state. */
+const pendingContinuations = new Map<string, Array<{ prompt: string; enqueuedAt: number }>>();
+
+/** Enqueue a continuation prompt for `sid`. Multiple cron/task results
+ *  arriving while busy all queue; drained in FIFO. The latest prompt's
+ *  content carries the most recent context but earlier ones are kept
+ *  so the LLM sees the chained history. */
+function enqueueContinuation(sid: string, prompt: string): void {
+  const arr = pendingContinuations.get(sid) ?? [];
+  arr.push({ prompt, enqueuedAt: Date.now() });
+  pendingContinuations.set(sid, arr);
+}
+
 /** Persist the propagated reply into the user's session AND surface it to the
- *  UI — both after the session goes idle, the write under an exclusive write
- *  slot so it can't race the live graph's checkpoint. Together this means a
- *  cron/task finishing mid-turn neither injects a bubble into the running turn
- *  nor mutates its checkpoint underneath it. Fire-and-forget: a long user turn
- *  must not block the scheduler callback, but the delivery itself waits.
- *  Continuation: once the write completes, fire a follow-up invoke on the user
- *  session so the agent processes the cron/task result rather than waiting for
- *  the user's next input. Gated on `!isSessionRunning` — firing while a turn is
- *  live would race the in-flight checkpoint. */
+ *  UI. Mirrors CC `useInboxPoller.ts:843-858,876-934`:
+ *   1. Writeback the reply (usage + content) ALWAYS — never gated on busy.
+ *      The writeback goes through `withSessionWriteSlot` which already
+ *      drains any live run, so even an in-flight turn receives the
+ *      reply without aborting it.
+ *   2. If the session is busy, QUEUE the continuation invoke (NOT skipped,
+ *      NOT fired); otherwise FIRE it immediately.
+ *   3. Always kick off a drain — `whenSessionIdle` resolves once the live
+ *      turn ends; the drain flushes pending continuations in FIFO. */
 async function deliverResultWhenIdle(
   userSessionId: string,
   ai: AIMessage,
@@ -190,16 +199,65 @@ async function deliverResultWhenIdle(
   payload: Record<string, unknown>,
 ): Promise<void> {
   try {
+    // 1. Writeback — never skip, even when busy. withSessionWriteSlot already
+    //    drains any in-flight run before claiming its own brief write slot.
     await withSessionWriteSlot(userSessionId, () => updateAgentState(userSessionId, { messages: [ai] }));
-    if (userSessionId === getActiveSessionId()) {
-      dispatch(eventName, { ...payload, sessionId: userSessionId });
-    }
-    if (!isSessionRunning(userSessionId)) {
-      void invoke("[scheduled task completed] Review the latest assistant message in this session and respond to the user as appropriate.", { sessionId: userSessionId, unattended: true })
+    // CC/Hermes parity — dispatch unconditionally so every WS client subscribed
+    // to the events stream (TUI, live2d, custom SSE consumers) gets the bubble
+    // signal. The old `userSessionId === getActiveSessionId()` gate silently
+    // dropped the event whenever the user ran `lucky serve` without a TUI
+    // connected — `getActiveSessionId()` is null in that mode, so the gate
+    // never fired and live2d never knew the cron/task finished. WS clients
+    // already filter by `?sessionId=…` on their end (ws-events.ts:43-52),
+    // which is the correct place to scope cross-session traffic.
+    dispatch(eventName, { ...payload, sessionId: userSessionId });
+    // 2. Continuation — queue when busy, fire when idle. CC equivalent of
+    //    `inbox.messages.filter(m => m.status === 'pending')` — the inbox is
+    //    a per-session pending-continuation queue; the poller drains on idle.
+    const prompt = "[scheduled task completed] Review the latest assistant message in this session and respond to the user as appropriate.";
+    if (isSessionRunning(userSessionId)) {
+      log.info({ sessionId: userSessionId }, "session busy — queuing continuation");
+      enqueueContinuation(userSessionId, prompt);
+    } else {
+      void invoke(prompt, { sessionId: userSessionId, unattended: true })
         .catch((e: Error) => log.warn({ sessionId: userSessionId, err: e.message }, "continuation invoke failed"));
     }
+    // 3. Drain pending. No-op when nothing is queued; otherwise flushes
+    //    FIFO once whenSessionIdle resolves. Mirrors the InboxPoller's
+    //    "Session idle, delivering N pending messages" branch.
+    void drainPendingContinuations(userSessionId);
   } catch (e) {
     log.warn({ sessionId: userSessionId, err: (e as Error).message }, "deferred result delivery failed");
+  }
+}
+
+/** Fire pending continuations in FIFO once the session is idle, then drain
+ *  the queue. Stops at the FIRST idle moment to avoid clobbering a fresh
+ *  run that just started (e.g. user typed while we were draining) — the
+ *  next drain call picks up any leftovers. */
+async function drainPendingContinuations(userSessionId: string): Promise<void> {
+  await whenSessionIdle(userSessionId);
+  // After whenSessionIdle resolves, the gate may have re-opened (another
+  // turn started in the gap). Drain ONLY if it stayed open; otherwise
+  // the live turn's success path will eventually re-trigger drain when
+  // its writeback fires.
+  if (isSessionRunning(userSessionId)) return;
+  const pending = pendingContinuations.get(userSessionId);
+  if (!pending || pending.length === 0) return;
+  // FIFO first entry — set the queue to the tail before invoking so a
+  // further arrive while we invoke re-queues correctly.
+  const [{ prompt }] = pending;
+  pendingContinuations.set(userSessionId, pending.slice(1));
+  if (pendingContinuations.get(userSessionId)?.length === 0) pendingContinuations.delete(userSessionId);
+  try {
+    await invoke(prompt, { sessionId: userSessionId, unattended: true });
+    log.info({ sessionId: userSessionId, remaining: pendingContinuations.get(userSessionId)?.length ?? 0 }, "drained pending continuation");
+  } catch (e: any) {
+    log.warn({ sessionId: userSessionId, err: e?.message }, "drain continuation failed");
+  }
+  // If more queued during the invoke, kick another drain that waits again.
+  if (pendingContinuations.has(userSessionId)) {
+    void drainPendingContinuations(userSessionId);
   }
 }
 
@@ -240,10 +298,27 @@ function wireSchedulers(): void {
       await appendCronRun(job.id, { ts: start, durationMs: Date.now() - start, ok, error: err, result: ok ? result : undefined, usage: usage ? { input: usage.input, output: usage.output, cost } : undefined });
     }
 
-    const propagated = await propagateResult(job.sessionId, job.id, ok ? result : (err ?? "(no result)"));
+    const propagated = await propagateResult(job.id, ok ? result : (err ?? "(no result)"));
+    // Lift cost out of the try/finally so deliverResultWhenIdle sees it.
+    let cronCost: number | undefined;
+    const usageSnapshot = aggregateUsage(await loadFullMessages(job.id).catch(() => []));
+    if (usageSnapshot) {
+      const session = await getSession(job.id);
+      const modelCost = session ? getEffectiveModelConfig(session.config.model)?.model.cost : undefined;
+      if (modelCost) {
+        const nonCachedInput = Math.max(0, usageSnapshot.input - (usageSnapshot.cacheRead ?? 0));
+        cronCost = (nonCachedInput * modelCost.input + usageSnapshot.output * (modelCost.output ?? 0) + (usageSnapshot.cacheRead ?? 0) * (modelCost.cacheRead ?? 0) + (usageSnapshot.cacheWrite ?? 0) * (modelCost.cacheWrite ?? 0)) / 1_000_000;
+      }
+    }
     void deliverResultWhenIdle(job.sessionId, propagated.ai, EVENTS.CRON_RESULT, {
       text: propagated.text,
       assistantMsg: propagated.assistantMsg,
+      // CC/Hermes parity — pass the scratch session's aggregated usage + cost
+      // to the bus so dashboards (TUI token bar, live2d panel) can read it
+      // without re-querying the scratch session. `cost` is included so the
+      // TUI cron row matches the cron history stored by `appendCronRun`.
+      usage: propagated.usage ? { ...propagated.usage, cost: cronCost } : undefined,
+      jobId: job.id,
     });
     return result;
   });
@@ -259,11 +334,14 @@ function wireSchedulers(): void {
     const usage = aggregateUsage(await loadFullMessages(task.id).catch(() => [])) ?? null;
     const { completeTaskWithUsage } = await import("@/services/task.js");
     await completeTaskWithUsage(task.id, result, usage);
-    const propagated = await propagateResult(task.sessionId, task.id, result);
+    const propagated = await propagateResult(task.id, result);
     void deliverResultWhenIdle(task.sessionId, propagated.ai, EVENTS.TASK_RESULT, {
       text: propagated.text,
       taskId: task.id,
       assistantMsg: propagated.assistantMsg,
+      // See CRON_RESULT comment above — propagate token usage to the bus so
+      // consumers can display cost without re-loading the scratch session.
+      usage: propagated.usage,
     });
     return result;
   });

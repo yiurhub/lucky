@@ -159,9 +159,15 @@ export function getMsgType(m: any): string | undefined {
   return undefined;
 }
 
-function rebuildMessage(m: any): BaseMessage {
+function rebuildMessage(m: any): BaseMessage | null {
   const type = getMsgType(m);
   if (m._getType?.()) return m;
+  // Drop empty objects {} — these are LangGraph RemoveMessage sentinels that
+  // serialised without an id. Returning null tells the caller to skip the
+  // entry entirely. Previously this branch returned a fake HumanMessage
+  // with empty content, which persisted in the checkpoint and crashed the
+  // next LLM call with "Received: {}".
+  if (!type || (!m.kwargs && !m.content && !m.lc)) return null;
   const k = m.kwargs ?? {};
   const content = k.content ?? m.content ?? "";
   const msgId = k.id;
@@ -172,7 +178,7 @@ function rebuildMessage(m: any): BaseMessage {
     case "human": return new HumanMessage({ content, additional_kwargs: additional, response_metadata: metadata, id: msgId });
     case "ai": return new AIMessage({ content, additional_kwargs: additional, response_metadata: metadata, id: msgId, tool_calls: k.tool_calls ?? m.tool_calls, usage_metadata: k.usage_metadata ?? m.usage_metadata });
     case "tool": return new ToolMessage({ content, additional_kwargs: additional, response_metadata: metadata, id: msgId, tool_call_id: k.tool_call_id ?? m.tool_call_id ?? "" });
-    default: return m as BaseMessage;
+    default: return null;
   }
 }
 
@@ -183,10 +189,19 @@ export function extractText(content: any): string {
 }
 
 function ensureSystemFirst(msgs: BaseMessage[]): BaseMessage[] {
-  const nonSystem = msgs.filter((m: any) => getMsgType(m) !== "system");
-  const lastSystem = [...msgs].reverse().find((m: any) => getMsgType(m) === "system");
+  // Filter out empty objects {} left by LangGraph's RemoveMessage in the
+  // checkpoint channel — these crash LLM calls with "Unable to coerce".
+  const valid = msgs.filter((m: any) => m && typeof m === "object" && (getMsgType(m) || m._getType?.() || m.kwargs || m.lc));
+  const nonSystem = valid.filter((m: any) => getMsgType(m) !== "system");
+  const lastSystem = [...valid].reverse().find((m: any) => getMsgType(m) === "system");
   const clean = lastSystem ? [lastSystem, ...nonSystem] : nonSystem;
-  return clean.map(rebuildMessage);
+  // rebuildMessage returns null for unrecoverable entries (empty {}) — drop them.
+  const out: BaseMessage[] = [];
+  for (const m of clean) {
+    const r = rebuildMessage(m);
+    if (r) out.push(r);
+  }
+  return out;
 }
 
 /** Enforce the tool-call pairing invariant on a message list so the LLM
@@ -352,21 +367,41 @@ export function estimateTokens(msgs: BaseMessage[]): number {
  *  the start of the conversation up to and including N. */
 const CACHE_CONTROL_EPHEMERAL = { type: "ephemeral" } as const;
 
-/** Return a CLONE of the message whose content carries a cache_control
- *  marker. CLONE rather than mutate — input messages are the graph state's
+/** Return a CLONE of the message whose content carries a cache_control marker.
+ *  CC parity — Claude Code (claude.ts:3063 addCacheBreakpoints) and Hermes
+ *  (anthropic_adapter.py:1864 _sanitize_replay_block) put cache_control on
+ *  an EXISTING content block, never on a synthesised empty text block.
+ *  Anthropic + Anthropic-compatible providers (MiniMax) reject empty
+ *  content blocks — MiniMax surfaces that as HTTP 400 "输入不能为空".
+ *  CLONE rather than mutate — input messages are the graph state's
  *  persisted BaseMessage objects, and in-place mutation corrupts the
- *  persisted state across graph iterations. */
+ *  persisted state across graph iterations.
+ *  Construct a proper BaseMessage subclass instance so prototype methods
+ *  (`_getType`, `contentBlocks`) survive — a plain `{...raw}` spread drops
+ *  them, and ChatOpenAI's standard converter reads `message.contentBlocks`
+ *  to drive the provider-format conversion. Without the prototype, the
+ *  converter sees `undefined` and emits an empty role/content payload,
+ *  which GLM / MiniMax rejects. */
 function withCacheMarker(m: BaseMessage): BaseMessage {
   const raw = m as any;
-  const cloned = { ...raw, additional_kwargs: { ...(raw.additional_kwargs ?? {}) } };
-  if (Array.isArray(raw.content)) {
-    cloned.content = [...raw.content, { type: "text", text: "", cache_control: CACHE_CONTROL_EPHEMERAL }];
-  } else if (typeof raw.content === "string") {
-    cloned.content = [{ type: "text", text: raw.content, cache_control: CACHE_CONTROL_EPHEMERAL }];
-  } else {
-    return m;
+  const extraKwargs = { ...(raw.additional_kwargs ?? {}) };
+  const id = raw.id;
+  if (Array.isArray(raw.content) && raw.content.length > 0) {
+    const trailing = raw.content[raw.content.length - 1];
+    const clonedContent = [
+      ...raw.content.slice(0, -1),
+      { ...trailing, cache_control: CACHE_CONTROL_EPHEMERAL },
+    ];
+    return new HumanMessage({ content: clonedContent, additional_kwargs: extraKwargs, id });
   }
-  return cloned as BaseMessage;
+  if (typeof raw.content === "string") {
+    return new SystemMessage({
+      content: [{ type: "text", text: raw.content, cache_control: CACHE_CONTROL_EPHEMERAL }],
+      additional_kwargs: extraKwargs,
+      id,
+    });
+  }
+  return m;
 }
 
 /** Apply up to 2 cache breakpoints to the message list:
@@ -701,7 +736,8 @@ export async function compactMessages(
   const olderTrimmed = trimToolOutputs(older, toolOutputTrimChars);
   let olderClean = olderTrimmed
     .filter((m: any) => getMsgType(m) !== "system")
-    .map(rebuildMessage);
+    .map(rebuildMessage)
+    .filter((m: any): m is BaseMessage => m !== null);
   // Stage 2: bound the summariser input — a single call can't ingest a
   // near-window-sized older slice within the LLM timeout, so keep the most
   // recent tokens and drop the ancient tail (the summary is capped anyway).
@@ -900,7 +936,15 @@ export function createNodes(llm: any, transport: ProviderTransport, contextWindo
     // Shape messages for this provider's adapter (e.g. opt OpenAI-compatible
     // payloads into LangChain's standard content-block path so cross-adapter
     // checkpoint blocks don't leak). Pure — returns the input when untouched.
-    const payload = _transport.prepareMessages(messages);
+    // Final guard: strip empty objects {} left by LangGraph's RemoveMessage
+    // in the checkpoint channel — these crash LLM with "Unable to coerce".
+    // `repairMessageSequence` is the verbatim port of Hermes's read-path
+    // seal (filterValidMessages → merge consecutive same-role → drop orphan
+    // tool results). Wired into every LLM call site so no `{}` reaches any
+    // provider regardless of what's in the checkpoint.
+    const { repairMessageSequence } = await import("./message-filter.js");
+    const cleanMessages = repairMessageSequence(messages);
+    const payload = _transport.prepareMessages(cleanMessages);
     let lastErr: Error | null = null;
 
     for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
@@ -988,7 +1032,13 @@ export function createNodes(llm: any, transport: ProviderTransport, contextWindo
       // Individual RemoveMessage entries instead of REMOVE_ALL_MSG — same
       // fix as compactContext below. REMOVE_ALL_MESSAGES leaves {} in the
       // checkpoint channel, crashing getState() / sessions.ts reads.
-      const removeOld = rawMessages.map((m: any) => new RemoveMessage({ id: m.id }));
+      // Guard: only emit RemoveMessage when the message has a string id;
+      // otherwise messagesStateReducer can't match it and serializes it as
+      // an empty {} into the channel — the next LLM call then crashes with
+      // "Unable to coerce message from array: Received: {}".
+      const removeOld = rawMessages
+        .filter((m: any) => typeof m?.id === "string")
+        .map((m: any) => new RemoveMessage({ id: m.id }));
       return { sessionId, personaId, phase: "routing", messages: [...removeOld, ...rebuilt], ...clearErrors };
     }
 
@@ -1186,8 +1236,16 @@ export function createNodes(llm: any, transport: ProviderTransport, contextWindo
     // interactive tool call (interactive: ToolApproval) is held. The decision
     // — read-only auto-allow, then deny-wins rule match, else prompt — lives
     // in ./permissions.ts, shared with the /api/v1/permissions route.
+    // CC parity: when an `ask` tool call shares the batch with mutating
+    // tool calls, skip building `pending` entirely. The ask tool body
+    // fires its own interrupt from inside the tools node; surfacing the
+    // tool_approval interrupt here too would render BOTH panels (ask +
+    // approval) simultaneously. After the ask resolves and the graph
+    // resumes to tools, the mutating tool calls will be re-evaluated by
+    // the next callModel pass with their own approveTool checkpoint.
+    const hasAskInBatch = toolCalls?.some((tc: any) => tc.name === "ask");
     const pending: ToolApproval[] = [];
-    if (toolCalls?.length && !unattended) {
+    if (toolCalls?.length && !unattended && !hasAskInBatch) {
       for (const tc of toolCalls) {
         const meta = toolMeta[tc.name];
         if (meta?.interactive === InteractiveType.ToolApproval) {
@@ -1197,10 +1255,6 @@ export function createNodes(llm: any, transport: ProviderTransport, contextWindo
             continue;
           }
           if (verdict.verdict === "deny") {
-            // A deny rule means the call must never run — don't hold it for
-            // human review (that would let the user approve a denied call).
-            // It is omitted from pending; the tools node re-checks and emits
-            // a [Blocked] ToolMessage so the model sees the refusal.
             log.info({ toolName: tc.name, layer: verdict.layer }, "Auto-denied by permission rule — will block at execution");
             continue;
           }
@@ -1213,7 +1267,6 @@ export function createNodes(llm: any, transport: ProviderTransport, contextWindo
           });
         }
       }
-      log.debug({ toolCalls: toolCalls.map((t: any) => t.name), pending: pending.length }, "Tool calls detected");
     }
 
     // Stamp the AI response with a wall-clock timestamp so the per-day
@@ -1246,6 +1299,15 @@ export function createNodes(llm: any, transport: ProviderTransport, contextWindo
     const acmMsgs: any[] = Array.isArray(state.messages) ? state.messages : [];
     const last = acmMsgs[acmMsgs.length - 1];
     if (!last?.tool_calls?.length) return "reviewOutput";
+    // CC parity: when an `ask` tool call shares the batch with mutating
+    // tool calls, route to `tools` directly so the ask tool body fires
+    // its interrupt first. Routing through `approveTool` would surface
+    // both the tool_approval panel AND the ask panel simultaneously.
+    // The mutating calls in the same batch get re-evaluated on the next
+    // callModel pass after ask resolves (callModel skips building pending
+    // when `ask` is in the batch, so no carry-over).
+    const hasAsk = last.tool_calls.some((tc: any) => tc.name === "ask");
+    if (hasAsk) return "tools";
     if (state.pendingApprovals?.length) return "approveTool";
     return "tools";
   }
@@ -1602,7 +1664,12 @@ export function createNodes(llm: any, transport: ProviderTransport, contextWindo
     // as a non-iterable {} in the checkpoint — crash when getState() or
     // sessions.ts tries to read it. Individual removals keep the channel
     // as a proper array at every intermediate checkpoint write.
-    const removeOld = state.messages.map((m: any) => new RemoveMessage({ id: m.id }));
+    // Guard: skip messages without a string id — messagesStateReducer
+    // can't match an id-less RemoveMessage and serializes it as {} into
+    // the channel, crashing the next LLM call with MESSAGE_COERCION_FAILURE.
+    const removeOld = (Array.isArray(state.messages) ? state.messages : [])
+      .filter((m: any) => typeof m?.id === "string")
+      .map((m: any) => new RemoveMessage({ id: m.id }));
     return new Command({
       update: {
         messages: [...removeOld, ...finalMessages],
@@ -1730,16 +1797,45 @@ export function makeToolsNode(): (state: AgentStateType, config?: any) => Promis
           }
         } catch {}
       }
-      // Permission deny: block without executing (mirrors the hook-block
-      // path). Re-checked at the execution authority so a rule added or
-      // hot-reloaded mid-turn still holds; allow/prompt fall through to run.
+      // Permission re-check at execution authority (CC `canUseTool` parity —
+      // `checkPermissionsAndCallTool` in CC's toolExecution.ts:599 calls
+      // `canUseTool` before invoking the tool, blocking on "ask" via the UI
+      // queue). Three outcomes:
+      //   deny  → emit [Blocked] and skip (mirrors the hook-block path)
+      //   prompt + default mode → interrupt(), graph pauses, UI renders approval
+      //   allow / bypass-permissions / accept-edits → fall through and run
       try {
         const v = evaluateToolApproval(call.name, call.args ?? {});
         if (v.verdict === "deny") {
           messages.push(new ToolMessage({ content: `[Blocked: ${v.reason}]`, tool_call_id: toolCallId }));
           continue;
         }
-      } catch {}
+        // CC parity: gate on `interactive === ToolApproval` so read-only tools
+        // (read, grep, glob, memory_search) auto-run. Skip if approveTool
+        // already handled this call (avoids a SECOND interrupt that the
+        // streamAgent doesn't know about — it would block tool execution
+        // forever). approveTool records its decisions in metadata.autoApproved.
+        const meta = toolMeta[call.name];
+        const autoApproved = (state.metadata as any)?.autoApproved as string[] | undefined;
+        const alreadyHandled = !!autoApproved?.includes(toolCallId);
+        if (v.verdict === "prompt" && meta?.interactive === InteractiveType.ToolApproval && getModeSnapshot() === "default" && !alreadyHandled) {
+          const resumed = interrupt({
+            type: "tool_approval",
+            approvals: [{
+              toolCallId, toolName: call.name, args: call.args ?? {},
+              riskLevel: meta?.riskLevel ?? "medium",
+              reason: v.reason,
+              canAlwaysAllow: meta?.alwaysAllow !== false,
+            }],
+          }) as { behavior?: "allow" | "deny" } | undefined;
+          if (resumed?.behavior === "deny") {
+            messages.push(new ToolMessage({ content: `[Rejected]`, tool_call_id: toolCallId }));
+            continue;
+          }
+        }
+      } catch (e: any) {
+        if (isGraphInterrupt(e)) throw e;
+      }
       try {
         // Pass tool result through as-is: string | ContentBlock[] | object.
         // LangChain / ChatAnthropic serialise arrays into provider-native

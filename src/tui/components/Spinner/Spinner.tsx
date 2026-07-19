@@ -11,6 +11,7 @@ import {
   type SpinnerContext,
 } from "../../design/tokens.js";
 import type { AgentPhase } from "@/agents/state.js";
+import { ProgressBar } from "./ProgressBar.js";
 import {
   parseRGB,
   toRGBColor,
@@ -21,7 +22,6 @@ import {
   formatNumber,
 } from "./spinner-utils.js";
 import { spinnerActivity } from "../../stores/spinner-activity.js";
-import { ProgressBar } from "./ProgressBar.js";
 import { Byline } from "./Byline.js";
 import { figures } from "./figures.js";
 import { stringWidth } from "./stringWidth.js";
@@ -214,16 +214,25 @@ export const SpinnerRow: FC<{ phase: AgentPhase; verbose?: boolean; compactionPr
   const messageWidth = glimmerMessageWidth + 2;
   const sepWidth = 3; // " · " CC
   const availableSpace = columns - messageWidth - 5;
-  const showTimer = showTimerAndTokens && availableSpace > timerText.length;
+  // CC parity: compaction suppresses all status suffix (no timer/tokens/thinking).
+  const isCompacting = phase === "compacting";
+  const showTimer = !isCompacting && showTimerAndTokens && availableSpace > timerText.length;
   const tokensText = showTimer && tokens > 0 ? `${formatNumber(tokens)} tokens` : null;
   const showTokens = tokensText != null && availableSpace > timerText.length + sepWidth + tokensText.length;
   const showThinking = mode === "thinking";
   const thinkingOnly = showThinking && !showTimer && !showTokens;
 
+  // CC SpinnerAnimationRow:202-225 — mode glyph is inline with tokens,
+  // not a separate prefix. The status parts are: suffix, timer, [mode↓]tokens, thinking.
   const status = (
     <Byline>
       {showTimer ? <Text dimColor>{timerText}</Text> : null}
-      {showTokens ? <Text dimColor>{tokensText}</Text> : null}
+      {showTokens ? (
+        <Box flexDirection="row">
+          <SpinnerModeGlyph mode={mode} />
+          <Text dimColor>{tokensText}</Text>
+        </Box>
+      ) : null}
       {showThinking ? (
         <Text color={def.color}>thinking</Text>
       ) : null}
@@ -235,37 +244,40 @@ export const SpinnerRow: FC<{ phase: AgentPhase; verbose?: boolean; compactionPr
       ? <><Text dimColor>(</Text>{status}<Text dimColor>)</Text></>
       : null;
 
-  // CC ProgressBar parity: during compaction, render a second row below
-  // the spinner showing the 9-block fractional bar + percentage.
-  // Format matches CC exactly:
-  //   ✽ Compacting conversation… (3s)
-  //     ▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱ 4%
-  // The bar width adapts to terminal columns (~25% of width).
-  const isCompacting = phase === "compacting";
-  const barWidth = Math.max(8, Math.min(40, Math.floor((columns || 80) * 0.25)));
-
+  // CC verbatim compaction layout: ✶ Compacting conversation…
+  //   ▰▰▱▱▱▱▱▱… 4%
+  // Spinner glyph + message on row 1; ProgressBar (40 cells) + percentage
+  // on row 2, indented to align under the message. The bar uses CC's
+  // 9-block fractional fill (BLOCKS in ProgressBar.tsx).
+  const barWidth = Math.max(8, Math.min(40, Math.floor((columns ?? 80) * 0.4)));
+  const ratio = Math.min(1, Math.max(0, compactionProgress));
   return (
     <Box flexDirection="column" marginTop={1} width="100%">
       <Box flexDirection="row" flexWrap="wrap">
         <SpinnerGlyph frame={frameAt(time)} color={def.color} stalled={stalled} reducedMotion={reducedMotion} time={time} />
-        {isCompacting ? null : <SpinnerModeGlyph mode={mode} />}
-        <GlimmerMessage
-          message={message}
-          mode={mode}
-          messageColor={def.color}
-          shimmerColor={def.shimmer}
-          glimmerIndex={glimmerIndex}
-          flashOpacity={flashOpacity}
-          stalled={stalled}
-        />
-        {wrapped}
+        {isCompacting ? (
+          <Text color={def.color}> {message}</Text>
+        ) : (
+          <>
+            <GlimmerMessage
+              message={message}
+              mode={mode}
+              messageColor={def.color}
+              shimmerColor={def.shimmer}
+              glimmerIndex={glimmerIndex}
+              flashOpacity={flashOpacity}
+              stalled={stalled}
+            />
+            {wrapped}
+          </>
+        )}
       </Box>
-      {isCompacting ? (
-        <Box flexDirection="row" marginLeft={2}>
-          <ProgressBar ratio={compactionProgress} width={barWidth} fillColor={def.color} emptyColor={def.shimmer} />
-          <Text color={def.color}> {Math.round(Math.min(1, Math.max(0, compactionProgress)) * 100)}%</Text>
+      {isCompacting && (
+        <Box flexDirection="row" paddingLeft={2}>
+          <ProgressBar ratio={ratio} width={barWidth} />
+          <Text color={def.color}> {Math.round(ratio * 100)}%</Text>
         </Box>
-      ) : null}
+      )}
     </Box>
   );
 };

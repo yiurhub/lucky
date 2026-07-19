@@ -37,7 +37,7 @@ import { attachEventsWebSocket } from "@/api/ws-events.js";
 import { initTTS } from "@/services/tts.js";
 import { cleanupMcpClients } from "@/services/mcp-client.js";
 import { startup } from "@/utils/logger.js";
-import { mountBoot, unmountBoot } from "@/tui/boot/index.js";
+import { mountBoot, unmountBoot, updateBootMeta } from "@/tui/boot/index.js";
 import { getActivePersona } from "@/services/persona.js";
 import { config as cfg } from "@/config/index.js";
 
@@ -50,18 +50,24 @@ export async function serve(): Promise<void> {
   // don't fork), no workers exist to mass-emit logs.
   const useAnim = process.env.LUCKY_ANIM !== "0"
     && (process.env.LUCKY_ANIM === "1" || Boolean(process.stdout.isTTY));
+  // Mount boot screen IMMEDIATELY at serve() entry — before any I/O.
+  // The first paint shows just the logo; bgPhases fill in as
+  // initCoreServices runs its synchronous prefix. Mounting behind
+  // loadConfig/initPermissionStore added seconds on cold caches.
+  if (useAnim) mountBoot();
+  else startup.info("starting up");
+
+  void initCoreServices();
+  await initTTS();
+
+  // Meta arrives after bind-level config reads settle. Cheap re-render.
   if (useAnim) {
-    setImmediate(async () => mountBoot({
+    updateBootMeta({
       persona: (await getActivePersona()).id,
       model: cfg.defaults.model.primary,
       port: getApiPort(),
-    }));
-  } else {
-    startup.info("starting up");
+    });
   }
-
-  await initCoreServices();
-  await initTTS();
   const sessions = await listSessions();
 
   const port = getApiPort();

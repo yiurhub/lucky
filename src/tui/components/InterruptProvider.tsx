@@ -1,4 +1,4 @@
-import React, { useState, useContext, createContext, useCallback, useMemo, type FC } from "react";
+import React, { useState, useContext, createContext, useCallback, useMemo, useSyncExternalStore, type FC } from "react";
 
 // ── Interrupt types ──
 
@@ -53,6 +53,9 @@ export interface InterruptRendererProps {
   data: InterruptData;
   onResolve: (resolve: InterruptResolve) => void;
   onActiveChange: (active: boolean) => void;
+  /** Fires once on mount — used by ToolCallCard to flip `askInFlight=true`
+   *  so GlobalInterrupt suppresses tool_approval overlays. */
+  onMount?: () => void;
 }
 
 // ── Context: split by concern ──
@@ -68,17 +71,31 @@ interface InterruptActions {
 interface InterruptActiveState {
   isActive: boolean;
   setActive: (v: boolean) => void;
+  /** ToolCallCard sets this while the ask picker is mounted; the
+   *  GlobalInterrupt suppresses tool_approval overlays while true so a
+   *  write approval never renders above an in-flight ask. */
+  askInFlight: boolean;
+  setAskInFlight: (v: boolean) => void;
 }
 
 const InterruptActionsCtx = createContext<InterruptActions | null>(null);
 const InterruptActiveCtx = createContext<InterruptActiveState | null>(null);
 const InterruptDataCtx = createContext<InterruptData | null>(null);
 
-// Ref-based setter to break the circular dependency (adapter → provider → adapter)
+// Ref-based setter to break the circular dependency (adapter → provider → adapter).
+// Bump a monotonic counter alongside the data so the consumer's
+// useSyncExternalStore subscription always sees a changed snapshot — React 18
+// batches external setState calls and the runtime's _notifySubscribers may
+// not flush before GlobalInterrupt subscribes, leaving the InterruptProvider
+// state stale. The counter is the CC-parity "queue length changed" signal.
 let _setInterruptData: ((data: InterruptData | null) => void) | null = null;
+export let _interruptVersion = 0;
+export const _versionListeners = new Set<() => void>();
 
 export function setInterruptDataGlobal(data: InterruptData | null): void {
   _setInterruptData?.(data);
+  _interruptVersion++;
+  for (const l of _versionListeners) l();
 }
 
 export const InterruptProvider: FC<{
@@ -86,12 +103,29 @@ export const InterruptProvider: FC<{
   children: React.ReactNode;
 }> = ({ onResolve, children }) => {
   const [isActive, setIsActive] = useState(false);
+  const [askInFlight, setAskInFlight] = useState(false);
   const [resolvedSet, setResolvedSet] = useState<Set<string>>(new Set());
   const [resolvedLabelsMap, setResolvedLabelsMap] = useState<Map<string, string>>(new Map());
   const [interruptData, setInterruptData] = useState<InterruptData | null>(null);
 
-  // Register the global setter so the adapter can push interrupt data
-  _setInterruptData = setInterruptData;
+  // CC parity: subscribe to the version counter so external setInterruptDataGlobal
+  // calls (from the async generator, outside React's render cycle) force this
+  // provider to re-render. Without this, React 18 batches the external setState
+  // and the context value stays stale — children like GlobalInterrupt never see
+  // the new interrupt data.
+  useSyncExternalStore(
+    (l) => { _versionListeners.add(l); return () => { _versionListeners.delete(l); }; },
+    () => _interruptVersion,
+    () => _interruptVersion,
+  );
+
+  // Register the global setter via useEffect (not during render) so it's
+  // guaranteed to be set after the component mounts, not racing with the
+  // adapter's first call from the async generator.
+  React.useEffect(() => {
+    _setInterruptData = setInterruptData;
+    return () => { _setInterruptData = null; };
+  }, [setInterruptData]);
 
   const setActive = useCallback((v: boolean) => {
     setIsActive(v);
@@ -108,8 +142,8 @@ export const InterruptProvider: FC<{
   );
 
   const activeState = useMemo<InterruptActiveState>(
-    () => ({ isActive, setActive }),
-    [isActive, setActive],
+    () => ({ isActive, setActive, askInFlight, setAskInFlight }),
+    [isActive, setActive, askInFlight],
   );
 
   return (
@@ -141,6 +175,21 @@ export function useSetInterruptActive(): (v: boolean) => void {
   const state = useContext(InterruptActiveCtx);
   if (!state) throw new Error("useSetInterruptActive must be used within InterruptProvider");
   return state.setActive;
+}
+
+/** True while the ask picker is mounted (any tool part with
+ *  `interactive: "ask"` still has `done=false`). Used by GlobalInterrupt
+ *  to suppress tool_approval overlays that would otherwise render on
+ *  top of the ask picker. */
+export function useAskInFlight(): boolean {
+  const state = useContext(InterruptActiveCtx);
+  return state?.askInFlight ?? false;
+}
+
+export function useSetAskInFlight(): (v: boolean) => void {
+  const state = useContext(InterruptActiveCtx);
+  if (!state) throw new Error("useSetAskInFlight must be used within InterruptProvider");
+  return state.setAskInFlight;
 }
 
 export function useInterruptData(): InterruptData | null {

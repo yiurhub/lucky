@@ -37,14 +37,16 @@ export async function createSession(sessionId: string, persona?: string, model?:
     return existing.config;
   }
   await ensureDir();
-  const cfg = loadConfig();
   const sid = sessionId || crypto.randomUUID();
   const now = Date.now();
   await mkdir(sessionDir(sid), { recursive: true });
   const config = SessionConfigSchema.parse({
     id: sid,
     persona: persona || "lucky",
-    model: model || cfg.defaults.model.primary || "",
+    // Empty = follow the global default (config.defaults.model.primary) via
+    // resolveModelId. Only pin a concrete model when the caller explicitly
+    // chose one, so switching the default in Providers takes effect at once.
+    model: model || "",
     createdAt: now,
     updatedAt: now,
   });
@@ -458,7 +460,9 @@ export async function computeSessionStats(id: string, historical = true): Promis
     join(dir, "checkpoints.db"),
   ];
   return cachedByMtimes(`stats:${id}:${historical ? "h" : "n"}`, files, async () => {
-    const modelId = session.config.model;
+    // Effective model: a session with an empty model follows the global
+    // default, so resolve it the same way resolveModelId does for the LLM.
+    const modelId = session.config.model || loadConfig().defaults?.model?.primary || "";
     const cfg = getEffectiveModelConfig(modelId);
     const contextWindow = cfg?.model.contextWindow ?? 0;
     const maxTokens = cfg?.model.maxTokens ?? 0;

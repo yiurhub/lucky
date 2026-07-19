@@ -1,5 +1,6 @@
 import { Annotation, messagesStateReducer } from "@langchain/langgraph";
 import type { BaseMessage } from "@langchain/core/messages";
+import { RemoveMessage } from "@langchain/core/messages";
 
 export interface ToolApproval {
   toolCallId: string;
@@ -57,10 +58,53 @@ export type AgentPhase = "init" | "routing" | "executing" | "reviewing" | "compa
  *  No fake `ask` approval flow in any mode — read-only is the only gate. */
 export type AgentMode = "default" | "plan" | "accept-edits" | "bypass-permissions";
 
+/** Is a value a recognisable LangChain message? Anything else (null,
+ *  primitives, empty `{}` left by RemoveMessage serialization bugs) is
+ *  dropped so it never reaches the LLM provider. */
+function isValidMessage(m: any): boolean {
+  if (!m || typeof m !== "object") return false;
+  // The exact symptom "Received: {}" — no type / no _getType / no kwargs /
+  // no content / no lc wrapper / no tool_calls. Real messages have at
+  // least one of these markers.
+  if (!m.type && !m._getType && !m.kwargs && !m.content && !m.lc && !m.tool_calls) return false;
+  // id-less RemoveMessage sentinels can't match any real message and just
+  // persist as `{}` in the channel.
+  if (m instanceof RemoveMessage) {
+    const id = (m as any).id;
+    if (typeof id !== "string" || !id) return false;
+  }
+  return true;
+}
+
+/** Root-cause fix for "Unable to coerce message from array: Received: {}".
+ *  LangGraph's stock messagesStateReducer faithfully passes every entry
+ *  through, including malformed RemoveMessage({id: undefined}) sentinels
+ *  that serialize as `{}` and crash the next LLM call. This wrapper filters
+ *  BOTH the incoming batch AND the current state — so any `{}` that was
+ *  already persisted by a previous turn (before this fix was deployed) is
+ *  dropped on the next write, healing old checkpoints in place. */
+function safeMessagesReducer(current: BaseMessage[], update: BaseMessage[] | undefined): BaseMessage[] {
+  // Filter `{}` from BOTH sides BEFORE merging. Prior version only filtered
+  // the update and the result — but `messagesStateReducer` coerces `current`
+  // internally, so a `{}` already persisted in the checkpoint still reached
+  // LangGraph's coerce step and crashed with MESSAGE_COERCION_FAILURE.
+  // Filtering `current` first means the merge input is always clean, matching
+  // Hermes's `repair_message_sequence` pattern (filter then merge, never
+  // merge then filter).
+  const cleanCurrent = Array.isArray(current)
+    ? (current as any[]).filter(isValidMessage)
+    : current;
+  const cleanUpdate = Array.isArray(update)
+    ? (update as any[]).filter(isValidMessage)
+    : update;
+  const result = messagesStateReducer(cleanCurrent as any, cleanUpdate as any);
+  return Array.isArray(result) ? (result as any[]).filter(isValidMessage) : result;
+}
+
 export const AgentState = Annotation.Root({
   // ── conversation ──
   messages: Annotation<BaseMessage[]>({
-    reducer: messagesStateReducer,
+    reducer: safeMessagesReducer,
     default: () => [],
   }),
 

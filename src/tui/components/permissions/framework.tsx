@@ -226,3 +226,10 @@ export type Tool<Input extends AnyObject = AnyObject> = {
 export type ToolUseContext = Record<string, unknown>;
 export type AssistantMessage = { message: { id: string } };
 export type ContentBlockParam = Record<string, unknown>;
+
+export type Question = {
+  question: string;
+  header: string;
+  options: Array<{ label: string; description?: string; preview?: string }>;
+  multiSelect: boolean;
+};

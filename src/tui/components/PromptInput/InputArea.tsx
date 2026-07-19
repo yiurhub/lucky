@@ -58,6 +58,18 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
   const spaceIdx = lower.indexOf(" ");
   const parentToken = spaceIdx >= 0 ? `/${lower.slice(0, spaceIdx)}` : "";
   const allDefs = useMemo(() => getCommandDefs(), []);
+
+  // CC parity: when the user types a command (e.g. `/compact`), show the
+  // args hint as dim placeholder text — even before they type a space.
+  // CC: `showArgumentHint = Boolean(argumentHint && value && commandWithoutArgs && value.startsWith("/"))`
+  const commandPlaceholder = (() => {
+    if (!showCommands) return null;
+    const cmdName = lower.startsWith("/") ? lower.slice(1).trim() : "";
+    if (!cmdName) return null;
+    const cmd = allDefs.find((d) => d.name.slice(1).toLowerCase() === cmdName);
+    if (cmd?.args) return `<${cmd.args.replace(/[\[\]]/g, "")}>`;
+    return null;
+  })();
   // Level 2: text is `/parent …` and that parent has subcommands → show them.
   const parent = parentToken
     ? allDefs.find((d) => d.subcommands && d.name.toLowerCase() === parentToken)
@@ -66,7 +78,7 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
     if (!showCommands) return [];
     if (parent) {
       const subQuery = lower.slice(spaceIdx + 1).trim();
-      return parent.subcommands!.filter((s) => s.name.toLowerCase().includes(subQuery));
+      return parent.subcommands!.filter((s: any) => s.name.toLowerCase().includes(subQuery));
     }
     return rankCommandDefs(storeText, allDefs);
   }, [showCommands, storeText, lower, parent, allDefs, spaceIdx]);
@@ -206,7 +218,7 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
               onSubmit={handleSubmit}
               ignoreInput={ignoreInput}
               showCursor
-              placeholder={interruptActive ? "Respond above, or type to override…" : "Message…  (/ for commands)"}
+              placeholder={commandPlaceholder ?? (interruptActive ? "Respond above, or type to override…" : "Message…  (/ for commands)")}
               maxHeight={sizes.multilineMaxHeight}
               pasteThreshold={sizes.pasteThreshold}
               formatPastePlaceholder={(n: number) => `[Pasted block #${n}]`}

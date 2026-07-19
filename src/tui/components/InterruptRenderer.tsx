@@ -1,35 +1,52 @@
-import { useEffect, type FC } from "react";
-import { Box } from "ink";
+import { useEffect, useMemo, type FC } from "react";
+import { Box, Text } from "ink";
+import { useWindowSize } from "ink";
+import { parsePatch, type StructuredPatchHunk } from "diff";
 import { spacing } from "../design/tokens.js";
 import { AskUserQuestionPermissionRequest } from "./permissions/AskUserQuestionPermissionRequest/AskUserQuestionPermissionRequest.js";
 import { PermissionRequest } from "./permissions/PermissionRequest.js";
 import { makePermissionRequestProps } from "./permissions/adapter.js";
-import { ApprovalDiff } from "./StructuredDiff/ApprovalDiff.js";
-import { FileEditToolDiff, FileWriteToolDiff } from "./permissions/diff/index.js";
-import type { InterruptRendererProps, InterruptResolve } from "./InterruptProvider.js";
+import { StructuredDiffList } from "./StructuredDiff/StructuredDiffList.js";
+import type { InterruptRendererProps } from "./InterruptProvider.js";
 
-/** Renders ask / tool_approval interrupts. `tool_approval` delegates to the
- *  verbatim CC `PermissionRequest` (Fallback dispatch); `ask` renders the CC
- *  `AskUserQuestionPermissionRequest` for both single- and multi-question
- *  prompts (single-question rides as a one-element `questions` array). */
-export const InterruptRenderer: FC<InterruptRendererProps> = ({ data, onResolve, onActiveChange }) => {
+/** Shared diff rendering — CC `FileWriteToolUI.tsx`/`FileEditToolUI.tsx`
+ *  verbatim shape. One component, used by approval preview (InterruptRenderer)
+ *  AND post-execution result (ToolCallCard WriteResult/EditResult). Same
+ *  patch parsing, same gutter width, same spacing — no duplicate renderer. */
+function FileDiffPreview({ diff, filePath, content, dim }: { diff: string; filePath: string; content?: string; dim?: boolean }) {
+  const { columns } = useWindowSize();
+  const hunks = useMemo<StructuredPatchHunk[]>(() => {
+    try { return parsePatch(diff)[0]?.hunks ?? []; } catch { return []; }
+  }, [diff]);
+  const firstLine = useMemo(() => (content ?? "").split("\n")[0] ?? null, [content]);
+  const width = Math.max(20, (columns ?? 80) - 12);
+  if (hunks.length === 0) return <Text dimColor>(No content)</Text>;
+  return (
+    <Box flexDirection="column" marginLeft={spacing.messageIndent}>
+      <StructuredDiffList hunks={hunks} dim={dim ?? false} width={width} filePath={filePath} firstLine={firstLine} fileContent={content} />
+    </Box>
+  );
+}
+
+/** Renders ask / tool_approval interrupts. CC verbatim — one panel at a
+ *  time, keyed by toolCallId so React mounts a fresh instance per
+ *  interrupt (preventing the previous ask's state from leaking into the
+ *  next permission panel). */
+export const InterruptRenderer: FC<InterruptRendererProps> = ({ data, onResolve, onActiveChange, onMount }) => {
   useEffect(() => {
     onActiveChange(true);
+    onMount?.();
     return () => onActiveChange(false);
-  }, [onActiveChange]);
+  }, [onActiveChange, onMount]);
 
   if (data.type === "tool_approval") {
     const first = data.approvals[0];
     const filePath = String(first.args?.path ?? first.args?.file_path ?? "");
     const diffText = first.diff ?? "";
     return (
-      <Box flexDirection="column" marginLeft={spacing.messageIndent}>
-        {diffText && first.toolName === "write" ? (
-          <FileWriteToolDiff diff={diffText} filePath={filePath} content={String((first.args as any)?.content ?? "")} />
-        ) : diffText && first.toolName === "update" ? (
-          <FileEditToolDiff diff={diffText} filePath={filePath} />
-        ) : diffText ? (
-          <ApprovalDiff diff={diffText} filePath={filePath} />
+      <Box flexDirection="column">
+        {diffText ? (
+          <FileDiffPreview diff={diffText} filePath={filePath} content={String((first.args as any)?.content ?? "")} />
         ) : null}
         <PermissionRequest {...makePermissionRequestProps(data, onResolve)} />
       </Box>
@@ -37,10 +54,6 @@ export const InterruptRenderer: FC<InterruptRendererProps> = ({ data, onResolve,
   }
 
   if (data.type === "ask") {
-    // CC AskUserQuestion parity: a tabbed, optionally multi-select picker
-    // that returns a `question → answer` record. Single-question asks
-    // ride as a one-element `questions` array — the picker auto-advances
-    // and submits on pick (no separate single-question surface).
     const qs = data.questions.map((q) => ({ ...q, multiSelect: q.multiSelect ?? false }));
     return (
       <Box flexDirection="column" marginLeft={spacing.messageIndent} marginY={spacing.sectionGap}>

@@ -201,20 +201,42 @@ class SessionStore {
    *  `channel_values.messages` back to data URLs so the LLM provider receives
    *  real image bytes for vision. Sync IO (one readFileSync per blob per
    *  cold load) — after this returns, MemorySaver caches the inflated state,
-   *  so subsequent hot-path reads skip the disk entirely. */
+   *  so subsequent hot-path reads skip the disk entirely. Also filters
+   *  malformed `{}` entries — the read-path seal for MESSAGE_COERCION_FAILURE
+   *  so a checkpoint with corrupt RemoveMessage sentinels self-heals on
+   *  cold load.
+   *
+   *  `inflateMessages` is async (blob I/O), but `inflate` is called
+   *  synchronously from `getTuple`. Prior version assigned the raw Promise
+   *  to `channel_values.messages` — the {} filter never ran and LangGraph's
+   *  `coerceMessageLikeToMessage` choked on the unfiltered entries with
+   *  MESSAGE_COERCION_FAILURE. Fix: apply the synchronous {} seal inline
+   *  (matching Hermes `isInflatableMessage` + `inflateMessages` in blobs.ts)
+   *  and defer the async blob inflation to a fire-and-forget that patches
+   *  the cached checkpoint object in place once the I/O completes. The
+   *  synchronous seal is the critical path; blobRef inflation is best-effort
+   *  (vision degrades but chat works without it). */
   private inflate(cp: any): any {
     const messages = cp?.channel_values?.messages;
-    // Corrupt checkpoints may store messages as {} or other non-array values.
-    // Normalize to [] so every downstream consumer (messagesStateReducer,
-    // initSession, callModel, reviewOutput, langChainToThreadLike) is safe.
     if (!Array.isArray(messages)) {
       if (cp?.channel_values) cp.channel_values.messages = [];
       return cp;
     }
     if (messages.length === 0) return cp;
+    // Synchronous {} seal — port of Hermes isInflatableMessage (blobs.ts:162).
+    // Runs BEFORE the async inflation so the critical filter always completes.
+    const sealed = messages.filter((m: any) =>
+      m && typeof m === "object" && (m.type || m._getType || m.kwargs || m.content || m.lc || m.tool_calls),
+    );
+    if (sealed.length !== messages.length) cp.channel_values.messages = sealed;
+    // Fire-and-forget async blob inflation. The `cp` object is passed by
+    // reference to MemorySaver — once inflation completes, the hot cache
+    // sees the inflated data URLs on subsequent reads.
     try {
-      cp.channel_values.messages = inflateMessages(this.threadId, messages);
-    } catch { /* non-fatal — LLM sees refs, vision degrades but chat works */ }
+      void inflateMessages(this.threadId, cp.channel_values.messages).then(
+        (inflated) => { cp.channel_values.messages = inflated; },
+      ).catch(() => {});
+    } catch { /* non-fatal — BlobRef strings stay, vision degrades */ }
     return cp;
   }
 
@@ -383,7 +405,8 @@ export function pruneOldCheckpoints(threadId: string, keepRecent = KEEP_RECENT_C
         let cp: any;
         try { cp = decodeCheckpoint(row.checkpoint); } catch { cp = null; }
         if (cp) {
-          const messages: any[] = cp?.channel_values?.messages ?? [];
+          const rawMsgs = cp?.channel_values?.messages;
+          const messages: any[] = Array.isArray(rawMsgs) ? rawMsgs : [];
           for (const m of messages) {
             const um = m?.usage_metadata ?? m?.kwargs?.usage_metadata;
             if (!um) continue;
@@ -449,7 +472,8 @@ export function pruneOldCheckpoints(threadId: string, keepRecent = KEEP_RECENT_C
 export function syncCheckpoint(threadId: string, checkpointPayload: unknown): void {
   try {
     const cp: any = checkpointPayload;
-    const messages: any[] = cp?.channel_values?.messages ?? [];
+    const rawMsgs = cp?.channel_values?.messages;
+    const messages: any[] = Array.isArray(rawMsgs) ? rawMsgs : [];
     if (messages.length === 0) return;
     const dir = join(SESSIONS_DIR, threadId);
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true });

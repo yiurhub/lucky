@@ -18,14 +18,16 @@ import { Welcome } from "../components/Welcome.js";
 import { StatusBar } from "../components/StatusBar.js";
 import { InputArea } from "../components/PromptInput/InputArea.js";
 import { MessageLine } from "../components/MessageLine.js";
-import { InterruptProvider, useInterruptData, useInterruptActions, useSetInterruptActive } from "../components/InterruptProvider.js";
+import { InterruptProvider, useInterruptData, useInterruptActions, useSetInterruptActive, useAskInFlight } from "../components/InterruptProvider.js";
 import type { InterruptResolve } from "../components/InterruptProvider.js";
 import { InterruptRenderer } from "../components/InterruptRenderer.js";
 import { langChainToThreadLike } from "../adapters/langchain-bridge.js";
 import { colors, sizes, spacing, glyphs } from "../design/tokens.js";
 import { PhaseLoader } from "../components/Spinner/PhaseLoader.js";
 import { usePhase } from "../stores/phase-store.js";
-import { SpinnerRow } from "../components/Spinner/Spinner.js";
+// SpinnerRow is mounted exclusively by PhaseLoader — single source of truth
+// for the compaction spinner + progress bar. Importing it here would risk a
+// duplicate render during /compact (auto + manual paths racing).
 import { cycleMode, useMode } from "../stores/mode-store.js";
 import { useOpenPicker, closePicker } from "../stores/picker-store.js";
 import { useMonitorAgent, toggleWatch } from "../hooks/use-split.js";
@@ -47,12 +49,17 @@ import { Stats } from "../components/Stats.js";
 import { redrawScreen } from "../utils/redraw.js";
 import { useExitOnCtrlC } from "../hooks/use-exit-on-ctrl-c.js";
 
-/** Renders tool_approval interrupts that don't come through tool-call UI (ask is handled by ToolCallCard). */
+/** Renders tool_approval interrupts that don't come through tool-call UI (ask is handled by ToolCallCard).
+ *  Suppressed while `askInFlight` is true so a write/edit approval never renders on top of the
+ *  ask picker — the user finishes the ask first, then the next turn re-evaluates the mutating
+ *  tool calls with their own approval gate. */
 const GlobalInterrupt: FC = () => {
   const interruptData = useInterruptData();
   const { onResolve } = useInterruptActions();
   const setActive = useSetInterruptActive();
+  const askInFlight = useAskInFlight();
 
+  if (askInFlight) return null;
   if (!interruptData || interruptData.type === "ask") return null;
 
   return (
@@ -64,13 +71,12 @@ const GlobalInterrupt: FC = () => {
   );
 };
 
-/** Standalone compaction progress bar — renders outside LoadingPrimitive.Root
- *  so it's visible during `/compact` (local command, thread not "running"). */
-const CompactionProgress: FC = () => {
-  const [phase, progress] = usePhase();
-  if (phase !== "compacting") return null;
-  return <SpinnerRow phase={phase} compactionProgress={progress} />;
-};
+/** CC `screens/REPL.tsx` has a single `SpinnerRow` — no duplicate banner
+ *  outside LoadingPrimitive.Root. Lucky's old dual-render was a bug:
+ *  PhaseLoader already paints the spinner while the thread is running, and
+ *  /compact sets `phase: compacting` through the same store, so the in-tree
+ *  PhaseLoader covers both auto and manual compact paths. */
+void undefined;
 
 export const App: FC<{ initialSession?: string; initialMessages?: readonly ThreadMessageLike[] }> = ({ initialSession, initialMessages }) => {
   const { currentSession, switchSession, newSession } = useSession();
@@ -85,12 +91,12 @@ export const App: FC<{ initialSession?: string; initialMessages?: readonly Threa
   // it because setSessionPersona touches config.json + reloadConfig.
   useEffect(() => {
     let mounted = true;
-    void (async () => { const p = await getSessionPersona(sessionId); if (mounted) setPersona(p.name); })();
+    void (async () => { const p = await getSessionPersona(sessionId); if (mounted) setPersona(p.name); })().catch(() => {});
     return () => { mounted = false; };
   }, [sessionId]);
   useEffect(() => onConfigChange((c) => {
     setModelName(c.defaults.model.primary);
-    void getSessionPersona(sessionId).then((p) => setPersona(p.name));
+    void getSessionPersona(sessionId).then((p) => setPersona(p.name)).catch(() => {});
   }), [sessionId]);
   const mode = useMode();
   const openPicker = useOpenPicker();
@@ -161,14 +167,33 @@ export const App: FC<{ initialSession?: string; initialMessages?: readonly Threa
   const runtime = useLocalRuntime(chatModel, { initialMessages });
   runtimeRef.current = runtime;
 
-  // Listen for cron/task results — append assistant result directly
+  // Listen for cron/task results — append assistant result + stamp usage on the
+  // bubble. CC/Hermes parity — the bus payload now carries `usage` (tokens +
+  // cost) so the TUI token bar and any live2d panel can render it inline
+  // without re-loading the scratch session.
   useEffect(() => {
-    const handler = (payload: { sessionId: string; assistantMsg: any }) => {
+    const handler = (payload: {
+      sessionId: string;
+      assistantMsg: any;
+      usage?: { input?: number; output?: number; cost?: number };
+    }) => {
       if (payload.sessionId !== sessionId) return;
-      runtimeRef.current.thread.append({
+      const u = payload.usage;
+      const message: any = {
         role: "assistant",
         content: [{ type: "text", text: payload.assistantMsg.content }],
-      });
+      };
+      if (u) {
+        message.usage_metadata = {
+          total_tokens: (u.input ?? 0) + (u.output ?? 0),
+          input_tokens: u.input,
+          output_tokens: u.output,
+          // cost rides inside additional_kwargs so the same envelope works
+          // for live2d (which reads cc/cost) and the TUI token bar.
+          additional_kwargs: { cronCost: u.cost },
+        };
+      }
+      runtimeRef.current.thread.append(message);
     };
     bus.on(EVENTS.CRON_RESULT, handler);
     bus.on(EVENTS.TASK_RESULT, handler);
@@ -272,7 +297,6 @@ export const App: FC<{ initialSession?: string; initialMessages?: readonly Threa
         <InterruptProvider onResolve={handleResolve}>
           <Box flexDirection="row" width="100%">
             <Box flexDirection="column" flexGrow={1} flexBasis={0}>
-              <GlobalInterrupt />
               <ThreadPrimitive.Root>
                 <ThreadPrimitive.Empty>
                   <Welcome modelName={modelName} />
@@ -288,11 +312,13 @@ export const App: FC<{ initialSession?: string; initialMessages?: readonly Threa
                   <PhaseLoader />
                 </LoadingPrimitive.Root>
 
-                {/* Compaction progress: outside LoadingPrimitive.Root because
-                    /compact is a local command — the thread is never "running"
-                    so LoadingPrimitive.Root wouldn't render. PhaseLoader
-                    returns null when phase !== "compacting". */}
-                <CompactionProgress />
+                {/* PhaseLoader handles both /compact (manual) and auto-compact
+                    (graph-driven) — single spinner banner, no duplicate. */}
+
+                {/* CC parity: PermissionRequest rendered as overlay after
+                    messages, not above them. Appears below the scrollable
+                    content but above the input area. */}
+                <GlobalInterrupt />
 
                 {openPicker && PICKERS[openPicker]()}
 

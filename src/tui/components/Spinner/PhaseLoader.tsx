@@ -6,12 +6,13 @@ import { useInterruptActive } from "../InterruptProvider.js";
 import { useElapsed } from "./use-elapsed.js";
 import { SpinnerRow } from "./Spinner.js";
 
-/** Bottom status line: a CC SpinnerAnimationRow (rotating verb + shimmer +
+/** Bottom status line: CC `SpinnerAnimationRow` (rotating verb + shimmer +
  *  elapsed/↓tokens suffix) driven by the agent's coarse phase. Returns null
  *  on the hidden `done` phase so the row vanishes cleanly between turns. Sits
  *  inside `LoadingPrimitive.Root`, which gates the block to "thread is
  *  running" — so this only paints while a turn is in flight. Compaction flips
- *  the row to the blue "Compacting conversation" system spinner.
+ *  the row to the blue "Compacting conversation…" system spinner — CC
+ *  verbatim, no progress bar.
  *
  *  When an interrupt paused the turn, the working spinner is replaced with a
  *  static "awaiting your decision" marker — otherwise the spinner + climbing

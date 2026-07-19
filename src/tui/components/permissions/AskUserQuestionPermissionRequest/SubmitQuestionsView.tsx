@@ -1,15 +1,19 @@
-/** Final confirmation pane for the multi-question picker: shows every
- *  answered question + the chosen value(s), then a Submit/Cancel menu.
- *  Walks the same `currentQuestionIndex` coordinate as the rest of the
- *  picker so the tab strip at the top still highlights the Submit tab.
- *  Ported from CC's `SubmitQuestionsView.tsx` (review page only — no
- *  per-rule permission explanation, since this dialog has its own
- *  resolution). */
+/** CC `SubmitQuestionsView.tsx` verbatim port — final confirmation page.
+ *  Shows answered questions with answers, then Select for Submit/Cancel. */
 import React from "react";
-import { Box, Text, useInput } from "ink";
-import { colors, glyphs } from "../../../design/tokens.js";
-import { useFocusNav } from "../../../hooks/use-focus-nav.js";
+import { Box, Text } from "ink";
+import { Select } from "../CustomSelect/index.js";
 import { QuestionNavigationBar, type AskQuestion } from "./QuestionNavigationBar.js";
+
+const figures = { bullet: "●" } as const;
+
+type Props = {
+  questions: AskQuestion[];
+  currentQuestionIndex: number;
+  answers: Record<string, string>;
+  allQuestionsAnswered: boolean;
+  onFinalResponse: (value: "submit" | "cancel") => void;
+};
 
 export function SubmitQuestionsView({
   questions,
@@ -17,80 +21,57 @@ export function SubmitQuestionsView({
   answers,
   allQuestionsAnswered,
   onFinalResponse,
-}: {
-  questions: AskQuestion[];
-  currentQuestionIndex: number;
-  answers: Record<string, string>;
-  allQuestionsAnswered: boolean;
-  onFinalResponse: (value: "submit" | "cancel") => void;
-}) {
-  const [idx] = useFocusNav(2);
-  const answered = questions.filter((q) => q?.question && answers[q.question]);
-
-  useInput(
-    (_char, key) => {
-      if (key.escape) { onFinalResponse("cancel"); return; }
-      if (key.return) { onFinalResponse(idx === 0 ? "submit" : "cancel"); return; }
-      if (_char === "y" || _char === "Y") { onFinalResponse("submit"); return; }
-      if (_char === "n" || _char === "N") { onFinalResponse("cancel"); return; }
-    },
-    { isActive: true },
-  );
-
+}: Props) {
   return (
     <Box flexDirection="column" marginTop={1}>
-      <Box>
-        <Text dimColor>{"─".repeat(40)}</Text>
-      </Box>
-      <Box flexDirection="column" paddingTop={0}>
+      <Text dimColor>{"─".repeat(40)}</Text>
+      <Box flexDirection="column" borderTop borderColor="inactive" paddingTop={0}>
         <QuestionNavigationBar
           questions={questions}
           currentQuestionIndex={currentQuestionIndex}
           answers={answers}
         />
         <Box marginY={1}>
-          <Text bold color={colors.text}>Review your answers</Text>
+          <Text bold color="text">Review your answers</Text>
         </Box>
 
         {!allQuestionsAnswered && (
           <Box marginBottom={1}>
-            <Text color={colors.warn}>
-              {glyphs.err} You have not answered all questions
+            <Text color="warning">
+              {"⚠"} You have not answered all questions
             </Text>
           </Box>
         )}
 
-        {answered.length > 0 && (
+        {Object.keys(answers).length > 0 && (
           <Box flexDirection="column" marginBottom={1}>
-            {answered.map((q) => (
-              <Box key={q.question} flexDirection="column" paddingLeft={1}>
-                <Text>
-                  {glyphs.branch} {q.question}
-                </Text>
-                <Box paddingLeft={2}>
-                  <Text color={colors.ok}>
-                    {glyphs.select} {answers[q.question]}
-                  </Text>
-                </Box>
-              </Box>
-            ))}
+            {questions
+              .filter((q: any) => q?.question && answers[q.question])
+              .map((q: any) => {
+                const answer = answers[q.question];
+                return (
+                  <Box key={q.question || "answer"} flexDirection="column" marginLeft={1}>
+                    <Text>{figures.bullet} {q.question || "Question"}</Text>
+                    <Box marginLeft={2}>
+                      <Text color="success">→ {answer}</Text>
+                    </Box>
+                  </Box>
+                );
+              })}
           </Box>
         )}
 
-        <Box>
-          <Text color={colors.inactive}>Ready to submit your answers?</Text>
-        </Box>
-        <Box marginTop={1} flexDirection="column">
-          <Box>
-            <Text color={idx === 0 ? colors.brand : undefined}>
-              {idx === 0 ? `${glyphs.select} ` : "  "}Submit answers (y)
-            </Text>
-          </Box>
-          <Box>
-            <Text color={idx === 1 ? colors.brand : undefined}>
-              {idx === 1 ? `${glyphs.select} ` : "  "}Cancel (n)
-            </Text>
-          </Box>
+        <Text color="inactive">Ready to submit your answers?</Text>
+
+        <Box marginTop={1}>
+          <Select
+            options={[
+              { type: "text" as const, label: "Submit answers", value: "submit" },
+              { type: "text" as const, label: "Cancel", value: "cancel" },
+            ]}
+            onChange={(value: string) => onFinalResponse(value as "submit" | "cancel")}
+            onCancel={() => onFinalResponse("cancel")}
+          />
         </Box>
       </Box>
     </Box>

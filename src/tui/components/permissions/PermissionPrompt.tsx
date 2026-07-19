@@ -1,12 +1,27 @@
-import { c as _c } from "react/compiler-runtime";
+/** CC `components/permissions/PermissionPrompt.tsx` verbatim port.
+ *  Shared "do you want to proceed?" prompt with optional feedback input.
+ *  Stripped: react/compiler-runtime cache arrays (`_c(n)` + `$[i]`).
+ *  Lucky adaptation: `useSetAppState` is a no-op (no zustand app state);
+ *  `useKeybindings` is a no-op (no keybinding registry); `logEvent` is a
+ *  no-op (no analytics). */
 import React, { type ReactNode, useCallback, useMemo, useState } from "react";
 import { Box, Text } from "../design-system/ink.js";
-import type { KeybindingAction } from "./framework.js";
-import { useKeybindings } from "./framework.js";
-import { type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS, logEvent } from "./framework.js";
-import { useSetAppState } from "./framework.js";
-import { type OptionWithDescription, Select } from "./Select.js";
-export type FeedbackType = 'accept' | 'reject';
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  type KeybindingAction,
+  logEvent,
+  useKeybindings,
+  useSetAppState,
+} from "./framework.js";
+import { type OptionWithDescription, Select } from "./CustomSelect/index.js";
+
+export type FeedbackType = "accept" | "reject";
+
+export type ToolAnalyticsContext = {
+  toolName: string;
+  isMcp: boolean;
+};
+
 export type PermissionPromptOption<T extends string> = {
   value: T;
   label: ReactNode;
@@ -16,10 +31,7 @@ export type PermissionPromptOption<T extends string> = {
   };
   keybinding?: KeybindingAction;
 };
-export type ToolAnalyticsContext = {
-  toolName: string;
-  isMcp: boolean;
-};
+
 export type PermissionPromptProps<T extends string> = {
   options: PermissionPromptOption<T>[];
   onSelect: (value: T, feedback?: string) => void;
@@ -27,32 +39,20 @@ export type PermissionPromptProps<T extends string> = {
   question?: string | ReactNode;
   toolAnalyticsContext?: ToolAnalyticsContext;
 };
+
 const DEFAULT_PLACEHOLDERS: Record<FeedbackType, string> = {
-  accept: 'tell Claude what to do next',
-  reject: 'tell Claude what to do differently'
+  accept: "tell Claude what to do next",
+  reject: "tell Claude what to do differently",
 };
 
-/**
- * Shared component for permission prompts with optional feedback input.
- *
- * Handles:
- * - "Do you want to proceed?" question with optional Tab hint
- * - Feature flag check for feedback capability
- * - Input mode toggling (Tab to expand feedback input)
- * - Analytics events for feedback interactions
- * - Transforming options to Select-compatible format
- */
-export function PermissionPrompt<T extends string>(t0: PermissionPromptProps<T>) {
-  const $ = _c(54);
-  const {
-    options,
-    onSelect,
-    onCancel,
-    question: t1,
-    toolAnalyticsContext
-  } = t0;
-  const question = t1 === undefined ? "Do you want to proceed?" : t1;
-  const setAppState = useSetAppState();
+export function PermissionPrompt<T extends string>({
+  options,
+  onSelect,
+  onCancel,
+  question,
+  toolAnalyticsContext,
+}: PermissionPromptProps<T>): React.ReactElement {
+  const _setAppState = useSetAppState();
   const [acceptFeedback, setAcceptFeedback] = useState("");
   const [rejectFeedback, setRejectFeedback] = useState("");
   const [acceptInputMode, setAcceptInputMode] = useState(false);
@@ -60,94 +60,45 @@ export function PermissionPrompt<T extends string>(t0: PermissionPromptProps<T>)
   const [focusedValue, setFocusedValue] = useState<T | null>(null);
   const [acceptFeedbackModeEntered, setAcceptFeedbackModeEntered] = useState(false);
   const [rejectFeedbackModeEntered, setRejectFeedbackModeEntered] = useState(false);
-  let t2;
-  if ($[0] !== focusedValue || $[1] !== options) {
-    let t3;
-    if ($[3] !== focusedValue) {
-      t3 = (opt: PermissionPromptOption<T>) => opt.value === focusedValue;
-      $[3] = focusedValue;
-      $[4] = t3;
-    } else {
-      t3 = $[4];
-    }
-    t2 = options.find(t3);
-    $[0] = focusedValue;
-    $[1] = options;
-    $[2] = t2;
-  } else {
-    t2 = $[2];
-  }
-  const focusedOption = t2;
+
+  const focusedOption = options.find((opt) => opt.value === focusedValue);
   const focusedFeedbackType = focusedOption?.feedbackConfig?.type;
-  const showTabHint = focusedFeedbackType === "accept" && !acceptInputMode || focusedFeedbackType === "reject" && !rejectInputMode;
-  let t3;
-  if ($[5] !== acceptInputMode || $[6] !== options || $[7] !== rejectInputMode) {
-    let t4;
-    if ($[9] !== acceptInputMode || $[10] !== rejectInputMode) {
-      t4 = (opt_0: PermissionPromptOption<T>) => {
-        const {
-          value,
-          label,
-          feedbackConfig
-        } = opt_0;
-        if (!feedbackConfig) {
-          return {
-            label,
-            value
-          };
-        }
-        const {
-          type,
-          placeholder
-        } = feedbackConfig;
-        const isInputMode = type === "accept" ? acceptInputMode : rejectInputMode;
-        const onChange = type === "accept" ? setAcceptFeedback : setRejectFeedback;
-        const defaultPlaceholder = DEFAULT_PLACEHOLDERS[type];
-        if (isInputMode) {
-          return {
-            type: "input" as const,
-            label,
-            value,
-            placeholder: placeholder ?? defaultPlaceholder,
-            onChange,
-            allowEmptySubmitToCancel: true
-          };
-        }
+  const showTabHint =
+    (focusedFeedbackType === "accept" && !acceptInputMode) ||
+    (focusedFeedbackType === "reject" && !rejectInputMode);
+
+  const selectOptions = useMemo(() => {
+    return options.map((opt) => {
+      const { value, label, feedbackConfig } = opt;
+      if (!feedbackConfig) return { label, value };
+      const { type, placeholder } = feedbackConfig;
+      const isInputMode = type === "accept" ? acceptInputMode : rejectInputMode;
+      const onChange = type === "accept" ? setAcceptFeedback : setRejectFeedback;
+      const defaultPlaceholder = DEFAULT_PLACEHOLDERS[type];
+      if (isInputMode) {
         return {
+          type: "input" as const,
           label,
-          value
+          value,
+          placeholder: placeholder ?? defaultPlaceholder,
+          onChange,
+          allowEmptySubmitToCancel: true,
         };
-      };
-      $[9] = acceptInputMode;
-      $[10] = rejectInputMode;
-      $[11] = t4;
-    } else {
-      t4 = $[11];
-    }
-    t3 = options.map(t4);
-    $[5] = acceptInputMode;
-    $[6] = options;
-    $[7] = rejectInputMode;
-    $[8] = t3;
-  } else {
-    t3 = $[8];
-  }
-  const selectOptions = t3;
-  let t4;
-  if ($[12] !== acceptInputMode || $[13] !== options || $[14] !== rejectInputMode || $[15] !== toolAnalyticsContext?.isMcp || $[16] !== toolAnalyticsContext?.toolName) {
-    t4 = (value_0: T) => {
-      const option = options.find(opt_1 => opt_1.value === value_0);
-      if (!option?.feedbackConfig) {
-        return;
       }
-      const {
-        type: type_0
-      } = option.feedbackConfig;
+      return { label, value };
+    });
+  }, [options, acceptInputMode, rejectInputMode]);
+
+  const handleInputModeToggle = useCallback(
+    (value: T) => {
+      const option = options.find((opt) => opt.value === value);
+      if (!option?.feedbackConfig) return;
+      const { type } = option.feedbackConfig;
       const analyticsProps = {
         toolName: toolAnalyticsContext?.toolName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        isMcp: toolAnalyticsContext?.isMcp ?? false
+        isMcp: toolAnalyticsContext?.isMcp ?? false,
       };
-      if (type_0 === "accept") {
+      if (type === "accept") {
         if (acceptInputMode) {
           setAcceptInputMode(false);
           logEvent("tengu_accept_feedback_mode_collapsed", analyticsProps);
@@ -156,180 +107,106 @@ export function PermissionPrompt<T extends string>(t0: PermissionPromptProps<T>)
           setAcceptFeedbackModeEntered(true);
           logEvent("tengu_accept_feedback_mode_entered", analyticsProps);
         }
-      } else {
-        if (type_0 === "reject") {
-          if (rejectInputMode) {
-            setRejectInputMode(false);
-            logEvent("tengu_reject_feedback_mode_collapsed", analyticsProps);
-          } else {
-            setRejectInputMode(true);
-            setRejectFeedbackModeEntered(true);
-            logEvent("tengu_reject_feedback_mode_entered", analyticsProps);
-          }
+      } else if (type === "reject") {
+        if (rejectInputMode) {
+          setRejectInputMode(false);
+          logEvent("tengu_reject_feedback_mode_collapsed", analyticsProps);
+        } else {
+          setRejectInputMode(true);
+          setRejectFeedbackModeEntered(true);
+          logEvent("tengu_reject_feedback_mode_entered", analyticsProps);
         }
       }
-    };
-    $[12] = acceptInputMode;
-    $[13] = options;
-    $[14] = rejectInputMode;
-    $[15] = toolAnalyticsContext?.isMcp;
-    $[16] = toolAnalyticsContext?.toolName;
-    $[17] = t4;
-  } else {
-    t4 = $[17];
-  }
-  const handleInputModeToggle = t4;
-  let t5;
-  if ($[18] !== acceptFeedback || $[19] !== acceptFeedbackModeEntered || $[20] !== onSelect || $[21] !== options || $[22] !== rejectFeedback || $[23] !== rejectFeedbackModeEntered || $[24] !== toolAnalyticsContext?.isMcp || $[25] !== toolAnalyticsContext?.toolName) {
-    t5 = (value_1: T) => {
-      const option_0 = options.find(opt_2 => opt_2.value === value_1);
-      if (!option_0) {
-        return;
-      }
-      let feedback;
-      if (option_0.feedbackConfig) {
-        const rawFeedback = option_0.feedbackConfig.type === "accept" ? acceptFeedback : rejectFeedback;
+    },
+    [options, acceptInputMode, rejectInputMode, toolAnalyticsContext?.isMcp, toolAnalyticsContext?.toolName],
+  );
+
+  const handleSelect = useCallback(
+    (value: T) => {
+      const option = options.find((opt) => opt.value === value);
+      if (!option) return;
+      let feedback: string | undefined;
+      if (option.feedbackConfig) {
+        const rawFeedback =
+          option.feedbackConfig.type === "accept" ? acceptFeedback : rejectFeedback;
         const trimmedFeedback = rawFeedback.trim();
-        if (trimmedFeedback) {
-          feedback = trimmedFeedback;
-        }
-        const analyticsProps_0 = {
+        if (trimmedFeedback) feedback = trimmedFeedback;
+        const analyticsProps = {
           toolName: toolAnalyticsContext?.toolName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           isMcp: toolAnalyticsContext?.isMcp ?? false,
           has_instructions: !!trimmedFeedback,
           instructions_length: trimmedFeedback?.length ?? 0,
-          entered_feedback_mode: option_0.feedbackConfig.type === "accept" ? acceptFeedbackModeEntered : rejectFeedbackModeEntered
+          entered_feedback_mode:
+            option.feedbackConfig.type === "accept"
+              ? acceptFeedbackModeEntered
+              : rejectFeedbackModeEntered,
         };
-        if (option_0.feedbackConfig.type === "accept") {
-          logEvent("tengu_accept_submitted", analyticsProps_0);
-        } else {
-          if (option_0.feedbackConfig.type === "reject") {
-            logEvent("tengu_reject_submitted", analyticsProps_0);
-          }
+        if (option.feedbackConfig.type === "accept") {
+          logEvent("tengu_accept_submitted", analyticsProps);
+        } else if (option.feedbackConfig.type === "reject") {
+          logEvent("tengu_reject_submitted", analyticsProps);
         }
       }
-      onSelect(value_1, feedback);
-    };
-    $[18] = acceptFeedback;
-    $[19] = acceptFeedbackModeEntered;
-    $[20] = onSelect;
-    $[21] = options;
-    $[22] = rejectFeedback;
-    $[23] = rejectFeedbackModeEntered;
-    $[24] = toolAnalyticsContext?.isMcp;
-    $[25] = toolAnalyticsContext?.toolName;
-    $[26] = t5;
-  } else {
-    t5 = $[26];
-  }
-  const handleSelect = t5;
-  let handlers: Record<string, () => void>;
-  if ($[27] !== handleSelect || $[28] !== options) {
-    handlers = {};
-    for (const opt_3 of options) {
-      if (opt_3.keybinding) {
-        handlers[opt_3.keybinding] = () => handleSelect(opt_3.value);
-      }
+      onSelect(value, feedback);
+    },
+    [
+      options,
+      acceptFeedback,
+      rejectFeedback,
+      acceptFeedbackModeEntered,
+      rejectFeedbackModeEntered,
+      onSelect,
+      toolAnalyticsContext?.isMcp,
+      toolAnalyticsContext?.toolName,
+    ],
+  );
+
+  const keybindingHandlers = useMemo(() => {
+    const handlers: Record<string, () => void> = {};
+    for (const opt of options) {
+      if (opt.keybinding) handlers[opt.keybinding as string] = () => handleSelect(opt.value);
     }
-    $[27] = handleSelect;
-    $[28] = options;
-    $[29] = handlers;
-  } else {
-    handlers = $[29];
-  }
-  const keybindingHandlers = handlers;
-  let t6;
-  if ($[30] === Symbol.for("react.memo_cache_sentinel")) {
-    t6 = {
-      context: "Confirmation"
-    };
-    $[30] = t6;
-  } else {
-    t6 = $[30];
-  }
-  useKeybindings(keybindingHandlers, t6);
-  let t7;
-  if ($[31] !== onCancel || $[32] !== setAppState) {
-    t7 = () => {
-      logEvent("tengu_permission_request_escape", {});
-      setAppState(_temp);
-      onCancel?.();
-    };
-    $[31] = onCancel;
-    $[32] = setAppState;
-    $[33] = t7;
-  } else {
-    t7 = $[33];
-  }
-  const handleCancel = t7;
-  let t8;
-  if ($[34] !== question) {
-    t8 = typeof question === "string" ? <Text>{question}</Text> : question;
-    $[34] = question;
-    $[35] = t8;
-  } else {
-    t8 = $[35];
-  }
-  let t9;
-  if ($[36] !== acceptFeedback || $[37] !== acceptInputMode || $[38] !== options || $[39] !== rejectFeedback || $[40] !== rejectInputMode) {
-    t9 = (value_2: T) => {
-      const newOption = options.find(opt_4 => opt_4.value === value_2);
+    return handlers;
+  }, [options, handleSelect]);
+
+  useKeybindings(keybindingHandlers, { context: "Confirmation" });
+
+  const handleCancel = useCallback(() => {
+    logEvent("tengu_permission_request_escape", {});
+    onCancel?.();
+  }, [onCancel]);
+
+  const renderedQuestion =
+    typeof question === "string" ? <Text>{question}</Text> : question ?? <Text>Do you want to proceed?</Text>;
+
+  const handleFocus = useCallback(
+    (value: T) => {
+      const newOption = options.find((opt) => opt.value === value);
       if (newOption?.feedbackConfig?.type !== "accept" && acceptInputMode && !acceptFeedback.trim()) {
         setAcceptInputMode(false);
       }
       if (newOption?.feedbackConfig?.type !== "reject" && rejectInputMode && !rejectFeedback.trim()) {
         setRejectInputMode(false);
       }
-      setFocusedValue(value_2);
-    };
-    $[36] = acceptFeedback;
-    $[37] = acceptInputMode;
-    $[38] = options;
-    $[39] = rejectFeedback;
-    $[40] = rejectInputMode;
-    $[41] = t9;
-  } else {
-    t9 = $[41];
-  }
-  let t10;
-  if ($[42] !== handleCancel || $[43] !== handleInputModeToggle || $[44] !== handleSelect || $[45] !== selectOptions || $[46] !== t9) {
-    t10 = <Select options={selectOptions} inlineDescriptions={true} onChange={handleSelect} onCancel={handleCancel} onFocus={t9} onInputModeToggle={handleInputModeToggle} />;
-    $[42] = handleCancel;
-    $[43] = handleInputModeToggle;
-    $[44] = handleSelect;
-    $[45] = selectOptions;
-    $[46] = t9;
-    $[47] = t10;
-  } else {
-    t10 = $[47];
-  }
-  const t11 = showTabHint && " \xB7 Tab to amend";
-  let t12;
-  if ($[48] !== t11) {
-    t12 = <Box marginTop={1}><Text dimColor={true}>Esc to cancel{t11}</Text></Box>;
-    $[48] = t11;
-    $[49] = t12;
-  } else {
-    t12 = $[49];
-  }
-  let t13;
-  if ($[50] !== t10 || $[51] !== t12 || $[52] !== t8) {
-    t13 = <Box flexDirection="column">{t8}{t10}{t12}</Box>;
-    $[50] = t10;
-    $[51] = t12;
-    $[52] = t8;
-    $[53] = t13;
-  } else {
-    t13 = $[53];
-  }
-  return t13;
-}
-function _temp(prev: { attribution: { escapeCount: number } }) {
-  return {
-    ...prev,
-    attribution: {
-      ...prev.attribution,
-      escapeCount: prev.attribution.escapeCount + 1
-    }
-  };
+      setFocusedValue(value);
+    },
+    [options, acceptInputMode, acceptFeedback, rejectInputMode, rejectFeedback],
+  );
+
+  return (
+    <Box flexDirection="column">
+      {renderedQuestion}
+      <Select
+        options={selectOptions}
+        inlineDescriptions
+        onChange={handleSelect}
+        onCancel={handleCancel}
+        onFocus={handleFocus}
+        onInputModeToggle={handleInputModeToggle}
+      />
+      <Box marginTop={1}>
+        <Text dimColor>Esc to cancel{showTabHint && " · Tab to amend"}</Text>
+      </Box>
+    </Box>
+  );
 }

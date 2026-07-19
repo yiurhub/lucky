@@ -46,7 +46,7 @@ export const CommandSubPicker: FC<{ parentName: string; onRun: (cmd: string) => 
       {subs.length === 0 ? (
         <Text dimColor>  no subcommands</Text>
       ) : (
-        subs.map((s, i) => (
+        subs.map((s: any, i: number) => (
           <Box key={s.name} flexDirection="column">
             <Box>
               <Text color={i === idx ? colors.brand : undefined} bold={i === idx}>

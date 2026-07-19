@@ -26,7 +26,7 @@
 //
 // `getPhases` is no longer passed down: the boot screen reads
 // directly from the shared store via useSyncExternalStore.
-import React, { useMemo, useSyncExternalStore } from "react";
+import React, { useMemo, useState, useSyncExternalStore } from "react";
 import { render, type Instance } from "ink";
 import { BootScreen, type BootPhase, type BootSub, type BootLogLine } from "./BootScreen.js";
 import {
@@ -37,21 +37,23 @@ import {
   type SnapshotSub as Sub,
 } from "@/utils/logger.js";
 
+export interface BootMeta { persona?: string; model?: string; port?: number }
+
+/** Single shared meta slot — mountBoot sets it, updateBootMeta overwrites
+ *  it post-mount. The set hook below is wired as React's useState seed so
+ *  updates drive a re-render through the same BootApp instance. */
+let metaSlot: BootMeta = {};
+
 interface BootAppProps {
-  meta?: { persona?: string; model?: string; port?: number };
+  metaTick: number;
 }
 
-function BootApp({ meta }: BootAppProps): React.ReactElement {
-  // Event-driven: every reporter() / ok() / captureBootLog() / phase-done
-  // notifies via subscribeBoot; useSyncExternalStore re-runs the snapshot
-  // getter and re-renders on the same tick. The cached snapshot in
-  // logger.ts means Object.is returns true when nothing changed — no
-  // churn, no flicker.
+function BootApp({ metaTick }: BootAppProps): React.ReactElement {
   const snap = useSyncExternalStore(subscribeBoot, getBootSnapshot);
+  // metaTick in deps so updateBootMeta() forces a re-render even if the
+  // value didn't change (rare — same value twice shouldn't normally happen).
+  const _ = metaTick;
 
-  // Build phases Map for BootScreen (keyed by index — keys are
-  // stable because we re-create the Map every frame, and React
-  // reconciliation walks the array by position).
   const map = useMemo(() => {
     const m = new Map<symbol, BootPhase>();
     snap.phases.forEach((p, i) => m.set(Symbol(i), toBootPhase(p)));
@@ -62,15 +64,11 @@ function BootApp({ meta }: BootAppProps): React.ReactElement {
 
   return (
     <>
-      <BootScreen phases={map} logs={logs} meta={meta} frame={snap.frame} />
+      <BootScreen phases={map} logs={logs} meta={metaSlot} frame={snap.frame} />
     </>
   );
 }
 
-/** Bridge Snapshot → BootScreen's view types. Structurally identical,
- *  but keeping the conversion at the boundary means logger.ts can
- *  evolve its snapshot shape without touching BootScreen's rendering
- *  contract. */
 function toBootPhase(p: Phase): BootPhase {
   return {
     label: p.label,
@@ -87,20 +85,35 @@ function toBootSub(s: Sub): BootSub {
 }
 
 let instance: Instance | null = null;
+let setMetaTick: ((n: number) => void) | null = null;
+let metaTick = 0;
 
-/** Mount the boot screen. Uses Ink 7's concurrent + incremental-rendering
- *  options so:
- *    - the render is concurrent (React 18 createRoot under the hood,
- *      so useTransition / useDeferredValue work in child components
- *      if they're added later);
- *    - each frame only writes rows whose output changed — a reporter.ok()
- *      on one sub-row now rewrites one row, not the whole screen.
- *  Idempotent: a second call is a no-op. */
-export function mountBoot(meta?: { persona?: string; model?: string; port?: number }): Instance {
+/** Mount the boot screen synchronously. Returns immediately — no I/O,
+ *  no waiting for persona/model/port. Pass those via `updateBootMeta()`
+ *  after the lookup completes; the next re-render folds them into the
+ *  headline. Idempotent. */
+export function mountBoot(): Instance {
   if (instance) return instance;
   setBootRendererMounted(true);
-  instance = render(<BootApp meta={meta} />, { concurrent: true, incrementalRendering: true });
+  instance = render(<BootAppWithTick />, { concurrent: true, incrementalRendering: true });
   return instance;
+}
+
+/** Wrapper component so React owns the metaTick useState and we can read
+ *  its setter from outside (mountBoot stores it in `setMetaTick`).
+ *  Without the indirection, updateBootMeta would have to bypass React. */
+function BootAppWithTick(): React.ReactElement {
+  const [tick, setTick] = useState(0);
+  setMetaTick = setTick;
+  return <BootApp metaTick={tick} />;
+}
+
+/** Push updated meta (persona / model / port) into the mounted screen.
+ *  Must be called after mountBoot(). Cheap — one React state update. */
+export function updateBootMeta(meta: BootMeta): void {
+  metaSlot = meta;
+  metaTick++;
+  setMetaTick?.(metaTick);
 }
 
 /** Unmount the boot screen. The next stdout write lands on the main
@@ -112,6 +125,7 @@ export function unmountBoot(): void {
   instance.unmount();
   instance = null;
   setBootRendererMounted(false);
+  setMetaTick = null;
   // Ink parks the cursor at the end of the frozen frame's last row with
   // no trailing newline, so the next stdout write (a runtime pino line,
   // or the shutdown "[Cron] Stopped …" log) glues onto that row.

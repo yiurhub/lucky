@@ -1,38 +1,41 @@
-/** Single-question view with side-by-side preview: option list on the left,
- *  the focused option's `preview` text rendered inside a `PreviewBox` on
- *  the right. Only used when the question has any option carrying a
- *  preview (CC routes there from `QuestionView` for those cases).
- *  Ported from CC's `PreviewQuestionView.tsx` minus the notes input,
- *  plan-mode footer, IDE bindings, and the image-paste path. */
-import React, { useState, useEffect } from "react";
+/** CC `PreviewQuestionView.tsx` verbatim port — side-by-side preview variant.
+ *  Left panel: option list. Right panel: focused option's preview text in a
+ *  bordered box. Stripped: IDE editor, image paste, Suspense/cliHighlight,
+ *  useTerminalSize chrome overhead. */
+import React, { useState } from "react";
 import { Box, Text, useInput, useWindowSize } from "ink";
-import { colors, glyphs } from "../../../design/tokens.js";
 import { QuestionNavigationBar, type AskQuestion } from "./QuestionNavigationBar.js";
-import { PreviewBox } from "./PreviewBox.js";
+import type { QuestionState } from "./use-multiple-choice-state.js";
 
+const figures = { pointer: "❯" } as const;
 const LEFT_PANEL_WIDTH = 30;
+
+type Props = {
+  question: AskQuestion;
+  questions: AskQuestion[];
+  currentQuestionIndex: number;
+  answers: Record<string, string>;
+  questionStates: Record<string, QuestionState>;
+  hideSubmitTab?: boolean;
+  onUpdateQuestionState: (questionText: string, updates: Partial<QuestionState>, isMultiSelect: boolean) => void;
+  onAnswer: (questionText: string, label: string, textInput?: string) => void;
+  onTextInputFocus: (isInInput: boolean) => void;
+  onCancel: () => void;
+  onTabPrev?: () => void;
+  onTabNext?: () => void;
+};
 
 export function PreviewQuestionView({
   question,
   questions,
   currentQuestionIndex,
-  answeredCount,
+  answers,
+  hideSubmitTab = false,
   onAnswer,
   onCancel,
-}: {
-  question: AskQuestion;
-  questions: AskQuestion[];
-  currentQuestionIndex: number;
-  answeredCount: number;
-  onAnswer: (label: string) => void;
-  onCancel: () => void;
-}) {
+}: Props) {
   const { columns } = useWindowSize();
   const [cursor, setCursor] = useState(0);
-
-  useEffect(() => {
-    setCursor(0);
-  }, [question.question]);
 
   const previewContent = question.options[cursor]?.preview || "No preview available";
   const previewMaxWidth = Math.max(20, columns - LEFT_PANEL_WIDTH - 4);
@@ -42,7 +45,7 @@ export function PreviewQuestionView({
       if (key.escape) { onCancel(); return; }
       if (key.return) {
         const opt = question.options[cursor];
-        if (opt) onAnswer(opt.label);
+        if (opt) onAnswer(question.question, opt.label);
         return;
       }
       if (key.upArrow) { setCursor((c) => (c > 0 ? c - 1 : c)); return; }
@@ -54,7 +57,7 @@ export function PreviewQuestionView({
         const n = Number(char) - 1;
         if (n < question.options.length) {
           const opt = question.options[n];
-          if (opt) onAnswer(opt.label);
+          if (opt) onAnswer(question.question, opt.label);
         }
       }
     },
@@ -63,15 +66,13 @@ export function PreviewQuestionView({
 
   return (
     <Box flexDirection="column" marginTop={1}>
-      <Box>
-        <Text dimColor>{"─".repeat(40)}</Text>
-      </Box>
+      <Text dimColor>{"─".repeat(40)}</Text>
       <Box flexDirection="column">
         <QuestionNavigationBar
           questions={questions}
           currentQuestionIndex={currentQuestionIndex}
-          answers={{}}
-          hideSubmitTab
+          answers={answers}
+          hideSubmitTab={hideSubmitTab}
         />
         <Box marginY={1}>
           <Text bold>{question.question}</Text>
@@ -83,11 +84,11 @@ export function PreviewQuestionView({
               const active = i === cursor;
               return (
                 <Box key={opt.label} flexDirection="row">
-                  <Text color={active ? colors.brand : undefined}>
-                    {active ? `${glyphs.select} ` : "  "}
+                  <Text color={active ? "suggestion" : undefined}>
+                    {active ? `${figures.pointer} ` : "  "}
                   </Text>
                   <Text dimColor>{i + 1}.</Text>
-                  <Text color={active ? colors.brand : undefined} bold={active}>
+                  <Text color={active ? "suggestion" : undefined} bold={active}>
                     {" "}
                     {opt.label}
                   </Text>
@@ -97,18 +98,22 @@ export function PreviewQuestionView({
           </Box>
 
           <Box flexDirection="column" flexGrow={1}>
-            <PreviewBox
-              content={previewContent}
-              maxLines={12}
-              minWidth={20}
-              maxWidth={previewMaxWidth}
-            />
+            <Box
+              borderColor="inactive"
+              borderStyle="round"
+              flexDirection="column"
+              paddingX={1}
+              paddingY={0}
+              minHeight={previewMaxWidth}
+            >
+              <Text>{previewContent}</Text>
+            </Box>
           </Box>
         </Box>
 
         <Box marginTop={1}>
           <Text dimColor>
-            {`Enter to select · ↑/↓ to navigate · 1-9 to pick · Esc to cancel · ${answeredCount}/${questions.length} answered`}
+            Enter to select · ↑/↓ to navigate · 1-9 to pick · Esc to cancel
           </Text>
         </Box>
       </Box>

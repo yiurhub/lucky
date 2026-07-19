@@ -1,4 +1,4 @@
-import { c as _c } from "react/compiler-runtime";
+// CC PermissionRuleExplanation verbatim — compiler artifacts stripped
 import { feature } from "./framework.js";
 import { chalk } from "./framework.js";
 import React from "react";
@@ -65,56 +65,30 @@ function stringsForDecisionReason(reason: PermissionDecisionReason | undefined, 
       return null;
   }
 }
-export function PermissionRuleExplanation(t0: PermissionRuleExplanationProps) {
-  const $ = _c(11);
-  const {
-    permissionResult,
-    toolType
-  } = t0;
-  const permissionMode = useAppState(_temp);
-  const t1 = permissionResult?.decisionReason;
-  let t2;
-  if ($[0] !== t1 || $[1] !== toolType) {
-    t2 = stringsForDecisionReason(t1, toolType);
-    $[0] = t1;
-    $[1] = toolType;
-    $[2] = t2;
-  } else {
-    t2 = $[2];
-  }
-  const strings = t2;
-  if (!strings) {
-    return null;
-  }
-  const themeColor = strings.themeColor ?? (permissionResult?.decisionReason?.type === "hook" && permissionMode === "auto" ? "warning" : undefined);
-  let t3;
-  if ($[3] !== strings.reasonString || $[4] !== themeColor) {
-    t3 = themeColor ? <ThemedText color={themeColor}>{strings.reasonString}</ThemedText> : <Text><Ansi>{strings.reasonString}</Ansi></Text>;
-    $[3] = strings.reasonString;
-    $[4] = themeColor;
-    $[5] = t3;
-  } else {
-    t3 = $[5];
-  }
-  let t4;
-  if ($[6] !== strings.configString) {
-    t4 = strings.configString && <Text dimColor={true}>{strings.configString}</Text>;
-    $[6] = strings.configString;
-    $[7] = t4;
-  } else {
-    t4 = $[7];
-  }
-  let t5;
-  if ($[8] !== t3 || $[9] !== t4) {
-    t5 = <Box marginBottom={1} flexDirection="column">{t3}{t4}</Box>;
-    $[8] = t3;
-    $[9] = t4;
-    $[10] = t5;
-  } else {
-    t5 = $[10];
-  }
-  return t5;
-}
-function _temp(s: { toolPermissionContext: { mode: string } }) {
-  return s.toolPermissionContext.mode;
+export function PermissionRuleExplanation({
+  permissionResult,
+  toolType,
+}: PermissionRuleExplanationProps): React.ReactElement | null {
+  const permissionMode = useAppState(
+    (s: { toolPermissionContext: { mode: string } }) => s.toolPermissionContext.mode,
+  );
+  const strings = stringsForDecisionReason(permissionResult?.decisionReason, toolType);
+  if (!strings) return null;
+  const themeColor =
+    strings.themeColor ??
+    (permissionResult?.decisionReason?.type === "hook" && permissionMode === "auto"
+      ? "warning"
+      : undefined);
+  return (
+    <Box marginBottom={1} flexDirection="column">
+      {themeColor ? (
+        <ThemedText color={themeColor}>{strings.reasonString}</ThemedText>
+      ) : (
+        <Text>
+          <Ansi>{strings.reasonString}</Ansi>
+        </Text>
+      )}
+      {strings.configString && <Text dimColor>{strings.configString}</Text>}
+    </Box>
+  );
 }

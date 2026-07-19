@@ -367,7 +367,7 @@ export const startup = {
    *  (CI, pipes, journald) or in production; set `LUCKY_ANIM=1` to
    *  force-enable (some Windows shells mis-detect TTY but still
    *  render VT correctly). */
-  phase: async (label: string, setup: (report: PhaseReporter) => Promise<unknown>, opts?: string | { detail?: string }): Promise<void> => {
+  phase: async (label: string, setup: (report: PhaseReporter) => Promise<unknown> | void, opts?: string | { detail?: string }): Promise<void> => {
     const detail = typeof opts === "string" ? opts : opts?.detail;
     // No more isInteractive() gate here — the bootstrap path always
     // populates state into activePhases, and the Ink boot screen

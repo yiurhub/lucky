@@ -129,7 +129,8 @@ export const glyphs = {
   err: "✗",
   pause: "⏸", // paused awaiting user input (interrupt)
   branch: "⎿", // tree connector under a tool / nested result
-  thinking: "✻", // reasoning block
+  thinking: "✻", // CC spinner glyph (figures.star fallback) — NOT a thinking marker
+  thinkingLabel: "∴", // CC AssistantThinkingMessage.tsx label glyph (U+2234)
   select: "▶", // menu / option selection marker
   prompt: "❯", // input caret
   sep: "│", // status-bar segment separator

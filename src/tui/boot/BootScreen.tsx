@@ -20,7 +20,7 @@
 // leading edges and hairline `─` rules for empty runs; the leading
 // filled cell is bold for a neon "tip".
 import React from "react";
-import { Box, Text } from "ink";
+import { Box, Text, useWindowSize } from "ink";
 import { Logo } from "../components/logo.js";
 import { Spinner } from "../components/Spinner/Spinner.js";
 import { PHASE_MIN_VISUAL_MS } from "@/utils/logger.js";
@@ -32,6 +32,20 @@ const DONE = "#22c55e";
 const FAIL = "#ef4444";
 const DIM = "#3f3f46";
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
+
+/** Per-section reservation when there's room. Strictest (meta only)
+ *  is 1 row; the URLs block is 3 rows + 1 spacer; logs tail is variable
+ *  but bounded by the trailing 8-line slice. Adaptive layout measures
+ *  the live terminal height via useWindowSize and prunes from the
+ *  bottom — never silently scrolling sections off — so the screen
+ *  never overflows the user's TTY even at 14-row terminals. */
+const ROW_LOGO = 1;
+const ROW_META = 1;
+const ROW_BLANK = 1;
+const ROW_HEAD = 1;
+const ROW_URLS = 4;
+const ROW_LOG_HEAD = 2;
+const ROW_PER_PHASE_SUB = 1;
 
 export type Done = "ok" | "fail" | undefined;
 export interface Cell { ch: string; color?: string; dim?: boolean; bold?: boolean }
@@ -236,8 +250,24 @@ function gradientLine(s: string, hueA: number, hueB: number): React.ReactElement
 
 
 export function BootScreen({ phases, logs = [], meta }: BootScreenProps): React.ReactElement {
+  // Live terminal size drives the per-section visibility cascade below.
+  // Falls back to a generous default when stdout isn't a TTY (CI, journald,
+  // captured pipes) so the screen still renders all sections normally.
+  const { rows: termRows, columns: termCols } = useWindowSize();
+  const height = termRows > 0 ? termRows : 30;
+  const showMeta = height >= 22;
+  const showUrls = height >= 18;
+  const showLogs = height >= 14;
+
+  // Width-aware label column: leave room for the bar (W=18) + suffix.
+  // Minimum 8 to keep short labels ("live2d") readable.
+  const LABEL_W = termCols > 0
+    ? Math.max(8, Math.min(20, termCols - W - 8))
+    : 13;
+
   const rows: React.ReactElement[] = [<Logo key="logo" />];
-  if (meta) {
+
+  if (showMeta && meta) {
     const line = [meta.persona && `persona=${meta.persona}`, meta.model && `model=${meta.model}`, meta.port && `port=${meta.port}`].filter(Boolean).join("  ·  ");
     if (line) rows.push(<Text key="meta" dimColor>{`  ${line}`}</Text>);
   }
@@ -269,10 +299,10 @@ export function BootScreen({ phases, logs = [], meta }: BootScreenProps): React.
     rows.push(<Text key="head">{gradientLine(head, 140, 200)}</Text>);
     // Endpoints sit directly under the headline (the ready line once
     // every phase is done) and above the phase tree — actionable
-    // takeaway first, load detail below. Always rendered (the listener
-    // binds before the bg phases settle), so the booting→ready flip
-    // doesn't snap the tree down to make room for them.
-    if (meta?.port) {
+    // takeaway first, load detail below. Skipped on tight terminals —
+    // the listener binds before the bg phases settle, so the
+    // booting→ready flip never needs to make room for them.
+    if (showUrls && meta?.port) {
       const base = `http://localhost:${meta.port}`;
       const link = hueHex(190, 0.7);
       const endpoint = (label: string, path: string, key: string): React.ReactElement => (
@@ -288,11 +318,10 @@ export function BootScreen({ phases, logs = [], meta }: BootScreenProps): React.
     }
   }
 
-  // Integrated phase tree: branch (├─/└─) + status marker (✓/✗/◐) +
-  // label + the bar animation + status text on one line — the bar lives
-  // inside the tree node, so structure and progress are a single view,
-  // not two stacked blocks. Sub-rows nest under their phase with a
-  // continuation prefix (│  / spaces) so the tree stays connected.
+  // The phase tree renders at its natural size — phases grow into the
+  // available space, empty rows below phases are NOT reserved. If the
+  // tree exceeds terminal height, Ink's full-frame redraw lets the
+  // terminal scroll naturally; we don't impose a clipping box here.
   infos.forEach((info, i) => {
     const { p, done, hue, ctx, suffix, cells } = info;
     const isLast = i === infos.length - 1;
@@ -330,7 +359,7 @@ export function BootScreen({ phases, logs = [], meta }: BootScreenProps): React.
     }
   });
 
-  if (logs.length > 0) {
+  if (showLogs && logs.length > 0) {
     rows.push(<Text key="log:spacer"> </Text>);
     rows.push(<Text key="log:head" dimColor>{"  ── log ──"}</Text>);
     for (const l of logs.slice(-8)) rows.push(

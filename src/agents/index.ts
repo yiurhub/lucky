@@ -347,6 +347,12 @@ async function runMessage(message: string, options: InvokeOptions): Promise<stri
   const caller = options.system ? `${planMode}\n\n${options.system}` : planMode;
   const prompt = await buildSystemPrompt(sid, state.personaId, caller, options.agentName);
   const userContent: any[] = options.content ?? (message ? [{ type: "text", text: message }] : []);
+  // Empty user turn — providers (Anthropic 400 "输入不能为空", OpenAI
+  // empty-messages 400) reject an empty HumanMessage. Drop a placeholder
+  // so the cron / task scratch session still has a turn to answer.
+  if (userContent.length === 0) {
+    userContent.push({ type: "text", text: "[scheduled task — please execute the latest instructions]" });
+  }
   // Stamp the user message with the wall-clock time it was sent. The
   // usage aggregation reads this back via `additional_kwargs.createdAt`
   // so historical buckets line up with the actual conversation date
@@ -469,17 +475,22 @@ async function runGatewayCompact(sessionId: string, messages: any[], reason: str
   // before it completes (the deadlock test_vision hit).
   const llmCall = async (msgs: any[]) => {
     const llm = await createLLM(false, sessionId);
-    return await llm.invoke(msgs);
+    const { repairMessageSequence } = await import("./message-filter.js");
+    return await llm.invoke(repairMessageSequence(msgs));
   };
   const summaryPrompt = "Summarise the earlier conversation into a compact paragraph that preserves the user's intent, decisions made, and any open threads.";
   const compacted = await compactMessages(messages, summaryPrompt, llmCall, cfg.compaction.keepRecentTokens, cfg.compaction.summaryMaxTokens, cfg.compaction.toolOutputTrimChars, countTokens, Math.floor(window * SUMMARY_INPUT_FRACTION));
   if (!compacted) return;
   // Individual RemoveMessage entries instead of REMOVE_ALL_MESSAGES —
   // REMOVE_ALL_MESSAGES clears the channel to {} (non-iterable), crashing
-  // getState() / sessions.ts reads. Same fix as compactContext.
+  // getState() / sessions.ts reads. Same fix as compactContext. Guard the
+  // id: id-less RemoveMessage sentinels don't match anything and serialize
+  // as {} into the channel — next LLM call crashes with MESSAGE_COERCION_FAILURE.
   const { RemoveMessage } = await import("@langchain/core/messages");
   const current = (await getAgentState(sessionId))?.values?.messages ?? [];
-  const removeOld = (Array.isArray(current) ? current : []).map((m: any) => new RemoveMessage({ id: m.id }));
+  const removeOld = (Array.isArray(current) ? current : [])
+    .filter((m: any) => typeof m?.id === "string")
+    .map((m: any) => new RemoveMessage({ id: m.id }));
   await updateAgentState(sessionId, {
     messages: [...removeOld, ...compacted],
   });
@@ -856,52 +867,60 @@ export async function compactSession(
   prompt?: string,
   onChunk?: (chunk: { type: string; ratio: number }) => void,
 ): Promise<{ text: string; before: number; after: number }> {
-  if (!compiled) return { text: "Agent not initialized", before: 0, after: 0 };
-
-  const state = await compiled.getState({ configurable: { thread_id: sessionId } });
-  let msgs: BaseMessage[] = (state?.values as any)?.messages ?? [];
-
-  // Fallback: checkpoint empty but archive has history (e.g. after prune).
-  if (msgs.length < 4) {
-    const archive = await readArchiveMessages(sessionId);
-    if (archive.length >= 4) msgs = archive;
-    else return { text: "History too short", before: msgs.length, after: msgs.length };
-  }
-
-  const llm = await createLLM(false);
-  const previousSummary = msgs.find((m: any) => m.id === "__compaction_summary__")
-    ? stripCompactionMarkers(extractText((msgs.find((m: any) => m.id === "__compaction_summary__") as any).content || ""))
-    : undefined;
-
-  // Emit progress chunks — same ramp as compactContext node (0→0.1→0.2→tick→0.95→1)
-  onChunk?.({ type: "progress", ratio: 0 });
-  onChunk?.({ type: "progress", ratio: 0.1 });
-  onChunk?.({ type: "progress", ratio: 0.2 });
-
-  const llmStartedAt = Date.now();
-  const rampMs = 8_000;
-  const tick = setInterval(() => {
-    const elapsed = Date.now() - llmStartedAt;
-    onChunk?.({ type: "progress", ratio: Math.min(0.9, 0.2 + (elapsed / rampMs) * 0.7) });
-  }, 200);
-
-  let compacted: BaseMessage[] | null;
   try {
-    compacted = await compactMessages(msgs, getCompactPrompt(prompt, previousSummary), (m) => llm.invoke(m), loadConfig().compaction.keepRecentTokens, loadConfig().compaction.summaryMaxTokens, loadConfig().compaction.toolOutputTrimChars, countTokens);
-  } finally {
-    clearInterval(tick);
+    if (!compiled) return { text: "Agent not initialized", before: 0, after: 0 };
+
+    const state = await compiled.getState({ configurable: { thread_id: sessionId } });
+    const rawMsgs = (state?.values as any)?.messages;
+    let msgs: BaseMessage[] = Array.isArray(rawMsgs) ? rawMsgs : [];
+
+    // Fallback: checkpoint empty but archive has history (e.g. after prune).
+    if (msgs.length < 4) {
+      const archive = await readArchiveMessages(sessionId);
+      if (archive.length >= 4) msgs = archive;
+      else return { text: "History too short", before: msgs.length, after: msgs.length };
+    }
+
+    const llm = await createLLM(false);
+    const previousSummary = msgs.find((m: any) => m.id === "__compaction_summary__")
+      ? stripCompactionMarkers(extractText((msgs.find((m: any) => m.id === "__compaction_summary__") as any).content || ""))
+      : undefined;
+
+    // Emit progress chunks — same ramp as compactContext node (0→0.1→0.2→tick→0.95→1)
+    onChunk?.({ type: "progress", ratio: 0 });
+    onChunk?.({ type: "progress", ratio: 0.1 });
+    onChunk?.({ type: "progress", ratio: 0.2 });
+
+    const llmStartedAt = Date.now();
+    const rampMs = 8_000;
+    const tick = setInterval(() => {
+      const elapsed = Date.now() - llmStartedAt;
+      onChunk?.({ type: "progress", ratio: Math.min(0.9, 0.2 + (elapsed / rampMs) * 0.7) });
+    }, 200);
+
+    let compacted: BaseMessage[] | null;
+    try {
+      const { repairMessageSequence } = await import("./message-filter.js");
+      compacted = await compactMessages(msgs, getCompactPrompt(prompt, previousSummary), (m) => llm.invoke(repairMessageSequence(m)), loadConfig().compaction.keepRecentTokens, loadConfig().compaction.summaryMaxTokens, loadConfig().compaction.toolOutputTrimChars, countTokens);
+    } finally {
+      clearInterval(tick);
+    }
+    onChunk?.({ type: "progress", ratio: 0.95 });
+
+    if (!compacted) return { text: "Nothing to compact", before: msgs.length, after: msgs.length };
+
+    await compiled.updateState(
+      { configurable: { thread_id: sessionId } },
+      { messages: compacted, errors: [] } as any,
+    );
+
+    onChunk?.({ type: "progress", ratio: 1 });
+    log.info({ sessionId, before: msgs.length, after: compacted.length }, "Session compacted");
+    return { text: `Compacted. ${msgs.length} → ${compacted.length} messages`, before: msgs.length, after: compacted.length };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    log.error({ sessionId, err: msg }, "compactSession failed");
+    return { text: `Compaction failed: ${msg}`, before: 0, after: 0 };
   }
-  onChunk?.({ type: "progress", ratio: 0.95 });
-
-  if (!compacted) return { text: "Nothing to compact", before: msgs.length, after: msgs.length };
-
-  await compiled.updateState(
-    { configurable: { thread_id: sessionId } },
-    { messages: compacted, errors: [] } as any,
-  );
-
-  onChunk?.({ type: "progress", ratio: 1 });
-  log.info({ sessionId, before: msgs.length, after: compacted.length }, "Session compacted");
-  return { text: `Compacted. ${msgs.length} → ${compacted.length} messages`, before: msgs.length, after: compacted.length };
 }
 
