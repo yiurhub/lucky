@@ -1415,13 +1415,23 @@ export function createNodes(llm: any, transport: ProviderTransport, contextWindo
       log.info({ toolName: ruleValue.toolName, ruleContent: ruleValue.ruleContent, destination }, "Permission rule added (accept-session)");
     }
 
+    // autoApproved marks the toolCallIds the user (or accept-edits
+    // auto-rule) just approved so the tools node's permission re-check
+    // skips its second interrupt. Without this, default-mode approvals
+    // hit a silent nested interrupt that swallows tool_end — the Write
+    // spinner never resolves. accept-edits mixed case unions the auto
+    // set with the user-resolved stillNeeding set so neither re-interrupts.
+    const nextAutoApproved = autoApproved
+      ? [...autoApproved, ...approvals.map((a) => a.toolCallId)]
+      : approvals.map((a) => a.toolCallId);
+
     return {
       pendingApprovals: [],
       // Clear any stale toolRejected from a prior turn. The metadata reducer
       // merges (never drops keys), so a rejection in turn N would otherwise
       // leave toolRejected=true forever — making afterApproveTool route every
       // LATER approval to callModel and silently skip tool execution.
-      metadata: { ...(state.metadata ?? {}), toolRejected: false, ...(autoApproved ? { autoApproved } : {}) },
+      metadata: { ...(state.metadata ?? {}), toolRejected: false, autoApproved: nextAutoApproved },
     };
   }
 
