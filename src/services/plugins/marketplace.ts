@@ -11,7 +11,7 @@
  *
  *  Mirrors plugin-install.ts: same getLuckyDir() root, synchronous fs at
  *  this layer (CLI path, not an HTTP route — not subject to the API async
- *  rules). The registry (marketplaces.json) is write-on-add/remove, so a
+ *  rules). The registry (known_marketplaces.json) is write-on-add/remove, so a
  *  write-rename is enough; no hot-reload/self-healing needed. */
 
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "fs";
@@ -20,8 +20,8 @@ import { getLuckyDir } from "@/config/index.js";
 import { z } from "zod";
 import { isReservedMarketplaceName, isOfficialSource } from "./types.js";
 
-const MARKETPLACES_DIR = join(getLuckyDir(), "marketplaces");
-const REGISTRY_FILE = join(getLuckyDir(), "marketplaces.json");
+const MARKETPLACES_DIR = join(getLuckyDir(), "plugins", "marketplaces");
+const REGISTRY_FILE = join(getLuckyDir(), "plugins", "known_marketplaces.json");
 
 /** A marketplace entry's `source` — a relative subdir of the marketplace
  *  repo, a bare github shorthand, a URL, or a CC github object
