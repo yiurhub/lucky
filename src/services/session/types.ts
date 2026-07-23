@@ -1,0 +1,89 @@
+/** Session shape + types. Pure data; no I/O. */
+import { z } from "zod";
+import { countTokens } from "@/utils/token/count.js";
+
+export const SessionConfigSchema = z.object({
+  id: z.string(),
+  persona: z.string().default("lucky"),
+  model: z.string(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+});
+
+export type SessionConfig = z.infer<typeof SessionConfigSchema>;
+
+/** Renderer-facing shape for one message in a session's full conversation.
+ *  Keep stable — SessionDetail modal consumes this directly. */
+export interface SessionAttachment {
+  id: string;
+  name: string;
+  kind: "image" | "file";
+  dataUrl: string;
+  size: number;
+}
+
+export interface SessionMessage {
+  id: string;
+  role: "user" | "assistant" | "tool" | "system";
+  content: string;
+  /** Inflated image/media blocks — only populated on the /history inflate
+   *  path, where BlobRefs have been resolved back to data URLs. */
+  attachments?: SessionAttachment[];
+  toolName?: string;
+  /** Arguments the caller passed to the tool (the assistant's
+   *  `tool_calls[i].args`), resolved via the tool-call index so a historic
+   *  tool row rehydrates its Input (path / old_string / new_string …) without
+   *  the result row having to carry them. */
+  toolArgs?: unknown;
+  /** Reasoning text recovered from the assistant's content blocks (Anthropic
+   *  `{type:"thinking"}` blocks). Surfaces as the agent-panel's ThinkingBlock
+   *  on reload, so a historic turn shows its chain-of-thought the same way the
+   *  live stream did. Empty when the model didn't emit reasoning or the
+   *  provider routed it through `additional_kwargs.reasoning_content` (that
+   *  path is not re-derivable from the archived shape — see extractReasoning). */
+  reasoning?: string;
+  /** Rendered as a folded "summary" card instead of a regular user turn. */
+  kind?: "compaction_summary";
+  /** Message counts before/after compaction (only on compaction_summary rows). */
+  before?: number;
+  after?: number;
+  /** Best-effort BPE estimate, display-only. */
+  tokenCount: number;
+  /** Real token count from `usage_metadata.total_tokens` (assistant only). */
+  usageTokens?: number;
+  /** Completion tokens from `usage_metadata.output_tokens`. */
+  outputTokens?: number;
+  /** Input tokens from `usage_metadata.input_tokens`; the latest assistant's value
+   *  is the current context size at rest. */
+  inputTokens?: number;
+  /** Prompt-cache reads from `input_token_details.cache_read`. */
+  cacheRead?: number;
+  /** Prompt-cache writes from `input_token_details.cache_creation`. */
+  cacheWrite?: number;
+  /** Unix ms; falls back to checkpoint-read time when BaseMessage has none. */
+  createdAt: number;
+  /** Model identifier from `response_metadata.model_name` (assistant only). */
+  modelName?: string;
+}
+
+export interface SessionStats {
+  id: string;
+  modelId: string;
+  contextWindow: number;
+  maxTokens: number;
+  currentTokens: number;
+  /** Fraction of the context window used at the most recent call. 0..1. */
+  usage: number;
+  byRole: { user: number; assistant: number; tool: number; system: number };
+  tokensByRole: { input: number; output: number };
+  cacheRead: number;
+  cacheWrite: number;
+  /** Total cost in USD (historical only, based on model's cost table). */
+  cost?: number;
+}
+
+/** Per-message BPE token estimate; renderer uses it for timeline badges.
+ *  Current-context-size uses the provider's `input_tokens` from the latest assistant. */
+export function estimateTokens(s: string): number {
+  return countTokens(s);
+}

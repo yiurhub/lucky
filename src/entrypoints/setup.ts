@@ -1,0 +1,189 @@
+/** Per-startup setup (CC `entrypoints/setup.ts` parity). Runs the
+ *  one-time init (config + permissions + session + persona + agents),
+ *  then fires the seven async hot-load phases and wires the scheduler.
+ *  Both TUI entry (`src/index.ts`) and HTTP entry (`src/api/server.ts`)
+ *  call `setup()` so neither has to know the order of phases. */
+import { initOnce } from "./init.js";
+import { initDefaultLive2DModel } from "@/services/live2d.js";
+import { loadPlugins } from "@/services/plugins/loader.js";
+import { initMemory } from "@/services/providers/memory/provider.js";
+import { initKnowledge } from "@/services/knowledge.js";
+import { initDefaultSkills, migratePluginSkillCopies } from "@/services/skill.js";
+import { loadBuiltinPlugins, initProvider } from "@/services/plugins/loader.js";
+import { loadExternalMcpTools } from "@/services/mcp/index.js";
+import { initAgent } from "@/agents/index.js";
+import { initCron, setCronCallback, appendCronRun } from "@/services/cron.js";
+import { setTaskExecutor, recoverStaleTasks } from "@/services/task.js";
+import { dispatch, EVENTS } from "@/services/events.js";
+import { resetSession, loadFullMessages, aggregateUsage } from "@/services/sessions.js";
+import logger from "@/utils/logger.js";
+import {
+  registerPhase, markPhaseRunning, markPhaseReady, markPhaseFailed,
+  markBootRunning, markBootReady, markBootFailed, onBootState, getBootState,
+} from "@/services/bootstrap/state.js";
+import { whenSessionIdle, isSessionRunning, withSessionWriteSlot, updateAgentState, invoke } from "@/agents/index.js";
+
+const log = logger("scheduler");
+
+/** Async hot-load phase. Each phase runs fire-and-forget after registration
+ *  so the HTTP listener (and the boot screen) can bind before any of them
+ *  settle. The boot screen reads state.phases[name].status to draw the
+ *  spinner; missing tools on the very first turn is the deliberate
+ *  trade-off vs the old "wait 30s for MCP" path. */
+type PhaseFn = (r: import("@/utils/logger.js").PhaseReporter) => Promise<unknown> | void;
+const seq = (...fns: PhaseFn[]): PhaseFn => (r) => fns.reduce<Promise<unknown>>((p, fn) => p.then(() => fn(r)), Promise.resolve());
+
+/** Build a no-op PhaseReporter for fire-and-forget phases. The interface
+ *  is callable (`reporter(label, detail?) → id`), so we provide a function
+ *  that returns 0 and treats ok/fail/detail/progress as best-effort. */
+function noopReporter(): import("@/utils/logger.js").PhaseReporter {
+  const noop = (() => 0) as any;
+  noop.ok = () => {};
+  noop.fail = () => {};
+  noop.detail = () => {};
+  noop.progress = () => {};
+  noop.summary = () => {};
+  return noop;
+}
+
+/** Boot the process: register every phase synchronously, fire them all
+ *  asynchronously, register scheduler callbacks, then return immediately.
+ *  The boot screen / HTTP listener can bind before any phase settles —
+ *  that's the point of the hot-load pattern (CC + hermes parity). */
+export async function setup(): Promise<void> {
+  markBootRunning();
+  await initOnce();
+
+  const phases: Array<[string, PhaseFn, string?]> = [
+    ["live2d",     () => initDefaultLive2DModel()],
+    ["plugins",    () => loadPlugins()],
+    ["memory",     (r) => initMemory(r)],
+    ["knowledge",  () => initKnowledge()],
+    ["skills",     seq(migratePluginSkillCopies, (r) => initDefaultSkills(r))],
+    ["provider",   seq(loadBuiltinPlugins, () => initProvider())],
+    ["MCP tools",  async (r) => {
+      const externalTools = await loadExternalMcpTools(r);
+      if (externalTools.length) {
+        const { syncExternalTools } = await import("@/agents/tool-registry.js");
+        syncExternalTools(externalTools);
+      }
+      return externalTools.length;
+    }, "loading"],
+    ["agent",      () => initAgent(), "compiling"],
+    ["scheduler",  async () => {
+      await initCron();
+      wireSchedulers();
+      await recoverStaleTasks();
+    }, "wiring"],
+  ];
+  // Register every phase up-front so the boot screen's first render shows
+  // the full tree. The state machine observes completion via the per-phase
+  // wrapper below; startup.phase drives the spinner/snapshot for the TUI.
+  for (const [name, _fn, detail] of phases) registerPhase(name, detail);
+
+  for (const [name, fn, _detail] of phases) {
+    void (async () => {
+      markPhaseRunning(name);
+      try {
+        await fn(noopReporter());
+        markPhaseReady(name);
+      } catch (e: any) {
+        log.warn({ phase: name, err: e?.message }, "boot phase failed — continuing");
+        markPhaseFailed(name, e?.message ?? String(e));
+      }
+    })();
+  }
+
+  // The boot is "ready" once every phase is no longer `pending`. The HTTP
+  // listener / TUI binds immediately; the boot screen flips to ready when
+  // the last phase settles.
+  void (async () => {
+    const tick = (): void => {
+      const s = getBootState();
+      const ps = Object.values(s.phases);
+      const allSettled = ps.length > 0 && ps.every((p) => p.status === "ready" || p.status === "failed");
+      if (allSettled) markBootReady();
+    };
+    const off = onBootState(tick);
+    void off;
+  })();
+}
+
+/* ── Scheduler callbacks + continuation drain (lifted from the old bootstrap). */
+
+const pendingContinuations = new Map<string, Array<{ prompt: string; enqueuedAt: number }>>();
+
+function enqueueContinuation(sid: string, prompt: string): void {
+  const arr = pendingContinuations.get(sid) ?? [];
+  arr.push({ prompt, enqueuedAt: Date.now() });
+  pendingContinuations.set(sid, arr);
+}
+
+async function drainPendingContinuations(userSessionId: string): Promise<void> {
+  await whenSessionIdle(userSessionId);
+  if (isSessionRunning(userSessionId)) return;
+  const pending = pendingContinuations.get(userSessionId);
+  if (!pending || pending.length === 0) return;
+  const [{ prompt }] = pending;
+  pendingContinuations.set(userSessionId, pending.slice(1));
+  if (pendingContinuations.get(userSessionId)?.length === 0) pendingContinuations.delete(userSessionId);
+  try {
+    await invoke(prompt, { sessionId: userSessionId, unattended: true });
+  } catch (e: any) {
+    log.warn({ sessionId: userSessionId, err: e?.message }, "drain continuation failed");
+  }
+  if (pendingContinuations.has(userSessionId)) void drainPendingContinuations(userSessionId);
+}
+
+async function deliverResultWhenIdle(userSessionId: string, ai: any, eventName: typeof EVENTS.CRON_RESULT | typeof EVENTS.TASK_RESULT, payload: Record<string, unknown>): Promise<void> {
+  try {
+    await withSessionWriteSlot(userSessionId, () => updateAgentState(userSessionId, { messages: [ai] }));
+    dispatch(eventName, { ...payload, sessionId: userSessionId });
+    const prompt = "[scheduled task completed] Review the latest assistant message in this session and respond to the user as appropriate.";
+    if (isSessionRunning(userSessionId)) enqueueContinuation(userSessionId, prompt);
+    else void invoke(prompt, { sessionId: userSessionId, unattended: true }).catch((e: Error) => log.warn({ sessionId: userSessionId, err: e.message }, "continuation invoke failed"));
+    void drainPendingContinuations(userSessionId);
+  } catch (e) {
+    log.warn({ sessionId: userSessionId, err: (e as Error).message }, "deferred result delivery failed");
+  }
+}
+
+function wireSchedulers(): void {
+  setCronCallback(async (job) => {
+    if (await getSession(job.id)) await resetSession(job.id); else await createSession(job.id);
+    const start = Date.now();
+    let result = "", err: string | undefined, ok = true;
+    try {
+      result = await invoke(job.task, { sessionId: job.id, unattended: true }) as string;
+      if (result.startsWith("Error: ")) { ok = false; err = result; }
+    } catch (e: any) { ok = false; err = e?.message ?? String(e); throw e; }
+    finally {
+      const usage = aggregateUsage(await loadFullMessages(job.id).catch(() => []));
+      await appendCronRun(job.id, { ts: start, durationMs: Date.now() - start, ok, error: err, result: ok ? result : undefined, usage: usage ? { input: usage.input, output: usage.output } : undefined });
+    }
+    const propagated = await propagateResult(job.id, ok ? result : (err ?? "(no result)"));
+    void deliverResultWhenIdle(job.sessionId, propagated.ai, EVENTS.CRON_RESULT, { text: propagated.text, assistantMsg: propagated.assistantMsg, usage: propagated.usage, jobId: job.id });
+    return result;
+  });
+
+  setTaskExecutor(async (task) => {
+    if (!(await getSession(task.id))) await createSession(task.id);
+    const result = await invoke(task.description || task.name, { sessionId: task.id, unattended: true }) as string;
+    const usage = aggregateUsage(await loadFullMessages(task.id).catch(() => [])) ?? null;
+    const { completeTaskWithUsage } = await import("@/services/task.js");
+    await completeTaskWithUsage(task.id, result, usage);
+    const propagated = await propagateResult(task.id, result);
+    void deliverResultWhenIdle(task.sessionId, propagated.ai, EVENTS.TASK_RESULT, { text: propagated.text, taskId: task.id, assistantMsg: propagated.assistantMsg, usage: propagated.usage });
+    return result;
+  });
+}
+
+async function propagateResult(scratchSessionId: string, result: string) {
+  const { AIMessage } = await import("@langchain/core/messages");
+  const agg = aggregateUsage(await loadFullMessages(scratchSessionId));
+  const ai = new AIMessage({ content: result, response_metadata: { sourceSessionId: scratchSessionId } });
+  if (agg) (ai as any).usage_metadata = { total_tokens: agg.total, input_tokens: agg.input, output_tokens: agg.output };
+  return { ai, text: result, assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: result }, usage: agg ? { input: agg.input, output: agg.output } : undefined };
+}
+
+import { getSession, createSession } from "@/services/sessions.js";

@@ -84,7 +84,7 @@ const fetchGit: SourceFetcher = async (source) => {
   const stagingDir = await makeStagingDir("git");
   const git = async (args: string[]): Promise<void> => {
     if (process.platform === "win32") {
-      const { findGitBash } = await import("@/services/shell.js");
+      const { findGitBash } = await import("@/agents/tools/bash/shell.js");
       const bash = findGitBash();
       if (!bash) throw new Error("git on Windows needs Git Bash — set up git or use a file:// source");
       await runCmd(bash, ["-lc", `git ${args.map((a) => `"${a}"`).join(" ")}`]);
@@ -131,7 +131,7 @@ async function fetchArchiveInner(source: string): Promise<string> {
   } else {
     // .tgz / .tar.gz — use system tar (Git Bash on Windows).
     if (process.platform === "win32") {
-      const { findGitBash } = await import("@/services/shell.js");
+      const { findGitBash } = await import("@/agents/tools/bash/shell.js");
       const bash = findGitBash();
       if (!bash) throw new Error("tar extract on Windows needs Git Bash");
       await new Promise<void>((resolve, reject) => {

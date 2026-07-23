@@ -2,6 +2,7 @@ import { render } from "ink";
 import React from "react";
 import type { ThreadMessageLike } from "@assistant-ui/react-ink";
 import { App } from "./screens/REPL.js";
+import { ClockProvider } from "./ink/components/ClockContext.js";
 import { registerInkInstance } from "./utils/redraw.js";
 import { startup } from "@/utils/logger.js";
 
@@ -71,7 +72,7 @@ export async function startTUI(initialSession?: string): Promise<void> {
   const sessionId = initialSession || "main";
   // CC parity: load messages before mounting the REPL.
   const initialMessages = await loadInitialMessages(sessionId);
-  registerInkInstance(render(<App initialSession={initialSession} initialMessages={initialMessages} />, { exitOnCtrlC: false, incrementalRendering: true }));
+  registerInkInstance(render(<ClockProvider><App initialSession={initialSession} initialMessages={initialMessages} /></ClockProvider>, { exitOnCtrlC: false, incrementalRendering: true }));
 }
 
 export { App } from "./screens/REPL.js";

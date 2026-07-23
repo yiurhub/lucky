@@ -56,7 +56,7 @@ export function langChainToThreadLike(raw: any[]): ThreadMessageLike[] {
       // branch langchain-bridge silently dropped system rows, so the user
       // couldn't see WHAT context the agent is actually running with — only
       // the post-prompt conversation. The stable id "__system_prompt__" is
-      // set in runMessage so messagesStateReducer replaces it in place.
+      // set in runMessage so applyMessagesReducer replaces it in place.
       const text = textOf(getContent(m));
       out.push({
         role: "user",

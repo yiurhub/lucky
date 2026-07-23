@@ -1,0 +1,50 @@
+/** One-time init (CC `entrypoints/init.ts` parity). Called by `lucky init`
+ *  and the first-run path of `initCoreServices`. Runs the synchronous
+ *  bring-up steps — config, permissions store, mode hydrate — then returns.
+ *  The default agent ("main") / default session / default persona are
+ *  NOT created here; they're LAZILY created on first use:
+ *    • `getAgentOrMain("main")` self-fills the registry entry
+ *    • `createSession("main")` is called by the chat path on first turn
+ *    • `getPersona("lucky")` self-seeds the persona file
+ *  This avoids any disk write on process start when the user has nothing
+ *  yet — a fresh install can boot without ever touching `~/.lucky/sessions/`
+ *  or `~/.lucky/characters/`. User-defined agents from
+ *  `~/.lucky/agents/<name>.json` are also lazy: they reattach the first
+ *  time someone addresses them (`@[name]` from the LLM, or a live2d
+ *  settings page selection), via `registerAgentByName` below. */
+import { loadConfig } from "@/config/index.js";
+import { initPermissionStore } from "@/agents/permissions.js";
+import { hydrateMode } from "@/agents/mode-store.js";
+import { markLoaded } from "@/services/agent-store.js";
+import { tryClaimCore } from "@/services/bootstrap/state.js";
+
+/** Sync one-time warm-up. Idempotent via the state-machine latch; safe to
+ *  call from CLI and HTTP entry paths alike. Returns true on the first run,
+ *  false when another entry point already completed init. */
+export async function initOnce(): Promise<boolean> {
+  if (!tryClaimCore()) return false;
+  // 1. Config — ensures ~/.lucky/ exists and seeds default config.json.
+  loadConfig();
+  // 1c. Permission store — separate ~/.lucky/permissions.json so runtime-added
+  //     "don't ask again" rules never pollute config.json.
+  initPermissionStore();
+  hydrateMode();
+  // Persisted agent defs are NOT pre-registered. Each def is loaded lazily
+  // when something addresses it (subagent dispatch, live2d selection,
+  // REST `GET /agents/:name`). markLoaded flips the gate that says "init
+  // is done" so async waiters can proceed.
+  markLoaded();
+  return true;
+}
+
+/** CLI-friendly one-shot: run initOnce and block until all phases settle.
+ *  Returns 0 on success, 1 on failure so the CLI can pass it through to
+ *  `process.exit()`. */
+export async function initAndWait(): Promise<number> {
+  await initOnce();
+  const { awaitAllPhases, getBootState } = await import("@/services/bootstrap/state.js");
+  await awaitAllPhases();
+  const state = getBootState();
+  if (state.status === "failed") return 1;
+  return 0;
+}

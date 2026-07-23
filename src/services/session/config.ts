@@ -1,0 +1,142 @@
+/** Session lifecycle: create / read / list / delete / reset / set-model.
+ *  Owns the session.json on-disk shape; stat reads go through cache.ts.
+ *  Best-effort throughout — agent checkpoints / file-history may be cold. */
+import { join } from "path";
+import { existsSync } from "fs";
+import { readFile, readdir, writeFile, rm, mkdir } from "fs/promises";
+import { getLuckyDir } from "@/config/index.js";
+import { invalidate } from "@/services/cache.js";
+import type { SessionConfig } from "./types.js";
+import { SessionConfigSchema } from "./types.js";
+
+export const SESSIONS_DIR = join(getLuckyDir(), "sessions");
+export const sessionDir = (id: string) => join(SESSIONS_DIR, id);
+export const configFile = (id: string) => join(sessionDir(id), "session.json");
+
+async function ensureDir() { if (!existsSync(SESSIONS_DIR)) await mkdir(SESSIONS_DIR, { recursive: true }); }
+
+/** Idempotent: a re-create returns the existing config without clobbering createdAt. */
+export async function createSession(sessionId: string, persona?: string, model?: string): Promise<SessionConfig> {
+  const existing = await getSession(sessionId);
+  if (existing) {
+    invalidateCacheFor(existing.config.id);
+    return existing.config;
+  }
+  await ensureDir();
+  const sid = sessionId || crypto.randomUUID();
+  const now = Date.now();
+  await mkdir(sessionDir(sid), { recursive: true });
+  const config = SessionConfigSchema.parse({
+    id: sid,
+    persona: persona || "lucky",
+    // Empty = follow the global default (config.defaults.model.primary) via
+    // resolveModelId. Only pin a concrete model when the caller explicitly
+    // chose one, so switching the default in Providers takes effect at once.
+    model: model || "",
+    createdAt: now,
+    updatedAt: now,
+  });
+  await writeFile(configFile(sid), JSON.stringify(config, null, 2));
+  return config;
+}
+
+/** Set the per-session model. Writes session.json + invalidates the cached
+ *  stats snapshot so the next computeSessionStats() reads the new model.
+ *  Returns false if the session id is unknown. The new model takes effect
+ *  on the NEXT invoke (the in-flight LLM call, if any, finishes with the
+ *  old model). */
+export async function setSessionModel(sessionId: string, modelId: string): Promise<boolean> {
+  const s = await getSession(sessionId);
+  if (!s) return false;
+  s.config.model = modelId;
+  s.config.updatedAt = Date.now();
+  await writeFile(configFile(sessionId), JSON.stringify(s.config, null, 2));
+  invalidateCacheFor(sessionId);
+  return true;
+}
+
+export async function getSession(id: string): Promise<{ config: SessionConfig } | null> {
+  try {
+    const raw = await readFile(configFile(id), "utf-8");
+    return { config: SessionConfigSchema.parse(JSON.parse(raw)) };
+  } catch { return null; }
+}
+
+export async function listSessions(): Promise<SessionConfig[]> {
+  try {
+    const entries = await readdir(SESSIONS_DIR, { withFileTypes: true });
+    const dirs = entries.filter((d) => d.isDirectory());
+    const rows = await Promise.all(
+      dirs.map(async (d) => {
+        try {
+          const raw = await readFile(configFile(d.name), "utf-8");
+          return SessionConfigSchema.parse(JSON.parse(raw));
+        } catch { return null; }
+      }),
+    );
+    return rows.filter((r): r is SessionConfig => r !== null);
+  } catch { return []; }
+}
+
+export async function getOrCreateSession(id: string): Promise<SessionConfig> {
+  return (await getSession(id))?.config || (await createSession(id));
+}
+
+export async function deleteSession(id: string): Promise<boolean> {
+  try {
+    // Close SqliteSaver's handle first — on Windows an open SQLite file
+    // locks the dir and rm returns EBUSY even with force:true.
+    try {
+      const { getCheckpointer } = await import("@/agents/checkpoint.js");
+      await getCheckpointer().deleteThread(id);
+    } catch { /* agent cold — fine */ }
+    // Drop the cache BEFORE rm: deleteThread already wiped the checkpoint
+    // rows, so if rm then fails (locked file on Windows) a stale cached
+    // transcript must not mask the now-empty store.
+    invalidateCacheFor(id);
+    await rm(sessionDir(id), { recursive: true, force: true });
+    try {
+      const { removeSessionFileHistory } = await import("@/services/filesystem.js");
+      await removeSessionFileHistory(id);
+    } catch { /* file-history may not exist for this session */ }
+    try {
+      const { fireSessionEnd, kwargsFrom } = await import("@/services/providers/memory/hooks.js");
+      void fireSessionEnd(kwargsFrom({ sessionId: id }));
+    } catch {}
+    return true;
+  } catch { return false; }
+}
+
+/** Wipe a session's checkpoint history + file-history snapshots; session.json
+ *  is kept so the row reappears. The shared history.jsonl is intentionally left
+ *  intact (audit log, not conversation state). Used by /clear and by agent
+ *  delete for sessions that can't be rm'd (shared / active / main). */
+export async function resetSession(id: string): Promise<boolean> {
+  const session = await getSession(id);
+  if (!session) return false;
+  try {
+    const { getCheckpointer } = await import("@/agents/checkpoint.js");
+    await getCheckpointer().deleteThread(id);
+  } catch { /* agent cold — checkpoint may not exist yet, that's fine */ }
+  invalidateCacheFor(id);
+  try {
+    const { removeSessionFileHistory } = await import("@/services/filesystem.js");
+    await removeSessionFileHistory(id);
+  } catch { /* file-history may not exist for this session */ }
+  try {
+    const { fireSessionEnd, kwargsFrom } = await import("@/services/providers/memory/hooks.js");
+    void fireSessionEnd(kwargsFrom({ sessionId: id }));
+  } catch {}
+  return true;
+}
+
+/** Drop every per-session cache key so the next reader hits disk and re-reads
+ *  the now-empty checkpoint store (called by delete/reset/removeMessage). */
+export function invalidateCacheFor(id: string): void {
+  invalidate(`full:${id}`);
+  invalidate(`hist:${id}`);
+  invalidate(`stats:${id}:h`);
+  invalidate(`stats:${id}:n`);
+  invalidate(`archive:${id}:i`);
+  invalidate(`archive:${id}:n`);
+}

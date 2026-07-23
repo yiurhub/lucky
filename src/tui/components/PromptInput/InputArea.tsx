@@ -11,8 +11,7 @@ import { useMode } from "../../stores/mode-store.js";
 import type { AgentMode } from "@/agents/state.js";
 import { useOpenPicker } from "../../stores/picker-store.js";
 import { useMonitorAgent } from "../../hooks/use-split.js";
-import { getCommandDefs, type CommandDef } from "../../commands/registry.js";
-import { rankCommandDefs } from "../../commands/command-suggestions.js";
+import { getCommandDefs, rankCommandDefs, type CommandDef } from "../../commands/registry.js";
 import { CommandMenu, MentionMenu } from "./index.js";
 import { PromptHint } from "./PromptHint.js";
 import { listAgents } from "@/agents/registry.js";
@@ -129,12 +128,31 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
           parent ? `${parent.name} ${m.name}` : m.subcommands ? `${m.name} ` : m.name;
         if (key.upArrow) setSel((s) => Math.max(0, s - 1));
         else if (key.downArrow) setSel((s) => Math.min(matches.length - 1, s + 1));
-        else if (key.tab) aui.composer().setText(insert(matches[idx]));
-        else if (key.return) {
+        else if (key.tab) {
+          // Tab fills the composer with the selected match. assistant-ui's
+          // setText is async — without an await MultilineInput still shows
+          // the OLD prefix next paint (Tab "fills but text doesn't change").
+          // Awaiting it before returning makes the buffer reflect on the
+          // next render pass.
+          const finalText = insert(matches[idx]);
+          void (async () => { await aui.composer().setText(finalText); })();
+        } else if (key.return) {
+          // Set text then send in the SAME microtask — assistant-ui's
+          // setText is async, and a synchronous send() afterwards reads
+          // the previous composer state. Race is "command echo of the
+          // previous prefix" / "tab fills but Enter sends nothing".
+          // Awaiting closes the window.
           submittingRef.current = true;
-          aui.composer().setText(insert(matches[idx]));
-          aui.composer().send();
-          setTimeout(() => { submittingRef.current = false; }, 0);
+          const finalText = insert(matches[idx]);
+          setHistIdx(-1);
+          void (async () => {
+            try {
+              await aui.composer().setText(finalText);
+              aui.composer().send();
+            } finally {
+              setTimeout(() => { submittingRef.current = false; }, 0);
+            }
+          })();
         }
         return;
       }
@@ -150,7 +168,7 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
       if (key.upArrow) nextIdx = Math.min(histIdx + 1, history.length - 1);
       else nextIdx = Math.max(histIdx - 1, -1);
       setHistIdx(nextIdx);
-      aui.composer().setText(nextIdx >= 0 ? history[nextIdx] : "");
+      void aui.composer().setText(nextIdx >= 0 ? history[nextIdx] : "");
     },
     // Disable the input while a picker is open — the picker's own
     // useInput owns the keyboard. Without this, typing reaches the
@@ -201,16 +219,42 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
   return (
     <ComposerPrimitive.Root flexDirection="column">
       <Box flexDirection="column">
+        {/* CC layout: suggestion popup (CommandMenu / MentionMenu) lives
+            ABOVE the input border — the user's eye lands on suggestions
+            before the prompt caret. Previously rendered below the
+            bordered row + the "esc to interrupt" hint, which made the
+            slash command suggestion read as a status footer. */}
+        <CommandMenu defs={matches} selected={idx} />
+        <MentionMenu names={mentionMatches} selected={mentionIdx} />
         <Box
           borderStyle={border.input}
           borderLeft={false}
           borderRight={false}
+          borderTop={false}
+          borderBottom
           borderColor={colors.promptBorder}
           flexDirection="row"
           width="100%"
         >
           <Text>{glyphs.prompt} </Text>
-          <Box flexGrow={1} flexShrink={1}>
+          <Box flexGrow={1} flexShrink={1} position="relative">
+            {/* Placeholder uses absolute positioning so it doesn't push the
+                cursor — MultilineInput paints its own cursor at col 0 and
+                the placeholder sits behind it in z-order. */}
+            {(() => {
+              const placeholder =
+                commandPlaceholder ??
+                (storeText.length === 0
+                  ? interruptActive
+                    ? "Respond above, or type to override…"
+                    : "Message…  (/ for commands)"
+                  : null);
+              return placeholder ? (
+                <Box position="absolute">
+                  <Text dimColor>{placeholder}</Text>
+                </Box>
+              ) : null;
+            })()}
             <MultilineInput
               width={inputWidth}
               value={storeText}
@@ -218,7 +262,7 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
               onSubmit={handleSubmit}
               ignoreInput={ignoreInput}
               showCursor
-              placeholder={commandPlaceholder ?? (interruptActive ? "Respond above, or type to override…" : "Message…  (/ for commands)")}
+              placeholder={undefined}
               maxHeight={sizes.multilineMaxHeight}
               pasteThreshold={sizes.pasteThreshold}
               formatPastePlaceholder={(n: number) => `[Pasted block #${n}]`}
@@ -227,8 +271,6 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
         </Box>
 
         <PromptHint suppress={storeText.length > 0} loading={interruptActive} mode={mode} composed={storeText.trim().length > 0 && !showCommands} />
-        <CommandMenu defs={matches} selected={idx} />
-        <MentionMenu names={mentionMatches} selected={mentionIdx} />
       </Box>
     </ComposerPrimitive.Root>
   );

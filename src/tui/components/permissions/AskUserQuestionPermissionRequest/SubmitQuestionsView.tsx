@@ -3,15 +3,22 @@
 import React from "react";
 import { Box, Text } from "ink";
 import { Select } from "../CustomSelect/index.js";
+import { Divider } from "../../design-system/Divider.js";
+import { PermissionRequestTitle } from "../PermissionRequestTitle.js";
+import { PermissionRuleExplanation } from "../PermissionRuleExplanation.js";
 import { QuestionNavigationBar, type AskQuestion } from "./QuestionNavigationBar.js";
-
-const figures = { bullet: "●" } as const;
+import { figures } from "../../../design/figures.js";
 
 type Props = {
   questions: AskQuestion[];
   currentQuestionIndex: number;
   answers: Record<string, string>;
   allQuestionsAnswered: boolean;
+  /** CC: the underlying tool permission result, used by PermissionRuleExplanation
+   *  to render the same rule-reason block as the ask trigger (classifier / rule /
+   *  hook / safety check / working dir). lucky's stub layer returns undefined
+   *  which makes the helper render nothing. */
+  permissionResult?: any;
   onFinalResponse: (value: "submit" | "cancel") => void;
 };
 
@@ -20,25 +27,24 @@ export function SubmitQuestionsView({
   currentQuestionIndex,
   answers,
   allQuestionsAnswered,
+  permissionResult,
   onFinalResponse,
 }: Props) {
   return (
     <Box flexDirection="column" marginTop={1}>
-      <Text dimColor>{"─".repeat(40)}</Text>
-      <Box flexDirection="column" borderTop borderColor="inactive" paddingTop={0}>
+      <Divider color="inactive" />
+      <Box flexDirection="column">
         <QuestionNavigationBar
           questions={questions}
           currentQuestionIndex={currentQuestionIndex}
           answers={answers}
         />
-        <Box marginY={1}>
-          <Text bold color="text">Review your answers</Text>
-        </Box>
+        <PermissionRequestTitle title="Review your answers" color="text" />
 
         {!allQuestionsAnswered && (
           <Box marginBottom={1}>
             <Text color="warning">
-              {"⚠"} You have not answered all questions
+              {figures.warning} You have not answered all questions
             </Text>
           </Box>
         )}
@@ -47,19 +53,15 @@ export function SubmitQuestionsView({
           <Box flexDirection="column" marginBottom={1}>
             {questions
               .filter((q: any) => q?.question && answers[q.question])
-              .map((q: any) => {
-                const answer = answers[q.question];
-                return (
-                  <Box key={q.question || "answer"} flexDirection="column" marginLeft={1}>
-                    <Text>{figures.bullet} {q.question || "Question"}</Text>
-                    <Box marginLeft={2}>
-                      <Text color="success">→ {answer}</Text>
-                    </Box>
-                  </Box>
-                );
-              })}
+              .map((q: any) => (
+                <Text key={q.question || "answer"} color="inactive">
+                  · {q.question || "Question"} {figures.arrowRight} {answers[q.question]}
+                </Text>
+              ))}
           </Box>
         )}
+
+        <PermissionRuleExplanation permissionResult={permissionResult} toolType="tool" />
 
         <Text color="inactive">Ready to submit your answers?</Text>
 

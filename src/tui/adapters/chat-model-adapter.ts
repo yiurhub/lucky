@@ -55,13 +55,11 @@ export function createChatModelAdapter(options: ChatModelAdapterOptions): ChatMo
 /** Shared token handler — eliminates code duplication between normal and resume streams. */
 function createTokenHandler(parts: any[], sessionId: string) {
   const timers = new Map<string, number>();
-  const emittedToolIds = new Set<string>(); // deduplicate tool_start across chunks
+  const emittedToolIds = new Set<string>();
   let pendingText = "";
   let pendingThinking = "";
 
   function flush() {
-    // Filter whitespace-only text — LLM may emit spaces/newlines before tool
-    // calls, which would create empty text parts and trigger the ⏺ dot.
     if (pendingText && pendingText.trim()) { parts.push({ type: "text", text: pendingText }); pendingText = ""; }
     else { pendingText = ""; }
     if (pendingThinking) { parts.push({ type: "reasoning", text: pendingThinking }); pendingThinking = ""; }
@@ -70,7 +68,6 @@ function createTokenHandler(parts: any[], sessionId: string) {
   function addToolCall(name: string, input: any, toolCallId?: string, argsText?: string) {
     flush();
     const tcId = toolCallId || crypto.randomUUID();
-    // Deduplicate: if we already emitted this tool call, don't add another
     if (emittedToolIds.has(tcId)) return;
     emittedToolIds.add(tcId);
 
@@ -79,10 +76,6 @@ function createTokenHandler(parts: any[], sessionId: string) {
         ? (() => { try { return JSON.parse(input); } catch { return {}; } })()
         : {};
     timers.set(tcId, Date.now());
-    // Tag the tool-call with the current mode so the TUI's ToolCallCard can
-    // decide whether to render a diff preview (default/plan) or fold raw
-    // text (accept-edits — Claude Code parity: the user already trusts the
-    // edit, skip the about-to-write diff and just show the result).
     const mode = getModeSnapshot();
     parts.push({
       type: "tool-call", toolCallId: tcId, toolName: name || "",
@@ -95,7 +88,6 @@ function createTokenHandler(parts: any[], sessionId: string) {
   function addToolEnd(name: string, output: any, toolCallId?: string) {
     flush();
     const result = typeof output === "string" ? output : String(output ?? "");
-    // Match by toolCallId first (exact), fall back to name (last unresolved)
     for (let k = parts.length - 1; k >= 0; k--) {
       const p = parts[k];
       if (p.type !== "tool-call" || p.result !== undefined) continue;
@@ -110,7 +102,6 @@ function createTokenHandler(parts: any[], sessionId: string) {
         return;
       }
     }
-    // Fallback: match by name (last unresolved)
     for (let k = parts.length - 1; k >= 0; k--) {
       const p = parts[k];
       if (p.type === "tool-call" && p.toolName === name && p.result === undefined) {
@@ -126,60 +117,22 @@ function createTokenHandler(parts: any[], sessionId: string) {
     }
   }
 
-  // Track tool-call part indices so snap() can update existing messages
-  // in place when tool results arrive (instead of creating duplicates).
-  const toolCallMsgIndices = new Map<string, number>();
-
   function handle(t: any) {
-    // Feed the bottom spinner's live probe: streamed reply chars become the
-    // ↓N tokens proxy, any chunk keeps stall detection alive. Text-only delta
-    // so reasoning/tool chunks mark activity without inflating the reply count.
     if (typeof t === "string") markSpinnerActivity(t.length);
     else if (t.type === "token") markSpinnerActivity((t.content || "").length);
     else markSpinnerActivity();
 
-    if (t.type === "message_start") {
-      // Flush pending so parts reflects everything before the boundary.
-      flush();
-      return;
-    }
-    if (t.type === "thinking_start") {
-      // Close any open text/thinking so the next thinking tokens form a fresh
-      // reasoning part — one ThinkingBlock per thought, never concatenated.
-      flush();
-      return;
-    }
-    if (t.type === "phase") {
-      // Coarse graph phase → bottom status line (see phase-store / PhaseLoader).
-      setPhase(t.phase as AgentPhase);
-      return;
-    }
-    if (t.type === "progress") {
-      // CC's compaction phase is just "Compacting conversation…" text + the
-      // ✶ glyph — NO progress bar in CC's actual UI. The progress ratio is
-      // kept in the store for backward compat but the renderer no longer
-      // draws it. Update the store anyway so a future "compact progress"
-      // surface (e.g. API doc) can read the latest ratio.
-      setProgress(t.ratio);
-      return;
-    }
-    if (t.type === "retry") {
-      // CC parity: the retry chunk already keeps the spinner alive via the
-      // generic markSpinnerActivity() branch above (anything that isn't a
-      // token or string counts as activity). The key win is on the wire:
-      // the retry happens inside the same callModel invocation so the
-      // AIMessage id is reused and no new message_start fires — the user
-      // sees ONE bubble, not "retry → retry → retry → answer".
-      return;
-    }
+    if (t.type === "message_start") { flush(); return; }
+    if (t.type === "thinking_start") { flush(); return; }
+    if (t.type === "phase") { setPhase(t.phase as AgentPhase); return; }
+    if (t.type === "progress") { setProgress(t.ratio); return; }
+    if (t.type === "retry") { return; }
     if (typeof t === "string") {
       flush(); parts.push({ type: "text", text: t });
     } else if (t.type === "token") {
-      // flush accumulated thinking before starting text
       if (pendingThinking) { parts.push({ type: "reasoning", text: pendingThinking }); pendingThinking = ""; }
       pendingText += t.content || "";
     } else if (t.type === "thinking") {
-      // flush accumulated text before starting thinking
       if (pendingText) { parts.push({ type: "text", text: pendingText }); pendingText = ""; }
       pendingThinking += t.content || "";
     } else if (t.type === "tool_start") {
@@ -199,17 +152,63 @@ function createTokenHandler(parts: any[], sessionId: string) {
  *  rather than the tool-approval dialog. CC AskUserQuestion parity: the
  *  interrupt payload always carries `args.questions: [...]`. */
 function toInterruptData(t: any): InterruptData {
-  // Only `_ask` interrupts (from the ask tool's own interrupt) route to the
-  // ask UI. The `approvals.every(toolName === "ask")` shortcut is removed
-  // — it was misidentifying tool_approval batches (where the write tool's
-  // `interactive: InteractiveType.ToolApproval` was being read as "ask"
-  // in a stale approvals array) as the ask picker, which then rendered
-  // SubmitQuestionsView instead of the Yes/Allow/No approval panel.
-  if (t._ask) {
-    return { type: "ask", questions: t._ask.questions ?? [] };
-  }
   const approvals = (t.approvals ?? []) as any[];
+  // CC parity: ask interrupts ride as `toolName:"ask"` entries in the
+  // approvals list (extractInterrupt in index.ts folds them). Detect the
+  // all-ask batch so InterruptRenderer routes to AskUserQuestionPermissionRequest
+  // instead of the FallbackPermissionRequest (Yes/No approval dialog).
+  // A mixed batch (ask + tool_approval) is impossible — callModel skips
+  // building pending when ask is in the tool-call batch (hasAskInBatch).
+  if (approvals.length > 0 && approvals.every((a: any) => a.toolName === "ask")) {
+    const questions = approvals[0]?.args?.questions ?? [];
+    return { type: "ask", questions };
+  }
   return { type: "tool_approval", approvals };
+}
+
+/** Process a resume stream after an interrupt resolves. Recursive — if the
+ *  resume stream itself produces an interrupt (e.g. a second tool approval),
+ *  handleInterrupt re-enters to process it. This fixes the "second approval
+ *  hangs" bug where streamAgent exited after the first interrupt without
+ *  processing subsequent ones in the resume stream. */
+async function* handleInterrupt(
+  token: any,
+  parts: any[],
+  handle: (t: any) => void,
+  flush: () => void,
+  snap: (extra?: Record<string, unknown>) => any,
+  sessionId: string,
+  abortSignal: AbortSignal,
+  onInterrupt?: (data: InterruptData) => Promise<InterruptResolve>,
+  FRAME_MS = 33,
+): AsyncGenerator<any, void> {
+  flush();
+  const interruptData = toInterruptData(token);
+  setInterruptDataGlobal(interruptData);
+  // Yield with a fresh content array reference so the @assistant-ui/store
+  // snapshot comparison (Object.is) detects a change and triggers _notifySubscribers.
+  yield snap({ content: [...parts, ...parts.length ? [] : [{ type: "text", text: "" }]] }) as any;
+
+  if (!onInterrupt) return;
+  const choice = await onInterrupt(interruptData);
+
+  const resumeArgs: any = { sessionId, streaming: true, resume: {}, mode: getModeSnapshot(), signal: abortSignal };
+  resumeArgs.resume = choice.type === "ask" ? { answers: choice.value.answers } : choice.value;
+
+  const resumeGen = await invoke("", resumeArgs);
+  let lastYieldTime = 0;
+  for await (const rt of resumeGen) {
+    if (abortSignal.aborted) break;
+    if ((rt as any).type === "interrupt") {
+      // Nested interrupt: recursively handle (e.g. second tool approval
+      // after the first resolved). yield* delegates to the inner generator
+      // so all its yields reach the outer caller.
+      yield* handleInterrupt(rt, parts, handle, flush, snap, sessionId, abortSignal, onInterrupt, FRAME_MS);
+      continue;
+    }
+    handle(rt as any);
+    if (Date.now() - lastYieldTime >= FRAME_MS) { lastYieldTime = Date.now(); yield snap() as any; }
+  }
 }
 
 async function* streamAgent(
@@ -218,23 +217,13 @@ async function* streamAgent(
   abortSignal: AbortSignal,
   onInterrupt?: (data: InterruptData) => Promise<InterruptResolve>,
 ): AsyncGenerator<any, void> {
-  // Reset coarse phase for the new turn — the store otherwise holds the
-  // previous turn's terminal phase until the first `phase` chunk arrives.
   clearPhase();
-  // Zero the spinner's per-turn activity probe (token count + stall clock).
   resetSpinnerActivity();
   const parts: any[] = [];
-  // Yield cadence caps the render rate so a token flood doesn't drown React
-  // in re-renders. Chunks update `parts` immediately; only the yield is
-  // throttled — ~33ms ≈ 30fps, smooth without backlog.
   const FRAME_MS = 33;
   let lastYieldTime = 0;
   const { handle, flush } = createTokenHandler(parts, sessionId);
 
-  // CC parity: each content part (text, tool-call, tool-result) is rendered
-  // as its OWN independent item in the message list. The runtime merges all
-  // parts into one assistant message — MessageLine.tsx renders each part
-  // separately inside that message.
   const snap = (extra?: Record<string, unknown>) => ({
     content: [...parts],
     ...extra,
@@ -245,38 +234,13 @@ async function* streamAgent(
       if (abortSignal.aborted) break;
 
       if ((token as any).type === "interrupt") {
-        flush();
-        const interruptData = toInterruptData(token);
-        setInterruptDataGlobal(interruptData);
-        // Yield with a fresh content array reference so the @assistant-ui/store
-        // snapshot comparison (Object.is) detects a change and triggers _notifySubscribers.
-        yield snap({ content: [...parts, ...parts.length ? [] : [{ type: "text", text: "" }]] }) as any;
-
-        if (!onInterrupt) return;
-        const choice = await onInterrupt(interruptData);
-        setInterruptDataGlobal(null);
-
-        const resumeArgs: any = { sessionId, streaming: true, resume: {}, mode: getModeSnapshot(), signal: abortSignal };
-        // CC AskUserQuestion parity: ask resumes always carry the answers
-        // map keyed by full question text (multi-select labels are
-        // comma-joined by the picker to match the upstream tool's
-        // flatten-into-string contract).
-        resumeArgs.resume = choice.type === "ask" ? { answers: choice.value.answers } : choice.value;
-
-        const resumeGen = await invoke("", resumeArgs);
-        console.error(`[streamAgent] resume started, choice=${choice.type}/${(choice as any).value?.behavior}`);
-        let resumeEvents = 0;
-        for await (const rt of resumeGen) {
-          if (abortSignal.aborted) break;
-          resumeEvents++;
-          console.error(`[streamAgent] resume event #${resumeEvents}: type=${(rt as any).type} name=${(rt as any).name}`);
-          handle(rt as any);
-          if (Date.now() - lastYieldTime >= FRAME_MS) { lastYieldTime = Date.now(); yield snap() as any; }
-        }
-        console.error(`[streamAgent] resume done, total events=${resumeEvents}`);
-
+        // Delegate to recursive interrupt handler. yield* forwards all
+        // intermediate snaps (interrupt UI + resume progress) to the caller.
+        yield* handleInterrupt(token, parts, handle, flush, snap, sessionId, abortSignal, onInterrupt, FRAME_MS);
+        // All interrupts (including nested) resolved — stream complete.
         flush();
         clearPhase();
+        setInterruptDataGlobal(null);
         bumpUsage();
         yield snap({ status: { type: "complete", reason: "stop" } as const }) as any;
         return;
@@ -286,19 +250,18 @@ async function* streamAgent(
       if (Date.now() - lastYieldTime >= FRAME_MS) { lastYieldTime = Date.now(); yield snap() as any; }
     }
   } catch (err) {
-    // CC parity: surface the error in the message thread instead of crashing.
-    // The @assistant-ui runtime will set status to incomplete/error, but then
-    // re-throws — without this catch the process exits via installProcessLog.
     const msg = err instanceof Error ? err.message : String(err);
     parts.push({ type: "text", text: `\n⚠ Error: ${msg}` });
     flush();
     clearPhase();
+    setInterruptDataGlobal(null);
     yield snap({ status: { type: "incomplete", reason: "error", error: msg } as any }) as any;
     return;
   }
 
   flush();
   clearPhase();
+  setInterruptDataGlobal(null);
   bumpUsage();
   yield snap({ status: { type: "complete", reason: "stop" } as const }) as any;
 }

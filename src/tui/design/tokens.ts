@@ -143,19 +143,12 @@ export const roles = {
   user: { glyph: glyphs.bullet, color: colors.muted },
 } as const;
 
-// ── Spinner types ──
-// Curated cli-spinners frame sets (rendered via ink-spinner). One type per
-// context so each animation phase reads distinctly; "dots" is the Claude Code
-// classic braille, "aesthetic" gives the thinking phase its own feel.
+// ── Spinner context ──
+// Per-context accent picker for the standalone <Spinner> glyph (boot screen,
+// status glyph, diff fallback). The frame set + clock live in the shared
+// animation clock (src/tui/ink), not here.
 
-export type SpinnerType = "dots" | "aesthetic" | "arc" | "moon" | "layer" | "line";
 export type SpinnerContext = "loader" | "tool" | "thinking";
-
-export const spinnerTypes: Record<SpinnerContext, SpinnerType> = {
-  loader: "dots",
-  tool: "dots",
-  thinking: "aesthetic",
-};
 
 // ── Spinner verbs ──
 // Rotating verb model for loading messages. Claude Code-aligned verb list

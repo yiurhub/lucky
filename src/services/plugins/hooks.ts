@@ -28,8 +28,8 @@ import logger from "@/utils/logger.js";
 
 const log = logger("plugin-hooks");
 
-export type HookEvent = "SessionStart" | "UserPromptSubmit" | "PreToolUse" | "PostToolUse" | "Stop";
-const EVENTS: ReadonlySet<HookEvent> = new Set(["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"]);
+export type HookEvent = "SessionStart" | "UserPromptSubmit" | "PermissionRequest" | "PreToolUse" | "PostToolUse" | "Stop";
+const EVENTS: ReadonlySet<HookEvent> = new Set(["SessionStart", "UserPromptSubmit", "PermissionRequest", "PreToolUse", "PostToolUse", "Stop"]);
 
 interface CommandHook { type: "command"; command: string; timeout?: number }
 interface MatcherEntry { matcher?: string; hooks: CommandHook[] }
@@ -46,12 +46,15 @@ const handlers: RegisteredHandler[] = [];
 /** Per-event aggregated outcome. `block` short-circuits the originating
  *  action (a tool is skipped / a prompt is replaced with a notice); `append`
  *  adds guidance text to a UserPromptSubmit prompt; `modify` replaces a
- *  PostToolUse result. Observers (SessionStart/Stop) collect nothing. */
+ *  PostToolUse result. Observers (SessionStart/Stop) collect nothing.
+ *  `permissionDecision` is the PermissionRequest-only verdict — first
+ *  hook to emit allow/deny/ask wins. */
 export interface HookResult {
   block?: string;
   append?: string;
   modify?: string;
   feedback: string[];
+  permissionDecision?: { behavior: "allow" | "deny" | "ask"; reason?: string; updates?: ParsedDecision["permissionUpdates"] };
 }
 
 const empty: HookResult = { feedback: [] };
@@ -143,20 +146,37 @@ function runCommand(command: string, input: object, timeoutMs: number): Promise<
   });
 }
 
-/** Parse a CC exit-0 stdout payload for a block/modify decision. Returns
- *  { block?, modify?, append? } — all optional. Lenient: malformed JSON is
- *  treated as plain feedback. */
-function parseDecision(stdout: string): { block?: string; modify?: string; append?: string } {
+/** Parse a CC exit-0 stdout payload for a block/modify/permission decision.
+ *  Returns { block?, modify?, append?, permissionBehavior? } — all optional.
+ *  `permissionBehavior` carries the PermissionRequest variant: allow/deny/ask
+ *  + optional reason + rule updates. Lenient: malformed JSON is treated as
+ *  plain feedback. */
+export interface ParsedDecision {
+  block?: string;
+  modify?: string;
+  append?: string;
+  /** PermissionRequest-only. When set, overrides the default canUseTool verdict. */
+  permissionBehavior?: "allow" | "deny" | "ask";
+  permissionReason?: string;
+  /** Optional rule updates the hook wants written back (CC parity). */
+  permissionUpdates?: Array<{ type: "addRules" | "removeRules"; destination: string; rules: Array<{ toolName: string; ruleContent?: string }>; behavior: "allow" | "deny" | "ask" }>;
+}
+function parseDecision(stdout: string): ParsedDecision {
   const trimmed = stdout.trim();
   if (!trimmed) return {};
   let obj: any;
   try { obj = JSON.parse(trimmed); } catch { return { append: trimmed }; }
   if (!obj || typeof obj !== "object") return { append: trimmed };
-  // CC legacy + current shapes.
   const reason = obj.reason ?? obj.permissionDecisionReason ?? obj.message ?? "blocked by hook";
-  if (obj.decision === "block" || obj.permissionDecision === "deny" || obj.permissionDecision === "ask") {
-    return { block: String(reason) };
+  // CC PermissionRequest — hook returns a verdict directly.
+  if (obj.permissionDecision === "allow" || obj.permissionDecision === "deny" || obj.permissionDecision === "ask") {
+    return {
+      permissionBehavior: obj.permissionDecision,
+      permissionReason: String(reason),
+      permissionUpdates: Array.isArray(obj.permissionUpdates) ? obj.permissionUpdates : undefined,
+    };
   }
+  if (obj.decision === "block") return { block: String(reason) };
   if (typeof obj.modifiedToolResult === "string") return { modify: obj.modifiedToolResult };
   if (typeof obj.additionalContext === "string") return { append: obj.additionalContext };
   return { append: trimmed };
@@ -213,6 +233,10 @@ export async function runHooks(ctx: HookContext): Promise<HookResult> {
     }
     const dec = parseDecision(stdout);
     if (dec.block) { result.block = dec.block; return result; }
+    if (dec.permissionBehavior) {
+      result.permissionDecision = { behavior: dec.permissionBehavior, reason: dec.permissionReason, updates: dec.permissionUpdates };
+      return result; // first permission verdict wins
+    }
     if (dec.append) result.feedback.push(dec.append);
     if (dec.modify) result.modify = dec.modify;
   }

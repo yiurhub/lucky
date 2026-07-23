@@ -3,7 +3,7 @@
 
 import { stat } from "fs/promises";
 import { LRUCache } from "lru-cache";
-import { arraysEqual } from "@/utils/compare.js";
+import { arraysEqual } from "@/utils/token/compare.js";
 
 interface Entry<T> {
   mtimes: number[];

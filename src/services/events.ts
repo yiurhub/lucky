@@ -41,8 +41,14 @@ export const EVENTS = {
   BG_TASK_DONE: "bg:task:done",
   /** Streaming data chunk from a running background bash task. */
   BG_TASK_OUTPUT: "bg:task:output",
+  /** Background AGENT run (send_message / subagent run_in_background) settled.
+   *  Payload: { id, agentName, sessionId, parentSessionId, result?, error? }.
+   *  The result is also written back into `parentSessionId` as a system
+   *  message; this event lets WS/TUI consumers surface completion live. */
+  AGENT_DONE: "agent:done",
   SKILL_INSTALL_PROGRESS: "skill:install:progress",
-  /** LangGraph checkpoint was rewritten by the compactContext node. */
+  /** LangGraph checkpoint was rewritten by the compactContext node.
+   *  Payload: { sessionId, before, after, summary?, trigger: "auto"|"manual", focusTopic? }. */
   COMPACTION_DONE: "compaction:done",
   /** A tool's enabled state toggled from the settings UI. */
   TOOL_ENABLED_CHANGED: "tool:enabled-changed",
@@ -50,6 +56,20 @@ export const EVENTS = {
   MCP_ENABLED_CHANGED: "mcp:enabled-changed",
 } as const;
 export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
+
+/** Typed payload for `compaction:done`. `trigger` distinguishes auto path
+ *  (`compactContext` graph node) from manual `/compact` user invocation —
+ *  the renderer uses this to pick between "Compact summary" (auto) and
+ *  "Summarized conversation" (manual) headers. `focusTopic` carries the
+ *  optional `/compact <focus>` argument for the dim "Context:" subline. */
+export type CompactionDonePayload = {
+  sessionId?: string;
+  before?: number;
+  after?: number;
+  summary?: string;
+  trigger: "auto" | "manual";
+  focusTopic?: string;
+};
 
 /** Single unified emit entry — every producer goes through here so the
  *  bus stays the only place that knows event-name strings. */

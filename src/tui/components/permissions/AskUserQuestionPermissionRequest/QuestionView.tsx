@@ -1,15 +1,24 @@
-/** CC `QuestionView.tsx` verbatim port — single AskQuestion view.
- *  Renders question title, navigation bar, Select/SelectMulti for options,
- *  and footer ("N. Chat about this"). Stripped: plan-mode, IDE editor,
- *  image paste, Suspense/cliHighlight. */
+/** CC `QuestionView.tsx` port — single AskQuestion view. Renders the question
+ *  title, navigation bar, Select/SelectMulti for the options, and a footer whose
+ *  single item ("Chat about this") opens an inline free-text input that resolves
+ *  the current question with the typed feedback. lucky has no standalone
+ *  TextInput dep, so the input is captured straight from ink's `useInput`
+ *  (printable chars accumulate, Backspace deletes, Enter sends). Sending
+ *  resolves the ask with the feedback as the current question's answer — the
+ *  model sees it and can re-ask or adjust — which is lucky's mapping of CC's
+ *  onReject(feedback)→new-turn onto the existing ask-resume (no new resolve
+ *  variant, no backend change). When an option carries a `preview`
+ *  (non-multiSelect), delegates to PreviewQuestionView. Stripped vs CC:
+ *  plan-mode, IDE editor, image paste, Suspense/cliHighlight. */
 import React, { useCallback, useState } from "react";
 import { Box, Text, useInput } from "ink";
 import { Select, SelectMulti } from "../CustomSelect/index.js";
 import { Divider } from "../../design-system/Divider.js";
+import { PermissionRequestTitle } from "../PermissionRequestTitle.js";
 import { QuestionNavigationBar, type AskQuestion } from "./QuestionNavigationBar.js";
+import { PreviewQuestionView } from "./PreviewQuestionView.js";
 import type { QuestionState } from "./use-multiple-choice-state.js";
-
-const figures = { pointer: "❯" } as const;
+import { figures } from "../../../design/figures.js";
 
 type Props = {
   question: AskQuestion;
@@ -23,8 +32,7 @@ type Props = {
   onTextInputFocus: (isInInput: boolean) => void;
   onCancel: () => void;
   onSubmit: () => void;
-  onTabPrev?: () => void;
-  onTabNext?: () => void;
+  onRespondToClaude: (feedback: string) => void;
 };
 
 export function QuestionView({
@@ -39,8 +47,11 @@ export function QuestionView({
   onTextInputFocus,
   onCancel,
   onSubmit,
+  onRespondToClaude,
 }: Props) {
   const [isFooterFocused, setIsFooterFocused] = useState(false);
+  const [chatMode, setChatMode] = useState(false);
+  const [feedback, setFeedback] = useState("");
 
   const handleDownFromLastItem = useCallback(() => setIsFooterFocused(true), []);
   const handleUpFromFooter = useCallback(() => setIsFooterFocused(false), []);
@@ -52,7 +63,76 @@ export function QuestionView({
     [onTextInputFocus],
   );
 
+  const exitChat = useCallback(() => {
+    setChatMode(false);
+    setFeedback("");
+    onTextInputFocus(false);
+  }, [onTextInputFocus]);
+
+  const sendChat = useCallback(() => {
+    onRespondToClaude(feedback);
+    exitChat();
+  }, [feedback, onRespondToClaude, exitChat]);
+
   const questionText = question.question;
+
+  const hasAnyPreview =
+    !question.multiSelect &&
+    question.options.some((o) => typeof o.preview === "string" && o.preview.length > 0);
+
+  // Footer / chat input handler — must run before the hasAnyPreview early return
+  // so React's hook order is stable whether or not the current question previews.
+  useInput(
+    (input, key) => {
+      if (chatMode) {
+        if (key.return) {
+          sendChat();
+          return;
+        }
+        if (key.escape) {
+          exitChat();
+          return;
+        }
+        if (key.backspace || key.delete) {
+          setFeedback((f) => f.slice(0, -1));
+          return;
+        }
+        if (input && !key.ctrl && !key.meta && input !== "\r" && input !== "\n") {
+          setFeedback((f) => f + input);
+        }
+        return;
+      }
+      if (!isFooterFocused) return;
+      if (key.upArrow) {
+        handleUpFromFooter();
+        return;
+      }
+      if (key.return) {
+        setChatMode(true);
+        onTextInputFocus(true);
+        return;
+      }
+      if (key.escape) {
+        onCancel();
+      }
+    },
+    { isActive: isFooterFocused || chatMode },
+  );
+
+  if (hasAnyPreview) {
+    return (
+      <PreviewQuestionView
+        question={question}
+        questions={questions}
+        currentQuestionIndex={currentQuestionIndex}
+        answers={answers}
+        hideSubmitTab={hideSubmitTab}
+        onAnswer={(q, label, textInput) => onAnswer(q, label, textInput)}
+        onCancel={onCancel}
+      />
+    );
+  }
+
   const questionState = questionStates[questionText];
 
   const textOptions = question.options.map((opt) => ({
@@ -75,16 +155,6 @@ export function QuestionView({
 
   const options = [...textOptions, otherOption];
 
-  // Footer keyboard handler when footer is focused
-  useInput(
-    (_input, key) => {
-      if (!isFooterFocused) return;
-      if (key.upArrow || key.escape) { handleUpFromFooter(); return; }
-      if (key.return) { onSubmit(); }
-    },
-    { isActive: isFooterFocused },
-  );
-
   return (
     <Box flexDirection="column" marginTop={0}>
       <Box marginTop={-1}>
@@ -97,9 +167,7 @@ export function QuestionView({
           answers={answers}
           hideSubmitTab={hideSubmitTab}
         />
-        <Box marginY={1}>
-          <Text bold>{question.question}</Text>
-        </Box>
+        <PermissionRequestTitle title={question.question} color="text" />
 
         <Box flexDirection="column" minHeight={undefined}>
           <Box marginTop={1}>
@@ -148,23 +216,32 @@ export function QuestionView({
 
           <Box flexDirection="column">
             <Divider color="inactive" />
-            <Box flexDirection="row" gap={1}>
-              {isFooterFocused ? (
+            {chatMode ? (
+              <Box flexDirection="row" gap={1}>
                 <Text color="suggestion">{figures.pointer}</Text>
-              ) : (
-                <Text> </Text>
-              )}
-              <Text color={isFooterFocused ? "suggestion" : undefined}>
-                {options.length + 1}. Chat about this
-              </Text>
-            </Box>
+                <Text color="inactive">feedback: </Text>
+                <Text>{feedback}</Text>
+                <Text color="inactive">▏</Text>
+              </Box>
+            ) : (
+              <Box flexDirection="row" gap={1}>
+                {isFooterFocused ? (
+                  <Text color="suggestion">{figures.pointer}</Text>
+                ) : (
+                  <Text> </Text>
+                )}
+                <Text color={isFooterFocused ? "suggestion" : undefined}>
+                  {options.length + 1}. Chat about this
+                </Text>
+              </Box>
+            )}
           </Box>
 
           <Box marginTop={1}>
             <Text color="inactive" dimColor>
-              Enter to select{" · "}
-              {questions.length === 1 ? "↑/↓ to navigate" : "Tab/Arrow keys to navigate"}
-              {" · Esc to cancel"}
+              {chatMode
+                ? "Enter to send feedback · Backspace to delete · Esc to cancel"
+                : `Enter to select · ${questions.length === 1 ? `${figures.arrowUp}/${figures.arrowDown} to navigate` : "Tab/Arrow keys to navigate"} · Esc to cancel`}
             </Text>
           </Box>
         </Box>

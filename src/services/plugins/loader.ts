@@ -173,6 +173,15 @@ async function loadPluginDir(dir: string, name: string): Promise<string[]> {
   const registered: string[] = [];
   warnMissingUserConfig(name, manifest);
 
+  // Hermes-style `pip_dependencies` is parsed but unsupported. lucky never
+  // invokes a package manager; surface the warning at load time so the
+  // author sees why their plugin's deps won't auto-install. Plugin code
+  // is still allowed to import pre-bundled node_modules — only the
+  // auto-installer is gated.
+  if (manifest?.pip_dependencies?.length) {
+    log.warn({ plugin: name, deps: manifest.pip_dependencies }, "plugin declares pip_dependencies — lucky does not auto-install; bundle deps in plugin's node_modules or expose via an MCP server");
+  }
+
   // ── declarative caps: dir layout + manifest, no code import ──
 
   // skill: the plugin dir is the skill source of truth. Register a skills/
@@ -211,7 +220,7 @@ async function loadPluginDir(dir: string, name: string): Promise<string[]> {
   const servers = manifest?.mcpServers;
   if (servers && Object.keys(servers).length > 0) {
     try {
-      const { registerPluginMcpServers } = await import("@/services/mcp-client.js");
+      const { registerPluginMcpServers } = await import("@/services/mcp/index.js");
       // Specs register synchronously; the per-server connect (up to a 30s
       // handshake) runs in the background so a slow server doesn't gate
       // later plugins. Tools sync on the next agent turn.
@@ -287,7 +296,7 @@ async function loadPluginDir(dir: string, name: string): Promise<string[]> {
             try {
               const tools: StructuredTool[] = await instance.getTools();
               if (tools.length) {
-                const { registerPluginTools } = await import("@/agents/tools.js");
+                const { registerPluginTools } = await import("@/agents/tool-registry.js");
                 registerPluginTools(tools);
                 registered.push("tools");
               } else {
@@ -400,7 +409,7 @@ export async function initProvider(): Promise<boolean> {
   }
   try {
     await p.initialize(DEFAULT_SESSION, {});
-    const { registerProviderTools } = await import("@/agents/tools.js");
+    const { registerProviderTools } = await import("@/agents/tool-registry.js");
     registerProviderTools(p);
     return true;
   } catch (e: any) {

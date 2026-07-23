@@ -1,0 +1,102 @@
+/** Turn dispatch — legacy thin facade over `QueryEngine`. Existing call
+ *  sites (api routes / TUI / subagent tool) keep importing `invoke` /
+ *  `runMessage` / `runResume` from `@/agents/index.js`; new code should
+ *  use `createQueryEngine` + `engine.stream/resume/sync` directly. */
+import { HumanMessage, SystemMessage, type BaseMessage } from "@langchain/core/messages";
+import logger from "@/utils/logger.js";
+import { loadConfig, getSessionPersona } from "@/config/index.js";
+import { getEffectiveModelConfig } from "@/services/providers.js";
+import { extractText, getMsgType } from "../graph/types.js";
+import { persistCheckpoint } from "../checkpoint/index.js";
+import { agentReady, getChatAgent } from "../factory/init.js";
+import type { AgentStateType } from "../state.js";
+import type { InvokeOptions, StreamChunk } from "./types.js";
+import { ensureEngine } from "./engine.js";
+import { fireSyncTurn, fireQueuePrefetch } from "@/services/providers/memory/hooks.js";
+import { loadFullMessages } from "@/services/sessions.js";
+import { runPipeline } from "@/services/skill-learner.js";
+import { getEffectiveModelConfig as _model } from "@/services/providers.js";
+
+const log = logger("agent");
+
+/** Public API entry — awaits init, dispatches to resume (if `options.resume`)
+ *  or a fresh turn. Throws if no provider is configured. */
+export async function invoke(message: string, options: InvokeOptions & { streaming: true }): Promise<AsyncGenerator<StreamChunk>>;
+export async function invoke(message: string, options: InvokeOptions & { streaming?: false }): Promise<string>;
+export async function invoke(message: string, options: InvokeOptions): Promise<string | AsyncGenerator<StreamChunk>>;
+export async function invoke(message: string, options: InvokeOptions): Promise<string | AsyncGenerator<StreamChunk>> {
+  const engine = await ensureEngine();
+  if (options.resume) return engine.resume(options.sessionId, options);
+  return runMessage(message, options);
+}
+
+/** Public legacy entry: prepare state + dispatch. Lives at module scope so
+ *  callers can `import { runMessage }` from outside (cron / task scratch
+ *  sessions). Internally delegates to QueryEngine.stream / .sync. */
+export async function runMessage(message: string, options: InvokeOptions): Promise<string | AsyncGenerator<StreamChunk>> {
+  const engine = await ensureEngine();
+  const sid = options.sessionId;
+  const personaId = getSessionPersona(sid) || "lucky";
+
+  const planMode = options.mode === "plan"
+    ? "You are in PLAN MODE. Only read-only tools are available; do NOT execute changes. Investigate, then output a concrete step-by-step plan as your response. The user will switch out of plan mode to execute it."
+    : "";
+  const caller = options.system ? `${planMode}\n\n${options.system}` : planMode;
+  const { prompt } = await engine.composeSystemPrompt(sid, options.agentName, caller);
+
+  const userContent: any[] = options.content ?? (message ? [{ type: "text", text: message }] : []);
+  if (userContent.length === 0) userContent.push({ type: "text", text: "[scheduled task — please execute the latest instructions]" });
+  const human = new HumanMessage({ content: userContent, additional_kwargs: { createdAt: Date.now() } } as any);
+  const systemMsg = prompt ? new SystemMessage({ content: prompt, id: "__system_prompt__" }) : null;
+
+  const state = await engine.hydrate(sid, personaId, systemMsg, human);
+  log.info({ sid, promptLen: prompt.length, fromCaller: !!options.system, contentBlocks: userContent.length }, "system prompt built");
+
+  const unattended = options.unattended ?? false;
+  if (options.streaming) return engine.stream(state, sid, unattended, options);
+  return runInvoke(state, sid, unattended, options);
+}
+
+/** Legacy non-stream wrapper. Still does its own memory/skill side-effects
+ *  (fireSyncTurn / fireQueuePrefetch / skill auto-generation) since those
+ *  are observation hooks the engine doesn't own. */
+async function runInvoke(state: AgentStateType, sessionId: string, unattended: boolean, options: InvokeOptions = {} as InvokeOptions): Promise<string> {
+  const engine = await ensureEngine();
+  const preMessages = (await loadFullMessages(sessionId).catch(() => [])) as any[];
+  const start = Date.now();
+  const userInput = typeof state?.messages?.[state.messages.length - 1]?.content === "string" ? (state.messages[state.messages.length - 1].content as string) : "";
+  try {
+    const text = await engine.sync(state, sessionId, unattended, options);
+    try {
+      const { loadFullMessages } = await import("@/services/sessions.js");
+      const postMessages = (await loadFullMessages(sessionId)) as any[];
+      void fireSyncTurn({ sessionId }, userInput, text);
+      void fireQueuePrefetch({ sessionId }, userInput);
+      const postDelta = postMessages.slice(preMessages.length);
+      void runPipeline({ sessionId, userInput, preMessages, postMessages: postDelta, startedAt: start, endedAt: Date.now() }).catch((e: any) => log.warn({ err: e?.message }, "skill learn failed"));
+    } catch {}
+    return text;
+  } catch (e: any) {
+    log.error({ err: e.message, sessionId }, "Invoke failed");
+    return `Error: ${e.message}`;
+  }
+}
+
+/** Legacy resume wrapper — kept for any direct callers; the engine owns
+ *  the canonical resume path now. */
+export async function runResume(options: InvokeOptions): Promise<string | AsyncGenerator<StreamChunk>> {
+  const engine = await ensureEngine();
+  return engine.resume(options.sessionId, options);
+}
+
+void persistCheckpoint;
+void getChatAgent;
+void (null as unknown as BaseMessage);
+void agentReady;
+void loadConfig;
+void _model;
+void getEffectiveModelConfig;
+void getMsgType;
+void extractText;
+void runMessage;
+void runResume;

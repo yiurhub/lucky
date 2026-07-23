@@ -127,9 +127,16 @@ export const InterruptProvider: FC<{
     return () => { _setInterruptData = null; };
   }, [setInterruptData]);
 
+  // `setActive` only toggles the display flag — it must NOT clear
+  // `interruptData`. The async generator owns interruptData: it sets the
+  // next approval's data via setInterruptDataGlobal BEFORE the renderer
+  // mounts, and clears it via streamAgent when the whole interrupt chain
+  // resolves. A renderer unmounting (its useEffect cleanup) fires in tree
+  // order AFTER the next approval's mount effect — so clearing data here
+  // would clobber approval #2's data with approval #1's unmount, unmounting
+  // #2's card and hanging the turn on the second approval.
   const setActive = useCallback((v: boolean) => {
     setIsActive(v);
-    if (!v) setInterruptData(null);
   }, []);
   const markResolved = useCallback((id: string, label: string) => {
     setResolvedSet((prev) => new Set(prev).add(id));

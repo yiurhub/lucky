@@ -12,12 +12,11 @@ import {
 } from "../../design/tokens.js";
 import type { AgentPhase } from "@/agents/state.js";
 import { ProgressBar } from "./ProgressBar.js";
+import { useAnimationFrame } from "../../ink/hooks/use-animation-frame.js";
 import {
   parseRGB,
   toRGBColor,
   interpolateColor,
-  useAnimationFrame,
-  stalledIntensity,
   formatDuration,
   formatNumber,
 } from "./spinner-utils.js";

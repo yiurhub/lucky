@@ -3,12 +3,12 @@
  *  Class methods on `Mem0Provider` reuse the same module-level
  *  functions directly — no dynamic-import dance through `../memory.js`. */
 
-import { Memory } from "mem0ai/oss";
-import type { MemoryConfig, SearchResult, MemoryItem } from "mem0ai/oss";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, statSync } from "fs";
-import { join } from "path";
-import { loadConfig, getLuckyDir } from "@/config/index.js";
-import logger, { type PhaseReporter } from "@/utils/logger.js";
+import {Memory} from "mem0ai/oss";
+import type {MemoryConfig, SearchResult, MemoryItem} from "mem0ai/oss";
+import {existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, statSync} from "fs";
+import {join} from "path";
+import {loadConfig, getLuckyDir} from "@/config/index.js";
+import logger, {type PhaseReporter} from "@/utils/logger.js";
 import {
   MemoryProvider,
   type ProviderKwargs,
@@ -16,9 +16,9 @@ import {
   type ProviderConfigField,
   type ToolSchema,
 } from "@/services/providers/memory/provider.js";
-import type { MemoryItemShape, MemorySearchResult } from "@/services/providers/memory/types.js";
-import { DEFAULT_SESSION } from "@/agents/state.js";
-import { ensureNotesDir } from "@/services/memory-notes.js";
+import type {MemoryItemShape, MemorySearchResult} from "@/services/providers/memory/types.js";
+import {DEFAULT_SESSION} from "@/agents/state.js";
+import {ensureNotesDir} from "@/services/memory-notes.js";
 
 const log = logger("mem0-provider");
 
@@ -32,9 +32,9 @@ interface Mem0Config {
 }
 
 const DEFAULTS: Mem0Config = {
-  embedder: { provider: "ollama", model: "qwen3-embedding:0.6b", baseUrl: "http://127.0.0.1:11434", dimensions: 1024 },
-  vectorStore: { provider: "memory", collectionName: "lucky_memories" },
-  llm: { provider: "ollama", model: "qwen3.5:4b", baseUrl: "http://127.0.0.1:11434" },
+  embedder: {provider: "ollama", model: "qwen3-embedding:0.6b", baseUrl: "http://127.0.0.1:11434", dimensions: 1024},
+  vectorStore: {provider: "memory", collectionName: "lucky_memories"},
+  llm: {provider: "ollama", model: "qwen3.5:4b", baseUrl: "http://127.0.0.1:11434"},
 };
 
 const mem0ConfigPath = () => join(getLuckyDir(), "mem0.json");
@@ -43,9 +43,9 @@ let cfgCache: { mtime: number; data: Mem0Config } | null = null;
 function mergeDefaults(loaded: Partial<Mem0Config> | null): Mem0Config {
   if (!loaded) return structuredClone(DEFAULTS);
   return {
-    embedder: { ...DEFAULTS.embedder, ...(loaded.embedder ?? {}) },
-    vectorStore: { ...DEFAULTS.vectorStore, ...(loaded.vectorStore ?? {}) },
-    llm: { ...DEFAULTS.llm, ...(loaded.llm ?? {}) },
+    embedder: {...DEFAULTS.embedder, ...(loaded.embedder ?? {})},
+    vectorStore: {...DEFAULTS.vectorStore, ...(loaded.vectorStore ?? {})},
+    llm: {...DEFAULTS.llm, ...(loaded.llm ?? {})},
     customInstructions: loaded.customInstructions,
   };
 }
@@ -53,13 +53,20 @@ function mergeDefaults(loaded: Partial<Mem0Config> | null): Mem0Config {
 function loadMem0Config(): Mem0Config {
   const p = mem0ConfigPath();
   let mtime = 0;
-  try { mtime = statSync(p).mtimeMs; } catch { /* missing → defaults (in-memory) */ }
+  try {
+    mtime = statSync(p).mtimeMs;
+  } catch { /* missing → defaults (in-memory) */
+  }
   if (cfgCache && cfgCache.mtime === mtime && mtime > 0) return cfgCache.data;
   let raw: Partial<Mem0Config> | null = null;
   if (existsSync(p)) {
-    try { raw = JSON.parse(readFileSync(p, "utf-8")); } catch { raw = null; }
+    try {
+      raw = JSON.parse(readFileSync(p, "utf-8"));
+    } catch {
+      raw = null;
+    }
   }
-  cfgCache = { mtime, data: mergeDefaults(raw) };
+  cfgCache = {mtime, data: mergeDefaults(raw)};
   return cfgCache.data;
 }
 
@@ -69,15 +76,15 @@ function loadMem0Config(): Mem0Config {
 function ensureMem0ConfigOnDisk(): void {
   const p = mem0ConfigPath();
   if (existsSync(p)) return;
-  mkdirSync(getLuckyDir(), { recursive: true });
+  mkdirSync(getLuckyDir(), {recursive: true});
   writeFileSync(p, JSON.stringify(DEFAULTS, null, 2));
   cfgCache = null;
 }
 
 async function saveMem0Config(updates: Partial<Mem0Config>): Promise<Mem0Config> {
-  const merged = { ...loadMem0Config(), ...updates };
+  const merged = {...loadMem0Config(), ...updates};
   const p = mem0ConfigPath();
-  mkdirSync(getLuckyDir(), { recursive: true });
+  mkdirSync(getLuckyDir(), {recursive: true});
   const tmp = `${p}.tmp`;
   writeFileSync(tmp, JSON.stringify(merged, null, 2));
   renameSync(tmp, p);
@@ -130,15 +137,16 @@ async function withRetry<T>(
   fn: () => Promise<T>,
   opts: { attempts?: number; baseDelayMs?: number; retryOn?: (e: unknown) => boolean } = {},
 ): Promise<T> {
-  const { attempts = 3, baseDelayMs = 200, retryOn } = opts;
+  const {attempts = 3, baseDelayMs = 200, retryOn} = opts;
   const isRetryable = retryOn ?? ((e) => {
     if (e instanceof MemoryError) return e.code === "network" || e.code === "timeout" || e.code === "rate_limit";
     return true;
   });
   let lastErr: unknown;
   for (let i = 0; i < attempts; i++) {
-    try { return await fn(); }
-    catch (e) {
+    try {
+      return await fn();
+    } catch (e) {
       lastErr = e;
       if (i === attempts - 1 || !isRetryable(e)) throw e;
       await new Promise((r) => setTimeout(r, baseDelayMs * Math.pow(2, i)));
@@ -175,7 +183,7 @@ function breakerRecord(code: MemoryError["code"]): void {
   breakerFailures += 1;
   if (breakerFailures >= BREAKER_THRESHOLD) {
     breakerOpenUntil = Date.now() + BREAKER_COOLDOWN_MS;
-    log.warn({ failures: breakerFailures, cooldownMs: BREAKER_COOLDOWN_MS }, "mem0 circuit breaker opened");
+    log.warn({failures: breakerFailures, cooldownMs: BREAKER_COOLDOWN_MS}, "mem0 circuit breaker opened");
   }
 }
 
@@ -191,15 +199,26 @@ let mem: Memory | null = null;
 
 function buildConfig(m: Mem0Config, dataDir: string): Partial<MemoryConfig> {
   return {
-    embedder: { provider: m.embedder.provider, config: {
-      model: m.embedder.model, baseURL: m.embedder.baseUrl, apiKey: m.embedder.apiKey, embeddingDims: m.embedder.dimensions,
-    } },
-    vectorStore: { provider: m.vectorStore.provider, config: {
-      dbPath: join(dataDir, "mem0-vectors.db"), collectionName: m.vectorStore.collectionName, dimension: m.embedder.dimensions,
-    } },
-    llm: { provider: m.llm.provider, config: {
-      model: m.llm.model, baseURL: m.llm.baseUrl, apiKey: m.llm.apiKey,
-    } },
+    embedder: {
+      provider: m.embedder.provider, config: {
+        model: m.embedder.model,
+        baseURL: m.embedder.baseUrl,
+        apiKey: m.embedder.apiKey,
+        embeddingDims: m.embedder.dimensions,
+      }
+    },
+    vectorStore: {
+      provider: m.vectorStore.provider, config: {
+        dbPath: join(dataDir, "mem0-vectors.db"),
+        collectionName: m.vectorStore.collectionName,
+        dimension: m.embedder.dimensions,
+      }
+    },
+    llm: {
+      provider: m.llm.provider, config: {
+        model: m.llm.model, baseURL: m.llm.baseUrl, apiKey: m.llm.apiKey,
+      }
+    },
     historyDbPath: join(dataDir, "mem0-history.db"),
   };
 }
@@ -215,7 +234,7 @@ async function client(): Promise<Memory> {
   // extraction call take ~90s and trip undici's header timeout.
   if (llmAny?.ollama?.chat) {
     const rawChat = llmAny.ollama.chat.bind(llmAny.ollama);
-    llmAny.ollama.chat = (params: any) => rawChat({ think: false, ...params });
+    llmAny.ollama.chat = (params: any) => rawChat({think: false, ...params});
   }
   // Append (don't replace) user customInstructions to mem0's own
   // extraction system prompt — mem0 ships a tested prompt, we only
@@ -225,16 +244,18 @@ async function client(): Promise<Memory> {
     const ci = loadMem0Config().customInstructions;
     const result = await rawGenerate(
       ci && messages[0]?.role === "system"
-        ? [{ role: "system", content: messages[0].content + `\n\n## Custom Instructions\n${ci}` }, ...messages.slice(1)]
+        ? [{role: "system", content: messages[0].content + `\n\n## Custom Instructions\n${ci}`}, ...messages.slice(1)]
         : messages,
       format,
     );
-    if (typeof result !== "string" || !result.trim()) return JSON.stringify({ memory: [] });
+    if (typeof result !== "string" || !result.trim()) return JSON.stringify({memory: []});
     try {
       const parsed = JSON.parse(result);
-      if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.memory)) return JSON.stringify({ memory: [] });
+      if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.memory)) return JSON.stringify({memory: []});
       return result;
-    } catch { return JSON.stringify({ memory: [] }); }
+    } catch {
+      return JSON.stringify({memory: []});
+    }
   };
   return mem;
 }
@@ -255,7 +276,7 @@ async function ensureOllamaModel(baseUrl: string, model: string, reporter?: Phas
   // reporter's progress bar in place. A non-streaming pull would
   // block silently for minutes.
   const pullResp = await fetch(`${baseUrl}/api/pull`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model, stream: true }),
+    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({model, stream: true}),
   });
   if (!pullResp.ok || !pullResp.body) {
     const err = await pullResp.text().catch(() => "");
@@ -263,12 +284,13 @@ async function ensureOllamaModel(baseUrl: string, model: string, reporter?: Phas
   }
   const reader = pullResp.body.getReader();
   const dec = new TextDecoder();
-  let buf = ""; let lastPct = -1;
+  let buf = "";
+  let lastPct = -1;
   while (true) {
-    const { value, done } = await reader.read();
+    const {value, done} = await reader.read();
     if (done) break;
-    buf += dec.decode(value, { stream: true });
-    for (;;) {
+    buf += dec.decode(value, {stream: true});
+    for (; ;) {
       const nl = buf.indexOf("\n");
       if (nl < 0) break;
       const line = buf.slice(0, nl).trim();
@@ -278,9 +300,13 @@ async function ensureOllamaModel(baseUrl: string, model: string, reporter?: Phas
         const evt = JSON.parse(line) as { total?: number; completed?: number; status?: string };
         if (evt.total && evt.completed && reporter && subId !== undefined) {
           const pct = Math.floor((evt.completed / evt.total) * 100);
-          if (pct !== lastPct) { lastPct = pct; reporter.progress(subId, pct / 100, evt.status); }
+          if (pct !== lastPct) {
+            lastPct = pct;
+            reporter.progress(subId, pct / 100, evt.status);
+          }
         }
-      } catch { /* malformed line — skip */ }
+      } catch { /* malformed line — skip */
+      }
     }
   }
   log.info("Model %s pulled successfully", model);
@@ -292,7 +318,7 @@ function ensureOllamaSetup(reporter?: PhaseReporter): void {
   const ids: number[] = [];
   if (reporter) {
     if (m.embedder.provider === "ollama") ids.push(reporter(`${m.embedder.model}`, "embedder"));
-    if (m.llm.provider === "ollama")       ids.push(reporter(`${m.llm.model}`, "llm"));
+    if (m.llm.provider === "ollama") ids.push(reporter(`${m.llm.model}`, "llm"));
   }
   const tasks: Promise<void>[] = [];
   let i = 0;
@@ -316,9 +342,9 @@ function ensureOllamaSetup(reporter?: PhaseReporter): void {
  *  surface it (silent `{ results: [] }` masks real problems). */
 export async function addMemory(sessionId: string, content: string | string[], metadata?: Record<string, any>): Promise<SearchResult> {
   const contents = Array.isArray(content) ? content.filter(Boolean) : [content];
-  if (!contents.length) return { results: [] };
+  if (!contents.length) return {results: []};
   breakerGuard();
-  const messages = contents.map((c) => ({ role: "user", content: c }));
+  const messages = contents.map((c) => ({role: "user", content: c}));
   // retryOn: only retry network/timeout/rate_limit — extraction_failed
   // and unknown errors won't change on retry. Raw mem0 throws classify
   // as "unknown" by default → retried once, then wrapped at the outer
@@ -328,14 +354,14 @@ export async function addMemory(sessionId: string, content: string | string[], m
     return code === "network" || code === "timeout" || code === "rate_limit";
   };
   const op = async () => {
-    const r = await (await client()).add(messages, { agentId: sessionId, metadata });
+    const r = await (await client()).add(messages, {agentId: sessionId, metadata});
     if (!r.results?.length) {
       throw new MemoryError("extraction_failed", `LLM extracted no facts from ${contents.length} input(s)`);
     }
     return r;
   };
   try {
-    const r = await withRetry(op, { attempts: 3, baseDelayMs: 500, retryOn });
+    const r = await withRetry(op, {attempts: 3, baseDelayMs: 500, retryOn});
     breakerReset();
     return r;
   } catch (e: any) {
@@ -364,7 +390,10 @@ async function guarded<T>(fallback: T, fn: () => Promise<T>, tag: string): Promi
 }
 
 export async function searchMemory(sessionId: string, query: string, limit?: number): Promise<SearchResult> {
-  return guarded({ results: [] }, () => (async () => (await client()).search(query, { topK: limit ?? 5, filters: { agent_id: sessionId } }))(), "searchMemory");
+  return guarded({results: []}, () => (async () => (await client()).search(query, {
+    topK: limit ?? 5,
+    filters: {agent_id: sessionId}
+  }))(), "searchMemory");
 }
 
 export async function getMemory(id: string): Promise<MemoryItem | null> {
@@ -376,25 +405,37 @@ export async function getMemoryHistory(id: string): Promise<any[]> {
 }
 
 export async function listMemory(sessionId: string, limit?: number): Promise<SearchResult> {
-  return guarded({ results: [] }, () => (async () => (await client()).getAll({ topK: limit ?? 100, filters: { agent_id: sessionId } }))(), "listMemory");
+  return guarded({results: []}, () => (async () => (await client()).getAll({
+    topK: limit ?? 100,
+    filters: {agent_id: sessionId}
+  }))(), "listMemory");
 }
 
 export async function deleteMemory(_sessionId: string, id: string): Promise<boolean> {
-  return guarded(false, async () => { await (await client()).delete(id); return true; }, "deleteMemory");
+  return guarded(false, async () => {
+    await (await client()).delete(id);
+    return true;
+  }, "deleteMemory");
 }
 
 export async function deleteAllMemories(sessionId: string): Promise<boolean> {
-  return guarded(false, async () => { await (await client()).deleteAll({ agentId: sessionId }); return true; }, "deleteAllMemories");
+  return guarded(false, async () => {
+    await (await client()).deleteAll({agentId: sessionId});
+    return true;
+  }, "deleteAllMemories");
 }
 
 export async function updateMemory(_sessionId: string, id: string, content: string, _metadata?: Record<string, any>): Promise<string> {
-  return guarded("", async () => { await (await client()).update(id, content); return id; }, "updateMemory");
+  return guarded("", async () => {
+    await (await client()).update(id, content);
+    return id;
+  }, "updateMemory");
 }
 
 export async function buildMemoryContext(sessionId: string, message: string, limit?: number): Promise<string> {
   // searchMemory is already breaker-guarded and never throws, so this only
   // shapes its results.
-  const { results } = await searchMemory(sessionId, message, limit ?? 3);
+  const {results} = await searchMemory(sessionId, message, limit ?? 3);
   if (!results.length) return "";
   return [
     "<memory-context>",
@@ -410,9 +451,9 @@ export async function buildMemoryContext(sessionId: string, message: string, lim
 function toShape(r: Partial<MemoryItem>): MemoryItemShape {
   return {
     id: r.id ?? "", memory: r.memory ?? "",
-    ...(r.metadata ? { metadata: r.metadata as Record<string, unknown> } : {}),
-    ...(r.createdAt ? { createdAt: r.createdAt } : {}),
-    ...(r.score != null ? { score: r.score } : {}),
+    ...(r.metadata ? {metadata: r.metadata as Record<string, unknown>} : {}),
+    ...(r.createdAt ? {createdAt: r.createdAt} : {}),
+    ...(r.score != null ? {score: r.score} : {}),
   };
 }
 
@@ -424,35 +465,71 @@ function toShape(r: Partial<MemoryItem>): MemoryItemShape {
 const PREFETCH_WAIT_MS = 3000;
 
 const TOOL_SCHEMAS: ToolSchema[] = [
-  { name: "memory_search", description: "Search the agent's long-term memory for entries relevant to the given query. Returns semantically relevant results, each prefixed with a truncated ID. Memory is scoped to the current session. Use this tool to recall past user preferences, decisions, task context, or any information previously stored via memory_add. The IDs returned here are the entry point for memory_update (edit) and memory_delete (remove) — call this first when you need a specific entry's id.",
-    parameters: { type: "object", properties: {
-      query: { type: "string", description: "Natural language query to search memory with." },
-      limit: { type: "integer", description: "Maximum number of results. Defaults to 5." },
-    }, required: ["query"] } },
-  { name: "memory_add", description: "Persist information to the agent's long-term memory for later recall. Stored entries are scoped to the current session and can be retrieved via memory_search. Pass either `content` (single fact) or `contents` (array of facts — batched into one extraction pass). Avoid storing transient information or large data blobs — keep entries concise and fact-oriented.",
-    parameters: { type: "object", properties: {
-      content: { type: "string", description: "A single fact to store. Mutually exclusive with `contents`." },
-      contents: { type: "array", description: "Multiple facts in one batch (one LLM extraction pass). Mutually exclusive with `content`." },
-    } } },
-  { name: "memory_update", description: "Update an existing memory entry. Since memories are immutable, this creates a new entry with the updated content while soft-deleting the old one. Returns the new memory ID on success.",
-    parameters: { type: "object", properties: {
-      id: { type: "string", description: "The ID of the existing memory entry to update." },
-      content: { type: "string", description: "The new, updated content." },
-    }, required: ["id", "content"] } },
-  { name: "memory_delete", description: "Delete memory entries. Pass `ids` (array) to remove specific entries, or `all: true` to wipe the session. `ids` and `all` are mutually exclusive. Single delete is soft (entry stays in storage but disappears from search).",
-    parameters: { type: "object", properties: {
-      ids: { type: "array", description: "IDs of memory entries to delete." },
-      all: { type: "boolean", description: "Set to true to delete every memory for the current session. Cannot be undone." },
-    } } },
+  {
+    name: "memory_search",
+    description: "Search the agent's long-term memory for entries relevant to the given query. Returns semantically relevant results, each prefixed with a truncated ID. Memory is scoped to the current session. Use this tool to recall past user preferences, decisions, task context, or any information previously stored via memory_add. The IDs returned here are the entry point for memory_update (edit) and memory_delete (remove) — call this first when you need a specific entry's id.",
+    parameters: {
+      type: "object", properties: {
+        query: {type: "string", description: "Natural language query to search memory with."},
+        limit: {type: "integer", description: "Maximum number of results. Defaults to 5."},
+      }, required: ["query"]
+    }
+  },
+  {
+    name: "memory_add",
+    description: "Persist information to the agent's long-term memory for later recall. Stored entries are scoped to the current session and can be retrieved via memory_search. Pass either `content` (single fact) or `contents` (array of facts — batched into one extraction pass). Avoid storing transient information or large data blobs — keep entries concise and fact-oriented.",
+    parameters: {
+      type: "object", properties: {
+        content: {type: "string", description: "A single fact to store. Mutually exclusive with `contents`."},
+        contents: {
+          type: "array",
+          description: "Multiple facts in one batch (one LLM extraction pass). Mutually exclusive with `content`."
+        },
+      }
+    }
+  },
+  {
+    name: "memory_update",
+    description: "Update an existing memory entry. Since memories are immutable, this creates a new entry with the updated content while soft-deleting the old one. Returns the new memory ID on success.",
+    parameters: {
+      type: "object", properties: {
+        id: {type: "string", description: "The ID of the existing memory entry to update."},
+        content: {type: "string", description: "The new, updated content."},
+      }, required: ["id", "content"]
+    }
+  },
+  {
+    name: "memory_delete",
+    description: "Delete memory entries. Pass `ids` (array) to remove specific entries, or `all: true` to wipe the session. `ids` and `all` are mutually exclusive. Single delete is soft (entry stays in storage but disappears from search).",
+    parameters: {
+      type: "object", properties: {
+        ids: {type: "array", description: "IDs of memory entries to delete."},
+        all: {
+          type: "boolean",
+          description: "Set to true to delete every memory for the current session. Cannot be undone."
+        },
+      }
+    }
+  },
 ];
 
 export class Mem0Provider extends MemoryProvider {
-  get name(): string { return "mem0"; }
-  is_available(): boolean | Promise<boolean> { return true; }
+  get name(): string {
+    return "mem0";
+  }
+
+  is_available(): boolean | Promise<boolean> {
+    return true;
+  }
 
   // Per-session prefetch cache: { query, result, done, promise }. A new query
   // for a session overwrites the prior turn's entry.
-  private _prefetch = new Map<string, { query: string; result: string; done: boolean; promise: Promise<void> | null }>();
+  private _prefetch = new Map<string, {
+    query: string;
+    result: string;
+    done: boolean;
+    promise: Promise<void> | null
+  }>();
 
   /** Fire-and-forget background recall. Idempotent for an in-flight/done
    *  query so on_turn_start + prefetch never double-search. */
@@ -460,12 +537,16 @@ export class Mem0Provider extends MemoryProvider {
     if (!query) return;
     const cur = this._prefetch.get(sessionId);
     if (cur && cur.query === query && (cur.done || cur.promise)) return;
-    const entry = { query, result: "", done: false, promise: null as Promise<void> | null };
+    const entry = {query, result: "", done: false, promise: null as Promise<void> | null};
     this._prefetch.set(sessionId, entry);
     entry.promise = (async () => {
-      try { entry.result = await buildMemoryContext(sessionId, query, 3); }
-      catch { entry.result = ""; }
-      finally { entry.done = true; }
+      try {
+        entry.result = await buildMemoryContext(sessionId, query, 3);
+      } catch {
+        entry.result = "";
+      } finally {
+        entry.done = true;
+      }
     })();
   }
 
@@ -488,13 +569,18 @@ export class Mem0Provider extends MemoryProvider {
     loadConfig();
     ensureMem0ConfigOnDisk();
     const dataDir = loadConfig().memory.dataDir;
-    if (!existsSync(dataDir)) mkdirSync(dataDir, { recursive: true });
-    try { ensureNotesDir(); } catch { /* older build w/o memory-notes — non-fatal */ }
+    if (!existsSync(dataDir)) mkdirSync(dataDir, {recursive: true});
+    try {
+      ensureNotesDir();
+    } catch { /* older build w/o memory-notes — non-fatal */
+    }
     ensureOllamaSetup(undefined);
-    log.info({ sessionId }, "Mem0Provider initialised");
+    log.info({sessionId}, "Mem0Provider initialised");
   }
 
-  getToolSchemas(): ToolSchema[] { return TOOL_SCHEMAS; }
+  getToolSchemas(): ToolSchema[] {
+    return TOOL_SCHEMAS;
+  }
 
   /** Hermes-style dispatch: provider returns JSON-stringified results. The
    *  loader wraps each schema as a passthrough LangChain tool that calls
@@ -506,7 +592,7 @@ export class Mem0Provider extends MemoryProvider {
         case "memory_search": {
           const query = String(args.query ?? "");
           const limit = args.limit != null ? Number(args.limit) : 5;
-          if (!query) return JSON.stringify({ ok: false, error: "missing_input", hint: "provide `query`" });
+          if (!query) return JSON.stringify({ok: false, error: "missing_input", hint: "provide `query`"});
           const r = await searchMemory(sid, query, limit);
           return r.results.length
             ? r.results.map((m) => `[${m.id}] ${m.memory}`).join("\n")
@@ -516,30 +602,41 @@ export class Mem0Provider extends MemoryProvider {
           const batch = Array.isArray(args.contents) ? (args.contents as string[]).map(String).filter(Boolean) : null;
           const single = typeof args.content === "string" && args.content.trim() ? args.content : null;
           if (!batch && !single) {
-            return JSON.stringify({ ok: false, error: "missing_input", hint: "provide `content` (string) or `contents` (string[])" });
+            return JSON.stringify({
+              ok: false,
+              error: "missing_input",
+              hint: "provide `content` (string) or `contents` (string[])"
+            });
           }
           const result = await addMemory(sid, batch ?? single!);
           const ids = result.results.map((r: any) => r.id);
-          return JSON.stringify({ ok: true, count: ids.length, ids, idsCsv: ids.join(", ") });
+          return JSON.stringify({ok: true, count: ids.length, ids, idsCsv: ids.join(", ")});
         }
         case "memory_update": {
           const id = String(args.id ?? "");
           const content = String(args.content ?? "");
-          if (!id) return JSON.stringify({ ok: false, error: "missing_input", hint: "provide `id`" });
-          if (!content) return JSON.stringify({ ok: false, error: "missing_input", hint: "provide `content`" });
+          if (!id) return JSON.stringify({ok: false, error: "missing_input", hint: "provide `id`"});
+          if (!content) return JSON.stringify({ok: false, error: "missing_input", hint: "provide `content`"});
           const newId = await updateMemory(sid, id, content);
           return newId
             ? `Memory updated. New ID: ${newId}`
-            : JSON.stringify({ ok: false, error: "update_failed", hint: "id not found or storage error" });
+            : JSON.stringify({ok: false, error: "update_failed", hint: "id not found or storage error"});
         }
         case "memory_delete": {
           if (args.all) {
             const ok = await deleteAllMemories(sid);
-            return ok ? "All memories for this session deleted" : JSON.stringify({ ok: false, error: "delete_all_failed" });
+            return ok ? "All memories for this session deleted" : JSON.stringify({
+              ok: false,
+              error: "delete_all_failed"
+            });
           }
           const ids = Array.isArray(args.ids) ? (args.ids as string[]) : [];
           if (!ids.length) {
-            return JSON.stringify({ ok: false, error: "missing_input", hint: "provide `ids: string[]` to delete specific entries, or `all: true` to wipe the session" });
+            return JSON.stringify({
+              ok: false,
+              error: "missing_input",
+              hint: "provide `ids: string[]` to delete specific entries, or `all: true` to wipe the session"
+            });
           }
           const results = await Promise.allSettled(ids.map((id) => deleteMemory(sid, id)));
           const succeeded = results.filter((r) => r.status === "fulfilled" && r.value).length;
@@ -549,24 +646,41 @@ export class Mem0Provider extends MemoryProvider {
             : `Deleted ${succeeded}/${results.length}; ${failed} failed (likely already gone): ${ids.join(", ")}`;
         }
         default:
-          return JSON.stringify({ ok: false, error: "unknown_tool", hint: name });
+          return JSON.stringify({ok: false, error: "unknown_tool", hint: name});
       }
-    } catch (e) { return formatError(e); }
+    } catch (e) {
+      return formatError(e);
+    }
   }
 
   getConfigSchema(): ProviderConfigField[] {
     const m = loadMem0Config();
     return [
-      { key: "dataDir", type: "string", label: "Data dir", default: loadConfig().memory.dataDir, hint: "Where mem0 stores its vector DB + history" },
-      { key: "embedder.provider", type: "select", label: "Embedder provider", options: [
-        { value: "ollama", label: "Ollama (local)" }, { value: "openai", label: "OpenAI" },
-      ], default: m.embedder.provider },
-      { key: "embedder.model", type: "string", label: "Embedder model", default: m.embedder.model },
-      { key: "embedder.baseUrl", type: "string", label: "Embedder base URL", default: m.embedder.baseUrl },
-      { key: "vectorStore.provider", type: "select", label: "Vector store", options: [
-        { value: "memory", label: "In-memory (volatile)" }, { value: "qdrant", label: "Qdrant" },
-      ], default: m.vectorStore.provider },
-      { key: "customInstructions", type: "string", label: "Custom fact-extraction instructions", hint: "Appended to the LLM that pulls facts out of turns" },
+      {
+        key: "dataDir",
+        type: "string",
+        label: "Data dir",
+        default: loadConfig().memory.dataDir,
+        hint: "Where mem0 stores its vector DB + history"
+      },
+      {
+        key: "embedder.provider", type: "select", label: "Embedder provider", options: [
+          {value: "ollama", label: "Ollama (local)"}, {value: "openai", label: "OpenAI"},
+        ], default: m.embedder.provider
+      },
+      {key: "embedder.model", type: "string", label: "Embedder model", default: m.embedder.model},
+      {key: "embedder.baseUrl", type: "string", label: "Embedder base URL", default: m.embedder.baseUrl},
+      {
+        key: "vectorStore.provider", type: "select", label: "Vector store", options: [
+          {value: "memory", label: "In-memory (volatile)"}, {value: "qdrant", label: "Qdrant"},
+        ], default: m.vectorStore.provider
+      },
+      {
+        key: "customInstructions",
+        type: "string",
+        label: "Custom fact-extraction instructions",
+        hint: "Appended to the LLM that pulls facts out of turns"
+      },
     ];
   }
 
@@ -623,20 +737,29 @@ export class Mem0Provider extends MemoryProvider {
         block = this._readPrefetch(sid, query);
       }
       // Slow backend: skip injection; memory_search tool remains the backstop.
-      return block ? { block } : {};
-    } catch (e) { log.warn({ err: (e as Error).message }, "mem0 prefetch failed"); return {}; }
+      return block ? {block} : {};
+    } catch (e) {
+      log.warn({err: (e as Error).message}, "mem0 prefetch failed");
+      return {};
+    }
   }
 
   async sync_turn(userContent: string, assistantContent: string, kwargs?: ProviderKwargs): Promise<void> {
     const sid = kwargs?.sessionId ?? DEFAULT_SESSION;
-    try { await addMemory(sid, `User: ${userContent}\nAssistant: ${assistantContent}`.slice(0, 4000)); }
-    catch (e) { log.warn({ err: (e as Error).message }, "mem0 sync_turn failed"); }
+    try {
+      await addMemory(sid, `User: ${userContent}\nAssistant: ${assistantContent}`.slice(0, 4000));
+    } catch (e) {
+      log.warn({err: (e as Error).message}, "mem0 sync_turn failed");
+    }
   }
 
   async on_memory_write(_action: string, target: "memory" | "user", content: string, kwargs?: ProviderKwargs): Promise<void> {
     const sid = kwargs?.sessionId ?? DEFAULT_SESSION;
-    try { await addMemory(sid, `${target}: ${content}`.slice(0, 4000)); }
-    catch (e) { log.warn({ err: (e as Error).message }, "mem0 on_memory_write failed"); }
+    try {
+      await addMemory(sid, `${target}: ${content}`.slice(0, 4000));
+    } catch (e) {
+      log.warn({err: (e as Error).message}, "mem0 on_memory_write failed");
+    }
   }
 
   /** Hermes parity: a pre-compaction notify-only hook. Returns "" (the
@@ -657,8 +780,11 @@ export class Mem0Provider extends MemoryProvider {
     if (!messages || messages.length < 2) return;
     const sid = kwargs?.sessionId ?? DEFAULT_SESSION;
     const blob = messages.map((m: any) => typeof m.content === "string" ? m.content : JSON.stringify(m.content)).join("\n---\n").slice(0, 4000);
-    try { await addMemory(sid, `[compressed ${messages.length} older messages] ${blob}`); }
-    catch (e) { log.warn({ err: (e as Error).message }, "mem0 on_session_end extraction failed"); }
+    try {
+      await addMemory(sid, `[compressed ${messages.length} older messages] ${blob}`);
+    } catch (e) {
+      log.warn({err: (e as Error).message}, "mem0 on_session_end extraction failed");
+    }
   }
 
   async shutdown(): Promise<void> {
@@ -686,14 +812,14 @@ export class Mem0Provider extends MemoryProvider {
       const r = await addMemory(sid, c, metadata as Record<string, any> | undefined);
       for (const m of r.results) out.push(toShape(m));
     }
-    return { results: out };
+    return {results: out};
   }
 
   async search(kwargs: ProviderKwargs, query: string, limit?: number): Promise<MemorySearchResult> {
     const sid = kwargs.sessionId ?? DEFAULT_SESSION;
-    if (!query) return { results: [] };
+    if (!query) return {results: []};
     const r = await searchMemory(sid, query, limit);
-    return { results: r.results.map(toShape) };
+    return {results: r.results.map(toShape)};
   }
 
   async get(_kwargs: ProviderKwargs, id: string): Promise<MemoryItemShape | null> {
@@ -708,7 +834,7 @@ export class Mem0Provider extends MemoryProvider {
   async list(kwargs: ProviderKwargs, limit?: number): Promise<MemorySearchResult> {
     const sid = kwargs.sessionId ?? DEFAULT_SESSION;
     const r = await listMemory(sid, limit);
-    return { results: r.results.map(toShape) };
+    return {results: r.results.map(toShape)};
   }
 
   async update(kwargs: ProviderKwargs, id: string, content: string, metadata?: Record<string, unknown>): Promise<string> {

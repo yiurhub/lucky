@@ -18,18 +18,13 @@ import { Welcome } from "../components/Welcome.js";
 import { StatusBar } from "../components/StatusBar.js";
 import { InputArea } from "../components/PromptInput/InputArea.js";
 import { MessageLine } from "../components/MessageLine.js";
-import { InterruptProvider, useInterruptData, useInterruptActions, useSetInterruptActive, useAskInFlight } from "../components/InterruptProvider.js";
+import { InterruptProvider } from "../components/InterruptProvider.js";
 import type { InterruptResolve } from "../components/InterruptProvider.js";
-import { InterruptRenderer } from "../components/InterruptRenderer.js";
-import { langChainToThreadLike } from "../adapters/langchain-bridge.js";
 import { colors, sizes, spacing, glyphs } from "../design/tokens.js";
 import { PhaseLoader } from "../components/Spinner/PhaseLoader.js";
-import { usePhase } from "../stores/phase-store.js";
-// SpinnerRow is mounted exclusively by PhaseLoader — single source of truth
-// for the compaction spinner + progress bar. Importing it here would risk a
-// duplicate render during /compact (auto + manual paths racing).
 import { cycleMode, useMode } from "../stores/mode-store.js";
 import { useOpenPicker, closePicker } from "../stores/picker-store.js";
+import { toggleExpandShellOutput } from "../stores/expand-store.js";
 import { useMonitorAgent, toggleWatch } from "../hooks/use-split.js";
 import { ModelPicker } from "../components/pickers/ModelPicker.js";
 import { ModePicker } from "../components/pickers/ModePicker.js";
@@ -48,28 +43,6 @@ import { Usage } from "../components/Usage.js";
 import { Stats } from "../components/Stats.js";
 import { redrawScreen } from "../utils/redraw.js";
 import { useExitOnCtrlC } from "../hooks/use-exit-on-ctrl-c.js";
-
-/** Renders tool_approval interrupts that don't come through tool-call UI (ask is handled by ToolCallCard).
- *  Suppressed while `askInFlight` is true so a write/edit approval never renders on top of the
- *  ask picker — the user finishes the ask first, then the next turn re-evaluates the mutating
- *  tool calls with their own approval gate. */
-const GlobalInterrupt: FC = () => {
-  const interruptData = useInterruptData();
-  const { onResolve } = useInterruptActions();
-  const setActive = useSetInterruptActive();
-  const askInFlight = useAskInFlight();
-
-  if (askInFlight) return null;
-  if (!interruptData || interruptData.type === "ask") return null;
-
-  return (
-    <InterruptRenderer
-      data={interruptData}
-      onResolve={onResolve}
-      onActiveChange={setActive}
-    />
-  );
-};
 
 /** CC `screens/REPL.tsx` has a single `SpinnerRow` — no duplicate banner
  *  outside LoadingPrimitive.Root. Lucky's old dual-render was a bug:
@@ -245,6 +218,9 @@ export const App: FC<{ initialSession?: string; initialMessages?: readonly Threa
     // repaint. Conversation is NOT cleared — that moved to /clear (CC parity;
     // the old `clearThread()` destroyed the thread on ctrl+l).
     if (key.ctrl && char === "l") { redrawScreen(); return; }
+    // ctrl+o toggles the global shell-output expand (CC parity): folds in
+    // bash/error output and search summaries unfold to their full content.
+    if (key.ctrl && char === "o") { toggleExpandShellOutput(); return; }
     if (key.ctrl && char === "\\") toggleWatch();
     // Esc aborts the running turn (Claude Code parity). cancelRun aborts the
     // adapter's abortSignal, which rides the signal pipe just connected in
@@ -314,11 +290,6 @@ export const App: FC<{ initialSession?: string; initialMessages?: readonly Threa
 
                 {/* PhaseLoader handles both /compact (manual) and auto-compact
                     (graph-driven) — single spinner banner, no duplicate. */}
-
-                {/* CC parity: PermissionRequest rendered as overlay after
-                    messages, not above them. Appears below the scrollable
-                    content but above the input area. */}
-                <GlobalInterrupt />
 
                 {openPicker && PICKERS[openPicker]()}
 

@@ -81,5 +81,42 @@ for (const name of todo) {
   }
 }
 console.log(`\nDone in ${Date.now() - start}ms — total ${mb(totalBefore)} MB → ${mb(totalAfter)} MB (saved ${mb(totalBefore - totalAfter)} MB)`);
+
+// ── v2 migration: wipe legacy `__compaction_summary__` rows ──
+//
+// User decision: hard destructive replacement. Old summary HumanMessages
+// (id = `__compaction_summary__`) were written by the pre-hermes-center
+// code path with no `previousSummary` / `compactionSummaryAt` metadata —
+// the new path stamps those and writes them via the hermes-center lock,
+// so a pre-existing row's stale text would dominate the iterative-update
+// prompt on the next auto-compact. Drop them once, mark done.
+//
+// Idempotent: `DELETE` is a no-op when no rows match; the marker file
+// short-circuits subsequent runs.
+const { writeFileSync, openSync, closeSync } = await import("node:fs");
+const v2Marker = join(getLuckyDir(), ".migration-v2");
+if (existsSync(v2Marker)) {
+  console.log(`\nv2 migration: already applied (${v2Marker}); skipping`);
+} else {
+  let dropped = 0;
+  for (const name of names) {
+    const dbFile = join(sessionsDir, name, "checkpoints.db");
+    if (!existsSync(dbFile)) continue;
+    try {
+      const vdb = new (await import("better-sqlite3")).default(dbFile);
+      const r = vdb.prepare(`DELETE FROM messages WHERE id = ?`).run("__compaction_summary__");
+      vdb.close();
+      if (r.changes > 0) dropped += r.changes;
+    } catch (e) {
+      console.error(`  ✗ ${name}: v2 wipe failed: ${e.message}`);
+    }
+  }
+  // Touch the marker (no payload — presence is the signal).
+  try {
+    closeSync(openSync(v2Marker, "w"));
+  } catch {}
+  console.log(`\nv2 migration: dropped ${dropped} legacy __compaction_summary__ row(s); marked ${v2Marker}`);
+}
+
 console.log(`\nNew sessions auto-index on every turn; you can run \`lucky serve\` now.`);
 process.exit(0);

@@ -1,0 +1,82 @@
+/** Public InvokeOptions + ApprovalEntry + StreamChunk — the wire shape the
+ *  home / SSE consumer / TUI adapter reads. External callers (api routes,
+ *  TUI, subagent tool) keep importing these via `@/agents/index.js`. */
+import type { AgentMode } from "../state.js";
+
+export interface InvokeOptions {
+  sessionId: string;
+  streaming?: boolean;
+  unattended?: boolean;
+  /** Re-entrant invoke: a nested `subagent` call that runs inside its
+   *  CALLER's graph on the SAME session. The caller's run already owns the
+   *  per-thread inflight gate, so a re-entrant invoke neither aborts the
+   *  prior entry nor sets/clears its own — otherwise the sub-tool would tear
+   *  down its own parent mid-turn. The caller's `signal` still governs abort. */
+  reentrant?: boolean;
+  /** Interactive approval mode (TUI only — cron/task always run unattended).
+   *  Threads into `configurable.mode`, read by callModel's approval gate and
+   *  bindTools filter. Defaults to "default". */
+  mode?: AgentMode;
+  resume?: { behavior?: "allow" | "deny"; option?: "accept-once" | "accept-session" | "reject"; destination?: "userSettings" | "projectSettings" | "localSettings" | "session"; feedback?: string; selected?: number; custom?: string; answers?: Record<string, string> };
+  task?: { name: string; description: string };
+  tools?: Array<{ type: string; function?: any; name?: string; description?: string; input_schema?: any }>;
+  system?: string;
+  /** Per-call abort signal. Plumbed into the LLM client (so a client
+   *  disconnect tears down the underlying fetch) and into the compiled
+   *  graph's `for await` loop (so we stop yielding chunks). Combined
+   *  with the per-thread `inflight` gate in `runMessage`, this is
+   *  how a slow provider — or a renderer that navigated away — stops
+   *  consuming the event loop. */
+  signal?: AbortSignal;
+  /** Name of the current agent (registry key). `"main"` for the top-level
+   *  user session; the `subagent` tool sets it on recursive spawns so
+   *  cycle detection can walk the parent chain. */
+  agentName?: string;
+  /** Multimodal content blocks (text + image_url + input_audio + file + ...).
+   *  When provided, takes precedence over the string `message` for the
+   *  constructed HumanMessage. Each block is forwarded as-is to the LLM. */
+  content?: any[];
+  /** Active TTS preset — passed through to the TTS engine so the
+   *  voice / speed / volume / provider-specific extras match the
+   *  renderer's selection. The renderer is the source of truth
+   *  for these preferences. */
+  tts?: { provider: string; voice: string; speed: number; volume: number; pitch: number; extras?: Record<string, unknown> };
+  /** Stream hook used by the subagent tool to forward tagged peer
+   *  chunks back to the home SSE consumer. Only meaningful when the
+   *  call is initiated from inside the subagent dispatch loop —
+   *  the home user-facing chat route leaves it undefined and reads
+   *  chunks directly from the generator. */
+  onChunk?: (chunk: StreamChunk) => void;
+  /** Pinned working directory for every file/shell tool this invoke runs.
+   *  Set by `subagent` when `isolation:"worktree"` (and fork) so an isolated
+   *  sub-agent's bash/read/write/glob/grep default to its own checkout while
+   *  leaving the parent's tree untouched. Absent on normal turns → tools fall
+   *  back to `process.cwd()` as before. */
+  cwd?: string;
+}
+
+/** One entry in an `interrupt` chunk's approvals list. `args` is opaque (the
+ *  window pretty-prints it); `diff` is a precomputed unified-diff preview for
+ *  mutating file tools; `canAlwaysAllow` gates the "don't ask again" option. */
+export type ApprovalEntry = {
+  toolCallId: string;
+  toolName: string;
+  args: any;
+  riskLevel: string;
+  reason: string;
+  diff?: string;
+  canAlwaysAllow?: boolean;
+};
+
+export type StreamChunk =
+  | string
+  | { type: "token"; content: string; agent?: string }
+  | { type: "thinking"; content: string; agent?: string }
+  | { type: "thinking_start"; agent?: string }
+  | { type: "message_start"; agent?: string }
+  | { type: "tool_start"; name: string; toolCallId: string; input: any; argsText?: string; agent?: string }
+  | { type: "tool_end"; name: string; toolCallId?: string; output: string; agent?: string }
+  | { type: "interrupt"; approvals: ApprovalEntry[]; agent?: string }
+  | { type: "phase"; phase: string; agent?: string }
+  | { type: "retry"; attempt: number; max: number; delayMs: number; error: string; agent?: string }
+  | { type: "error"; errors: Array<{ node: string; message: string; timestamp: number }>; agent?: string };

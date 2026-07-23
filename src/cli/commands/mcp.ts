@@ -36,7 +36,7 @@ mcpCmd
     }
 
     // Live probe — best effort, never throws (per-server failures are reported inline).
-    const { listExternalServers } = await import("@/services/mcp-client.js");
+    const { listExternalServers } = await import("@/services/mcp/index.js");
     const infos = await listExternalServers();
     let total = 0;
     for (const info of infos) {

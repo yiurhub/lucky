@@ -1,0 +1,181 @@
+/** The main loop: callModel → approveTool → tools → reviewOutput → compact
+ *  → finalize. Pure orchestration; every helper lives in a sibling module. */
+import type { BaseMessage } from "@langchain/core/messages";
+import { getSessionPersona, loadConfig } from "@/config/index.js";
+import { estimateTokens, getMsgType } from "../graph/index.js";
+import { persistCheckpoint } from "../checkpoint/index.js";
+import * as registry from "../registry.js";
+import { callModelStream, callModelInvoke } from "./call-model.js";
+import { executeTools } from "./execute.js";
+import { runCompaction, compactionThresholdTokens, detectToolLoop, toolFingerprint } from "./compact.js";
+import { partitionByMode, rejectionToolMessages, applyAcceptSession } from "./approvals.js";
+import { park } from "./suspended.js";
+import { getModeSnapshot } from "../../tui/stores/mode-store.js";
+import type { AgentStateType } from "../state.js";
+import type { LoopContext, ParkSignal, TurnOptions } from "./types.js";
+import type { StreamChunk } from "../coordinator/types.js";
+
+/** reviewOutput's logic as a pure function: tool-loop detection + compaction
+ *  threshold. Returns the state patch + whether compaction should run. */
+export function reviewOutput(state: AgentStateType, ctx: LoopContext): { state: Partial<AgentStateType>; needsCompaction: boolean } {
+  const msgs: BaseMessage[] = Array.isArray(state.messages) ? state.messages : [];
+  const lastAi = [...msgs].reverse().find((m) => getMsgType(m) === "ai");
+  if (!lastAi) {
+    return { state: { phase: "done", errors: [...(state.errors ?? []), { node: "reviewOutput", message: "No AI response", timestamp: Date.now() }] }, needsCompaction: false };
+  }
+  if (detectToolLoop(msgs)) {
+    return { state: { phase: "done", errors: [...(state.errors ?? []), { node: "reviewOutput", message: `Tool loop detected (${toolFingerprint(lastAi)}); turn aborted`, timestamp: Date.now() }] }, needsCompaction: false };
+  }
+  const totalTokens = estimateTokens(msgs);
+  const cfg = loadConfig();
+  const threshold = compactionThresholdTokens(ctx.contextWindow, ctx.maxTokens, cfg.compaction.threshold);
+  const needsCompaction = !!(state.metadata as any)?.needsCompaction || totalTokens > threshold;
+  return {
+    state: { phase: needsCompaction ? "compacting" : "reviewing", metadata: { ...state.metadata, totalTokens, threshold, needsCompaction, reviewedAt: Date.now() } },
+    needsCompaction,
+  };
+}
+
+async function finalizeTurn(state: AgentStateType, opts: TurnOptions): Promise<void> {
+  try {
+    const { hasHooks, runHooks } = await import("@/services/plugins/hooks.js");
+    if (hasHooks("Stop")) await runHooks({ sessionId: state.sessionId, event: "Stop" });
+  } catch {}
+  const msgs: BaseMessage[] = Array.isArray(state.messages) ? state.messages : [];
+  const last = msgs[msgs.length - 1] as any;
+  if (last && getMsgType(last) === "ai") {
+    const text = typeof last.content === "string" ? last.content : (Array.isArray(last.content) ? last.content.filter((p: any) => p?.type === "text").map((p: any) => p.text).join("") : "");
+    if (text) {
+      const registered = new Set(registry.listAgents().map((a) => a.name));
+      if (registered.size > 0) {
+        const seen = new Set<string>();
+        for (const m of text.matchAll(/(?:^|\s)@([\w-]+)/g)) {
+          const name = m[1];
+          if (seen.has(name) || !registered.has(name)) continue;
+          seen.add(name);
+          registry.queueCommand(name, text);
+        }
+      }
+    }
+  }
+}
+
+/** Drive one full turn. Yields `StreamChunk` for the client (and `ParkSignal`
+ *  internally — `pipeTurn` strips those). Returns the final state so the
+ *  non-stream driver can extract the reply text. */
+export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: TurnOptions): AsyncGenerator<StreamChunk | ParkSignal, AgentStateType> {
+  const state: AgentStateType = {
+    ...state0,
+    messages: Array.isArray(state0.messages) ? [...state0.messages] : [],
+    errors: [],
+    metadata: { ...(state0.metadata as Record<string, unknown>) },
+  };
+  state.sessionId = opts.sessionId;
+  state.personaId = getSessionPersona(opts.sessionId) || "lucky";
+  state.phase = "executing";
+  try {
+    const { hasHooks, runHooks } = await import("@/services/plugins/hooks.js");
+    if (hasHooks("SessionStart")) await runHooks({ sessionId: opts.sessionId, event: "SessionStart" });
+  } catch {}
+
+  let guard = 0;
+  while (guard++ < 100) {
+    if (opts.signal?.aborted) break;
+
+    // ── callModel ──
+    const cm = opts.streaming
+      ? yield* callModelStream(state, ctx, opts)
+      : await callModelInvoke(state, ctx, opts);
+
+    if (cm.orphanRemovals?.length) state.messages = state.messages.filter((m) => !cm.orphanRemovals!.some((r: any) => r.id && m.id === r.id));
+    if (cm.errors?.length) { state.errors = [...(state.errors ?? []), ...cm.errors]; yield { type: "error", errors: cm.errors, agent: opts.agentName }; }
+    if (cm.needsCompaction) { state.metadata = { ...state.metadata, needsCompaction: true }; }
+    if (cm.done || !cm.ok) {
+      // moderation / breaker / abort → finalize.
+      break;
+    }
+    state.messages = [...state.messages, cm.response!];
+    state.pendingApprovals = cm.pendingApprovals ?? [];
+    if (cm.acceptEdits !== undefined) state.metadata = { ...state.metadata, acceptEdits: cm.acceptEdits };
+
+    const last = state.messages[state.messages.length - 1] as any;
+    const hasToolCalls = !!last?.tool_calls?.length;
+    if (!hasToolCalls) {
+      const review = reviewOutput(state, ctx);
+      Object.assign(state, review.state);
+      yield { type: "phase", phase: state.phase!, agent: opts.agentName };
+      if (review.needsCompaction) {
+        const c = await runCompaction(state, ctx, opts);
+        if (c.metadata) state.metadata = { ...state.metadata, ...c.metadata };
+        if (c.messages) state.messages = c.messages;
+        continue;
+      }
+      break;
+    }
+
+    const hasAsk = last.tool_calls.some((tc: any) => tc.name === "ask");
+
+    if (!hasAsk && (state.pendingApprovals?.length ?? 0) > 0) {
+      const mode = getModeSnapshot();
+      const { toPrompt, autoApproved } = partitionByMode(state.pendingApprovals!, mode);
+      if (toPrompt.length === 0) {
+        state.metadata = { ...state.metadata, toolRejected: false, autoApproved };
+      } else {
+        const approvals = toPrompt.map((a) => ({
+          toolCallId: a.toolCallId, toolName: a.toolName, args: a.args, riskLevel: a.riskLevel, reason: a.reason,
+          ...(a.diff ? { diff: a.diff } : {}),
+          ...(a.canAlwaysAllow === false ? { canAlwaysAllow: false } : {}),
+        }));
+        const { promise, signal } = park(approvals);
+        yield signal;
+        const resume = await promise;
+        if (!resume) { state.errors = [...(state.errors ?? []), { node: "approveTool", message: "aborted", timestamp: Date.now() }]; break; }
+        if (resume.behavior === "deny") {
+          const rejs = rejectionToolMessages(state, toPrompt, resume.feedback);
+          state.messages = [...state.messages, ...rejs];
+          state.pendingApprovals = [];
+          state.metadata = { ...state.metadata, toolRejected: true, ...(autoApproved.length ? { autoApproved } : {}) };
+          continue;
+        }
+        if (resume.option === "accept-session" && toPrompt.length > 0) applyAcceptSession(toPrompt[0], resume.destination);
+        state.pendingApprovals = [];
+        state.metadata = { ...state.metadata, toolRejected: false, autoApproved: [...autoApproved, ...toPrompt.map((a) => a.toolCallId)] };
+      }
+    }
+
+    const toolMessages = yield* executeTools(state, opts);
+    if (opts.signal?.aborted) break;
+    for (const tm of toolMessages) {
+      yield { type: "tool_end", name: (tm as any).name || "tool", toolCallId: (tm as any).tool_call_id, output: typeof (tm as any).content === "string" ? (tm as any).content : String((tm as any).content ?? ""), agent: opts.agentName };
+    }
+    state.messages = [...state.messages, ...toolMessages];
+    void persistCheckpoint(state.sessionId, state as unknown as Record<string, unknown>, { source: "tools" });
+  }
+
+  await finalizeTurn(state, opts);
+  state.phase = "done";
+  state.metadata = { ...state.metadata, needsCompaction: false, finalizedAt: Date.now() };
+  await persistCheckpoint(state.sessionId, state as unknown as Record<string, unknown>, { source: "finalize" });
+  return state;
+}
+
+/** Non-streaming turn: drain the loop to completion (or the first park, which
+ *  non-stream can't satisfy — surfaces as an "[Interrupted]" string, matching
+ *  the graph path's `isInterrupted` handling). Returns the reply text. */
+export async function runTurnSync(ctx: LoopContext, state: AgentStateType, opts: TurnOptions): Promise<string> {
+  const gen = runTurn(ctx, state, { ...opts, streaming: false });
+  let finalState: AgentStateType | undefined;
+  while (true) {
+    const { value, done } = await gen.next();
+    if (done) { finalState = value; break; }
+    if (value && (value as ParkSignal).__park) {
+      (value as ParkSignal).resolve(undefined);
+      return "[Interrupted: approval required — use streaming mode]";
+    }
+  }
+  const msgs: BaseMessage[] = Array.isArray(finalState?.messages) ? finalState!.messages : [];
+  const lastAi = [...msgs].reverse().find((m) => getMsgType(m) === "ai");
+  const text = lastAi ? (typeof lastAi.content === "string" ? lastAi.content : (Array.isArray(lastAi.content) ? lastAi.content.filter((p: any) => p?.type === "text").map((p: any) => p.text).join("") : "")) : "";
+  const errors = finalState?.errors?.length ? `\n[Errors: ${finalState.errors.map((e) => `${e.node}: ${e.message}`).join("; ")}]` : "";
+  return (text || "No response") + errors;
+}

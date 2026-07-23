@@ -29,18 +29,21 @@ const log = createLogger("persona");
 const CHARS_DIR = join(getLuckyDir(), "characters");
 let activeCharId: string | null = null;
 
-/** initPersona — seed the built-in `lucky` persona on first run only. The
- *  file is written from `DEFAULT_PERSONA` only when it doesn't already
- *  exist on disk; any user-edited persona survives subsequent restarts.
- *  To roll a default change out, delete `~/.lucky/characters/lucky/persona.json`
- *  and restart. Other persona ids are untouched here; `writePersona` owns
- *  their lifecycle. */
-export async function initPersona(): Promise<void> {
+/** Ensure the built-in `lucky` persona exists on disk. Lazy: only runs
+ *  when something actually asks for it (the first chat turn, or a
+ *  persona-switch from a live2d user). The file is written from
+ *  `DEFAULT_PERSONA` only when it doesn't already exist; any user-edited
+ *  persona survives subsequent restarts. To roll a default change out,
+ *  delete `~/.lucky/characters/lucky/persona.json` and let the next
+ *  lookup recreate it. Other persona ids are untouched here;
+ *  `writePersona` owns their lifecycle. */
+export async function ensureDefaultPersona(): Promise<void> {
   const luckyDir = join(CHARS_DIR, "lucky");
   await mkdir(luckyDir, { recursive: true });
   const p = join(luckyDir, "persona.json");
   if (await pathExists(p)) return;
   await writeFile(p, JSON.stringify(DEFAULT_PERSONA, null, 2));
+  invalidatePersonaCache();
 }
 
 /** Persist a Persona to disk. Used by the persona edit tool; the
@@ -87,6 +90,11 @@ export async function listPersonas(): Promise<Persona[]> {
 function invalidatePersonaCache(): void { personasCache = null; }
 
 export async function getPersona(id: string): Promise<Persona | undefined> {
+  // The default "lucky" persona is lazy-seeded the first time anyone asks
+  // for it. Without this hook, a fresh install would surface DEFAULT_PERSONA
+  // in-memory only (writePersona / setSessionPersona would crash on no
+  // directory) and persona switching would silently no-op.
+  if (id === "lucky") await ensureDefaultPersona();
   return (await listPersonas()).find(p => p.id === id);
 }
 

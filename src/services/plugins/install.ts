@@ -340,7 +340,7 @@ export async function update(name: string): Promise<InstallResult> {
 async function unloadCaps(name: string): Promise<void> {
   try { (await import("@/services/skill.js")).unregisterSkillRoot(`plugin:${name}`); } catch {}
   try { (await import("@/services/plugins/commands.js")).unregisterPluginCommands(name); } catch {}
-  try { (await import("@/services/mcp-client.js")).unregisterPluginMcpServers(name); } catch {}
+  try { (await import("@/services/mcp/index.js")).unregisterPluginMcpServers(name); } catch {}
   try { (await import("@/services/plugins/hooks.js")).unregisterPluginHooks(name); } catch {}
   try { (await import("@/services/plugins/agents.js")).unregisterPluginAgents(name); } catch {}
 }

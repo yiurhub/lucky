@@ -52,6 +52,12 @@ export const PluginManifestSchema = z.object({
     z.string(),
     z.object({ name: z.string().optional(), repository: z.string().optional(), version: z.string().optional() }),
   ])).optional(),
+  /** Hermes-style `pip_dependencies` — NOT supported. lucky never invokes a
+   *  package manager; plugins must self-bundle their deps or use the
+   *  marketplace's MCP server layer. The field is parsed (Hermes parity)
+   *  but every entry is surfaced as a load-time warning so authors see
+   *  why their plugin won't auto-install. */
+  pip_dependencies: z.array(z.string()).optional(),
   /** Hermes-style manifest version; carried for forward-compat, not hard-gated. */
   manifest_version: z.number().optional(),
   // ── lucky code-cap entry (lucky extension; CC ignores) ──

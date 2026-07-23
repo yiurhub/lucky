@@ -1,0 +1,238 @@
+// Sessions — list / get / create / bind / delete + history + stats.
+// Thin HTTP wrapper over @/services/sessions.ts. The live2d settings
+// Sessions panel and SessionDetail modal are the primary consumers.
+
+import { Hono } from "hono";
+import { z } from "zod";
+import { join } from "path";
+import {
+  listSessions,
+  getSession,
+  createSession,
+  deleteSession,
+  resetSession,
+  deleteSessionMessage,
+  setActiveSession,
+  getActiveSessionId,
+  loadFullMessages,
+  loadAllHistoricalMessages,
+  loadArchivedMessages,
+  computeSessionStats,
+} from "@/services/sessions.js";
+import { getSessionPersona, getLuckyDir } from "@/config/index.js";
+import * as persona from "@/services/persona.js";
+import { cachedJsonString } from "@/services/cache.js";
+import logger from "@/utils/logger.js";
+
+const log = logger("sessions-route");
+
+const SESSIONS_DIR = join(getLuckyDir(), "sessions");
+
+const app = new Hono();
+
+// List every session inlined with cumulative stats. `historical: true`
+// so tokensByRole/cacheRead/cacheWrite reflect every billed turn —
+// after compaction, the latest checkpoint's usage drops to only
+// post-compaction turns, so `false` would zero the usage rings.
+// mtime-cached on every session.json + the active id; renderer polls.
+app.get("/", async (c) => {
+  const active = getActiveSessionId();
+  const sessions = await listSessions();
+  const files = [SESSIONS_DIR, ...sessions.map((s) => join(SESSIONS_DIR, s.id, "session.json"))];
+  const body = await cachedJsonString(`sessions:list:${active ?? ""}`, files, async () => {
+    const results = await Promise.allSettled(sessions.map((s) => computeSessionStats(s.id, true)));
+    return {
+      sessions: sessions.map((s, i) => ({
+        ...s,
+        boundPersona: getSessionPersona(s.id),
+        active: s.id === active,
+        stats: results[i].status === "fulfilled" ? results[i].value : null,
+      })),
+    };
+  });
+  return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
+});
+
+// Single session detail. 404 when the session directory doesn't exist.
+app.get("/:id", async (c) => {
+  const s = await getSession(c.req.param("id"));
+  if (!s) return c.json({ error: "Session not found" }, 404);
+  return c.json({
+    ...s.config,
+    boundPersona: getSessionPersona(s.config.id),
+    active: s.config.id === getActiveSessionId(),
+  });
+});
+
+// Full conversation from the LangGraph checkpoint. `totalTokens` is the
+// cumulative sum over every assistant turn (not bounded by `limit`, not
+// pruned by compaction) — must match `/stats`.tokensByRole.input so the
+// detail view agrees with the list ring.
+app.get("/:id/history", async (c) => {
+  const id = c.req.param("id");
+  if (!await getSession(id)) return c.json({ error: "Session not found" }, 404);
+  // `limit` omitted → return the full list; the checkpoint is the natural bound.
+  const limitParam = c.req.query("limit");
+  const limit = limitParam !== undefined ? Number(limitParam) : undefined;
+  // `complete` = full archived transcript (survives compaction/prune) for the
+  // detail view. `current` = live checkpoint window, used only to derive the
+  // real prompt size. `allMessages` = usage-bearing rows for cumulative totals.
+  const [complete, current, allMessages] = await Promise.all([
+    loadArchivedMessages(id, { inflate: true }),
+    loadFullMessages(id),
+    loadAllHistoricalMessages(id),
+  ]);
+  let totalTokens = 0;
+  for (const m of allMessages) {
+    if (m.role === "assistant" && typeof m.usageTokens === "number") totalTokens += m.usageTokens;
+  }
+  // `currentTokens` mirrors `/stats`: most recent assistant's `inputTokens`,
+  // skipping streaming chunks (input_tokens === 0). Falls back to BPE sum.
+  let currentTokens = 0;
+  for (let i = current.length - 1; i >= 0; i--) {
+    const m = current[i];
+    if (m.role === "assistant" && typeof m.inputTokens === "number" && m.inputTokens > 0) {
+      currentTokens = m.inputTokens;
+      break;
+    }
+  }
+  if (currentTokens === 0) {
+    for (const m of current) {
+      if (typeof m.tokenCount === "number") currentTokens += m.tokenCount;
+    }
+  }
+  // CC parity: system prompt is NOT shown in the message list (CC normalizes
+  // it away in normalizeMessagesForAPI). It's only visible via /context.
+  // Slice the archive to the segment AFTER the most recent compaction_summary
+  // so the chat surface shows only post-compact content.
+  let afterCompaction = complete;
+  for (let i = complete.length - 1; i >= 0; i--) {
+    if ((complete[i] as any).kind === "compaction_summary" || (complete[i] as any).id === "__compaction_summary__") {
+      afterCompaction = complete.slice(i);
+      break;
+    }
+  }
+  const transcript = afterCompaction.filter((m) => m.role !== "system");
+  const limited = limit !== undefined ? transcript.slice(-limit) : transcript;
+  const messages = limited;
+  return c.json({ id, count: messages.length, totalTokens, currentTokens, messages });
+});
+
+// Single-session breakdown: model + per-role counts + real token totals
+// from the checkpoint. `historical: true` sums across every checkpoint
+// so totals survive compaction. Shares `computeSessionStats` with list.
+app.get("/:id/stats", async (c) => {
+  const id = c.req.param("id");
+  const stats = await computeSessionStats(id, true);
+  if (!stats) return c.json({ error: "Session not found" }, 404);
+  return c.json(stats);
+});
+
+// Single-session usage endpoint returning cost, tokens, context window fill %, and model.
+// Historical totals survive compaction. Cached per-session.
+app.get("/:id/usage", async (c) => {
+  const id = c.req.param("id");
+  const stats = await computeSessionStats(id, true);
+  if (!stats) return c.json({ error: "Session not found" }, 404);
+  return c.json({
+    cost: stats.cost ?? 0,
+    tokens: {
+      input: stats.tokensByRole.input,
+      output: stats.tokensByRole.output,
+      cacheRead: stats.cacheRead,
+      cacheWrite: stats.cacheWrite,
+    },
+    contextWindowFillPct: stats.usage,
+    model: stats.modelId,
+  });
+});
+
+// Create a new session. Empty body → uuid-keyed session with defaults.
+const CreateSchema = z.object({
+  id: z.string().optional(),
+  persona: z.string().optional(),
+  model: z.string().optional(),
+});
+app.post("/", async (c) => {
+  const raw = await c.req.json().catch(() => ({}));
+  const parsed = CreateSchema.safeParse(raw);
+  if (!parsed.success) {
+    return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  }
+  const cfg = await createSession(parsed.data.id ?? "", parsed.data.persona, parsed.data.model);
+  return c.json(cfg, 201);
+});
+
+// Switch the active session. Downstream (agent runtime, Live2D watcher)
+// reacts to the active-session change.
+app.post("/:id/bind", async (c) => {
+  const id = c.req.param("id");
+  const s = await getSession(id);
+  if (!s) return c.json({ error: "Session not found" }, 404);
+  setActiveSession(id);
+  log.info({ sessionId: id }, "session bound");
+  return c.json({ ok: true, activeId: id });
+});
+
+/** Read the persona currently bound to a session. Mirrors the live2d
+ *  settings panel's `personas:current` IPC, so the renderer can drop
+ *  its main-process disk reader and go through one HTTP path. Returns
+ *  the full Persona record (not just the id) so the renderer gets the
+ *  live2d_config + display name in one round-trip — the IPC handler on
+ *  the live2d side used to resolve the id a second time and raced with
+ *  persona mutations. */
+app.get("/:id/persona", async (c) => {
+  const id = c.req.param("id");
+  const p = await persona.getSessionPersona(id);
+  return c.json({ sessionId: id, persona: p });
+});
+
+/** Rebind the persona on a session WITHOUT changing the active session.
+ *  Chat input keeps talking to the same sessionId; only the persona flips. */
+const BindPersonaSchema = z.object({ persona: z.string().min(1) });
+app.post("/:id/persona", async (c) => {
+  const id = c.req.param("id");
+  const session = await getSession(id);
+  if (!session) return c.json({ error: "Session not found" }, 404);
+  const parsed = BindPersonaSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  // Persist via setSessionPersona so BOTH session.json and config.json update;
+  // getSessionPersona reads session.json, so an in-memory-only write would no-op after restart.
+  const ok = await persona.setSessionPersona(id, parsed.data.persona);
+  if (!ok) return c.json({ error: `Persona "${parsed.data.persona}" not found` }, 404);
+  log.info({ sessionId: id, persona: parsed.data.persona }, "session persona bound");
+  return c.json({ ok: true, sessionId: id, persona: parsed.data.persona });
+});
+
+// Remove a session directory. Destructive — callers must confirm.
+app.delete("/:id", async (c) => {
+  const id = c.req.param("id");
+  if (id === "main") return c.json({ error: "Cannot delete the default session" }, 400);
+  const ok = await deleteSession(id);
+  if (!ok) return c.json({ error: "Session not found" }, 404);
+  return c.json({ ok: true });
+});
+
+// Wipe the session's history (checkpoint + history.jsonl) but keep the
+// session row (id / persona / model / timestamps). Fresh thread, same persona.
+app.post("/:id/reset", async (c) => {
+  const id = c.req.param("id");
+  const ok = await resetSession(id);
+  if (!ok) return c.json({ error: "Session not found" }, 404);
+  log.info({ sessionId: id }, "session reset");
+  return c.json({ ok: true });
+});
+
+// Permanently remove one message from the session — live checkpoint context
+// (RemoveMessage via the addMessages reducer) plus the permanent `messages`
+// archive + FTS sidecars, so the next /history load and a later turn both drop
+// it. The frontend's message id is the archive's message_id (LangChain id).
+app.delete("/:id/messages/:msgId", async (c) => {
+  const id = c.req.param("id");
+  const msgId = c.req.param("msgId");
+  if (!await getSession(id)) return c.json({ error: "Session not found" }, 404);
+  await deleteSessionMessage(id, msgId);
+  return c.json({ ok: true });
+});
+
+export default app;

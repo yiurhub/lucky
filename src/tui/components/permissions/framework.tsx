@@ -1,4 +1,5 @@
 import type React from "react";
+import { useInput, type Key } from "ink";
 
 import { resolveColor } from "../design-system/ink.js";
 
@@ -89,23 +90,44 @@ export const chalk: Record<string, (s: string) => string> = new Proxy(
   },
 );
 
-/** CC global keybinding registry. lucky drives input per-component via stock
- *  ink `useInput`, so registry registration is a no-op. The verbatim bodies
- *  register `app:interrupt` (Ctrl+C reject) and option hotkeys through it; the
- *  Select shim + ink handle those interactions directly. */
+/** CC global keybinding registry. lucky has no keymap-config subsystem, so the
+ *  action→keystroke table is hardcoded to the actions the verbatim permission
+ *  bodies register — `tabs:next`/`tabs:previous` for cross-question navigation
+ *  in the ask picker. Each hook wires a stock ink `useInput` that matches the
+ *  registered actions against the table and fires the handler: the real
+ *  behaviour CC gets from its KeybindingContext + resolver, minus the
+ *  chord/keymap-config machinery lucky doesn't carry. */
 export type KeybindingAction = string;
+
+const ACTION_KEYS: Record<string, (input: string, key: Key) => boolean> = {
+  "tabs:next": (_input, key) => !!key.tab && !key.shift,
+  "tabs:previous": (_input, key) => !!key.tab && !!key.shift,
+};
+
 export function useKeybindings(
-  _handlers: Record<string, () => void>,
-  _opts?: { context?: string },
+  handlers: Record<string, () => void>,
+  opts?: { context?: string; isActive?: boolean },
 ): void {
-  /* no-op */
+  useInput(
+    (input, key) => {
+      for (const [action, fn] of Object.entries(handlers)) {
+        const matches = ACTION_KEYS[action];
+        if (matches && matches(input, key)) {
+          fn();
+          return;
+        }
+      }
+    },
+    { isActive: opts?.isActive ?? true },
+  );
 }
+
 export function useKeybinding(
-  _action: string,
-  _fn: () => void,
-  _opts?: { context?: string },
+  action: string,
+  fn: () => void,
+  opts?: { context?: string; isActive?: boolean },
 ): void {
-  /* no-op */
+  useKeybindings({ [action]: fn }, opts);
 }
 
 /** CC zustand app-state store. The permission components touch it only for

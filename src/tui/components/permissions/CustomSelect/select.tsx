@@ -2,15 +2,7 @@ import * as React from "react";
 import { Box, Text } from "../../design-system/ink.js";
 import { useSelectInput } from "./use-select-input.js";
 import { useSelectState } from "./use-select-state.js";
-
-/** `figures` glyphs (CC uses the `figures` npm package; Lucky doesn't ship it,
- *  so we inline the Unicode fallbacks). */
-const FIG = {
-  pointer: "❯",
-  tick: "✓",
-  arrowDown: "↓",
-  arrowUp: "↑",
-} as const;
+import { figures as FIG } from "../../../design/figures.js";
 
 type BaseOption<T> = {
   description?: string;

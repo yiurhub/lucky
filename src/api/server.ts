@@ -1,6 +1,4 @@
 import { Hono } from "hono";
-import { cors } from "hono/cors";
-import { compress } from "hono/compress";
 import { Scalar } from "@scalar/hono-api-reference";
 import { serve as honoServe } from "@hono/node-server";
 import { Server as HttpServer } from "node:http";
@@ -12,30 +10,17 @@ import { getApiPort } from "@/config/index.js";
 import { initCoreServices } from "@/services/bootstrap.js";
 import { listSessions } from "@/services/sessions.js";
 import { openapiSpec } from "@/api/openapi.js";
-import { withSlot } from "@/api/concurrency.js";
+import { corsMiddleware, compressMiddleware, slowLogMiddleware, withSlotMiddleware } from "@/api/middleware/index.js";
 import logger from "@/utils/logger.js";
 
-import healthRoute from "@/api/routes/health.js";
-import chatRoute from "@/api/routes/chat.js";
-import ttsRoute from "@/api/routes/tts.js";
-import sessionsRoute from "@/api/routes/sessions.js";
-import configRoute from "@/api/routes/config.js";
-import toolsRoute from "@/api/routes/tools.js";
-import skillsRoute from "@/api/routes/skills.js";
-import mcpRoute from "@/api/routes/mcp.js";
-import registriesRoute from "@/api/routes/registry.js";
-import cronRoute from "@/api/routes/cron.js";
-import personasRoute from "@/api/routes/persona.js";
-import tasksRoute from "@/api/routes/tasks.js";
-import modelsRoute from "@/api/routes/model.js";
-import providersRoute from "@/api/routes/provider.js";
-import usageRoute from "@/api/routes/usage.js";
-import agentsRoute from "@/api/routes/agents.js";
-import live2dRoute from "@/api/routes/live2d.js";
-import permissionsRoute from "@/api/routes/permissions.js";
+import { coreRouter } from "@/api/routes/core/index.js";
+import { chatRouter } from "@/api/routes/chat/index.js";
+import { sessionRouter } from "@/api/routes/session/index.js";
+import { capabilityRouter } from "@/api/routes/capability/index.js";
+import { orgRouter } from "@/api/routes/org/index.js";
 import { attachEventsWebSocket } from "@/api/ws-events.js";
 import { initTTS } from "@/services/tts.js";
-import { cleanupMcpClients } from "@/services/mcp-client.js";
+import { cleanupMcpClients } from "@/services/mcp/index.js";
 import { startup } from "@/utils/logger.js";
 import { mountBoot, unmountBoot, updateBootMeta } from "@/tui/boot/index.js";
 import { getActivePersona } from "@/services/persona.js";
@@ -73,28 +58,10 @@ export async function serve(): Promise<void> {
   const port = getApiPort();
   const app = new Hono();
 
-  app.use("*", cors());
-  app.use("*", compress());
-  app.use("*", async (c, next) => {
-    const start = performance.now();
-    await next();
-    const ms = performance.now() - start;
-    if (ms > 50 || c.res.status >= 400) {
-      logger("http").warn({ method: c.req.method, path: c.req.path, status: c.res.status, ms: Math.round(ms) }, "slow/err");
-    }
-  });
-  app.use("*", async (c, next) => {
-    // Bypass concurrency slot for chat (long-running streams are expected) and
-    // for agent message streams (peer dispatch should not starve read endpoints).
-    if (c.req.path.startsWith("/api/v1/chat") ||
-        c.req.path.match(/^\/api\/v1\/agents\/[^/]+\/messages$/)) return next();
-    try {
-      return await withSlot(() => next());
-    } catch (e: any) {
-      if (e?.message === "server busy") return c.json({ error: "Server busy, retry shortly" }, 503);
-      throw e;
-    }
-  });
+  app.use("*", corsMiddleware);
+  app.use("*", compressMiddleware);
+  app.use("*", slowLogMiddleware);
+  app.use("*", withSlotMiddleware);
 
   // Brand icon (hermes convention: public/favicon.ico) — read once at boot
   // so favicon requests never touch disk. The same file doubles as the
@@ -109,24 +76,11 @@ export async function serve(): Promise<void> {
   }
   app.get("/openapi.json", (c) => c.json(openapiSpec));
   app.get("/docs", Scalar({ spec: { url: "/openapi.json" }, theme: "purple", pageTitle: "Lucky API Docs", favicon: "/favicon.ico" }));
-  app.route("/health", healthRoute);
-  app.route("/api/v1/chat", chatRoute);
-  app.route("/api/v1/tts", ttsRoute);
-  app.route("/api/v1/sessions", sessionsRoute);
-  app.route("/api/v1/config", configRoute);
-  app.route("/api/v1/tools", toolsRoute);
-  app.route("/api/v1/skills", skillsRoute);
-  app.route("/api/v1/mcp", mcpRoute);
-  app.route("/api/v1/registries", registriesRoute);
-  app.route("/api/v1/cron", cronRoute);
-  app.route("/api/v1/personas", personasRoute);
-  app.route("/api/v1/tasks", tasksRoute);
-  app.route("/api/v1/models", modelsRoute);
-  app.route("/api/v1/providers", providersRoute);
-  app.route("/api/v1/usage", usageRoute);
-  app.route("/api/v1/agents", agentsRoute);
-  app.route("/api/v1/live2d", live2dRoute);
-  app.route("/api/v1/permissions", permissionsRoute);
+  app.route("/", coreRouter);
+  app.route("/", chatRouter);
+  app.route("/", sessionRouter);
+  app.route("/", capabilityRouter);
+  app.route("/", orgRouter);
 
   const served = (await honoServe({ fetch: app.fetch, port })) as HttpServer | undefined;
   served?.on("error", (e) => {

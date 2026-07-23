@@ -294,6 +294,19 @@ export const LuckyConfigSchema = z.object({
      *  archive — the read path re-inflates refs to data URLs for the
      *  LLM, so vision calls still see real image bytes. */
     blobExternalizeBytes: z.number().int().nonnegative().default(4_000),
+    /** Hermes parity: seconds the summary LLM is in cooldown after a
+     *  failed compaction. Subsequent auto-compaction attempts return
+     *  messages unchanged until the cooldown expires. Manual /compact
+     *  bypasses this (force=true). Default 60s. */
+    cooldownSeconds: z.number().positive().default(60),
+    /** Anti-thrash trip: consecutive no-op compactions before automatic
+     *  compaction is blocked. Hermes `_ineffective_compression_count >= N`
+     *  parity. Default 2. */
+    ineffectiveTripThreshold: z.number().int().positive().default(2),
+    /** Anti-thrash trip: consecutive truncation-fallback compactions
+     *  before automatic compaction is blocked. Hermes
+     *  `_fallback_compression_streak >= N` parity. Default 2. */
+    fallbackStreakTripThreshold: z.number().int().positive().default(2),
   }).default({}),
   /** Memory subsystem: built-in layers always run; an optional external
    *  Provider amplifies. `memory.provider` picks which one ("" = none).

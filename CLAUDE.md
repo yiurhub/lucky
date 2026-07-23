@@ -24,20 +24,19 @@ Path alias: `@/*` → `src/*` (tsconfig). Module resolution is Node16/ESM — us
 ## Architecture
 
 ### Single source of init
-`initCoreServices()` in `src/services/bootstrap.ts` boots everything (config, dirs, persona, memory, knowledge, skills, MCP tools, agent, cron/tasks). Both `src/index.ts` (TUI/CLI) and `src/api/server.ts` (`serve()`) call it — **never add entry-point-specific init; extend bootstrap**. `loadConfig()` ensures only `~/.lucky/` root; each service creates its own subdir inside its own `initXxx()` — do not pre-create directories centrally. Init is numbered (follow the inline step numbers); order matters: **external MCP tools must `registerExternalTools()` before `initAgent()` compiles the graph** (ToolNode/bindTools read tools at compile time).
+`initCoreServices()` in `src/services/bootstrap.ts` boots everything (config, dirs, persona, memory, knowledge, skills, MCP tools, agent, cron/tasks). Both `src/index.ts` (TUI/CLI) and `src/api/server.ts` (`serve()`) call it — **never add entry-point-specific init; extend bootstrap**. `loadConfig()` ensures only `~/.lucky/` root; each service creates its own subdir inside its own `initXxx()` — do not pre-create directories centrally. Init is numbered (follow the inline step numbers); order matters: **external MCP tools must `registerExternalTools()` before `initAgent()`** so the builtin+MCP tool pool is populated before the first turn binds them.
 
 ### Agent pipeline (`src/agents/`)
-LangGraph 1.x + LangChain 1.x. One compiled `StateGraph` (`graph.ts`, ASCII diagram in a comment):
+LangChain 1.x only (LLM clients + `BaseMessage` types); the LangGraph `StateGraph` runtime was purged in favour of a hand-rolled async-generator loop (`loop.ts`). Same control flow, three LangGraph primitives gone — `interrupt()`/`Command({resume})`, `Command({goto})`/reducer ops, and `compiled.stream({streamMode})`:
 ```
-start → initSession → routeIntent → {callModel | taskExecutor | cronExecutor}
-callModel ⇄ approveTool ⇄ tools → reviewOutput → {compactContext | finalize} → end
+callModel ⇄ approveTool ⇄ tools → reviewOutput → {compactContext | finalize}
 ```
-- `state.ts`: `AgentState` (messages reducer, `phase`, `taskContext`, `pendingApprovals`, accumulating `errors`).
-- `nodes.ts`: `createNodes(llm, contextWindow)` factory — LLM call has retry (3×, exp backoff), 120s timeout, shared circuit breaker (5 rate-limit → 30s open). Interactive tools `interrupt()`; resume via `Command({resume})`; rejection read from `state.metadata.toolRejected`.
-- `tools.ts`: ~15 builtin tools (`bash`, `read`/`write`/`find`, `memory_*`, `cron_add`, `task_add`, `skill`, `ask`). `ToolMeta` decorator carries render hints (riskLevel, interactive, showDiff) read by the TUI + graph. `registerExternalTools(extra)` appends MCP tools, dedupes by name (builtins win).
-- `index.ts` `createLLM` / `invoke`: model selection is config-driven (`config.defaults.model.primary`, format `"provider/modelId"`), overridable per-session. Provider `api` field picks `ChatOpenAI` vs `ChatAnthropic`. `invoke()` returns `string` or `AsyncGenerator<StreamChunk>` (token/thinking/tool_start/tool_end/interrupt/phase/error). `InvokeOptions.unattended: true` skips approvals (cron/task path).
-- `checkpoint.ts`: `SqliteSaver extends MemorySaver` — hot cache + per-thread SQLite at `~/.lucky/sessions/<threadId>/checkpoints.db` (WAL).
-- Task vs chat routing is decided by the caller setting `InvokeOptions.task`, not by the graph.
+- `state.ts`: `AgentStateType` (messages, `phase`, `pendingApprovals`, accumulating `errors`, `metadata`).
+- `loop.ts`: `runTurn` drives `llm.stream()` directly and emits the `StreamChunk` variants itself (`message_start`/`token`/`thinking*`/`tool_start`/`tool_end`/`phase`/`error`). LLM call has retry (3×, exp backoff), 120s timeout, shared circuit breaker (5 rate-limit → 30s open) — all inline. **Interrupt/resume without LangGraph**: at an approval/ask point the loop creates a deferred promise, yields a `ParkSignal` (`pipeTurn` strips it, registers the suspended generator, emits the client-facing `{type:"interrupt"}`), and `await`s the deferred; `runResume` resolves it and the *same* generator resumes — no checkpoint replay, so an interrupt surfaces exactly once (the old second-approval-hang is structurally gone). `ask`/`exit_plan_mode` are special-cased in `executeTools` (their bodies used to call `interrupt()`).
+- `nodes.ts`: pure helpers now (no node factory) — `compactMessages`, `ensureSystemFirst`, `sanitizeToolMessages`, `computeApprovalDiff`, `rebuildMessage` (revives lc-serialised checkpoint dicts back to live `BaseMessage`). Imported unchanged by `loop.ts`.
+- `tools.ts`: ~15 builtin tools (`bash`, `read`/`write`/`find`, `memory_*`, `cron_add`, `task_add`, `skill`, `ask`). `ToolMeta` decorator carries render hints (riskLevel, interactive, showDiff) read by the TUI + loop. `registerExternalTools(extra)` appends MCP tools, dedupes by name (builtins win).
+- `index.ts` `createLLM` / `invoke`: model selection is config-driven (`config.defaults.model.primary`, format `"provider/modelId"`), overridable per-session. Provider `api` field picks `ChatOpenAI` vs `ChatAnthropic`. `invoke()` returns `string` or `AsyncGenerator<StreamChunk>`. `InvokeOptions.unattended: true` skips approvals (cron/task path).
+- `checkpoint.ts`: explicit `persistCheckpoint(threadId, channelValues, metadata)` after tools + at finalize replaces LangGraph's per-node auto-checkpoint; `readLatestCheckpoint`/`readCheckpointHistory` back `getAgentState*`; `syncCheckpoint` still writes the `messages`/`usage_log`/`messages_fts*` tables read by `sessions.ts`/`usage.ts`/search. Per-thread SQLite at `~/.lucky/sessions/<threadId>/checkpoints.db` (WAL).
 
 ### Services (`src/services/`)
 - `persona.ts`: `initPersona()` seeds `~/.lucky/characters/lucky/persona.json` from `DEFAULT_PERSONA` **only when the file is missing**; once on disk, user edits survive every restart. To roll a default change out, delete that file and restart (or hand-merge). Other persona ids are never touched. `setSessionPersona(sid, pid)` writes BOTH `sessions/<id>/session.json` and `config.json`'s `personas` binding (single source of truth) — bind routes go through this, never mutate in place.
@@ -70,7 +69,7 @@ live2d/lucky/                   knowledge/<charId>/{catalog.json,*.md,*.jsonl,fa
 workspaces/{memory,skills/}     sessions/<id>/{session.json,history.jsonl,checkpoints.db}
 file-history/<sid>/<pathHash>/<contentHash>@v<n>   cron/<id>.json   tasks/<sid>/<id>.json
 ```
-`sessionId` is simultaneously the LangGraph `thread_id`, the session dir name, and the mem0 `agentId`. Default session is `"main"`. Default model `minimax/MiniMax-M2.7`, default persona `lucky`.
+`sessionId` is simultaneously the checkpoint thread id, the session dir name, and the mem0 `agentId`. Default session is `"main"`. Default model `minimax/MiniMax-M2.7`, default persona `lucky`.
 
 ## Conventions
 - **No hardcoding, no over-config** — pull from config/env only what's truly runtime-variable (model, api keys, ports, user-overridable paths). Implementation-internal values (format strings, algorithm constants, derived ids) stay in code; don't move them to config just to look "configurable".

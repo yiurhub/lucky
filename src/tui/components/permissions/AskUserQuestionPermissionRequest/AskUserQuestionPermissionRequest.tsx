@@ -4,8 +4,7 @@
  *  `useMultipleChoiceState`. Stripped: plan-mode interview, image paste,
  *  Suspense/cliHighlight, useTerminalSize chrome, convertImagesToBlocks. */
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Box } from "ink";
-import type { Question } from "../framework.js";
+import { type Question, useKeybindings } from "../framework.js";
 import { QuestionView } from "./QuestionView.js";
 import { SubmitQuestionsView } from "./SubmitQuestionsView.js";
 import { useMultipleChoiceState } from "./use-multiple-choice-state.js";
@@ -73,10 +72,20 @@ export function AskUserQuestionPermissionRequest({
 
   const handleAnswer = useCallback(
     (questionText: string, label: string | string[], textInput?: string, shouldAdvance?: boolean) => {
-      const value = Array.isArray(label) ? label.join(", ") : label;
+      const value = Array.isArray(label)
+        ? label.join(", ")
+        : textInput && textInput.trim()
+          ? textInput
+          : label;
+      // Single-question fast-path (CC parity): picking an option resolves the
+      // whole ask at once — no Submit confirmation page for one question.
+      if (hideSubmitTab && shouldAdvance !== false) {
+        onResolve({ ...answers, [questionText]: value });
+        return;
+      }
       setAnswer(questionText, value, shouldAdvance ?? true);
     },
-    [setAnswer],
+    [hideSubmitTab, answers, onResolve, setAnswer],
   );
 
   const handleTextInputFocus = useCallback(
@@ -86,6 +95,25 @@ export function AskUserQuestionPermissionRequest({
 
   const handleCancel = useCallback(() => onResolve({}), [onResolve]);
   const handleSubmit = useCallback(() => onResolve(answers), [onResolve, answers]);
+
+  const handleRespondToClaude = useCallback(
+    (feedback: string) => {
+      // "Chat about this": resolve the current question with the free-form
+      // feedback so the model sees it and can re-ask / adjust. CC rejects the
+      // tool and posts the feedback as a new user turn; lucky maps that onto
+      // the ask-resume (no new resolve variant, no backend change).
+      const q = current?.question;
+      onResolve(q ? { [q]: feedback } : { ...answers });
+    },
+    [current, answers, onResolve],
+  );
+
+  // Tab/Shift+Tab cross-question navigation — suppressed while the user is in
+  // the "Other" text input or the chat feedback box, and inactive in submit view.
+  useKeybindings(
+    { "tabs:previous": handleTabPrev, "tabs:next": handleTabNext },
+    { isActive: !(isInTextInput && !isInSubmitView) },
+  );
 
   const answeredCount = questions.filter(
     (q) => q?.question && !!answers[q.question],
@@ -121,8 +149,7 @@ export function AskUserQuestionPermissionRequest({
       onTextInputFocus={handleTextInputFocus}
       onCancel={handleCancel}
       onSubmit={handleSubmit}
-      onTabPrev={handleTabPrev}
-      onTabNext={handleTabNext}
+      onRespondToClaude={handleRespondToClaude}
     />
   );
 }

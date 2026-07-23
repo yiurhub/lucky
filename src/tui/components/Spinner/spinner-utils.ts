@@ -1,5 +1,3 @@
-import { useEffect, useState } from "react";
-
 export interface RGB { r: number; g: number; b: number; }
 
 /** Parse a "rgb(r,g,b)" theme string to components. Verbatim from
@@ -25,22 +23,6 @@ export function interpolateColor(a: RGB, b: RGB, t: number): RGB {
     g: Math.round(a.g + (b.g - a.g) * t),
     b: Math.round(a.b + (b.b - a.b) * t),
   };
-}
-
-/** Ink ships no requestAnimationFrame; CC's `useAnimationFrame(50)` (from its
- *  ink fork) is replicated with an interval tick. Returns ms elapsed since
- *  mount — the `time` value CC's SpinnerAnimationRow derives everything from
- *  (frame index, glimmer position, elapsed timer, token counter). Pass null
- *  to freeze (reduced-motion). */
-export function useAnimationFrame(intervalMs: number | null): number {
-  const [time, setTime] = useState(0);
-  useEffect(() => {
-    if (intervalMs == null) return;
-    const start = Date.now();
-    const id = setInterval(() => setTime(Date.now() - start), intervalMs);
-    return () => clearInterval(id);
-  }, [intervalMs]);
-  return time;
 }
 
 export const STALL_AFTER_MS = 3000;

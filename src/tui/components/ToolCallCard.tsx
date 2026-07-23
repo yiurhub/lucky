@@ -7,8 +7,11 @@
 import React, { type FC, useMemo } from "react";
 import { Box, Text, useWindowSize } from "ink";
 import { parsePatch, type StructuredPatchHunk } from "diff";
-import { InteractiveType, toolMeta, toolDisplayLabel } from "@/agents/tools.js";
+import { InteractiveType, toolMeta, toolDisplayLabel } from "@/agents/tool-registry.js";
 import { colors, sizes, spacing } from "../design/tokens.js";
+import { BLACK_CIRCLE } from "../design/figures.js";
+import { useExpandShellOutput } from "../stores/expand-store.js";
+import { OutputLine } from "./shell/OutputLine.js";
 import { InterruptRenderer } from "./InterruptRenderer.js";
 import { useInterruptActions, useSetInterruptActive, useInterruptActive, useSetAskInFlight, useInterruptData } from "./InterruptProvider.js";
 import { MessageResponse } from "./MessageResponse.js";
@@ -158,6 +161,160 @@ const GenericResult: FC<{ result: string }> = ({ result }) => (
   </TreeBranch>
 );
 
+/** Parses the ask tool's LLM-facing result string — `"question"\n  "answer"`
+ *  blocks, unanswered questions shown as `(no answer)` — into [q,a] pairs. The
+ *  format is the ask tool's stable contract (tools.ts); both sides must agree. */
+function parseAskAnswers(result: string): Array<[string, string]> {
+  const lines = result.split("\n");
+  const pairs: Array<[string, string]> = [];
+  for (let i = 0; i < lines.length; i++) {
+    const qm = lines[i]?.match(/^"(.*)"$/);
+    if (!qm) continue;
+    const next = lines[i + 1] ?? "";
+    const am = next.match(/^\s+"(.*)"$/) ?? next.match(/^\s+\(([^)]*)\)$/);
+    pairs.push([qm[1], am ? am[1] : ""]);
+    i++;
+  }
+  return pairs;
+}
+
+/** CC `AskUserQuestionTool.tsx:AskUserQuestionResultMessage` port —
+ *  `● User answered Claude's questions:` header, then one dim `· q → a` line
+ *  per answered question. */
+const AskResult: FC<{ result: string }> = ({ result }) => {
+  const pairs = useMemo(() => parseAskAnswers(result), [result]);
+  return (
+    <MessageResponse>
+      <Box flexDirection="column">
+        <Text>{BLACK_CIRCLE} User answered Claude's questions:</Text>
+        {pairs.map(([q, a], i) => (
+          <Text key={i} dimColor>· {q} → {a}</Text>
+        ))}
+      </Box>
+    </MessageResponse>
+  );
+};
+
+/** CC `BashTool/BashToolResultMessage.tsx` port — stdout/stderr via
+ *  <OutputLine> (folded, ctrl+o to expand), the trailing exit-code/signal
+ *  trailer as its own dim line, "(No output)" / "Done" for empty bodies, and
+ *  a background-task note. lucky's bash merges stdout+stderr into one string,
+ *  so a nonzero exit (trailer present) tints the whole body red — stderr
+ *  usually dominates a failed run. */
+const BashResult: FC<{ result: string }> = ({ result }) => {
+  const { body, trailer, failed } = useMemo(() => {
+    const tm = result.match(/\n\[([^\]]+)\]$/);
+    const tr = tm?.[1] ?? "";
+    const b = (tm ? result.slice(0, tm.index) : result).trimEnd();
+    // The tool only appends `exit code:` when it is nonzero, so its mere
+    // presence marks a failed run.
+    return { body: b, trailer: tr, failed: tr.startsWith("exit code") };
+  }, [result]);
+
+  if (result === "(no output)") {
+    return (
+      <MessageResponse height={1}>
+        <Text dimColor>(No output)</Text>
+      </MessageResponse>
+    );
+  }
+  if (result.startsWith("[BACKGROUND]")) {
+    return (
+      <MessageResponse height={1}>
+        <Text dimColor>Running in the background (↓ to manage)</Text>
+      </MessageResponse>
+    );
+  }
+  return (
+    <Box flexDirection="column">
+      {body ? (
+        <OutputLine content={body} isError={failed} />
+      ) : (
+        <MessageResponse height={1}>
+          <Text dimColor>{failed ? "Done" : "(No output)"}</Text>
+        </MessageResponse>
+      )}
+      {trailer && (
+        <MessageResponse>
+          <Text dimColor>{trailer}</Text>
+        </MessageResponse>
+      )}
+    </Box>
+  );
+};
+
+/** CC `FallbackToolUseErrorMessage.tsx` port — normalises the error string
+ *  (prefix `Error:` unless it already reads that way; collapse
+ *  InputValidationError; unwrap lucky's `Tool error:`), renders it red folded
+ *  at 10 lines with a "(ctrl+o to see all)" hint. */
+const ErrorResult: FC<{ result: string }> = ({ result }) => {
+  const text = useMemo(() => {
+    let err = result.trim();
+    if (err.includes("InputValidationError: ")) err = "Invalid tool parameters";
+    else if (err.startsWith("Tool error: ")) err = "Error: " + err.slice("Tool error: ".length);
+    else if (!/^(Error|Cancelled): /.test(err)) err = `Error: ${err}`;
+    return err;
+  }, [result]);
+  return <OutputLine content={text} isError maxLines={10} expandLabel="to see all" />;
+};
+
+/** CC `GrepTool/UI.tsx:SearchResultSummary` port — "Found N file(s)" for a
+ *  path list, "Found N line(s)" for content matches (path:line:…), with a
+ *  ctrl+o hint that lists the full result when expanded. Tool-level error
+ *  strings ("Error:", "rg error:") render as a dim one-liner instead of being
+ *  miscounted as results. */
+const SearchResult: FC<{ result: string }> = ({ result }) => {
+  const expanded = useExpandShellOutput();
+  const view = useMemo(() => {
+    const trimmed = result.trim();
+    if (!trimmed || trimmed === "No files matched." || trimmed.startsWith("No matches")) {
+      return { kind: "empty" as const };
+    }
+    if (trimmed.startsWith("Error:") || trimmed.startsWith("rg error:")) {
+      return { kind: "err" as const, text: trimmed };
+    }
+    const lines = trimmed.split("\n");
+    const isContent = lines.length > 0 && lines.every((l) => /^\S+:\d+/.test(l));
+    return {
+      kind: "found" as const,
+      count: lines.length,
+      label: isContent ? "lines" : "files",
+      content: trimmed,
+    };
+  }, [result]);
+
+  if (view.kind === "empty") {
+    return (
+      <MessageResponse height={1}>
+        <Text dimColor>No matches</Text>
+      </MessageResponse>
+    );
+  }
+  if (view.kind === "err") {
+    return (
+      <MessageResponse>
+        <Text color={colors.err}>{view.text}</Text>
+      </MessageResponse>
+    );
+  }
+  return (
+    <Box flexDirection="column">
+      <MessageResponse height={1}>
+        <Text>
+          Found <Text bold>{view.count} </Text>
+          {view.count === 1 ? view.label.slice(0, -1) : view.label}
+          {view.count > 0 && <Text dimColor> (ctrl+o to expand)</Text>}
+        </Text>
+      </MessageResponse>
+      {expanded && (
+        <MessageResponse>
+          <Text>{view.content}</Text>
+        </MessageResponse>
+      )}
+    </Box>
+  );
+};
+
 /** Map internal tool name to CC's user-facing name. CC's
  *  `tool.userFacingName(input)` lives on the Tool class; Lucky has no
  *  singletons so the mapping is inline. */
@@ -172,6 +329,11 @@ function displayName(toolName: string): string {
       return "Read";
     case "bash":
       return "Bash";
+    case "grep":
+    case "glob":
+      return "Search";
+    case "ask":
+      return "Ask";
     default:
       return toolName;
   }
@@ -259,7 +421,10 @@ export const ToolCallCard: FC<{
   }
 
   if (p.toolName === "exit_plan_mode" && !done) return null;
-  const status: ToolStatus = p.isError
+  // Bash surfaces a nonzero exit only inside its result trailer; mirror CC's
+  // returnCodeInterpretation by flipping the status glyph to ✗.
+  const bashFailed = p.toolName === "bash" && done && /\n\[exit code:/.test(String(p.result));
+  const status: ToolStatus = p.isError || bashFailed
     ? "error"
     : done
       ? "ok"
@@ -290,9 +455,13 @@ export const ToolCallCard: FC<{
       ) : (
         done &&
         (p.isError ? (
-          <TreeBranch>
-            <Text color={colors.err}>{String(p.result)}</Text>
-          </TreeBranch>
+          <ErrorResult result={String(p.result)} />
+        ) : p.toolName === "bash" ? (
+          <BashResult result={String(p.result)} />
+        ) : p.toolName === "grep" || p.toolName === "glob" ? (
+          <SearchResult result={String(p.result)} />
+        ) : p.toolName === "ask" ? (
+          <AskResult result={String(p.result)} />
         ) : p.toolName === "write" ? (
           <WriteResult result={String(p.result)} args={p.args} />
         ) : p.toolName === "edit" || p.toolName === "update" ? (

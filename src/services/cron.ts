@@ -275,18 +275,23 @@ function startCronWatcher() {
   if (watcherStarted) return;
   watcherStarted = true;
   void ensureDir();
+  // Throttle reload-per-file: if the same filename keeps firing inside
+  // `RELOAD_COOLDOWN_MS`, drop the extras. fs.watch on Windows emits
+  // multiple change events per atomic-rename write and per cron-handler
+  // bounce; without this the log fills with "file changed — reloaded"
+  // even though no real change happened.
+  const lastReloadAt = new Map<string, number>();
+  const RELOAD_COOLDOWN_MS = 5000;
   const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   watch(CRON_DIR, (eventType, filename) => {
     if (!filename || extname(filename) !== ".json") return;
     const id = filename.replace(".json", "");
-    // Debounce: Windows may fire multiple events per operation
     const existing = debounceTimers.get(filename);
     if (existing) clearTimeout(existing);
     debounceTimers.set(filename, setTimeout(async () => {
       debounceTimers.delete(filename);
       const path = jobPath(id);
       if (!(await pathExists(path))) {
-        // File deleted externally — stop cron
         const instance = activeJobs.get(id);
         if (instance) { instance.stop(); activeJobs.delete(id); }
         await unlink(historyFile(id)).catch(() => undefined);
@@ -294,7 +299,9 @@ function startCronWatcher() {
         captureBootLog("cron", `file deleted: ${filename} — cron stopped`);
         return;
       }
-      // File modified externally — reload and reschedule
+      const last = lastReloadAt.get(filename) ?? 0;
+      if (Date.now() - last < RELOAD_COOLDOWN_MS) return;
+      lastReloadAt.set(filename, Date.now());
       try {
         const job: CronJob = JSON.parse(await readFile(path, "utf-8"));
         if (!job.cron || !job.name) return;

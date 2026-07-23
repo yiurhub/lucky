@@ -2,16 +2,9 @@
  *  indicators, width-aware truncation, Submit tab. Stripped: React Compiler
  *  cache arrays. Uses `Question` type from framework. */
 import React, { useMemo } from "react";
-import { Box, Text } from "ink";
+import { Box, Text, useWindowSize } from "ink";
 import type { Question } from "../framework.js";
-
-const figures = {
-  checkboxOn: "✓",
-  checkboxOff: "·",
-  arrowLeft: "←",
-  arrowRight: "→",
-  tick: "✓",
-} as const;
+import { figures } from "../../../design/figures.js";
 
 /** Same as Question but with the `header` field used for tab display. */
 export type AskQuestion = Question & { header: string };
@@ -34,10 +27,11 @@ export function QuestionNavigationBar({
   answers,
   hideSubmitTab = false,
 }: Props) {
+  const { columns } = useWindowSize();
   const tabDisplayTexts = useMemo(() => {
     const submitText = hideSubmitTab ? "" : ` ${figures.tick} Submit `;
     const fixedWidth = 2 + 2 + (hideSubmitTab ? 0 : submitText.length);
-    const availableForTabs = 80 - fixedWidth; // fallback width
+    const availableForTabs = (columns ?? 80) - fixedWidth;
 
     if (availableForTabs <= 0) {
       return questions.map((q: AskQuestion, index: number) => {
@@ -76,7 +70,7 @@ export function QuestionNavigationBar({
       const maxTextWidth = widthPerOtherTab - 2 - 2;
       return truncateToWidth(header, maxTextWidth);
     });
-  }, [questions, currentQuestionIndex, hideSubmitTab]);
+  }, [questions, currentQuestionIndex, hideSubmitTab, columns]);
 
   const hideArrows = questions.length === 1 && hideSubmitTab;
 

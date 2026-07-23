@@ -1,6 +1,6 @@
 # lucky
 
-基于 LangGraph 的本地 AI Agent：TUI、HTTP API、CLI 三种入口同一套后端服务。配套前端是同级仓 `lucky-live2d`（Electron + Live2D），通过本仓暴露的 HTTP/WS 接口对话。
+基于 LangChain 的本地 AI Agent：TUI、HTTP API、CLI 三种入口同一套后端服务。配套前端是同级仓 `lucky-live2d`（Electron + Live2D），通过本仓暴露的 HTTP/WS 接口对话。
 
 默认模型 `minimax/MiniMax-M2.7`，默认角色 `lucky`，默认会话 `main`。
 
@@ -64,19 +64,18 @@ lucky compact   [sessionId] [-p <prompt>]
 
 ### Agent 流水线（`src/agents/`）
 
-LangGraph 1.x + LangChain 1.x。一个编译好的 `StateGraph`（`graph.ts`）：
+LangChain 1.x（LLM 客户端 + `BaseMessage` 类型）；LangGraph `StateGraph` 运行时已弃用，换成手搓的 async-generator loop（`loop.ts`）。同一套控制流，三个 LangGraph 原语被移除——`interrupt()`/`Command({resume})`、`Command({goto})`/reducer、`compiled.stream({streamMode})`：
 
 ```
-start → initSession → routeIntent → {callModel | taskExecutor | cronExecutor}
-callModel ⇄ approveTool ⇄ tools → reviewOutput → {compactContext | finalize} → end
+callModel ⇄ approveTool ⇄ tools → reviewOutput → {compactContext | finalize}
 ```
 
-- `state.ts`：`AgentState`（消息规约函数、`phase`、`taskContext`、`pendingApprovals`、`errors`）。
-- `nodes.ts` `createNodes(llm, contextWindow)` 工厂：LLM 调用重试 3× 指数退避、单次 120s、超时共享断路器（5 次限流 → 30s open）。需要审批的工具 `interrupt()`，恢复走 `Command({resume})`；拒绝从 `state.metadata.toolRejected` 读取。上下文窗口 95% 触发压缩。
-- `tools.ts`：约 15 个内置工具（`bash`、`read`/`write`/`find`、`memory_*`、`cron_add`、`task_add`、`skill`、`ask`）。`ToolMeta` 装饰器带渲染提示（riskLevel、interactive、showDiff），TUI 和 graph 都消费。`registerExternalTools(extra)` 追加 MCP 工具，按名去重——同名的内置赢。
-- `index.ts` 模型选择走 config（`config.defaults.model.primary`，格式 `provider/modelId`）；`api` 字段决定 `ChatOpenAI` vs `ChatAnthropic`。`invoke()` 返回 `string` 或 `AsyncGenerator<StreamChunk>`（token/thinking/tool_start/tool_end/interrupt/phase/error）。`InvokeOptions.unattended: true` 跳过审批（cron/task 路径）。
-- `checkpoint.ts` `SqliteSaver extends MemorySaver`：热缓存 + 每线程 SQLite，位于 `~/.lucky/sessions/<threadId>/checkpoints.db`（WAL）。
-- `router.ts` 是 pass-through——task vs chat 由调用方用 `InvokeOptions.task` 决定，不由图路由。
+- `state.ts`：`AgentStateType`（messages、`phase`、`pendingApprovals`、累积的 `errors`、`metadata`）。
+- `loop.ts`：`runTurn` 直接驱动 `llm.stream()`，自己产出 `StreamChunk`（`message_start`/`token`/`thinking*`/`tool_start`/`tool_end`/`phase`/`error`）。LLM 调用重试 3× 指数退避、单次 120s、共享断路器（5 次限流 → 30s open），全部内联。**无 LangGraph 的中断/恢复**：到审批/ask 点，loop 建一个 deferred promise、yield 一个 `ParkSignal`（`pipeTurn` 拦截它、登记被挂起的 generator、产出对端的 `{type:"interrupt"}`），然后 `await` 那个 deferred；`runResume` resolve 它、**同一个** generator 继续跑——没有 checkpoint 重放，所以中断只浮现一次（旧的"第二次审批卡死"结构性消失）。`ask`/`exit_plan_mode` 在 `executeTools` 里特判（它们原先 body 里调过 `interrupt()`）。
+- `nodes.ts`：现在全是纯函数（无 node 工厂）——`compactMessages`、`ensureSystemFirst`、`sanitizeToolMessages`、`computeApprovalDiff`、`rebuildMessage`（把 lc 序列化的 checkpoint 字典还原成活的 `BaseMessage`）。被 `loop.ts` 原样复用。
+- `tools.ts`：约 15 个内置工具（`bash`、`read`/`write`/`find`、`memory_*`、`cron_add`、`task_add`、`skill`、`ask`）。`ToolMeta` 装饰器带渲染提示（riskLevel、interactive、showDiff），TUI 和 loop 都消费。`registerExternalTools(extra)` 追加 MCP 工具，按名去重——同名的内置赢。
+- `index.ts` 模型选择走 config（`config.defaults.model.primary`，格式 `provider/modelId`）；`api` 字段决定 `ChatOpenAI` vs `ChatAnthropic`。`invoke()` 返回 `string` 或 `AsyncGenerator<StreamChunk>`。`InvokeOptions.unattended: true` 跳过审批（cron/task 路径）。
+- `checkpoint.ts`：显式 `persistCheckpoint(threadId, channelValues, metadata)`（工具执行后 + finalize 时各一次）替换 LangGraph 的逐节点自动 checkpoint；`readLatestCheckpoint`/`readCheckpointHistory` 支撑 `getAgentState*`；`syncCheckpoint` 仍写 `messages`/`usage_log`/`messages_fts*` 表。每线程 SQLite 在 `~/.lucky/sessions/<threadId>/checkpoints.db`（WAL）。
 
 ### Services（`src/services/`）
 
@@ -84,7 +83,7 @@ callModel ⇄ approveTool ⇄ tools → reviewOutput → {compactContext | final
 | --- | --- |
 | `persona.ts` | `initPersona()` 每次启动都用 `DEFAULT_PERSONA` 重写 `~/.lucky/characters/lucky/persona.json`（处理字段过时）；其它角色 ID 一概不动 |
 | `config/index.ts` | 单例 `config`；mtime 热加载 + 自愈 |
-| `memory.ts` | mem0 包装（默认 Ollama embedder/llm，内存 sqlite 向量库）；按 sessionId（同时是 LangGraph `thread_id` 和 mem0 `agentId`）隔离 |
+| `memory.ts` | mem0 包装（默认 Ollama embedder/llm，内存 sqlite 向量库）；按 sessionId（同时是 checkpoint thread id 和 mem0 `agentId`）隔离 |
 | `knowledge.ts` | 平铺文件 KB 在 `~/.lucky/knowledge/<charId>/`；只有 `facts.json` 注入系统提示。`qdrant` 只是 mem0 向量库的可选项，不被 knowledge 使用 |
 | `skill.ts` | `~/.lucky/workspaces/skills/<name>/SKILL.md`，通过 `@mcp-b/agent-skills` |
 | `tts.ts` | 注册式；`"edge"` 用 `msedge-tts`，否则通用 HTTP T2A。每次 `synthesize` 重新读 `apiKey`，支持热轮换 |

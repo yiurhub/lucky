@@ -2,8 +2,7 @@ import * as React from "react";
 import { Box, Text } from "../../design-system/ink.js";
 import { useMultiSelectState } from "./use-multi-select-state.js";
 import type { OptionWithDescription } from "./select.js";
-
-const FIG = { pointer: "❯", tick: "✓" } as const;
+import { figures as FIG } from "../../../design/figures.js";
 
 export type SelectMultiProps<T> = {
   readonly isDisabled?: boolean;

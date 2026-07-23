@@ -25,6 +25,18 @@ import { getMsgType } from "./nodes.js";
  * be `{}` instead of `[]` — getState() throws without the guard).
  */
 
+/** Shallow clone that keeps the BaseMessage prototype. A plain spread
+ *  (`{...m}`) copies own enumerable props but drops the class, so the
+ *  `tool_calls` getter (on BaseMessage.prototype, reads lc_kwargs) and
+ *  `_getType()` vanish — every AI message then looks tool_calls-less to the
+ *  provider adapter, orphaning every tool result (`400 tool id not found`).
+ *  Restoring the prototype + copying own props keeps both working. */
+function cloneMessage(m: any): any {
+  const c = Object.create(Object.getPrototypeOf(m) ?? Object.prototype);
+  Object.assign(c, m);
+  return c;
+}
+
 const NO_CONTENT_MESSAGE = "(no content)";
 const INTERRUPT_MESSAGE_FOR_TOOL_USE = "[Request interrupted by user]";
 
@@ -111,7 +123,7 @@ export function repairMessageSequence(messages: BaseMessage[] | undefined | null
       };
       last.content = concatContent(last.content, raw.content);
     } else {
-      const cloned = { ...raw };
+      const cloned = cloneMessage(raw);
       merged.push(cloned as BaseMessage);
       if (t === "ai") {
         for (const tc of (raw.tool_calls ?? []) as any[]) if (tc?.id) declaredIds.add(tc.id);
@@ -141,7 +153,7 @@ export function repairMessageSequence(messages: BaseMessage[] | undefined | null
     for (let i = (valid as any[]).length - 1; i >= 0; i--) {
       const m: any = (valid as any[])[i];
       if (getMsgType(m) === "human") {
-        cleaned.push({ ...m });
+        cleaned.push(cloneMessage(m));
         return cleaned;
       }
     }
@@ -156,4 +168,96 @@ export function repairMessageSequence(messages: BaseMessage[] | undefined | null
 export function ensureHumanTurn(messages: BaseMessage[]): BaseMessage[] {
   if (messages.some((m) => getMsgType(m) === "human")) return messages;
   return [...messages, new HumanMessage({ content: "Continue from the conversation context above." })];
+}
+
+/** Hermes `_sanitize_replay_block` parity — whitelist (not blacklist) per
+ *  block type. Streaming-fragment residue (an `AIMessageChunk` accumulator
+ *  that never closed) and stale checkpoints often carry blocks with an
+ *  UNRECOGNISED type or a recognised type with output-only fields that
+ *  the input schema rejects (`400 messages[N].content[M].type`). The
+ *  filter drops any block that isn't in the input-schema whitelist and
+ *  rebuilds the recognised ones with only the fields the schema allows.
+ *  Returns `null` to signal "drop this block". */
+const VALID_TYPES = new Set(["text", "input_text", "output_text", "tool_use", "tool_result", "image", "thinking", "redacted_thinking"]);
+
+function sanitizeContentBlock(b: any): any | null {
+  if (!b || typeof b !== "object") return null;
+  const t = typeof b.type === "string" ? b.type : "";
+  if (!t || !VALID_TYPES.has(t)) return null;
+  // `input_text` / `output_text` are OpenAI Responses-API shapes; the wire
+  // schemas accept them as `text` blocks with their content in `text`.
+  // Normalise to `text` so the Anthropic-compatible payload doesn't trip
+  // a `type not allowed` rejection.
+  if (t === "input_text" || t === "output_text") {
+    return { type: "text", text: typeof b.text === "string" ? b.text : "" };
+  }
+  if (t === "text") {
+    const out: any = { type: "text", text: typeof b.text === "string" ? b.text : "" };
+    if (Array.isArray(b.citations) && b.citations.length > 0) out.citations = b.citations;
+    if (b.cache_control && typeof b.cache_control === "object") out.cache_control = b.cache_control;
+    return out;
+  }
+  if (t === "tool_use") {
+    if (!b.id || !b.name) return null;
+    const out: any = { type: "tool_use", id: String(b.id), name: String(b.name), input: b.input ?? {} };
+    if (b.cache_control && typeof b.cache_control === "object") out.cache_control = b.cache_control;
+    return out;
+  }
+  if (t === "tool_result") {
+    if (!b.tool_use_id) return null;
+    const out: any = { type: "tool_result", tool_use_id: String(b.tool_use_id), content: b.content ?? "" };
+    if (b.is_error === true) out.is_error = true;
+    if (b.cache_control && typeof b.cache_control === "object") out.cache_control = b.cache_control;
+    return out;
+  }
+  if (t === "image") {
+    if (!b.source || typeof b.source !== "object") return null;
+    return { type: "image", source: b.source };
+  }
+  if (t === "thinking") {
+    const out: any = { type: "thinking", thinking: typeof b.thinking === "string" ? b.thinking : "" };
+    if (typeof b.signature === "string") out.signature = b.signature;
+    return out;
+  }
+  if (t === "redacted_thinking") {
+    if (typeof b.data !== "string") return null;
+    return { type: "redacted_thinking", data: b.data };
+  }
+  return null;
+}
+
+/** Hermes `anthropic_adapter.py:_sanitize_replay_block` port — drop every
+ *  content block whose `type` isn't part of the input-schema whitelist AND
+ *  rebuild the surviving ones with only allowed fields. Replaces the old
+ *  typeless-only filter: cases like "type is present but the value isn't
+ *  recognised" or "type is recognised but a sibling output-only field is
+ *  attached" all reject with `400 messages[N].content[M].type` against
+ *  MiniMax / Anthropic / OpenAI-compatible providers. */
+export function sanitizeContentBlocks(messages: BaseMessage[]): BaseMessage[] {
+  return (messages as any[]).map((m) => {
+    if (!Array.isArray(m?.content)) return m as BaseMessage;
+    const kept: any[] = [];
+    let changed = false;
+    for (const block of m.content as any[]) {
+      const sanitized = sanitizeContentBlock(block);
+      if (sanitized === null) {
+        changed = true;
+        continue;
+      }
+      if (sanitized !== block) changed = true;
+      kept.push(sanitized);
+    }
+    if (!changed) return m as BaseMessage;
+    if (kept.length === 0) {
+      // No salvageable blocks — fall back to a placeholder text block so
+      // the role discriminator still resolves on the wire. Providers
+      // reject empty array content but accept a single text block.
+      const c = cloneMessage(m);
+      c.content = [{ type: "text", text: "" }];
+      return c as BaseMessage;
+    }
+    const c = cloneMessage(m);
+    c.content = kept;
+    return c as BaseMessage;
+  });
 }

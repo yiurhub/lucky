@@ -61,19 +61,6 @@ const A = {
 const c = (code: string): string => (PRETTY ? code : "");
 const r = c(A.reset);
 const TAG = `${c(A.cyan)}${c(A.bold)}lucky${r}`;
-// Spinner tick + 4-frame quarter-circle ("Pacman") offset. U+25D0 /
-// U+25D3 / U+25D1 / U+25D2 are quarter-circle block elements
-// (◐◓◑◒) — universally supported in Windows Terminal, ConEmu,
-// iTerm, GNOME Terminal, and any other modern monospace font.
-// Earlier drafts used U+2800 braille patterns, but those render
-// as empty cells on terminal fonts that don't include the braille
-// block (very common on Windows) — the user saw the animation
-// running but every spinner frame was invisible. The four
-// quarter-circles look distinct, are easy to read, and animate
-// as a fast rotating dot when stepped through.
-const SPIN_TICK_MS = 80;
-const SPIN_FRAMES = 4;
-const SPINNER = (i: number): string => "◐◓◑◒"[i % SPIN_FRAMES];
 
 /** ANSI 24-bit foreground for a single grapheme. Empty string in
  *  non-pretty mode. Used by the gradient helper. */
@@ -111,25 +98,6 @@ function gradient(s: string, hueA: number, hueB: number, offset = 0): string {
   return out.join("");
 }
 
-/** Progress bar: 24-bit gradient fill (cyan→green) over a dim
- *  background. Width in graphemes. Ratio clamped to [0, 1]. */
-function bar(ratio: number, width = 16): string {
-  ratio = Math.max(0, Math.min(1, ratio));
-  const filled = Math.round(ratio * width);
-  if (!PRETTY) return "█".repeat(filled) + "░".repeat(width - filled);
-  const out: string[] = [];
-  for (let i = 0; i < width; i++) {
-    if (i < filled) {
-      const t = i / Math.max(1, width - 1);
-      const [r, g, b] = hsl(180 + 120 * t, 0.7, 0.6);
-      out.push(fg(r, g, b), "█", A.reset);
-    } else {
-      out.push(c(A.dim), "░", A.reset);
-    }
-  }
-  return out.join("");
-}
-
 function stepLine(glyph: string, color: string, label: string, detail?: string, lineEnd: "\n" | "\r\x1b[2K" = "\n"): void {
   // Ink owns stdout while the boot screen is mounted — a raw write here
   // interleaves with the animation frame. Skip in animated mode; the same
@@ -141,20 +109,10 @@ function stepLine(glyph: string, color: string, label: string, detail?: string, 
   process.stdout.write(`${TAG} ${g} ${label}${d}${lineEnd}`);
 }
 
-// Multi-phase in-place renderer. Each active phase owns one line (plus
-// optional sub-rows for fine-grained progress: mcp's per-server
-// connect, ollama's per-model check/pull, knowledge's per-file scan).
-// A shared tick redraws the whole stack every frame so concurrent
-// phases don't trample each other. Completed phases print a final ✓
-// line + their elapsed time (only when it passes 200ms — instant
-// finishes stay quiet), then drop out of the active set. Falls back
-// to a single write per phase on non-TTY.
-//
-// Visual treatment — each phase renders as a 2-line block: a thin
-// header (tag + spinner + label) above an indented sub-row stack. The
-// spinner glyph itself carries a hue-cycling gradient (cyan→magenta,
-// phase offset by tick) so motion reads in three layers: shape (each
-// tick), color (each 360° cycle), and stream (each new sub-row).
+// Boot phase state — the Ink BootScreen (src/tui/boot) reads this tree
+// via useSyncExternalStore and renders the per-phase rows; this module
+// owns only the mutable state + notify(). stepLine() below is the
+// stdout-only fallback (✓/!/✗ lines) used when no renderer is mounted.
 type SubState = { id: number; label: string; detail?: string; ratio?: number; state: "run" | "ok" | "fail"; frame: number };
 type PhaseState = { label: string; detail?: string; frame: number; started: number; done?: { ok: boolean; ms: number; summary?: string }; subs: Map<number, SubState>; nextSubId: number };
 const activePhases = new Map<symbol, PhaseState>();
