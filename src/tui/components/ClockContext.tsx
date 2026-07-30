@@ -1,5 +1,5 @@
 import React, { createContext, useState } from "react";
-import { FRAME_INTERVAL_MS } from "../constants.js";
+import { FRAME_INTERVAL_MS } from "@/tui/constants.js";
 
 /** A single shared animation clock. Subscribers register an onChange callback
  *  and a `keepAlive` flag: the underlying setInterval only runs while at least

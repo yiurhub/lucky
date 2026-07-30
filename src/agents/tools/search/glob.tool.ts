@@ -5,7 +5,7 @@ import fs from "fs";
 import fg from "fast-glob";
 import { resolve } from "path";
 import { z } from "zod";
-import { lcTool, ToolMeta } from "@/agents/tool.js";
+import { lcTool, ToolMeta } from "@/agents/core/tool.js";
 
 const GLOB_DESCRIPTION =
   "- Fast file pattern matching tool that works with any codebase size\n" +

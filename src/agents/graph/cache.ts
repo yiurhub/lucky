@@ -3,7 +3,7 @@
  *  blow the provider's window. */
 import type { BaseMessage } from "@langchain/core/messages";
 import { AIMessage, SystemMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
-import { isMediaBlock } from "@/services/blobs.js";
+import { isMediaBlock } from "@/services/session/blobs.js";
 import { countTokens } from "@/utils/token/count.js";
 import { getMsgType } from "./types.js";
 

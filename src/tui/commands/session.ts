@@ -2,9 +2,9 @@ import type { BuiltinCommandModule, LocalResult, LocalJSXContext } from "./regis
 
 export const call = async (args: string, context: LocalJSXContext): Promise<LocalResult> => {
   if (!args) return { type: "text", value: "Usage: /session <id>" };
-  const { getSession: gs } = await import("@/services/sessions.js");
+  const { getSession: gs } = await import("@/services/session/sessions.js");
   if (!gs(args)) {
-    const { createSession: cs } = await import("@/services/sessions.js");
+    const { createSession: cs } = await import("@/services/session/sessions.js");
     await cs(args);
   }
   context.onSwitchSession?.(args);

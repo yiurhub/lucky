@@ -3,7 +3,7 @@
  *  semantics LangGraph's updateState used to provide. */
 import type { BaseMessage } from "@langchain/core/messages";
 import { persistCheckpoint, readLatestCheckpoint, readCheckpointHistory } from "../checkpoint/index.js";
-import { inflateMessages } from "@/services/blobs.js";
+import { inflateMessages } from "@/services/session/blobs.js";
 import { rebuildMessage } from "../graph/types.js";
 import { applyMessagesReducer } from "./reducer.js";
 

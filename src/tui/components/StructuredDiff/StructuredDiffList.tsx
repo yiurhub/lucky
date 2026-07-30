@@ -1,7 +1,7 @@
 import type { StructuredPatchHunk } from "diff";
 import * as React from "react";
-import { Box, NoSelect, Text } from "../design-system/ink.js";
-import { intersperse } from "../design-system/array.js";
+import { Box, NoSelect, Text } from "@/tui/components/design-system/ink.js";
+import { intersperse } from "@/tui/components/design-system/array.js";
 import { StructuredDiff } from "./StructuredDiff.js";
 
 type Props = {

@@ -1,8 +1,8 @@
 import React, { useEffect, useState, type FC } from "react";
 import { Box, Text, useInput } from "ink";
-import { listAllTasks, type Task, type TaskStatus } from "@/services/task.js";
-import { closePicker } from "../stores/picker-store.js";
-import { colors, spacing } from "../design/tokens.js";
+import { listAllTasks, type Task, type TaskStatus } from "@/services/scheduler/task.js";
+import { closePicker } from "@/tui/stores/picker-store.js";
+import { colors, spacing } from "@/tui/design/tokens.js";
 
 /** Tasks picker — opened by `/tasks`. Lists every task in the active
  *  session with status badge, name, and last update time. Previously

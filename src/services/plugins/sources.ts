@@ -171,7 +171,7 @@ const fetchArchive: SourceFetcher = async (source) => {
  *  staging dir as if they were a checkout. */
 const fetchRegistry: SourceFetcher = async (source) => {
   const name = source.startsWith("registry:") ? source.slice("registry:".length) : source;
-  const { sourceBaseUrl } = await import("@/services/registry.js");
+  const { sourceBaseUrl } = await import("@/services/plugins/registry.js");
   const base = await sourceBaseUrl("skills.sh");
   // Inline hub calls — skill.ts keeps downloadHub/searchHub private.
   async function hubGet<T>(path: string): Promise<T> {

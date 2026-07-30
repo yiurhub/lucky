@@ -4,13 +4,13 @@
  *  runs detached via `dispatch.runAgentBackground`; its reply lands in the
  *  caller's thread as a system message when it settles. */
 import { z } from "zod";
-import { lcTool, ToolMeta } from "@/agents/tool.js";
-import { DEFAULT_SESSION } from "@/agents/state.js";
+import { lcTool, ToolMeta } from "@/agents/core/tool.js";
+import { DEFAULT_SESSION } from "@/agents/core/state.js";
 
 export const sendMessageTool = ToolMeta({ displayKeys: ["name"] })(
   lcTool(
     async ({ name, message }: { name: string | string[]; message: string }, config?: any) => {
-      const { getAgent } = await import("@/agents/registry.js");
+      const { getAgent } = await import("@/agents/core/registry.js");
       const { dispatch } = await import("@/agents/coordinator/index.js");
       const parentSessionId = (config?.configurable?.sessionId as string | undefined) ?? DEFAULT_SESSION;
       const mode = config?.configurable?.mode;

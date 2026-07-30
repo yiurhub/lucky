@@ -4,14 +4,14 @@ import type { BaseMessage } from "@langchain/core/messages";
 import { getSessionPersona, loadConfig } from "@/config/index.js";
 import { estimateTokens, getMsgType } from "../graph/index.js";
 import { persistCheckpoint } from "../checkpoint/index.js";
-import * as registry from "../registry.js";
+import * as registry from "../core/registry.js";
 import { callModelStream, callModelInvoke } from "./call-model.js";
 import { executeTools } from "./execute.js";
 import { runCompaction, compactionThresholdTokens, detectToolLoop, toolFingerprint } from "./compact.js";
 import { partitionByMode, rejectionToolMessages, applyAcceptSession } from "./approvals.js";
 import { park } from "./suspended.js";
 import { getModeSnapshot } from "../../tui/stores/mode-store.js";
-import type { AgentStateType } from "../state.js";
+import type { AgentStateType } from "../core/state.js";
 import type { LoopContext, ParkSignal, TurnOptions } from "./types.js";
 import type { StreamChunk } from "../coordinator/types.js";
 

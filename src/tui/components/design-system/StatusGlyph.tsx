@@ -1,7 +1,7 @@
 import React, { type FC } from "react";
 import { Text } from "ink";
-import { Spinner } from "../Spinner/Spinner.js";
-import { colors, glyphs } from "../../design/tokens.js";
+import { Spinner } from "@/tui/components/Spinner/Spinner.js";
+import { colors, glyphs } from "@/tui/design/tokens.js";
 
 export type ToolStatus = "running" | "paused" | "ok" | "error";
 

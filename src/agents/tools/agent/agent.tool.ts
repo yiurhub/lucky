@@ -12,8 +12,8 @@
  *  copy of caller context), and isolation (`worktree` — fresh detached git
  *  checkout) all route through here. */
 import { z } from "zod";
-import { lcTool, ToolMeta } from "@/agents/tool.js";
-import { DEFAULT_SESSION } from "@/agents/state.js";
+import { lcTool, ToolMeta } from "@/agents/core/tool.js";
+import { DEFAULT_SESSION } from "@/agents/core/state.js";
 
 export const subagentTool = ToolMeta({ displayKeys: ["name", "description"] })(
   lcTool(
@@ -31,7 +31,7 @@ export const subagentTool = ToolMeta({ displayKeys: ["name", "description"] })(
       },
       config?: any,
     ) => {
-      const { getAgent, registerAgent, setAgentStatus } = await import("@/agents/registry.js");
+      const { getAgent, registerAgent, setAgentStatus } = await import("@/agents/core/registry.js");
       const { dispatch } = await import("@/agents/coordinator/index.js");
       const parentSessionId = (config?.configurable?.sessionId as string | undefined) ?? DEFAULT_SESSION;
       const parentName = (config?.configurable?.agentName as string | undefined) ?? "main";
@@ -88,9 +88,12 @@ export const subagentTool = ToolMeta({ displayKeys: ["name", "description"] })(
         if (prompts.some((p) => !p.trim())) return `[subagent] every \`prompt\` must be non-empty.`;
         const onChunk = config?.configurable?.onChunk as ((c: any) => void) | undefined;
         const dispatched = await dispatch.runPeerDispatch({ names, prompts, parentName, parentSessionId, signal, mode, onChunk });
-        // Plugin agents still inline here (no cycle / no session lookup — they're
-        // ephemeral and ride the parent's session with a temp name).
+        // Plugin agents are templates never inserted into the runtime registry,
+        // so runPeerDispatch reports each as "no agent registered". Run them
+        // inline and APPEND the reply — previously the result was computed
+        // (full LLM turn) then discarded, leaving only the error block.
         const missing = names.filter((n) => !getAgent(n));
+        const pluginBlocks: string[] = [];
         if (missing.length) {
           const { getPluginAgent } = await import("@/services/plugins/agents.js");
           for (const n of missing) {
@@ -100,9 +103,12 @@ export const subagentTool = ToolMeta({ displayKeys: ["name", "description"] })(
             registerAgent({ name: tempName, sessionId: parentSessionId, parentName, persona, model: pa.model ?? "", description: pa.description.slice(0, 200), status: "running" });
             const r = await dispatch.runNestedTask({ agentName: tempName, sessionId: parentSessionId, prompt: `${pa.systemPrompt}\n\n# Task\n${prompts[names.indexOf(n)] ?? ""}`, mode, signal });
             setAgentStatus(tempName, r.kind === "done" ? "done" : r.kind === "error" ? "failed" : "idle");
+            pluginBlocks.push(r.kind === "done" ? `[@${n} replied]\n${r.text}`
+              : r.kind === "error" ? `[@${n} error] ${r.message}`
+              : `[@${n} ${r.kind}]`);
           }
         }
-        return dispatched;
+        return pluginBlocks.length ? `${dispatched}\n\n---\n\n${pluginBlocks.join("\n\n---\n\n")}` : dispatched;
       }
 
       // ── Nested Task
@@ -124,7 +130,7 @@ export const subagentTool = ToolMeta({ displayKeys: ["name", "description"] })(
       }
       registerAgent({ name: agentName, sessionId: nestedSession, parentName, persona, model, description: description.slice(0, 200), status: "running", isFork: fork || undefined });
       try {
-        const outcome = await dispatch.runNestedTask({ agentName, sessionId: nestedSession, prompt: fullPrompt, signal, mode, cwd: agentCwd });
+        const outcome = await dispatch.runNestedTask({ agentName, sessionId: nestedSession, prompt: fullPrompt, signal, mode, cwd: agentCwd, onChunk: config?.configurable?.onChunk });
         switch (outcome.kind) {
           case "done": return `[subagent "${agentName}" finished (${outcome.turns} turn${outcome.turns > 1 ? "s" : ""})]\n${outcome.text}`;
           case "needsInput": return `[subagent "${agentName}" needs your input]\n\n${outcome.prompt}\n\nRe-invoke this tool with the answer as \`previousAnswer\` to continue.`;

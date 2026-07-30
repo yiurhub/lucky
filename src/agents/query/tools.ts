@@ -5,7 +5,7 @@
 import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 import type { StructuredTool } from "@langchain/core/tools";
-import { tools, toolMeta } from "../tool-registry.js";
+import { tools, toolMeta } from "../core/tool-registry.js";
 import { getLuckyDir } from "@/config/index.js";
 import type { TurnOptions } from "./types.js";
 

@@ -1,7 +1,7 @@
 import type { BuiltinCommandModule, LocalResult, LocalJSXContext } from "./registry.js";
 import { compactSession, getAgentState } from "@/agents/index.js";
-import { dispatch, EVENTS } from "@/services/events.js";
-import { setPhase, setProgress, clearPhase } from "../stores/phase-store.js";
+import { dispatch, EVENTS } from "@/services/bootstrap/events.js";
+import { setPhase, setProgress, clearPhase } from "@/tui/stores/phase-store.js";
 
 /** `/compact [focus]` — Claude Code parity. Forces context compaction now
  *  instead of waiting for the soft threshold; optional free-text is passed

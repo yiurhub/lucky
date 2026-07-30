@@ -1,7 +1,7 @@
 import React, { useState, type FC } from "react";
 import { Box, Text, useInput } from "ink";
-import { colors, glyphs, spacing } from "../../design/tokens.js";
-import { useFocusNav } from "../../hooks/use-focus-nav.js";
+import { colors, glyphs, spacing } from "@/tui/design/tokens.js";
+import { useFocusNav } from "@/tui/hooks/use-focus-nav.js";
 
 /** Reusable keyboard-navigable single-select list with an optional "write your
  *  own" custom-input row. ↑/↓ move focus (delegated to `useFocusNav`); 1-9

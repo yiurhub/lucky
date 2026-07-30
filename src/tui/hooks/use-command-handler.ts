@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { dispatchCommand, type LocalJSXContext, type LocalResult } from "../commands/registry.js";
+import { dispatchCommand, type LocalJSXContext, type LocalResult } from "@/tui/commands/registry.js";
 
 export type CommandResult = { handled: boolean; result?: string; prompt?: string };
 

@@ -1,7 +1,7 @@
 import { execSync, spawn } from "node:child_process";
 import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
-import type { AgentMode } from "./agents/state.js";
+import type { AgentMode } from "./agents/core/state.js";
 
 // Windows console defaults to the system code page (GBK/936 on Chinese
 // Windows); Node writes UTF-8, so non-ASCII output — status banners,
@@ -9,7 +9,8 @@ import type { AgentMode } from "./agents/state.js";
 // UTF-8 once at startup so TUI/CLI/serve all print correctly. execSync
 // runs the command through cmd.exe, so the internal `chcp` is available;
 // it shares our process's console, so the code-page change sticks for us.
-// Mirrors the per-child-process `chcp 65001` prefix the bash tool applies.
+// Bash child processes inherit this console code-page change; no per-child
+// chcp prefix is needed (the bash tool spawns Git Bash directly).
 if (process.platform === "win32") {
   try { execSync("chcp 65001", { stdio: "ignore" }); } catch {}
   setConsoleIcon();
@@ -64,11 +65,11 @@ function normalizePermissionMode(raw: string): AgentMode | null {
 
 async function initServices() {
   try {
-    const { initCoreServices } = await import("./services/bootstrap.js");
+    const { initCoreServices } = await import("./services/bootstrap/bootstrap.js");
     await initCoreServices();
     // Precedence (Claude Code parity): --dangerously-skip-permissions beats
     // --permission-mode. Applied for both TUI and CLI/serve entry points.
-    const { setMode } = await import("./agents/mode-store.js");
+    const { setMode } = await import("./agents/core/mode-store.js");
     if (dangerouslySkipPermissions) setMode("bypass-permissions");
     else if (permissionMode) setMode(permissionMode);
   } catch (e: any) { console.log("Core:", e.message); }

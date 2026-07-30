@@ -2,12 +2,12 @@
  *  Shows answered questions with answers, then Select for Submit/Cancel. */
 import React from "react";
 import { Box, Text } from "ink";
-import { Select } from "../CustomSelect/index.js";
-import { Divider } from "../../design-system/Divider.js";
-import { PermissionRequestTitle } from "../PermissionRequestTitle.js";
-import { PermissionRuleExplanation } from "../PermissionRuleExplanation.js";
+import { Select } from "@/tui/components/permissions/CustomSelect/index.js";
+import { Divider } from "@/tui/components/design-system/Divider.js";
+import { PermissionRequestTitle } from "@/tui/components/permissions/PermissionRequestTitle.js";
+import { PermissionRuleExplanation } from "@/tui/components/permissions/PermissionRuleExplanation.js";
 import { QuestionNavigationBar, type AskQuestion } from "./QuestionNavigationBar.js";
-import { figures } from "../../../design/figures.js";
+import { figures } from "@/tui/design/figures.js";
 
 type Props = {
   questions: AskQuestion[];

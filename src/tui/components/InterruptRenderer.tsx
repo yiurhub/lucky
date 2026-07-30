@@ -2,7 +2,7 @@ import { useEffect, useMemo, type FC } from "react";
 import { Box, Text } from "ink";
 import { useWindowSize } from "ink";
 import { parsePatch, type StructuredPatchHunk } from "diff";
-import { spacing } from "../design/tokens.js";
+import { spacing } from "@/tui/design/tokens.js";
 import { AskUserQuestionPermissionRequest } from "./permissions/AskUserQuestionPermissionRequest/AskUserQuestionPermissionRequest.js";
 import { PermissionRequest } from "./permissions/PermissionRequest.js";
 import { makePermissionRequestProps } from "./permissions/adapter.js";

@@ -3,7 +3,7 @@
 // toggle. The body never runs directly — the agent loop intercepts the tool
 // name, parks for the answer set, and formats the answer map itself.
 import { z } from "zod";
-import { lcTool, ToolMeta, InteractiveType } from "@/agents/tool.js";
+import { lcTool, ToolMeta, InteractiveType } from "@/agents/core/tool.js";
 
 export const askTool = ToolMeta({
   displayKeys: ["questions"],

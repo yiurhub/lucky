@@ -1,6 +1,6 @@
 import { Command } from "commander";
 import chalk from "chalk";
-import { searchKnowledge, listKnowledgeBases, addKnowledge, getKnowledgeStats } from "@/services/knowledge.js";
+import { searchKnowledge, listKnowledgeBases, addKnowledge, getKnowledgeStats } from "@/services/memory/knowledge.js";
 
 export function createKnowledgeCommand(): Command {
   const knowledgeCmd = new Command("knowledge").description("Knowledge base management");

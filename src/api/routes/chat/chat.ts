@@ -1,11 +1,11 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { invoke, initAgent, isAgentInitialized, getAgentState, getAgentStateHistory, updateAgentState } from "@/agents/index.js";
-import { getCheckpointer } from "@/agents/checkpoint.js";
+import { getCheckpointer } from "@/agents/checkpoint/index.js";
 import { loadConfig } from "@/config/index.js";
-import { getEffectiveModelConfig } from "@/services/providers.js";
+import { getEffectiveModelConfig } from "@/services/providers/providers.js";
 import { ChatRequestSchema } from "@/api/schemas.js";
-import { cachedJsonString } from "@/services/cache.js";
+import { cachedJsonString } from "@/services/bootstrap/cache.js";
 import { join } from "path";
 import { getLuckyDir } from "@/config/index.js";
 import logger from "@/utils/logger.js";
@@ -17,7 +17,7 @@ const app = new Hono();
 // POST /api/v1/chat — main chat endpoint (streaming + non-streaming + resume)
 // The endpoint handles three call shapes through one route:
 //   - normal turn:   { sessionId, message, stream?, tools?, system? }
-//   - resume turn:   { sessionId, message, resume: { approved, feedback?, selected?, custom? } }
+//   - resume turn:   { sessionId, message, resume: { behavior: "allow"|"deny", option?: "accept-once"|"accept-session"|"reject", feedback?, selected?, custom? } }
 // When `resume` is present, the agent continues from its last interrupt
 // point (tool approval or ask tool) instead of starting a new turn.
 //

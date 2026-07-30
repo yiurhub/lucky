@@ -1,6 +1,6 @@
 import * as React from "react";
 import type { ReactNode } from "react";
-import { Box, Text } from "../../design-system/ink.js";
+import { Box, Text } from "@/tui/components/design-system/ink.js";
 
 export type SelectOptionProps = {
   readonly isFocused: boolean;

@@ -9,19 +9,19 @@ export function createSkillCommand(): Command {
 
   skillCmd
     .addCommand(new Command("list").description("List installed skills").action(async () => {
-      const { list } = await import("@/services/skill.js");
+      const { list } = await import("@/services/skills/skill.js");
       const skills = await list();
       if (!skills.length) { console.log("No skills installed."); return; }
       for (const s of skills) console.log(`  ${s.name}: ${s.description}  [${s.source}]`);
     }))
     .addCommand(new Command("search").arguments("<keyword>").description("Search installed skills").action(async (keyword: string) => {
-      const { search } = await import("@/services/skill.js");
+      const { search } = await import("@/services/skills/skill.js");
       const skills = await search(keyword);
       if (!skills.length) { console.log("No matches."); return; }
       for (const s of skills) console.log(`  ${s.name}: ${s.description}`);
     }))
     .addCommand(new Command("install").arguments("<name>").description("Install a skill from the default registry").action(async (name: string) => {
-      const { install } = await import("@/services/skill.js");
+      const { install } = await import("@/services/skills/skill.js");
       const r = await install(name);
       if (!r.ok) console.log(r.error);
       else console.log(`Installed "${name}".`);

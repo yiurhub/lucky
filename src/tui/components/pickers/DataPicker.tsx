@@ -1,7 +1,7 @@
 import React, { useState, type FC } from "react";
 import { Box, Text, useInput } from "ink";
-import { closePicker } from "../../stores/picker-store.js";
-import { colors, glyphs, spacing } from "../../design/tokens.js";
+import { closePicker } from "@/tui/stores/picker-store.js";
+import { colors, glyphs, spacing } from "@/tui/design/tokens.js";
 
 /** Generic selectable list picker — the shared spine for every picker that
  *  enumerates domain objects (personas, skills, cron jobs, plugins).

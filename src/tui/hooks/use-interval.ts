@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState } from "react";
-import { ClockContext } from "../components/ClockContext.js";
+import { ClockContext } from "@/tui/components/ClockContext.js";
 
 /** Returns the clock time, updating at the given interval. Subscribes as
  *  non-keepAlive — won't keep the clock alive on its own, but updates whenever

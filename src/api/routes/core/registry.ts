@@ -3,8 +3,8 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { join } from "path";
-import { listManageableSources, setManageableSources, type RegistrySource } from "@/services/registry.js";
-import { cachedJsonString, invalidate } from "@/services/cache.js";
+import { listManageableSources, setManageableSources, type RegistrySource } from "@/services/plugins/registry.js";
+import { cachedJsonString, invalidate } from "@/services/bootstrap/cache.js";
 import { getLuckyDir } from "@/config/index.js";
 
 const app = new Hono();

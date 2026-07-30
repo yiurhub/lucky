@@ -1,14 +1,14 @@
 /** callModel: streaming + non-streaming variants + post-response finalize. */
 import { AIMessage, AIMessageChunk, type BaseMessage } from "@langchain/core/messages";
-import { recordPromptTokens } from "../compression-state.js";
+import { recordPromptTokens } from "../core/compression-state.js";
 import { computeApprovalDiff } from "../graph/approval.js";
 import { buildPendingApprovals } from "./approvals.js";
 import { buildToolSet } from "./tools.js";
 import { preparePayload } from "./payload.js";
 import { breakerBeforeInvoke, breakerSuccess, breakerRateLimit, breakerExhausted, CircuitBreakerOpen, isContextOverflow, isModeration, isRateLimit, isRetryable, retryDelay, MAX_RETRIES, LLM_TIMEOUT_MS, sleep } from "./breaker.js";
-import { repairMessageSequence } from "../message-filter.js";
+import { repairMessageSequence } from "../core/message-filter.js";
 import type { LoopContext, TurnOptions } from "./types.js";
-import type { AgentStateType, GraphError, ToolApproval } from "../state.js";
+import type { AgentStateType, GraphError, ToolApproval } from "../core/state.js";
 import type { StreamChunk } from "../coordinator/types.js";
 import logger from "@/utils/logger.js";
 
@@ -63,7 +63,7 @@ export async function* callModelStream(state: AgentStateType, ctx: LoopContext, 
     try {
       const stream = await llmWithTools.stream(payload, { timeout: LLM_TIMEOUT_MS, signal: opts.signal });
       for await (const chunk of stream) {
-        if (opts.signal?.aborted) return { ok: false, done: true, errors: [{ node: "callModel", message: "aborted", timestamp: Date.now() }] };
+        if (opts.signal?.aborted) return { ok: false, done: true };
         acc = acc ? acc.concat(chunk as AIMessageChunk) : (chunk as AIMessageChunk);
         const msg = chunk as any;
         if (msg.id && msg.id !== lastAiId) { lastAiId = msg.id; yield { type: "message_start", agent: opts.agentName }; }
@@ -110,6 +110,10 @@ export async function* callModelStream(state: AgentStateType, ctx: LoopContext, 
       return await finalizeCallModel(state, ctx, response, prepared, opts);
     } catch (e: any) {
       lastErr = e;
+      // User-initiated abort (client disconnect / new message supersedes the
+      // turn) is not an error — surface it as a clean done so the transcript
+      // doesn't accumulate a bogus "LLM failed: aborted" entry.
+      if (opts.signal?.aborted || e.name === "AbortError") return { ok: false, done: true };
       if (!isRetryable(e)) return callModelError(e, state.sessionId);
       const delay = retryDelay(e, attempt);
       if (isRateLimit(e)) {
@@ -149,6 +153,10 @@ export async function callModelInvoke(state: AgentStateType, ctx: LoopContext, o
       return await finalizeCallModel(state, ctx, response, prepared, opts);
     } catch (e: any) {
       lastErr = e;
+      // User-initiated abort (client disconnect / new message supersedes the
+      // turn) is not an error — surface it as a clean done so the transcript
+      // doesn't accumulate a bogus "LLM failed: aborted" entry.
+      if (opts.signal?.aborted || e.name === "AbortError") return { ok: false, done: true };
       if (!isRetryable(e)) return callModelError(e, state.sessionId);
       const delay = retryDelay(e, attempt);
       if (isRateLimit(e)) {

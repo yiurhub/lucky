@@ -1,6 +1,6 @@
 import React, { type FC, type ReactNode } from "react";
 import { Box, Text } from "ink";
-import { colors } from "../../design/tokens.js";
+import { colors } from "@/tui/design/tokens.js";
 
 /** CC `PermissionDialog`: a rounded TOP-only border (left/right/bottom hidden)
  *  with a bold title row — the shared frame every permission surface (tool

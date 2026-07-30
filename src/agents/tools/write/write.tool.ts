@@ -2,9 +2,9 @@
 // Renamed `path` → `file_path` for CC alignment. Same whole-file overwrite
 // semantics; lines/content size is uncapped to match CC's contract.
 import { z } from "zod";
-import { lcTool, ToolMeta, InteractiveType } from "@/agents/tool.js";
-import { writeFile } from "@/services/filesystem.js";
-import { DEFAULT_SESSION } from "@/agents/state.js";
+import { lcTool, ToolMeta, InteractiveType } from "@/agents/core/tool.js";
+import { writeFile } from "@/services/filesystem/filesystem.js";
+import { DEFAULT_SESSION } from "@/agents/core/state.js";
 import { resolveToolPath } from "../shared/paths.js";
 
 const WRITE_DESCRIPTION =
@@ -39,7 +39,7 @@ export const writeTool = ToolMeta({ displayKeys: ["file_path"], showDiff: true, 
       const result = await writeFile(resolved, content, sid, opts);
       // Track for fast-resume (CC `extractReadFilesFromMessages` parity — Write
       // counts as access too, so the post-edit file content is re-attached).
-      void import("@/services/read-state.js").then(({ recordAccess }) => recordAccess(sid, resolved));
+      void import("@/services/session/read-state.js").then(({ recordAccess }) => recordAccess(sid, resolved));
       const snapPart = result.snapshotVersion !== undefined
         ? `snapshot: v${result.snapshotVersion} (sha1=${result.snapshotHash?.slice(0, 8)})`
         : "snapshot: skipped (noGit)";

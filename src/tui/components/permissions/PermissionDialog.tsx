@@ -3,7 +3,7 @@
  *  color, title row with optional worker badge, padded body.
  *  Stripped: React Compiler `_c(n)`/`$[i]`. */
 import * as React from "react";
-import { Box } from "../design-system/ink.js";
+import { Box } from "@/tui/components/design-system/ink.js";
 import type { Theme } from "./framework.js";
 import { PermissionRequestTitle } from "./PermissionRequestTitle.js";
 import type { WorkerBadgeProps } from "./WorkerBadge.js";

@@ -1,6 +1,6 @@
 import React, { useEffect, useState, type FC } from "react";
-import { list, type InstalledSkill } from "@/services/skill.js";
-import type { CommandResult } from "../../hooks/use-command-handler.js";
+import { list, type InstalledSkill } from "@/services/skills/skill.js";
+import type { CommandResult } from "@/tui/hooks/use-command-handler.js";
 import { DataPicker } from "./DataPicker.js";
 
 /** Pick an installed skill to inspect. Skill data is async (the registry

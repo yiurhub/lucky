@@ -5,7 +5,7 @@ import { join } from "path";
 import { existsSync } from "fs";
 import { readFile, readdir, writeFile, rm, mkdir } from "fs/promises";
 import { getLuckyDir } from "@/config/index.js";
-import { invalidate } from "@/services/cache.js";
+import { invalidate } from "@/services/bootstrap/cache.js";
 import type { SessionConfig } from "./types.js";
 import { SessionConfigSchema } from "./types.js";
 
@@ -87,7 +87,7 @@ export async function deleteSession(id: string): Promise<boolean> {
     // Close SqliteSaver's handle first — on Windows an open SQLite file
     // locks the dir and rm returns EBUSY even with force:true.
     try {
-      const { getCheckpointer } = await import("@/agents/checkpoint.js");
+      const { getCheckpointer } = await import("@/agents/checkpoint/index.js");
       await getCheckpointer().deleteThread(id);
     } catch { /* agent cold — fine */ }
     // Drop the cache BEFORE rm: deleteThread already wiped the checkpoint
@@ -96,7 +96,7 @@ export async function deleteSession(id: string): Promise<boolean> {
     invalidateCacheFor(id);
     await rm(sessionDir(id), { recursive: true, force: true });
     try {
-      const { removeSessionFileHistory } = await import("@/services/filesystem.js");
+      const { removeSessionFileHistory } = await import("@/services/filesystem/filesystem.js");
       await removeSessionFileHistory(id);
     } catch { /* file-history may not exist for this session */ }
     try {
@@ -115,12 +115,12 @@ export async function resetSession(id: string): Promise<boolean> {
   const session = await getSession(id);
   if (!session) return false;
   try {
-    const { getCheckpointer } = await import("@/agents/checkpoint.js");
+    const { getCheckpointer } = await import("@/agents/checkpoint/index.js");
     await getCheckpointer().deleteThread(id);
   } catch { /* agent cold — checkpoint may not exist yet, that's fine */ }
   invalidateCacheFor(id);
   try {
-    const { removeSessionFileHistory } = await import("@/services/filesystem.js");
+    const { removeSessionFileHistory } = await import("@/services/filesystem/filesystem.js");
     await removeSessionFileHistory(id);
   } catch { /* file-history may not exist for this session */ }
   try {

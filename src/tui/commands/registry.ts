@@ -72,6 +72,7 @@ import * as agents from "./agents.js";
 import * as clear from "./clear.js";
 import * as compact from "./compact.js";
 import * as cron from "./cron.js";
+import * as help from "./help.js";
 import * as memory from "./memory.js";
 import * as mode from "./mode.js";
 import * as model from "./model.js";
@@ -79,6 +80,7 @@ import * as newCmd from "./new.js";
 import * as permissions from "./permissions.js";
 import * as persona from "./persona.js";
 import * as plugin from "./plugin.js";
+import * as pwd from "./pwd.js";
 import * as session from "./session.js";
 import * as skill from "./skill.js";
 import * as stats from "./stats.js";
@@ -109,6 +111,8 @@ function builtin(
 
 const BUILTINS: ResolvedModule[] = [
   builtin("/clear", "Clear conversation history", clear),
+  builtin("/help", "List available slash commands", help),
+  builtin("/pwd", "Print the current working directory", pwd),
   builtin("/compact", "Compact conversation context", compact, { args: "[focus]" }),
   builtin("/new", "Start a new session", newCmd),
   builtin("/session", "Switch to or create a session", session, { args: "<id>" }),

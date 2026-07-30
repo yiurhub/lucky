@@ -7,12 +7,12 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
-import * as registry from "@/agents/registry.js";
+import * as registry from "@/agents/core/registry.js";
 import { invoke, type StreamChunk, type InvokeOptions } from "@/agents/index.js";
 import { truncateSafe } from "@/utils/token/truncate.js";
-import { createSession, deleteSession, resetSession, getActiveSessionId, getSession } from "@/services/sessions.js";
-import { getPersona } from "@/services/persona.js";
-import { writeAgent, deleteAgentFile } from "@/services/agent-store.js";
+import { createSession, deleteSession, resetSession, getActiveSessionId, getSession } from "@/services/session/sessions.js";
+import { getPersona } from "@/services/persona/persona.js";
+import { writeAgent, deleteAgentFile } from "@/services/bootstrap/agent-store.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("agents-route");

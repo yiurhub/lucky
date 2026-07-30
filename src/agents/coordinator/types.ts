@@ -1,7 +1,7 @@
 /** Public InvokeOptions + ApprovalEntry + StreamChunk — the wire shape the
  *  home / SSE consumer / TUI adapter reads. External callers (api routes,
  *  TUI, subagent tool) keep importing these via `@/agents/index.js`. */
-import type { AgentMode } from "../state.js";
+import type { AgentMode } from "../core/state.js";
 
 export interface InvokeOptions {
   sessionId: string;
@@ -13,6 +13,11 @@ export interface InvokeOptions {
    *  prior entry nor sets/clears its own — otherwise the sub-tool would tear
    *  down its own parent mid-turn. The caller's `signal` still governs abort. */
   reentrant?: boolean;
+  /** Background (cron/task continuation) invoke: acquire the per-thread gate
+   *  GENTLY — wait for any live user run to drain instead of aborting it.
+   *  Without this a continuation firing the instant a result lands can race a
+   *  just-submitted user turn and abort it via acquireRun's abort-previous. */
+  gentle?: boolean;
   /** Interactive approval mode (TUI only — cron/task always run unattended).
    *  Threads into `configurable.mode`, read by callModel's approval gate and
    *  bindTools filter. Defaults to "default". */

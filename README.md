@@ -116,7 +116,7 @@ file-history/<sid>/<pathHash>/<contentHash>@v<n>   cron/<id>.json   tasks/<sid>/
 - **不要硬编码，也不要过度配置**——只把真正运行时变量（模型、API key、端口、用户可改的路径）放进 config/env。实现内部常量（格式串、算法常量、派生 id）留在代码里；别为了"看起来可配置"挪进 config。
 - **不要重复造**——有就用；加新抽象前先看有没有现成的。
 - **代码尽量精简**——一行能解决就一行；别写废话注释、别为"将来可能用得上"搭脚手架。
-- **Windows 优先假设**：`bash`/`read` 带 GBK 回退、`chcp 65001`、Git Bash 解压 skill（`public/live2d/model.zip`）、skill 安装时 CRLF 处理。
+- **Windows 优先假设**：`bash`/`read` 带 GBK 回退、`chcp 65001`（启动时设置控制台编码）、Git Bash（`findGitBash()` + MSYS 环境变量防路径篡改）解压 skill（`public/live2d/model.zip`）、skill 安装时 CRLF 处理。
 - **注释写机制，不写具体值**——别绑特定 Live2D 部位、动作、模型名，别写"参考 XXX 文件"。
 
 ## HTTP API 速查

@@ -7,9 +7,9 @@
 
 import { MultiServerMCPClient, type Connection } from "@langchain/mcp-adapters";
 import type { StructuredTool } from "@langchain/core/tools";
-import { syncExternalTools } from "@/agents/tool-registry.js";
+import { syncExternalTools } from "@/agents/core/tool-registry.js";
 import { loadConfig, getLuckyDir } from "@/config/index.js";
-import { invalidate as invalidateCache } from "@/services/cache.js";
+import { invalidate as invalidateCache } from "@/services/bootstrap/cache.js";
 import { captureBootLog } from "@/utils/logger.js";
 import type { McpServerSpec } from "@/config/schemas.js";
 import { existsSync, readFileSync, writeFileSync, renameSync, statSync } from "fs";

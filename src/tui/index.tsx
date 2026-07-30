@@ -1,8 +1,8 @@
 import { render } from "ink";
 import React from "react";
-import type { ThreadMessageLike } from "@assistant-ui/react-ink";
+import type { ThreadMessageLike } from "./stubs/aui-react-ink.js";
 import { App } from "./screens/REPL.js";
-import { ClockProvider } from "./ink/components/ClockContext.js";
+import { ClockProvider } from "@/tui/components/ClockContext.js";
 import { registerInkInstance } from "./utils/redraw.js";
 import { startup } from "@/utils/logger.js";
 
@@ -26,7 +26,7 @@ async function loadInitialMessages(sessionId: string): Promise<ThreadMessageLike
     const Database = (mod as unknown as { default?: unknown }).default ?? mod;
     const db = new (Database as new (p: string, opts?: { readonly?: boolean }) => any)(dbPath, { readonly: true });
     try {
-      const { decodeCheckpoint } = await import("@/agents/checkpoint.js");
+      const { decodeCheckpoint } = await import("@/agents/checkpoint/index.js");
 
       const LIMIT = 200;
       const tail = db.prepare(

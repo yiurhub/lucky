@@ -15,7 +15,7 @@
  *  the alignment, not the API. */
 
 import type { PhaseReporter } from "@/utils/logger.js";
-import { DEFAULT_SESSION } from "@/agents/state.js";
+import { DEFAULT_SESSION } from "@/agents/core/state.js";
 import type { MemoryItemShape, MemorySearchResult } from "./types.js";
 
 // ────────────────────────────────────────────────────────────────────

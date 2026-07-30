@@ -1,6 +1,6 @@
 import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import type { ProviderTransport } from "./base.js";
-import { sanitizeContentBlocks } from "../message-filter.js";
+import { sanitizeContentBlocks } from "../core/message-filter.js";
 
 /**
  * OpenAI-compatible transport — config `api` values routed through

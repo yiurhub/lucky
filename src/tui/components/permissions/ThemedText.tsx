@@ -1,5 +1,5 @@
 import React from "react";
-import { Text } from "../design-system/ink.js";
+import { Text } from "@/tui/components/design-system/ink.js";
 import type { TextProps } from "ink";
 
 type Props = TextProps & { color?: string };

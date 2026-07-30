@@ -2,7 +2,7 @@
  *  to?" block in the system prompt. Combines the in-memory agent registry
  *  with plugin-contributed agent templates so the leader always sees the
  *  full set of dispatchable peers. Empty when there's only this agent. */
-import type { AgentRecord } from "../../registry.js";
+import type { AgentRecord } from "../../core/registry.js";
 
 export interface RosterEntry {
   name: string;

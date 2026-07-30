@@ -1,6 +1,6 @@
 import React, { useEffect, useState, type FC } from "react";
-import { listCronJobs, type CronJob } from "@/services/cron.js";
-import type { CommandResult } from "../../hooks/use-command-handler.js";
+import { listCronJobs, type CronJob } from "@/services/scheduler/cron.js";
+import type { CommandResult } from "@/tui/hooks/use-command-handler.js";
 import { DataPicker } from "./DataPicker.js";
 
 /** Pick a cron job to inspect. Async load (filesystem walk). */

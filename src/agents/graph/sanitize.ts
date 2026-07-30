@@ -127,18 +127,22 @@ export function sanitizeToolMessages(messages: BaseMessage[]): { messages: BaseM
     out.push(m);
   }
 
-  // Pass 3: backfill a stub ToolMessage for any declared tool_use that has no
-  // matching ToolMessage — keeps the LLM provider's tool-turn invariant.
-  for (let i = 0; i < messages.length; i++) {
-    const ids = declared.get(i);
-    if (!ids) continue;
-    for (const id of ids) {
-      if (seenResults.has(id)) continue;
-      out.push(new ToolMessage({ content: "(no result)", tool_call_id: id }));
+  // Pass 3: backfill a stub ToolMessage for any declared tool_use missing a
+  // result, inserted IMMEDIATELY after its declaring AIMessage. A tail-appended
+  // stub lands after a later human/AI message → provider error 2013 "tool call
+  // result does not follow tool call". Rebuild from `out` so cloned AIs whose
+  // tool_calls were merged in Pass 2 are honoured.
+  const rebuilt: BaseMessage[] = [];
+  for (let i = 0; i < out.length; i++) {
+    const m: any = out[i];
+    rebuilt.push(m);
+    if (getMsgType(m) !== "ai") continue;
+    for (const id of declaredIds(m).ids) {
+      if (!seenResults.has(id)) rebuilt.push(new ToolMessage({ content: "(no result)", tool_call_id: id }));
     }
   }
 
-  return { messages: out, removals };
+  return { messages: rebuilt, removals };
 }
 
 /** Drop compaction-summary markers that should never reach the LLM's input

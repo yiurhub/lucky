@@ -1,6 +1,6 @@
 import React, { type FC } from "react";
 import { Text } from "ink";
-import { useElapsed } from "../Spinner/use-elapsed.js";
+import { useElapsed } from "@/tui/components/Spinner/use-elapsed.js";
 
 const format = (s: number): string => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`);
 

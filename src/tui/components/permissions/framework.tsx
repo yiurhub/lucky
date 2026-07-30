@@ -1,7 +1,7 @@
 import type React from "react";
 import { useInput, type Key } from "ink";
 
-import { resolveColor } from "../design-system/ink.js";
+import { resolveColor } from "@/tui/components/design-system/ink.js";
 
 /**
  * Compat barrel for the verbatim CC permission components. CC imports its

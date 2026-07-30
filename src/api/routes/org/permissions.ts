@@ -4,8 +4,8 @@
 
 import { Hono } from "hono";
 import { z } from "zod";
-import { loadPermissions, writePermissions, matchPermissionPattern } from "@/agents/permissions.js";
-import { getModeSnapshot, setMode } from "@/agents/mode-store.js";
+import { loadPermissions, writePermissions, matchPermissionPattern } from "@/utils/permissions/index.js";
+import { getModeSnapshot, setMode } from "@/agents/core/mode-store.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("permissions-route");

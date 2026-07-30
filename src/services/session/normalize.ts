@@ -4,8 +4,8 @@
  *  single home for the shape contract. */
 import type { SessionAttachment, SessionMessage } from "./types.js";
 import { estimateTokens } from "./types.js";
-import { getMsgType } from "@/agents/nodes.js";
-import { isMediaBlock, pickData } from "@/services/blobs.js";
+import { getMsgType } from "@/agents/graph/index.js";
+import { isMediaBlock, pickData } from "@/services/session/blobs.js";
 
 /** Pull a tool call's arguments out of either shape LangChain persists: the
  *  parsed `args` object on `AIMessage.tool_calls`, or the raw OpenAI

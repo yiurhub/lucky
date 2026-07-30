@@ -1,7 +1,7 @@
 import React, { type FC, useEffect, useState } from "react";
 import { Box, Text, Newline } from "ink";
-import { colors } from "../design/tokens.js";
-import { computeSessionStats } from "@/services/sessions.js";
+import { colors } from "@/tui/design/tokens.js";
+import { computeSessionStats } from "@/services/session/sessions.js";
 
 interface UsageStats {
   cost: number;

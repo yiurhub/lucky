@@ -7,10 +7,10 @@
 import React, { type FC, useMemo } from "react";
 import { Box, Text, useWindowSize } from "ink";
 import { parsePatch, type StructuredPatchHunk } from "diff";
-import { InteractiveType, toolMeta, toolDisplayLabel } from "@/agents/tool-registry.js";
-import { colors, sizes, spacing } from "../design/tokens.js";
-import { BLACK_CIRCLE } from "../design/figures.js";
-import { useExpandShellOutput } from "../stores/expand-store.js";
+import { InteractiveType, toolMeta, toolDisplayLabel } from "@/agents/core/tool-registry.js";
+import { colors, sizes, spacing } from "@/tui/design/tokens.js";
+import { BLACK_CIRCLE } from "@/tui/design/figures.js";
+import { useExpandShellOutput } from "@/tui/stores/expand-store.js";
 import { OutputLine } from "./shell/OutputLine.js";
 import { InterruptRenderer } from "./InterruptRenderer.js";
 import { useInterruptActions, useSetInterruptActive, useInterruptActive, useSetAskInFlight, useInterruptData } from "./InterruptProvider.js";

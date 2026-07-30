@@ -1,6 +1,6 @@
 import React, { type FC } from "react";
 import { Box, Text } from "ink";
-import { colors, spacing } from "../design/tokens.js";
+import { colors, spacing } from "@/tui/design/tokens.js";
 
 /** Footer card for the `subagent` tool call. Sub-agent shares the parent's
  *  session, so its full conversation (text + tool calls) appears inline in

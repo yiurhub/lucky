@@ -3,9 +3,9 @@
  *  state graph in memory. mtime-cached via cache.ts. */
 import { join } from "path";
 import { existsSync } from "fs";
-import { cachedByMtimes } from "@/services/cache.js";
-import { inflateMessages } from "@/services/blobs.js";
-import { decodeCheckpoint } from "@/agents/checkpoint.js";
+import { cachedByMtimes } from "@/services/bootstrap/cache.js";
+import { inflateMessages } from "@/services/session/blobs.js";
+import { decodeCheckpoint } from "@/agents/checkpoint/index.js";
 import type { SessionMessage } from "./types.js";
 import { SESSIONS_DIR } from "./config.js";
 import { invalidateCacheFor } from "./config.js";

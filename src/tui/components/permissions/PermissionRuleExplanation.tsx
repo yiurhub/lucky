@@ -2,7 +2,7 @@
 import { feature } from "./framework.js";
 import { chalk } from "./framework.js";
 import React from "react";
-import { Ansi, Box, Text } from "../design-system/ink.js";
+import { Ansi, Box, Text } from "@/tui/components/design-system/ink.js";
 import { useAppState } from "./framework.js";
 import type { PermissionDecision, PermissionDecisionReason } from "./framework.js";
 import { permissionRuleValueToString } from "./framework.js";

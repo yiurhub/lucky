@@ -1,9 +1,9 @@
 import React, { type FC } from "react";
 import { Box, Text, useWindowSize } from "ink";
-import { DiffPrimitive } from "@assistant-ui/react-ink";
-import { MarkdownText } from "@assistant-ui/react-ink-markdown";
+import { DiffPrimitive } from "@/tui/stubs/aui-react-ink.js";
+import { MarkdownText } from "@/tui/stubs/aui-react-ink-markdown.js";
 import { structuredPatch, parsePatch, type StructuredPatchHunk } from "diff";
-import { sizes, glyphs, spacing } from "../design/tokens.js";
+import { sizes, glyphs, spacing } from "@/tui/design/tokens.js";
 import { StructuredDiffList as CcStructuredDiffList } from "./StructuredDiff/StructuredDiffList.js";
 
 // ── FoldResult ──
@@ -25,10 +25,10 @@ const FoldedView: FC<{ lines: string[] }> = ({ lines }) => {
         fileIndex={0}
         showLineNumbers={false}
         maxLines={Math.max(1, sizes.foldMax)}
-        renderLine={({ line }) => (
+        renderLine={({ line }: { line: { content: string } }) => (
           <Box width="100%"><Text dimColor>{line.content}</Text></Box>
         )}
-        renderFold={({ region }) => (
+        renderFold={({ region }: { region: { hiddenCount: number } }) => (
           <Box><Text dimColor>│ ... ({region.hiddenCount} more lines)</Text></Box>
         )}
       />

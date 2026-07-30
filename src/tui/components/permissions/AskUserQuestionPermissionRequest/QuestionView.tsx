@@ -12,13 +12,13 @@
  *  plan-mode, IDE editor, image paste, Suspense/cliHighlight. */
 import React, { useCallback, useState } from "react";
 import { Box, Text, useInput } from "ink";
-import { Select, SelectMulti } from "../CustomSelect/index.js";
-import { Divider } from "../../design-system/Divider.js";
-import { PermissionRequestTitle } from "../PermissionRequestTitle.js";
+import { Select, SelectMulti } from "@/tui/components/permissions/CustomSelect/index.js";
+import { Divider } from "@/tui/components/design-system/Divider.js";
+import { PermissionRequestTitle } from "@/tui/components/permissions/PermissionRequestTitle.js";
 import { QuestionNavigationBar, type AskQuestion } from "./QuestionNavigationBar.js";
 import { PreviewQuestionView } from "./PreviewQuestionView.js";
 import type { QuestionState } from "./use-multiple-choice-state.js";
-import { figures } from "../../../design/figures.js";
+import { figures } from "@/tui/design/figures.js";
 
 type Props = {
   question: AskQuestion;

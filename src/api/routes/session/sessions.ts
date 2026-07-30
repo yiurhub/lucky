@@ -18,10 +18,10 @@ import {
   loadAllHistoricalMessages,
   loadArchivedMessages,
   computeSessionStats,
-} from "@/services/sessions.js";
+} from "@/services/session/sessions.js";
 import { getSessionPersona, getLuckyDir } from "@/config/index.js";
-import * as persona from "@/services/persona.js";
-import { cachedJsonString } from "@/services/cache.js";
+import * as persona from "@/services/persona/persona.js";
+import { cachedJsonString } from "@/services/bootstrap/cache.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("sessions-route");

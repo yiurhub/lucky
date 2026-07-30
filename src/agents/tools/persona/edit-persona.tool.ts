@@ -4,10 +4,10 @@
 // the tool merges over the on-disk persona and writes the result back. `id`
 // is always preserved (the LLM cannot rename files by accident).
 import { z } from "zod";
-import { lcTool, ToolMeta } from "@/agents/tool.js";
-import { getPersona, getSessionPersona, writePersona } from "@/services/persona.js";
+import { lcTool, ToolMeta } from "@/agents/core/tool.js";
+import { getPersona, getSessionPersona, writePersona } from "@/services/persona/persona.js";
 import type { Persona } from "@/config/schemas.js";
-import { DEFAULT_SESSION } from "@/agents/state.js";
+import { DEFAULT_SESSION } from "@/agents/core/state.js";
 
 const editPersonaSchema = z
   .object({

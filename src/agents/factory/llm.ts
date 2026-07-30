@@ -5,9 +5,9 @@
 import { ChatOpenAI } from "@langchain/openai";
 import { ChatAnthropic } from "@langchain/anthropic";
 import { loadConfig } from "@/config/index.js";
-import { getEffectiveProvider, getEffectiveModelConfig } from "@/services/providers.js";
+import { getEffectiveProvider, getEffectiveModelConfig } from "@/services/providers/providers.js";
 import { resolveModelId } from "../runtime/model-resolver.js";
-import { getSession } from "@/services/sessions.js";
+import { getSession } from "@/services/session/sessions.js";
 
 export async function createLLM(streaming: boolean, sessionId?: string, signal?: AbortSignal) {
   const config = loadConfig();

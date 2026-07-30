@@ -4,7 +4,7 @@
  *  `useMultipleChoiceState`. Stripped: plan-mode interview, image paste,
  *  Suspense/cliHighlight, useTerminalSize chrome, convertImagesToBlocks. */
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { type Question, useKeybindings } from "../framework.js";
+import { type Question, useKeybindings } from "@/tui/components/permissions/framework.js";
 import { QuestionView } from "./QuestionView.js";
 import { SubmitQuestionsView } from "./SubmitQuestionsView.js";
 import { useMultipleChoiceState } from "./use-multiple-choice-state.js";

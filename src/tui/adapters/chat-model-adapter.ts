@@ -1,12 +1,12 @@
-import type { ChatModelAdapter } from "@assistant-ui/react-ink";
+import type { ChatModelAdapter } from "@/tui/stubs/aui-react-ink.js";
 import { invoke } from "@/agents/index.js";
-import type { AgentPhase } from "@/agents/state.js";
+import type { AgentPhase } from "@/agents/core/state.js";
 import type { InterruptResolve, InterruptData } from "@/tui/components/InterruptProvider.js";
 import { setInterruptDataGlobal } from "@/tui/components/InterruptProvider.js";
-import { setPhase, setProgress, clearPhase } from "../stores/phase-store.js";
-import { resetSpinnerActivity, markSpinnerActivity } from "../stores/spinner-activity.js";
-import { bumpUsage } from "../stores/usage-store.js";
-import { getModeSnapshot } from "../stores/mode-store.js";
+import { setPhase, setProgress, clearPhase } from "@/tui/stores/phase-store.js";
+import { resetSpinnerActivity, markSpinnerActivity } from "@/tui/stores/spinner-activity.js";
+import { bumpUsage } from "@/tui/stores/usage-store.js";
+import { getModeSnapshot } from "@/tui/stores/mode-store.js";
 
 export interface ChatModelAdapterOptions {
   sessionId: string;
@@ -143,7 +143,7 @@ function createTokenHandler(parts: any[], sessionId: string) {
     }
   }
 
-  return { handle, flush };
+  return { handle, flush, pending: () => ({ text: pendingText, thinking: pendingThinking }) };
 }
 
 /** Convert an agent `interrupt` StreamChunk → TUI InterruptData. The graph
@@ -222,12 +222,20 @@ async function* streamAgent(
   const parts: any[] = [];
   const FRAME_MS = 33;
   let lastYieldTime = 0;
-  const { handle, flush } = createTokenHandler(parts, sessionId);
+  const { handle, flush, pending } = createTokenHandler(parts, sessionId);
 
-  const snap = (extra?: Record<string, unknown>) => ({
-    content: [...parts],
-    ...extra,
-  });
+  // Include the in-flight text/thinking (pendingText/pendingThinking) in every
+  // snapshot so the assistant reply streams live token-by-token. Without this,
+  // text only commits to `parts` at message/thinking/tool boundaries — so a
+  // pure-text reply is invisible until the final flush, which is the visible
+  // gap vs CC's StreamingMarkdown.
+  const snap = (extra?: Record<string, unknown>) => {
+    const { text: pt, thinking: pth } = pending();
+    const tail: any[] = [];
+    if (pt) tail.push({ type: "text", text: pt });
+    if (pth) tail.push({ type: "reasoning", text: pth });
+    return { content: [...parts, ...tail], ...extra };
+  };
 
   try {
     for await (const token of generator) {

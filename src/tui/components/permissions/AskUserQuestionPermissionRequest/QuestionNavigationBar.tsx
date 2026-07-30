@@ -3,8 +3,8 @@
  *  cache arrays. Uses `Question` type from framework. */
 import React, { useMemo } from "react";
 import { Box, Text, useWindowSize } from "ink";
-import type { Question } from "../framework.js";
-import { figures } from "../../../design/figures.js";
+import type { Question } from "@/tui/components/permissions/framework.js";
+import { figures } from "@/tui/design/figures.js";
 
 /** Same as Question but with the `header` field used for tab display. */
 export type AskQuestion = Question & { header: string };

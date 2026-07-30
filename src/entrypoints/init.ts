@@ -13,9 +13,9 @@
  *  time someone addresses them (`@[name]` from the LLM, or a live2d
  *  settings page selection), via `registerAgentByName` below. */
 import { loadConfig } from "@/config/index.js";
-import { initPermissionStore } from "@/agents/permissions.js";
-import { hydrateMode } from "@/agents/mode-store.js";
-import { markLoaded } from "@/services/agent-store.js";
+import { initPermissionStore } from "@/utils/permissions/index.js";
+import { hydrateMode } from "@/agents/core/mode-store.js";
+import { markLoaded } from "@/services/bootstrap/agent-store.js";
 import { tryClaimCore } from "@/services/bootstrap/state.js";
 
 /** Sync one-time warm-up. Idempotent via the state-machine latch; safe to

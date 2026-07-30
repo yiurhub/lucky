@@ -1,6 +1,6 @@
 import React, { type FC } from "react";
 import { Box, Text } from "ink";
-import { colors, glyphs } from "../../design/tokens.js";
+import { colors, glyphs } from "@/tui/design/tokens.js";
 
 /** A single keyboard-list row: optional `[n]` badge + a label. `active` shows
  *  the ▶ marker and paints brand colour; `selected` (multi-select) shows ✓ in

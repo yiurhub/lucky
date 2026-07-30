@@ -1,18 +1,18 @@
 // Skill tool — load an installed skill's full content (SKILL.md) into the
 // current conversation context. The skill registry lives at @/services/skill.js.
 import { z } from "zod";
-import { lcTool, ToolMeta } from "@/agents/tool.js";
+import { lcTool, ToolMeta } from "@/agents/core/tool.js";
 
 export const skillTool = ToolMeta({ displayKeys: ["name"], readOnly: true })(
   lcTool(
     async ({ name }: { name: string }) => {
-      const { load, list } = await import("@/services/skill.js");
+      const { load, list } = await import("@/services/skills/skill.js");
       const prompt = await load(name);
       if (!prompt) {
         const installed = await list();
         return `Skill "${name}" not found. Available: ${installed.map((s: any) => s.name).join(", ") || "(none)"}`;
       }
-      const { recordSkillUsage } = await import("@/services/skill-usage.js");
+      const { recordSkillUsage } = await import("@/services/skills/skill-usage.js");
       recordSkillUsage(name);
       return prompt;
     },

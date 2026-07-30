@@ -29,7 +29,7 @@
 import React, { useMemo, useState, useSyncExternalStore } from "react";
 import { render, type Instance } from "ink";
 import { BootScreen, type BootPhase, type BootSub, type BootLogLine } from "./BootScreen.js";
-import { ClockProvider } from "../ink/components/ClockContext.js";
+import { ClockProvider } from "@/tui/components/ClockContext.js";
 import {
   setBootRendererMounted,
   subscribeBoot,

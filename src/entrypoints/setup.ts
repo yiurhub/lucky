@@ -4,18 +4,18 @@
  *  Both TUI entry (`src/index.ts`) and HTTP entry (`src/api/server.ts`)
  *  call `setup()` so neither has to know the order of phases. */
 import { initOnce } from "./init.js";
-import { initDefaultLive2DModel } from "@/services/live2d.js";
+import { initDefaultLive2DModel } from "@/services/live2d/live2d.js";
 import { loadPlugins } from "@/services/plugins/loader.js";
 import { initMemory } from "@/services/providers/memory/provider.js";
-import { initKnowledge } from "@/services/knowledge.js";
-import { initDefaultSkills, migratePluginSkillCopies } from "@/services/skill.js";
+import { initKnowledge } from "@/services/memory/knowledge.js";
+import { initDefaultSkills, migratePluginSkillCopies } from "@/services/skills/skill.js";
 import { loadBuiltinPlugins, initProvider } from "@/services/plugins/loader.js";
 import { loadExternalMcpTools } from "@/services/mcp/index.js";
 import { initAgent } from "@/agents/index.js";
-import { initCron, setCronCallback, appendCronRun } from "@/services/cron.js";
-import { setTaskExecutor, recoverStaleTasks } from "@/services/task.js";
-import { dispatch, EVENTS } from "@/services/events.js";
-import { resetSession, loadFullMessages, aggregateUsage } from "@/services/sessions.js";
+import { initCron, setCronCallback, appendCronRun } from "@/services/scheduler/cron.js";
+import { setTaskExecutor, recoverStaleTasks } from "@/services/scheduler/task.js";
+import { dispatch, EVENTS } from "@/services/bootstrap/events.js";
+import { resetSession, loadFullMessages, aggregateUsage } from "@/services/session/sessions.js";
 import logger from "@/utils/logger.js";
 import {
   registerPhase, markPhaseRunning, markPhaseReady, markPhaseFailed,
@@ -62,16 +62,18 @@ export async function setup(): Promise<void> {
     ["skills",     seq(migratePluginSkillCopies, (r) => initDefaultSkills(r))],
     ["provider",   seq(loadBuiltinPlugins, () => initProvider())],
     ["MCP tools",  async (r) => {
+      const { initBuiltinTools, syncExternalTools } = await import("@/agents/core/tool-registry.js");
+      await initBuiltinTools();
       const externalTools = await loadExternalMcpTools(r);
-      if (externalTools.length) {
-        const { syncExternalTools } = await import("@/agents/tool-registry.js");
-        syncExternalTools(externalTools);
-      }
+      if (externalTools.length) syncExternalTools(externalTools);
       return externalTools.length;
     }, "loading"],
     ["agent",      () => initAgent(), "compiling"],
     ["scheduler",  async () => {
-      await initCron();
+      // initCron failure must not strand scheduling: setCronCallback /
+      // setTaskExecutor only set module-level callbacks and recoverStaleTasks
+      // reads task files — all independent of the cron watcher coming up.
+      try { await initCron(); } catch (e: any) { log.warn({ err: e?.message }, "initCron failed — wiring schedulers anyway"); }
       wireSchedulers();
       await recoverStaleTasks();
     }, "wiring"],
@@ -121,14 +123,16 @@ function enqueueContinuation(sid: string, prompt: string): void {
 
 async function drainPendingContinuations(userSessionId: string): Promise<void> {
   await whenSessionIdle(userSessionId);
-  if (isSessionRunning(userSessionId)) return;
   const pending = pendingContinuations.get(userSessionId);
   if (!pending || pending.length === 0) return;
   const [{ prompt }] = pending;
   pendingContinuations.set(userSessionId, pending.slice(1));
   if (pendingContinuations.get(userSessionId)?.length === 0) pendingContinuations.delete(userSessionId);
   try {
-    await invoke(prompt, { sessionId: userSessionId, unattended: true });
+    // gentle: if a user turn sneaked in between whenSessionIdle resolving and
+    // this acquire, wait for it instead of aborting it — and never strand the
+    // queue (the old isSessionRunning early-return dropped the item silently).
+    await invoke(prompt, { sessionId: userSessionId, unattended: true, gentle: true });
   } catch (e: any) {
     log.warn({ sessionId: userSessionId, err: e?.message }, "drain continuation failed");
   }
@@ -141,7 +145,7 @@ async function deliverResultWhenIdle(userSessionId: string, ai: any, eventName: 
     dispatch(eventName, { ...payload, sessionId: userSessionId });
     const prompt = "[scheduled task completed] Review the latest assistant message in this session and respond to the user as appropriate.";
     if (isSessionRunning(userSessionId)) enqueueContinuation(userSessionId, prompt);
-    else void invoke(prompt, { sessionId: userSessionId, unattended: true }).catch((e: Error) => log.warn({ sessionId: userSessionId, err: e.message }, "continuation invoke failed"));
+    else void invoke(prompt, { sessionId: userSessionId, unattended: true, gentle: true }).catch((e: Error) => log.warn({ sessionId: userSessionId, err: e.message }, "continuation invoke failed"));
     void drainPendingContinuations(userSessionId);
   } catch (e) {
     log.warn({ sessionId: userSessionId, err: (e as Error).message }, "deferred result delivery failed");
@@ -156,7 +160,7 @@ function wireSchedulers(): void {
     try {
       result = await invoke(job.task, { sessionId: job.id, unattended: true }) as string;
       if (result.startsWith("Error: ")) { ok = false; err = result; }
-    } catch (e: any) { ok = false; err = e?.message ?? String(e); throw e; }
+    } catch (e: any) { ok = false; err = e?.message ?? String(e); /* don't re-throw: the cron callback swallows it, skipping propagateResult — fall through so the user session learns the cron failed */ }
     finally {
       const usage = aggregateUsage(await loadFullMessages(job.id).catch(() => []));
       await appendCronRun(job.id, { ts: start, durationMs: Date.now() - start, ok, error: err, result: ok ? result : undefined, usage: usage ? { input: usage.input, output: usage.output } : undefined });
@@ -170,7 +174,7 @@ function wireSchedulers(): void {
     if (!(await getSession(task.id))) await createSession(task.id);
     const result = await invoke(task.description || task.name, { sessionId: task.id, unattended: true }) as string;
     const usage = aggregateUsage(await loadFullMessages(task.id).catch(() => [])) ?? null;
-    const { completeTaskWithUsage } = await import("@/services/task.js");
+    const { completeTaskWithUsage } = await import("@/services/scheduler/task.js");
     await completeTaskWithUsage(task.id, result, usage);
     const propagated = await propagateResult(task.id, result);
     void deliverResultWhenIdle(task.sessionId, propagated.ai, EVENTS.TASK_RESULT, { text: propagated.text, taskId: task.id, assistantMsg: propagated.assistantMsg, usage: propagated.usage });
@@ -186,4 +190,4 @@ async function propagateResult(scratchSessionId: string, result: string) {
   return { ai, text: result, assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: result }, usage: agg ? { input: agg.input, output: agg.output } : undefined };
 }
 
-import { getSession, createSession } from "@/services/sessions.js";
+import { getSession, createSession } from "@/services/session/sessions.js";

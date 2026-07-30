@@ -11,14 +11,14 @@ export const call = async (args: string, context: LocalJSXContext) => {
   }
 
   if (sub === "list") {
-    const { listCronJobs } = await import("@/services/cron.js");
+    const { listCronJobs } = await import("@/services/scheduler/cron.js");
     const jobs = await listCronJobs();
     const text = jobs.map((j) => `  [${j.id}] ${j.name} — ${j.cron}`).join("\n") || "No cron jobs";
     return { type: "text", value: text };
   }
 
   if (sub === "info" && parts[1]) {
-    const { getCronJob } = await import("@/services/cron.js");
+    const { getCronJob } = await import("@/services/scheduler/cron.js");
     const j = await getCronJob(parts[1]);
     if (!j) return { type: "text", value: `Cron job "${parts[1]}" not found` };
     return { type: "text", value: `${j.name}\n  cron: ${j.cron}\n  enabled: ${j.enabled}\n  session: ${j.sessionId}\n  task: ${j.task}` };

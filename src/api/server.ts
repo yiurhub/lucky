@@ -7,8 +7,8 @@ import { fileURLToPath } from "node:url";
 import cluster from "node:cluster";
 import { availableParallelism } from "node:os";
 import { getApiPort } from "@/config/index.js";
-import { initCoreServices } from "@/services/bootstrap.js";
-import { listSessions } from "@/services/sessions.js";
+import { initCoreServices } from "@/services/bootstrap/bootstrap.js";
+import { listSessions } from "@/services/session/sessions.js";
 import { openapiSpec } from "@/api/openapi.js";
 import { corsMiddleware, compressMiddleware, slowLogMiddleware, withSlotMiddleware } from "@/api/middleware/index.js";
 import logger from "@/utils/logger.js";
@@ -19,11 +19,11 @@ import { sessionRouter } from "@/api/routes/session/index.js";
 import { capabilityRouter } from "@/api/routes/capability/index.js";
 import { orgRouter } from "@/api/routes/org/index.js";
 import { attachEventsWebSocket } from "@/api/ws-events.js";
-import { initTTS } from "@/services/tts.js";
+import { initTTS } from "@/services/tts/tts.js";
 import { cleanupMcpClients } from "@/services/mcp/index.js";
 import { startup } from "@/utils/logger.js";
 import { mountBoot, unmountBoot, updateBootMeta } from "@/tui/boot/index.js";
-import { getActivePersona } from "@/services/persona.js";
+import { getActivePersona } from "@/services/persona/persona.js";
 import { config as cfg } from "@/config/index.js";
 
 export async function serve(): Promise<void> {
@@ -126,16 +126,16 @@ export async function serve(): Promise<void> {
   process.exit(0);
 }
 
-export { createSession, getSession, listSessions, setActiveSession, getActiveSession } from "@/services/sessions.js";
+export { createSession, getSession, listSessions, setActiveSession, getActiveSession } from "@/services/session/sessions.js";
 
 async function prewarmHotCaches(sessionIds: string[]): Promise<void> {
   try {
     const [{ computeSessionStats, loadFullMessages },
            { listPersonas },
            { list: listSkills }] = await Promise.all([
-      import("@/services/sessions.js"),
-      import("@/services/persona.js"),
-      import("@/services/skill.js"),
+      import("@/services/session/sessions.js"),
+      import("@/services/persona/persona.js"),
+      import("@/services/skills/skill.js"),
     ]);
     await Promise.all([
       Promise.resolve(listPersonas()),

@@ -1,9 +1,9 @@
 import React, { useState, type FC } from "react";
 import { Box, Text, useInput } from "ink";
-import type { AgentMode } from "@/agents/state.js";
-import { setMode } from "../../stores/mode-store.js";
-import { closePicker } from "../../stores/picker-store.js";
-import { colors, glyphs, spacing } from "../../design/tokens.js";
+import type { AgentMode } from "@/agents/core/state.js";
+import { setMode } from "@/tui/stores/mode-store.js";
+import { closePicker } from "@/tui/stores/picker-store.js";
+import { colors, glyphs, spacing } from "@/tui/design/tokens.js";
 
 /** Mode picker — opened by `/mode`. Mirrors Claude Code's mode set:
  *  default / plan / accept-edits / bypass-permissions. shift+tab still works

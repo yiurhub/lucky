@@ -6,7 +6,7 @@ import fg from "fast-glob";
 import { spawn } from "child_process";
 import { resolve } from "path";
 import { z } from "zod";
-import { lcTool, ToolMeta } from "@/agents/tool.js";
+import { lcTool, ToolMeta } from "@/agents/core/tool.js";
 import { pathExists } from "../shared/paths.js";
 
 const GREP_DESCRIPTION =

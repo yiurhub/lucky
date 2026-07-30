@@ -9,10 +9,10 @@ import {
   colors,
   phases,
   type SpinnerContext,
-} from "../../design/tokens.js";
-import type { AgentPhase } from "@/agents/state.js";
+} from "@/tui/design/tokens.js";
+import type { AgentPhase } from "@/agents/core/state.js";
 import { ProgressBar } from "./ProgressBar.js";
-import { useAnimationFrame } from "../../ink/hooks/use-animation-frame.js";
+import { useAnimationFrame } from "@/tui/hooks/use-animation-frame.js";
 import {
   parseRGB,
   toRGBColor,
@@ -20,7 +20,7 @@ import {
   formatDuration,
   formatNumber,
 } from "./spinner-utils.js";
-import { spinnerActivity } from "../../stores/spinner-activity.js";
+import { spinnerActivity } from "@/tui/stores/spinner-activity.js";
 import { Byline } from "./Byline.js";
 import { figures } from "./figures.js";
 import { stringWidth } from "./stringWidth.js";

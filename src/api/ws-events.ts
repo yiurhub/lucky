@@ -8,7 +8,7 @@
  */
 import { WebSocketServer } from "ws";
 import type { Server as HttpServer } from "node:http";
-import { bus } from "@/services/events.js";
+import { bus } from "@/services/bootstrap/events.js";
 import createLogger from "@/utils/logger.js";
 const log = createLogger("ws-events");
 

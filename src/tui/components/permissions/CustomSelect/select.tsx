@@ -1,8 +1,8 @@
 import * as React from "react";
-import { Box, Text } from "../../design-system/ink.js";
+import { Box, Text } from "@/tui/components/design-system/ink.js";
 import { useSelectInput } from "./use-select-input.js";
 import { useSelectState } from "./use-select-state.js";
-import { figures as FIG } from "../../../design/figures.js";
+import { figures as FIG } from "@/tui/design/figures.js";
 
 type BaseOption<T> = {
   description?: string;

@@ -75,7 +75,7 @@ file-history/<sid>/<pathHash>/<contentHash>@v<n>   cron/<id>.json   tasks/<sid>/
 - **No hardcoding, no over-config** — pull from config/env only what's truly runtime-variable (model, api keys, ports, user-overridable paths). Implementation-internal values (format strings, algorithm constants, derived ids) stay in code; don't move them to config just to look "configurable".
 - **Don't reinvent** — reuse existing services/utils/tools; if a helper exists, use it; check before adding new abstractions.
 - **Minimal code** — if one line solves it, write one line. No verbose comments, no scaffolding for hypothetical futures.
-- Windows-first assumptions throughout: GBK decode fallback in `bash`/`read`, `chcp 65001`, Git Bash shell for `unzip` (`public/live2d/model.zip` extraction), CRLF handling for skill install.
+- Windows-first assumptions throughout: GBK decode fallback in `bash`/`read`, `chcp 65001` at process startup (console code-page), Git Bash shell via `findGitBash()` with MSYS env vars (`MSYS_NO_PATHCONV=1`, `MSYS2_ARG_CONV_EXCL=*`) to prevent path mangling, CRLF handling for skill install.
 - Comments describe mechanism, not values — don't reference specific Live2D part ids / action names / model names or "see file X" cross-refs.
 - **API performance** — all routes must be sub-second; chat/TTS must not bleed latency into read-only endpoints; one slow endpoint must not cascade into others. New endpoints MUST:
   - Use `fs/promises` only — no `readFileSync` / `writeFileSync` / `statSync` / `existsSync` / `readdirSync` in route handlers or service functions.

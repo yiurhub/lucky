@@ -2,8 +2,8 @@
 // service picks provider/keys from config; the tool itself is a thin wrapper
 // that formats results as a numbered list the LLM can quote/cite directly.
 import { z } from "zod";
-import { lcTool, ToolMeta } from "@/agents/tool.js";
-import { searchWeb } from "@/services/web-search.js";
+import { lcTool, ToolMeta } from "@/agents/core/tool.js";
+import { searchWeb } from "@/services/search/web-search.js";
 
 export const webSearchTool = ToolMeta({ displayKeys: ["query"], timing: true, readOnly: true })(
   lcTool(

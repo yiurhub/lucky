@@ -2,8 +2,8 @@
  *  passed tools become passthrough StructuredTools, and the rest thread
  *  straight through. Replaces the LangGraph `RunnableConfig` the graph used
  *  to carry these in `configurable`. */
-import { wrapAsPassthrough } from "../tool-registry.js";
-import type { TurnOptions } from "../loop.js";
+import { wrapAsPassthrough } from "../core/tool-registry.js";
+import type { TurnOptions } from "../query/index.js";
 import type { InvokeOptions } from "./types.js";
 
 export function toTurnOptions(sessionId: string, unattended: boolean, options: InvokeOptions, streaming: boolean): TurnOptions {

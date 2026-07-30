@@ -1,14 +1,14 @@
 // Task tools — list/create/cancel session-scoped tasks. The task state
 // machine lives at @/services/task.js; these are the LangChain tool wrappers.
 import { z } from "zod";
-import { lcTool, ToolMeta } from "@/agents/tool.js";
-import { DEFAULT_SESSION } from "@/agents/state.js";
+import { lcTool, ToolMeta } from "@/agents/core/tool.js";
+import { DEFAULT_SESSION } from "@/agents/core/state.js";
 
 export const taskListTool = ToolMeta({ displayKeys: [], readOnly: true })(
   lcTool(
     async (_args: Record<string, never>, config?: any) => {
       const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
-      const { listAllTasks } = await import("@/services/task.js");
+      const { listAllTasks } = await import("@/services/scheduler/task.js");
       // Session-scoped: only tasks this session created. id first so task_remove
       // can lift it directly; status is the lifecycle verb.
       const tasks = (await listAllTasks()).filter((t) => t.sessionId === sid);
@@ -30,7 +30,7 @@ export const taskListTool = ToolMeta({ displayKeys: [], readOnly: true })(
 export const taskAddTool = ToolMeta({ displayKeys: ["name"], mutates: true })(
   lcTool(
     async ({ name, description }: { name: string; description: string }, config?: any) => {
-      const { createTask } = await import("@/services/task.js");
+      const { createTask } = await import("@/services/scheduler/task.js");
       // Pass RunnableConfig directly — task service extracts sessionId + threadId
       const task = await createTask(config, name, description);
       const now = new Date().toISOString();
@@ -73,7 +73,7 @@ export const taskAddTool = ToolMeta({ displayKeys: ["name"], mutates: true })(
 export const taskRemoveTool = ToolMeta({ displayKeys: ["id"], mutates: true })(
   lcTool(
     async ({ id }: { id: string }) => {
-      const { cancelTask } = await import("@/services/task.js");
+      const { cancelTask } = await import("@/services/scheduler/task.js");
       // The task store is a state machine with no hard delete; "remove" cancels
       // (transitions to terminal 'cancelled'). Only non-terminal tasks can move.
       const t = await cancelTask(id);

@@ -1,6 +1,6 @@
 import type { BaseMessage } from "@langchain/core/messages";
-import { HumanMessage } from "@langchain/core/messages";
-import { getMsgType } from "./nodes.js";
+import { HumanMessage, ToolMessage } from "@langchain/core/messages";
+import { getMsgType } from "../graph/index.js";
 
 /**
  * Read-path seal for every LLM call site. Verbatim port of two proven
@@ -132,12 +132,22 @@ export function repairMessageSequence(messages: BaseMessage[] | undefined | null
   }
 
   // Pass 1: drop orphan tool results.
-  const cleaned = merged.filter((raw) => {
+  let cleaned = merged.filter((raw) => {
     const t = getMsgType(raw);
     if (t !== "tool") return true;
     const tcId = (raw as any).tool_call_id;
     return typeof tcId === "string" && declaredIds.has(tcId);
   });
+
+  // Final tool-turn contiguity guard — the bulletproof pass that makes
+  // MiniMax/OpenAI error 2013 ("tool call result does not follow tool call")
+  // structurally impossible at the wire, regardless of which upstream path
+  // produced the malformed sequence. Upstream (sanitize.ts Pass 3) handles
+  // the common interrupted-turn case via a tail-append; this walks the full
+  // sequence positionally and enforces: every tool result sits immediately
+  // after the AI that declared its id (orphan results dropped, unanswered
+  // ids backfilled with stubs right before the interrupting message).
+  cleaned = enforceToolTurnContiguity(cleaned as any[]) as BaseMessage[];
 
   // Verbatim port of Hermes's `_ensure_compressed_has_user_turn`: providers
   // (Anthropic 400 "输入不能为空", OpenAI empty-messages 400, strict Jinja
@@ -160,6 +170,79 @@ export function repairMessageSequence(messages: BaseMessage[] | undefined | null
     cleaned.push(new HumanMessage({ content: "Continue from the conversation context above." }));
   }
   return cleaned;
+}
+
+/** Final tool-turn contiguity guard — the bulletproof pass that makes
+ *  MiniMax/OpenAI error 2013 ("tool call result does not follow tool call")
+ *  structurally impossible at the wire, regardless of which upstream path
+ *  produced the malformed sequence. Upstream (sanitize.ts Pass 3) handles
+ *  the common interrupted-turn case via a tail-append; this walks the full
+ *  sequence positionally and enforces:
+ *   - drops tool results whose id isn't in the immediately-preceding AI's
+ *     declared set (orphan from a malformed checkpoint, or a result that
+ *     arrives before its declaring AI);
+ *   - inserts stub ToolMessages for any AI tool_call_id that has no matching
+ *     result by the time the next non-tool message arrives (so the AI's
+ *     tool turn stays contiguous).
+ *  Cheap O(n) scan per LLM call. */
+function enforceToolTurnContiguity(messages: BaseMessage[]): BaseMessage[] {
+  const out: BaseMessage[] = [];
+  let pendingIds = new Set<string>();
+  const declaredIdsOf = (m: any): string[] => {
+    const ids: string[] = [];
+    const push = (id?: string) => { if (id && !ids.includes(id)) ids.push(id); };
+    for (const tc of m.tool_calls ?? []) push(tc?.id);
+    for (const tc of m.additional_kwargs?.tool_calls ?? []) push(tc?.id);
+    if (Array.isArray(m.content)) {
+      for (const b of m.content) {
+        if ((b?.type === "tool_use" || b?.type === "server_tool_use") && b.id) push(b.id);
+      }
+    }
+    return ids;
+  };
+  for (const raw of messages as any[]) {
+    const t = getMsgType(raw);
+    if (t === "ai") {
+      // Flush still-pending unanswered ids as stubs BEFORE this AI
+      // (the previous AI's tool turn ended without results — backfill so
+      // the provider sees a complete tool turn for the previous AI).
+      if (pendingIds.size) {
+        for (const id of pendingIds) {
+          out.push(new ToolMessage({ content: "(no result)", tool_call_id: id }));
+        }
+        pendingIds = new Set();
+      }
+      pendingIds = new Set(declaredIdsOf(raw));
+      out.push(raw);
+      continue;
+    }
+    if (t === "tool") {
+      const id = (raw as any).tool_call_id ?? (raw as any).lc_kwargs?.tool_call_id;
+      if (typeof id !== "string" || !pendingIds.has(id)) {
+        // Orphan (no preceding AI declared this id, or result before its AI).
+        // Drop — the provider would 2013 otherwise.
+        continue;
+      }
+      pendingIds.delete(id);
+      out.push(raw);
+      continue;
+    }
+    // Human / System / other — backfill stubs for the AI's unanswered ids
+    // so the tool turn stays contiguous and the non-tool starts fresh.
+    if (pendingIds.size) {
+      for (const id of pendingIds) {
+        out.push(new ToolMessage({ content: "(no result)", tool_call_id: id }));
+      }
+      pendingIds = new Set();
+    }
+    out.push(raw);
+  }
+  if (pendingIds.size) {
+    for (const id of pendingIds) {
+      out.push(new ToolMessage({ content: "(no result)", tool_call_id: id }));
+    }
+  }
+  return out;
 }
 
 /** Verbatim port of Hermes's `_ensure_compressed_has_user_turn`. Re-exported

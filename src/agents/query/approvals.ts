@@ -2,12 +2,12 @@
  *  rejection backfill + accept-session rule write). */
 import { ToolMessage, type BaseMessage } from "@langchain/core/messages";
 import { randomUUID } from "crypto";
-import { toolMeta, InteractiveType } from "../tool-registry.js";
+import { toolMeta, InteractiveType } from "../core/tool-registry.js";
 import { evaluateToolApproval, applyPermissionUpdates, extractBashPrefix, getAcceptEditsBashVerdict, type PermissionUpdateDestination, type PermissionRuleValue } from "../../utils/permissions/index.js";
 import { computeApprovalDiff } from "../graph/approval.js";
 import { getModeSnapshot } from "../../tui/stores/mode-store.js";
 import { getMsgType } from "../graph/index.js";
-import type { AgentStateType, ToolApproval } from "../state.js";
+import type { AgentStateType, ToolApproval } from "../core/state.js";
 
 /** Build the `pendingApprovals` list from an AI response's tool calls:
  *  unattended skips; an `ask` in the batch defers entirely (the ask tool

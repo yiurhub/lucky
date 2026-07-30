@@ -6,10 +6,10 @@ import { join } from "path";
 import {
   addProvider, deleteProvider, fetchCatalog, getEffectiveProviders,
   searchCatalog, updateProvider,
-} from "@/services/providers.js";
-import { effectiveSources } from "@/services/registry.js";
+} from "@/services/providers/providers.js";
+import { effectiveSources } from "@/services/plugins/registry.js";
 import { loadConfig, reloadConfig, writeConfig, getLuckyDir } from "@/config/index.js";
-import { cachedJsonString, invalidate } from "@/services/cache.js";
+import { cachedJsonString, invalidate } from "@/services/bootstrap/cache.js";
 
 const app = new Hono();
 const PROVIDERS_FILE = join(getLuckyDir(), "providers.json");

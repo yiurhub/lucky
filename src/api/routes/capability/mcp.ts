@@ -12,13 +12,13 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { listExternalServers, snapshotExternalServers, connectServer, disconnectServer, setServerEnabled, winResolveCommand, readMcpFile, invalidateMcpFileCache } from "@/services/mcp/index.js";
-import * as registry from "@/services/registry.js";
+import * as registry from "@/services/plugins/registry.js";
 import { loadConfig, getLuckyDir } from "@/config/index.js";
 import type { McpServerSpec } from "@/config/schemas.js";
 import { join } from "path";
 import { spawn } from "child_process";
 import { mkdir, writeFile } from "fs/promises";
-import { bus, dispatch, EVENTS } from "@/services/events.js";
+import { bus, dispatch, EVENTS } from "@/services/bootstrap/events.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("mcp-route");

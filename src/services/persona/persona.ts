@@ -22,7 +22,7 @@ export const DEFAULT_PERSONA: Persona = {
     lipSyncParam: "ParamMouthOpenY",
   },
 };
-import { getSession } from "./sessions.js";
+import { getSession } from "../session/sessions.js";
 import createLogger from "@/utils/logger.js";
 
 const log = createLogger("persona");
@@ -41,6 +41,11 @@ export async function ensureDefaultPersona(): Promise<void> {
   const luckyDir = join(CHARS_DIR, "lucky");
   await mkdir(luckyDir, { recursive: true });
   const p = join(luckyDir, "persona.json");
+  // Strict lazy: only seed when the file genuinely does not exist. Any
+  // user-edited persona on disk — even if it's empty, even if it's the
+  // same JSON we would write — is left alone. The `id` is the identity
+  // ("lucky"); if the file is there it represents the user's choice and
+  // we never overwrite it.
   if (await pathExists(p)) return;
   await writeFile(p, JSON.stringify(DEFAULT_PERSONA, null, 2));
   invalidatePersonaCache();

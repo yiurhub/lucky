@@ -5,8 +5,8 @@
 // an entry; the WHOLE entry is replaced/removed. Writes notify the active
 // external Provider (fireMemoryWrite) for L1 → L4 mirroring.
 import { z } from "zod";
-import { lcTool, ToolMeta } from "@/agents/tool.js";
-import { DEFAULT_SESSION } from "@/agents/state.js";
+import { lcTool, ToolMeta } from "@/agents/core/tool.js";
+import { DEFAULT_SESSION } from "@/agents/core/state.js";
 
 export const memoryTool = ToolMeta({ displayKeys: ["target", "action", "operations"], riskLevel: "low", mutates: true })(
   lcTool(
@@ -27,7 +27,7 @@ export const memoryTool = ToolMeta({ displayKeys: ["target", "action", "operatio
       config?: any,
     ) => {
       const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
-      const mn = await import("@/services/memory-notes.js");
+      const mn = await import("@/services/memory/memory-notes.js");
       const { fireMemoryWrite } = await import("@/services/providers/memory/hooks.js");
       let r: ReturnType<typeof mn.addEntry>;
       if (operations && operations.length) r = mn.applyBatch(target, operations);

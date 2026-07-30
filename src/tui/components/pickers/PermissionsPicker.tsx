@@ -31,16 +31,16 @@
 
 import React, { useState, type FC } from "react";
 import { Box, Text, useInput } from "ink";
-import { SelectList } from "../design-system/SelectList.js";
+import { SelectList } from "@/tui/components/design-system/SelectList.js";
 import {
   loadPermissions,
   applyPermissionUpdates,
   type PermissionBehavior,
   type PermissionUpdate,
-} from "@/agents/permissions.js";
-import { closePicker } from "../../stores/picker-store.js";
-import { getModeSnapshot } from "../../stores/mode-store.js";
-import { colors, glyphs, spacing } from "../../design/tokens.js";
+} from "@/utils/permissions/index.js";
+import { closePicker } from "@/tui/stores/picker-store.js";
+import { getModeSnapshot } from "@/tui/stores/mode-store.js";
+import { colors, glyphs, spacing } from "@/tui/design/tokens.js";
 
 const LAYERS = ["session", "project", "local", "user", "policy"] as const;
 type Layer = (typeof LAYERS)[number];

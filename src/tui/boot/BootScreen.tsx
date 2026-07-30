@@ -21,8 +21,8 @@
 // filled cell is bold for a neon "tip".
 import React from "react";
 import { Box, Text, useWindowSize } from "ink";
-import { Logo } from "../components/logo.js";
-import { Spinner } from "../components/Spinner/Spinner.js";
+import { Logo } from "@/tui/components/logo.js";
+import { Spinner } from "@/tui/components/Spinner/Spinner.js";
 import { PHASE_MIN_VISUAL_MS } from "@/utils/logger.js";
 
 const W = 18;

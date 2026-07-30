@@ -55,10 +55,10 @@ export function memoryNamespace(sessionId: string): MemoryNamespace {
  *  there, so a registry refresh (new agent, session switch) immediately
  *  reflects. */
 export async function listMemoryNamespaces(): Promise<string[]> {
-  const { listAgents } = await import("@/agents/registry.js");
+  const { listAgents } = await import("@/agents/core/registry.js");
   const out = new Set<string>(listAgents().map((a) => a.sessionId));
   try {
-    const { listSessions } = await import("@/services/sessions.js");
+    const { listSessions } = await import("@/services/session/sessions.js");
     for (const s of await listSessions()) out.add(s.id);
   } catch { /* sessions module not ready */ }
   return [...out];

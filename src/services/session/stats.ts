@@ -2,9 +2,9 @@
  *  + walks messages to roll up tokens / cache / cost. Cached on .db + session.json
  *  mtime so repeated polls are free. */
 import { join } from "path";
-import { cachedByMtimes } from "@/services/cache.js";
+import { cachedByMtimes } from "@/services/bootstrap/cache.js";
 import { loadConfig } from "@/config/index.js";
-import { getEffectiveModelConfig } from "@/services/providers.js";
+import { getEffectiveModelConfig } from "@/services/providers/providers.js";
 import type { SessionStats } from "./types.js";
 import { configFile, sessionDir } from "./config.js";
 import { loadFullMessages } from "./messages.js";

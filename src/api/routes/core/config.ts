@@ -7,7 +7,7 @@
 import { Hono } from "hono";
 import { join } from "path";
 import { loadConfig, getLuckyDir } from "@/config/index.js";
-import { cachedJsonString } from "@/services/cache.js";
+import { cachedJsonString } from "@/services/bootstrap/cache.js";
 import { listMemoryProviders, getActiveProvider } from "@/services/providers/memory/provider.js";
 
 const app = new Hono();

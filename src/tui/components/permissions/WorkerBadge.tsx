@@ -1,7 +1,7 @@
 // CC verbatim — compiler artifacts stripped
 import * as React from "react";
 import { BLACK_CIRCLE } from "./framework.js";
-import { Box, Text } from "../design-system/ink.js";
+import { Box, Text } from "@/tui/components/design-system/ink.js";
 import { toInkColor } from "./framework.js";
 export type WorkerBadgeProps = {
   name: string;

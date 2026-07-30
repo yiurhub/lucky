@@ -1,5 +1,5 @@
 import type { BuiltinCommandModule, LocalResult } from "./registry.js";
-import type { PermissionLayers } from "@/agents/permissions.js";
+import type { PermissionLayers } from "@/utils/permissions/index.js";
 
 const LAYERS = ["session", "project", "local", "user", "policy"] as const;
 type Layer = (typeof LAYERS)[number];
@@ -26,7 +26,7 @@ export const call = async (args: string): Promise<LocalResult> => {
     return { type: "skip" };
   }
 
-  const { loadPermissions, writePermissions } = await import("@/agents/permissions.js");
+  const { loadPermissions, writePermissions } = await import("@/utils/permissions/index.js");
 
   if (sub === "list") return { type: "text", value: renderRules(loadPermissions()) };
 
@@ -61,7 +61,7 @@ export const call = async (args: string): Promise<LocalResult> => {
   }
 
   if (sub === "mode") {
-    const { getModeSnapshot, setMode } = await import("@/agents/mode-store.js");
+    const { getModeSnapshot, setMode } = await import("@/agents/core/mode-store.js");
     const next = parts[1];
     if (!next) return { type: "text", value: `Current permission mode: ${getModeSnapshot()}` };
     if (!["default", "plan", "accept-edits", "bypass-permissions"].includes(next)) {

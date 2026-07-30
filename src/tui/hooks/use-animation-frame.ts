@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState } from "react";
-import { ClockContext } from "../components/ClockContext.js";
+import { ClockContext } from "@/tui/components/ClockContext.js";
 
 /** Synchronized animation hook backed by the single shared Clock. Returns the
  *  elapsed animation time in ms, updating at most every `intervalMs`. Pass

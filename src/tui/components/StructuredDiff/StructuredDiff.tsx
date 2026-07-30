@@ -1,7 +1,7 @@
 import type { StructuredPatchHunk } from "diff";
 import * as React from "react";
 import { memo } from "react";
-import { Box, NoSelect, RawAnsi, useTheme, useSettings, isFullscreenEnvEnabled } from "../design-system/ink.js";
+import { Box, NoSelect, RawAnsi, useTheme, useSettings, isFullscreenEnvEnabled } from "@/tui/components/design-system/ink.js";
 import sliceAnsi from "slice-ansi";
 import { expectColorDiff } from "./color-diff.js";
 import { StructuredDiffFallback } from "./Fallback.js";
@@ -17,13 +17,11 @@ type Props = {
 };
 
 /**
- * REPL.tsx renders <Messages> at two disjoint tree positions (transcript
- * early-return vs prompt-mode nested in FullscreenLayout), so ctrl+o
- * unmounts/remounts the entire message tree and React's memo cache is lost.
- * Keep both the NAPI result AND the pre-split gutter/content columns at
- * module level so the only work on remount is a WeakMap lookup plus two
- * <ink-raw-ansi> leaves — not a fresh syntax highlight, nor N sliceAnsi
- * calls + 6N Yoga nodes.
+ * ctrl+o (expand-shell-output toggle) can unmount/remount the diff subtree,
+ * dropping React's memo cache. Keep both the highlight result AND the
+ * pre-split gutter/content columns at module level so the only work on
+ * remount is a WeakMap lookup plus two <ink-raw-ansi> leaves — not a fresh
+ * syntax highlight, nor N sliceAnsi calls + 6N Yoga nodes.
  *
  * PR #21439 (fullscreen default-on) made gutterWidth>0 the default path,
  * reactivating the per-line <DiffLine> branch that PR #20378 had bypassed.

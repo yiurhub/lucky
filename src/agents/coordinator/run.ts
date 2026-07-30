@@ -5,17 +5,17 @@
 import { HumanMessage, SystemMessage, type BaseMessage } from "@langchain/core/messages";
 import logger from "@/utils/logger.js";
 import { loadConfig, getSessionPersona } from "@/config/index.js";
-import { getEffectiveModelConfig } from "@/services/providers.js";
+import { getEffectiveModelConfig } from "@/services/providers/providers.js";
 import { extractText, getMsgType } from "../graph/types.js";
 import { persistCheckpoint } from "../checkpoint/index.js";
 import { agentReady, getChatAgent } from "../factory/init.js";
-import type { AgentStateType } from "../state.js";
+import type { AgentStateType } from "../core/state.js";
 import type { InvokeOptions, StreamChunk } from "./types.js";
 import { ensureEngine } from "./engine.js";
 import { fireSyncTurn, fireQueuePrefetch } from "@/services/providers/memory/hooks.js";
-import { loadFullMessages } from "@/services/sessions.js";
-import { runPipeline } from "@/services/skill-learner.js";
-import { getEffectiveModelConfig as _model } from "@/services/providers.js";
+import { loadFullMessages } from "@/services/session/sessions.js";
+import { runPipeline } from "@/services/skills/skill-learner.js";
+import { getEffectiveModelConfig as _model } from "@/services/providers/providers.js";
 
 const log = logger("agent");
 
@@ -68,7 +68,7 @@ async function runInvoke(state: AgentStateType, sessionId: string, unattended: b
   try {
     const text = await engine.sync(state, sessionId, unattended, options);
     try {
-      const { loadFullMessages } = await import("@/services/sessions.js");
+      const { loadFullMessages } = await import("@/services/session/sessions.js");
       const postMessages = (await loadFullMessages(sessionId)) as any[];
       void fireSyncTurn({ sessionId }, userInput, text);
       void fireQueuePrefetch({ sessionId }, userInput);

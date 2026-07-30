@@ -1,7 +1,7 @@
 import React, { type FC, useEffect, useState } from "react";
-import { listPersonas } from "@/services/persona.js";
+import { listPersonas } from "@/services/persona/persona.js";
 import type { Persona } from "@/config/schemas.js";
-import type { CommandResult } from "../../hooks/use-command-handler.js";
+import type { CommandResult } from "@/tui/hooks/use-command-handler.js";
 import { DataPicker } from "./DataPicker.js";
 
 /** Pick a persona to activate. Selection routes through the slash

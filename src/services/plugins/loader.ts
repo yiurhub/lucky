@@ -13,7 +13,7 @@ import { pathToFileURL, fileURLToPath } from "url";
 import { getLuckyDir } from "@/config/index.js";
 import { config as loadConfigSingleton, loadConfig, writeConfig } from "@/config/index.js";
 import logger from "@/utils/logger.js";
-import { DEFAULT_SESSION } from "@/agents/state.js";
+import { DEFAULT_SESSION } from "@/agents/core/state.js";
 import { registerProvider, getActiveProvider, activateProvider, deactivateProvider, type MemoryProvider } from "../providers/memory/provider.js";
 import type { StructuredTool } from "@langchain/core/tools";
 import { readPluginManifest, detectPluginFormat, type PluginManifest, type PluginCommand, type PluginCore } from "./types.js";
@@ -190,7 +190,7 @@ async function loadPluginDir(dir: string, name: string): Promise<string[]> {
   const rootSkill = join(dir, "SKILL.md");
   if (existsSync(skillsSubdir) || existsSync(rootSkill)) {
     try {
-      const { registerSkillRoot } = await import("@/services/skill.js");
+      const { registerSkillRoot } = await import("@/services/skills/skill.js");
       if (existsSync(skillsSubdir)) registerSkillRoot(`plugin:${name}`, skillsSubdir);
       if (existsSync(rootSkill)) registerSkillRoot(`plugin:${name}`, dir);
       registered.push("skill");
@@ -296,7 +296,7 @@ async function loadPluginDir(dir: string, name: string): Promise<string[]> {
             try {
               const tools: StructuredTool[] = await instance.getTools();
               if (tools.length) {
-                const { registerPluginTools } = await import("@/agents/tool-registry.js");
+                const { registerPluginTools } = await import("@/agents/core/tool-registry.js");
                 registerPluginTools(tools);
                 registered.push("tools");
               } else {
@@ -409,7 +409,7 @@ export async function initProvider(): Promise<boolean> {
   }
   try {
     await p.initialize(DEFAULT_SESSION, {});
-    const { registerProviderTools } = await import("@/agents/tool-registry.js");
+    const { registerProviderTools } = await import("@/agents/core/tool-registry.js");
     registerProviderTools(p);
     return true;
   } catch (e: any) {

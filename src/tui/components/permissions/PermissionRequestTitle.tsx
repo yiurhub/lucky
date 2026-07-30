@@ -2,7 +2,7 @@
  *  Title row with optional subtitle and worker badge.
  *  Stripped: React Compiler `_c(n)`/`$[i]`. */
 import * as React from "react";
-import { Box, Text } from "../design-system/ink.js";
+import { Box, Text } from "@/tui/components/design-system/ink.js";
 import type { Theme } from "./framework.js";
 import type { WorkerBadgeProps } from "./WorkerBadge.js";
 

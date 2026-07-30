@@ -10,7 +10,7 @@ export function createTaskCommand(): Command {
     .description("List all tasks")
     .option("-s, --status <status>", "Filter by status")
     .action(async (options) => {
-      const { listAllTasks, listTasks } = await import("@/services/task.js");
+      const { listAllTasks, listTasks } = await import("@/services/scheduler/task.js");
       if (options.status) {
         const tasks = listAllTasks(options.status as any);
         console.log(JSON.stringify(tasks, null, 2));
@@ -24,7 +24,7 @@ export function createTaskCommand(): Command {
     .arguments("<id>")
     .description("Show task details")
     .action(async (id: string) => {
-      const { showTask } = await import("@/services/task.js");
+      const { showTask } = await import("@/services/scheduler/task.js");
       await showTask(id);
     });
 
@@ -33,7 +33,7 @@ export function createTaskCommand(): Command {
     .arguments("<id>")
     .description("Pause a running task")
     .action(async (id: string) => {
-      const { pauseTask } = await import("@/services/task.js");
+      const { pauseTask } = await import("@/services/scheduler/task.js");
       const result = await pauseTask(id);
       console.log(result ? `Task ${id} paused` : `Task ${id} not found or not running`);
     });
@@ -43,7 +43,7 @@ export function createTaskCommand(): Command {
     .arguments("<id>")
     .description("Resume a paused task")
     .action(async (id: string) => {
-      const { resumeTask } = await import("@/services/task.js");
+      const { resumeTask } = await import("@/services/scheduler/task.js");
       const result = await resumeTask(id);
       console.log(result ? `Task ${id} resumed` : `Task ${id} not found or not paused`);
     });
@@ -53,7 +53,7 @@ export function createTaskCommand(): Command {
     .arguments("<id>")
     .description("Cancel a task")
     .action(async (id: string) => {
-      const { cancelTask } = await import("@/services/task.js");
+      const { cancelTask } = await import("@/services/scheduler/task.js");
       const result = await cancelTask(id);
       console.log(result ? `Task ${id} cancelled` : `Task ${id} not found`);
     });
@@ -62,7 +62,7 @@ export function createTaskCommand(): Command {
     .command("stats")
     .description("Show task statistics")
     .action(async () => {
-      const { getTaskStats } = await import("@/services/task.js");
+      const { getTaskStats } = await import("@/services/scheduler/task.js");
       console.log(JSON.stringify(await getTaskStats(), null, 2));
     });
 

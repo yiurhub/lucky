@@ -5,7 +5,7 @@
  *  `useKeybindings` is a no-op (no keybinding registry); `logEvent` is a
  *  no-op (no analytics). */
 import React, { type ReactNode, useCallback, useMemo, useState } from "react";
-import { Box, Text } from "../design-system/ink.js";
+import { Box, Text } from "@/tui/components/design-system/ink.js";
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   type KeybindingAction,

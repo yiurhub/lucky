@@ -1,6 +1,6 @@
 import React, { type FC } from "react";
 import { Box, Text } from "ink";
-import { colors, glyphs, spacing } from "../../design/tokens.js";
+import { colors, glyphs, spacing } from "@/tui/design/tokens.js";
 
 /** `@` autocomplete popup — lists registered agent names that match the
  *  partial typed after `@`. Mirrors CommandMenu layout: selection marker,

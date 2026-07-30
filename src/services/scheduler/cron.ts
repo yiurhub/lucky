@@ -12,8 +12,8 @@ import { watch } from "fs";
 import { mkdir, readFile, writeFile, unlink, readdir, stat } from "fs/promises";
 import { join, extname } from "path";
 import { Cron } from "croner";
-import { deleteSession } from "@/services/sessions.js";
-import { cachedByMtimes } from "@/services/cache.js";
+import { deleteSession } from "@/services/session/sessions.js";
+import { cachedByMtimes } from "@/services/bootstrap/cache.js";
 import { onceProcessOn, captureBootLog } from "@/utils/logger.js";
 import createLogger from "@/utils/logger.js";
 
@@ -293,10 +293,15 @@ function startCronWatcher() {
       const path = jobPath(id);
       if (!(await pathExists(path))) {
         const instance = activeJobs.get(id);
+        // Don't yank the scratch session out from under a fire mid-invoke —
+        // croner's isRunning() is true while the task body executes. The cron
+        // is stopped (won't re-fire); the scratch is left for the in-flight
+        // fire to finish and write back, per "don't interrupt a running task".
+        const midFire = !!(instance && typeof (instance as any).isRunning === "function" && (instance as any).isRunning());
         if (instance) { instance.stop(); activeJobs.delete(id); }
         await unlink(historyFile(id)).catch(() => undefined);
-        await deleteSession(id).catch(() => undefined);
-        captureBootLog("cron", `file deleted: ${filename} — cron stopped`);
+        if (!midFire) await deleteSession(id).catch(() => undefined);
+        captureBootLog("cron", `file deleted: ${filename} — cron stopped${midFire ? " (scratch kept: fire in progress)" : ""}`);
         return;
       }
       const last = lastReloadAt.get(filename) ?? 0;

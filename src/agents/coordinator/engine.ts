@@ -9,10 +9,10 @@ import { HumanMessage, SystemMessage, type BaseMessage } from "@langchain/core/m
 import { join } from "path";
 import logger from "@/utils/logger.js";
 import { getLuckyDir, loadConfig, getSessionPersona } from "@/config/index.js";
-import { getEffectiveModelConfig } from "@/services/providers.js";
-import { createSession } from "@/services/sessions.js";
+import { getEffectiveModelConfig } from "@/services/providers/providers.js";
+import { createSession } from "@/services/session/sessions.js";
 import { extractText, getMsgType } from "../graph/types.js";
-import { abortSuspendedTurn, resumeTurn, runTurn, streamTurn, type LoopContext } from "../loop.js";
+import { abortSuspendedTurn, resumeTurn, runTurn, streamTurn, type LoopContext } from "../query/index.js";
 import { agentReady, getChatAgent } from "../factory/init.js";
 import { buildSystemPrompt } from "../factory/prompt.js";
 import { applyMessagesReducer } from "./reducer.js";
@@ -21,7 +21,7 @@ import { toTurnOptions } from "./turn-options.js";
 import { inflight } from "./inflight.js";
 import { canUseTool, type CanUseToolCtx, type CanUseToolDecision } from "./can-use-tool.js";
 import { compactSession, maybeGatewayCompress } from "./compact.js";
-import type { AgentStateType } from "../state.js";
+import type { AgentStateType } from "../core/state.js";
 import type { InvokeOptions, StreamChunk } from "./types.js";
 
 const log = logger("engine");
@@ -83,7 +83,7 @@ export class QueryEngine {
     await createSession(sessionId);
     abortSuspendedTurn(sessionId);
     const reentrant = options.reentrant ?? false;
-    const acquired = reentrant ? null : await inflight.acquireRun(sessionId, { callerSignal: options.signal });
+    const acquired = reentrant ? null : await inflight.acquireRun(sessionId, { callerSignal: options.signal, gentle: options.gentle });
     const signal = acquired?.signal ?? options.signal ?? new AbortController().signal;
     try { await maybeGatewayCompress(sessionId); } catch (e) { log.warn({ sessionId, err: (e as Error).message }, "gateway compress failed — proceeding without"); }
 
@@ -108,7 +108,7 @@ export class QueryEngine {
     await createSession(sessionId);
     abortSuspendedTurn(sessionId);
     const reentrant = options.reentrant ?? false;
-    const acquired = reentrant ? null : await inflight.acquireRun(sessionId, { callerSignal: options.signal });
+    const acquired = reentrant ? null : await inflight.acquireRun(sessionId, { callerSignal: options.signal, gentle: options.gentle });
     const signal = acquired?.signal ?? options.signal ?? new AbortController().signal;
     try { await maybeGatewayCompress(sessionId); } catch {}
 

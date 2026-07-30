@@ -6,7 +6,7 @@
 import * as React from "react";
 import { createContext, useContext, type FC } from "react";
 import { Box, NoSelect, Text } from "./design-system/ink.js";
-import { glyphs } from "../design/tokens.js";
+import { glyphs } from "@/tui/design/tokens.js";
 
 const MessageResponseContext = createContext(false);
 

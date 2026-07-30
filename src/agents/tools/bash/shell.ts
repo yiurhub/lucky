@@ -3,9 +3,10 @@
 // polled / killed via the `bash_output` tool. Extracted verbatim from the
 // former monolithic `tools.ts`; `runShell` is also reused by the agent
 // worktree helpers (coordinator/, P4) for git invocations.
-import { spawn, type ChildProcess } from "child_process";
+import { spawn, type ChildProcess, type SpawnOptionsWithoutStdio } from "child_process";
 import { randomUUID } from "crypto";
-import { bus, EVENTS } from "@/services/events.js";
+import { existsSync } from "node:fs";
+import { bus, EVENTS } from "@/services/bootstrap/events.js";
 import { decodeBuffer } from "@/utils/bash/decode.js";
 
 export const BASH_OUTPUT_CAP = 30 * 1024;
@@ -32,22 +33,48 @@ export function expandHome(input: string): string {
   return input.replace(/(^|[\s;&|"'()<>=`,:])~(?!\w)/g, (_, pre) => `${pre}${home}`);
 }
 
-/** Locate Git Bash on Windows. Falls back to `bash` on PATH for non-Windows.
- *  Cached at module scope — the lookup walks the registry / PATH once. */
+/** Locate and cache a verified Git Bash executable on Windows.
+ *  Checks HERMES_GIT_BASH_PATH, portable Git under LOCALAPPDATA, standard
+ *  Program Files installs, and PATH — mirrors hermes-agent _find_bash(). */
 let _gitBashCache: string | undefined;
 export function findGitBash(): string | undefined {
   if (_gitBashCache !== undefined) return _gitBashCache;
   if (process.platform !== "win32") { _gitBashCache = ""; return undefined; }
+
   const candidates: string[] = [];
+  const localAppData = process.env.LOCALAPPDATA ?? "";
+
+  // 1. Explicit env override
+  const custom = process.env.HERMES_GIT_BASH_PATH;
+  if (custom && existsSync(custom)) candidates.push(custom);
+
+  // 2. Portable Git under %LOCALAPPDATA%\hermes\git (install.ps1 layout)
+  if (localAppData) {
+    const hg = `${localAppData}\\hermes\\git`;
+    candidates.push(`${hg}\\bin\\bash.exe`);
+    candidates.push(`${hg}\\usr\\bin\\bash.exe`);
+  }
+
+  // 3. Standard Git for Windows locations
   const pf86 = process.env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)";
   const pf64 = process.env.ProgramFiles ?? "C:\\Program Files";
   for (const root of [pf86, pf64]) {
     candidates.push(`${root}\\Git\\bin\\bash.exe`);
     candidates.push(`${root}\\Git\\usr\\bin\\bash.exe`);
   }
+  if (localAppData) {
+    candidates.push(`${localAppData}\\Programs\\Git\\bin\\bash.exe`);
+  }
+
+  // 4. PATH lookup (use spawnSync to avoid import cycle with child_process)
+  try {
+    const { execFileSync } = require("child_process") as typeof import("child_process");
+    const found = execFileSync("where", ["bash"], { encoding: "utf-8", timeout: 5000, stdio: ["pipe", "pipe", "ignore"] }).trim().split(/\r?\n/)[0]?.trim();
+    if (found && existsSync(found) && !candidates.includes(found)) candidates.push(found);
+  } catch { /* where failed — no bash on PATH */ }
+
   for (const c of candidates) {
     try {
-      const { existsSync } = require("node:fs") as typeof import("node:fs");
       if (existsSync(c)) { _gitBashCache = c; return c; }
     } catch { /* keep searching */ }
   }
@@ -55,13 +82,35 @@ export function findGitBash(): string | undefined {
   return undefined;
 }
 
-// (command, shell, cwd) triple for spawn(). Windows Git-Bash-or-cmd.exe
-// fallback lives here.
-export function buildSpawnArgs(command: string, cwd?: string): { finalCmd: string; shell: string | true; cwd?: string } {
-  const isWin = process.platform === "win32";
-  const bashPath = isWin ? findGitBash() : undefined;
-  const finalCmd = isWin && bashPath ? command : isWin ? `chcp 65001 > nul && ${expandHome(command)}` : expandHome(command);
-  return { finalCmd, shell: bashPath ?? true, cwd: cwd ? expandHome(cwd) : undefined };
+export interface SpawnSpec {
+  executable: string;
+  argv: string[];
+  options: SpawnOptionsWithoutStdio;
+}
+
+// MSYS environment defaults — prevents Git Bash from mangling arguments that
+// look like Unix paths (e.g. /FO → C:/.../git/FO). Mirrors hermes-agent
+// _apply_windows_msys_bash_env_defaults().
+const MSYS_ENV: Record<string, string> = {
+  MSYS_NO_PATHCONV: "1",
+  MSYS2_ARG_CONV_EXCL: "*",
+};
+
+/** Build the explicit Bash process shared by foreground and background runs. */
+export function buildSpawnArgs(command: string, cwd?: string): SpawnSpec {
+  const executable = process.platform === "win32" ? findGitBash() : "/bin/bash";
+  if (!executable) throw new Error("Git Bash is required on Windows but was not found in Program Files");
+  return {
+    executable,
+    argv: ["-lc", command],
+    options: {
+      shell: false,
+      windowsVerbatimArguments: false,
+      windowsHide: true,
+      cwd: cwd ? expandHome(cwd) : undefined,
+      env: { ...process.env, ...MSYS_ENV },
+    },
+  };
 }
 
 /** Drain a child-process stream into Buffer chunks, capped at `cap` bytes.
@@ -178,8 +227,8 @@ export function spawnBackground(commands: string[], description: string | undefi
   // command short-circuits the rest. Foreground does the same thing
   // manually so it can label each block; background is one shell process.
   const joined = commands.join(" && ");
-  const args = buildSpawnArgs(joined, cwd);
-  const child = spawn(args.finalCmd, { shell: args.shell, windowsVerbatimArguments: false, cwd: args.cwd });
+  const spec = buildSpawnArgs(joined, cwd);
+  const child = spawn(spec.executable, spec.argv, spec.options);
   const entry: BgTask = {
     sessionId,
     commands,
@@ -287,14 +336,10 @@ export function killBgTask(id: string, sessionId: string): { ok: boolean; alread
 }
 
 export async function runShell(command: string, opts: { timeoutMs: number; signal?: AbortSignal; cwd?: string }): Promise<ShellResult> {
-  const args = buildSpawnArgs(command, opts.cwd);
+  const spec = buildSpawnArgs(command, opts.cwd);
 
   return new Promise((resolve) => {
-    const child = spawn(args.finalCmd, {
-      shell: args.shell,
-      windowsVerbatimArguments: false,
-      cwd: args.cwd,
-    });
+    const child = spawn(spec.executable, spec.argv, spec.options);
     const stdoutDrain = drainWithCap(child.stdout, BASH_OUTPUT_CAP);
     const stderrDrain = drainWithCap(child.stderr, BASH_OUTPUT_CAP);
     const timers: { sigkill?: NodeJS.Timeout } = {};

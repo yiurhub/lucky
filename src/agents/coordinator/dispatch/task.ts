@@ -13,7 +13,7 @@ import { HumanMessage } from "@langchain/core/messages";
 import { truncateSafe } from "@/utils/token/truncate.js";
 import { runShell } from "../../tools/bash/shell.js";
 import { join } from "path";
-import { bus, EVENTS } from "@/services/events.js";
+import { bus, EVENTS } from "@/services/bootstrap/events.js";
 
 const WORKTREE_SUBDIR = ".worktrees";
 const MAX_TURNS = 20;
@@ -65,7 +65,7 @@ export function runAgentBackground(opts: RunAgentBackgroundOpts): string {
   const id = `agent_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
   bgAgents.set(id, { id, agentName: opts.agentName, sessionId: opts.sessionId, parentSessionId: opts.parentSessionId, startedAt: Date.now(), done: false });
   void (async () => {
-    const { setAgentStatus } = await import("@/agents/registry.js");
+    const { setAgentStatus } = await import("@/agents/core/registry.js");
     let result = "(no output)";
     let error: string | undefined;
     try {
@@ -106,7 +106,7 @@ export function runAgentBackground(opts: RunAgentBackgroundOpts): string {
  *  Without this the forked sub-agent would start blind; with it, the child
  *  inherits cache-identical prefix context. */
 export async function seedForkSession(target: string, parentSessionId: string): Promise<void> {
-  const { createSession } = await import("@/services/sessions.js");
+  const { createSession } = await import("@/services/session/sessions.js");
   const { getAgentState, updateAgentState } = await import("@/agents/index.js");
   await createSession(target);
   const parentState = await getAgentState(parentSessionId);
@@ -149,7 +149,7 @@ export type TaskOutcome =
  *  stop / interrupt, surface as `TaskOutcome`. */
 async function runOneTurn(opts: {
   sessionId: string; agentName: string; prompt: string; mode?: unknown; cwd?: string;
-  signal?: AbortSignal; reentrant?: boolean;
+  signal?: AbortSignal; reentrant?: boolean; onChunk?: (chunk: any) => void;
 }): Promise<{ text: string; paused: boolean; aborted: boolean }> {
   const { invoke } = await import("@/agents/index.js");
   const gen = await invoke(opts.prompt, {
@@ -161,9 +161,10 @@ async function runOneTurn(opts: {
   let paused = false, aborted = false;
   for await (const chunk of gen) {
     if (opts.signal?.aborted) { aborted = true; break; }
-    if (typeof chunk === "string") acc.push(chunk);
-    else if (chunk?.type === "token") acc.push(chunk.content ?? "");
+    if (typeof chunk === "string") { acc.push(chunk); opts.onChunk?.(chunk); }
+    else if (chunk?.type === "token") { acc.push(chunk.content ?? ""); opts.onChunk?.(chunk); }
     else if (chunk?.type === "interrupt") { paused = true; break; }
+    else opts.onChunk?.(chunk);
   }
   return { text: truncateSafe(acc.join(""), 4000) || "(no text output)", paused, aborted };
 }
@@ -173,16 +174,16 @@ async function runOneTurn(opts: {
  *  `consumeCommand(agentName)` between turns. */
 export async function runNestedTask(opts: {
   agentName: string; sessionId: string; prompt: string; signal?: AbortSignal; mode?: unknown;
-  cwd?: string;
+  cwd?: string; onChunk?: (chunk: any) => void;
 }): Promise<TaskOutcome> {
-  const { setAgentStatus, consumeCommand } = await import("../../registry.js");
+  const { setAgentStatus, consumeCommand } = await import("../../core/registry.js");
   try {
     let turnPrompt = opts.prompt;
     let lastText = "";
     for (let turn = 1; turn <= MAX_TURNS; turn++) {
       const r = await runOneTurn({
         sessionId: opts.sessionId, agentName: opts.agentName, prompt: turnPrompt,
-        signal: opts.signal, mode: opts.mode, cwd: opts.cwd, reentrant: true,
+        signal: opts.signal, mode: opts.mode, cwd: opts.cwd, reentrant: true, onChunk: opts.onChunk,
       });
       if (r.aborted) { setAgentStatus(opts.agentName, "idle"); return { kind: "stopped" }; }
       if (r.paused) { setAgentStatus(opts.agentName, "idle"); return { kind: "needsInput", prompt: "Paused mid-turn for a question or approval a dispatch can't answer." }; }
@@ -209,7 +210,7 @@ export async function runPeerDispatch(opts: {
   names: string[]; prompts: string[]; parentName: string; parentSessionId: string;
   signal?: AbortSignal; mode?: unknown; onChunk?: (chunk: any) => void;
 }): Promise<string> {
-  const { getAgent, setAgentStatus, wouldCreateCycle } = await import("../../registry.js");
+  const { getAgent, setAgentStatus, wouldCreateCycle } = await import("../../core/registry.js");
   const blocks: string[] = new Array(opts.names.length);
   await Promise.all(opts.names.map(async (n, i) => {
     const forwardChunk = (chunk: any) => {
@@ -225,7 +226,7 @@ export async function runPeerDispatch(opts: {
     try {
       const r = await runOneTurn({
         sessionId: target.sessionId, agentName: n, prompt: opts.prompts[i],
-        signal: opts.signal, mode: opts.mode, reentrant: false,
+        signal: opts.signal, mode: opts.mode, reentrant: false, onChunk: forwardChunk,
       });
       if (r.aborted) { setAgentStatus(n, "idle"); blocks[i] = `[@${n} stopped]\n${r.text}`; return; }
       if (r.paused) { setAgentStatus(n, "idle"); blocks[i] = `[@${n} needs input]\n\nPaused mid-turn for a question or approval a dispatch can't answer. Open "@${n}" in its own window to resume.`; return; }

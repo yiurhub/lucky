@@ -1,5 +1,5 @@
 import createLogger from "@/utils/logger.js";
-import { getEffectiveProviders } from "@/services/providers.js";
+import { getEffectiveProviders } from "@/services/providers/providers.js";
 
 const log = createLogger("tts");
 

@@ -8,10 +8,10 @@ import logger from "@/utils/logger.js";
 import { join } from "path";
 import { existsSync } from "fs";
 import { getLuckyDir, loadConfig } from "@/config/index.js";
-import { getEffectiveModelConfig } from "@/services/providers.js";
-import { getSession, loadFullMessages } from "@/services/sessions.js";
-import { sanitizeContentBlocks } from "../message-filter.js";
-import { getCompactPrompt } from "../prompt.js";
+import { getEffectiveModelConfig } from "@/services/providers/providers.js";
+import { getSession, loadFullMessages } from "@/services/session/sessions.js";
+import { sanitizeContentBlocks } from "../core/message-filter.js";
+import { getCompactPrompt } from "../core/prompt.js";
 import { SUMMARY_INPUT_FRACTION, compactMessages, extractText, getMsgType, rebuildMessage, stripCompactionMarkers } from "../graph/index.js";
 import { countTokens } from "@/utils/token/count.js";
 import { persistCheckpoint, decodeCheckpoint, readLatestCheckpoint } from "../checkpoint/index.js";
@@ -82,7 +82,7 @@ export async function runGatewayCompact(
   // before it completes (the deadlock test_vision hit).
   const llmCall = async (msgs: any[]) => {
     const llm = await createLLM(false, sessionId);
-    const { repairMessageSequence } = await import("../message-filter.js");
+    const { repairMessageSequence } = await import("../core/message-filter.js");
     // Same as compactSession — direct llm.invoke bypasses transport.prepareMessages,
     // so the typeless-block filter must be applied inline to avoid the 400
     // `messages[N].content[M].type` rejection.
@@ -145,8 +145,8 @@ export async function compactSession(
   prompt?: string,
   onChunk?: (chunk: { type: string; ratio: number }) => void,
 ): Promise<{ text: string; before: number; after: number }> {
-  const { compressionLock } = await import("../compression-lock.js");
-  const { clearCooldown: _clearCooldown } = await import("../compression-state.js");
+  const { compressionLock } = await import("../core/compression-lock.js");
+  const { clearCooldown: _clearCooldown } = await import("../core/compression-state.js");
   const lockHandle = await compressionLock.acquire(sessionId);
   try {
   try {
@@ -185,7 +185,7 @@ export async function compactSession(
 
     let compacted: BaseMessage[] | null;
     try {
-      const { repairMessageSequence } = await import("../message-filter.js");
+      const { repairMessageSequence } = await import("../core/message-filter.js");
       // compactMessages calls `llmCall` directly — it does NOT route through
       // the transport's `prepareMessages` like a normal chat turn does. A
       // typeless content block (streaming residue / checkpoint corruption)

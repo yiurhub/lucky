@@ -7,7 +7,7 @@
  *  accept the same `Theme` key names as CC's SpinnerWithVerb props. */
 import React from 'react';
 import { Text } from 'ink';
-import { colors } from '../../design/tokens.js';
+import { colors } from '@/tui/design/tokens.js';
 
 type Props = {
   /** How much progress to display, between 0 and 1 inclusive. */

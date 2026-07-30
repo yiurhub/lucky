@@ -48,6 +48,25 @@ export function truncateStartToWidth(text: string, maxWidth: number): string {
   return truncateToWidth(text, maxWidth, true);
 }
 
+/** Truncate from the middle of a path, keeping both head and tail
+ *  visible (CC `utils/format.ts:truncatePathMiddle`). For long file
+ *  paths the user wants to see the directory prefix and the filename
+ *  simultaneously; tail-clip alone hides the directory. */
+export function truncatePathMiddle(path: string, maxWidth: number): string {
+  if (maxWidth <= 0) return "";
+  if (displayWidth(path) <= maxWidth) return path;
+  if (maxWidth <= 2) return "…";
+  const sepIdx = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  if (sepIdx < 0) return truncateToWidth(path, maxWidth);
+  const head = path.slice(0, sepIdx + 1);
+  const tail = path.slice(sepIdx + 1);
+  if (displayWidth(tail) >= maxWidth - 1) return truncateStartToWidth(path, maxWidth);
+  const remaining = maxWidth - displayWidth(tail) - 1;
+  if (remaining <= 1) return "…" + tail;
+  const headBudget = Math.max(1, remaining - 1);
+  return truncateToWidth(head, headBudget) + "…" + tail;
+}
+
 /** Truncate from the end without appending `…` (the no-ellipsis variant). */
 export function truncateToWidthNoEllipsis(text: string, maxWidth: number): string {
   if (maxWidth <= 0) return "";

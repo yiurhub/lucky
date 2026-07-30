@@ -17,8 +17,8 @@ import {
   type ToolSchema,
 } from "@/services/providers/memory/provider.js";
 import type {MemoryItemShape, MemorySearchResult} from "@/services/providers/memory/types.js";
-import {DEFAULT_SESSION} from "@/agents/state.js";
-import {ensureNotesDir} from "@/services/memory-notes.js";
+import {DEFAULT_SESSION} from "@/agents/core/state.js";
+import {ensureNotesDir} from "@/services/memory/memory-notes.js";
 
 const log = logger("mem0-provider");
 

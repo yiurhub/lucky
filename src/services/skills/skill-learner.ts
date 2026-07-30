@@ -31,7 +31,7 @@ import { join } from "path";
 import { loadConfig } from "@/config/index.js";
 import logger from "@/utils/logger.js";
 import { invoke } from "@/agents/index.js";
-import { USER_SKILLS_DIR } from "@/services/skill.js";
+import { USER_SKILLS_DIR } from "@/services/skills/skill.js";
 
 const log = logger("skill-learner");
 
@@ -132,7 +132,7 @@ export function buildTrajectory(opts: {
  *  only reads the message_id array, not the full content. */
 export async function snapshotMessages(sessionId: string): Promise<string[]> {
   try {
-    const { loadFullMessages } = await import("@/services/sessions.js");
+    const { loadFullMessages } = await import("@/services/session/sessions.js");
     const msgs = await loadFullMessages(sessionId);
     return msgs.map((m: any) => String(m.id));
   } catch {

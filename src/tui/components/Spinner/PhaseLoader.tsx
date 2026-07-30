@@ -1,8 +1,8 @@
 import React, { type FC } from "react";
 import { Box, Text } from "ink";
-import { usePhase } from "../../stores/phase-store.js";
-import { spacing, colors, glyphs } from "../../design/tokens.js";
-import { useInterruptActive } from "../InterruptProvider.js";
+import { usePhase } from "@/tui/stores/phase-store.js";
+import { spacing, colors, glyphs } from "@/tui/design/tokens.js";
+import { useInterruptActive } from "@/tui/components/InterruptProvider.js";
 import { useElapsed } from "./use-elapsed.js";
 import { SpinnerRow } from "./Spinner.js";
 

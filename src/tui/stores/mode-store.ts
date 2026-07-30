@@ -1,11 +1,11 @@
 import { useSyncExternalStore } from "react";
-import type { AgentMode } from "@/agents/state.js";
+import type { AgentMode } from "@/agents/core/state.js";
 import {
   cycleMode as cycleAgentsMode,
   getModeSnapshot as getMode,
   setMode as setAgentsMode,
   subscribeMode,
-} from "@/agents/mode-store.js";
+} from "@/agents/core/mode-store.js";
 
 // Mode state lives in src/agents/mode-store.ts so tools.ts (agents
 // layer) can mutate it via setMode(). The TUI only owns the React

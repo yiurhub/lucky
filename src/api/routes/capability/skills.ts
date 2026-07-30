@@ -8,13 +8,13 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { join } from "path";
-import * as skill from "@/services/skill.js";
+import * as skill from "@/services/skills/skill.js";
 import { PLUGINS_DIR } from "@/services/plugins/install.js";
-import * as registry from "@/services/registry.js";
-import { cachedJsonString } from "@/services/cache.js";
+import * as registry from "@/services/plugins/registry.js";
+import { cachedJsonString } from "@/services/bootstrap/cache.js";
 import { getLuckyDir } from "@/config/index.js";
 import logger from "@/utils/logger.js";
-import { dispatch, EVENTS } from "@/services/events.js";
+import { dispatch, EVENTS } from "@/services/bootstrap/events.js";
 
 const log = logger("skills-route");
 

@@ -1,7 +1,7 @@
 import React, { useEffect, useState, type FC } from "react";
 import { Box, Text } from "ink";
-import { getAgent, type AgentRecord } from "@/agents/registry.js";
-import { colors, spacing } from "../design/tokens.js";
+import { getAgent, type AgentRecord } from "@/agents/core/registry.js";
+import { colors, spacing } from "@/tui/design/tokens.js";
 
 /** Split-pane monitor — passive view of another registered agent. Shows
  *  status, last activity, and the most recent commands queued to this

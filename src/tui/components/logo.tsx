@@ -1,7 +1,7 @@
 import React, { type FC } from "react";
 import { Box, Text } from "ink";
-import pkg from "../../../package.json";
-import { colors, border as borderTokens, spacing } from "../design/tokens.js";
+import pkg from "@/../package.json";
+import { colors, border as borderTokens, spacing } from "@/tui/design/tokens.js";
 
 /** Welcome-page header — the big block-letter wordmark in the brand color with
  *  a version/model banner row beneath. */

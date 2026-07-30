@@ -7,42 +7,43 @@ import {
   LoadingPrimitive,
   type ChatModelAdapter,
   type ThreadMessageLike,
-} from "@assistant-ui/react-ink";
-import { createChatModelAdapter } from "../adapters/chat-model-adapter.js";
-import { useCommandHandler } from "../hooks/use-command-handler.js";
-import { useSession } from "../hooks/use-session.js";
-import { getActivePersona, getSessionPersona } from "@/services/persona.js";
+  type RuntimeController,
+} from "@/tui/stubs/aui-react-ink.js";
+import { createChatModelAdapter } from "@/tui/adapters/chat-model-adapter.js";
+import { useCommandHandler } from "@/tui/hooks/use-command-handler.js";
+import { useSession } from "@/tui/hooks/use-session.js";
+import { getActivePersona, getSessionPersona } from "@/services/persona/persona.js";
 import { loadConfig, onConfigChange, getLuckyDir } from "@/config/index.js";
-import { bus, EVENTS } from "@/services/events.js";
-import { Welcome } from "../components/Welcome.js";
-import { StatusBar } from "../components/StatusBar.js";
-import { InputArea } from "../components/PromptInput/InputArea.js";
-import { MessageLine } from "../components/MessageLine.js";
-import { InterruptProvider } from "../components/InterruptProvider.js";
-import type { InterruptResolve } from "../components/InterruptProvider.js";
-import { colors, sizes, spacing, glyphs } from "../design/tokens.js";
-import { PhaseLoader } from "../components/Spinner/PhaseLoader.js";
-import { cycleMode, useMode } from "../stores/mode-store.js";
-import { useOpenPicker, closePicker } from "../stores/picker-store.js";
-import { toggleExpandShellOutput } from "../stores/expand-store.js";
-import { useMonitorAgent, toggleWatch } from "../hooks/use-split.js";
-import { ModelPicker } from "../components/pickers/ModelPicker.js";
-import { ModePicker } from "../components/pickers/ModePicker.js";
-import { PersonaPicker } from "../components/pickers/PersonaPicker.js";
-import { SkillPicker } from "../components/pickers/SkillPicker.js";
-import { CronPicker } from "../components/pickers/CronPicker.js";
-import { PluginPicker } from "../components/pickers/PluginPicker.js";
-import { PermissionsPicker } from "../components/pickers/PermissionsPicker.js";
-import { TasksPanel } from "../components/TasksPanel.js";
-import { AgentsPanel } from "../components/AgentsPanel.js";
-import { MonitorPane } from "../components/MonitorPane.js";
-import { CommandSubPicker } from "../components/CommandSubPicker.js";
-import { listAgents } from "@/agents/registry.js";
-import type { PickerKind } from "../stores/picker-store.js";
-import { Usage } from "../components/Usage.js";
-import { Stats } from "../components/Stats.js";
-import { redrawScreen } from "../utils/redraw.js";
-import { useExitOnCtrlC } from "../hooks/use-exit-on-ctrl-c.js";
+import { bus, EVENTS } from "@/services/bootstrap/events.js";
+import { Welcome } from "@/tui/components/Welcome.js";
+import { StatusBar } from "@/tui/components/StatusBar.js";
+import { InputArea } from "@/tui/components/PromptInput/InputArea.js";
+import { MessageLine } from "@/tui/components/MessageLine.js";
+import { InterruptProvider } from "@/tui/components/InterruptProvider.js";
+import type { InterruptResolve } from "@/tui/components/InterruptProvider.js";
+import { colors, sizes, spacing, glyphs } from "@/tui/design/tokens.js";
+import { PhaseLoader } from "@/tui/components/Spinner/PhaseLoader.js";
+import { cycleMode, useMode } from "@/tui/stores/mode-store.js";
+import { useOpenPicker, closePicker } from "@/tui/stores/picker-store.js";
+import { toggleExpandShellOutput } from "@/tui/stores/expand-store.js";
+import { useMonitorAgent, toggleWatch } from "@/tui/hooks/use-split.js";
+import { ModelPicker } from "@/tui/components/pickers/ModelPicker.js";
+import { ModePicker } from "@/tui/components/pickers/ModePicker.js";
+import { PersonaPicker } from "@/tui/components/pickers/PersonaPicker.js";
+import { SkillPicker } from "@/tui/components/pickers/SkillPicker.js";
+import { CronPicker } from "@/tui/components/pickers/CronPicker.js";
+import { PluginPicker } from "@/tui/components/pickers/PluginPicker.js";
+import { PermissionsPicker } from "@/tui/components/pickers/PermissionsPicker.js";
+import { TasksPanel } from "@/tui/components/TasksPanel.js";
+import { AgentsPanel } from "@/tui/components/AgentsPanel.js";
+import { MonitorPane } from "@/tui/components/MonitorPane.js";
+import { CommandSubPicker } from "@/tui/components/CommandSubPicker.js";
+import { listAgents } from "@/agents/core/registry.js";
+import type { PickerKind } from "@/tui/stores/picker-store.js";
+import { Usage } from "@/tui/components/Usage.js";
+import { Stats } from "@/tui/components/Stats.js";
+import { redrawScreen } from "@/tui/utils/redraw.js";
+import { useExitOnCtrlC } from "@/tui/hooks/use-exit-on-ctrl-c.js";
 
 /** CC `screens/REPL.tsx` has a single `SpinnerRow` — no duplicate banner
  *  outside LoadingPrimitive.Root. Lucky's old dual-render was a bug:
@@ -80,7 +81,7 @@ export const App: FC<{ initialSession?: string; initialMessages?: readonly Threa
   useEffect(() => {
     if (!initialSession || initialSession === "main") return;
     (async () => {
-      const { getSession: gs, createSession: cs } = await import("@/services/sessions.js");
+      const { getSession: gs, createSession: cs } = await import("@/services/session/sessions.js");
       if (!(await gs(initialSession))) await cs(initialSession);
       await switchSession(initialSession);
     })().catch(() => { /* initial session fallback already in place */ });
@@ -88,11 +89,35 @@ export const App: FC<{ initialSession?: string; initialMessages?: readonly Threa
 
   const [activeAgent, setActiveAgent] = useState("main");
 
-  // Declared ahead of useLocalRuntime (which depends on handleCommand →
-  // chatModel) so /clear can capture it; assigned once the runtime exists.
+  // ── Real message thread (the assistant-ui store abstraction) ──
+  // The previous stub left `thread.append`/`reset` as no-ops, so user input
+  // never reached the rendered list. We now back the thread with React
+  // state held at REPL scope and expose the controller as a ref so the
+  // chat adapter / cron handler / compact handler can mutate it from
+  // anywhere without re-rendering. The controller talks to setMessages
+  // (the only path that flips React state). `isRunning` lives on the
+  // same ref so Esc cancel and the spinner see the same source.
+  const [threadMessages, setThreadMessages] = useState<ThreadMessageLike[]>(
+    () => (initialMessages as ThreadMessageLike[] | undefined) ?? [],
+  );
+  const isRunningRef = useRef(false);
   const runtimeRef = useRef<ReturnType<typeof useLocalRuntime>>(null!);
+  const controllerRef = useRef<RuntimeController | null>(null);
+
+  // Keep `controllerRef` in sync with the current state setters. The
+  // identity changes on every render, which is fine — the ref read
+  // happens at action time (append/reset/cancel), not during render.
+  controllerRef.current = useMemo<RuntimeController>(() => ({
+    append: (msg) => setThreadMessages((m) => [...m, msg]),
+    cancelRun: () => { isRunningRef.current = false; },
+    reset: (next) => setThreadMessages((next as ThreadMessageLike[] | undefined) ?? []),
+    startRun: () => { isRunningRef.current = true; },
+    setMessages: (next) => setThreadMessages(next as ThreadMessageLike[]),
+    getState: () => ({ messages: threadMessages, isRunning: isRunningRef.current, composer: { text: "" } }),
+  }), [threadMessages]);
+
   const clearThread = useCallback(() => {
-    runtimeRef.current?.thread.reset?.([]);
+    controllerRef.current?.reset([]);
   }, []);
 
   const handleCommand = useCommandHandler({
@@ -117,7 +142,7 @@ export const App: FC<{ initialSession?: string; initialMessages?: readonly Threa
       // Synchronous require to keep deps stable: registry is a module-level Map.
       // Lazy import would race the first render.
       // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const { getAgent } = require("@/agents/registry.js") as typeof import("@/agents/registry.js");
+      const { getAgent } = require("@/agents/registry.js") as typeof import("@/agents/core/registry.js");
       return getAgent(activeAgent)?.sessionId ?? sessionId;
     } catch { return sessionId; }
   })();
@@ -139,6 +164,23 @@ export const App: FC<{ initialSession?: string; initialMessages?: readonly Threa
   // startTUI() and passed as props. No async useEffect, no thread.reset().
   const runtime = useLocalRuntime(chatModel, { initialMessages });
   runtimeRef.current = runtime;
+  // Make `runtime.thread` reflect the current React state + controller.
+  // useLocalRuntime returns a stub controller that ignores mutations;
+  // we replace it with the controllerRef above so append/reset/cancel
+  // actually drive setThreadMessages. The ref is dereferenced lazily so
+  // a stale closure never escapes into a callback.
+  useEffect(() => {
+    if (!runtimeRef.current) return;
+    const t = runtimeRef.current.thread;
+    const wrap = <K extends keyof RuntimeController>(key: K) =>
+      ((...args: any[]) => (controllerRef.current as any)[key](...args)) as any;
+    t.append = wrap("append");
+    t.cancelRun = wrap("cancelRun");
+    t.reset = wrap("reset");
+    t.startRun = wrap("startRun");
+    t.setMessages = wrap("setMessages");
+    t.getState = () => controllerRef.current!.getState();
+  });
 
   // Listen for cron/task results — append assistant result + stamp usage on the
   // bubble. CC/Hermes parity — the bus payload now carries `usage` (tokens +
@@ -269,7 +311,7 @@ export const App: FC<{ initialSession?: string; initialMessages?: readonly Threa
         mode={mode}
       />
 
-      <AssistantRuntimeProvider key={activeSessionId} runtime={runtime}>
+      <AssistantRuntimeProvider key={activeSessionId} runtime={runtime} messages={threadMessages} controller={controllerRef.current}>
         <InterruptProvider onResolve={handleResolve}>
           <Box flexDirection="row" width="100%">
             <Box flexDirection="column" flexGrow={1} flexBasis={0}>

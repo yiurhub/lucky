@@ -7,8 +7,8 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { join } from "path";
-import { listAllTasks, executeTask, getTask } from "@/services/task.js";
-import { cachedJsonString } from "@/services/cache.js";
+import { listAllTasks, executeTask, getTask } from "@/services/scheduler/task.js";
+import { cachedJsonString } from "@/services/bootstrap/cache.js";
 import { getLuckyDir } from "@/config/index.js";
 import logger from "@/utils/logger.js";
 
@@ -53,7 +53,7 @@ app.get("/stats", async (c) => {
   const all = await listAllTasks();
   const files = all.map((t) => join(TASKS_DIR, t.sessionId, `${t.id}.json`));
   const body = await cachedJsonString("tasks:stats", files, async () => {
-    const { getTaskStats } = await import("@/services/task.js");
+    const { getTaskStats } = await import("@/services/scheduler/task.js");
     const tasks = await listAllTasks();
     let totalCost = 0;
     let totalTokens = 0;

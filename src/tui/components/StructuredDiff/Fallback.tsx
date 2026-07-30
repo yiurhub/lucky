@@ -7,8 +7,8 @@
 import * as React from "react";
 import { useMemo } from "react";
 import { diffWordsWithSpace, type StructuredPatchHunk } from "diff";
-import { Box, NoSelect, Text, useTheme, wrapText } from "../design-system/ink.js";
-import { stringWidth } from "../Spinner/stringWidth.js";
+import { Box, NoSelect, Text, useTheme, wrapText } from "@/tui/components/design-system/ink.js";
+import { stringWidth } from "@/tui/components/Spinner/stringWidth.js";
 
 interface DiffLine {
   code: string;

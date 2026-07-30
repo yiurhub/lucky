@@ -3,8 +3,8 @@
 // the plan to disk + parks for approval). The body never runs directly — the
 // throw keeps a stray invoke honest if the interception is ever bypassed.
 import { z } from "zod";
-import { lcTool, ToolMeta } from "@/agents/tool.js";
-import { setMode } from "@/agents/mode-store.js";
+import { lcTool, ToolMeta } from "@/agents/core/tool.js";
+import { setMode } from "@/agents/core/mode-store.js";
 
 export const enterPlanModeTool = ToolMeta({ displayKeys: [], riskLevel: "low" })(
   lcTool(

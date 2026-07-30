@@ -2,7 +2,7 @@
 import { registerSuspended, takeSuspended } from "./suspended.js";
 import { runTurn, runTurnSync } from "./turn.js";
 import type { LoopContext, ParkSignal, ResumeValue, TurnOptions } from "./types.js";
-import type { AgentStateType } from "../state.js";
+import type { AgentStateType } from "../core/state.js";
 import type { StreamChunk } from "../coordinator/types.js";
 
 /** Strip `ParkSignal` yields from the loop generator: on park, register the

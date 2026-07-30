@@ -5,7 +5,7 @@
  *  `setup` from `@/entrypoints/setup.js` directly. */
 
 import { setup } from "@/entrypoints/setup.js";
-import { getBootState, onBootState, tryClaimCore, isCoreInitialised, awaitAllPhases } from "./bootstrap/state.js";
+import { getBootState, onBootState, tryClaimCore, isCoreInitialised, awaitAllPhases } from "./state.js";
 import { installProcessLog, startup } from "@/utils/logger.js";
 
 /** Backward-compat entry. Both the TUI entry (`src/index.ts`) and the
@@ -23,4 +23,4 @@ export {
   getBootState, onBootState, tryClaimCore, isCoreInitialised, awaitAllPhases,
   markBootRunning, markBootReady, markBootFailed,
   registerPhase, markPhaseRunning, markPhaseReady, markPhaseFailed,
-} from "./bootstrap/state.js";
+} from "./state.js";

@@ -2,8 +2,8 @@
 // task poll/kill companion. The execution engine lives in ./shell.ts; this
 // file is just the LangChain tool wrappers + their schemas/prompt text.
 import { z } from "zod";
-import { lcTool, ToolMeta, InteractiveType } from "@/agents/tool.js";
-import { DEFAULT_SESSION } from "@/agents/state.js";
+import { lcTool, ToolMeta, InteractiveType } from "@/agents/core/tool.js";
+import { DEFAULT_SESSION } from "@/agents/core/state.js";
 import { decodeBuffer } from "@/utils/bash/decode.js";
 import {
   runShell,

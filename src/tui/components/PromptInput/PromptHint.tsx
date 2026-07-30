@@ -1,7 +1,7 @@
 import React, { type FC } from "react";
 import { Text } from "ink";
-import { colors } from "../../design/tokens.js";
-import type { AgentMode } from "@/agents/state.js";
+import { colors } from "@/tui/design/tokens.js";
+import type { AgentMode } from "@/agents/core/state.js";
 
 /** CC permissionMode symbols/titles/colors (PermissionMode.ts). default renders
  *  no indicator; the other three show "<symbol> <title> on (shift+tab to cycle)". */

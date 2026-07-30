@@ -13,7 +13,7 @@ export function createFilesystemCommands(): Command {
     .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
     .description("Write content to a file (with git version tracking)")
     .action(async (path: string, content: string, options: { session: string }) => {
-      const { writeFile } = await import("@/services/filesystem.js");
+      const { writeFile } = await import("@/services/filesystem/filesystem.js");
       await writeFile(path, content, options.session);
     });
 
@@ -23,7 +23,7 @@ export function createFilesystemCommands(): Command {
     .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
     .description("Read file content")
     .action(async (path: string, options: { session: string }) => {
-      const { readFile } = await import("@/services/filesystem.js");
+      const { readFile } = await import("@/services/filesystem/filesystem.js");
       await readFile(path, options.session);
     });
 
@@ -32,7 +32,7 @@ export function createFilesystemCommands(): Command {
     .arguments("<keyword>")
     .description("Search files by keyword")
     .action(async (keyword: string) => {
-      const { findFiles } = await import("@/services/filesystem.js");
+      const { findFiles } = await import("@/services/filesystem/filesystem.js");
       await findFiles(keyword);
     });
 
@@ -42,7 +42,7 @@ export function createFilesystemCommands(): Command {
     .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
     .description("View file version history")
     .action(async (path: string, options: { session: string }) => {
-      const { fileHistory } = await import("@/services/filesystem.js");
+      const { fileHistory } = await import("@/services/filesystem/filesystem.js");
       await fileHistory(options.session);
     });
 
@@ -52,7 +52,7 @@ export function createFilesystemCommands(): Command {
     .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
     .description("Show differences between versions")
     .action(async (path: string, v1: string, v2: string, options: { session: string }) => {
-      const { diff } = await import("@/services/filesystem.js");
+      const { diff } = await import("@/services/filesystem/filesystem.js");
       await diff(path, v1, v2, options.session);
     });
 
@@ -62,7 +62,7 @@ export function createFilesystemCommands(): Command {
     .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
     .description("Rollback file to a specific version")
     .action(async (path: string, version: string, options: { session: string }) => {
-      const { rollback } = await import("@/services/filesystem.js");
+      const { rollback } = await import("@/services/filesystem/filesystem.js");
       await rollback(path, version, options.session);
     });
 

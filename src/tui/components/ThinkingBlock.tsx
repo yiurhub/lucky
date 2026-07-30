@@ -4,7 +4,7 @@
  *  default collapsed rendering. Streaming adds a trailing ellipsis. */
 import * as React from "react";
 import { Box, Text } from "./design-system/ink.js";
-import { spacing, glyphs } from "../design/tokens.js";
+import { spacing, glyphs } from "@/tui/design/tokens.js";
 
 export const ThinkingBlock: React.FC<{ text: string; streaming: boolean }> = ({
   text,

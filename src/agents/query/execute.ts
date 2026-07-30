@@ -9,12 +9,12 @@ import type { StructuredTool } from "@langchain/core/tools";
 import { mkdir, writeFile } from "fs/promises";
 import { randomUUID } from "crypto";
 import { join } from "path";
-import { tools, toolMeta, InteractiveType } from "../tool-registry.js";
+import { tools, toolMeta, InteractiveType } from "../core/tool-registry.js";
 import { evaluateToolApproval } from "../../utils/permissions/index.js";
 import { computeApprovalDiff } from "../graph/approval.js";
 import { getLuckyDir } from "@/config/index.js";
-import { setMode } from "../mode-store.js";
-import { DEFAULT_SESSION, type AgentStateType } from "../state.js";
+import { setMode } from "../core/mode-store.js";
+import { DEFAULT_SESSION, type AgentStateType } from "../core/state.js";
 import { park } from "./suspended.js";
 import type { StreamChunk } from "../coordinator/types.js";
 import type { ParkSignal, TurnOptions } from "./types.js";
@@ -41,7 +41,7 @@ export async function* executeTools(state: AgentStateType, opts: TurnOptions): A
   // parent identity (parentName) — without it nested/forked spawns default to
   // "main", deadening the fork recursion guard and pointing cycle detection at
   // the wrong parent chain.
-  const toolConfig = { configurable: { sessionId: sid, thread_id: sid, cwd: opts.cwd, agentName: opts.agentName }, signal: opts.signal };
+  const toolConfig = { configurable: { sessionId: sid, thread_id: sid, cwd: opts.cwd, agentName: opts.agentName, onChunk: opts.onChunk }, signal: opts.signal };
   const out: ToolMessage[] = [];
   for (const call of calls) {
     const tool = toolMap.get(call.name);
@@ -146,4 +146,4 @@ export async function* executeTools(state: AgentStateType, opts: TurnOptions): A
   return out;
 }
 
-import { getModeSnapshot } from "../mode-store.js";
+import { getModeSnapshot } from "../core/mode-store.js";

@@ -7,7 +7,7 @@
 import { HumanMessage, type BaseMessage } from "@langchain/core/messages";
 import { ensureSystemFirst, sanitizeToolMessages, applyCacheControl, stripOldImages, estimateTokens, getMsgType, extractText } from "../graph/index.js";
 import type { LoopContext } from "./types.js";
-import type { AgentStateType } from "../state.js";
+import type { AgentStateType } from "../core/state.js";
 
 export interface PreparedPayload {
   messagesForLLM: BaseMessage[];

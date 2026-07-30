@@ -1,7 +1,7 @@
 import React, { type FC, type ReactNode } from "react";
 import { Box, Text, useInput } from "ink";
-import { colors, glyphs } from "../../design/tokens.js";
-import { useFocusNav } from "../../hooks/use-focus-nav.js";
+import { colors, glyphs } from "@/tui/design/tokens.js";
+import { useFocusNav } from "@/tui/hooks/use-focus-nav.js";
 
 export interface PermissionOption {
   label: ReactNode;

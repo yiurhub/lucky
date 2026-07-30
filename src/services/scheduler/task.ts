@@ -18,7 +18,7 @@ import { mkdir, readFile, writeFile, readdir, access } from "fs/promises";
 import { z } from "zod";
 import type { RunnableConfig } from "@langchain/core/runnables";
 import { getLuckyDir } from "@/config/index.js";
-import { deleteSession } from "@/services/sessions.js";
+import { deleteSession } from "@/services/session/sessions.js";
 
 // ─── State ──────────────────────────────────────────────────────────
 
@@ -231,8 +231,8 @@ export async function completeTaskWithUsage(
   let cost: number | undefined = undefined;
   if (usage) {
     try {
-      const { getSession } = await import("@/services/sessions.js");
-      const { getEffectiveModelConfig } = await import("@/services/providers.js");
+      const { getSession } = await import("@/services/session/sessions.js");
+      const { getEffectiveModelConfig } = await import("@/services/providers/providers.js");
       const session = await getSession(id);
       if (session) {
         const modelCfg = getEffectiveModelConfig(session.config.model);
@@ -293,7 +293,8 @@ export async function executeTask(id: string): Promise<Task | null> {
   if (!task || task.status !== "pending") return null;
   await startTask(id);
   try {
-    const result = _executor ? await _executor(task) : "No executor registered";
+    if (!_executor) return failTask(id, "no executor registered");
+    const result = await _executor(task);
     // The executor now calls completeTaskWithUsage internally, so we just
     // need to fetch the updated task and clean up the scratch session.
     const done = await getTask(id);

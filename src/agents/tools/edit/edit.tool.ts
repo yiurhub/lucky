@@ -10,9 +10,9 @@
 // `new_string` so a swap inside curly-quoted prose stays curly-quoted.
 import fs from "fs";
 import { z } from "zod";
-import { lcTool, ToolMeta, InteractiveType } from "@/agents/tool.js";
-import { writeFile } from "@/services/filesystem.js";
-import { DEFAULT_SESSION } from "@/agents/state.js";
+import { lcTool, ToolMeta, InteractiveType } from "@/agents/core/tool.js";
+import { writeFile } from "@/services/filesystem/filesystem.js";
+import { DEFAULT_SESSION } from "@/agents/core/state.js";
 import { resolveToolPath } from "../shared/paths.js";
 
 const LEFT_SINGLE_CURLY_QUOTE = "‘";
@@ -142,7 +142,7 @@ export const editTool = ToolMeta({ displayKeys: ["file_path"], showDiff: true, m
       const result = await writeFile(resolved, next, sid, opts);
       // Track for fast-resume (CC `extractReadFilesFromMessages` parity — Edit
       // counts as access too, post-edit content re-attached after compaction).
-      void import("@/services/read-state.js").then(({ recordAccess }) => recordAccess(sid, resolved));
+      void import("@/services/session/read-state.js").then(({ recordAccess }) => recordAccess(sid, resolved));
       return (
         `[EDIT OK] ${resolved}\n` +
         `mode: ${replace_all ? "replace_all" : "replace"}\n` +

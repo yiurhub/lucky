@@ -1,6 +1,6 @@
 import React, { useState, type FC } from "react";
 import { list, type PluginListEntry } from "@/services/plugins/install.js";
-import type { CommandResult } from "../../hooks/use-command-handler.js";
+import type { CommandResult } from "@/tui/hooks/use-command-handler.js";
 import { DataPicker } from "./DataPicker.js";
 
 /** Browse installed + built-in plugins. Space toggles a user plugin on/off;

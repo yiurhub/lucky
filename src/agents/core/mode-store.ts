@@ -1,5 +1,5 @@
-import type { AgentMode } from "@/agents/state.js";
-import { loadPermissionMode, writePermissionMode } from "@/agents/permissions.js";
+import type { AgentMode } from "./state.js";
+import { loadPermissionMode, writePermissionMode } from "@/utils/permissions/index.js";
 
 /** Active agent mode — held outside React so the agent graph and the TUI
  *  status bar read the same value without polling. Persisted to

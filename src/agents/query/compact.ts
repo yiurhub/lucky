@@ -1,18 +1,18 @@
 /** Compaction path (rewritten compactContext, no Command wrapper). */
 import { HumanMessage, type BaseMessage } from "@langchain/core/messages";
-import { compressionLock } from "../compression-lock.js";
+import { compressionLock } from "../core/compression-lock.js";
 import {
   isInCooldown, isAutomaticBlocked, bumpFallback, bumpIneffective,
   clearCooldown, flagAwaitingRealUsage,
   recordFailure as recordCompressionFailure, recordPromptTokens,
-} from "../compression-state.js";
-import { getCompactPrompt, formatCompactSummary } from "../prompt.js";
+} from "../core/compression-state.js";
+import { getCompactPrompt, formatCompactSummary } from "../core/prompt.js";
 import { compactMessages, extractText, stripCompactionMarkers, estimateTokens, SUMMARY_INPUT_FRACTION, getMsgType } from "../graph/index.js";
-import { repairMessageSequence, sanitizeContentBlocks } from "../message-filter.js";
+import { repairMessageSequence, sanitizeContentBlocks } from "../core/message-filter.js";
 import { loadConfig } from "@/config/index.js";
 import { countTokens } from "@/utils/token/count.js";
-import { dispatch, EVENTS } from "@/services/events.js";
-import type { AgentStateType } from "../state.js";
+import { dispatch, EVENTS } from "@/services/bootstrap/events.js";
+import type { AgentStateType } from "../core/state.js";
 import type { LoopContext, TurnOptions } from "./types.js";
 
 const SMALL_CTX_LIMIT = 512_000;
@@ -103,10 +103,12 @@ export async function runCompaction(state: AgentStateType, ctx: LoopContext, opt
         }
         bumpFallback(sid);
         recordCompressionFailure(sid, e.message ?? String(e), "generic", (cfg.compaction as any).cooldownSeconds ?? 60);
-        compactedOut = await reattachFiles(state, ctx, [
+        // No reattachFiles here — the common path (line below) reattaches once.
+        // Wrapping here doubled the fast-resume file content in the fallback path.
+        compactedOut = [
           new HumanMessage({ content: `[CONTEXT COMPACTION — REFERENCE ONLY] Earlier turns were compacted into the summary below.\n\n--- END OF CONTEXT SUMMARY — respond to the message below, not the summary above ---`, id: "__compaction_summary__", additional_kwargs: { kind: "compaction_summary" } as any }),
           ...keepRecentByTokensLocal(msgs0, cfg.compaction.keepRecentTokens),
-        ]);
+        ];
       }
     }
 
@@ -150,7 +152,7 @@ function keepRecentByTokensLocal(msgs: BaseMessage[], tokenBudget: number): Base
 /** Re-attach recently-read files after compaction (CC fast-resume parity). */
 async function reattachFiles(state: AgentStateType, ctx: LoopContext, finalMessages: BaseMessage[]): Promise<BaseMessage[]> {
   try {
-    const { pickFastResumePaths, POST_COMPACT_MAX_TOKENS_PER_FILE, POST_COMPACT_TOKEN_BUDGET } = await import("@/services/read-state.js");
+    const { pickFastResumePaths, POST_COMPACT_MAX_TOKENS_PER_FILE, POST_COMPACT_TOKEN_BUDGET } = await import("@/services/session/read-state.js");
     const { readFile, resolveMaxTokens } = await import("@/services/filesystem/index.js");
     const tail = finalMessages.filter((m: any) => (m as any).id !== "__compaction_summary__");
     const preservedPaths = new Set<string>();

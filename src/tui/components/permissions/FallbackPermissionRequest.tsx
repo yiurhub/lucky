@@ -3,7 +3,7 @@
  *  accept/reject feedback input. Stripped: React Compiler `_c(n)`/`$[i]`.
  *  Lucky adaptation: framework shims are no-ops. */
 import React, { useCallback, useMemo } from "react";
-import { Box, Text, useTheme } from "../design-system/ink.js";
+import { Box, Text, useTheme } from "@/tui/components/design-system/ink.js";
 import {
   env,
   getOriginalCwd,

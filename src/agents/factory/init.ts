@@ -7,10 +7,11 @@
  *  compile cost; subsequent chats hit the cached `compiled` immediately. */
 import logger from "@/utils/logger.js";
 import { loadConfig } from "@/config/index.js";
-import { getEffectiveModelConfig } from "@/services/providers.js";
+import { getEffectiveModelConfig } from "@/services/providers/providers.js";
 import { getTransportForModel } from "../transports/index.js";
-import type { LoopContext } from "../loop.js";
+import type { LoopContext } from "../query/index.js";
 import { createLLM } from "./llm.js";
+import { initBuiltinTools } from "../core/tool-registry.js";
 
 const log = logger("agent");
 
@@ -24,6 +25,7 @@ export async function initAgent(): Promise<void> {
 
 async function doInit(): Promise<void> {
   if (initialized) return;
+  await initBuiltinTools();
   const config = loadConfig();
   if (!getEffectiveModelConfig(config.defaults?.model?.primary || "")) {
     log.warn("No model config — agent not initialized");

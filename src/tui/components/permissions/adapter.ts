@@ -1,6 +1,6 @@
 import type { AnyObject, PermissionUpdate, Tool } from "./framework.js";
 import type { PermissionRequestProps, ToolUseConfirm } from "./PermissionRequest.js";
-import type { InterruptResolve, ToolApprovalInterrupt } from "../../components/InterruptProvider.js";
+import type { InterruptResolve, ToolApprovalInterrupt } from "@/tui/components/InterruptProvider.js";
 
 type Approval = ToolApprovalInterrupt["approvals"][number];
 type Destination = "userSettings" | "projectSettings" | "localSettings" | "session";

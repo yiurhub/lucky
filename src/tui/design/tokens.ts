@@ -1,4 +1,4 @@
-import type { AgentPhase } from "@/agents/state.js";
+import type { AgentPhase } from "@/agents/core/state.js";
 
 // ── Color card ──
 // Role-mapped palette: each color owns one semantic job (no scattered accents).
@@ -10,10 +10,14 @@ export const colors = {
   bright: "whiteBright", // primary text
   muted: "blackBright", // lowest-rank hints
 
-  // brand (LUCKY) — chrome: prompt caret, logo, links/suggestions, "LUCKY" loader
-  brand: "cyan",
-  brandHi: "cyanBright",
-  brandShimmer: "cyanBright", // Lighter brand for shimmer effect
+  // brand — CC's signature accent for chrome that CC paints with its brand
+  // colour: prompt caret, suggestion highlight, links, loader. Matches `claude`
+  // (rgb 215,119,87). Verified verbatim against Claude-Code/src/utils/theme.ts
+  // darkTheme. Switching this from lucky-cyan to CC orange is the single
+  // change that makes the TUI read as CC instead of a separate brand.
+  brand: "rgb(215,119,87)",
+  brandHi: "rgb(235,159,127)",
+  brandShimmer: "rgb(235,159,127)",
 
   // semantic
   ok: "green",
@@ -55,8 +59,8 @@ export const colors = {
   // "theme color = live2d global cyan, not black/orange" directive) but every
   // other value is CC's exact rgb, so chrome built on these keys reads as CC.
   // Names mirror CC's Theme keys so spinner/input/message components map 1:1.
-  claude: "cyan", // CC: rgb(215,119,87) orange — lucky reuses brand cyan here
-  claudeShimmer: "cyanBright", // CC: rgb(235,159,127)
+  claude: "rgb(215,119,87)", // CC dark orange (verbatim)
+  claudeShimmer: "rgb(235,159,127)", // CC dark orange shimmer (verbatim)
   claudeBlue: "rgb(147,165,255)", // CC system spinner / context compaction
   claudeBlueShimmer: "rgb(177,195,255)",
   autoAccept: "rgb(175,135,255)", // CC accept-edits mode indicator

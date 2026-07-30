@@ -1,5 +1,5 @@
-import { getMsgType, stripCompactionMarkers } from "@/agents/nodes.js";
-import type { ThreadMessageLike } from "@assistant-ui/react-ink";
+import { getMsgType, stripCompactionMarkers } from "@/agents/graph/index.js";
+import type { ThreadMessageLike } from "@/tui/stubs/aui-react-ink.js";
 
 export function textOf(c: unknown): string {
   if (typeof c === "string") return c;

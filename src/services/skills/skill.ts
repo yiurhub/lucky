@@ -21,10 +21,10 @@ import { mkdir, readFile, writeFile, readdir, stat, rename, rm, access } from "n
 import { join, dirname } from "node:path";
 import { parseSkillContent, validateSkillContent, toPrompt, type SkillProperties } from "@mcp-b/agent-skills";
 import { getLuckyDir } from "@/config/index.js";
-import { sourceBaseUrl } from "@/services/registry.js";
+import { sourceBaseUrl } from "@/services/plugins/registry.js";
 import logger, { type PhaseReporter } from "@/utils/logger.js";
-import { invalidate as invalidateCache } from "@/services/cache.js";
-import { PLUGINS_DIR } from "./plugins/install.js";
+import { invalidate as invalidateCache } from "@/services/bootstrap/cache.js";
+import { PLUGINS_DIR } from "../plugins/install.js";
 
 const log = logger("skill");
 /** Canonical user-installed skills root. Plugin-contributed skills are

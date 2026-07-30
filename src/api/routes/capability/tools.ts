@@ -11,12 +11,12 @@
 
 import { Hono } from "hono";
 import { z } from "zod";
-import { tools } from "@/agents/tool-registry.js";
+import { tools } from "@/agents/core/tool-registry.js";
 import { mkdir, writeFile, readFile } from "fs/promises";
 import { join } from "path";
 import { getLuckyDir } from "@/config/index.js";
-import { dispatch, EVENTS } from "@/services/events.js";
-import { cachedJson, cachedJsonString, invalidate } from "@/services/cache.js";
+import { dispatch, EVENTS } from "@/services/bootstrap/events.js";
+import { cachedJson, cachedJsonString, invalidate } from "@/services/bootstrap/cache.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("tools-route");

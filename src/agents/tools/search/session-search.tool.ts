@@ -5,7 +5,7 @@
 // references a past conversation by topic, phrase, or partial quote and
 // the current checkpoint doesn't have what you need.
 import { z } from "zod";
-import { lcTool, ToolMeta } from "@/agents/tool.js";
+import { lcTool, ToolMeta } from "@/agents/core/tool.js";
 
 /** Resolve a `date` ("today" / "yesterday" / "2026-07-10") to a ms-epoch
  *  [start, start+24h) range for that calendar day. Day bounds are local so
@@ -53,7 +53,7 @@ export const sessionSearchTool = ToolMeta({ displayKeys: ["query"], readOnly: tr
       config?: any,
     ) => {
       try {
-        const { searchFts } = await import("@/agents/checkpoint.js");
+        const { searchFts } = await import("@/agents/checkpoint/index.js");
         const sid = config?.configurable?.sessionId;
         // Always scope to the active session — the caller already knows which
         // conversation it's in; exposing a session picker just invites the LLM

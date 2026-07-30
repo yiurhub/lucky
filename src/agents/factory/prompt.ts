@@ -4,7 +4,7 @@
  *  lists every other registered agent so this one can self-dispatch via
  *  the `subagent` tool — empty when this is the only agent. */
 import { SystemMessagePromptTemplate } from "@langchain/core/prompts";
-import { buildPersonaPrompt } from "@/services/persona.js";
+import { buildPersonaPrompt } from "@/services/persona/persona.js";
 import { buildRoster, renderRosterBlock, wireTeamRoster } from "../coordinator/team/index.js";
 
 const systemPromptTemplate = SystemMessagePromptTemplate.fromTemplate(
@@ -13,12 +13,12 @@ const systemPromptTemplate = SystemMessagePromptTemplate.fromTemplate(
 
 export async function buildSystemPrompt(sessionId: string, personaId: string, caller?: string, selfName = "main"): Promise<string> {
   let knowledge = "", skills = "";
-  try { const { loadKnowledgeContext } = await import("@/services/knowledge.js"); knowledge = await loadKnowledgeContext(); } catch {}
-  try { const { loadAll } = await import("@/services/skill.js"); skills = await loadAll(); } catch {}
+  try { const { loadKnowledgeContext } = await import("@/services/memory/knowledge.js"); knowledge = await loadKnowledgeContext(); } catch {}
+  try { const { loadAll } = await import("@/services/skills/skill.js"); skills = await loadAll(); } catch {}
   const persona = await buildPersonaPrompt(personaId, sessionId);
   let notesBlock = "";
   try {
-    const { buildPromptBlock, ensureNotesDir } = await import("@/services/memory-notes.js");
+    const { buildPromptBlock, ensureNotesDir } = await import("@/services/memory/memory-notes.js");
     ensureNotesDir();
     notesBlock = buildPromptBlock(sessionId) ?? "";
   } catch {}
@@ -36,7 +36,7 @@ export async function buildSystemPrompt(sessionId: string, personaId: string, ca
   let team = "";
   try {
     await wireTeamRoster();
-    const { listAgents } = await import("@/agents/registry.js");
+    const { listAgents } = await import("@/agents/core/registry.js");
     const entries = await buildRoster(selfName, listAgents);
     team = renderRosterBlock(entries);
   } catch {}

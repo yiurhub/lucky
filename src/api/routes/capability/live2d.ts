@@ -8,7 +8,7 @@
 import { Hono } from "hono";
 import { readdir } from "fs/promises";
 import { join } from "path";
-import { cachedJsonString } from "@/services/cache.js";
+import { cachedJsonString } from "@/services/bootstrap/cache.js";
 import { getLuckyDir } from "@/config/index.js";
 
 const LIVE2D_DIR = join(getLuckyDir(), "live2d");

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useInterval } from "../../ink/hooks/use-interval.js";
+import { useInterval } from "@/tui/hooks/use-interval.js";
 
 /** Self-contained elapsed-seconds counter. Complements
  *  `LoadingPrimitive.ElapsedTime` (which is thread-scoped and reads the last

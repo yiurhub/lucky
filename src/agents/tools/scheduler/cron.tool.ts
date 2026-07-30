@@ -2,14 +2,14 @@
 // `cron` service lives at @/services/cron.js; these are just the LangChain
 // tool wrappers + schemas.
 import { z } from "zod";
-import { lcTool, ToolMeta } from "@/agents/tool.js";
-import { DEFAULT_SESSION } from "@/agents/state.js";
+import { lcTool, ToolMeta } from "@/agents/core/tool.js";
+import { DEFAULT_SESSION } from "@/agents/core/state.js";
 
 export const cronListTool = ToolMeta({ displayKeys: [], readOnly: true })(
   lcTool(
     async (_args: Record<string, never>, config?: any) => {
       const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
-      const { listCronJobs } = await import("@/services/cron.js");
+      const { listCronJobs } = await import("@/services/scheduler/cron.js");
       // Session-scoped: only jobs this session created (cron_add stamps the
       // sessionId on create). One line per job — id first so cron_remove can
       // lift it directly.
@@ -33,7 +33,7 @@ export const cronAddTool = ToolMeta({ displayKeys: ["name", "cron"], mutates: tr
   lcTool(
     async ({ name, cron, task, runOnce }: { name: string; cron: string; task: string; runOnce?: boolean }, config?: any) => {
       const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
-      const { addCronJob } = await import("@/services/cron.js");
+      const { addCronJob } = await import("@/services/scheduler/cron.js");
       const id = await addCronJob(name, cron, task, sid, { runOnce });
       const now = new Date().toISOString();
       return `Cron job created — id: ${id} | name: ${name} | schedule: ${cron} | created: ${now}` + (runOnce ? " | one-shot" : "");
@@ -83,7 +83,7 @@ export const cronAddTool = ToolMeta({ displayKeys: ["name", "cron"], mutates: tr
 export const cronRemoveTool = ToolMeta({ displayKeys: ["id"], mutates: true })(
   lcTool(
     async ({ id }: { id: string }) => {
-      const { removeCronJob, getCronJob } = await import("@/services/cron.js");
+      const { removeCronJob, getCronJob } = await import("@/services/scheduler/cron.js");
       const existing = await getCronJob(id);
       if (!existing) return `Cron job ${id} not found.`;
       await removeCronJob(id);

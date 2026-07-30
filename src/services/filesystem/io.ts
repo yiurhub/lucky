@@ -7,7 +7,7 @@ import { resolve, join, relative } from "node:path";
 import { structuredPatch, formatPatch } from "diff";
 import fg from "fast-glob";
 import { isBinaryFile } from "isbinaryfile";
-import { logFileOp } from "@/services/operations-logger.js";
+import { logFileOp } from "@/services/session/operations-logger.js";
 import {
   DEFAULT_MAX_OUTPUT_TOKENS,
   MAX_OUTPUT_SIZE,

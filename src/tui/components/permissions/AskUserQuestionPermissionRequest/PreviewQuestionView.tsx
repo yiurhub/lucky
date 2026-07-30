@@ -10,9 +10,9 @@ import React, { useState } from "react";
 import { Box, Text, useInput, useWindowSize } from "ink";
 import { QuestionNavigationBar, type AskQuestion } from "./QuestionNavigationBar.js";
 import { PreviewBox } from "./PreviewBox.js";
-import { Divider } from "../../design-system/Divider.js";
-import { PermissionRequestTitle } from "../PermissionRequestTitle.js";
-import { figures } from "../../../design/figures.js";
+import { Divider } from "@/tui/components/design-system/Divider.js";
+import { PermissionRequestTitle } from "@/tui/components/permissions/PermissionRequestTitle.js";
+import { figures } from "@/tui/design/figures.js";
 
 const LEFT_PANEL_WIDTH = 30;
 const PREVIEW_GAP = 4;

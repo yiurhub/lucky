@@ -4,20 +4,10 @@
 import { buildRoster, renderRosterBlock, setPluginAgents, getPluginAgents, type RosterEntry } from "./roster.js";
 export { buildRoster, renderRosterBlock, setPluginAgents, getPluginAgents, type RosterEntry };
 
-/** Best-effort wire-up: import the plugin agents module lazily and mirror
- *  its roster into our cache so prompt assembly picks it up. Safe to call
- *  repeatedly (idempotent). */
-let _wired = false;
-export async function wireTeamRoster(): Promise<void> {
-  if (_wired) return;
-  _wired = true;
-  try {
-    const m = await import("@/services/plugins/agents.js");
-    setPluginAgents(m.getPluginAgents?.() ?? []);
-    const original = m.getPluginAgents;
-    if (original && !("_patched" in original)) {
-      (original as any)._patched = true;
-      (m as any).getPluginAgents = () => { getPluginAgents(); setPluginAgents(m.getPluginAgents?.() ?? []); return getPluginAgents(); };
-    }
-  } catch { /* plugin module not ready yet — retry next turn */ }
-}
+/** Plugin agents are read LIVE by `buildRoster` (it imports `getPluginAgents`
+ *  from the plugin module on every call), so no cache mirror is needed. The
+ *  previous body monkey-patched `m.getPluginAgents` to call itself → stack
+ *  overflow that buildRoster's own try/catch swallowed, silently dropping
+ *  plugin agents from the <team> roster after the first turn. Kept as a
+ *  stable no-op so the prompt-assembly call site is unaffected. */
+export async function wireTeamRoster(): Promise<void> {}

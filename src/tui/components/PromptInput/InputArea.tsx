@@ -1,20 +1,61 @@
 import React, { useState, useEffect, useMemo, useRef, type FC } from "react";
 import { Box, Text, useInput, useWindowSize } from "ink";
-import { ComposerPrimitive, useAui, useAuiState } from "@assistant-ui/react-ink";
+import figures from "figures";
+import { ComposerPrimitive, useAui, useAuiState } from "@/tui/stubs/aui-react-ink.js";
 import { MultilineInput } from "ink-prompt";
 import { existsSync, readFileSync, appendFileSync, mkdirSync } from "fs";
 import { join } from "path";
 import { getLuckyDir } from "@/config/index.js";
-import { colors, border, sizes, glyphs } from "../../design/tokens.js";
-import { useInterruptActive } from "../InterruptProvider.js";
-import { useMode } from "../../stores/mode-store.js";
-import type { AgentMode } from "@/agents/state.js";
-import { useOpenPicker } from "../../stores/picker-store.js";
-import { useMonitorAgent } from "../../hooks/use-split.js";
-import { getCommandDefs, rankCommandDefs, type CommandDef } from "../../commands/registry.js";
+import { colors, border, sizes, glyphs } from "@/tui/design/tokens.js";
+import { useInterruptActive } from "@/tui/components/InterruptProvider.js";
+import { useMode } from "@/tui/stores/mode-store.js";
+import type { AgentMode } from "@/agents/core/state.js";
+import { useOpenPicker } from "@/tui/stores/picker-store.js";
+import { useMonitorAgent } from "@/tui/hooks/use-split.js";
+import { getCommandDefs, rankCommandDefs, type CommandDef } from "@/tui/commands/registry.js";
 import { CommandMenu, MentionMenu } from "./index.js";
 import { PromptHint } from "./PromptHint.js";
-import { listAgents } from "@/agents/registry.js";
+import { listAgents } from "@/agents/core/registry.js";
+import { usePhase } from "@/tui/stores/phase-store.js";
+
+/** CC `PromptInputModeIndicator.tsx` port: the prompt char is `❯` in
+ *  normal modes (with `dimColor={isLoading}` when a turn is running),
+ *  `!` in bash mode (with `bashBorder` color). Teammate color overrides
+ *  the default color when set. Without this the user sees a static `❯`
+ *  even while the agent streams tokens — CC dims it as a visual
+ *  "stand-by" cue. lucky has no bash mode today; the conditional keeps
+ *  the structure so future bash/agent-view modes plug in without a
+ *  rewrite. */
+const PromptChar: FC<{
+  mode: AgentMode;
+  isLoading: boolean;
+  viewingAgentName?: string;
+  themeColor?: string;
+}> = ({ mode, isLoading, viewingAgentName, themeColor }) => {
+  const color = themeColor;
+  if (viewingAgentName) {
+    return <Text color={color} dimColor={isLoading}>{figures.pointer} </Text>;
+  }
+  // ponytail: lucky's AgentMode has no `bash` branch; the conditional
+  // is left so the shape stays CC-parity and bash mode (if added) wires
+  // through without rewriting this file.
+  // if (mode === "bash") {
+  //   return <Text color="bashBorder" dimColor={isLoading}>! </Text>;
+  // }
+  return <Text color={color} dimColor={isLoading}>{figures.pointer} </Text>;
+};
+
+/** CC `getBorderColor()` port: the prompt border switches colour by
+ *  mode so the user can see accept-edits / plan / bypass at a glance.
+ *  Lucky uses CC's exact rgb values from design/tokens.ts (the darkTheme
+ *  block) so the chrome matches. */
+function getInputBorderColor(mode: AgentMode, isLoading: boolean): string {
+  if (isLoading) return colors.promptBorderShimmer;
+  if (mode === "plan") return colors.planMode;
+  if (mode === "accept-edits") return colors.autoAccept;
+  if (mode === "bypass-permissions") return colors.permission;
+  return colors.promptBorder;
+}
 
 export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
   const aui = useAui();
@@ -32,6 +73,8 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
   const [history, setHistory] = useState<string[]>([]);
   const [histIdx, setHistIdx] = useState(-1);
   const interruptActive = useInterruptActive();
+  const [phase] = usePhase();
+  const isLoading = interruptActive || (phase !== "init" && phase !== "done");
 
   useEffect(() => {
     // Single shared history file at ~/.lucky/sessions/history.jsonl,
@@ -232,11 +275,11 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
           borderRight={false}
           borderTop={false}
           borderBottom
-          borderColor={colors.promptBorder}
+          borderColor={getInputBorderColor(mode, isLoading)}
           flexDirection="row"
           width="100%"
         >
-          <Text>{glyphs.prompt} </Text>
+          <PromptChar mode={mode} isLoading={isLoading} themeColor={mode === "bypass-permissions" ? colors.permission : undefined} />
           <Box flexGrow={1} flexShrink={1} position="relative">
             {/* Placeholder uses absolute positioning so it doesn't push the
                 cursor — MultilineInput paints its own cursor at col 0 and

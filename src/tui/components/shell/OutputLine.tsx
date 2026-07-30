@@ -8,9 +8,9 @@
  *  escape bytes as visible garbage. */
 import React, { useMemo } from "react";
 import { useWindowSize } from "ink";
-import { Box, Text, stringWidth, sliceAnsi } from "../design-system/ink.js";
-import { MessageResponse } from "../MessageResponse.js";
-import { useExpandShellOutput } from "../../stores/expand-store.js";
+import { Box, Text, stringWidth, sliceAnsi } from "@/tui/components/design-system/ink.js";
+import { MessageResponse } from "@/tui/components/MessageResponse.js";
+import { useExpandShellOutput } from "@/tui/stores/expand-store.js";
 
 // MessageResponse prefix "  ⎿  " (5) + the tool-result column reduction.
 const PADDING_TO_PREVENT_OVERFLOW = 10;

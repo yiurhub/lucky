@@ -6,7 +6,7 @@ import { deflateSync, inflateSync } from "node:zlib";
 import logger from "@/utils/logger.js";
 import { dbPath, decodeCheckpoint, encodeCheckpoint, extractMessageContentForFts } from "./codec.js";
 import { openDb } from "./schema.js";
-import { externalizeStateMessages } from "@/services/blobs.js";
+import { externalizeStateMessages } from "@/services/session/blobs.js";
 
 const log = logger("checkpoint");
 

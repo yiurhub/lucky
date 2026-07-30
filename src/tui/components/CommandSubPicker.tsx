@@ -1,9 +1,9 @@
 import React, { useEffect, useState, type FC } from "react";
 import { Box, Text, useInput } from "ink";
-import { getCommandDefs, type CommandDef } from "../commands/registry.js";
-import { closePicker } from "../stores/picker-store.js";
-import { useCommandHandler } from "../hooks/use-command-handler.js";
-import { colors, glyphs, spacing } from "../design/tokens.js";
+import { getCommandDefs, type CommandDef } from "@/tui/commands/registry.js";
+import { closePicker } from "@/tui/stores/picker-store.js";
+import { useCommandHandler } from "@/tui/hooks/use-command-handler.js";
+import { colors, glyphs, spacing } from "@/tui/design/tokens.js";
 
 /** Generic picker for multi-level slash commands (/plugin, /cron,
  *  /persona, /memory, /file, /skill). Opens via the parent slash

@@ -1,9 +1,9 @@
 import React, { type FC, useState, useEffect } from "react";
 import { Box, Text } from "ink";
-import { colors, border, glyphs } from "../design/tokens.js";
-import type { AgentMode } from "@/agents/state.js";
-import { computeSessionStats } from "@/services/sessions.js";
-import { useUsageVersion } from "../stores/usage-store.js";
+import { colors, border, glyphs } from "@/tui/design/tokens.js";
+import type { AgentMode } from "@/agents/core/state.js";
+import { computeSessionStats } from "@/services/session/sessions.js";
+import { useUsageVersion } from "@/tui/stores/usage-store.js";
 
 const MODE_DISPLAY: Record<AgentMode, { label: string; color: string }> = {
   default: { label: "default", color: colors.muted },

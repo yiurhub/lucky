@@ -95,8 +95,16 @@ export class InflightGate {
   /** Acquire the "run" slot. Drains any pending write, aborts any prior
    *  live run, installs a new entry, returns the composed abort signal +
    *  a release callback. */
-  async acquireRun(sid: string, opts?: { callerSignal?: AbortSignal; reentrant?: boolean }): Promise<AcquiredRun> {
-    if (!opts?.reentrant) {
+  async acquireRun(sid: string, opts?: { callerSignal?: AbortSignal; reentrant?: boolean; gentle?: boolean }): Promise<AcquiredRun> {
+    if (opts?.gentle) {
+      // Background continuation: wait for ANY held entry (run or write) to
+      // drain, never abort. A user turn submitted while we waited acquires
+      // normally (non-gentle) and we keep waiting our turn — the "don't
+      // interrupt a running task" contract for cron/task result continuations.
+      while (this.inflight.has(sid)) {
+        await this.inflight.get(sid)!.completion;
+      }
+    } else if (!opts?.reentrant) {
       while (this.inflight.get(sid)?.kind === "write") {
         await this.inflight.get(sid)!.completion;
       }

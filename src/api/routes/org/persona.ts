@@ -9,8 +9,8 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { rm } from "fs/promises";
 import { join } from "path";
-import * as persona from "@/services/persona.js";
-import { cachedJsonString, invalidate } from "@/services/cache.js";
+import * as persona from "@/services/persona/persona.js";
+import { cachedJsonString, invalidate } from "@/services/bootstrap/cache.js";
 import { getLuckyDir } from "@/config/index.js";
 import logger from "@/utils/logger.js";
 

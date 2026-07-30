@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { AgentPhase } from "@/agents/state.js";
+import type { AgentPhase } from "@/agents/core/state.js";
 
 /** Coarse agent phase, held outside React so the streaming adapter can
  *  mutate it on the same tick a `phase` chunk arrives and the bottom
