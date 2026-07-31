@@ -94,7 +94,7 @@ export const BUILTIN_MCP_ENTRIES: readonly RegistryHit[] = [
     description: "Find, create, and update Linear issues, projects, and comments.",
     source: "https://linear.app/docs/mcp",
     trust: "builtin",
-    spec: { url: "https://mcp.linear.app/mcp" },
+    spec: { url: "https://mcp.linear.app/mcp", auth: "oauth" },
     transport: "http",
   },
   {

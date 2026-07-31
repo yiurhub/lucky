@@ -236,6 +236,8 @@ const McpServerHttpSchema = z.object({
   /** Defaults to "http" (streamable HTTP). "sse" forces the SSE transport. */
   type: z.enum(["http", "sse"]).optional(),
   headers: z.record(z.string(), z.string()).optional(),
+  /** Set to "oauth" for servers requiring OAuth 2.1 authorization. */
+  auth: z.enum(["oauth"]).optional(),
 });
 export const McpServerSchema = z.union([McpServerStdioSchema, McpServerHttpSchema]);
 export type McpServerSpec = z.infer<typeof McpServerSchema>;

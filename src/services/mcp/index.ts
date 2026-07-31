@@ -37,8 +37,9 @@ export function winResolveCommand(command: string, args: string[]): { command: s
 }
 
 /** Translate a config spec into an mcp-adapters Connection (Claude Code's
- *  .mcp.json field names: stdio inferred from `command`; http/sse carry `type`). */
-function buildConnection(spec: McpServerSpec): Connection {
+ *  .mcp.json field names: stdio inferred from `command`; http/sse carry `type`).
+ *  For OAuth servers, builds an `authProvider` via the OAuth module. */
+async function buildConnection(spec: McpServerSpec, serverName?: string): Promise<Connection> {
   if ("command" in spec) {
     const { command, args } = winResolveCommand(spec.command, spec.args ?? []);
     // Default `stderr: "pipe"` — the SDK's "inherit" leaks a child server's
@@ -47,7 +48,18 @@ function buildConnection(spec: McpServerSpec): Connection {
     // that's closed and GC'd on child exit.
     return { command, args, stderr: "pipe", ...(spec.env ? { env: spec.env } : {}) };
   }
-  return { url: spec.url, type: spec.type ?? "http", ...(spec.headers ? { headers: spec.headers } : {}) };
+  const base: Connection = { url: spec.url, type: spec.type ?? "http", ...(spec.headers ? { headers: spec.headers } : {}) };
+  // OAuth: build an OAuthClientProvider and attach it to the connection.
+  if ("auth" in spec && spec.auth === "oauth" && serverName) {
+    try {
+      const { buildOAuthProvider } = await import("@/services/mcp/oauth.js");
+      (base as any).authProvider = await buildOAuthProvider(serverName, spec.url);
+      log.info({ server: serverName }, "OAuth provider attached");
+    } catch (e: any) {
+      log.error({ server: serverName, err: e?.message }, "Failed to build OAuth provider");
+    }
+  }
+  return base;
 }
 
 function transportOf(spec: McpServerSpec): string {
@@ -169,22 +181,46 @@ function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
  *  through renames) and the display name (for the Tools route's grouping). */
 async function probeServer(srv: ManagedServer, keep: boolean): Promise<StructuredTool[]> {
   const transport = transportOf(srv.spec);
-  // Per-server boot progress goes to the process log only (Hermes parity —
-  // stdout stays clean; MCP connects in the background after the port binds).
   log.info({ server: srv.name, transport }, "connecting");
-  try {
-    const client = new MultiServerMCPClient({ [srv.name]: buildConnection(srv.spec) });
+
+  /** Try once; if auth fails but OAuth tokens appeared during the attempt,
+   *  retry — the SDK will find the tokens and connect. */
+  async function attempt(): Promise<StructuredTool[]> {
+    const conn = await buildConnection(srv.spec, srv.name);
+    const client = new MultiServerMCPClient({ [srv.name]: conn });
     const tools = await withTimeout(client.getTools(), CONNECT_TIMEOUT_MS, `MCP server "${srv.name}"`);
     for (const t of tools) { (t as any)._mcpServer = srv.name; (t as any)._mcpServerId = srv.id; }
     if (keep) clients.set(srv.id, client);
     else await client.close().catch(() => {});
+    return tools;
+  }
+
+  try {
+    const tools = await attempt();
     log.info({ server: srv.name, tools: tools.length }, "connected");
     statusCache.set(srv.id, { status: "connected", toolNames: tools.map((t) => t.name) });
     return tools;
   } catch (e: any) {
     const raw = e?.message ?? String(e);
+    // If the first attempt triggered OAuth (redirectToAuthorization ran the
+    // full flow and saved tokens), retry — the second attempt finds tokens
+    // and connects.
+    if (/401|unauthorized|invalid_token|oauth/i.test(raw)) {
+      try {
+        const { hasValidTokens } = await import("@/services/mcp/oauth.js");
+        if (await hasValidTokens(srv.name)) {
+          log.info({ server: srv.name }, "OAuth tokens found after auth flow — retrying");
+          const tools = await attempt();
+          log.info({ server: srv.name, tools: tools.length }, "connected (after OAuth)");
+          statusCache.set(srv.id, { status: "connected", toolNames: tools.map((t) => t.name) });
+          return tools;
+        }
+      } catch (retryErr: any) {
+        log.warn({ server: srv.name, err: retryErr?.message }, "OAuth retry failed");
+      }
+    }
     const msg = /401|unauthorized|invalid_token|oauth/i.test(raw)
-      ? `需要 OAuth 授权 — 首次连接需在浏览器中完成授权 (${raw})`
+      ? `需要 OAuth 授权 — 请在浏览器中完成授权后重试`
       : raw;
     log.warn({ server: srv.name, err: raw }, "connect failed");
     statusCache.set(srv.id, { status: "error", toolNames: [], error: msg });
