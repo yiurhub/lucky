@@ -15,7 +15,7 @@ import { initAgent } from "@/agents/index.js";
 import { initCron, setCronCallback, appendCronRun } from "@/services/scheduler/cron.js";
 import { setTaskExecutor, recoverStaleTasks } from "@/services/scheduler/task.js";
 import { dispatch, EVENTS } from "@/services/bootstrap/events.js";
-import { resetSession, loadFullMessages, aggregateUsage } from "@/services/session/sessions.js";
+import { resetSession, loadFullMessages, aggregateUsage, createSession } from "@/services/session/sessions.js";
 import logger from "@/utils/logger.js";
 import {
   registerPhase, markPhaseRunning, markPhaseReady, markPhaseFailed,
@@ -37,6 +37,10 @@ const seq = (...fns: PhaseFn[]): PhaseFn => () => fns.reduce<Promise<unknown>>((
 export async function setup(): Promise<void> {
   markBootRunning();
   await initOnce();
+
+  // Ensure the default "main" session exists so both TUI and HTTP entry
+  // points have one immediately. Idempotent — no-op if already on disk.
+  await createSession("main");
 
   const phases: Array<[string, PhaseFn, string?]> = [
     ["live2d",     () => initDefaultLive2DModel()],
@@ -191,4 +195,4 @@ async function propagateResult(scratchSessionId: string, result: string) {
   return { ai, text: result, assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: result }, usage: agg ? { input: agg.input, output: agg.output } : undefined };
 }
 
-import { getSession, createSession } from "@/services/session/sessions.js";
+import { getSession } from "@/services/session/sessions.js";
