@@ -21,38 +21,16 @@ import { orgRouter } from "@/api/routes/org/index.js";
 import { attachEventsWebSocket } from "@/api/ws-events.js";
 import { initTTS } from "@/services/tts/tts.js";
 import { cleanupMcpClients } from "@/services/mcp/index.js";
-import { startup } from "@/utils/logger.js";
-import { mountBoot, unmountBoot, updateBootMeta } from "@/tui/boot/index.js";
-import { getActivePersona } from "@/services/persona/persona.js";
-import { config as cfg } from "@/config/index.js";
 
 export async function serve(): Promise<void> {
   // Single process + Node `worker_threads` for the heavy CPU path
-  // (/usage/aggregate). HTTP server, boot animation, single TTY log
-  // — all as before. CPU-bound work runs on a Node Worker that gets
-  // its OWN stdio (not inherited from us), so its logs cannot leak
-  // here. When cluster.isPrimary && N>1 is unreachable (because we
-  // don't fork), no workers exist to mass-emit logs.
-  const useAnim = process.env.LUCKY_ANIM !== "0"
-    && (process.env.LUCKY_ANIM === "1" || Boolean(process.stdout.isTTY));
-  // Mount boot screen IMMEDIATELY at serve() entry — before any I/O.
-  // The first paint shows just the logo; bgPhases fill in as
-  // initCoreServices runs its synchronous prefix. Mounting behind
-  // loadConfig/initPermissionStore added seconds on cold caches.
-  if (useAnim) mountBoot();
-  else startup.info("starting up");
-
+  // (/usage/aggregate). CPU-bound work runs on a Node Worker that gets
+  // its OWN stdio (not inherited from us), so its logs cannot leak here.
+  // Hermes parity: serve boots silently — no animation, no banner; the only
+  // visible surface is the one ready line printed after the socket binds.
   void initCoreServices();
   await initTTS();
 
-  // Meta arrives after bind-level config reads settle. Cheap re-render.
-  if (useAnim) {
-    updateBootMeta({
-      persona: (await getActivePersona()).id,
-      model: cfg.defaults.model.primary,
-      port: getApiPort(),
-    });
-  }
   const sessions = await listSessions();
 
   const port = getApiPort();
@@ -97,13 +75,15 @@ export async function serve(): Promise<void> {
   });
   if (served instanceof HttpServer) attachEventsWebSocket(served);
 
-  const readyMs = Date.now() - startup.bootStarted;
-  void prewarmHotCaches(sessions.map((s) => s.id));
+  // Hermes parity (web_server.py ready surface): after the socket binds,
+  // print one machine-parseable sentinel — for the lucky-live2d desktop
+  // spawn to discover the port — plus one human URL line. No boot
+  // animation, no "ready in Xs" card, no endpoint panel; background phases
+  // (MCP/skills/memory) keep settling after this, exactly like Hermes.
+  process.stdout.write(`LUCKY_BACKEND_READY port=${port}\n`);
+  process.stdout.write(`  Lucky backend listening on http://localhost:${port}\n`);
 
-  await startup.whenIdle();
-  await new Promise<void>((resolve) => setTimeout(resolve, 200));
-  unmountBoot();
-  if (!useAnim) startup.summary(`http://localhost:${port}`, readyMs);
+  void prewarmHotCaches(sessions.map((s) => s.id));
 
   await new Promise<void>((resolve) => {
     const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
@@ -114,7 +94,7 @@ export async function serve(): Promise<void> {
       process.removeAllListeners("SIGINT");
       process.removeAllListeners("SIGTERM");
       process.exitCode = 0;
-      startup.info(`shutting down (${signal})`);
+      logger("serve").info({ signal }, "shutting down");
       const drain = new Promise<void>((r) => setTimeout(r, 500));
       await Promise.race([drain, served?.close?.() ?? drain]);
       await cleanupMcpClients();
@@ -149,7 +129,7 @@ async function prewarmHotCaches(sessionIds: string[]): Promise<void> {
       ]);
     }
   } catch (e) {
-    startup.info(`prewarm: ${(e as Error).message}`);
+    logger("serve").warn({ err: (e as Error).message }, "prewarm failed");
   }
 }
 

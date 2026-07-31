@@ -14,7 +14,7 @@ import { join, extname } from "path";
 import { Cron } from "croner";
 import { deleteSession } from "@/services/session/sessions.js";
 import { cachedByMtimes } from "@/services/bootstrap/cache.js";
-import { onceProcessOn, captureBootLog } from "@/utils/logger.js";
+import { onceProcessOn } from "@/utils/logger.js";
 import createLogger from "@/utils/logger.js";
 
 const log = createLogger("cron");
@@ -301,7 +301,7 @@ function startCronWatcher() {
         if (instance) { instance.stop(); activeJobs.delete(id); }
         await unlink(historyFile(id)).catch(() => undefined);
         if (!midFire) await deleteSession(id).catch(() => undefined);
-        captureBootLog("cron", `file deleted: ${filename} — cron stopped${midFire ? " (scratch kept: fire in progress)" : ""}`);
+        log.info({ filename, midFire }, "cron file deleted — stopped");
         return;
       }
       const last = lastReloadAt.get(filename) ?? 0;
@@ -311,7 +311,7 @@ function startCronWatcher() {
         const job: CronJob = JSON.parse(await readFile(path, "utf-8"));
         if (!job.cron || !job.name) return;
         await scheduleJob(job);
-        captureBootLog("cron", `file changed: ${filename} — reloaded`);
+        log.info({ filename }, "cron file changed — reloaded");
       } catch {}
     }, 200));
   });

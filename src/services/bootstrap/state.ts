@@ -1,8 +1,8 @@
 /** Boot state machine — observable progress for `initCoreServices`. The
- *  startup boot screen, the TUI phase list, the live2d settings panel, and
- *  the `lucky init` CLI all read this same state instead of polling private
- *  module-level flags. Phases run fire-and-forget after registration; only
- *  `notify()` flips a phase to `ready`/`failed` once its work settles. */
+ *  `lucky init` / `initAndWait` paths await `awaitAllPhases()` on it, and
+ *  setup() drives each phase through register/mark. Hermes parity: nothing
+ *  renders this at boot — phases settle silently in the background; only the
+ *  `lucky init` wizard blocks on them. */
 import logger from "@/utils/logger.js";
 
 const log = logger("boot");

@@ -26,30 +26,14 @@ import { whenSessionIdle, isSessionRunning, withSessionWriteSlot, updateAgentSta
 const log = logger("scheduler");
 
 /** Async hot-load phase. Each phase runs fire-and-forget after registration
- *  so the HTTP listener (and the boot screen) can bind before any of them
- *  settle. The boot screen reads state.phases[name].status to draw the
- *  spinner; missing tools on the very first turn is the deliberate
- *  trade-off vs the old "wait 30s for MCP" path. */
-type PhaseFn = (r: import("@/utils/logger.js").PhaseReporter) => Promise<unknown> | void;
-const seq = (...fns: PhaseFn[]): PhaseFn => (r) => fns.reduce<Promise<unknown>>((p, fn) => p.then(() => fn(r)), Promise.resolve());
-
-/** Build a no-op PhaseReporter for fire-and-forget phases. The interface
- *  is callable (`reporter(label, detail?) → id`), so we provide a function
- *  that returns 0 and treats ok/fail/detail/progress as best-effort. */
-function noopReporter(): import("@/utils/logger.js").PhaseReporter {
-  const noop = (() => 0) as any;
-  noop.ok = () => {};
-  noop.fail = () => {};
-  noop.detail = () => {};
-  noop.progress = () => {};
-  noop.summary = () => {};
-  return noop;
-}
+ *  so the HTTP listener can bind before any of them settle — Hermes loads
+ *  MCP/skills/memory the same way (background, never blocking boot). */
+type PhaseFn = () => Promise<unknown> | void;
+const seq = (...fns: PhaseFn[]): PhaseFn => () => fns.reduce<Promise<unknown>>((p, fn) => p.then(() => fn()), Promise.resolve());
 
 /** Boot the process: register every phase synchronously, fire them all
  *  asynchronously, register scheduler callbacks, then return immediately.
- *  The boot screen / HTTP listener can bind before any phase settles —
- *  that's the point of the hot-load pattern (CC + hermes parity). */
+ *  The HTTP listener can bind before any phase settles — Hermes parity. */
 export async function setup(): Promise<void> {
   markBootRunning();
   await initOnce();
@@ -57,18 +41,34 @@ export async function setup(): Promise<void> {
   const phases: Array<[string, PhaseFn, string?]> = [
     ["live2d",     () => initDefaultLive2DModel()],
     ["plugins",    () => loadPlugins()],
-    ["memory",     (r) => initMemory(r)],
+    ["memory",     () => initMemory()],
     ["knowledge",  () => initKnowledge()],
-    ["skills",     seq(migratePluginSkillCopies, (r) => initDefaultSkills(r))],
+    ["skills",     seq(migratePluginSkillCopies, () => initDefaultSkills())],
     ["provider",   seq(loadBuiltinPlugins, () => initProvider())],
-    ["MCP tools",  async (r) => {
+    ["tools",      async () => {
+      // Builtin + MCP tools must BOTH register before agent init so the
+      // tool pool is populated before the first turn binds them (CLAUDE.md
+      // invariant). Serial: builtin discovery first, then MCP connect.
       const { initBuiltinTools, syncExternalTools } = await import("@/agents/core/tool-registry.js");
       await initBuiltinTools();
-      const externalTools = await loadExternalMcpTools(r);
+      const externalTools = await loadExternalMcpTools();
       if (externalTools.length) syncExternalTools(externalTools);
       return externalTools.length;
     }, "loading"],
-    ["agent",      () => initAgent(), "compiling"],
+    ["agent",      async () => {
+      // Agent init reads the tool pool — wait for tools phase to settle
+      // (builtin + MCP) before compiling the agent.
+      const toolsPhase = getBootState().phases["tools"];
+      if (toolsPhase && toolsPhase.status !== "ready" && toolsPhase.status !== "failed") {
+        await new Promise<void>((resolve) => {
+          const off = onBootState((s) => {
+            const t = s.phases["tools"];
+            if (!t || t.status === "ready" || t.status === "failed") { off(); resolve(); }
+          });
+        });
+      }
+      return initAgent();
+    }, "compiling"],
     ["scheduler",  async () => {
       // initCron failure must not strand scheduling: setCronCallback /
       // setTaskExecutor only set module-level callbacks and recoverStaleTasks
@@ -78,16 +78,17 @@ export async function setup(): Promise<void> {
       await recoverStaleTasks();
     }, "wiring"],
   ];
-  // Register every phase up-front so the boot screen's first render shows
-  // the full tree. The state machine observes completion via the per-phase
-  // wrapper below; startup.phase drives the spinner/snapshot for the TUI.
+  // Register every phase up-front so awaitAllPhases() (lucky init) sees the
+  // full set; the state machine observes completion via the per-phase wrapper
+  // below. Phases are fire-and-forget — serve binds the port and prints its
+  // ready line without waiting on them (Hermes parity).
   for (const [name, _fn, detail] of phases) registerPhase(name, detail);
 
   for (const [name, fn, _detail] of phases) {
     void (async () => {
       markPhaseRunning(name);
       try {
-        await fn(noopReporter());
+        await fn();
         markPhaseReady(name);
       } catch (e: any) {
         log.warn({ phase: name, err: e?.message }, "boot phase failed — continuing");

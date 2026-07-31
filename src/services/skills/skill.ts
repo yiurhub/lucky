@@ -22,7 +22,7 @@ import { join, dirname } from "node:path";
 import { parseSkillContent, validateSkillContent, toPrompt, type SkillProperties } from "@mcp-b/agent-skills";
 import { getLuckyDir } from "@/config/index.js";
 import { sourceBaseUrl } from "@/services/plugins/registry.js";
-import logger, { type PhaseReporter } from "@/utils/logger.js";
+import logger from "@/utils/logger.js";
 import { invalidate as invalidateCache } from "@/services/bootstrap/cache.js";
 import { PLUGINS_DIR } from "../plugins/install.js";
 
@@ -400,21 +400,10 @@ const DEFAULT_SOURCE = "anthropics/skills";
  *  Discovers via skills.sh search, filters by source prefix, then
  *  concurrent installs. No hardcoded skill ids — new upstream skills
  *  appear automatically on the next call. */
-export async function installSource(source: string, reporter?: PhaseReporter): Promise<InstallResult[]> {
+export async function installSource(source: string): Promise<InstallResult[]> {
   const hits = await searchHub(source);
   const ids = [...new Set(hits.filter(s => s.id.startsWith(source + "/")).map(s => s.id))];
-  const subIds = new Map<string, number>();
-  if (reporter) for (const id of ids) subIds.set(id, reporter(id.split("/").slice(1).join("/")));
-  const results = await Promise.all(ids.map(async (id) => {
-    const r = await install(id);
-    const subId = subIds.get(id);
-    if (subId !== undefined && reporter) {
-      if (r.ok) reporter.ok(subId, "installed");
-      else reporter.fail(subId, r.error);
-    }
-    return r;
-  }));
-  return results;
+  return Promise.all(ids.map((id) => install(id)));
 }
 
 /** One-shot bootstrap: on a brand-new install (no skills on disk yet),
@@ -422,18 +411,13 @@ export async function installSource(source: string, reporter?: PhaseReporter): P
  *  the directory is considered theirs to manage — use `skill install`
  *  / `installSource` to add more. Re-running on every startup would
  *  be wasted hub traffic and noisy logs. */
-export async function initDefaultSkills(reporter?: PhaseReporter): Promise<void> {
+export async function initDefaultSkills(): Promise<void> {
   await ensureDir(SKILLS_DIR);
   if ((await readdir(SKILLS_DIR)).length > 0) return;
   log.info({ source: DEFAULT_SOURCE }, "first boot, installing default skills");
-  const results = await installSource(DEFAULT_SOURCE, reporter);
+  const results = await installSource(DEFAULT_SOURCE);
   const ok = results.filter(r => r.ok).length;
   log.info({ installed: ok, failed: results.length - ok }, "default skills done");
-  if (reporter) {
-    const failed = results.length - ok;
-    const sum = failed > 0 ? `${ok} installed, ${failed} failed` : `${ok} installed`;
-    reporter.summary(sum);
-  }
 }
 
 /** One-shot migration: remove stale `plugin-*` skill copies left by the old

@@ -8,7 +8,7 @@ import type {MemoryConfig, SearchResult, MemoryItem} from "mem0ai/oss";
 import {existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, statSync} from "fs";
 import {join} from "path";
 import {loadConfig, getLuckyDir} from "@/config/index.js";
-import logger, {type PhaseReporter} from "@/utils/logger.js";
+import logger from "@/utils/logger.js";
 import {
   MemoryProvider,
   type ProviderKwargs,
@@ -262,19 +262,17 @@ async function client(): Promise<Memory> {
 
 // ── Ollama auto-pull (background) ──────────────────────────────────
 
-async function ensureOllamaModel(baseUrl: string, model: string, reporter?: PhaseReporter, subId?: number): Promise<void> {
+async function ensureOllamaModel(baseUrl: string, model: string): Promise<void> {
   const tagsResp = await fetch(`${baseUrl}/api/tags`);
   if (!tagsResp.ok) throw new Error(`Cannot reach Ollama at ${baseUrl}`);
   const tags: { models?: Array<{ name: string }> } = await tagsResp.json() as any;
   const names = new Set((tags.models ?? []).map((m) => m.name));
   if (names.has(model) || names.has(model + ":latest") || [...names].some((n) => n.startsWith(model + ":"))) {
-    reporter?.progress(subId!, 1, "ready");
     return;
   }
   log.info("Pulling Ollama model %s — this may take a while...", model);
-  // stream:true so we get NDJSON progress chunks and can update the
-  // reporter's progress bar in place. A non-streaming pull would
-  // block silently for minutes.
+  // stream:true returns NDJSON progress; we drain the body so the pull
+  // completes. Hermes parity: embeddings load silently in the background.
   const pullResp = await fetch(`${baseUrl}/api/pull`, {
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({model, stream: true}),
   });
@@ -283,55 +281,19 @@ async function ensureOllamaModel(baseUrl: string, model: string, reporter?: Phas
     throw new Error(`Failed to pull ${model}: ${pullResp.status} ${err}`);
   }
   const reader = pullResp.body.getReader();
-  const dec = new TextDecoder();
-  let buf = "";
-  let lastPct = -1;
   while (true) {
-    const {value, done} = await reader.read();
+    const { done } = await reader.read();
     if (done) break;
-    buf += dec.decode(value, {stream: true});
-    for (; ;) {
-      const nl = buf.indexOf("\n");
-      if (nl < 0) break;
-      const line = buf.slice(0, nl).trim();
-      buf = buf.slice(nl + 1);
-      if (!line) continue;
-      try {
-        const evt = JSON.parse(line) as { total?: number; completed?: number; status?: string };
-        if (evt.total && evt.completed && reporter && subId !== undefined) {
-          const pct = Math.floor((evt.completed / evt.total) * 100);
-          if (pct !== lastPct) {
-            lastPct = pct;
-            reporter.progress(subId, pct / 100, evt.status);
-          }
-        }
-      } catch { /* malformed line — skip */
-      }
-    }
   }
   log.info("Model %s pulled successfully", model);
-  reporter?.progress(subId!, 1, "ready");
 }
 
-function ensureOllamaSetup(reporter?: PhaseReporter): void {
+function ensureOllamaSetup(): void {
   const m = loadMem0Config();
-  const ids: number[] = [];
-  if (reporter) {
-    if (m.embedder.provider === "ollama") ids.push(reporter(`${m.embedder.model}`, "embedder"));
-    if (m.llm.provider === "ollama") ids.push(reporter(`${m.llm.model}`, "llm"));
-  }
   const tasks: Promise<void>[] = [];
-  let i = 0;
-  if (m.embedder.provider === "ollama") tasks.push(ensureOllamaModel(m.embedder.baseUrl, m.embedder.model, reporter, ids[i++]));
-  if (m.llm.provider === "ollama" && m.llm.baseUrl) tasks.push(ensureOllamaModel(m.llm.baseUrl, m.llm.model, reporter, ids[i++]));
-  if (tasks.length > 0) {
-    Promise.allSettled(tasks).then((results) => {
-      results.forEach((r, idx) => {
-        if (r.status === "rejected" && reporter) reporter.fail(ids[idx], String((r.reason as Error)?.message ?? r.reason));
-        else if (r.status === "fulfilled" && reporter) reporter.ok(ids[idx]);
-      });
-    });
-  }
+  if (m.embedder.provider === "ollama") tasks.push(ensureOllamaModel(m.embedder.baseUrl, m.embedder.model));
+  if (m.llm.provider === "ollama" && m.llm.baseUrl) tasks.push(ensureOllamaModel(m.llm.baseUrl, m.llm.model));
+  if (tasks.length > 0) Promise.allSettled(tasks).catch(() => {});
 }
 
 // ── CRUD (module-level — callers reach them directly or via tools) ─
@@ -574,7 +536,7 @@ export class Mem0Provider extends MemoryProvider {
       ensureNotesDir();
     } catch { /* older build w/o memory-notes — non-fatal */
     }
-    ensureOllamaSetup(undefined);
+    ensureOllamaSetup();
     log.info({sessionId}, "Mem0Provider initialised");
   }
 

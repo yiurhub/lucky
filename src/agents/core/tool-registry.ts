@@ -21,7 +21,7 @@ let builtinToolsLoaded = false;
 export async function initBuiltinTools(): Promise<void> {
   if (builtinToolsLoaded) return;
   builtinToolsLoaded = true;
-  const pattern = join(SELF_DIR, "tools", "**", "*.tool.ts").replace(/\\/g, "/");
+  const pattern = join(SELF_DIR, "..", "tools", "**", "*.tool.ts").replace(/\\/g, "/");
   const files = await fg(pattern, { absolute: true });
   const seen = new Set<string>();
   for (const file of files.sort()) {

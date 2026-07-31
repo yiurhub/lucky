@@ -4,7 +4,6 @@ import type { ThreadMessageLike } from "./stubs/aui-react-ink.js";
 import { App } from "./screens/REPL.js";
 import { ClockProvider } from "@/tui/components/ClockContext.js";
 import { registerInkInstance } from "./utils/redraw.js";
-import { startup } from "@/utils/logger.js";
 
 /** Async archive loader — CC parity: messages are loaded from disk BEFORE
  *  the REPL mounts and passed as `initialMessages` props. Uses
@@ -68,7 +67,6 @@ async function loadInitialMessages(sessionId: string): Promise<ThreadMessageLike
 }
 
 export async function startTUI(initialSession?: string): Promise<void> {
-  startup.stopAnim();
   const sessionId = initialSession || "main";
   // CC parity: load messages before mounting the REPL.
   const initialMessages = await loadInitialMessages(sessionId);

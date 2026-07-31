@@ -14,7 +14,6 @@
  *  Only the ABC method names follow hermes snake_case — that surface is
  *  the alignment, not the API. */
 
-import type { PhaseReporter } from "@/utils/logger.js";
 import { DEFAULT_SESSION } from "@/agents/core/state.js";
 import type { MemoryItemShape, MemorySearchResult } from "./types.js";
 
@@ -171,7 +170,7 @@ export function _resetProvidersForTest(): void {
   _active = null;
 }
 
-export async function initMemory(_reporter?: PhaseReporter): Promise<void> {
+export async function initMemory(): Promise<void> {
   const p = getActiveProvider();
   if (!p) return;
   await p.initialize(DEFAULT_SESSION, {});

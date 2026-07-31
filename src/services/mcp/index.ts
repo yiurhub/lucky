@@ -10,11 +10,10 @@ import type { StructuredTool } from "@langchain/core/tools";
 import { syncExternalTools } from "@/agents/core/tool-registry.js";
 import { loadConfig, getLuckyDir } from "@/config/index.js";
 import { invalidate as invalidateCache } from "@/services/bootstrap/cache.js";
-import { captureBootLog } from "@/utils/logger.js";
 import type { McpServerSpec } from "@/config/schemas.js";
 import { existsSync, readFileSync, writeFileSync, renameSync, statSync } from "fs";
 import { join } from "path";
-import logger, { onceProcessOn, type PhaseReporter } from "@/utils/logger.js";
+import logger, { onceProcessOn } from "@/utils/logger.js";
 
 const log = logger("mcp-client");
 
@@ -170,25 +169,20 @@ function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
  *  through renames) and the display name (for the Tools route's grouping). */
 async function probeServer(srv: ManagedServer, keep: boolean): Promise<StructuredTool[]> {
   const transport = transportOf(srv.spec);
-  // Stream per-server progress to stdout so it stays visible after the
-  // Ink boot screen unmounts (the MCP phase is non-blocking — bind
-  // happens before servers finish). captureBootLog auto-mirrors to
-  // stdout when no boot renderer is mounted.
-  captureBootLog("mcp", `${srv.name} (${transport}) connecting…`);
+  // Per-server boot progress goes to the process log only (Hermes parity —
+  // stdout stays clean; MCP connects in the background after the port binds).
+  log.info({ server: srv.name, transport }, "connecting");
   try {
     const client = new MultiServerMCPClient({ [srv.name]: buildConnection(srv.spec) });
     const tools = await withTimeout(client.getTools(), CONNECT_TIMEOUT_MS, `MCP server "${srv.name}"`);
     for (const t of tools) { (t as any)._mcpServer = srv.name; (t as any)._mcpServerId = srv.id; }
     if (keep) clients.set(srv.id, client);
     else await client.close().catch(() => {});
-    // Visibility flows through captureBootLog + the Ink sub-row (reporter.ok
-    // below) — pino would race stdout against Ink's render and leak a
-    // duplicate "[…] INFO … MCP server connected" line beside the animation.
-    captureBootLog("mcp", `${srv.name} ✓ ${tools.length} tool${tools.length === 1 ? "" : "s"}`);
+    log.info({ server: srv.name, tools: tools.length }, "connected");
     statusCache.set(srv.id, { status: "connected", toolNames: tools.map((t) => t.name) });
     return tools;
   } catch (e: any) {
-    captureBootLog("mcp", `${srv.name} ✗ ${e?.message ?? "failed"}`);
+    log.warn({ server: srv.name, err: e?.message ?? "failed" }, "connect failed");
     statusCache.set(srv.id, { status: "error", toolNames: [], error: e?.message ?? String(e) });
     return [];
   }
@@ -197,9 +191,9 @@ async function probeServer(srv: ManagedServer, keep: boolean): Promise<Structure
 /** Load tools from ALL configured external MCP servers. Called once from
  *  initCoreServices() — the caller then reconciles the agent's `tools` array.
  *  Returns [] when nothing is configured and never throws (broken/missing
- *  setup must not block the agent). When `reporter` is supplied each server
- *  becomes a sub-row the user can watch connect in sequence. */
-export async function loadExternalMcpTools(reporter?: PhaseReporter): Promise<StructuredTool[]> {
+ *  setup must not block the agent). Hermes parity: servers connect silently
+ *  in the background; per-server progress goes to the process log, not a UI. */
+export async function loadExternalMcpTools(): Promise<StructuredTool[]> {
   // Evict only config/ipc tools — plugin tools are owned by
   // registerPluginMcpServers (concurrent at boot) and must survive this refresh.
   for (const [toolName, t] of toolPool) {
@@ -214,36 +208,12 @@ export async function loadExternalMcpTools(reporter?: PhaseReporter): Promise<St
   // probing them here too would leak a second client per id.
   const probeable = [...servers.values()].filter((s) => s.source !== "plugin");
 
-  // One sub-row per server up front so the user sees the full list immediately
-  // (better than rows appearing one-by-one mid-startup).
-  const ids = new Map<string, number>();
-  if (reporter) {
-    for (const srv of probeable) {
-      ids.set(srv.id, reporter(srv.name, transportOf(srv.spec)));
-    }
-  }
-  const perServer = await Promise.all(
-    probeable.map(async (srv) => {
-      const tools = await probeServer(srv, true);
-      const id = ids.get(srv.id);
-      if (id !== undefined && reporter) {
-        const status = statusCache.get(srv.id);
-        if (status?.status === "connected") reporter.ok(id, `${tools.length} tool(s)`);
-        else if (status?.status === "error") reporter.fail(id, status.error);
-      }
-      return tools;
-    }),
-  );
+  const perServer = await Promise.all(probeable.map((srv) => probeServer(srv, true)));
 
   // Dedupe by tool name across servers (first wins). Collisions with builtin
   // tool names are resolved in syncExternalTools — builtins win.
   for (const tools of perServer) {
     for (const t of tools) if (!toolPool.has(t.name)) toolPool.set(t.name, t);
-  }
-  if (reporter) {
-    const connected = [...statusCache.values()].filter((s) => s.status === "connected").length;
-    const total = [...toolPool.values()].length;
-    if (connected > 0) reporter.summary(`${connected} server${connected === 1 ? "" : "s"}, ${total} tool${total === 1 ? "" : "s"}`);
   }
   return [...toolPool.values()];
 }

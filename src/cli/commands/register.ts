@@ -11,7 +11,7 @@ import { createKnowledgeCommand } from "./knowledge.js";
 import mcpCommand from "./mcp.js";
 import { createPersonaCommand } from "./persona.js";
 import { createCompactCommand } from "./compact.js";
-import { createInitCommand } from "./init.js";
+import { createInitCommand } from "@/tui/wizard/init.js";
 
 /** Register every CLI subcommand on the given `program`. Each factory lives
  *  in its own file under `commands/`; this module is the only place that

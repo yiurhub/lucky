@@ -2,7 +2,9 @@ import { existsSync, mkdirSync, readdirSync } from "fs";
 import { join } from "path";
 import { execSync } from "child_process";
 import { getLuckyDir } from "@/config/index.js";
-import { captureBootLog } from "@/utils/logger.js";
+import logger from "@/utils/logger.js";
+
+const log = logger("live2d");
 
 // Locate Git Bash on Windows. Inlined here from tools.ts (the bash tool
 // also needs it); kept in sync manually since both callers are
@@ -46,15 +48,14 @@ function unzipFile(src: string, dest: string): void {
 }
 
 /** Seed the bundled Live2D model into ~/.lucky/live2d/lucky. Throws on
- *  failure so the boot phase shows a red failStrip; details logged via
- *  captureBootLog. */
+ *  failure so the boot phase records it; details go to the process log. */
 export function initDefaultLive2DModel(): void {
   const dest = join(getLuckyDir(), "live2d", "lucky");
   if (existsSync(dest) && readdirSync(dest).length > 0) return;
 
   const zipPath = join(getProjectRoot(), "public", "live2d", "model.zip");
   if (!existsSync(zipPath)) {
-    captureBootLog("live2d", `default model zip not found at ${zipPath}`);
+    log.warn({ zipPath }, "default model zip not found");
     throw new Error("model zip not found");
   }
 
