@@ -78,8 +78,8 @@ app.get("/search", async (c) => {
 });
 
 /** Effective skill sources (built-ins + custom), for the manage-sources UI. */
-app.get("/sources", (c) => {
-  return c.json({ sources: registry.effectiveSources("skill") });
+app.get("/sources", async (c) => {
+  return c.json({ sources: await registry.effectiveSources("skill") });
 });
 
 const InstallSchema = z.object({
@@ -103,15 +103,22 @@ async function runInstallWithProgress(source: string, registryId?: string) {
   // Resolve to the canonical install list up front so we know what
   // "done" looks like before we start, then map each completion back
   // to its target id.
-  const baseUrl = await registry.sourceBaseUrl(registryId ?? "skills.sh");
-  const targets: Array<{ id: string; promise: Promise<skill.InstallResult> }> =
-    parts.length === 3
-      ? [{ id: source, promise: skill.install(source, registryId) }]
-      : parts.length === 2
-        ? (await skill.searchHub(source, baseUrl))
-            .filter((s) => s.id.startsWith(source + "/"))
-            .map((s) => ({ id: s.id, promise: skill.install(s.id, registryId) }))
-        : [];
+  let targets: Array<{ id: string; promise: Promise<skill.InstallResult> }>;
+  if (parts.length === 3) {
+    targets = [{ id: source, promise: skill.install(source, registryId) }];
+  } else if (parts.length === 2) {
+    // Bulk install — discover via unified search across all sources
+    const { results } = await registry.search("skill", source);
+    const seen = new Set<string>();
+    targets = [];
+    for (const h of results) {
+      if (!h.id.startsWith(source + "/") || seen.has(h.id)) continue;
+      seen.add(h.id);
+      targets.push({ id: h.id, promise: skill.install(h.id, h.registryId) });
+    }
+  } else {
+    targets = [];
+  }
 
   if (targets.length === 0) {
     return [{

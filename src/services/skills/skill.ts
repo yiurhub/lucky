@@ -292,21 +292,28 @@ export async function verifyAll(): Promise<SkillIntegrity[]> {
 
 /** Install a skill by hub id (`anthropics/skills/pdf`, etc.). Returns
  *  the parsed SKILL.md so callers can confirm metadata post-install.
- *  `registryId` picks which skills.sh-compatible hub to download from
- *  (defaults to the configured skills.sh source). */
+ *  `registryId` selects the source adapter (defaults to skills.sh);
+ *  the adapter's `fetch` resolves the id into files. */
 export async function install(hubId: string, registryId?: string): Promise<InstallResult> {
-  const parts = hubId.split("/");
-  if (parts.length !== 3) return { ok: false, error: `invalid hub id "${hubId}" (expected owner/repo/slug)` };
-  const name = parts[2];
+  // Derive the skill directory name from the id
+  const name = hubId.split("/").pop();
+  if (!name) return { ok: false, error: `invalid hub id "${hubId}"` };
 
   await ensureDir(SKILLS_DIR);
   const dst = join(SKILLS_DIR, name);
   if (await pathExists(dst)) return { ok: false, error: `Skill "${name}" is already installed. Uninstall first to overwrite.` };
 
-  const baseUrl = await sourceBaseUrl(registryId ?? "skills.sh");
+  // Resolve the adapter and fetch files
+  const { resolveSkillAdapter } = await import("@/services/plugins/registry.js");
+  const adapter = await resolveSkillAdapter(registryId ?? "skills.sh");
+  const src = { id: registryId ?? "skills.sh", baseUrl: "" } as any; // adapter resolves its own baseUrl
   let files: Array<{ path: string; contents: string }>;
-  try { files = await downloadHub(hubId, baseUrl); }
-  catch (e: any) { return { ok: false, error: `download failed: ${e?.message ?? e}` }; }
+  let source: string;
+  try {
+    const bundle = await adapter.fetch(hubId, src);
+    files = bundle.files;
+    source = bundle.source;
+  } catch (e: any) { return { ok: false, error: `download failed: ${e?.message ?? e}` }; }
   if (files.length === 0) return { ok: false, error: `hub returned no files for "${hubId}"` };
 
   await ensureDir(dst);
@@ -315,7 +322,7 @@ export async function install(hubId: string, registryId?: string): Promise<Insta
     await ensureDir(dirname(target));
     await writeFile(target, f.contents);
   }
-  await writeFile(metadataFile(dst), JSON.stringify({ source: parts.slice(0, 2).join("/"), installedAt: Date.now() }, null, 2));
+  await writeFile(metadataFile(dst), JSON.stringify({ source, installedAt: Date.now() }, null, 2));
   const skill = await get(name);
   return skill ? { ok: true, skill } : { ok: false, error: "install completed but SKILL.md not found post-write" };
 }
@@ -329,12 +336,13 @@ export async function uninstall(name: string): Promise<{ ok: boolean; error?: st
 
 export async function update(name: string): Promise<InstallResult> {
   if (!await exists(name)) return { ok: false, error: `Skill "${name}" is not installed.` };
-  // Resolve the hub id by searching; pick the first exact name match.
-  const matches = await searchHub(name);
-  const hit = matches.find(s => s.skillId === name) ?? matches[0];
-  if (!hit) return { ok: false, error: `Skill "${name}" not found in hub.` };
+  // Resolve via unified search across all sources
+  const { search: unifiedSearch } = await import("@/services/plugins/registry.js");
+  const { results } = await unifiedSearch("skill", name);
+  const hit = results.find(s => s.name === name) ?? results[0];
+  if (!hit) return { ok: false, error: `Skill "${name}" not found in any source.` };
   await rm(join(SKILLS_DIR, name), { recursive: true, force: true });
-  return install(hit.id);
+  return install(hit.id, hit.registryId);
 }
 
 // ── Prompt loading ─────────────────────────────────────────────
@@ -374,13 +382,14 @@ export async function info(name: string): Promise<SkillInfo> {
     out.integrity = await verify(name);
   }
   try {
-    const matches = await searchHub(name);
-    const hit = matches.find(s => s.skillId === name);
+    const { search: unifiedSearch } = await import("@/services/plugins/registry.js");
+    const { results } = await unifiedSearch("skill", name);
+    const hit = results.find(s => s.name === name);
     if (hit) {
       out.available = true;
       out.source ??= hit.source;
     }
-  } catch { /* hub offline → installed info still useful */ }
+  } catch { /* sources offline → installed info still useful */ }
   return out;
 }
 
@@ -397,13 +406,18 @@ export function validate(content: string): { valid: boolean; errors: string[] } 
 const DEFAULT_SOURCE = "anthropics/skills";
 
 /** Install every skill under a source repo (`<owner>/<repo>`).
- *  Discovers via skills.sh search, filters by source prefix, then
- *  concurrent installs. No hardcoded skill ids — new upstream skills
- *  appear automatically on the next call. */
+ *  Discovers via unified search across all enabled sources, filters by
+ *  source prefix, then concurrent installs. No hardcoded skill ids —
+ *  new upstream skills appear automatically on the next call. */
 export async function installSource(source: string): Promise<InstallResult[]> {
-  const hits = await searchHub(source);
-  const ids = [...new Set(hits.filter(s => s.id.startsWith(source + "/")).map(s => s.id))];
-  return Promise.all(ids.map((id) => install(id)));
+  const { search: unifiedSearch } = await import("@/services/plugins/registry.js");
+  const { results } = await unifiedSearch("skill", source);
+  const hits = results.filter(s => s.id.startsWith(source + "/"));
+  const seen = new Set(hits.map(s => s.id));
+  return Promise.all([...seen].map((id) => {
+    const hit = hits.find(h => h.id === id);
+    return install(id, hit?.registryId);
+  }));
 }
 
 /** One-shot bootstrap: on a brand-new install (no skills on disk yet),

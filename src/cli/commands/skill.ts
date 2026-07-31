@@ -1,8 +1,7 @@
 import { Command } from "commander";
 
-const SESSION_OPTION = { flags: "-s, --session <id>", description: "Session ID", defaultValue: "main" };
-
-/** `lucky skill list|search|install|autolearn` — skill registry ops. */
+/** `lucky skill list|search|install|autolearn` — skill registry ops.
+ *  Search and install now go through the unified multi-source hub. */
 export function createSkillCommand(): Command {
   const skillCmd = new Command("skill");
   skillCmd.description("Skill management commands");
@@ -14,17 +13,18 @@ export function createSkillCommand(): Command {
       if (!skills.length) { console.log("No skills installed."); return; }
       for (const s of skills) console.log(`  ${s.name}: ${s.description}  [${s.source}]`);
     }))
-    .addCommand(new Command("search").arguments("<keyword>").description("Search installed skills").action(async (keyword: string) => {
-      const { search } = await import("@/services/skills/skill.js");
-      const skills = await search(keyword);
-      if (!skills.length) { console.log("No matches."); return; }
-      for (const s of skills) console.log(`  ${s.name}: ${s.description}`);
+    .addCommand(new Command("search").arguments("<keyword>").description("Search across all enabled skill sources").action(async (keyword: string) => {
+      const { search: unifiedSearch } = await import("@/services/plugins/registry.js");
+      const { results, errors } = await unifiedSearch("skill", keyword);
+      if (!results.length) { console.log("No matches."); if (errors.length) console.error(`  Errors: ${errors.join("; ")}`); return; }
+      const trustLabel: Record<string, string> = { builtin: "★", trusted: "✓", community: "·" };
+      for (const r of results) console.log(`  [${trustLabel[r.trust] ?? r.trust}] ${r.name} — ${r.source}  (${r.registryId})`);
     }))
-    .addCommand(new Command("install").arguments("<name>").description("Install a skill from the default registry").action(async (name: string) => {
+    .addCommand(new Command("install").arguments("<id>").option("-f, --from <registryId>", "Source registry id").description("Install a skill from any enabled source").action(async (id: string, opts: { from?: string }) => {
       const { install } = await import("@/services/skills/skill.js");
-      const r = await install(name);
+      const r = await install(id, opts.from);
       if (!r.ok) console.log(r.error);
-      else console.log(`Installed "${name}".`);
+      else console.log(`Installed "${id}".`);
     }))
     // Toggle auto-learn (skill auto-generation pipeline). Off by default
     // — turning it on lets the agent crystallise successful trajectories

@@ -1,6 +1,11 @@
 /** `lucky init` — interactive guided setup wizard + boot.
- *  Hermes `hermes setup` parity: keyboard-navigable (↑↓ Enter Esc),
- *  each section shows ✓/✗ and lets you reconfigure or skip. */
+ *
+ *  Hermes `hermes setup` parity in STRUCTURE + mechanics: every section is a
+ *  real, functional configurator that writes live config / calls the real
+ *  service (never a stub). Hermes's setup owns Model, TTS, Tools, Terminal,
+ *  Gateway, Agent Settings; lucky is a different app, so the wizard covers the
+ *  surfaces lucky actually has — Model & Provider, Persona, TTS, Memory,
+ *  Knowledge, Skills, MCP — each doing real work, hermes-styled. */
 import { Command } from "commander";
 import React, { useState } from "react";
 import { Box, Text, useInput, useApp, render as inkRender } from "ink";
@@ -12,7 +17,10 @@ import { loadConfig, writeConfig, getLuckyDir } from "@/config/index.js";
 import type { Provider } from "@/config/schemas.js";
 import { fetchProviderModels } from "@/services/providers/providers.js";
 import { PROVIDER_PRESETS, CURATED_MODELS } from "@/services/providers/presets.js";
-import { existsSync, readFileSync } from "fs";
+import { getPersona, writePersona, DEFAULT_PERSONA } from "@/services/persona/persona.js";
+import { addKnowledge, getKnowledgeStats } from "@/services/memory/knowledge.js";
+import { list as listSkills, install as installSkill, installSource } from "@/services/skills/skill.js";
+import { search as unifiedSearch, BUILTIN_MCP_ENTRIES, installMcpCatalogEntry } from "@/services/plugins/registry.js";
 import { join } from "path";
 
 /** Hermes `_query_matches` (curses_ui.py:14) — every whitespace-separated
@@ -159,9 +167,8 @@ async function promptYesNo(question: string, def: boolean): Promise<boolean> {
 }
 
 // ── Hermes cli_output.py print helpers (verbatim colour/prefix) ───────
-const C = { reset: "\x1b[0m", bold: "\x1b[1m", dim: "\x1b[2m", red: "\x1b[31m", green: "\x1b[32m", yellow: "\x1b[33m", magenta: "\x1b[35m", cyan: "\x1b[36m" };
+const C = { reset: "\x1b[0m", bold: "\x1b[1m", dim: "\x1b[2m", green: "\x1b[32m", yellow: "\x1b[33m", magenta: "\x1b[35m", cyan: "\x1b[36m" };
 const ok = (s: string) => `${C.green}✓ ${s}${C.reset}`;
-const fail = (s: string) => `${C.red}✗ ${s}${C.reset}`;
 const warn = (s: string) => `${C.yellow}⚠ ${s}${C.reset}`;
 const info = (s: string) => `${C.dim}  ${s}${C.reset}`;
 /** Hermes `print_header` (setup.py:155) — `◆ title` bold cyan. */
@@ -177,20 +184,18 @@ function drawBox(title: string, color: string, width = 59): void {
   console.log(`${color}${C.bold}└${"─".repeat(inner)}┘${C.reset}`);
 }
 
-/** Hermes `_skip_configured_section` (setup.py:2329) parity. When the section
- *  is already configured: print `✓ {label}: {detail}` then `Reconfigure? (y/N)`
- *  (default No = skip). When NOT configured: print a dim neutral line and return
- *  false — hermes shows NO failure marker for an unconfigured wizard section (it
- *  silently runs setup; lucky's hint-sections auto-init on first boot, so we
- *  note that and skip). Never emits a red ✗ here. */
-async function askReconfigure(label: string, configured: boolean, detail?: string): Promise<boolean> {
-  if (!configured) { console.log(info(`${label}: not configured`)); return false; }
+/** Hermes `_skip_configured_section` (setup.py:2329) parity — returns whether
+ *  the wizard should RUN the section. NOT configured → always run (the wizard's
+ *  job is to configure it); configured → print `✓ {label}: {detail}` then ask
+ *  `Reconfigure? (y/N)` (default No = skip). Hermes shows no failure marker for
+ *  an unconfigured section, and neither do we. */
+async function shouldRun(label: string, configured: boolean, detail?: string): Promise<boolean> {
+  if (!configured) return true;
   console.log(ok(`${label}${detail ? `: ${detail}` : ""}`));
   return promptYesNo(`Reconfigure ${label.toLowerCase()}?`, false);
 }
 
 // ── Sections ──────────────────────────────────────────────────────────
-const luckyDir = () => getLuckyDir();
 
 /** Hermes `_model_flow_api_key_provider` (`model_setup_flows.py:2533`) port —
  *  pick provider → endpoint → masked key → connect+list → pick model → persist.
@@ -199,7 +204,7 @@ const luckyDir = () => getLuckyDir();
 async function sectionModel(config: any) {
   header("Model & Provider");
   const cur = config.defaults?.model?.primary ?? "";
-  if (!await askReconfigure("Model & provider", !!cur, cur)) return;
+  if (!await shouldRun("Model & provider", !!cur, cur)) return;
 
   const presets = PROVIDER_PRESETS;
   const curProv = cur.split("/")[0];
@@ -316,26 +321,30 @@ async function sectionModel(config: any) {
   console.log(info(`Saved to ~/.lucky/config.json under models.providers.${name}`));
 }
 
-async function sectionPersona(_config: any) {
+/** Lucky-specific identity editor (hermes has no persona section). Edits the
+ *  active persona's name + one-line character and persists it through the
+ *  persona service so the change survives restarts. */
+async function sectionPersona() {
   header("Persona");
-  const p = join(luckyDir(), "characters", "lucky", "persona.json");
-  const ex = existsSync(p);
-  let name = "lucky";
-  if (ex) { try { name = JSON.parse(readFileSync(p, "utf-8")).name ?? "lucky"; } catch {} }
-  if (await askReconfigure("Persona", ex, ex ? `"${name}"` : undefined)) {
-    console.log(info(`Edit: ${p}`));
-  }
+  const cur = (await getPersona("lucky")) ?? DEFAULT_PERSONA;
+  const detail = cur.character ? `${cur.name} · character set` : cur.name;
+  if (!await shouldRun("Persona", true, detail)) return;
+  const name = await promptText("Character name", cur.name);
+  const character = await promptText("Character / tagline (one line)", cur.character ?? "");
+  await writePersona({ ...cur, name: name || cur.name, character });
+  console.log(ok(`Persona: ${name || cur.name}`));
+  console.log(info(`Saved to ~/.lucky/characters/${cur.id}/persona.json`));
 }
 
 async function sectionTTS(config: any) {
   header("Text-to-Speech");
   const cur = config.tts?.provider ?? "edge";
+  if (!await shouldRun("TTS", true, cur)) return;
   const provs = [
     { id: "edge", label: "Edge TTS (free, no setup)" },
     { id: "openai", label: "OpenAI TTS (needs API key)" },
     { id: "minimax", label: "MiniMax TTS (needs API key)" },
   ];
-  console.log(ok(`Current: ${cur}`));
   const r = await promptRadio("Select TTS provider", [
     ...provs.map((p) => ({ label: p.label, status: p.id === cur ? ("ok" as const) : undefined })),
     { label: "Keep current" },
@@ -348,100 +357,197 @@ async function sectionTTS(config: any) {
   }
 }
 
-async function sectionMemory(_config: any) {
+/** Hermes "memory" toolset toggle parity — lucky's memory is a mem0-backed
+ *  local store, so the choice is on (provider "mem0") vs off (""). Writes
+ *  config.memory inline. */
+async function sectionMemory(config: any) {
   header("Memory");
-  const ex = existsSync(join(luckyDir(), "workspaces", "memory"));
-  if (await askReconfigure("Memory workspace", ex, ex ? "initialized" : undefined)) {
-    console.log(info("Memory uses mem0 with Ollama embedder (default)."));
+  const cur = config.memory?.provider ?? "mem0";
+  if (!await shouldRun("Memory", true, cur === "" ? "off" : cur)) return;
+  const opts = [
+    { id: "mem0", label: "Enabled — mem0 (local semantic memory)" },
+    { id: "", label: "Disabled" },
+  ];
+  const r = await promptRadio("Memory subsystem", opts.map((o) => ({ label: o.label, status: o.id === cur ? ("ok" as const) : undefined })), Math.max(0, opts.findIndex((o) => o.id === cur)));
+  if (r.cancelled) return;
+  if (!config.memory) config.memory = { dataDir: join(getLuckyDir(), "workspaces", "memory"), provider: "", memoryCharLimit: 2200, userCharLimit: 1375 };
+  config.memory.provider = opts[r.selected].id;
+  writeConfig(config);
+  console.log(ok(`Memory: ${opts[r.selected].id === "" ? "off" : opts[r.selected].id}`));
+}
+
+/** Lucky-specific (hermes has no knowledge section): add knowledge documents to
+ *  the active character's KB through the knowledge service. Repeats until done. */
+async function sectionKnowledge() {
+  header("Knowledge");
+  let stats: { characters: string[]; documents: number };
+  try { stats = await getKnowledgeStats(); } catch { stats = { characters: [], documents: 0 }; }
+  if (!await shouldRun("Knowledge", true, `${stats.documents} doc(s)`)) return;
+  while (true) {
+    const name = await promptText("Document name (e.g. backstory.md)", "");
+    if (!name) { console.log(info("Skipped.")); break; }
+    const content = await promptText("Content (one line)", "");
+    if (!content) { console.log(info("Skipped.")); break; }
+    try {
+      await addKnowledge("lucky", name, content);
+      console.log(ok(`Added: ${name}`));
+      console.log(info(`Saved to ~/.lucky/knowledge/lucky/${name}`));
+    } catch (e) { console.log(warn(`Failed: ${(e as Error).message}`)); }
+    if (!await promptYesNo("Add another?", false)) break;
   }
 }
 
-async function sectionKnowledge(_config: any) {
-  header("Knowledge Base");
-  const f = join(luckyDir(), "knowledge", "lucky", "facts.json");
-  let n = 0;
-  if (existsSync(f)) { try { const a = JSON.parse(readFileSync(f, "utf-8")); n = Array.isArray(a) ? a.length : 0; } catch {} }
-  if (await askReconfigure("Knowledge base", existsSync(f), n > 0 ? `${n} facts` : undefined)) {
-    console.log(info(`Create ${f} with your facts.`));
-  }
-}
-
-/** Functional skill setup — reuses the real skill service (skills.sh hub):
- *  show installed, then either seed the default catalog (`anthropics/skills`,
- *  the hermes "seed bundled catalog" analog) or search & install a specific
- *  skill. No stubs — every branch calls the service. */
-async function sectionSkills(_config: any) {
+/** Hermes `skills` toolset + `hermes skills` CLI parity: install skills from
+ *  all enabled sources (unified search). Search → pick → install, or pull
+ *  the default bundle — all through the real skill service. */
+async function sectionSkills() {
   header("Skills");
-  const { list, installSource, searchHub, install } = await import("@/services/skills/skill.js");
-  const installed = await list();
-  if (installed.length) {
-    console.log(ok(`Skills: ${installed.length} installed`));
-    for (const s of installed.slice(0, 8)) console.log(info(`${s.name}: ${s.description}`));
-    if (installed.length > 8) console.log(info(`…and ${installed.length - 8} more`));
-  } else {
-    console.log(info("Skills: none installed yet"));
-  }
-  console.log(info("Hub: skills.sh · Default source: anthropics/skills"));
-
+  const count = (await listSkills()).length;
+  if (!await shouldRun("Skills", count > 0, count > 0 ? `${count} installed` : undefined)) return;
   const r = await promptRadio("Skills", [
-    { label: "Search & install a skill" },
-    { label: "Install default catalog (anthropics/skills)" },
+    { label: "Search all skill sources" },
+    { label: "Install default bundle (anthropics/skills)" },
     { label: "Skip" },
-  ], 2);
-  if (r.cancelled || r.selected === 2) return;
-
+  ], 0);
+  if (r.cancelled || r.selected === 2) { console.log(info("Skipped.")); return; }
   if (r.selected === 1) {
-    console.log(info("Installing default catalog …"));
-    const results = await installSource("anthropics/skills");
-    const good = results.filter((x) => x.ok).length;
-    console.log(good ? ok(`Installed ${good} skill(s).`) : warn("No new skills installed (already present or hub unreachable)."));
+    console.log(info("Installing anthropics/skills …"));
+    const res = await installSource("anthropics/skills");
+    const okCount = res.filter((x) => x.ok).length;
+    console.log(okCount > 0 ? ok(`Installed ${okCount} skill(s)`) : warn("No skills installed"));
+    return;
+  }
+  const q = await promptText("Search query", "");
+  if (q.trim().length < 2) { console.log(info("Skipped.")); return; }
+  let results;
+  try { ({ results } = await unifiedSearch("skill", q)); } catch (e) { console.log(warn(`Search failed: ${(e as Error).message}`)); return; }
+  if (results.length === 0) { console.log(warn("No results.")); return; }
+  const trustLabel: Record<string, string> = { builtin: "★", trusted: "✓", community: "·" };
+  const opts = [
+    ...results.map((h) => ({ label: `${h.name} — ${h.source} [${trustLabel[h.trust] ?? h.trust}]` })),
+    { label: "Back" },
+  ];
+  const pr = await promptRadio(`Results (${results.length})`, opts, 0, true);
+  if (pr.cancelled || pr.selected === opts.length - 1) return;
+  const hit = results[pr.selected];
+  console.log(info(`Installing ${hit.id} (from ${hit.registryId}) …`));
+  const res = await installSkill(hit.id, hit.registryId);
+  if (res.ok) console.log(ok(`Installed: ${res.skill?.name ?? hit.id}`));
+  else console.log(warn(`Install failed: ${res.error}`));
+}
+
+/** Hermes `hermes mcp add` + MCP catalog parity, surfaced in the wizard.
+ *  Browse built-in catalog / search MCP registry / add manually — all
+ *  through the real registry + catalog services. */
+async function sectionMCP(config: any) {
+  header("MCP Servers");
+  const servers = Object.keys(config.mcpServers ?? {});
+  if (!await shouldRun("MCP", servers.length > 0, servers.length > 0 ? servers.join(", ") : undefined)) return;
+  const r = await promptRadio("MCP Servers", [
+    { label: "Browse built-in catalog" },
+    { label: "Search MCP registry" },
+    { label: "Add manually (stdio/http)" },
+    { label: "Skip" },
+  ], 0);
+  if (r.cancelled || r.selected === 3) { console.log(info("Skipped.")); return; }
+
+  if (r.selected === 0) {
+    // Browse built-in catalog
+    const entries = [...BUILTIN_MCP_ENTRIES];
+    if (entries.length === 0) { console.log(warn("No catalog entries found.")); return; }
+    const opts = [
+      ...entries.map((e) => ({ label: `${e.name} — ${e.description}` })),
+      { label: "Back" },
+    ];
+    const pr = await promptRadio("MCP Catalog", opts, 0, true);
+    if (pr.cancelled || pr.selected === opts.length - 1) return;
+    const entry = entries[pr.selected];
+    console.log(info(`Installing ${entry.name} …`));
+    try {
+      await installMcpCatalogEntry(entry.name);
+      console.log(ok(`MCP server added: ${entry.name}`));
+    } catch (e) {
+      console.log(warn(`Install failed: ${(e as Error).message}`));
+    }
     return;
   }
 
-  // Search & install.
-  const q = (await promptText("Search skills.sh")).trim();
-  if (!q) return;
-  let hits;
-  try { hits = await searchHub(q); }
-  catch (e: any) { console.log(warn(`Search failed: ${e?.message ?? e}`)); return; }
-  if (!hits.length) { console.log(warn("No skills found.")); return; }
-  const opts = [
-    ...hits.slice(0, 30).map((h) => ({ label: `${h.name} — ${h.source}` })),
-    { label: "Skip" },
-  ];
-  const pick = await promptRadio("Install which skill?", opts, opts.length - 1, true);
-  if (pick.cancelled || pick.selected === opts.length - 1) return;
-  const hit = hits[pick.selected];
-  const res = await install(hit.id);
-  console.log(res.ok ? ok(`Installed "${hit.name}".`) : warn(res.error ?? "Install failed."));
-}
-
-async function sectionMCP(config: any) {
-  header("MCP Tools");
-  const names = Object.keys(config.mcpServers ?? {});
-  if (await askReconfigure("MCP servers", names.length > 0, names.length > 0 ? `${names.length} server(s)` : undefined)) {
-    console.log(info("Add servers in config.json → mcpServers."));
+  if (r.selected === 1) {
+    // Search MCP registry (official + catalog)
+    const q = await promptText("Search query", "");
+    if (q.trim().length < 2) { console.log(info("Skipped.")); return; }
+    let results;
+    try { ({ results } = await unifiedSearch("mcp", q)); } catch (e) { console.log(warn(`Search failed: ${(e as Error).message}`)); return; }
+    if (results.length === 0) { console.log(warn("No results.")); return; }
+    const opts = [
+      ...results.map((h) => ({ label: `${h.name} — ${h.source}${h.transport ? ` [${h.transport}]` : ""}` })),
+      { label: "Back" },
+    ];
+    const pr = await promptRadio(`Results (${results.length})`, opts, 0, true);
+    if (pr.cancelled || pr.selected === opts.length - 1) return;
+    const hit = results[pr.selected];
+    // For catalog entries, use the catalog installer
+    if (hit.registryId === "mcp-catalog") {
+      try {
+        await installMcpCatalogEntry(hit.id);
+        console.log(ok(`MCP server added: ${hit.id}`));
+      } catch (e) { console.log(warn(`Install failed: ${(e as Error).message}`)); }
+    } else if (hit.spec) {
+      // Official registry hit with resolved spec
+      if (!config.mcpServers) config.mcpServers = {};
+      config.mcpServers[hit.id] = hit.spec;
+      writeConfig(config);
+      console.log(ok(`MCP server added: ${hit.id}`));
+      console.log(info("Connected on next boot."));
+    } else {
+      console.log(warn("No install spec available for this entry."));
+    }
+    return;
   }
+
+  // Manual entry (r.selected === 2)
+  const name = await promptText("Server name (config key)", "");
+  if (!name) { console.log(info("Skipped.")); return; }
+  const tr = await promptRadio("Transport", [
+    { label: "stdio (local command)" },
+    { label: "http (remote URL)" },
+  ], 0);
+  if (tr.cancelled) return;
+  if (!config.mcpServers) config.mcpServers = {};
+  if (tr.selected === 0) {
+    const command = await promptText("Command", "npx");
+    if (!command) { console.log(info("Skipped.")); return; }
+    const argsRaw = await promptText("Args (space-separated)", "");
+    const envRaw = await promptText("Env (KEY=VAL, comma-separated)", "");
+    const args = argsRaw.trim() ? argsRaw.trim().split(/\s+/) : undefined;
+    const env: Record<string, string> = {};
+    if (envRaw.trim()) for (const pair of envRaw.split(",")) { const i = pair.indexOf("="); if (i > 0) env[pair.slice(0, i).trim()] = pair.slice(i + 1).trim(); }
+    config.mcpServers[name] = { command, ...(args ? { args } : {}), ...(Object.keys(env).length ? { env } : {}) };
+  } else {
+    const url = await promptText("Server URL", "https://");
+    if (!url || url === "https://") { console.log(info("Skipped.")); return; }
+    config.mcpServers[name] = { url };
+  }
+  writeConfig(config);
+  console.log(ok(`MCP server added: ${name}`));
+  console.log(info("Connected on next boot."));
 }
 
+/** Hermes `_print_setup_summary` parity — report what the wizard configured,
+ *  then point at the on-disk homes of the rest. */
 function printSummary(config: any) {
   header("Setup Summary");
-  const d = luckyDir();
-  const checks: Array<[string, boolean, string?]> = [
-    ["Model", !!config.defaults?.model?.primary, config.defaults?.model?.primary],
-    ["Persona", existsSync(join(d, "characters", "lucky", "persona.json"))],
-    ["TTS", true, config.tts?.provider ?? "edge"],
-    ["Memory", existsSync(join(d, "workspaces", "memory"))],
-    ["Knowledge", existsSync(join(d, "knowledge", "lucky", "facts.json"))],
-    ["Skills", existsSync(join(d, "workspaces", "skills"))],
-    ["MCP", Object.keys(config.mcpServers ?? {}).length > 0, `${Object.keys(config.mcpServers ?? {}).length} server(s)`],
-  ];
-  const avail = checks.filter(([, v]) => v).length;
-  console.log(info(`${avail}/${checks.length} configured:\n`));
-  for (const [name, isOk, detail] of checks) {
-    const suffix = detail ? ` (${detail})` : "";
-    console.log(`  ${isOk ? ok(`${name}${suffix}`) : fail(`${name}${suffix}`)}`);
-  }
+  const model = config.defaults?.model?.primary;
+  console.log(model ? ok(`Model: ${model}`) : warn("Model: not set"));
+  console.log(ok(`TTS: ${config.tts?.provider ?? "edge"}`));
+  const mem = config.memory?.provider ?? "mem0";
+  console.log(ok(`Memory: ${mem === "" ? "off" : mem}`));
+  const servers = Object.keys(config.mcpServers ?? {});
+  console.log(servers.length ? ok(`MCP: ${servers.join(", ")}`) : info("MCP: none"));
+  console.log(info("On disk / via CLI:"));
+  console.log(info("  Persona:    ~/.lucky/characters/lucky/persona.json"));
+  console.log(info("  Knowledge:  ~/.lucky/knowledge/lucky/"));
+  console.log(info("  Skills:     ~/.lucky/workspaces/skills/  (lucky skill search|install)"));
   drawBox("✓ Setup Complete!", C.green);
   console.log(info("Run `lucky` to start chatting."));
 }
@@ -458,12 +564,15 @@ export function createInitCommand(): Command {
         const config = loadConfig() as any;
         drawBox("Lucky Setup Wizard", C.magenta);
         console.log(info("↑↓ navigate  Enter confirm  Esc skip each section"));
+        header("Configuration Location");
+        console.log(info(`Config file:  ${join(getLuckyDir(), "config.json")}`));
+        console.log(info(`Data folder:  ${getLuckyDir()}`));
         await sectionModel(config);
-        await sectionPersona(config);
+        await sectionPersona();
         await sectionTTS(config);
         await sectionMemory(config);
-        await sectionKnowledge(config);
-        await sectionSkills(config);
+        await sectionKnowledge();
+        await sectionSkills();
         await sectionMCP(config);
         printSummary(config);
       }

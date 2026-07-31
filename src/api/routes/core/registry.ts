@@ -12,18 +12,19 @@ const REGISTRIES_FILE = join(getLuckyDir(), "registries.json");
 
 app.get("/", async (c) => {
   const body = await cachedJsonString("registries:manageable", [REGISTRIES_FILE], async () => ({
-    sources: listManageableSources(),
+    sources: await listManageableSources(),
   }));
   return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
 });
 
 const SourceSchema = z.object({
   id: z.string().min(1),
-  kind: z.enum(["skill", "mcp"]),
+  kind: z.enum(["skill", "mcp", "provider"]),
   name: z.string().min(1),
-  baseUrl: z.string().url(),
+  baseUrl: z.string(),  // may be empty for adapter-driven sources (well-known, url, catalog)
   builtin: z.boolean(),
   enabled: z.boolean(),
+  adapter: z.string().optional(),
 });
 
 const BodySchema = z.object({ sources: z.array(SourceSchema) });
@@ -34,9 +35,9 @@ app.put("/", async (c) => {
   if (!parsed.success) {
     return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   }
-  setManageableSources(parsed.data.sources as Array<RegistrySource & { enabled: boolean }>);
+  await setManageableSources(parsed.data.sources as Array<RegistrySource & { enabled: boolean }>);
   invalidate("registries:manageable");
-  return c.json({ sources: listManageableSources() });
+  return c.json({ sources: await listManageableSources() });
 });
 
 export default app;

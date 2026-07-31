@@ -132,8 +132,8 @@ app.get("/search", async (c) => {
 });
 
 /** Effective MCP sources, for display + the manage-sources UI. */
-app.get("/sources", (c) => {
-  return c.json({ sources: registry.effectiveSources("mcp") });
+app.get("/sources", async (c) => {
+  return c.json({ sources: await registry.effectiveSources("mcp") });
 });
 
 function buildServerList(refresh: boolean): unknown[] {

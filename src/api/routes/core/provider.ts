@@ -54,7 +54,7 @@ app.get("/catalog", async (c) => {
   const sources = await effectiveSources("provider");
   const src = sourceId ? sources.find((s) => s.id === sourceId) : sources[0];
   if (!src) return c.json({ results: [], total: 0, error: "no provider source enabled" }, 503);
-  const adapter = src.adapter ?? "modelsdev";
+  const adapter = (src.adapter ?? "modelsdev") as "modelsdev" | "openai" | "anthropic";
   try {
     const catalog = await fetchCatalog(src.baseUrl, adapter);
     const filtered = searchCatalog(catalog, q);
@@ -66,7 +66,7 @@ app.get("/catalog", async (c) => {
 
 app.get("/sources", async (c) => {
   const body = await cachedJsonString(SOURCES_KEY, [REGISTRIES_FILE, CONFIG_FILE], async () => ({
-    sources: effectiveSources("provider"),
+    sources: await effectiveSources("provider"),
   }));
   return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
 });
