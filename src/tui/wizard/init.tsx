@@ -1,11 +1,11 @@
 /** `lucky init` — interactive guided setup wizard + boot.
  *
- *  Hermes `hermes setup` parity in STRUCTURE + mechanics: every section is a
+ *  `setup` parity in STRUCTURE + mechanics: every section is a
  *  real, functional configurator that writes live config / calls the real
  *  service (never a stub). Hermes's setup owns Model, TTS, Tools, Terminal,
  *  Gateway, Agent Settings; lucky is a different app, so the wizard covers the
  *  surfaces lucky actually has — Model & Provider, Persona, TTS, Memory,
- *  Knowledge, Skills, MCP — each doing real work, hermes-styled. */
+ *  Knowledge, Skills, MCP — each doing real work, . */
 import { Command } from "commander";
 import React, { useState } from "react";
 import { Box, Text, useInput, useApp, render as inkRender } from "ink";
@@ -23,7 +23,7 @@ import { list as listSkills, install as installSkill, installSource } from "@/se
 import { search as unifiedSearch, BUILTIN_MCP_ENTRIES, installMcpCatalogEntry } from "@/services/plugins/registry.js";
 import { join } from "path";
 
-/** Hermes `_query_matches` (curses_ui.py:14) — every whitespace-separated
+/**  (curses_ui.py:14) — every whitespace-separated
  *  token of the query must be a case-insensitive subsequence of the label.
  *  Empty query matches all. */
 function queryMatches(label: string, query: string): boolean {
@@ -39,7 +39,7 @@ function queryMatches(label: string, query: string): boolean {
   return true;
 }
 
-/** Hermes `curses_radiolist` (curses_ui.py:622) parity: ●/○ single-select.
+/**  (curses_ui.py:622) parity: ●/○ single-select.
  *  Keys (read_menu_key, curses_ui.py:295): ↑/k up, ↓/j down, ENTER/SPACE
  *  select, q or ESC cancel. When `searchable`, `/` opens a type-to-filter
  *  prompt (subsequence AND); in search mode arrows still navigate, BACKSPACE
@@ -116,7 +116,7 @@ function RadioList({ title, options, defaultIndex, searchable, onDone }: {
   );
 }
 
-/** Hermes `cli_output.prompt` / `secret_prompt.masked_secret_prompt` parity —
+/** `cli_output.prompt` / `secret_prompt.masked_secret_prompt` parity —
  *  a plain inline `question [default]: ` line (yellow). No cursor glyph or
  *  arrow chrome; typed chars appear after the colon, masked as `*` (hermes
  *  uses `*`) when `masked`. A prefilled secret default shows `********` so the
@@ -157,7 +157,7 @@ async function promptTextMasked(question: string, def?: string) {
   });
 }
 
-/** Hermes `prompt_yes_no` (setup.py:299) parity — `{question} (Y/n): ` text
+/**  (setup.py:299) parity — `{question} (Y/n): ` text
  *  prompt; Enter = default, a `y`-leading answer is true, else false. */
 async function promptYesNo(question: string, def: boolean): Promise<boolean> {
   const hint = def ? "Y/n" : "y/N";
@@ -166,15 +166,15 @@ async function promptYesNo(question: string, def: boolean): Promise<boolean> {
   return raw.toLowerCase().startsWith("y");
 }
 
-// ── Hermes cli_output.py print helpers (verbatim colour/prefix) ───────
+// ── cli_output.py print helpers (verbatim colour/prefix) ───────
 const C = { reset: "\x1b[0m", bold: "\x1b[1m", dim: "\x1b[2m", green: "\x1b[32m", yellow: "\x1b[33m", magenta: "\x1b[35m", cyan: "\x1b[36m" };
 const ok = (s: string) => `${C.green}✓ ${s}${C.reset}`;
 const warn = (s: string) => `${C.yellow}⚠ ${s}${C.reset}`;
 const info = (s: string) => `${C.dim}  ${s}${C.reset}`;
-/** Hermes `print_header` (setup.py:155) — `◆ title` bold cyan. */
+/**  (setup.py:155) — `◆ title` bold cyan. */
 const header = (s: string) => console.log(`\n${C.cyan}${C.bold}◆ ${s}${C.reset}`);
 
-/** Hermes setup.py box parity: a ruled box with a centred title in the given
+/** setup.py box parity: a ruled box with a centred title in the given
  *  colour — the wizard banner and the green completion card. */
 function drawBox(title: string, color: string, width = 59): void {
   const inner = width - 2;
@@ -184,10 +184,10 @@ function drawBox(title: string, color: string, width = 59): void {
   console.log(`${color}${C.bold}└${"─".repeat(inner)}┘${C.reset}`);
 }
 
-/** Hermes `_skip_configured_section` (setup.py:2329) parity — returns whether
+/**  (setup.py:2329) parity — returns whether
  *  the wizard should RUN the section. NOT configured → always run (the wizard's
  *  job is to configure it); configured → print `✓ {label}: {detail}` then ask
- *  `Reconfigure? (y/N)` (default No = skip). Hermes shows no failure marker for
+ *  `Reconfigure? (y/N)` (default No = skip). shows no failure marker for
  *  an unconfigured section, and neither do we. */
 async function shouldRun(label: string, configured: boolean, detail?: string): Promise<boolean> {
   if (!configured) return true;
@@ -197,7 +197,7 @@ async function shouldRun(label: string, configured: boolean, detail?: string): P
 
 // ── Sections ──────────────────────────────────────────────────────────
 
-/** Hermes `_model_flow_api_key_provider` (`model_setup_flows.py:2533`) port —
+/**  (`model_setup_flows.py:2533`) port —
  *  pick provider → endpoint → masked key → connect+list → pick model → persist.
  *  Writes the provider record + default model inline to config.json (NOT
  *  providers.json / .env) so it flows through getEffectiveProviders() to chat. */
@@ -240,7 +240,7 @@ async function sectionModel(config: any) {
   }
 
   // 3. API key — masked; prefilled from existing config.json key or the preset's
-  //    env var (hermes resolves an existing key before prompting).
+  //    env var .
   let apiKey = "";
   if (authRequired) {
     const inConfig = config.models?.providers?.[name]?.apiKey as string | undefined;
@@ -251,7 +251,7 @@ async function sectionModel(config: any) {
     apiKey = await promptTextMasked("API key (blank = no key)", prefill);
   }
 
-  // 4. Connect + list (hermes probe_api_models parity). Retry / manual fallback.
+  // 4. Connect + list . Retry / manual fallback.
   let models: string[] | null = null;
   while (models === null) {
     console.log(info(`Testing connection to ${baseUrl} …`));
@@ -321,7 +321,7 @@ async function sectionModel(config: any) {
   console.log(info(`Saved to ~/.lucky/config.json under models.providers.${name}`));
 }
 
-/** Lucky-specific identity editor (hermes has no persona section). Edits the
+/** Lucky-specific identity editor . Edits the
  *  active persona's name + one-line character and persists it through the
  *  persona service so the change survives restarts. */
 async function sectionPersona() {
@@ -357,7 +357,7 @@ async function sectionTTS(config: any) {
   }
 }
 
-/** Hermes "memory" toolset toggle parity — lucky's memory is a mem0-backed
+/** "memory" toolset toggle parity — lucky's memory is a mem0-backed
  *  local store, so the choice is on (provider "mem0") vs off (""). Writes
  *  config.memory inline. */
 async function sectionMemory(config: any) {
@@ -376,7 +376,7 @@ async function sectionMemory(config: any) {
   console.log(ok(`Memory: ${opts[r.selected].id === "" ? "off" : opts[r.selected].id}`));
 }
 
-/** Lucky-specific (hermes has no knowledge section): add knowledge documents to
+/** Lucky-specific : add knowledge documents to
  *  the active character's KB through the knowledge service. Repeats until done. */
 async function sectionKnowledge() {
   header("Knowledge");
@@ -397,7 +397,7 @@ async function sectionKnowledge() {
   }
 }
 
-/** Hermes `skills` toolset + `hermes skills` CLI parity: install skills from
+/**  toolset + `skills` CLI parity: install skills from
  *  all enabled sources (unified search). Search → pick → install, or pull
  *  the default bundle — all through the real skill service. */
 async function sectionSkills() {
@@ -436,7 +436,7 @@ async function sectionSkills() {
   else console.log(warn(`Install failed: ${res.error}`));
 }
 
-/** Hermes `hermes mcp add` + MCP catalog parity, surfaced in the wizard.
+/** `mcp add` + MCP catalog parity, surfaced in the wizard.
  *  Browse built-in catalog / search MCP registry / add manually — all
  *  through the real registry + catalog services. */
 async function sectionMCP(config: any) {
@@ -533,7 +533,7 @@ async function sectionMCP(config: any) {
   console.log(info("Connected on next boot."));
 }
 
-/** Hermes `_print_setup_summary` parity — report what the wizard configured,
+/**  parity — report what the wizard configured,
  *  then point at the on-disk homes of the rest. */
 function printSummary(config: any) {
   header("Setup Summary");

@@ -1,5 +1,5 @@
-/** GitHub skill taps adapter — the centerpiece "claude code + hermes" source
- *  (hermes GitHubSource, skills_hub.py:547).
+/** GitHub skill taps adapter -- multi-vendor GitHub skill taps adapter
+ *  .
  *
  *  Enumerates skill directories across `DEFAULT_TAPS` via the GitHub Contents
  *  API, fetches SKILL.md per directory (inspect), and does in-memory substring
@@ -18,7 +18,7 @@ import logger from "@/utils/logger.js";
 
 const log = logger("github-adapter");
 
-// ── Constants (verbatim from hermes) ────────────────────────────────
+// ── Constants  ────────────────────────────────
 
 /** Each tap is a {repo, path} tuple — `path` is the in-repo directory,
  *  empty string means repo root. */
@@ -194,7 +194,7 @@ async function listSkillsInRepo(repo: string, path: string): Promise<CacheEntry[
   for (const entry of entries) {
     if (entry.type !== "dir") continue;
     const dirName = entry.name;
-    // Skip dotdirs and underdirs (hermes: dir_name.startswith((".", "_")))
+    // Skip dotdirs and underdirs (skip dotdirs and underdirs)
     if (dirName.startsWith(".") || dirName.startsWith("_")) continue;
     const skillPath = path ? `${path}/${dirName}` : dirName;
     try {

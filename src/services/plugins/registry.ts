@@ -65,7 +65,7 @@ export const TRUST_RANK: Record<string, number> = { builtin: 2, trusted: 1, comm
 // custom source of the same id. Skill + MCP sources mirror hermes's
 // `create_source_router` set (skills_hub.py:4055), default-enabled.
 export const BUILTIN_SOURCES: readonly RegistrySource[] = [
-  // ── Skill sources (hermes's genuine external set) ──────────────────
+  // ── Skill sources ──────────────────────────────────────────────────
   { id: "github", kind: "skill", name: "GitHub skill taps (Anthropic/OpenAI/HF/NVIDIA)", baseUrl: "https://api.github.com", builtin: true, adapter: "github" },
   { id: "skills.sh", kind: "skill", name: "skills.sh", baseUrl: "https://skills.sh", builtin: true, adapter: "skillsh" },
   { id: "claude-marketplace", kind: "skill", name: "Claude marketplace", baseUrl: "https://api.github.com", builtin: true, adapter: "claude-marketplace" },
@@ -84,7 +84,7 @@ export const BUILTIN_SOURCES: readonly RegistrySource[] = [
 /** Built-in MCP catalog entries — curated servers shipped with lucky.
  *  These are individual servers (not searchable sources); returned directly
  *  by the "catalog" MCP adapter in {@link search}. Each carries its
- *  pre-resolved connection spec. Ported from hermes `optional-mcps/`. */
+ *  pre-resolved connection spec. */
 export const BUILTIN_MCP_ENTRIES: readonly RegistryHit[] = [
   {
     id: "linear",

@@ -1,4 +1,4 @@
-/** .well-known/skills adapter (hermes WellKnownSkillSource, skills_hub.py:1185).
+/** .well-known/skills adapter .
  *  Fetches `{base}/.well-known/skills/index.json`, where `base` is extracted
  *  from the search query (which must be a URL). Each entry advertises
  *  `name`, `description`, and `files` (default ["SKILL.md"]). */

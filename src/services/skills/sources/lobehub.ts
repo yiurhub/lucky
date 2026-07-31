@@ -1,4 +1,4 @@
-/** LobeHub agent marketplace adapter (hermes LobeHubSource, skills_hub.py:2824).
+/** LobeHub agent marketplace adapter .
  *  Index: GET https://chat-agents.lobehub.com/index.json (cached 1 h).
  *  Per-agent: GET https://chat-agents.lobehub.com/{agent_id}.json.
  *  Converts each agent JSON (a system-prompt template) to a SKILL.md on the

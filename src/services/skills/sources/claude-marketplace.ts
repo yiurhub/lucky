@@ -1,4 +1,4 @@
-/** Claude marketplace adapter (hermes ClaudeMarketplaceSource, skills_hub.py:2720).
+/** Claude marketplace adapter .
  *  Index: raw Contents API fetch of `.claude-plugin/marketplace.json` per repo.
  *  Known marketplaces: `anthropics/skills`, `aiskillstore/marketplace`.
  *  `fetch` delegates to the `github` adapter (rewrites `source`). */

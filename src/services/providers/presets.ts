@@ -1,14 +1,11 @@
-/** Provider preset table + curated model fallback — direct port of upstream's
- *  `PROVIDER_REGISTRY` (api_key subset, `upstream_cli/auth.py:176`) and
- *  `_PROVIDER_MODELS` (`upstream_cli/models.py:191`). Used by the `lucky init`
+/** Provider preset table + curated model fallback. Used by the `lucky init`
  *  wizard's provider/key/model flow (`src/tui/wizard/init.tsx`).
  *
  *  Each preset's `api` follows lucky's protocol convention
  *  (`factory/llm.ts:23`: `openai`|`ollama` → ChatOpenAI, else ChatAnthropic).
- *  `keyEnvVar` mirrors upstream's `api_key_env_vars[0]` — the wizard uses it to
- *  detect a pre-existing key in the shell/env and pre-fill the prompt (upstream
- *  step 2 of `_model_flow_api_key_provider`), not to store the key. Per the
- *  init design, captured keys are written inline to `config.json`, not `.env`. */
+ *  `keyEnvVar` is used by the wizard to detect a pre-existing key in the
+ *  shell/env and pre-fill the prompt, not to store the key. Per the init
+ *  design, captured keys are written inline to `config.json`, not `.env`. */
 import type { Provider } from "@/config/schemas.js";
 
 export interface ProviderPreset {
@@ -81,22 +78,11 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
   { id: "lmstudio", name: "LM Studio (local)", baseUrl: "http://127.0.0.1:1234/v1", api: "openai", authRequired: false, docUrl: "https://lmstudio.ai" },
 ];
 
-/** Static model lists per preset id — a 1:1 transcription of upstream's
- *  `_PROVIDER_MODELS` (`upstream_cli/models.py:191`), keyed by provider identity
- *  (same endpoint + auth). Used when the live `/models` probe fails or returns
- *  nothing, so the user still gets a sensible picker.
- *
- *  Mapping notes (lucky preset id → upstream dict key):
- *  - `openai` (api_key-direct, api.openai.com) → upstream `openai-api`, the full
- *    current list incl. gpt-5.6-* — not the older `openai` counting list.
- *  - `kimi`/`kimi-cn` (api.moonshot.ai/.cn, api_key) → upstream `moonshot`
- *    (identical endpoint + auth; its list == `kimi-coding-cn`).
- *  - `alibaba` (dashscope-intl compatible-mode/v1 — upstream's documented classic
- *    DashScope override target) → upstream `alibaba`.
- *  - `xai` (upstream `_xai_curated_models()` is dynamic off the models.dev cache)
- *    → its `_XAI_STATIC_FALLBACK` (models.py:126), the no-cache static value.
- *  Aggregator (`openrouter`/`fireworks`) and local (`ollama`/`lmstudio`)
- *  presets have no upstream key and no curated list — live fetch is the source. */
+/** Static model lists per preset id, keyed by provider identity (same endpoint
+ *  + auth). Used when the live `/models` probe fails or returns nothing, so
+ *  the user still gets a sensible picker. Aggregator (`openrouter`/`fireworks`)
+ *  and local (`ollama`/`lmstudio`) presets have no curated list — live fetch
+ *  is the source. */
 export const CURATED_MODELS: Readonly<Record<string, readonly string[]>> = {
   minimax: ["MiniMax-M3", "MiniMax-M2.7", "MiniMax-M2.5", "MiniMax-M2.1", "MiniMax-M2"],
   "minimax-cn": ["MiniMax-M3", "MiniMax-M2.7", "MiniMax-M2.5", "MiniMax-M2.1", "MiniMax-M2"],

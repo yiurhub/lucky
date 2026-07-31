@@ -1,4 +1,4 @@
-/** ClawHub adapter (hermes ClawHubSource, skills_hub.py:2174).
+/** ClawHub adapter .
  *  Search: GET /skills?search={q}&limit={n}.
  *  Fetch:  GET /skills/{slug} → latestVersion → /download?slug=&version= (ZIP).
  *  Falls back to /skills/{slug}/versions/{v} for inline files.

@@ -1,4 +1,4 @@
-/** Port of hermes `_referenced_support_paths` (`skills_hub.py:155`).
+/** Port of `_referenced_support_paths` (`skills_hub.py:155`).
  *
  *  Scans a SKILL.md body for local file references to the five allowlisted
  *  support directories (`references`, `templates`, `scripts`, `assets`,
