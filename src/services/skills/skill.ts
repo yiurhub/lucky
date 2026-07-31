@@ -303,10 +303,12 @@ export async function install(hubId: string, registryId?: string): Promise<Insta
   const dst = join(SKILLS_DIR, name);
   if (await pathExists(dst)) return { ok: false, error: `Skill "${name}" is already installed. Uninstall first to overwrite.` };
 
-  // Resolve the adapter and fetch files
-  const { resolveSkillAdapter } = await import("@/services/plugins/registry.js");
-  const adapter = await resolveSkillAdapter(registryId ?? "skills.sh");
-  const src = { id: registryId ?? "skills.sh", baseUrl: "" } as any; // adapter resolves its own baseUrl
+  // Resolve the adapter and source (with correct baseUrl) from the registry
+  const { resolveSkillAdapter, effectiveSources } = await import("@/services/plugins/registry.js");
+  const sources = await effectiveSources("skill");
+  const src = sources.find((s) => s.id === (registryId ?? "skills.sh"))
+    ?? { id: registryId ?? "skills.sh", kind: "skill" as const, name: "", baseUrl: "", builtin: true };
+  const adapter = await resolveSkillAdapter(src.id);
   let files: Array<{ path: string; contents: string }>;
   let source: string;
   try {

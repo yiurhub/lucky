@@ -182,8 +182,12 @@ async function probeServer(srv: ManagedServer, keep: boolean): Promise<Structure
     statusCache.set(srv.id, { status: "connected", toolNames: tools.map((t) => t.name) });
     return tools;
   } catch (e: any) {
-    log.warn({ server: srv.name, err: e?.message ?? "failed" }, "connect failed");
-    statusCache.set(srv.id, { status: "error", toolNames: [], error: e?.message ?? String(e) });
+    const raw = e?.message ?? String(e);
+    const msg = /401|unauthorized|invalid_token|oauth/i.test(raw)
+      ? `需要 OAuth 授权 — 首次连接需在浏览器中完成授权 (${raw})`
+      : raw;
+    log.warn({ server: srv.name, err: raw }, "connect failed");
+    statusCache.set(srv.id, { status: "error", toolNames: [], error: msg });
     return [];
   }
 }

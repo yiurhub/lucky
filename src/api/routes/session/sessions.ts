@@ -222,6 +222,22 @@ app.delete("/:id", async (c) => {
   return c.json({ ok: true });
 });
 
+// Set the per-session model. Takes effect on the next invoke (the in-flight
+// LLM call, if any, finishes with the old model). Empty modelId clears the
+// override so the session falls back to config.defaults.model.primary.
+const SetModelSchema = z.object({ modelId: z.string() });
+app.put("/:id/model", async (c) => {
+  const id = c.req.param("id");
+  if (!await getSession(id)) return c.json({ error: "Session not found" }, 404);
+  const parsed = SetModelSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  const { setSessionModel } = await import("@/services/session/config.js");
+  const ok = await setSessionModel(id, parsed.data.modelId);
+  if (!ok) return c.json({ error: "Failed to set model" }, 500);
+  log.info({ sessionId: id, modelId: parsed.data.modelId }, "session model set");
+  return c.json({ ok: true, sessionId: id, modelId: parsed.data.modelId });
+});
+
 // Wipe the session's history (checkpoint + history.jsonl) but keep the
 // session row (id / persona / model / timestamps). Fresh thread, same persona.
 app.post("/:id/reset", async (c) => {

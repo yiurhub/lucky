@@ -12,12 +12,15 @@ const SEARCH_LIMIT = 20;
 interface ClawHubSkill {
   slug: string;
   name?: string;
+  displayName?: string;
   description?: string;
+  summary?: string;
   latestVersion?: string;
   installs?: number;
+  stats?: { installs?: number; downloads?: number };
 }
 
-interface ClawHubSearchResp { skills?: ClawHubSkill[]; data?: ClawHubSkill[] }
+interface ClawHubSearchResp { skills?: ClawHubSkill[]; data?: ClawHubSkill[]; items?: ClawHubSkill[] }
 interface ClawHubVersionResp {
   version?: string;
   files?: Array<{ path: string; content: string }>;
@@ -51,15 +54,15 @@ export const clawhubAdapter: SkillSourceAdapter = {
       const j = await httpGet<ClawHubSearchResp>(
         `${src.baseUrl}/skills?search=${encodeURIComponent(query)}&limit=${SEARCH_LIMIT}`,
       );
-      const items = j.skills ?? j.data ?? [];
+      const items = j.items ?? j.skills ?? j.data ?? [];
       return items.map((s): RegistryHit => ({
         id: `clawhub/${s.slug}`,
         identifier: `clawhub/${s.slug}`,
         registryId: src.id,
-        name: s.name ?? s.slug,
-        description: s.description,
+        name: s.displayName ?? s.name ?? s.slug,
+        description: s.summary ?? s.description ?? "",
         source: "clawhub",
-        installs: s.installs,
+        installs: s.stats?.installs ?? s.installs,
         trust: "community",
       }));
     } catch { return []; }

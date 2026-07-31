@@ -9,9 +9,9 @@ import { getEffectiveProvider, getEffectiveModelConfig } from "@/services/provid
 import { resolveModelId } from "../runtime/model-resolver.js";
 import { getSession } from "@/services/session/sessions.js";
 
-export async function createLLM(streaming: boolean, sessionId?: string, signal?: AbortSignal) {
+export async function createLLM(streaming: boolean, sessionId?: string, signal?: AbortSignal, overrideModelId?: string) {
   const config = loadConfig();
-  const modelId = await resolveModelId(sessionId, config.defaults?.model?.primary || "", getSession);
+  const modelId = overrideModelId || await resolveModelId(sessionId, config.defaults?.model?.primary || "", getSession);
   const modelInfo = getEffectiveModelConfig(modelId);
   const provider = getEffectiveProvider(modelInfo!.provider);
   const baseConfig = { configuration: { baseURL: provider!.baseUrl }, timeout: 120_000 };

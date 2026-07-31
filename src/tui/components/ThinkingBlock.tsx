@@ -14,7 +14,8 @@ export const ThinkingBlock: React.FC<{ text: string; streaming: boolean }> = ({
   return (
     <Box marginTop={spacing.sectionGap}>
       <Text dimColor italic>
-        {glyphs.thinkingLabel} Thinking{streaming ? "…" : ""}
+        {glyphs.thinkingLabel} Thinking{streaming ? "…" : ""}{" "}
+        <Text dimColor>ctrl+o to expand</Text>
       </Text>
     </Box>
   );

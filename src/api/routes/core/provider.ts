@@ -52,16 +52,43 @@ app.get("/catalog", async (c) => {
   const offset = Math.max(0, Number.parseInt(c.req.query("offset") ?? "0", 10) || 0);
   const limit = Math.max(1, Math.min(200, Number.parseInt(c.req.query("limit") ?? String(CATALOG_PAGE), 10) || CATALOG_PAGE));
   const sources = await effectiveSources("provider");
-  const src = sourceId ? sources.find((s) => s.id === sourceId) : sources[0];
-  if (!src) return c.json({ results: [], total: 0, error: "no provider source enabled" }, 503);
-  const adapter = (src.adapter ?? "modelsdev") as "modelsdev" | "openai" | "anthropic";
-  try {
-    const catalog = await fetchCatalog(src.baseUrl, adapter);
-    const filtered = searchCatalog(catalog, q);
-    return c.json({ results: filtered.slice(offset, offset + limit), total: filtered.length, source: src.id });
-  } catch (e: any) {
-    return c.json({ results: [], total: 0, error: e?.message ?? String(e), source: src.id }, 502);
+
+  // Unified search across all enabled provider sources
+  const allResults: Array<{ providerId: string; providerName: string; model: { id: string; name: string; input: string[]; toolCall?: boolean }; baseUrl: string; api: string; source: string }> = [];
+
+  for (const src of sources) {
+    const adapter = src.adapter ?? "modelsdev";
+    try {
+      if (adapter === "presets") {
+        // Presets: search in-memory over PROVIDER_PRESETS + CURATED_MODELS
+        const { PROVIDER_PRESETS, CURATED_MODELS } = await import("@/services/providers/presets.js");
+        const query = q.trim().toLowerCase();
+        for (const p of PROVIDER_PRESETS) {
+          const models = CURATED_MODELS[p.id] ?? [];
+          const text = `${p.id} ${p.name} ${models.join(" ")}`.toLowerCase();
+          if (query.length >= 2 && !text.includes(query)) continue;
+          for (const m of models) {
+            allResults.push({
+              providerId: p.id, providerName: p.name,
+              model: { id: m, name: m, input: ["text"] as string[], toolCall: true },
+              baseUrl: p.baseUrl, api: p.api, source: src.id,
+            });
+          }
+        }
+      } else {
+        // External catalog (models.dev, openai, anthropic)
+        const catalog = await fetchCatalog(src.baseUrl, adapter as "modelsdev" | "openai" | "anthropic");
+        const filtered = searchCatalog(catalog, q);
+        for (const e of filtered) {
+          allResults.push({ ...e, source: src.id });
+        }
+      }
+    } catch { /* per-source failures are non-fatal */ }
   }
+
+  // Filter by specific source if requested
+  const filtered = sourceId ? allResults.filter((r) => r.source === sourceId) : allResults;
+  return c.json({ results: filtered.slice(offset, offset + limit), total: filtered.length });
 });
 
 app.get("/sources", async (c) => {
@@ -69,6 +96,16 @@ app.get("/sources", async (c) => {
     sources: await effectiveSources("provider"),
   }));
   return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
+});
+
+/** Unified provider search — fans out across all enabled provider sources
+ *  (presets + modelsdev + custom), same pattern as /skills/search and /mcp/search. */
+app.get("/search", async (c) => {
+  const q = c.req.query("q") ?? "";
+  if (q.trim().length < 2) return c.json({ results: [] });
+  const { search } = await import("@/services/plugins/registry.js");
+  const { results, errors } = await search("provider", q);
+  return c.json({ results, error: errors.length ? errors.join("; ") : undefined });
 });
 
 const ProviderBodySchema = z.object({

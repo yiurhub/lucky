@@ -15,7 +15,8 @@ interface LobeAgent {
   config?: { systemRole?: string };
 }
 
-interface LobeIndexEntry { identifier: string; meta?: { title?: string; description?: string } }
+interface LobeIndexEntry { identifier: string; meta?: { title?: string; description?: string; tags?: string[] } }
+interface LobeIndex { agents?: LobeIndexEntry[]; schemaVersion?: number }
 
 async function httpGet<T>(url: string): Promise<T> {
   const c = new AbortController();
@@ -40,7 +41,8 @@ export const lobehubAdapter: SkillSourceAdapter = {
     const query = q.trim().toLowerCase();
     if (query.length < 2) return [];
     try {
-      const index = await httpGet<LobeIndexEntry[]>(`${src.baseUrl}/index.json`);
+      const resp = await httpGet<LobeIndex>(`${src.baseUrl}/index.json`);
+      const index = resp.agents ?? [];
       return index
         .filter((e) => {
           const text = `${e.meta?.title ?? ""} ${e.meta?.description ?? ""} ${e.identifier}`.toLowerCase();

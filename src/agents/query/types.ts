@@ -31,6 +31,10 @@ export interface TurnOptions {
   signal?: AbortSignal;
   compactPrompt?: string;
   streaming?: boolean;
+  /** Per-session model override ("provider/modelId"). When set, the engine
+   *  creates session-specific LLM clients instead of using the default
+   *  LoopContext. Empty/undefined → use the default model. */
+  modelId?: string;
 }
 
 /** Value a parked turn is resumed with. Approval sites read `behavior`; the

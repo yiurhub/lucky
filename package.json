@@ -12,6 +12,7 @@
     "dev": "node --import tsx --watch src/index.ts",
     "serve": "node --import tsx src/index.ts serve",
     "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test tests/**/*.test.ts",
     "test:tui": "node --import tsx tests/tui/run.mjs"
   },
   "dependencies": {

@@ -58,6 +58,10 @@ export interface InvokeOptions {
    *  leaving the parent's tree untouched. Absent on normal turns → tools fall
    *  back to `process.cwd()` as before. */
   cwd?: string;
+  /** Per-session model override ("provider/modelId"). When set, the engine
+   *  creates session-specific LLM clients instead of using the default.
+   *  Empty/undefined → use session model (if set) or config primary. */
+  modelId?: string;
 }
 
 /** One entry in an `interrupt` chunk's approvals list. `args` is opaque (the

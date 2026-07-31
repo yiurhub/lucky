@@ -11,9 +11,12 @@ import logger from "@/utils/logger.js";
 import { getLuckyDir, loadConfig, getSessionPersona } from "@/config/index.js";
 import { getEffectiveModelConfig } from "@/services/providers/providers.js";
 import { createSession, getSession, clearTurnMarkers } from "@/services/session/sessions.js";
+import { getTransportForModel } from "../transports/index.js";
 import { extractText, getMsgType } from "../graph/types.js";
 import { abortSuspendedTurn, resumeTurn, runTurn, streamTurn, type LoopContext } from "../query/index.js";
 import { agentReady, getChatAgent } from "../factory/init.js";
+import { createLLM } from "../factory/llm.js";
+import { resolveModelId } from "../runtime/model-resolver.js";
 import { buildSystemPrompt } from "../factory/prompt.js";
 import { applyMessagesReducer } from "./reducer.js";
 import { getAgentState } from "./state.js";
@@ -59,6 +62,36 @@ export class QueryEngine {
     const callerBlock = this.system ? (caller ? `${this.system}\n\n${caller}` : this.system) : caller;
     const prompt = await buildSystemPrompt(sid, personaId, callerBlock, agentName);
     return { prompt, personaId };
+  }
+
+  /** Resolve the LoopContext for a session — reuses the default context when
+   *  the session has no model override, or builds a session-specific one when
+   *  the session's model differs from config.defaults.model.primary. This is
+   *  the core of "Session Model > Config Primary" priority: the LLM clients
+   *  are created with the session's own model. */
+  private async resolveLoopContext(sessionId: string, signal?: AbortSignal): Promise<{ ctx: LoopContext; modelId: string }> {
+    const defaultCtx = getChatAgent();
+    if (!defaultCtx) throw new Error("Agent not initialized");
+    const config = loadConfig();
+    const primary = config.defaults?.model?.primary || "";
+    const sessionModelId = await resolveModelId(sessionId, primary, getSession);
+    // Session uses the default model → reuse the cached context
+    if (!sessionModelId || sessionModelId === primary) return { ctx: defaultCtx, modelId: sessionModelId || primary };
+    // Session has its own model → build a session-specific LoopContext
+    const modelCfg = getEffectiveModelConfig(sessionModelId);
+    if (!modelCfg) {
+      log.warn({ sessionId, modelId: sessionModelId }, "Session model not found — falling back to default");
+      return { ctx: defaultCtx, modelId: primary };
+    }
+    const ctxWindow = modelCfg.model.contextWindow ?? 64000;
+    const maxOut = modelCfg.model.maxTokens ?? 0;
+    const transport = getTransportForModel(sessionModelId);
+    const llmStream = await createLLM(true, undefined, signal, sessionModelId);
+    const llmNostream = await createLLM(false, undefined, signal, sessionModelId);
+    return {
+      ctx: { llmStream, llmNostream, transport, contextWindow: ctxWindow, maxTokens: maxOut },
+      modelId: sessionModelId,
+    };
   }
 
   /** canUseTool hook (P2 placeholder → P3 real hooks/useCanUseTool). */
@@ -111,8 +144,8 @@ export class QueryEngine {
       void fireTurnStart({ sessionId }, query);
     } catch {}
 
-    const loopCtx = getChatAgent();
-    const gen = streamTurn(loopCtx!, state, toTurnOptions(sessionId, unattended, { ...options, signal }, true));
+    const { ctx: loopCtx, modelId } = await this.resolveLoopContext(sessionId, signal);
+    const gen = streamTurn(loopCtx, state, toTurnOptions(sessionId, unattended, { ...options, signal }, true, modelId));
     if (reentrant) return gen;
     return (async function* () {
       try { yield* gen; }
@@ -130,8 +163,8 @@ export class QueryEngine {
     const signal = acquired?.signal ?? options.signal ?? new AbortController().signal;
     try { await maybeGatewayCompress(sessionId); } catch {}
 
-    const loopCtx = getChatAgent();
-    const gen = runTurn(loopCtx!, state, toTurnOptions(sessionId, unattended, { ...options, signal }, false));
+    const { ctx: loopCtx, modelId } = await this.resolveLoopContext(sessionId, signal);
+    const gen = runTurn(loopCtx, state, toTurnOptions(sessionId, unattended, { ...options, signal }, false, modelId));
     try {
       let result: AgentStateType | undefined;
       while (true) {
