@@ -133,6 +133,7 @@ export function normalizeMessage(raw: unknown, i: number, fallbackTs: number, to
     ...(usage.inputTokens !== undefined ? { inputTokens: usage.inputTokens } : {}),
     ...(usage.cacheRead !== undefined ? { cacheRead: usage.cacheRead } : {}),
     ...(usage.cacheWrite !== undefined ? { cacheWrite: usage.cacheWrite } : {}),
+    ...(usage.reasoning !== undefined ? { reasoningTokens: usage.reasoning } : {}),
     ...(usage.modelName ? { modelName: usage.modelName } : {}),
   };
 }
@@ -154,7 +155,7 @@ interface UsageMeta {
 /** Pull real token usage + cache fields from `usage_metadata` and model name from `response_metadata`. Returns only
  *  fields actually present so callers can fall back to the length-based estimate.
  *  Latest assistant's inputTokens IS the current context size at rest. */
-function extractUsage(raw: unknown): { usageTokens?: number; outputTokens?: number; inputTokens?: number; cacheRead?: number; cacheWrite?: number; modelName?: string } {
+function extractUsage(raw: unknown): { usageTokens?: number; outputTokens?: number; inputTokens?: number; cacheRead?: number; cacheWrite?: number; reasoning?: number; modelName?: string } {
   // {lc:1, kwargs:{usage_metadata}} dicts nest inside kwargs; live BaseMessage exposes at top.
   const r = raw as { usage_metadata?: UsageMeta; kwargs?: { usage_metadata?: UsageMeta; response_metadata?: { model_name?: string } }; response_metadata?: { model_name?: string } };
   const um = r.usage_metadata ?? r.kwargs?.usage_metadata;
@@ -165,14 +166,59 @@ function extractUsage(raw: unknown): { usageTokens?: number; outputTokens?: numb
     ? um.total_tokens - um.output_tokens
     : undefined);
   const modelName = rm?.model_name;
+  // Reasoning tokens ride on output_token_details — Anthropic extended-thinking
+  // and OpenAI o-series both surface them here (under `reasoning_tokens` /
+  // `reasoning` respectively).
+  const details = um.output_token_details ?? {};
+  const reasoning = typeof details.reasoning_tokens === "number" ? details.reasoning_tokens
+    : typeof details.reasoning === "number" ? details.reasoning : undefined;
   return {
     ...(total > 0 ? { usageTokens: total } : {}),
     ...(um.output_tokens !== undefined ? { outputTokens: um.output_tokens } : {}),
     ...(typeof inputTokens === "number" ? { inputTokens } : {}),
     ...(um.input_token_details?.cache_read ? { cacheRead: um.input_token_details.cache_read } : {}),
     ...(um.input_token_details?.cache_creation ? { cacheWrite: um.input_token_details.cache_creation } : {}),
+    ...(reasoning !== undefined ? { reasoning } : {}),
     ...(modelName ? { modelName } : {}),
   };
+}
+
+/** Provider-agnostic token usage — Hermes `agent/usage_pricing.py` canonical
+ *  normalizer parity. Reconciles the two provider shapes onto one set of
+ *  non-overlapping counters:
+ *   - Anthropic: `input_tokens` is the NON-cached input; cache read/creation
+ *     are separate additive fields (LangChain maps them to
+ *     `input_token_details.cache_read` / `cache_creation`).
+ *   - OpenAI: `prompt_tokens` INCLUDES cached tokens; the cache split is only
+ *     in `prompt_tokens_details.cached_tokens` (no creation analogue).
+ *  Canonical `promptTokens = input + cacheRead + cacheWrite` and
+ *  `total = promptTokens + output` (the pricing primitive). `normalizeUsage`
+ *  is the single point that maps any `usage_metadata` onto this shape; the
+ *  per-message fields above are the display projection of the same data. */
+export interface CanonicalUsage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  reasoning: number;
+  model?: string;
+}
+
+function num(x: unknown): number {
+  return typeof x === "number" && Number.isFinite(x) ? x : 0;
+}
+
+export function normalizeUsage(meta: unknown, model?: string): CanonicalUsage | undefined {
+  if (!meta) return undefined;
+  const m = meta as UsageMeta;
+  if (!m || (m.input_tokens === undefined && m.output_tokens === undefined && m.total_tokens === undefined)) return undefined;
+  const input = num(m.input_tokens);
+  const output = num(m.output_tokens);
+  const cacheRead = num(m.input_token_details?.cache_read);
+  const cacheWrite = num(m.input_token_details?.cache_creation);
+  const details = m.output_token_details ?? {};
+  const reasoning = num(details.reasoning_tokens) || num(details.reasoning);
+  return { input, output, cacheRead, cacheWrite, reasoning, ...(model ? { model } : {}) };
 }
 
 function normaliseRole(t: string | undefined): SessionMessage["role"] {
@@ -190,9 +236,9 @@ function normaliseRole(t: string | undefined): SessionMessage["role"] {
  *  user session after a delegated run. Returns undefined when no
  *  assistant reported any usage. */
 export function aggregateUsage(msgs: SessionMessage[]): {
-  input: number; output: number; total: number; cacheRead: number; cacheWrite: number;
+  input: number; output: number; total: number; cacheRead: number; cacheWrite: number; reasoning: number;
 } | undefined {
-  let input = 0, output = 0, total = 0, cacheRead = 0, cacheWrite = 0;
+  let input = 0, output = 0, total = 0, cacheRead = 0, cacheWrite = 0, reasoning = 0;
   let seen = false;
   for (const m of msgs) {
     if (m.role !== "assistant") continue;
@@ -201,8 +247,9 @@ export function aggregateUsage(msgs: SessionMessage[]): {
     if (typeof m.outputTokens === "number") { output += m.outputTokens; seen = true; }
     if (typeof m.cacheRead === "number") { cacheRead += m.cacheRead; seen = true; }
     if (typeof m.cacheWrite === "number") { cacheWrite += m.cacheWrite; seen = true; }
+    if (typeof m.reasoningTokens === "number") { reasoning += m.reasoningTokens; seen = true; }
   }
-  return seen ? { input, output, total, cacheRead, cacheWrite } : undefined;
+  return seen ? { input, output, total, cacheRead, cacheWrite, reasoning } : undefined;
 }
 
 /** BaseMessage.content is `string | Array<{ type, text?, ... }>`. */

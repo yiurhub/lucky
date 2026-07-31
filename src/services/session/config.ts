@@ -55,6 +55,36 @@ export async function setSessionModel(sessionId: string, modelId: string): Promi
   return true;
 }
 
+/** Merge a partial update into session.json (read-modify-write). Best-effort;
+ *  returns false if the session id is unknown. Drives the turn in-flight /
+ *  resume-pending markers used by restart hot-recovery. */
+export async function patchSession(sessionId: string, patch: Partial<SessionConfig>): Promise<boolean> {
+  const s = await getSession(sessionId);
+  if (!s) return false;
+  const next: SessionConfig = { ...s.config, ...patch, updatedAt: Date.now() };
+  await writeFile(configFile(sessionId), JSON.stringify(next, null, 2));
+  invalidateCacheFor(sessionId);
+  return true;
+}
+
+/** Mark a turn as in-flight (called at turn start; cleared on clean finalize).
+ *  A marker left behind at hydrate time means the previous turn was killed or
+ *  crashed mid-flight. */
+export async function markTurnInFlight(sessionId: string, reason?: string): Promise<boolean> {
+  return patchSession(sessionId, { inFlightTurn: { startedAt: Date.now(), ...(reason ? { reason } : {}) }, resumePending: undefined });
+}
+
+/** Mark a turn interrupted in-process (aborted). Sets `resumePending` so the
+ *  next hydrate injects the recovery note. */
+export async function markTurnInterrupted(sessionId: string, reason?: string): Promise<boolean> {
+  return patchSession(sessionId, { resumePending: { since: Date.now(), ...(reason ? { reason } : {}) }, inFlightTurn: undefined });
+}
+
+/** Clear both turn markers (clean finalize, or after hydrate has consumed them). */
+export async function clearTurnMarkers(sessionId: string): Promise<boolean> {
+  return patchSession(sessionId, { inFlightTurn: undefined, resumePending: undefined });
+}
+
 export async function getSession(id: string): Promise<{ config: SessionConfig } | null> {
   try {
     const raw = await readFile(configFile(id), "utf-8");

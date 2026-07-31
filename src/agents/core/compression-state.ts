@@ -15,6 +15,11 @@
  *  Pause/resume of in-flight tasks is implicit (see compression-lock.ts).
  *  No additional pause logic here. */
 
+import { readFileSync } from "node:fs";
+import { writeFile, mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { getLuckyDir } from "@/config/index.js";
+
 export type FailureKind = "auth" | "network" | "generic";
 
 export type CompressionState = {
@@ -36,7 +41,50 @@ export type CompressionState = {
 
 const state = new Map<string, CompressionState>();
 
-/** Returns the existing state for `sessionId`, creating a default if absent. */
+// ── restart hot-recovery (Hermes persists the compressor instance) ──────
+// The anti-thrash fields a restart must remember (a repeatedly-failing
+// summariser shouldn't get a fresh chance on every boot) are mirrored to
+// `~/.lucky/sessions/<id>/compression-state.json`. `ineffectiveCount` is a
+// runtime counter and stays in-memory (Hermes parity). Sync read on first
+// access (one tiny file per session, like the checkpoint layer); writes are
+// fire-and-forget so a mutator never blocks the agent loop.
+const loaded = new Set<string>();
+function stateFilePath(sessionId: string): string {
+  return join(getLuckyDir(), "sessions", sessionId, "compression-state.json");
+}
+/** Merge persisted anti-thrash fields into a freshly-created state, once. */
+function loadFromDisk(sessionId: string, s: CompressionState): void {
+  if (loaded.has(sessionId)) return;
+  loaded.add(sessionId);
+  try {
+    const p = JSON.parse(readFileSync(stateFilePath(sessionId), "utf-8"));
+    if (typeof p.cooldownUntil === "number") s.cooldownUntil = p.cooldownUntil;
+    if (typeof p.fallbackStreak === "number") s.fallbackStreak = p.fallbackStreak;
+    if (typeof p.lastAuthFailure === "boolean") s.lastAuthFailure = p.lastAuthFailure;
+    if (typeof p.lastNetworkFailure === "boolean") s.lastNetworkFailure = p.lastNetworkFailure;
+  } catch { /* absent/corrupt — start fresh */ }
+}
+/** Fire-and-forget persist of the durable anti-thrash fields. */
+function persist(sessionId: string): void {
+  const s = state.get(sessionId);
+  if (!s) return;
+  const data = {
+    cooldownUntil: s.cooldownUntil,
+    fallbackStreak: s.fallbackStreak,
+    lastAuthFailure: s.lastAuthFailure,
+    lastNetworkFailure: s.lastNetworkFailure,
+  };
+  void (async () => {
+    try {
+      await mkdir(join(getLuckyDir(), "sessions", sessionId), { recursive: true });
+      await writeFile(stateFilePath(sessionId), JSON.stringify(data, null, 2));
+    } catch { /* best-effort — in-memory state still works */ }
+  })();
+}
+
+/** Returns the existing state for `sessionId`, creating a default if absent.
+ *  On first access for a session the persisted anti-thrash fields are merged
+ *  in from disk (restart hot-recovery). */
 export function getOrCreate(sessionId: string): CompressionState {
   let s = state.get(sessionId);
   if (!s) {
@@ -49,6 +97,7 @@ export function getOrCreate(sessionId: string): CompressionState {
       awaitingRealUsageAfterCompaction: false,
     };
     state.set(sessionId, s);
+    loadFromDisk(sessionId, s);
   }
   return s;
 }
@@ -81,6 +130,7 @@ export function recordFailure(sessionId: string, error: string, kind: FailureKin
   s.lastSummaryError = error;
   if (kind === "auth") s.lastAuthFailure = true;
   if (kind === "network") s.lastNetworkFailure = true;
+  persist(sessionId);
 }
 
 /** Clear cooldown + auth/network flags after a successful summary.
@@ -91,6 +141,7 @@ export function clearCooldown(sessionId: string): void {
   s.lastSummaryError = undefined;
   s.lastAuthFailure = false;
   s.lastNetworkFailure = false;
+  persist(sessionId);
 }
 
 /** Bump ineffective count (no-op compact). Caller decides whether the
@@ -102,7 +153,9 @@ export function bumpIneffective(sessionId: string): void {
 /** Bump fallback-streak (truncation-fallback was used). Reset on the
  *  next LLM-summary success. */
 export function bumpFallback(sessionId: string): void {
-  getOrCreate(sessionId).fallbackStreak++;
+  const s = getOrCreate(sessionId);
+  s.fallbackStreak++;
+  persist(sessionId);
 }
 
 /** Bump effectiveness-count tracking AFTER a successful LLM-summary compact
@@ -141,4 +194,21 @@ export function recordPromptTokens(sessionId: string, promptTokens: number, thre
  *  Module-level Map cleanup prevents unbounded growth. */
 export function reset(sessionId: string): void {
   state.delete(sessionId);
+  loaded.delete(sessionId);
+}
+
+/** Max in-flight compactions within a single turn (prevents a tight loop from
+ *  re-compacting on every iteration). Hermes `MAX_COMPRESSION_ATTEMPTS`. */
+export const MAX_COMPRESSION_ATTEMPTS = 3;
+
+/** Mid-turn compaction gate — the between-API-calls / real-time path. Combines
+ *  the per-turn attempt cap with the anti-thrash gate (cooldown / blocked) and
+ *  the live token pressure. The hard-overflow check in `call-model.ts` is a
+ *  separate forced gate; this is the advisory soft gate the loop evaluates
+ *  before its next model call and after a tool-bearing overflow response.
+ *  Hermes `should_compress` parity. */
+export function shouldCompress(sessionId: string, totalTokens: number, threshold: number, attempts: number): boolean {
+  if (attempts >= MAX_COMPRESSION_ATTEMPTS) return false;
+  if (isInCooldown(sessionId) || isAutomaticBlocked(sessionId)) return false;
+  return totalTokens > threshold;
 }

@@ -10,7 +10,7 @@ import providerRoute from "./provider.js";
 import usageRoute from "./usage.js";
 
 export const coreRouter = new Hono();
-coreRouter.route("/", healthRoute);
+coreRouter.route("/health", healthRoute);
 coreRouter.route("/api/v1/config", configRoute);
 coreRouter.route("/api/v1/registries", registryRoute);
 coreRouter.route("/api/v1/models", modelRoute);

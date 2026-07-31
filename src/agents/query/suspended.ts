@@ -4,6 +4,7 @@
  *  only — process restart drops parked turns, and a stale resume after
  *  restart returns `null` so the renderer can surface a fresh error. */
 import type { ResumeValue, Suspended, ParkSignal } from "./types.js";
+import { markTurnInFlight } from "@/services/session/index.js";
 
 const suspended = new Map<string, Suspended>();
 
@@ -27,9 +28,12 @@ export function takeSuspended(sid: string): Suspended | undefined {
 }
 
 /** Register a parked turn. Called by `pipeTurn` right before yielding the
- *  client-facing interrupt; `resumeTurn` calls `takeSuspended` to consume. */
+ *  client-facing interrupt; `resumeTurn` calls `takeSuspended` to consume.
+ *  Also refreshes the in-flight marker reason so a restart while an approval
+ *  is pending surfaces an accurate recovery note. */
 export function registerSuspended(sid: string, s: Suspended): void {
   suspended.set(sid, s);
+  void markTurnInFlight(sid, "approval-pending");
 }
 
 function createDeferred<T>() {

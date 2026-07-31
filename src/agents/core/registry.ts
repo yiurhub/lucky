@@ -97,8 +97,19 @@ export async function getAgentOrMain(name: string): Promise<AgentRecord | undefi
   return agents.get(name);
 }
 
+/** Every agent, main pinned to the top then most-recently-active first.
+ *  main is the user's primary session and the default landing agent, so it
+ *  stays anchored at row 0 regardless of activity; the rest mirror OWUI's
+ *  "newest activity first" chat ordering by lastActiveAt. This is the wire
+ *  order served by GET /agents — the renderer trusts it verbatim. Other
+ *  callers (turn.ts name set, namespace.ts sessionId set) are order-
+ *  insensitive, so the canonical order is safe for them too. */
 export function listAgents(): AgentRecord[] {
-  return [...agents.values()].sort((a, b) => a.createdAt - b.createdAt);
+  return [...agents.values()].sort((a, b) => {
+    if (a.name === "main") return -1;
+    if (b.name === "main") return 1;
+    return b.lastActiveAt - a.lastActiveAt;
+  });
 }
 
 export function setAgentStatus(name: string, status: AgentStatus): void {

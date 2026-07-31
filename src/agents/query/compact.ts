@@ -7,25 +7,17 @@ import {
   recordFailure as recordCompressionFailure, recordPromptTokens,
 } from "../core/compression-state.js";
 import { getCompactPrompt, formatCompactSummary } from "../core/prompt.js";
-import { compactMessages, extractText, stripCompactionMarkers, estimateTokens, SUMMARY_INPUT_FRACTION, getMsgType } from "../graph/index.js";
+import { compactMessages, extractText, stripCompactionMarkers, estimateTokens, getMsgType, buildStaticFallbackSummary } from "../graph/index.js";
 import { repairMessageSequence, sanitizeContentBlocks } from "../core/message-filter.js";
+import { compactionThresholdTokens, SUMMARY_END_MARKER } from "../core/compression-constants.js";
 import { loadConfig } from "@/config/index.js";
 import { countTokens } from "@/utils/token/count.js";
 import { dispatch, EVENTS } from "@/services/bootstrap/events.js";
 import type { AgentStateType } from "../core/state.js";
 import type { LoopContext, TurnOptions } from "./types.js";
 
-const SMALL_CTX_LIMIT = 512_000;
-const SMALL_CTX_FLOOR_PCT = 0.75;
-const DEGEN_RATIO = 0.85;
-
-export function compactionThresholdTokens(window: number, maxOut: number, pct: number): number {
-  const effWindow = Math.max(1, window - maxOut);
-  const effPct = window < SMALL_CTX_LIMIT ? Math.max(pct, SMALL_CTX_FLOOR_PCT) : pct;
-  let t = effWindow * effPct;
-  if (t >= window) t = window * DEGEN_RATIO;
-  return Math.floor(t);
-}
+// Re-exported so `query/turn.ts` imports the single threshold helper from here.
+export { compactionThresholdTokens };
 
 const TOOL_LOOP_THRESHOLD = 3;
 
@@ -84,11 +76,13 @@ export async function runCompaction(state: AgentStateType, ctx: LoopContext, opt
         const tick = setInterval(() => emitProgress(Math.min(0.9, 0.2 + ((Date.now() - llmStartedAt) / rampMs) * 0.7)), 200);
         try {
           const llmCall = async (m: BaseMessage[]) => ctx.llmNostream.invoke(sanitizeContentBlocks(repairMessageSequence(m)));
-          compactedOut = await compactMessages(
-            msgs0, prompt, llmCall,
-            cfg.compaction.keepRecentTokens, cfg.compaction.summaryMaxTokens,
-            cfg.compaction.toolOutputTrimChars, tokenEst, Math.floor(ctx.contextWindow * SUMMARY_INPUT_FRACTION),
-          );
+          compactedOut = await compactMessages(msgs0, prompt, llmCall, {
+            thresholdTokens: compactionThresholdTokens(ctx.contextWindow, ctx.maxTokens, cfg.compaction.threshold),
+            contextWindow: ctx.contextWindow,
+            summaryMaxTokens: cfg.compaction.summaryMaxTokens,
+            toolOutputTrimChars: cfg.compaction.toolOutputTrimChars,
+            tokenCount: tokenEst,
+          });
         } finally { clearInterval(tick); }
         emitProgress(0.95);
       } catch (e: any) {
@@ -103,10 +97,11 @@ export async function runCompaction(state: AgentStateType, ctx: LoopContext, opt
         }
         bumpFallback(sid);
         recordCompressionFailure(sid, e.message ?? String(e), "generic", (cfg.compaction as any).cooldownSeconds ?? 60);
-        // No reattachFiles here — the common path (line below) reattaches once.
-        // Wrapping here doubled the fast-resume file content in the fallback path.
+        // Deterministic digest (no LLM): user asks + tool names/file paths +
+        // error text, capped. Hermes `_build_static_fallback_summary`. The
+        // common path reattaches files once below — don't double-attach here.
         compactedOut = [
-          new HumanMessage({ content: `[CONTEXT COMPACTION — REFERENCE ONLY] Earlier turns were compacted into the summary below.\n\n--- END OF CONTEXT SUMMARY — respond to the message below, not the summary above ---`, id: "__compaction_summary__", additional_kwargs: { kind: "compaction_summary" } as any }),
+          new HumanMessage({ content: `${buildStaticFallbackSummary(msgs0)}\n\n${SUMMARY_END_MARKER}`, id: "__compaction_summary__", additional_kwargs: { kind: "compaction_summary" } as any }),
           ...keepRecentByTokensLocal(msgs0, cfg.compaction.keepRecentTokens),
         ];
       }

@@ -20,10 +20,10 @@ const log = logger("usage-route");
 
 const app = new Hono();
 
-interface DailyBucket { date: string; messages: number; tokens: number; inputTokens: number; cacheRead: number; cacheWrite: number; cacheHitRate: number; cost: number }
+interface DailyBucket { date: string; messages: number; tokens: number; inputTokens: number; cacheRead: number; cacheWrite: number; reasoningTokens: number; cacheHitRate: number; cost: number }
 interface HeatmapCell { day: number; hour: number; count: number }
-interface ModelUsage { model: string; messages: number; tokens: number; inputTokens: number; outputTokens: number; cacheRead: number; cacheWrite: number; cost: number }
-interface SessionUsage { id: string; daily: DailyBucket[]; heatmap: HeatmapCell[]; totalMessages: number; totalTokens: number; totalCacheRead: number; totalCacheWrite: number; totalCost: number; byModel: ModelUsage[] }
+interface ModelUsage { model: string; messages: number; tokens: number; inputTokens: number; outputTokens: number; cacheRead: number; cacheWrite: number; reasoningTokens: number; cost: number }
+interface SessionUsage { id: string; daily: DailyBucket[]; heatmap: HeatmapCell[]; totalMessages: number; totalTokens: number; totalCacheRead: number; totalCacheWrite: number; totalReasoningTokens: number; totalCost: number; byModel: ModelUsage[] }
 interface AggregateUsage { days: number; rangeStart: string; rangeEnd: string; all: SessionUsage; bySession: SessionUsage[] }
 
 function buildDailyBuckets(days: number): { date: string; startMs: number; endMs: number }[] {
@@ -68,7 +68,7 @@ function readCostTable(modelId?: string): { input: number; output: number; cache
  *  Per-model costing: each AI message's modelName is looked up in the
  *  provider catalog; missing model names fall back to the session's default. */
 function foldMessages(messages: SessionMessage[], buckets: { date: string; startMs: number; endMs: number }[], defaultModel?: string): SessionUsage {
-  const daily: DailyBucket[] = buckets.map((b) => ({ date: b.date, messages: 0, tokens: 0, inputTokens: 0, cacheRead: 0, cacheWrite: 0, cacheHitRate: 0, cost: 0 }));
+  const daily: DailyBucket[] = buckets.map((b) => ({ date: b.date, messages: 0, tokens: 0, inputTokens: 0, cacheRead: 0, cacheWrite: 0, reasoningTokens: 0, cacheHitRate: 0, cost: 0 }));
   const heat = emptyHeatmap();
   const byModelMap = new Map<string, ModelUsage>();
   // Per-fold cost-table memo: modelId set is tiny but message count can be in
@@ -79,6 +79,7 @@ function foldMessages(messages: SessionMessage[], buckets: { date: string; start
   let totalTokens = 0;
   let totalCacheRead = 0;
   let totalCacheWrite = 0;
+  let totalReasoningTokens = 0;
   let totalCost = 0;
   for (const m of messages) {
     if (m.role !== "assistant") continue;
@@ -97,6 +98,7 @@ function foldMessages(messages: SessionMessage[], buckets: { date: string; start
     const outTok = m.outputTokens ?? 0;
     const cacheRead = m.cacheRead ?? 0;
     const cacheWrite = m.cacheWrite ?? 0;
+    const reasoningTokens = m.reasoningTokens ?? 0;
     const inputTok = m.inputTokens ?? Math.max(0, inTok - outTok);
     const nonCachedInput = Math.max(0, inputTok - cacheRead);
     const total = inTok;
@@ -110,6 +112,7 @@ function foldMessages(messages: SessionMessage[], buckets: { date: string; start
     totalTokens += total;
     totalCacheRead += cacheRead;
     totalCacheWrite += cacheWrite;
+    totalReasoningTokens += reasoningTokens;
     totalCost += callCost;
     for (let i = 0; i < buckets.length; i++) {
       if (ts >= buckets[i].startMs && ts < buckets[i].endMs) {
@@ -118,6 +121,7 @@ function foldMessages(messages: SessionMessage[], buckets: { date: string; start
         daily[i].inputTokens += inputTok;
         daily[i].cacheRead += cacheRead;
         daily[i].cacheWrite += cacheWrite;
+        daily[i].reasoningTokens += reasoningTokens;
         daily[i].cost += callCost;
         break;
       }
@@ -134,6 +138,7 @@ function foldMessages(messages: SessionMessage[], buckets: { date: string; start
         existing.outputTokens += outTok;
         existing.cacheRead += cacheRead;
         existing.cacheWrite += cacheWrite;
+        existing.reasoningTokens += reasoningTokens;
         existing.cost += callCost;
       } else {
         byModelMap.set(modelId, {
@@ -144,6 +149,7 @@ function foldMessages(messages: SessionMessage[], buckets: { date: string; start
           outputTokens: outTok,
           cacheRead,
           cacheWrite,
+          reasoningTokens,
           cost: callCost,
         });
       }
@@ -161,31 +167,33 @@ function foldMessages(messages: SessionMessage[], buckets: { date: string; start
     if (heat[day][hour] > 0) cells.push({ day, hour, count: heat[day][hour] });
   }
   const byModel = Array.from(byModelMap.values()).sort((a, b) => b.cost - a.cost);
-  return { id: "", daily, heatmap: cells, totalMessages, totalTokens, totalCacheRead, totalCacheWrite, totalCost, byModel };
+  return { id: "", daily, heatmap: cells, totalMessages, totalTokens, totalCacheRead, totalCacheWrite, totalReasoningTokens, totalCost, byModel };
 }
 
 function zeroUsage(id: string, buckets: { date: string; startMs: number; endMs: number }[]): SessionUsage {
   return {
     id,
-    daily: buckets.map((b) => ({ date: b.date, messages: 0, tokens: 0, inputTokens: 0, cacheRead: 0, cacheWrite: 0, cacheHitRate: 0, cost: 0 })),
+    daily: buckets.map((b) => ({ date: b.date, messages: 0, tokens: 0, inputTokens: 0, cacheRead: 0, cacheWrite: 0, reasoningTokens: 0, cacheHitRate: 0, cost: 0 })),
     heatmap: [],
     totalMessages: 0,
     totalTokens: 0,
     totalCacheRead: 0,
     totalCacheWrite: 0,
+    totalReasoningTokens: 0,
     totalCost: 0,
     byModel: [],
   };
 }
 
 function sumUsage(parts: SessionUsage[]): SessionUsage {
-  const daily: DailyBucket[] = parts[0]?.daily.map((b) => ({ date: b.date, messages: 0, tokens: 0, inputTokens: 0, cacheRead: 0, cacheWrite: 0, cacheHitRate: 0, cost: 0 })) ?? [];
+  const daily: DailyBucket[] = parts[0]?.daily.map((b) => ({ date: b.date, messages: 0, tokens: 0, inputTokens: 0, cacheRead: 0, cacheWrite: 0, reasoningTokens: 0, cacheHitRate: 0, cost: 0 })) ?? [];
   const heat = emptyHeatmap();
   const byModelMap = new Map<string, ModelUsage>();
   let totalMessages = 0;
   let totalTokens = 0;
   let totalCacheRead = 0;
   let totalCacheWrite = 0;
+  let totalReasoningTokens = 0;
   let totalCost = 0;
   for (const p of parts) {
     for (let i = 0; i < daily.length; i++) {
@@ -194,6 +202,7 @@ function sumUsage(parts: SessionUsage[]): SessionUsage {
       daily[i].inputTokens += p.daily[i]?.inputTokens ?? 0;
       daily[i].cacheRead += p.daily[i]?.cacheRead ?? 0;
       daily[i].cacheWrite += p.daily[i]?.cacheWrite ?? 0;
+      daily[i].reasoningTokens += p.daily[i]?.reasoningTokens ?? 0;
       daily[i].cost += p.daily[i]?.cost ?? 0;
     }
     for (const cell of p.heatmap) heat[cell.day][cell.hour] += cell.count;
@@ -201,6 +210,7 @@ function sumUsage(parts: SessionUsage[]): SessionUsage {
     totalTokens += p.totalTokens;
     totalCacheRead += p.totalCacheRead;
     totalCacheWrite += p.totalCacheWrite;
+    totalReasoningTokens += p.totalReasoningTokens ?? 0;
     totalCost += p.totalCost;
     // Merge byModel arrays
     for (const m of p.byModel ?? []) {
@@ -212,6 +222,7 @@ function sumUsage(parts: SessionUsage[]): SessionUsage {
         existing.outputTokens += m.outputTokens;
         existing.cacheRead += m.cacheRead;
         existing.cacheWrite += m.cacheWrite;
+        existing.reasoningTokens += m.reasoningTokens ?? 0;
         existing.cost += m.cost;
       } else {
         byModelMap.set(m.model, { ...m });
@@ -228,7 +239,7 @@ function sumUsage(parts: SessionUsage[]): SessionUsage {
     if (heat[day][hour] > 0) heatmap.push({ day, hour, count: heat[day][hour] });
   }
   const byModel = Array.from(byModelMap.values()).sort((a, b) => b.cost - a.cost);
-  return { id: "all", daily, heatmap, totalMessages, totalTokens, totalCacheRead, totalCacheWrite, totalCost, byModel };
+  return { id: "all", daily, heatmap, totalMessages, totalTokens, totalCacheRead, totalCacheWrite, totalReasoningTokens, totalCost, byModel };
 }
 
 app.get("/aggregate", async (c) => {

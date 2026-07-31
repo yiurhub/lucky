@@ -4,10 +4,12 @@ import type { BaseMessage } from "@langchain/core/messages";
 import { getSessionPersona, loadConfig } from "@/config/index.js";
 import { estimateTokens, getMsgType } from "../graph/index.js";
 import { persistCheckpoint } from "../checkpoint/index.js";
+import { markTurnInFlight, markTurnInterrupted, clearTurnMarkers } from "@/services/session/index.js";
 import * as registry from "../core/registry.js";
 import { callModelStream, callModelInvoke } from "./call-model.js";
 import { executeTools } from "./execute.js";
 import { runCompaction, compactionThresholdTokens, detectToolLoop, toolFingerprint } from "./compact.js";
+import { shouldCompress } from "../core/compression-state.js";
 import { partitionByMode, rejectionToolMessages, applyAcceptSession } from "./approvals.js";
 import { park } from "./suspended.js";
 import { getModeSnapshot } from "../../tui/stores/mode-store.js";
@@ -73,6 +75,14 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
   state.sessionId = opts.sessionId;
   state.personaId = getSessionPersona(opts.sessionId) || "lucky";
   state.phase = "executing";
+  // Per-turn compaction attempt counter (real-time / between-calls path).
+  // Reset every turn so a long multi-tool turn can use its full budget.
+  state.metadata = { ...state.metadata, compressionAttempts: 0 };
+  // Restart hot-recovery: mark this turn in-flight so a kill/crash leaves a
+  // durable signal for the next hydrate. `interrupted` flips on an abort so the
+  // finalize branch persists with source "interrupted" + a resume-pending note.
+  let interrupted = false;
+  void markTurnInFlight(opts.sessionId);
   try {
     const { hasHooks, runHooks } = await import("@/services/plugins/hooks.js");
     if (hasHooks("SessionStart")) await runHooks({ sessionId: opts.sessionId, event: "SessionStart" });
@@ -80,7 +90,24 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
 
   let guard = 0;
   while (guard++ < 100) {
-    if (opts.signal?.aborted) break;
+    if (opts.signal?.aborted) { interrupted = true; break; }
+
+    // ── soft pressure gate (real-time compaction between API calls) ──
+    // After the previous iteration appended tool results, check live token
+    // pressure before the next model call. Bounded by MAX_COMPRESSION_ATTEMPTS
+    // per turn + the anti-thrash gate (cooldown / blocked). Hermes `should_compress`.
+    const threshold = compactionThresholdTokens(ctx.contextWindow, ctx.maxTokens, loadConfig().compaction.threshold);
+    {
+      const attempts = ((state.metadata as any)?.compressionAttempts ?? 0) as number;
+      const totalTokens = estimateTokens(state.messages);
+      if (shouldCompress(opts.sessionId, totalTokens, threshold, attempts)) {
+        yield { type: "phase", phase: "compacting", agent: opts.agentName };
+        const c = await runCompaction(state, ctx, opts);
+        if (c.metadata) state.metadata = { ...state.metadata, ...c.metadata };
+        if (c.messages) state.messages = c.messages;
+        state.metadata = { ...state.metadata, compressionAttempts: attempts + 1 };
+      }
+    }
 
     // ── callModel ──
     const cm = opts.streaming
@@ -100,6 +127,22 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
 
     const last = state.messages[state.messages.length - 1] as any;
     const hasToolCalls = !!last?.tool_calls?.length;
+
+    // ── hard-overflow + tool calls: compact BEFORE executing the tools ──
+    // call-model flagged the prompt as overflowing; instead of carrying that
+    // overflowing prompt into the tool round-trip (and the next model call),
+    // compact now. The tool calls live in the protected tail so they survive.
+    if (hasToolCalls && (state.metadata as any)?.needsCompaction) {
+      const attempts = ((state.metadata as any)?.compressionAttempts ?? 0) as number;
+      if (shouldCompress(opts.sessionId, estimateTokens(state.messages), threshold, attempts)) {
+        yield { type: "phase", phase: "compacting", agent: opts.agentName };
+        const c = await runCompaction(state, ctx, opts);
+        if (c.metadata) state.metadata = { ...state.metadata, ...c.metadata };
+        if (c.messages) state.messages = c.messages;
+        state.metadata = { ...state.metadata, compressionAttempts: attempts + 1, needsCompaction: false };
+      }
+    }
+
     if (!hasToolCalls) {
       const review = reviewOutput(state, ctx);
       Object.assign(state, review.state);
@@ -144,7 +187,7 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
     }
 
     const toolMessages = yield* executeTools(state, opts);
-    if (opts.signal?.aborted) break;
+    if (opts.signal?.aborted) { interrupted = true; break; }
     for (const tm of toolMessages) {
       yield { type: "tool_end", name: (tm as any).name || "tool", toolCallId: (tm as any).tool_call_id, output: typeof (tm as any).content === "string" ? (tm as any).content : String((tm as any).content ?? ""), agent: opts.agentName };
     }
@@ -154,8 +197,16 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
 
   await finalizeTurn(state, opts);
   state.phase = "done";
-  state.metadata = { ...state.metadata, needsCompaction: false, finalizedAt: Date.now() };
-  await persistCheckpoint(state.sessionId, state as unknown as Record<string, unknown>, { source: "finalize" });
+  if (interrupted) {
+    // Aborted mid-turn: persist the partial state so it's durable, and leave a
+    // resume-pending marker so the next hydrate injects the recovery note.
+    void markTurnInterrupted(state.sessionId, "aborted");
+    await persistCheckpoint(state.sessionId, state as unknown as Record<string, unknown>, { source: "interrupted" });
+  } else {
+    void clearTurnMarkers(state.sessionId);
+    state.metadata = { ...state.metadata, needsCompaction: false, finalizedAt: Date.now() };
+    await persistCheckpoint(state.sessionId, state as unknown as Record<string, unknown>, { source: "finalize" });
+  }
   return state;
 }
 

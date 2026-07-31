@@ -1,6 +1,7 @@
 /** callModel: streaming + non-streaming variants + post-response finalize. */
 import { AIMessage, AIMessageChunk, type BaseMessage } from "@langchain/core/messages";
 import { recordPromptTokens } from "../core/compression-state.js";
+import { writeUsageRow } from "../checkpoint/index.js";
 import { computeApprovalDiff } from "../graph/approval.js";
 import { buildPendingApprovals } from "./approvals.js";
 import { buildToolSet } from "./tools.js";
@@ -208,7 +209,8 @@ export function finalizeResponse(acc: AIMessageChunk | undefined): BaseMessage {
 }
 
 /** Shared post-response work: stamp the wall-clock `createdAt`, record prompt
- *  tokens for compaction effectiveness tracking, build the approval gate. */
+ *  tokens for compaction effectiveness tracking, write a per-call usage_log
+ *  row (C2), build the approval gate. */
 export async function finalizeCallModel(state: AgentStateType, _ctx: LoopContext, response: BaseMessage, prepared: PreparedPayload, opts: TurnOptions): Promise<CallModelResult> {
   const raw = response as any;
   if (raw && typeof raw === "object") {
@@ -222,6 +224,28 @@ export async function finalizeCallModel(state: AgentStateType, _ctx: LoopContext
         : typeof usage.total_tokens === "number" ? Math.max(0, usage.total_tokens - (usage.output_tokens ?? 0)) : 0;
     if (promptTokens > 0 && state.sessionId) {
       recordPromptTokens(state.sessionId, promptTokens, Math.floor(_ctx.contextWindow * 0.92), promptTokens);
+    }
+    // Per-call usage log — written now so cumulative usage is current before a
+    // checkpoint prune (C2). message_id dedups via INSERT OR IGNORE; the
+    // prune-time INSERT stays as backfill for legacy rows.
+    const msgId = (response as any).id;
+    if (state.sessionId && typeof msgId === "string" && msgId) {
+      const details = usage.output_token_details ?? {};
+      const reasoningTokens = typeof details.reasoning_tokens === "number" ? details.reasoning_tokens
+        : typeof details.reasoning === "number" ? details.reasoning : null;
+      const modelName = raw?.response_metadata?.model_name ?? null;
+      writeUsageRow(state.sessionId, {
+        messageId: msgId,
+        threadId: state.sessionId,
+        createdAt: raw?.additional_kwargs?.createdAt ?? Date.now(),
+        totalTokens: typeof usage.total_tokens === "number" ? usage.total_tokens : null,
+        inputTokens: typeof usage.input_tokens === "number" ? usage.input_tokens : null,
+        outputTokens: typeof usage.output_tokens === "number" ? usage.output_tokens : null,
+        cacheRead: usage.input_token_details?.cache_read ?? null,
+        cacheWrite: usage.input_token_details?.cache_creation ?? null,
+        reasoningTokens,
+        model: typeof modelName === "string" && modelName ? modelName : null,
+      });
     }
   } catch {}
   const pending = await buildPendingApprovals(response, !!opts.unattended);

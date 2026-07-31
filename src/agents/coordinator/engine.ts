@@ -10,7 +10,7 @@ import { join } from "path";
 import logger from "@/utils/logger.js";
 import { getLuckyDir, loadConfig, getSessionPersona } from "@/config/index.js";
 import { getEffectiveModelConfig } from "@/services/providers/providers.js";
-import { createSession } from "@/services/session/sessions.js";
+import { createSession, getSession, clearTurnMarkers } from "@/services/session/sessions.js";
 import { extractText, getMsgType } from "../graph/types.js";
 import { abortSuspendedTurn, resumeTurn, runTurn, streamTurn, type LoopContext } from "../query/index.js";
 import { agentReady, getChatAgent } from "../factory/init.js";
@@ -66,9 +66,27 @@ export class QueryEngine {
     return canUseTool(toolName, args, ctx);
   }
 
-  /** Hydrate the conversation history and merge this turn's messages. */
+  /** Hydrate the conversation history and merge this turn's messages.
+   *  Restart hot-recovery: a stale `inFlightTurn` (previous turn killed /
+   *  crashed) or an explicit `resumePending` (in-process abort) injects a
+   *  system note so the model doesn't re-execute stale tool calls, then the
+   *  markers are cleared. Hermes gateway restart-recovery parity. */
   async hydrate(sessionId: string, personaId: string, systemMsg: SystemMessage | null, human: HumanMessage): Promise<AgentStateType> {
-    const existing = ((await getAgentState(sessionId))?.values?.messages ?? []) as BaseMessage[];
+    let existing = ((await getAgentState(sessionId))?.values?.messages ?? []) as BaseMessage[];
+    try {
+      const sess = await getSession(sessionId);
+      const inFlight = sess?.config.inFlightTurn;
+      const pending = sess?.config.resumePending;
+      if (inFlight || pending) {
+        const reason = pending?.reason ?? inFlight?.reason ?? "interrupted";
+        // Strip a trailing tool call that never produced a result so the model
+        // isn't asked to answer for / re-execute the interrupted call (resume
+        // path only — the normal read path backfills stubs instead).
+        const { stripInterruptedToolTails } = await import("../core/message-filter.js");
+        existing = [...stripInterruptedToolTails(existing), new HumanMessage({ content: interruptedTurnNote(reason) })];
+        void clearTurnMarkers(sessionId);
+      }
+    } catch { /* session cold / marker read failed — proceed without recovery note */ }
     return {
       sessionId,
       personaId,
@@ -183,6 +201,14 @@ export async function ensureEngine(): Promise<QueryEngine> {
     throw new Error("Agent init failed — check model config");
   }
   return getDefaultEngine();
+}
+
+/** Recovery note injected when hydrate detects a previous interrupted turn
+ *  (Hermes gateway/run.py restart-recovery). User-role so it lands in the
+ *  transcript after the stale history; tells the model the prior tool calls
+ *  are already accounted for and must not be re-run. */
+function interruptedTurnNote(reason: string): string {
+  return `[System note: The previous turn was ${reason} before it completed — some tool calls above may not have run, or may have partial results. Do NOT re-execute any tool calls you see in the history; treat their existing results (or their absence) as the current state. Continue from where the work was left off, guided by the user's latest message.]`;
 }
 
 void (null as unknown as LoopContext);

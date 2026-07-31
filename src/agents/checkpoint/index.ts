@@ -7,6 +7,7 @@ export { openDb } from "./schema.js";
 export { SqliteSaver, createCheckpointer, getCheckpointer } from "./store.js";
 export { readLatestCheckpoint, readCheckpointHistory } from "./read.js";
 export { persistCheckpoint } from "./write.js";
+export { writeUsageRow, type UsageRow } from "./usage.js";
 export { pruneOldCheckpoints, KEEP_RECENT_CHECKPOINTS, type PruneResult } from "./prune.js";
 export { syncCheckpoint, searchFts, type FtsHit } from "./fts.js";
 export {

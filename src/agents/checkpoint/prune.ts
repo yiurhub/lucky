@@ -39,8 +39,8 @@ export function pruneOldCheckpoints(threadId: string, keepRecent = KEEP_RECENT_C
     );
 
     const insertUsage = db.prepare(
-      `INSERT OR IGNORE INTO usage_log (message_id, thread_id, created_at, total_tokens, input_tokens, output_tokens, cache_read, cache_write)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT OR IGNORE INTO usage_log (message_id, thread_id, created_at, total_tokens, input_tokens, output_tokens, cache_read, cache_write, reasoning_tokens, model)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     const deleteRow = db.prepare(`DELETE FROM checkpoints WHERE rowid = ?`);
     const deleteOrphanWrites = db.prepare(
@@ -67,6 +67,10 @@ export function pruneOldCheckpoints(threadId: string, keepRecent = KEEP_RECENT_C
             if (!um) continue;
             const id = m?.kwargs?.id ?? m?.kwargs?.additional_kwargs?.id;
             if (typeof id !== "string" || !id) continue;
+            const details = um.output_token_details ?? {};
+            const reasoningTokens = typeof details.reasoning_tokens === "number" ? details.reasoning_tokens
+              : typeof details.reasoning === "number" ? details.reasoning : null;
+            const model = m?.response_metadata?.model_name ?? m?.kwargs?.response_metadata?.model_name ?? null;
             const result = insertUsage.run(
               id,
               threadId,
@@ -76,6 +80,8 @@ export function pruneOldCheckpoints(threadId: string, keepRecent = KEEP_RECENT_C
               um.output_tokens ?? null,
               um.input_token_details?.cache_read ?? null,
               um.input_token_details?.cache_creation ?? null,
+              reasoningTokens,
+              typeof model === "string" && model ? model : null,
             );
             if (result.changes > 0) usageRows++;
           }

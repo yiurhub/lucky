@@ -12,7 +12,8 @@ import { getEffectiveModelConfig } from "@/services/providers/providers.js";
 import { getSession, loadFullMessages } from "@/services/session/sessions.js";
 import { sanitizeContentBlocks } from "../core/message-filter.js";
 import { getCompactPrompt } from "../core/prompt.js";
-import { SUMMARY_INPUT_FRACTION, compactMessages, extractText, getMsgType, rebuildMessage, stripCompactionMarkers } from "../graph/index.js";
+import { compactionThresholdTokens } from "../core/compression-constants.js";
+import { compactMessages, extractText, getMsgType, rebuildMessage, stripCompactionMarkers } from "../graph/index.js";
 import { countTokens } from "@/utils/token/count.js";
 import { persistCheckpoint, decodeCheckpoint, readLatestCheckpoint } from "../checkpoint/index.js";
 import { getAgentState, updateAgentState } from "./state.js";
@@ -97,7 +98,13 @@ export async function runGatewayCompact(
   }, 200);
   let compacted: BaseMessage[] | null;
   try {
-    compacted = await compactMessages(messages, summaryPrompt, llmCall, cfg.compaction.keepRecentTokens, cfg.compaction.summaryMaxTokens, cfg.compaction.toolOutputTrimChars, countTokens, Math.floor(window * SUMMARY_INPUT_FRACTION));
+    compacted = await compactMessages(messages, summaryPrompt, llmCall, {
+      thresholdTokens: compactionThresholdTokens(window, 0, cfg.compaction.threshold),
+      contextWindow: window,
+      summaryMaxTokens: cfg.compaction.summaryMaxTokens,
+      toolOutputTrimChars: cfg.compaction.toolOutputTrimChars,
+      tokenCount: countTokens,
+    });
   } finally {
     clearInterval(tick);
   }
@@ -167,6 +174,7 @@ export async function compactSession(
     const llm = await createLLM(false);
     const modelInfo = (llm as any)?.boundModel ?? (llm as any)?.model ?? (llm as any);
     const window = modelInfo?.model?.contextWindow ?? modelInfo?.contextWindow ?? 0;
+    const maxOut = modelInfo?.model?.maxOutputTokens ?? modelInfo?.maxOutputTokens ?? 0;
     const previousSummary = msgs.find((m: any) => m.id === "__compaction_summary__")
       ? stripCompactionMarkers(extractText((msgs.find((m: any) => m.id === "__compaction_summary__") as any).content || ""))
       : undefined;
@@ -194,15 +202,18 @@ export async function compactSession(
       // Filter typeless blocks inline so the request actually goes out.
       const invoke = (m: BaseMessage[]): Promise<any> =>
         llm.invoke(sanitizeContentBlocks(repairMessageSequence(m)));
+      const ccfg = loadConfig().compaction;
       compacted = await compactMessages(
         msgs,
         getCompactPrompt(prompt, previousSummary),
         invoke,
-        loadConfig().compaction.keepRecentTokens,
-        loadConfig().compaction.summaryMaxTokens,
-        loadConfig().compaction.toolOutputTrimChars,
-        countTokens,
-        Math.floor(window * SUMMARY_INPUT_FRACTION),
+        {
+          thresholdTokens: compactionThresholdTokens(window, maxOut, ccfg.threshold),
+          contextWindow: window,
+          summaryMaxTokens: ccfg.summaryMaxTokens,
+          toolOutputTrimChars: ccfg.toolOutputTrimChars,
+          tokenCount: countTokens,
+        },
       );
     } finally {
       clearInterval(tick);

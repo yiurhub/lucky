@@ -8,6 +8,14 @@ export const SessionConfigSchema = z.object({
   model: z.string(),
   createdAt: z.number(),
   updatedAt: z.number(),
+  /** Set while a turn is running; cleared on clean finalize. If present at
+   *  hydrate, the previous turn never finished (killed / crashed / aborted) —
+   *  the recovery path injects a [System note] so stale tool calls aren't
+   *  re-executed. Hermes restart hot-recovery parity. */
+  inFlightTurn: z.object({ startedAt: z.number(), reason: z.string().optional() }).optional(),
+  /** Explicitly set on an in-process abort (carries the reason). Same recovery
+   *  trigger as a stale `inFlightTurn`. */
+  resumePending: z.object({ reason: z.string().optional(), since: z.number() }).optional(),
 });
 
 export type SessionConfig = z.infer<typeof SessionConfigSchema>;
@@ -60,6 +68,9 @@ export interface SessionMessage {
   cacheRead?: number;
   /** Prompt-cache writes from `input_token_details.cache_creation`. */
   cacheWrite?: number;
+  /** Internal reasoning tokens from `output_token_details` (OpenAI o-series /
+   *  Anthropic extended thinking). Distinct from the `reasoning` TEXT field. */
+  reasoningTokens?: number;
   /** Unix ms; falls back to checkpoint-read time when BaseMessage has none. */
   createdAt: number;
   /** Model identifier from `response_metadata.model_name` (assistant only). */
@@ -78,6 +89,8 @@ export interface SessionStats {
   tokensByRole: { input: number; output: number };
   cacheRead: number;
   cacheWrite: number;
+  /** Internal reasoning tokens summed across the session (historical only). */
+  reasoningTokens: number;
   /** Total cost in USD (historical only, based on model's cost table). */
   cost?: number;
 }

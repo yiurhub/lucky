@@ -9,10 +9,11 @@
  *  This avoids any disk write on process start when the user has nothing
  *  yet — a fresh install can boot without ever touching `~/.lucky/sessions/`
  *  or `~/.lucky/characters/`. User-defined agents from
- *  `~/.lucky/agents/<name>.json` are also lazy: they reattach the first
- *  time someone addresses them (`@[name]` from the LLM, or a live2d
- *  settings page selection), via `registerAgentByName` below. */
-import { loadConfig } from "@/config/index.js";
+ *  `~/.lucky/agents/<name>.json` are also lazy: they're reattached into the
+ *  in-memory registry on the first `GET /agents` list (the route scans the
+ *  dir and registers any def not already live), so a fresh boot still shows
+ *  the saved agents without a boot-time scan. */
+import { loadConfig, loadDotenv } from "@/config/index.js";
 import { initPermissionStore } from "@/utils/permissions/index.js";
 import { hydrateMode } from "@/agents/core/mode-store.js";
 import { markLoaded } from "@/services/bootstrap/agent-store.js";
@@ -23,16 +24,19 @@ import { tryClaimCore } from "@/services/bootstrap/state.js";
  *  false when another entry point already completed init. */
 export async function initOnce(): Promise<boolean> {
   if (!tryClaimCore()) return false;
-  // 1. Config — ensures ~/.lucky/ exists and seeds default config.json.
+  // 1. Config — load ~/.lucky/.env (no override of real shell env) BEFORE
+  //    loadConfig so `${VAR}` references expand; then ensure ~/.lucky/ exists
+  //    and seed default config.json.
+  loadDotenv();
   loadConfig();
   // 1c. Permission store — separate ~/.lucky/permissions.json so runtime-added
   //     "don't ask again" rules never pollute config.json.
   initPermissionStore();
   hydrateMode();
-  // Persisted agent defs are NOT pre-registered. Each def is loaded lazily
-  // when something addresses it (subagent dispatch, live2d selection,
-  // REST `GET /agents/:name`). markLoaded flips the gate that says "init
-  // is done" so async waiters can proceed.
+  // Persisted agent defs are NOT pre-registered. They're reattached on the
+  // first GET /agents list (the route reads ~/.lucky/agents/*.json and
+  // registers any def not already live). markLoaded flips the gate that
+  // says "init is done" so async waiters can proceed.
   markLoaded();
   return true;
 }

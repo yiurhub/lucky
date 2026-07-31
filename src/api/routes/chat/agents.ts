@@ -12,7 +12,7 @@ import { invoke, type StreamChunk, type InvokeOptions } from "@/agents/index.js"
 import { truncateSafe } from "@/utils/token/truncate.js";
 import { createSession, deleteSession, resetSession, getActiveSessionId, getSession } from "@/services/session/sessions.js";
 import { getPersona } from "@/services/persona/persona.js";
-import { writeAgent, deleteAgentFile } from "@/services/bootstrap/agent-store.js";
+import { writeAgent, deleteAgentFile, listAgentDefs } from "@/services/bootstrap/agent-store.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("agents-route");
@@ -20,6 +20,32 @@ const log = logger("agents-route");
 const app = new Hono();
 
 app.get("/", async (c) => {
+  // Materialize the default "main" agent before listing. The registry is
+  // lazy — main self-fills only via getAgentOrMain, which the list path
+  // never used to hit — so without this a fresh boot returns [] and the
+  // live2d agents panel renders empty with nothing to select.
+  await registry.getAgentOrMain("main");
+  // Reattach persisted agent defs (~/.lucky/agents/*.json) that aren't yet
+  // in the in-memory registry. Defs are durably written on POST/DELETE but
+  // only loaded back here — the documented lazy-load point — so without
+  // this a fresh boot lists none of the user's saved agents (only main +
+  // live-spawned ones). listAgentDefs is mtime-cached, so repeated listings
+  // are a stat. Idempotent: skips names already registered so a live agent's
+  // runtime fields (status / pendingApproval / timestamps) survive.
+  const defs = await listAgentDefs();
+  for (const def of defs) {
+    if (!registry.getAgent(def.name)) {
+      registry.registerAgent({
+        name: def.name,
+        sessionId: def.sessionId,
+        parentName: def.parentName,
+        persona: def.persona,
+        model: def.model,
+        description: def.description,
+        status: "idle",
+      });
+    }
+  }
   const agents = await Promise.all(registry.listAgents().map(async (a) => ({
     name: a.name,
     sessionId: a.sessionId,

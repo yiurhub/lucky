@@ -159,6 +159,63 @@ export function deleteProvider(name: string): void {
   writeStore(store);
 }
 
+// ── Authenticated model probe (lucky init) ───────────────────────────
+export type FetchProviderModelsResult =
+  | { ok: true; models: string[]; resolvedBaseUrl: string }
+  | { ok: false; error: string };
+
+/** Build the auth headers for a provider's `/models` probe. OpenAI-compatible
+ *  + ollama use `Authorization: Bearer`; Anthropic Messages uses `x-api-key`
+ *  + the required `anthropic-version`. The Bearer header is omitted entirely
+ *  when there's no key (local ollama/lmstudio) — some servers reject a bare
+ *  `Bearer ` value. */
+function probeHeaders(api: Provider["api"], apiKey: string): Record<string, string> {
+  if (api === "anthropic-messages") {
+    return { "x-api-key": apiKey, "anthropic-version": "2023-06-01" };
+  }
+  const h: Record<string, string> = {};
+  if (apiKey) h["Authorization"] = `Bearer ${apiKey}`;
+  return h;
+}
+
+/** Authenticated `/models` probe — hermes `probe_api_models` (`models.py:3552`)
+ *  port. Doubles as the wizard's connectivity test. Tries `<base>/models`, and
+ *  if the base isn't already a `/v1` path, retries `<base>/v1/models` (hermes
+ *  `/v1`-toggle: some servers expose the list only under `/v1`). Parses
+ *  `data[].id`. 30s timeout, never throws — returns `{ok:false,error}` so the
+ *  wizard can warn + fall back to manual entry instead of hard-failing. */
+export async function fetchProviderModels(baseUrl: string, apiKey: string, api: Provider["api"]): Promise<FetchProviderModelsResult> {
+  const base = baseUrl.replace(/\/+$/, "");
+  const candidates = [`${base}/models`];
+  if (!/\/v1$/i.test(base)) candidates.push(`${base}/v1/models`);
+  const headers = probeHeaders(api, apiKey);
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
+  try {
+    let lastErr = "no endpoint tried";
+    for (const url of candidates) {
+      try {
+        const res = await fetch(url, { signal: ctrl.signal, headers });
+        if (!res.ok) { lastErr = `${url} → HTTP ${res.status} ${res.statusText}`; continue; }
+        const body = await res.json() as any;
+        const ids: string[] = Array.isArray(body?.data)
+          ? body.data.map((m: any) => m?.id).filter((x: any): x is string => typeof x === "string")
+          : Array.isArray(body?.models)
+            ? body.models.map((m: any) => (typeof m === "string" ? m : m?.id)).filter((x: any): x is string => typeof x === "string")
+            : [];
+        if (ids.length === 0) { lastErr = `${url} → empty model list`; continue; }
+        return { ok: true, models: ids, resolvedBaseUrl: url.replace(/\/models$/, "") };
+      } catch (e: any) {
+        lastErr = `${url} → ${e?.name === "AbortError" ? "timed out" : (e?.message ?? String(e))}`;
+      }
+    }
+    return { ok: false, error: lastErr };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // ── Catalog (models.dev) ─────────────────────────────────────────────
 /** Per-model cost shape from models.dev (USD per 1M tokens). */
 interface CatalogCost { input?: number; output?: number; cache_read?: number; cache_write?: number }

@@ -10,7 +10,18 @@ interface Entry<T> {
   value: T;
 }
 
-const cache = new LRUCache<string, Entry<unknown>>({ max: 256 });
+/** Upper bound on how long any entry stays valid. mtime is the *fast*
+ *  invalidation signal (sub-100ms when a keyed file changes), but it has
+ *  blind spots: a directory's mtime doesn't move when a file inside is
+ *  rewritten in place, SQLite's main .db mtime can no-op on an empty WAL
+ *  checkpoint, and cross-process write timing can race. Without a floor a
+ *  single missed mtime freezes an entry forever — the "real-time data only
+ *  loads once" symptom. The TTL guarantees freshness reasserts within ~2s
+ *  no matter what the mtime signal missed; rapid polling (< 2s) still hits
+ *  the cache, so the sub-second read path is preserved. */
+const MAX_AGE_MS = 2_000;
+
+const cache = new LRUCache<string, Entry<unknown>>({ max: 256, ttl: MAX_AGE_MS });
 
 async function mtimesOf(files: readonly string[]): Promise<number[]> {
   return Promise.all(files.map(async (f) => {

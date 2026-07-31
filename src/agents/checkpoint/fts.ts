@@ -1,6 +1,7 @@
 /** FTS sync + cold-recall search. The message archive keeps every message
  *  in full (deduped by id, deflated, never pruned); FTS gets text-bearing
  *  ones for cold search. */
+import { createHash } from "crypto";
 import Database from "better-sqlite3";
 import { existsSync, mkdirSync, readdirSync } from "fs";
 import { join } from "path";
@@ -9,6 +10,37 @@ import { SESSIONS_DIR, encodeCheckpoint, extractMessageContentForFts } from "./c
 import { openDb } from "./schema.js";
 
 const log = logger("checkpoint");
+
+/** Canonical short role names. Live messages already use these; serialised
+ *  {lc:1} dicts carry the class name ("HumanMessage" → "humanmessage"), so map
+ *  the long forms back to the short canonical ones for a consistent `role`
+ *  column (FTS role-filter search keys off it). */
+const ROLE_ALIAS: Record<string, string> = {
+  humanmessage: "human", aimessage: "ai", toolmessage: "tool", systemmessage: "system",
+};
+
+/** Resolve a stable archive id for a message. Messages created without an
+ *  explicit id (user HumanMessage, tool results) used to hit the `continue`
+ *  guard below and be SKIPPED — so the `messages` archive held only AI rows
+ *  and `/history` (which reads the archive) showed nothing else. Synthesize a
+ *  STABLE id so repeated syncCheckpoint calls UPSERT the same row instead of
+ *  stacking duplicates: `tool:<tool_call_id>` for tool rows (unique + stable),
+ *  else `auto:<createdAt>:<content-hash>`. The synthetic id deliberately does
+ *  NOT include `role` — role normalisation must never change an id and cause a
+ *  duplicate. createdAt is stamped once at creation and survives the
+ *  checkpoint round-trip, so the id is invariant across turns. */
+function archiveIdOf(m: any, role: string): string | undefined {
+  const explicit = m?.kwargs?.id ?? m?.id;
+  if (typeof explicit === "string" && explicit) return explicit;
+  if (role === "tool") {
+    const tcid = m?.kwargs?.tool_call_id ?? m?.tool_call_id;
+    if (typeof tcid === "string" && tcid) return `tool:${tcid}`;
+  }
+  const createdAt = m?.kwargs?.additional_kwargs?.createdAt ?? m?.additional_kwargs?.createdAt ?? 0;
+  const content = extractMessageContentForFts(m) ?? "";
+  if (!createdAt && !content) return undefined;
+  return `auto:${createdAt}:${createHash("sha1").update(content).digest("hex").slice(0, 16)}`;
+}
 
 /** Sync a checkpoint's messages into the permanent `messages` archive and the
  *  FTS index in one pass. Called on every put; best-effort, so a failure
@@ -48,10 +80,16 @@ export function syncCheckpoint(threadId: string, checkpointPayload: unknown): vo
       // prompt from the live checkpoint instead.
       const tx = db.transaction(() => {
         for (const m of messages) {
-          const id = m?.kwargs?.id ?? m?.id;
-          if (typeof id !== "string" || !id) continue;
-          const role = String(Array.isArray(m?.id) ? m.id[m.id.length - 1] : (m?.type ?? "unknown")).toLowerCase();
-          if (role === "system" || role === "systemmessage") continue;
+          // Role source differs by shape: live BaseMessage exposes `.type`
+          // ("human"/"ai"/"tool"), a serialised {lc:1} dict carries the class
+          // path in `id` (…/"HumanMessage"). Normalise to the short canonical
+          // form so the `role` column (used by FTS role-filter search) is
+          // consistent regardless of which shape syncCheckpoint received.
+          const rawRole = String(Array.isArray(m?.id) ? m.id[m.id.length - 1] : (m?.type ?? "unknown")).toLowerCase();
+          const role = ROLE_ALIAS[rawRole] ?? rawRole;
+          if (role === "system") continue;
+          const id = archiveIdOf(m, role);
+          if (!id) continue;
           const createdAt = m?.kwargs?.additional_kwargs?.createdAt
             ?? m?.additional_kwargs?.createdAt
             ?? Date.now();

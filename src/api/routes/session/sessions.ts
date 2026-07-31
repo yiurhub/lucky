@@ -21,6 +21,7 @@ import {
 } from "@/services/session/sessions.js";
 import { getSessionPersona, getLuckyDir } from "@/config/index.js";
 import * as persona from "@/services/persona/persona.js";
+import { getSystemPromptForSession } from "@/agents/factory/prompt.js";
 import { cachedJsonString } from "@/services/bootstrap/cache.js";
 import logger from "@/utils/logger.js";
 
@@ -115,7 +116,15 @@ app.get("/:id/history", async (c) => {
   const transcript = afterCompaction.filter((m) => m.role !== "system");
   const limited = limit !== undefined ? transcript.slice(-limit) : transcript;
   const messages = limited;
-  return c.json({ id, count: messages.length, totalTokens, currentTokens, messages });
+  // Assembled system prompt for the detail view's "system" tab — the
+  // verbatim string the model received on the last turn (read from the
+  // persisted prompt file; assembled once for a cold session). Carried as
+  // a sibling field, NOT injected into `messages`: the transcript array
+  // also feeds the main chat surface (app.tsx maps every row to a chat
+  // bubble), so embedding the prompt there would dump it into chat.
+  let systemPrompt = "";
+  try { systemPrompt = await getSystemPromptForSession(id, getSessionPersona(id) || "lucky"); } catch {}
+  return c.json({ id, count: messages.length, totalTokens, currentTokens, systemPrompt, messages });
 });
 
 // Single-session breakdown: model + per-role counts + real token totals

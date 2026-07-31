@@ -245,24 +245,27 @@ export type McpServerSpec = z.infer<typeof McpServerSchema>;
 export const ProvidersRecordSchema = z.record(z.string(), ProviderSchema);
 
 export const LuckyConfigSchema = z.object({
+  /** Schema version — bump when a migration is added (`migrations.ts`).
+   *  Stored on disk so a load can detect an older file and migrate it
+   *  forward. Defaults flow from `createDefaultConfig()` (`defaults.ts`),
+   *  not from Zod — this schema is a pure validator + type source. */
+  configVersion: z.number().int().nonnegative(),
   /** LLM provider definitions. Empty by default — bootstrap prompts the
-   *  user to add one on first run (or via the settings UI). Hardcoded
-   *  provider seeds previously lived in `getDefaultConfig()` and were
-   *  force-merged back into user files on every load. */
+   *  user to add one on first run (or via the settings UI). */
   models: z.object({
     providers: ProvidersRecordSchema,
   }),
   /** REST / WebSocket server config */
-  api: z.object({ port: z.number().int().positive().default(14521) }),
+  api: z.object({ port: z.number().int().positive() }),
   /** Default selections. Empty `primary` means "not chosen yet" — the
    *  agent layer treats this as "no default, prompt the user". */
   defaults: z.object({
-    model: z.object({ primary: z.string().default("") }),
+    model: z.object({ primary: z.string() }),
     /** TTS selection in "provider/model" format */
-    tts: z.object({ primary: z.string().default("") }),
+    tts: z.object({ primary: z.string() }),
   }),
   /** Session → persona mappings */
-  personas: z.array(SessionPersonaSchema).default(() => []),
+  personas: z.array(SessionPersonaSchema),
   /** Context-compaction behaviour. All values are user-tunable from
    *  `~/.lucky/config.json` — the agent reads them per turn and
    *  never assumes defaults in code paths. */
@@ -271,43 +274,42 @@ export const LuckyConfigSchema = z.object({
      *  from the latest message, summing tokens (BPE estimate), until
      *  this budget is filled. Token-based (not message-count) because
      *  one tool result can be 8K tokens and four messages can be 100. */
-    keepRecentTokens: z.number().int().positive().default(2000),
+    keepRecentTokens: z.number().int().positive(),
     /** Token cap on the LLM-generated summary. Truncated defensively
      *  if the model runs long. Token-based — chars and tokens diverge
      *  ~4× across languages. */
-    summaryMaxTokens: z.number().int().positive().default(500),
+    summaryMaxTokens: z.number().int().positive(),
     /** When a tool message's text content exceeds this length, the
      *  compressor replaces it with a one-line placeholder before sending
      *  the older slice to the summariser. The full text stays in the
      *  checkpoint (history.jsonl) — only the summary input is trimmed. */
-    toolOutputTrimChars: z.number().int().positive().default(500),
-    /** Trigger: fraction of context window that fires the
-     *  compression flow (trim tool output, protect head/tail,
-     *  LLM-summarise the middle, flush as user message). Default
-     *  0.50 — lowered from the previous 0.95 so the stable
-     *  system-prompt prefix hits cache more often. */
-    threshold: z.number().min(0.1).max(0.95).default(0.50),
+    toolOutputTrimChars: z.number().int().positive(),
+    /** Trigger: fraction of context window that fires the compression
+     *  flow (trim tool output, protect head/tail, LLM-summarise the
+     *  middle, flush as user message). 0.50 keeps the stable
+     *  system-prompt prefix cache-hot. */
+    threshold: z.number().min(0.1).max(0.95),
     /** Tool/Human message content (text or base64 image) above this size
      *  is externalised to ~/.lucky/file-history/<sid>/__blobs__/<sha1>;
      *  the message itself keeps a small {blob,mime,size} reference.
      *  Applied to BOTH the live checkpoint (on every put) AND the
      *  archive — the read path re-inflates refs to data URLs for the
      *  LLM, so vision calls still see real image bytes. */
-    blobExternalizeBytes: z.number().int().nonnegative().default(4_000),
+    blobExternalizeBytes: z.number().int().nonnegative(),
     /** Hermes parity: seconds the summary LLM is in cooldown after a
      *  failed compaction. Subsequent auto-compaction attempts return
      *  messages unchanged until the cooldown expires. Manual /compact
-     *  bypasses this (force=true). Default 60s. */
-    cooldownSeconds: z.number().positive().default(60),
+     *  bypasses this (force=true). */
+    cooldownSeconds: z.number().positive(),
     /** Anti-thrash trip: consecutive no-op compactions before automatic
      *  compaction is blocked. Hermes `_ineffective_compression_count >= N`
-     *  parity. Default 2. */
-    ineffectiveTripThreshold: z.number().int().positive().default(2),
+     *  parity. */
+    ineffectiveTripThreshold: z.number().int().positive(),
     /** Anti-thrash trip: consecutive truncation-fallback compactions
      *  before automatic compaction is blocked. Hermes
-     *  `_fallback_compression_streak >= N` parity. Default 2. */
-    fallbackStreakTripThreshold: z.number().int().positive().default(2),
-  }).default({}),
+     *  `_fallback_compression_streak >= N` parity. */
+    fallbackStreakTripThreshold: z.number().int().positive(),
+  }),
   /** Memory subsystem: built-in layers always run; an optional external
    *  Provider amplifies. `memory.provider` picks which one ("" = none).
    *  Plugin-specific fields (embedder / vectorStore / llm / ...) are
@@ -315,34 +317,34 @@ export const LuckyConfigSchema = z.object({
   memory: z.object({
     /** Data directory for the plugin's vector DB + history files */
     dataDir: z.string(),
-    /** Provider name matching `MemoryProvider.name()`. Default
-     *  "mem0" — the convention name; the community mem0 plugin
-     *  registers under that name when installed. "" = built-ins only. */
-    provider: z.string().default("mem0"),
-    /** MEMORY.md char cap. Default 2200; exposed for tuning.
-     *  Writes that exceed the cap return an error — never truncate. */
-    memoryCharLimit: z.number().int().positive().default(2200),
-    /** USER.md char cap. Default 1375; exposed for tuning. */
-    userCharLimit: z.number().int().positive().default(1375),
-    /** Path to the directory holding MEMORY.md + USER.md. Default
-     *  `~/.lucky/memory/` — separate from `~/.lucky/knowledge/`
-     *  (skills / RAG corpora) and `~/.lucky/characters/` (personas). */
+    /** Provider name matching `MemoryProvider.name()`. "mem0" is the
+     *  convention name; the community mem0 plugin registers under it when
+     *  installed. "" = built-ins only. */
+    provider: z.string(),
+    /** MEMORY.md char cap. Writes that exceed the cap return an error —
+     *  never truncate. */
+    memoryCharLimit: z.number().int().positive(),
+    /** USER.md char cap. */
+    userCharLimit: z.number().int().positive(),
+    /** Path to the directory holding MEMORY.md + USER.md, separate from
+     *  `~/.lucky/knowledge/` (skills / RAG corpora) and
+     *  `~/.lucky/characters/` (personas). */
     notesDir: z.string().optional(),
   }).passthrough(),
   /** External MCP servers to connect to as a client (Claude Code-style).
    *  Tools from these servers are injected into the agent at startup.
    *  Empty by default — no servers connected unless user opts in. */
-  mcpServers: z.record(z.string(), McpServerSchema).default({}),
+  mcpServers: z.record(z.string(), McpServerSchema),
   /** Skill auto-generation. Off by default so the workspace doesn't
    *  quietly grow skill files without the user's say-so. Enable with
    *  `lucky skill autolearn on` (writes `skill.autoLearn: true`). */
   skill: z.object({
-    autoLearn: z.boolean().default(false),
+    autoLearn: z.boolean(),
     /** Minimum tool calls in a turn before we crystallise it into
      *  a skill. Below this the trajectory is too short to be a
      *  reusable procedure. Tunable per workspace. */
-    minToolCalls: z.number().int().positive().default(5),
-  }).default({}),
+    minToolCalls: z.number().int().positive(),
+  }),
   /** Plugin subsystem (Claude-Code-aligned). `enabledPlugins` keys a plugin
    *  by its dir name (= manifest name); the loader skips any key explicitly
    *  `false` — absent or `true` means loaded, so already-installed plugins
@@ -351,13 +353,13 @@ export const LuckyConfigSchema = z.object({
    *  field; `addMarketplace` also writes here. `pluginConfigs` holds non-
    *  sensitive `userConfig` values keyed by plugin name. */
   plugins: z.object({
-    enabledPlugins: z.record(z.string(), z.boolean()).default({}),
+    enabledPlugins: z.record(z.string(), z.boolean()),
     extraKnownMarketplaces: z.record(z.string(), z.object({
       source: z.union([z.string(), z.object({ source: z.string(), ref: z.string().optional(), path: z.string().optional() })]),
       autoUpdate: z.boolean().optional(),
-    })).default({}),
-    pluginConfigs: z.record(z.string(), z.record(z.string(), z.unknown())).default({}),
-  }).default({}),
+    })),
+    pluginConfigs: z.record(z.string(), z.record(z.string(), z.unknown())),
+  }),
 });
 
 export type LuckyConfig = z.infer<typeof LuckyConfigSchema>;

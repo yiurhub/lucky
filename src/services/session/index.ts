@@ -11,6 +11,10 @@ export {
   deleteSession,
   resetSession,
   setSessionModel,
+  patchSession,
+  markTurnInFlight,
+  markTurnInterrupted,
+  clearTurnMarkers,
   invalidateCacheFor,
 } from "./config.js";
 export { appendHistory, loadHistory } from "./history.js";
@@ -21,7 +25,8 @@ export {
   deleteSessionMessage,
 } from "./messages.js";
 export { computeSessionStats } from "./stats.js";
-export { normalizeMessage, aggregateUsage, buildToolCallIndexPublic } from "./normalize.js";
+export { normalizeMessage, aggregateUsage, normalizeUsage, buildToolCallIndexPublic } from "./normalize.js";
+export type { CanonicalUsage } from "./normalize.js";
 export { setActiveSession, getActiveSession, getActiveSessionId } from "./active.js";
 export {
   SessionConfigSchema,

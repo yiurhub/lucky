@@ -22,4 +22,4 @@ export {
   simpleHash,
   capByTokens,
 } from "./trim.js";
-export { compactMessages, SUMMARY_INPUT_FRACTION } from "./compact.js";
+export { compactMessages, SUMMARY_INPUT_FRACTION, buildStaticFallbackSummary } from "./compact.js";

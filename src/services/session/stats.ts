@@ -58,6 +58,7 @@ export async function computeSessionStats(id: string, historical = true): Promis
     let outputTokens = 0;
     let cacheRead = 0;
     let cacheWrite = 0;
+    let reasoningTokens = 0;
     if (historical) {
       const agg = aggregateUsage(await loadAllHistoricalMessages(id));
       if (agg) {
@@ -66,6 +67,7 @@ export async function computeSessionStats(id: string, historical = true): Promis
         outputTokens = agg.output;
         cacheRead = agg.cacheRead;
         cacheWrite = agg.cacheWrite;
+        reasoningTokens = agg.reasoning;
       }
     }
 
@@ -92,6 +94,7 @@ export async function computeSessionStats(id: string, historical = true): Promis
       tokensByRole: { input: inputTokens, output: outputTokens },
       cacheRead,
       cacheWrite,
+      reasoningTokens,
       cost,
     };
   });
