@@ -26,7 +26,7 @@ export function createDefaultConfig(): LuckyConfig {
     api: { port: 14521 },
     /** Empty `primary` = "not chosen yet"; the agent layer treats this as
      *  "no default, prompt the user". */
-    defaults: { model: { primary: "" }, tts: { primary: "" } },
+    defaults: { model: { primary: "", fallback: [] }, tts: { primary: "" } },
     /** Legacy declarative session→persona mirror; the authoritative binding
      *  lives in `sessions/<id>/session.json` (read by `getSessionPersona`). */
     personas: [],

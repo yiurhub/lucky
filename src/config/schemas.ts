@@ -47,6 +47,14 @@ const ModelSchema = z.object({
   contextWindow: z.number().optional(),
   /** Max output tokens (LLM only) */
   maxTokens: z.number().optional(),
+  /** Declares the model honours an effort / reasoning-control param (OpenAI
+   *  `reasoning_effort` / Anthropic `thinking`). Support defaults to true —
+   *  CC defaults to support for unknown models, and effort must flow for the
+   *  default-max behaviour to work out of the box. Set false on a model that
+   *  rejects the param: it stores/displays effort but never 400s a turn.
+   *  Optional (not `.default(true)`): the providers.json store bypasses zod
+   *  on read, so consumers treat absent as supported (`!== false`). */
+  effort: z.boolean().optional(),
   /** Generation endpoint URL (TTS / image-gen / video-gen — anything
    *  where the model's main contract is an HTTP POST). */
   url: z.string().optional(),
@@ -262,12 +270,20 @@ export const LuckyConfigSchema = z.object({
   /** Default selections. Empty `primary` means "not chosen yet" — the
    *  agent layer treats this as "no default, prompt the user". */
   defaults: z.object({
-    model: z.object({ primary: z.string() }),
+    /** Optional fallback chain ("provider/modelId" ids) tried in order when
+     *  the primary fails with an auth / rate-limit / overflow / breaker-open
+     *  error (hermes `_fallback_chain` parity). The session model override
+     *  replaces the primary; the fallback list stays global. */
+    model: z.object({ primary: z.string(), fallback: z.array(z.string()).optional() }),
     /** TTS selection in "provider/model" format */
     tts: z.object({ primary: z.string() }),
   }),
   /** Session → persona mappings */
   personas: z.array(SessionPersonaSchema),
+  /** One-time EffortCallout dismissal (CC `effortCalloutV2Dismissed` in its
+   *  global config). Set when the callout is shown and completed either way,
+   *  so it never re-appears for the session's opus-4-6 model. */
+  effortCalloutDismissed: z.boolean().optional(),
   /** Context-compaction behaviour. All values are user-tunable from
    *  `~/.lucky/config.json` — the agent reads them per turn and
    *  never assumes defaults in code paths. */

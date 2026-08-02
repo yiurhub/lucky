@@ -251,17 +251,16 @@ export async function truncateSessionFromMessage(sessionId: string, fromMessageI
   return true;
 }
 
-/** Replace one message's content and/or stamp a rating in place - no new turn,
- *  no truncation. Powers the edit "Save" path (overwrite a user message without
- *  regenerating; following messages stay) and the Good/Bad rating button.
- *  Mutates the message dict in the latest checkpoint, re-persists (syncCheckpoint
- *  UPSERTs the archive row with the new content), then manually reindexes FTS
- *  for the id when content changed (syncCheckpoint only indexes on first
- *  archive, so an edit would otherwise leave stale search text). */
+/** Replace one message's content in place - no new turn, no truncation. Powers
+ *  the edit "Save" path (overwrite a user message without regenerating; following
+ *  messages stay). Mutates the message dict in the latest checkpoint, re-persists
+ *  (syncCheckpoint UPSERTs the archive row with the new content), then manually
+ *  reindexes FTS for the id (syncCheckpoint only indexes on first archive, so an
+ *  edit would otherwise leave stale search text). */
 export async function replaceSessionMessage(
   sessionId: string,
   msgId: string,
-  patch: { content?: string; rating?: 1 | -1 },
+  patch: { content: string },
 ): Promise<boolean> {
   if (!msgId) return false;
   let role = "";
@@ -280,24 +279,15 @@ export async function replaceSessionMessage(
       found = true;
       role = messageRole(m);
       const kw = { ...(m?.kwargs ?? {}) };
-      const ak = { ...(kw.additional_kwargs ?? {}) };
-      if (patch.content !== undefined) {
-        kw.content = applyContentEdit(kw.content, patch.content);
-      }
-      if (patch.rating !== undefined) {
-        ak.annotation = { ...((ak.annotation as Record<string, unknown>) ?? {}), rating: patch.rating };
-      }
-      kw.additional_kwargs = ak;
-      createdAt = ak.createdAt ?? kw.createdAt ?? Date.now();
+      kw.content = applyContentEdit(kw.content, patch.content);
+      createdAt = kw.createdAt ?? Date.now();
       return { ...m, kwargs: kw };
     });
     if (!found) return false;
     cv.messages = next;
     await persistCheckpoint(sessionId, cv, { source: "replaceMessage" });
-    if (patch.content !== undefined) {
-      const mutated = next.find((m) => messageArchiveId(m) === msgId);
-      ftsContent = extractMessageContentForFts(mutated) ?? null;
-    }
+    const mutated = next.find((m) => messageArchiveId(m) === msgId);
+    ftsContent = extractMessageContentForFts(mutated) ?? null;
   } catch { /* checkpoint cold / unreadable - best-effort archive pass below */ }
   // FTS reindex: syncCheckpoint skipped it (row already archived), so delete the
   // stale text and insert the new content for both sidecars.

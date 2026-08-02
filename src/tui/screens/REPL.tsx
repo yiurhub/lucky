@@ -12,15 +12,22 @@ import { createChatModelAdapter } from "@/tui/adapters/chat-model-adapter.js";
 import { useCommandHandler } from "@/tui/hooks/use-command-handler.js";
 import { useSession } from "@/tui/hooks/use-session.js";
 import { getActivePersona, getSessionPersona } from "@/services/persona/persona.js";
-import { loadConfig, onConfigChange, getLuckyDir } from "@/config/index.js";
+import { loadConfig, onConfigChange, getLuckyDir, writeConfig } from "@/config/index.js";
 import { bus, EVENTS } from "@/services/bootstrap/events.js";
 import { Welcome } from "@/tui/components/Welcome.js";
 import { StatusBar } from "@/tui/components/StatusBar.js";
 import { InputArea } from "@/tui/components/PromptInput/InputArea.js";
+import { EffortNotice } from "@/tui/components/EffortNotice.js";
+import { EffortCallout, shouldShowEffortCallout } from "@/tui/components/EffortCallout.js";
+import type { EffortLevel } from "@/agents/runtime/effort.js";
+import { setStoredEffort } from "@/tui/stores/effort-store.js";
+import { bumpUsage } from "@/tui/stores/usage-store.js";
 import { MessageLine } from "@/tui/components/MessageLine.js";
 import { InterruptProvider } from "@/tui/components/InterruptProvider.js";
 import type { InterruptResolve } from "@/tui/components/InterruptProvider.js";
 import { colors, sizes, glyphs } from "@/tui/design/tokens.js";
+import { getEffortSuffix } from "@/agents/runtime/effort.js";
+import { useUsageVersion } from "@/tui/stores/usage-store.js";
 import { PhaseLoader } from "@/tui/components/Spinner/PhaseLoader.js";
 import { cycleMode, useMode } from "@/tui/stores/mode-store.js";
 import { useOpenPicker, closePicker } from "@/tui/stores/picker-store.js";
@@ -68,6 +75,42 @@ export const App: FC<{ initialSession?: string; initialMessages?: readonly Threa
   const mode = useMode();
   const openPicker = useOpenPicker();
   const monitorAgent = useMonitorAgent();
+  const usageVersion = useUsageVersion();
+
+  // CC LogoV2 parity: the welcome logo's model line carries the effort
+  // suffix ("model with max effort"). Re-read on effort changes (/effort
+  // bumps usage) so a /clear re-render shows the current level.
+  const [effortSuffix, setEffortSuffix] = useState("");
+  // CC REPL `showEffortCallout`: one-time startup dialog for opus-4-6-class
+  // models (same stats fetch - modelId is only known async).
+  const [showEffortCallout, setShowEffortCallout] = useState(false);
+  useEffect(() => {
+    let mounted = true;
+    void (async () => {
+      const { computeSessionStats } = await import("@/services/session/sessions.js");
+      const stats = await computeSessionStats(sessionId);
+      if (mounted && stats) {
+        setEffortSuffix(getEffortSuffix(stats.effort));
+        setShowEffortCallout(shouldShowEffortCallout(stats.modelId));
+      }
+    })().catch(() => { /* session cold - logo without suffix */ });
+    return () => { mounted = false; };
+  }, [sessionId, usageVersion]);
+
+  // CC REPL:4872 — EffortCallout onDone: record the one-time dismissal, and
+  // apply a picked level to the session.
+  const handleEffortCalloutDone = useCallback((selection: EffortLevel | "dismiss") => {
+    setShowEffortCallout(false);
+    const cfg = loadConfig();
+    if (!cfg.effortCalloutDismissed) writeConfig({ ...cfg, effortCalloutDismissed: true });
+    if (selection === "dismiss") return;
+    void (async () => {
+      const { setSessionEffort } = await import("@/services/session/config.js");
+      await setSessionEffort(sessionId, selection);
+      setStoredEffort(selection);
+      bumpUsage();
+    })();
+  }, [sessionId]);
 
   // Bootstrap creates + activates the default session, so only act when the
   // TUI was started pointed at a different one (-s/--session).
@@ -273,7 +316,7 @@ export const App: FC<{ initialSession?: string; initialMessages?: readonly Threa
             <Box flexDirection="column" flexGrow={1} flexBasis={0}>
               <ThreadPrimitive.Root>
                 <ThreadPrimitive.Empty>
-                  <Welcome modelName={modelName} />
+                  <Welcome modelName={modelName + effortSuffix} />
                 </ThreadPrimitive.Empty>
 
                 <Box flexDirection="column">
@@ -289,9 +332,20 @@ export const App: FC<{ initialSession?: string; initialMessages?: readonly Threa
                 {/* PhaseLoader handles both /compact (manual) and auto-compact
                     (graph-driven) — single spinner banner, no duplicate. */}
 
+                {/* CC prompt-area effort notification: "◉ max · /effort" for
+                    12s on startup and on change. Mounted outside the picker
+                    branch so it survives picker open/close. */}
+                <EffortNotice sessionId={sessionId} />
+
+                {/* CC REPL focusedInputDialog 'effort-callout': one-time
+                    startup dialog, takes over the input area. */}
+                {showEffortCallout && !openPicker && (
+                  <EffortCallout sessionId={sessionId} onDone={handleEffortCalloutDone} />
+                )}
+
                 {openPicker && PICKERS[openPicker]()}
 
-                {!openPicker && (
+                {!openPicker && !showEffortCallout && (
                   <InputArea sessionId={sessionId} exitPending={exitState.pending} />
                 )}
               </ThreadPrimitive.Root>

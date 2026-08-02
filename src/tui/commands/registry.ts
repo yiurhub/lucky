@@ -72,6 +72,7 @@ import * as agents from "./agents.js";
 import * as clear from "./clear.js";
 import * as compact from "./compact.js";
 import * as cron from "./cron.js";
+import * as effort from "./effort.js";
 import * as help from "./help.js";
 import * as memory from "./memory.js";
 import * as mode from "./mode.js";
@@ -134,6 +135,7 @@ const BUILTINS: ResolvedModule[] = [
   }),
   builtin("/mode", "Cycle agent mode", mode),
   builtin("/model", "Switch the active model", model),
+  builtin("/effort", "Set effort level for model usage", effort, { args: "[low|medium|high|max|auto]" }),
   builtin("/permissions", "Manage allowed-tools rules", permissions, {
     subcommands: [
       { name: "list", description: "List current rules" },

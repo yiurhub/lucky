@@ -7,6 +7,7 @@ import logger from "@/utils/logger.js";
 import { loadConfig, getSessionPersona } from "@/config/index.js";
 import { getEffectiveModelConfig } from "@/services/providers/providers.js";
 import { extractText, getMsgType } from "../graph/types.js";
+import { applyMessagesReducer } from "./reducer.js";
 import { persistCheckpoint } from "../checkpoint/index.js";
 import { agentReady, getChatAgent } from "../factory/init.js";
 import type { AgentStateType } from "../core/state.js";
@@ -42,19 +43,35 @@ export async function runMessage(message: string, options: InvokeOptions): Promi
     ? "You are in PLAN MODE. Only read-only tools are available; do NOT execute changes. Investigate, then output a concrete step-by-step plan as your response. The user will switch out of plan mode to execute it."
     : "";
   const caller = options.system ? `${planMode}\n\n${options.system}` : planMode;
-  const { prompt } = await engine.composeSystemPrompt(sid, options.agentName, caller);
 
   const userContent: any[] = options.content ?? (message ? [{ type: "text", text: message }] : []);
   if (userContent.length === 0) userContent.push({ type: "text", text: "[scheduled task — please execute the latest instructions]" });
   const human = new HumanMessage({ content: userContent, id: options.userMessageId ?? crypto.randomUUID(), additional_kwargs: { createdAt: Date.now() } } as any);
-  const systemMsg = prompt ? new SystemMessage({ content: prompt, id: "__system_prompt__" }) : null;
 
   // Continue-generation: skip the new HumanMessage and re-enter the loop on
   // the existing checkpoint (last message = the assistant to extend). The
   // unused `human` above is discarded on this path.
   const state = options.continue
-    ? await engine.hydrateForContinue(sid, personaId, systemMsg)
-    : await engine.hydrate(sid, personaId, systemMsg, human);
+    ? await engine.hydrateForContinue(sid, personaId, null)
+    : await engine.hydrate(sid, personaId, null, human);
+
+  // Hermes compacted-note parity: after a compaction the next turn's system
+  // prompt carries the "[Note: Some earlier conversation turns...]" suffix
+  // (factory/prompt.ts COMPACTED_NOTE). Detected by summary-message presence
+  // in the hydrated state — never double-appends, since the flag only
+  // reflects the last compaction. Hydrated with a null system message, so
+  // the prompt lands id-stable: replace in place when `__system_prompt__`
+  // exists, prepend on a fresh session (the reducer would append instead).
+  const hasCompactionSummary = (state.messages ?? []).some(
+    (m: any) => m?.id === "__compaction_summary__" || m?.additional_kwargs?.kind === "compaction_summary");
+  const { prompt } = await engine.composeSystemPrompt(sid, options.agentName, caller, hasCompactionSummary);
+  const systemMsg = prompt ? new SystemMessage({ content: prompt, id: "__system_prompt__" }) : null;
+  if (systemMsg) {
+    const hasSystem = (state.messages ?? []).some((m: any) => m?.id === "__system_prompt__");
+    state.messages = hasSystem
+      ? applyMessagesReducer(state.messages, [systemMsg])
+      : [systemMsg, ...state.messages];
+  }
   log.info({ sid, promptLen: prompt.length, fromCaller: !!options.system, contentBlocks: userContent.length }, "system prompt built");
 
   const unattended = options.unattended ?? false;

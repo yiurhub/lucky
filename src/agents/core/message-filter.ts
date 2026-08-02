@@ -312,7 +312,7 @@ export function ensureHumanTurn(messages: BaseMessage[]): BaseMessage[] {
  *  filter drops any block that isn't in the input-schema whitelist and
  *  rebuilds the recognised ones with only the fields the schema allows.
  *  Returns `null` to signal "drop this block". */
-const VALID_TYPES = new Set(["text", "input_text", "output_text", "tool_use", "tool_result", "image", "thinking", "redacted_thinking"]);
+const VALID_TYPES = new Set(["text", "input_text", "output_text", "tool_use", "tool_result", "image", "image_url", "thinking", "redacted_thinking"]);
 
 function sanitizeContentBlock(b: any): any | null {
   if (!b || typeof b !== "object") return null;
@@ -347,6 +347,16 @@ function sanitizeContentBlock(b: any): any | null {
   if (t === "image") {
     if (!b.source || typeof b.source !== "object") return null;
     return { type: "image", source: b.source };
+  }
+  if (t === "image_url") {
+    // OpenAI-compatible vision shape — { image_url: { url: data:|https: } }.
+    // This is what the standard converter sends for images on the openai /
+    // ollama transports; without it the block was dropped as unknown and the
+    // model saw text-only turns ("user didn't provide an image").
+    if (!b.image_url || typeof b.image_url !== "object" || typeof b.image_url.url !== "string" || !b.image_url.url) return null;
+    const out: any = { type: "image_url", image_url: { url: b.image_url.url } };
+    if (b.cache_control && typeof b.cache_control === "object") out.cache_control = b.cache_control;
+    return out;
   }
   if (t === "thinking") {
     const out: any = { type: "thinking", thinking: typeof b.thinking === "string" ? b.thinking : "" };

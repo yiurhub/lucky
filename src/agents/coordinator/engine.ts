@@ -23,7 +23,7 @@ import { getAgentState } from "./state.js";
 import { toTurnOptions } from "./turn-options.js";
 import { inflight } from "./inflight.js";
 import { canUseTool, type CanUseToolCtx, type CanUseToolDecision } from "./can-use-tool.js";
-import { compactSession, maybeGatewayCompress } from "./compact.js";
+import { compactSession } from "./compact.js";
 import type { AgentStateType } from "../core/state.js";
 import type { InvokeOptions, StreamChunk } from "./types.js";
 
@@ -54,13 +54,13 @@ export class QueryEngine {
   /** Compose the per-turn system prompt. PLAN MODE injects its constraint
    *  through the caller slot; bindTools already filters non-read-only tools,
    *  so the prompt only states the rule and asks for the plan as text. */
-  async composeSystemPrompt(sessionId: string, agentName?: string, caller?: string): Promise<{ prompt: string; personaId: string }> {
+  async composeSystemPrompt(sessionId: string, agentName?: string, caller?: string, compacted = false): Promise<{ prompt: string; personaId: string }> {
     const sid = sessionId;
     const personaId = getSessionPersona(sid) || "lucky";
     const planMode = caller?.includes("PLAN MODE") ? "" : "";
     void planMode;
     const callerBlock = this.system ? (caller ? `${this.system}\n\n${caller}` : this.system) : caller;
-    const prompt = await buildSystemPrompt(sid, personaId, callerBlock, agentName);
+    const prompt = await buildSystemPrompt(sid, personaId, callerBlock, agentName, compacted);
     return { prompt, personaId };
   }
 
@@ -150,7 +150,6 @@ export class QueryEngine {
     const reentrant = options.reentrant ?? false;
     const acquired = reentrant ? null : await inflight.acquireRun(sessionId, { callerSignal: options.signal, gentle: options.gentle });
     const signal = acquired?.signal ?? options.signal ?? new AbortController().signal;
-    try { await maybeGatewayCompress(sessionId); } catch (e) { log.warn({ sessionId, err: (e as Error).message }, "gateway compress failed — proceeding without"); }
 
     try {
       const { fireTurnStart } = await import("@/services/providers/memory/hooks.js");
@@ -175,7 +174,6 @@ export class QueryEngine {
     const reentrant = options.reentrant ?? false;
     const acquired = reentrant ? null : await inflight.acquireRun(sessionId, { callerSignal: options.signal, gentle: options.gentle });
     const signal = acquired?.signal ?? options.signal ?? new AbortController().signal;
-    try { await maybeGatewayCompress(sessionId); } catch {}
 
     const { ctx: loopCtx, modelId } = await this.resolveLoopContext(sessionId, signal);
     const gen = runTurn(loopCtx, state, toTurnOptions(sessionId, unattended, { ...options, signal }, false, modelId));
@@ -222,7 +220,6 @@ export class QueryEngine {
    *  callers don't need to know about coordinator/compact.ts). */
   async compact(sessionId: string): Promise<void> {
     await agentReady();
-    try { await maybeGatewayCompress(sessionId); } catch {}
     await compactSession(sessionId);
   }
 }

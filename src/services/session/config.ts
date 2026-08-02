@@ -55,6 +55,20 @@ export async function setSessionModel(sessionId: string, modelId: string): Promi
   return true;
 }
 
+/** Set the per-session reasoning effort. Writes session.json + invalidates the
+ *  cached stats snapshot so the next computeSessionStats() reads the new level.
+ *  "auto" clears the override so the default (max) applies. Takes effect on the
+ *  NEXT invoke (the in-flight LLM call, if any, finishes with the old effort). */
+export async function setSessionEffort(sessionId: string, effort: string): Promise<boolean> {
+  const s = await getSession(sessionId);
+  if (!s) return false;
+  s.config.effort = effort;
+  s.config.updatedAt = Date.now();
+  await writeFile(configFile(sessionId), JSON.stringify(s.config, null, 2));
+  invalidateCacheFor(sessionId);
+  return true;
+}
+
 /** Merge a partial update into session.json (read-modify-write). Best-effort;
  *  returns false if the session id is unknown. Drives the turn in-flight /
  *  resume-pending markers used by restart hot-recovery. */

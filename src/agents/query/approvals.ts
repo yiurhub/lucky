@@ -24,10 +24,14 @@ export async function buildPendingApprovals(response: BaseMessage, unattended: b
     if (meta?.interactive !== InteractiveType.ToolApproval) continue;
     const verdict = evaluateToolApproval(tc.name, tc.args ?? {});
     if (verdict.verdict === "allow" || verdict.verdict === "deny") continue;
+    // The generic fallback reason just repeats the tool name the dialog
+    // head already shows — keep only specific reasons (bash compound
+    // guards, permission-rule overrides).
+    const genericReason = `${tc.name} requires approval`;
     pending.push({
       toolCallId: tc.id, toolName: tc.name, args: tc.args ?? {},
       riskLevel: meta?.riskLevel ?? "medium",
-      reason: verdict.reason,
+      reason: verdict.reason === genericReason ? "" : verdict.reason,
       diff: await computeApprovalDiff(tc.name, tc.args ?? {}),
       canAlwaysAllow: meta?.alwaysAllow !== false,
     });

@@ -39,8 +39,7 @@ export interface AgentRecord {
   lastActiveAt: number;
   /** When set, the sub-agent's running loop picks it up at the next turn
    *  boundary and prepends it to the next prompt. The TUI's `/command`
-   *  and the API's POST /agents/:name/messages write to this; the loop
-   *  reads + clears after consumption. */
+   *  writes to this; the loop reads + clears after consumption. */
   pendingCommand?: string;
   /** Set when the agent's last turn paused on a tool-approval interrupt.
    *  Surfaced via GET /agents so a frontend that reloaded mid-approval can

@@ -20,6 +20,8 @@ import {
   formatNumber,
 } from "./spinner-utils.js";
 import { spinnerActivity } from "@/tui/stores/spinner-activity.js";
+import { getStoredEffort } from "@/tui/stores/effort-store.js";
+import { getEffortSuffix } from "@/agents/runtime/effort.js";
 import { Byline } from "./Byline.js";
 import { figures } from "./figures.js";
 import { stringWidth } from "./stringWidth.js";
@@ -218,6 +220,12 @@ export const SpinnerRow: FC<{ phase: AgentPhase; verbose?: boolean; compactionPr
   const showThinking = mode === "thinking";
   const thinkingOnly = showThinking && !showTimer && !showTokens;
 
+  // CC SpinnerAnimationRow:172 — `thinking${effortSuffix}` ("thinking with
+  // max effort"). Reads the mirrored store (seeded by /effort, the picker and
+  // the EffortNotice fetch) so the 50ms clock never touches disk; empty when
+  // effort is auto/unset (CC `getEffortSuffix`).
+  const effortSuffix = getEffortSuffix(getStoredEffort());
+
   // CC SpinnerAnimationRow:202-225 — mode glyph is inline with tokens,
   // not a separate prefix. The status parts are: suffix, timer, [mode↓]tokens, thinking.
   const status = (
@@ -230,7 +238,7 @@ export const SpinnerRow: FC<{ phase: AgentPhase; verbose?: boolean; compactionPr
         </Box>
       ) : null}
       {showThinking ? (
-        <Text color={def.color}>thinking</Text>
+        <Text color={def.color}>thinking{effortSuffix}</Text>
       ) : null}
     </Byline>
   );

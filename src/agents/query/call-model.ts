@@ -6,7 +6,7 @@ import { computeApprovalDiff } from "../graph/approval.js";
 import { buildPendingApprovals } from "./approvals.js";
 import { buildToolSet } from "./tools.js";
 import { preparePayload } from "./payload.js";
-import { breakerBeforeInvoke, breakerSuccess, breakerRateLimit, breakerExhausted, CircuitBreakerOpen, isContextOverflow, isModeration, isRateLimit, isRetryable, retryDelay, MAX_RETRIES, LLM_TIMEOUT_MS, sleep } from "./breaker.js";
+import { breakerBeforeInvoke, breakerSuccess, breakerRateLimit, breakerExhausted, CircuitBreakerOpen, isContextOverflow, isInsufficientBalance, isModeration, isRateLimit, isRetryable, isAuthError, retryDelay, MAX_RETRIES, LLM_TIMEOUT_MS, sleep } from "./breaker.js";
 import { repairMessageSequence } from "../core/message-filter.js";
 import type { LoopContext, TurnOptions } from "./types.js";
 import type { AgentStateType, GraphError, ToolApproval } from "../core/state.js";
@@ -25,18 +25,37 @@ export interface CallModelResult {
   needsCompaction?: boolean;
   done?: boolean;
   errors?: GraphError[];
+  /** Failover trigger class (hermes `_fallback_chain` parity). The turn loop
+   *  retries the NEXT model in the chain when set and the chain has room;
+   *  only a chain-exhausted result becomes terminal. */
+  fallback?: "auth" | "ratelimit" | "overflow" | "breaker";
+  /** Provider-reported input tokens of the failing attempt (overflow path). */
+  inputTokens?: number;
 }
 
 export function callModelError(e: any, sessionId?: string): CallModelResult {
   if (isContextOverflow(e)) {
     log.warn({ sessionId, err: e.message }, "context overflow — routing to compact");
-    return { ok: false, needsCompaction: true, errors: [{ node: "callModel", message: "context overflow — compacting", timestamp: Date.now() }] };
+    return { ok: false, needsCompaction: true, fallback: "overflow", errors: [{ node: "callModel", message: "context overflow — compacting", timestamp: Date.now() }] };
   }
   if (isModeration(e)) {
     return { ok: false, done: true, errors: [{ node: "callModel", message: "Content moderation rejected the request. Try without images or switch providers.", timestamp: Date.now(), code: "moderation" }] };
   }
+  if (isInsufficientBalance(e)) {
+    // Permanent account state — no retry, no circuit-breaker trip (the
+    // breaker is global; one drained account must not starve other providers).
+    return { ok: false, done: true, errors: [{ node: "callModel", message: "LLM failed: 账户余额不足，请前往模型服务商充值后重试", timestamp: Date.now(), code: "insufficient_balance" }] };
+  }
   const isBreaker = e.name === "CircuitBreakerOpen";
-  return { ok: false, done: true, errors: [{ node: "callModel", message: isBreaker ? "LLM temporarily unavailable (circuit breaker open)" : `LLM failed: ${e.message}`, timestamp: Date.now() }] };
+  if (isBreaker) {
+    return { ok: false, done: true, fallback: "breaker", errors: [{ node: "callModel", message: "LLM temporarily unavailable (circuit breaker open)", timestamp: Date.now() }] };
+  }
+  if (isAuthError(e)) {
+    // Broken credential/endpoint — non-retryable here, but fail over to the
+    // next provider instead of ending the turn (hermes auth_failover).
+    return { ok: false, done: true, fallback: "auth", errors: [{ node: "callModel", message: `LLM failed: ${e.message}`, timestamp: Date.now() }] };
+  }
+  return { ok: false, done: true, errors: [{ node: "callModel", message: `LLM failed: ${e.message}`, timestamp: Date.now() }] };
 }
 
 /** Streaming callModel: drives `llm.stream()` directly and emits the same
@@ -44,10 +63,13 @@ export function callModelError(e: any, sessionId?: string): CallModelResult {
  *  timeout / circuit-breaker wrap the stream creation; `retry` chunks ride
  *  the `onChunk` side-channel. */
 export async function* callModelStream(state: AgentStateType, ctx: LoopContext, opts: TurnOptions): AsyncGenerator<StreamChunk, CallModelResult> {
+  // Per-model breaker bucket — one provider's 429s must not short-circuit
+  // turns on other models (zhipu down ≠ ollama down).
+  const breakerKey = String(ctx.llmStream?.model ?? ctx.llmNostream?.model ?? state.sessionId ?? "default");
   const prepared = await preparePayload(state, ctx);
   if (prepared.inputTokens + ctx.maxTokens > ctx.contextWindow) {
     log.info({ sessionId: state.sessionId, inputTokens: prepared.inputTokens }, "proactive compaction: next call would overflow");
-    return { ok: false, needsCompaction: true, orphanRemovals: prepared.orphanRemovals };
+    return { ok: false, needsCompaction: true, fallback: "overflow", inputTokens: prepared.inputTokens, orphanRemovals: prepared.orphanRemovals };
   }
   const llmWithTools = ctx.llmStream.bindTools(buildToolSet(opts));
   const payload = ctx.transport.prepareMessages(repairMessageSequence(prepared.messagesForLLM));
@@ -59,7 +81,7 @@ export async function* callModelStream(state: AgentStateType, ctx: LoopContext, 
   let acc: AIMessageChunk | undefined;
   let lastErr: Error | null = null;
 
-  breakerBeforeInvoke();
+  breakerBeforeInvoke(breakerKey);
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
     try {
       const stream = await llmWithTools.stream(payload, { timeout: LLM_TIMEOUT_MS, signal: opts.signal });
@@ -106,7 +128,7 @@ export async function* callModelStream(state: AgentStateType, ctx: LoopContext, 
           }
         }
       }
-      breakerSuccess();
+      breakerSuccess(breakerKey);
       const response = finalizeResponse(acc);
       return await finalizeCallModel(state, ctx, response, prepared, opts);
     } catch (e: any) {
@@ -118,8 +140,7 @@ export async function* callModelStream(state: AgentStateType, ctx: LoopContext, 
       if (!isRetryable(e)) return callModelError(e, state.sessionId);
       const delay = retryDelay(e, attempt);
       if (isRateLimit(e)) {
-        breakerRateLimit(e);
-        if (e.name === "CircuitBreakerOpen" || cbFailures >= 5) return callModelError(new CircuitBreakerOpen(lastBreakerReason), state.sessionId);
+        if (breakerRateLimit(breakerKey, e)) return callModelError(new CircuitBreakerOpen(e.message.slice(0, 200)), state.sessionId);
       }
       if (attempt < MAX_RETRIES - 1) {
         opts.onChunk?.({ type: "retry", attempt: attempt + 1, max: MAX_RETRIES, delayMs: Math.round(delay), error: e.message.slice(0, 160) });
@@ -127,30 +148,38 @@ export async function* callModelStream(state: AgentStateType, ctx: LoopContext, 
       }
     }
   }
-  breakerExhausted(lastErr);
-  return callModelError(lastErr ?? new Error("LLM stream failed"), state.sessionId);
+  breakerExhausted(breakerKey, lastErr);
+  return classifyRetryExhausted(lastErr, state.sessionId, "LLM stream failed");
 }
 
-let cbFailures = 0;
-let lastBreakerReason = "";
+/** Retry-exhausted terminal: a rate-limit storm becomes a failover trigger
+ *  (hermes: rate-limited → `_try_activate_fallback`). Auth failures reach
+ *  `callModelError`'s auth branch the same way — also a failover trigger. */
+function classifyRetryExhausted(lastErr: Error | null, sessionId: string | undefined, fallbackText: string): CallModelResult {
+  if (lastErr && isRateLimit(lastErr)) {
+    return { ok: false, done: true, fallback: "ratelimit", errors: [{ node: "callModel", message: `LLM failed: ${lastErr.message}`, timestamp: Date.now() }] };
+  }
+  return callModelError(lastErr ?? new Error(fallbackText), sessionId);
+}
 
 /** Non-streaming callModel: same payload + retry, single `invoke`. Used by
  *  the non-stream turn driver. */
 export async function callModelInvoke(state: AgentStateType, ctx: LoopContext, opts: TurnOptions): Promise<CallModelResult> {
   const prepared = await preparePayload(state, ctx);
   if (prepared.inputTokens + ctx.maxTokens > ctx.contextWindow) {
-    return { ok: false, needsCompaction: true, orphanRemovals: prepared.orphanRemovals };
+    return { ok: false, needsCompaction: true, fallback: "overflow", inputTokens: prepared.inputTokens, orphanRemovals: prepared.orphanRemovals };
   }
   const llmWithTools = ctx.llmNostream.bindTools(buildToolSet(opts));
   const payload = ctx.transport.prepareMessages(repairMessageSequence(prepared.messagesForLLM));
   let lastErr: Error | null = null;
-  breakerBeforeInvoke();
+  const breakerKey = String(ctx.llmNostream?.model ?? ctx.llmStream?.model ?? state.sessionId ?? "default");
+  breakerBeforeInvoke(breakerKey);
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
     try {
       const p = llmWithTools.invoke(payload, { timeout: LLM_TIMEOUT_MS, signal: opts.signal });
       const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`LLM timeout after ${LLM_TIMEOUT_MS / 1000}s`)), LLM_TIMEOUT_MS + 5000));
       const response = await Promise.race([p, timeout]);
-      breakerSuccess();
+      breakerSuccess(breakerKey);
       return await finalizeCallModel(state, ctx, response, prepared, opts);
     } catch (e: any) {
       lastErr = e;
@@ -161,8 +190,7 @@ export async function callModelInvoke(state: AgentStateType, ctx: LoopContext, o
       if (!isRetryable(e)) return callModelError(e, state.sessionId);
       const delay = retryDelay(e, attempt);
       if (isRateLimit(e)) {
-        breakerRateLimit(e);
-        if (cbFailures >= 5) return callModelError(new CircuitBreakerOpen(lastBreakerReason), state.sessionId);
+        if (breakerRateLimit(breakerKey, e)) return callModelError(new CircuitBreakerOpen(e.message.slice(0, 200)), state.sessionId);
       }
       if (attempt < MAX_RETRIES - 1) {
         opts.onChunk?.({ type: "retry", attempt: attempt + 1, max: MAX_RETRIES, delayMs: Math.round(delay), error: e.message.slice(0, 160) });
@@ -170,8 +198,8 @@ export async function callModelInvoke(state: AgentStateType, ctx: LoopContext, o
       }
     }
   }
-  breakerExhausted(lastErr);
-  return callModelError(lastErr ?? new Error("LLM invoke failed"), state.sessionId);
+  breakerExhausted(breakerKey, lastErr);
+  return classifyRetryExhausted(lastErr, state.sessionId, "LLM invoke failed");
 }
 
 /** Merge a streamed chunk chain into a concrete AIMessage with parsed

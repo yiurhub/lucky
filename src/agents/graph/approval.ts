@@ -20,11 +20,15 @@ export async function computeApprovalDiff(toolName: string, args: Record<string,
   } catch {
     /* new or unreadable file → diff against empty */
   }
+  // Windows files are CRLF but the model's args are LF: diff against
+  // normalized text, or every line shows as changed and old_string
+  // matching fails silently.
+  oldContent = oldContent.replace(/\r\n/g, "\n");
   let newContent: string;
   if (toolName === "write" || toolName === "edit_persona") {
     newContent = typeof args.content === "string" ? args.content : "";
   } else if (toolName === "edit") {
-    const oldString = typeof args.old_string === "string" ? args.old_string : "";
+    const oldString = typeof args.old_string === "string" ? args.old_string.replace(/\r\n/g, "\n") : "";
     const newString = typeof args.new_string === "string" ? args.new_string : "";
     const actualOld = diffFindActualString(oldContent, oldString);
     if (!actualOld) return "";

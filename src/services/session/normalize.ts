@@ -28,14 +28,19 @@ function buildToolCallIndex(messages: unknown[]): Map<string, { name: string; ar
   if (!Array.isArray(messages)) return idx;
   for (const raw of messages) {
     const m = raw as {
-      type?: string;
       tool_calls?: Array<{ id?: string; name?: string; args?: unknown; function?: { name?: string; arguments?: unknown } }>;
       additional_kwargs?: {
         tool_calls?: Array<{ id?: string; name?: string; args?: unknown; function?: { name?: string; arguments?: unknown } }>;
       };
+      kwargs?: {
+        tool_calls?: Array<{ id?: string; name?: string; args?: unknown; function?: { name?: string; arguments?: unknown } }>;
+      };
     };
-    if (normaliseRole(m.type) !== 'assistant') continue;
-    const tcs = m.tool_calls ?? m.additional_kwargs?.tool_calls ?? [];
+    // Same classification as the normalizer: {lc:1} dicts carry
+    // type:"constructor" with the class in id[last] — live messages
+    // report _getType() — and tool_calls nest under kwargs there.
+    if (getMsgType(m) !== "ai") continue;
+    const tcs = m.tool_calls ?? m.additional_kwargs?.tool_calls ?? m.kwargs?.tool_calls ?? [];
     for (const tc of tcs) {
       const name = tc?.name ?? tc?.function?.name;
       if (tc?.id && name) idx.set(tc.id, { name, args: extractToolArgs(tc) });

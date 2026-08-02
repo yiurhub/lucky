@@ -375,14 +375,23 @@ function isAiMessage(m: any): boolean {
 }
 function toolFingerprint(ai: any): string {
   const tcs = ai.tool_calls ?? ai.additional_kwargs?.tool_calls ?? [];
-  return tcs.map((tc: any) => `${tc.id ?? ""}:${tc.name ?? ""}:${JSON.stringify(tc.args ?? tc.function?.arguments ?? {})}`).join("|");
+  // Name + args only — a fresh tool_call_id on every call must not change the
+  // fingerprint, or three identical repeat calls never match (query/compact.ts
+  // toolFingerprint parity).
+  return tcs.map((tc: any) => `${tc.name ?? ""}::${JSON.stringify(tc.args ?? tc.function?.arguments ?? {})}`).sort().join("|");
 }
-/** 3-strike identical-tool-call loop → abort compaction (surface the loop). */
+/** 3-strike identical-tool-call loop → abort compaction (surface the loop).
+ *  Guard: a tool-less assistant message (empty fingerprint — plain text
+ *  replies) breaks the streak; without it three consecutive text-only turns
+ *  fingerprint "" === "" === "" and trip the loop, so text-only sessions
+ *  could never compact. */
 export function detectToolLoop(msgs: BaseMessage[]): boolean {
   const fps: string[] = [];
   for (let i = msgs.length - 1; i >= 0 && fps.length < 3; i--) {
     if (!isAiMessage(msgs[i])) continue;
-    fps.push(toolFingerprint(msgs[i]));
+    const fp = toolFingerprint(msgs[i]);
+    if (!fp) return false;
+    fps.push(fp);
   }
   return fps.length === 3 && fps[0] === fps[1] && fps[1] === fps[2];
 }

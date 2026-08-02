@@ -97,5 +97,7 @@ export type StreamChunk =
   | { type: "tool_end"; name: string; toolCallId?: string; output: string; agent?: string }
   | { type: "interrupt"; approvals: ApprovalEntry[]; agent?: string }
   | { type: "phase"; phase: string; agent?: string }
+  | { type: "progress"; ratio: number; agent?: string }
+  | { type: "fallback"; from: string; to: string; error?: string; agent?: string }
   | { type: "retry"; attempt: number; max: number; delayMs: number; error: string; agent?: string }
   | { type: "error"; errors: Array<{ node: string; message: string; timestamp: number }>; agent?: string };

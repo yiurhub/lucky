@@ -11,6 +11,7 @@ export {
   deleteSession,
   resetSession,
   setSessionModel,
+  setSessionEffort,
   patchSession,
   markTurnInFlight,
   markTurnInterrupted,

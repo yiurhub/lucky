@@ -9,6 +9,11 @@ import * as registry from "../core/registry.js";
 import { callModelStream, callModelInvoke } from "./call-model.js";
 import { executeTools } from "./execute.js";
 import { runCompaction, compactionThresholdTokens, detectToolLoop, toolFingerprint } from "./compact.js";
+import { runPreflightCompress } from "./preflight.js";
+import { IterationBudget } from "./iteration-budget.js";
+import { resolveFallbackChainIds, buildFallbackRuntime } from "../runtime/fallback.js";
+import { getEffectiveModelConfig } from "@/services/providers/providers.js";
+import type { CallModelResult } from "./call-model.js";
 import { shouldCompress } from "../core/compression-state.js";
 import { partitionByMode, rejectionToolMessages, applyAcceptSession } from "./approvals.js";
 import { park } from "./suspended.js";
@@ -16,6 +21,20 @@ import { getModeSnapshot } from "../../tui/stores/mode-store.js";
 import type { AgentStateType } from "../core/state.js";
 import type { LoopContext, ParkSignal, TurnOptions } from "./types.js";
 import type { StreamChunk } from "../coordinator/types.js";
+
+/** Context size of a message list: the provider-reported `input_tokens` of
+ *  the latest AI message when available (hermes post-response gate runs on
+ *  real usage, not estimates), BPE fallback. cache_read + cache_creation are
+ *  added in — canonical `promptTokens` per `normalizeUsage`. */
+export function contextTokens(msgs: BaseMessage[]): number {
+  const lastAi = [...msgs].reverse().find((m) => getMsgType(m) === "ai");
+  const um = (lastAi as any)?.usage_metadata;
+  const real = um?.input_tokens;
+  if (typeof real === "number" && real > 0) {
+    return real + (um?.input_token_details?.cache_read ?? 0) + (um?.input_token_details?.cache_creation ?? 0);
+  }
+  return estimateTokens(msgs);
+}
 
 /** reviewOutput's logic as a pure function: tool-loop detection + compaction
  *  threshold. Returns the state patch + whether compaction should run. */
@@ -28,7 +47,7 @@ export function reviewOutput(state: AgentStateType, ctx: LoopContext): { state: 
   if (detectToolLoop(msgs)) {
     return { state: { phase: "done", errors: [...(state.errors ?? []), { node: "reviewOutput", message: `Tool loop detected (${toolFingerprint(lastAi)}); turn aborted`, timestamp: Date.now() }] }, needsCompaction: false };
   }
-  const totalTokens = estimateTokens(msgs);
+  const totalTokens = contextTokens(msgs);
   const cfg = loadConfig();
   const threshold = compactionThresholdTokens(ctx.contextWindow, ctx.maxTokens, cfg.compaction.threshold);
   const needsCompaction = !!(state.metadata as any)?.needsCompaction || totalTokens > threshold;
@@ -88,8 +107,14 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
     if (hasHooks("SessionStart")) await runHooks({ sessionId: opts.sessionId, event: "SessionStart" });
   } catch {}
 
-  let guard = 0;
-  while (guard++ < 100) {
+  // Hermes turn_context preflight parity: compact an already-over-threshold
+  // context before the first model call (replaces the old API-layer gateway
+  // hygiene, which was one turn behind on the persisted checkpoint).
+  yield* runPreflightCompress(state, ctx, opts);
+
+  const budget = new IterationBudget();
+  while (!budget.exhausted) {
+    budget.spend();
     if (opts.signal?.aborted) { interrupted = true; break; }
 
     // ── soft pressure gate (real-time compaction between API calls) ──
@@ -102,26 +127,63 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
       const totalTokens = estimateTokens(state.messages);
       if (shouldCompress(opts.sessionId, totalTokens, threshold, attempts)) {
         yield { type: "phase", phase: "compacting", agent: opts.agentName };
-        const c = await runCompaction(state, ctx, opts);
+        const c = yield* runCompaction(state, ctx, opts);
+        yield { type: "phase", phase: "executing", agent: opts.agentName }; // CC compact_end: leave the compacting layout
         if (c.metadata) state.metadata = { ...state.metadata, ...c.metadata };
         if (c.messages) state.messages = c.messages;
+        if (c.compacted) budget.refund(); // hermes: compress-continue doesn't consume an iteration
         state.metadata = { ...state.metadata, compressionAttempts: attempts + 1 };
       }
     }
 
-    // ── callModel ──
-    const cm = opts.streaming
-      ? yield* callModelStream(state, ctx, opts)
-      : await callModelInvoke(state, ctx, opts);
+    // ── callModel (hermes fallback-chain parity) ──
+    // On a classified auth / rate-limit / overflow / breaker-open failure the
+    // loop retries the NEXT model in `defaults.model.fallback` (lazily built
+    // runtime). Only a chain-exhausted result is terminal — the error chunk
+    // yields on that break, never on a non-terminal switch. The breaker is
+    // per-model, so a fallback's failures stay on its own bucket.
+    const chainIds = resolveFallbackChainIds(opts);
+    let activeCtx = ctx;
+    let activeModel = chainIds[0] ?? opts.modelId ?? "";
+    let cm: CallModelResult | undefined;
+    for (let i = 0; ; i++) {
+      try {
+        cm = opts.streaming
+          ? yield* callModelStream(state, activeCtx, opts)
+          : await callModelInvoke(state, activeCtx, opts);
+      } catch (e: any) {
+        // `breakerBeforeInvoke` throws outside callModel's try — an open
+        // breaker on the current model is a failover trigger like any other.
+        if (e?.name === "CircuitBreakerOpen" && i < chainIds.length - 1) {
+          const next = chainIds[i + 1]!;
+          yield { type: "fallback", from: activeModel, to: next, error: String(e.message ?? "").slice(0, 160), agent: opts.agentName };
+          const rt = await buildFallbackRuntime(next, opts);
+          activeCtx = rt.ctx; activeModel = rt.modelId;
+          continue;
+        }
+        throw e;
+      }
+      if (!cm.fallback || i >= chainIds.length - 1) break;
+      const next = chainIds[i + 1]!;
+      if (cm.fallback === "overflow") {
+        // Only fail over when the next window actually fits the prompt —
+        // otherwise keep needsCompaction so the loop compacts instead.
+        const nextCfg = getEffectiveModelConfig(next)?.model;
+        if (!nextCfg || (cm.inputTokens ?? 0) + (nextCfg.maxTokens ?? 0) > (nextCfg.contextWindow ?? 0)) break;
+      }
+      yield { type: "fallback", from: activeModel, to: next, error: cm.errors?.[0]?.message ?? "", agent: opts.agentName };
+      const rt = await buildFallbackRuntime(next, opts);
+      activeCtx = rt.ctx; activeModel = rt.modelId;
+    }
 
-    if (cm.orphanRemovals?.length) state.messages = state.messages.filter((m) => !cm.orphanRemovals!.some((r: any) => r.id && m.id === r.id));
-    if (cm.errors?.length) { state.errors = [...(state.errors ?? []), ...cm.errors]; yield { type: "error", errors: cm.errors, agent: opts.agentName }; }
-    if (cm.needsCompaction) { state.metadata = { ...state.metadata, needsCompaction: true }; }
-    if (cm.done || !cm.ok) {
-      // moderation / breaker / abort → finalize.
+    if (cm!.orphanRemovals?.length) state.messages = state.messages.filter((m) => !cm!.orphanRemovals!.some((r: any) => r.id && m.id === r.id));
+    if (cm!.errors?.length) { state.errors = [...(state.errors ?? []), ...cm!.errors]; yield { type: "error", errors: cm!.errors, agent: opts.agentName }; }
+    if (cm!.needsCompaction) { state.metadata = { ...state.metadata, needsCompaction: true }; }
+    if (cm!.done || !cm!.ok) {
+      // moderation / breaker / abort / chain exhausted → finalize.
       break;
     }
-    state.messages = [...state.messages, cm.response!];
+    state.messages = [...state.messages, cm!.response!];
     state.pendingApprovals = cm.pendingApprovals ?? [];
     if (cm.acceptEdits !== undefined) state.metadata = { ...state.metadata, acceptEdits: cm.acceptEdits };
 
@@ -136,9 +198,11 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
       const attempts = ((state.metadata as any)?.compressionAttempts ?? 0) as number;
       if (shouldCompress(opts.sessionId, estimateTokens(state.messages), threshold, attempts)) {
         yield { type: "phase", phase: "compacting", agent: opts.agentName };
-        const c = await runCompaction(state, ctx, opts);
+        const c = yield* runCompaction(state, ctx, opts);
+        yield { type: "phase", phase: "executing", agent: opts.agentName }; // CC compact_end: leave the compacting layout
         if (c.metadata) state.metadata = { ...state.metadata, ...c.metadata };
         if (c.messages) state.messages = c.messages;
+        if (c.compacted) budget.refund(); // hermes: compress-continue doesn't consume an iteration
         state.metadata = { ...state.metadata, compressionAttempts: attempts + 1, needsCompaction: false };
       }
     }
@@ -148,9 +212,11 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
       Object.assign(state, review.state);
       yield { type: "phase", phase: state.phase!, agent: opts.agentName };
       if (review.needsCompaction) {
-        const c = await runCompaction(state, ctx, opts);
+        const c = yield* runCompaction(state, ctx, opts);
+        yield { type: "phase", phase: "executing", agent: opts.agentName }; // CC compact_end: leave the compacting layout
         if (c.metadata) state.metadata = { ...state.metadata, ...c.metadata };
         if (c.messages) state.messages = c.messages;
+        if (c.compacted) budget.refund(); // hermes: compress-continue doesn't consume an iteration
         continue;
       }
       break;

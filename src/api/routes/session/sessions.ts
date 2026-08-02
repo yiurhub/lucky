@@ -240,6 +240,22 @@ app.put("/:id/model", async (c) => {
   return c.json({ ok: true, sessionId: id, modelId: parsed.data.modelId });
 });
 
+// Set the per-session reasoning effort. Takes effect on the next invoke (the
+// in-flight LLM call, if any, finishes with the old effort). "auto" clears the
+// override so the default (max) applies.
+const SetEffortSchema = z.object({ effort: z.enum(["low", "medium", "high", "max", "auto"]) });
+app.put("/:id/effort", async (c) => {
+  const id = c.req.param("id");
+  if (!await getSession(id)) return c.json({ error: "Session not found" }, 404);
+  const parsed = SetEffortSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  const { setSessionEffort } = await import("@/services/session/config.js");
+  const ok = await setSessionEffort(id, parsed.data.effort);
+  if (!ok) return c.json({ error: "Failed to set effort" }, 500);
+  log.info({ sessionId: id, effort: parsed.data.effort }, "session effort set");
+  return c.json({ ok: true, sessionId: id, effort: parsed.data.effort });
+});
+
 // Wipe the session's history (checkpoint + history.jsonl) but keep the
 // session row (id / persona / model / timestamps). Fresh thread, same persona.
 app.post("/:id/reset", async (c) => {
@@ -289,42 +305,6 @@ app.put("/:id/messages/:msgId", async (c) => {
   if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   const ok = await replaceSessionMessage(id, msgId, { content: parsed.data.content });
   return c.json({ ok });
-});
-
-// Stamp a Good/Bad rating on a message (additional_kwargs.annotation.rating).
-// Content is unchanged so no FTS reindex - just a checkpoint + archive rewrite.
-const RatingSchema = z.object({ rating: z.union([z.literal(1), z.literal(-1)]) });
-app.post("/:id/messages/:msgId/rating", async (c) => {
-  const id = c.req.param("id");
-  const msgId = c.req.param("msgId");
-  if (!await getSession(id)) return c.json({ error: "Session not found" }, 404);
-  const parsed = RatingSchema.safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
-  const ok = await replaceSessionMessage(id, msgId, { rating: parsed.data.rating });
-  return c.json({ ok });
-});
-
-// Per-message token usage (the Usage toolbar button). Walks the compaction-
-// immune archive for the matching id and returns its usage fields.
-app.get("/:id/messages/:msgId/usage", async (c) => {
-  const id = c.req.param("id");
-  const msgId = c.req.param("msgId");
-  if (!await getSession(id)) return c.json({ error: "Session not found" }, 404);
-  const msgs = await loadAllHistoricalMessages(id);
-  const m = msgs.find((x) => x.id === msgId);
-  if (!m) return c.json({ error: "Message not found" }, 404);
-  return c.json({
-    id: m.id,
-    role: m.role,
-    model: m.modelName ?? null,
-    createdAt: m.createdAt,
-    inputTokens: m.inputTokens ?? null,
-    outputTokens: m.outputTokens ?? null,
-    totalTokens: m.usageTokens ?? null,
-    cacheRead: m.cacheRead ?? null,
-    cacheWrite: m.cacheWrite ?? null,
-    reasoningTokens: m.reasoningTokens ?? null,
-  });
 });
 
 export default app;

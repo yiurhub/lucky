@@ -86,6 +86,7 @@ export async function computeSessionStats(id: string, historical = true): Promis
     return {
       id,
       modelId,
+      effort: session.config.effort || "max",
       contextWindow,
       maxTokens,
       currentTokens,

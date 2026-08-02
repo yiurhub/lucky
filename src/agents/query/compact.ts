@@ -10,6 +10,8 @@ import { getCompactPrompt, formatCompactSummary } from "../core/prompt.js";
 import { compactMessages, extractText, stripCompactionMarkers, estimateTokens, getMsgType, buildStaticFallbackSummary } from "../graph/index.js";
 import { repairMessageSequence, sanitizeContentBlocks } from "../core/message-filter.js";
 import { compactionThresholdTokens, SUMMARY_END_MARKER } from "../core/compression-constants.js";
+import { sleep } from "./breaker.js";
+import type { StreamChunk } from "../coordinator/types.js";
 import { loadConfig } from "@/config/index.js";
 import { countTokens } from "@/utils/token/count.js";
 import { dispatch, EVENTS } from "@/services/bootstrap/events.js";
@@ -40,9 +42,14 @@ export function detectToolLoop(msgs: BaseMessage[]): boolean {
   return false;
 }
 
+export type CompactionResult = { messages?: BaseMessage[]; compacted: boolean; metadata?: Record<string, unknown> };
+
 /** Replace the message list with a compacted summary + token-budgeted tail,
- *  re-attaching recently-read files (CC `createPostCompactFileAttachments`). */
-export async function runCompaction(state: AgentStateType, ctx: LoopContext, opts: TurnOptions): Promise<{ messages?: BaseMessage[]; compacted: boolean; metadata?: Record<string, unknown> }> {
+ *  re-attaching recently-read files (CC `createPostCompactFileAttachments`).
+ *  An async generator: yields `progress` chunks so the client's compaction
+ *  bar animates on every path (in-turn auto, preflight, SSE) — the caller
+ *  `yield*`s it and receives the result as the generator's return value. */
+export async function* runCompaction(state: AgentStateType, ctx: LoopContext, opts: TurnOptions): AsyncGenerator<StreamChunk, CompactionResult> {
   const sid = state.sessionId;
   const lockHandle = await compressionLock.acquire(sid);
   try {
@@ -51,14 +58,11 @@ export async function runCompaction(state: AgentStateType, ctx: LoopContext, opt
       void firePreCompress({ sessionId: sid }, Array.isArray(state.messages) ? state.messages : []);
     } catch {}
     if (isInCooldown(sid) || isAutomaticBlocked(sid)) {
-      try { const { setPhase } = await import("../../tui/stores/phase-store.js"); setPhase("done"); } catch {}
       return { compacted: false, metadata: { ...(state.metadata as any), needsCompaction: false } };
     }
     const cfg = loadConfig();
     const tokenEst = (s: string) => countTokens(s);
-    const onChunk = opts.onChunk as ((c: any) => void) | undefined;
-    const emitProgress = (ratio: number): void => { onChunk?.({ type: "progress", ratio }); };
-    emitProgress(0);
+    yield { type: "progress", ratio: 0 };
     const prompt = getCompactPrompt(
       typeof opts.compactPrompt === "string" && opts.compactPrompt.length > 0 ? opts.compactPrompt : undefined,
       (state.metadata as any)?.previousSummary,
@@ -67,32 +71,26 @@ export async function runCompaction(state: AgentStateType, ctx: LoopContext, opt
     const inputTokens = estimateTokens(msgs0);
     let compactedOut: BaseMessage[] | null = null;
     if (inputTokens + ctx.maxTokens <= ctx.contextWindow) {
-      emitProgress(1);
+      yield { type: "progress", ratio: 1 };
     } else {
-      emitProgress(0.2);
+      yield { type: "progress", ratio: 0.2 };
       try {
-        const llmStartedAt = Date.now();
-        const rampMs = 8_000;
-        const tick = setInterval(() => emitProgress(Math.min(0.9, 0.2 + ((Date.now() - llmStartedAt) / rampMs) * 0.7)), 200);
-        try {
-          const llmCall = async (m: BaseMessage[]) => ctx.llmNostream.invoke(sanitizeContentBlocks(repairMessageSequence(m)));
-          compactedOut = await compactMessages(msgs0, prompt, llmCall, {
-            thresholdTokens: compactionThresholdTokens(ctx.contextWindow, ctx.maxTokens, cfg.compaction.threshold),
-            contextWindow: ctx.contextWindow,
-            summaryMaxTokens: cfg.compaction.summaryMaxTokens,
-            toolOutputTrimChars: cfg.compaction.toolOutputTrimChars,
-            tokenCount: tokenEst,
-          });
-        } finally { clearInterval(tick); }
-        emitProgress(0.95);
+        const llmCall = async (m: BaseMessage[]) => ctx.llmNostream.invoke(sanitizeContentBlocks(repairMessageSequence(m)));
+        compactedOut = yield* progressRamp(compactMessages(msgs0, prompt, llmCall, {
+          thresholdTokens: compactionThresholdTokens(ctx.contextWindow, ctx.maxTokens, cfg.compaction.threshold),
+          contextWindow: ctx.contextWindow,
+          summaryMaxTokens: cfg.compaction.summaryMaxTokens,
+          toolOutputTrimChars: cfg.compaction.toolOutputTrimChars,
+          tokenCount: tokenEst,
+        }), 0.2, 8_000);
+        yield { type: "progress", ratio: 0.95 };
       } catch (e: any) {
-        emitProgress(0.95);
+        yield { type: "progress", ratio: 0.95 };
         const msg = (e?.message ?? "").toLowerCase();
         const isAuth = /401|403|auth|unauthorized|forbidden|invalid.*key|api.*key/i.test(msg);
         const isNet = /(?:econn|etimedout|enotfound|eai_again|fetch failed|socket hang up|network|stream.*closed)/i.test(msg);
         if (isAuth || isNet) {
           recordCompressionFailure(sid, e.message ?? String(e), isAuth ? "auth" : "network");
-          try { const { setPhase } = await import("../../tui/stores/phase-store.js"); setPhase("done"); } catch {}
           return { compacted: false, metadata: { ...(state.metadata as any), needsCompaction: false } };
         }
         bumpFallback(sid);
@@ -189,6 +187,27 @@ function capByTokensLocal(text: string, maxTokens: number, tokenEst: (s: string)
     if (tokenEst(text.slice(0, mid)) <= maxTokens) lo = mid; else hi = mid - 1;
   }
   return text.slice(0, lo).trimEnd() + "…";
+}
+
+/** Yield a climbing progress ratio while `work` is pending, then return its
+ *  result (rethrows on rejection). Replaces the old setInterval ramp — a
+ *  yield is impossible from a timer callback, so the climb is driven by
+ *  racing a 200ms sleep against the work promise (cap 0.9, same as before). */
+async function* progressRamp<T>(work: Promise<T>, startRatio: number, rampMs: number, stepMs = 200): AsyncGenerator<StreamChunk, T> {
+  const startedAt = Date.now();
+  const top = 0.9;
+  while (true) {
+    const settled = await Promise.race([
+      work.then((v) => ({ ok: true as const, v }), (e: unknown) => ({ ok: false as const, e })),
+      sleep(stepMs).then(() => null),
+    ]);
+    if (settled) {
+      if (settled.ok) return settled.v;
+      throw settled.e;
+    }
+    const elapsed = Date.now() - startedAt;
+    yield { type: "progress", ratio: Math.min(top, startRatio + (elapsed / rampMs) * (top - startRatio)) };
+  }
 }
 
 function logger() {

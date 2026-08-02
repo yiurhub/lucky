@@ -2,7 +2,12 @@
  *  failures → open for 30s; subsequent calls short-circuit with
  *  `CircuitBreakerOpen` so a flapping provider doesn't burn budget. Each
  *  retry honors the provider's `retry-after` header (rate-limit path) or
- *  backs off exponentially with jitter. */
+ *  backs off exponentially with jitter.
+ *
+ *  State is keyed PER MODEL (the caller passes `ctx.llmStream.model`): a
+ *  drained/busy provider must not starve other models' turns — zhipu 429s
+ *  used to trip the process-global breaker and short-circuit every ollama /
+ *  minimax request that followed. */
 import logger from "@/utils/logger.js";
 
 const log = logger("loop");
@@ -13,9 +18,22 @@ export const LLM_TIMEOUT_MS = 120_000;
 export const CB_FAILURE_THRESHOLD = 5;
 export const CB_OPEN_TIMEOUT_MS = 30_000;
 
-let cbFailures = 0;
-let cbOpenedAt = 0;
-let lastBreakerReason = "";
+interface BreakerState {
+  failures: number;
+  openedAt: number;
+  reason: string;
+}
+
+const breakers = new Map<string, BreakerState>();
+
+function stateFor(key: string): BreakerState {
+  let s = breakers.get(key);
+  if (!s) {
+    s = { failures: 0, openedAt: 0, reason: "" };
+    breakers.set(key, s);
+  }
+  return s;
+}
 
 export class CircuitBreakerOpen extends Error {
   constructor(reason?: string) {
@@ -24,13 +42,32 @@ export class CircuitBreakerOpen extends Error {
   }
 }
 
+/** Provider account out of money — a permanent state, not a transient limit.
+ *  Excluded from retry AND the circuit breaker: retrying burns the retry
+ *  budget for nothing, and tripping the breaker on it would short-circuit
+ *  every OTHER provider's requests (the breaker is process-global). The user
+ *  must top up the account; no code path can make it succeed sooner. */
+export function isInsufficientBalance(err: Error): boolean {
+  const m = err.message.toLowerCase();
+  return /余额|balance|insufficient|no available resource|recharge|quota exhausted/i.test(m);
+}
+/** Credential/endpoint rejection — broken key, revoked OAuth, blocked
+ *  account. Non-retryable AND a failover trigger (hermes `classified.is_auth`
+ *  → `_try_activate_fallback`). */
+export function isAuthError(err: Error): boolean {
+  return /401|403|auth|unauthorized|forbidden/i.test(err.message.toLowerCase());
+}
 export function isRetryable(err: Error): boolean {
   const m = err.message.toLowerCase();
-  if (/401|403|auth|unauthorized|forbidden/i.test(m)) return false;
+  if (isInsufficientBalance(err)) return false;
+  if (isAuthError(err)) return false;
   if (/400|invalid|bad request/i.test(m) && !m.includes("timeout")) return false;
   return true;
 }
-export function isRateLimit(err: Error): boolean { return /429|rate limit|too many/i.test(err.message); }
+export function isRateLimit(err: Error): boolean {
+  if (isInsufficientBalance(err)) return false;
+  return /429|rate limit|too many/i.test(err.message);
+}
 export function isContextOverflow(err: Error): boolean {
   const m = err.message.toLowerCase();
   return /context.{0,20}(length|window|too long|exceed)|prompt.{0,20}(too long|exceed)|maximum context|context_length_exceeded|reduce.{0,20}length.{0,20}messages/i.test(m);
@@ -42,27 +79,40 @@ export function isModeration(err: Error): boolean {
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-export function breakerBeforeInvoke(): void {
-  if (cbOpenedAt > 0) {
-    if (Date.now() - cbOpenedAt < CB_OPEN_TIMEOUT_MS) throw new CircuitBreakerOpen(lastBreakerReason);
-    log.info("Circuit breaker half-open — probing");
-    lastBreakerReason = "";
+export function breakerBeforeInvoke(key: string): void {
+  const s = stateFor(key);
+  if (s.openedAt > 0) {
+    if (Date.now() - s.openedAt < CB_OPEN_TIMEOUT_MS) throw new CircuitBreakerOpen(s.reason);
+    log.info({ key }, "Circuit breaker half-open — probing");
+    s.reason = "";
   }
 }
-export function breakerSuccess(): void { cbFailures = 0; cbOpenedAt = 0; lastBreakerReason = ""; }
-export function breakerRateLimit(e: Error): void {
-  cbFailures++;
-  if (cbFailures >= CB_FAILURE_THRESHOLD) {
-    cbOpenedAt = Date.now();
-    lastBreakerReason = e.message.slice(0, 200);
-    log.error({ consecutiveFailures: cbFailures, reason: lastBreakerReason }, "Circuit breaker opened");
-  }
+export function breakerSuccess(key: string): void {
+  const s = stateFor(key);
+  s.failures = 0;
+  s.openedAt = 0;
+  s.reason = "";
 }
-export function breakerExhausted(lastErr: Error | null): void {
-  cbFailures++;
-  if (cbFailures >= CB_FAILURE_THRESHOLD) {
-    cbOpenedAt = Date.now();
-    lastBreakerReason = (lastErr?.message ?? "").slice(0, 200);
+/** Count a rate-limit failure; returns true when this call tripped the
+ *  breaker open (5 consecutive) so the caller can short-circuit immediately. */
+export function breakerRateLimit(key: string, e: Error): boolean {
+  const s = stateFor(key);
+  s.failures++;
+  if (s.failures >= CB_FAILURE_THRESHOLD) {
+    s.openedAt = Date.now();
+    s.reason = e.message.slice(0, 200);
+    log.error({ key, consecutiveFailures: s.failures, reason: s.reason }, "Circuit breaker opened");
+    return true;
+  }
+  return false;
+}
+export function breakerExhausted(key: string, lastErr: Error | null): void {
+  const s = stateFor(key);
+  s.failures++;
+  if (s.failures >= CB_FAILURE_THRESHOLD) {
+    s.openedAt = Date.now();
+    s.reason = (lastErr?.message ?? "").slice(0, 200);
+    log.error({ key, consecutiveFailures: s.failures, reason: s.reason }, "Circuit breaker opened (exhausted)");
   }
 }
 

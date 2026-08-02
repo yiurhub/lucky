@@ -15,6 +15,8 @@ import { useExpandShellOutput } from "@/tui/stores/expand-store.js";
 import { AssistantTextMessage } from "./messages/AssistantTextMessage.js";
 import { UserPromptMessage } from "./messages/UserPromptMessage.js";
 import { CompactSummary } from "./messages/CompactSummary.js";
+import { CompactBoundaryMessage } from "./messages/CompactBoundaryMessage.js";
+import { readSearchRunInfo } from "@/tui/utils/collapseReadSearch.js";
 
 /** Single content block — CC renders each block (text, tool_use, tool_result,
  *  thinking) as its OWN independent item with its own layout. */
@@ -22,7 +24,7 @@ const ContentBlock: React.FC<{ part: any; isUser: boolean; streaming: boolean; i
   const live = streaming && index === 0;
 
   if (part.type === "collapsed") {
-    return <CollapsedGroup run={part.run} label={part.label} />;
+    return <CollapsedGroup run={part.run} label={part.label} hint={part.hint} active={part.active} />;
   }
   if (part.type === "tool-call") {
     return <ToolCallCard part={part} />;
@@ -41,21 +43,46 @@ const ContentBlock: React.FC<{ part: any; isUser: boolean; streaming: boolean; i
 };
 
 /** CC `applyGrouping` parity — two collapse rules:
- *   1) A run of 2+ consecutive read/grep/glob (any mix) → "N read/search
- *      operations" (CC `collapseReadSearchGroups`).
+ *   1) A run of 2+ consecutive read/grep/glob (any mix) → CC
+ *      `collapseReadSearchGroups` summary: "Read 3 files" / "Searching for
+ *      2 patterns…" (present tense while streaming) + ⎿ latest-path hint.
  *   2) A run of 2+ consecutive same-toolName calls → "N <name> operations"
  *      (CC general grouping — N writes/edits/etc. collapse; ctrl+o expands).
  *  Single calls stay inline. */
 const SEARCH_TOOLS = new Set(["read", "grep", "glob"]);
-const CollapsedGroup: React.FC<{ run: any[]; label: string }> = ({ run, label }) => {
+const CollapsedGroup: React.FC<{ run: any[]; label: string; hint?: string; active?: boolean }> = ({ run, label, hint, active = false }) => {
   const expanded = useExpandShellOutput();
   if (expanded) return <>{run.map((p, i) => <ToolCallCard key={i} part={p} />)}</>;
+  // CC CollapsedReadSearchContent: present tense + full color while active,
+  // past tense + dim when done; the expand hint only appears on done rows.
   return (
-    <Box marginTop={1}>
-      <Text dimColor>{label} (ctrl+o to expand)</Text>
+    <Box marginTop={1} flexDirection="column">
+      <Box flexDirection="row">
+        <Text dimColor={!active}>{label}</Text>
+        {!active && <Text dimColor> (ctrl+o to expand)</Text>}
+      </Box>
+      {hint ? (
+        <Box flexDirection="row">
+          <Text dimColor>{glyphs.branch} {hint}</Text>
+        </Box>
+      ) : null}
     </Box>
   );
 };
+
+/** Fast-resume re-attachments after compaction (`__compaction_resume__`
+ *  bridge branch) — a dim folded "Read N files" row instead of the raw
+ *  `--- path ---\ncontent` dump. */
+const CompactionResumeRow: React.FC<{ count: number; paths: string[] }> = ({ count, paths }) => (
+  <Box marginTop={1} flexDirection="column">
+    <Text dimColor>Read {count} {count === 1 ? "file" : "files"} (re-attached after compaction)</Text>
+    {paths[0] ? (
+      <Box flexDirection="row">
+        <Text dimColor>{glyphs.branch} {paths[0]}</Text>
+      </Box>
+    ) : null}
+  </Box>
+);
 
 /** Collapse runs of consecutive tool-calls per the two rules above. */
 function groupContent(content: any[]): any[] {
@@ -70,8 +97,10 @@ function groupContent(content: any[]): any[] {
       while (i < content.length && content[i]?.type === "tool-call" && SEARCH_TOOLS.has(content[i].toolName)) {
         run.push(content[i]); i++;
       }
-      if (run.length >= 2) out.push({ type: "collapsed", run, label: `${run.length} read/search operations` });
-      else out.push(...run);
+      if (run.length >= 2) {
+        const info = readSearchRunInfo(run);
+        out.push({ type: "collapsed", run, label: info.title, hint: info.hint, active: info.active });
+      } else out.push(...run);
     } else {
       const run: any[] = [];
       while (i < content.length && content[i]?.type === "tool-call" && content[i].toolName === name) {
@@ -91,7 +120,9 @@ function groupContent(content: any[]): any[] {
  *  keeps its reference and skips re-render (CC `OffscreenFreeze`+memo parity). */
 const MessageRow = React.memo<{ message: ThreadMessageLike; isLast: boolean; isFirst: boolean }>(({ message, isLast, isFirst }) => {
   const compaction = (message as any).metadata?.custom?.compaction;
-  if (compaction) return <CompactSummary before={compaction.before} />;
+  if (compaction) return (<><CompactBoundaryMessage /><CompactSummary before={compaction.before} /></>);
+  const compactionResume = (message as any).metadata?.custom?.compactionResume;
+  if (compactionResume) return <CompactionResumeRow count={compactionResume.count} paths={compactionResume.paths} />;
   const isUser = message.role === "user";
   const streaming = !isUser && isLast && message.status?.type === "running";
   const blocks = groupContent(message.content);

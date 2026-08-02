@@ -6,6 +6,10 @@ export const SessionConfigSchema = z.object({
   id: z.string(),
   persona: z.string().default("lucky"),
   model: z.string(),
+  /** Reasoning effort: "low"|"medium"|"high"|"max"|"auto". "auto" follows the
+   *  default (max). Defaults to "max" so a fresh session thinks hardest; the
+   *  Zod default also retro-fills existing session.json files on parse. */
+  effort: z.string().default("max"),
   createdAt: z.number(),
   updatedAt: z.number(),
   /** Set while a turn is running; cleared on clean finalize. If present at
@@ -80,6 +84,9 @@ export interface SessionMessage {
 export interface SessionStats {
   id: string;
   modelId: string;
+  /** Stored effort choice ("auto" or a level); default "max". The renderer's
+   *  effort bar reads this to mark the active pill. */
+  effort: string;
   contextWindow: number;
   maxTokens: number;
   currentTokens: number;

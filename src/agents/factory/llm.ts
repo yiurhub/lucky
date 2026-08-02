@@ -7,6 +7,7 @@ import { ChatAnthropic } from "@langchain/anthropic";
 import { loadConfig } from "@/config/index.js";
 import { getEffectiveProvider, getEffectiveModelConfig } from "@/services/providers/providers.js";
 import { resolveModelId } from "../runtime/model-resolver.js";
+import { resolveAppliedEffort, effortToOpenAI, effortToAnthropicBudget } from "../runtime/effort.js";
 import { getSession } from "@/services/session/sessions.js";
 
 export async function createLLM(streaming: boolean, sessionId?: string, signal?: AbortSignal, overrideModelId?: string) {
@@ -20,16 +21,34 @@ export async function createLLM(streaming: boolean, sessionId?: string, signal?:
   // explicitly avoids the SDK's tiny default floor for unknown models, which chops large tool-call
   // args mid-output (the "write tool truncated my content" symptom; the tool itself never truncates).
   const maxTokens = streaming ? modelInfo!.model.maxTokens : 21333;
+  // Effort forwarding is opt-in per model (ModelSchema.effort). When the model
+  // declares support, forward the session's resolved effort as the provider's
+  // native param: OpenAI `reasoning_effort` (max clamped to high - the API has
+  // no max), Anthropic `thinking` budget (capped under max_tokens). Models
+  // without the flag store/display effort but skip forwarding, so a model that
+  // rejects the param never 400s a turn. `resolveAppliedEffort` applies the
+  // CLAUDE_CODE_EFFORT_LEVEL env chain — env `auto`/`unset` (undefined) sends
+  // no param at all.
+  const effortOpts: Record<string, unknown> = {};
+  if (modelInfo!.model.effort !== false) {
+    const session = sessionId ? await getSession(sessionId) : null;
+    const level = resolveAppliedEffort(session?.config.effort);
+    if (level && provider!.api.startsWith("openai") && provider!.api !== "ollama") {
+      effortOpts.reasoning_effort = effortToOpenAI(level);
+    } else if (level && provider!.api === "anthropic-messages" && maxTokens && maxTokens > 2048) {
+      effortOpts.thinking = { type: "enabled", budget_tokens: Math.min(effortToAnthropicBudget(level), maxTokens - 1024) };
+    }
+  }
   if (provider!.api.startsWith("openai") || provider!.api === "ollama") {
     // streamUsage makes the OpenAI-compatible stream emit a trailing usage
     // chunk so the checkpointed AIMessage carries usage_metadata — without it
     // every streaming turn (the main chat path) records zero tokens. Ollama
     // skips it: older builds reject stream_options.
     const streamUsage = streaming && provider!.api !== "ollama";
-    return new ChatOpenAI({ apiKey: provider!.apiKey || "not-needed", model: modelInfo!.model.id, maxTokens, ...baseConfig, streaming, streamUsage, signal } as any);
+    return new ChatOpenAI({ apiKey: provider!.apiKey || "not-needed", model: modelInfo!.model.id, maxTokens, ...baseConfig, streaming, streamUsage, signal, ...effortOpts } as any);
   }
   // For Anthropic, `signal` is plumbed at the top level so per-call
   // invokes abort; `clientOptions.signal` only governs the underlying
   // SDK client's lifecycle (transport teardown), not in-flight calls.
-  return new ChatAnthropic({ apiKey: provider!.apiKey, model: modelInfo!.model.id, maxTokens, clientOptions: { baseURL: provider!.baseUrl }, streaming, signal, ...baseConfig } as any);
+  return new ChatAnthropic({ apiKey: provider!.apiKey, model: modelInfo!.model.id, maxTokens, clientOptions: { baseURL: provider!.baseUrl }, streaming, signal, ...baseConfig, ...effortOpts } as any);
 }

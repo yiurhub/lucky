@@ -9,5 +9,5 @@ export * as team from "./team/index.js";
 export { whenSessionIdle, isSessionRunning, withSessionWriteSlot, inflight } from "./inflight.js";
 export { getAgentState, getAgentStateHistory, updateAgentState } from "./state.js";
 export { applyMessagesReducer } from "./reducer.js";
-export { compactSession, maybeGatewayCompress, runGatewayCompact, readArchiveMessages } from "./compact.js";
+export { compactSession, readArchiveMessages } from "./compact.js";
 export type { InvokeOptions, ApprovalEntry, StreamChunk } from "./types.js";

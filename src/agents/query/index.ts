@@ -10,6 +10,6 @@ export { preparePayload, type PreparedPayload } from "./payload.js";
 export { buildPendingApprovals, partitionByMode, rejectionToolMessages, applyAcceptSession } from "./approvals.js";
 export { callModelStream, callModelInvoke, finalizeResponse, finalizeCallModel, callModelError, type CallModelResult } from "./call-model.js";
 export { executeTools } from "./execute.js";
-export { runCompaction, compactionThresholdTokens, detectToolLoop, toolFingerprint } from "./compact.js";
+export { runCompaction, compactionThresholdTokens, detectToolLoop, toolFingerprint, type CompactionResult } from "./compact.js";
 export { runTurn, runTurnSync, reviewOutput } from "./turn.js";
 export { streamTurn, resumeTurn } from "./pipe.js";

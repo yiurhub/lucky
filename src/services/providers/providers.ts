@@ -304,6 +304,7 @@ export function catalogToProvider(providerId: string, p: CatalogProvider, modelI
     id: m.id,
     name: m.name ?? m.id,
     input: input as Model["input"],
+    effort: true,
     ...(rawOutput.length > 0 ? { output: rawOutput as Model["output"] } : {}),
     ...(m.cost ? {
       cost: {

@@ -49,6 +49,21 @@ export function langChainToThreadLike(raw: any[]): ThreadMessageLike[] {
         });
         continue;
       }
+      // Fast-resume re-attachments (`__compaction_resume__`, added by
+      // runCompaction after a compaction) ride as a HumanMessage carrying
+      // raw `--- path ---\ncontent` blocks — map them to a folded
+      // "Read N files (re-attached after compaction)" row instead of
+      // rendering the dump as a user turn.
+      if (id === "__compaction_resume__" || ak.kind === "compaction_resume") {
+        const paths = (String(getContent(m)).match(/^--- (.+) ---$/gm) ?? [])
+          .map((s: string) => s.replace(/^--- /, "").replace(/ ---$/, ""));
+        out.push({
+          role: "assistant",
+          content: [],
+          metadata: { custom: { compactionResume: { count: paths.length, paths } } },
+        });
+        continue;
+      }
       out.push({ role: "user", content: [{ type: "text", text: textOf(getContent(m)) }] });
     } else if (type === "system") {
       // CC parity: surface the system prompt (persona + knowledge + skills) as

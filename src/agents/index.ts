@@ -21,8 +21,6 @@ export {
   updateAgentState,
   applyMessagesReducer,
   compactSession,
-  maybeGatewayCompress,
-  runGatewayCompact,
   readArchiveMessages,
   type InvokeOptions,
   type ApprovalEntry,
