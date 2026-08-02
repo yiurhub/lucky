@@ -5,7 +5,7 @@ import { join } from "path";
 import { existsSync } from "fs";
 import { cachedByMtimes } from "@/services/bootstrap/cache.js";
 import { inflateMessages } from "@/services/session/blobs.js";
-import { decodeCheckpoint } from "@/agents/checkpoint/index.js";
+import { decodeCheckpoint, loadUsageRows } from "@/agents/checkpoint/index.js";
 import type { SessionMessage } from "./types.js";
 import { SESSIONS_DIR } from "./config.js";
 import { invalidateCacheFor } from "./config.js";
@@ -52,7 +52,7 @@ async function readLatestCheckpointMessagesFromSqlite(dbPath: string, threadId: 
 /** Walk every checkpoint ever written and union messages, deduped by id.
  *  Survives compaction (older checkpoints keep their AI messages + usage_metadata).
  *  Reads SQLite directly to avoid LangGraph hydration blowing up the heap;
- *  merges non-pruned checkpoints with stubs from `usage_log` post-prune. */
+ *  merges non-pruned checkpoints with usage stubs from the global store. */
 export async function loadAllHistoricalMessages(sessionId: string): Promise<SessionMessage[]> {
   const dir = join(SESSIONS_DIR, sessionId);
   const dbPath = join(dir, "checkpoints.db");
@@ -95,8 +95,9 @@ export async function loadArchivedMessages(sessionId: string, opts?: { inflate?:
 }
 
 /** Read every checkpoint row and union `channel_values.messages`, deduped by id.
- *  Merges non-pruned checkpoints (full content) with usage_log stubs (carried usage
- *  metadata for assistant turns whose parent checkpoint was pruned). */
+ *  Merges non-pruned checkpoints (full content) with usage stubs from the global
+ *  usage store (carried usage metadata for assistant turns whose parent
+ *  checkpoint was pruned). */
 async function readAllCheckpointMessagesFromSqlite(dbPath: string, threadId: string): Promise<SessionMessage[]> {
   const mod = await import("better-sqlite3");
   const Database = (mod as unknown as { default?: unknown }).default ?? mod;
@@ -121,32 +122,21 @@ async function readAllCheckpointMessagesFromSqlite(dbPath: string, threadId: str
         all.push({ msg, ts: msg.createdAt });
       });
     }
-    // Hydrate pruned assistant turns from usage_log so cumulative counters stay accurate.
-    const usageRows = db.prepare(
-      `SELECT message_id, created_at, total_tokens, input_tokens, output_tokens, cache_read, cache_write
-       FROM usage_log WHERE thread_id = ? ORDER BY created_at ASC`,
-    ).all(threadId) as Array<{
-      message_id: string;
-      created_at: number;
-      total_tokens: number | null;
-      input_tokens: number | null;
-      output_tokens: number | null;
-      cache_read: number | null;
-      cache_write: number | null;
-    }>;
-    for (const u of usageRows) {
-      const ts = u.created_at;
+    // Hydrate pruned assistant turns from the global usage store so cumulative
+    // counters stay accurate (usage survives session reset/delete by design).
+    for (const u of loadUsageRows(threadId)) {
+      const ts = u.createdAt;
       const stub: SessionMessage = {
-        id: u.message_id,
+        id: u.messageId,
         role: "assistant",
         content: "",
         tokenCount: 0,
         createdAt: ts,
-        ...(u.total_tokens != null ? { usageTokens: u.total_tokens } : {}),
-        ...(u.output_tokens != null ? { outputTokens: u.output_tokens } : {}),
-        ...(u.input_tokens != null ? { inputTokens: u.input_tokens } : {}),
-        ...(u.cache_read != null ? { cacheRead: u.cache_read } : {}),
-        ...(u.cache_write != null ? { cacheWrite: u.cache_write } : {}),
+        ...(u.totalTokens != null ? { usageTokens: u.totalTokens } : {}),
+        ...(u.outputTokens != null ? { outputTokens: u.outputTokens } : {}),
+        ...(u.inputTokens != null ? { inputTokens: u.inputTokens } : {}),
+        ...(u.cacheRead != null ? { cacheRead: u.cacheRead } : {}),
+        ...(u.cacheWrite != null ? { cacheWrite: u.cacheWrite } : {}),
       };
       all.push({ msg: stub, ts });
     }

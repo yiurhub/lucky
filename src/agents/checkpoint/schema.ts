@@ -1,6 +1,7 @@
 /** Schema bootstrap for the per-thread checkpoint db. Opens / creates the
- *  six tables (checkpoints + writes + usage_log + messages_fts +
- *  messages_fts_trigram + messages archive) and sets WAL pragmas. Idempotent. */
+ *  five tables (checkpoints + writes + messages_fts + messages_fts_trigram +
+ *  messages archive) and sets WAL pragmas. Idempotent. Usage lives in the
+ *  global usage.db (agents/checkpoint/usage.ts), not here. */
 import Database from "better-sqlite3";
 import { join } from "path";
 import { existsSync, mkdirSync } from "fs";
@@ -32,32 +33,6 @@ export function openDb(threadId: string): Database.Database {
     value TEXT,
     PRIMARY KEY (thread_id, checkpoint_ns, checkpoint_id, task_id, idx)
   )`);
-  // Per-message usage log — pruneOldCheckpoints copies each assistant
-  // message's usage_metadata here before deleting old checkpoints, so
-  // cumulative usage survives the prune. message_id is the dedup key.
-  // `model` + `reasoning_tokens` are additive (C2): written per-LLM-call by
-  // writeUsageRow, backfilled at prune for pre-C2 rows.
-  db.exec(`CREATE TABLE IF NOT EXISTS usage_log (
-    message_id TEXT NOT NULL PRIMARY KEY,
-    thread_id TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    total_tokens INTEGER,
-    input_tokens INTEGER,
-    output_tokens INTEGER,
-    cache_read INTEGER,
-    cache_write INTEGER,
-    reasoning_tokens INTEGER,
-    model TEXT
-  )`);
-  // Additive reconcile for DBs created before C2 — guarded so the ALTER only
-  // runs on columns that are genuinely missing (same pattern the checkpoint
-  // layer uses for the message-archive migration).
-  {
-    const cols = (db.prepare("PRAGMA table_info(usage_log)").all() as Array<{ name: string }>).map((c) => c.name);
-    if (!cols.includes("reasoning_tokens")) db.exec("ALTER TABLE usage_log ADD COLUMN reasoning_tokens INTEGER");
-    if (!cols.includes("model")) db.exec("ALTER TABLE usage_log ADD COLUMN model TEXT");
-  }
-  db.exec(`CREATE INDEX IF NOT EXISTS usage_log_thread_ts ON usage_log(thread_id, created_at)`);
   // Session Archive FTS5 — verbatim transcript search for cold recall.
   db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
     message_id UNINDEXED,

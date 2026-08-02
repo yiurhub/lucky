@@ -1,13 +1,14 @@
 /** Pruning: for each checkpoint outside the kept window, extract per-message
- *  usage into `usage_log`, then DELETE the row. The latest checkpoint is
- *  kept so cold-start reads still find live state; the parent chain
- *  breaks at the deletion boundary, fine since chat sessions always resume
- *  from the head. No VACUUM here — VACUUM takes an exclusive lock and
- *  would block the live SessionStore's writes (cascading into API 503s
- *  under load). The user runs VACUUM via `bin/migrate.mjs` during a
- *  quiet window. */
+ *  usage into the global usage store (agents/checkpoint/usage.ts), then DELETE
+ *  the row. The latest checkpoint is kept so cold-start reads still find live
+ *  state; the parent chain breaks at the deletion boundary, fine since chat
+ *  sessions always resume from the head. No VACUUM here — VACUUM takes an
+ *  exclusive lock and would block the live SessionStore's writes (cascading
+ *  into API 503s under load). The user runs VACUUM via `bin/migrate.mjs`
+ *  during a quiet window. */
 import { openDb } from "./schema.js";
 import { decodeCheckpoint, encodeCheckpoint } from "./codec.js";
+import { writeUsageRows, type UsageRow } from "./usage.js";
 
 export const KEEP_RECENT_CHECKPOINTS = 1;
 
@@ -38,15 +39,12 @@ export function pruneOldCheckpoints(threadId: string, keepRecent = KEEP_RECENT_C
       ).all(threadId, keepRecent) as Array<{ checkpoint_id: string }>).map((r) => r.checkpoint_id),
     );
 
-    const insertUsage = db.prepare(
-      `INSERT OR IGNORE INTO usage_log (message_id, thread_id, created_at, total_tokens, input_tokens, output_tokens, cache_read, cache_write, reasoning_tokens, model)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    );
     const deleteRow = db.prepare(`DELETE FROM checkpoints WHERE rowid = ?`);
     const deleteOrphanWrites = db.prepare(
       `DELETE FROM writes WHERE thread_id = ? AND checkpoint_ns = ? AND checkpoint_id = ?`,
     );
 
+    const usageToMigrate: UsageRow[] = [];
     let prunedRows = 0;
     let usageRows = 0;
     let prunedWrites = 0;
@@ -71,19 +69,19 @@ export function pruneOldCheckpoints(threadId: string, keepRecent = KEEP_RECENT_C
             const reasoningTokens = typeof details.reasoning_tokens === "number" ? details.reasoning_tokens
               : typeof details.reasoning === "number" ? details.reasoning : null;
             const model = m?.response_metadata?.model_name ?? m?.kwargs?.response_metadata?.model_name ?? null;
-            const result = insertUsage.run(
-              id,
+            usageToMigrate.push({
+              messageId: id,
               threadId,
-              row.created_at,
-              um.total_tokens ?? null,
-              um.input_tokens ?? null,
-              um.output_tokens ?? null,
-              um.input_token_details?.cache_read ?? null,
-              um.input_token_details?.cache_creation ?? null,
+              createdAt: row.created_at,
+              totalTokens: um.total_tokens ?? null,
+              inputTokens: um.input_tokens ?? null,
+              outputTokens: um.output_tokens ?? null,
+              cacheRead: um.input_token_details?.cache_read ?? null,
+              cacheWrite: um.input_token_details?.cache_creation ?? null,
               reasoningTokens,
-              typeof model === "string" && model ? model : null,
-            );
-            if (result.changes > 0) usageRows++;
+              model: typeof model === "string" && model ? model : null,
+            });
+            usageRows++;
           }
         }
         deleteRow.run(row.rowid);
@@ -93,6 +91,8 @@ export function pruneOldCheckpoints(threadId: string, keepRecent = KEEP_RECENT_C
       }
     });
     tx();
+    // Backfill extracted usage into the global store (best-effort inside).
+    writeUsageRows(usageToMigrate);
     // Recompress kept checkpoint(s): legacy rows were plain JSON text;
     // rewriting them as deflated BLOB shrinks the payload before VACUUM.
     for (const cid of keepIds) {

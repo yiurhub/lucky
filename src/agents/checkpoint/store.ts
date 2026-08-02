@@ -16,7 +16,6 @@ class SessionStore {
   deleteThread(): void {
     this.db.prepare("DELETE FROM checkpoints WHERE thread_id=?").run(this.threadId);
     this.db.prepare("DELETE FROM writes WHERE thread_id=?").run(this.threadId);
-    this.db.prepare("DELETE FROM usage_log WHERE thread_id=?").run(this.threadId);
     this.db.prepare("DELETE FROM messages WHERE thread_id=?").run(this.threadId);
     this.db.prepare("DELETE FROM messages_fts WHERE thread_id=?").run(this.threadId);
     this.db.prepare("DELETE FROM messages_fts_trigram WHERE thread_id=?").run(this.threadId);

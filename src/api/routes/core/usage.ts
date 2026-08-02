@@ -1,18 +1,18 @@
 // Usage — aggregate per-day / per-session token usage.
 //
-// Source of truth: the LangGraph checkpoint. Each AI message carries
-// `usage_metadata` (provider-reported token counts + cache info) and
-// `additional_kwargs.createdAt` (the wall-clock time of that LLM call,
-// set by `callModel` in agents/nodes.ts). The per-day aggregator
-// walks the checkpoint messages of every session and buckets by
-// date. No file log, no event store — single source of truth.
+// Source of truth: the global usage store (`~/.lucky/usage.db`, written per
+// LLM call by `finalizeCallModel`). Rows carry the provider-reported token
+// counts, the wall-clock call time and the model, so the per-day aggregator
+// folds them directly — no checkpoint walking. Because usage lives outside
+// the per-session checkpoints, clearing or deleting a session never erases
+// its usage; orphan threads (deleted sessions) still show up in bySession.
 
 import { Hono } from "hono";
 import { join } from "path";
 import { listSessions, getSession } from "@/services/session/sessions.js";
-import { loadAllHistoricalMessages, type SessionMessage } from "@/services/session/sessions.js";
-import { loadConfig, getLuckyDir } from "@/config/index.js";
+import { getLuckyDir } from "@/config/index.js";
 import { getEffectiveModelConfig } from "@/services/providers/providers.js";
+import { loadAllUsageRows, loadUsageRows, usageDbFile, type UsageRow } from "@/agents/checkpoint/index.js";
 import { cachedJsonString } from "@/services/bootstrap/cache.js";
 import logger from "@/utils/logger.js";
 
@@ -55,25 +55,18 @@ function readCostTable(modelId?: string): { input: number; output: number; cache
   } catch { return null; }
 }
 
-/** Convert SessionMessage[] (from loadAllHistoricalMessages) into
- *  per-day buckets. AI messages carry usage_metadata → real token
- *  numbers. Human / tool / system messages don't carry usage
- *  (they're free), so we only count messages whose role is
- *  "assistant" and have usage data — that maps exactly to one
- *  LLM call per day-bucket. Walking the full checkpoint history
- *  (not just the latest) is what makes these numbers compaction-
- *  immutable: pre-compaction AI messages still live in older
- *  checkpoints, with their `usage_metadata` intact.
+/** Fold usage_log rows into per-day buckets. Each row is one LLM call — the
+ *  same attribution the old checkpoint walk produced, minus the walk.
  *
- *  Per-model costing: each AI message's modelName is looked up in the
- *  provider catalog; missing model names fall back to the session's default. */
-function foldMessages(messages: SessionMessage[], buckets: { date: string; startMs: number; endMs: number }[], defaultModel?: string): SessionUsage {
+ *  Per-model costing: each row's model is looked up in the provider catalog;
+ *  rows without a model name fall back to the session's default. */
+function foldRows(rows: UsageRow[], buckets: { date: string; startMs: number; endMs: number }[], defaultModel?: string): SessionUsage {
   const daily: DailyBucket[] = buckets.map((b) => ({ date: b.date, messages: 0, tokens: 0, inputTokens: 0, cacheRead: 0, cacheWrite: 0, reasoningTokens: 0, cacheHitRate: 0, cost: 0 }));
   const heat = emptyHeatmap();
   const byModelMap = new Map<string, ModelUsage>();
-  // Per-fold cost-table memo: modelId set is tiny but message count can be in
+  // Per-fold cost-table memo: modelId set is tiny but row count can be in
   // the hundreds, so without this readCostTable re-queries the catalog once per
-  // message (N calls for a finite model set). Key is "" for messages with none.
+  // row (N calls for a finite model set). Key is "" for rows with none.
   const costCache = new Map<string, ReturnType<typeof readCostTable>>();
   let totalMessages = 0;
   let totalTokens = 0;
@@ -81,29 +74,25 @@ function foldMessages(messages: SessionMessage[], buckets: { date: string; start
   let totalCacheWrite = 0;
   let totalReasoningTokens = 0;
   let totalCost = 0;
-  for (const m of messages) {
-    if (m.role !== "assistant") continue;
-    // Use the per-message timestamp — callModel stamped it on the
-    // AI message, so it reflects when the LLM call actually happened
-    // (not whenever a future checkpoint read happens to walk past).
-    const ts = m.createdAt;
+  for (const r of rows) {
+    const ts = r.createdAt;
     if (typeof ts !== "number" || !Number.isFinite(ts)) continue;
-    // usageTokens is provider total_tokens (input + output); the token COUNT
+    // totalTokens is provider total_tokens (input + output); the token COUNT
     // uses it directly. For COST, decompose: non-cached input at the input
     // rate, cache_read at the cache-read rate, cache_write at the cache-write
     // rate, output at the output rate. The old formula multiplied
     // total_tokens by the input rate — charging every output token at the
     // input rate and double-counting cache_read.
-    const inTok = m.usageTokens ?? 0;
-    const outTok = m.outputTokens ?? 0;
-    const cacheRead = m.cacheRead ?? 0;
-    const cacheWrite = m.cacheWrite ?? 0;
-    const reasoningTokens = m.reasoningTokens ?? 0;
-    const inputTok = m.inputTokens ?? Math.max(0, inTok - outTok);
+    const inTok = r.totalTokens ?? 0;
+    const outTok = r.outputTokens ?? 0;
+    const cacheRead = r.cacheRead ?? 0;
+    const cacheWrite = r.cacheWrite ?? 0;
+    const reasoningTokens = r.reasoningTokens ?? 0;
+    const inputTok = r.inputTokens ?? Math.max(0, inTok - outTok);
     const nonCachedInput = Math.max(0, inputTok - cacheRead);
     const total = inTok;
-    // Per-message model lookup: use message's modelName if present, else fall back to session default
-    const modelId = m.modelName || defaultModel;
+    // Per-row model lookup: use row's model if present, else fall back to session default
+    const modelId = r.model || defaultModel;
     const key = modelId ?? "";
     let cost = costCache.get(key);
     if (cost === undefined) { cost = readCostTable(modelId); costCache.set(key, cost); }
@@ -230,7 +219,7 @@ function sumUsage(parts: SessionUsage[]): SessionUsage {
     }
   }
   for (const b of daily) {
-    // cache_read / input_tokens (see foldMessages); total_tokens denominator
+    // cache_read / input_tokens (see foldRows); total_tokens denominator
     // would understate the rate by folding in output.
     b.cacheHitRate = b.inputTokens > 0 ? b.cacheRead / b.inputTokens : 0;
   }
@@ -250,35 +239,39 @@ app.get("/aggregate", async (c) => {
   }
   const sessionFilter = c.req.query("session");
   const buckets = buildDailyBuckets(Math.floor(days));
-  // Cache the whole walk on sessions dir + every checkpoints.db.
-  // WAL mtime is unstable (SQLite recreates it on every checkpoint) —
-  // exclude it from the cache key, see loadFullMessages in sessions.ts.
+  // Cache on usage.db (the rows) + the sessions dir (membership changes:
+  // create/delete moves the parent dir mtime).
   const all = await listSessions();
   const sessionsDir = join(getLuckyDir(), "sessions");
-  const sessionFiles: string[] = [sessionsDir];
-  for (const s of all) {
-    sessionFiles.push(join(sessionsDir, s.id, "checkpoints.db"));
-  }
   const cacheKey = `usage:aggregate:${Math.floor(days)}:${sessionFilter ?? "all"}`;
 
   // Pre-serialise to skip c.json's per-poll JSON.stringify.
-  const body = await cachedJsonString(cacheKey, sessionFiles, async () => {
-    const parts: SessionUsage[] = await Promise.all(
-      all.map(async (s) => {
-        try {
-          // Full-history walker (union + dedupe) so per-day buckets
-          // stay correct across compactions. loadFullMessages would
-          // drop pre-compaction turns.
-          const msgs = await loadAllHistoricalMessages(s.id);
-          // Pass the session's default model as a fallback for messages without modelName
-          const u = foldMessages(msgs, buckets, s.model);
-          return { ...u, id: s.id };
-        } catch (e) {
-          log.warn({ sessionId: s.id, err: (e as Error).message }, "aggregate: skip session");
-          return zeroUsage(s.id, buckets);
-        }
-      }),
-    );
+  const body = await cachedJsonString(cacheKey, [usageDbFile(), sessionsDir], async () => {
+    const rows = loadAllUsageRows();
+    const byThread = new Map<string, UsageRow[]>();
+    for (const r of rows) {
+      let a = byThread.get(r.threadId);
+      if (!a) { a = []; byThread.set(r.threadId, a); }
+      a.push(r);
+    }
+    const parts: SessionUsage[] = [];
+    const seen = new Set<string>();
+    for (const s of all) {
+      seen.add(s.id);
+      try {
+        // Pass the session's default model as a fallback for rows without modelName
+        parts.push({ ...foldRows(byThread.get(s.id) ?? [], buckets, s.model), id: s.id });
+      } catch (e) {
+        log.warn({ sessionId: s.id, err: (e as Error).message }, "aggregate: skip session");
+        parts.push(zeroUsage(s.id, buckets));
+      }
+    }
+    // Orphan threads — sessions deleted since their usage rows were written.
+    // Usage survives deletion (global store), so their buckets stay visible.
+    for (const [tid, rs] of byThread) {
+      if (seen.has(tid)) continue;
+      try { parts.push({ ...foldRows(rs, buckets), id: tid }); } catch { /* skip unreadable */ }
+    }
     const filtered = sessionFilter ? parts.filter((p) => p.id === sessionFilter) : parts;
     const total = sumUsage(filtered);
     const rangeStart = buckets[0]?.date ?? "";
@@ -290,29 +283,23 @@ app.get("/aggregate", async (c) => {
   return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
 });
 
-/** Single-session usage — loads ONLY this session's history instead of
- *  walking every session like /aggregate. The cheap, non-fan-out path a
- *  status-bar poll or `lucky usage` hits. Cache key covers both files the
- *  loader reads: checkpoints.db (the token source) and session.json (the
- *  default model that prices messages lacking a modelName). */
+/** Single-session usage — folds ONLY this session's rows from the global
+ *  store. The cheap, non-fan-out path a status-bar poll or `lucky usage`
+ *  hits. Works for deleted sessions too (usage survives). Cache key covers
+ *  usage.db only. */
 app.get("/session/:id", async (c) => {
   const id = c.req.param("id");
   const raw = c.req.query("days");
   const days = raw && Number.isFinite(Number(raw)) && Number(raw) >= 1 ? Math.floor(Number(raw)) : 30;
   const buckets = buildDailyBuckets(days);
-  const sessionDir = join(getLuckyDir(), "sessions", id);
   const cacheKey = `usage:session:${id}:${days}`;
-  const body = await cachedJsonString(cacheKey, [join(sessionDir, "checkpoints.db"), join(sessionDir, "session.json")], async () => {
+  const body = await cachedJsonString(cacheKey, [usageDbFile()], async () => {
+    // Live-session default model prices rows lacking a modelName; deleted
+    // sessions have none, so those rows just cost 0.
     const cfg = await getSession(id);
-    try {
-      const msgs = await loadAllHistoricalMessages(id);
-      const u = foldMessages(msgs, buckets, cfg?.config?.model);
-      log.info({ sessionId: id, days, messages: u.totalMessages }, "session usage");
-      return { ...u, id };
-    } catch (e) {
-      log.warn({ sessionId: id, err: (e as Error).message }, "session usage: unreadable");
-      return zeroUsage(id, buckets);
-    }
+    const u = foldRows(loadUsageRows(id), buckets, cfg?.config?.model);
+    log.info({ sessionId: id, days, messages: u.totalMessages }, "session usage");
+    return { ...u, id };
   });
   return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
 });

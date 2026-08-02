@@ -36,7 +36,8 @@ callModel ⇄ approveTool ⇄ tools → reviewOutput → {compactContext | final
 - `nodes.ts`: pure helpers now (no node factory) — `compactMessages`, `ensureSystemFirst`, `sanitizeToolMessages`, `computeApprovalDiff`, `rebuildMessage` (revives lc-serialised checkpoint dicts back to live `BaseMessage`). Imported unchanged by `loop.ts`.
 - `tools.ts`: ~15 builtin tools (`bash`, `read`/`write`/`find`, `memory_*`, `cron_add`, `task_add`, `skill`, `ask`). `ToolMeta` decorator carries render hints (riskLevel, interactive, showDiff) read by the TUI + loop. `registerExternalTools(extra)` appends MCP tools, dedupes by name (builtins win).
 - `index.ts` `createLLM` / `invoke`: model selection is config-driven (`config.defaults.model.primary`, format `"provider/modelId"`), overridable per-session. Provider `api` field picks `ChatOpenAI` vs `ChatAnthropic`. `invoke()` returns `string` or `AsyncGenerator<StreamChunk>`. `InvokeOptions.unattended: true` skips approvals (cron/task path).
-- `checkpoint.ts`: explicit `persistCheckpoint(threadId, channelValues, metadata)` after tools + at finalize replaces LangGraph's per-node auto-checkpoint; `readLatestCheckpoint`/`readCheckpointHistory` back `getAgentState*`; `syncCheckpoint` still writes the `messages`/`usage_log`/`messages_fts*` tables read by `sessions.ts`/`usage.ts`/search. Per-thread SQLite at `~/.lucky/sessions/<threadId>/checkpoints.db` (WAL).
+- `checkpoint.ts`: explicit `persistCheckpoint(threadId, channelValues, metadata)` after tools + at finalize replaces LangGraph's per-node auto-checkpoint; `readLatestCheckpoint`/`readCheckpointHistory` back `getAgentState*`; `syncCheckpoint` still writes the `messages`/`messages_fts*` tables read by `sessions.ts`/search. Per-thread SQLite at `~/.lucky/sessions/<threadId>/checkpoints.db` (WAL).
+- `usage.ts`: **global** usage store at `~/.lucky/usage.db` (hermes-parity) — one row per LLM call, keyed by message_id; usage survives session reset/delete by design (nothing session-scoped is ever wiped). `state_meta` marks the one-time migration from the legacy per-session `usage_log` tables. `usage.ts` route folds these rows directly.
 
 ### Services (`src/services/`)
 - `persona.ts`: `initPersona()` seeds `~/.lucky/characters/lucky/persona.json` from `DEFAULT_PERSONA` **only when the file is missing**; once on disk, user edits survive every restart. To roll a default change out, delete that file and restart (or hand-merge). Other persona ids are never touched. `setSessionPersona(sid, pid)` writes BOTH `sessions/<id>/session.json` and `config.json`'s `personas` binding (single source of truth) — bind routes go through this, never mutate in place.
@@ -67,7 +68,7 @@ callModel ⇄ approveTool ⇄ tools → reviewOutput → {compactContext | final
 config.json (+ .bak)            characters/<id>/persona.json
 live2d/lucky/                   knowledge/<charId>/{catalog.json,*.md,*.jsonl,facts.json}
 workspaces/{memory,skills/}     sessions/<id>/{session.json,history.jsonl,checkpoints.db}
-file-history/<sid>/<pathHash>/<contentHash>@v<n>   cron/<id>.json   tasks/<sid>/<id>.json
+file-history/<sid>/<pathHash>/<contentHash>@v<n>   cron/<id>.json   tasks/<sid>/<id>.json   usage.db
 ```
 `sessionId` is simultaneously the checkpoint thread id, the session dir name, and the mem0 `agentId`. Default session is `"main"`. Default model `minimax/MiniMax-M2.7`, default persona `lucky`.
 

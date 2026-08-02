@@ -237,8 +237,8 @@ export function finalizeResponse(acc: AIMessageChunk | undefined): BaseMessage {
 }
 
 /** Shared post-response work: stamp the wall-clock `createdAt`, record prompt
- *  tokens for compaction effectiveness tracking, write a per-call usage_log
- *  row (C2), build the approval gate. */
+ *  tokens for compaction effectiveness tracking, write a per-call row to the
+ *  global usage store (C2), build the approval gate. */
 export async function finalizeCallModel(state: AgentStateType, _ctx: LoopContext, response: BaseMessage, prepared: PreparedPayload, opts: TurnOptions): Promise<CallModelResult> {
   const raw = response as any;
   if (raw && typeof raw === "object") {
