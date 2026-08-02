@@ -25,9 +25,10 @@ export async function loadFullMessages(sessionId: string): Promise<SessionMessag
   });
 }
 
-/** Single-row reader for the latest checkpoint's `channel_values.messages`.
- *  Used by the live SessionDetail view (current state, post any compaction). */
-async function readLatestCheckpointMessagesFromSqlite(dbPath: string, threadId: string): Promise<SessionMessage[]> {
+/** Read the latest checkpoint's raw `channel_values.messages` (un-normalised).
+ *  Shared by `loadFullMessages` and the archive-empty fallback in
+ *  `loadArchivedMessages` so both paths resolve BlobRefs the same way. */
+async function readLatestCheckpointRaw(dbPath: string, threadId: string): Promise<unknown[]> {
   const mod = await import("better-sqlite3");
   const Database = (mod as unknown as { default?: unknown }).default ?? mod;
   const db = new (Database as new (p: string, opts?: { readonly?: boolean }) => any)(dbPath, { readonly: true });
@@ -39,14 +40,20 @@ async function readLatestCheckpointMessagesFromSqlite(dbPath: string, threadId: 
     let cp: any;
     try { cp = decodeCheckpoint(row.checkpoint); } catch { return []; }
     const raw = cp?.channel_values?.messages;
-    const messages: unknown[] = Array.isArray(raw) ? raw : [];
-    if (messages.length === 0) return [];
-    const toolCallIndex = buildToolCallIndexPublic(messages);
-    const fallback = Date.now();
-    return messages.map((raw, i) => normalizeMessage(raw, i, fallback, toolCallIndex));
+    return Array.isArray(raw) ? raw : [];
   } finally {
     db.close();
   }
+}
+
+/** Single-row reader for the latest checkpoint's `channel_values.messages`.
+ *  Used by the live SessionDetail view (current state, post any compaction). */
+async function readLatestCheckpointMessagesFromSqlite(dbPath: string, threadId: string): Promise<SessionMessage[]> {
+  const messages = await readLatestCheckpointRaw(dbPath, threadId);
+  if (messages.length === 0) return [];
+  const toolCallIndex = buildToolCallIndexPublic(messages);
+  const fallback = Date.now();
+  return messages.map((raw, i) => normalizeMessage(raw, i, fallback, toolCallIndex));
 }
 
 /** Walk every checkpoint ever written and union messages, deduped by id.
@@ -83,7 +90,17 @@ export async function loadArchivedMessages(sessionId: string, opts?: { inflate?:
       ).all(sessionId) as Array<{ message: Buffer | string }>;
       for (const r of rows) { try { raws.push(decodeCheckpoint(r.message)); } catch { /* skip corrupt row */ } }
     } catch { /* archive table absent on legacy dbs — fall back below */ } finally { db.close(); }
-    if (raws.length === 0) return readLatestCheckpointMessagesFromSqlite(dbPath, sessionId);
+    if (raws.length === 0) {
+      // Archive absent (fresh session / legacy db) — fall back to the latest
+      // checkpoint, inflated exactly like the archive path. Without the inflate
+      // the attachment dataUrl would be the BlobRef JSON string (broken <img>).
+      const latest = await readLatestCheckpointRaw(dbPath, sessionId);
+      const rows2 = inflate ? await inflateMessages(sessionId, latest) : latest;
+      if (rows2.length === 0) return [];
+      const toolCallIndex = buildToolCallIndexPublic(rows2);
+      const fallback = Date.now();
+      return rows2.map((raw, i) => normalizeMessage(raw, i, fallback, toolCallIndex, inflate ? { extractMedia: true } : undefined));
+    }
     // Resolve BlobRefs back to real bytes (images → data URLs, large tool/text
     // → original content) BEFORE normalising — /history is the only reader that
     // shows stored content, and it must match what the LLM saw on the read path.
