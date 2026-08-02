@@ -10,8 +10,9 @@
  *  variant, no backend change). When an option carries a `preview`
  *  (non-multiSelect), delegates to PreviewQuestionView. Stripped vs CC:
  *  plan-mode, IDE editor, image paste, Suspense/cliHighlight. */
-import React, { useCallback, useState } from "react";
-import { Box, Text, useInput } from "ink";
+import React, { useCallback, useRef, useState } from "react";
+import { Box, Text } from "@/tui/components/design-system/ink.js";
+import { useInput } from "ink";
 import { Select, SelectMulti } from "@/tui/components/permissions/CustomSelect/index.js";
 import { Divider } from "@/tui/components/design-system/Divider.js";
 import { PermissionRequestTitle } from "@/tui/components/permissions/PermissionRequestTitle.js";
@@ -135,6 +136,19 @@ export function QuestionView({
 
   const questionState = questionStates[questionText];
 
+  // Synchronous mirror of the "Other" text input. `onUpdateQuestionState`
+  // dispatches a reducer (applied next render), but the multi-select fires its
+  // onChange in the SAME tick as the keystroke (updateInputValue calls
+  // option.onChange then updateSelectedValues), so reading textInputValue from
+  // `questionStates` there lags one keystroke and loses the last char at
+  // submit. The ref is updated synchronously in `otherOption.onChange`.
+  const textInputRef = useRef(questionState?.textInputValue ?? "");
+  const trackedQuestionRef = useRef(questionText);
+  if (trackedQuestionRef.current !== questionText) {
+    trackedQuestionRef.current = questionText;
+    textInputRef.current = questionState?.textInputValue ?? "";
+  }
+
   const textOptions = question.options.map((opt) => ({
     type: "text" as const,
     value: opt.label,
@@ -149,6 +163,7 @@ export function QuestionView({
     placeholder: question.multiSelect ? "Type something" : "Type something.",
     initialValue: questionState?.textInputValue ?? "",
     onChange: (value: string) => {
+      textInputRef.current = value;
       onUpdateQuestionState(questionText, { textInputValue: value }, question.multiSelect ?? false);
     },
   };
@@ -179,7 +194,7 @@ export function QuestionView({
                 onChange={(values: string[]) => {
                   onUpdateQuestionState(questionText, { selectedValue: values }, true);
                   const textInput = values.includes("__other__")
-                    ? questionStates[questionText]?.textInputValue
+                    ? textInputRef.current
                     : undefined;
                   const finalValues = values
                     .filter((v) => v !== "__other__")
@@ -201,7 +216,7 @@ export function QuestionView({
                 onChange={(value: string) => {
                   onUpdateQuestionState(questionText, { selectedValue: value }, false);
                   const textInput = value === "__other__"
-                    ? questionStates[questionText]?.textInputValue
+                    ? textInputRef.current
                     : undefined;
                   onAnswer(questionText, value, textInput);
                 }}

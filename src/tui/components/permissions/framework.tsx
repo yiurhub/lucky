@@ -99,9 +99,13 @@ export const chalk: Record<string, (s: string) => string> = new Proxy(
  *  chord/keymap-config machinery lucky doesn't carry. */
 export type KeybindingAction = string;
 
+/** Mirrors CC `keybindings/defaultBindings.ts` 'Tabs' context: `tab`/`right`
+ *  -> tabs:next, `shift+tab`/`left` -> tabs:previous. Lucky has no keymap
+ *  resolver / context-priority, so this is a flat `useInput` match. */
 const ACTION_KEYS: Record<string, (input: string, key: Key) => boolean> = {
-  "tabs:next": (_input, key) => !!key.tab && !key.shift,
-  "tabs:previous": (_input, key) => !!key.tab && !!key.shift,
+  "tabs:next": (_input, key) => (!!key.tab && !key.shift) || !!key.rightArrow,
+  "tabs:previous": (_input, key) =>
+    (!!key.tab && !!key.shift) || !!key.leftArrow,
 };
 
 export function useKeybindings(

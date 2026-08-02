@@ -13,9 +13,9 @@
  *  lucky's existing `MarkdownText` (`@assistant-ui/react-ink-markdown`),
  *  terminal width comes from ink's `useWindowSize`. */
 import React, { useMemo } from "react";
-import { Box, Text, useWindowSize } from "ink";
+import { Box, Text, sliceAnsi } from "@/tui/components/design-system/ink.js";
+import { useWindowSize } from "ink";
 import { MarkdownText } from "@/tui/stubs/aui-react-ink-markdown.js";
-import { sliceAnsi } from "@/tui/components/design-system/ink.js";
 import { stringWidth } from "@/tui/components/Spinner/stringWidth.js";
 
 const BOX_CHARS = {

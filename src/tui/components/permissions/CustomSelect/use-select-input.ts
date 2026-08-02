@@ -45,7 +45,7 @@ export const useSelectInput = <T>({
   // Lucky doesn't have useKeybinding — handle arrow/enter/escape here.
   // Stock ink `useInput` gives us the same keyboard events.
   useInput(
-    (input: string, key: { upArrow?: boolean; downArrow?: boolean; return?: boolean; escape?: boolean; pageDown?: boolean; pageUp?: boolean; tab?: boolean; ctrl?: boolean; shift?: boolean }) => {
+    (input: string, key: { upArrow?: boolean; downArrow?: boolean; return?: boolean; escape?: boolean; pageDown?: boolean; pageUp?: boolean; tab?: boolean; backspace?: boolean; delete?: boolean; ctrl?: boolean; meta?: boolean; shift?: boolean }) => {
       const focusedOption = options.find(
         (opt) => opt.value === state.focusedValue,
       );
@@ -84,7 +84,47 @@ export const useSelectInput = <T>({
           state.focusPreviousOption();
           return;
         }
-        return; // other keys → TextInput
+        // Input-field capture (CC `SelectInputOption` TextInput parity, minus
+        // the dep): the parent owns the value via `initialValue`+`onChange`, so
+        // forward each keystroke and let it re-render the new value.
+        if (key.backspace || key.delete) {
+          if (focusedOption?.type === "input") {
+            const cur = focusedOption.initialValue ?? "";
+            focusedOption.onChange(cur.slice(0, -1));
+          }
+          return;
+        }
+        if (key.return) {
+          if (
+            focusedOption?.type === "input" &&
+            state.focusedValue !== undefined
+          ) {
+            const cur = focusedOption.initialValue ?? "";
+            if (cur.trim() || focusedOption.allowEmptySubmitToCancel) {
+              state.selectFocusedOption?.();
+              state.onChange?.(state.focusedValue);
+            }
+          }
+          return;
+        }
+        if (key.escape) {
+          state.onCancel?.();
+          return;
+        }
+        if (
+          input &&
+          !key.ctrl &&
+          !key.meta &&
+          !key.tab &&
+          input !== "\r" &&
+          input !== "\n"
+        ) {
+          if (focusedOption?.type === "input") {
+            focusedOption.onChange((focusedOption.initialValue ?? "") + input);
+          }
+          return;
+        }
+        return;
       }
 
       if (key.downArrow) {

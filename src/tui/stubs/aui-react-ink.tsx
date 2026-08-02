@@ -1,17 +1,24 @@
-/** Lucky TUI runtime — minimal CC-parity primitives for the message
- *  thread and composer. The previous `@assistant-ui/react-ink` package
- *  was incompatible (broken peer deps, unmaintained) and removed; this
- *  module re-implements only what lucky's TUI actually calls, in the
- *  exact shapes the components import them in. Everything here is
- *  intentionally inert on the runtime side — lucky's own stores
- *  (`expand-store`, `phase-store`, `mode-store`, `usage-store`,
- *  `spinner-activity`, `picker-store`) drive the actual interactive
- *  state. The runtime module exists to (1) keep the import surface
- *  stable and (2) align component contracts with Claude-Code 1:1. */
+/** Lucky TUI runtime - real, working primitives mirroring Claude Code's
+ *  data-flow model (REPL owns messages + composer; ref is source of truth;
+ *  raw `for await` over the adapter generator drives streaming).
+ *
+ *  This replaces the previous inert `@assistant-ui/react-ink` stub, whose
+ *  `composer().setText` wrote only a local ref and `send()` was a no-op - so
+ *  the composer text never reached the input (controlled `MultilineInput`
+ *  stayed empty) and the adapter's `run` generator was never consumed (no
+ *  conversation, no streaming, no `/` command trigger). Everything here is
+ *  live: the runtime holds the canonical thread + composer state, runs the
+ *  adapter, and streams snapshots into the last assistant message.
+ *
+ *  Context isolation (CC parity): CC passes `messages` to `<Messages>` as a
+ *  prop so the prompt input does not re-render on every streamed token. We
+ *  achieve the same by splitting the runtime into two contexts - Messages
+ *  (churns every token, only the message list subscribes) and Composer
+ *  (text / isRunning / stable send+setText, only the input subscribes). */
 
 import React, { type FC } from "react";
 import { Box } from "ink";
-import { useContext, createContext, useState, useEffect, useRef, useCallback, useMemo, type ReactNode } from "react";
+import { useContext, createContext, useState, useRef, useMemo, useCallback, type ReactNode } from "react";
 
 export interface ThreadMessageLike {
   role: "user" | "assistant" | "system";
@@ -47,96 +54,9 @@ export interface ChatModelAdapter {
   >;
 }
 
-/* ── Runtime context — own wire, populated by REPL from the agent
- * stream. Components read with useRuntime() / useAuiState(selector)
- * instead of touching the global assistant-ui store. */
-
-interface RuntimeShape {
-  messages: ThreadMessageLike[];
-  composer: { text: string };
-  isRunning: boolean;
-  thread: { messages: ThreadMessageLike[]; append: (...args: any[]) => void; cancelRun: () => void; getState: () => any; reset: (...args: any[]) => void; startRun: (...args: any[]) => void; setMessages: (...args: any[]) => void };
-}
-
-const RuntimeContext = createContext<RuntimeShape | null>(null);
-
-export function useRuntime(): RuntimeShape {
-  const r = useContext(RuntimeContext);
-  if (!r) throw new Error("useRuntime must be called inside <AssistantRuntimeProvider>");
-  return r;
-}
-
-/** useAuiState — selector over the runtime snapshot. Same shape as
- *  the assistant-ui hook so callers' selectors (`s => s.composer.text`)
- *  continue to compile and read from our own runtime. */
-export function useAuiState<T = unknown>(selector: (s: RuntimeShape) => T): T {
-  const r = useRuntime();
-  const [v, setV] = useState<T>(() => selector(r));
-  const last = useRef<T>(v);
-  useEffect(() => {
-    const next = selector(r);
-    if (!shallowEqual(last.current, next)) {
-      last.current = next;
-      setV(next);
-    }
-  }, [r, selector]);
-  return v;
-}
-
-function shallowEqual(a: any, b: any): boolean {
-  if (Object.is(a, b)) return true;
-  if (typeof a !== "object" || typeof b !== "object" || !a || !b) return false;
-  const ka = Object.keys(a);
-  const kb = Object.keys(b);
-  if (ka.length !== kb.length) return false;
-  for (const k of ka) if (a[k] !== b[k]) return false;
-  return true;
-}
-
-/** useAui — exposes the composer controller. Returns an inert stub
- *  matching the shape lucky's InputArea uses (`aui.composer().setText/send`). */
-export function useAui(): {
-  composer: () => {
-    setText: (v: string) => Promise<void>;
-    send: () => void;
-    text: () => string;
-  };
-} {
-  const ref = useRef<string>("");
-  const setText = useCallback(async (v: string) => { ref.current = v; }, []);
-  const send = useCallback(() => { /* wired by REPL via the bus */ }, []);
-  return useMemo(() => ({
-    composer: () => ({ setText, send, text: () => ref.current }),
-  }), [setText, send]);
-}
-
-/** ComposerPrimitive — pass-through wrapper. lucky's InputArea wraps
- *  its composer inside `<ComposerPrimitive.Root>`; the actual UI lives
- *  in InputArea itself (MultilineInput, CommandMenu, MentionMenu). */
-export const ComposerPrimitive = {
-  Root: function ComposerRoot(props: { children?: ReactNode; flexDirection?: string }): any {
-    return props?.children ?? null;
-  },
-};
-
-/** DiffPrimitive — minimal stub. The CC-parity renderer lives in
- *  `src/tui/cc/StructuredDiffList.js` (already imported by DiffView
- *  for the per-tool diff surface); the assistant-ui style components
- *  here are no-ops so the import shape survives until that surface is
- *  retired. */
-export const DiffPrimitive = {
-  Root: function DiffRoot(props: { children?: unknown; files?: unknown; width?: string | number }): any {
-    return props?.children ?? null;
-  },
-  Content: function DiffContent(props: any): any {
-    return props?.children ?? null;
-  },
-};
-
-/** AssistantRuntimeProvider — wrap the REPL in the runtime context.
- *  `messages` is the canonical thread list (renderable rows + queued
- *  user input). `controller` carries the imperative methods
- *  (append/cancel/reset/start) the InputArea talks to. */
+/** Imperative surface the REPL / commands / interrupt flow drive. `thread`
+ *  is the stable handle external code holds via `runtimeRef.current.thread`.
+ *  Methods are stable (useCallback) so context consumers don't churn. */
 export interface RuntimeController {
   append: (msg: ThreadMessageLike) => void;
   cancelRun: () => void;
@@ -146,72 +66,265 @@ export interface RuntimeController {
   getState: () => { messages: ThreadMessageLike[]; isRunning: boolean; composer: { text: string } };
 }
 
-export const AssistantRuntimeProvider: FC<{
-  children?: ReactNode;
-  runtime?: unknown;
-  windowSize?: unknown;
-  messages?: ThreadMessageLike[];
-  controller?: RuntimeController;
-}> = ({ children, messages = [], controller }) => {
-  const [m, setM] = useState<ThreadMessageLike[]>(messages);
-  useEffect(() => { setM(messages); }, [messages]);
-  const value: RuntimeShape = useMemo(() => {
-    const c = controller ?? {
-      append: () => {},
-      cancelRun: () => {},
-      reset: () => setM([]),
-      startRun: () => {},
-      setMessages: (next: ThreadMessageLike[]) => setM(next),
-      getState: () => ({ messages: m, isRunning: false, composer: { text: "" } }),
-    };
-    return {
-      messages: m,
-      composer: { text: "" },
-      isRunning: false,
-      thread: {
-        messages: m,
-        append: c.append,
-        cancelRun: c.cancelRun,
-        reset: c.reset,
-        startRun: c.startRun,
-        setMessages: c.setMessages,
-        getState: c.getState,
-      },
-    };
-  }, [m, controller]);
-  return React.createElement(RuntimeContext.Provider, { value }, children as any);
-};
-
-/** useLocalRuntime — returns the controller-bound runtime. The TUI's
- *  REPL passes its own adapter + window hooks; this returns the same
- *  context shape so call sites don't need to branch.
- *  ponytail: REPL calls `useLocalRuntime(chatModel)` BEFORE rendering
- *  `<AssistantRuntimeProvider>` to wire the runtime ref — at that
- *  point no provider is mounted. Return a no-op stub from a module-
- *  level singleton so the call doesn't throw; the ref is overwritten
- *  by the provider's value once mounted. */
-const stubRuntime: RuntimeShape = {
-  messages: [],
-  composer: { text: "" },
-  isRunning: false,
-  thread: {
-    messages: [],
-    append: () => {},
-    cancelRun: () => {},
-    reset: () => {},
-    startRun: () => {},
-    setMessages: () => {},
-    getState: () => stubRuntime,
-  },
-};
-export function useLocalRuntime(_adapter: ChatModelAdapter, _opts?: unknown): { thread: RuntimeShape["thread"] } {
-  const r = useContext(RuntimeContext) ?? stubRuntime;
-  return { thread: r.thread };
+interface ThreadHandle extends RuntimeController {
+  messages: ThreadMessageLike[];
 }
 
-/** ThreadPrimitive — passes through children. The Messages component
- *  reads `runtime.messages` directly; ThreadPrimitive.* are layout
- *  wrappers. */
+interface Runtime {
+  messages: ThreadMessageLike[];
+  text: string;
+  isRunning: boolean;
+  setText: (v: string) => void;
+  send: (text?: string) => void;
+  thread: ThreadHandle;
+}
+
+// ── Split contexts ──
+// MessagesContext churns on every streamed token (only MessageLine reads it).
+// ComposerContext changes only on text / isRunning flips (only InputArea reads it).
+const MessagesContext = createContext<{ messages: ThreadMessageLike[] } | null>(null);
+const ComposerContext = createContext<{
+  text: string;
+  isRunning: boolean;
+  setText: (v: string) => void;
+  send: (text?: string) => void;
+  thread: ThreadHandle;
+} | null>(null);
+
+export function useRuntime(): { messages: ThreadMessageLike[] } {
+  const c = useContext(MessagesContext);
+  if (!c) throw new Error("useRuntime must be called inside <AssistantRuntimeProvider>");
+  return c;
+}
+
+/** Selector over the composer-side runtime snapshot. Reads ComposerContext
+ *  only (never MessagesContext) so the input does not re-render on streamed
+ *  tokens - only when `text` / `isRunning` change. */
+export function useAuiState<T = unknown>(
+  selector: (s: { composer: { text: string }; isRunning: boolean }) => T,
+): T {
+  const c = useContext(ComposerContext);
+  if (!c) throw new Error("useAuiState must be called inside <AssistantRuntimeProvider>");
+  return selector({ composer: { text: c.text }, isRunning: c.isRunning });
+}
+
+/** Composer controller - the shape lucky's InputArea uses
+ *  (`aui.composer().setText/send/text`). `setText` is synchronous-ref + state
+ *  so a subsequent `send()` in the same tick reads the new value (no
+ *  setText/send race). Returns a Promise to match the legacy contract. */
+export function useAui(): {
+  composer: () => {
+    setText: (v: string) => Promise<void>;
+    send: (text?: string) => void;
+    text: () => string;
+  };
+} {
+  const c = useContext(ComposerContext);
+  if (!c) throw new Error("useAui must be called inside <AssistantRuntimeProvider>");
+  return useMemo(
+    () => ({
+      composer: () => ({
+        setText: (v: string) => {
+          c.setText(v);
+          return Promise.resolve();
+        },
+        send: (text?: string) => c.send(text),
+        text: () => c.text,
+      }),
+    }),
+    [c],
+  );
+}
+
+/** ComposerPrimitive - pass-through wrapper. lucky's InputArea wraps its
+ *  composer inside `<ComposerPrimitive.Root>`; the actual UI lives in
+ *  InputArea itself (MultilineInput, CommandMenu, MentionMenu). */
+export const ComposerPrimitive = {
+  Root: function ComposerRoot(props: { children?: ReactNode; flexDirection?: string }): any {
+    return props?.children ?? null;
+  },
+};
+
+/** DiffPrimitive - minimal stub. The CC-parity renderer lives in
+ *  `src/tui/components/StructuredDiff/`; these are no-ops kept so the import
+ *  shape survives. */
+export const DiffPrimitive = {
+  Root: function DiffRoot(props: { children?: unknown; files?: unknown; width?: string | number }): any {
+    return props?.children ?? null;
+  },
+  Content: function DiffContent(props: any): any {
+    return props?.children ?? null;
+  },
+};
+
+/** AssistantRuntimeProvider - injects the runtime (built by `useLocalRuntime`
+ *  in the REPL) as the two split contexts. */
+export const AssistantRuntimeProvider: FC<{
+  children?: ReactNode;
+  runtime: Runtime;
+  // Legacy props accepted for back-compat, ignored - the runtime owns state.
+  messages?: unknown;
+  controller?: unknown;
+  windowSize?: unknown;
+}> = ({ children, runtime }) => {
+  const messagesValue = useMemo(() => ({ messages: runtime.messages }), [runtime.messages]);
+  const composerValue = useMemo(
+    () => ({
+      text: runtime.text,
+      isRunning: runtime.isRunning,
+      setText: runtime.setText,
+      send: runtime.send,
+      thread: runtime.thread,
+    }),
+    [runtime.text, runtime.isRunning, runtime.setText, runtime.send, runtime.thread],
+  );
+  return React.createElement(
+    MessagesContext.Provider,
+    { value: messagesValue },
+    React.createElement(ComposerContext.Provider, { value: composerValue }, children as any),
+  );
+};
+
+/** Build the runtime. Holds the canonical thread + composer state and runs
+ *  the adapter. The ref is the source of truth (CC Zustand pattern): every
+ *  setter mutates the ref synchronously then schedules the React render, so
+ *  imperative readers (`getState`, command handlers) never see stale state. */
+export function useLocalRuntime(
+  adapter: ChatModelAdapter,
+  opts?: { initialMessages?: readonly ThreadMessageLike[] },
+): Runtime {
+  const [messages, setMessagesState] = useState<ThreadMessageLike[]>(
+    () => (opts?.initialMessages as ThreadMessageLike[] | undefined) ?? [],
+  );
+  const [text, setTextState] = useState("");
+  const [isRunning, setIsRunning] = useState(false);
+
+  const messagesRef = useRef(messages);
+  const textRef = useRef(text);
+  const isRunningRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const adapterRef = useRef(adapter);
+  adapterRef.current = adapter;
+
+  // ref-mirror setter: ref first (source of truth), then React state.
+  const setMessages = useCallback(
+    (next: ThreadMessageLike[] | ((prev: ThreadMessageLike[]) => ThreadMessageLike[])) => {
+      const resolved =
+        typeof next === "function" ? (next as (p: ThreadMessageLike[]) => ThreadMessageLike[])(messagesRef.current) : next;
+      messagesRef.current = resolved;
+      setMessagesState(resolved);
+    },
+    [],
+  );
+  const setText = useCallback((v: string) => {
+    textRef.current = v;
+    setTextState(v);
+  }, []);
+
+  const thread: ThreadHandle = useMemo(
+    () => ({
+      get messages() {
+        return messagesRef.current;
+      },
+      append: (msg) => setMessages((m) => [...m, msg]),
+      reset: (next) => setMessages(next ?? []),
+      setMessages: (next) => setMessages(next),
+      cancelRun: () => {
+        abortRef.current?.abort();
+        isRunningRef.current = false;
+        setIsRunning(false);
+      },
+      startRun: () => {
+        isRunningRef.current = true;
+        setIsRunning(true);
+      },
+      getState: () => ({
+        messages: messagesRef.current,
+        isRunning: isRunningRef.current,
+        composer: { text: textRef.current },
+      }),
+    }),
+    [setMessages],
+  );
+
+  /** Send a turn. Appends the user message + an empty assistant placeholder,
+   *  then `for await`s the adapter generator, updating the placeholder's
+   *  content/status in place per snapshot (new array identity triggers the
+   *  re-render). Concurrency guard: a running turn ignores new sends (CC
+   *  `QueryGuard` parity). Interrupts park inside the adapter via
+   *  `onInterrupt` (wired in the REPL) - the generator simply awaits there. */
+  const send = useCallback(
+    (overrideText?: string) => {
+      if (isRunningRef.current) return;
+      const content = (overrideText ?? textRef.current).trim();
+      if (!content) return;
+
+      const base = messagesRef.current;
+      const userMsg: ThreadMessageLike = { role: "user", content: [{ type: "text", text: content }] };
+      const assistantMsg: ThreadMessageLike = { role: "assistant", content: [], status: { type: "running" } };
+      setMessages([...base, userMsg, assistantMsg]);
+      setText("");
+      isRunningRef.current = true;
+      setIsRunning(true);
+
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      const run = async () => {
+        try {
+          const gen = adapterRef.current.run({
+            messages: [...base, userMsg],
+            abortSignal: controller.signal,
+          });
+          for await (const snap of gen) {
+            if (controller.signal.aborted) break;
+            // Replace the last message (the streaming placeholder) with a NEW
+            // object so React.memo on MessageRow detects the change and only
+            // this row re-renders (CC parity: per-row memoization). Other rows
+            // keep their refs and skip — O(1) render per token, not O(n).
+            setMessages((prev) => {
+              if (!prev.length) return prev;
+              const next: ThreadMessageLike = { ...prev[prev.length - 1] };
+              if ((snap as any).content) (next as any).content = (snap as any).content;
+              if ((snap as any).status) (next as any).status = (snap as any).status;
+              const copy = prev.slice();
+              copy[copy.length - 1] = next;
+              return copy;
+            });
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          setMessages((prev) => {
+            if (!prev.length) return prev;
+            const last = prev[prev.length - 1];
+            const next: ThreadMessageLike = {
+              ...last,
+              content: [...((last as any).content as any[]), { type: "text", text: msg }],
+              status: { type: "incomplete", reason: "error", error: msg },
+            };
+            const copy = prev.slice();
+            copy[copy.length - 1] = next;
+            return copy;
+          });
+        } finally {
+          isRunningRef.current = false;
+          setIsRunning(false);
+          abortRef.current = null;
+        }
+      };
+      void run();
+    },
+    [setMessages, setText],
+  );
+
+  return useMemo<Runtime>(
+    () => ({ messages, text, isRunning, setText, send, thread }),
+    [messages, text, isRunning, setText, send, thread],
+  );
+}
+
+/** ThreadPrimitive - pass-through layout wrappers. MessageLine reads
+ *  `useRuntime().messages` directly; these just preserve the call shape. */
 export const ThreadPrimitive = {
   Root: function ThreadRoot(props: { children?: ReactNode }): any {
     return props?.children ?? null;
@@ -220,7 +333,9 @@ export const ThreadPrimitive = {
     return props?.children ?? null;
   },
   Empty: function ThreadEmpty(props: { children?: ReactNode }): any {
-    return props?.children ?? null;
+    // CC parity: the empty state renders only while the thread is empty.
+    const c = useContext(MessagesContext);
+    return (c?.messages.length === 0 ? props?.children : null) ?? null;
   },
   Messages: function ThreadMessages(props: { children?: ReactNode | (() => ReactNode); windowSize?: number }): any {
     const c = props?.children;
@@ -228,11 +343,9 @@ export const ThreadPrimitive = {
   },
 };
 
-/** LoadingPrimitive — minimal spinner. CC uses ink's `useSpinner` /
- *  status bars; we expose the slot so REPL compiles, and render a
- *  static glyph (the actual spinner lives in `phase-store` and
- *  `StatusBar`). */
+/** LoadingPrimitive - pass-through slot. The real spinner lives in
+ *  `PhaseLoader` (driven by the phase store the adapter updates). */
 type LoadingPrimitiveT = FC & { Root: FC<{ children?: ReactNode }> };
 const LoadingPrimitiveImpl = (() => null) as unknown as LoadingPrimitiveT;
-LoadingPrimitiveImpl.Root = ({ children }: { children?: ReactNode }) => children as any ?? null;
+LoadingPrimitiveImpl.Root = ({ children }: { children?: ReactNode }) => (children as any) ?? null;
 export const LoadingPrimitive: LoadingPrimitiveT = LoadingPrimitiveImpl;

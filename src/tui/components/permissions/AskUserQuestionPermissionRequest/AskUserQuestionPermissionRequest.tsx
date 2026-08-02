@@ -94,7 +94,6 @@ export function AskUserQuestionPermissionRequest({
   );
 
   const handleCancel = useCallback(() => onResolve({}), [onResolve]);
-  const handleSubmit = useCallback(() => onResolve(answers), [onResolve, answers]);
 
   const handleRespondToClaude = useCallback(
     (feedback: string) => {
@@ -148,7 +147,7 @@ export function AskUserQuestionPermissionRequest({
       onAnswer={handleAnswer}
       onTextInputFocus={handleTextInputFocus}
       onCancel={handleCancel}
-      onSubmit={handleSubmit}
+      onSubmit={nextQuestion}
       onRespondToClaude={handleRespondToClaude}
     />
   );

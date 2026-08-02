@@ -2,7 +2,8 @@
  *  indicators, width-aware truncation, Submit tab. Stripped: React Compiler
  *  cache arrays. Uses `Question` type from framework. */
 import React, { useMemo } from "react";
-import { Box, Text, useWindowSize } from "ink";
+import { Box, Text } from "@/tui/components/design-system/ink.js";
+import { useWindowSize } from "ink";
 import type { Question } from "@/tui/components/permissions/framework.js";
 import { figures } from "@/tui/design/figures.js";
 

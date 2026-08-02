@@ -70,6 +70,10 @@ export function SelectMulti<T>({
           const isSelected = state.selectedValues.includes(option.value);
           const i = state.visibleFromIndex + index + 1;
           const description = option.description;
+          const inputVal =
+            option.type === "input"
+              ? state.inputValues.get(option.value)
+              : undefined;
           return (
             <Box key={String(option.value)} gap={1}>
               {!hideIndexes && (
@@ -79,7 +83,18 @@ export function SelectMulti<T>({
                 [{isSelected ? FIG.tick : " "}]
               </Text>
               <Text color={isOptionFocused ? "suggestion" : undefined}>
-                {option.label}
+                {option.type === "input" ? (
+                  <>
+                    {inputVal ? (
+                      inputVal
+                    ) : (
+                      <Text dimColor>{option.placeholder ?? option.label}</Text>
+                    )}
+                    {isOptionFocused ? "▏" : null}
+                  </>
+                ) : (
+                  option.label
+                )}
               </Text>
               {description && (
                 <Text dimColor>

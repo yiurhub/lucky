@@ -1,4 +1,4 @@
-import React, { useState, type ComponentProps } from "react";
+import React, { useMemo, useState, type ComponentProps } from "react";
 import { Box as InkBox, Text as InkText } from "ink";
 
 /** CC theme token → concrete colour. The CC StructuredDiff renderer emits
@@ -86,12 +86,81 @@ export function NoSelect({ fromLeftEdge: _fromLeftEdge, ...rest }: NoSelectProps
  *  never mounted; stubbed so the CC renderer's import graph stays whole. */
 export const RawAnsi: React.FC<{ lines: string[]; width: number }> = () => null;
 
-/** CC `Ansi` renders a string that may carry ANSI escape codes — the permission
- *  components feed it `chalk`-coloured reason strings. With `chalk` shimmed to
- *  identity (see `./permissions/framework.js`) the strings are plain, so this
- *  renders the children verbatim inside whatever `<Text>` wraps it. */
-export function Ansi({ children }: { children?: React.ReactNode }): React.ReactElement {
-  return <>{children}</>;
+/** CC `Ansi` renders a string carrying ANSI SGR escape codes (built by chalk
+ *  in the markdown renderer / permission reason strings). Stock ink's `<Text>`
+ *  can't parse those — it would render the raw `\x1b[...` bytes as visible text.
+ *  This parser walks the SGR codes, tracks bold/italic/underline/fg/bg, splits
+ *  on newlines (state persists across lines, matching how chalk emits), and
+ *  renders one `<Text>` per colour-run inside one `<Box flexDirection="row">`
+ *  per line — i.e. exactly what CC's ink-fork `<Ansi>` paints. Plain strings
+ *  (no escapes) pass through as a single line. */
+type AnsiRun = { text: string; bold?: boolean; italic?: boolean; underline?: boolean; color?: string | undefined; bgColor?: string | undefined };
+const FG_NAMES = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"];
+const FG_BRIGHT = ["gray", "redBright", "greenBright", "yellowBright", "blueBright", "magentaBright", "cyanBright", "whiteBright"];
+
+function parseAnsiLines(input: string): AnsiRun[][] {
+  const lines: AnsiRun[][] = [[]];
+  const st: AnsiRun = { text: "" };
+  const re = /\x1b\[([0-9;]*)m/g;
+  const emit = (text: string): void => {
+    if (!text) return;
+    const parts = text.split("\n");
+    for (let i = 0; i < parts.length; i++) {
+      if (i > 0) lines.push([]);
+      if (parts[i]) lines[lines.length - 1].push({ bold: st.bold, italic: st.italic, underline: st.underline, color: st.color, bgColor: st.bgColor, text: parts[i] });
+    }
+  };
+  let last = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(input)) !== null) {
+    emit(input.slice(last, m.index));
+    last = re.lastIndex;
+    const params = m[1] === "" ? [0] : m[1].split(";").map(Number);
+    let i = 0;
+    while (i < params.length) {
+      const p = params[i] ?? 0;
+      if (p === 0) { st.bold = st.italic = st.underline = st.color = st.bgColor = undefined; }
+      else if (p === 1) st.bold = true;
+      else if (p === 22) st.bold = undefined;
+      else if (p === 3) st.italic = true;
+      else if (p === 23) st.italic = undefined;
+      else if (p === 4) st.underline = true;
+      else if (p === 24) st.underline = undefined;
+      else if (p === 39) st.color = undefined;
+      else if (p === 49) st.bgColor = undefined;
+      else if (p === 38 && params[i + 1] === 2) { st.color = `rgb(${params[i + 2] ?? 0},${params[i + 3] ?? 0},${params[i + 4] ?? 0})`; i += 4; }
+      else if (p === 48 && params[i + 1] === 2) { st.bgColor = `rgb(${params[i + 2] ?? 0},${params[i + 3] ?? 0},${params[i + 4] ?? 0})`; i += 4; }
+      else if (p === 38 && params[i + 1] === 5) { i += 2; }
+      else if (p === 48 && params[i + 1] === 5) { i += 2; }
+      else if (p >= 30 && p <= 37) st.color = FG_NAMES[p - 30];
+      else if (p >= 90 && p <= 97) st.color = FG_BRIGHT[p - 90];
+      else if (p >= 40 && p <= 47) st.bgColor = FG_NAMES[p - 40];
+      else if (p >= 100 && p <= 107) st.bgColor = FG_BRIGHT[p - 100];
+      i++;
+    }
+  }
+  emit(input.slice(last));
+  return lines;
+}
+
+export function Ansi({ children, dimColor: dim }: { children?: React.ReactNode; dimColor?: boolean }): React.ReactElement {
+  const text = typeof children === "string" ? children : "";
+  const lines = useMemo(() => parseAnsiLines(text), [text]);
+  return (
+    <InkBox flexDirection="column">
+      {lines.map((runs, li) =>
+        runs.length === 0 ? (
+          <InkText key={li} dimColor={dim}> </InkText>
+        ) : (
+          <InkBox key={li} flexDirection="row">
+            {runs.map((r, ri) => (
+              <InkText key={ri} bold={r.bold} italic={r.italic} underline={r.underline} color={r.color} backgroundColor={r.bgColor} dimColor={dim}>{r.text}</InkText>
+            ))}
+          </InkBox>
+        ),
+      )}
+    </InkBox>
+  );
 }
 
 /** CC `useTheme` returns `[ThemeName, setter]`; the diff renderer only reads

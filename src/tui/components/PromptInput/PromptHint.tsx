@@ -19,7 +19,8 @@ const MODE_META: Record<Exclude<AgentMode, "default">, { symbol: string; title: 
  *  context keeps the row useful — there's nothing else to show, and the
  *  explicit send/cancel keymap prevents the accidental-newline trap on
  *  long inputs). */
-export const PromptHint: FC<{ suppress: boolean; loading: boolean; mode: AgentMode; composed: boolean }> = ({ suppress, loading, mode, composed }) => {
+export const PromptHint: FC<{ suppress: boolean; loading: boolean; mode: AgentMode; composed: boolean; exitPending?: boolean }> = ({ exitPending, loading, mode, composed, suppress }) => {
+  if (exitPending) return <Text dimColor>Press Ctrl-C again to exit</Text>;
   if (loading) return <Text dimColor>esc to interrupt</Text>;
   if (composed) return <Text dimColor>press enter to send · esc to cancel</Text>;
   if (suppress) return null;

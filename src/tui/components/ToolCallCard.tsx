@@ -5,7 +5,8 @@
  *  Diff falls through `<StructuredDiffList>` → `<StructuredDiff>` →
  *  `<StructuredDiffFallback>` (Rust NAPI binary absent in Lucky). */
 import React, { type FC, useMemo } from "react";
-import { Box, Text, useWindowSize } from "ink";
+import { Box, Text } from "@/tui/components/design-system/ink.js";
+import { useWindowSize } from "ink";
 import { parsePatch, type StructuredPatchHunk } from "diff";
 import { InteractiveType, toolMeta, toolDisplayLabel } from "@/agents/core/tool-registry.js";
 import { colors, sizes, spacing } from "@/tui/design/tokens.js";
@@ -17,7 +18,7 @@ import { useInterruptActions, useSetInterruptActive, useInterruptActive, useSetA
 import { MessageResponse } from "./MessageResponse.js";
 import { StructuredDiffList } from "./StructuredDiff/StructuredDiffList.js";
 import { SubAgentCard } from "./SubAgentCard.js";
-import { StatusGlyph, Elapsed, TreeBranch, type ToolStatus } from "./design-system/index.js";
+import { StatusGlyph, TreeBranch, type ToolStatus } from "./design-system/index.js";
 
 /** CC `tools/FileWriteTool/UI.tsx:countLines` verbatim — trailing EOL is
  *  treated as a terminator, not a new line. EOL is `\n` (not `os.EOL`)
@@ -90,8 +91,7 @@ const WriteResult: FC<{ result: string; args: any }> = ({ result, args }) => {
 
 /** CC `FileEditToolUpdatedMessage.tsx` verbatim port — summary line
  *  `Added N, removed N` followed by `StructuredDiffList` at width
- *  `max(20, columns - 12)`. The `12` accounts for the MessageResponse
- *  indent (`  ⎿  ` = 5 chars) + diff frame padding. */
+ *  `max(20, columns - 12)` (CC's own value). Flat - no border, same as CC. */
 const EditResult: FC<{ result: string }> = ({ result }) => {
   const { columns } = useWindowSize();
   const files = useMemo(() => {
@@ -183,15 +183,24 @@ function parseAskAnswers(result: string): Array<[string, string]> {
  *  per answered question. */
 const AskResult: FC<{ result: string }> = ({ result }) => {
   const pairs = useMemo(() => parseAskAnswers(result), [result]);
+  // CC `AskUserQuestionResultMessage` parity: the `● User answered Claude's
+  // questions:` header is a top-level row (● gutter outside the ⎿ tree, like
+  // an assistant text message), and the q→a pairs sit inside MessageResponse
+  // in `inactive` color — not dimColor, not inside the ● row.
   return (
-    <MessageResponse>
-      <Box flexDirection="column">
-        <Text>{BLACK_CIRCLE} User answered Claude's questions:</Text>
-        {pairs.map(([q, a], i) => (
-          <Text key={i} dimColor>· {q} → {a}</Text>
-        ))}
+    <Box flexDirection="column" marginTop={spacing.sectionGap}>
+      <Box flexDirection="row">
+        <Text color={colors.text}>{BLACK_CIRCLE} </Text>
+        <Text>User answered Claude's questions:</Text>
       </Box>
-    </MessageResponse>
+      <MessageResponse>
+        <Box flexDirection="column">
+          {pairs.map(([q, a], i) => (
+            <Text key={i} color={colors.inactive}>· {q} → {a}</Text>
+          ))}
+        </Box>
+      </MessageResponse>
+    </Box>
   );
 };
 
@@ -201,7 +210,7 @@ const AskResult: FC<{ result: string }> = ({ result }) => {
  *  a background-task note. lucky's bash merges stdout+stderr into one string,
  *  so a nonzero exit (trailer present) tints the whole body red — stderr
  *  usually dominates a failed run. */
-const BashResult: FC<{ result: string }> = ({ result }) => {
+const BashResult: FC<{ result: string; timing?: string }> = ({ result, timing }) => {
   const { body, trailer, failed } = useMemo(() => {
     const tm = result.match(/\n\[([^\]]+)\]$/);
     const tr = tm?.[1] ?? "";
@@ -225,6 +234,9 @@ const BashResult: FC<{ result: string }> = ({ result }) => {
       </MessageResponse>
     );
   }
+  // CC ShellProgressMessage parity: output body, then a status row carrying
+  // the exit-code trailer + `(elapsed)` — both dimColor, gap=1, inside the
+  // MessageResponse tree. Other tools don't show per-call duration.
   return (
     <Box flexDirection="column">
       {body ? (
@@ -234,9 +246,12 @@ const BashResult: FC<{ result: string }> = ({ result }) => {
           <Text dimColor>{failed ? "Done" : "(No output)"}</Text>
         </MessageResponse>
       )}
-      {trailer && (
+      {(trailer || timing) && (
         <MessageResponse>
-          <Text dimColor>{trailer}</Text>
+          <Box flexDirection="row" gap={1}>
+            {trailer && <Text dimColor>{trailer}</Text>}
+            {timing && <Text dimColor>({timing})</Text>}
+          </Box>
         </MessageResponse>
       )}
     </Box>
@@ -433,22 +448,11 @@ export const ToolCallCard: FC<{
         : "running";
 
   return (
-    <Box flexDirection="column" marginBottom={spacing.sectionGap}>
-      <Box flexDirection="row">
+    <Box flexDirection="column" marginTop={spacing.sectionGap}>
+      <Box flexDirection="row" flexWrap="nowrap">
         <StatusGlyph status={status} />
-        <Text> {displayName(p.toolName)}</Text>
-        {argLabel && <Text dimColor>({argLabel.slice(0, sizes.argLabelMax)})</Text>}
-        {!done ? (
-          interruptActive ? (
-            <Text dimColor> awaiting approval</Text>
-          ) : (
-            <Elapsed active />
-          )
-        ) : (
-          meta?.timing && p.result !== undefined && (
-            <Text dimColor> {String((p as any)._timing ?? "")}</Text>
-          )
-        )}
+        <Text bold> {displayName(p.toolName)}</Text>
+        {argLabel && <Text>({argLabel.slice(0, sizes.argLabelMax)})</Text>}
       </Box>
       {p.toolName === "subagent" ? (
         <SubAgentCard toolCallId={p.toolCallId} done={done} summary={done ? String(p.result ?? "") : undefined} />
@@ -457,7 +461,7 @@ export const ToolCallCard: FC<{
         (p.isError ? (
           <ErrorResult result={String(p.result)} />
         ) : p.toolName === "bash" ? (
-          <BashResult result={String(p.result)} />
+          <BashResult result={String(p.result)} timing={(p as any)._timing} />
         ) : p.toolName === "grep" || p.toolName === "glob" ? (
           <SearchResult result={String(p.result)} />
         ) : p.toolName === "ask" ? (

@@ -213,7 +213,18 @@ export function Select<T>({
               color={optionColor}
             >
               {isFocused ? `${FIG.pointer} ` : "  "}
-              {label}
+              {option.type === "input" ? (
+                <>
+                  {option.initialValue ? (
+                    option.initialValue
+                  ) : (
+                    <Text dimColor>{option.placeholder ?? option.label}</Text>
+                  )}
+                  {isFocused ? "▏" : null}
+                </>
+              ) : (
+                label
+              )}
               {inlineDescriptions && option.description && (
                 <Text dimColor={isOptionDisabled || option.dimDescription !== false}>
                   {" "}{option.description}

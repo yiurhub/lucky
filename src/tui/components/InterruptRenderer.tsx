@@ -1,8 +1,8 @@
 import { useEffect, useMemo, type FC } from "react";
-import { Box, Text } from "ink";
+import { Box, Text } from "@/tui/components/design-system/ink.js";
 import { useWindowSize } from "ink";
 import { parsePatch, type StructuredPatchHunk } from "diff";
-import { spacing } from "@/tui/design/tokens.js";
+import { spacing, dashedBorder } from "@/tui/design/tokens.js";
 import { AskUserQuestionPermissionRequest } from "./permissions/AskUserQuestionPermissionRequest/AskUserQuestionPermissionRequest.js";
 import { PermissionRequest } from "./permissions/PermissionRequest.js";
 import { makePermissionRequestProps } from "./permissions/adapter.js";
@@ -28,7 +28,9 @@ function FileDiffPreview({ diff, filePath, content, dim }: { diff: string; fileP
   if (hunks.length === 0) return <Text dimColor>(No content)</Text>;
   return (
     <Box flexDirection="column" marginLeft={APPROVAL_DIFF_INDENT}>
-      <StructuredDiffList hunks={hunks} dim={dim ?? false} width={width} filePath={filePath} firstLine={firstLine} fileContent={content} />
+      <Box borderColor="subtle" borderStyle={dashedBorder} flexDirection="column" borderLeft={false} borderRight={false}>
+        <StructuredDiffList hunks={hunks} dim={dim ?? false} width={width} filePath={filePath} firstLine={firstLine} fileContent={content} />
+      </Box>
     </Box>
   );
 }
@@ -61,7 +63,7 @@ export const InterruptRenderer: FC<InterruptRendererProps> = ({ data, onResolve,
   if (data.type === "ask") {
     const qs = data.questions.map((q) => ({ ...q, multiSelect: q.multiSelect ?? false }));
     return (
-      <Box flexDirection="column" marginLeft={spacing.messageIndent} marginY={spacing.sectionGap}>
+      <Box flexDirection="column" marginY={spacing.sectionGap}>
         <AskUserQuestionPermissionRequest
           questions={qs}
           onResolve={(answers) => onResolve({ type: "ask", value: { answers } })}

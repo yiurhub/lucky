@@ -162,7 +162,7 @@ export function AssistantTextMessage({ text, addMargin = false, shouldShowDot = 
           <Box flexDirection="row">
             {shouldShowDot && (
               <Box minWidth={2}>
-                <Text>{BLACK_CIRCLE}</Text>
+                <Text color={colors.text}>{BLACK_CIRCLE}</Text>
               </Box>
             )}
             <Box flexDirection="column">

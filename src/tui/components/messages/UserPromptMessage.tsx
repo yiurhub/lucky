@@ -6,7 +6,7 @@
  *  CC's verbatim cap is MAX_DISPLAY_CHARS=10000 / head 2500 / tail 2500. */
 import * as React from "react";
 import { Box, Text } from "@/tui/components/design-system/ink.js";
-import { colors, spacing } from "@/tui/design/tokens.js";
+import { colors, glyphs } from "@/tui/design/tokens.js";
 
 const MAX_DISPLAY_CHARS = 10_000;
 const TRUNCATE_HEAD_CHARS = 2_500;
@@ -45,9 +45,11 @@ export function UserPromptMessage({ text, addMargin = false }: Props): React.Rea
       marginTop={addMargin ? 1 : 0}
       backgroundColor={colors.userMessageBackground}
       paddingRight={1}
-      marginBottom={spacing.sectionGap}
     >
-      <Text>{displayText}</Text>
+      <Text>
+        <Text color={colors.subtle}>{glyphs.prompt} </Text>
+        <Text color={colors.text}>{displayText}</Text>
+      </Text>
     </Box>
   );
 }

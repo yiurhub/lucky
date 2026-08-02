@@ -11,7 +11,6 @@ import {
   type SpinnerContext,
 } from "@/tui/design/tokens.js";
 import type { AgentPhase } from "@/agents/core/state.js";
-import { ProgressBar } from "./ProgressBar.js";
 import { useAnimationFrame } from "@/tui/hooks/use-animation-frame.js";
 import {
   parseRGB,
@@ -145,9 +144,7 @@ const SpinnerModeGlyph: FC<{ mode: SpinnerMode }> = ({ mode }) => {
  *  (elapsed · ↓N tokens). Owns the 50ms clock; derives frame, glimmer index,
  *  stall intensity, live token proxy, and elapsed from `time` + the mutable
  *  spinnerActivity probe the adapter writes per chunk. For the
- *  `compacting` phase the verb is replaced with a CC ProgressBar (9-block
- *  fractional fill) + percentage — see ProgressBar.tsx for the component
- *  copied verbatim from CC `src/components/design-system/ProgressBar.tsx`. */
+ *  `compacting` phase the verb is replaced with a parallelogram progress bar + percentage. */
 export const SpinnerRow: FC<{ phase: AgentPhase; verbose?: boolean; compactionProgress?: number; columns?: number }> = ({ phase, verbose = false, compactionProgress = 0, columns = 80 }) => {
   const reducedMotion = false; // terminal has no reduced-motion pref; hook kept for parity
   const time = useAnimationFrame(reducedMotion ? null : SPINNER_CLOCK_MS);
@@ -160,7 +157,7 @@ export const SpinnerRow: FC<{ phase: AgentPhase; verbose?: boolean; compactionPr
   // `effectiveVerb + '…'`).
   const [offset] = useState(() => Math.floor(Math.random() * SPINNER_VERBS.length));
   const message = phase === "compacting"
-    ? def.label
+    ? def.label + "…"
     : SPINNER_VERBS[(offset + Math.floor(time / 8000)) % SPINNER_VERBS.length] + "…";
 
   // CC `stringWidth` measurement (SpinnerAnimationRow:135). Glimmer
@@ -243,40 +240,43 @@ export const SpinnerRow: FC<{ phase: AgentPhase; verbose?: boolean; compactionPr
       ? <><Text dimColor>(</Text>{status}<Text dimColor>)</Text></>
       : null;
 
-  // CC verbatim compaction layout: ✶ Compacting conversation…
-  //   ▰▰▱▱▱▱▱▱… 4%
-  // Spinner glyph + message on row 1; ProgressBar (40 cells) + percentage
-  // on row 2, indented to align under the message. The bar uses CC's
-  // 9-block fractional fill (BLOCKS in ProgressBar.tsx).
+  // Compaction layout: ✽ Compacting conversation…
+  //   ▰▱▱▱▱… 3%
+  // Spinner glyph + message on row 1; a ▰/▱ parallelogram bar (filled count
+  // = round(ratio*width)) + percentage on row 2, indented to align under
+  // the message. Filled ▰ in the phase color, empty ▱ dim.
   const barWidth = Math.max(8, Math.min(40, Math.floor((columns ?? 80) * 0.4)));
   const ratio = Math.min(1, Math.max(0, compactionProgress));
-  return (
-    <Box flexDirection="column" marginTop={1} width="100%">
-      <Box flexDirection="row" flexWrap="wrap">
-        <SpinnerGlyph frame={frameAt(time)} color={def.color} stalled={stalled} reducedMotion={reducedMotion} time={time} />
-        {isCompacting ? (
+  // CC SpinnerAnimationRow: a single flexWrap row - SpinnerGlyph + GlimmerMessage
+  // + status suffix. Compaction is the one exception (a second row for the bar).
+  if (isCompacting) {
+    return (
+      <Box flexDirection="column" marginTop={1} width="100%">
+        <Box flexDirection="row" flexWrap="wrap">
+          <SpinnerGlyph frame={frameAt(time)} color={def.color} stalled={stalled} reducedMotion={reducedMotion} time={time} />
           <Text color={def.color}> {message}</Text>
-        ) : (
-          <>
-            <GlimmerMessage
-              message={message}
-              mode={mode}
-              messageColor={def.color}
-              shimmerColor={def.shimmer}
-              glimmerIndex={glimmerIndex}
-              flashOpacity={flashOpacity}
-              stalled={stalled}
-            />
-            {wrapped}
-          </>
-        )}
-      </Box>
-      {isCompacting && (
+        </Box>
         <Box flexDirection="row" paddingLeft={2}>
-          <ProgressBar ratio={ratio} width={barWidth} />
+          <Text color={def.color}>{"▰".repeat(Math.round(ratio * barWidth))}</Text>
+          <Text dimColor>{"▱".repeat(barWidth - Math.round(ratio * barWidth))}</Text>
           <Text color={def.color}> {Math.round(ratio * 100)}%</Text>
         </Box>
-      )}
+      </Box>
+    );
+  }
+  return (
+    <Box flexDirection="row" flexWrap="wrap" marginTop={1} width="100%">
+      <SpinnerGlyph frame={frameAt(time)} color={def.color} stalled={stalled} reducedMotion={reducedMotion} time={time} />
+      <GlimmerMessage
+        message={message}
+        mode={mode}
+        messageColor={def.color}
+        shimmerColor={def.shimmer}
+        glimmerIndex={glimmerIndex}
+        flashOpacity={flashOpacity}
+        stalled={stalled}
+      />
+      {wrapped}
     </Box>
   );
 };

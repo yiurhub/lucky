@@ -1,7 +1,7 @@
 /** CC `SubmitQuestionsView.tsx` verbatim port — final confirmation page.
  *  Shows answered questions with answers, then Select for Submit/Cancel. */
 import React from "react";
-import { Box, Text } from "ink";
+import { Box, Text } from "@/tui/components/design-system/ink.js";
 import { Select } from "@/tui/components/permissions/CustomSelect/index.js";
 import { Divider } from "@/tui/components/design-system/Divider.js";
 import { PermissionRequestTitle } from "@/tui/components/permissions/PermissionRequestTitle.js";
@@ -54,9 +54,12 @@ export function SubmitQuestionsView({
             {questions
               .filter((q: any) => q?.question && answers[q.question])
               .map((q: any) => (
-                <Text key={q.question || "answer"} color="inactive">
-                  · {q.question || "Question"} {figures.arrowRight} {answers[q.question]}
-                </Text>
+                <Box key={q.question || "answer"} flexDirection="column" marginLeft={1}>
+                  <Text>{figures.bullet} {q.question || "Question"}</Text>
+                  <Box marginLeft={2}>
+                    <Text color="success">{figures.arrowRight} {answers[q.question]}</Text>
+                  </Box>
+                </Box>
               ))}
           </Box>
         )}

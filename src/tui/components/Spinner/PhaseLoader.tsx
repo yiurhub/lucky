@@ -3,6 +3,7 @@ import { Box, Text } from "ink";
 import { usePhase } from "@/tui/stores/phase-store.js";
 import { spacing, colors, glyphs } from "@/tui/design/tokens.js";
 import { useInterruptActive } from "@/tui/components/InterruptProvider.js";
+import { useAuiState } from "@/tui/stubs/aui-react-ink.js";
 import { useElapsed } from "./use-elapsed.js";
 import { SpinnerRow } from "./Spinner.js";
 
@@ -21,7 +22,14 @@ import { SpinnerRow } from "./Spinner.js";
 export const PhaseLoader: FC = () => {
   const [phase, progress] = usePhase();
   const interruptActive = useInterruptActive();
-  if (phase === "done") return null;
+  // CC parity: the spinner shows only while a turn is running (isLoading).
+  // Phase alone can't gate this - the agent doesn't emit a `phase` chunk
+  // during model streaming, so phase stays `init` mid-turn. `isRunning`
+  // (set by the runtime on send, cleared when the adapter generator
+  // settles) is the true "turn in flight" signal, and also hides the
+  // spinner on startup before any conversation has started.
+  const isRunning = useAuiState((s) => s.isRunning);
+  if (!isRunning) return null;
   if (interruptActive) {
     return (
       <Box marginY={spacing.sectionGap} marginLeft={spacing.messageIndent} flexDirection="row">
@@ -34,9 +42,6 @@ export const PhaseLoader: FC = () => {
     <>
       <SpinnerRow phase={phase} compactionProgress={progress} />
       <SpinnerTip />
-      <Box marginLeft={spacing.messageIndent} flexDirection="row">
-        <Text dimColor>esc to interrupt</Text>
-      </Box>
     </>
   );
 };

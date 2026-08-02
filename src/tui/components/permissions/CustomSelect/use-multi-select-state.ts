@@ -58,7 +58,7 @@ export function useMultiSelectState<T>({
 }: UseMultiSelectStateProps<T>): MultiSelectState<T> {
   const [selectedValues, setSelectedValues] = useState<T[]>(defaultValue);
   const [isSubmitFocused, setIsSubmitFocused] = useState(false);
-  const [inputValues] = useState<Map<T, string>>(() => {
+  const [inputValues, setInputValues] = useState<Map<T, string>>(() => {
     const initialMap = new Map<T, string>();
     options.forEach((option) => {
       if (option.type === "input" && option.initialValue) {
@@ -87,6 +87,15 @@ export function useMultiSelectState<T>({
 
   const updateInputValue = useCallback(
     (value: T, inputValue: string) => {
+      setInputValues((prev) => {
+        const next = new Map(prev);
+        next.set(value, inputValue);
+        return next;
+      });
+      const option = options.find((opt) => opt.value === value);
+      if (option && option.type === "input") {
+        option.onChange(inputValue);
+      }
       // Update selected values to include/exclude based on input
       updateSelectedValues((prev) => {
         if (inputValue) {
@@ -97,7 +106,7 @@ export function useMultiSelectState<T>({
         }
       });
     },
-    [updateSelectedValues],
+    [options, updateSelectedValues],
   );
 
   useInput(
@@ -109,7 +118,10 @@ export function useMultiSelectState<T>({
         return?: boolean;
         escape?: boolean;
         tab?: boolean;
+        backspace?: boolean;
+        delete?: boolean;
         ctrl?: boolean;
+        meta?: boolean;
         shift?: boolean;
         pageDown?: boolean;
         pageUp?: boolean;
@@ -117,28 +129,47 @@ export function useMultiSelectState<T>({
     ) => {
       const lastOptionValue = options[options.length - 1]?.value;
 
-      // Tab / Shift+Tab — focus submit button if present.
-      if (key.tab && !key.shift) {
+      // Tab/Shift+Tab are NOT handled here: the parent AskUserQuestion picker
+      // owns them for cross-question switching (CC `tabs:next`/`tabs:previous`).
+      // Lucky has no keybinding context-priority/stopImmediatePropagation, so if
+      // this child also consumed Tab it would double-fire and skip the submit
+      // button. Reach the submit button with Down-arrow from the last option.
+
+      // Input-field capture (CC SelectInputOption TextInput parity): type into
+      // the focused input option. Nav/Enter/Escape fall through to the handlers
+      // below so the user can still move, toggle-select, and cancel.
+      const focusedOption = options.find(
+        (opt) => opt.value === navigation.focusedValue,
+      );
+      if (
+        focusedOption?.type === "input" &&
+        navigation.focusedValue !== undefined
+      ) {
+        const fv = navigation.focusedValue;
+        if (key.backspace || key.delete) {
+          const cur = inputValues.get(fv) ?? focusedOption.initialValue ?? "";
+          updateInputValue(fv, cur.slice(0, -1));
+          return;
+        }
         if (
-          submitButtonText &&
-          onSubmit &&
-          navigation.focusedValue === lastOptionValue &&
-          !isSubmitFocused
+          input &&
+          !key.ctrl &&
+          !key.meta &&
+          !key.tab &&
+          !key.return &&
+          !key.escape &&
+          !key.upArrow &&
+          !key.downArrow &&
+          !key.pageUp &&
+          !key.pageDown &&
+          input !== "\r" &&
+          input !== "\n"
         ) {
-          setIsSubmitFocused(true);
-        } else if (!isSubmitFocused) {
-          navigation.focusNextOption();
+          const cur = inputValues.get(fv) ?? focusedOption.initialValue ?? "";
+          updateInputValue(fv, cur + input);
+          return;
         }
-        return;
-      }
-      if (key.tab && key.shift) {
-        if (submitButtonText && onSubmit && isSubmitFocused) {
-          setIsSubmitFocused(false);
-          navigation.focusOption(lastOptionValue);
-        } else {
-          navigation.focusPreviousOption();
-        }
-        return;
+        // nav/enter/escape fall through
       }
 
       // Arrow Down — move focus or jump to submit button or exit.

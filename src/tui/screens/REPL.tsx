@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback, type FC } from "react";
-import { Box, Text, useInput } from "ink";
+import { Box, useInput } from "ink";
 import {
   AssistantRuntimeProvider,
   useLocalRuntime,
@@ -7,7 +7,6 @@ import {
   LoadingPrimitive,
   type ChatModelAdapter,
   type ThreadMessageLike,
-  type RuntimeController,
 } from "@/tui/stubs/aui-react-ink.js";
 import { createChatModelAdapter } from "@/tui/adapters/chat-model-adapter.js";
 import { useCommandHandler } from "@/tui/hooks/use-command-handler.js";
@@ -21,7 +20,7 @@ import { InputArea } from "@/tui/components/PromptInput/InputArea.js";
 import { MessageLine } from "@/tui/components/MessageLine.js";
 import { InterruptProvider } from "@/tui/components/InterruptProvider.js";
 import type { InterruptResolve } from "@/tui/components/InterruptProvider.js";
-import { colors, sizes, spacing, glyphs } from "@/tui/design/tokens.js";
+import { colors, sizes, glyphs } from "@/tui/design/tokens.js";
 import { PhaseLoader } from "@/tui/components/Spinner/PhaseLoader.js";
 import { cycleMode, useMode } from "@/tui/stores/mode-store.js";
 import { useOpenPicker, closePicker } from "@/tui/stores/picker-store.js";
@@ -45,12 +44,6 @@ import { Stats } from "@/tui/components/Stats.js";
 import { redrawScreen } from "@/tui/utils/redraw.js";
 import { useExitOnCtrlC } from "@/tui/hooks/use-exit-on-ctrl-c.js";
 
-/** CC `screens/REPL.tsx` has a single `SpinnerRow` — no duplicate banner
- *  outside LoadingPrimitive.Root. Lucky's old dual-render was a bug:
- *  PhaseLoader already paints the spinner while the thread is running, and
- *  /compact sets `phase: compacting` through the same store, so the in-tree
- *  PhaseLoader covers both auto and manual compact paths. */
-void undefined;
 
 export const App: FC<{ initialSession?: string; initialMessages?: readonly ThreadMessageLike[] }> = ({ initialSession, initialMessages }) => {
   const { currentSession, switchSession, newSession } = useSession();
@@ -89,35 +82,14 @@ export const App: FC<{ initialSession?: string; initialMessages?: readonly Threa
 
   const [activeAgent, setActiveAgent] = useState("main");
 
-  // ── Real message thread (the assistant-ui store abstraction) ──
-  // The previous stub left `thread.append`/`reset` as no-ops, so user input
-  // never reached the rendered list. We now back the thread with React
-  // state held at REPL scope and expose the controller as a ref so the
-  // chat adapter / cron handler / compact handler can mutate it from
-  // anywhere without re-rendering. The controller talks to setMessages
-  // (the only path that flips React state). `isRunning` lives on the
-  // same ref so Esc cancel and the spinner see the same source.
-  const [threadMessages, setThreadMessages] = useState<ThreadMessageLike[]>(
-    () => (initialMessages as ThreadMessageLike[] | undefined) ?? [],
-  );
-  const isRunningRef = useRef(false);
+  // ── Real message thread ──
+  // useLocalRuntime owns the canonical thread + composer state and runs the
+  // adapter. runtimeRef exposes the imperative `thread` handle to commands
+  // (/compact reloads, /clear empties) and the interrupt/cancel flow.
   const runtimeRef = useRef<ReturnType<typeof useLocalRuntime>>(null!);
-  const controllerRef = useRef<RuntimeController | null>(null);
-
-  // Keep `controllerRef` in sync with the current state setters. The
-  // identity changes on every render, which is fine — the ref read
-  // happens at action time (append/reset/cancel), not during render.
-  controllerRef.current = useMemo<RuntimeController>(() => ({
-    append: (msg) => setThreadMessages((m) => [...m, msg]),
-    cancelRun: () => { isRunningRef.current = false; },
-    reset: (next) => setThreadMessages((next as ThreadMessageLike[] | undefined) ?? []),
-    startRun: () => { isRunningRef.current = true; },
-    setMessages: (next) => setThreadMessages(next as ThreadMessageLike[]),
-    getState: () => ({ messages: threadMessages, isRunning: isRunningRef.current, composer: { text: "" } }),
-  }), [threadMessages]);
 
   const clearThread = useCallback(() => {
-    controllerRef.current?.reset([]);
+    runtimeRef.current?.thread.reset([]);
   }, []);
 
   const handleCommand = useCommandHandler({
@@ -164,23 +136,6 @@ export const App: FC<{ initialSession?: string; initialMessages?: readonly Threa
   // startTUI() and passed as props. No async useEffect, no thread.reset().
   const runtime = useLocalRuntime(chatModel, { initialMessages });
   runtimeRef.current = runtime;
-  // Make `runtime.thread` reflect the current React state + controller.
-  // useLocalRuntime returns a stub controller that ignores mutations;
-  // we replace it with the controllerRef above so append/reset/cancel
-  // actually drive setThreadMessages. The ref is dereferenced lazily so
-  // a stale closure never escapes into a callback.
-  useEffect(() => {
-    if (!runtimeRef.current) return;
-    const t = runtimeRef.current.thread;
-    const wrap = <K extends keyof RuntimeController>(key: K) =>
-      ((...args: any[]) => (controllerRef.current as any)[key](...args)) as any;
-    t.append = wrap("append");
-    t.cancelRun = wrap("cancelRun");
-    t.reset = wrap("reset");
-    t.startRun = wrap("startRun");
-    t.setMessages = wrap("setMessages");
-    t.getState = () => controllerRef.current!.getState();
-  });
 
   // Listen for cron/task results — append assistant result + stamp usage on the
   // bubble. CC/Hermes parity — the bus payload now carries `usage` (tokens +
@@ -221,8 +176,9 @@ export const App: FC<{ initialSession?: string; initialMessages?: readonly Threa
   // later thread.reset() (session switch / remount) replaces it with the
   // checkpoint copy, so there is no double display.
   useEffect(() => {
-    const handler = (payload: { sessionId?: string; summary?: string; before?: number; after?: number }) => {
+    const handler = (payload: { sessionId?: string; summary?: string; before?: number; after?: number; manual?: boolean }) => {
       if (payload.sessionId && payload.sessionId !== sessionId) return;
+      if (payload.manual) return;
       const summary = payload.summary || "Conversation compacted.";
       const compaction: Record<string, unknown> = { summary };
       if (typeof payload.before === "number") compaction.before = payload.before;
@@ -311,7 +267,7 @@ export const App: FC<{ initialSession?: string; initialMessages?: readonly Threa
         mode={mode}
       />
 
-      <AssistantRuntimeProvider key={activeSessionId} runtime={runtime} messages={threadMessages} controller={controllerRef.current}>
+      <AssistantRuntimeProvider key={activeSessionId} runtime={runtime}>
         <InterruptProvider onResolve={handleResolve}>
           <Box flexDirection="row" width="100%">
             <Box flexDirection="column" flexGrow={1} flexBasis={0}>
@@ -320,7 +276,7 @@ export const App: FC<{ initialSession?: string; initialMessages?: readonly Threa
                   <Welcome modelName={modelName} />
                 </ThreadPrimitive.Empty>
 
-                <Box flexDirection="column" marginTop={spacing.sectionGap}>
+                <Box flexDirection="column">
                   <ThreadPrimitive.Messages windowSize={sizes.messageWindow}>
                     {() => <MessageLine />}
                   </ThreadPrimitive.Messages>
@@ -336,14 +292,7 @@ export const App: FC<{ initialSession?: string; initialMessages?: readonly Threa
                 {openPicker && PICKERS[openPicker]()}
 
                 {!openPicker && (
-                  <>
-                    {exitState.pending && (
-                      <Box marginTop={1}>
-                        <Text color={colors.warn} bold>Press Ctrl-C again to exit</Text>
-                      </Box>
-                    )}
-                    <InputArea sessionId={sessionId} />
-                  </>
+                  <InputArea sessionId={sessionId} exitPending={exitState.pending} />
                 )}
               </ThreadPrimitive.Root>
             </Box>

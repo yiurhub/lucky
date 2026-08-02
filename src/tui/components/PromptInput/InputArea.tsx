@@ -16,7 +16,6 @@ import { getCommandDefs, rankCommandDefs, type CommandDef } from "@/tui/commands
 import { CommandMenu, MentionMenu } from "./index.js";
 import { PromptHint } from "./PromptHint.js";
 import { listAgents } from "@/agents/core/registry.js";
-import { usePhase } from "@/tui/stores/phase-store.js";
 
 /** CC `PromptInputModeIndicator.tsx` port: the prompt char is `❯` in
  *  normal modes (with `dimColor={isLoading}` when a turn is running),
@@ -57,7 +56,7 @@ function getInputBorderColor(mode: AgentMode, isLoading: boolean): string {
   return colors.promptBorder;
 }
 
-export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
+export const InputArea: FC<{ sessionId: string; exitPending?: boolean }> = ({ sessionId, exitPending }) => {
   const aui = useAui();
   const pickerOpen = useOpenPicker();
   const storeText = useAuiState((s) => s.composer.text);
@@ -73,8 +72,8 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
   const [history, setHistory] = useState<string[]>([]);
   const [histIdx, setHistIdx] = useState(-1);
   const interruptActive = useInterruptActive();
-  const [phase] = usePhase();
-  const isLoading = interruptActive || (phase !== "init" && phase !== "done");
+  const isRunning = useAuiState((s) => s.isRunning);
+  const isLoading = interruptActive || isRunning;
 
   useEffect(() => {
     // Single shared history file at ~/.lucky/sessions/history.jsonl,
@@ -249,10 +248,9 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
   const ignoreInput = (_input: string, key: any) => {
     if (commandActive) return key.upArrow || key.downArrow || key.tab || key.return;
     if (mentionActive) return key.upArrow || key.downArrow || key.tab;
-    // During an interrupt the approval/ask UI above owns the arrow keys;
-    // ignore them here so typing stays available without fighting the
-    // selector. Return is kept so a typed message can still override.
-    if (interruptActive) return key.upArrow || key.downArrow;
+    // During an interrupt (ask/approval) the ask panel owns ALL input — block
+    // the composer entirely so keystrokes don't leak into the prompt behind it.
+    if (interruptActive) return true;
     // Picker open — picker's own useInput owns every key. Block all
     // input from reaching this composer so the two UIs don't fight.
     if (pickerOpen !== null) return true;
@@ -262,21 +260,15 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
   return (
     <ComposerPrimitive.Root flexDirection="column">
       <Box flexDirection="column">
-        {/* CC layout: suggestion popup (CommandMenu / MentionMenu) lives
-            ABOVE the input border — the user's eye lands on suggestions
-            before the prompt caret. Previously rendered below the
-            bordered row + the "esc to interrupt" hint, which made the
-            slash command suggestion read as a status footer. */}
-        <CommandMenu defs={matches} selected={idx} />
-        <MentionMenu names={mentionMatches} selected={mentionIdx} />
         <Box
           borderStyle={border.input}
           borderLeft={false}
           borderRight={false}
-          borderTop={false}
           borderBottom
           borderColor={getInputBorderColor(mode, isLoading)}
           flexDirection="row"
+          alignItems="flex-start"
+          justifyContent="flex-start"
           width="100%"
         >
           <PromptChar mode={mode} isLoading={isLoading} themeColor={mode === "bypass-permissions" ? colors.permission : undefined} />
@@ -313,7 +305,13 @@ export const InputArea: FC<{ sessionId: string }> = ({ sessionId }) => {
           </Box>
         </Box>
 
-        <PromptHint suppress={storeText.length > 0} loading={interruptActive} mode={mode} composed={storeText.trim().length > 0 && !showCommands} />
+        {/* CC `PromptInputFooter`: slash/@ suggestions render BELOW the input
+            border (CC mounts PromptInputFooterSuggestions in the footer slot
+            under the input box, not above it). */}
+        <CommandMenu defs={matches} selected={idx} />
+        <MentionMenu names={mentionMatches} selected={mentionIdx} />
+
+        <PromptHint exitPending={exitPending} suppress={storeText.length > 0} loading={interruptActive} mode={mode} composed={storeText.trim().length > 0 && !showCommands} />
       </Box>
     </ComposerPrimitive.Root>
   );

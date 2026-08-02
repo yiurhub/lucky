@@ -46,7 +46,11 @@ export function createChatModelAdapter(options: ChatModelAdapterOptions): ChatMo
         yield* streamAgent(generator, options.sessionId, abortSignal, options.onInterrupt);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        yield { content: [{ type: "text", text: `⚠ Error: ${msg}` }], status: { type: "incomplete", reason: "error", error: msg } as any };
+        // CC parity: yield the raw error string so AssistantTextMessage's
+        // error branches (rate-limit, prompt-too-long, api-error prefix, …)
+        // can detect + render it red inside a MessageResponse. No "⚠ Error:"
+        // wrapper — CC doesn't add one and it would mask those branches.
+        yield { content: [{ type: "text", text: msg }], status: { type: "incomplete", reason: "error", error: msg } as any };
       }
     },
   };
@@ -259,7 +263,12 @@ async function* streamAgent(
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    parts.push({ type: "text", text: `\n⚠ Error: ${msg}` });
+    // CC parity: push the raw error string (no "\n⚠ Error:" wrapper — the
+    // leading newline pushed the body to its own line under the ● dot, and
+    // the prefix masked AssistantTextMessage's rate-limit / api-error
+    // branches). Raw text renders inline with ●, or red in a MessageResponse
+    // when a branch matches.
+    parts.push({ type: "text", text: msg });
     flush();
     clearPhase();
     setInterruptDataGlobal(null);

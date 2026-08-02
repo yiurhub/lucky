@@ -10,14 +10,12 @@ export const colors = {
   bright: "whiteBright", // primary text
   muted: "blackBright", // lowest-rank hints
 
-  // brand — CC's signature accent for chrome that CC paints with its brand
-  // colour: prompt caret, suggestion highlight, links, loader. Matches `claude`
-  // (rgb 215,119,87). Verified verbatim against Claude-Code/src/utils/theme.ts
-  // darkTheme. Switching this from lucky-cyan to CC orange is the single
-  // change that makes the TUI read as CC instead of a separate brand.
-  brand: "rgb(215,119,87)",
-  brandHi: "rgb(235,159,127)",
-  brandShimmer: "rgb(235,159,127)",
+  // brand — Lucky's signature accent (live2d global cyan). CC's orange is
+  // preserved in `claude` below for parity; `brand` is the single swap that
+  // makes the TUI read as Lucky instead of CC.
+  brand: "rgb(42,141,179)",
+  brandHi: "rgb(72,171,209)",
+  brandShimmer: "rgb(72,171,209)",
 
   // semantic
   ok: "green",
@@ -111,6 +109,21 @@ export const border = {
   // CC FileEditToolDiff/FilWriteToolDiff panels: dashed hairline to visually
   // set the diff block apart from prose without adding ink chrome noise.
   diff: "single" as const,
+} as const;
+
+/** CC `ink/render-border.ts` CUSTOM_BORDER_STYLES.dashed — stock ink has no
+ *  "dashed" borderStyle, so define the same line-drawing chars (U+254C / U+254E,
+ *  blank corners) and pass the object to `<Box borderStyle={dashedBorder}>`.
+ *  Used by the DiffFrame that wraps every edit/write diff + the approval diff. */
+export const dashedBorder = {
+  top: "╌",
+  bottom: "╌",
+  left: "╎",
+  right: "╎",
+  topLeft: " ",
+  topRight: " ",
+  bottomLeft: " ",
+  bottomRight: " ",
 } as const;
 
 // ── Size constants ──

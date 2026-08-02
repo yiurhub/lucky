@@ -81,6 +81,7 @@ export function PermissionPrompt<T extends string>({
           label,
           value,
           placeholder: placeholder ?? defaultPlaceholder,
+          initialValue: type === "accept" ? acceptFeedback : rejectFeedback,
           onChange,
           allowEmptySubmitToCancel: true,
         };

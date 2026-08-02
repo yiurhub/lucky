@@ -70,7 +70,18 @@ export async function startTUI(initialSession?: string): Promise<void> {
   const sessionId = initialSession || "main";
   // CC parity: load messages before mounting the REPL.
   const initialMessages = await loadInitialMessages(sessionId);
-  registerInkInstance(render(<ClockProvider><App initialSession={initialSession} initialMessages={initialMessages} /></ClockProvider>, { exitOnCtrlC: false, incrementalRendering: true }));
+  const ink = render(<ClockProvider><App initialSession={initialSession} initialMessages={initialMessages} /></ClockProvider>, { exitOnCtrlC: false, incrementalRendering: true });
+  registerInkInstance(ink);
+  // Hide the terminal's native cursor. MultilineInput renders its own cursor
+  // character but does not report a cursorPosition to Ink, so Ink never emits
+  // the DECTCEM hide sequence - without this two cursors blink (the terminal
+  // cursor at the bottom + the input's cursor char). Restored on exit so the
+  // shell prompt gets its cursor back.
+  process.stdout.write("\x1b[?25l");
+  const restore = () => { try { process.stdout.write("\x1b[?25h"); } catch {} };
+  process.once("exit", restore);
+  process.once("SIGINT", restore);
+  process.once("SIGTERM", restore);
 }
 
 export { App } from "./screens/REPL.js";
