@@ -127,6 +127,20 @@ export class QueryEngine {
     } as AgentStateType;
   }
 
+  /** Continue-generation hydrate: refresh the system prompt (id-stable replace
+   *  via the reducer) WITHOUT appending a new HumanMessage, so the loop
+   *  re-enters with the existing checkpoint state - whose last message is the
+   *  assistant to extend. `repairMessageSequence` merges consecutive AI
+   *  messages on the next read, so the continuation reads as one reply. */
+  async hydrateForContinue(sessionId: string, personaId: string, systemMsg: SystemMessage | null): Promise<AgentStateType> {
+    const existing = ((await getAgentState(sessionId))?.values?.messages ?? []) as BaseMessage[];
+    return {
+      sessionId,
+      personaId,
+      messages: applyMessagesReducer(existing, systemMsg ? [systemMsg] : []),
+    } as AgentStateType;
+  }
+
   /** Stream a turn (CC `queryLoop().stream()` parity). Returns an UNCONSUMED
    *  async generator; caller drives iteration. `inflight` cleanup is
    *  attached to the returned wrapper, not the synchronous call path. */

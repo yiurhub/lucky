@@ -23,6 +23,8 @@ export {
   loadAllHistoricalMessages,
   loadArchivedMessages,
   deleteSessionMessage,
+  truncateSessionFromMessage,
+  replaceSessionMessage,
 } from "./messages.js";
 export { computeSessionStats } from "./stats.js";
 export { normalizeMessage, aggregateUsage, normalizeUsage, buildToolCallIndexPublic } from "./normalize.js";

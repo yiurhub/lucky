@@ -146,6 +146,12 @@ const MessageBody = z.object({
   mode: z.enum(["default", "plan", "accept-edits", "bypass-permissions"]).optional(),
   /** Stream the single-agent turn as SSE (mirrors /api/v1/chat). */
   stream: z.boolean().optional(),
+  /** Client-supplied id for the turn's HumanMessage - the backend honors it
+   *  verbatim so the client can delete/edit the just-sent user message without
+   *  a round-trip. See ChatRequestSchema.userMessageId. */
+  userMessageId: z.string().optional(),
+  /** Continue generating the last assistant message (no new HumanMessage). */
+  continue: z.boolean().optional(),
   /** Resume a paused turn (tool approval / ask tool). Only honored on the
    *  stream path; the agent continues from its last interrupt instead of
    *  starting a new turn, so `prompt` is ignored when `resume` is present.
@@ -163,8 +169,8 @@ const MessageBody = z.object({
     /** ask tool interrupt (CC-parity multi-question): questionText → answer. */
     answers: z.record(z.string(), z.string()).optional(),
   }).optional(),
-}).refine((b) => b.resume !== undefined || b.prompt.length > 0 || (b.content?.length ?? 0) > 0, {
-  message: "prompt or content is required unless resuming",
+}).refine((b) => b.resume !== undefined || b.continue === true || b.prompt.length > 0 || (b.content?.length ?? 0) > 0, {
+  message: "prompt or content is required unless resuming or continuing",
   path: ["prompt"],
 });
 
@@ -227,7 +233,7 @@ app.post("/:name/messages", async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = MessageBody.safeParse(body);
   if (!parsed.success) return c.json({ error: "invalid body" }, 400);
-  const { prompt, mode, resume, content } = parsed.data;
+  const { prompt, mode, resume, content, userMessageId, continue: continueFlag } = parsed.data;
   // Starting a fresh turn or resuming a paused one — either way the prior
   // pending approval is no longer the live decision. Clear it so a frontend
   // reload during this turn doesn't rehydrate a stale card.
@@ -261,7 +267,7 @@ app.post("/:name/messages", async (c) => {
         // flows back to the model as a tool_result — exactly how the Task
         // tool behaves in Claude Code. No deterministic pre-fan-out, no
         // per-turn system mutation.
-        const gen = await invoke(resume ? "" : prompt, {
+        const gen = await invoke(continueFlag ? "" : (resume ? "" : prompt), {
           sessionId: a.sessionId,
           streaming: true,
           agentName: name,
@@ -269,6 +275,8 @@ app.post("/:name/messages", async (c) => {
           content,
           signal: controller.signal,
           ...(resume ? { resume } : {}),
+          ...(continueFlag ? { continue: true } : {}),
+          ...(userMessageId && !continueFlag ? { userMessageId } : {}),
         });
         for await (const chunk of gen as AsyncGenerator<StreamChunk>) {
           if (closed) break;

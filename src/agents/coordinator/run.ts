@@ -46,10 +46,15 @@ export async function runMessage(message: string, options: InvokeOptions): Promi
 
   const userContent: any[] = options.content ?? (message ? [{ type: "text", text: message }] : []);
   if (userContent.length === 0) userContent.push({ type: "text", text: "[scheduled task — please execute the latest instructions]" });
-  const human = new HumanMessage({ content: userContent, id: crypto.randomUUID(), additional_kwargs: { createdAt: Date.now() } } as any);
+  const human = new HumanMessage({ content: userContent, id: options.userMessageId ?? crypto.randomUUID(), additional_kwargs: { createdAt: Date.now() } } as any);
   const systemMsg = prompt ? new SystemMessage({ content: prompt, id: "__system_prompt__" }) : null;
 
-  const state = await engine.hydrate(sid, personaId, systemMsg, human);
+  // Continue-generation: skip the new HumanMessage and re-enter the loop on
+  // the existing checkpoint (last message = the assistant to extend). The
+  // unused `human` above is discarded on this path.
+  const state = options.continue
+    ? await engine.hydrateForContinue(sid, personaId, systemMsg)
+    : await engine.hydrate(sid, personaId, systemMsg, human);
   log.info({ sid, promptLen: prompt.length, fromCaller: !!options.system, contentBlocks: userContent.length }, "system prompt built");
 
   const unattended = options.unattended ?? false;

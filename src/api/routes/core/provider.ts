@@ -30,7 +30,7 @@ app.get("/", async (c) => {
       icon: p.icon,
       source: p.source,
       models: p.models.map((m) => ({
-        id: m.id, name: m.name, input: m.input,
+        id: m.id, name: m.name, input: m.input, output: m.output,
         cost: m.cost, contextWindow: m.contextWindow, maxTokens: m.maxTokens, url: m.url,
       })),
     }));
@@ -108,6 +108,8 @@ app.get("/search", async (c) => {
   return c.json({ results, error: errors.length ? errors.join("; ") : undefined });
 });
 
+const MODALITIES = ["text", "tts", "image", "audio", "video", "embedding"] as const;
+
 const ProviderBodySchema = z.object({
   baseUrl: z.string().min(1),
   apiKey: z.string(),
@@ -117,7 +119,8 @@ const ProviderBodySchema = z.object({
   models: z.array(z.object({
     id: z.string().min(1),
     name: z.string().min(1),
-    input: z.array(z.enum(["text", "tts"])).min(1),
+    input: z.array(z.enum(MODALITIES)).min(1),
+    output: z.array(z.enum(MODALITIES)).optional(),
     cost: z.object({
       input: z.number(), output: z.number(),
       cacheRead: z.number(), cacheWrite: z.number(),

@@ -29,7 +29,7 @@ const ROLE_ALIAS: Record<string, string> = {
  *  NOT include `role` — role normalisation must never change an id and cause a
  *  duplicate. createdAt is stamped once at creation and survives the
  *  checkpoint round-trip, so the id is invariant across turns. */
-function archiveIdOf(m: any, role: string): string | undefined {
+export function archiveIdOf(m: any, role: string): string | undefined {
   const explicit = m?.kwargs?.id ?? m?.id;
   if (typeof explicit === "string" && explicit) return explicit;
   if (role === "tool") {
@@ -40,6 +40,21 @@ function archiveIdOf(m: any, role: string): string | undefined {
   const content = extractMessageContentForFts(m) ?? "";
   if (!createdAt && !content) return undefined;
   return `auto:${createdAt}:${createHash("sha1").update(content).digest("hex").slice(0, 16)}`;
+}
+
+/** Normalise a message's role to the short canonical form syncCheckpoint writes
+ *  to the archive `role` column (used by FTS role-filter search). */
+export function messageRole(m: any): string {
+  const rawRole = String(Array.isArray(m?.id) ? m.id[m.id.length - 1] : (m?.type ?? "unknown")).toLowerCase();
+  return ROLE_ALIAS[rawRole] ?? rawRole;
+}
+
+/** Resolve a message's archive id (role-aware) - the canonical key under which
+ *  `syncCheckpoint` archived it. Shared by truncate/replace so they delete or
+ *  update the exact archive row + FTS entry syncCheckpoint wrote, using the
+ *  same id-derivation rules (explicit id, else `tool:<tcid>`, else synthetic). */
+export function messageArchiveId(m: any): string | undefined {
+  return archiveIdOf(m, messageRole(m));
 }
 
 /** Sync a checkpoint's messages into the permanent `messages` archive and the

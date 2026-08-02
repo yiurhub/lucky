@@ -12,6 +12,8 @@ import {
   deleteSession,
   resetSession,
   deleteSessionMessage,
+  truncateSessionFromMessage,
+  replaceSessionMessage,
   setActiveSession,
   getActiveSessionId,
   loadFullMessages,
@@ -258,6 +260,71 @@ app.delete("/:id/messages/:msgId", async (c) => {
   if (!await getSession(id)) return c.json({ error: "Session not found" }, 404);
   await deleteSessionMessage(id, msgId);
   return c.json({ ok: true });
+});
+
+// Truncate the session at a message (inclusive) - drops that message and
+// everything after it from checkpoint + archive + FTS. Regenerate / edit-resend
+// call this against the user message, then re-send the (edited) text as a
+// fresh turn so the backend never accumulates a duplicate user message or a
+// stale assistant reply.
+const TruncateSchema = z.object({ fromMessageId: z.string() });
+app.post("/:id/truncate", async (c) => {
+  const id = c.req.param("id");
+  if (!await getSession(id)) return c.json({ error: "Session not found" }, 404);
+  const parsed = TruncateSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  const ok = await truncateSessionFromMessage(id, parsed.data.fromMessageId);
+  return c.json({ ok });
+});
+
+// Replace one message's content in place (no rerun) - the edit "Save" path.
+// Following messages are NOT truncated; the text is overwritten in checkpoint +
+// archive + FTS so /history reflects the edit on reload.
+const ReplaceMessageSchema = z.object({ content: z.string() });
+app.put("/:id/messages/:msgId", async (c) => {
+  const id = c.req.param("id");
+  const msgId = c.req.param("msgId");
+  if (!await getSession(id)) return c.json({ error: "Session not found" }, 404);
+  const parsed = ReplaceMessageSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  const ok = await replaceSessionMessage(id, msgId, { content: parsed.data.content });
+  return c.json({ ok });
+});
+
+// Stamp a Good/Bad rating on a message (additional_kwargs.annotation.rating).
+// Content is unchanged so no FTS reindex - just a checkpoint + archive rewrite.
+const RatingSchema = z.object({ rating: z.union([z.literal(1), z.literal(-1)]) });
+app.post("/:id/messages/:msgId/rating", async (c) => {
+  const id = c.req.param("id");
+  const msgId = c.req.param("msgId");
+  if (!await getSession(id)) return c.json({ error: "Session not found" }, 404);
+  const parsed = RatingSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  const ok = await replaceSessionMessage(id, msgId, { rating: parsed.data.rating });
+  return c.json({ ok });
+});
+
+// Per-message token usage (the Usage toolbar button). Walks the compaction-
+// immune archive for the matching id and returns its usage fields.
+app.get("/:id/messages/:msgId/usage", async (c) => {
+  const id = c.req.param("id");
+  const msgId = c.req.param("msgId");
+  if (!await getSession(id)) return c.json({ error: "Session not found" }, 404);
+  const msgs = await loadAllHistoricalMessages(id);
+  const m = msgs.find((x) => x.id === msgId);
+  if (!m) return c.json({ error: "Message not found" }, 404);
+  return c.json({
+    id: m.id,
+    role: m.role,
+    model: m.modelName ?? null,
+    createdAt: m.createdAt,
+    inputTokens: m.inputTokens ?? null,
+    outputTokens: m.outputTokens ?? null,
+    totalTokens: m.usageTokens ?? null,
+    cacheRead: m.cacheRead ?? null,
+    cacheWrite: m.cacheWrite ?? null,
+    reasoningTokens: m.reasoningTokens ?? null,
+  });
 });
 
 export default app;

@@ -67,7 +67,7 @@ export async function* callModelStream(state: AgentStateType, ctx: LoopContext, 
         if (opts.signal?.aborted) return { ok: false, done: true };
         acc = acc ? acc.concat(chunk as AIMessageChunk) : (chunk as AIMessageChunk);
         const msg = chunk as any;
-        if (msg.id && msg.id !== lastAiId) { lastAiId = msg.id; yield { type: "message_start", agent: opts.agentName }; }
+        if (msg.id && msg.id !== lastAiId) { lastAiId = msg.id; yield { type: "message_start", agent: opts.agentName, id: msg.id }; }
         const blocks = Array.isArray(msg.content) ? msg.content : [];
         if (typeof msg.content === "string" && msg.content.length > 0) yield { type: "token", content: msg.content, agent: opts.agentName };
         for (const b of blocks) {

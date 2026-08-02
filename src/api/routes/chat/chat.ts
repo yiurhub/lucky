@@ -64,7 +64,7 @@ app.post("/", async (c) => {
       };
 
       try {
-        const gen = await invoke(body.resume ? "" : body.message, {
+        const gen = await invoke(body.continue ? "" : (body.resume ? "" : body.message), {
           sessionId: body.sessionId,
           streaming: true,
           tools: body.tools,
@@ -78,6 +78,8 @@ app.post("/", async (c) => {
           // `agent` on the StreamChunk so the renderer routes them into
           // per-peer bubbles; that's handled inside `processStream`'s tag().
           ...(body.resume ? { resume: body.resume } : {}),
+          ...(body.continue ? { continue: true } : {}),
+          ...(body.userMessageId && !body.continue ? { userMessageId: body.userMessageId } : {}),
         });
         for await (const chunk of gen) {
           if (closed) break;
@@ -98,7 +100,7 @@ app.post("/", async (c) => {
     // timeout-shaped error message.
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 110_000);
-    const response = await invoke(body.resume ? "" : body.message, {
+    const response = await invoke(body.continue ? "" : (body.resume ? "" : body.message), {
       sessionId: body.sessionId,
       streaming: false,
       tools: body.tools,

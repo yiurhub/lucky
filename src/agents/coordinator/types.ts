@@ -33,6 +33,16 @@ export interface InvokeOptions {
    *  how a slow provider — or a renderer that navigated away — stops
    *  consuming the event loop. */
   signal?: AbortSignal;
+  /** Client-supplied id for the turn's HumanMessage. When set, the backend
+   *  uses it verbatim as the message id (instead of a fresh crypto.randomUUID)
+   *  so the client can delete/edit the just-sent user message without a
+   *  round-trip to learn the id. open-webui parity: the client owns ids. */
+  userMessageId?: string;
+  /** Continue generating the last assistant message instead of starting a new
+   *  turn: no new HumanMessage is appended - the loop re-enters with the
+   *  existing checkpoint state (whose last message is the assistant to
+   *  extend). `message`/`content`/`userMessageId` are ignored when set. */
+  continue?: boolean;
   /** Name of the current agent (registry key). `"main"` for the top-level
    *  user session; the `subagent` tool sets it on recursive spawns so
    *  cycle detection can walk the parent chain. */
@@ -82,7 +92,7 @@ export type StreamChunk =
   | { type: "token"; content: string; agent?: string }
   | { type: "thinking"; content: string; agent?: string }
   | { type: "thinking_start"; agent?: string }
-  | { type: "message_start"; agent?: string }
+  | { type: "message_start"; agent?: string; id?: string }
   | { type: "tool_start"; name: string; toolCallId: string; input: any; argsText?: string; agent?: string }
   | { type: "tool_end"; name: string; toolCallId?: string; output: string; agent?: string }
   | { type: "interrupt"; approvals: ApprovalEntry[]; agent?: string }

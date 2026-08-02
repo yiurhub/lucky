@@ -15,6 +15,14 @@ export const ChatRequestSchema = z.object({
   stream: z.boolean().optional(),
   tools: z.array(z.any()).optional(),
   system: z.string().optional(),
+  /** Client-supplied id for the turn's HumanMessage - the backend uses it
+   *  verbatim so the client can delete/edit the just-sent user message without
+   *  a round-trip to learn the id. open-webui parity (client owns ids). */
+  userMessageId: z.string().optional(),
+  /** Continue generating the last assistant message instead of starting a new
+   *  turn: no new HumanMessage is appended, the loop re-enters with the
+   *  existing checkpoint state. `message`/`content`/`userMessageId` ignored. */
+  continue: z.boolean().optional(),
   /** Present → resume an interrupted turn (tool approval / ask tool).
    *  When set, `message` is ignored and the graph continues from its
    *  last interrupt point with this resume payload. */
@@ -41,8 +49,8 @@ export const ChatRequestSchema = z.object({
     })
     .optional(),
 }).refine(
-  (b) => b.resume !== undefined || b.message.length > 0 || (b.content?.length ?? 0) > 0,
-  { message: "message, content, or resume is required", path: ["message"] },
+  (b) => b.resume !== undefined || b.continue === true || b.message.length > 0 || (b.content?.length ?? 0) > 0,
+  { message: "message, content, resume, or continue is required", path: ["message"] },
 );
 
 // Single source of truth for the /api/v1/tts request body. Imported by

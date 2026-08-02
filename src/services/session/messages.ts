@@ -199,3 +199,141 @@ export async function deleteSessionMessage(sessionId: string, msgId: string): Pr
   invalidateCacheFor(sessionId);
   return true;
 }
+
+/** Truncate a session's conversation at `fromMessageId` (inclusive): drop that
+ *  message and everything after it from the live checkpoint AND the permanent
+ *  archive + FTS, so the next /history load and a later turn both reflect the
+ *  cut. Used by regenerate / edit-resend - the caller truncates from the user
+ *  message onward, then re-sends the (edited) text as a fresh turn, so the
+ *  backend never sees a duplicate user message or a stale assistant reply.
+ *  Mirrors deleteSessionMessage's two-store write (syncCheckpoint is UPSERT-
+ *  only and won't remove archive rows). Returns false when the id isn't in the
+ *  live checkpoint (cold / already-compacted) so the caller can fall back. */
+export async function truncateSessionFromMessage(sessionId: string, fromMessageId: string): Promise<boolean> {
+  if (!fromMessageId) return false;
+  const droppedIds: string[] = [];
+  try {
+    const { readLatestCheckpoint, persistCheckpoint } = await import("@/agents/checkpoint/index.js");
+    const { messageArchiveId } = await import("@/agents/checkpoint/fts.js");
+    const r = readLatestCheckpoint(sessionId);
+    if (!r) return false;
+    const cv = { ...((r.checkpoint?.channel_values) ?? {}) } as Record<string, unknown>;
+    const msgs = Array.isArray(cv.messages) ? (cv.messages as any[]) : [];
+    let idx = -1;
+    for (let i = 0; i < msgs.length; i++) {
+      if (messageArchiveId(msgs[i]) === fromMessageId) { idx = i; break; }
+    }
+    if (idx < 0) return false;
+    for (const m of msgs.slice(idx)) {
+      const id = messageArchiveId(m);
+      if (typeof id === "string") droppedIds.push(id);
+    }
+    cv.messages = msgs.slice(0, idx);
+    await persistCheckpoint(sessionId, cv, { source: "truncate" });
+  } catch { /* checkpoint cold / unreadable - archive pass below still runs */ }
+  if (droppedIds.length === 0) return false;
+  const dbPath = join(SESSIONS_DIR, sessionId, "checkpoints.db");
+  if (existsSync(dbPath)) {
+    try {
+      const mod = await import("better-sqlite3");
+      const Database = (mod as unknown as { default?: unknown }).default ?? mod;
+      const db = new (Database as new (p: string) => any)(dbPath);
+      try {
+        const placeholders = droppedIds.map(() => "?").join(",");
+        db.prepare(`DELETE FROM messages WHERE thread_id = ? AND message_id IN (${placeholders})`).run(sessionId, ...droppedIds);
+        for (const t of ["messages_fts", "messages_fts_trigram"]) {
+          try { db.prepare(`DELETE FROM ${t} WHERE thread_id = ? AND message_id IN (${placeholders})`).run(sessionId, ...droppedIds); } catch { /* sidecar may not exist on a cold db */ }
+        }
+      } finally { db.close(); }
+    } catch { /* db unreadable / locked - best-effort */ }
+  }
+  invalidateCacheFor(sessionId);
+  return true;
+}
+
+/** Replace one message's content and/or stamp a rating in place - no new turn,
+ *  no truncation. Powers the edit "Save" path (overwrite a user message without
+ *  regenerating; following messages stay) and the Good/Bad rating button.
+ *  Mutates the message dict in the latest checkpoint, re-persists (syncCheckpoint
+ *  UPSERTs the archive row with the new content), then manually reindexes FTS
+ *  for the id when content changed (syncCheckpoint only indexes on first
+ *  archive, so an edit would otherwise leave stale search text). */
+export async function replaceSessionMessage(
+  sessionId: string,
+  msgId: string,
+  patch: { content?: string; rating?: 1 | -1 },
+): Promise<boolean> {
+  if (!msgId) return false;
+  let role = "";
+  let createdAt = Date.now();
+  let ftsContent: string | null = null;
+  try {
+    const { readLatestCheckpoint, persistCheckpoint, extractMessageContentForFts } = await import("@/agents/checkpoint/index.js");
+    const { messageArchiveId, messageRole } = await import("@/agents/checkpoint/fts.js");
+    const r = readLatestCheckpoint(sessionId);
+    if (!r) return false;
+    const cv = { ...((r.checkpoint?.channel_values) ?? {}) } as Record<string, unknown>;
+    const msgs = Array.isArray(cv.messages) ? (cv.messages as any[]) : [];
+    let found = false;
+    const next = msgs.map((m) => {
+      if (messageArchiveId(m) !== msgId) return m;
+      found = true;
+      role = messageRole(m);
+      const kw = { ...(m?.kwargs ?? {}) };
+      const ak = { ...(kw.additional_kwargs ?? {}) };
+      if (patch.content !== undefined) {
+        kw.content = applyContentEdit(kw.content, patch.content);
+      }
+      if (patch.rating !== undefined) {
+        ak.annotation = { ...((ak.annotation as Record<string, unknown>) ?? {}), rating: patch.rating };
+      }
+      kw.additional_kwargs = ak;
+      createdAt = ak.createdAt ?? kw.createdAt ?? Date.now();
+      return { ...m, kwargs: kw };
+    });
+    if (!found) return false;
+    cv.messages = next;
+    await persistCheckpoint(sessionId, cv, { source: "replaceMessage" });
+    if (patch.content !== undefined) {
+      const mutated = next.find((m) => messageArchiveId(m) === msgId);
+      ftsContent = extractMessageContentForFts(mutated) ?? null;
+    }
+  } catch { /* checkpoint cold / unreadable - best-effort archive pass below */ }
+  // FTS reindex: syncCheckpoint skipped it (row already archived), so delete the
+  // stale text and insert the new content for both sidecars.
+  if (ftsContent) {
+    const dbPath = join(SESSIONS_DIR, sessionId, "checkpoints.db");
+    if (existsSync(dbPath)) {
+      try {
+        const mod = await import("better-sqlite3");
+        const Database = (mod as unknown as { default?: unknown }).default ?? mod;
+        const db = new (Database as new (p: string) => any)(dbPath);
+        try {
+          for (const t of ["messages_fts", "messages_fts_trigram"]) {
+            try { db.prepare(`DELETE FROM ${t} WHERE thread_id = ? AND message_id = ?`).run(sessionId, msgId); } catch { /* sidecar may not exist */ }
+          }
+          db.prepare("INSERT INTO messages_fts (message_id, thread_id, role, created_at, content) VALUES (?, ?, ?, ?, ?)").run(msgId, sessionId, role, createdAt, ftsContent);
+          db.prepare("INSERT INTO messages_fts_trigram (message_id, thread_id, role, created_at, content) VALUES (?, ?, ?, ?, ?)").run(msgId, sessionId, role, createdAt, ftsContent);
+        } finally { db.close(); }
+      } catch { /* db unreadable / locked - best-effort */ }
+    }
+  }
+  invalidateCacheFor(sessionId);
+  return true;
+}
+
+/** Patch a message's content preserving non-text (image/file) blocks: a string
+ *  content is replaced verbatim; an array keeps every non-text block and
+ *  replaces the first text block (or appends one). */
+function applyContentEdit(origContent: unknown, newText: string): unknown {
+  if (Array.isArray(origContent)) {
+    let textReplaced = false;
+    const out = (origContent as any[]).map((b) => {
+      if (b?.type === "text" && !textReplaced) { textReplaced = true; return { type: "text", text: newText }; }
+      return b;
+    });
+    if (!textReplaced && newText) out.push({ type: "text", text: newText });
+    return out;
+  }
+  return newText;
+}
