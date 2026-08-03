@@ -76,11 +76,10 @@ export interface AgentStateType {
    *  consumed by the loop's approveTool routing. */
   pendingApprovals: ToolApproval[];
   /** Current sub-agent nesting depth. 0 at the top-level invoke, +1 each
-   *  time a `subagent` tool spawns a nested sub-agent. Recursion is bounded
-   *  by registry cycle detection (wouldCreateCycle) rather than a fixed cap;
-   *  the nested-task loop itself is capped at 20 turns per spawn. Used to
-   *  label messages with their depth so the TUI can indent sub-agent output
-   *  under the parent tool card. */
+   *  time a `subagent` tool spawns a nested sub-agent. Recursion is not
+   *  runtime-gated (CC parity); the nested-task loop itself is capped at
+   *  20 turns per spawn. Used to label messages with their depth so the
+   *  TUI can indent sub-agent output under the parent tool card. */
   subagentDepth: number;
   // ── diagnostics ──
   /** Errors accumulated within the current turn. Reset to `[]` at the start of

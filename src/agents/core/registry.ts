@@ -25,10 +25,9 @@ export interface AgentRecord {
   /** LangGraph thread_id; also the session dir name and the mem0 agentId. */
   sessionId: string;
   /** Spawning agent's name, or undefined for the top-level `main` agent.
-   *  Cycle detection walks the parentName chain to refuse recursive spawns. */
+   *  Recorded on spawn and surfaced in the agent list (wire shape); the
+   *  runtime places no restriction on recursive dispatch (CC parity). */
   parentName?: string;
-  /** Persona id (memory provider / live2d model). */
-  persona: string;
   /** Model id used by the LLM. */
   model: string;
   /** Short label shown in the TUI list panel; from `subagent` `description` or
@@ -142,21 +141,4 @@ export function findAgentBySession(sessionId: string): AgentRecord | undefined {
     if (a.sessionId === sessionId) return a;
   }
   return undefined;
-}
-
-/** Walk the parentName chain from `start` and return true if `target`
- *  appears anywhere in it (i.e. spawning `target` under `start` would
- *  create a cycle). The check is O(depth) — agent trees are shallow, so
- *  no caching needed. */
-export function wouldCreateCycle(start: string | undefined, target: string): boolean {
-  let cur = start;
-  const seen = new Set<string>();
-  while (cur) {
-    if (cur === target) return true;
-    if (seen.has(cur)) return true; // pre-existing cycle; bail defensively
-    seen.add(cur);
-    const a = agents.get(cur);
-    cur = a?.parentName;
-  }
-  return false;
 }

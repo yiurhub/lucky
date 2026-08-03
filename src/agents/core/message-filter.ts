@@ -2,6 +2,12 @@ import type { BaseMessage } from "@langchain/core/messages";
 import { HumanMessage, ToolMessage } from "@langchain/core/messages";
 import { getMsgType } from "../graph/index.js";
 
+/** Hermes `tool_result_classification.py` NO_EFFECT_TOOL_NAMES parity —
+ *  tools whose interrupted/dangling execution is safe to discard (cannot
+ *  mutate external or session state). Unknown/plugin/MCP tools stay
+ *  effect-capable by default. */
+const NO_EFFECT_TOOLS = new Set(["read", "glob", "grep", "session_search", "web_search"]);
+
 /**
  * Read-path seal for every LLM call site. Verbatim port of two proven
  * upstream mechanisms:
@@ -245,54 +251,41 @@ function enforceToolTurnContiguity(messages: BaseMessage[]): BaseMessage[] {
   return out;
 }
 
-/** Resume-path counterpart of `enforceToolTurnContiguity`. The contiguity
- *  guard BACKFILLS `(no result)` stubs for an AI tool call that has no result
- *  — correct for wire-validity on a normal call, where the model should see
- *  "the tool ran and returned nothing". The restart/recovery case instead
- *  STRIPS a trailing tool call that never ran, so the model is never asked to
- *  answer for (or re-execute) tool calls that were interrupted before they
- *  produced a result. Hermes `_strip_interrupted_tool_tails` /
- *  `agent/replay_cleanup.py` parity. Apply only on the B1 recovery path; the
- *  normal read path keeps the backfill contiguity guard. */
-export function stripInterruptedToolTails(messages: BaseMessage[]): BaseMessage[] {
+/** Hermes `replay_cleanup.py` `strip_dangling_tool_call_tail` parity. A trailing
+ *  assistant(tool_calls) with no matching tool results means the turn died
+ *  mid-call (killed server / SIGKILL) — the last persisted row is the
+ *  assistant that issued the calls. Unlike the normal-read contiguity guard
+ *  (which backfills `(no result)` stubs), recovery must not let the model
+ *  re-issue the call blind: side-effecting calls are kept as UNKNOWN tool
+ *  results ("inspect state before retrying"), read-only calls are dropped.
+ *  Only acts on the tail — a completed assistant→tool pair (any answers
+ *  present) is left untouched so mid-progress tool loops still resume. */
+export function stripDanglingToolCallTail(messages: BaseMessage[]): BaseMessage[] {
   if (!messages.length) return messages;
-  // Find the last AI message that declares tool calls (the tail group).
-  let lastAiIdx = -1;
-  for (let i = messages.length - 1; i >= 0; i--) {
-    if (getMsgType(messages[i]) !== "ai") continue;
-    const tcs = (messages[i] as any).tool_calls ?? (messages[i] as any).additional_kwargs?.tool_calls ?? [];
-    const uses = Array.isArray((messages[i] as any).content)
-      ? (messages[i] as any).content.filter((b: any) => b?.type === "tool_use" || b?.type === "server_tool_use")
-      : [];
-    if (tcs.length || uses.length) { lastAiIdx = i; break; }
+  const last = messages[messages.length - 1] as any;
+  if (getMsgType(last) !== "ai") return messages;
+  const tcs = (last.tool_calls ?? last.additional_kwargs?.tool_calls ?? []) as Array<{ id?: string; name?: string; function?: { name?: string } }>;
+  if (!tcs.length) return messages;
+  if (!tcs.some((tc) => !NO_EFFECT_TOOLS.has(tc?.name ?? tc?.function?.name ?? ""))) {
+    // All read-only — nothing could have executed; drop the hollow tail.
+    return messages.slice(0, -1);
   }
-  if (lastAiIdx < 0) return messages;
-  const ai = messages[lastAiIdx] as any;
-  const ids = new Set<string>();
-  for (const tc of (ai.tool_calls ?? [])) if (tc?.id) ids.add(tc.id);
-  for (const b of (Array.isArray(ai.content) ? ai.content : [])) {
-    if ((b?.type === "tool_use" || b?.type === "server_tool_use") && b.id) ids.add(b.id);
+  // Side-effecting call(s) may have executed — keep the assistant and mark
+  // each call's effect UNKNOWN so the model inspects state instead of
+  // re-executing blind (hermes #49201 reboot-loop fix).
+  const out = messages.slice();
+  for (const tc of tcs) {
+    const name = tc?.name ?? tc?.function?.name ?? "unknown";
+    const sideEffecting = !NO_EFFECT_TOOLS.has(name);
+    out.push(new ToolMessage({
+      content: sideEffecting
+        ? "[Orphan recovery: this tool may have executed before the previous turn stopped; its effect is UNKNOWN. Inspect current state before retrying.]"
+        : "[Orphan recovery: this read-only tool did not complete and had no effect.]",
+      tool_call_id: String(tc?.id ?? ""),
+      name,
+      additional_kwargs: { effect_disposition: sideEffecting ? "unknown" : "none" },
+    } as any));
   }
-  // Which ids already have a result after the AI?
-  const answered = new Set<string>();
-  for (let i = lastAiIdx + 1; i < messages.length; i++) {
-    const tcid = (messages[i] as any).tool_call_id ?? (messages[i] as any).lc_kwargs?.tool_call_id;
-    if (tcid && ids.has(tcid)) answered.add(tcid);
-  }
-  if (answered.size === ids.size) return messages; // group fully completed — leave it
-  // Rebuild the AI keeping only answered calls; drop unanswered tool_use blocks.
-  const keepTcs = (ai.tool_calls ?? []).filter((tc: any) => answered.has(tc.id));
-  const keepContent = Array.isArray(ai.content)
-    ? ai.content.filter((b: any) => b?.type !== "tool_use" && b?.type !== "server_tool_use" ? true : answered.has(b.id))
-    : ai.content;
-  const rebuilt = new (ai.constructor as any)({ ...ai, content: keepContent, tool_calls: keepTcs });
-  const out = [...messages.slice(0, lastAiIdx), rebuilt, ...messages.slice(lastAiIdx + 1)];
-  // If the rebuilt AI is now empty (no text, no calls) and nothing follows it,
-  // drop it so the tail isn't a hollow assistant turn.
-  const hasText = typeof rebuilt.content === "string"
-    ? rebuilt.content.trim().length > 0
-    : Array.isArray(rebuilt.content) && rebuilt.content.some((b: any) => b?.type === "text" && typeof b.text === "string" && b.text.trim().length > 0);
-  if (!hasText && !keepTcs.length && lastAiIdx === messages.length - 1) return messages.slice(0, lastAiIdx);
   return out;
 }
 

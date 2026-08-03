@@ -37,7 +37,6 @@ export const subagentTool = ToolMeta({ displayKeys: ["name", "description"] })(
       const parentName = (config?.configurable?.agentName as string | undefined) ?? "main";
       const signal = config?.signal as AbortSignal | undefined;
       const mode = config?.configurable?.mode;
-      const persona = (config?.configurable?.persona as string | undefined) ?? "lucky";
       const model = (config?.configurable?.model as string | undefined) ?? "";
 
       if ((isolation === "worktree" || fork) && name) {
@@ -74,7 +73,7 @@ export const subagentTool = ToolMeta({ displayKeys: ["name", "description"] })(
           try { bgCwd = await dispatch.createAgentWorktree(slug, repoRoot); bgCleanup = async () => dispatch.removeAgentWorktree(repoRoot, slug); }
           catch (e: any) { return `[subagent] could not create an isolated worktree: ${e?.message ?? String(e)}`; }
         }
-        registerAgent({ name: bgName, sessionId: bgSession, parentName, persona, model, description: description.slice(0, 200), status: "running", isFork: fork || undefined });
+        registerAgent({ name: bgName, sessionId: bgSession, parentName, model, description: description.slice(0, 200), status: "running", isFork: fork || undefined });
         const id = dispatch.runAgentBackground({ agentName: bgName, prompt: fullPrompt, sessionId: bgSession, parentSessionId, mode, cwd: bgCwd, cleanup: bgCleanup });
         return `[subagent "${bgName}" launched] running in the background${fork ? " as a fork (inherited your context)" : ""}${bgCwd ? " in an isolated worktree" : ""}; you'll be notified when it finishes (task ${id}).`;
       }
@@ -87,7 +86,7 @@ export const subagentTool = ToolMeta({ displayKeys: ["name", "description"] })(
         if (prompts.length !== names.length) return `[subagent] \`prompt\` array length (${prompts.length}) must match \`name\` (${names.length}), or pass a single \`prompt\` string to broadcast to all.`;
         if (prompts.some((p) => !p.trim())) return `[subagent] every \`prompt\` must be non-empty.`;
         const onChunk = config?.configurable?.onChunk as ((c: any) => void) | undefined;
-        const dispatched = await dispatch.runPeerDispatch({ names, prompts, parentName, parentSessionId, signal, mode, onChunk });
+        const dispatched = await dispatch.runPeerDispatch({ names, prompts, parentSessionId, signal, mode, onChunk });
         // Plugin agents are templates never inserted into the runtime registry,
         // so runPeerDispatch reports each as "no agent registered". Run them
         // inline and APPEND the reply — previously the result was computed
@@ -100,7 +99,7 @@ export const subagentTool = ToolMeta({ displayKeys: ["name", "description"] })(
             const pa = getPluginAgent(n);
             if (!pa) continue;
             const tempName = `plug-${crypto.randomUUID().slice(0, 6)}`;
-            registerAgent({ name: tempName, sessionId: parentSessionId, parentName, persona, model: pa.model ?? "", description: pa.description.slice(0, 200), status: "running" });
+            registerAgent({ name: tempName, sessionId: parentSessionId, parentName, model: pa.model ?? "", description: pa.description.slice(0, 200), status: "running" });
             const r = await dispatch.runNestedTask({ agentName: tempName, sessionId: parentSessionId, prompt: `${pa.systemPrompt}\n\n# Task\n${prompts[names.indexOf(n)] ?? ""}`, mode, signal });
             setAgentStatus(tempName, r.kind === "done" ? "done" : r.kind === "error" ? "failed" : "idle");
             pluginBlocks.push(r.kind === "done" ? `[@${n} replied]\n${r.text}`
@@ -128,7 +127,7 @@ export const subagentTool = ToolMeta({ displayKeys: ["name", "description"] })(
         try { agentCwd = await dispatch.createAgentWorktree(slug, repoRoot); worktreeCleanup = async () => dispatch.removeAgentWorktree(repoRoot, slug); }
         catch (e: any) { return `[subagent] could not create an isolated worktree: ${e?.message ?? String(e)}`; }
       }
-      registerAgent({ name: agentName, sessionId: nestedSession, parentName, persona, model, description: description.slice(0, 200), status: "running", isFork: fork || undefined });
+      registerAgent({ name: agentName, sessionId: nestedSession, parentName, model, description: description.slice(0, 200), status: "running", isFork: fork || undefined });
       try {
         const outcome = await dispatch.runNestedTask({ agentName, sessionId: nestedSession, prompt: fullPrompt, signal, mode, cwd: agentCwd, onChunk: config?.configurable?.onChunk });
         switch (outcome.kind) {
@@ -147,7 +146,7 @@ export const subagentTool = ToolMeta({ displayKeys: ["name", "description"] })(
         "The single delegation primitive (Claude Code model). Two modes: " +
         "(1) PEER DISPATCH — pass `name` (one registered agent, or an array to fan out) plus `prompt` (a single string broadcast to all, or a parallel array paired positionally with `name`); each target runs in its OWN session and returns an `[@name replied|error|stopped|skipped|needs input]` block. Pick specialists from the `<team>` roster in your system prompt. " +
         "(2) NESTED TASK — omit `name` and pass `description`; a fresh sub-agent spawns in YOUR session (shared history), runs up to 20 turns, and streams live. Use it to decompose a hard problem or run side work. Pass `fork: true` to run it in a private copy of your conversation (independent compaction, your history untouched) or `isolation: \"worktree\"` to isolate its file writes in a throwaway git checkout. " +
-        "Cycle detection blocks dispatching to yourself or any ancestor. If a target/sub-agent needs clarification it emits `[needs input: …]`; re-invoke with `previousAnswer` (nested) or `prompt` (peer) to continue. Set `run_in_background: true` to fire the dispatch/sub-task detached and return immediately (CC async mode) — the result lands in your thread as a system message when it finishes; prefer `send_message` for pure async peer messaging.",
+        "If a target/sub-agent needs clarification it emits `[needs input: …]`; re-invoke with `previousAnswer` (nested) or `prompt` (peer) to continue. Set `run_in_background: true` to fire the dispatch/sub-task detached and return immediately (CC async mode) — the result lands in your thread as a system message when it finishes; prefer `send_message` for pure async peer messaging.",
       schema: z.object({
         name: z.union([z.string(), z.array(z.string())]).optional()
           .describe("Peer-dispatch mode: one registered agent name or an array of them (without the leading `@`). Omit for a fresh nested task."),

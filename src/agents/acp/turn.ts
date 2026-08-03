@@ -22,7 +22,6 @@ export async function isAcpTurn(sessionId: string): Promise<boolean> {
             name: def.name,
             sessionId: def.sessionId,
             parentName: def.parentName,
-            persona: def.persona,
             model: def.model,
             description: def.description,
             type: def.type,

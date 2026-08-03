@@ -53,7 +53,11 @@ export async function runMessage(message: string, options: InvokeOptions): Promi
 
   const userContent: any[] = options.content ?? (message ? [{ type: "text", text: message }] : []);
   if (userContent.length === 0) userContent.push({ type: "text", text: "[scheduled task — please execute the latest instructions]" });
-  const human = new HumanMessage({ content: userContent, id: options.userMessageId ?? crypto.randomUUID(), additional_kwargs: { createdAt: Date.now() } } as any);
+  // CC parity: the runtime owns the message id. A client-supplied uuid is
+  // honored verbatim when valid (SDKUserMessageSchema.uuid is optional),
+  // otherwise the backend generates one — clients never need to supply it.
+  const humanId = options.userMessageId ?? crypto.randomUUID();
+  const human = new HumanMessage({ content: userContent, id: humanId, additional_kwargs: { createdAt: Date.now() } } as any);
 
   // Continue-generation: skip the new HumanMessage and re-enter the loop on
   // the existing checkpoint (last message = the assistant to extend). The
@@ -82,7 +86,18 @@ export async function runMessage(message: string, options: InvokeOptions): Promi
   log.info({ sid, promptLen: prompt.length, fromCaller: !!options.system, contentBlocks: userContent.length }, "system prompt built");
 
   const unattended = options.unattended ?? false;
-  if (options.streaming) return engine.stream(state, sid, unattended, options);
+  if (options.streaming) {
+    // Lead the stream with the turn's HumanMessage id (CC parity: the runtime
+    // owns message ids — the client adopts this instead of supplying one).
+    // Skipped on `continue` (no new HumanMessage was added) and on resume
+    // (that path never reaches runMessage). Tagged with the agent name so
+    // subagent streams don't adopt onto the home thread.
+    const inner = await engine.stream(state, sid, unattended, options);
+    return (async function* () {
+      if (!options.continue) yield { type: "user_message", id: humanId, agent: options.agentName };
+      yield* inner;
+    })();
+  }
   return runInvoke(state, sid, unattended, options);
 }
 

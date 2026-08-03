@@ -6,6 +6,7 @@ import type { SessionAttachment, SessionMessage } from "./types.js";
 import { estimateTokens } from "./types.js";
 import { getMsgType } from "@/agents/graph/index.js";
 import { isMediaBlock, pickData } from "@/services/session/blobs.js";
+import { messageArchiveId } from "@/agents/checkpoint/fts.js";
 
 /** Pull a tool call's arguments out of either shape LangChain persists: the
  *  parsed `args` object on `AIMessage.tool_calls`, or the raw OpenAI
@@ -49,18 +50,20 @@ function buildToolCallIndex(messages: unknown[]): Map<string, { name: string; ar
   return idx;
 }
 
-/** Stable message id from a raw LangChain message. Avoid the raw checkpoint's
- *  top-level `id` (it's the CLASS IDENTIFIER on `{lc:1,...}` dicts, which collides
- *  across ToolMessages without explicit ids); read `kwargs.id` / `m.id` instead. */
-function extractMessageId(m: { id?: string | string[]; kwargs?: { id?: string }; lc_kwargs?: { id?: string } | { name?: string; tool_call_id?: string; content?: unknown } }, i: number): string {
-  const kwargsId = m.kwargs?.id ?? (m.lc_kwargs && "id" in m.lc_kwargs ? m.lc_kwargs.id : undefined);
-  if (typeof kwargsId === "string" && kwargsId.length > 0) return kwargsId;
-  if (typeof m.id === "string" && m.id.length > 0) return m.id;
-  return `msg_${i}`;
+/** Message id — the archive's canonical key (`messageArchiveId`), the SAME
+ *  derivation `syncCheckpoint` uses for the `messages` table's message_id
+ *  column, so a /history row's id always matches what delete/replace/truncate
+ *  key off. Explicit message id wins (backend-generated uuid on human/ai rows);
+ *  tool rows fall back to `tool:<tool_call_id>`; anything else gets a stable
+ *  content-derived `auto:` id. Undefined only for messages the archive never
+ *  stores (no id, no createdAt, empty content) — syncCheckpoint skips those. */
+function extractMessageId(m: { id?: string | string[]; kwargs?: { id?: string }; lc_kwargs?: { id?: string } | { name?: string; tool_call_id?: string; content?: unknown } }): string | undefined {
+  const canonical = messageArchiveId(m);
+  return typeof canonical === "string" && canonical.length > 0 ? canonical : undefined;
 }
 
 /** Map a single LangChain BaseMessage to the renderer-facing SessionMessage shape. */
-export function normalizeMessage(raw: unknown, i: number, fallbackTs: number, toolCallIndex: Map<string, { name: string; args?: unknown }>, opts?: { extractMedia?: boolean }): SessionMessage {
+export function normalizeMessage(raw: unknown, fallbackTs: number, toolCallIndex: Map<string, { name: string; args?: unknown }>, opts?: { extractMedia?: boolean }): SessionMessage {
   const m = raw as {
     type?: string;
     role?: string;
@@ -126,7 +129,7 @@ export function normalizeMessage(raw: unknown, i: number, fallbackTs: number, to
   const before = (ak as any).before;
   const after = (ak as any).after;
   return {
-    id: extractMessageId(m, i),
+    id: extractMessageId(m),
     role,
     content,
     toolName: role === "tool" ? toolName : undefined,

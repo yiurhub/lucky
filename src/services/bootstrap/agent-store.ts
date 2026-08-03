@@ -23,7 +23,6 @@ export interface AgentDef {
   name: string;
   sessionId: string;
   parentName?: string;
-  persona: string;
   model: string;
   description: string;
   /** Conversation type — 'aionrs' (lucky runtime, default) or 'acp'. */

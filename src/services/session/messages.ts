@@ -53,7 +53,7 @@ async function readLatestCheckpointMessagesFromSqlite(dbPath: string, threadId: 
   if (messages.length === 0) return [];
   const toolCallIndex = buildToolCallIndexPublic(messages);
   const fallback = Date.now();
-  return messages.map((raw, i) => normalizeMessage(raw, i, fallback, toolCallIndex));
+  return messages.map((raw) => normalizeMessage(raw, fallback, toolCallIndex));
 }
 
 /** Walk every checkpoint ever written and union messages, deduped by id.
@@ -99,7 +99,7 @@ export async function loadArchivedMessages(sessionId: string, opts?: { inflate?:
       if (rows2.length === 0) return [];
       const toolCallIndex = buildToolCallIndexPublic(rows2);
       const fallback = Date.now();
-      return rows2.map((raw, i) => normalizeMessage(raw, i, fallback, toolCallIndex, inflate ? { extractMedia: true } : undefined));
+      return rows2.map((raw) => normalizeMessage(raw, fallback, toolCallIndex, inflate ? { extractMedia: true } : undefined));
     }
     // Resolve BlobRefs back to real bytes (images → data URLs, large tool/text
     // → original content) BEFORE normalising — /history is the only reader that
@@ -107,7 +107,7 @@ export async function loadArchivedMessages(sessionId: string, opts?: { inflate?:
     const rows = inflate ? await inflateMessages(sessionId, raws) : raws;
     const toolCallIndex = buildToolCallIndexPublic(raws);
     const fallback = Date.now();
-    return rows.map((raw, i) => normalizeMessage(raw, i, fallback, toolCallIndex, inflate ? { extractMedia: true } : undefined));
+    return rows.map((raw) => normalizeMessage(raw, fallback, toolCallIndex, inflate ? { extractMedia: true } : undefined));
   });
 }
 
@@ -134,8 +134,8 @@ async function readAllCheckpointMessagesFromSqlite(dbPath: string, threadId: str
       if (messages.length === 0) continue;
       const toolCallIndex = buildToolCallIndexPublic(messages);
       const fallback = Date.now();
-      messages.forEach((raw, i) => {
-        const msg = normalizeMessage(raw, i, fallback, toolCallIndex);
+      messages.forEach((raw) => {
+        const msg = normalizeMessage(raw, fallback, toolCallIndex);
         all.push({ msg, ts: msg.createdAt });
       });
     }
@@ -160,6 +160,8 @@ async function readAllCheckpointMessagesFromSqlite(dbPath: string, threadId: str
     all.sort((a, b) => a.ts - b.ts);
     const byId = new Map<string, SessionMessage>();
     for (const { msg } of all) {
+      // Id-less rows have nothing to dedup against (archive never stores them).
+      if (!msg.id) continue;
       const existing = byId.get(msg.id);
       // Prefer the full-content version; only fall back to stub when no in-checkpoint copy survived.
       if (!existing || (existing.content === "" && msg.content !== "")) {

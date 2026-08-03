@@ -49,6 +49,6 @@ export {
   syncExternalTools,
 } from "./core/tool-registry.js";
 export { setMode, getModeSnapshot, hydrateMode } from "./core/mode-store.js";
-export { listAgents, getAgent, registerAgent, unregisterAgent, queueCommand, consumeCommand, wouldCreateCycle, type AgentRecord } from "./core/registry.js";
+export { listAgents, getAgent, registerAgent, unregisterAgent, queueCommand, consumeCommand, type AgentRecord } from "./core/registry.js";
 export { repairMessageSequence, filterValidMessages, sanitizeContentBlocks, ensureHumanTurn } from "./core/message-filter.js";
 export { evaluateToolApproval } from "@/utils/permissions/index.js";

@@ -33,10 +33,11 @@ export interface InvokeOptions {
    *  how a slow provider — or a renderer that navigated away — stops
    *  consuming the event loop. */
   signal?: AbortSignal;
-  /** Client-supplied id for the turn's HumanMessage. When set, the backend
-   *  uses it verbatim as the message id (instead of a fresh crypto.randomUUID)
-   *  so the client can delete/edit the just-sent user message without a
-   *  round-trip to learn the id. open-webui parity: the client owns ids. */
+  /** Client-supplied id for the turn's HumanMessage — CC SDKUserMessage
+   *  `uuid` parity: OPTIONAL, used verbatim when valid, else the backend
+   *  generates its own (crypto.randomUUID) and streams it back via the
+   *  `user_message` chunk so the client adopts it. Clients never need to
+   *  supply one; the backend owns the id. */
   userMessageId?: string;
   /** Continue generating the last assistant message instead of starting a new
    *  turn: no new HumanMessage is appended - the loop re-enters with the
@@ -99,6 +100,7 @@ export type StreamChunk =
   | { type: "thinking"; content: string; agent?: string }
   | { type: "thinking_start"; agent?: string }
   | { type: "message_start"; agent?: string; id?: string }
+  | { type: "user_message"; agent?: string; id: string }
   | { type: "tool_start"; name: string; toolCallId: string; input: any; argsText?: string; kind?: string; agent?: string }
   | { type: "tool_end"; name: string; toolCallId?: string; output: string; agent?: string }
   | { type: "interrupt"; approvals: ApprovalEntry[]; agent?: string }

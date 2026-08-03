@@ -209,13 +209,13 @@ export async function runNestedTask(opts: {
 }
 
 /** Run a PEER dispatch — fan out to one or more registered agents in their
- *  OWN sessions, return the consolidated reply blocks. Cycle detection and
- *  plugin-agent fallback live here. */
+ *  OWN sessions, return the consolidated reply blocks. Plugin-agent fallback
+ *  lives here. */
 export async function runPeerDispatch(opts: {
-  names: string[]; prompts: string[]; parentName: string; parentSessionId: string;
+  names: string[]; prompts: string[]; parentSessionId: string;
   signal?: AbortSignal; mode?: unknown; onChunk?: (chunk: any) => void;
 }): Promise<string> {
-  const { getAgent, setAgentStatus, wouldCreateCycle } = await import("../../core/registry.js");
+  const { getAgent, setAgentStatus } = await import("../../core/registry.js");
   const blocks: string[] = new Array(opts.names.length);
   await Promise.all(opts.names.map(async (n, i) => {
     const forwardChunk = (chunk: any) => {
@@ -226,7 +226,6 @@ export async function runPeerDispatch(opts: {
     if (opts.signal?.aborted) { blocks[i] = `[@${n} stopped]`; return; }
     const target = getAgent(n);
     if (!target) { blocks[i] = `[@${n} error] no agent registered under "@${n}".`; return; }
-    if (wouldCreateCycle(opts.parentName, n)) { blocks[i] = `[@${n} skipped] would create a cycle ("@${n}" is an ancestor of "@${opts.parentName}").`; return; }
     setAgentStatus(n, "running");
     try {
       const r = await runOneTurn({

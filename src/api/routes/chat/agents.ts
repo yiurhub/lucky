@@ -7,7 +7,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import * as registry from "@/agents/core/registry.js";
 import { createSession, deleteSession, resetSession, getActiveSessionId, getSession } from "@/services/session/sessions.js";
-import { getPersona } from "@/services/persona/persona.js";
+import { getSessionPersona } from "@/services/persona/persona.js";
 import { writeAgent, deleteAgentFile, listAgentDefs } from "@/services/bootstrap/agent-store.js";
 import { disposeAcpSession, checkCliStatus, listManagedAgents, invalidateCliIndex } from "@/agents/acp/index.js";
 import logger from "@/utils/logger.js";
@@ -32,7 +32,6 @@ app.get("/", async (c) => {
         name: def.name,
         sessionId: def.sessionId,
         parentName: def.parentName,
-        persona: def.persona,
         model: def.model,
         description: def.description,
         type: def.type,
@@ -52,7 +51,7 @@ app.get("/", async (c) => {
     createdAt: a.createdAt,
     lastActiveAt: a.lastActiveAt,
     pendingApproval: a.pendingApproval,
-    personaName: (await getPersona(a.persona))?.name ?? null,
+    personaName: (await getSessionPersona(a.sessionId))?.name ?? null,
     cli: a.cli,
     group: a.group,
   })));
@@ -114,10 +113,10 @@ app.post("/custom", async (c) => {
   registry.registerAgent({
     name, sessionId, type: "acp", cli,
     enabled: parsed.data.enabled,
-    persona: "lucky", model: "", description: "",
+    model: "", description: "",
     status: "idle",
   });
-  await writeAgent({ name, sessionId, type: "acp", cli, enabled: parsed.data.enabled, persona: "lucky", model: "", description: "" });
+  await writeAgent({ name, sessionId, type: "acp", cli, enabled: parsed.data.enabled, model: "", description: "" });
   invalidateCliIndex();
   return c.json({ ok: true, id: name, sessionId }, 201);
 });
@@ -134,7 +133,7 @@ app.put("/custom/:id", async (c) => {
   Object.assign(a, { cli, enabled: parsed.data.enabled ?? a.enabled });
   await writeAgent({
     name, sessionId: a.sessionId, type: "acp", cli, enabled: parsed.data.enabled ?? a.enabled,
-    persona: a.persona, model: a.model, description: a.description, group: a.group,
+    model: a.model, description: a.description, group: a.group,
   });
   return c.json({ ok: true, id: name });
 });
@@ -162,7 +161,7 @@ app.patch("/custom/:id/enabled", async (c) => {
   a.enabled = enabled;
   await writeAgent({
     name, sessionId: a.sessionId, type: "acp", cli: a.cli, enabled,
-    persona: a.persona, model: a.model, description: a.description, group: a.group,
+    model: a.model, description: a.description, group: a.group,
   });
   return c.json({ ok: true, enabled });
 });
@@ -206,7 +205,7 @@ app.put("/custom/:id/overrides", async (c) => {
   a.cli = cli;
   await writeAgent({
     name, sessionId: a.sessionId, type: "acp", cli, enabled: a.enabled,
-    persona: a.persona, model: a.model, description: a.description, group: a.group,
+    model: a.model, description: a.description, group: a.group,
   });
   return c.json({ ok: true });
 });
@@ -227,7 +226,6 @@ const CliSpawnSpecSchema = z.object({
 const CreateBody = z.object({
   name: z.string().min(1).max(64),
   description: z.string().max(500).optional(),
-  persona: z.string().optional(),
   model: z.string().optional(),
   parentName: z.string().optional(),
   /** Conversation type (AionUi parity): 'aionrs' (lucky runtime, default)
@@ -289,7 +287,6 @@ app.post("/", async (c) => {
     cli: parsed.data.cli,
     group: parsed.data.group,
     enabled: parsed.data.enabled,
-    persona: parsed.data.persona ?? "lucky",
     model: parsed.data.model ?? "",
     description: parsed.data.description ?? "",
     status: "idle",
@@ -306,7 +303,6 @@ app.post("/", async (c) => {
     cli: parsed.data.cli,
     group: parsed.data.group,
     enabled: parsed.data.enabled,
-    persona: parsed.data.persona ?? "lucky",
     model: parsed.data.model ?? "",
     description: parsed.data.description ?? "",
   });
@@ -316,7 +312,6 @@ app.post("/", async (c) => {
 const UpdateBody = z.object({
   name: z.string().min(1).max(64),
   description: z.string().max(500).optional(),
-  persona: z.string().optional(),
   group: z.string().max(120).nullable().optional(),
   cli: CliSpawnSpecSchema.optional(),
 });
@@ -346,7 +341,6 @@ app.put("/:name", async (c) => {
     cli: parsed.data.cli ?? a.cli,
     group: parsed.data.group !== undefined ? parsed.data.group ?? undefined : a.group,
     enabled: a.enabled,
-    persona: parsed.data.persona ?? a.persona,
     model: a.model,
     description: parsed.data.description ?? a.description,
     status: a.status,
@@ -360,7 +354,6 @@ app.put("/:name", async (c) => {
     cli: parsed.data.cli ?? a.cli,
     group: parsed.data.group !== undefined ? parsed.data.group ?? undefined : a.group,
     enabled: a.enabled,
-    persona: parsed.data.persona ?? a.persona,
     model: a.model,
     description: parsed.data.description ?? a.description,
   });

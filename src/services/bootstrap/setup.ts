@@ -52,7 +52,6 @@ export async function setup(): Promise<void> {
     registerAgent({
       name: "main",
       sessionId: "main",
-      persona: cfg.personas?.[0]?.name ?? "lucky",
       model: cfg.defaults.model.primary,
       description: "user's primary session",
       status: "idle",
@@ -162,7 +161,6 @@ async function loadPersistedAgents(): Promise<void> {
       name: def.name,
       sessionId: def.sessionId,
       parentName: def.parentName,
-      persona: def.persona,
       model: def.model,
       description: def.description,
       type: def.type,

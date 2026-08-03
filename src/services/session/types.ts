@@ -35,7 +35,9 @@ export interface SessionAttachment {
 }
 
 export interface SessionMessage {
-  id: string;
+  /** Archive message_id (explicit uuid / `tool:<tool_call_id>` / `auto:` hash).
+   *  Absent only for rows the archive never stores (id-less system/synthetic). */
+  id?: string;
   role: "user" | "assistant" | "tool" | "system";
   content: string;
   /** Inflated image/media blocks — only populated on the /history inflate

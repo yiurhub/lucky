@@ -46,8 +46,7 @@ export async function* executeTools(state: AgentStateType, opts: TurnOptions): A
 
   // `agentName` must ride in configurable so the subagent tool reads the real
   // parent identity (parentName) — without it nested/forked spawns default to
-  // "main", deadening the fork recursion guard and pointing cycle detection at
-  // the wrong parent chain.
+  // "main", deadening the fork recursion guard (CC isInForkChild parity).
   // The `onChunk` a tool receives is captured here and RE-YIELDED into the
   // parent's stream after the tool returns (CC Task parity): the subagent /
   // send_message tools forward their sub-agent's live chunks (tool_start /
