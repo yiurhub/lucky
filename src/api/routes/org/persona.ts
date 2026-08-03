@@ -7,7 +7,7 @@
 
 import { Hono } from "hono";
 import { z } from "zod";
-import { rm } from "fs/promises";
+import { rm, readFile, writeFile } from "fs/promises";
 import { join } from "path";
 import * as persona from "@/services/persona/persona.js";
 import { cachedJsonString, invalidate } from "@/services/bootstrap/cache.js";
@@ -66,6 +66,7 @@ const CreateSchema = z.object({
   emotionVector: z.array(z.string()).optional(),
   live2d_model: z.string().optional(),
   live2d_config: Live2DConfigSchema,
+  avatar: z.string().optional(),
 });
 
 const UpdateSchema = z.object({
@@ -77,6 +78,7 @@ const UpdateSchema = z.object({
   emotionVector: z.array(z.string()).optional(),
   live2d_model: z.string().optional(),
   live2d_config: Live2DConfigSchema,
+  avatar: z.string().optional(),
 });
 
 app.post("/", async (c) => {
@@ -105,6 +107,38 @@ app.put("/:id", async (c) => {
   invalidate("personas:list");
   log.info({ id }, "persona updated");
   return c.json({ ok: true, id, persona: await persona.getPersona(id) });
+});
+
+/** Save the persona's avatar image — a PNG data URL from the renderer's
+ *  Live2D head close-up. Decodes, writes characters/<id>/avatar.png, and
+ *  patches persona.json's `avatar` field so the list route carries it. */
+app.put("/:id/avatar", async (c) => {
+  const id = c.req.param("id");
+  if (!id.match(/^[a-z0-9][a-z0-9_-]*$/)) return c.json({ error: "Invalid id" }, 400);
+  const existing = await persona.getPersona(id);
+  if (!existing) return c.json({ error: "Persona not found" }, 404);
+  const raw = await c.req.json().catch(() => ({}));
+  const dataUrl = typeof (raw as { dataUrl?: unknown })?.dataUrl === "string" ? (raw as { dataUrl: string }).dataUrl : "";
+  const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
+  if (!m) return c.json({ error: "dataUrl must be a base64 PNG" }, 400);
+  const dir = join(PERSONAS_DIR, id);
+  await writeFile(join(dir, "avatar.png"), Buffer.from(m[1], "base64"));
+  await persona.writePersona({ ...existing, id, avatar: "avatar.png" });
+  invalidate("personas:list");
+  log.info({ id }, "persona avatar saved");
+  return c.json({ ok: true, id, persona: await persona.getPersona(id) });
+});
+
+/** Serve the persona's avatar image (PNG). */
+app.get("/:id/avatar", async (c) => {
+  const id = c.req.param("id");
+  if (!id.match(/^[a-z0-9][a-z0-9_-]*$/)) return c.json({ error: "Invalid id" }, 400);
+  try {
+    const buf = await readFile(join(PERSONAS_DIR, id, "avatar.png"));
+    return c.body(buf, 200, { "Content-Type": "image/png", "Cache-Control": "no-cache" });
+  } catch {
+    return c.body(null, 404);
+  }
 });
 
 app.delete("/:id", async (c) => {

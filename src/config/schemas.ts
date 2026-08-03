@@ -217,6 +217,13 @@ const PersonaSchema = z.object({
    * in the renderer; the renderer reads it from the loaded persona.
    */
   live2d_config: Live2DConfigSchema.optional(),
+  /**
+   * Avatar image file name (relative to the persona's characters/<id>/
+   * dir, e.g. "avatar.png"). The file itself is written by
+   * PUT /api/v1/personas/:id/avatar; the lucky-live2d main process
+   * inlines it as a data URL for the renderer.
+   */
+  avatar: z.string().optional(),
 });
 
 // ── Session → persona binding ──
