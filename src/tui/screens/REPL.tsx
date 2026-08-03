@@ -23,8 +23,9 @@ import type { EffortLevel } from "@/agents/runtime/effort.js";
 import { setStoredEffort } from "@/tui/stores/effort-store.js";
 import { bumpUsage } from "@/tui/stores/usage-store.js";
 import { MessageLine } from "@/tui/components/MessageLine.js";
-import { InterruptProvider } from "@/tui/components/InterruptProvider.js";
+import { InterruptProvider, setInterruptDataGlobal, interruptDataFromApprovals } from "@/tui/components/InterruptProvider.js";
 import type { InterruptResolve } from "@/tui/components/InterruptProvider.js";
+import { invoke } from "@/agents/index.js";
 import { colors, sizes, glyphs } from "@/tui/design/tokens.js";
 import { getEffortSuffix } from "@/agents/runtime/effort.js";
 import { useUsageVersion } from "@/tui/stores/usage-store.js";
@@ -210,8 +211,63 @@ export const App: FC<{ initialSession?: string; initialMessages?: readonly Threa
     };
     bus.on(EVENTS.CRON_RESULT, handler);
     bus.on(EVENTS.TASK_RESULT, handler);
-    return () => { bus.off(EVENTS.CRON_RESULT, handler); bus.off(EVENTS.TASK_RESULT, handler); };
+
+    // Background agent (send_message / subagent run_in_background) settled.
+    // deliverAgentResult already wrote the result into the parent session; this
+    // appends the CC `<task-notification>`-shaped message to the live thread so
+    // the completion is visible without a reload. Routed by parentSessionId
+    // (the session that surfaces it), not the agent's own scratch session.
+    const agentDoneHandler = (payload: {
+      sessionId: string;
+      parentSessionId?: string;
+      agentName?: string;
+      result?: string;
+      error?: string;
+    }) => {
+      const route = payload.parentSessionId ?? payload.sessionId;
+      if (route !== sessionId) return;
+      const text = payload.error
+        ? `[background agent @${payload.agentName ?? "?"} failed]\n${payload.error}`
+        : `[background agent @${payload.agentName ?? "?"} completed]\n${payload.result ?? "(no output)"}`;
+      runtimeRef.current.thread.append({
+        role: "assistant",
+        content: [{ type: "text", text }],
+      });
+    };
+    bus.on(EVENTS.AGENT_DONE, agentDoneHandler);
+    return () => {
+      bus.off(EVENTS.CRON_RESULT, handler);
+      bus.off(EVENTS.TASK_RESULT, handler);
+      bus.off(EVENTS.AGENT_DONE, agentDoneHandler);
+    };
   }, [sessionId]);
+
+  // Approval surfacing for turns with no live chat stream (subagent / cron /
+  // task / background). `pipeTurn` in inlineParks mode emits `approval:pending`
+  // on the bus; render it through the same InterruptProvider surface as a
+  // stream interrupt, and wire the verdict back to the PARKED session (inline
+  // resume — the driver keeps iterating, there is no resumed stream to read).
+  useEffect(() => {
+    const listener = (payload: unknown): void => {
+      const p = payload as { sessionId?: string; approvals?: unknown[] } | undefined;
+      const sid = p?.sessionId;
+      const data = p ? interruptDataFromApprovals(p.approvals ?? []) : null;
+      if (!sid || !data) return;
+      setInterruptDataGlobal(data);
+      interruptDeferred.current = {
+        resolve: (v: InterruptResolve) => {
+          setInterruptDataGlobal(null);
+          interruptDeferred.current = null;
+          const resume = v.type === "ask" ? { answers: v.value.answers } : v.value;
+          void invoke("", { sessionId: sid, streaming: false, resume, unattended: true })
+            .then(() => {})
+            .catch(() => {});
+        },
+      };
+    };
+    bus.on(EVENTS.APPROVAL_PENDING, listener);
+    return () => { bus.off(EVENTS.APPROVAL_PENDING, listener); };
+  }, []);
 
   // Live compaction banner: the compaction summary is graph-internal (never a
   // streamed token), so the only live signal is the bus event. Append the same

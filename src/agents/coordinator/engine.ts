@@ -175,14 +175,23 @@ export class QueryEngine {
     const acquired = reentrant ? null : await inflight.acquireRun(sessionId, { callerSignal: options.signal, gentle: options.gentle });
     const signal = acquired?.signal ?? options.signal ?? new AbortController().signal;
 
+    // Sync (non-streaming) turns handle parks inline ONLY when the caller
+    // opts in (`inlineParks`, set by cron/task/continuation): the approval is
+    // surfaced via `approval:pending` (TUI bus / live2d WS) and the turn waits
+    // for the user's decision, then continues in place (CC approval bubbling).
+    // Otherwise a park resolves to undefined and returns the "[Interrupted…]"
+    // string — a headless CLI has no UI to answer it, so it must not block.
+    const inline = options.inlineParks ?? false;
     const { ctx: loopCtx, modelId } = await this.resolveLoopContext(sessionId, signal);
-    const gen = runTurn(loopCtx, state, toTurnOptions(sessionId, unattended, { ...options, signal }, false, modelId));
+    const gen = inline
+      ? streamTurn(loopCtx, state, toTurnOptions(sessionId, unattended, { ...options, signal, inlineParks: true }, false, modelId))
+      : runTurn(loopCtx, state, toTurnOptions(sessionId, unattended, { ...options, signal }, false, modelId));
     try {
       let result: AgentStateType | undefined;
       while (true) {
         const { value, done } = await gen.next();
         if (done) { result = value; break; }
-        if (value && (value as any).__park) { (value as any).resolve(undefined); return "[Interrupted: approval required — use streaming mode]"; }
+        if (!inline && value && (value as any).__park) { (value as any).resolve(undefined); return "[Interrupted: approval required — use streaming mode]"; }
         if (options.onChunk && value && typeof value !== "string") options.onChunk(value as StreamChunk);
       }
       const lastAi = [...(result?.messages ?? [])].reverse().find((m: any) => getMsgType(m) === "ai");
@@ -193,21 +202,22 @@ export class QueryEngine {
     }
   }
 
-  /** Resume a parked turn (CC `queryLoop().resume()` parity). */
+  /** Resume a parked turn (CC `queryLoop().resume()` parity). An inline park
+   *  (subagent / cron / task / background) is resolved by the driver that owns
+   *  its generator — there is no resumed stream to consume, so this returns a
+   *  marker string the caller treats as "verdict delivered". */
   async resume(sessionId: string, options: InvokeOptions): Promise<string | AsyncGenerator<StreamChunk>> {
     await agentReady();
     const r = options.resume!;
     const unattended = options.unattended ?? false;
     log.info({ sessionId, behavior: r.behavior, unattended }, "Resuming after interrupt");
-    if (options.streaming) {
-      const gen = resumeTurn(sessionId, r as any, { signal: options.signal, onChunk: options.onChunk });
-      return gen ?? "[Interrupted: no suspended turn — stale resume]";
-    }
-    const gen = resumeTurn(sessionId, r as any, { signal: options.signal });
-    if (!gen) return "[Interrupted: no suspended turn — stale resume]";
+    const resumed = resumeTurn(sessionId, r as any, { signal: options.signal, onChunk: options.onChunk });
+    if (resumed === "inline") return "[resumed]";
+    if (!resumed) return "[Interrupted: no suspended turn — stale resume]";
+    if (options.streaming) return resumed;
     let result: AgentStateType | undefined;
     while (true) {
-      const { value, done } = await gen.next();
+      const { value, done } = await resumed.next();
       if (done) { result = value; break; }
       if (options.onChunk && typeof value !== "string") options.onChunk(value as StreamChunk);
     }

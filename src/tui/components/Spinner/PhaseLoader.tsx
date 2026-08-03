@@ -1,7 +1,7 @@
 import React, { type FC } from "react";
 import { Box, Text } from "ink";
 import { usePhase } from "@/tui/stores/phase-store.js";
-import { spacing, colors, glyphs } from "@/tui/design/tokens.js";
+import { spacing, glyphs } from "@/tui/design/tokens.js";
 import { useInterruptActive } from "@/tui/components/InterruptProvider.js";
 import { useAuiState } from "@/tui/stubs/aui-react-ink.js";
 import { useElapsed } from "./use-elapsed.js";
@@ -15,10 +15,10 @@ import { SpinnerRow } from "./Spinner.js";
  *  the row to the blue "Compacting conversation…" system spinner — CC
  *  verbatim, no progress bar.
  *
- *  When an interrupt paused the turn, the working spinner is replaced with a
- *  static "awaiting your decision" marker — otherwise the spinner + climbing
- *  elapsed reads as "still loading" while the agent is actually blocked on the
- *  user's approve/reject (the plan-approval "hang" symptom). */
+ *  While a permission/ask interrupt is up, the row hides entirely — CC parity:
+ *  CC's `showSpinner` is false when `toolUseConfirmQueue`/`promptQueue` is
+ *  non-empty, so there's no spinner and no "awaiting your decision" text of
+ *  our own (CC keeps the prompt itself as the only indicator). */
 export const PhaseLoader: FC = () => {
   const [phase, progress] = usePhase();
   const interruptActive = useInterruptActive();
@@ -30,14 +30,9 @@ export const PhaseLoader: FC = () => {
   // spinner on startup before any conversation has started.
   const isRunning = useAuiState((s) => s.isRunning);
   if (!isRunning) return null;
-  if (interruptActive) {
-    return (
-      <Box marginY={spacing.sectionGap} marginLeft={spacing.messageIndent} flexDirection="row">
-        <Text color={colors.warn}>{glyphs.pause}</Text>
-        <Text color={colors.warn}> Awaiting your decision</Text>
-      </Box>
-    );
-  }
+  // CC showSpinner parity: the spinner row hides while a permission/ask prompt
+  // is up — no "⏸ Awaiting your decision" invention.
+  if (interruptActive) return null;
   return (
     <>
       <SpinnerRow phase={phase} compactionProgress={progress} />

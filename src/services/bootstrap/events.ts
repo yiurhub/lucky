@@ -46,6 +46,12 @@ export const EVENTS = {
    *  The result is also written back into `parentSessionId` as a system
    *  message; this event lets WS/TUI consumers surface completion live. */
   AGENT_DONE: "agent:done",
+  /** A turn parked on a tool approval with no live chat stream to surface it
+   *  through (subagent / cron / task / background). Payload:
+   *  { sessionId, agentName, approvals }. TUI listens on the bus; live2d via
+   *  the WS bridge. Resolving resumes the parked session with
+   *  `resumeTurn(sessionId, verdict)` (inline driver). */
+  APPROVAL_PENDING: "approval:pending",
   SKILL_INSTALL_PROGRESS: "skill:install:progress",
   /** LangGraph checkpoint was rewritten by the compactContext node.
    *  Payload: { sessionId, before, after, summary?, trigger: "auto"|"manual", focusTopic? }. */

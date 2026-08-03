@@ -42,12 +42,27 @@ export async function setup(): Promise<void> {
   // points have one immediately. Idempotent — no-op if already on disk.
   await createSession("main");
 
+  // Reattach persisted agent defs (~/.lucky/agents/*.json) into the in-memory
+  // registry at boot so the TUI and HTTP both list the user's saved agents
+  // immediately (previously only GET /agents reattached them, so the TUI
+  // showed just "main"). Read-only scan; `registerAgent` recomputes the
+  // runtime fields. Idempotent — skips names already registered.
+  await loadPersistedAgents();
+
   const phases: Array<[string, PhaseFn, string?]> = [
     ["live2d",     () => initDefaultLive2DModel()],
     ["plugins",    () => loadPlugins()],
     ["memory",     () => initMemory()],
     ["knowledge",  () => initKnowledge()],
     ["skills",     seq(migratePluginSkillCopies, () => initDefaultSkills())],
+    ["acp",        async () => {
+      // Warm the CLI binary index so the management panel's first poll doesn't
+      // pay the `where/which` probes. Fire-and-forget; a failure just leaves
+      // the index cold (probed lazily later).
+      const { cliInstalled } = await import("@/agents/acp/index.js");
+      cliInstalled("claude");
+      cliInstalled("codex");
+    }],
     ["provider",   seq(loadBuiltinPlugins, () => initProvider())],
     ["tools",      async () => {
       // Builtin + MCP tools must BOTH register before agent init so the
@@ -116,6 +131,32 @@ export async function setup(): Promise<void> {
   })();
 }
 
+/** Reattach persisted agent defs into the in-memory registry (see the call
+ *  site above). `listAgentDefs` is mtime-cached, so repeated boots are cheap;
+ *  the scan never writes — runtime fields (status / pendingApproval /
+ *  pendingCommand) stay recomputed by `registerAgent` on load. */
+async function loadPersistedAgents(): Promise<void> {
+  const { listAgentDefs } = await import("@/services/bootstrap/agent-store.js");
+  const { getAgent, registerAgent } = await import("@/agents/core/registry.js");
+  const defs = await listAgentDefs();
+  for (const def of defs) {
+    if (getAgent(def.name)) continue;
+    registerAgent({
+      name: def.name,
+      sessionId: def.sessionId,
+      parentName: def.parentName,
+      persona: def.persona,
+      model: def.model,
+      description: def.description,
+      type: def.type,
+      cli: def.cli,
+      group: def.group,
+      enabled: def.enabled,
+      status: "idle",
+    });
+  }
+}
+
 /* ── Scheduler callbacks + continuation drain (lifted from the old bootstrap). */
 
 const pendingContinuations = new Map<string, Array<{ prompt: string; enqueuedAt: number }>>();
@@ -163,7 +204,10 @@ function wireSchedulers(): void {
     const start = Date.now();
     let result = "", err: string | undefined, ok = true;
     try {
-      result = await invoke(job.task, { sessionId: job.id, unattended: true }) as string;
+      // inlineParks: a tool that needs approval surfaces via `approval:pending`
+      // (TUI/live2d popup) and the cron waits for the user's verdict instead of
+      // dying on "[Interrupted…]" — CC approval-bubbling for scheduled runs.
+      result = await invoke(job.task, { sessionId: job.id, unattended: true, inlineParks: true }) as string;
       if (result.startsWith("Error: ")) { ok = false; err = result; }
     } catch (e: any) { ok = false; err = e?.message ?? String(e); /* don't re-throw: the cron callback swallows it, skipping propagateResult — fall through so the user session learns the cron failed */ }
     finally {
@@ -177,7 +221,9 @@ function wireSchedulers(): void {
 
   setTaskExecutor(async (task) => {
     if (!(await getSession(task.id))) await createSession(task.id);
-    const result = await invoke(task.description || task.name, { sessionId: task.id, unattended: true }) as string;
+    // inlineParks: surface approvals via `approval:pending` (TUI/live2d popup)
+    // and wait for the verdict instead of dying on "[Interrupted…]".
+    const result = await invoke(task.description || task.name, { sessionId: task.id, unattended: true, inlineParks: true }) as string;
     const usage = aggregateUsage(await loadFullMessages(task.id).catch(() => [])) ?? null;
     const { completeTaskWithUsage } = await import("@/services/scheduler/task.js");
     await completeTaskWithUsage(task.id, result, usage);

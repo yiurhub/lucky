@@ -26,6 +26,14 @@ export interface AgentDef {
   persona: string;
   model: string;
   description: string;
+  /** Conversation type — 'aionrs' (lucky runtime, default) or 'acp'. */
+  type?: 'acp' | 'aionrs';
+  /** CLI spawn spec for acp agents (command/args/env/cwd). */
+  cli?: { command: string; args?: string[]; env?: Record<string, string>; cwd?: string };
+  /** Optional group label (AionUi "projects" parity). */
+  group?: string;
+  /** Custom-agent enable toggle (AionUi setAgentEnabled parity). Default true. */
+  enabled?: boolean;
 }
 
 const AGENTS_DIR = join(getLuckyDir(), "agents");

@@ -34,6 +34,19 @@ export interface AgentRecord {
   /** Short label shown in the TUI list panel; from `subagent` `description` or
    *  the LLM's first user prompt for the main agent. */
   description: string;
+  /** Conversation type (AionUi TChatConversation.type parity):
+   *  'aionrs' = the lucky runtime pipeline (default), 'acp' = an ACP/CLI
+   *  agent (Claude/Codex) surfaced through the backend via the CLI proxy
+   *  runtime. Undefined behaves as 'aionrs'. */
+  type?: 'acp' | 'aionrs';
+  /** CLI spawn spec — present only on `type:'acp'` agents. Drives the
+   *  CLI-proxy runtime (cc-cli spawn + acp protocol). */
+  cli?: { command: string; args?: string[]; env?: Record<string, string>; cwd?: string };
+  /** Optional group label (AionUi "projects" parity) — the sidebar renders
+   *  agents sharing a group under a project-style header. */
+  group?: string;
+  /** Custom-agent enable toggle (AionUi setAgentEnabled parity). Default true. */
+  enabled?: boolean;
   status: AgentStatus;
   createdAt: number;
   lastActiveAt: number;
@@ -148,6 +161,16 @@ export function consumeCommand(name: string): string | undefined {
 export function touchAgent(name: string): void {
   const a = agents.get(name);
   if (a) a.lastActiveAt = Date.now();
+}
+
+/** Find the agent owning a session (the registry key is name; the chat route
+ *  and CLI proxy address sessions). Used by the ACP branch to locate the
+ *  agent record + spawn spec from a sessionId. */
+export function findAgentBySession(sessionId: string): AgentRecord | undefined {
+  for (const a of agents.values()) {
+    if (a.sessionId === sessionId) return a;
+  }
+  return undefined;
 }
 
 /** Walk the parentName chain from `start` and return true if `target`

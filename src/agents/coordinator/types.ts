@@ -72,6 +72,12 @@ export interface InvokeOptions {
    *  creates session-specific LLM clients instead of using the default.
    *  Empty/undefined → use session model (if set) or config primary. */
   modelId?: string;
+  /** Handle parks inline (subagent / cron / task / background): surface the
+   *  approval via `approval:pending` and keep the driver's generator alive
+   *  until the user decides (CC sync-sub-agent approval-bubbling). When unset,
+   *  a park emits a stream `interrupt` and the caller resumes via a new
+   *  request. */
+  inlineParks?: boolean;
 }
 
 /** One entry in an `interrupt` chunk's approvals list. `args` is opaque (the

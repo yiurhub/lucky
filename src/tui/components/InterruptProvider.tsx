@@ -98,6 +98,31 @@ export function setInterruptDataGlobal(data: InterruptData | null): void {
   for (const l of _versionListeners) l();
 }
 
+/** Build `InterruptData` from an `approval:pending` payload's approvals list
+ *  (the same shape an `interrupt` StreamChunk carries). An all-ask batch
+ *  becomes the ask surface; anything else becomes a tool-approval prompt.
+ *  Used by the bus-driven approval surfacing (subagent / cron / task), which
+ *  has no stream chunk to route through the chat adapter's toInterruptData. */
+export function interruptDataFromApprovals(approvals: unknown[]): InterruptData | null {
+  if (!Array.isArray(approvals) || approvals.length === 0) return null;
+  if (approvals.every((a: any) => a && a.toolName === "ask")) {
+    const questions = (approvals as any[])[0]?.args?.questions ?? [];
+    return { type: "ask", questions: Array.isArray(questions) ? questions : [] };
+  }
+  return {
+    type: "tool_approval",
+    approvals: approvals.map((a: any) => ({
+      toolCallId: String(a?.toolCallId ?? ""),
+      toolName: String(a?.toolName ?? "tool"),
+      args: (a?.args ?? {}) as Record<string, unknown>,
+      riskLevel: (a?.riskLevel ?? "medium") as "low" | "medium" | "high",
+      reason: String(a?.reason ?? ""),
+      ...(typeof a?.diff === "string" ? { diff: a.diff } : {}),
+      ...(typeof a?.canAlwaysAllow === "boolean" ? { canAlwaysAllow: a.canAlwaysAllow } : {}),
+    })),
+  };
+}
+
 export const InterruptProvider: FC<{
   onResolve: (resolve: InterruptResolve) => void;
   children: React.ReactNode;

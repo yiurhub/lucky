@@ -17,6 +17,11 @@ import { UserPromptMessage } from "./messages/UserPromptMessage.js";
 import { CompactSummary } from "./messages/CompactSummary.js";
 import { CompactBoundaryMessage } from "./messages/CompactBoundaryMessage.js";
 import { readSearchRunInfo } from "@/tui/utils/collapseReadSearch.js";
+import { useInterruptData } from "./InterruptProvider.js";
+
+/** Empty pending-approval set shared across renders — avoids allocating one
+ *  per MessageRow when no tool approval is in flight. */
+const NO_PENDING_APPROVALS = new Set<string>();
 
 /** Single content block — CC renders each block (text, tool_use, tool_result,
  *  thinking) as its OWN independent item with its own layout. */
@@ -84,31 +89,31 @@ const CompactionResumeRow: React.FC<{ count: number; paths: string[] }> = ({ cou
   </Box>
 );
 
-/** Collapse runs of consecutive tool-calls per the two rules above. */
-function groupContent(content: any[]): any[] {
+/** Collapse runs of consecutive tool-calls per the two rules above. A run
+ *  stays inline when any member still awaits approval — the approval dialog
+ *  renders inside the tool card, so collapsing the run would hide it behind
+ *  the summary until ctrl+o (CC keeps pending tool uses visible). */
+function groupContent(content: any[], pendingApprovalIds: ReadonlySet<string>): any[] {
   const out: any[] = [];
   let i = 0;
   while (i < content.length) {
     const p = content[i];
     if (p?.type !== "tool-call") { out.push(p); i++; continue; }
     const name = p.toolName;
-    if (SEARCH_TOOLS.has(name)) {
-      const run: any[] = [];
-      while (i < content.length && content[i]?.type === "tool-call" && SEARCH_TOOLS.has(content[i].toolName)) {
-        run.push(content[i]); i++;
-      }
-      if (run.length >= 2) {
+    const run: any[] = [];
+    const isSearch = SEARCH_TOOLS.has(name);
+    while (i < content.length && content[i]?.type === "tool-call" && (isSearch ? SEARCH_TOOLS.has(content[i].toolName) : content[i].toolName === name)) {
+      run.push(content[i]); i++;
+    }
+    const runPending = run.some((c) => pendingApprovalIds.has(c.toolCallId));
+    if (run.length >= 2 && !runPending) {
+      if (isSearch) {
         const info = readSearchRunInfo(run);
         out.push({ type: "collapsed", run, label: info.title, hint: info.hint, active: info.active });
-      } else out.push(...run);
-    } else {
-      const run: any[] = [];
-      while (i < content.length && content[i]?.type === "tool-call" && content[i].toolName === name) {
-        run.push(content[i]); i++;
+      } else {
+        out.push({ type: "collapsed", run, label: `${run.length} ${name} operations` });
       }
-      if (run.length >= 2) out.push({ type: "collapsed", run, label: `${run.length} ${name} operations` });
-      else out.push(...run);
-    }
+    } else out.push(...run);
   }
   return out;
 }
@@ -125,7 +130,15 @@ const MessageRow = React.memo<{ message: ThreadMessageLike; isLast: boolean; isF
   if (compactionResume) return <CompactionResumeRow count={compactionResume.count} paths={compactionResume.paths} />;
   const isUser = message.role === "user";
   const streaming = !isUser && isLast && message.status?.type === "running";
-  const blocks = groupContent(message.content);
+  // toolCallIds still gated by an in-flight tool_approval interrupt. Their
+  // runs must not collapse (groupContent checks this) or the approval dialog
+  // would be hidden inside the collapsed group.
+  const interruptData = useInterruptData();
+  const pendingApprovalIds =
+    interruptData?.type === "tool_approval"
+      ? new Set(interruptData.approvals.map((a) => a.toolCallId))
+      : NO_PENDING_APPROVALS;
+  const blocks = groupContent(message.content, pendingApprovalIds);
   return (
     <Box flexDirection="column" width="100%">
       {blocks.map((part: any, i: number) => (

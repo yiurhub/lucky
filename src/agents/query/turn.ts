@@ -15,7 +15,7 @@ import { resolveFallbackChainIds, buildFallbackRuntime } from "../runtime/fallba
 import { getEffectiveModelConfig } from "@/services/providers/providers.js";
 import type { CallModelResult } from "./call-model.js";
 import { shouldCompress } from "../core/compression-state.js";
-import { partitionByMode, rejectionToolMessages, applyAcceptSession } from "./approvals.js";
+import { partitionByMode, applyAcceptSession } from "./approvals.js";
 import { park } from "./suspended.js";
 import { getModeSnapshot } from "../../tui/stores/mode-store.js";
 import type { AgentStateType } from "../core/state.js";
@@ -227,29 +227,44 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
     if (!hasAsk && (state.pendingApprovals?.length ?? 0) > 0) {
       const mode = getModeSnapshot();
       const { toPrompt, autoApproved } = partitionByMode(state.pendingApprovals!, mode);
-      if (toPrompt.length === 0) {
-        state.metadata = { ...state.metadata, toolRejected: false, autoApproved };
-      } else {
-        const approvals = toPrompt.map((a) => ({
-          toolCallId: a.toolCallId, toolName: a.toolName, args: a.args, riskLevel: a.riskLevel, reason: a.reason,
-          ...(a.diff ? { diff: a.diff } : {}),
-          ...(a.canAlwaysAllow === false ? { canAlwaysAllow: false } : {}),
-        }));
-        const { promise, signal } = park(approvals);
-        yield signal;
-        const resume = await promise;
-        if (!resume) { state.errors = [...(state.errors ?? []), { node: "approveTool", message: "aborted", timestamp: Date.now() }]; break; }
-        if (resume.behavior === "deny") {
-          const rejs = rejectionToolMessages(state, toPrompt, resume.feedback);
-          state.messages = [...state.messages, ...rejs];
-          state.pendingApprovals = [];
-          state.metadata = { ...state.metadata, toolRejected: true, ...(autoApproved.length ? { autoApproved } : {}) };
-          continue;
+      // CC parity: a batch of tool calls needing approval is gated one at a
+      // time, in order. Each parks a single approval, so the dialog renders
+      // that tool alone and a decision binds only its toolCallId — the old
+      // code parked the whole batch and one yes approved all of them. A denied
+      // call is recorded for executeTools to emit `[Rejected]`; approved ones
+      // ride in autoApproved so the tool runs without a second prompt.
+      const rejected: Array<{ toolCallId: string; feedback?: string }> = [];
+      let aborted = false;
+      if (toPrompt.length > 0) {
+        for (const a of toPrompt) {
+          const { promise, signal } = park([{
+            toolCallId: a.toolCallId, toolName: a.toolName, args: a.args, riskLevel: a.riskLevel, reason: a.reason,
+            ...(a.diff ? { diff: a.diff } : {}),
+            ...(a.canAlwaysAllow === false ? { canAlwaysAllow: false } : {}),
+          }]);
+          yield signal;
+          const resume = await promise;
+          if (!resume) {
+            aborted = true;
+            state.errors = [...(state.errors ?? []), { node: "approveTool", message: "aborted", timestamp: Date.now() }];
+            break;
+          }
+          if (resume.behavior === "deny") {
+            rejected.push({ toolCallId: a.toolCallId, feedback: resume.feedback });
+            continue;
+          }
+          if (resume.option === "accept-session") applyAcceptSession(a, resume.destination);
+          autoApproved.push(a.toolCallId);
         }
-        if (resume.option === "accept-session" && toPrompt.length > 0) applyAcceptSession(toPrompt[0], resume.destination);
-        state.pendingApprovals = [];
-        state.metadata = { ...state.metadata, toolRejected: false, autoApproved: [...autoApproved, ...toPrompt.map((a) => a.toolCallId)] };
       }
+      state.pendingApprovals = [];
+      state.metadata = {
+        ...state.metadata,
+        toolRejected: rejected.length > 0,
+        autoApproved,
+        ...(rejected.length ? { rejectedToolCalls: rejected } : {}),
+      };
+      if (aborted) break;
     }
 
     const toolMessages = yield* executeTools(state, opts);

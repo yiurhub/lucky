@@ -17,6 +17,7 @@ import { fireSyncTurn, fireQueuePrefetch } from "@/services/providers/memory/hoo
 import { loadFullMessages } from "@/services/session/sessions.js";
 import { runPipeline } from "@/services/skills/skill-learner.js";
 import { getEffectiveModelConfig as _model } from "@/services/providers/providers.js";
+import { isAcpTurn, runAcpTurn } from "@/agents/acp/turn.js";
 
 const log = logger("agent");
 
@@ -26,6 +27,12 @@ export async function invoke(message: string, options: InvokeOptions & { streami
 export async function invoke(message: string, options: InvokeOptions & { streaming?: false }): Promise<string>;
 export async function invoke(message: string, options: InvokeOptions): Promise<string | AsyncGenerator<StreamChunk>>;
 export async function invoke(message: string, options: InvokeOptions): Promise<string | AsyncGenerator<StreamChunk>> {
+  // ACP/CLI-proxy branch: sessions owned by a `type:'acp'` agent are driven by
+  // the CLI proxy runtime, NOT the LangChain pipeline. Branched BEFORE
+  // ensureEngine() so an acp agent works even when no lucky model provider is
+  // configured (the CLI supplies its own model). The ACP driver emits the same
+  // StreamChunk union, so the /chat route is unchanged.
+  if (await isAcpTurn(options.sessionId)) return runAcpTurn(message, options);
   const engine = await ensureEngine();
   if (options.resume) return engine.resume(options.sessionId, options);
   return runMessage(message, options);

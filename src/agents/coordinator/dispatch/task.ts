@@ -78,6 +78,10 @@ export function runAgentBackground(opts: RunAgentBackgroundOpts): string {
         mode: opts.mode as any,
         cwd: opts.cwd,
         unattended: true,
+        // Surface approvals inline (approval:pending → TUI/live2d popup) and
+        // wait for the user's verdict instead of silently truncating on the
+        // first interrupt (which previously produced "(no output)").
+        inlineParks: true,
       }) as AsyncGenerator<any>;
       const acc: string[] = [];
       for await (const chunk of gen) {
@@ -156,6 +160,7 @@ async function runOneTurn(opts: {
     sessionId: opts.sessionId, streaming: true, agentName: opts.agentName,
     mode: opts.mode as any, cwd: opts.cwd, unattended: true,
     reentrant: opts.reentrant, signal: opts.signal,
+    inlineParks: true,
   }) as AsyncGenerator<any>;
   const acc: string[] = [];
   let paused = false, aborted = false;

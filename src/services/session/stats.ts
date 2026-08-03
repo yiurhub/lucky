@@ -11,10 +11,44 @@ import { loadFullMessages } from "./messages.js";
 import { loadAllHistoricalMessages } from "./messages.js";
 import { aggregateUsage } from "./normalize.js";
 import { getSession } from "./config.js";
+import { isAcpSession, loadAcpTranscript } from "@/agents/acp/transcript.js";
 
 export async function computeSessionStats(id: string, historical = true): Promise<SessionStats | null> {
   const session = await getSession(id);
   if (!session) return null;
+  // ACP/CLI-proxy session — there's no LangGraph checkpoint to walk, so the
+  // stats derive from the ACP transcript instead (usage_update deltas).
+  if (isAcpSession(id)) {
+    const rows = await loadAcpTranscript(id);
+    const modelId = session.config.model || loadConfig().defaults?.model?.primary || "";
+    const cfg = getEffectiveModelConfig(modelId);
+    const contextWindow = cfg?.model.contextWindow ?? 0;
+    const byRole = { user: 0, assistant: 0, tool: 0, system: 0 };
+    let totalUsage = 0;
+    let currentTokens = 0;
+    for (const m of rows) {
+      byRole[m.role] = (byRole[m.role] ?? 0) + 1;
+      if (m.role === "assistant") {
+        if (typeof m.usageTokens === "number") totalUsage += m.usageTokens;
+        if (typeof m.inputTokens === "number") currentTokens = m.inputTokens;
+      }
+    }
+    return {
+      id,
+      modelId,
+      effort: session.config.effort || "max",
+      contextWindow,
+      maxTokens: cfg?.model.maxTokens ?? 0,
+      currentTokens,
+      usage: contextWindow > 0 ? currentTokens / contextWindow : 0,
+      byRole,
+      tokensByRole: { input: totalUsage, output: totalUsage },
+      cacheRead: 0,
+      cacheWrite: 0,
+      reasoningTokens: 0,
+      cost: undefined,
+    };
+  }
   const dir = sessionDir(id);
   const files = [
     configFile(id),

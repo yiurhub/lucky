@@ -77,6 +77,24 @@ export function QuestionView({
 
   const questionText = question.question;
 
+  // Synchronous mirror of the "Other" text input. `onUpdateQuestionState`
+  // dispatches a reducer (applied next render), but the multi-select fires its
+  // onChange in the SAME tick as the keystroke (updateInputValue calls
+  // option.onChange then updateSelectedValues), so reading textInputValue from
+  // `questionStates` there lags one keystroke and loses the last char at
+  // submit. The ref is updated synchronously in `otherOption.onChange`.
+  // Lives ABOVE the hasAnyPreview early return — like useInput below — so
+  // React's hook order is stable whether or not the current question previews.
+  // Navigating preview→no-preview questions on one fiber otherwise flips the
+  // hook count and throws "Rendered more hooks than during the previous render".
+  const questionState = questionStates[questionText];
+  const textInputRef = useRef(questionState?.textInputValue ?? "");
+  const trackedQuestionRef = useRef(questionText);
+  if (trackedQuestionRef.current !== questionText) {
+    trackedQuestionRef.current = questionText;
+    textInputRef.current = questionState?.textInputValue ?? "";
+  }
+
   const hasAnyPreview =
     !question.multiSelect &&
     question.options.some((o) => typeof o.preview === "string" && o.preview.length > 0);
@@ -132,21 +150,6 @@ export function QuestionView({
         onCancel={onCancel}
       />
     );
-  }
-
-  const questionState = questionStates[questionText];
-
-  // Synchronous mirror of the "Other" text input. `onUpdateQuestionState`
-  // dispatches a reducer (applied next render), but the multi-select fires its
-  // onChange in the SAME tick as the keystroke (updateInputValue calls
-  // option.onChange then updateSelectedValues), so reading textInputValue from
-  // `questionStates` there lags one keystroke and loses the last char at
-  // submit. The ref is updated synchronously in `otherOption.onChange`.
-  const textInputRef = useRef(questionState?.textInputValue ?? "");
-  const trackedQuestionRef = useRef(questionText);
-  if (trackedQuestionRef.current !== questionText) {
-    trackedQuestionRef.current = questionText;
-    textInputRef.current = questionState?.textInputValue ?? "";
   }
 
   const textOptions = question.options.map((opt) => ({

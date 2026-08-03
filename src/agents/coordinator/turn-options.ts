@@ -19,5 +19,6 @@ export function toTurnOptions(sessionId: string, unattended: boolean, options: I
     signal: options.signal,
     streaming,
     modelId,
+    inlineParks: options.inlineParks,
   };
 }

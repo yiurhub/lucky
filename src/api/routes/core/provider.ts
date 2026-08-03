@@ -28,6 +28,9 @@ app.get("/", async (c) => {
       api: p.api,
       apiKey: p.apiKey,
       icon: p.icon,
+      iconColor: p.iconColor,
+      category: p.category,
+      websiteUrl: p.websiteUrl,
       source: p.source,
       models: p.models.map((m) => ({
         id: m.id, name: m.name, input: m.input, output: m.output,
@@ -54,7 +57,7 @@ app.get("/catalog", async (c) => {
   const sources = await effectiveSources("provider");
 
   // Unified search across all enabled provider sources
-  const allResults: Array<{ providerId: string; providerName: string; model: { id: string; name: string; input: string[]; toolCall?: boolean }; baseUrl: string; api: string; source: string }> = [];
+  const allResults: Array<{ providerId: string; providerName: string; model: { id: string; name: string; input: string[]; toolCall?: boolean }; baseUrl: string; api: string; source: string; icon?: string; iconColor?: string; category?: string; websiteUrl?: string }> = [];
 
   for (const src of sources) {
     const adapter = src.adapter ?? "modelsdev";
@@ -72,6 +75,10 @@ app.get("/catalog", async (c) => {
               providerId: p.id, providerName: p.name,
               model: { id: m, name: m, input: ["text"] as string[], toolCall: true },
               baseUrl: p.baseUrl, api: p.api, source: src.id,
+              ...(p.icon ? { icon: p.icon } : {}),
+              ...(p.iconColor ? { iconColor: p.iconColor } : {}),
+              ...(p.category ? { category: p.category } : {}),
+              ...(p.websiteUrl ? { websiteUrl: p.websiteUrl } : {}),
             });
           }
         }
@@ -108,6 +115,24 @@ app.get("/search", async (c) => {
   return c.json({ results, error: errors.length ? errors.join("; ") : undefined });
 });
 
+/** Provider presets — the built-in quick-fill table for the add-provider
+ *  dialog (cc-switch's `*ProviderPresets.ts` port). Provider-level: each entry
+ *  carries the fields the form needs plus the curated model list, so the
+ *  frontend can fill the whole form from one click without a catalog query. */
+app.get("/presets", async (c) => {
+  const { PROVIDER_PRESETS, CURATED_MODELS } = await import("@/services/providers/presets.js");
+  return c.json({
+    presets: PROVIDER_PRESETS.map((p) => ({
+      id: p.id, name: p.name, baseUrl: p.baseUrl, api: p.api,
+      ...(p.icon ? { icon: p.icon } : {}),
+      ...(p.iconColor ? { iconColor: p.iconColor } : {}),
+      ...(p.category ? { category: p.category } : {}),
+      ...(p.websiteUrl ? { websiteUrl: p.websiteUrl } : {}),
+      models: CURATED_MODELS[p.id] ?? [],
+    })),
+  });
+});
+
 const MODALITIES = ["text", "tts", "image", "audio", "video", "embedding"] as const;
 
 const ProviderBodySchema = z.object({
@@ -116,6 +141,9 @@ const ProviderBodySchema = z.object({
   api: z.string().min(1),
   displayName: z.string().optional(),
   icon: z.string().optional(),
+  iconColor: z.string().optional(),
+  category: z.string().optional(),
+  websiteUrl: z.string().optional(),
   models: z.array(z.object({
     id: z.string().min(1),
     name: z.string().min(1),

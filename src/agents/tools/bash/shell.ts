@@ -91,7 +91,7 @@ export interface SpawnSpec {
 // MSYS environment defaults — prevents Git Bash from mangling arguments that
 // look like Unix paths (e.g. /FO → C:/.../git/FO). Mirrors hermes-agent
 // _apply_windows_msys_bash_env_defaults().
-const MSYS_ENV: Record<string, string> = {
+export const MSYS_ENV: Record<string, string> = {
   MSYS_NO_PATHCONV: "1",
   MSYS2_ARG_CONV_EXCL: "*",
 };

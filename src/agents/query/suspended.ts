@@ -44,5 +44,5 @@ function createDeferred<T>() {
 
 export function park(approvals: ParkSignal["approvals"]): { promise: Promise<ResumeValue | undefined>; signal: ParkSignal } {
   const { promise, resolve } = createDeferred<ResumeValue | undefined>();
-  return { promise, signal: { __park: true, resolve, approvals } };
+  return { promise, signal: { __park: true, resolve, promise, approvals } };
 }

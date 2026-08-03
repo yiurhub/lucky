@@ -23,6 +23,7 @@ import {
 } from "@/services/session/sessions.js";
 import { getSessionPersona, getLuckyDir } from "@/config/index.js";
 import * as persona from "@/services/persona/persona.js";
+import { isAcpSession, loadAcpTranscript } from "@/agents/acp/transcript.js";
 import { getSystemPromptForSession } from "@/agents/factory/prompt.js";
 import { cachedJsonString } from "@/services/bootstrap/cache.js";
 import logger from "@/utils/logger.js";
@@ -74,6 +75,16 @@ app.get("/:id", async (c) => {
 app.get("/:id/history", async (c) => {
   const id = c.req.param("id");
   if (!await getSession(id)) return c.json({ error: "Session not found" }, 404);
+  // ACP/CLI-proxy session — history comes from the ACP transcript (no LangGraph
+  // checkpoint). Same wire shape, so the panel renders reloaded ACP chats.
+  if (isAcpSession(id)) {
+    const rows = await loadAcpTranscript(id);
+    let totalTokens = 0;
+    for (const m of rows) if (m.role === "assistant" && typeof m.usageTokens === "number") totalTokens += m.usageTokens;
+    const last = [...rows].reverse().find((m) => m.role === "assistant");
+    const currentTokens = last?.inputTokens ?? 0;
+    return c.json({ id, count: rows.length, totalTokens, currentTokens, systemPrompt: "", messages: rows });
+  }
   // `limit` omitted → return the full list; the checkpoint is the natural bound.
   const limitParam = c.req.query("limit");
   const limit = limitParam !== undefined ? Number(limitParam) : undefined;

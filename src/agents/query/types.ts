@@ -35,6 +35,11 @@ export interface TurnOptions {
    *  creates session-specific LLM clients instead of using the default
    *  LoopContext. Empty/undefined → use the default model. */
   modelId?: string;
+  /** Handle parks inline (subagent / cron / task / background): surface the
+   *  approval via `approval:pending` and keep THIS generator alive until the
+   *  user decides, instead of emitting a stream `interrupt` and ending the
+   *  response. CC sync-sub-agent approval-bubbling parity. */
+  inlineParks?: boolean;
 }
 
 /** Value a parked turn is resumed with. Approval sites read `behavior`; the
@@ -52,10 +57,16 @@ export type ResumeValue = {
 
 /** Internal yield — never reaches the client. `pipeTurn` intercepts it,
  *  registers `{gen, resolve}` so `resumeTurn` can find it, emits the
- *  client-facing `{type:"interrupt"}`, then parks the generator. */
+ *  client-facing `{type:"interrupt"}`, then parks the generator. In
+ *  `inlineParks` mode pipeTurn keeps the generator alive instead: it surfaces
+ *  the approval via the bus (`approval:pending`), registers the turn with
+ *  `inline: true`, and `await`s `promise` so the SAME generator continues in
+ *  place when the user decides (CC sync-sub-agent approval bubbling). */
 export interface ParkSignal {
   __park: true;
   resolve: (v: ResumeValue | undefined) => void;
+  /** The deferred the driver waits on when handling the park inline. */
+  promise: Promise<ResumeValue | undefined>;
   approvals: ApprovalEntry[];
 }
 
@@ -63,4 +74,9 @@ export interface Suspended {
   gen: AsyncGenerator<StreamChunk | ParkSignal, AgentStateType>;
   resolve: (v: ResumeValue | undefined) => void;
   agentName?: string;
+  /** True when the park is handled by a driver that awaits `promise` itself
+   *  (subagent / cron / task / background). `resumeTurn` then only resolves
+   *  the deferred — it must NOT return a resumed generator, because that
+   *  consumer already owns the iteration and would double-drive it. */
+  inline?: boolean;
 }

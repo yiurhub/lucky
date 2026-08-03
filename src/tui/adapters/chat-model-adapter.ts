@@ -245,6 +245,15 @@ async function* streamAgent(
     for await (const token of generator) {
       if (abortSignal.aborted) break;
 
+      // Sub-agent / peer chunks (a `subagent` / `send_message` dispatch) arrive
+      // tagged `agent` on the parent's stream (executeTools re-yields them).
+      // Render their tool_start / tool_end / phase inline (CC Task parity — the
+      // sub-agent's activity shows in the transcript), but SKIP their token
+      // text: the sub-agent's reply lands in the SubAgentCard summary, and
+      // pushing it into the parent's reply parts would pollute the home message.
+      const agentTag = (token as any)?.agent;
+      if (agentTag && agentTag !== "main" && (token as any).type === "token") continue;
+
       if ((token as any).type === "interrupt") {
         // Delegate to recursive interrupt handler. yield* forwards all
         // intermediate snaps (interrupt UI + resume progress) to the caller.

@@ -98,6 +98,10 @@ export async function serve(): Promise<void> {
       const drain = new Promise<void>((r) => setTimeout(r, 500));
       await Promise.race([drain, served?.close?.() ?? drain]);
       await cleanupMcpClients();
+      // Kill any live ACP CLI children (claude/codex) so shutdown doesn't
+      // orphan them.
+      const { cleanupAcpClients } = await import("@/agents/acp/index.js");
+      cleanupAcpClients();
       resolve();
     };
     process.on("SIGINT", () => { void shutdown("SIGINT"); });

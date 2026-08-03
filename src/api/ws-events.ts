@@ -47,9 +47,14 @@ export function attachEventsWebSocket(http: HttpServer): void {
       if (ws.readyState !== ws.OPEN) return;
       // Per-client filter: drop events that are scoped to a different
       // session. Events without a sessionId field (system-wide broadcasts)
-      // pass through to everyone.
-      const payloadSid = (payload as { sessionId?: string } | null)?.sessionId;
-      if (clientSessionId && payloadSid && payloadSid !== clientSessionId) return;
+      // pass through to everyone. A `parentSessionId` field also routes to
+      // that session's clients — background AGENT_DONE results are delivered
+      // to the parent session that spawned them, not the agent's scratch
+      // session (which no client is bound to).
+      const p = (payload ?? {}) as { sessionId?: string; parentSessionId?: string } | null;
+      const payloadSid = p?.sessionId;
+      const payloadParent = p?.parentSessionId;
+      if (clientSessionId && payloadSid && payloadSid !== clientSessionId && payloadParent !== clientSessionId) return;
       try {
         ws.send(JSON.stringify({ event, data: payload ?? null }));
       } catch (e: any) {

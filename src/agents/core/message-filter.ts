@@ -312,7 +312,7 @@ export function ensureHumanTurn(messages: BaseMessage[]): BaseMessage[] {
  *  filter drops any block that isn't in the input-schema whitelist and
  *  rebuilds the recognised ones with only the fields the schema allows.
  *  Returns `null` to signal "drop this block". */
-const VALID_TYPES = new Set(["text", "input_text", "output_text", "tool_use", "tool_result", "image", "image_url", "thinking", "redacted_thinking"]);
+const VALID_TYPES = new Set(["text", "input_text", "output_text", "tool_use", "tool_result", "image", "image_url", "video", "video_url", "thinking", "redacted_thinking"]);
 
 function sanitizeContentBlock(b: any): any | null {
   if (!b || typeof b !== "object") return null;
@@ -355,6 +355,18 @@ function sanitizeContentBlock(b: any): any | null {
     // model saw text-only turns ("user didn't provide an image").
     if (!b.image_url || typeof b.image_url !== "object" || typeof b.image_url.url !== "string" || !b.image_url.url) return null;
     const out: any = { type: "image_url", image_url: { url: b.image_url.url } };
+    if (b.cache_control && typeof b.cache_control === "object") out.cache_control = b.cache_control;
+    return out;
+  }
+  if (t === "video") {
+    // Anthropic video block (MiniMax M3) — same source shape as `image`.
+    if (!b.source || typeof b.source !== "object") return null;
+    return { type: "video", source: b.source };
+  }
+  if (t === "video_url") {
+    // OpenAI-compatible video shape — { video_url: { url: data:|https: } }.
+    if (!b.video_url || typeof b.video_url !== "object" || typeof b.video_url.url !== "string" || !b.video_url.url) return null;
+    const out: any = { type: "video_url", video_url: { url: b.video_url.url } };
     if (b.cache_control && typeof b.cache_control === "object") out.cache_control = b.cache_control;
     return out;
   }

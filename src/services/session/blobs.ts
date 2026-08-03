@@ -168,7 +168,7 @@ function isInflatableMessage(m: any): boolean {
 
 /** Field paths to data-bearing content across LangChain's normalised
  *  ContentBlock.Multimodal.Data shape (data/url/fileId) AND provider-native
- *  shapes (OpenAI image_url, Anthropic source, OpenAI input_audio). Walked
+ *  shapes (OpenAI image_url / video_url, Anthropic source, OpenAI input_audio). Walked
  *  first-match-wins so more specific (dataUrlOnly) precedes general. Adding
  *  a new provider = appending an entry, not editing if/else.
  *
@@ -187,6 +187,8 @@ const DATA_FIELDS: ReadonlyArray<{
   { path: ["data"], inflateAs: "raw", mime: (b) => b?.mimeType ?? b?.mime_type },
   // OpenAI image
   { path: ["image_url", "url"], inflateAs: "dataUrl", dataUrlOnly: true },
+  // OpenAI video (MiniMax M3 anthropic-compat uses `video` after transport conversion)
+  { path: ["video_url", "url"], inflateAs: "dataUrl", dataUrlOnly: true },
   // OpenAI audio
   { path: ["input_audio", "data"], inflateAs: "raw", mime: (b) => b?.input_audio?.format === "wav" ? "audio/wav" : b?.input_audio?.format === "mp3" ? "audio/mpeg" : undefined },
   // Anthropic source (image / audio / file / pdf all share this shape)

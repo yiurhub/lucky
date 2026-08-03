@@ -33,10 +33,11 @@ export async function initOnce(): Promise<boolean> {
   //     "don't ask again" rules never pollute config.json.
   initPermissionStore();
   hydrateMode();
-  // Persisted agent defs are NOT pre-registered. They're reattached on the
-  // first GET /agents list (the route reads ~/.lucky/agents/*.json and
-  // registers any def not already live). markLoaded flips the gate that
-  // says "init is done" so async waiters can proceed.
+  // Persisted agent defs are pre-registered at boot by `setup()`'s
+  // `loadPersistedAgents()` (so the TUI/HTTP both list saved agents at
+  // start); GET /agents keeps a same idempotent reattach as a fallback.
+  // markLoaded flips the gate that says "init is done" so async waiters
+  // can proceed.
   markLoaded();
   return true;
 }

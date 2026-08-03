@@ -74,8 +74,14 @@ const ProviderSchema = z.object({
   api: z.string(),
   /** Display name for the UI — defaults to the provider id when absent */
   displayName: z.string().optional(),
-  /** Optional icon path */
+  /** Icon name — resolved by the frontend icon registry (cc-switch port) */
   icon: z.string().optional(),
+  /** Icon tint (hex) for monochrome inline-SVG icons */
+  iconColor: z.string().optional(),
+  /** Provider category: official | cn_official | aggregator | third_party | custom */
+  category: z.string().optional(),
+  /** Provider homepage for the card link */
+  websiteUrl: z.string().optional(),
   /** Available models under this provider */
   models: z.array(ModelSchema),
 });
