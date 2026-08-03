@@ -97,8 +97,8 @@ file-history/<sid>/<pathHash>/<contentHash>@v<n>   cron/<id>.json   tasks/<sid>/
 ## Source Code Repository
 - **TUI / Agent / Plugin** Core copy them exactly when aligned → "~\WebstormProjects\Claude-Code"
 - **Live2D Front agents-panel** copy them exactly when aligned → "~\WebstormProjects\AionUi"
+- **Live2D Front CLI Proxy claudecodeui** copy them exactly when aligned → "~\WebstormProjects\AionUi"
 - **Live2D Front providers-panel.tsx** copy them exactly when aligned → "~\WebstormProjects\cc-switch"
-- **Live2D Front CLI Proxy claudecodeui** copy them exactly when aligned → "~\WebstormProjects\claudecodeui"
 - **Live2D Front Pixel style borrowing** copy them exactly when aligned → "~\WebstormProjects\observatory"
 - **Plugin / Memory / Session** copy them exactly when aligned → "~\WebstormProjects\hermes-agent"
   - **Plugin** It is a high-performance, unified, universal, and multi-compatible (Claude Code / Hermes)
