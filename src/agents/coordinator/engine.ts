@@ -212,8 +212,20 @@ export class QueryEngine {
     const unattended = options.unattended ?? false;
     log.info({ sessionId, behavior: r.behavior, unattended }, "Resuming after interrupt");
     const resumed = resumeTurn(sessionId, r as any, { signal: options.signal, onChunk: options.onChunk });
-    if (resumed === "inline") return "[resumed]";
-    if (!resumed) return "[Interrupted: no suspended turn — stale resume]";
+    if (resumed === "inline") {
+      // The park is owned by an inline driver (subagent / cron / task /
+      // background) — no resumable stream exists on this route. A bare
+      // marker string would leak through the route's `for await` as
+      // per-character SSE garbage the renderer silently drops.
+      if (options.streaming) return resumeError("This approval is owned by its driver (subagent/cron/task) — it cannot be resumed over /chat.");
+      return "[resumed]";
+    }
+    if (!resumed) {
+      // Stale: server restart (the registry is in-memory) or a new turn
+      // superseded the park. CC parity: surface an error, never silence.
+      if (options.streaming) return resumeError("No paused turn to resume — the interrupt expired (server restart or a new turn started).");
+      return "[Interrupted: no suspended turn — stale resume]";
+    }
     if (options.streaming) return resumed;
     let result: AgentStateType | undefined;
     while (true) {
@@ -232,6 +244,16 @@ export class QueryEngine {
     await agentReady();
     await compactSession(sessionId);
   }
+}
+
+/** Stale-resume error as a stream. The /chat route consumes whatever
+ *  invoke() returns via `for await`, so a bare marker string would iterate
+ *  per-character and emit garbage SSE the renderer silently drops — always
+ *  yield a typed error chunk instead. */
+function resumeError(message: string): AsyncGenerator<StreamChunk> {
+  return (async function* () {
+    yield { type: "error", errors: [{ node: "resume", message, timestamp: Date.now() }] };
+  })();
 }
 
 /** Process-wide default engine. Subagent / cron / task paths may spin up
