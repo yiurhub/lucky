@@ -99,7 +99,7 @@ export type StreamChunk =
   | { type: "thinking"; content: string; agent?: string }
   | { type: "thinking_start"; agent?: string }
   | { type: "message_start"; agent?: string; id?: string }
-  | { type: "tool_start"; name: string; toolCallId: string; input: any; argsText?: string; agent?: string }
+  | { type: "tool_start"; name: string; toolCallId: string; input: any; argsText?: string; kind?: string; agent?: string }
   | { type: "tool_end"; name: string; toolCallId?: string; output: string; agent?: string }
   | { type: "interrupt"; approvals: ApprovalEntry[]; agent?: string }
   | { type: "phase"; phase: string; agent?: string }

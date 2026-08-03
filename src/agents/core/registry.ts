@@ -68,26 +68,6 @@ export interface AgentRecord {
 
 const agents = new Map<string, AgentRecord>();
 
-/** Ensure the default "main" agent is in the registry. Lazy: registerAgent
- *  for "main" used to be called unconditionally in initOnce, but that
- *  forced a memory write + agent-store roundtrip on every process start
- *  even when the user never opened a session. Now the registry self-fills
- *  on first access — the live2d / TUI list / REST `GET /agents` all
- *  tolerate a missing entry until something actually needs it. */
-async function ensureMain(): Promise<void> {
-  if (agents.has("main")) return;
-  const { loadConfig } = await import("@/config/index.js");
-  const cfg = loadConfig();
-  registerAgent({
-    name: "main",
-    sessionId: "main",
-    persona: cfg.personas?.[0]?.name ?? "lucky",
-    model: cfg.defaults.model.primary,
-    description: "user's primary session",
-    status: "idle",
-  });
-}
-
 export function registerAgent(record: Omit<AgentRecord, "createdAt" | "lastActiveAt">): void {
   agents.set(record.name, { ...record, createdAt: Date.now(), lastActiveAt: Date.now() });
 }
@@ -97,15 +77,6 @@ export function unregisterAgent(name: string): void {
 }
 
 export function getAgent(name: string): AgentRecord | undefined {
-  return agents.get(name);
-}
-
-/** Async fallback that lazily materializes the default "main" entry when
- *  a caller asks for it before init has registered anything. Mirrors the
- *  lazy persona / lazy session pattern: a fresh process can answer
- *  `getAgent("main")` before any side-effecting boot work has run. */
-export async function getAgentOrMain(name: string): Promise<AgentRecord | undefined> {
-  if (name === "main") await ensureMain();
   return agents.get(name);
 }
 

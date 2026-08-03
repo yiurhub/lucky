@@ -2,10 +2,8 @@
  *  and the first-run path of `initCoreServices`. Runs the synchronous
  *  bring-up steps — config, permissions store, mode hydrate — then returns.
  *  The default agent ("main") / default session / default persona are
- *  NOT created here; they're LAZILY created on first use:
- *    • `getAgentOrMain("main")` self-fills the registry entry
- *    • `createSession("main")` is called by the chat path on first turn
- *    • `getPersona("lucky")` self-seeds the persona file
+ *  NOT created here; `setup()` registers main + creates the "main" session
+ *  at boot, and `getPersona("lucky")` self-seeds the persona file.
  *  This avoids any disk write on process start when the user has nothing
  *  yet — a fresh install can boot without ever touching `~/.lucky/sessions/`
  *  or `~/.lucky/characters/`. User-defined agents from

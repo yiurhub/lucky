@@ -19,6 +19,7 @@ import { Writable, Readable } from "node:stream";
 import { client, ndJsonStream, methods, PROTOCOL_VERSION } from "@agentclientprotocol/sdk";
 import type {
   ClientContext,
+  NewSessionResponse,
   RequestPermissionRequest,
   RequestPermissionResponse,
   SessionUpdate,
@@ -131,21 +132,13 @@ export class CliAcpSession {
         const cwd = this.spec.cwd ?? process.cwd();
         // `mcpServers`/`additionalDirectories` are required (may be empty) by
         // the ACP schema — omitting them fails agent-side validation.
-        const sessionResp = await ctx.request(methods.agent.session.new, { cwd, mcpServers: [] }) as {
-          sessionId: string;
-          modes?: { availableModes?: string[] } | null;
-          configOptions?: Array<{ id: string; type?: string; currentValue?: string; options?: Array<{ value: string }> }> | null;
-        };
+        const sessionResp = await ctx.request(methods.agent.session.new, { cwd, mcpServers: [] }) as NewSessionResponse;
         this.acpSessionId = sessionResp.sessionId;
         if (sessionResp.modes) {
-          this.translator.model.availableModes = sessionResp.modes.availableModes ?? this.translator.model.availableModes;
+          this.translator.model.currentMode = sessionResp.modes.currentModeId ?? null;
+          this.translator.model.availableModes = sessionResp.modes.availableModes.map((m) => m.id);
         }
-        for (const opt of sessionResp.configOptions ?? []) {
-          if (opt.id === "model" && opt.type === "select" && opt.currentValue) this.translator.model.model = opt.currentValue;
-          if (opt.id === "model" && opt.options) {
-            this.translator.model.availableModels = opt.options.map((o) => o.value);
-          }
-        }
+        this.translator.applyConfigOptions(sessionResp.configOptions ?? []);
         this.readyResolve();
         await this.disposed;
       });

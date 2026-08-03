@@ -115,9 +115,14 @@ export function normalizeMessage(raw: unknown, i: number, fallbackTs: number, to
   const createdAt = typeof explicitTs === "number" && explicitTs > 0
     ? explicitTs
     : (raw as { createdAt?: number })?.createdAt ?? fallbackTs;
-  // Surface the compaction_summary kind so the renderer doesn't have to grep content.
+  // Surface the synthetic kind (compaction_summary / agent_notification) so
+  // the renderer doesn't have to grep content. agent_notification rows are
+  // background-agent writebacks stored as HumanMessage — flagged here so the
+  // panel/pet render them as injected agent replies, not user turns.
   const rawKind = (ak as any).kind;
-  const kind = rawKind === "compaction_summary" ? "compaction_summary" as const : undefined;
+  const kind = rawKind === "compaction_summary" || rawKind === "agent_notification"
+    ? rawKind as "compaction_summary" | "agent_notification"
+    : undefined;
   const before = (ak as any).before;
   const after = (ak as any).after;
   return {

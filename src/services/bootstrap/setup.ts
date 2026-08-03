@@ -21,7 +21,7 @@ import {
   registerPhase, markPhaseRunning, markPhaseReady, markPhaseFailed,
   markBootRunning, markBootReady, markBootFailed, onBootState, getBootState,
 } from "@/services/bootstrap/state.js";
-import { whenSessionIdle, isSessionRunning, withSessionWriteSlot, updateAgentState, invoke } from "@/agents/index.js";
+import { whenSessionIdle, isSessionRunning, withSessionWriteSlot, updateAgentState, invoke, registerAgent } from "@/agents/index.js";
 
 const log = logger("scheduler");
 
@@ -41,6 +41,23 @@ export async function setup(): Promise<void> {
   // Ensure the default "main" session exists so both TUI and HTTP entry
   // points have one immediately. Idempotent — no-op if already on disk.
   await createSession("main");
+
+  // Register the default "main" agent in the in-memory registry so
+  // listAgents() always includes it — the `<team>` roster, peer dispatch
+  // (@main) and GET /agents all read from the registry. Pure in-memory
+  // Map set; no disk write, no agent-store roundtrip. Idempotent.
+  {
+    const { loadConfig } = await import("@/config/index.js");
+    const cfg = loadConfig();
+    registerAgent({
+      name: "main",
+      sessionId: "main",
+      persona: cfg.personas?.[0]?.name ?? "lucky",
+      model: cfg.defaults.model.primary,
+      description: "user's primary session",
+      status: "idle",
+    });
+  }
 
   // Reattach persisted agent defs (~/.lucky/agents/*.json) into the in-memory
   // registry at boot so the TUI and HTTP both list the user's saved agents

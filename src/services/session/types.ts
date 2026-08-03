@@ -54,8 +54,11 @@ export interface SessionMessage {
    *  provider routed it through `additional_kwargs.reasoning_content` (that
    *  path is not re-derivable from the archived shape — see extractReasoning). */
   reasoning?: string;
-  /** Rendered as a folded "summary" card instead of a regular user turn. */
-  kind?: "compaction_summary";
+  /** Synthetic row kinds: compaction_summary renders as a folded card;
+   *  agent_notification (a background-agent writeback stored as HumanMessage)
+   *  renders as an injected agent reply. Both are flagged so they never show
+   *  as a regular user turn. */
+  kind?: "compaction_summary" | "agent_notification";
   /** Message counts before/after compaction (only on compaction_summary rows). */
   before?: number;
   after?: number;

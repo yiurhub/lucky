@@ -6,13 +6,15 @@
  *  the translator tracks the pending tool map to emit the matching
  *  `tool_start`/`tool_end` pair and to merge late name info. */
 
-import type { SessionUpdate } from "@agentclientprotocol/sdk";
+import type { SessionConfigOption, SessionUpdate } from "@agentclientprotocol/sdk";
 import type { StreamChunk } from "@/agents/coordinator/types.js";
 
 export interface CliUsage {
   used: number;
   size: number;
   cost?: { currency?: string; amount?: number } | null;
+  /** Raw usage_update `_meta` (per-turn token breakdown, provider-specific). */
+  meta?: Record<string, unknown>;
 }
 
 export interface CliModelInfo {
@@ -20,12 +22,43 @@ export interface CliModelInfo {
   availableModels?: string[];
   availableModes?: string[];
   currentMode?: string | null;
+  /** Current reasoning-effort selection when the agent advertises a
+   *  thought_level config option (AionUi `useAcpConfigOptions` parity). */
+  thoughtLevel?: string | null;
 }
 
 export class Translator {
   private readonly tools = new Map<string, { name: string }>();
   usage: CliUsage = { used: 0, size: 0 };
   model: CliModelInfo = {};
+  /** Full config-options catalog (mode/model/thought_level/…) — the wire
+   *  `config_options` array from session/new and config_option_update. */
+  configOptions: SessionConfigOption[] = [];
+  /** Slash-command catalog surfaced by available_commands_update. */
+  availableCommands: unknown[] = [];
+
+  /** Store the config-options catalog and project the model / mode /
+   *  thought-level selectors the UI reads (AionUi `useAcpConfigOptions` /
+   *  `useAcpModelInfo` parity). */
+  applyConfigOptions(options: SessionConfigOption[]): void {
+    this.configOptions = options;
+    for (const opt of options) {
+      if (opt.type !== "select") continue;
+      if (opt.id === "model") {
+        if (opt.currentValue) this.model.model = opt.currentValue;
+        // options are either flat (SessionConfigSelectOption[]) or grouped
+        // (SessionConfigSelectGroup[]) — only flat ones carry a `value`.
+        const opts = opt.options;
+        if (opts && opts.length > 0 && "value" in opts[0]) {
+          this.model.availableModels = opts.map((o) => (o as { value: string }).value);
+        }
+      } else if (opt.id === "mode") {
+        if (opt.currentValue) this.model.currentMode = opt.currentValue;
+      } else if (opt.id === "thought_level" || opt.id === "reasoning_effort") {
+        if (opt.currentValue) this.model.thoughtLevel = opt.currentValue;
+      }
+    }
+  }
 
   /** Translate one session update into zero or more StreamChunks. */
   translate(update: SessionUpdate): StreamChunk[] {
@@ -44,35 +77,37 @@ export class Translator {
         // The frontend already owns the user bubble; echoing it would double it.
         return [];
       case "tool_call":
-        return this.translateToolCall(update.toolCallId, update.name ?? update.title, update.status, update.content, update.title);
+        return this.translateToolCall(update.toolCallId, update.name ?? update.title, update.status, update.content, update.title ?? undefined, update.kind ?? undefined, update.rawInput, update.rawOutput);
       case "tool_call_update":
         return this.translateToolCall(
           update.toolCallId,
           update.name ?? this.tools.get(update.toolCallId)?.name ?? "tool",
           update.status,
           update.content,
+          update.title ?? undefined,
+          update.kind ?? undefined,
+          update.rawInput,
+          update.rawOutput,
         );
       case "plan":
       case "plan_update":
       case "plan_removed":
         return [{ type: "phase", phase: "plan" }];
       case "usage_update":
-        this.usage = { used: update.used ?? 0, size: update.size ?? 0, cost: update.cost ?? null };
+        this.usage = { used: update.used ?? 0, size: update.size ?? 0, cost: update.cost ?? null, meta: update._meta ?? undefined };
         return [];
       case "current_mode_update":
         this.model.currentMode = update.currentModeId ?? null;
         return [];
       case "config_option_update":
-        // Capture the model selection surfaced as a config option so the
-        // header selector can reflect the CLI's own runtime state.
-        for (const opt of update.configOptions ?? []) {
-          if (opt.id === "model" && opt.type === "select") {
-            this.model.model = opt.currentValue ?? this.model.model;
-          }
-        }
+        // Capture the full config-options catalog so the header's model /
+        // mode / thought-level selectors reflect the CLI's own runtime state.
+        this.applyConfigOptions(update.configOptions ?? []);
         return [];
       case "session_info_update":
+        return [];
       case "available_commands_update":
+        this.availableCommands = update.availableCommands ?? [];
         return [];
       default:
         return [];
@@ -87,13 +122,20 @@ export class Translator {
     status: string | null | undefined,
     content: unknown,
     title?: string,
+    kind?: string | null,
+    rawInput?: unknown,
+    rawOutput?: unknown,
   ): StreamChunk[] {
     const done = status === "completed" || status === "failed";
     const known = this.tools.get(toolCallId);
     this.tools.set(toolCallId, { name });
 
     if (done) {
-      const output = extractToolContent(content);
+      // rawOutput (the CLI's structured tool result) wins over the content
+      // blocks when present — it carries the actual output text/diff/terminal.
+      const output = rawOutput !== undefined && rawOutput !== null
+        ? (typeof rawOutput === "string" ? rawOutput : safeStringify(rawOutput))
+        : extractToolContent(content);
       return [{
         type: "tool_end",
         name,
@@ -110,10 +152,17 @@ export class Translator {
       type: "tool_start",
       name,
       toolCallId,
-      input: title ? { title } : {},
+      input: rawInput !== undefined && rawInput !== null ? rawInput : (title ? { title } : {}),
       argsText: title,
+      ...(kind ? { kind } : {}),
     }];
   }
+}
+
+/** Stringify a rawOutput payload that isn't already text (e.g. the ACP
+ *  AcpRawOutput object) for the tool_end `output` string field. */
+function safeStringify(v: unknown): string {
+  try { return JSON.stringify(v); } catch { return String(v); }
 }
 
 /** Flatten ToolCallContent[] (content blocks + diffs) to a single text blob

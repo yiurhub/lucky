@@ -17,12 +17,8 @@ const log = logger("agents-route");
 const app = new Hono();
 
 app.get("/", async (c) => {
-  // Materialize the default "main" agent before listing. The registry is
-  // lazy — main self-fills only via getAgentOrMain, which the list path
-  // never used to hit — so without this a fresh boot returns [] and the
-  // live2d agents panel renders empty with nothing to select.
-  await registry.getAgentOrMain("main");
-  // Reattach persisted agent defs (~/.lucky/agents/*.json) that aren't yet
+  // `main` is registered at boot by setup(); the list below reattaches
+  // persisted agent defs (~/.lucky/agents/*.json) that aren't yet
   // in the in-memory registry. Defs are durably written on POST/DELETE but
   // only loaded back here — the documented lazy-load point — so without
   // this a fresh boot lists none of the user's saved agents (only main +
