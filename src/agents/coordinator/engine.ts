@@ -226,10 +226,22 @@ export class QueryEngine {
       if (options.streaming) return resumeError("No paused turn to resume — the interrupt expired (server restart or a new turn started).");
       return "[Interrupted: no suspended turn — stale resume]";
     }
-    if (options.streaming) return resumed;
+    // Re-acquire the per-session inflight run slot for the resumed generator.
+    // The original engine.stream() released it the moment the interrupt ended
+    // that SSE response (its `finally` ran), so a resumed turn currently holds
+    // NO gate entry. Without re-acquiring, a new chat message submitted while
+    // the resumed turn is still executing would acquire the slot fresh and run
+    // CONCURRENTLY with the resumed generator — both writing the same session
+    // checkpoint, corrupting it and wedging the session until restart.
+    const acquired = await inflight.acquireRun(sessionId, { callerSignal: options.signal });
+    const guarded: AsyncGenerator<StreamChunk> = (async function* () {
+      try { yield* resumed; }
+      finally { acquired.finish(); }
+    })();
+    if (options.streaming) return guarded;
     let result: AgentStateType | undefined;
     while (true) {
-      const { value, done } = await resumed.next();
+      const { value, done } = await guarded.next();
       if (done) { result = value; break; }
       if (options.onChunk && typeof value !== "string") options.onChunk(value as StreamChunk);
     }
