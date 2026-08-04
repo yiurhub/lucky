@@ -457,8 +457,8 @@ export class CheckpointManager {
       const total = out.result.deletedOrphan + out.result.deletedStale;
       if (total > 0) {
         log.info(
-          "checkpoint auto-maintenance: pruned %d entry(ies) (%d orphan, %d stale), reclaimed %.1f MB",
-          total, out.result.deletedOrphan, out.result.deletedStale, out.result.bytesFreed / (1024 * 1024),
+          "checkpoint auto-maintenance: pruned %d entry(ies) (%d orphan, %d stale), reclaimed %s MB",
+          total, out.result.deletedOrphan, out.result.deletedStale, (out.result.bytesFreed / (1024 * 1024)).toFixed(1),
         );
       }
     } catch (e) {

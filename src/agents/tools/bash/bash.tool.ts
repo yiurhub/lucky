@@ -57,7 +57,7 @@ const BASH_DESCRIPTION =
 const bashSchema = z.object({
   command: z
     .string()
-    .describe("The shell command to execute. Can include pipes / redirects / chaining operators (e.g. `cd dir && build && test`). Must be self-contained. `~` expands to the user's home directory on every platform. Avoid interactive or long-running commands (browser automation, external URLs, GUI apps, installs/builds, servers, watchers, daemons) unless you set `run_in_background`. For scheduling use cron_add, not bash with sleep."),
+    .describe("The shell command to execute. Can include pipes / redirects / chaining operators (e.g. `cd dir && build && test`). Must be self-contained. `~` expands to the user's home directory on every platform. Avoid interactive or long-running commands (browser automation, external URLs, GUI apps, installs/builds, servers, watchers, daemons) unless you set `run_in_background`. For scheduling use cron_create, not bash with sleep."),
   timeout: z
     .number()
     .int()

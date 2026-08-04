@@ -9,18 +9,14 @@ import { colors, spacing } from "@/tui/design/tokens.js";
  *  this was a copy-paste of AgentsPanel; now it actually renders tasks. */
 const DOT: Record<TaskStatus, string> = {
   pending: "○",
-  running: "●",
-  paused: "◐",
+  in_progress: "●",
   completed: "✓",
-  failed: "✗",
   cancelled: "⊘",
 };
 const DOT_COLOR: Record<TaskStatus, string> = {
   pending: colors.muted,
-  running: colors.tool,
-  paused: colors.warn,
+  in_progress: colors.tool,
   completed: colors.ok,
-  failed: colors.err,
   cancelled: colors.muted,
 };
 
@@ -53,10 +49,10 @@ export const TasksPanel: FC<{ sessionId: string }> = ({ sessionId }) => {
 
   const byStatus = tasks.reduce<Record<TaskStatus, number>>((acc, t) => {
     acc[t.status]++; return acc;
-  }, { pending: 0, running: 0, paused: 0, completed: 0, failed: 0, cancelled: 0 });
+  }, { pending: 0, in_progress: 0, completed: 0, cancelled: 0 });
   const summary = tasks.length === 0
     ? "no tasks"
-    : `${tasks.length} task${tasks.length === 1 ? "" : "s"} · ${byStatus.running} running · ${byStatus.completed} done`;
+    : `${tasks.length} task${tasks.length === 1 ? "" : "s"} · ${byStatus.in_progress} in progress · ${byStatus.completed} done`;
 
   return (
     <Box flexDirection="column" borderStyle="round" borderColor={colors.brand} paddingX={1} marginY={spacing.sectionGap}>
@@ -74,7 +70,7 @@ export const TasksPanel: FC<{ sessionId: string }> = ({ sessionId }) => {
           <Box key={t.id} flexDirection="column">
             <Box>
               <Text color={DOT_COLOR[t.status]}>{DOT[t.status]} </Text>
-              <Text bold>{t.name}</Text>
+              <Text bold>{t.subject}</Text>
               <Text dimColor> · {t.status}</Text>
               <Text dimColor> · {fmtAgo(t.updatedAt)}</Text>
             </Box>

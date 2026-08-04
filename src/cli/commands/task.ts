@@ -1,6 +1,6 @@
 import { Command } from "commander";
 
-/** `lucky task list|show|pause|resume|cancel|stats` — task lifecycle. */
+/** `lucky task list|show|delete|stats` — CC-parity todo list. */
 export function createTaskCommand(): Command {
   const taskCmd = new Command("task");
   taskCmd.description("Task management commands");
@@ -12,7 +12,7 @@ export function createTaskCommand(): Command {
     .action(async (options) => {
       const { listAllTasks, listTasks } = await import("@/services/scheduler/task.js");
       if (options.status) {
-        const tasks = listAllTasks(options.status as any);
+        const tasks = await listAllTasks(undefined, options.status as any);
         console.log(JSON.stringify(tasks, null, 2));
       } else {
         await listTasks();
@@ -29,33 +29,13 @@ export function createTaskCommand(): Command {
     });
 
   taskCmd
-    .command("pause")
+    .command("delete")
     .arguments("<id>")
-    .description("Pause a running task")
+    .description("Delete a task")
     .action(async (id: string) => {
-      const { pauseTask } = await import("@/services/scheduler/task.js");
-      const result = await pauseTask(id);
-      console.log(result ? `Task ${id} paused` : `Task ${id} not found or not running`);
-    });
-
-  taskCmd
-    .command("resume")
-    .arguments("<id>")
-    .description("Resume a paused task")
-    .action(async (id: string) => {
-      const { resumeTask } = await import("@/services/scheduler/task.js");
-      const result = await resumeTask(id);
-      console.log(result ? `Task ${id} resumed` : `Task ${id} not found or not paused`);
-    });
-
-  taskCmd
-    .command("cancel")
-    .arguments("<id>")
-    .description("Cancel a task")
-    .action(async (id: string) => {
-      const { cancelTask } = await import("@/services/scheduler/task.js");
-      const result = await cancelTask(id);
-      console.log(result ? `Task ${id} cancelled` : `Task ${id} not found`);
+      const { deleteTask } = await import("@/services/scheduler/task.js");
+      const ok = await deleteTask(id);
+      console.log(ok ? `Task ${id} deleted` : `Task ${id} not found`);
     });
 
   taskCmd

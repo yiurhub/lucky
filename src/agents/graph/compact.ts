@@ -120,7 +120,7 @@ function summarizeToolStub(toolName: string, argsStr: string, content: string): 
     case "grep": case "search_files": return `[${toolName}] search '${a("pattern")}' in ${a("path", ".")} -> ${text.match(/(\d+)\s*(match|result)/i)?.[1] ?? "?"} hits (${chars.toLocaleString()} chars)`;
     case "glob": return `[glob] pattern '${a("pattern")}' -> ${lines} entries`;
     case "web_search": case "web_fetch": return `[${toolName}] ${a("query", a("url"))} (${chars.toLocaleString()} chars)`;
-    case "task_add": case "delegate_task": case "subagent": return `[${toolName}] '${a("goal", a("subject")).slice(0, 60)}' (${chars.toLocaleString()} chars)`;
+    case "task_create": case "delegate_task": case "subagent": return `[${toolName}] '${a("goal", a("subject")).slice(0, 60)}' (${chars.toLocaleString()} chars)`;
     case "memory": return `[memory] ${a("action")} on ${a("target")}`;
     case "skill": return `[skill] ${a("name", a("action"))} (${chars.toLocaleString()} chars)`;
     case "ask": return "[ask] asked user a question";

@@ -11,8 +11,8 @@ export const cronListTool = ToolMeta({ displayKeys: [], readOnly: true })(
     async (_args: Record<string, never>, config?: any) => {
       const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
       const { listCronJobs } = await import("@/services/scheduler/cron.js");
-      // Session-scoped: only jobs this session created (cron_add stamps the
-      // sessionId on create). One line per job — id first so cron_remove can
+      // Session-scoped: only jobs this session created (cron_create stamps the
+      // sessionId on create). One line per job — id first so cron_delete can
       // lift it directly.
       const jobs = (await listCronJobs()).filter((j) => j.sessionId === sid);
       if (!jobs.length) return "No cron jobs in this session.";
@@ -24,7 +24,7 @@ export const cronListTool = ToolMeta({ displayKeys: [], readOnly: true })(
       name: "cron_list",
       description:
         "List the cron jobs created in the current session with id, name, schedule, enabled state, and prompt. " +
-        "Use before cron_remove to discover job ids. One line per job.",
+        "Use before cron_delete to discover job ids. One line per job.",
       schema: z.object({}),
     },
   ),
@@ -41,16 +41,16 @@ export const cronAddTool = ToolMeta({ displayKeys: ["name", "cron"], mutates: tr
       return `Cron job created — id: ${id} | name: ${name} | schedule: ${cron} | created: ${now}` + (runOnce ? " | one-shot" : "") + (workdir ? ` | workdir: ${workdir}` : "");
     },
     {
-      name: "cron_add",
+      name: "cron_create",
       description:
         "Schedule a recurring or one-shot task using a cron expression. " +
         "The task is a natural language prompt that the agent will execute at each scheduled interval. " +
+        "When it fires, the prompt runs in the session that created the job (with full conversation context). " +
         "Jobs are persisted and survive process restarts. " +
         "Supports standard 5-field cron syntax (minute, hour, day-of-month, month, day-of-week). " +
         "Set runOnce to true for one-shot tasks that are automatically deleted after their first execution. " +
         "Use this tool for periodic checks (e.g., daily health monitoring, hourly data refresh), " +
         "scheduled notifications, deferred one-off tasks, or any time-based automation. " +
-        "Each job is scoped to the current session and runs anchored to the session's working directory. " +
         "Returns a unique job ID for tracking and cancellation.",
       schema: z.object({
         name: z
@@ -93,9 +93,9 @@ export const cronRemoveTool = ToolMeta({ displayKeys: ["id"], mutates: true })(
       return `Cron job removed — id: ${id} | name: ${existing.name}`;
     },
     {
-      name: "cron_remove",
+      name: "cron_delete",
       description:
-        "Permanently delete a cron job by id: stops the schedule, deletes its job file + run history, and removes its scratch session. " +
+        "Permanently delete a cron job by id: stops the schedule and deletes its job file + run history. " +
         "Find the id with cron_list first. Irreversible.",
       schema: z.object({
         id: z.string().describe("The cron job id (from cron_list)."),

@@ -30,7 +30,7 @@ const T = {
   glob: "glob",
   grep: "grep",
   subagent: "subagent",
-  task: "task_add",
+  task: "task_create",
   skill: "skill",
   ask: "ask",
   memory: "memory",

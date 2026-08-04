@@ -1,18 +1,14 @@
 /**
- * Cron service — croner-based scheduling with agent + NeoMemory integration.
- *
- *   chat → agent → cron → agent → chat:
- *   1. User/agent creates a cron job via |addCronJob| or the |cron_add| tool.
- *   2. When the cron fires, |onCronTrigger| calls the agent callback.
- *   3. The callback executes via cronInvoke() and stores result in NeoMemory.
- *   4. Results are persisted in NeoMemory with metadata { source: 'cron', jobName, jobId }.
+ * Cron service — croner-based scheduling. A job holds a sessionId (the
+ * session that created it); when it fires the callback (`setCronCallback`)
+ * injects the job prompt into that same session — no scratch session.
  */
 import { getLuckyDir } from "@/config/index.js";
 import { watch } from "fs";
 import { mkdir, readFile, writeFile, unlink, readdir, stat } from "fs/promises";
 import { join, extname } from "path";
 import { Cron } from "croner";
-import { deleteSession, getSessionCwd } from "@/services/session/sessions.js";
+import { getSessionCwd } from "@/services/session/sessions.js";
 import { cachedByMtimes } from "@/services/bootstrap/cache.js";
 import { onceProcessOn } from "@/utils/logger.js";
 import createLogger from "@/utils/logger.js";
@@ -108,8 +104,7 @@ export function setCronCallback(fn: CronCallback): void {
 /** Fire a cron job immediately, routing through the same callback
  *  croner uses for scheduled ticks. IPC `POST /:id/run` calls this
  *  instead of going through task machinery — one path means one
- *  history record, one scratch-session lifecycle, one deleteSession
- *  fire (runOnce or removeCronJob). */
+ *  history record. */
 export async function triggerCronNow(id: string): Promise<string | null> {
   const job = await getCronJob(id);
   if (!job || !onCronTrigger) return null;
@@ -155,10 +150,8 @@ async function scheduleJob(job: CronJob): Promise<void> {
       await unlink(jobPath(job.id)).catch(() => undefined);
       // History file lives in cron/history/ (separate dir from session);
       // unlink it here so runOnce doesn't leave an orphan pointing at a
-      // deleted job. The history is also gone if the user views the
-      // session list — but runOnce jobs are gone from there too.
+      // deleted job.
       await unlink(historyFile(job.id)).catch(() => undefined);
-      await deleteSession(job.id).catch(() => undefined);
       log.info({ job: job.name, id: job.id }, "one-shot job removed");
     }
   });
@@ -269,7 +262,6 @@ export async function removeCronJob(id: string): Promise<void> {
   // History file lives in a subdir — unlink it here so a removed job
   // doesn't leave an orphan pointing at a deleted job.
   await unlink(historyFile(id)).catch(() => undefined);
-  await deleteSession(id);
 }
 
 // --- File watcher: keep cron in sync with job.json files ---
@@ -296,14 +288,11 @@ function startCronWatcher() {
       const path = jobPath(id);
       if (!(await pathExists(path))) {
         const instance = activeJobs.get(id);
-        // Don't yank the scratch session out from under a fire mid-invoke —
-        // croner's isRunning() is true while the task body executes. The cron
-        // is stopped (won't re-fire); the scratch is left for the in-flight
-        // fire to finish and write back, per "don't interrupt a running task".
+        // Don't yank a fire mid-invoke — croner's isRunning() is true while
+        // the task body executes. The cron is stopped (won't re-fire).
         const midFire = !!(instance && typeof (instance as any).isRunning === "function" && (instance as any).isRunning());
         if (instance) { instance.stop(); activeJobs.delete(id); }
         await unlink(historyFile(id)).catch(() => undefined);
-        if (!midFire) await deleteSession(id).catch(() => undefined);
         log.info({ filename, midFire }, "cron file deleted — stopped");
         return;
       }

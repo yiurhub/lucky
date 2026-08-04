@@ -13,18 +13,15 @@ import { loadBuiltinPlugins, initProvider } from "@/services/plugins/loader.js";
 import { loadExternalMcpTools } from "@/services/mcp/index.js";
 import { initAgent } from "@/agents/index.js";
 import { initCron, setCronCallback, appendCronRun } from "@/services/scheduler/cron.js";
-import { setTaskExecutor, recoverStaleTasks } from "@/services/scheduler/task.js";
 import { dispatch, EVENTS } from "@/services/bootstrap/events.js";
-import { resetSession, loadFullMessages, aggregateUsage, createSession, setSessionCwd } from "@/services/session/sessions.js";
-import { getSessionPersona } from "@/config/index.js";
+import { createSession } from "@/services/session/sessions.js";
 import { loadProjectContext } from "@/agents/core/project-context.js";
-import { seedForkSession } from "@/agents/coordinator/dispatch/task.js";
 import logger from "@/utils/logger.js";
 import {
   registerPhase, markPhaseRunning, markPhaseReady, markPhaseFailed,
   markBootRunning, markBootReady, markBootFailed, onBootState, getBootState,
 } from "@/services/bootstrap/state.js";
-import { whenSessionIdle, isSessionRunning, withSessionWriteSlot, updateAgentState, invoke, registerAgent } from "@/agents/index.js";
+import { invoke, registerAgent } from "@/agents/index.js";
 
 const log = logger("scheduler");
 
@@ -108,12 +105,10 @@ export async function setup(): Promise<void> {
       return initAgent();
     }, "compiling"],
     ["scheduler",  async () => {
-      // initCron failure must not strand scheduling: setCronCallback /
-      // setTaskExecutor only set module-level callbacks and recoverStaleTasks
-      // reads task files — all independent of the cron watcher coming up.
+      // initCron failure must not strand scheduling: setCronCallback only
+      // sets a module-level callback — independent of the cron watcher.
       try { await initCron(); } catch (e: any) { log.warn({ err: e?.message }, "initCron failed — wiring schedulers anyway"); }
       wireSchedulers();
-      await recoverStaleTasks();
     }, "wiring"],
   ];
   // Register every phase up-front so awaitAllPhases() (lucky init) sees the
@@ -175,102 +170,37 @@ async function loadPersistedAgents(): Promise<void> {
   }
 }
 
-/* ── Scheduler callbacks + continuation drain (lifted from the old bootstrap). */
-
-const pendingContinuations = new Map<string, Array<{ prompt: string; enqueuedAt: number }>>();
-
-function enqueueContinuation(sid: string, prompt: string): void {
-  const arr = pendingContinuations.get(sid) ?? [];
-  arr.push({ prompt, enqueuedAt: Date.now() });
-  pendingContinuations.set(sid, arr);
-}
-
-async function drainPendingContinuations(userSessionId: string): Promise<void> {
-  await whenSessionIdle(userSessionId);
-  const pending = pendingContinuations.get(userSessionId);
-  if (!pending || pending.length === 0) return;
-  const [{ prompt }] = pending;
-  pendingContinuations.set(userSessionId, pending.slice(1));
-  if (pendingContinuations.get(userSessionId)?.length === 0) pendingContinuations.delete(userSessionId);
-  try {
-    // gentle: if a user turn sneaked in between whenSessionIdle resolving and
-    // this acquire, wait for it instead of aborting it — and never strand the
-    // queue (the old isSessionRunning early-return dropped the item silently).
-    await invoke(prompt, { sessionId: userSessionId, unattended: true, gentle: true });
-  } catch (e: any) {
-    log.warn({ sessionId: userSessionId, err: e?.message }, "drain continuation failed");
-  }
-  if (pendingContinuations.has(userSessionId)) void drainPendingContinuations(userSessionId);
-}
-
-async function deliverResultWhenIdle(userSessionId: string, ai: any, eventName: typeof EVENTS.CRON_RESULT | typeof EVENTS.TASK_RESULT, payload: Record<string, unknown>): Promise<void> {
-  try {
-    await withSessionWriteSlot(userSessionId, () => updateAgentState(userSessionId, { messages: [ai] }));
-    dispatch(eventName, { ...payload, sessionId: userSessionId });
-    const prompt = "[scheduled task completed] Review the latest assistant message in this session and respond to the user as appropriate.";
-    if (isSessionRunning(userSessionId)) enqueueContinuation(userSessionId, prompt);
-    else void invoke(prompt, { sessionId: userSessionId, unattended: true, gentle: true }).catch((e: Error) => log.warn({ sessionId: userSessionId, err: e.message }, "continuation invoke failed"));
-    void drainPendingContinuations(userSessionId);
-  } catch (e) {
-    log.warn({ sessionId: userSessionId, err: (e as Error).message }, "deferred result delivery failed");
-  }
-}
+/* ── Scheduler callback (CC parity: fire into the owning session, not a scratch). */
 
 function wireSchedulers(): void {
   setCronCallback(async (job) => {
-    // Scratch session anchored to the job's workdir (Hermes `workdir` →
-    // TERMINAL_CWD parity): fresh session per run, cwd pinned on it so
-    // terminal/file tools + project-context discovery anchor there.
-    if (await getSession(job.id)) await resetSession(job.id); else await createSession(job.id, undefined, undefined, job.workdir);
-    if (job.workdir) await setSessionCwd(job.id, job.workdir).catch(() => {});
-    // Project context goes IN the run prompt (Hermes `_build_job_prompt`
-    // parity) — prepended to the job task, not a second system channel.
+    // CC parity: fire the cron prompt directly into the session that created
+    // the job (job.sessionId) — NOT a scratch session. The agent sees the full
+    // conversation context (prior turns, project, active tools), so scheduled
+    // work anchors to the same project the user is in. `gentle: true` waits
+    // for the session to be idle before firing (CC enqueuePendingNotification
+    // priority:'later'). Project context is prepended to the prompt (Hermes
+    // `_build_job_prompt` parity). The result lands in the session naturally.
     const projectCtx = job.workdir ? await loadProjectContext(job.workdir) : "";
     const prompt = projectCtx ? projectCtx + "\n\n" + job.task : job.task;
     const start = Date.now();
     let result = "", err: string | undefined, ok = true;
     try {
-      // inlineParks: a tool that needs approval surfaces via `approval:pending`
-      // (TUI/live2d popup) and the cron waits for the user's verdict instead of
-      // dying on "[Interrupted…]" — CC approval-bubbling for scheduled runs.
-      result = await invoke(prompt, { sessionId: job.id, unattended: true, inlineParks: true, cwd: job.workdir }) as string;
+      result = await invoke(prompt, {
+        sessionId: job.sessionId,
+        unattended: true,
+        gentle: true,
+        cwd: job.workdir,
+      }) as string;
       if (result.startsWith("Error: ")) { ok = false; err = result; }
-    } catch (e: any) { ok = false; err = e?.message ?? String(e); /* don't re-throw: the cron callback swallows it, skipping propagateResult — fall through so the user session learns the cron failed */ }
-    finally {
-      const usage = aggregateUsage(await loadFullMessages(job.id).catch(() => []));
-      await appendCronRun(job.id, { ts: start, durationMs: Date.now() - start, ok, error: err, result: ok ? result : undefined, usage: usage ? { input: usage.input, output: usage.output } : undefined });
+    } catch (e: any) {
+      ok = false; err = e?.message ?? String(e);
     }
-    const propagated = await propagateResult(job.id, ok ? result : (err ?? "(no result)"));
-    void deliverResultWhenIdle(job.sessionId, propagated.ai, EVENTS.CRON_RESULT, { text: propagated.text, assistantMsg: propagated.assistantMsg, usage: propagated.usage, jobId: job.id });
-    return result;
-  });
-
-  setTaskExecutor(async (task) => {
-    // CC fork parity: the scratch session inherits the originating session's
-    // persona + cwd, then gets seeded with the parent's message history so
-    // the task isn't blind.
-    const parentPersona = getSessionPersona(task.sessionId) || undefined;
-    if (!(await getSession(task.id))) await createSession(task.id, parentPersona, undefined, task.cwd);
-    if (task.cwd) await setSessionCwd(task.id, task.cwd).catch(() => {});
-    try { await seedForkSession(task.id, task.sessionId); } catch { /* best-effort seed */ }
-    // inlineParks: surface approvals via `approval:pending` (TUI/live2d popup)
-    // and wait for the verdict instead of dying on "[Interrupted…]".
-    const result = await invoke(task.description || task.name, { sessionId: task.id, unattended: true, inlineParks: true, cwd: task.cwd }) as string;
-    const usage = aggregateUsage(await loadFullMessages(task.id).catch(() => [])) ?? null;
-    const { completeTaskWithUsage } = await import("@/services/scheduler/task.js");
-    await completeTaskWithUsage(task.id, result, usage);
-    const propagated = await propagateResult(task.id, result);
-    void deliverResultWhenIdle(task.sessionId, propagated.ai, EVENTS.TASK_RESULT, { text: propagated.text, taskId: task.id, assistantMsg: propagated.assistantMsg, usage: propagated.usage });
+    // Per-fire history record for the cron list/detail UI (CC has no separate
+    // run ledger — the session transcript is the history, but the TUI/API
+    // render runs from this file).
+    await appendCronRun(job.id, { ts: start, durationMs: Date.now() - start, ok, error: err, result: ok ? result : undefined });
+    dispatch(EVENTS.CRON_RESULT, { sessionId: job.sessionId, text: ok ? result : (err ?? ""), jobId: job.id, ok });
     return result;
   });
 }
-
-async function propagateResult(scratchSessionId: string, result: string) {
-  const { AIMessage } = await import("@langchain/core/messages");
-  const agg = aggregateUsage(await loadFullMessages(scratchSessionId));
-  const ai = new AIMessage({ content: result, response_metadata: { sourceSessionId: scratchSessionId } });
-  if (agg) (ai as any).usage_metadata = { total_tokens: agg.total, input_tokens: agg.input, output_tokens: agg.output };
-  return { ai, text: result, assistantMsg: { id: crypto.randomUUID(), role: "assistant" as const, content: result }, usage: agg ? { input: agg.input, output: agg.output } : undefined };
-}
-
-import { getSession } from "@/services/session/sessions.js";
