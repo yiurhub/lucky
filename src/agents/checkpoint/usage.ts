@@ -5,11 +5,17 @@
  *  assistant message id) is the PRIMARY KEY, so a re-write of the same
  *  message dedups via `INSERT OR IGNORE`. `state_meta` marks the one-time
  *  migration from the legacy per-session usage_log tables. Best-effort: a
- *  write failure is swallowed so usage logging never blocks a turn. */
+ *  write failure is swallowed so usage logging never blocks a turn.
+ *
+ *  Token semantics: LangChain's `usage_metadata.input_tokens` is TOTAL
+ *  (input + cache_read + cache_write) for both Anthropic and OpenAI, so we
+ *  store `input_token_semantics = 1` (TOTAL, cc-switch constant). Fresh input
+ *  (输入·未命中) is derived at aggregation: input − cache_read − cache_write. */
 import Database from "better-sqlite3";
 import { existsSync, mkdirSync, readdirSync } from "fs";
 import { dirname, join } from "path";
 import { getLuckyDir } from "@/config/index.js";
+import { dispatch, EVENTS } from "@/services/bootstrap/events.js";
 
 export interface UsageRow {
   messageId: string;
@@ -23,11 +29,27 @@ export interface UsageRow {
   reasoningTokens: number | null;
   /** Model id from response_metadata.model_name — per-model attribution. */
   model: string | null;
+  /** Provider the model belongs to (from the model config at write time). */
+  provider: string | null;
+  /** LLM call latency in ms (measured around the call). */
+  latencyMs: number | null;
+  /** Call status (200 for a successful completion). */
+  statusCode: number | null;
+  /** LangChain input_tokens is TOTAL (input + cache_read + cache_write) = 1. */
+  inputTokenSemantics: number | null;
+  /** Per-component USD costs (TEXT, 6 decimals) computed at write time. */
+  inputCostUsd: string | null;
+  outputCostUsd: string | null;
+  cacheReadCostUsd: string | null;
+  cacheWriteCostUsd: string | null;
+  totalCostUsd: string | null;
 }
 
 const MIGRATED_KEY = "usage_log_migrated_v1";
 
-const COLUMNS = "message_id, thread_id, created_at, total_tokens, input_tokens, output_tokens, cache_read, cache_write, reasoning_tokens, model";
+const BASE_COLUMNS = "message_id, thread_id, created_at, total_tokens, input_tokens, output_tokens, cache_read, cache_write, reasoning_tokens, model";
+const EXTRA_COLUMNS = "provider, latency_ms, status_code, input_token_semantics, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd";
+const COLUMNS = `${BASE_COLUMNS}, ${EXTRA_COLUMNS}`;
 
 let dbPath = "";
 let migrated = false;
@@ -35,6 +57,29 @@ let migrated = false;
 export function usageDbFile(): string {
   if (!dbPath) dbPath = join(getLuckyDir(), "usage.db");
   return dbPath;
+}
+
+/** Add columns that older usage.db files lack. `CREATE TABLE IF NOT EXISTS`
+ *  never adds columns to an existing table, so an existing db gets the new
+ *  columns via idempotent ALTER TABLE (checked against PRAGMA table_info). */
+function ensureColumns(db: Database.Database): void {
+  const cols = new Set(
+    (db.prepare(`PRAGMA table_info(usage_log)`).all() as { name: string }[]).map((c) => c.name),
+  );
+  const adds: [string, string][] = [
+    ["provider", "TEXT"],
+    ["latency_ms", "INTEGER"],
+    ["status_code", "INTEGER"],
+    ["input_token_semantics", "INTEGER"],
+    ["input_cost_usd", "TEXT"],
+    ["output_cost_usd", "TEXT"],
+    ["cache_read_cost_usd", "TEXT"],
+    ["cache_write_cost_usd", "TEXT"],
+    ["total_cost_usd", "TEXT"],
+  ];
+  for (const [name, type] of adds) {
+    if (!cols.has(name)) db.exec(`ALTER TABLE usage_log ADD COLUMN ${name} ${type}`);
+  }
 }
 
 function open(): Database.Database {
@@ -52,8 +97,18 @@ function open(): Database.Database {
     cache_read INTEGER,
     cache_write INTEGER,
     reasoning_tokens INTEGER,
-    model TEXT
+    model TEXT,
+    provider TEXT,
+    latency_ms INTEGER,
+    status_code INTEGER,
+    input_token_semantics INTEGER,
+    input_cost_usd TEXT,
+    output_cost_usd TEXT,
+    cache_read_cost_usd TEXT,
+    cache_write_cost_usd TEXT,
+    total_cost_usd TEXT
   )`);
+  ensureColumns(db);
   db.exec(`CREATE INDEX IF NOT EXISTS usage_log_thread_ts ON usage_log(thread_id, created_at)`);
   db.exec(`CREATE INDEX IF NOT EXISTS usage_log_created ON usage_log(created_at)`);
   db.exec(`CREATE TABLE IF NOT EXISTS state_meta (key TEXT PRIMARY KEY, value TEXT)`);
@@ -63,11 +118,12 @@ function open(): Database.Database {
 /** One-time copy of the legacy per-session usage_log tables (pre-refactor
  *  rows lived inside each session's checkpoints.db and died with it).
  *  Idempotent: the marker is only set after a full pass, and INSERT OR
- *  IGNORE dedups on re-run. */
+ *  IGNORE dedups on re-run. Legacy rows carry only the base columns — the
+ *  new cost/provider/semantics columns stay NULL. */
 function migrateOnce(db: Database.Database): void {
   if (db.prepare("SELECT 1 FROM state_meta WHERE key=?").get(MIGRATED_KEY)) return;
   const insert = db.prepare(
-    `INSERT OR IGNORE INTO usage_log (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT OR IGNORE INTO usage_log (${BASE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const sessionsDir = join(getLuckyDir(), "sessions");
   try {
@@ -77,7 +133,7 @@ function migrateOnce(db: Database.Database): void {
       try {
         const ldb = new Database(legacy, { readonly: true });
         try {
-          const rows = ldb.prepare(`SELECT ${COLUMNS} FROM usage_log`).all() as Record<string, unknown>[];
+          const rows = ldb.prepare(`SELECT ${BASE_COLUMNS} FROM usage_log`).all() as Record<string, unknown>[];
           for (const r of rows) {
             insert.run(r.message_id, r.thread_id ?? id, r.created_at, r.total_tokens, r.input_tokens, r.output_tokens, r.cache_read, r.cache_write, r.reasoning_tokens, r.model);
           }
@@ -112,14 +168,23 @@ function toRow(r: Record<string, unknown>): UsageRow {
     cacheWrite: r.cache_write as number | null,
     reasoningTokens: r.reasoning_tokens as number | null,
     model: r.model as string | null,
+    provider: r.provider as string | null,
+    latencyMs: r.latency_ms as number | null,
+    statusCode: r.status_code as number | null,
+    inputTokenSemantics: r.input_token_semantics as number | null,
+    inputCostUsd: r.input_cost_usd as string | null,
+    outputCostUsd: r.output_cost_usd as string | null,
+    cacheReadCostUsd: r.cache_read_cost_usd as string | null,
+    cacheWriteCostUsd: r.cache_write_cost_usd as string | null,
+    totalCostUsd: r.total_cost_usd as string | null,
   };
 }
 
 export function writeUsageRow(threadId: string, row: UsageRow): void {
   if (!threadId || !row.messageId) return;
   withDb((db) => {
-    db.prepare(
-      `INSERT OR IGNORE INTO usage_log (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    const info = db.prepare(
+      `INSERT OR IGNORE INTO usage_log (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       row.messageId,
       threadId,
@@ -131,7 +196,17 @@ export function writeUsageRow(threadId: string, row: UsageRow): void {
       row.cacheWrite,
       row.reasoningTokens,
       row.model,
+      row.provider,
+      row.latencyMs,
+      row.statusCode,
+      row.inputTokenSemantics,
+      row.inputCostUsd,
+      row.outputCostUsd,
+      row.cacheReadCostUsd,
+      row.cacheWriteCostUsd,
+      row.totalCostUsd,
     );
+    if (info.changes > 0) dispatch(EVENTS.USAGE_RECORDED);
   });
 }
 
@@ -140,12 +215,14 @@ export function writeUsageRows(rows: UsageRow[]): void {
   if (!rows.length) return;
   withDb((db) => {
     const insert = db.prepare(
-      `INSERT OR IGNORE INTO usage_log (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT OR IGNORE INTO usage_log (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     const tx = db.transaction((rs: UsageRow[]) => {
-      for (const r of rs) insert.run(r.messageId, r.threadId, r.createdAt, r.totalTokens, r.inputTokens, r.outputTokens, r.cacheRead, r.cacheWrite, r.reasoningTokens, r.model);
+      let inserted = 0;
+      for (const r of rs) inserted += insert.run(r.messageId, r.threadId, r.createdAt, r.totalTokens, r.inputTokens, r.outputTokens, r.cacheRead, r.cacheWrite, r.reasoningTokens, r.model, r.provider, r.latencyMs, r.statusCode, r.inputTokenSemantics, r.inputCostUsd, r.outputCostUsd, r.cacheReadCostUsd, r.cacheWriteCostUsd, r.totalCostUsd).changes;
+      return inserted;
     });
-    tx(rows);
+    if (tx(rows) > 0) dispatch(EVENTS.USAGE_RECORDED);
   });
 }
 

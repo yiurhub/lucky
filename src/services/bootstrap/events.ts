@@ -60,6 +60,9 @@ export const EVENTS = {
   TOOL_ENABLED_CHANGED: "tool:enabled-changed",
   SKILL_ENABLED_CHANGED: "skill:enabled-changed",
   MCP_ENABLED_CHANGED: "mcp:enabled-changed",
+  /** A usage_log row was written (cc-switch `usage-log-recorded` parity). The
+   *  WS bridge forwards it so the renderer invalidates usage queries. */
+  USAGE_RECORDED: "usage:recorded",
 } as const;
 export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
 

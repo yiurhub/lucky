@@ -2,6 +2,8 @@
 import { AIMessage, AIMessageChunk, type BaseMessage } from "@langchain/core/messages";
 import { recordPromptTokens } from "../core/compression-state.js";
 import { writeUsageRow } from "../checkpoint/index.js";
+import { computeCallCost } from "@/services/usage/cost.js";
+import { getEffectiveModelConfig } from "@/services/providers/providers.js";
 import { computeApprovalDiff } from "../graph/approval.js";
 import { buildPendingApprovals } from "./approvals.js";
 import { buildToolSet } from "./tools.js";
@@ -262,17 +264,36 @@ export async function finalizeCallModel(state: AgentStateType, _ctx: LoopContext
       const reasoningTokens = typeof details.reasoning_tokens === "number" ? details.reasoning_tokens
         : typeof details.reasoning === "number" ? details.reasoning : null;
       const modelName = raw?.response_metadata?.model_name ?? null;
+      const inputTok = typeof usage.input_tokens === "number" ? usage.input_tokens : null;
+      const outputTok = typeof usage.output_tokens === "number" ? usage.output_tokens : null;
+      const cacheRead = typeof usage.input_token_details?.cache_read === "number" ? usage.input_token_details.cache_read : null;
+      const cacheWrite = typeof usage.input_token_details?.cache_creation === "number" ? usage.input_token_details.cache_creation : null;
+      const totalTok = typeof usage.total_tokens === "number" ? usage.total_tokens : (inputTok ?? 0) + (outputTok ?? 0);
+      // LangChain 的 input_tokens 是 TOTAL（input + cache_read + cache_write），
+      // 所以 输入·未命中(fresh) = input − cacheRead − cacheWrite。
+      const fresh = inputTok != null ? Math.max(0, inputTok - (cacheRead ?? 0) - (cacheWrite ?? 0)) : Math.max(0, totalTok - (outputTok ?? 0));
+      const provider = modelName ? getEffectiveModelConfig(modelName)?.provider ?? null : null;
+      const costs = computeCallCost(modelName, fresh, outputTok ?? 0, cacheRead ?? 0, cacheWrite ?? 0);
       writeUsageRow(state.sessionId, {
         messageId: msgId,
         threadId: state.sessionId,
         createdAt: raw?.additional_kwargs?.createdAt ?? Date.now(),
-        totalTokens: typeof usage.total_tokens === "number" ? usage.total_tokens : null,
-        inputTokens: typeof usage.input_tokens === "number" ? usage.input_tokens : null,
-        outputTokens: typeof usage.output_tokens === "number" ? usage.output_tokens : null,
-        cacheRead: usage.input_token_details?.cache_read ?? null,
-        cacheWrite: usage.input_token_details?.cache_creation ?? null,
+        totalTokens: totalTok,
+        inputTokens: inputTok,
+        outputTokens: outputTok,
+        cacheRead,
+        cacheWrite,
         reasoningTokens,
         model: typeof modelName === "string" && modelName ? modelName : null,
+        provider,
+        latencyMs: null,
+        statusCode: 200,
+        inputTokenSemantics: inputTok != null ? 1 : null,
+        inputCostUsd: costs.inputCostUsd,
+        outputCostUsd: costs.outputCostUsd,
+        cacheReadCostUsd: costs.cacheReadCostUsd,
+        cacheWriteCostUsd: costs.cacheWriteCostUsd,
+        totalCostUsd: costs.totalCostUsd,
       });
     }
   } catch {}

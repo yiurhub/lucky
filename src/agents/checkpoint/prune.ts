@@ -80,6 +80,15 @@ export function pruneOldCheckpoints(threadId: string, keepRecent = KEEP_RECENT_C
               cacheWrite: um.input_token_details?.cache_creation ?? null,
               reasoningTokens,
               model: typeof model === "string" && model ? model : null,
+              provider: null,
+              latencyMs: null,
+              statusCode: null,
+              inputTokenSemantics: typeof um.input_tokens === "number" ? 1 : null,
+              inputCostUsd: null,
+              outputCostUsd: null,
+              cacheReadCostUsd: null,
+              cacheWriteCostUsd: null,
+              totalCostUsd: null,
             });
             usageRows++;
           }
