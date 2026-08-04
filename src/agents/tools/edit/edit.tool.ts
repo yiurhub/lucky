@@ -14,6 +14,7 @@ import { lcTool, ToolMeta, InteractiveType } from "@/agents/core/tool.js";
 import { writeFile } from "@/services/filesystem/filesystem.js";
 import { DEFAULT_SESSION } from "@/agents/core/state.js";
 import { resolveToolPath } from "../shared/paths.js";
+import { loadConfig } from "@/config/index.js";
 
 const LEFT_SINGLE_CURLY_QUOTE = "‘";
 const RIGHT_SINGLE_CURLY_QUOTE = "’";
@@ -136,6 +137,14 @@ export const editTool = ToolMeta({ displayKeys: ["file_path"], showDiff: true, m
       }
       const finalNew = preserveQuoteStyle(old_string, actual, new_string);
       const next = replace_all ? oldContent.split(actual).join(finalNew) : oldContent.replace(actual, finalNew);
+      // Transparent pre-edit snapshot (Hermes checkpoint parity) before the
+      // file is rewritten — a failed snapshot never blocks the edit.
+      if (loadConfig().checkpoints?.enabled) {
+        try {
+          const { getCheckpointManager } = await import("@/services/checkpoints/checkpoint-manager.js");
+          await getCheckpointManager().ensureCheckpoint(config?.configurable?.cwd ?? process.cwd(), "before edit");
+        } catch { /* never block the edit */ }
+      }
       // Reuse the existing overwrite path — full-file snapshot / diff / line-ending
       // normalisation all live in filesystem.writeFile.
       const opts = noGit ? { noGit: true } : undefined;

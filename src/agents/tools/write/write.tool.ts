@@ -6,6 +6,7 @@ import { lcTool, ToolMeta, InteractiveType } from "@/agents/core/tool.js";
 import { writeFile } from "@/services/filesystem/filesystem.js";
 import { DEFAULT_SESSION } from "@/agents/core/state.js";
 import { resolveToolPath } from "../shared/paths.js";
+import { loadConfig } from "@/config/index.js";
 
 const WRITE_DESCRIPTION =
   "Writes a file to the local filesystem.\n\n" +
@@ -36,6 +37,14 @@ export const writeTool = ToolMeta({ displayKeys: ["file_path"], showDiff: true, 
       const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
       const resolved = resolveToolPath(file_path, config);
       const opts = noGit ? { noGit: true } : undefined;
+      // Transparent pre-write snapshot (Hermes checkpoint parity) before the
+      // file is overwritten — a failed snapshot never blocks the write.
+      if (loadConfig().checkpoints?.enabled) {
+        try {
+          const { getCheckpointManager } = await import("@/services/checkpoints/checkpoint-manager.js");
+          await getCheckpointManager().ensureCheckpoint(config?.configurable?.cwd ?? process.cwd(), "before write");
+        } catch { /* never block the write */ }
+      }
       const result = await writeFile(resolved, content, sid, opts);
       // Track for fast-resume (CC `extractReadFilesFromMessages` parity — Write
       // counts as access too, so the post-edit file content is re-attached).

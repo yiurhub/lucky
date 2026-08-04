@@ -80,6 +80,20 @@ async function snapshotFile(sessionId: string, absPath: string, ref: string): Pr
   return found ? join(dir, found) : null;
 }
 
+/** Highest existing @v<n> in a file's version dir, or null when the file was
+ *  never written. message-history.beginTurn records this per tracked file so a
+ *  rewind can resolve the version recorded at each message. */
+async function latestVersion(sessionId: string, absPath: string): Promise<number | null> {
+  const dir = await snapshotDir(sessionId, absPath);
+  if (!(await pathExists(dir))) return null;
+  let maxV: number | null = null;
+  for (const f of await readdir(dir)) {
+    const m = f.match(VERSION_RE);
+    if (m) maxV = Math.max(maxV ?? 0, parseInt(m[1], 10));
+  }
+  return maxV;
+}
+
 /** Remove the entire file-history tree for a session — per-file snapshot dirs
  *  plus the session-owned blob store beneath `__blobs__`. Called on session
  *  deletion so neither orphans. No-op when the session never wrote anything. */
@@ -88,13 +102,14 @@ export async function removeSessionFileHistory(sessionId: string): Promise<void>
   try { await rm(dir, { recursive: true, force: true }); } catch {}
 }
 
-/** Internal accessors used by io.ts (so it doesn't reach into fs/promises
- *  for snapshot paths itself). */
+/** Internal accessors used by io.ts and message-history.ts (so they don't
+ *  reach into fs/promises for snapshot paths themselves). */
 export const __internal = {
   historyDir,
   snapshotDir,
   saveSnapshot,
   snapshotFile,
+  latestVersion,
   pathExists,
   VERSION_RE,
 };

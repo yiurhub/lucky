@@ -1,7 +1,7 @@
 /** Read / write / find / list / diff / rollback against the user's working
  *  tree. All paths resolve()ed up front so the agent's relative paths land
- *  in the right place. The snapshot side-effect lives in snapshot.ts;
- *  this module just calls `saveSnapshot` when writing. */
+ *  in the right place. The pre-write backup side-effect lives in
+ *  message-history.ts; this module calls `track` before writing. */
 import { mkdir, readFile as nodeReadFile, writeFile as nodeWriteFile, readdir, stat } from "node:fs/promises";
 import { resolve, join, relative } from "node:path";
 import { structuredPatch, formatPatch } from "diff";
@@ -18,8 +18,9 @@ import {
   type WriteResult,
 } from "./limits.js";
 import { __internal } from "./snapshot.js";
+import { track } from "./message-history.js";
 
-const { pathExists, saveSnapshot, snapshotFile } = __internal;
+const { pathExists, snapshotFile } = __internal;
 
 function buildGitDiff(absPath: string, oldContent: string, newContent: string): string {
   const relPath = relative(process.cwd(), absPath).replace(/\\/g, "/");
@@ -102,10 +103,12 @@ function applyLineEdit(text: string, startLine: number, lines: number, content: 
   return text.slice(0, start) + normalized + tail;
 }
 
-/** Write content and snapshot (unless opts.noGit). Returns a unified diff for display.
- *  Modes: full overwrite, line-range replace (lines=0 = pure insert). For CRLF files the
- *  spliced content is normalized so every line ends with `\r\n` — otherwise a mixed-ending
- *  file makes the diff look like every line changed. Bounds-checked in line-range mode. */
+/** Write content and back up the pre-write state (unless opts.noGit). Returns
+ *  a unified diff for display. Modes: full overwrite, line-range replace
+ *  (lines=0 = pure insert). For CRLF files the spliced content is normalized so
+ *  every line ends with `\r\n` — otherwise a mixed-ending file makes the diff
+ *  look like every line changed. Bounds-checked in line-range mode. WriteResult
+ *  snapshotVersion/snapshotHash reflect the pre-write backup created. */
 export async function writeFile(path: string, content: string, sessionId: string, opts?: WriteOptions): Promise<WriteResult> {
   const rp = resolve(path);
   const dirP = join(rp, "..");
@@ -116,6 +119,7 @@ export async function writeFile(path: string, content: string, sessionId: string
   const oldTotalLines = oldContent.length === 0 ? 0 : oldContent.split("\n").length - (oldContent.endsWith("\n") ? 1 : 0);
   let finalContent: string;
   let mode: "overwrite" | "replace";
+  let snapshot: { version: number; hash: string } | null = null;
 
   if (opts?.startLine !== undefined) {
     if (opts.lines === undefined) {
@@ -137,10 +141,12 @@ export async function writeFile(path: string, content: string, sessionId: string
     if (oldContent.includes("\r\n")) {
       finalContent = finalContent.replace(/(?<!\r)\n/g, "\r\n");
     }
+    if (!opts?.noGit) snapshot = await track(sessionId, rp, fileExists, oldContent);
     await nodeWriteFile(rp, finalContent, "utf-8");
     logFileOp(sessionId, "write_lines", `${path} L${opts.startLine}+${opts.lines}`);
     mode = "replace";
   } else {
+    if (!opts?.noGit) snapshot = await track(sessionId, rp, fileExists, oldContent);
     await nodeWriteFile(rp, content);
     finalContent = content;
     logFileOp(sessionId, "write", path, content.length);
@@ -148,7 +154,6 @@ export async function writeFile(path: string, content: string, sessionId: string
   }
 
   const newTotalLines = finalContent.length === 0 ? 0 : finalContent.split("\n").length - (finalContent.endsWith("\n") ? 1 : 0);
-  const snapshot = opts?.noGit ? undefined : await saveSnapshot(sessionId, rp, finalContent);
 
   return {
     diff: buildGitDiff(rp, oldContent, finalContent),

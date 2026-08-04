@@ -64,6 +64,17 @@ export async function runMessage(message: string, options: InvokeOptions): Promi
   const humanId = options.userMessageId ?? crypto.randomUUID();
   const human = new HumanMessage({ content: userContent, id: humanId, additional_kwargs: { createdAt: Date.now() } } as any);
 
+  // CC file-history parity: capture every tracked file's current backup version
+  // into a per-message snapshot before the model runs, so the UI/CLI/API can
+  // rewind the tree to this message. Skipped on continue-generation (same user
+  // message — no new snapshot). Best-effort: a snapshot failure never breaks a turn.
+  try {
+    if (!options.continue) {
+      const { beginTurn } = await import("@/services/filesystem/filesystem.js");
+      await beginTurn(sid, humanId);
+    }
+  } catch {}
+
   // Continue-generation: skip the new HumanMessage and re-enter the loop on
   // the existing checkpoint (last message = the assistant to extend). The
   // unused `human` above is discarded on this path.

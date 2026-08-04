@@ -4,6 +4,7 @@ import type { BaseMessage } from "@langchain/core/messages";
 import { getSessionPersona, loadConfig } from "@/config/index.js";
 import { estimateTokens, getMsgType } from "../graph/index.js";
 import { persistCheckpoint } from "../checkpoint/index.js";
+import { getCheckpointManager } from "@/services/checkpoints/checkpoint-manager.js";
 import { markTurnInFlight, markTurnInterrupted, clearTurnMarkers } from "@/services/session/index.js";
 import * as registry from "../core/registry.js";
 import { callModelStream, callModelInvoke } from "./call-model.js";
@@ -114,6 +115,8 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
 
   const budget = new IterationBudget();
   while (!budget.exhausted) {
+    // Hermes parity: each LLM iteration resets the per-turn checkpoint dedup.
+    getCheckpointManager().newTurn();
     budget.spend();
     if (opts.signal?.aborted) { interrupted = true; break; }
 

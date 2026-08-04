@@ -66,5 +66,31 @@ export function createFilesystemCommands(): Command {
       await rollback(path, version, options.session);
     });
 
+  fsCmd
+    .command("rewind")
+    .arguments("<messageId>")
+    .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
+    .description("Rewind tracked files to a message's snapshot")
+    .action(async (messageId: string, options: { session: string }) => {
+      const { rewind } = await import("@/services/filesystem/filesystem.js");
+      const res = await rewind(options.session, messageId);
+      if (!res.found) { console.log(`Snapshot not found: ${messageId}`); return; }
+      if (res.changed.length === 0) { console.log("Nothing to rewind (files already match)."); return; }
+      for (const p of res.changed) console.log(`  rewound ${p}`);
+    });
+
+  fsCmd
+    .command("snapshots")
+    .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
+    .description("List per-message file snapshots")
+    .action(async (options: { session: string }) => {
+      const { list } = await import("@/services/filesystem/filesystem.js");
+      const snaps = await list(options.session);
+      if (snaps.length === 0) { console.log("No snapshots yet."); return; }
+      for (const s of snaps) {
+        console.log(`  ${s.messageId}  ${new Date(s.timestamp).toLocaleString()}  ${s.filesChanged} file(s) changed  +${s.insertions}/-${s.deletions}`);
+      }
+    });
+
   return fsCmd;
 }

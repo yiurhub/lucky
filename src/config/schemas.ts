@@ -293,6 +293,21 @@ export const LuckyConfigSchema = z.object({
   }),
   /** Session → persona mappings */
   personas: z.array(SessionPersonaSchema),
+  /** CC `fileCheckpointingEnabled` parity — per-message file snapshots for
+   *  code rewind. Default true; the message-history layer reads this. */
+  fileCheckpointingEnabled: z.boolean().optional(),
+  /** Hermes `checkpoints` parity — transparent whole-worktree git-shadow-repo
+   *  snapshots before destructive file operations (opt-in, default disabled).
+   *  Values mirror hermes `config.yaml checkpoints:` block. */
+  checkpoints: z.object({
+    enabled: z.boolean().optional(),
+    maxSnapshots: z.number().int().nonnegative().optional(),
+    maxTotalSizeMb: z.number().int().nonnegative().optional(),
+    maxFileSizeMb: z.number().int().nonnegative().optional(),
+    autoPrune: z.boolean().optional(),
+    retentionDays: z.number().int().nonnegative().optional(),
+    minIntervalHours: z.number().int().nonnegative().optional(),
+  }).optional(),
   /** One-time EffortCallout dismissal (CC `effortCalloutV2Dismissed` in its
    *  global config). Set when the callout is shown and completed either way,
    *  so it never re-appears for the session's opus-4-6 model. */

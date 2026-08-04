@@ -321,4 +321,41 @@ app.put("/:id/messages/:msgId", async (c) => {
   return c.json({ ok });
 });
 
+// Per-message file snapshots (CC file-history parity) — which files changed
+// per user message, so the UI can offer "rewind to this message". Cached on the
+// snapshots.json mtime; the actual diff stats are re-derived per miss.
+app.get("/:id/file-history", async (c) => {
+  const id = c.req.param("id");
+  if (!await getSession(id)) return c.json({ error: "Session not found" }, 404);
+  const snapsFile = join(getLuckyDir(), "file-history", id, "snapshots.json");
+  const body = await cachedJsonString(`file-history:${id}`, [snapsFile], async () => {
+    const { list } = await import("@/services/filesystem/filesystem.js");
+    const snaps = await list(id);
+    return {
+      snapshots: snaps.map((s) => ({
+        messageId: s.messageId,
+        timestamp: s.timestamp,
+        filesChanged: s.filesChanged,
+        insertions: s.insertions,
+        deletions: s.deletions,
+      })),
+    };
+  });
+  return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
+});
+
+// Rewind tracked files to a message's snapshot. Restores each file to the
+// version recorded at that message (deleting files that didn't exist then).
+const RewindSchema = z.object({ messageId: z.string().min(1) });
+app.post("/:id/file-history/rewind", async (c) => {
+  const id = c.req.param("id");
+  if (!await getSession(id)) return c.json({ error: "Session not found" }, 404);
+  const parsed = RewindSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  const { rewind } = await import("@/services/filesystem/filesystem.js");
+  const res = await rewind(id, parsed.data.messageId);
+  if (!res.found) return c.json({ error: "Snapshot not found" }, 404);
+  return c.json({ changed: res.changed });
+});
+
 export default app;

@@ -9,6 +9,8 @@ export {
 } from "./limits.js";
 export type { ReadOptions, ReadLinesResult, WriteOptions, WriteResult } from "./limits.js";
 export { removeSessionFileHistory } from "./snapshot.js";
+export { beginTurn, track, list, rewind, isEnabled } from "./message-history.js";
+export type { MessageSnapshot } from "./message-history.js";
 export {
   readFile,
   writeFile,
