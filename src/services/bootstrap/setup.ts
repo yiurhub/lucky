@@ -190,6 +190,7 @@ function wireSchedulers(): void {
         sessionId: job.sessionId,
         unattended: true,
         gentle: true,
+        inlineParks: true,
         cwd: job.workdir,
       }) as string;
       if (result.startsWith("Error: ")) { ok = false; err = result; }
