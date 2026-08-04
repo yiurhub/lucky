@@ -58,15 +58,15 @@ export const taskUpdateTool = ToolMeta({ displayKeys: ["taskId", "status"], muta
   lcTool(
     async ({ taskId, subject, description, activeForm, status, addBlocks, addBlockedBy, metadata }: {
       taskId: string; subject?: string; description?: string; activeForm?: string;
-      status?: "pending" | "in_progress" | "completed" | "cancelled";
+      status?: "pending" | "in_progress" | "completed" | "deleted";
       addBlocks?: string[]; addBlockedBy?: string[]; metadata?: Record<string, unknown>;
     }) => {
       const { updateTask, deleteTask, getTask } = await import("@/services/scheduler/task.js");
       const existing = await getTask(taskId);
       if (!existing) return `Task ${taskId} not found.`;
-      if (status === "cancelled") {
+      if (status === "deleted") {
         await deleteTask(taskId);
-        return `Task cancelled and removed — id: ${taskId}`;
+        return `Task removed — id: ${taskId}`;
       }
       const updated = await updateTask(taskId, { subject, description, activeForm, status, addBlocks, addBlockedBy, metadata });
       return updated ? `Task updated — id: ${taskId} | subject: ${updated.subject} | status: ${updated.status}` : `Task ${taskId} not found.`;
@@ -75,13 +75,13 @@ export const taskUpdateTool = ToolMeta({ displayKeys: ["taskId", "status"], muta
       name: "task_update",
       description:
         "Update a task's fields: subject, description, status (pending/in_progress/completed), " +
-        "or dependencies. Status 'cancelled' deletes the task. Find the id with task_list first.",
+        "or dependencies. Status 'deleted' removes the task. Find the id with task_list first.",
       schema: z.object({
         taskId: z.string().describe("The task id (from task_list)"),
         subject: z.string().optional().describe("New subject for the task"),
         description: z.string().optional().describe("New description for the task"),
         activeForm: z.string().optional().describe("Present continuous form when in_progress"),
-        status: z.enum(["pending", "in_progress", "completed", "cancelled"]).optional().describe("New status; 'cancelled' deletes the task"),
+        status: z.enum(["pending", "in_progress", "completed", "deleted"]).optional().describe("New status; 'deleted' removes the task"),
         addBlocks: z.array(z.string()).optional().describe("Task IDs this task blocks"),
         addBlockedBy: z.array(z.string()).optional().describe("Task IDs that block this task"),
         metadata: z.record(z.string(), z.unknown()).optional().describe("Metadata to merge; a null value deletes the key"),

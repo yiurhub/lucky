@@ -11,13 +11,11 @@ const DOT: Record<TaskStatus, string> = {
   pending: "○",
   in_progress: "●",
   completed: "✓",
-  cancelled: "⊘",
 };
 const DOT_COLOR: Record<TaskStatus, string> = {
   pending: colors.muted,
   in_progress: colors.tool,
   completed: colors.ok,
-  cancelled: colors.muted,
 };
 
 function fmtAgo(ts: number): string {
@@ -49,7 +47,7 @@ export const TasksPanel: FC<{ sessionId: string }> = ({ sessionId }) => {
 
   const byStatus = tasks.reduce<Record<TaskStatus, number>>((acc, t) => {
     acc[t.status]++; return acc;
-  }, { pending: 0, in_progress: 0, completed: 0, cancelled: 0 });
+  }, { pending: 0, in_progress: 0, completed: 0 });
   const summary = tasks.length === 0
     ? "no tasks"
     : `${tasks.length} task${tasks.length === 1 ? "" : "s"} · ${byStatus.in_progress} in progress · ${byStatus.completed} done`;

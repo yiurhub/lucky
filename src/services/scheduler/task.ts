@@ -14,7 +14,7 @@ import { getLuckyDir } from "@/config/index.js";
 
 // ─── State ──────────────────────────────────────────────────────────
 
-export const TaskStatusValues = ["pending", "in_progress", "completed", "cancelled"] as const;
+export const TaskStatusValues = ["pending", "in_progress", "completed"] as const;
 export type TaskStatus = (typeof TaskStatusValues)[number];
 
 export const TaskSchema = z.object({
@@ -177,7 +177,6 @@ export async function getTaskStats() {
     pending: count("pending"),
     in_progress: count("in_progress"),
     completed: count("completed"),
-    cancelled: count("cancelled"),
   };
 }
 
@@ -193,7 +192,7 @@ export async function listTasks(): Promise<void> {
   if (!tasks.length) { console.log("No tasks."); return; }
   const emoji: Record<TaskStatus, string> = {
     pending: "○", in_progress: "●",
-    completed: "✅", cancelled: "⏭",
+    completed: "✅",
   };
   for (const t of tasks) console.log(`  ${emoji[t.status]} [${t.id}] ${t.subject} — ${t.status}`);
 }
