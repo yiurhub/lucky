@@ -33,11 +33,17 @@ export const subagentTool = ToolMeta({ displayKeys: ["name", "description"] })(
     ) => {
       const { getAgent, registerAgent, setAgentStatus } = await import("@/agents/core/registry.js");
       const { dispatch } = await import("@/agents/coordinator/index.js");
+      const { createSession } = await import("@/services/session/sessions.js");
       const parentSessionId = (config?.configurable?.sessionId as string | undefined) ?? DEFAULT_SESSION;
       const parentName = (config?.configurable?.agentName as string | undefined) ?? "main";
       const signal = config?.signal as AbortSignal | undefined;
       const mode = config?.configurable?.mode;
       const model = (config?.configurable?.model as string | undefined) ?? "";
+      // CC inherit-by-default: sessions minted for sub-agents (bg / fork) pin
+      // the parent's effective cwd so their tools land in the parent's project
+      // dir even without worktree isolation; an explicit worktree cwd still
+      // wins per-run (explicit invoke cwd > session cwd).
+      const parentCwd = config?.configurable?.cwd as string | undefined;
 
       if ((isolation === "worktree" || fork) && name) {
         return "[subagent] `isolation`/`fork` apply to a fresh nested task — omit `name`. A registered peer owns its own session and working tree.";
@@ -63,7 +69,8 @@ export const subagentTool = ToolMeta({ displayKeys: ["name", "description"] })(
         const bgName = `sub-${crypto.randomUUID().slice(0, 6)}`;
         const bgSession = `bg-${crypto.randomUUID()}`;
         const fullPrompt = previousAnswer ? `${description}\n\n[Answer to your previous question: ${previousAnswer}]` : description;
-        if (fork) await dispatch.seedForkSession(bgSession, parentSessionId);
+        if (fork) await dispatch.seedForkSession(bgSession, parentSessionId, parentCwd);
+        else await createSession(bgSession, undefined, undefined, parentCwd);
         let bgCwd: string | undefined;
         let bgCleanup: (() => Promise<void>) | undefined;
         if (isolation === "worktree") {
@@ -117,7 +124,7 @@ export const subagentTool = ToolMeta({ displayKeys: ["name", "description"] })(
       const agentName = `sub-${crypto.randomUUID().slice(0, 6)}`;
       const fullPrompt = previousAnswer ? `${description}\n\n[Answer to your previous question: ${previousAnswer}]` : description;
       const nestedSession = fork ? `fork-${crypto.randomUUID()}` : parentSessionId;
-      if (fork) await dispatch.seedForkSession(nestedSession, parentSessionId);
+      if (fork) await dispatch.seedForkSession(nestedSession, parentSessionId, parentCwd);
       let agentCwd: string | undefined;
       let worktreeCleanup: (() => Promise<void>) | undefined;
       if (isolation === "worktree") {

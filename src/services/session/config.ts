@@ -1,9 +1,10 @@
 /** Session lifecycle: create / read / list / delete / reset / set-model.
  *  Owns the session.json on-disk shape; stat reads go through cache.ts.
  *  Best-effort throughout — agent checkpoints / file-history may be cold. */
-import { join } from "path";
+import { join, resolve } from "path";
+import { homedir } from "os";
 import { existsSync } from "fs";
-import { readFile, readdir, writeFile, rm, mkdir } from "fs/promises";
+import { readFile, readdir, writeFile, rm, mkdir, access } from "fs/promises";
 import { getLuckyDir } from "@/config/index.js";
 import { invalidate } from "@/services/bootstrap/cache.js";
 import type { SessionConfig } from "./types.js";
@@ -16,7 +17,7 @@ export const configFile = (id: string) => join(sessionDir(id), "session.json");
 async function ensureDir() { if (!existsSync(SESSIONS_DIR)) await mkdir(SESSIONS_DIR, { recursive: true }); }
 
 /** Idempotent: a re-create returns the existing config without clobbering createdAt. */
-export async function createSession(sessionId: string, persona?: string, model?: string): Promise<SessionConfig> {
+export async function createSession(sessionId: string, persona?: string, model?: string, cwd?: string): Promise<SessionConfig> {
   const existing = await getSession(sessionId);
   if (existing) {
     invalidateCacheFor(existing.config.id);
@@ -26,6 +27,7 @@ export async function createSession(sessionId: string, persona?: string, model?:
   const sid = sessionId || crypto.randomUUID();
   const now = Date.now();
   await mkdir(sessionDir(sid), { recursive: true });
+  const resolvedCwd = cwd ? await resolveSessionCwd(cwd) : undefined;
   const config = SessionConfigSchema.parse({
     id: sid,
     persona: persona || "lucky",
@@ -33,11 +35,46 @@ export async function createSession(sessionId: string, persona?: string, model?:
     // resolveModelId. Only pin a concrete model when the caller explicitly
     // chose one, so switching the default in Providers takes effect at once.
     model: model || "",
+    // Hermes `session_cwd` / CC `cwd` parity: an explicitly provided (and
+    // existing) working directory is pinned on the session. Omitted → the
+    // field stays absent and tools fall back to process.cwd().
+    ...(resolvedCwd ? { cwd: resolvedCwd } : {}),
     createdAt: now,
     updatedAt: now,
   });
   await writeFile(configFile(sid), JSON.stringify(config, null, 2));
   return config;
+}
+
+/** Pin a session's working directory (Hermes `_set_session_cwd` parity).
+ *  Resolves `~`, validates the directory exists, persists + invalidates the
+ *  cached snapshot. Returns false for an unknown session or a non-existent
+ *  directory — the caller surfaces the reason, never mutates silently. */
+export async function setSessionCwd(sessionId: string, cwd: string): Promise<boolean> {
+  const s = await getSession(sessionId);
+  if (!s) return false;
+  const resolved = await resolveSessionCwd(cwd);
+  if (!resolved) return false;
+  s.config.cwd = resolved;
+  s.config.updatedAt = Date.now();
+  await writeFile(configFile(sessionId), JSON.stringify(s.config, null, 2));
+  invalidateCacheFor(sessionId);
+  return true;
+}
+
+/** Read the session's pinned working directory, or undefined when the session
+ *  has none (tools then fall back to process.cwd()). */
+export async function getSessionCwd(sessionId: string): Promise<string | undefined> {
+  const s = await getSession(sessionId);
+  return s?.config.cwd;
+}
+
+/** Resolve a user-supplied cwd to an absolute, existing directory — `~`
+ *  expanded, invalid/missing dirs rejected. Returns undefined when unusable. */
+async function resolveSessionCwd(input: string): Promise<string | undefined> {
+  const expanded = input.startsWith("~") ? join(homedir(), input.slice(1)) : input;
+  const abs = resolve(expanded);
+  try { await access(abs); return abs; } catch { return undefined; }
 }
 
 /** Set the per-session model. Writes session.json + invalidates the cached

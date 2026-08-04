@@ -15,7 +15,10 @@ import { initAgent } from "@/agents/index.js";
 import { initCron, setCronCallback, appendCronRun } from "@/services/scheduler/cron.js";
 import { setTaskExecutor, recoverStaleTasks } from "@/services/scheduler/task.js";
 import { dispatch, EVENTS } from "@/services/bootstrap/events.js";
-import { resetSession, loadFullMessages, aggregateUsage, createSession } from "@/services/session/sessions.js";
+import { resetSession, loadFullMessages, aggregateUsage, createSession, setSessionCwd } from "@/services/session/sessions.js";
+import { getSessionPersona } from "@/config/index.js";
+import { loadProjectContext } from "@/agents/core/project-context.js";
+import { seedForkSession } from "@/agents/coordinator/dispatch/task.js";
 import logger from "@/utils/logger.js";
 import {
   registerPhase, markPhaseRunning, markPhaseReady, markPhaseFailed,
@@ -215,14 +218,22 @@ async function deliverResultWhenIdle(userSessionId: string, ai: any, eventName: 
 
 function wireSchedulers(): void {
   setCronCallback(async (job) => {
-    if (await getSession(job.id)) await resetSession(job.id); else await createSession(job.id);
+    // Scratch session anchored to the job's workdir (Hermes `workdir` →
+    // TERMINAL_CWD parity): fresh session per run, cwd pinned on it so
+    // terminal/file tools + project-context discovery anchor there.
+    if (await getSession(job.id)) await resetSession(job.id); else await createSession(job.id, undefined, undefined, job.workdir);
+    if (job.workdir) await setSessionCwd(job.id, job.workdir).catch(() => {});
+    // Project context goes IN the run prompt (Hermes `_build_job_prompt`
+    // parity) — prepended to the job task, not a second system channel.
+    const projectCtx = job.workdir ? await loadProjectContext(job.workdir) : "";
+    const prompt = projectCtx ? projectCtx + "\n\n" + job.task : job.task;
     const start = Date.now();
     let result = "", err: string | undefined, ok = true;
     try {
       // inlineParks: a tool that needs approval surfaces via `approval:pending`
       // (TUI/live2d popup) and the cron waits for the user's verdict instead of
       // dying on "[Interrupted…]" — CC approval-bubbling for scheduled runs.
-      result = await invoke(job.task, { sessionId: job.id, unattended: true, inlineParks: true }) as string;
+      result = await invoke(prompt, { sessionId: job.id, unattended: true, inlineParks: true, cwd: job.workdir }) as string;
       if (result.startsWith("Error: ")) { ok = false; err = result; }
     } catch (e: any) { ok = false; err = e?.message ?? String(e); /* don't re-throw: the cron callback swallows it, skipping propagateResult — fall through so the user session learns the cron failed */ }
     finally {
@@ -235,10 +246,16 @@ function wireSchedulers(): void {
   });
 
   setTaskExecutor(async (task) => {
-    if (!(await getSession(task.id))) await createSession(task.id);
+    // CC fork parity: the scratch session inherits the originating session's
+    // persona + cwd, then gets seeded with the parent's message history so
+    // the task isn't blind.
+    const parentPersona = getSessionPersona(task.sessionId) || undefined;
+    if (!(await getSession(task.id))) await createSession(task.id, parentPersona, undefined, task.cwd);
+    if (task.cwd) await setSessionCwd(task.id, task.cwd).catch(() => {});
+    try { await seedForkSession(task.id, task.sessionId); } catch { /* best-effort seed */ }
     // inlineParks: surface approvals via `approval:pending` (TUI/live2d popup)
     // and wait for the verdict instead of dying on "[Interrupted…]".
-    const result = await invoke(task.description || task.name, { sessionId: task.id, unattended: true, inlineParks: true }) as string;
+    const result = await invoke(task.description || task.name, { sessionId: task.id, unattended: true, inlineParks: true, cwd: task.cwd }) as string;
     const usage = aggregateUsage(await loadFullMessages(task.id).catch(() => [])) ?? null;
     const { completeTaskWithUsage } = await import("@/services/scheduler/task.js");
     await completeTaskWithUsage(task.id, result, usage);

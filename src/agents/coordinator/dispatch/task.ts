@@ -109,10 +109,10 @@ export function runAgentBackground(opts: RunAgentBackgroundOpts): string {
 /** Seed a fresh session with a copy of the parent's messages (CC `fork`).
  *  Without this the forked sub-agent would start blind; with it, the child
  *  inherits cache-identical prefix context. */
-export async function seedForkSession(target: string, parentSessionId: string): Promise<void> {
+export async function seedForkSession(target: string, parentSessionId: string, cwd?: string): Promise<void> {
   const { createSession } = await import("@/services/session/sessions.js");
   const { getAgentState, updateAgentState } = await import("@/agents/index.js");
-  await createSession(target);
+  await createSession(target, undefined, undefined, cwd);
   const parentState = await getAgentState(parentSessionId);
   const seed = ((parentState?.values as Record<string, unknown> | undefined)?.messages as unknown[] | undefined) ?? [];
   if (seed.length) await updateAgentState(target, { messages: seed });
@@ -213,7 +213,7 @@ export async function runNestedTask(opts: {
  *  lives here. */
 export async function runPeerDispatch(opts: {
   names: string[]; prompts: string[]; parentSessionId: string;
-  signal?: AbortSignal; mode?: unknown; onChunk?: (chunk: any) => void;
+  signal?: AbortSignal; mode?: unknown; cwd?: string; onChunk?: (chunk: any) => void;
 }): Promise<string> {
   const { getAgent, setAgentStatus } = await import("../../core/registry.js");
   const blocks: string[] = new Array(opts.names.length);
@@ -230,7 +230,7 @@ export async function runPeerDispatch(opts: {
     try {
       const r = await runOneTurn({
         sessionId: target.sessionId, agentName: n, prompt: opts.prompts[i],
-        signal: opts.signal, mode: opts.mode, reentrant: false, onChunk: forwardChunk,
+        signal: opts.signal, mode: opts.mode, cwd: opts.cwd, reentrant: false, onChunk: forwardChunk,
       });
       if (r.aborted) { setAgentStatus(n, "idle"); blocks[i] = `[@${n} stopped]\n${r.text}`; return; }
       if (r.paused) { setAgentStatus(n, "idle"); blocks[i] = `[@${n} needs input]\n\nPaused mid-turn for a question or approval a dispatch can't answer. Open "@${n}" in its own window to resume.`; return; }

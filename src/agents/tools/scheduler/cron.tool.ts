@@ -2,6 +2,7 @@
 // `cron` service lives at @/services/cron.js; these are just the LangChain
 // tool wrappers + schemas.
 import { z } from "zod";
+import { basename } from "path";
 import { lcTool, ToolMeta } from "@/agents/core/tool.js";
 import { DEFAULT_SESSION } from "@/agents/core/state.js";
 
@@ -16,7 +17,7 @@ export const cronListTool = ToolMeta({ displayKeys: [], readOnly: true })(
       const jobs = (await listCronJobs()).filter((j) => j.sessionId === sid);
       if (!jobs.length) return "No cron jobs in this session.";
       return jobs
-        .map((j) => `[${j.id}] ${j.name} | ${j.cron}${j.runOnce ? " | one-shot" : ""} | ${j.enabled ? "enabled" : "disabled"} | ${new Date(j.createdAt).toISOString().slice(0, 19)} | ${j.task.slice(0, 100)}`)
+        .map((j) => `[${j.id}] ${j.name} | ${j.cron}${j.runOnce ? " | one-shot" : ""} | ${j.enabled ? "enabled" : "disabled"} | ${new Date(j.createdAt).toISOString().slice(0, 19)}${j.workdir ? ` | dir: ${basename(j.workdir)}` : ""} | ${j.task.slice(0, 100)}`)
         .join("\n");
     },
     {
@@ -33,10 +34,11 @@ export const cronAddTool = ToolMeta({ displayKeys: ["name", "cron"], mutates: tr
   lcTool(
     async ({ name, cron, task, runOnce }: { name: string; cron: string; task: string; runOnce?: boolean }, config?: any) => {
       const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
+      const workdir = config?.configurable?.cwd;
       const { addCronJob } = await import("@/services/scheduler/cron.js");
-      const id = await addCronJob(name, cron, task, sid, { runOnce });
+      const id = await addCronJob(name, cron, task, sid, { runOnce, workdir });
       const now = new Date().toISOString();
-      return `Cron job created — id: ${id} | name: ${name} | schedule: ${cron} | created: ${now}` + (runOnce ? " | one-shot" : "");
+      return `Cron job created — id: ${id} | name: ${name} | schedule: ${cron} | created: ${now}` + (runOnce ? " | one-shot" : "") + (workdir ? ` | workdir: ${workdir}` : "");
     },
     {
       name: "cron_add",
@@ -48,7 +50,8 @@ export const cronAddTool = ToolMeta({ displayKeys: ["name", "cron"], mutates: tr
         "Set runOnce to true for one-shot tasks that are automatically deleted after their first execution. " +
         "Use this tool for periodic checks (e.g., daily health monitoring, hourly data refresh), " +
         "scheduled notifications, deferred one-off tasks, or any time-based automation. " +
-        "Each job is scoped to the current session. Returns a unique job ID for tracking and cancellation.",
+        "Each job is scoped to the current session and runs anchored to the session's working directory. " +
+        "Returns a unique job ID for tracking and cancellation.",
       schema: z.object({
         name: z
           .string()

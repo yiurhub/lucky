@@ -6,6 +6,8 @@ export {
   configFile,
   createSession,
   getSession,
+  getSessionCwd,
+  setSessionCwd,
   listSessions,
   getOrCreateSession,
   deleteSession,

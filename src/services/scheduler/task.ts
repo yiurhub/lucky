@@ -18,7 +18,7 @@ import { mkdir, readFile, writeFile, readdir, access } from "fs/promises";
 import { z } from "zod";
 import type { RunnableConfig } from "@langchain/core/runnables";
 import { getLuckyDir } from "@/config/index.js";
-import { deleteSession } from "@/services/session/sessions.js";
+import { deleteSession, getSessionCwd } from "@/services/session/sessions.js";
 
 // ─── State ──────────────────────────────────────────────────────────
 
@@ -32,6 +32,7 @@ export const TaskSchema = z.object({
   status: z.enum(TaskStatusValues),
   sessionId: z.string(),
   threadId: z.string().optional(),
+  cwd: z.string().optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
   completedAt: z.number().optional(),
@@ -172,16 +173,18 @@ export async function createTask(
   name: string,
   description: string,
   metadata?: Record<string, any>,
+  cwd?: string,
 ): Promise<Task> {
   const sessionId = typeof sessionIdOrConfig === "string"
     ? sessionIdOrConfig : sessionIdFromConfig(sessionIdOrConfig);
   const threadId = typeof sessionIdOrConfig === "string"
     ? undefined : threadIdFromConfig(sessionIdOrConfig);
+  const resolvedCwd = cwd ?? (await getSessionCwd(sessionId).catch(() => undefined)) ?? process.cwd();
 
   const id = `task_${crypto.randomUUID()}`;
   const task = TaskSchema.parse({
     id, name, description, status: "pending" as const,
-    sessionId, threadId, createdAt: Date.now(), updatedAt: Date.now(),
+    sessionId, threadId, cwd: resolvedCwd, createdAt: Date.now(), updatedAt: Date.now(),
     metadata: metadata ?? {},
   });
   await saveTask(task);

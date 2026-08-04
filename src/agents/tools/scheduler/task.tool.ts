@@ -1,6 +1,7 @@
 // Task tools — list/create/cancel session-scoped tasks. The task state
 // machine lives at @/services/task.js; these are the LangChain tool wrappers.
 import { z } from "zod";
+import { basename } from "path";
 import { lcTool, ToolMeta } from "@/agents/core/tool.js";
 import { DEFAULT_SESSION } from "@/agents/core/state.js";
 
@@ -14,7 +15,7 @@ export const taskListTool = ToolMeta({ displayKeys: [], readOnly: true })(
       const tasks = (await listAllTasks()).filter((t) => t.sessionId === sid);
       if (!tasks.length) return "No tasks in this session.";
       return tasks
-        .map((t) => `[${t.id}] ${t.name} | ${t.status} | ${new Date(t.createdAt).toISOString().slice(0, 19)} | ${t.description.slice(0, 100)}`)
+        .map((t) => `[${t.id}] ${t.name} | ${t.status} | ${new Date(t.createdAt).toISOString().slice(0, 19)}${t.cwd ? ` | dir: ${basename(t.cwd)}` : ""} | ${t.description.slice(0, 100)}`)
         .join("\n");
     },
     {
@@ -32,9 +33,9 @@ export const taskAddTool = ToolMeta({ displayKeys: ["name"], mutates: true })(
     async ({ name, description }: { name: string; description: string }, config?: any) => {
       const { createTask } = await import("@/services/scheduler/task.js");
       // Pass RunnableConfig directly — task service extracts sessionId + threadId
-      const task = await createTask(config, name, description);
+      const task = await createTask(config, name, description, undefined, config?.configurable?.cwd);
       const now = new Date().toISOString();
-      return `Task created — id: ${task.id} | name: ${task.name} | status: ${task.status} | created: ${now}`;
+      return `Task created — id: ${task.id} | name: ${task.name} | status: ${task.status} | created: ${now} | workdir: ${task.cwd}`;
     },
     {
       name: "task_add",
@@ -42,8 +43,8 @@ export const taskAddTool = ToolMeta({ displayKeys: ["name"], mutates: true })(
         "Create a new task in the task queue for structured work tracking. " +
         "Tasks follow a lifecycle state machine: pending → running → paused → pending (resume), " +
         "or pending → cancelled, or running → completed/failed. " +
-        "Each task is automatically scoped to the current session (derived from runtime config) " +
-        "and assigned a unique ID for subsequent lifecycle operations. " +
+        "Each task is automatically scoped to the current session (derived from runtime config), " +
+        "runs anchored to the session's working directory, and is assigned a unique ID for subsequent lifecycle operations. " +
         "Use this tool when the user asks to create a task, schedule work, set up a tracker, " +
         "or organize a unit of work that needs explicit lifecycle management. " +
         "Tasks persist across conversations within the same session and can be listed, " +

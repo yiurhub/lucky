@@ -174,6 +174,9 @@ const CreateSchema = z.object({
   id: z.string().optional(),
   persona: z.string().optional(),
   model: z.string().optional(),
+  // Session working directory (Hermes `session.create` cwd parity). The
+  // frontend pins the project dir so every turn + scheduled run anchors to it.
+  cwd: z.string().optional(),
 });
 app.post("/", async (c) => {
   const raw = await c.req.json().catch(() => ({}));
@@ -181,7 +184,7 @@ app.post("/", async (c) => {
   if (!parsed.success) {
     return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
   }
-  const cfg = await createSession(parsed.data.id ?? "", parsed.data.persona, parsed.data.model);
+  const cfg = await createSession(parsed.data.id ?? "", parsed.data.persona, parsed.data.model, parsed.data.cwd);
   return c.json(cfg, 201);
 });
 

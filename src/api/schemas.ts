@@ -2,6 +2,11 @@ import { z } from "zod";
 
 export const ChatRequestSchema = z.object({
   sessionId: z.string().default("main"),
+  /** Optional working-directory pin (Hermes `_set_session_cwd` parity).
+   *  When present, the session is anchored to this directory before the
+   *  turn — every file/shell tool + the system-prompt `Working directory:`
+   *  line then resolve to it. */
+  cwd: z.string().optional(),
   /** Plain-text message body. Use `content` instead for multimodal input
    *  (text + image_url + input_audio + file blocks). The two are mutually
    *  exclusive at runtime — `content` wins when both are supplied. */

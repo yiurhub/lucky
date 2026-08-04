@@ -43,6 +43,7 @@ const CreateSchema = z.object({
   prompt: z.string().min(1),
   runOnce: z.boolean().optional(),
   sessionId: z.string().min(1).optional(),
+  workdir: z.string().optional(),
 });
 
 app.post("/", async (c) => {
@@ -57,7 +58,7 @@ app.post("/", async (c) => {
     parsed.data.schedule,
     parsed.data.prompt,
     sessionId,
-    { runOnce: parsed.data.runOnce },
+    { runOnce: parsed.data.runOnce, workdir: parsed.data.workdir },
   );
   invalidate(LIST_KEY);
   log.info({ name: parsed.data.name, id, sessionId }, "cron created");

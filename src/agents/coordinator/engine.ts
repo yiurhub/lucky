@@ -54,13 +54,13 @@ export class QueryEngine {
   /** Compose the per-turn system prompt. PLAN MODE injects its constraint
    *  through the caller slot; bindTools already filters non-read-only tools,
    *  so the prompt only states the rule and asks for the plan as text. */
-  async composeSystemPrompt(sessionId: string, agentName?: string, caller?: string, compacted = false): Promise<{ prompt: string; personaId: string }> {
+  async composeSystemPrompt(sessionId: string, agentName?: string, caller?: string, compacted = false, cwd?: string): Promise<{ prompt: string; personaId: string }> {
     const sid = sessionId;
     const personaId = getSessionPersona(sid) || "lucky";
     const planMode = caller?.includes("PLAN MODE") ? "" : "";
     void planMode;
     const callerBlock = this.system ? (caller ? `${this.system}\n\n${caller}` : this.system) : caller;
-    const prompt = await buildSystemPrompt(sid, personaId, callerBlock, agentName, compacted);
+    const prompt = await buildSystemPrompt(sid, personaId, callerBlock, agentName, compacted, cwd);
     return { prompt, personaId };
   }
 

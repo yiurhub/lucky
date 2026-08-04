@@ -55,7 +55,7 @@ export async function* executeTools(state: AgentStateType, opts: TurnOptions): A
   // execution inline instead of dropping it on the `onChunk` side-channel no
   // caller wires up.
   const subChunks: any[] = [];
-  const toolConfig = { configurable: { sessionId: sid, thread_id: sid, cwd: opts.cwd, agentName: opts.agentName, onChunk: (c: any) => { subChunks.push(c); } }, signal: opts.signal };
+  const toolConfig = { configurable: { sessionId: sid, thread_id: sid, cwd: opts.cwd, mode: opts.mode, agentName: opts.agentName, onChunk: (c: any) => { subChunks.push(c); } }, signal: opts.signal };
   const out: ToolMessage[] = [];
   for (const call of calls) {
     const tool = toolMap.get(call.name);

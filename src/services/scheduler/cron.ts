@@ -12,7 +12,7 @@ import { watch } from "fs";
 import { mkdir, readFile, writeFile, unlink, readdir, stat } from "fs/promises";
 import { join, extname } from "path";
 import { Cron } from "croner";
-import { deleteSession } from "@/services/session/sessions.js";
+import { deleteSession, getSessionCwd } from "@/services/session/sessions.js";
 import { cachedByMtimes } from "@/services/bootstrap/cache.js";
 import { onceProcessOn } from "@/utils/logger.js";
 import createLogger from "@/utils/logger.js";
@@ -90,6 +90,7 @@ export interface CronJob {
   sessionId: string;      // which session the trigger result belongs to
   enabled: boolean;
   runOnce?: boolean;      // delete after first execution
+  workdir?: string;       // absolute anchor dir captured at creation
   createdAt: number;
 }
 
@@ -221,9 +222,10 @@ export async function addCronJob(
   cron: string,
   task: string,
   sessionId: string,
-  opts: { runOnce?: boolean; enabled?: boolean } = {},
+  opts: { runOnce?: boolean; enabled?: boolean; workdir?: string } = {},
 ): Promise<string> {
   const id = `cron_${crypto.randomUUID()}`;
+  const workdir = opts.workdir ?? (await getSessionCwd(sessionId).catch(() => undefined)) ?? process.cwd();
   const job: CronJob = {
     id: id,
     name: name.trim(),
@@ -232,6 +234,7 @@ export async function addCronJob(
     sessionId,
     enabled: opts.enabled ?? true,
     runOnce: opts.runOnce ?? false,
+    workdir,
     createdAt: Date.now(),
   };
 

@@ -14,7 +14,7 @@ import type { AgentStateType } from "../core/state.js";
 import type { InvokeOptions, StreamChunk } from "./types.js";
 import { ensureEngine } from "./engine.js";
 import { fireSyncTurn, fireQueuePrefetch } from "@/services/providers/memory/hooks.js";
-import { loadFullMessages } from "@/services/session/sessions.js";
+import { loadFullMessages, getSessionCwd } from "@/services/session/sessions.js";
 import { runPipeline } from "@/services/skills/skill-learner.js";
 import { getEffectiveModelConfig as _model } from "@/services/providers/providers.js";
 import { isAcpTurn, runAcpTurn } from "@/agents/acp/turn.js";
@@ -44,6 +44,11 @@ export async function invoke(message: string, options: InvokeOptions): Promise<s
 export async function runMessage(message: string, options: InvokeOptions): Promise<string | AsyncGenerator<StreamChunk>> {
   const engine = await ensureEngine();
   const sid = options.sessionId;
+  // Effective cwd: explicit option > session cwd > process cwd. Computed once
+  // and forced back onto options so the system prompt and the tools
+  // (TurnOptions.cwd → configurable.cwd) anchor to the same directory.
+  const effectiveCwd = options.cwd ?? (await getSessionCwd(sid).catch(() => undefined)) ?? process.cwd();
+  options.cwd = effectiveCwd;
   const personaId = getSessionPersona(sid) || "lucky";
 
   const planMode = options.mode === "plan"
@@ -75,7 +80,7 @@ export async function runMessage(message: string, options: InvokeOptions): Promi
   // exists, prepend on a fresh session (the reducer would append instead).
   const hasCompactionSummary = (state.messages ?? []).some(
     (m: any) => m?.id === "__compaction_summary__" || m?.additional_kwargs?.kind === "compaction_summary");
-  const { prompt } = await engine.composeSystemPrompt(sid, options.agentName, caller, hasCompactionSummary);
+  const { prompt } = await engine.composeSystemPrompt(sid, options.agentName, caller, hasCompactionSummary, effectiveCwd);
   const systemMsg = prompt ? new SystemMessage({ content: prompt, id: "__system_prompt__" }) : null;
   if (systemMsg) {
     const hasSystem = (state.messages ?? []).some((m: any) => m?.id === "__system_prompt__");

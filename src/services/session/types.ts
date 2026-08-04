@@ -10,6 +10,10 @@ export const SessionConfigSchema = z.object({
    *  default (max). Defaults to "max" so a fresh session thinks hardest; the
    *  Zod default also retro-fills existing session.json files on parse. */
   effort: z.string().default("max"),
+  /** Session working directory (Hermes `session_cwd` / CC `cwd` parity). Anchors
+   *  every file/shell tool this session runs and surfaces as the system-prompt
+   *  `Working directory:` line. Absent → tools fall back to `process.cwd()`. */
+  cwd: z.string().optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
   /** Set while a turn is running; cleared on clean finalize. If present at

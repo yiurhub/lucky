@@ -15,12 +15,13 @@ export function createCronCommand(): Command {
     }))
     .addCommand(new Command("add").arguments("<definition>")
       .option(SESSION_OPTION.flags, SESSION_OPTION.description, SESSION_OPTION.defaultValue)
+      .option("-w, --workdir <path>", "Working directory the job anchors to (defaults to session cwd)")
       .description("Add a cron job (name|cron|task)")
-      .action(async (definition: string, options: { session: string }) => {
+      .action(async (definition: string, options: { session: string; workdir?: string }) => {
         const { addCronJob } = await import("@/services/scheduler/cron.js");
         const [name, cron, task] = definition.split("|");
         if (!name || !cron || !task) { console.log("Format: name|cron|task (e.g. 喝水提醒|0 9 * * *|该喝水了)"); return; }
-        const id = await addCronJob(name, cron, task, options.session, {});
+        const id = await addCronJob(name, cron, task, options.session, { workdir: options.workdir });
         console.log(`Cron job created: ${id}`);
       }))
     .addCommand(new Command("stop").description("Stop all running cron jobs").action(async () => {
