@@ -75,7 +75,17 @@ export async function* runCompaction(state: AgentStateType, ctx: LoopContext, op
     } else {
       yield { type: "progress", ratio: 0.2 };
       try {
-        const llmCall = async (m: BaseMessage[]) => ctx.llmNostream.invoke(sanitizeContentBlocks(repairMessageSequence(m)));
+        const llmCall = async (m: BaseMessage[]) => {
+          const res = await ctx.llmNostream.invoke(sanitizeContentBlocks(repairMessageSequence(m)));
+          // Hermes aux_accounting parity: the compaction summary is an LLM
+          // call — record its usage (aux-kind prefix on the messageId) so
+          // cumulative usage stays accurate. Best-effort.
+          try {
+            const { recordAuxUsage } = await import("@/agents/checkpoint/index.js");
+            recordAuxUsage(sid, "compact", res, ctx.llmNostream?.model ?? null);
+          } catch { /* audit-only */ }
+          return res;
+        };
         compactedOut = yield* progressRamp(compactMessages(msgs0, prompt, llmCall, {
           thresholdTokens: compactionThresholdTokens(ctx.contextWindow, ctx.maxTokens, cfg.compaction.threshold),
           contextWindow: ctx.contextWindow,

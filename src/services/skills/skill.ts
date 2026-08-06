@@ -18,9 +18,10 @@
  * library the rest of the agent context uses.
  */
 import { mkdir, readFile, writeFile, readdir, stat, rename, rm, access } from "node:fs/promises";
-import { join, dirname } from "node:path";
+import { join, dirname, resolve, sep } from "node:path";
 import { parseSkillContent, validateSkillContent, toPrompt, type SkillProperties } from "@mcp-b/agent-skills";
 import { getLuckyDir } from "@/config/index.js";
+import { hasInjectionPattern as scanForInjection } from "@/utils/scan.js";
 import { sourceBaseUrl } from "@/services/plugins/registry.js";
 import logger from "@/utils/logger.js";
 import { invalidate as invalidateCache } from "@/services/bootstrap/cache.js";
@@ -193,25 +194,69 @@ export function unregisterSkillRoot(origin: string): void {
   invalidateCache("skills:list");
 }
 
+/** First non-empty, non-heading markdown line — the fallback description when
+ *  frontmatter omits one (CC loadSkillsDir tolerance: a valid skill without a
+ *  description shouldn't be silently dropped). */
+function firstMarkdownLine(md: string): string {
+  const first = md.split("\n").map((l) => l.trim()).find((l) => l && !l.startsWith("#"));
+  return (first ?? "").slice(0, 120);
+}
+
+/** Lenient SKILL.md parse — CC `loadSkillsDir` tolerance. `parseSkillContent`
+ *  throws on missing name/description or malformed frontmatter; a strict
+ *  failure must not drop a legitimate skill. Falls back: name from the dir
+ *  name, description from the first markdown line, manual frontmatter strip. */
+function parseSkillLenient(content: string, fallbackName: string): { name: string; description: string; body: string } {
+  try {
+    const { properties, body } = parseSkillContent(content);
+    return {
+      name: properties.name?.trim() ? properties.name : fallbackName,
+      description: properties.description?.trim() ? properties.description : firstMarkdownLine(body),
+      body,
+    };
+  } catch {
+    const m = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
+    const body = m ? m[2] : content;
+    return { name: fallbackName, description: firstMarkdownLine(body), body };
+  }
+}
+
+/** CC `getPromptForCommand` preprocessing (loadSkillsDir.ts:344-398): prepend
+ *  the skill's base directory so bash-capable skills can reference bundled
+ *  scripts, and expand the two skill-scoped placeholders CC/Hermes guarantee
+ *  (${CLAUDE_SKILL_DIR} → the skill's own dir, forward-slashed on Windows;
+ *  ${CLAUDE_SESSION_ID} → the active session). Skills that depend on these
+ *  (pdf/docx/xlsx wrappers invoking bundled scripts) currently break in lucky
+ *  because neither is substituted. */
+export function preprocessSkillContent(content: string, skillDir?: string, sessionId?: string): string {
+  let out = content;
+  if (skillDir) {
+    const dir = process.platform === "win32" ? skillDir.replace(/\\/g, "/") : skillDir;
+    out = out.replace(/\$\{CLAUDE_SKILL_DIR\}/g, dir);
+  }
+  if (sessionId) out = out.replace(/\$\{CLAUDE_SESSION_ID\}/g, sessionId);
+  return out;
+}
+
 /** Parse one SKILL.md into an InstalledSkill tagged with its origin. Shared by
  *  the root-level and per-child scan paths of {@link list}. */
 async function parseOne(skillDir: string, skillMd: string, origin: string, fallbackName: string): Promise<InstalledSkill | null> {
   try {
     const content = await readFile(skillMd, "utf-8");
-    const { properties, body } = parseSkillContent(content);
+    const { name, description, body } = parseSkillLenient(content, fallbackName);
     // install() writes a sidecar with the hub id + wall-clock time; plugin
     // skills have none, so installedAt falls back to the dir mtime.
     const meta = await readSourceMeta(skillDir);
     let installedAt: number = meta.installedAt ?? 0;
     if (!installedAt) try { installedAt = (await stat(skillDir)).mtimeMs; } catch { /* leave 0 */ }
     return {
-      name: properties.name || fallbackName,
-      description: properties.description || "",
+      name,
+      description,
       source: meta.source,
       origin,
       path: skillDir,
       installedAt,
-      properties,
+      properties: { name, description } as SkillProperties,
       body,
     };
   } catch (e: any) {
@@ -290,6 +335,13 @@ export async function verifyAll(): Promise<SkillIntegrity[]> {
   );
 }
 
+/** True when a downloaded file path would escape the install dir (path
+ *  traversal — a hostile bundle writing `../../evil` outside the skill). */
+function escapesInstallDir(dst: string, relPath: string): boolean {
+  const target = resolve(dst, relPath);
+  return target !== resolve(dst) && !target.startsWith(resolve(dst) + sep);
+}
+
 /** Install a skill by hub id (`anthropics/skills/pdf`, etc.). Returns
  *  the parsed SKILL.md so callers can confirm metadata post-install.
  *  `registryId` selects the source adapter (defaults to skills.sh);
@@ -317,6 +369,18 @@ export async function install(hubId: string, registryId?: string): Promise<Insta
     source = bundle.source;
   } catch (e: any) { return { ok: false, error: `download failed: ${e?.message ?? e}` }; }
   if (files.length === 0) return { ok: false, error: `hub returned no files for "${hubId}"` };
+
+  // Security gate (Hermes quarantine parity): reject a bundle that tries to
+  // write outside the install dir or smuggle prompt-injection into SKILL.md.
+  const quarantined: string[] = [];
+  for (const f of files) {
+    if (escapesInstallDir(dst, f.path)) quarantined.push(`${f.path} (path traversal)`);
+    else if (f.path.toLowerCase().endsWith("skill.md") && scanForInjection(f.contents)) quarantined.push(`${f.path} (prompt-injection pattern)`);
+  }
+  if (quarantined.length) {
+    log.warn({ skill: name, files: quarantined }, "install quarantined — refusing to write");
+    return { ok: false, error: `skill bundle failed quarantine: ${quarantined.join("; ")}` };
+  }
 
   await ensureDir(dst);
   for (const f of files) {
@@ -348,20 +412,26 @@ export async function update(name: string): Promise<InstallResult> {
 }
 
 // ── Prompt loading ─────────────────────────────────────────────
-export async function load(name: string): Promise<string | null> {
+export async function load(name: string, sessionId?: string): Promise<string | null> {
   // Disabled = treated as "not found" so the skill tool returns the
   // same error a deleted skill would — consistent with the user's
   // expectation that an off skill is invisible to the LLM.
   if ((await getDisabled()).has(name)) return null;
   const skill = await get(name);
   if (!skill) return null;
-  // get() already populated `body` via list() → parseSkillContent, so the
-  // SKILL.md markdown body is in memory. Returning it as-is lets the LLM
-  // follow the skill's actual workflow; the metadata-only <available_skills>
-  // block (what `toPrompt` would emit for a single entry) is already in the
-  // system prompt and adds nothing on top.
-  return skill.body || null;
+  // CC `getPromptForCommand` parity: the base-directory prefix + skill-scoped
+  // placeholders are applied on load so bash-capable skills can reference
+  // their bundled scripts.
+  const prefix = skill.path ? `Base directory for this skill: ${skill.path}\n\n` : "";
+  return `${prefix}${preprocessSkillContent(skill.body || "", skill.path, sessionId)}`;
 }
+
+/** Hermes skill-listing budget parity — the available-skills block in the
+ *  system prompt is capped to ~1% of a 200k context (≈ 8k chars at 4
+ *  chars/token). A listing past the budget is truncated so it can't crowd out
+ *  the conversation; the per-skill body still loads in full via the skill
+ *  tool. */
+const SKILL_LISTING_BUDGET_CHARS = 8_000;
 
 export async function loadAll(): Promise<string> {
   const disabled = await getDisabled();
@@ -371,7 +441,9 @@ export async function loadAll(): Promise<string> {
     content: await readFile(join(s.path, "SKILL.md"), "utf-8"),
     location: s.origin === "user" ? join("skills", s.name, "SKILL.md") : `${s.origin}/${s.name}/SKILL.md`,
   })));
-  return toPrompt(items);
+  const raw = toPrompt(items);
+  if (raw.length <= SKILL_LISTING_BUDGET_CHARS) return raw;
+  return `${raw.slice(0, SKILL_LISTING_BUDGET_CHARS)}\n…[skill listing truncated to fit the context budget — use the skill tool to load a specific skill in full]`;
 }
 
 // ── Info ───────────────────────────────────────────────────────

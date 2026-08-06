@@ -13,10 +13,97 @@ import { HumanMessage } from "@langchain/core/messages";
 import { truncateSafe } from "@/utils/token/truncate.js";
 import { runShell } from "../../tools/bash/shell.js";
 import { join } from "path";
+import { mkdir, readFile, writeFile, unlink, readdir } from "fs/promises";
+import { getLuckyDir } from "@/config/index.js";
 import { bus, EVENTS } from "@/services/bootstrap/events.js";
 
 const WORKTREE_SUBDIR = ".worktrees";
 const MAX_TURNS = 20;
+
+// ── Durable background-task registry (Hermes async_delegation parity) ───────
+// A crash mid-delegation loses the in-flight LLM stream for everyone (Hermes
+// included), but Hermes persists the dispatch request + the completion result
+// so a restart can re-dispatch / re-deliver. lucky mirrors that with a small
+// JSON-per-task registry at ~/.lucky/bg-tasks/<id>.json: spawn writes
+// status=running, completion writes the result, and bootstrap replays any
+// done-but-undelivered result (parent crash before writeback) and surfaces
+// interrupted tasks.
+const BG_TASKS_DIR = join(getLuckyDir(), "bg-tasks");
+const bgTaskFile = (id: string) => join(BG_TASKS_DIR, `${id}.json`);
+
+interface BgTaskRecord {
+  id: string;
+  agentName: string;
+  sessionId: string;
+  parentSessionId: string;
+  prompt: string;
+  startedAt: number;
+  status: "running" | "done" | "failed" | "interrupted";
+  result?: string;
+  error?: string;
+  finishedAt?: number;
+  delivered?: boolean;
+  /** Hermes `delivery_attempts` parity — bumped on each restore-time
+   *  re-delivery; a completion whose delivery keeps failing is abandoned after
+   *  MAX_DELIVERY_ATTEMPTS (the parent session is likely gone). */
+  deliveryAttempts?: number;
+}
+
+/** Hermes `MAX_DELIVERY_ATTEMPTS` parity — cap restore-time re-delivery so a
+ *  completion whose parent session no longer exists doesn't retry forever. */
+const MAX_DELIVERY_ATTEMPTS = 5;
+
+async function writeBgTask(rec: BgTaskRecord): Promise<void> {
+  try {
+    await mkdir(BG_TASKS_DIR, { recursive: true });
+    await writeFile(bgTaskFile(rec.id), JSON.stringify(rec, null, 2));
+  } catch { /* best-effort — the in-memory Map is the primary path */ }
+}
+
+async function markBgTaskDelivered(id: string): Promise<void> {
+  try {
+    const p = bgTaskFile(id);
+    const rec = JSON.parse(await readFile(p, "utf-8")) as BgTaskRecord;
+    rec.delivered = true;
+    await writeFile(p, JSON.stringify(rec, null, 2));
+  } catch { /* best-effort */ }
+}
+
+/** Bootstrap replay (Hermes async_delegation restart parity): read every
+ *  persisted bg-task record. A done/failed result that was never delivered
+ *  (parent crashed before writeback) is re-delivered; a still-running record
+ *  (this process died mid-delegation) is marked interrupted and the parent is
+ *  notified so the lost task is visible instead of silent. */
+export async function restoreBgTasks(): Promise<void> {
+  let files: string[];
+  try { files = (await readdir(BG_TASKS_DIR)).filter((f) => f.endsWith(".json")); }
+  catch { return; } // no bg-tasks dir yet — nothing to restore
+  for (const f of files) {
+    let rec: BgTaskRecord;
+    try { rec = JSON.parse(await readFile(join(BG_TASKS_DIR, f), "utf-8")); }
+    catch { continue; }
+    if (rec.status === "running") {
+      rec.status = "interrupted";
+      rec.finishedAt = Date.now();
+      await writeBgTask(rec);
+      await deliverAgentResult(rec.parentSessionId, rec.agentName, "", undefined, rec.id, "interrupted");
+      continue;
+    }
+    if (!rec.delivered && (rec.status === "done" || rec.status === "failed")) {
+      // Hermes delivery_attempts parity: cap re-delivery so a completion whose
+      // parent session is gone doesn't retry every restart forever.
+      const attempts = (rec.deliveryAttempts ?? 0) + 1;
+      if (attempts > MAX_DELIVERY_ATTEMPTS) {
+        rec.delivered = true; // abandon — stop retrying
+        await writeBgTask({ ...rec, deliveryAttempts: attempts });
+        try { await unlink(bgTaskFile(rec.id)); } catch {}
+        continue;
+      }
+      await deliverAgentResult(rec.parentSessionId, rec.agentName, rec.result ?? "(no output)", rec.error, rec.id, rec.status === "failed" ? "failed" : "completed");
+      await writeBgTask({ ...rec, deliveryAttempts: attempts });
+    }
+  }
+}
 
 interface RunAgentBackgroundOpts {
   agentName: string;
@@ -37,20 +124,82 @@ interface BgAgent {
   done: boolean;
   result?: string;
   error?: string;
+  /** Abort handle (CC TaskStop parity) — `stopAgent` aborts it so the running
+   *  turn sees `signal.aborted` and unwinds. */
+  controller?: AbortController;
+  /** True once `stopAgent` was called (distinct from natural completion). */
+  killed?: boolean;
 }
 
 const bgAgents = new Map<string, BgAgent>();
 
+/** Snapshot of every live/just-finished background agent (for the stop list). */
+export function listBgAgents(): Array<{ id: string; agentName: string; sessionId: string; parentSessionId: string; done: boolean; killed?: boolean; result?: string; error?: string; startedAt: number }> {
+  return [...bgAgents.values()].map(({ controller: _c, ...rest }) => rest);
+}
+
+/** CC TaskStop parity: abort a running background agent. Marks the entry
+ *  killed, aborts its controller (the turn loop unwinds), and flags the
+ *  registry status. Returns false when the id is unknown or already settled. */
+export function stopAgent(id: string): boolean {
+  const entry = bgAgents.get(id);
+  if (!entry || entry.done) return false;
+  entry.killed = true;
+  entry.done = true; // mark settled so a late completion can't double-deliver
+  entry.result = entry.result ?? "(stopped by user)";
+  try { entry.controller?.abort(); } catch {}
+  void (async () => {
+    const { setAgentStatus } = await import("@/agents/core/registry.js");
+    setAgentStatus(entry.agentName, "killed");
+  })();
+  void deliverAgentResult(entry.parentSessionId, entry.agentName, entry.result, undefined, entry.id, "killed");
+  bus.emit(EVENTS.AGENT_DONE, { id, agentName: entry.agentName, sessionId: entry.sessionId, parentSessionId: entry.parentSessionId, result: "(stopped by user)", error: undefined, stopped: true });
+  if (entry.controller) setTimeout(() => bgAgents.delete(id), 60_000).unref();
+  return true;
+}
+
+/** Render a CC-style `<task-notification>` XML block
+ *  (LocalAgentTask.tsx:252-257): task-id / status / summary / result / usage.
+ *  The leader reads it next turn as a HumanMessage. `output-file` is omitted
+ *  (lucky inlines the truncated result; CC spills large results to a file). */
+function renderTaskNotification(opts: { taskId: string; agentName: string; status: "completed" | "failed" | "killed" | "interrupted"; result?: string; error?: string; usage?: { totalTokens?: number; toolUses?: number; durationMs?: number } }): string {
+  const { taskId, agentName, status, result, error, usage } = opts;
+  const summary = status === "completed" ? `Agent "${agentName}" completed`
+    : status === "interrupted" ? `Agent "${agentName}" was interrupted by a restart`
+    : status === "killed" ? `Agent "${agentName}" was stopped`
+    : `Agent "${agentName}" failed: ${error || "Unknown error"}`;
+  const resultSection = result ? `\n<result>${result}</result>` : "";
+  const usageSection = usage ? `\n<usage><total_tokens>${usage.totalTokens ?? 0}</total_tokens><tool_uses>${usage.toolUses ?? 0}</tool_uses><duration_ms>${usage.durationMs ?? 0}</duration_ms></usage>` : "";
+  return `<task-notification>
+<task-id>${taskId}</task-id>
+<agent>${agentName}</agent>
+<status>${status}</status>
+<summary>${summary}</summary>${resultSection}${usageSection}
+</task-notification>`;
+}
+
 /** Append the agent's result (or error) into the caller's session as a
  *  HumanMessage notification the leader reads next turn — CC's
- *  `<task-notification>` model. Gated by `withSessionWriteSlot` so it
- *  never races a live run on that session. */
-export async function deliverAgentResult(parentSessionId: string, agentName: string, result: string, error?: string): Promise<void> {
+ *  `<task-notification>` model (LocalAgentTask.tsx:252). When `taskId` is
+ *  supplied the message is the structured XML block; otherwise a legacy
+ *  plain-text line. Gated by `withSessionWriteSlot` so it never races a live
+ *  run on that session. */
+export async function deliverAgentResult(
+  parentSessionId: string,
+  agentName: string,
+  result: string,
+  error?: string,
+  taskId?: string,
+  status?: "completed" | "failed" | "killed" | "interrupted",
+  usage?: { totalTokens?: number; toolUses?: number; durationMs?: number },
+): Promise<void> {
   try {
     const { withSessionWriteSlot, updateAgentState } = await import("@/agents/index.js");
-    const body = error
-      ? `[background agent @${agentName} failed]\n${error}`
-      : `[background agent @${agentName} completed]\n${result}`;
+    const body = taskId
+      ? renderTaskNotification({ taskId, agentName, status: status ?? (error ? "failed" : "completed"), result, error, usage })
+      : error
+        ? `[background agent @${agentName} failed]\n${error}`
+        : `[background agent @${agentName} completed]\n${result}`;
     await withSessionWriteSlot(parentSessionId, () =>
       updateAgentState(parentSessionId, { messages: [new HumanMessage({ content: body, additional_kwargs: { kind: "agent_notification" } as any })] }),
     );
@@ -63,14 +212,18 @@ export async function deliverAgentResult(parentSessionId: string, agentName: str
  *  background agent outlives the caller's turn. */
 export function runAgentBackground(opts: RunAgentBackgroundOpts): string {
   const id = `agent_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
-  bgAgents.set(id, { id, agentName: opts.agentName, sessionId: opts.sessionId, parentSessionId: opts.parentSessionId, startedAt: Date.now(), done: false });
+  const controller = new AbortController();
+  bgAgents.set(id, { id, agentName: opts.agentName, sessionId: opts.sessionId, parentSessionId: opts.parentSessionId, startedAt: Date.now(), done: false, controller });
+  void writeBgTask({ id, agentName: opts.agentName, sessionId: opts.sessionId, parentSessionId: opts.parentSessionId, prompt: opts.prompt, startedAt: Date.now(), status: "running" });
   void (async () => {
-    const { setAgentStatus } = await import("@/agents/core/registry.js");
+    const { setAgentStatus, setAgentSummary } = await import("@/agents/core/registry.js");
     let result = "(no output)";
     let error: string | undefined;
+    let killed = false;
     try {
       setAgentStatus(opts.agentName, "running");
       const { invoke } = await import("@/agents/index.js");
+      const { SUBAGENT_MAX_ITERATIONS } = await import("@/agents/query/iteration-budget.js");
       const gen = await invoke(opts.prompt, {
         sessionId: opts.sessionId,
         streaming: true,
@@ -78,29 +231,71 @@ export function runAgentBackground(opts: RunAgentBackgroundOpts): string {
         mode: opts.mode as any,
         cwd: opts.cwd,
         unattended: true,
+        signal: controller.signal,
+        // Hermes delegation.max_iterations parity: background subagents get
+        // the subagent cap (50), not the parent's 500.
+        maxIterations: SUBAGENT_MAX_ITERATIONS,
         // Surface approvals inline (approval:pending → TUI/live2d popup) and
         // wait for the user's verdict instead of silently truncating on the
         // first interrupt (which previously produced "(no output)").
         inlineParks: true,
       }) as AsyncGenerator<any>;
       const acc: string[] = [];
-      for await (const chunk of gen) {
-        if (typeof chunk === "string") acc.push(chunk);
-        else if (chunk?.type === "token") acc.push(chunk.content ?? "");
-        else if (chunk?.type === "interrupt") break;
+      // CC AgentSummary parity (agentSummary.ts): every ~30s fork a cheap
+      // summary of the run so far so the TUI/live2d can show "what it's
+      // doing". The prompt is CC's verbatim 3-5-word present-tense request.
+      const SUMMARY_INTERVAL_MS = 30_000;
+      const summaryTimer = setInterval(async () => {
+        if (controller.signal.aborted) return;
+        const recent = acc.slice(-50).join(" ");
+        if (recent.trim().length < 40) return; // not enough activity yet
+        try {
+          const { invoke: forkInvoke } = await import("@/agents/index.js");
+          const { setAgentSummary } = await import("@/agents/core/registry.js");
+          const sgen = await forkInvoke(
+            `Describe your most recent action in 3-5 words using present tense (-ing). Name the file or function, not the branch. Do not use tools.\n\nRecent activity:\n${recent.slice(0, 2000)}`,
+            { sessionId: opts.sessionId, streaming: true, agentName: opts.agentName, unattended: true, signal: controller.signal },
+          ) as AsyncGenerator<any>;
+          let summary = "";
+          for await (const c of sgen) {
+            if (typeof c === "string") summary += c;
+            else if (c?.type === "token") summary += c.content ?? "";
+            if (summary.length > 80) break;
+          }
+          summary = summary.trim().replace(/\s+/g, " ").slice(0, 80);
+          if (summary) {
+            setAgentSummary(opts.agentName, summary);
+            bus.emit(EVENTS.AGENT_PROGRESS, { id, agentName: opts.agentName, summary });
+          }
+        } catch { /* summary is best-effort — never break the run */ }
+      }, SUMMARY_INTERVAL_MS);
+      summaryTimer.unref?.();
+      try {
+        for await (const chunk of gen) {
+          if (controller.signal.aborted) { killed = true; break; }
+          if (typeof chunk === "string") acc.push(chunk);
+          else if (chunk?.type === "token") acc.push(chunk.content ?? "");
+          else if (chunk?.type === "interrupt") break;
+        }
+      } finally {
+        clearInterval(summaryTimer);
       }
       result = truncateSafe(acc.join(""), 4000) || "(no output)";
-      setAgentStatus(opts.agentName, "done");
+      setAgentSummary(opts.agentName, undefined);
+      setAgentStatus(opts.agentName, killed ? "killed" : "done");
     } catch (e: any) {
       error = e?.message ?? String(e);
-      setAgentStatus(opts.agentName, "failed");
+      setAgentStatus(opts.agentName, killed ? "killed" : "failed");
     } finally {
       const entry = bgAgents.get(id);
       if (entry) { entry.done = true; entry.result = result; entry.error = error; }
-      await deliverAgentResult(opts.parentSessionId, opts.agentName, result, error);
-      bus.emit(EVENTS.AGENT_DONE, { id, agentName: opts.agentName, sessionId: opts.sessionId, parentSessionId: opts.parentSessionId, result: error ? undefined : result, error });
+      if (!killed) await deliverAgentResult(opts.parentSessionId, opts.agentName, result, error, id, error ? "failed" : "completed", { durationMs: Date.now() - (entry?.startedAt ?? Date.now()) });
+      // Persist the terminal result so a parent-side crash before writeback
+      // can re-deliver on restart (Hermes async_delegation completion log).
+      void writeBgTask({ id, agentName: opts.agentName, sessionId: opts.sessionId, parentSessionId: opts.parentSessionId, prompt: opts.prompt, startedAt: entry?.startedAt ?? Date.now(), status: error ? "failed" : "done", result, error, finishedAt: Date.now(), delivered: !killed });
+      bus.emit(EVENTS.AGENT_DONE, { id, agentName: opts.agentName, sessionId: opts.sessionId, parentSessionId: opts.parentSessionId, result: killed ? "(stopped by user)" : (error ? undefined : result), error, stopped: killed });
       if (opts.cleanup) try { await opts.cleanup(); } catch { /* best-effort */ }
-      setTimeout(() => bgAgents.delete(id), 60_000).unref();
+      setTimeout(() => { bgAgents.delete(id); void unlink(bgTaskFile(id)).catch(() => undefined); }, 60_000).unref();
     }
   })();
   return id;
@@ -156,10 +351,14 @@ async function runOneTurn(opts: {
   signal?: AbortSignal; reentrant?: boolean; onChunk?: (chunk: any) => void;
 }): Promise<{ text: string; paused: boolean; aborted: boolean }> {
   const { invoke } = await import("@/agents/index.js");
+  const { SUBAGENT_MAX_ITERATIONS } = await import("@/agents/query/iteration-budget.js");
   const gen = await invoke(opts.prompt, {
     sessionId: opts.sessionId, streaming: true, agentName: opts.agentName,
     mode: opts.mode as any, cwd: opts.cwd, unattended: true,
     reentrant: opts.reentrant, signal: opts.signal,
+    // Hermes delegation.max_iterations parity: subagents get a tighter cap
+    // than the parent (50 vs 500) so a runaway sub can't burn the budget.
+    maxIterations: SUBAGENT_MAX_ITERATIONS,
     inlineParks: true,
   }) as AsyncGenerator<any>;
   const acc: string[] = [];

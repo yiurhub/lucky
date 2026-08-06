@@ -11,7 +11,7 @@ import { callModelStream, callModelInvoke } from "./call-model.js";
 import { executeTools } from "./execute.js";
 import { runCompaction, compactionThresholdTokens, detectToolLoop, toolFingerprint } from "./compact.js";
 import { runPreflightCompress } from "./preflight.js";
-import { IterationBudget } from "./iteration-budget.js";
+import { IterationBudget, PARENT_MAX_ITERATIONS } from "./iteration-budget.js";
 import { resolveFallbackChainIds, buildFallbackRuntime } from "../runtime/fallback.js";
 import { getEffectiveModelConfig } from "@/services/providers/providers.js";
 import type { CallModelResult } from "./call-model.js";
@@ -113,11 +113,23 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
   // hygiene, which was one turn behind on the persisted checkpoint).
   yield* runPreflightCompress(state, ctx, opts);
 
-  const budget = new IterationBudget();
-  while (!budget.exhausted) {
+  const budget = new IterationBudget(opts.maxIterations ?? PARENT_MAX_ITERATIONS);
+  while (true) {
     // Hermes parity: each LLM iteration resets the per-turn checkpoint dedup.
     getCheckpointManager().newTurn();
-    budget.spend();
+    if (!budget.consume()) {
+      // Cap reached. One grace iteration lets a boundary turn still reply
+      // (budget_grace_call); a second attempt past the cap is the
+      // budget_exhausted terminal reason (conversation_loop.py:1436-1442).
+      if (budget.useGrace()) {
+        // fall through — run one more iteration
+      } else {
+        yield { type: "error", errors: [{ node: "turn", message: `Iteration budget exhausted (limit ${budget.limit}); stopping the turn.`, timestamp: Date.now() }], agent: opts.agentName };
+        state.errors = [...(state.errors ?? []), { node: "turn", message: "budget_exhausted", timestamp: Date.now() }];
+        state.metadata = { ...state.metadata, terminalReason: "budget_exhausted", budgetUsed: budget.used, budgetLimit: budget.limit };
+        break;
+      }
+    }
     if (opts.signal?.aborted) { interrupted = true; break; }
 
     // ── soft pressure gate (real-time compaction between API calls) ──
@@ -159,6 +171,10 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
         // breaker on the current model is a failover trigger like any other.
         if (e?.name === "CircuitBreakerOpen" && i < chainIds.length - 1) {
           const next = chainIds[i + 1]!;
+          // CC query.ts:712-741 tombstone parity — the failed attempt already
+          // streamed partial tokens to the client; emit a tombstone so the
+          // renderer drops that ghost before the fallback's output begins.
+          yield { type: "tombstone", agent: opts.agentName };
           yield { type: "fallback", from: activeModel, to: next, error: String(e.message ?? "").slice(0, 160), agent: opts.agentName };
           const rt = await buildFallbackRuntime(next, opts);
           activeCtx = rt.ctx; activeModel = rt.modelId;
@@ -174,6 +190,9 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
         const nextCfg = getEffectiveModelConfig(next)?.model;
         if (!nextCfg || (cm.inputTokens ?? 0) + (nextCfg.maxTokens ?? 0) > (nextCfg.contextWindow ?? 0)) break;
       }
+      // CC query.ts:893-953 tombstone parity — drop the failed attempt's
+      // partial streamed output before the fallback resumes.
+      yield { type: "tombstone", agent: opts.agentName };
       yield { type: "fallback", from: activeModel, to: next, error: cm.errors?.[0]?.message ?? "", agent: opts.agentName };
       const rt = await buildFallbackRuntime(next, opts);
       activeCtx = rt.ctx; activeModel = rt.modelId;
@@ -187,6 +206,12 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
       break;
     }
     state.messages = [...state.messages, cm!.response!];
+    // CC content_block_stop parity: persist the assistant message BEFORE
+    // tools execute (and before the next iteration), so a crash mid-tool or
+    // mid-loop no longer loses the completed response text. Awaited — the
+    // durability guarantee is the point. The tools-end / finalize persists
+    // below remain (they carry the tool results / final state).
+    await persistCheckpoint(state.sessionId, state as unknown as Record<string, unknown>, { source: "assistant" });
     state.pendingApprovals = cm.pendingApprovals ?? [];
     if (cm.acceptEdits !== undefined) state.metadata = { ...state.metadata, acceptEdits: cm.acceptEdits };
 
@@ -282,13 +307,23 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
   await finalizeTurn(state, opts);
   state.phase = "done";
   if (interrupted) {
-    // Aborted mid-turn: persist the partial state so it's durable, and leave a
-    // resume-pending marker so the next hydrate injects the recovery note.
+    // CC query.ts:1015-1052 parity: an aborted turn's terminal reason is
+    // `aborted_streaming`, and the dangling tool tail (an assistant that
+    // emitted tool_calls the abort cut off before executeTools ran) is
+    // sanitized so the persisted state is immediately valid — the next
+    // hydrate's transcript-tail inference also recovers it, but cleaning
+    // here avoids a transient invalid state and the UNKNOWN tool_results
+    // signal "inspect state before retrying".
+    try {
+      const { stripDanglingToolCallTail } = await import("../core/message-filter.js");
+      state.messages = stripDanglingToolCallTail(state.messages);
+    } catch { /* best-effort — hydrate recovery is the backstop */ }
+    state.metadata = { ...state.metadata, terminalReason: "aborted_streaming" };
     void markTurnInterrupted(state.sessionId, "aborted");
     await persistCheckpoint(state.sessionId, state as unknown as Record<string, unknown>, { source: "interrupted" });
   } else {
     void clearTurnMarkers(state.sessionId);
-    state.metadata = { ...state.metadata, needsCompaction: false, finalizedAt: Date.now() };
+    state.metadata = { ...state.metadata, needsCompaction: false, finalizedAt: Date.now(), terminalReason: "completed" };
     await persistCheckpoint(state.sessionId, state as unknown as Record<string, unknown>, { source: "finalize" });
   }
   return state;

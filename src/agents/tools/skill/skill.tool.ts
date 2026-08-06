@@ -7,7 +7,8 @@ export const skillTool = ToolMeta({ displayKeys: ["name"], readOnly: true })(
   lcTool(
     async ({ name }: { name: string }) => {
       const { load, list } = await import("@/services/skills/skill.js");
-      const prompt = await load(name);
+      const { getActiveSessionId } = await import("@/services/session/active.js");
+      const prompt = await load(name, getActiveSessionId() ?? undefined);
       if (!prompt) {
         const installed = await list();
         return `Skill "${name}" not found. Available: ${installed.map((s: any) => s.name).join(", ") || "(none)"}`;

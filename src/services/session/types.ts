@@ -14,6 +14,17 @@ export const SessionConfigSchema = z.object({
    *  every file/shell tool this session runs and surfaces as the system-prompt
    *  `Working directory:` line. Absent → tools fall back to `process.cwd()`. */
   cwd: z.string().optional(),
+  /** Human-readable title — Hermes `sessions.title` + `sanitize_title` parity.
+   *  Auto-set from the first user prompt (truncated, single-line) when absent;
+   *  user-editable. */
+  title: z.string().optional(),
+  /** Free-form category tag (Hermes `sessions.tag`). */
+  tag: z.string().optional(),
+  /** Last assistant-produced one-line summary (CC `summary` / Hermes). */
+  summary: z.string().optional(),
+  /** The most recent user prompt text — surfaces on the session list /
+   *  resume picker without re-reading the transcript. */
+  lastPrompt: z.string().optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
   /** Set while a turn is running; cleared on clean finalize. If present at

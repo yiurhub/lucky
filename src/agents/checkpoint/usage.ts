@@ -16,6 +16,13 @@ import { existsSync, mkdirSync, readdirSync } from "fs";
 import { dirname, join } from "path";
 import { getLuckyDir } from "@/config/index.js";
 import { dispatch, EVENTS } from "@/services/bootstrap/events.js";
+import { getEffectiveModelConfig } from "@/services/providers/providers.js";
+
+/** Provider attribution for an aux usage row (best-effort — null when the
+ *  model is unknown or has no config). */
+function getEffectiveProvider(model: string): string | null {
+  try { return getEffectiveModelConfig(model)?.provider ?? null; } catch { return null; }
+}
 
 export interface UsageRow {
   messageId: string;
@@ -43,12 +50,16 @@ export interface UsageRow {
   cacheReadCostUsd: string | null;
   cacheWriteCostUsd: string | null;
   totalCostUsd: string | null;
+  /** Hermes `session_model_usage.task` parity — which call this was
+   *  ("main" for the turn loop, "compact"/"title"/"embedding"/"summarize"
+   *  for aux). Null for legacy rows; the stats endpoints fold all together. */
+  task: string | null;
 }
 
 const MIGRATED_KEY = "usage_log_migrated_v1";
 
 const BASE_COLUMNS = "message_id, thread_id, created_at, total_tokens, input_tokens, output_tokens, cache_read, cache_write, reasoning_tokens, model";
-const EXTRA_COLUMNS = "provider, latency_ms, status_code, input_token_semantics, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd";
+const EXTRA_COLUMNS = "provider, latency_ms, status_code, input_token_semantics, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd, task";
 const COLUMNS = `${BASE_COLUMNS}, ${EXTRA_COLUMNS}`;
 
 let dbPath = "";
@@ -76,6 +87,7 @@ function ensureColumns(db: Database.Database): void {
     ["cache_read_cost_usd", "TEXT"],
     ["cache_write_cost_usd", "TEXT"],
     ["total_cost_usd", "TEXT"],
+    ["task", "TEXT"],
   ];
   for (const [name, type] of adds) {
     if (!cols.has(name)) db.exec(`ALTER TABLE usage_log ADD COLUMN ${name} ${type}`);
@@ -177,6 +189,7 @@ function toRow(r: Record<string, unknown>): UsageRow {
     cacheReadCostUsd: r.cache_read_cost_usd as string | null,
     cacheWriteCostUsd: r.cache_write_cost_usd as string | null,
     totalCostUsd: r.total_cost_usd as string | null,
+    task: (r.task as string | null) ?? null,
   };
 }
 
@@ -184,7 +197,7 @@ export function writeUsageRow(threadId: string, row: UsageRow): void {
   if (!threadId || !row.messageId) return;
   withDb((db) => {
     const info = db.prepare(
-      `INSERT OR IGNORE INTO usage_log (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT OR IGNORE INTO usage_log (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       row.messageId,
       threadId,
@@ -205,6 +218,7 @@ export function writeUsageRow(threadId: string, row: UsageRow): void {
       row.cacheReadCostUsd,
       row.cacheWriteCostUsd,
       row.totalCostUsd,
+      row.task,
     );
     if (info.changes > 0) dispatch(EVENTS.USAGE_RECORDED);
   });
@@ -215,11 +229,11 @@ export function writeUsageRows(rows: UsageRow[]): void {
   if (!rows.length) return;
   withDb((db) => {
     const insert = db.prepare(
-      `INSERT OR IGNORE INTO usage_log (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT OR IGNORE INTO usage_log (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     const tx = db.transaction((rs: UsageRow[]) => {
       let inserted = 0;
-      for (const r of rs) inserted += insert.run(r.messageId, r.threadId, r.createdAt, r.totalTokens, r.inputTokens, r.outputTokens, r.cacheRead, r.cacheWrite, r.reasoningTokens, r.model, r.provider, r.latencyMs, r.statusCode, r.inputTokenSemantics, r.inputCostUsd, r.outputCostUsd, r.cacheReadCostUsd, r.cacheWriteCostUsd, r.totalCostUsd).changes;
+      for (const r of rs) inserted += insert.run(r.messageId, r.threadId, r.createdAt, r.totalTokens, r.inputTokens, r.outputTokens, r.cacheRead, r.cacheWrite, r.reasoningTokens, r.model, r.provider, r.latencyMs, r.statusCode, r.inputTokenSemantics, r.inputCostUsd, r.outputCostUsd, r.cacheReadCostUsd, r.cacheWriteCostUsd, r.totalCostUsd, r.task).changes;
       return inserted;
     });
     if (tx(rows) > 0) dispatch(EVENTS.USAGE_RECORDED);
@@ -236,4 +250,44 @@ export function loadAllUsageRows(): UsageRow[] {
   return withDb((db) =>
     (db.prepare(`SELECT ${COLUMNS} FROM usage_log ORDER BY created_at ASC`).all() as Record<string, unknown>[]).map(toRow),
   ) ?? [];
+}
+
+/** Record an AUXILIARY LLM call (compression summary / title / embedding —
+ *  Hermes `aux_accounting.py` `record_aux_usage(task=...)` parity). The aux
+ *  kind goes in the dedicated `task` column (Hermes `session_model_usage.task`)
+ *  so stats can split main-loop vs aux calls; the messageId stays the real
+ *  response id (deduped per call). Best-effort: a write failure is swallowed. */
+export function recordAuxUsage(
+  threadId: string,
+  kind: "compact" | "title" | "embedding" | "summarize",
+  response: any,
+  model?: string | null,
+): void {
+  try {
+    const usage = response?.usage_metadata ?? {};
+    const msgId = String(response?.id ?? `aux_${kind}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+    const totalTok = typeof usage.total_tokens === "number" ? usage.total_tokens : (usage.input_tokens ?? 0) + (usage.output_tokens ?? 0);
+    writeUsageRow(threadId, {
+      messageId: msgId,
+      threadId,
+      createdAt: Date.now(),
+      totalTokens: totalTok,
+      inputTokens: typeof usage.input_tokens === "number" ? usage.input_tokens : null,
+      outputTokens: typeof usage.output_tokens === "number" ? usage.output_tokens : null,
+      cacheRead: typeof usage.input_token_details?.cache_read === "number" ? usage.input_token_details.cache_read : null,
+      cacheWrite: typeof usage.input_token_details?.cache_creation === "number" ? usage.input_token_details.cache_creation : null,
+      reasoningTokens: null,
+      model: model ?? null,
+      provider: model ? getEffectiveProvider(model) : null,
+      latencyMs: null,
+      statusCode: 200,
+      inputTokenSemantics: typeof usage.input_tokens === "number" ? 1 : null,
+      inputCostUsd: null,
+      outputCostUsd: null,
+      cacheReadCostUsd: null,
+      cacheWriteCostUsd: null,
+      totalCostUsd: null,
+      task: kind,
+    });
+  } catch { /* audit-only — never break the aux call */ }
 }

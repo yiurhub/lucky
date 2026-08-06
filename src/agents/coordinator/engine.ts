@@ -100,23 +100,40 @@ export class QueryEngine {
   }
 
   /** Hydrate the conversation history and merge this turn's messages.
-   *  Restart hot-recovery: a stale `inFlightTurn` (previous turn killed /
-   *  crashed) or an explicit `resumePending` (in-process abort) sanitizes the
-   *  interrupted tool tail (Hermes `replay_cleanup.py` parity), then the
-   *  markers are cleared. */
+   *  Restart hot-recovery: transcript-tail inference is the PRIMARY signal
+   *  (CC `detectTurnInterruption` parity) — a hard kill / crash may take the
+   *  process down before either session.json marker is written, but the
+   *  dangling tail is still visible in the persisted checkpoint. A stale
+   *  `inFlightTurn` (previous turn killed/crashed) or `resumePending`
+   *  (in-process abort) remains a secondary confirmation. On an interrupted
+   *  turn the dangling tool tail is sanitized (Hermes `replay_cleanup.py`
+   *  parity); on an unanswered prompt a recovery note is injected. */
   async hydrate(sessionId: string, personaId: string, systemMsg: SystemMessage | null, human: HumanMessage): Promise<AgentStateType> {
     let existing = ((await getAgentState(sessionId))?.values?.messages ?? []) as BaseMessage[];
     try {
       const sess = await getSession(sessionId);
       const inFlight = sess?.config.inFlightTurn;
       const pending = sess?.config.resumePending;
-      if (inFlight || pending) {
+      // Detect the interrupted tail from the transcript itself, then
+      // OR in the marker signal (markers confirm an in-process abort).
+      const { detectTurnInterruption, CONTINUATION_MESSAGE } = await import("../core/interruption.js");
+      const inferred = detectTurnInterruption(existing);
+      const interruptedTurn = inferred.kind === "interrupted_turn" || !!inFlight || !!pending;
+      if (interruptedTurn) {
         // Hermes `sanitize_replay_history` parity: a trailing tool call that
         // never produced a result is recovered (side-effecting → UNKNOWN tool
         // result, read-only → dropped) so the model inspects state instead of
         // re-executing the interrupted call blind.
         const { stripDanglingToolCallTail } = await import("../core/message-filter.js");
         existing = stripDanglingToolCallTail(existing);
+        // CC `conversationRecovery.ts:210-219`: transform an interrupted_turn
+        // into an interrupted_prompt by appending the verbatim continuation
+        // message so the model resumes the pending work.
+        existing = [...existing, new HumanMessage({ content: CONTINUATION_MESSAGE })];
+        void clearTurnMarkers(sessionId);
+      } else if (inferred.kind === "interrupted_prompt") {
+        // CC: the persisted tail is an unanswered plain-text prompt — no
+        // annotation needed, the prompt itself drives the model.
         void clearTurnMarkers(sessionId);
       }
     } catch { /* session cold / marker read failed — proceed without recovery */ }

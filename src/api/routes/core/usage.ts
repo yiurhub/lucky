@@ -350,9 +350,12 @@ app.get("/request-logs", async (c) => {
   const pageSize = Math.min(100, Math.max(1, Math.floor(Number(c.req.query("pageSize") ?? 20) || 20)));
   const { startMs, endMs } = parseRange(c.req.query());
   const statusCode = c.req.query("statusCode") != null ? Number(c.req.query("statusCode")) : null;
-  const cacheKey = `usage:request-logs:${page}:${pageSize}:${startMs ?? 0}:${endMs ?? 0}:${statusCode ?? -1}`;
+  const session = c.req.query("session");
+  const cacheKey = `usage:request-logs:${page}:${pageSize}:${startMs ?? 0}:${endMs ?? 0}:${statusCode ?? -1}:${session ?? ""}`;
   const body = await cachedJsonString(cacheKey, [usageDbFile()], async () => {
-    const rows = loadAllUsageRows().filter((r) => inRange(r, startMs, endMs) && (statusCode == null || (r.statusCode ?? 200) === statusCode));
+    const rows = loadAllUsageRows()
+      .filter((r) => (session == null || r.threadId === session) && inRange(r, startMs, endMs) && (statusCode == null || (r.statusCode ?? 200) === statusCode))
+      .sort((a, b) => b.createdAt - a.createdAt); // newest first — page 0 = latest logs
     const total = rows.length;
     const data = rows.slice(page * pageSize, (page + 1) * pageSize).map((r) => {
       const { fresh, costUsd } = rowFreshCost(r);
@@ -378,17 +381,20 @@ app.get("/request-logs", async (c) => {
 
 app.get("/provider-stats", async (c) => {
   const { startMs, endMs } = parseRange(c.req.query());
-  const cacheKey = `usage:provider-stats:${startMs ?? 0}:${endMs ?? 0}`;
+  const session = c.req.query("session");
+  const cacheKey = `usage:provider-stats:${startMs ?? 0}:${endMs ?? 0}:${session ?? ""}`;
   const body = await cachedJsonString(cacheKey, [usageDbFile()], async () => {
-    const map = new Map<string, { requests: number; tokens: number; cost: number; latencySum: number; latencyN: number }>();
+    const map = new Map<string, { requests: number; tokens: number; cost: number; latencySum: number; latencyN: number; successCount: number }>();
     for (const r of loadAllUsageRows()) {
+      if (session != null && r.threadId !== session) continue;
       if (!inRange(r, startMs, endMs)) continue;
       const p = r.provider ?? "unknown";
       let e = map.get(p);
-      if (!e) { e = { requests: 0, tokens: 0, cost: 0, latencySum: 0, latencyN: 0 }; map.set(p, e); }
+      if (!e) { e = { requests: 0, tokens: 0, cost: 0, latencySum: 0, latencyN: 0, successCount: 0 }; map.set(p, e); }
       e.requests++;
       e.tokens += r.totalTokens ?? 0;
       e.cost += parseFloat(rowFreshCost(r).costUsd);
+      if (r.statusCode === 200) e.successCount++;
       if (r.latencyMs != null) { e.latencySum += r.latencyMs; e.latencyN++; }
     }
     return Array.from(map.entries()).map(([provider, e]) => ({
@@ -396,7 +402,7 @@ app.get("/provider-stats", async (c) => {
       requests: e.requests,
       tokens: e.tokens,
       cost: e.cost.toFixed(6),
-      successRate: 100, // usage_log 只记成功调用（status 200）
+      successRate: e.requests > 0 ? Math.round((e.successCount / e.requests) * 100) : 100,
       avgLatencyMs: e.latencyN > 0 ? Math.round(e.latencySum / e.latencyN) : 0,
     })).sort((a, b) => parseFloat(b.cost) - parseFloat(a.cost));
   });
@@ -405,10 +411,12 @@ app.get("/provider-stats", async (c) => {
 
 app.get("/model-stats", async (c) => {
   const { startMs, endMs } = parseRange(c.req.query());
-  const cacheKey = `usage:model-stats:${startMs ?? 0}:${endMs ?? 0}`;
+  const session = c.req.query("session");
+  const cacheKey = `usage:model-stats:${startMs ?? 0}:${endMs ?? 0}:${session ?? ""}`;
   const body = await cachedJsonString(cacheKey, [usageDbFile()], async () => {
     const map = new Map<string, { requests: number; tokens: number; cost: number }>();
     for (const r of loadAllUsageRows()) {
+      if (session != null && r.threadId !== session) continue;
       if (!inRange(r, startMs, endMs)) continue;
       const m = r.model ?? "unknown";
       let e = map.get(m);
@@ -430,11 +438,12 @@ app.get("/model-stats", async (c) => {
 
 app.get("/trends", async (c) => {
   const { startMs, endMs } = parseRange(c.req.query());
+  const session = c.req.query("session");
   const now = Date.now();
   const s = startMs ?? now - 29 * 86_400_000;
   const e = endMs ?? now;
   const isHourly = e - s <= 24 * 3_600_000;
-  const cacheKey = `usage:trends:v2:${s}:${e}`;
+  const cacheKey = `usage:trends:v2:${s}:${e}:${session ?? ""}`;
   const body = await cachedJsonString(cacheKey, [usageDbFile()], async () => {
     const pad = (n: number) => String(n).padStart(2, "0");
     // 本地时区桶（与 aggregate 一致），每日 YYYY-MM-DD / 每小时 YYYY-MM-DDTHH:00。
@@ -459,6 +468,7 @@ app.get("/trends", async (c) => {
       }
     }
     for (const r of loadAllUsageRows()) {
+      if (session != null && r.threadId !== session) continue;
       if (r.createdAt < s || r.createdAt > e) continue;
       const k = bucketKey(r.createdAt);
       const b = buckets.get(k) ?? { date: k, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };

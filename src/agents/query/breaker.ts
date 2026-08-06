@@ -9,6 +9,7 @@
  *  used to trip the process-global breaker and short-circuit every ollama /
  *  minimax request that followed. */
 import logger from "@/utils/logger.js";
+import { classifyApiError, isAuthReason } from "./error-classifier.js";
 
 const log = logger("loop");
 
@@ -48,33 +49,37 @@ export class CircuitBreakerOpen extends Error {
  *  every OTHER provider's requests (the breaker is process-global). The user
  *  must top up the account; no code path can make it succeed sooner. */
 export function isInsufficientBalance(err: Error): boolean {
-  const m = err.message.toLowerCase();
-  return /余额|balance|insufficient|no available resource|recharge|quota exhausted/i.test(m);
+  return classifyApiError(err).reason === "billing";
 }
 /** Credential/endpoint rejection — broken key, revoked OAuth, blocked
  *  account. Non-retryable AND a failover trigger (hermes `classified.is_auth`
  *  → `_try_activate_fallback`). */
 export function isAuthError(err: Error): boolean {
-  return /401|403|auth|unauthorized|forbidden/i.test(err.message.toLowerCase());
+  return isAuthReason(classifyApiError(err).reason);
 }
+/** Delegates retryability to the structured classifier (error_classifier.py
+ *  parity) — replaces the old 400/invalid/bad-request regex, which wrongly
+ *  marked context-overflow 400s and thinking-signature 400s as terminal. */
 export function isRetryable(err: Error): boolean {
-  const m = err.message.toLowerCase();
-  if (isInsufficientBalance(err)) return false;
-  if (isAuthError(err)) return false;
-  if (/400|invalid|bad request/i.test(m) && !m.includes("timeout")) return false;
-  return true;
+  return classifyApiError(err).retryable;
 }
+/** True for a per-credential throttle (trips the breaker). Overload is NOT a
+ *  per-credential rate limit — same backoff, but no breaker/pool rotation. */
 export function isRateLimit(err: Error): boolean {
-  if (isInsufficientBalance(err)) return false;
-  return /429|rate limit|too many/i.test(err.message);
+  const r = classifyApiError(err).reason;
+  return r === "rate_limit" || r === "upstream_rate_limit";
 }
+/** Context is too large — compact, don't failover. Covers context_overflow
+ *  and long_context_tier (compress-and-retry); payload_too_large is excluded
+ *  (it has its own shouldCompress but is not a context-window issue). */
 export function isContextOverflow(err: Error): boolean {
-  const m = err.message.toLowerCase();
-  return /context.{0,20}(length|window|too long|exceed)|prompt.{0,20}(too long|exceed)|maximum context|context_length_exceeded|reduce.{0,20}length.{0,20}messages/i.test(m);
+  const c = classifyApiError(err);
+  return c.shouldCompress && c.reason !== "payload_too_large";
 }
+/** Provider safety filter rejected the prompt — deterministic per-request,
+ *  don't retry unchanged; failover instead (hermes content_policy_blocked). */
 export function isModeration(err: Error): boolean {
-  const m = err.message.toLowerCase();
-  return /sensitive|content_policy|safety|moderation|refused|safety_violation|\b1026\b/i.test(m);
+  return classifyApiError(err).reason === "content_policy_blocked";
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));

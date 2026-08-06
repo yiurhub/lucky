@@ -13,12 +13,14 @@ const DOT: Record<AgentRecord["status"], string> = {
   idle: "○",
   done: "✓",
   failed: "✗",
+  killed: "⊘",
 };
 const DOT_COLOR: Record<AgentRecord["status"], string> = {
   running: colors.tool,
   idle: colors.muted,
   done: colors.ok,
   failed: colors.err,
+  killed: colors.err,
 };
 
 function fmtAgo(ts: number): string {

@@ -46,6 +46,10 @@ export const EVENTS = {
    *  The result is also written back into `parentSessionId` as a system
    *  message; this event lets WS/TUI consumers surface completion live. */
   AGENT_DONE: "agent:done",
+  /** CC AgentSummary parity — a background agent's periodic 3-5 word progress
+   *  summary (forked every ~30s). Payload: { id, agentName, summary }. The
+   *  TUI reads it off the registry poll; live2d via the WS bridge. */
+  AGENT_PROGRESS: "agent:progress",
   /** A turn parked on a tool approval with no live chat stream to surface it
    *  through (subagent / cron / task / background). Payload:
    *  { sessionId, agentName, approvals }. TUI listens on the bus; live2d via

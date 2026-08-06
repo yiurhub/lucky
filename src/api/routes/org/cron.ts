@@ -32,7 +32,10 @@ app.get("/", async (c) => {
   const body = await cachedJsonString(LIST_KEY, [CRON_DIR], async () => {
     const jobs = await listCronJobs();
     const withRuns = await Promise.all(jobs.map(async (j) => ({ ...j, runs: await readCronRuns(j.id) })));
-    return { jobs: withRuns };
+    // Hermes api_server.py:3278 pagination shape: {object:"list", data, limit,
+    // offset, has_more}. `jobs` kept as a legacy key for backward compat with
+    // existing frontend consumers that read `.jobs`.
+    return { object: "list", data: withRuns, jobs: withRuns, limit: withRuns.length, offset: 0, has_more: false };
   });
   return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
 });

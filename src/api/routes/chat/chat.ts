@@ -5,6 +5,7 @@ import { getCheckpointer } from "@/agents/checkpoint/index.js";
 import { loadConfig } from "@/config/index.js";
 import { getEffectiveModelConfig } from "@/services/providers/providers.js";
 import { setSessionCwd } from "@/services/session/sessions.js";
+import { touchSessionPrompt } from "@/services/session/index.js";
 import { ChatRequestSchema } from "@/api/schemas.js";
 import { cachedJsonString } from "@/services/bootstrap/cache.js";
 import { join } from "path";
@@ -66,6 +67,7 @@ app.post("/", async (c) => {
 
       try {
         if (body.cwd) await setSessionCwd(body.sessionId, body.cwd).catch(() => {});
+        if (!body.continue && !body.resume && body.message) void touchSessionPrompt(body.sessionId, body.message).catch(() => {});
         const gen = await invoke(body.continue ? "" : (body.resume ? "" : body.message), {
           sessionId: body.sessionId,
           streaming: true,
@@ -83,9 +85,31 @@ app.post("/", async (c) => {
           ...(body.continue ? { continue: true } : {}),
           ...(body.userMessageId && !body.continue ? { userMessageId: body.userMessageId } : {}),
         });
-        for await (const chunk of gen) {
-          if (closed) break;
-          await safeWriteSSE(JSON.stringify(chunk));
+        // Hermes SSE keepalive parity: every 30s of silence write an SSE
+        // comment frame (`: keepalive\n\n`) so a proxy/nginx between client
+        // and server doesn't drop the long-thinking connection on its idle
+        // timeout. `:`-prefixed lines are ignored by every SSE parser. The
+        // generator is iterated manually so a gap between chunks races the
+        // keepalive timer.
+        const KEEPALIVE_MS = 30_000;
+        const iter = gen[Symbol.asyncIterator]();
+        while (!closed) {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const keepalive = new Promise<"ka">((resolve) => { timer = setTimeout(() => resolve("ka"), KEEPALIVE_MS); });
+          let step: IteratorResult<any> | "ka";
+          try {
+            step = await Promise.race([iter.next(), keepalive]);
+          } catch (e) {
+            if (timer) clearTimeout(timer);
+            throw e;
+          }
+          if (timer) clearTimeout(timer);
+          if (step === "ka") {
+            try { await sse.write(": keepalive\n\n"); } catch { closed = true; }
+            continue;
+          }
+          if (step.done) break;
+          await safeWriteSSE(JSON.stringify(step.value));
         }
         await safeWriteSSE("[DONE]");
       } catch (e: any) {
@@ -103,6 +127,7 @@ app.post("/", async (c) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 110_000);
     if (body.cwd) await setSessionCwd(body.sessionId, body.cwd).catch(() => {});
+    if (!body.continue && !body.resume && body.message) void touchSessionPrompt(body.sessionId, body.message).catch(() => {});
     const response = await invoke(body.continue ? "" : (body.resume ? "" : body.message), {
       sessionId: body.sessionId,
       streaming: false,

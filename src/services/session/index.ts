@@ -19,6 +19,8 @@ export {
   markTurnInterrupted,
   clearTurnMarkers,
   invalidateCacheFor,
+  touchSessionPrompt,
+  setSessionTitle,
 } from "./config.js";
 export { appendHistory, loadHistory } from "./history.js";
 export {

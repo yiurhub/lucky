@@ -9,6 +9,7 @@ import { getEffectiveProvider, getEffectiveModelConfig } from "@/services/provid
 import { resolveModelId } from "../runtime/model-resolver.js";
 import { resolveAppliedEffort, effortToOpenAI, effortToAnthropicBudget } from "../runtime/effort.js";
 import { getSession } from "@/services/session/sessions.js";
+import { installUsageFetch } from "../query/raw-usage-capture.js";
 
 export async function createLLM(streaming: boolean, sessionId?: string, signal?: AbortSignal, overrideModelId?: string) {
   const config = loadConfig();
@@ -50,5 +51,8 @@ export async function createLLM(streaming: boolean, sessionId?: string, signal?:
   // For Anthropic, `signal` is plumbed at the top level so per-call
   // invokes abort; `clientOptions.signal` only governs the underlying
   // SDK client's lifecycle (transport teardown), not in-flight calls.
-  return new ChatAnthropic({ apiKey: provider!.apiKey, model: modelInfo!.model.id, maxTokens, clientOptions: { baseURL: provider!.baseUrl }, streaming, signal, ...baseConfig, ...effortOpts } as any);
+  // `fetch` taps the SSE stream so the raw `input_tokens`/`cache_*` survive —
+  // LangChain's streaming usage_metadata zeroes them for Anthropic-compat
+  // providers (see query/raw-usage-capture.ts).
+  return new ChatAnthropic({ apiKey: provider!.apiKey, model: modelInfo!.model.id, maxTokens, clientOptions: { baseURL: provider!.baseUrl, fetch: installUsageFetch() }, streaming, signal, ...baseConfig, ...effortOpts } as any);
 }

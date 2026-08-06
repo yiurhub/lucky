@@ -316,7 +316,9 @@ export async function addMemory(sessionId: string, content: string | string[], m
     return code === "network" || code === "timeout" || code === "rate_limit";
   };
   const op = async () => {
-    const r = await (await client()).add(messages, {agentId: sessionId, metadata});
+    // Hermes mem0 write parity: user_id (cross-session scope) + agent_id
+    // (profile-level attribution) both attached; reads filter on user_id only.
+    const r = await (await client()).add(messages, {agentId: sessionId, userId: MEMORY_USER_ID, metadata});
     if (!r.results?.length) {
       throw new MemoryError("extraction_failed", `LLM extracted no facts from ${contents.length} input(s)`);
     }
@@ -351,10 +353,18 @@ async function guarded<T>(fallback: T, fn: () => Promise<T>, tag: string): Promi
   }
 }
 
+/** Hermes mem0 `_read_filters` parity (plugins/memory/mem0/__init__.py:372-383):
+ *  reads filter on user_id ONLY — memory persists across sessions (a fact
+ *  learned in session A surfaces in session B), instead of lucky's old
+ *  agent_id=sessionId per-session islands. agent_id stays on the WRITE as
+ *  profile-level attribution. lucky is single-user, so all sessions share one
+ *  user scope. */
+const MEMORY_USER_ID = "default";
+
 export async function searchMemory(sessionId: string, query: string, limit?: number): Promise<SearchResult> {
   return guarded({results: []}, () => (async () => (await client()).search(query, {
     topK: limit ?? 5,
-    filters: {agent_id: sessionId}
+    filters: {user_id: MEMORY_USER_ID}
   }))(), "searchMemory");
 }
 
@@ -369,7 +379,7 @@ export async function getMemoryHistory(id: string): Promise<any[]> {
 export async function listMemory(sessionId: string, limit?: number): Promise<SearchResult> {
   return guarded({results: []}, () => (async () => (await client()).getAll({
     topK: limit ?? 100,
-    filters: {agent_id: sessionId}
+    filters: {user_id: MEMORY_USER_ID}
   }))(), "listMemory");
 }
 

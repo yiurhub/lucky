@@ -5,8 +5,8 @@
  */
 import { getLuckyDir } from "@/config/index.js";
 import { watch } from "fs";
-import { mkdir, readFile, writeFile, unlink, readdir, stat } from "fs/promises";
-import { join, extname } from "path";
+import { mkdir, readFile, writeFile, unlink, readdir, stat, open, access } from "fs/promises";
+import { join, extname, isAbsolute } from "path";
 import { Cron } from "croner";
 import { getSessionCwd } from "@/services/session/sessions.js";
 import { cachedByMtimes } from "@/services/bootstrap/cache.js";
@@ -16,6 +16,56 @@ import createLogger from "@/utils/logger.js";
 const log = createLogger("cron");
 const CRON_DIR = join(getLuckyDir(), "cron");
 const HISTORY_DIR = join(CRON_DIR, "history");
+/** Cross-process fire lock + last-fired state (at-most-once). The agent
+ *  can run as `serve` AND a task/cron worker touching the same job dir;
+ *  a plain croner timer would double-fire. `claimFire` is an O_EXCL create
+ *  so only one process wins; a stale lock (crashed holder) is reclaimed
+ *  after the TTL. `lastFiredAt` lives in cron/state/ (sibling of history —
+ *  ignored by the job.json watcher) and is advanced BEFORE invoking so a
+ *  crash mid-fire never double-runs on restart. */
+const LOCK_DIR = join(CRON_DIR, ".locks");
+const STATE_DIR = join(CRON_DIR, "state");
+const LOCK_TTL_MS = 5 * 60_000;
+const lockFile = (id: string) => join(LOCK_DIR, `${id}.lock`);
+const stateFile = (id: string) => join(STATE_DIR, `${id}.json`);
+
+async function claimFire(id: string): Promise<boolean> {
+  try {
+    await mkdir(LOCK_DIR, { recursive: true });
+    const p = lockFile(id);
+    try {
+      await access(p);
+      // Held — reclaim only when the holder is gone (TTL expired).
+      try {
+        const meta = JSON.parse(await readFile(p, "utf-8"));
+        if (Date.now() - meta.at < LOCK_TTL_MS) return false;
+      } catch { return false; }
+      await unlink(p).catch(() => undefined);
+    } catch { /* absent → free */ }
+    const fh = await open(p, "wx");
+    try { await fh.writeFile(JSON.stringify({ at: Date.now(), pid: process.pid })); }
+      finally { await fh.close(); }
+    return true;
+  } catch { return false; }
+}
+
+async function releaseFire(id: string): Promise<void> {
+  try { await unlink(lockFile(id)); } catch {}
+}
+
+async function readLastFired(id: string): Promise<number | undefined> {
+  try {
+    const s = JSON.parse(await readFile(stateFile(id), "utf-8"));
+    return typeof s.lastFiredAt === "number" ? s.lastFiredAt : undefined;
+  } catch { return undefined; }
+}
+
+async function writeLastFired(id: string, ts: number): Promise<void> {
+  try {
+    await mkdir(STATE_DIR, { recursive: true });
+    await writeFile(stateFile(id), JSON.stringify({ lastFiredAt: ts }));
+  } catch { /* best-effort — last-fired is an at-most-once helper, not a contract */ }
+}
 /** Runtime killswitch — touch this file (`touch ~/.lucky/cron/.disabled`)
  *  to halt every scheduled job without unregistering them. The croner
  *  callback re-checks the file on every fire so toggling the killswitch
@@ -87,8 +137,21 @@ export interface CronJob {
   enabled: boolean;
   runOnce?: boolean;      // delete after first execution
   workdir?: string;       // absolute anchor dir captured at creation
+  /** Hermes `permanent` parity — a recurring job expires after 7 days unless
+   *  this is set, so forgotten schedules don't accumulate forever. */
+  permanent?: boolean;
+  /** Wall-clock expiry (createdAt + 7d for non-permanent recurring jobs).
+   *  Checked at fire time + startup; an expired job is removed. */
+  expiresAt?: number;
   createdAt: number;
 }
+
+/** Hermes `MAX_JOBS` parity — a hard ceiling on persisted jobs so a runaway
+ *  scheduler can't fill the cron dir. addCronJob refuses past this. */
+export const MAX_CRON_JOBS = 50;
+/** Hermes recurring-job TTL — non-permanent recurring jobs auto-expire so
+ *  forgotten schedules don't accumulate. runOnce jobs are exempt. */
+const RECURRING_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 const activeJobs = new Map<string, any>(); // croner Cron instances
 
@@ -122,6 +185,51 @@ async function saveJob(job: CronJob): Promise<void> {
   await writeFile(jobPath(job.id), JSON.stringify(job, null, 2));
 }
 
+/** Shared fire path — used by the croner timer AND startup catch-up so both
+ *  run the identical at-most-once sequence. `job` is a snapshot; runOnce
+ *  removal acts on the job file, not the in-memory Cron instance (the caller
+ *  stops it after). */
+async function runCronFire(job: CronJob, instance?: { stop: () => void }): Promise<void> {
+  // Hermes recurring-TTL parity: a non-permanent recurring job past its
+  // expiresAt is removed and skipped (forgotten schedules don't accumulate).
+  if (job.expiresAt && Date.now() >= job.expiresAt) {
+    log.info({ job: job.name, id: job.id }, "recurring job expired — removing");
+    await removeCronJob(job.id);
+    return;
+  }
+  if (await isCronKillswitchOn()) {
+    log.debug({ job: job.name, id: job.id }, "skip — cron killswitch on");
+    return;
+  }
+  // At-most-once cross-process claim; a concurrent `serve`/worker holding the
+  // lock makes this process skip without firing.
+  if (!(await claimFire(job.id))) {
+    log.debug({ job: job.name, id: job.id }, "skip — another process is firing");
+    return;
+  }
+  try {
+    // Pre-advance last-fired BEFORE invoking: a crash mid-fire must not let
+    // the restart catch-up re-run the same tick.
+    await writeLastFired(job.id, Date.now());
+    log.info({ job: job.name, id: job.id }, "triggered");
+    if (onCronTrigger) await onCronTrigger(job);
+  } catch (e: any) {
+    log.error({ err: e.message, job: job.name, id: job.id }, "cron error");
+  } finally {
+    await releaseFire(job.id);
+  }
+  if (job.runOnce) {
+    instance?.stop();
+    activeJobs.delete(job.id);
+    await unlink(jobPath(job.id)).catch(() => undefined);
+    // History + last-fired state live in subdirs (separate from session);
+    // unlink both so runOnce doesn't leave orphans pointing at a deleted job.
+    await unlink(historyFile(job.id)).catch(() => undefined);
+    await unlink(stateFile(job.id)).catch(() => undefined);
+    log.info({ job: job.name, id: job.id }, "one-shot job removed");
+  }
+}
+
 async function scheduleJob(job: CronJob): Promise<void> {
   // Deschedule existing instance
   const existing = activeJobs.get(job.id);
@@ -130,35 +238,44 @@ async function scheduleJob(job: CronJob): Promise<void> {
   if (!job.enabled) return;
 
   const expr = job.cron.trim().split(/\s+/).length === 5 ? "0 " + job.cron.trim() : job.cron;
-  const instance = new Cron(expr, async () => {
-    // Re-check the killswitch on every fire — a runtime touch of
-    // .disabled skips this job without unscheduling it, so the next
-    // process can pick it back up by deleting the file.
-    if (await isCronKillswitchOn()) {
-      log.debug({ job: job.name, id: job.id }, "skip — cron killswitch on");
-      return;
-    }
-    log.info({ job: job.name, id: job.id }, "triggered");
-    try {
-      if (onCronTrigger) await onCronTrigger(job);
-    } catch (e: any) {
-      log.error({ err: e.message, job: job.name, id: job.id }, "cron error");
-    }
-    if (job.runOnce) {
-      (instance as any).stop();
-      activeJobs.delete(job.id);
-      await unlink(jobPath(job.id)).catch(() => undefined);
-      // History file lives in cron/history/ (separate dir from session);
-      // unlink it here so runOnce doesn't leave an orphan pointing at a
-      // deleted job.
-      await unlink(historyFile(job.id)).catch(() => undefined);
-      log.info({ job: job.name, id: job.id }, "one-shot job removed");
-    }
-  });
+  let instance!: { stop: () => void };
+  instance = new Cron(expr, () => runCronFire(job, instance)) as unknown as { stop: () => void };
   activeJobs.set(job.id, instance);
 }
 
-/** Load persisted jobs and schedule enabled ones. */
+/** Startup catch-up (CC `findMissedTasks` / Hermes `get_due_jobs` fast-forward
+ *  parity): a tick that was scheduled while the process was down fires ONCE on
+ *  boot instead of being silently lost. Bounded — never replays every missed
+ *  occurrence. Uses croner's `previous()`: if the last scheduled run is newer
+ *  than the last fire (or the job's creation, for a never-fired job), that
+ *  tick was missed. */
+async function fireIfMissed(job: CronJob): Promise<void> {
+  if (!job.enabled) return;
+  const expr = job.cron.trim().split(/\s+/).length === 5 ? "0 " + job.cron.trim() : job.cron;
+  let prev: Date | null = null;
+  try { prev = new Cron(expr, () => {}).previous(); } catch { return; }
+  if (!prev) return;
+  const last = await readLastFired(job.id);
+  const reference = last ?? job.createdAt;
+  if (reference < prev.getTime()) {
+    log.info({ job: job.name, id: job.id, missedAt: prev.toISOString() }, "catch-up fire");
+    await runCronFire(job);
+  }
+}
+
+/** Hermes `_normalize_workdir` parity (jobs.py:1105-1135): a cron workdir must
+ *  be an absolute existing directory — a relative path would anchor the job's
+ *  bash/read/write tools to an ambiguous cwd and silently run in the wrong
+ *  place. Throws on invalid input. */
+async function assertValidWorkdir(wd: string): Promise<void> {
+  if (!isAbsolute(wd)) throw new Error(`cron workdir must be an absolute path (got "${wd}")`);
+  let st;
+  try { st = await stat(wd); } catch { throw new Error(`cron workdir does not exist: "${wd}"`); }
+  if (!st.isDirectory()) throw new Error(`cron workdir is not a directory: "${wd}"`);
+}
+
+/** Load persisted jobs and schedule enabled ones, then catch up any tick that
+ *  was due while the process was down. */
 export async function initCron(callback?: CronCallback): Promise<void> {
   if (callback) onCronTrigger = callback;
   await ensureDir();
@@ -166,6 +283,7 @@ export async function initCron(callback?: CronCallback): Promise<void> {
   // not JSON), so the file watcher at the bottom of this module
   // naturally ignores it.
   await mkdir(HISTORY_DIR, { recursive: true });
+  await mkdir(STATE_DIR, { recursive: true }).catch(() => undefined);
   startCronWatcher();
   const files = (await readdir(CRON_DIR)).filter(f => f.endsWith(".json"));
   for (const file of files) {
@@ -176,8 +294,15 @@ export async function initCron(callback?: CronCallback): Promise<void> {
       delete raw.lastRunAt;
       delete raw.lastResult;
       const job: CronJob = raw;
+      // Purge expired recurring jobs at startup (Hermes recurring-TTL parity).
+      if (job.expiresAt && Date.now() >= job.expiresAt) {
+        try { await unlink(jobPath(job.id)).catch(() => undefined); } catch {}
+        log.info({ job: job.name, id: job.id }, "startup purge — recurring job expired");
+        continue;
+      }
       await saveJob(job); // persist cleaned version
       await scheduleJob(job);
+      await fireIfMissed(job);
     } catch {}
   }
 }
@@ -192,6 +317,25 @@ export async function listCronJobs(): Promise<CronJob[]> {
   return out;
 }
 
+/** Next scheduled fire for a job (croner `next()`), or null when the
+ *  expression has no future occurrence. */
+export function cronNextRun(job: CronJob): Date | null {
+  const expr = job.cron.trim().split(/\s+/).length === 5 ? "0 " + job.cron.trim() : job.cron;
+  try { return new Cron(expr, () => {}).next() ?? null; } catch { return null; }
+}
+
+/** Human-readable next-run label (Hermes schedule-preview parity): a relative
+ *  "in Nm/Nh" for near fires, an absolute timestamp past a day. */
+export function cronNextRunLabel(job: CronJob): string {
+  const next = cronNextRun(job);
+  if (!next) return "—";
+  const diff = next.getTime() - Date.now();
+  if (diff < 60_000) return "in <1m";
+  if (diff < 3_600_000) return `in ${Math.round(diff / 60_000)}m`;
+  if (diff < 86_400_000) return `in ${Math.round(diff / 3_600_000)}h`;
+  return next.toISOString().slice(0, 16).replace("T", " ");
+}
+
 export async function getCronJob(id: string): Promise<CronJob | undefined> {
   try { return JSON.parse(await readFile(jobPath(id), "utf-8")) as CronJob; } catch { return undefined; }
 }
@@ -203,6 +347,7 @@ export async function getCronJob(id: string): Promise<CronJob | undefined> {
 export async function updateCronJob(id: string, patch: Partial<Omit<CronJob, "id" | "createdAt">>): Promise<CronJob | null> {
   const existing = await getCronJob(id);
   if (!existing) return null;
+  if (patch.workdir) await assertValidWorkdir(patch.workdir);
   const next: CronJob = { ...existing, ...patch, id: existing.id, createdAt: existing.createdAt };
   await mkdir(CRON_DIR, { recursive: true });
   await writeFile(jobPath(id), JSON.stringify(next, null, 2));
@@ -215,10 +360,18 @@ export async function addCronJob(
   cron: string,
   task: string,
   sessionId: string,
-  opts: { runOnce?: boolean; enabled?: boolean; workdir?: string } = {},
+  opts: { runOnce?: boolean; enabled?: boolean; workdir?: string; permanent?: boolean } = {},
 ): Promise<string> {
+  if (opts.workdir) await assertValidWorkdir(opts.workdir);
+  // Hermes MAX_JOBS parity — refuse past the cap so the cron dir can't grow
+  // unbounded. Count excludes runOnce jobs already due for deletion.
+  const existing = await listCronJobs();
+  if (existing.length >= MAX_CRON_JOBS) {
+    throw new Error(`cron job limit reached (${MAX_CRON_JOBS}) — remove an existing job first`);
+  }
   const id = `cron_${crypto.randomUUID()}`;
   const workdir = opts.workdir ?? (await getSessionCwd(sessionId).catch(() => undefined)) ?? process.cwd();
+  const recurring = !(opts.runOnce ?? false);
   const job: CronJob = {
     id: id,
     name: name.trim(),
@@ -228,6 +381,10 @@ export async function addCronJob(
     enabled: opts.enabled ?? true,
     runOnce: opts.runOnce ?? false,
     workdir,
+    // Hermes recurring-TTL parity: a non-permanent recurring job auto-expires
+    // after 7 days; runOnce + permanent jobs are exempt.
+    permanent: opts.permanent ?? (opts.runOnce ? true : false),
+    ...(recurring && !(opts.permanent) ? { expiresAt: Date.now() + RECURRING_TTL_MS } : {}),
     createdAt: Date.now(),
   };
 

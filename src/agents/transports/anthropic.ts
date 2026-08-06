@@ -12,15 +12,15 @@ import { isMediaBlock } from "@/services/session/blobs.js";
  *
  * Two gaps this transport closes:
  *
- * 1. `applyCacheControl` (nodes.ts:400) may mark the system message's
- *    content as an array of content blocks so `cache_control` can ride the
- *    trailing block. Anthropic's native API accepts `system` as a content-block
- *    array, but Anthropic-compatible proxies (MiniMax at api.minimaxi.com) do
- *    not — they reject with HTTP 400 "输入不能为空" when system is an array.
- *    Port of Hermes `anthropic_adapter.py:2427 convert_messages_to_anthropic`
- *    system-message handling: always coerce array system content to a plain
- *    string. The prompt-caching cache_control marker lives on the last human
- *    message (set by applyCacheControl), which Anthropic + MiniMax both accept.
+ * 1. `applyCacheControl` (`graph/cache.ts`) may mark a message's content as an
+ *    array of content blocks so `cache_control` can ride the trailing block.
+ *    Anthropic's native API accepts `system` as a content-block array, but
+ *    Anthropic-compatible proxies (MiniMax at api.minimaxi.com) do not — they
+ *    reject with HTTP 400 "输入不能为空" when system is an array. Port of Hermes
+ *    `anthropic_adapter.py:2427 convert_messages_to_anthropic` system-message
+ *    handling: always coerce array system content to a plain string. The
+ *    prompt-caching cache_control markers live on the last few human/assistant
+ *    messages (set by applyCacheControl), which Anthropic + MiniMax both accept.
  *
  * 2. Human content blocks arrive in the canonical OpenAI wire shape
  *    (`image_url` / `video_url` with data URLs — what the frontend sends and
@@ -74,8 +74,9 @@ export const anthropicTransport: ProviderTransport = {
       if (!Array.isArray(c)) return m;
       // Coerce array content to plain string — Anthropic-native accepts both,
       // but Anthropic-compatible proxies (MiniMax) only accept system as string.
-      // cache_control on the system message is NOT the primary cache breakpoint;
-      // that lives on the last human message (nodes.ts applyCacheControl).
+      // cache_control on the system message is NOT a cache breakpoint here;
+      // the markers live on the last few human/assistant messages (graph/cache.ts
+      // applyCacheControl).
       const text = c.filter((b: any) => b?.type === "text").map((b: any) => b.text).join("\n");
       touched = true;
       return new SystemMessage({ content: text, id: m.id, additional_kwargs: m.additional_kwargs });

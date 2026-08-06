@@ -152,15 +152,50 @@ export async function updateTask(
   for (const b of patch.addBlockedBy ?? []) if (!next.blockedBy.includes(b)) next.blockedBy.push(b);
   next.updatedAt = Date.now();
   await saveTask(next);
+  // CC `blockTask(from,to)` parity (utils/tasks.ts:458-486): the edge is
+  // written on BOTH sides atomically — this task's blocks push the other
+  // task's blockedBy, and vice versa. A one-sided write leaves the task
+  // graph inconsistent for TaskList / blocked-by lookups.
+  if (patch.addBlocks?.length) {
+    for (const b of patch.addBlocks) {
+      const other = await findTaskById(b);
+      if (!other || other.id === id || other.blockedBy.includes(id)) continue;
+      other.blockedBy = [...other.blockedBy, id];
+      other.updatedAt = Date.now();
+      await saveTask(other);
+    }
+  }
+  if (patch.addBlockedBy?.length) {
+    for (const b of patch.addBlockedBy) {
+      const other = await findTaskById(b);
+      if (!other || other.id === id || other.blocks.includes(id)) continue;
+      other.blocks = [...other.blocks, id];
+      other.updatedAt = Date.now();
+      await saveTask(other);
+    }
+  }
   return next;
 }
 
-/** Hard delete. Returns true when the task existed. */
+/** Hard delete. CC `deleteTask` parity (utils/tasks.ts:420-434): the deleted
+ *  id is pruned from every surviving task's blocks/blockedBy so the task
+ *  graph never points at a ghost (a stale blocker would otherwise surface as
+ *  a permanent "blocked by" on TaskList). Returns true when the task existed. */
 export async function deleteTask(id: string): Promise<boolean> {
   const t = await findTaskById(id);
   if (!t) return false;
   await unlink(taskFilePath(t.sessionId, t.id)).catch(() => undefined);
   taskIndex.delete(id);
+  await ensureIndex();
+  for (const other of [...taskIndex.values()]) {
+    const blocks = other.blocks.includes(id) ? other.blocks.filter((x) => x !== id) : other.blocks;
+    const blockedBy = other.blockedBy.includes(id) ? other.blockedBy.filter((x) => x !== id) : other.blockedBy;
+    if (blocks === other.blocks && blockedBy === other.blockedBy) continue;
+    other.blocks = blocks;
+    other.blockedBy = blockedBy;
+    other.updatedAt = Date.now();
+    await saveTask(other);
+  }
   return true;
 }
 

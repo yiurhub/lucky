@@ -108,8 +108,20 @@ export async function setup(): Promise<void> {
       // initCron failure must not strand scheduling: setCronCallback only
       // sets a module-level callback — independent of the cron watcher.
       try { await initCron(); } catch (e: any) { log.warn({ err: e?.message }, "initCron failed — wiring schedulers anyway"); }
+      // Hermes async_delegation restart parity: re-deliver any background-task
+      // completion the parent never saw, and surface tasks interrupted by the
+      // crash. Best-effort — a failure never blocks scheduling.
+      try { const { restoreBgTasks } = await import("@/agents/coordinator/dispatch/task.js"); await restoreBgTasks(); } catch (e: any) { log.warn({ err: e?.message }, "restoreBgTasks failed"); }
       wireSchedulers();
     }, "wiring"],
+    ["gateway", async () => {
+      // Hermes gateway/ parity: connect enabled messaging platforms (Telegram,
+      // Discord, …) so the agent can receive/respond on them. Fire-and-forget
+      // — platforms connect in the background; one broken platform never blocks
+      // the agent. No-op when no gateway.json or no enabled platforms.
+      try { const { initGateway, gatewayConfigExists } = await import("@/services/gateway/index.js"); if (await gatewayConfigExists()) await initGateway(); }
+      catch (e: any) { log.warn({ err: e?.message }, "initGateway failed — platforms offline"); }
+    }, "gateway"],
   ];
   // Register every phase up-front so awaitAllPhases() (lucky init) sees the
   // full set; the state machine observes completion via the per-phase wrapper

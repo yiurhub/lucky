@@ -7,7 +7,7 @@
  *  child / dispatch to peer), and graph nodes (status flips on phase
  *  changes). */
 
-export type AgentStatus = "running" | "idle" | "done" | "failed";
+export type AgentStatus = "running" | "idle" | "done" | "failed" | "killed";
 
 /** Wire shape of a paused tool approval — mirrors the `interrupt` StreamChunk
  *  approval entry so the frontend can rehydrate its ApprovalCard verbatim. */
@@ -49,6 +49,10 @@ export interface AgentRecord {
   status: AgentStatus;
   createdAt: number;
   lastActiveAt: number;
+  /** CC AgentSummary parity — a 3-5 word present-tense summary of the
+   *  background agent's most recent action, refreshed every ~30s by a forked
+   *  summary call. The TUI/live2d shows it next to the running dot. */
+  summary?: string;
   /** When set, the sub-agent's running loop picks it up at the next turn
    *  boundary and prepends it to the next prompt. The TUI's `/command`
    *  writes to this; the loop reads + clears after consumption. */
@@ -98,6 +102,15 @@ export function setAgentStatus(name: string, status: AgentStatus): void {
   const a = agents.get(name);
   if (!a) return;
   a.status = status;
+  a.lastActiveAt = Date.now();
+}
+
+/** Update the agent's CC AgentSummary progress summary (cleared on idle).
+ *  No-op for an unknown agent. */
+export function setAgentSummary(name: string, summary: string | undefined): void {
+  const a = agents.get(name);
+  if (!a) return;
+  a.summary = summary;
   a.lastActiveAt = Date.now();
 }
 

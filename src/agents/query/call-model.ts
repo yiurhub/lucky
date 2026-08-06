@@ -3,12 +3,15 @@ import { AIMessage, AIMessageChunk, type BaseMessage } from "@langchain/core/mes
 import { recordPromptTokens } from "../core/compression-state.js";
 import { writeUsageRow } from "../checkpoint/index.js";
 import { computeCallCost } from "@/services/usage/cost.js";
+import { normalizeUsage } from "@/services/usage/normalize.js";
 import { getEffectiveModelConfig } from "@/services/providers/providers.js";
+import { newCaptureHolder, runInCapture, type RawUsage } from "./raw-usage-capture.js";
 import { computeApprovalDiff } from "../graph/approval.js";
 import { buildPendingApprovals } from "./approvals.js";
 import { buildToolSet } from "./tools.js";
 import { preparePayload } from "./payload.js";
-import { breakerBeforeInvoke, breakerSuccess, breakerRateLimit, breakerExhausted, CircuitBreakerOpen, isContextOverflow, isInsufficientBalance, isModeration, isRateLimit, isRetryable, isAuthError, retryDelay, MAX_RETRIES, LLM_TIMEOUT_MS, sleep } from "./breaker.js";
+import { breakerBeforeInvoke, breakerSuccess, breakerRateLimit, breakerExhausted, CircuitBreakerOpen, isRateLimit, isRetryable, retryDelay, MAX_RETRIES, LLM_TIMEOUT_MS, sleep } from "./breaker.js";
+import { classifyApiError, isAuthReason } from "./error-classifier.js";
 import { repairMessageSequence } from "../core/message-filter.js";
 import type { LoopContext, TurnOptions } from "./types.js";
 import type { AgentStateType, GraphError, ToolApproval } from "../core/state.js";
@@ -36,28 +39,45 @@ export interface CallModelResult {
 }
 
 export function callModelError(e: any, sessionId?: string): CallModelResult {
-  if (isContextOverflow(e)) {
-    log.warn({ sessionId, err: e.message }, "context overflow — routing to compact");
-    return { ok: false, needsCompaction: true, fallback: "overflow", errors: [{ node: "callModel", message: "context overflow — compacting", timestamp: Date.now() }] };
-  }
-  if (isModeration(e)) {
-    return { ok: false, done: true, errors: [{ node: "callModel", message: "Content moderation rejected the request. Try without images or switch providers.", timestamp: Date.now(), code: "moderation" }] };
-  }
-  if (isInsufficientBalance(e)) {
-    // Permanent account state — no retry, no circuit-breaker trip (the
-    // breaker is global; one drained account must not starve other providers).
-    return { ok: false, done: true, errors: [{ node: "callModel", message: "LLM failed: 账户余额不足，请前往模型服务商充值后重试", timestamp: Date.now(), code: "insufficient_balance" }] };
-  }
-  const isBreaker = e.name === "CircuitBreakerOpen";
-  if (isBreaker) {
+  // CircuitBreakerOpen is thrown outside the API path — keep its dedicated
+  // failover trigger; it isn't an API error to reclassify.
+  if (e?.name === "CircuitBreakerOpen") {
     return { ok: false, done: true, fallback: "breaker", errors: [{ node: "callModel", message: "LLM temporarily unavailable (circuit breaker open)", timestamp: Date.now() }] };
   }
-  if (isAuthError(e)) {
-    // Broken credential/endpoint — non-retryable here, but fail over to the
-    // next provider instead of ending the turn (hermes auth_failover).
-    return { ok: false, done: true, fallback: "auth", errors: [{ node: "callModel", message: `LLM failed: ${e.message}`, timestamp: Date.now() }] };
+  const c = classifyApiError(e);
+  const ts = Date.now();
+  // Context / payload overflow — compact, don't failover (hermes should_compress).
+  if (c.shouldCompress) {
+    log.warn({ sessionId, reason: c.reason }, `${c.reason} — routing to compact`);
+    return { ok: false, needsCompaction: true, fallback: "overflow", errors: [{ node: "callModel", message: `${c.reason} — compacting`, timestamp: ts }] };
   }
-  return { ok: false, done: true, errors: [{ node: "callModel", message: `LLM failed: ${e.message}`, timestamp: Date.now() }] };
+  // Provider safety filter — deterministic per-request, don't retry unchanged.
+  if (c.reason === "content_policy_blocked") {
+    return { ok: false, done: true, errors: [{ node: "callModel", message: "Content moderation rejected the request. Try without images or switch providers.", timestamp: ts, code: "moderation" }] };
+  }
+  // Billing exhaustion — permanent account state, no retry (the breaker is
+  // global; one drained account must not starve other providers).
+  if (c.reason === "billing") {
+    return { ok: false, done: true, errors: [{ node: "callModel", message: "LLM failed: 账户余额不足，请前往模型服务商充值后重试", timestamp: ts, code: "insufficient_balance" }] };
+  }
+  // Deterministic host failures (TLS-inspecting proxy, expired/self-signed
+  // cert) — fail fast with an actionable message instead of burning retries.
+  if (c.reason === "ssl_cert_verification") {
+    return { ok: false, done: true, errors: [{ node: "callModel", message: `LLM failed: TLS 证书校验失败（检查代理/CA 证书）— ${c.message}`, timestamp: ts, code: "ssl_cert" }] };
+  }
+  // Auth — failover to the next provider (hermes auth_failover).
+  if (isAuthReason(c.reason)) {
+    return { ok: false, done: true, fallback: "auth", errors: [{ node: "callModel", message: `LLM failed: ${c.message}`, timestamp: ts }] };
+  }
+  // Model not found / unavailable — failover to a different model.
+  if (c.reason === "model_not_found") {
+    return { ok: false, done: true, fallback: "auth", errors: [{ node: "callModel", message: `LLM failed: model not found — ${c.message}`, timestamp: ts }] };
+  }
+  // Rate-limited upstream (aggregator 429, etc.) — failover to the next model.
+  if (c.shouldFallback && (c.reason === "rate_limit" || c.reason === "upstream_rate_limit")) {
+    return { ok: false, done: true, fallback: "ratelimit", errors: [{ node: "callModel", message: `LLM failed: ${c.message}`, timestamp: ts }] };
+  }
+  return { ok: false, done: true, errors: [{ node: "callModel", message: `LLM failed: ${c.message}`, timestamp: ts }] };
 }
 
 /** Streaming callModel: drives `llm.stream()` directly and emits the same
@@ -84,10 +104,22 @@ export async function* callModelStream(state: AgentStateType, ctx: LoopContext, 
   let lastErr: Error | null = null;
 
   breakerBeforeInvoke(breakerKey);
+  let callStart = 0;
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+    callStart = Date.now();
     try {
-      const stream = await llmWithTools.stream(payload, { timeout: LLM_TIMEOUT_MS, signal: opts.signal });
-      for await (const chunk of stream) {
+      // Usage capture: the fetch tap (installed on the Anthropic client in
+      // factory/llm.ts) reads the holder from the ALS scope active during
+      // stream creation — AsyncGeneratorWithSetup eagerly advances the
+      // generator, so the one `fetch` call lands inside this runInCapture.
+      const holder = newCaptureHolder();
+      const stream = await runInCapture(holder, () => llmWithTools.stream(payload, { timeout: LLM_TIMEOUT_MS, signal: opts.signal }));
+      // Stale-stream watchdog (Hermes _check_stale_giveup parity): a gap with
+      // no chunk longer than staleMs aborts the call. Reasoning models get a
+      // higher floor (long thinking phases legitimately pause the stream).
+      const staleMs = isReasoningModel(ctx.llmStream?.model) ? STALE_REASONING_MS : STALE_DEFAULT_MS;
+      const guarded = staleGuard((stream as any)[Symbol.asyncIterator](), staleMs, opts.signal, () => resetStaleStreak(breakerKey));
+      for await (const chunk of guarded) {
         if (opts.signal?.aborted) return { ok: false, done: true };
         acc = acc ? acc.concat(chunk as AIMessageChunk) : (chunk as AIMessageChunk);
         const msg = chunk as any;
@@ -131,15 +163,36 @@ export async function* callModelStream(state: AgentStateType, ctx: LoopContext, 
         }
       }
       breakerSuccess(breakerKey);
+      // Drain the SSE usage parser (the teed branch) before reading the raw
+      // usage it captured — the parser runs concurrently with the stream loop.
+      await holder.settled;
+      const latencyMs = Date.now() - callStart;
       const response = finalizeResponse(acc);
-      return await finalizeCallModel(state, ctx, response, prepared, opts);
+      return await finalizeCallModel(state, ctx, response, prepared, opts, latencyMs, holder.usage);
     } catch (e: any) {
       lastErr = e;
       // User-initiated abort (client disconnect / new message supersedes the
       // turn) is not an error — surface it as a clean done so the transcript
       // doesn't accumulate a bogus "LLM failed: aborted" entry.
       if (opts.signal?.aborted || e.name === "AbortError") return { ok: false, done: true };
-      if (!isRetryable(e)) return callModelError(e, state.sessionId);
+      // Stale-stream giveup: a tripped stale streak rewrites the error so the
+      // classifier's "consecutive stale attempts" branch fires → non-retryable
+      // + shouldFallback (immediate failover instead of burning retries).
+      if (e instanceof StaleStreamError && bumpStaleStreak(breakerKey)) {
+        // Hermes `_check_stale_giveup` verbatim message (chat_completion_helpers.py) —
+        // the classifier matches "consecutive stale attempts" + "aborting this call".
+        const n = staleStreak.get(breakerKey) ?? STALE_GIVEUP_THRESHOLD;
+        const giveup = new Error(
+          `Provider has been unresponsive (no response received) for ${n} consecutive stale attempts — aborting this call to avoid an indefinite stall. Switch models or start a new session, then retry.`,
+        );
+        giveup.name = "RuntimeError";
+        writeFailedCallUsage(state, ctx, giveup, Date.now() - callStart);
+        return callModelError(giveup, state.sessionId);
+      }
+      if (!isRetryable(e)) {
+        writeFailedCallUsage(state, ctx, e, Date.now() - callStart);
+        return callModelError(e, state.sessionId);
+      }
       const delay = retryDelay(e, attempt);
       if (isRateLimit(e)) {
         if (breakerRateLimit(breakerKey, e)) return callModelError(new CircuitBreakerOpen(e.message.slice(0, 200)), state.sessionId);
@@ -151,6 +204,7 @@ export async function* callModelStream(state: AgentStateType, ctx: LoopContext, 
     }
   }
   breakerExhausted(breakerKey, lastErr);
+  writeFailedCallUsage(state, ctx, lastErr, Date.now() - callStart);
   return classifyRetryExhausted(lastErr, state.sessionId, "LLM stream failed");
 }
 
@@ -162,6 +216,124 @@ function classifyRetryExhausted(lastErr: Error | null, sessionId: string | undef
     return { ok: false, done: true, fallback: "ratelimit", errors: [{ node: "callModel", message: `LLM failed: ${lastErr.message}`, timestamp: Date.now() }] };
   }
   return callModelError(lastErr ?? new Error(fallbackText), sessionId);
+}
+
+/** Stale-stream watchdog (Hermes `_check_stale_giveup` / `chat_completion_helpers.py:302-346`
+ *  parity). Replaces the fixed 120s overall timeout with a no-chunk watchdog:
+ *  if the stream produces no chunk within `staleMs`, the call is "stale" and
+ *  aborted → classified as timeout → retry / failover. Reasoning models get a
+ *  higher floor (multi-minute thinking phases legitimately pause the stream).
+ *  Five consecutive stale fires the cross-call stale circuit breaker — the
+ *  error carries the "consecutive stale attempts" text the classifier maps to
+ *  a non-retryable + shouldFallback timeout (immediate failover). */
+const STALE_DEFAULT_MS = 90_000;
+const STALE_REASONING_MS = 180_000;
+/** Hermes `HERMES_STREAM_STALE_GIVEUP` parity — consecutive stale streams
+ *  before the cross-call circuit breaker aborts. Env-overridable. */
+const STALE_GIVEUP_THRESHOLD = (() => {
+  const v = parseInt(process.env.HERMES_STREAM_STALE_GIVEUP ?? "", 10);
+  return Number.isFinite(v) && v > 0 ? v : 5;
+})();
+const staleStreak = new Map<string, number>();
+
+class StaleStreamError extends Error {
+  constructor(ms: number) {
+    super(`stream stale — no chunk for ${Math.round(ms / 1000)}s`);
+    this.name = "StaleStreamError";
+  }
+}
+
+function isReasoningModel(modelId: string | undefined): boolean {
+  if (!modelId) return false;
+  const m = modelId.toLowerCase();
+  return /o1|o3|o4|reasoning|think|deepseek-r|r1|qwq|deepresearch|grok-4|m2|max/.test(m);
+}
+
+/** Wrap an async iterator so a gap longer than `staleMs` between chunks aborts
+ *  the stream with StaleStreamError. Aborts cleanly on the caller's signal. */
+async function* staleGuard<T>(iter: AsyncIterator<T>, staleMs: number, signal: AbortSignal | undefined, onChunk: () => void): AsyncGenerator<T> {
+  let last = Date.now();
+  while (true) {
+    if (signal?.aborted) return;
+    const remaining = Math.max(5_000, staleMs - (Date.now() - last));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new StaleStreamError(remaining)), remaining); });
+    try {
+      const step = iter.next();
+      const r = await Promise.race([step, timeout]);
+      if (timer) clearTimeout(timer);
+      if (r.done) return;
+      last = Date.now();
+      onChunk();
+      yield r.value;
+    } catch (e) {
+      if (timer) clearTimeout(timer);
+      throw e;
+    }
+  }
+}
+
+/** Record a stale fire on `breakerKey`; returns true when the cross-call stale
+ *  circuit breaker trips (STALE_GIVEUP_THRESHOLD consecutive) — the caller
+ *  then rewrites the error to carry the "consecutive stale attempts" text the
+ *  classifier maps to non-retryable + shouldFallback. Resets on a clean chunk. */
+function bumpStaleStreak(breakerKey: string): boolean {
+  const n = (staleStreak.get(breakerKey) ?? 0) + 1;
+  staleStreak.set(breakerKey, n);
+  return n >= STALE_GIVEUP_THRESHOLD;
+}
+function resetStaleStreak(breakerKey: string): void {
+  staleStreak.delete(breakerKey);
+}
+
+
+function extractFailureStatus(error: unknown): number {
+  const e: any = error ?? {};
+  const direct = e?.status ?? e?.statusCode ?? e?.response?.status ?? e?.response?.statusCode;
+  if (typeof direct === "number" && direct >= 400 && direct < 600) return direct;
+  const m = String(e?.message ?? "").toLowerCase();
+  if (/429|rate\s*limit|quota|over\s*limit|too\s*many\s*requests/i.test(m)) return 429;
+  if (/401|unauthorized|invalid.*api.?key|api.?key.*invalid/i.test(m)) return 401;
+  if (/403|forbidden/i.test(m)) return 403;
+  if (/413|payload.*too\s*large|request.*too\s*large/i.test(m)) return 413;
+  if (/400|bad\s*request|invalid\s*request/i.test(m)) return 400;
+  if (/502|503|504|overloaded|upstream|server\s*error|unavailable|temporarily|maintenance/i.test(m)) return 503;
+  if (/timeout|timed\s*out|etimedout|socket\s*hang|econn/i.test(m)) return 504;
+  if (/context|prompt.*long|token.*limit|maximum\s*context/i.test(m)) return 400;
+  return 500;
+}
+
+/** Record a FAILED LLM call in the global usage store (statusCode != 200).
+ *  Success rows come from `finalizeCallModel`; this covers the error paths so
+ *  /provider-stats successRate and /request-logs statusCode filters see real
+ *  numbers. Tokens/cost are unknown on a failure — nulls. Best-effort. */
+function writeFailedCallUsage(state: AgentStateType, ctx: LoopContext, error: unknown, latencyMs: number): void {
+  try {
+    const modelName = ctx.llmStream?.model ?? ctx.llmNostream?.model ?? null;
+    const now = Date.now();
+    writeUsageRow(state.sessionId, {
+      messageId: `err_${now}_${Math.random().toString(36).slice(2, 8)}`,
+      threadId: state.sessionId,
+      createdAt: now,
+      totalTokens: null,
+      inputTokens: null,
+      outputTokens: null,
+      cacheRead: null,
+      cacheWrite: null,
+      reasoningTokens: null,
+      model: typeof modelName === "string" && modelName ? modelName : null,
+      provider: modelName ? getEffectiveModelConfig(modelName)?.provider ?? null : null,
+      latencyMs,
+      statusCode: extractFailureStatus(error),
+      inputTokenSemantics: null,
+      inputCostUsd: null,
+      outputCostUsd: null,
+      cacheReadCostUsd: null,
+      cacheWriteCostUsd: null,
+      totalCostUsd: null,
+      task: "main",
+    });
+  } catch { /* audit-only — a failed usage write must never break a turn */ }
 }
 
 /** Non-streaming callModel: same payload + retry, single `invoke`. Used by
@@ -176,20 +348,26 @@ export async function callModelInvoke(state: AgentStateType, ctx: LoopContext, o
   let lastErr: Error | null = null;
   const breakerKey = String(ctx.llmNostream?.model ?? ctx.llmStream?.model ?? state.sessionId ?? "default");
   breakerBeforeInvoke(breakerKey);
+  let callStart = 0;
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+    callStart = Date.now();
     try {
       const p = llmWithTools.invoke(payload, { timeout: LLM_TIMEOUT_MS, signal: opts.signal });
       const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`LLM timeout after ${LLM_TIMEOUT_MS / 1000}s`)), LLM_TIMEOUT_MS + 5000));
       const response = await Promise.race([p, timeout]);
+      const latencyMs = Date.now() - callStart;
       breakerSuccess(breakerKey);
-      return await finalizeCallModel(state, ctx, response, prepared, opts);
+      return await finalizeCallModel(state, ctx, response, prepared, opts, latencyMs);
     } catch (e: any) {
       lastErr = e;
       // User-initiated abort (client disconnect / new message supersedes the
       // turn) is not an error — surface it as a clean done so the transcript
       // doesn't accumulate a bogus "LLM failed: aborted" entry.
       if (opts.signal?.aborted || e.name === "AbortError") return { ok: false, done: true };
-      if (!isRetryable(e)) return callModelError(e, state.sessionId);
+      if (!isRetryable(e)) {
+        writeFailedCallUsage(state, ctx, e, Date.now() - callStart);
+        return callModelError(e, state.sessionId);
+      }
       const delay = retryDelay(e, attempt);
       if (isRateLimit(e)) {
         if (breakerRateLimit(breakerKey, e)) return callModelError(new CircuitBreakerOpen(e.message.slice(0, 200)), state.sessionId);
@@ -201,6 +379,7 @@ export async function callModelInvoke(state: AgentStateType, ctx: LoopContext, o
     }
   }
   breakerExhausted(breakerKey, lastErr);
+  writeFailedCallUsage(state, ctx, lastErr, Date.now() - callStart);
   return classifyRetryExhausted(lastErr, state.sessionId, "LLM invoke failed");
 }
 
@@ -241,7 +420,7 @@ export function finalizeResponse(acc: AIMessageChunk | undefined): BaseMessage {
 /** Shared post-response work: stamp the wall-clock `createdAt`, record prompt
  *  tokens for compaction effectiveness tracking, write a per-call row to the
  *  global usage store (C2), build the approval gate. */
-export async function finalizeCallModel(state: AgentStateType, _ctx: LoopContext, response: BaseMessage, prepared: PreparedPayload, opts: TurnOptions): Promise<CallModelResult> {
+export async function finalizeCallModel(state: AgentStateType, _ctx: LoopContext, response: BaseMessage, prepared: PreparedPayload, opts: TurnOptions, latencyMs: number | null = null, rawUsage: RawUsage | null = null): Promise<CallModelResult> {
   const raw = response as any;
   if (raw && typeof raw === "object") {
     if (!raw.additional_kwargs || typeof raw.additional_kwargs !== "object") raw.additional_kwargs = {};
@@ -249,9 +428,29 @@ export async function finalizeCallModel(state: AgentStateType, _ctx: LoopContext
   }
   try {
     const usage = raw?.usage_metadata ?? {};
-    const promptTokens =
-      typeof usage.input_tokens === "number" && usage.input_tokens > 0 ? usage.input_tokens
-        : typeof usage.total_tokens === "number" ? Math.max(0, usage.total_tokens - (usage.output_tokens ?? 0)) : 0;
+    // Token buckets. Raw wire capture (Anthropic streaming) when `rawUsage` is
+    // present — LangChain's streaming usage_metadata zeroes input/cache for
+    // Anthropic-compat providers, so the fetch tap recovers native usage from
+    // the SSE (query/raw-usage-capture.ts → normalizeUsage, Hermes
+    // normalize_usage parity). Stored `inputTokens` is TOTAL (fresh + cacheRead
+    // + cacheWrite), preserving the convention every read path derives
+    // 输入·未命中(fresh) = input − cacheRead − cacheWrite from.
+    const norm = rawUsage ? normalizeUsage(rawUsage, "anthropic-messages") : null;
+    const inputTok: number | null = norm ? norm.inputTokens + norm.cacheRead + norm.cacheWrite
+      : typeof usage.input_tokens === "number" ? usage.input_tokens : null;
+    const outputTok: number | null = norm ? norm.outputTokens
+      : typeof usage.output_tokens === "number" ? usage.output_tokens : null;
+    const cacheRead: number | null = norm ? norm.cacheRead
+      : typeof usage.input_token_details?.cache_read === "number" ? usage.input_token_details.cache_read : null;
+    const cacheWrite: number | null = norm ? norm.cacheWrite
+      : typeof usage.input_token_details?.cache_creation === "number" ? usage.input_token_details.cache_creation : null;
+    const reasoningTokens: number | null = norm ? norm.reasoningTokens
+      : (typeof usage.output_token_details?.reasoning_tokens === "number" ? usage.output_token_details.reasoning_tokens
+        : typeof usage.output_token_details?.reasoning === "number" ? usage.output_token_details.reasoning : null);
+    const totalTok = norm ? (inputTok ?? 0) + (outputTok ?? 0)
+      : typeof usage.total_tokens === "number" ? usage.total_tokens : (inputTok ?? 0) + (outputTok ?? 0);
+    const promptTokens = inputTok != null && inputTok > 0 ? inputTok
+      : typeof usage.total_tokens === "number" ? Math.max(0, usage.total_tokens - (usage.output_tokens ?? 0)) : 0;
     if (promptTokens > 0 && state.sessionId) {
       recordPromptTokens(state.sessionId, promptTokens, Math.floor(_ctx.contextWindow * 0.92), promptTokens);
     }
@@ -260,17 +459,14 @@ export async function finalizeCallModel(state: AgentStateType, _ctx: LoopContext
     // prune-time INSERT stays as backfill for legacy rows.
     const msgId = (response as any).id;
     if (state.sessionId && typeof msgId === "string" && msgId) {
-      const details = usage.output_token_details ?? {};
-      const reasoningTokens = typeof details.reasoning_tokens === "number" ? details.reasoning_tokens
-        : typeof details.reasoning === "number" ? details.reasoning : null;
-      const modelName = raw?.response_metadata?.model_name ?? null;
-      const inputTok = typeof usage.input_tokens === "number" ? usage.input_tokens : null;
-      const outputTok = typeof usage.output_tokens === "number" ? usage.output_tokens : null;
-      const cacheRead = typeof usage.input_token_details?.cache_read === "number" ? usage.input_token_details.cache_read : null;
-      const cacheWrite = typeof usage.input_token_details?.cache_creation === "number" ? usage.input_token_details.cache_creation : null;
-      const totalTok = typeof usage.total_tokens === "number" ? usage.total_tokens : (inputTok ?? 0) + (outputTok ?? 0);
-      // LangChain 的 input_tokens 是 TOTAL（input + cache_read + cache_write），
-      // 所以 输入·未命中(fresh) = input − cacheRead − cacheWrite。
+      // Model attribution: response_metadata.model_name is provider-specific —
+      // OpenAI sets it from the API's `model` field, Anthropic only sets `model`.
+      // Fall back to the actually-requested model on the LLM client so the
+      // usage_log model/provider are never empty for provider/model stats.
+      const requestedModel = _ctx.llmStream?.model ?? _ctx.llmNostream?.model ?? null;
+      const modelName = raw?.response_metadata?.model_name ?? raw?.response_metadata?.model
+        ?? (typeof requestedModel === "string" && requestedModel ? requestedModel : null);
+      // 输入·未命中(fresh) = total input − cacheRead − cacheWrite.
       const fresh = inputTok != null ? Math.max(0, inputTok - (cacheRead ?? 0) - (cacheWrite ?? 0)) : Math.max(0, totalTok - (outputTok ?? 0));
       const provider = modelName ? getEffectiveModelConfig(modelName)?.provider ?? null : null;
       const costs = computeCallCost(modelName, fresh, outputTok ?? 0, cacheRead ?? 0, cacheWrite ?? 0);
@@ -286,7 +482,7 @@ export async function finalizeCallModel(state: AgentStateType, _ctx: LoopContext
         reasoningTokens,
         model: typeof modelName === "string" && modelName ? modelName : null,
         provider,
-        latencyMs: null,
+        latencyMs,
         statusCode: 200,
         inputTokenSemantics: inputTok != null ? 1 : null,
         inputCostUsd: costs.inputCostUsd,
@@ -294,6 +490,7 @@ export async function finalizeCallModel(state: AgentStateType, _ctx: LoopContext
         cacheReadCostUsd: costs.cacheReadCostUsd,
         cacheWriteCostUsd: costs.cacheWriteCostUsd,
         totalCostUsd: costs.totalCostUsd,
+        task: "main",
       });
     }
   } catch {}

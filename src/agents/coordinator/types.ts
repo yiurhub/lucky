@@ -79,6 +79,9 @@ export interface InvokeOptions {
    *  a park emits a stream `interrupt` and the caller resumes via a new
    *  request. */
   inlineParks?: boolean;
+  /** Hermes `max_iterations` parity — the turn's iteration cap. Parent
+   *  defaults to 500, subagent to 50. */
+  maxIterations?: number;
 }
 
 /** One entry in an `interrupt` chunk's approvals list. `args` is opaque (the
@@ -108,4 +111,5 @@ export type StreamChunk =
   | { type: "progress"; ratio: number; agent?: string }
   | { type: "fallback"; from: string; to: string; error?: string; agent?: string }
   | { type: "retry"; attempt: number; max: number; delayMs: number; error: string; agent?: string }
-  | { type: "error"; errors: Array<{ node: string; message: string; timestamp: number }>; agent?: string };
+  | { type: "error"; errors: Array<{ node: string; message: string; timestamp: number }>; agent?: string }
+  | { type: "tombstone"; id?: string; agent?: string };

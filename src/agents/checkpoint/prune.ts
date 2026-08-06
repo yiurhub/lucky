@@ -89,6 +89,7 @@ export function pruneOldCheckpoints(threadId: string, keepRecent = KEEP_RECENT_C
               cacheReadCostUsd: null,
               cacheWriteCostUsd: null,
               totalCostUsd: null,
+              task: null,
             });
             usageRows++;
           }

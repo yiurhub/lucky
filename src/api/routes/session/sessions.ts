@@ -45,14 +45,16 @@ app.get("/", async (c) => {
   const files = [SESSIONS_DIR, ...sessions.map((s) => join(SESSIONS_DIR, s.id, "session.json"))];
   const body = await cachedJsonString(`sessions:list:${active ?? ""}`, files, async () => {
     const results = await Promise.allSettled(sessions.map((s) => computeSessionStats(s.id, true)));
-    return {
-      sessions: sessions.map((s, i) => ({
-        ...s,
-        boundPersona: getSessionPersona(s.id),
-        active: s.id === active,
-        stats: results[i].status === "fulfilled" ? results[i].value : null,
-      })),
-    };
+    const data = sessions.map((s, i) => ({
+      ...s,
+      boundPersona: getSessionPersona(s.id),
+      active: s.id === active,
+      stats: results[i].status === "fulfilled" ? results[i].value : null,
+    }));
+    // Hermes api_server.py:3278 pagination shape parity: {object:"list",
+    // data, limit, offset, has_more}. lucky returns all sessions (no
+    // server-side limit yet), so has_more=false — the shape is forward-compatible.
+    return { object: "list", data, limit: data.length, offset: 0, has_more: false };
   });
   return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
 });

@@ -20,5 +20,6 @@ export function toTurnOptions(sessionId: string, unattended: boolean, options: I
     streaming,
     modelId,
     inlineParks: options.inlineParks,
+    maxIterations: options.maxIterations,
   };
 }

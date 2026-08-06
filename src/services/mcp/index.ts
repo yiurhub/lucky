@@ -19,7 +19,15 @@ const log = logger("mcp-client");
 
 const clients = new Map<string, MultiServerMCPClient>();
 const toolPool = new Map<string, StructuredTool>();
-const statusCache = new Map<string, { status: "connected" | "error"; toolNames: string[]; error?: string }>();
+/** CC `getMcpToolsCommandsAndResources` four-state parity (client.ts:2226):
+ *  connected / needs-auth / error (disabled is implied by an absent server).
+ *  `needsAuthAt` carries the 15-min TTL — within it, probeServer skips the
+ *  reconnect so a server awaiting authorization doesn't burn the timeout on
+ *  every turn; the model triggers auth via the `mcp_auth` tool. */
+const statusCache = new Map<string, { status: "connected" | "needs-auth" | "error"; toolNames: string[]; error?: string; needsAuthAt?: number }>();
+/** CC mcp-needs-auth-cache.json TTL (client.ts:280-287): a 401 server is not
+ *  re-probed for this long after the auth failure. */
+const NEEDS_AUTH_TTL_MS = 15 * 60_000;
 
 // 15s killed legit `npx -y @scope/pkg` installs (first connect downloads the
 // package before the JSON-RPC handshake); 30s is the empirical safe ceiling.
@@ -34,6 +42,35 @@ export function winResolveCommand(command: string, args: string[]): { command: s
     return { command: "cmd", args: ["/d", "/s", "/c", command, ...args] };
   }
   return { command, args };
+}
+
+/** CC `normalization.ts` parity: `[^a-zA-Z0-9_-]` → `_`, hyphens preserved
+ *  (compatible with the `^[a-zA-Z0-9_-]{1,64}$` tool-name charset). The
+ *  `-`-vs-`_` choice follows CC (Hermes also converts hyphens; CC is the
+ *  CLAUDE.md-priority reference for the runtime surface). */
+function sanitizeMcpName(s: string): string {
+  return s.replace(/[^a-zA-Z0-9_-]/g, "_");
+}
+
+/** CC `buildMcpToolName` parity (src/services/mcp/client.ts:1768): every MCP
+ *  tool is exposed as `mcp__<normalizedServer>__<normalizedTool>`. The prefix
+ *  gives cross-server same-name tools distinct identities (CC/Hermes both
+ *  namespace) and stops MCP tools colliding with builtins. The tool's original
+ *  name + owning server are kept on the tool for permission/display. */
+function buildMcpToolName(serverName: string, toolName: string): string {
+  return `mcp__${sanitizeMcpName(serverName)}__${sanitizeMcpName(toolName)}`;
+}
+
+/** Rename an MCP tool to its fully-qualified name and stamp ownership
+ *  metadata (`_mcpServer`/`_mcpServerId`/`_mcpTool` = original name). The
+ *  agent's permission rules and tool listing then address it by full name,
+ *  CC `mcpInfo` style. */
+function qualifyToolName(t: StructuredTool, serverName: string, serverId: string): StructuredTool {
+  (t as any)._mcpServer = serverName;
+  (t as any)._mcpServerId = serverId;
+  (t as any)._mcpTool = t.name;
+  Object.defineProperty(t, "name", { value: buildMcpToolName(serverName, t.name), configurable: true });
+  return t;
 }
 
 /** Translate a config spec into an mcp-adapters Connection (Claude Code's
@@ -180,6 +217,15 @@ function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
  *  statusCache. Stamps each tool with the owning id (for pool filtering
  *  through renames) and the display name (for the Tools route's grouping). */
 async function probeServer(srv: ManagedServer, keep: boolean): Promise<StructuredTool[]> {
+  // CC needs-auth TTL parity: a server that 401'd within the last 15 min is
+  // not re-probed — the user hasn't finished auth yet, and reconnecting every
+  // turn just burns the connect timeout. The model triggers auth via
+  // `mcp_auth`; that path clears the TTL and reconnects.
+  const prev = statusCache.get(srv.id);
+  if (prev?.status === "needs-auth" && prev.needsAuthAt && Date.now() - prev.needsAuthAt < NEEDS_AUTH_TTL_MS) {
+    log.debug({ server: srv.name }, "skip — needs-auth within TTL");
+    return [];
+  }
   const transport = transportOf(srv.spec);
   log.info({ server: srv.name, transport }, "connecting");
 
@@ -189,7 +235,7 @@ async function probeServer(srv: ManagedServer, keep: boolean): Promise<Structure
     const conn = await buildConnection(srv.spec, srv.name);
     const client = new MultiServerMCPClient({ [srv.name]: conn });
     const tools = await withTimeout(client.getTools(), CONNECT_TIMEOUT_MS, `MCP server "${srv.name}"`);
-    for (const t of tools) { (t as any)._mcpServer = srv.name; (t as any)._mcpServerId = srv.id; }
+    for (const t of tools) qualifyToolName(t, srv.name, srv.id);
     if (keep) clients.set(srv.id, client);
     else await client.close().catch(() => {});
     return tools;
@@ -219,9 +265,15 @@ async function probeServer(srv: ManagedServer, keep: boolean): Promise<Structure
         log.warn({ server: srv.name, err: retryErr?.message }, "OAuth retry failed");
       }
     }
-    const msg = /401|unauthorized|invalid_token|oauth/i.test(raw)
-      ? `需要 OAuth 授权 — 请在浏览器中完成授权后重试`
-      : raw;
+    const isAuth = /401|unauthorized|invalid_token|oauth/i.test(raw);
+    if (isAuth) {
+      // CC needs-auth state: park the server for the TTL so the agent loop
+      // doesn't re-probe every turn; the model drives auth via `mcp_auth`.
+      log.warn({ server: srv.name }, "needs-auth — parked for TTL");
+      statusCache.set(srv.id, { status: "needs-auth", toolNames: [], error: "需要 OAuth 授权", needsAuthAt: Date.now() });
+      return [];
+    }
+    const msg = raw;
     log.warn({ server: srv.name, err: raw }, "connect failed");
     statusCache.set(srv.id, { status: "error", toolNames: [], error: msg });
     return [];
@@ -332,6 +384,32 @@ export function unregisterPluginMcpServers(plugin: string): void {
  *  `tools` array against this (syncExternalTools) after any add/remove. */
 export function getManagedTools(): StructuredTool[] {
   return [...toolPool.values()];
+}
+
+/** CC `createMcpAuthTool` parity — the model calls this to (re)authorize a
+ *  server parked in the needs-auth state. Clears the TTL, re-probes (which
+ *  runs the OAuth flow via buildConnection's authProvider), and syncs the
+ *  fresh tool set. Interactive — opens a browser + waits for the callback. */
+export async function triggerMcpAuth(serverName: string): Promise<{ ok: boolean; error?: string }> {
+  const servers = loadManagedServers();
+  const srv = [...servers.values()].find((s) => s.name === serverName);
+  if (!srv) return { ok: false, error: `no MCP server named "${serverName}"` };
+  statusCache.delete(srv.id); // clear the needs-auth TTL so probeServer tries
+  try {
+    const tools = await probeServer(srv, true);
+    for (const t of tools) toolPool.set(t.name, t);
+    syncExternalTools(getManagedTools());
+    invalidateCache("tools:list");
+    return { ok: true };
+  } catch (e: any) {
+    return { ok: false, error: e?.message ?? String(e) };
+  }
+}
+
+/** MCP servers currently parked in needs-auth (for the mcp_auth tool's
+ *  not-found hint). */
+export function needsAuthServers(): string[] {
+  return [...statusCache.entries()].filter(([, v]) => v.status === "needs-auth").map(([id]) => nameOf(id));
 }
 
 export interface McpServerInfo {

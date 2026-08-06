@@ -23,7 +23,10 @@ app.get("/", async (c) => {
   const body = await cachedJsonString(cacheKey, [TASKS_DIR], async () => {
     let tasks = await listAllTasks(sessionId);
     if (since !== -Infinity) tasks = tasks.filter((t) => t.createdAt >= since);
-    return { tasks: tasks.slice(0, limit) };
+    const sliced = tasks.slice(0, limit);
+    // Hermes api_server.py:3278 pagination shape: {object:"list", data, limit,
+    // offset, has_more}. `tasks` kept as a legacy key for backward compat.
+    return { object: "list", data: sliced, tasks: sliced, limit, offset: 0, has_more: tasks.length > limit };
   });
   return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
 });

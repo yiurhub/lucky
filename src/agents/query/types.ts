@@ -17,6 +17,19 @@ export interface LoopContext {
   maxTokens: number;
 }
 
+/** Why a turn ended — surfaces on the stream/state so the SSE/TUI can render
+ *  the right terminal surface instead of inferring from `phase:"done"` +
+ *  `errors`. Hermes `run_conversation` exit-reason / CC query return reason
+ *  parity. */
+export type TerminalReason =
+  | "completed"
+  | "aborted_streaming"   // user aborted mid-LLM-stream
+  | "aborted_tools"       // user aborted between tools / mid-tool
+  | "budget_exhausted"    // iteration budget hit (max_iterations)
+  | "max_turns"           // optional turn cap reached
+  | "model_error"         // non-retryable, non-fallback terminal error
+  | "prompt_too_long";    // context overflow that compaction couldn't fix
+
 export interface TurnOptions {
   sessionId: string;
   unattended?: boolean;
@@ -40,6 +53,11 @@ export interface TurnOptions {
    *  user decides, instead of emitting a stream `interrupt` and ending the
    *  response. CC sync-sub-agent approval-bubbling parity. */
   inlineParks?: boolean;
+  /** Hermes `max_iterations` parity — the turn's iteration cap. Parent
+   *  defaults to 500, subagent to 50 (PARENT/SUBAGENT_MAX_ITERATIONS). The
+   *  loop grants one grace iteration past the cap before exiting with the
+   *  `budget_exhausted` terminal reason. */
+  maxIterations?: number;
 }
 
 /** Value a parked turn is resumed with. Approval sites read `behavior`; the
