@@ -85,31 +85,16 @@ app.post("/", async (c) => {
           ...(body.continue ? { continue: true } : {}),
           ...(body.userMessageId && !body.continue ? { userMessageId: body.userMessageId } : {}),
         });
-        // Hermes SSE keepalive parity: every 30s of silence write an SSE
-        // comment frame (`: keepalive\n\n`) so a proxy/nginx between client
-        // and server doesn't drop the long-thinking connection on its idle
-        // timeout. `:`-prefixed lines are ignored by every SSE parser. The
-        // generator is iterated manually so a gap between chunks races the
-        // keepalive timer.
-        const KEEPALIVE_MS = 30_000;
-        const iter = gen[Symbol.asyncIterator]();
-        while (!closed) {
-          let timer: ReturnType<typeof setTimeout> | undefined;
-          const keepalive = new Promise<"ka">((resolve) => { timer = setTimeout(() => resolve("ka"), KEEPALIVE_MS); });
-          let step: IteratorResult<any> | "ka";
-          try {
-            step = await Promise.race([iter.next(), keepalive]);
-          } catch (e) {
-            if (timer) clearTimeout(timer);
-            throw e;
-          }
-          if (timer) clearTimeout(timer);
-          if (step === "ka") {
-            try { await sse.write(": keepalive\n\n"); } catch { closed = true; }
-            continue;
-          }
-          if (step.done) break;
-          await safeWriteSSE(JSON.stringify(step.value));
+        // NOTE: keepalive (`: keepalive\n\n` comment frames) was reverted - the
+        // manual iter.next() + Promise.race caused chunk loss when the keepalive
+        // timer fired (the abandoned iter.next() consumed the next chunk). The
+        // simple `for await` loop doesn't have this problem. Keepalive should be
+        // re-added with a proper no-chunk watchdog that doesn't abandon pending
+        // iterator pulls (e.g. a separate timer that writes comments WITHOUT
+        // racing against iter.next()).
+        for await (const chunk of gen) {
+          if (closed) break;
+          await safeWriteSSE(JSON.stringify(chunk));
         }
         await safeWriteSSE("[DONE]");
       } catch (e: any) {
