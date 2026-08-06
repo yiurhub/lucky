@@ -52,9 +52,9 @@ app.get("/", async (c) => {
       stats: results[i].status === "fulfilled" ? results[i].value : null,
     }));
     // Hermes api_server.py:3278 pagination shape parity: {object:"list",
-    // data, limit, offset, has_more}. lucky returns all sessions (no
-    // server-side limit yet), so has_more=false — the shape is forward-compatible.
-    return { object: "list", data, limit: data.length, offset: 0, has_more: false };
+    // data, limit, offset, has_more}. `sessions` kept as a legacy key for
+    // backward compat with frontend consumers that read `.sessions`.
+    return { object: "list" as const, data, sessions: data, limit: data.length, offset: 0, has_more: false };
   });
   return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
 });
