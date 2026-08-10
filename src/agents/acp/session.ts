@@ -22,6 +22,7 @@ import type {
   NewSessionResponse,
   RequestPermissionRequest,
   RequestPermissionResponse,
+  SessionConfigOption,
   SessionUpdate,
 } from "@agentclientprotocol/sdk";
 import { getOrSpawn, kill } from "@/agents/cc-cli/process-registry.js";
@@ -94,6 +95,12 @@ export class CliAcpSession {
   /** Cumulative usage from the CLI's own usage_update events. */
   get usage(): { used: number; size: number } { return this.translator.usage; }
   get modelInfo() { return this.translator.model; }
+  /** Full config-options catalog (mode/model/thought_level/…) as last seen from
+   *  `session/new` or a `config_option_update` — the wire `config_options` array
+   *  (AionUi `useAcpConfigOptions` parity). Raw SDK shape; the route formats it. */
+  get configOptions(): SessionConfigOption[] { return this.translator.configOptions; }
+  /** Slash-command catalog surfaced by `available_commands_update`. */
+  get availableCommands(): unknown[] { return this.translator.availableCommands; }
 
   constructor(sessionId: string, spec: CliSpawnSpec) {
     this.sessionId = sessionId;
@@ -162,6 +169,28 @@ export class CliAcpSession {
     await Promise.race([this.ready, timeout]);
   }
 
+  /** Set one config option over ACP (`session/set_config_option`) and refresh
+   *  the translator's catalog from the agent's response. Returns the refreshed
+   *  options so the caller can derive the `observed` vs `command_ack`
+   *  confirmation AionUi's `SetConfigOptionResponse` contract expects
+   *  (AionUi `useAcpConfigOptions.setConfigOption` parity — the agent replies
+   *  with the full catalog; `observed` only when it applied synchronously). */
+  async setConfig(id: string, value: string | boolean): Promise<SessionConfigOption[]> {
+    await this.waitReady();
+    if (this.closed || !this.ctx || !this.acpSessionId) throw new Error("CLI agent is closed");
+    const resp = await this.ctx.request(methods.agent.session.setConfigOption, {
+      sessionId: this.acpSessionId,
+      configId: id,
+      value,
+      // ACP schema: a boolean payload MUST carry `type: "boolean"`; a string
+      // value is the default (type omitted).
+      ...(typeof value === "boolean" ? { type: "boolean" as const } : {}),
+    }) as { configOptions?: SessionConfigOption[] };
+    const options = resp.configOptions ?? [];
+    this.translator.applyConfigOptions(options);
+    return options;
+  }
+
   private async handlePermission(params: RequestPermissionRequest): Promise<RequestPermissionResponse> {
     const entry = buildApprovalEntry(params);
     const response = new Promise<RequestPermissionResponse>((resolve) => { entry.resolve = resolve; });
@@ -189,6 +218,11 @@ export class CliAcpSession {
 
     try {
       this.turnInterrupted = false;
+      // Snapshot of the translator's cumulative usage at turn start; the loop
+      // emits a `usage` chunk whenever a `usage_update` advances it (gap#4 —
+      // AionUi `acp_context_usage` parity; the translator absorbs usage_update
+      // silently so the delta is surfaced here).
+      let lastUsage = this.translator.usage;
       const isResume = !!opts.resume;
       if (isResume) {
         const perms = [...this.pendingPermissions.values()];
@@ -227,6 +261,10 @@ export class CliAcpSession {
               riskLevel: ev.entry.riskLevel,
               reason: ev.entry.reason,
               canAlwaysAllow: ev.entry.canAlwaysAllow,
+              // ACP option list (allow_once/always, reject_once/always) — lights
+              // up the AionUi MessageAcpPermission card (acpPermissionFromInterrupt)
+              // instead of the generic allow/deny. Native approvals leave undefined.
+              options: ev.entry.options,
             }],
           };
           // Park the turn: persist the user row now (durable), defer the
@@ -238,6 +276,21 @@ export class CliAcpSession {
           if (typeof chunk === "string") { this.turnText += chunk; yield chunk; continue; }
           if (chunk.type === "token") this.turnText += chunk.content;
           yield chunk;
+        }
+        // Surface cumulative usage advances as a `usage` chunk — the translator
+        // refreshes its `usage` field on `usage_update` but emits nothing, so
+        // compare against the last-emitted snapshot and yield when it moved.
+        const u = this.translator.usage;
+        if (
+          u.used !== lastUsage.used ||
+          u.size !== lastUsage.size ||
+          (u.cost?.amount ?? null) !== (lastUsage.cost?.amount ?? null)
+        ) {
+          lastUsage = u;
+          const cost = u.cost && u.cost.currency && typeof u.cost.amount === "number"
+            ? { currency: u.cost.currency, amount: u.cost.amount }
+            : null;
+          yield { type: "usage", used: u.used, size: u.size, cost };
         }
       }
       await this.flushTranscript(isResume ? null : text);

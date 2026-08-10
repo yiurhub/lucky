@@ -1,18 +1,19 @@
 /** System-prompt assembly. Composes the template (persona + knowledge +
- *  skills + notes + caller + team roster) once per turn so the loop's
- *  callModel receives a fresh prompt on each iteration. The team roster
- *  lists every other registered agent so this one can self-dispatch via
- *  the `subagent` tool — empty when this is the only agent. */
-import { createHash } from "node:crypto";
-import { join } from "node:path";
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+ *  skills + notes + caller + team roster) fresh on every call so the loop's
+ *  callModel receives a freshly-assembled prompt each turn — CC parity
+ *  (claude.ts rebuilds the system prompt every turn and lets the Anthropic
+ *  prompt cache, keyed on the byte-identical prefix, hit naturally via the
+ *  `cache_control` markers `applyCacheControl` stamps onto the messages).
+ *  No disk persistence: the prefix is deterministic from its inputs, so a
+ *  rebuilt prompt is byte-equal to the previous turn's and the provider
+ *  cache hits without lucky having to store anything. The team roster lists
+ *  every other registered agent so this one can self-dispatch via the
+ *  `subagent` tool — empty when this is the only agent. */
 import { SystemMessagePromptTemplate } from "@langchain/core/prompts";
 import { buildPersonaPrompt } from "@/services/persona/persona.js";
-import { getLuckyDir, loadConfig } from "@/config/index.js";
 import { getSession } from "@/services/session/index.js";
 import { buildRoster, renderRosterBlock, wireTeamRoster } from "../coordinator/team/index.js";
 import { buildCoreSystemPrompt } from "../core/system-prompt.js";
-import { resolveModelId } from "../runtime/model-resolver.js";
 
 // {core} is the fused CC+Hermes agent "operating system" (capabilities +
 // behavior + tone); it leads the prompt, ahead of the roleplay <persona>
@@ -22,47 +23,11 @@ const systemPromptTemplate = SystemMessagePromptTemplate.fromTemplate(
   ["{core}", "{project_context}", "<caller>\n{caller}\n</caller>", "{persona}", "{knowledge_context}", "{skills}", "{team}", "{notes_block}", "{provider_block}", "{env}"].join("\n\n")
 );
 
-const promptFile = (sid: string) => join(getLuckyDir(), "sessions", sid, "system-prompt.txt");
-const hashFile = (sid: string) => join(getLuckyDir(), "sessions", sid, "system-prompt.hash");
-
-/** KV-prefix continuity — Hermes `sessions.system_prompt` verbatim-restore
- *  parity (`conversation_loop.py:_stored_prompt_matches_runtime`). The
- *  provider (Anthropic) prompt-cache keys on the EXACT prompt prefix; a
- *  one-byte drift between turns (a hook injecting a timestamp, a re-order,
- *  a non-deterministic roster) breaks the cache and re-bills the full input
- *  token cost every turn. We hash the assembled inputs (model + provider +
- *  every block) and, when that hash matches the stored one, return the
- *  stored prompt byte-for-byte — guaranteeing the identical prefix the
- *  cache was built against. Drift on model / persona / knowledge / skills /
- *  notes / roster / provider block invalidates immediately. */
-async function restoreMatched(sid: string, hash: string): Promise<string | null> {
-  try {
-    const [storedHash, storedPrompt] = await Promise.all([readFile(hashFile(sid), "utf-8"), readFile(promptFile(sid), "utf-8")]);
-    return storedHash.trim() === hash ? storedPrompt : null;
-  } catch { return null; }
-}
-
-async function persistPrompt(sid: string, hash: string, prompt: string): Promise<void> {
-  try {
-    await mkdir(join(getLuckyDir(), "sessions", sid), { recursive: true });
-    await Promise.all([writeFile(hashFile(sid), hash + "\n", "utf-8"), writeFile(promptFile(sid), prompt, "utf-8")]);
-  } catch { /* best-effort — restore is a cache optimisation, never blocks a turn */ }
-}
-
-/** Read the verbatim system prompt the model received on the last turn
- *  (persisted by persistPrompt), or "" if the session has never turned.
- *  A single file read — no assembly, no service calls — so read-only
- *  viewers (the session-detail system tab) can show the exact prompt
- *  without re-running the assembly pipeline. */
-export async function readStoredSystemPrompt(sid: string): Promise<string> {
-  try { return await readFile(promptFile(sid), "utf-8"); } catch { return ""; }
-}
-
-/** System prompt for a read-only viewer: the stored last-turn prompt when
- *  present, else assemble (and persist) once for a cold session. */
+/** System prompt for a read-only viewer (the session-detail system tab):
+ *  the same fresh-assembly path the live turn takes. No on-disk prompt
+ *  cache — CC reassembles on every read. */
 export async function getSystemPromptForSession(sid: string, personaId: string): Promise<string> {
-  const stored = await readStoredSystemPrompt(sid);
-  return stored || buildSystemPrompt(sid, personaId);
+  return buildSystemPrompt(sid, personaId);
 }
 
 /** Hermes `context_compressor.py` compacted-note — appended to the system
@@ -106,15 +71,9 @@ export async function buildSystemPrompt(sessionId: string, personaId: string, ca
     team = renderRosterBlock(entries);
   } catch {}
 
-  // Inputs-hash over model + provider + every assembled block. Model is
-  // resolved the same way the chat pipeline does (session wins, else the
-  // global default) so a model/provider switch invalidates the cache.
-  const primary = loadConfig().defaults?.model?.primary || "";
-  const modelId = await resolveModelId(sessionId, primary, (sid) => getSession(sid));
   const core = buildCoreSystemPrompt();
   // CC env-block parity: the effective cwd (explicit > session cwd > process
-  // cwd) anchors both the tools and the prompt's Working directory line, so
-  // cwd/platform must invalidate the prompt cache to stay byte-stable.
+  // cwd) anchors both the tools and the prompt's Working directory line.
   const effectiveCwd = cwd ?? (await getSession(sessionId).catch(() => null))?.config?.cwd ?? process.cwd();
   // CC `getUserContext` parity (context.ts): the model needs today's date.
   // Date-only (day granularity) keeps the prompt byte-stable within a day —
@@ -123,17 +82,12 @@ export async function buildSystemPrompt(sessionId: string, personaId: string, ca
   const env = `Here is useful information about the environment you are running in:\n<env>\nToday's date is ${today}.\nWorking directory: ${effectiveCwd}\nPlatform: ${process.platform}\n</env>`;
   // P0 (O03): project instruction files (AGENTS.md/CLAUDE.md/.cursorrules) are
   // loaded into the system prompt — CC/Hermes both inject them, lucky only
-  // fed them to cron/task jobs. Included in the hash so a file change (or cwd
-  // change) invalidates the prompt cache immediately.
+  // fed them to cron/task jobs.
   let projectContext = "";
   try {
     const { loadProjectContext } = await import("@/agents/core/project-context.js");
     projectContext = await loadProjectContext(effectiveCwd);
   } catch { /* best-effort — no project context is not fatal */ }
-  const hashInput = [modelId, core, projectContext, caller ?? "", persona, knowledge, skills, team, notesBlock, providerBlock, effectiveCwd, process.platform, today, compacted ? "1" : "0"].join(" ");
-  const hash = createHash("sha256").update(hashInput).digest("hex");
-  const matched = await restoreMatched(sessionId, hash);
-  if (matched !== null) return matched;
 
   const msg = await systemPromptTemplate.format({
     core,
@@ -147,7 +101,5 @@ export async function buildSystemPrompt(sessionId: string, personaId: string, ca
     env,
     caller: caller ?? "",
   });
-  const out = (msg.content as string) + (compacted ? `\n\n${COMPACTED_NOTE}` : "");
-  void persistPrompt(sessionId, hash, out);
-  return out;
+  return (msg.content as string) + (compacted ? `\n\n${COMPACTED_NOTE}` : "");
 }

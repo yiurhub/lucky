@@ -12,7 +12,6 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { invoke, initAgent, isAgentInitialized } from "@/agents/index.js";
-import { touchSessionPrompt } from "@/services/session/index.js";
 import { getLuckyDir } from "@/config/index.js";
 import { join } from "path";
 import { createHash } from "node:crypto";
@@ -55,7 +54,6 @@ app.post("/v1/chat/completions", async (c) => {
   const sessionId = (body.extra_body?.session ?? c.req.header("x-session-id") ?? "openai").toString().slice(0, 128);
   const lastUser = [...body.messages].reverse().find((m) => m.role === "user");
   const prompt = typeof lastUser?.content === "string" ? lastUser.content : String(lastUser?.content ?? "");
-  if (prompt) void touchSessionPrompt(sessionId, prompt).catch(() => {});
   const completionId = `chatcmpl-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
   const created = Math.floor(Date.now() / 1000);
 
@@ -136,7 +134,6 @@ app.post("/v1/responses", async (c) => {
   }
   if (!isAgentInitialized()) await initAgent();
   const sessionId = (body.extra_body?.session ?? c.req.header("x-session-id") ?? "openai").toString().slice(0, 128);
-  void touchSessionPrompt(sessionId, prompt).catch(() => {});
   const responseId = `resp_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
   const created = Math.floor(Date.now() / 1000);
   const model = body.model ?? "lucky";

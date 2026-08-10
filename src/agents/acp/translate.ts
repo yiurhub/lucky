@@ -129,6 +129,10 @@ export class Translator {
     const done = status === "completed" || status === "failed";
     const known = this.tools.get(toolCallId);
     this.tools.set(toolCallId, { name });
+    const desc = buildParamSummary(
+      kind ?? "",
+      rawInput && typeof rawInput === "object" ? (rawInput as Record<string, unknown>) : undefined,
+    );
 
     if (done) {
       // rawOutput (the CLI's structured tool result) wins over the content
@@ -141,6 +145,14 @@ export class Translator {
         name,
         toolCallId,
         output,
+        // Structured fields for the AionUi MessageAcpToolCall card (diff blocks
+        // / images / kind badge). `output` stays the flattened string the generic
+        // MessageToolCall card reads as a fallback.
+        ...(desc ? { description: desc } : {}),
+        ...(kind ? { kind } : {}),
+        ...(title ? { title } : {}),
+        ...(content !== undefined && content !== null ? { content } : {}),
+        ...(rawOutput !== undefined && rawOutput !== null ? { rawOutput } : {}),
         ...(status === "failed" ? { error: output || "tool failed" } : {}),
       }];
     }
@@ -154,7 +166,10 @@ export class Translator {
       toolCallId,
       input: rawInput !== undefined && rawInput !== null ? rawInput : (title ? { title } : {}),
       argsText: title,
+      ...(desc ? { description: desc } : {}),
       ...(kind ? { kind } : {}),
+      ...(title ? { title } : {}),
+      ...(content !== undefined && content !== null ? { content } : {}),
     }];
   }
 }
@@ -163,6 +178,40 @@ export class Translator {
  *  AcpRawOutput object) for the tool_end `output` string field. */
 function safeStringify(v: unknown): string {
   try { return JSON.stringify(v); } catch { return String(v); }
+}
+
+/** Human-readable one-line summary of a tool call's parameters, surfaced as the
+ *  tool card's description subtitle. Ported verbatim from AionUi
+ *  `buildParamSummary` (common/chat/normalizeToolCall.ts:102-132). Returns
+ *  undefined when no recognisable parameter is present. */
+function buildParamSummary(kind: string, rawInput?: Record<string, unknown>): string | undefined {
+  if (!rawInput) return undefined;
+  if (kind === "read" || kind === "edit") {
+    return (rawInput.file_path as string) || (rawInput.path as string) || (rawInput.file_name as string);
+  }
+  if (kind === "execute") {
+    return rawInput.command as string;
+  }
+  if (kind === "search" || kind === "grep") {
+    const parts: string[] = [];
+    if (rawInput.pattern) parts.push(`"${rawInput.pattern}"`);
+    if (rawInput.path) parts.push(`in ${rawInput.path}`);
+    else if (rawInput.glob) parts.push(`in ${rawInput.glob}`);
+    return parts.length > 0 ? parts.join(" ") : undefined;
+  }
+  if (kind === "glob") {
+    const parts: string[] = [];
+    if (rawInput.pattern) parts.push(`${rawInput.pattern}`);
+    if (rawInput.path) parts.push(`in ${rawInput.path}`);
+    return parts.length > 0 ? parts.join(" ") : undefined;
+  }
+  if (kind === "write") {
+    return (rawInput.file_path as string) || (rawInput.path as string);
+  }
+  for (const key of ["file_path", "command", "path", "pattern", "query", "url"]) {
+    if (rawInput[key] && typeof rawInput[key] === "string") return rawInput[key] as string;
+  }
+  return undefined;
 }
 
 /** Flatten ToolCallContent[] (content blocks + diffs) to a single text blob

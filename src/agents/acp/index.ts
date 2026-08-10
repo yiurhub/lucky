@@ -4,30 +4,46 @@
  *  `invoke()` branch; this module owns process/session identity. */
 
 import { Writable, Readable } from "node:stream";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { client, ndJsonStream, methods, PROTOCOL_VERSION } from "@agentclientprotocol/sdk";
 import { CliAcpSession, type CliHandshake } from "./session.js";
-import { spawnCli, type CliSpawnSpec } from "@/agents/cc-cli/spawn.js";
-import { killWithGrace } from "@/agents/tools/bash/shell.js";
+import { CliBridgeSession } from "./bridge-session.js";
+import { spawnCli, resolveSpawnArgv, type CliSpawnSpec } from "@/agents/cc-cli/spawn.js";
+import { killWithGrace, MSYS_ENV } from "@/agents/tools/bash/shell.js";
+import { getLuckyDir } from "@/config/index.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("acp");
 
-const sessions = new Map<string, CliAcpSession>();
+const sessions = new Map<string, CliAcpSession | CliBridgeSession>();
 
-/** Get (or lazily create) the live ACP session for an acp agent. */
-export function getAcpSession(sessionId: string, spec: CliSpawnSpec): CliAcpSession {
+/** Get (or lazily create) the live session for an acp agent. Known CLIs
+ *  (claude/codex/gemini) don't speak ACP — they get a CliBridgeSession that
+ *  spawns `<cli> -p --output-format stream-json` per turn; custom ACP agents
+ *  keep the CliAcpSession (the SDK client). */
+export function getAcpSession(sessionId: string, spec: CliSpawnSpec): CliAcpSession | CliBridgeSession {
   const existing = sessions.get(sessionId);
   if (existing && !existing.closed) return existing;
   if (existing) sessions.delete(sessionId);
-  const s = new CliAcpSession(sessionId, spec);
+  const s = isKnownCliCommand(spec.command)
+    ? new CliBridgeSession(sessionId, spec)
+    : new CliAcpSession(sessionId, spec);
   sessions.set(sessionId, s);
   return s;
 }
 
 export function isAcpSessionLive(sessionId: string): boolean {
   return sessions.get(sessionId)?.closed === false;
+}
+
+/** Read the live ACP session for a sessionId WITHOUT spawning — returns null
+ *  when no session exists or it has been disposed. Use this for read-only route
+ *  handlers (config-options / commands) that must not trigger a CLI spawn; only
+ *  `getAcpSession` (the turn path) lazily creates + handshakes. */
+export function getLiveAcpSession(sessionId: string): CliAcpSession | CliBridgeSession | null {
+  const s = sessions.get(sessionId);
+  return s && !s.closed ? s : null;
 }
 
 /** Dispose one acp session (agent delete / session reset). */
@@ -88,10 +104,43 @@ const CODEX_LOGO = "data:image/svg+xml;utf8," + encodeURIComponent(
 // REPL that answers the handshake with prose (the "Failed to parse JSON
 // message" spam), so the bridge adapter is the only thing that should ever
 // be spawned for a known agent.
+// Gemini CLI — placeholder brand mark (Google Gemini's four-point spark).
+// NOTE: the ACP bridge binary name ("gemini-acp") follows the claude/codex
+// convention but must be verified for Google's Gemini CLI (it may ship a
+// different ACP entrypoint); if the bridge isn't on PATH the row correctly
+// shows status "missing", and the user can override via a custom acp agent
+// (POST /api/v1/agents/custom).
+const GEMINI_LOGO = "data:image/svg+xml;utf8," + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><title>Gemini</title>' +
+  '<path d="M12 2c.3 4.7 4.3 8.7 9 9-4.7.3-8.7 4.3-9 9-.3-4.7-4.3-8.7-9-9 4.7-.3 8.7-4.3 9-9z" fill="#1C69FF"/></svg>',
+);
+
 const KNOWN_CLIS = [
-  { id: "claude", name: "Claude", primary: "claude", bridge: "claude-agent-acp", args: [] as string[], avatar: CLAUDE_LOGO },
-  { id: "codex", name: "Codex", primary: "codex", bridge: "codex-acp", args: [] as string[], avatar: CODEX_LOGO },
+  // `needsBridge`: these CLIs don't speak ACP natively — sessions run through
+  // CliBridgeSession (`claude -p --output-format stream-json --verbose`),
+  // never a direct ACP handshake (bare claude/codex answer with REPL prose).
+  { id: "claude", name: "Claude", primary: "claude", args: [] as string[], avatar: CLAUDE_LOGO, needsBridge: true },
+  { id: "codex", name: "Codex", primary: "codex", args: [] as string[], avatar: CODEX_LOGO, needsBridge: true },
+  { id: "gemini", name: "Gemini CLI", primary: "gemini", args: [] as string[], avatar: GEMINI_LOGO, needsBridge: true },
 ];
+
+/** True when a spawn command is a known CLI primary (claude/codex/gemini) —
+ *  such agents run through CliBridgeSession, not the ACP client. */
+export function isKnownCliCommand(command: string): boolean {
+  const base = command.split(/[\\/]/).pop()?.replace(/\.(exe|cmd|bat)$/i, "") ?? command;
+  return KNOWN_CLIS.some((k) => k.primary === base);
+}
+
+/** Resolve a known CLI (claude/codex/gemini) by id to its spawn spec (the
+ *  actual CLI binary, not a bridge). Known CLIs are NOT in the agent registry
+ *  (they're hardcoded), so the management health-check route falls back to
+ *  this to probe them directly instead of 404-ing. Returns null for an
+ *  unknown id. */
+export function getKnownCliById(id: string): CliSpawnSpec | null {
+  const known = KNOWN_CLIS.find((k) => k.id === id);
+  if (!known) return null;
+  return { command: known.primary, args: known.args };
+}
 
 /** Resolve a bare command to a path (where/which), or null when absent. */
 function resolveCommand(command: string): string | null {
@@ -162,8 +211,49 @@ export async function checkCliStatus(
   return result;
 }
 
+/** Bridge probe for known CLIs (claude/codex/gemini): spawn `<cli> -p "Say
+ *  OK" --output-format json` and verify the terminal line is a valid result.
+ *  These CLIs don't speak ACP, so the initialize/session/new handshake probe
+ *  would fail against their REPL prose output. */
+async function probeBridgeOnce(spec: CliSpawnSpec): Promise<CliProbeResult> {
+  const { command, args } = resolveSpawnArgv(spec);
+  const cwd = spec.cwd ? spec.cwd : getLuckyDir();
+  const child = spawn(command, [...args, "-p", "Say OK", "--output-format", "json"], {
+    shell: false,
+    windowsHide: true,
+    cwd,
+    stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, ...MSYS_ENV, ...spec.env },
+  });
+  let out = "";
+  let err = "";
+  child.stdout.on("data", (d: Buffer) => { out += d.toString(); });
+  child.stderr.on("data", (d: Buffer) => { err += d.toString(); });
+  const exit = await new Promise<number | null>((resolve) => {
+    const t = setTimeout(() => { try { child.kill("SIGTERM"); } catch { /* gone */ } }, 15_000);
+    child.on("close", (code) => { clearTimeout(t); resolve(code); });
+  });
+  const lastLine = out.trim().split(/\r?\n/).pop() ?? "";
+  try {
+    const parsed = JSON.parse(lastLine);
+    if (parsed && (parsed.type === "result" || typeof parsed.result === "string")) {
+      return {
+        status: "online",
+        handshake: { protocolVersion: "1", agentInfo: { name: spec.command }, authMethods: [] },
+      };
+    }
+  } catch { /* not JSON — fall through to offline */ }
+  return {
+    status: "offline",
+    errorCode: "acp_init_failed",
+    errorMessage: err.trim() || `CLI did not return a valid result (exit ${exit})`,
+  };
+}
+
 /** The actual spawn + ACP handshake probe (no caching). */
 async function probeOnce(spec: CliSpawnSpec): Promise<CliProbeResult> {
+  // Known CLIs don't speak ACP — probe them through the CLI bridge instead.
+  if (isKnownCliCommand(spec.command)) return probeBridgeOnce(spec);
   // Fast path: a command absent from PATH/disk is `missing` — no spawn needed.
   // (Bare names get wrapped in `cmd /d /s /c` on Windows, which spawns fine and
   // only fails the ACP handshake — pre-checking keeps the probe instant.)
@@ -230,11 +320,9 @@ export async function listManagedAgents(
 ): Promise<ManagedAgentRow[]> {
   const rows: ManagedAgentRow[] = [];
   for (const known of KNOWN_CLIS) {
-    // The ACP entrypoint is the bridge adapter, not the bare vendor CLI.
-    // Report the missing piece per AionUi's taxonomy (bridge_missing /
-    // primary_missing) so the panel says "install the bridge" instead of
-    // spawning a chat session that spams parse errors.
-    const bridgeInstalled = cliInstalled(known.bridge);
+    // Known CLIs are probed through the bridge (`<cli> -p --output-format
+    // json`), not an ACP handshake — bare claude/codex answer with REPL prose.
+    // The row reports the actual CLI binary as `command` (no bridge binary).
     const primaryInstalled = cliInstalled(known.primary);
     const base: ManagedAgentRow = {
       id: known.id,
@@ -242,19 +330,19 @@ export async function listManagedAgents(
       backend: known.primary,
       agent_type: "acp",
       agent_source: "internal",
-      command: known.bridge,
+      command: known.primary,
       args: known.args,
       avatar: known.avatar,
       icon: known.avatar,
       enabled: true,
-      installed: bridgeInstalled,
+      installed: primaryInstalled,
       available: false,
-      status: bridgeInstalled ? "unchecked" : "missing",
-      last_check_error_code: bridgeInstalled ? undefined : (primaryInstalled ? "bridge_missing" : "primary_missing"),
-      last_check_error_message: bridgeInstalled ? undefined : (primaryInstalled ? `ACP bridge not found: ${known.bridge}` : `CLI not found: ${known.primary}`),
+      status: primaryInstalled ? "unchecked" : "missing",
+      last_check_error_code: primaryInstalled ? undefined : "command_not_found",
+      last_check_error_message: primaryInstalled ? undefined : `CLI not found: ${known.primary}`,
     };
-    if (bridgeInstalled) {
-      const probe = await checkCliStatus({ command: known.bridge, args: known.args });
+    if (primaryInstalled) {
+      const probe = await checkCliStatus({ command: known.primary, args: known.args });
       Object.assign(base, { status: probe.status, last_check_error_code: probe.errorCode, last_check_error_message: probe.errorMessage, handshake: probe.handshake, available: probe.status === "online" });
     }
     rows.push(base);

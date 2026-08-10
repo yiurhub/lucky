@@ -58,10 +58,10 @@ export async function runMessage(message: string, options: InvokeOptions): Promi
 
   const userContent: any[] = options.content ?? (message ? [{ type: "text", text: message }] : []);
   if (userContent.length === 0) userContent.push({ type: "text", text: "[scheduled task — please execute the latest instructions]" });
-  // CC parity: the runtime owns the message id. A client-supplied uuid is
-  // honored verbatim when valid (SDKUserMessageSchema.uuid is optional),
-  // otherwise the backend generates one — clients never need to supply it.
-  const humanId = options.userMessageId ?? crypto.randomUUID();
+  // HumanMessage id: server-minted (Hermes `msg_<uuid>` / CC parity — the
+  // wire never carries a client-owned user-message id; the renderer resolves
+  // the archive id on its next history read).
+  const humanId = crypto.randomUUID();
   const human = new HumanMessage({ content: userContent, id: humanId, additional_kwargs: { createdAt: Date.now() } } as any);
 
   // CC file-history parity: capture every tracked file's current backup version
@@ -70,8 +70,8 @@ export async function runMessage(message: string, options: InvokeOptions): Promi
   // message — no new snapshot). Best-effort: a snapshot failure never breaks a turn.
   try {
     if (!options.continue) {
-      const { beginTurn } = await import("@/services/filesystem/filesystem.js");
-      await beginTurn(sid, humanId);
+      const { makeSnapshot } = await import("@/services/filesystem/filesystem.js");
+      await makeSnapshot(sid, humanId);
     }
   } catch {}
 
@@ -103,16 +103,7 @@ export async function runMessage(message: string, options: InvokeOptions): Promi
 
   const unattended = options.unattended ?? false;
   if (options.streaming) {
-    // Lead the stream with the turn's HumanMessage id (CC parity: the runtime
-    // owns message ids — the client adopts this instead of supplying one).
-    // Skipped on `continue` (no new HumanMessage was added) and on resume
-    // (that path never reaches runMessage). Tagged with the agent name so
-    // subagent streams don't adopt onto the home thread.
-    const inner = await engine.stream(state, sid, unattended, options);
-    return (async function* () {
-      if (!options.continue) yield { type: "user_message", id: humanId, agent: options.agentName };
-      yield* inner;
-    })();
+    return engine.stream(state, sid, unattended, options);
   }
   return runInvoke(state, sid, unattended, options);
 }

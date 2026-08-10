@@ -54,8 +54,6 @@ export interface WriteResult {
   oldTotalLines: number;
   newTotalLines: number;
   contentBytes: number;
-  snapshotVersion?: number;
-  snapshotHash?: string;
 }
 
 export interface WriteOptions {

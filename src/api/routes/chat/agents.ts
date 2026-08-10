@@ -9,7 +9,13 @@ import * as registry from "@/agents/core/registry.js";
 import { createSession, deleteSession, resetSession, getActiveSessionId, getSession } from "@/services/session/sessions.js";
 import { getSessionPersona } from "@/services/persona/persona.js";
 import { writeAgent, deleteAgentFile, listAgentDefs } from "@/services/bootstrap/agent-store.js";
-import { disposeAcpSession, checkCliStatus, listManagedAgents, invalidateCliIndex } from "@/agents/acp/index.js";
+import { disposeAcpSession, checkCliStatus, listManagedAgents, invalidateCliIndex, getLiveAcpSession, getKnownCliById } from "@/agents/acp/index.js";
+import type {
+  AvailableCommand,
+  SessionConfigOption,
+  SessionConfigSelectGroup,
+  SessionConfigSelectOption,
+} from "@agentclientprotocol/sdk";
 import logger from "@/utils/logger.js";
 
 const log = logger("agents-route");
@@ -166,13 +172,16 @@ app.patch("/custom/:id/enabled", async (c) => {
   return c.json({ ok: true, enabled });
 });
 
-/** Force a fresh health probe of a custom acp agent (AionUi
- *  checkManagedAgentHealthById parity). Bypasses the probe cache. */
+/** Force a fresh health probe of an acp agent (AionUi
+ *  checkManagedAgentHealthById parity). Bypasses the probe cache. Handles
+ *  BOTH custom agents (from the registry) and known CLIs (claude/codex/gemini,
+ *  which are hardcoded in KNOWN_CLIS, not in the registry). */
 app.post("/custom/:id/health-check", async (c) => {
   const name = c.req.param("id");
   const a = registry.getAgent(name);
-  if (!a || a.type !== "acp" || !a.cli) return c.json({ error: "not found" }, 404);
-  const probe = await checkCliStatus(a.cli, { force: true });
+  const spec = a?.type === "acp" && a.cli ? a.cli : getKnownCliById(name);
+  if (!spec) return c.json({ error: "not found" }, 404);
+  const probe = await checkCliStatus(spec, { force: true });
   return c.json({
     id: name,
     status: probe.status,
@@ -208,6 +217,129 @@ app.put("/custom/:id/overrides", async (c) => {
     model: a.model, description: a.description, group: a.group,
   });
   return c.json({ ok: true });
+});
+
+// --- ACP config-options / commands contract (AionUi parity) -----------------
+// The lucky-live2d ACP header reads these to render the model / mode / thought
+// selectors + slash commands. Shapes match AionUi's stable API: `config_options`
+// is the snake_case `AcpConfigOptionDto`, `model_info` mirrors `useAcpModelInfo`,
+// and `commands` matches the live `available_commands_update` payload.
+
+/** AionUi `AcpConfigOptionDto` (snake_case) — the wire shape the frontend's
+ *  `useAcpConfigOptions` consumes. Both `type` and `option_type` are populated
+ *  because AionUi reads `(option.option_type ?? option.type)` (acpTypes.ts). */
+type AcpConfigOptionDto = {
+  id: string;
+  name?: string | null;
+  label?: string | null;
+  description?: string | null;
+  category?: string | null;
+  type?: "select" | "boolean" | "string";
+  option_type?: "select" | "boolean" | "string";
+  current_value?: string | null;
+  options: Array<{ value: string; name?: string | null; label?: string | null; description?: string | null }>;
+};
+
+/** Map an ACP SDK `SessionConfigOption` (camelCase, select/boolean union) to the
+ *  snake_case DTO. Grouped select options are flattened — AionUi's DTO has no
+ *  groups (acpTypes.ts `AcpConfigSelectOptionDto`). ACP's `name` doubles as the
+ *  `label` (the agent exposes only `name`; AionUi reads `name || label`). */
+function configOptionToDto(opt: SessionConfigOption): AcpConfigOptionDto {
+  let flat: SessionConfigSelectOption[] = [];
+  if (opt.type === "select" && opt.options && opt.options.length > 0) {
+    flat = "group" in opt.options[0]
+      ? (opt.options as SessionConfigSelectGroup[]).flatMap((g) => g.options ?? [])
+      : (opt.options as SessionConfigSelectOption[]);
+  }
+  const currentValue = opt.type === "boolean" ? String(opt.currentValue ?? false) : (opt.currentValue ?? null);
+  return {
+    id: opt.id,
+    name: opt.name ?? null,
+    label: opt.name ?? null,
+    description: opt.description ?? null,
+    category: opt.category ?? null,
+    type: opt.type,
+    option_type: opt.type,
+    current_value: currentValue,
+    options: flat.map((o) => ({ value: o.value, name: o.name ?? null, label: o.name ?? null, description: o.description ?? null })),
+  };
+}
+
+/** Resolve the live, handshaked ACP session for an agent — 404-shaped null when
+ *  the agent isn't ACP, has no live CLI session, or never completed the
+ *  `session/new` handshake (no config-options available yet). */
+function requireLiveAcp(name: string): { session: NonNullable<ReturnType<typeof getLiveAcpSession>> } | { error: { status: number; body: unknown } } {
+  const a = registry.getAgent(name);
+  if (!a || a.type !== "acp") return { error: { status: 404, body: { error: "not an acp agent" } } };
+  const session = getLiveAcpSession(a.sessionId);
+  if (!session || !session.handshake) return { error: { status: 404, body: { error: "acp session not handshaked" } } };
+  return { session };
+}
+
+/** GET /:name/config-options — ACP config-options catalog + projected model /
+ *  mode selectors (AionUi `useAcpConfigOptions` / `useAcpModelInfo` parity). */
+app.get("/:name/config-options", (c) => {
+  const r = requireLiveAcp(c.req.param("name"));
+  if ("error" in r) return c.json(r.error.body, r.error.status as 404);
+  const mi = r.session.modelInfo;
+  const availableModes = mi.availableModes ?? [];
+  return c.json({
+    config_options: r.session.configOptions.map(configOptionToDto),
+    model_info: {
+      model: mi.model ?? null,
+      availableModels: mi.availableModels ?? [],
+      availableModes,
+      currentMode: mi.currentMode ?? null,
+    },
+    available_modes: availableModes,
+  });
+});
+
+/** GET /:name/commands — slash-command catalog surfaced by
+ *  `available_commands_update` (AionUi `AcpAvailableCommand` parity: `hint`
+ *  comes from `command.input.hint`). */
+app.get("/:name/commands", (c) => {
+  const r = requireLiveAcp(c.req.param("name"));
+  if ("error" in r) return c.json(r.error.body, r.error.status as 404);
+  const commands = (r.session.availableCommands as AvailableCommand[]).map((cmd) => ({
+    name: cmd.name,
+    description: cmd.description,
+    ...(typeof cmd.input?.hint === "string" ? { hint: cmd.input.hint } : {}),
+  }));
+  return c.json({ commands });
+});
+
+const ConfigOptionBody = z.object({
+  id: z.string().min(1),
+  value: z.union([z.string(), z.boolean()]),
+});
+
+/** PUT /:name/config-option — set one ACP config option via
+ *  `session/set_config_option` (AionUi `setConfigOption` parity). The agent
+ *  replies with the refreshed catalog; we derive the `observed` vs `command_ack`
+ *  confirmation AionUi's `SetConfigOptionResponse` contract expects — `observed`
+ *  (with the catalog) when the agent applied synchronously, else `command_ack`
+ *  with a null catalog (async; the live `config_option_update` notification
+ *  refreshes state, so no optimistic lock). */
+app.put("/:name/config-option", async (c) => {
+  const r = requireLiveAcp(c.req.param("name"));
+  if ("error" in r) return c.json(r.error.body, r.error.status as 404);
+  const body = await c.req.json().catch(() => null);
+  const parsed = ConfigOptionBody.safeParse(body);
+  if (!parsed.success) return c.json({ error: "invalid body", details: parsed.error.flatten() }, 400);
+  const { id, value } = parsed.data;
+  let options: SessionConfigOption[];
+  try {
+    options = await r.session.setConfig(id, value);
+  } catch (e: any) {
+    return c.json({ error: "set_config_option failed", message: e?.message ?? String(e) }, 502);
+  }
+  const opt = options.find((o) => o.id === id);
+  const observed = !!opt && opt.currentValue === value;
+  return c.json({
+    confirmation: observed ? "observed" : "command_ack",
+    config_options: observed ? options.map(configOptionToDto) : null,
+  });
 });
 
 app.get("/:name", (c) => {

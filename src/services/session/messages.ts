@@ -70,6 +70,34 @@ export async function loadAllHistoricalMessages(sessionId: string): Promise<Sess
   });
 }
 
+/** Decoded archive rows (first-seen order), falling back to the latest
+ *  checkpoint when the archive is absent/empty (fresh session / legacy db).
+ *  Shared by `loadArchivedMessages` and the cursor-paged reader so both paths
+ *  resolve rows the same way. */
+async function readArchiveRawRowsUncached(sessionId: string): Promise<unknown[]> {
+  const dbPath = join(SESSIONS_DIR, sessionId, "checkpoints.db");
+  if (!existsSync(dbPath)) return [];
+  const mod = await import("better-sqlite3");
+  const Database = (mod as unknown as { default?: unknown }).default ?? mod;
+  const db = new (Database as new (p: string, opts?: { readonly?: boolean }) => any)(dbPath, { readonly: true });
+  const raws: unknown[] = [];
+  try {
+    const rows = db.prepare(
+      `SELECT message FROM messages WHERE thread_id = ? ORDER BY rowid ASC`,
+    ).all(sessionId) as Array<{ message: Buffer | string }>;
+    for (const r of rows) { try { raws.push(decodeCheckpoint(r.message)); } catch { /* skip corrupt row */ } }
+  } catch { /* archive table absent on legacy dbs — fall back below */ } finally { db.close(); }
+  if (raws.length === 0) return readLatestCheckpointRaw(dbPath, sessionId);
+  return raws;
+}
+
+/** Decoded archive rows, mtime-cached separately from the normalised lists so
+ *  cursor pages can slice + inflate only their own window. */
+async function readArchiveRawRows(sessionId: string): Promise<unknown[]> {
+  const dbPath = join(SESSIONS_DIR, sessionId, "checkpoints.db");
+  return cachedByMtimes(`archive-raw:${sessionId}`, [dbPath], () => readArchiveRawRowsUncached(sessionId));
+}
+
 /** Complete transcript from the permanent `messages` archive: every message
  *  ever seen, deduped by id, full content, in first-seen (rowid) order. This
  *  is what the session-detail / `/history` view shows — it survives compaction
@@ -79,28 +107,7 @@ export async function loadArchivedMessages(sessionId: string, opts?: { inflate?:
   const dbPath = join(SESSIONS_DIR, sessionId, "checkpoints.db");
   const inflate = !!opts?.inflate;
   return cachedByMtimes(`archive:${sessionId}:${inflate ? "i" : "n"}`, [dbPath], async () => {
-    if (!existsSync(dbPath)) return [];
-    const mod = await import("better-sqlite3");
-    const Database = (mod as unknown as { default?: unknown }).default ?? mod;
-    const db = new (Database as new (p: string, opts?: { readonly?: boolean }) => any)(dbPath, { readonly: true });
-    const raws: unknown[] = [];
-    try {
-      const rows = db.prepare(
-        `SELECT message FROM messages WHERE thread_id = ? ORDER BY rowid ASC`,
-      ).all(sessionId) as Array<{ message: Buffer | string }>;
-      for (const r of rows) { try { raws.push(decodeCheckpoint(r.message)); } catch { /* skip corrupt row */ } }
-    } catch { /* archive table absent on legacy dbs — fall back below */ } finally { db.close(); }
-    if (raws.length === 0) {
-      // Archive absent (fresh session / legacy db) — fall back to the latest
-      // checkpoint, inflated exactly like the archive path. Without the inflate
-      // the attachment dataUrl would be the BlobRef JSON string (broken <img>).
-      const latest = await readLatestCheckpointRaw(dbPath, sessionId);
-      const rows2 = inflate ? await inflateMessages(sessionId, latest) : latest;
-      if (rows2.length === 0) return [];
-      const toolCallIndex = buildToolCallIndexPublic(rows2);
-      const fallback = Date.now();
-      return rows2.map((raw) => normalizeMessage(raw, fallback, toolCallIndex, inflate ? { extractMedia: true } : undefined));
-    }
+    const raws = await readArchiveRawRowsUncached(sessionId);
     // Resolve BlobRefs back to real bytes (images → data URLs, large tool/text
     // → original content) BEFORE normalising — /history is the only reader that
     // shows stored content, and it must match what the LLM saw on the read path.
@@ -109,6 +116,65 @@ export async function loadArchivedMessages(sessionId: string, opts?: { inflate?:
     const fallback = Date.now();
     return rows.map((raw) => normalizeMessage(raw, fallback, toolCallIndex, inflate ? { extractMedia: true } : undefined));
   });
+}
+
+/** Shared cursor-page slicing over an ordered message array (AionUi
+ *  `MessageCursorPage` semantics): no cursor → the newest `limit`; `before` →
+ *  the `limit` rows strictly older than the cursor; `anchor` → a `limit`-sized
+ *  window centred on that message. Cursor/anchor not found → empty page. */
+export function sliceMessagePage<T extends { id?: string }>(msgs: T[], limit: number, before?: string, anchor?: string): {
+  page: T[]; hasBefore: boolean; hasAfter: boolean;
+} {
+  if (anchor) {
+    const pos = msgs.findIndex((m) => m.id === anchor);
+    if (pos === -1) return { page: [], hasBefore: false, hasAfter: false };
+    const start = Math.max(0, pos - Math.floor(limit / 2));
+    const end = Math.min(msgs.length, start + limit);
+    return { page: msgs.slice(start, end), hasBefore: start > 0, hasAfter: end < msgs.length };
+  }
+  if (before) {
+    const pos = msgs.findIndex((m) => m.id === before);
+    if (pos === -1) return { page: [], hasBefore: false, hasAfter: false };
+    const start = Math.max(0, pos - limit);
+    return { page: msgs.slice(start, pos), hasBefore: start > 0, hasAfter: pos < msgs.length - 1 };
+  }
+  return { page: msgs.slice(-limit), hasBefore: msgs.length > limit, hasAfter: false };
+}
+
+/** One cursor-paged window of the permanent archive (AionUi `MessageCursorPage`
+ *  parity). Post-compaction + non-system rows only, mirroring `/history`.
+ *  Inflates ONLY the page — a bounded request never pays for the whole
+ *  transcript's attachments. */
+export async function loadArchivedMessagePage(
+  sessionId: string,
+  opts: { limit: number; before?: string; anchorMessageId?: string; compact?: boolean },
+): Promise<{ items: SessionMessage[]; oldestCursor: string | null; newestCursor: string | null; hasMoreBefore: boolean; hasMoreAfter: boolean }> {
+  const norm = await loadArchivedMessages(sessionId);
+  const raws = await readArchiveRawRows(sessionId);
+  // base = post-compaction + non-system rows, indices aligned 1:1 with raws
+  const baseIdx: number[] = [];
+  let startIdx = 0;
+  for (let i = norm.length - 1; i >= 0; i--) {
+    if (norm[i].kind === "compaction_summary" || norm[i].id === "__compaction_summary__") { startIdx = i; break; }
+  }
+  for (let i = startIdx; i < norm.length; i++) {
+    if (norm[i].role !== "system") baseIdx.push(i);
+  }
+  const base = baseIdx.map((i) => norm[i]);
+  const { page, hasBefore, hasAfter } = sliceMessagePage(base, opts.limit, opts.before, opts.anchorMessageId);
+  const idxOf = new Map(baseIdx.map((i, k) => [norm[i].id ?? "", k]));
+  const pageRaws = page.map((m) => baseIdx[idxOf.get(m.id ?? "") ?? -1]).filter((i) => i >= 0).map((i) => raws[i]);
+  const rows = opts.compact ? pageRaws : await inflateMessages(sessionId, pageRaws);
+  const toolCallIndex = buildToolCallIndexPublic(raws);
+  const fallback = Date.now();
+  const items = rows.map((raw) => normalizeMessage(raw, fallback, toolCallIndex, opts.compact ? undefined : { extractMedia: true }));
+  return {
+    items,
+    oldestCursor: items[0]?.id ?? null,
+    newestCursor: items[items.length - 1]?.id ?? null,
+    hasMoreBefore: hasBefore,
+    hasMoreAfter: hasAfter,
+  };
 }
 
 /** Read every checkpoint row and union `channel_values.messages`, deduped by id.

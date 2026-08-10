@@ -128,6 +128,14 @@ export function repairMessageSequence(messages: BaseMessage[] | undefined | null
         return b;
       };
       last.content = concatContent(last.content, raw.content);
+      // Anthropic input-schema guard: an assistant message may carry at most
+      // ONE content block with a `signature` (thinking). The merge
+      // concatenates content, so two thinking+sig blocks from consecutive AIs
+      // would land in one message and the provider 400s with "multiple
+      // signatures detected in assistant message content". Keep only the
+      // LAST thinking block (the continuation's own reasoning — earlier
+      // thinking is stale), moved to the front (canonical content order).
+      last.content = dedupeSignatures(last.content);
     } else {
       const cloned = cloneMessage(raw);
       merged.push(cloned as BaseMessage);
@@ -287,6 +295,35 @@ export function stripDanglingToolCallTail(messages: BaseMessage[]): BaseMessage[
     } as any));
   }
   return out;
+}
+
+/** Anthropic input-schema guard for the AI-merge: an assistant message may
+ *  carry at most ONE thinking block with a `signature`. Merging consecutive
+ *  AIs concatenates content, so two thinking+sig blocks would land in one
+ *  message and the provider 400s ("multiple signatures detected in assistant
+ *  message content"). Keeps only the LAST signature-bearing thinking block
+ *  (the continuation's own reasoning — earlier thinking is stale), moved to
+ *  the front (canonical Anthropic content order). */
+function dedupeSignatures(content: unknown): unknown {
+  if (!Array.isArray(content)) return content;
+  let lastThinking = -1;
+  for (let i = 0; i < content.length; i++) {
+    const b: any = content[i];
+    if (b && typeof b === "object" && b.type === "thinking" && typeof b.signature === "string") lastThinking = i;
+  }
+  if (lastThinking < 0) return content;
+  const kept: any[] = [];
+  for (let i = 0; i < content.length; i++) {
+    const b: any = content[i];
+    if (i !== lastThinking && b && typeof b === "object" && b.type === "thinking" && typeof b.signature === "string") continue;
+    kept.push(b);
+  }
+  const idx = kept.indexOf(content[lastThinking]);
+  if (idx > 0) {
+    const survivor = kept.splice(idx, 1)[0];
+    kept.unshift(survivor);
+  }
+  return kept;
 }
 
 /** Verbatim port of Hermes's `_ensure_compressed_has_user_turn`. Re-exported

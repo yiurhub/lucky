@@ -13,7 +13,12 @@ import { classifyApiError, isAuthReason } from "./error-classifier.js";
 
 const log = logger("loop");
 
-export const MAX_RETRIES = 3;
+/** CC `withRetry.ts:52` parity — DEFAULT_MAX_RETRIES = 10. The foreground query
+ *  loop retries up to this many times before bailing. 529 (overloaded) is
+ *  capped tighter at 3 (CC MAX_529_RETRIES) to avoid amplifying capacity
+ *  cascades: each retry is 3-10x gateway amplification. */
+export const MAX_RETRIES = 10;
+export const MAX_529_RETRIES = 3;
 export const BASE_DELAY_MS = 500;
 export const LLM_TIMEOUT_MS = 120_000;
 export const CB_FAILURE_THRESHOLD = 5;

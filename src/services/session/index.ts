@@ -19,14 +19,14 @@ export {
   markTurnInterrupted,
   clearTurnMarkers,
   invalidateCacheFor,
-  touchSessionPrompt,
-  setSessionTitle,
 } from "./config.js";
 export { appendHistory, loadHistory } from "./history.js";
 export {
   loadFullMessages,
   loadAllHistoricalMessages,
   loadArchivedMessages,
+  loadArchivedMessagePage,
+  sliceMessagePage,
   deleteSessionMessage,
   truncateSessionFromMessage,
   replaceSessionMessage,

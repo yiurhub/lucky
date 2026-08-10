@@ -17,10 +17,8 @@ import {
   type WriteOptions,
   type WriteResult,
 } from "./limits.js";
-import { __internal } from "./snapshot.js";
-import { track } from "./message-history.js";
-
-const { pathExists, snapshotFile } = __internal;
+import { pathExists, snapshotFile } from "./snapshot.js";
+import { trackEdit } from "./message-history.js";
 
 function buildGitDiff(absPath: string, oldContent: string, newContent: string): string {
   const relPath = relative(process.cwd(), absPath).replace(/\\/g, "/");
@@ -103,12 +101,14 @@ function applyLineEdit(text: string, startLine: number, lines: number, content: 
   return text.slice(0, start) + normalized + tail;
 }
 
-/** Write content and back up the pre-write state (unless opts.noGit). Returns
- *  a unified diff for display. Modes: full overwrite, line-range replace
- *  (lines=0 = pure insert). For CRLF files the spliced content is normalized so
- *  every line ends with `\r\n` — otherwise a mixed-ending file makes the diff
- *  look like every line changed. Bounds-checked in line-range mode. WriteResult
- *  snapshotVersion/snapshotHash reflect the pre-write backup created. */
+/** Write content and back up the pre-write state (unless opts.noGit) — CC
+ *  `fileHistoryTrackEdit` parity: the pre-edit content becomes the v1 backup
+ *  (once), retroactively tracked into this message's snapshot so a rewind to
+ *  the message restores the pre-edit state. Returns a unified diff for display.
+ *  Modes: full overwrite, line-range replace (lines=0 = pure insert). For CRLF
+ *  files the spliced content is normalized so every line ends with `\r\n` —
+ *  otherwise a mixed-ending file makes the diff look like every line changed.
+ *  Bounds-checked in line-range mode. */
 export async function writeFile(path: string, content: string, sessionId: string, opts?: WriteOptions): Promise<WriteResult> {
   const rp = resolve(path);
   const dirP = join(rp, "..");
@@ -119,7 +119,6 @@ export async function writeFile(path: string, content: string, sessionId: string
   const oldTotalLines = oldContent.length === 0 ? 0 : oldContent.split("\n").length - (oldContent.endsWith("\n") ? 1 : 0);
   let finalContent: string;
   let mode: "overwrite" | "replace";
-  let snapshot: { version: number; hash: string } | null = null;
 
   if (opts?.startLine !== undefined) {
     if (opts.lines === undefined) {
@@ -141,12 +140,12 @@ export async function writeFile(path: string, content: string, sessionId: string
     if (oldContent.includes("\r\n")) {
       finalContent = finalContent.replace(/(?<!\r)\n/g, "\r\n");
     }
-    if (!opts?.noGit) snapshot = await track(sessionId, rp, fileExists, oldContent);
+    if (!opts?.noGit) await trackEdit(sessionId, rp);
     await nodeWriteFile(rp, finalContent, "utf-8");
     logFileOp(sessionId, "write_lines", `${path} L${opts.startLine}+${opts.lines}`);
     mode = "replace";
   } else {
-    if (!opts?.noGit) snapshot = await track(sessionId, rp, fileExists, oldContent);
+    if (!opts?.noGit) await trackEdit(sessionId, rp);
     await nodeWriteFile(rp, content);
     finalContent = content;
     logFileOp(sessionId, "write", path, content.length);
@@ -161,8 +160,6 @@ export async function writeFile(path: string, content: string, sessionId: string
     oldTotalLines,
     newTotalLines,
     contentBytes: Buffer.byteLength(finalContent, "utf-8"),
-    snapshotVersion: snapshot?.version,
-    snapshotHash: snapshot?.hash,
   };
 }
 
@@ -193,27 +190,37 @@ export async function findFiles(keyword: string): Promise<string[]> {
   return (await listFiles(".")).filter(f => f.toLowerCase().includes(keyword.toLowerCase()));
 }
 
-/** List every saved snapshot version across all files in a session. */
+/** List every saved backup version across all tracked files in a session —
+ *  derived from the state's trackedFileBackups (backup filenames are path
+ *  hashes; the state maps them back to paths). CC fileHistory parity. */
 export async function fileHistory(sessionId: string): Promise<Array<{ path: string; hash: string; version: string; timestamp: number }>> {
-  const root = await (await import("./snapshot.js")).__internal.historyDir(sessionId);
-  if (!(await pathExists(root))) return [];
+  const { loadState } = await import("./message-history.js");
+  const state = await loadState(sessionId);
   const out: Array<{ path: string; hash: string; version: string; timestamp: number }> = [];
-  for (const sub of await readdir(root, { withFileTypes: true })) {
-    if (!sub.isDirectory()) continue;
-    const dir = join(root, sub.name);
-    const marker = join(dir, ".path");
-    const pathStr = (await pathExists(marker)) ? await nodeReadFile(marker, "utf-8") : sub.name;
-    for (const f of await readdir(dir)) {
-      const m = f.match((await import("./snapshot.js")).__internal.VERSION_RE);
-      if (!m || m.index === undefined) continue;
-      let ts = 0;
-      try { ts = (await stat(join(dir, f))).mtimeMs; } catch {}
-      out.push({ path: pathStr, hash: f.slice(0, m.index), version: m[1], timestamp: ts });
+  const seen = new Set<string>();
+  for (const snapshot of state.snapshots) {
+    for (const [trackingPath, backup] of Object.entries(snapshot.trackedFileBackups)) {
+      if (backup.backupFileName === null) continue;
+      const key = `${trackingPath}@v${backup.version}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const absPath = isAbsolutePath(trackingPath) ? trackingPath : join(process.cwd(), trackingPath);
+      const hash = backup.backupFileName.slice(0, backup.backupFileName.indexOf("@v"));
+      out.push({
+        path: absPath,
+        hash,
+        version: String(backup.version),
+        timestamp: backup.backupTime instanceof Date ? backup.backupTime.getTime() : 0,
+      });
     }
   }
   out.sort((a, b) => a.timestamp - b.timestamp);
   for (const r of out) console.log(`  v${r.version}  ${r.hash}  ${new Date(r.timestamp).toLocaleString()}  ${r.path}`);
   return out;
+}
+
+function isAbsolutePath(p: string): boolean {
+  return /^([a-zA-Z]:[\\/]|[\\/])/.test(p);
 }
 
 /** Show the unified diff between two versions of a file. */

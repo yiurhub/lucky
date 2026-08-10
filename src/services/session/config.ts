@@ -136,33 +136,6 @@ export async function clearTurnMarkers(sessionId: string): Promise<boolean> {
   return patchSession(sessionId, { inFlightTurn: undefined, resumePending: undefined });
 }
 
-/** Hermes `sanitize_title` parity (MAX_TITLE_LENGTH): one line, trimmed,
- *  capped. The session list / resume picker shows this instead of a bare id. */
-const MAX_TITLE_LEN = 80;
-function sanitizeTitle(prompt: string): string {
-  const firstLine = prompt.split("\n").map((l) => l.trim()).find(Boolean) ?? "";
-  return firstLine.slice(0, MAX_TITLE_LEN);
-}
-
-/** Record the latest user prompt on the session: updates `lastPrompt` (so the
- *  session list shows it without re-reading the transcript) and, when no title
- *  exists yet, derives one from the first prompt (Hermes auto-title). */
-export async function touchSessionPrompt(sessionId: string, prompt: string): Promise<boolean> {
-  const s = await getSession(sessionId);
-  if (!s) return false;
-  const patch: Partial<SessionConfig> = { lastPrompt: prompt.slice(0, 500) };
-  if (!s.config.title) {
-    const t = sanitizeTitle(prompt);
-    if (t) patch.title = t;
-  }
-  return patchSession(sessionId, patch);
-}
-
-/** Explicitly set a session's title (user rename / agent summary). */
-export async function setSessionTitle(sessionId: string, title: string): Promise<boolean> {
-  return patchSession(sessionId, { title: title.slice(0, MAX_TITLE_LEN) });
-}
-
 export async function getSession(id: string): Promise<{ config: SessionConfig } | null> {
   try {
     const raw = await readFile(configFile(id), "utf-8");

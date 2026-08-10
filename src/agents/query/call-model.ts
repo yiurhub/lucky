@@ -10,7 +10,7 @@ import { computeApprovalDiff } from "../graph/approval.js";
 import { buildPendingApprovals } from "./approvals.js";
 import { buildToolSet } from "./tools.js";
 import { preparePayload } from "./payload.js";
-import { breakerBeforeInvoke, breakerSuccess, breakerRateLimit, breakerExhausted, CircuitBreakerOpen, isRateLimit, isRetryable, retryDelay, MAX_RETRIES, LLM_TIMEOUT_MS, sleep } from "./breaker.js";
+import { breakerBeforeInvoke, breakerSuccess, breakerRateLimit, breakerExhausted, CircuitBreakerOpen, isRateLimit, isRetryable, retryDelay, MAX_RETRIES, MAX_529_RETRIES, LLM_TIMEOUT_MS, sleep } from "./breaker.js";
 import { classifyApiError, isAuthReason } from "./error-classifier.js";
 import { repairMessageSequence } from "../core/message-filter.js";
 import type { LoopContext, TurnOptions } from "./types.js";
@@ -38,46 +38,49 @@ export interface CallModelResult {
   inputTokens?: number;
 }
 
+/** CC `API_ERROR_MESSAGE_PREFIX` parity (errors.ts:54). All user-visible API
+ *  errors use this prefix, NOT "LLM failed:" — matching CC's format so the
+ *  agent's error surfaces read identically to CC. */
+const API_ERROR = "API Error";
+
 export function callModelError(e: any, sessionId?: string): CallModelResult {
-  // CircuitBreakerOpen is thrown outside the API path — keep its dedicated
-  // failover trigger; it isn't an API error to reclassify.
   if (e?.name === "CircuitBreakerOpen") {
-    return { ok: false, done: true, fallback: "breaker", errors: [{ node: "callModel", message: "LLM temporarily unavailable (circuit breaker open)", timestamp: Date.now() }] };
+    return { ok: false, done: true, fallback: "breaker", errors: [{ node: "callModel", message: `${API_ERROR}: Temporarily unavailable (circuit breaker open)`, timestamp: Date.now() }] };
   }
   const c = classifyApiError(e);
   const ts = Date.now();
-  // Context / payload overflow — compact, don't failover (hermes should_compress).
   if (c.shouldCompress) {
     log.warn({ sessionId, reason: c.reason }, `${c.reason} — routing to compact`);
-    return { ok: false, needsCompaction: true, fallback: "overflow", errors: [{ node: "callModel", message: `${c.reason} — compacting`, timestamp: ts }] };
+    return { ok: false, needsCompaction: true, fallback: "overflow", errors: [{ node: "callModel", message: `${API_ERROR}: ${c.reason} — compacting`, timestamp: ts }] };
   }
-  // Provider safety filter — deterministic per-request, don't retry unchanged.
+  // CC errors.ts parity — each message uses the "API Error:" prefix + the
+  // specific CC message pattern for that error class.
   if (c.reason === "content_policy_blocked") {
-    return { ok: false, done: true, errors: [{ node: "callModel", message: "Content moderation rejected the request. Try without images or switch providers.", timestamp: ts, code: "moderation" }] };
+    // CC surfaces the provider's content-filter body verbatim (no custom text).
+    return { ok: false, done: true, errors: [{ node: "callModel", message: `${API_ERROR}: ${c.message || "Content policy violation"}`, timestamp: ts, code: "moderation" }] };
   }
-  // Billing exhaustion — permanent account state, no retry (the breaker is
-  // global; one drained account must not starve other providers).
   if (c.reason === "billing") {
-    return { ok: false, done: true, errors: [{ node: "callModel", message: "LLM failed: 账户余额不足，请前往模型服务商充值后重试", timestamp: ts, code: "insufficient_balance" }] };
+    // CC CREDIT_BALANCE_TOO_LOW_ERROR_MESSAGE (errors.ts:154).
+    return { ok: false, done: true, errors: [{ node: "callModel", message: `${API_ERROR}: Credit balance is too low`, timestamp: ts, code: "insufficient_balance" }] };
   }
-  // Deterministic host failures (TLS-inspecting proxy, expired/self-signed
-  // cert) — fail fast with an actionable message instead of burning retries.
   if (c.reason === "ssl_cert_verification") {
-    return { ok: false, done: true, errors: [{ node: "callModel", message: `LLM failed: TLS 证书校验失败（检查代理/CA 证书）— ${c.message}`, timestamp: ts, code: "ssl_cert" }] };
+    return { ok: false, done: true, errors: [{ node: "callModel", message: `${API_ERROR}: TLS certificate verification failed — check your proxy/CA certificate`, timestamp: ts, code: "ssl_cert" }] };
   }
-  // Auth — failover to the next provider (hermes auth_failover).
   if (isAuthReason(c.reason)) {
-    return { ok: false, done: true, fallback: "auth", errors: [{ node: "callModel", message: `LLM failed: ${c.message}`, timestamp: ts }] };
+    // CC errors.ts:165 — "Authentication error · This may be a temporary
+    // network issue, please try again".
+    return { ok: false, done: true, fallback: "auth", errors: [{ node: "callModel", message: `${API_ERROR}: Authentication error · This may be a temporary network issue, please try again`, timestamp: ts }] };
   }
-  // Model not found / unavailable — failover to a different model.
   if (c.reason === "model_not_found") {
-    return { ok: false, done: true, fallback: "auth", errors: [{ node: "callModel", message: `LLM failed: model not found — ${c.message}`, timestamp: ts }] };
+    // CC errors.ts:896-897 — "Run /model to pick a different model".
+    return { ok: false, done: true, fallback: "auth", errors: [{ node: "callModel", message: `${API_ERROR}: Model not available. Run /model to pick a different model.`, timestamp: ts }] };
   }
-  // Rate-limited upstream (aggregator 429, etc.) — failover to the next model.
   if (c.shouldFallback && (c.reason === "rate_limit" || c.reason === "upstream_rate_limit")) {
-    return { ok: false, done: true, fallback: "ratelimit", errors: [{ node: "callModel", message: `LLM failed: ${c.message}`, timestamp: ts }] };
+    // CC errors.ts:555 — "Request rejected (429) · this may be a temporary
+    // capacity issue".
+    return { ok: false, done: true, fallback: "ratelimit", errors: [{ node: "callModel", message: `${API_ERROR}: Request rejected (429) · ${c.message || "this may be a temporary capacity issue"}`, timestamp: ts }] };
   }
-  return { ok: false, done: true, errors: [{ node: "callModel", message: `LLM failed: ${c.message}`, timestamp: ts }] };
+  return { ok: false, done: true, errors: [{ node: "callModel", message: `${API_ERROR}: ${c.message}`, timestamp: ts }] };
 }
 
 /** Streaming callModel: drives `llm.stream()` directly and emits the same
@@ -190,6 +193,14 @@ export async function* callModelStream(state: AgentStateType, ctx: LoopContext, 
         return callModelError(giveup, state.sessionId);
       }
       if (!isRetryable(e)) {
+        writeFailedCallUsage(state, ctx, e, Date.now() - callStart);
+        return callModelError(e, state.sessionId);
+      }
+      // CC MAX_529_RETRIES parity (withRetry.ts:54): 529/overloaded caps at 3
+      // retries, not 10 — each retry during a capacity cascade is 3-10x
+      // gateway amplification.
+      const retryReason = classifyApiError(e).reason;
+      if ((retryReason === "overloaded" || retryReason === "server_error") && attempt >= MAX_529_RETRIES) {
         writeFailedCallUsage(state, ctx, e, Date.now() - callStart);
         return callModelError(e, state.sessionId);
       }
@@ -365,6 +376,14 @@ export async function callModelInvoke(state: AgentStateType, ctx: LoopContext, o
       // doesn't accumulate a bogus "LLM failed: aborted" entry.
       if (opts.signal?.aborted || e.name === "AbortError") return { ok: false, done: true };
       if (!isRetryable(e)) {
+        writeFailedCallUsage(state, ctx, e, Date.now() - callStart);
+        return callModelError(e, state.sessionId);
+      }
+      // CC MAX_529_RETRIES parity (withRetry.ts:54): 529/overloaded caps at 3
+      // retries, not 10 — each retry during a capacity cascade is 3-10x
+      // gateway amplification.
+      const retryReason = classifyApiError(e).reason;
+      if ((retryReason === "overloaded" || retryReason === "server_error") && attempt >= MAX_529_RETRIES) {
         writeFailedCallUsage(state, ctx, e, Date.now() - callStart);
         return callModelError(e, state.sessionId);
       }

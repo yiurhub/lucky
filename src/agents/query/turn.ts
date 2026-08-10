@@ -117,6 +117,13 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
   while (true) {
     // Hermes parity: each LLM iteration resets the per-turn checkpoint dedup.
     getCheckpointManager().newTurn();
+    // Resolve the fallback chain + active model per-iteration so a config
+    // hot-reload (CC per-iteration model resolution parity) picks up the new
+    // model immediately. activeCtx/activeModel may be swapped by the refreshCtx
+    // check below or by the error-driven fallback chain.
+    const chainIds = resolveFallbackChainIds(opts);
+    let activeCtx = ctx;
+    let activeModel = chainIds[0] ?? opts.modelId ?? "";
     if (!budget.consume()) {
       // Cap reached. One grace iteration lets a boundary turn still reply
       // (budget_grace_call); a second attempt past the cap is the
@@ -132,17 +139,30 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
     }
     if (opts.signal?.aborted) { interrupted = true; break; }
 
+    // CC per-iteration model resolution parity (claude.ts:1277 "mid-conversation
+    // model switching") + Hermes switch_model parity: if the config changed the
+    // model/provider mid-turn, rebuild the LLM clients immediately so the next
+    // callModelStream uses the new model — no need to wait for the next turn.
+    if (opts.refreshCtx) {
+      const refreshed = await opts.refreshCtx(activeModel);
+      if (refreshed && refreshed.modelId !== activeModel) {
+        yield { type: "fallback", from: activeModel, to: refreshed.modelId, error: "config hot-reload", agent: opts.agentName };
+        activeCtx = refreshed.ctx;
+        activeModel = refreshed.modelId;
+      }
+    }
+
     // ── soft pressure gate (real-time compaction between API calls) ──
     // After the previous iteration appended tool results, check live token
     // pressure before the next model call. Bounded by MAX_COMPRESSION_ATTEMPTS
     // per turn + the anti-thrash gate (cooldown / blocked). Hermes `should_compress`.
-    const threshold = compactionThresholdTokens(ctx.contextWindow, ctx.maxTokens, loadConfig().compaction.threshold);
+    const threshold = compactionThresholdTokens(activeCtx.contextWindow, activeCtx.maxTokens, loadConfig().compaction.threshold);
     {
       const attempts = ((state.metadata as any)?.compressionAttempts ?? 0) as number;
       const totalTokens = estimateTokens(state.messages);
       if (shouldCompress(opts.sessionId, totalTokens, threshold, attempts)) {
         yield { type: "phase", phase: "compacting", agent: opts.agentName };
-        const c = yield* runCompaction(state, ctx, opts);
+        const c = yield* runCompaction(state, activeCtx, opts);
         yield { type: "phase", phase: "executing", agent: opts.agentName }; // CC compact_end: leave the compacting layout
         if (c.metadata) state.metadata = { ...state.metadata, ...c.metadata };
         if (c.messages) state.messages = c.messages;
@@ -157,9 +177,6 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
     // runtime). Only a chain-exhausted result is terminal — the error chunk
     // yields on that break, never on a non-terminal switch. The breaker is
     // per-model, so a fallback's failures stay on its own bucket.
-    const chainIds = resolveFallbackChainIds(opts);
-    let activeCtx = ctx;
-    let activeModel = chainIds[0] ?? opts.modelId ?? "";
     let cm: CallModelResult | undefined;
     for (let i = 0; ; i++) {
       try {
@@ -226,7 +243,7 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
       const attempts = ((state.metadata as any)?.compressionAttempts ?? 0) as number;
       if (shouldCompress(opts.sessionId, estimateTokens(state.messages), threshold, attempts)) {
         yield { type: "phase", phase: "compacting", agent: opts.agentName };
-        const c = yield* runCompaction(state, ctx, opts);
+        const c = yield* runCompaction(state, activeCtx, opts);
         yield { type: "phase", phase: "executing", agent: opts.agentName }; // CC compact_end: leave the compacting layout
         if (c.metadata) state.metadata = { ...state.metadata, ...c.metadata };
         if (c.messages) state.messages = c.messages;
@@ -236,11 +253,11 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
     }
 
     if (!hasToolCalls) {
-      const review = reviewOutput(state, ctx);
+      const review = reviewOutput(state, activeCtx);
       Object.assign(state, review.state);
       yield { type: "phase", phase: state.phase!, agent: opts.agentName };
       if (review.needsCompaction) {
-        const c = yield* runCompaction(state, ctx, opts);
+        const c = yield* runCompaction(state, activeCtx, opts);
         yield { type: "phase", phase: "executing", agent: opts.agentName }; // CC compact_end: leave the compacting layout
         if (c.metadata) state.metadata = { ...state.metadata, ...c.metadata };
         if (c.messages) state.messages = c.messages;

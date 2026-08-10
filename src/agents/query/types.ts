@@ -58,6 +58,12 @@ export interface TurnOptions {
    *  loop grants one grace iteration past the cap before exiting with the
    *  `budget_exhausted` terminal reason. */
   maxIterations?: number;
+  /** CC per-iteration model resolution parity (claude.ts:1277) + Hermes
+   *  switch_model parity. Called at the top of each loop iteration; returns a
+   *  fresh {ctx, modelId} when the config's model changed mid-turn, null when
+   *  unchanged. The turn loop swaps activeCtx/activeModel immediately so the
+   *  next LLM call uses the new model — no need to wait for the next turn. */
+  refreshCtx?: (currentModelId: string) => Promise<{ ctx: LoopContext; modelId: string } | null>;
 }
 
 /** Value a parked turn is resumed with. Approval sites read `behavior`; the

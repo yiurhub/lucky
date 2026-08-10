@@ -5,7 +5,6 @@ import { getCheckpointer } from "@/agents/checkpoint/index.js";
 import { loadConfig } from "@/config/index.js";
 import { getEffectiveModelConfig } from "@/services/providers/providers.js";
 import { setSessionCwd } from "@/services/session/sessions.js";
-import { touchSessionPrompt } from "@/services/session/index.js";
 import { ChatRequestSchema } from "@/api/schemas.js";
 import { cachedJsonString } from "@/services/bootstrap/cache.js";
 import { join } from "path";
@@ -67,7 +66,6 @@ app.post("/", async (c) => {
 
       try {
         if (body.cwd) await setSessionCwd(body.sessionId, body.cwd).catch(() => {});
-        if (!body.continue && !body.resume && body.message) void touchSessionPrompt(body.sessionId, body.message).catch(() => {});
         const gen = await invoke(body.continue ? "" : (body.resume ? "" : body.message), {
           sessionId: body.sessionId,
           streaming: true,
@@ -83,7 +81,6 @@ app.post("/", async (c) => {
           // per-peer bubbles; that's handled inside `processStream`'s tag().
           ...(body.resume ? { resume: body.resume } : {}),
           ...(body.continue ? { continue: true } : {}),
-          ...(body.userMessageId && !body.continue ? { userMessageId: body.userMessageId } : {}),
         });
         // NOTE: keepalive (`: keepalive\n\n` comment frames) was reverted - the
         // manual iter.next() + Promise.race caused chunk loss when the keepalive
@@ -112,7 +109,6 @@ app.post("/", async (c) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 110_000);
     if (body.cwd) await setSessionCwd(body.sessionId, body.cwd).catch(() => {});
-    if (!body.continue && !body.resume && body.message) void touchSessionPrompt(body.sessionId, body.message).catch(() => {});
     const response = await invoke(body.continue ? "" : (body.resume ? "" : body.message), {
       sessionId: body.sessionId,
       streaming: false,

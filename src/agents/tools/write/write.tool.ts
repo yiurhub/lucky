@@ -49,14 +49,10 @@ export const writeTool = ToolMeta({ displayKeys: ["file_path"], showDiff: true, 
       // Track for fast-resume (CC `extractReadFilesFromMessages` parity — Write
       // counts as access too, so the post-edit file content is re-attached).
       void import("@/services/session/read-state.js").then(({ recordAccess }) => recordAccess(sid, resolved));
-      const snapPart = result.snapshotVersion !== undefined
-        ? `snapshot: v${result.snapshotVersion} (sha1=${result.snapshotHash?.slice(0, 8)})`
-        : "snapshot: skipped (noGit)";
       return (
         `[WRITE OK] ${file_path}\n` +
         `mode: overwrite\n` +
-        `lines: ${result.oldTotalLines} → ${result.newTotalLines} | bytes: ${result.contentBytes}\n` +
-        `${snapPart}\n\n` +
+        `lines: ${result.oldTotalLines} → ${result.newTotalLines} | bytes: ${result.contentBytes}\n\n` +
         result.diff
       );
     },

@@ -175,7 +175,17 @@ export class QueryEngine {
     } catch {}
 
     const { ctx: loopCtx, modelId } = await this.resolveLoopContext(sessionId, signal);
-    const gen = streamTurn(loopCtx, state, toTurnOptions(sessionId, unattended, { ...options, signal }, true, modelId));
+    const turnOpts = {
+      ...toTurnOptions(sessionId, unattended, { ...options, signal }, true, modelId),
+      // CC per-iteration model resolution parity: re-resolve the model from
+      // config on each iteration. If the config changed the model/provider
+      // mid-turn, the loop swaps activeCtx/activeModel immediately.
+      refreshCtx: async (currentModelId: string) => {
+        const fresh = await this.resolveLoopContext(sessionId, signal);
+        return fresh.modelId !== currentModelId ? fresh : null;
+      },
+    };
+    const gen = streamTurn(loopCtx, state, turnOpts);
     if (reentrant) return gen;
     return (async function* () {
       try { yield* gen; }
@@ -200,9 +210,13 @@ export class QueryEngine {
     // string — a headless CLI has no UI to answer it, so it must not block.
     const inline = options.inlineParks ?? false;
     const { ctx: loopCtx, modelId } = await this.resolveLoopContext(sessionId, signal);
+    const refreshCtx = async (currentModelId: string) => {
+      const fresh = await this.resolveLoopContext(sessionId, signal);
+      return fresh.modelId !== currentModelId ? fresh : null;
+    };
     const gen = inline
-      ? streamTurn(loopCtx, state, toTurnOptions(sessionId, unattended, { ...options, signal, inlineParks: true }, false, modelId))
-      : runTurn(loopCtx, state, toTurnOptions(sessionId, unattended, { ...options, signal }, false, modelId));
+      ? streamTurn(loopCtx, state, { ...toTurnOptions(sessionId, unattended, { ...options, signal, inlineParks: true }, false, modelId), refreshCtx })
+      : runTurn(loopCtx, state, { ...toTurnOptions(sessionId, unattended, { ...options, signal }, false, modelId), refreshCtx });
     try {
       let result: AgentStateType | undefined;
       while (true) {

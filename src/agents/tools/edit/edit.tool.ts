@@ -155,11 +155,7 @@ export const editTool = ToolMeta({ displayKeys: ["file_path"], showDiff: true, m
       return (
         `[EDIT OK] ${resolved}\n` +
         `mode: ${replace_all ? "replace_all" : "replace"}\n` +
-        `lines: ${result.oldTotalLines} → ${result.newTotalLines} | bytes: ${result.contentBytes}\n` +
-        (result.snapshotVersion !== undefined
-          ? `snapshot: v${result.snapshotVersion} (sha1=${result.snapshotHash?.slice(0, 8)})\n`
-          : "snapshot: skipped (noGit)\n") +
-        "\n" +
+        `lines: ${result.oldTotalLines} → ${result.newTotalLines} | bytes: ${result.contentBytes}\n\n` +
         result.diff
       );
     },

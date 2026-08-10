@@ -47,7 +47,7 @@ callModel ⇄ approveTool ⇄ tools → reviewOutput → {compactContext | final
 - `knowledge.ts`: flat-file KB at `~/.lucky/knowledge/<charId>/`; only `facts.json` is injected into the system prompt. (qdrant is a dep but **only** a mem0 vectorStore option, not used by knowledge.)
 - `skill.ts`: `~/.lucky/workspaces/skills/<name>/SKILL.md` via `@mcp-b/agent-skills`.
 - `tts.ts`: registry; `"edge"` provider → msedge-tts, else generic HTTP T2A. **`apiKey` is re-read from config on every `synthesize`** (hot rotation).
-- `filesystem.ts`: **misnamed "git"** (`noGit` flag, tool text) — actually custom sha1-keyed full-content snapshots at `~/.lucky/file-history/<sessionId>/<pathHash>/<contentHash>@v<n>`. **Hashes are full 40-char sha1, never truncated** (truncation collides histories). `writeFile` returns a unified diff.
+- `filesystem.ts`: **misnamed "git"** (`noGit` flag, tool text) — CC `fileHistory` 1:1 (`Claude-Code/src/utils/fileHistory.ts`): flat backups `~/.lucky/file-history/<sessionId>/<sha256(path)16>@v<n>` (copyFile, path-hash names, no content dedup) + a `snapshots.json` state machine (`trackEdit` pre-write v1 backup → `makeSnapshot` per message → `rewind`/`getDiffStats`/`hasAnyChanges`, MAX 100 ring, relative tracking keys, null marker = file didn't exist). `writeFile` returns a unified diff.
 - `sessions.ts` (async, all I/O via `fs/promises`), `cron.ts` (croner + file watcher), `task.ts` (data-driven state machine), `events.ts` (EventEmitter `bus`, `CRON_RESULT`/`TASK_RESULT`).
 
 ### API layer (`src/api/`)

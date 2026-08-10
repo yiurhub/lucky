@@ -33,16 +33,10 @@ export interface InvokeOptions {
    *  how a slow provider — or a renderer that navigated away — stops
    *  consuming the event loop. */
   signal?: AbortSignal;
-  /** Client-supplied id for the turn's HumanMessage — CC SDKUserMessage
-   *  `uuid` parity: OPTIONAL, used verbatim when valid, else the backend
-   *  generates its own (crypto.randomUUID) and streams it back via the
-   *  `user_message` chunk so the client adopts it. Clients never need to
-   *  supply one; the backend owns the id. */
-  userMessageId?: string;
   /** Continue generating the last assistant message instead of starting a new
    *  turn: no new HumanMessage is appended - the loop re-enters with the
    *  existing checkpoint state (whose last message is the assistant to
-   *  extend). `message`/`content`/`userMessageId` are ignored when set. */
+   *  extend). `message`/`content` are ignored when set. */
   continue?: boolean;
   /** Name of the current agent (registry key). `"main"` for the top-level
    *  user session; the `subagent` tool sets it on recursive spawns so
@@ -95,6 +89,11 @@ export type ApprovalEntry = {
   reason: string;
   diff?: string;
   canAlwaysAllow?: boolean;
+  /** ACP permission options (allow_once / allow_always / reject_once /
+   *  reject_always …) — forwarded so the ACP permission card renders the
+   *  agent's own option list instead of the generic allow/deny. Native lucky
+   *  approvals leave this unset. */
+  options?: Array<{ optionId: string; name: string; kind: string }>;
 };
 
 export type StreamChunk =
@@ -104,12 +103,13 @@ export type StreamChunk =
   | { type: "thinking_start"; agent?: string }
   | { type: "message_start"; agent?: string; id?: string }
   | { type: "user_message"; agent?: string; id: string }
-  | { type: "tool_start"; name: string; toolCallId: string; input: any; argsText?: string; kind?: string; agent?: string }
-  | { type: "tool_end"; name: string; toolCallId?: string; output: string; agent?: string }
+  | { type: "tool_start"; name: string; toolCallId: string; input: any; argsText?: string; kind?: string; title?: string; description?: string; content?: unknown; rawOutput?: unknown; agent?: string }
+  | { type: "tool_end"; name: string; toolCallId?: string; output: string; kind?: string; title?: string; description?: string; content?: unknown; rawOutput?: unknown; agent?: string }
   | { type: "interrupt"; approvals: ApprovalEntry[]; agent?: string }
   | { type: "phase"; phase: string; agent?: string }
   | { type: "progress"; ratio: number; agent?: string }
   | { type: "fallback"; from: string; to: string; error?: string; agent?: string }
   | { type: "retry"; attempt: number; max: number; delayMs: number; error: string; agent?: string }
   | { type: "error"; errors: Array<{ node: string; message: string; timestamp: number }>; agent?: string }
+  | { type: "usage"; used: number; size: number; cost?: { currency: string; amount: number } | null; agent?: string }
   | { type: "tombstone"; id?: string; agent?: string };

@@ -19,8 +19,11 @@ import {
   loadFullMessages,
   loadAllHistoricalMessages,
   loadArchivedMessages,
+  loadArchivedMessagePage,
+  sliceMessagePage,
   computeSessionStats,
 } from "@/services/session/sessions.js";
+import type { SessionMessage } from "@/services/session/types.js";
 import { getSessionPersona, getLuckyDir } from "@/config/index.js";
 import * as persona from "@/services/persona/persona.js";
 import { isAcpSession, loadAcpTranscript } from "@/agents/acp/transcript.js";
@@ -34,23 +37,55 @@ const SESSIONS_DIR = join(getLuckyDir(), "sessions");
 
 const app = new Hono();
 
+/** CC LogOption.firstPrompt parity (utils/log.ts:246-272): first genuine
+ *  user message from the permanent archive, first line truncated to 50 chars
+ *  with an ellipsis when longer. Derived on read — never stored, mirroring
+ *  CC's resume-picker extracting it from the transcript on the fly. */
+function deriveFirstPrompt(messages: { role: string; kind?: string; content: string }[]): string {
+  const first = messages.find((m) => m.role === "user" && !m.kind && m.content);
+  const text = first?.content ?? "";
+  const line = text.split("\n")[0]?.slice(0, 50) ?? "";
+  return line + (text.length > 50 ? "…" : "") || "No prompt";
+}
+
 // List every session inlined with cumulative stats. `historical: true`
 // so tokensByRole/cacheRead/cacheWrite reflect every billed turn —
 // after compaction, the latest checkpoint's usage drops to only
 // post-compaction turns, so `false` would zero the usage rings.
-// mtime-cached on every session.json + the active id; renderer polls.
+// mtime-cached on every session.json + checkpoints.db so firstPrompt /
+// stats (message-derived) stay fresh as turns land; renderer polls.
 app.get("/", async (c) => {
   const active = getActiveSessionId();
   const sessions = await listSessions();
-  const files = [SESSIONS_DIR, ...sessions.map((s) => join(SESSIONS_DIR, s.id, "session.json"))];
+  const files = [
+    SESSIONS_DIR,
+    ...sessions.flatMap((s) => [
+      join(SESSIONS_DIR, s.id, "session.json"),
+      join(SESSIONS_DIR, s.id, "checkpoints.db"),
+    ]),
+  ];
   const body = await cachedJsonString(`sessions:list:${active ?? ""}`, files, async () => {
-    const results = await Promise.allSettled(sessions.map((s) => computeSessionStats(s.id, true)));
-    const data = sessions.map((s, i) => ({
-      ...s,
-      boundPersona: getSessionPersona(s.id),
-      active: s.id === active,
-      stats: results[i].status === "fulfilled" ? results[i].value : null,
-    }));
+    const [statsResults, promptResults] = await Promise.all([
+      Promise.allSettled(sessions.map((s) => computeSessionStats(s.id, true))),
+      Promise.allSettled(sessions.map((s) => loadArchivedMessages(s.id))),
+    ]);
+    const data = sessions.map((s, i) => {
+      const firstPrompt = promptResults[i].status === "fulfilled"
+        ? deriveFirstPrompt(promptResults[i].value)
+        : "No prompt";
+      return {
+        ...s,
+        boundPersona: getSessionPersona(s.id),
+        active: s.id === active,
+        stats: statsResults[i].status === "fulfilled" ? statsResults[i].value : null,
+        firstPrompt,
+        // CC `customTitle || firstPrompt` parity: no title is ever stored on
+        // the session (the schema has no such field), so the display title is
+        // always the derived firstPrompt. Kept as a distinct field so a future
+        // title source (rename / agent summary) slots in without a wire change.
+        title: firstPrompt,
+      };
+    });
     // Hermes api_server.py:3278 pagination shape parity: {object:"list",
     // data, limit, offset, has_more}. `sessions` kept as a legacy key for
     // backward compat with frontend consumers that read `.sessions`.
@@ -142,14 +177,68 @@ app.get("/:id/history", async (c) => {
   return c.json({ id, count: messages.length, totalTokens, currentTokens, systemPrompt, messages });
 });
 
+// Cursor-paged transcript window (AionUi `MessageCursorPage` parity) — the
+// SessionDetail modal + aionui conversation page page backward through a
+// 1000+ message history instead of mounting it all at once. `/history` stays
+// for the chat surfaces that read the full list.
+app.get("/:id/messages", async (c) => {
+  const id = c.req.param("id");
+  if (!await getSession(id)) return c.json({ error: "Session not found" }, 404);
+  const limitParam = Number(c.req.query("limit") ?? 50);
+  const limit = Number.isFinite(limitParam) ? Math.min(200, Math.max(1, Math.trunc(limitParam))) : 50;
+  const before = c.req.query("before") || undefined;
+  const anchor = c.req.query("anchor_message_id") || undefined;
+  const compact = c.req.query("content_mode") === "compact";
+  let page: { items: SessionMessage[]; oldestCursor: string | null; newestCursor: string | null; hasMoreBefore: boolean; hasMoreAfter: boolean };
+  if (isAcpSession(id)) {
+    // ACP/CLI-proxy session — page the transcript rows in memory (same wire shape).
+    const rows = await loadAcpTranscript(id);
+    const sliced = sliceMessagePage(rows, limit, before, anchor);
+    page = {
+      items: sliced.page,
+      oldestCursor: sliced.page[0]?.id ?? null,
+      newestCursor: sliced.page[sliced.page.length - 1]?.id ?? null,
+      hasMoreBefore: sliced.hasBefore,
+      hasMoreAfter: sliced.hasAfter,
+    };
+  } else {
+    page = await loadArchivedMessagePage(id, { limit, before, anchorMessageId: anchor, compact });
+  }
+  // Assembled system prompt for the detail view's "system" tab (same as /history).
+  let systemPrompt = "";
+  try { systemPrompt = await getSystemPromptForSession(id, getSessionPersona(id) || "lucky"); } catch {}
+  // AionUi `MessageCursorPage` wire shape — the service speaks camelCase, the
+  // wire speaks snake_case; mapping here keeps both sides aligned.
+  return c.json({
+    items: page.items,
+    oldest_cursor: page.oldestCursor,
+    newest_cursor: page.newestCursor,
+    has_more_before: page.hasMoreBefore,
+    has_more_after: page.hasMoreAfter,
+    system_prompt: systemPrompt,
+  });
+});
+
 // Single-session breakdown: model + per-role counts + real token totals
 // from the checkpoint. `historical: true` sums across every checkpoint
 // so totals survive compaction. Shares `computeSessionStats` with list.
+// mtime-cached like the list endpoint — the detail modal + agents header
+// read this on every open, and computing it over a 1000+ message session is
+// the slowest leg of the detail load.
 app.get("/:id/stats", async (c) => {
   const id = c.req.param("id");
-  const stats = await computeSessionStats(id, true);
-  if (!stats) return c.json({ error: "Session not found" }, 404);
-  return c.json(stats);
+  if (!await getSession(id)) return c.json({ error: "Session not found" }, 404);
+  const body = await cachedJsonString(`sessions:stats:${id}`, [
+    join(SESSIONS_DIR, id, "session.json"),
+    join(SESSIONS_DIR, id, "checkpoints.db"),
+  ], async () => {
+    // cachedJsonString already JSON.stringify's the loader's return value;
+    // returning a pre-stringified string here double-encodes it (res.json()
+    // then yields a string, not the stats object), which made the frontend's
+    // token ring read `stats.currentTokens` off a string and crash.
+    return await computeSessionStats(id, true);
+  });
+  return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
 });
 
 // Single-session usage endpoint returning cost, tokens, context window fill %, and model.
