@@ -22,11 +22,11 @@ import {
   loadArchivedMessagePage,
   sliceMessagePage,
   computeSessionStats,
+  deriveFirstPrompt,
 } from "@/services/session/sessions.js";
 import type { SessionMessage } from "@/services/session/types.js";
 import { getSessionPersona, getLuckyDir } from "@/config/index.js";
 import * as persona from "@/services/persona/persona.js";
-import { isAcpSession, loadAcpTranscript } from "@/agents/acp/transcript.js";
 import { getSystemPromptForSession } from "@/agents/factory/prompt.js";
 import { cachedJsonString } from "@/services/bootstrap/cache.js";
 import logger from "@/utils/logger.js";
@@ -36,17 +36,6 @@ const log = logger("sessions-route");
 const SESSIONS_DIR = join(getLuckyDir(), "sessions");
 
 const app = new Hono();
-
-/** CC LogOption.firstPrompt parity (utils/log.ts:246-272): first genuine
- *  user message from the permanent archive, first line truncated to 50 chars
- *  with an ellipsis when longer. Derived on read — never stored, mirroring
- *  CC's resume-picker extracting it from the transcript on the fly. */
-function deriveFirstPrompt(messages: { role: string; kind?: string; content: string }[]): string {
-  const first = messages.find((m) => m.role === "user" && !m.kind && m.content);
-  const text = first?.content ?? "";
-  const line = text.split("\n")[0]?.slice(0, 50) ?? "";
-  return line + (text.length > 50 ? "…" : "") || "No prompt";
-}
 
 // List every session inlined with cumulative stats. `historical: true`
 // so tokensByRole/cacheRead/cacheWrite reflect every billed turn —
@@ -79,11 +68,10 @@ app.get("/", async (c) => {
         active: s.id === active,
         stats: statsResults[i].status === "fulfilled" ? statsResults[i].value : null,
         firstPrompt,
-        // CC `customTitle || firstPrompt` parity: no title is ever stored on
-        // the session (the schema has no such field), so the display title is
-        // always the derived firstPrompt. Kept as a distinct field so a future
-        // title source (rename / agent summary) slots in without a wire change.
-        title: firstPrompt,
+        // AionUi conversation.name parity: the session's stored title (user
+        // rename via ChatTitleEditor) wins; the derived firstPrompt is the
+        // fallback for untitled sessions.
+        title: s.title ?? firstPrompt,
       };
     });
     // Hermes api_server.py:3278 pagination shape parity: {object:"list",
@@ -112,16 +100,6 @@ app.get("/:id", async (c) => {
 app.get("/:id/history", async (c) => {
   const id = c.req.param("id");
   if (!await getSession(id)) return c.json({ error: "Session not found" }, 404);
-  // ACP/CLI-proxy session — history comes from the ACP transcript (no LangGraph
-  // checkpoint). Same wire shape, so the panel renders reloaded ACP chats.
-  if (isAcpSession(id)) {
-    const rows = await loadAcpTranscript(id);
-    let totalTokens = 0;
-    for (const m of rows) if (m.role === "assistant" && typeof m.usageTokens === "number") totalTokens += m.usageTokens;
-    const last = [...rows].reverse().find((m) => m.role === "assistant");
-    const currentTokens = last?.inputTokens ?? 0;
-    return c.json({ id, count: rows.length, totalTokens, currentTokens, systemPrompt: "", messages: rows });
-  }
   // `limit` omitted → return the full list; the checkpoint is the natural bound.
   const limitParam = c.req.query("limit");
   const limit = limitParam !== undefined ? Number(limitParam) : undefined;
@@ -190,18 +168,7 @@ app.get("/:id/messages", async (c) => {
   const anchor = c.req.query("anchor_message_id") || undefined;
   const compact = c.req.query("content_mode") === "compact";
   let page: { items: SessionMessage[]; oldestCursor: string | null; newestCursor: string | null; hasMoreBefore: boolean; hasMoreAfter: boolean };
-  if (isAcpSession(id)) {
-    // ACP/CLI-proxy session — page the transcript rows in memory (same wire shape).
-    const rows = await loadAcpTranscript(id);
-    const sliced = sliceMessagePage(rows, limit, before, anchor);
-    page = {
-      items: sliced.page,
-      oldestCursor: sliced.page[0]?.id ?? null,
-      newestCursor: sliced.page[sliced.page.length - 1]?.id ?? null,
-      hasMoreBefore: sliced.hasBefore,
-      hasMoreAfter: sliced.hasAfter,
-    };
-  } else {
+  {
     page = await loadArchivedMessagePage(id, { limit, before, anchorMessageId: anchor, compact });
   }
   // Assembled system prompt for the detail view's "system" tab (same as /history).

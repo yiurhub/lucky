@@ -2,6 +2,7 @@
  *  home / SSE consumer / TUI adapter reads. External callers (api routes,
  *  TUI, subagent tool) keep importing these via `@/agents/index.js`. */
 import type { AgentMode } from "../core/state.js";
+import type { IResponseMessage } from "../wire.js";
 
 export interface InvokeOptions {
   sessionId: string;
@@ -96,20 +97,8 @@ export type ApprovalEntry = {
   options?: Array<{ optionId: string; name: string; kind: string }>;
 };
 
-export type StreamChunk =
-  | string
-  | { type: "token"; content: string; agent?: string }
-  | { type: "thinking"; content: string; agent?: string }
-  | { type: "thinking_start"; agent?: string }
-  | { type: "message_start"; agent?: string; id?: string }
-  | { type: "user_message"; agent?: string; id: string }
-  | { type: "tool_start"; name: string; toolCallId: string; input: any; argsText?: string; kind?: string; title?: string; description?: string; content?: unknown; rawOutput?: unknown; agent?: string }
-  | { type: "tool_end"; name: string; toolCallId?: string; output: string; kind?: string; title?: string; description?: string; content?: unknown; rawOutput?: unknown; agent?: string }
-  | { type: "interrupt"; approvals: ApprovalEntry[]; agent?: string }
-  | { type: "phase"; phase: string; agent?: string }
-  | { type: "progress"; ratio: number; agent?: string }
-  | { type: "fallback"; from: string; to: string; error?: string; agent?: string }
-  | { type: "retry"; attempt: number; max: number; delayMs: number; error: string; agent?: string }
-  | { type: "error"; errors: Array<{ node: string; message: string; timestamp: number }>; agent?: string }
-  | { type: "usage"; used: number; size: number; cost?: { currency: string; amount: number } | null; agent?: string }
-  | { type: "tombstone"; id?: string; agent?: string };
+/** StreamChunk is now the AionUi aionrs wire envelope (IResponseMessage from
+ *  src/agents/wire.ts), kept under its old name so the loop's existing
+ *  AsyncGenerator<StreamChunk> signatures stay valid. Emit-sites construct
+ *  frames per the contract in wire.ts. */
+export type StreamChunk = IResponseMessage;

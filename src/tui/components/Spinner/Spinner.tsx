@@ -252,11 +252,9 @@ export const SpinnerRow: FC<{ phase: AgentPhase; verbose?: boolean; compactionPr
   //   ▰▱▱▱▱… 3%
   // Spinner glyph + message on row 1; a ▰/▱ parallelogram bar (filled count
   // = round(ratio*width)) + percentage on row 2, indented to align under
-  // the message. Filled ▰ in the phase color, empty ▱ dim.
+  // the message. Filled ▰ white, empty ▱ muted — per user preference.
   const barWidth = Math.max(8, Math.min(40, Math.floor((columns ?? 80) * 0.4)));
   const ratio = Math.min(1, Math.max(0, compactionProgress));
-  // CC SpinnerAnimationRow: a single flexWrap row - SpinnerGlyph + GlimmerMessage
-  // + status suffix. Compaction is the one exception (a second row for the bar).
   if (isCompacting) {
     return (
       <Box flexDirection="column" marginTop={1} width="100%">
@@ -265,9 +263,9 @@ export const SpinnerRow: FC<{ phase: AgentPhase; verbose?: boolean; compactionPr
           <Text color={def.color}> {message}</Text>
         </Box>
         <Box flexDirection="row" paddingLeft={2}>
-          <Text color={def.color}>{"▰".repeat(Math.round(ratio * barWidth))}</Text>
-          <Text dimColor>{"▱".repeat(barWidth - Math.round(ratio * barWidth))}</Text>
-          <Text color={def.color}> {Math.round(ratio * 100)}%</Text>
+          <Text color="white">{"▰".repeat(Math.round(ratio * barWidth))}</Text>
+          <Text color={colors.muted}>{"▱".repeat(barWidth - Math.round(ratio * barWidth))}</Text>
+          <Text color="white"> {Math.round(ratio * 100)}%</Text>
         </Box>
       </Box>
     );

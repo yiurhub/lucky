@@ -28,24 +28,40 @@ export interface AgentRecord {
    *  Recorded on spawn and surfaced in the agent list (wire shape); the
    *  runtime places no restriction on recursive dispatch (CC parity). */
   parentName?: string;
-  /** Model id used by the LLM. */
-  model: string;
   /** Short label shown in the TUI list panel; from `subagent` `description` or
    *  the LLM's first user prompt for the main agent. */
   description: string;
   /** Conversation type (AionUi TChatConversation.type parity):
    *  'aionrs' = the lucky runtime pipeline (default), 'acp' = an ACP/CLI
    *  agent (Claude/Codex) surfaced through the backend via the CLI proxy
-   *  runtime. Undefined behaves as 'aionrs'. */
+   *  runtime. Undefined behaves as 'aionrs'. Persisted in session.json
+   *  (`type`) — the registry copy is the runtime projection. */
   type?: 'acp' | 'aionrs';
   /** CLI spawn spec — present only on `type:'acp'` agents. Drives the
-   *  CLI-proxy runtime (cc-cli spawn + acp protocol). */
+   *  CLI-proxy runtime (cc-cli spawn + acp protocol). Persisted in
+   *  session.json (`cli`) — the registry copy is the runtime projection. */
   cli?: { command: string; args?: string[]; env?: Record<string, string>; cwd?: string };
-  /** Optional group label (AionUi "projects" parity) — the sidebar renders
-   *  agents sharing a group under a project-style header. */
+  /** Project/group label (AionUi conversation project_id parity) — the sidebar
+   *  renders conversations sharing a group under a project-style header.
+   *  Persisted in session.json (`group`) — registry copy is runtime-only. */
   group?: string;
+  /** User-set conversation title (AionUi ChatTitleEditor parity). Overrides the
+   *  auto-derived firstPrompt as the display title; the agent name is the stable
+   *  id and is not changed by a title rename. Persisted in the SESSION file
+   *  (session.json `title`) — the registry copy is the in-memory runtime
+   *  projection, hydrated on load. */
+  customTitle?: string;
   /** Custom-agent enable toggle (AionUi setAgentEnabled parity). Default true. */
   enabled?: boolean;
+  /** Pinned to the top of the conversation list (AionUi conversations.pinned).
+   *  Persisted in session.json (`pinned`) — registry copy is runtime-only. */
+  pinned?: boolean;
+  /** Pinned-section drag order (AionUi extra.sortOrder parity). Persisted in
+   *  session.json (`pinOrder`) — registry copy is runtime-only. */
+  pinOrder?: number;
+  /** Assistants-page listing order (AionUi AssistantListItem.sort_order).
+   *  Persisted in session.json (`sortOrder`) — registry copy is runtime-only. */
+  sortOrder?: number;
   status: AgentStatus;
   createdAt: number;
   lastActiveAt: number;

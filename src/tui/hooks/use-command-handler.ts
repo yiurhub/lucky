@@ -31,6 +31,7 @@ export function useCommandHandler(args: UseCommandHandlerArgs): (text: string) =
     if (out.type === "skip" || out.type === "silent") {
       return { handled: true };
     }
+    if (out.type === "query") return { handled: true, prompt: out.value };
     if (out.type === "text") return { handled: true, result: out.value };
     return { handled: true, result: "" };
   }, [

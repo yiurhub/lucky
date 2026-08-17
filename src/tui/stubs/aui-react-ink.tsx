@@ -285,7 +285,11 @@ export function useLocalRuntime(
             setMessages((prev) => {
               if (!prev.length) return prev;
               const next: ThreadMessageLike = { ...prev[prev.length - 1] };
-              if ((snap as any).content) (next as any).content = (snap as any).content;
+              // Only overwrite content when the snapshot actually carries text
+              // parts — a bare status snapshot (silent command, e.g. /compact
+              // after its own thread.reset) must not blank the tail message.
+              const c = (snap as any).content;
+              if (c && (!Array.isArray(c) || c.length > 0)) (next as any).content = c;
               if ((snap as any).status) (next as any).status = (snap as any).status;
               const copy = prev.slice();
               copy[copy.length - 1] = next;

@@ -154,6 +154,27 @@ app.post("/install", async (c) => {
   return c.json({ results });
 });
 
+/** Save a cron skill suggestion (aioncore saveSkill parity) — the content is
+ *  the raw SKILL.md the agent wrote into <workspace>/SKILL_SUGGEST.md; it is
+ *  validated then persisted to <skills>/cron-<jobId>/SKILL.md so the skills
+ *  list + the detector's has-skill check see it. */
+const CreateSkillSchema = z.object({
+  jobId: z.string().min(1).max(64),
+  content: z.string().min(1),
+});
+
+app.post("/create", async (c) => {
+  const raw = await c.req.json().catch(() => ({}));
+  const parsed = CreateSkillSchema.safeParse(raw);
+  if (!parsed.success) {
+    return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  }
+  const { saveCronSkill } = await import("@/services/scheduler/skill-suggest.js");
+  const result = await saveCronSkill(parsed.data.jobId, parsed.data.content);
+  if (!result.ok) return c.json({ error: result.error ?? "save failed" }, 400);
+  return c.json({ ok: true });
+});
+
 app.delete("/:name", async (c) => {
   const name = c.req.param("name");
   const r = await skill.uninstall(name);

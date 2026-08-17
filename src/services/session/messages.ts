@@ -7,9 +7,20 @@ import { cachedByMtimes } from "@/services/bootstrap/cache.js";
 import { inflateMessages } from "@/services/session/blobs.js";
 import { decodeCheckpoint, loadUsageRows } from "@/agents/checkpoint/index.js";
 import type { SessionMessage } from "./types.js";
-import { SESSIONS_DIR } from "./config.js";
-import { invalidateCacheFor } from "./config.js";
+import { SESSIONS_DIR, invalidateCacheFor } from "./config.js";
 import { buildToolCallIndexPublic, normalizeMessage } from "./normalize.js";
+
+/** CC LogOption.firstPrompt parity (utils/log.ts): first genuine user message's
+ *  first line, truncated to 50 chars with an ellipsis when longer. Derived on
+ *  read — never stored. Shared by the sessions-list route and the agents route
+ *  (which derive the same display title from different readers) so the two lists
+ *  never drift on the truncation rule. */
+export function deriveFirstPrompt(messages: { role: string; kind?: string; content: string }[]): string {
+  const first = messages.find((m) => m.role === "user" && !m.kind && m.content);
+  const text = first?.content ?? "";
+  const line = text.split("\n")[0]?.slice(0, 50) ?? "";
+  return line + (text.length > 50 ? "…" : "") || "No prompt";
+}
 
 /** Read the full conversation from the LATEST checkpoint for the given session.
  *  Source of truth for SessionDetail view. Post-compaction messages are gone here;
@@ -115,6 +126,44 @@ export async function loadArchivedMessages(sessionId: string, opts?: { inflate?:
     const toolCallIndex = buildToolCallIndexPublic(raws);
     const fallback = Date.now();
     return rows.map((raw) => normalizeMessage(raw, fallback, toolCallIndex, inflate ? { extractMedia: true } : undefined));
+  });
+}
+
+/** First-line title derived from the first genuine user message (CC
+ *  `firstPrompt` parity) — the display title for the agents-list / chat header.
+ *  mtime-cached off checkpoints.db so the 2 s agents-list poll is a stat once
+ *  warm; the loader decodes archive rows in rowid order only until the first
+ *  user message (early exit), so it is O(1) for a typical session rather than
+ *  the full-archive decode `loadArchivedMessages` pays. Returns null when there
+ *  is no user message yet (caller falls back to the agent name). */
+export async function getFirstUserPrompt(sessionId: string): Promise<string | null> {
+  const dbPath = join(SESSIONS_DIR, sessionId, "checkpoints.db");
+  return cachedByMtimes(`firstprompt:${sessionId}`, [dbPath], async () => {
+    if (!existsSync(dbPath)) return null;
+    const mod = await import("better-sqlite3");
+    const Database = (mod as unknown as { default?: unknown }).default ?? mod;
+    const db = new (Database as new (p: string, opts?: { readonly?: boolean }) => any)(dbPath, { readonly: true });
+    const fallback = Date.now();
+    try {
+      const rows = db.prepare(`SELECT message FROM messages WHERE thread_id = ? ORDER BY rowid ASC`).all(sessionId) as Array<{ message: Buffer | string }>;
+      for (const r of rows) {
+        let raw: unknown;
+        try { raw = decodeCheckpoint(r.message); } catch { continue; }
+        // A user text message carries no tool calls, so an empty toolCallIndex
+        // is correct here and keeps the early-exit cheap.
+        const msg = normalizeMessage(raw, fallback, new Map());
+        if (msg.role === "user" && !msg.kind && msg.content) {
+          return deriveFirstPrompt([msg]);
+        }
+      }
+      // Archive empty / no user row yet — try the latest checkpoint window.
+      const cpRaw = await readLatestCheckpointRaw(dbPath, sessionId);
+      for (const raw of cpRaw) {
+        const msg = normalizeMessage(raw, fallback, new Map());
+        if (msg.role === "user" && !msg.kind && msg.content) return deriveFirstPrompt([msg]);
+      }
+      return null;
+    } catch { return null; } finally { db.close(); }
   });
 }
 

@@ -15,6 +15,7 @@ import { writeFile } from "@/services/filesystem/filesystem.js";
 import { DEFAULT_SESSION } from "@/agents/core/state.js";
 import { resolveToolPath } from "../shared/paths.js";
 import { loadConfig } from "@/config/index.js";
+import { getPlansDirectory } from "@/utils/plans.js";
 
 const LEFT_SINGLE_CURLY_QUOTE = "‘";
 const RIGHT_SINGLE_CURLY_QUOTE = "’";
@@ -121,6 +122,11 @@ export const editTool = ToolMeta({ displayKeys: ["file_path"], showDiff: true, m
     async ({ file_path, old_string, new_string, replace_all, noGit }, config?: any) => {
       const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
       const resolved = resolveToolPath(file_path, config);
+      // Plan mode (CC `isPlanFile` parity): the only editable target is the
+      // plan file. Anything else is blocked so plan mode stays read-only.
+      if (config?.configurable?.mode === "plan" && !resolved.startsWith(getPlansDirectory())) {
+        return `[Blocked: plan mode allows editing only the plan file under ${getPlansDirectory()}]`;
+      }
       let oldContent: string;
       try {
         oldContent = fs.readFileSync(resolved, "utf-8");

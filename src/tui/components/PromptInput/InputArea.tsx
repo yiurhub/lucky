@@ -9,9 +9,9 @@ import { getLuckyDir } from "@/config/index.js";
 import { colors, border, sizes, glyphs } from "@/tui/design/tokens.js";
 import { useInterruptActive } from "@/tui/components/InterruptProvider.js";
 import { useMode } from "@/tui/stores/mode-store.js";
+
 import type { AgentMode } from "@/agents/core/state.js";
 import { useOpenPicker } from "@/tui/stores/picker-store.js";
-import { useMonitorAgent } from "@/tui/hooks/use-split.js";
 import { getCommandDefs, rankCommandDefs, type CommandDef } from "@/tui/commands/registry.js";
 import { CommandMenu, MentionMenu } from "./index.js";
 import { PromptHint } from "./PromptHint.js";
@@ -63,11 +63,9 @@ export const InputArea: FC<{ sessionId: string; exitPending?: boolean }> = ({ se
   const mode = useMode();
   // MultilineInput self-sizes to the terminal width — it does not fill its
   // flex parent — so hand it the bordered row's real column budget: terminal
-  // width minus the inline `❯ ` glyph, halved when the monitor pane splits the
-  // row 50/50 (both halves are flexGrow=1).
+  // width minus the inline `❯ ` glyph.
   const { columns } = useWindowSize();
-  const monitorAgent = useMonitorAgent();
-  const inputWidth = Math.max(20, (monitorAgent ? Math.floor(columns / 2) : columns) - 2);
+  const inputWidth = Math.max(20, columns - 2);
   const [sel, setSel] = useState(0);
   const [history, setHistory] = useState<string[]>([]);
   const [histIdx, setHistIdx] = useState(-1);

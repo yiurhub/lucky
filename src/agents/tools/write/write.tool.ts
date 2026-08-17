@@ -7,6 +7,7 @@ import { writeFile } from "@/services/filesystem/filesystem.js";
 import { DEFAULT_SESSION } from "@/agents/core/state.js";
 import { resolveToolPath } from "../shared/paths.js";
 import { loadConfig } from "@/config/index.js";
+import { getPlansDirectory } from "@/utils/plans.js";
 
 const WRITE_DESCRIPTION =
   "Writes a file to the local filesystem.\n\n" +
@@ -36,6 +37,11 @@ export const writeTool = ToolMeta({ displayKeys: ["file_path"], showDiff: true, 
     async ({ file_path, content, noGit }, config?: any) => {
       const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
       const resolved = resolveToolPath(file_path, config);
+      // Plan mode (CC `isPlanFile` parity): the only writable target is the
+      // plan file. Anything else is blocked so plan mode stays read-only.
+      if (config?.configurable?.mode === "plan" && !resolved.startsWith(getPlansDirectory())) {
+        return `[Blocked: plan mode allows writing only the plan file under ${getPlansDirectory()}]`;
+      }
       const opts = noGit ? { noGit: true } : undefined;
       // Transparent pre-write snapshot (Hermes checkpoint parity) before the
       // file is overwritten — a failed snapshot never blocks the write.

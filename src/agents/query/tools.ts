@@ -1,7 +1,9 @@
 /** Tool binding — resolve the bound StructuredTool[] for a turn:
  *  builtins minus user-disabled names (`tools.json`), plus per-call
- *  passthrough tools, filtered to read-only in plan mode. Re-read each
- *  turn so a settings toggle takes effect next turn. */
+ *  passthrough tools, filtered to read-only in plan mode — except `write`/
+ *  `edit`, which stay available so the model can author the plan file (the
+ *  path is gated to the plan dir inside each tool body; CC `isPlanMode`
+ *  parity). Re-read each turn so a settings toggle takes effect next turn. */
 import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 import type { StructuredTool } from "@langchain/core/tools";
@@ -20,5 +22,8 @@ export function buildToolSet(opts: TurnOptions): StructuredTool[] {
   } catch { /* no opt-outs */ }
   const filtered = tools.filter((t) => !disabled.has(t.name));
   const visible = opts.extraTools?.length ? [...filtered, ...opts.extraTools] : filtered;
-  return opts.mode === "plan" ? visible.filter((t) => toolMeta[t.name]?.readOnly === true) : visible;
+  // Plan mode: read-only tools + write/edit (plan-file only, gated in-tool).
+  return opts.mode === "plan"
+    ? visible.filter((t) => toolMeta[t.name]?.readOnly === true || t.name === "write" || t.name === "edit")
+    : visible;
 }

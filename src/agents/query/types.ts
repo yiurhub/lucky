@@ -8,6 +8,7 @@ import type { ApprovalEntry } from "../coordinator/types.js";
 import type { AgentMode, AgentStateType } from "../core/state.js";
 import type { PermissionOption, PermissionUpdateDestination } from "../../utils/permissions/types.js";
 import type { StreamChunk } from "../coordinator/types.js";
+import type { ToolGroupItem } from "../wire.js";
 
 export interface LoopContext {
   llmStream: any;
@@ -58,12 +59,21 @@ export interface TurnOptions {
    *  loop grants one grace iteration past the cap before exiting with the
    *  `budget_exhausted` terminal reason. */
   maxIterations?: number;
-  /** CC per-iteration model resolution parity (claude.ts:1277) + Hermes
-   *  switch_model parity. Called at the top of each loop iteration; returns a
-   *  fresh {ctx, modelId} when the config's model changed mid-turn, null when
-   *  unchanged. The turn loop swaps activeCtx/activeModel immediately so the
-   *  next LLM call uses the new model — no need to wait for the next turn. */
-  refreshCtx?: (currentModelId: string) => Promise<{ ctx: LoopContext; modelId: string } | null>;
+  /** Initial loop signature from `resolveLoopContext` — the composite of
+   *  model + resolved effort + provider endpoint/auth/maxTokens at turn start.
+   *  The loop tracks `activeSig` and hands it to `refreshCtx` each iteration. */
+  modelSig?: string;
+  /** CC per-iteration model/effort/provider resolution parity (claude.ts:1277
+   *  "mid-conversation model switching") + Hermes switch_model parity. Called
+   *  at the top of each loop iteration with the current signature; returns a
+   *  fresh {ctx, modelId, sig} when config changed the model/effort/provider
+   *  mid-turn, null when unchanged. The turn loop swaps activeCtx/activeModel/
+   *  activeSig immediately so the next LLM call uses the new settings — no need
+   *  to wait for the next turn. */
+  refreshCtx?: (currentSig: string) => Promise<{ ctx: LoopContext; modelId: string; sig: string } | null>;
+  /** Per-turn tool state accumulator for tool_group snapshots. Populated by
+   *  runTurn, threaded to callModelStream so tool_start emits updated snapshots. */
+  toolState?: Map<string, ToolGroupItem>;
 }
 
 /** Value a parked turn is resumed with. Approval sites read `behavior`; the

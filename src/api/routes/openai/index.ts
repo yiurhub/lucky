@@ -31,6 +31,17 @@ function unauthorized(c: any): Response {
   return c.json({ error: { message: "Invalid or missing API key", type: "gateway_auth_error", code: "gateway_auth_failed" } }, 401);
 }
 
+/** Drain text from one streaming chunk — string short-form, or the
+ *  IResponseMessage `content` frame (data is a string or {content}). */
+function chunkText(chunk: any): string {
+  if (typeof chunk === "string") return chunk;
+  if (chunk?.type === "content") {
+    const data = chunk.data as { content?: string } | string | undefined;
+    return typeof data === "string" ? data : (data?.content ?? "");
+  }
+  return "";
+}
+
 /** Bearer auth gate — Hermes `_check_auth` parity (api_server.py:1717-1749). */
 app.use("*", async (c, next) => {
   const key = apiKey();
@@ -69,10 +80,9 @@ app.post("/v1/chat/completions", async (c) => {
         const gen = await invoke(prompt, { sessionId, streaming: true, unattended: false }) as AsyncGenerator<any>;
         for await (const chunk of gen) {
           if (closed) break;
-          if (typeof chunk === "string") {
-            await safeWrite(JSON.stringify({ id: completionId, object: "chat.completion.chunk", created, model: body.model ?? "lucky", choices: [{ index: 0, delta: { content: chunk }, finish_reason: null }] }));
-          } else if (chunk?.type === "token" && typeof chunk.content === "string") {
-            await safeWrite(JSON.stringify({ id: completionId, object: "chat.completion.chunk", created, model: body.model ?? "lucky", choices: [{ index: 0, delta: { content: chunk.content }, finish_reason: null }] }));
+          const text = chunkText(chunk);
+          if (text) {
+            await safeWrite(JSON.stringify({ id: completionId, object: "chat.completion.chunk", created, model: body.model ?? "lucky", choices: [{ index: 0, delta: { content: text }, finish_reason: null }] }));
           }
         }
         await safeWrite(JSON.stringify({ id: completionId, object: "chat.completion.chunk", created, model: body.model ?? "lucky", choices: [{ index: 0, delta: {}, finish_reason: "stop" }] }));
@@ -90,8 +100,7 @@ app.post("/v1/chat/completions", async (c) => {
   try {
     const gen = await invoke(prompt, { sessionId, streaming: true, unattended: false }) as AsyncGenerator<any>;
     for await (const chunk of gen) {
-      if (typeof chunk === "string") text += chunk;
-      else if (chunk?.type === "token" && typeof chunk.content === "string") text += chunk.content;
+      text += chunkText(chunk);
     }
   } catch (e: any) {
     return c.json({ error: { message: e?.message ?? String(e), type: "internal_error" } }, 500);
@@ -153,7 +162,7 @@ app.post("/v1/responses", async (c) => {
         const gen = await invoke(prompt, { sessionId, streaming: true, unattended: false }) as AsyncGenerator<any>;
         for await (const chunk of gen) {
           if (closed) break;
-          const text = typeof chunk === "string" ? chunk : chunk?.type === "token" && typeof chunk.content === "string" ? chunk.content : "";
+          const text = chunkText(chunk);
           if (text) { full += text; await safeWrite("response.output_text.delta", { type: "response.output_text.delta", item_id: responseId, output_index: 0, content_index: 0, delta: text }); }
         }
         await safeWrite("response.output_text.done", { type: "response.output_text.done", item_id: responseId, output_index: 0, content_index: 0, text: full });
@@ -172,8 +181,7 @@ app.post("/v1/responses", async (c) => {
   try {
     const gen = await invoke(prompt, { sessionId, streaming: true, unattended: false }) as AsyncGenerator<any>;
     for await (const chunk of gen) {
-      if (typeof chunk === "string") text += chunk;
-      else if (chunk?.type === "token" && typeof chunk.content === "string") text += chunk.content;
+      text += chunkText(chunk);
     }
   } catch (e: any) {
     return c.json({ error: { message: e?.message ?? String(e), type: "internal_error" } }, 500);

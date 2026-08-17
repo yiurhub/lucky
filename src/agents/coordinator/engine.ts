@@ -9,7 +9,7 @@ import { HumanMessage, SystemMessage, type BaseMessage } from "@langchain/core/m
 import { join } from "path";
 import logger from "@/utils/logger.js";
 import { getLuckyDir, loadConfig, getSessionPersona } from "@/config/index.js";
-import { getEffectiveModelConfig } from "@/services/providers/providers.js";
+import { getEffectiveModelConfig, getEffectiveProvider } from "@/services/providers/providers.js";
 import { createSession, getSession, clearTurnMarkers } from "@/services/session/sessions.js";
 import { getTransportForModel } from "../transports/index.js";
 import { extractText, getMsgType } from "../graph/types.js";
@@ -17,6 +17,7 @@ import { abortSuspendedTurn, resumeTurn, runTurn, streamTurn, type LoopContext }
 import { agentReady, getChatAgent } from "../factory/init.js";
 import { createLLM } from "../factory/llm.js";
 import { resolveModelId } from "../runtime/model-resolver.js";
+import { resolveAppliedEffort } from "../runtime/effort.js";
 import { buildSystemPrompt } from "../factory/prompt.js";
 import { applyMessagesReducer } from "./reducer.js";
 import { getAgentState } from "./state.js";
@@ -51,47 +52,68 @@ export class QueryEngine {
     this._concurrency = opts.concurrency;
   }
 
-  /** Compose the per-turn system prompt. PLAN MODE injects its constraint
-   *  through the caller slot; bindTools already filters non-read-only tools,
-   *  so the prompt only states the rule and asks for the plan as text. */
-  async composeSystemPrompt(sessionId: string, agentName?: string, caller?: string, compacted = false, cwd?: string): Promise<{ prompt: string; personaId: string }> {
+  /** Compose the per-turn system prompt. Plan mode injects its constraint
+   *  + plan-file path through `buildSystemPrompt` (gated on `mode`); the tool
+   *  layer already filters non-read-only tools, so the prompt states the rule
+   *  and tells the model to write the plan to the file then call
+   *  `exit_plan_mode`. */
+  async composeSystemPrompt(sessionId: string, agentName?: string, caller?: string, compacted = false, cwd?: string, mode?: string): Promise<{ prompt: string; personaId: string }> {
     const sid = sessionId;
     const personaId = getSessionPersona(sid) || "lucky";
-    const planMode = caller?.includes("PLAN MODE") ? "" : "";
-    void planMode;
     const callerBlock = this.system ? (caller ? `${this.system}\n\n${caller}` : this.system) : caller;
-    const prompt = await buildSystemPrompt(sid, personaId, callerBlock, agentName, compacted, cwd);
+    const prompt = await buildSystemPrompt(sid, personaId, callerBlock, agentName, compacted, cwd, mode);
     return { prompt, personaId };
   }
 
-  /** Resolve the LoopContext for a session — reuses the default context when
-   *  the session has no model override, or builds a session-specific one when
-   *  the session's model differs from config.defaults.model.primary. This is
-   *  the core of "Session Model > Config Primary" priority: the LLM clients
-   *  are created with the session's own model. */
-  private async resolveLoopContext(sessionId: string, signal?: AbortSignal): Promise<{ ctx: LoopContext; modelId: string }> {
-    const defaultCtx = getChatAgent();
-    if (!defaultCtx) throw new Error("Agent not initialized");
+  /** Resolve the LoopContext for a session — ALWAYS built fresh from the live
+   *  config + session (CC builds the LLM client per request; nothing cached).
+   *  The real `sessionId` is threaded into `createLLM` so the session's stored
+   *  effort resolves, and a global/session model + provider + effort switch
+   *  takes effect on the very next turn — the init-time cached context is never
+   *  reused on the hot path. Returns a `sig` capturing everything that affects
+   *  the built client so the per-iteration `refreshCtx` can detect a change. */
+  private async resolveLoopContext(sessionId: string, signal?: AbortSignal): Promise<{ ctx: LoopContext; modelId: string; sig: string }> {
     const config = loadConfig();
     const primary = config.defaults?.model?.primary || "";
-    const sessionModelId = await resolveModelId(sessionId, primary, getSession);
-    // Session uses the default model → reuse the cached context
-    if (!sessionModelId || sessionModelId === primary) return { ctx: defaultCtx, modelId: sessionModelId || primary };
-    // Session has its own model → build a session-specific LoopContext
-    const modelCfg = getEffectiveModelConfig(sessionModelId);
+    const modelId = await resolveModelId(sessionId, primary, getSession);
+    const modelCfg = getEffectiveModelConfig(modelId);
     if (!modelCfg) {
-      log.warn({ sessionId, modelId: sessionModelId }, "Session model not found — falling back to default");
-      return { ctx: defaultCtx, modelId: primary };
+      // Provider/model removed mid-flight — fall back to the init-time context
+      // if one exists so a transient misconfig doesn't hard-crash mid-turn.
+      const fallback = getChatAgent();
+      if (fallback) return { ctx: fallback, modelId: primary, sig: "" };
+      throw new Error(`No model config for "${modelId}" — set defaults.model.primary in ${join(getLuckyDir(), "config.json")}`);
     }
     const ctxWindow = modelCfg.model.contextWindow ?? 64000;
     const maxOut = modelCfg.model.maxTokens ?? 0;
-    const transport = getTransportForModel(sessionModelId);
-    const llmStream = await createLLM(true, undefined, signal, sessionModelId);
-    const llmNostream = await createLLM(false, undefined, signal, sessionModelId);
+    const transport = getTransportForModel(modelId);
+    const llmStream = await createLLM(true, sessionId, signal, modelId);
+    const llmNostream = await createLLM(false, sessionId, signal, modelId);
     return {
       ctx: { llmStream, llmNostream, transport, contextWindow: ctxWindow, maxTokens: maxOut },
-      modelId: sessionModelId,
+      modelId,
+      sig: await this.loopSig(sessionId),
     };
+  }
+
+  /** Composite signature of everything that affects the built LLM client —
+   *  model, resolved effort, provider api/baseUrl/apiKey, the effort opt-in
+   *  flag and the maxTokens cap. `refreshCtx` compares this cheaply each
+   *  iteration (no client construction) and only rebuilds on a change, so a
+   *  mid-turn model/effort/provider switch swaps the active context at once
+   *  (CC per-iteration resolution parity) without paying `createLLM` twice when
+   *  nothing moved. */
+  private async loopSig(sessionId: string): Promise<string> {
+    const config = loadConfig();
+    const primary = config.defaults?.model?.primary || "";
+    const modelId = await resolveModelId(sessionId, primary, getSession);
+    const info = getEffectiveModelConfig(modelId);
+    if (!info) return `${modelId}|unresolved`;
+    const provider = getEffectiveProvider(info.provider);
+    const session = await getSession(sessionId).catch(() => null);
+    const effort = resolveAppliedEffort(session?.config.effort) ?? "none";
+    const keyTail = provider?.apiKey ? provider.apiKey.slice(-4) : "";
+    return [modelId, effort, provider?.api ?? "", provider?.baseUrl ?? "", keyTail, info.model.effort === false ? "0" : "1", info.model.maxTokens ?? 0].join("|");
   }
 
   /** canUseTool hook (P2 placeholder → P3 real hooks/useCanUseTool). */
@@ -174,15 +196,17 @@ export class QueryEngine {
       void fireTurnStart({ sessionId }, query);
     } catch {}
 
-    const { ctx: loopCtx, modelId } = await this.resolveLoopContext(sessionId, signal);
+    const { ctx: loopCtx, modelId, sig } = await this.resolveLoopContext(sessionId, signal);
     const turnOpts = {
       ...toTurnOptions(sessionId, unattended, { ...options, signal }, true, modelId),
-      // CC per-iteration model resolution parity: re-resolve the model from
-      // config on each iteration. If the config changed the model/provider
-      // mid-turn, the loop swaps activeCtx/activeModel immediately.
-      refreshCtx: async (currentModelId: string) => {
-        const fresh = await this.resolveLoopContext(sessionId, signal);
-        return fresh.modelId !== currentModelId ? fresh : null;
+      modelSig: sig,
+      // CC per-iteration resolution parity: re-resolve the loop signature each
+      // iteration; if the config changed the model/effort/provider mid-turn,
+      // rebuild + swap the active context immediately.
+      refreshCtx: async (currentSig: string) => {
+        const liveSig = await this.loopSig(sessionId);
+        if (liveSig === currentSig) return null;
+        return this.resolveLoopContext(sessionId, signal);
       },
     };
     const gen = streamTurn(loopCtx, state, turnOpts);
@@ -209,14 +233,15 @@ export class QueryEngine {
     // Otherwise a park resolves to undefined and returns the "[Interrupted…]"
     // string — a headless CLI has no UI to answer it, so it must not block.
     const inline = options.inlineParks ?? false;
-    const { ctx: loopCtx, modelId } = await this.resolveLoopContext(sessionId, signal);
-    const refreshCtx = async (currentModelId: string) => {
-      const fresh = await this.resolveLoopContext(sessionId, signal);
-      return fresh.modelId !== currentModelId ? fresh : null;
+    const { ctx: loopCtx, modelId, sig } = await this.resolveLoopContext(sessionId, signal);
+    const refreshCtx = async (currentSig: string) => {
+      const liveSig = await this.loopSig(sessionId);
+      if (liveSig === currentSig) return null;
+      return this.resolveLoopContext(sessionId, signal);
     };
     const gen = inline
-      ? streamTurn(loopCtx, state, { ...toTurnOptions(sessionId, unattended, { ...options, signal, inlineParks: true }, false, modelId), refreshCtx })
-      : runTurn(loopCtx, state, { ...toTurnOptions(sessionId, unattended, { ...options, signal }, false, modelId), refreshCtx });
+      ? streamTurn(loopCtx, state, { ...toTurnOptions(sessionId, unattended, { ...options, signal, inlineParks: true }, false, modelId), modelSig: sig, refreshCtx })
+      : runTurn(loopCtx, state, { ...toTurnOptions(sessionId, unattended, { ...options, signal }, false, modelId), modelSig: sig, refreshCtx });
     try {
       let result: AgentStateType | undefined;
       while (true) {
@@ -295,7 +320,7 @@ export class QueryEngine {
  *  yield a typed error chunk instead. */
 function resumeError(message: string): AsyncGenerator<StreamChunk> {
   return (async function* () {
-    yield { type: "error", errors: [{ node: "resume", message, timestamp: Date.now() }] };
+    yield { type: "error", data: { message }, msg_id: "", conversation_id: "" } as StreamChunk;
   })();
 }
 

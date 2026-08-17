@@ -36,6 +36,14 @@ bus.setMaxListeners(50);
 
 export const EVENTS = {
   CRON_RESULT: "cron:result",
+  /** A cron job fired and its turn is starting. Payload:
+   *  { sessionId, jobId, jobName, triggeredAt }. The WS bridge relays it so
+   *  the agents window can render the cron-trigger artifact row. */
+  CRON_TRIGGERED: "cron:triggered",
+  /** A cron run produced a skill suggestion (aioncore SkillSuggestDetector
+   *  parity — the agent wrote <workspace>/SKILL_SUGGEST.md). Payload:
+   *  { sessionId, jobId, cron_job_id, name, description, skill_content }. */
+  SKILL_SUGGEST: "skill:suggest",
   TASK_RESULT: "task:result",
   /** Background bash task finished (natural exit, killed, or spawn failure). */
   BG_TASK_DONE: "bg:task:done",

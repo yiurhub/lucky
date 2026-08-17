@@ -8,12 +8,14 @@ export {
   getSession,
   getSessionCwd,
   setSessionCwd,
+  clearSessionCwd,
   listSessions,
   getOrCreateSession,
   deleteSession,
   resetSession,
   setSessionModel,
   setSessionEffort,
+  setSessionTitle,
   patchSession,
   markTurnInFlight,
   markTurnInterrupted,
@@ -30,6 +32,8 @@ export {
   deleteSessionMessage,
   truncateSessionFromMessage,
   replaceSessionMessage,
+  deriveFirstPrompt,
+  getFirstUserPrompt,
 } from "./messages.js";
 export { computeSessionStats } from "./stats.js";
 export { normalizeMessage, aggregateUsage, normalizeUsage, buildToolCallIndexPublic } from "./normalize.js";

@@ -1,9 +1,11 @@
 /** Stream pipe + resume (the lifecycle glue). */
+import { randomUUID } from "crypto";
 import { registerSuspended, takeSuspended } from "./suspended.js";
 import { runTurn, runTurnSync } from "./turn.js";
 import type { LoopContext, ParkSignal, ResumeValue, TurnOptions } from "./types.js";
 import type { AgentStateType } from "../core/state.js";
 import type { StreamChunk } from "../coordinator/types.js";
+import type { IResponseMessage, IConfirmation, TipsData } from "../wire.js";
 
 /** How long an inline park waits for the user's verdict before the turn
  *  aborts (headless run / UI closed). A park is either answered fast or is
@@ -33,8 +35,21 @@ export function emitApprovalPending(sessionId: string, agentName: string | undef
  *  the turn resumes IN PLACE (CC sync-sub-agent approval bubbling) with no
  *  separate resume stream and no double-iteration. */
 function pipeTurn(gen: AsyncGenerator<StreamChunk | ParkSignal, AgentStateType>, sid: string, opts: TurnOptions): AsyncGenerator<StreamChunk, AgentStateType | void> {
-  const tag = (c: StreamChunk): StreamChunk => opts.agentName ? ({ ...(c as any), agent: opts.agentName } as StreamChunk) : c;
+  const turnId = randomUUID();
+  const turnMsgId = randomUUID();
+
+  // Emit start frame first
+  const startFrame: IResponseMessage = {
+    type: "start",
+    data: {},
+    msg_id: turnMsgId,
+    turn_id: turnId,
+    conversation_id: sid,
+  };
+
   return (async function* () {
+    yield startFrame as StreamChunk;
+
     while (true) {
       const { value, done } = await gen.next();
       if (done) return value as AgentStateType;
@@ -49,14 +64,53 @@ function pipeTurn(gen: AsyncGenerator<StreamChunk | ParkSignal, AgentStateType>,
           continue;
         }
         registerSuspended(sid, { gen, resolve: sig.resolve, agentName: opts.agentName });
-        const interrupt: StreamChunk = { type: "interrupt", approvals: sig.approvals, agent: opts.agentName };
-        opts.onChunk?.(interrupt);
-        yield interrupt;
+        // Convert ParkSignal to permission or ask frame
+        const isAsk = sig.approvals.length === 1 && sig.approvals[0]?.toolName === "ask";
+        let parkFrame: IResponseMessage;
+        if (isAsk) {
+          const questions = sig.approvals[0]?.args?.questions ?? [];
+          parkFrame = {
+            type: "ask",
+            data: { session_id: sid, request_id: sig.approvals[0]?.toolCallId ?? "", questions },
+            msg_id: turnMsgId,
+            turn_id: turnId,
+            conversation_id: sid,
+          };
+        } else {
+          const firstApproval = sig.approvals[0];
+          const confirmation: IConfirmation = {
+            // AionUi confirmation shape: title = "{action} wants to use: …"
+            // style heading; action = the tool name (the approval window's
+            // tool label). The tool's real args ride on `args` so the OS
+            // window renders parameters, not just the description.
+            title: `${firstApproval?.toolName ?? "Tool"} wants to run`,
+            action: firstApproval?.toolName ?? "",
+            id: firstApproval?.toolCallId ?? "",
+            call_id: firstApproval?.toolCallId ?? "",
+            description: firstApproval?.reason ?? "",
+            args: firstApproval?.args,
+            options: [
+              { label: "Allow", value: "allow" },
+              { label: "Deny", value: "deny" },
+            ],
+          };
+          parkFrame = {
+            type: "permission",
+            data: confirmation,
+            msg_id: turnMsgId,
+            turn_id: turnId,
+            conversation_id: sid,
+          };
+        }
+        opts.onChunk?.(parkFrame as StreamChunk);
+        yield parkFrame as StreamChunk;
         return;
       }
-      const tagged = tag(value as StreamChunk);
-      opts.onChunk?.(tagged);
-      yield tagged;
+      // Stamp turn_id on every frame
+      const chunk = value as IResponseMessage;
+      chunk.turn_id = turnId;
+      opts.onChunk?.(chunk as StreamChunk);
+      yield chunk as StreamChunk;
     }
   })();
 }

@@ -38,7 +38,6 @@ export const subagentTool = ToolMeta({ displayKeys: ["name", "description"] })(
       const parentName = (config?.configurable?.agentName as string | undefined) ?? "main";
       const signal = config?.signal as AbortSignal | undefined;
       const mode = config?.configurable?.mode;
-      const model = (config?.configurable?.model as string | undefined) ?? "";
       // CC inherit-by-default: sessions minted for sub-agents (bg / fork) pin
       // the parent's effective cwd so their tools land in the parent's project
       // dir even without worktree isolation; an explicit worktree cwd still
@@ -80,7 +79,7 @@ export const subagentTool = ToolMeta({ displayKeys: ["name", "description"] })(
           try { bgCwd = await dispatch.createAgentWorktree(slug, repoRoot); bgCleanup = async () => dispatch.removeAgentWorktree(repoRoot, slug); }
           catch (e: any) { return `[subagent] could not create an isolated worktree: ${e?.message ?? String(e)}`; }
         }
-        registerAgent({ name: bgName, sessionId: bgSession, parentName, model, description: description.slice(0, 200), status: "running", isFork: fork || undefined });
+        registerAgent({ name: bgName, sessionId: bgSession, parentName, description: description.slice(0, 200), status: "running", isFork: fork || undefined });
         const id = dispatch.runAgentBackground({ agentName: bgName, prompt: fullPrompt, sessionId: bgSession, parentSessionId, mode, cwd: bgCwd, cleanup: bgCleanup });
         return `[subagent "${bgName}" launched] running in the background${fork ? " as a fork (inherited your context)" : ""}${bgCwd ? " in an isolated worktree" : ""}; you'll be notified when it finishes (task ${id}).`;
       }
@@ -106,7 +105,7 @@ export const subagentTool = ToolMeta({ displayKeys: ["name", "description"] })(
             const pa = getPluginAgent(n);
             if (!pa) continue;
             const tempName = `plug-${crypto.randomUUID().slice(0, 6)}`;
-            registerAgent({ name: tempName, sessionId: parentSessionId, parentName, model: pa.model ?? "", description: pa.description.slice(0, 200), status: "running" });
+            registerAgent({ name: tempName, sessionId: parentSessionId, parentName, description: pa.description.slice(0, 200), status: "running" });
             const r = await dispatch.runNestedTask({ agentName: tempName, sessionId: parentSessionId, prompt: `${pa.systemPrompt}\n\n# Task\n${prompts[names.indexOf(n)] ?? ""}`, mode, signal });
             setAgentStatus(tempName, r.kind === "done" ? "done" : r.kind === "error" ? "failed" : "idle");
             pluginBlocks.push(r.kind === "done" ? `[@${n} replied]\n${r.text}`
@@ -134,7 +133,7 @@ export const subagentTool = ToolMeta({ displayKeys: ["name", "description"] })(
         try { agentCwd = await dispatch.createAgentWorktree(slug, repoRoot); worktreeCleanup = async () => dispatch.removeAgentWorktree(repoRoot, slug); }
         catch (e: any) { return `[subagent] could not create an isolated worktree: ${e?.message ?? String(e)}`; }
       }
-      registerAgent({ name: agentName, sessionId: nestedSession, parentName, model, description: description.slice(0, 200), status: "running", isFork: fork || undefined });
+      registerAgent({ name: agentName, sessionId: nestedSession, parentName, description: description.slice(0, 200), status: "running", isFork: fork || undefined });
       try {
         const outcome = await dispatch.runNestedTask({ agentName, sessionId: nestedSession, prompt: fullPrompt, signal, mode, cwd: agentCwd, onChunk: config?.configurable?.onChunk });
         switch (outcome.kind) {

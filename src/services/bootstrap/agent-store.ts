@@ -18,25 +18,107 @@
 import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { getLuckyDir } from "@/config/index.js";
+import { getSession, patchSession } from "@/services/session/config.js";
+import type { SessionConfig } from "@/services/session/types.js";
 
 export interface AgentDef {
   name: string;
   sessionId: string;
   parentName?: string;
-  model: string;
   description: string;
+  /** Custom-agent enable toggle (AionUi Assistant.enabled parity). Default true. */
+  enabled?: boolean;
+  // Legacy: conversation-side fields were persisted here before the session.json
+  // move. Read-only — hydrateAgentFromDef migrates them into session.json once,
+  // then never reads them again (writeAgent never emits them).
+  model?: string;
   /** Conversation type — 'aionrs' (lucky runtime, default) or 'acp'. */
   type?: 'acp' | 'aionrs';
-  /** CLI spawn spec for acp agents (command/args/env/cwd). */
+  /** CLI spawn spec for acp conversations (command/args/env/cwd). */
   cli?: { command: string; args?: string[]; env?: Record<string, string>; cwd?: string };
-  /** Optional group label (AionUi "projects" parity). */
+  /** Project/group label (AionUi project_id parity). */
   group?: string;
-  /** Custom-agent enable toggle (AionUi setAgentEnabled parity). Default true. */
-  enabled?: boolean;
+  customTitle?: string;
+  pinned?: boolean;
+  pinOrder?: number;
+  sortOrder?: number;
 }
+// Conversation-side fields do NOT live here anymore — session.json is the
+// conversation entity (AionUi TChatConversation), so type / cli / group /
+// model / title / pinned / pinOrder / sortOrder / cwd are read+written through
+// src/services/session/. Only agent identity (name / sessionId binding /
+// parentName / description / enabled) persists in the def file.
 
 const AGENTS_DIR = join(getLuckyDir(), "agents");
 let loaded = false;
+
+/** Hydrate a persisted def into registry-ready fields. Conversation-side
+ *  fields hydrate from the SESSION file; legacy values on pre-move def files
+ *  migrate into session.json once (never overwriting a session value, and
+ *  only when the session exists). When the session is missing, legacy def
+ *  values are used as a fallback so the agent still registers. */
+export async function hydrateAgentFromDef(def: AgentDef): Promise<{
+  name: string;
+  sessionId: string;
+  parentName?: string;
+  description: string;
+  type?: 'acp' | 'aionrs';
+  cli?: AgentDef["cli"];
+  group?: string;
+  enabled?: boolean;
+  customTitle?: string;
+  pinned?: boolean;
+  pinOrder?: number;
+  sortOrder?: number;
+}> {
+  const cfg = (await getSession(def.sessionId).catch(() => null))?.config;
+  // Session missing (deleted dir, orphaned def) — fall back to the def's own
+  // values so the agent still registers; there is nothing to migrate into.
+  if (!cfg) {
+    return {
+      name: def.name,
+      sessionId: def.sessionId,
+      parentName: def.parentName,
+      description: def.description,
+      type: def.type,
+      cli: def.cli,
+      group: def.group,
+      enabled: def.enabled,
+      customTitle: def.customTitle,
+      pinned: def.pinned,
+      pinOrder: def.pinOrder,
+      sortOrder: def.sortOrder,
+    };
+  }
+  const migrate: Partial<SessionConfig> = {};
+  if (def.customTitle && cfg.title === undefined) migrate.title = def.customTitle;
+  if (def.pinned !== undefined && cfg.pinned === undefined) migrate.pinned = def.pinned;
+  if (def.pinOrder !== undefined && cfg.pinOrder === undefined) migrate.pinOrder = def.pinOrder;
+  if (def.sortOrder !== undefined && cfg.sortOrder === undefined) migrate.sortOrder = def.sortOrder;
+  if (def.type !== undefined && cfg.type === undefined) migrate.type = def.type;
+  if (def.cli !== undefined && cfg.cli === undefined) migrate.cli = def.cli;
+  if (def.group !== undefined && cfg.group === undefined) migrate.group = def.group;
+  if (def.model && !cfg.model) migrate.model = def.model;
+  if (Object.keys(migrate).length > 0) {
+    // Best-effort — a failed write just re-migrates on the next load.
+    await patchSession(def.sessionId, migrate).catch(() => {});
+  }
+  const s = { ...cfg, ...migrate };
+  return {
+    name: def.name,
+    sessionId: def.sessionId,
+    parentName: def.parentName,
+    description: def.description,
+    type: s.type,
+    cli: s.cli,
+    group: s.group,
+    enabled: def.enabled,
+    customTitle: s.title,
+    pinned: s.pinned,
+    pinOrder: s.pinOrder,
+    sortOrder: s.sortOrder,
+  };
+}
 
 export async function writeAgent(def: AgentDef): Promise<void> {
   await mkdir(AGENTS_DIR, { recursive: true });

@@ -10,13 +10,10 @@
  *  (`pipeTurn`'s inlineParks mode), not here. */
 import { ToolMessage, type BaseMessage } from "@langchain/core/messages";
 import type { StructuredTool } from "@langchain/core/tools";
-import { mkdir, writeFile } from "fs/promises";
 import { randomUUID } from "crypto";
-import { join } from "path";
 import { tools, toolMeta, InteractiveType } from "../core/tool-registry.js";
 import { evaluateToolApproval } from "../../utils/permissions/index.js";
 import { computeApprovalDiff } from "../graph/approval.js";
-import { getLuckyDir } from "@/config/index.js";
 import { setMode } from "../core/mode-store.js";
 import { DEFAULT_SESSION, type AgentStateType } from "../core/state.js";
 import { park } from "./suspended.js";
@@ -79,26 +76,36 @@ export async function* executeTools(state: AgentStateType, opts: TurnOptions): A
       continue;
     }
 
-    // exit_plan_mode: persist the plan, park for approval, switch mode on allow.
+    // exit_plan_mode (CC `ExitPlanModeV2Tool` parity): read the plan the model
+    // already wrote to disk with `write`, park for user approval, and flip mode
+    // back to `default` on allow. Takes no plan argument — the file is the
+    // source of truth, exactly like CC (the model writes the plan file, then
+    // calls this; the tool reads it back).
     if (call.name === "exit_plan_mode") {
-      const plan = typeof call.args?.plan === "string" ? call.args.plan : "";
-      const dir = join(getLuckyDir(), "sessions", sid);
-      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-      const planFile = join(dir, `plan-${stamp}.md`);
-      try { await mkdir(dir, { recursive: true }); await writeFile(planFile, plan, "utf-8"); } catch {}
+      const { getPlan, getPlanFilePath } = await import("@/utils/plans.js");
+      const planFile = getPlanFilePath(sid);
+      const plan = (await getPlan(sid)) ?? "";
       const { promise, signal } = park([{
         toolCallId: `exit-plan-${randomUUID()}`, toolName: "exit_plan_mode",
         args: { plan, planFile }, riskLevel: "medium",
-        reason: `Plan written to ${planFile}. Approve to switch to execution mode and start implementing.`,
+        reason: "Exit plan mode?",
       }]);
       yield signal;
       const choice = (await promise) as { behavior?: "allow" | "deny"; feedback?: string } | undefined;
       let body: string;
       if (choice?.behavior === "deny") {
-        body = `Plan saved at ${planFile} but NOT approved${choice.feedback ? ` — feedback: ${choice.feedback}` : ""}. Stay in plan mode to revise.`;
+        body = `Plan rejected${choice.feedback ? ` — feedback: ${choice.feedback}` : ""}. Stay in plan mode, revise the plan file, and call exit_plan_mode again.`;
       } else {
         setMode("default");
-        body = `Plan approved and persisted at ${planFile}. Switched to execution mode — proceed with implementation.`;
+        // CC `mapToolResultToToolResultBlockParam` parity.
+        body = plan.trim() === ""
+          ? "User has approved exiting plan mode. You can now proceed."
+          : `User has approved your plan. You can now start coding.
+
+Your plan has been saved to: ${planFile}
+
+## Approved Plan:
+${plan}`;
       }
       out.push(new ToolMessage({ content: body, name: call.name, tool_call_id: toolCallId }));
       continue;

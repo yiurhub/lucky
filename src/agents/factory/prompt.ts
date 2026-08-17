@@ -14,6 +14,7 @@ import { buildPersonaPrompt } from "@/services/persona/persona.js";
 import { getSession } from "@/services/session/index.js";
 import { buildRoster, renderRosterBlock, wireTeamRoster } from "../coordinator/team/index.js";
 import { buildCoreSystemPrompt } from "../core/system-prompt.js";
+import { getPlan, getPlanFilePath } from "@/utils/plans.js";
 
 // {core} is the fused CC+Hermes agent "operating system" (capabilities +
 // behavior + tone); it leads the prompt, ahead of the roleplay <persona>
@@ -36,7 +37,7 @@ export async function getSystemPromptForSession(sid: string, personaId: string):
 const COMPACTED_NOTE =
   "[Note: Some earlier conversation turns have been compacted into a handoff summary to preserve context space. The current session state may still reflect earlier work, so build on that summary and state rather than re-doing work. Your persistent memory (MEMORY.md, USER.md) remains fully authoritative regardless of compaction.]";
 
-export async function buildSystemPrompt(sessionId: string, personaId: string, caller?: string, selfName?: string, compacted = false, cwd?: string): Promise<string> {
+export async function buildSystemPrompt(sessionId: string, personaId: string, caller?: string, selfName?: string, compacted = false, cwd?: string, mode?: string): Promise<string> {
   let knowledge = "", skills = "";
   try { const { loadKnowledgeContext } = await import("@/services/memory/knowledge.js"); knowledge = await loadKnowledgeContext(); } catch {}
   try { const { loadAll } = await import("@/services/skills/skill.js"); skills = await loadAll(); } catch {}
@@ -101,5 +102,21 @@ export async function buildSystemPrompt(sessionId: string, personaId: string, ca
     env,
     caller: caller ?? "",
   });
-  return (msg.content as string) + (compacted ? `\n\n${COMPACTED_NOTE}` : "");
+  // Plan mode (CC `messages.ts` plan-mode system message parity): when the
+  // turn runs in plan mode, append the read-only constraint + the live plan
+  // file path so the model writes the plan to the file then calls
+  // exit_plan_mode. The "supersedes any other instructions" clause keeps
+  // precedence even though it lands at the tail of the system prompt.
+  let planBlock = "";
+  if (mode === "plan") {
+    try {
+      const planPath = getPlanFilePath(sessionId);
+      const existing = await getPlan(sessionId);
+      const fileLine = existing
+        ? `A plan file already exists at ${planPath}. You can read it and make incremental edits using the edit tool.`
+        : `No plan file exists yet. You should create your plan at ${planPath} using the write tool.`;
+      planBlock = `\n\n# Plan mode\n\nPlan mode is active. The user indicated that they do not want you to execute yet — you MUST NOT make any edits (with the exception of the plan file below), run any non-readonly tools (including changing configs or making commits), or otherwise make any changes to the system. This supersedes any other instructions you have received.\n\n${fileLine}\n\nExplore the codebase with read-only tools to understand the task, then write your plan to the file above. When the plan is complete and unambiguous, call exit_plan_mode to request user approval. Do NOT use ask to ask whether the plan is okay — exit_plan_mode is how you request approval. If you have unresolved questions about requirements or approach, use ask first, then exit_plan_mode.`;
+    } catch { /* best-effort — plan block is non-critical */ }
+  }
+  return (msg.content as string) + (compacted ? `\n\n${COMPACTED_NOTE}` : "") + planBlock;
 }

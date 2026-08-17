@@ -42,6 +42,7 @@ export function langChainToThreadLike(raw: any[]): ThreadMessageLike[] {
         const compaction: Record<string, unknown> = { summary: summary || "Conversation compacted." };
         if (typeof ak.before === "number") compaction.before = ak.before;
         if (typeof ak.after === "number") compaction.after = ak.after;
+        if (typeof ak.summarized === "number") compaction.summarized = ak.summarized;
         out.push({
           role: "assistant",
           content: [{ type: "text", text: compaction.summary as string }],
@@ -49,18 +50,28 @@ export function langChainToThreadLike(raw: any[]): ThreadMessageLike[] {
         });
         continue;
       }
-      // Fast-resume re-attachments (`__compaction_resume__`, added by
-      // runCompaction after a compaction) ride as a HumanMessage carrying
-      // raw `--- path ---\ncontent` blocks — map them to a folded
-      // "Read N files (re-attached after compaction)" row instead of
+      // Fast-resume re-attachments (`__compaction_resume__`, added after a
+      // compaction) ride as a HumanMessage carrying raw `--- path ---\n
+      // content` blocks — map them to CC attachment rows ("Read <path> (N
+      // lines)" each, plus the "Plan file referenced (…)" line) instead of
       // rendering the dump as a user turn.
       if (id === "__compaction_resume__" || ak.kind === "compaction_resume") {
-        const paths = (String(getContent(m)).match(/^--- (.+) ---$/gm) ?? [])
-          .map((s: string) => s.replace(/^--- /, "").replace(/ ---$/, ""));
+        const raw = String(getContent(m));
+        const files: Array<{ path: string; lines: number }> = [];
+        const re = /^--- (.+) ---$/gm;
+        let match: RegExpExecArray | null;
+        while ((match = re.exec(raw)) !== null) {
+          const path = match[1] as string;
+          const rest = raw.slice(match.index + match[0].length);
+          const end = rest.search(/^--- .+ ---$/m);
+          const content = end === -1 ? rest : rest.slice(0, end);
+          files.push({ path, lines: content.split("\n").filter((l) => l.trim().length > 0).length });
+        }
+        const planPath = typeof ak.planPath === "string" ? ak.planPath : undefined;
         out.push({
           role: "assistant",
           content: [],
-          metadata: { custom: { compactionResume: { count: paths.length, paths } } },
+          metadata: { custom: { compactionResume: { files, planPath } } },
         });
         continue;
       }

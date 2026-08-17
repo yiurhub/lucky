@@ -17,7 +17,6 @@ import { fireSyncTurn, fireQueuePrefetch } from "@/services/providers/memory/hoo
 import { loadFullMessages, getSessionCwd } from "@/services/session/sessions.js";
 import { runPipeline } from "@/services/skills/skill-learner.js";
 import { getEffectiveModelConfig as _model } from "@/services/providers/providers.js";
-import { isAcpTurn, runAcpTurn } from "@/agents/acp/turn.js";
 
 const log = logger("agent");
 
@@ -27,12 +26,6 @@ export async function invoke(message: string, options: InvokeOptions & { streami
 export async function invoke(message: string, options: InvokeOptions & { streaming?: false }): Promise<string>;
 export async function invoke(message: string, options: InvokeOptions): Promise<string | AsyncGenerator<StreamChunk>>;
 export async function invoke(message: string, options: InvokeOptions): Promise<string | AsyncGenerator<StreamChunk>> {
-  // ACP/CLI-proxy branch: sessions owned by a `type:'acp'` agent are driven by
-  // the CLI proxy runtime, NOT the LangChain pipeline. Branched BEFORE
-  // ensureEngine() so an acp agent works even when no lucky model provider is
-  // configured (the CLI supplies its own model). The ACP driver emits the same
-  // StreamChunk union, so the /chat route is unchanged.
-  if (await isAcpTurn(options.sessionId)) return runAcpTurn(message, options);
   const engine = await ensureEngine();
   if (options.resume) return engine.resume(options.sessionId, options);
   return runMessage(message, options);
@@ -51,10 +44,11 @@ export async function runMessage(message: string, options: InvokeOptions): Promi
   options.cwd = effectiveCwd;
   const personaId = getSessionPersona(sid) || "lucky";
 
-  const planMode = options.mode === "plan"
-    ? "You are in PLAN MODE. Only read-only tools are available; do NOT execute changes. Investigate, then output a concrete step-by-step plan as your response. The user will switch out of plan mode to execute it."
-    : "";
-  const caller = options.system ? `${planMode}\n\n${options.system}` : planMode;
+  // Plan mode injects its constraint + plan-file path through the system
+  // prompt (factory/prompt.ts), gated on `mode` — not via the caller slot.
+  // CC parity: the model writes the plan to the file, then calls
+  // exit_plan_mode (which reads it back from disk).
+  const caller = options.system;
 
   const userContent: any[] = options.content ?? (message ? [{ type: "text", text: message }] : []);
   if (userContent.length === 0) userContent.push({ type: "text", text: "[scheduled task — please execute the latest instructions]" });
@@ -91,7 +85,7 @@ export async function runMessage(message: string, options: InvokeOptions): Promi
   // exists, prepend on a fresh session (the reducer would append instead).
   const hasCompactionSummary = (state.messages ?? []).some(
     (m: any) => m?.id === "__compaction_summary__" || m?.additional_kwargs?.kind === "compaction_summary");
-  const { prompt } = await engine.composeSystemPrompt(sid, options.agentName, caller, hasCompactionSummary, effectiveCwd);
+  const { prompt } = await engine.composeSystemPrompt(sid, options.agentName, caller, hasCompactionSummary, effectiveCwd, options.mode);
   const systemMsg = prompt ? new SystemMessage({ content: prompt, id: "__system_prompt__" }) : null;
   if (systemMsg) {
     const hasSystem = (state.messages ?? []).some((m: any) => m?.id === "__system_prompt__");

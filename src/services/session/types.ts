@@ -14,6 +14,32 @@ export const SessionConfigSchema = z.object({
    *  every file/shell tool this session runs and surfaces as the system-prompt
    *  `Working directory:` line. Absent → tools fall back to `process.cwd()`. */
   cwd: z.string().optional(),
+  /** Conversation display title (AionUi ChatTitleEditor parity — AionUi
+   *  `conversation.name`). User-set title wins over the derived firstPrompt;
+   *  absent → the route derives the title from the first user message. */
+  title: z.string().optional(),
+  /** Pinned to the top of the conversation list (AionUi conversations.pinned). */
+  pinned: z.boolean().optional(),
+  /** Pinned-section drag order (AionUi extra.sortOrder parity). */
+  pinOrder: z.number().optional(),
+  /** Assistants-page listing order (AionUi AssistantListItem.sort_order). */
+  sortOrder: z.number().optional(),
+  /** Conversation type (AionUi TChatConversation.type parity): 'aionrs'
+   *  (lucky runtime, default) or 'acp' (ACP/CLI agent). Absent = 'aionrs'. */
+  type: z.enum(["acp", "aionrs"]).optional(),
+  /** CLI spawn spec for acp conversations (AionUi extra.cli_path/backend/
+   *  agent_name parity). Present only on `type:'acp'` sessions. */
+  cli: z
+    .object({
+      command: z.string(),
+      args: z.array(z.string()).optional(),
+      env: z.record(z.string(), z.string()).optional(),
+      cwd: z.string().optional(),
+    })
+    .optional(),
+  /** Project/group label (AionUi conversation project_id parity) — the
+   *  sidebar renders conversations sharing a group under a project header. */
+  group: z.string().optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
   /** Set while a turn is running; cleared on clean finalize. If present at

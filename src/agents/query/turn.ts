@@ -1,6 +1,7 @@
 /** The main loop: callModel → approveTool → tools → reviewOutput → compact
  *  → finalize. Pure orchestration; every helper lives in a sibling module. */
 import type { BaseMessage } from "@langchain/core/messages";
+import crypto from "crypto";
 import { getSessionPersona, loadConfig } from "@/config/index.js";
 import { estimateTokens, getMsgType } from "../graph/index.js";
 import { persistCheckpoint } from "../checkpoint/index.js";
@@ -22,6 +23,12 @@ import { getModeSnapshot } from "../../tui/stores/mode-store.js";
 import type { AgentStateType } from "../core/state.js";
 import type { LoopContext, ParkSignal, TurnOptions } from "./types.js";
 import type { StreamChunk } from "../coordinator/types.js";
+import type { IResponseMessage, FinishUsage, TipsData, ToolGroupItem, ToolGroupItemStatus } from "../wire.js";
+
+/** Helper to build IResponseMessage frames. */
+function buildFrame(type: string, data: unknown, msgId: string, conversationId: string): IResponseMessage {
+  return { type, data, msg_id: msgId, conversation_id: conversationId };
+}
 
 /** Context size of a message list: the provider-reported `input_tokens` of
  *  the latest AI message when available (hermes post-response gate runs on
@@ -103,6 +110,12 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
   // finalize branch persists with source "interrupted" + a resume-pending note.
   let interrupted = false;
   void markTurnInFlight(opts.sessionId);
+
+  // Per-turn tool state for tool_group snapshots.
+  const toolState = new Map<string, ToolGroupItem>();
+  const turnMsgId = crypto.randomUUID();
+  let totalInputTokens = 0;
+  let totalOutputTokens = 0;
   try {
     const { hasHooks, runHooks } = await import("@/services/plugins/hooks.js");
     if (hasHooks("SessionStart")) await runHooks({ sessionId: opts.sessionId, event: "SessionStart" });
@@ -124,6 +137,7 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
     const chainIds = resolveFallbackChainIds(opts);
     let activeCtx = ctx;
     let activeModel = chainIds[0] ?? opts.modelId ?? "";
+    let activeSig = opts.modelSig ?? "";
     if (!budget.consume()) {
       // Cap reached. One grace iteration lets a boundary turn still reply
       // (budget_grace_call); a second attempt past the cap is the
@@ -131,7 +145,8 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
       if (budget.useGrace()) {
         // fall through — run one more iteration
       } else {
-        yield { type: "error", errors: [{ node: "turn", message: `Iteration budget exhausted (limit ${budget.limit}); stopping the turn.`, timestamp: Date.now() }], agent: opts.agentName };
+        const data: TipsData = { content: `Iteration budget exhausted (limit ${budget.limit}); stopping the turn.`, type: "error" };
+        yield buildFrame("error", data, turnMsgId, opts.sessionId) as StreamChunk;
         state.errors = [...(state.errors ?? []), { node: "turn", message: "budget_exhausted", timestamp: Date.now() }];
         state.metadata = { ...state.metadata, terminalReason: "budget_exhausted", budgetUsed: budget.used, budgetLimit: budget.limit };
         break;
@@ -139,16 +154,23 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
     }
     if (opts.signal?.aborted) { interrupted = true; break; }
 
-    // CC per-iteration model resolution parity (claude.ts:1277 "mid-conversation
-    // model switching") + Hermes switch_model parity: if the config changed the
-    // model/provider mid-turn, rebuild the LLM clients immediately so the next
-    // callModelStream uses the new model — no need to wait for the next turn.
+    // CC per-iteration model/effort/provider resolution parity (claude.ts:1277
+    // "mid-conversation model switching") + Hermes switch_model parity: if the
+    // config changed the model/effort/provider mid-turn, rebuild the LLM clients
+    // immediately so the next callModelStream uses the new settings — no need to
+    // wait for the next turn.
     if (opts.refreshCtx) {
-      const refreshed = await opts.refreshCtx(activeModel);
-      if (refreshed && refreshed.modelId !== activeModel) {
-        yield { type: "fallback", from: activeModel, to: refreshed.modelId, error: "config hot-reload", agent: opts.agentName };
+      const refreshed = await opts.refreshCtx(activeSig);
+      if (refreshed) {
+        // Announce a model swap; a pure effort/provider change (same modelId)
+        // swaps the clients silently — no model changed to broadcast.
+        if (refreshed.modelId !== activeModel) {
+          const data: TipsData = { content: `Switched model from ${activeModel} to ${refreshed.modelId}`, type: "info" };
+          yield buildFrame("tips", data, turnMsgId, opts.sessionId) as StreamChunk;
+        }
         activeCtx = refreshed.ctx;
         activeModel = refreshed.modelId;
+        activeSig = refreshed.sig;
       }
     }
 
@@ -161,9 +183,11 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
       const attempts = ((state.metadata as any)?.compressionAttempts ?? 0) as number;
       const totalTokens = estimateTokens(state.messages);
       if (shouldCompress(opts.sessionId, totalTokens, threshold, attempts)) {
-        yield { type: "phase", phase: "compacting", agent: opts.agentName };
+        const data: TipsData = { content: "Compacting context…", type: "info" };
+        yield { ...buildFrame("tips", data, turnMsgId, opts.sessionId), hidden: true } as StreamChunk;
         const c = yield* runCompaction(state, activeCtx, opts);
-        yield { type: "phase", phase: "executing", agent: opts.agentName }; // CC compact_end: leave the compacting layout
+        const data2: TipsData = { content: "Compaction complete", type: "info" };
+        yield buildFrame("tips", data2, turnMsgId, opts.sessionId) as StreamChunk; // CC compact_end: leave the compacting layout
         if (c.metadata) state.metadata = { ...state.metadata, ...c.metadata };
         if (c.messages) state.messages = c.messages;
         if (c.compacted) budget.refund(); // hermes: compress-continue doesn't consume an iteration
@@ -180,8 +204,14 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
     let cm: CallModelResult | undefined;
     for (let i = 0; ; i++) {
       try {
+        // Sendbox phase hint (AionUi `thought` frame — the run phase drives
+        // the ThoughtDisplay above the input; the frontend shows it as a tag
+        // + elapsed while the model call runs).
+        if (i === 0) {
+          yield buildFrame("thought", { subject: "Thinking", description: "" }, turnMsgId, opts.sessionId) as StreamChunk;
+        }
         cm = opts.streaming
-          ? yield* callModelStream(state, activeCtx, opts)
+          ? yield* callModelStream(state, activeCtx, { ...opts, toolState })
           : await callModelInvoke(state, activeCtx, opts);
       } catch (e: any) {
         // `breakerBeforeInvoke` throws outside callModel's try — an open
@@ -191,8 +221,8 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
           // CC query.ts:712-741 tombstone parity — the failed attempt already
           // streamed partial tokens to the client; emit a tombstone so the
           // renderer drops that ghost before the fallback's output begins.
-          yield { type: "tombstone", agent: opts.agentName };
-          yield { type: "fallback", from: activeModel, to: next, error: String(e.message ?? "").slice(0, 160), agent: opts.agentName };
+          const data: TipsData = { content: `Switched from ${activeModel} to ${next}: ${String(e.message ?? "").slice(0, 160)}`, type: "warning" };
+          yield buildFrame("tips", data, turnMsgId, opts.sessionId) as StreamChunk;
           const rt = await buildFallbackRuntime(next, opts);
           activeCtx = rt.ctx; activeModel = rt.modelId;
           continue;
@@ -209,14 +239,22 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
       }
       // CC query.ts:893-953 tombstone parity — drop the failed attempt's
       // partial streamed output before the fallback resumes.
-      yield { type: "tombstone", agent: opts.agentName };
-      yield { type: "fallback", from: activeModel, to: next, error: cm.errors?.[0]?.message ?? "", agent: opts.agentName };
+      const data2: TipsData = { content: `Switched from ${activeModel} to ${next}: ${cm.errors?.[0]?.message ?? ""}`, type: "warning" };
+      yield buildFrame("tips", data2, turnMsgId, opts.sessionId) as StreamChunk;
       const rt = await buildFallbackRuntime(next, opts);
       activeCtx = rt.ctx; activeModel = rt.modelId;
     }
 
     if (cm!.orphanRemovals?.length) state.messages = state.messages.filter((m) => !cm!.orphanRemovals!.some((r: any) => r.id && m.id === r.id));
-    if (cm!.errors?.length) { state.errors = [...(state.errors ?? []), ...cm!.errors]; yield { type: "error", errors: cm!.errors, agent: opts.agentName }; }
+    if (cm!.errors?.length) {
+      state.errors = [...(state.errors ?? []), ...cm!.errors];
+      const data: TipsData = { content: cm!.errors[0]?.message ?? "error", type: "error" };
+      yield buildFrame("error", data, turnMsgId, opts.sessionId) as StreamChunk;
+    }
+    if (cm!.usage) {
+      totalInputTokens += cm!.usage.input_tokens;
+      totalOutputTokens += cm!.usage.output_tokens;
+    }
     if (cm!.needsCompaction) { state.metadata = { ...state.metadata, needsCompaction: true }; }
     if (cm!.done || !cm!.ok) {
       // moderation / breaker / abort / chain exhausted → finalize.
@@ -242,9 +280,11 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
     if (hasToolCalls && (state.metadata as any)?.needsCompaction) {
       const attempts = ((state.metadata as any)?.compressionAttempts ?? 0) as number;
       if (shouldCompress(opts.sessionId, estimateTokens(state.messages), threshold, attempts)) {
-        yield { type: "phase", phase: "compacting", agent: opts.agentName };
+        const data: TipsData = { content: "Compacting…", type: "info" };
+        yield { ...buildFrame("tips", data, turnMsgId, opts.sessionId), hidden: true } as StreamChunk;
         const c = yield* runCompaction(state, activeCtx, opts);
-        yield { type: "phase", phase: "executing", agent: opts.agentName }; // CC compact_end: leave the compacting layout
+        const data2: TipsData = { content: "Compaction complete", type: "info" };
+        yield buildFrame("tips", data2, turnMsgId, opts.sessionId) as StreamChunk; // CC compact_end: leave the compacting layout
         if (c.metadata) state.metadata = { ...state.metadata, ...c.metadata };
         if (c.messages) state.messages = c.messages;
         if (c.compacted) budget.refund(); // hermes: compress-continue doesn't consume an iteration
@@ -255,10 +295,12 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
     if (!hasToolCalls) {
       const review = reviewOutput(state, activeCtx);
       Object.assign(state, review.state);
-      yield { type: "phase", phase: state.phase!, agent: opts.agentName };
+      const data: TipsData = { content: review.needsCompaction ? "Compacting…" : "Reviewing…", type: "info" };
+      yield { ...buildFrame("tips", data, turnMsgId, opts.sessionId), hidden: true } as StreamChunk;
       if (review.needsCompaction) {
         const c = yield* runCompaction(state, activeCtx, opts);
-        yield { type: "phase", phase: "executing", agent: opts.agentName }; // CC compact_end: leave the compacting layout
+        const data2: TipsData = { content: "Compaction complete", type: "info" };
+        yield buildFrame("tips", data2, turnMsgId, opts.sessionId) as StreamChunk; // CC compact_end: leave the compacting layout
         if (c.metadata) state.metadata = { ...state.metadata, ...c.metadata };
         if (c.messages) state.messages = c.messages;
         if (c.compacted) budget.refund(); // hermes: compress-continue doesn't consume an iteration
@@ -312,10 +354,34 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
       if (aborted) break;
     }
 
+    if (state.messages.some((m) => (m as any).tool_calls?.length)) {
+      yield buildFrame("thought", { subject: "Working", description: "" }, turnMsgId, opts.sessionId) as StreamChunk;
+    }
     const toolMessages = yield* executeTools(state, opts);
     if (opts.signal?.aborted) { interrupted = true; break; }
     for (const tm of toolMessages) {
-      yield { type: "tool_end", name: (tm as any).name || "tool", toolCallId: (tm as any).tool_call_id, output: typeof (tm as any).content === "string" ? (tm as any).content : String((tm as any).content ?? ""), agent: opts.agentName };
+      const tcId = (tm as any).tool_call_id;
+      const output = typeof (tm as any).content === "string" ? (tm as any).content : String((tm as any).content ?? "");
+      // Update toolState entry with result
+      const existing = toolState.get(tcId);
+      if (existing) {
+        existing.status = output.startsWith("[Rejected]") || output.startsWith("[Error") ? "Error" as ToolGroupItemStatus : "Success" as ToolGroupItemStatus;
+        existing.result_display = output;
+      }
+    }
+    // Emit per-tool completion frames (AionUi tool_call update parity) — the
+    // frontend merge overlays status/output onto the running frame, keeping
+    // its args/input, so the summary card ends with the final state.
+    for (const [tcId, item] of toolState) {
+      const failed = item.status === "Error";
+      yield buildFrame("tool_call", {
+        call_id: tcId,
+        name: item.name,
+        status: failed ? "error" : "completed",
+        ...(failed
+          ? { error: typeof item.result_display === "string" ? item.result_display : "tool failed" }
+          : { output: typeof item.result_display === "string" ? item.result_display : "" }),
+      }, turnMsgId, opts.sessionId) as StreamChunk;
     }
     state.messages = [...state.messages, ...toolMessages];
     void persistCheckpoint(state.sessionId, state as unknown as Record<string, unknown>, { source: "tools" });
@@ -323,6 +389,11 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
 
   await finalizeTurn(state, opts);
   state.phase = "done";
+  // Clear the sendbox phase hint (empty thought frame ends the tag display).
+  yield buildFrame("thought", { subject: "", description: "" }, turnMsgId, opts.sessionId) as StreamChunk;
+  // Emit finish frame with usage totals
+  const finishData: FinishUsage = { input_tokens: totalInputTokens, output_tokens: totalOutputTokens };
+  yield buildFrame("finish", finishData, turnMsgId, opts.sessionId) as StreamChunk;
   if (interrupted) {
     // CC query.ts:1015-1052 parity: an aborted turn's terminal reason is
     // `aborted_streaming`, and the dangling tool tail (an assistant that

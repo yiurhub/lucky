@@ -10,13 +10,14 @@ import { Box, Text } from "./design-system/ink.js";
 import { useRuntime, type ThreadMessageLike } from "@/tui/stubs/aui-react-ink.js";
 import { ToolCallCard } from "./ToolCallCard.js";
 import { ThinkingBlock } from "./ThinkingBlock.js";
-import { colors, spacing, glyphs } from "@/tui/design/tokens.js";
-import { useExpandShellOutput } from "@/tui/stores/expand-store.js";
+import { colors } from "@/tui/design/tokens.js";
 import { AssistantTextMessage } from "./messages/AssistantTextMessage.js";
 import { UserPromptMessage } from "./messages/UserPromptMessage.js";
 import { CompactSummary } from "./messages/CompactSummary.js";
 import { CompactBoundaryMessage } from "./messages/CompactBoundaryMessage.js";
-import { readSearchRunInfo } from "@/tui/utils/collapseReadSearch.js";
+import { MessageResponse } from "./MessageResponse.js";
+import { CollapsedReadSearchContent } from "./messages/CollapsedReadSearchContent.js";
+import { collapseReadSearchGroups } from "@/tui/utils/collapseReadSearch.js";
 import { useInterruptData } from "./InterruptProvider.js";
 
 /** Empty pending-approval set shared across renders — avoids allocating one
@@ -28,9 +29,6 @@ const NO_PENDING_APPROVALS = new Set<string>();
 const ContentBlock: React.FC<{ part: any; isUser: boolean; streaming: boolean; index: number; addMargin: boolean }> = ({ part, isUser, streaming, index, addMargin }) => {
   const live = streaming && index === 0;
 
-  if (part.type === "collapsed") {
-    return <CollapsedGroup run={part.run} label={part.label} hint={part.hint} active={part.active} />;
-  }
   if (part.type === "tool-call") {
     return <ToolCallCard part={part} />;
   }
@@ -47,76 +45,23 @@ const ContentBlock: React.FC<{ part: any; isUser: boolean; streaming: boolean; i
   return null;
 };
 
-/** CC `applyGrouping` parity — two collapse rules:
- *   1) A run of 2+ consecutive read/grep/glob (any mix) → CC
- *      `collapseReadSearchGroups` summary: "Read 3 files" / "Searching for
- *      2 patterns…" (present tense while streaming) + ⎿ latest-path hint.
- *   2) A run of 2+ consecutive same-toolName calls → "N <name> operations"
- *      (CC general grouping — N writes/edits/etc. collapse; ctrl+o expands).
- *  Single calls stay inline. */
-const SEARCH_TOOLS = new Set(["read", "grep", "glob"]);
-const CollapsedGroup: React.FC<{ run: any[]; label: string; hint?: string; active?: boolean }> = ({ run, label, hint, active = false }) => {
-  const expanded = useExpandShellOutput();
-  if (expanded) return <>{run.map((p, i) => <ToolCallCard key={i} part={p} />)}</>;
-  // CC CollapsedReadSearchContent: present tense + full color while active,
-  // past tense + dim when done; the expand hint only appears on done rows.
-  return (
-    <Box marginTop={1} flexDirection="column">
-      <Box flexDirection="row">
-        <Text dimColor={!active}>{label}</Text>
-        {!active && <Text dimColor> (ctrl+o to expand)</Text>}
-      </Box>
-      {hint ? (
-        <Box flexDirection="row">
-          <Text dimColor>{glyphs.branch} {hint}</Text>
-        </Box>
-      ) : null}
-    </Box>
-  );
-};
-
-/** Fast-resume re-attachments after compaction (`__compaction_resume__`
- *  bridge branch) — a dim folded "Read N files" row instead of the raw
- *  `--- path ---\ncontent` dump. */
-const CompactionResumeRow: React.FC<{ count: number; paths: string[] }> = ({ count, paths }) => (
+/** Fast-resume re-attachments after compaction — CC `AttachmentMessage`
+ *  rows: each re-attached file renders "⎿ Read <path> (N lines)", plus the
+ *  "Plan file referenced (<path>)" line (CC `plan_file_reference`). */
+const CompactionResumeRow: React.FC<{ files: Array<{ path: string; lines: number }>; planPath?: string }> = ({ files, planPath }) => (
   <Box marginTop={1} flexDirection="column">
-    <Text dimColor>Read {count} {count === 1 ? "file" : "files"} (re-attached after compaction)</Text>
-    {paths[0] ? (
-      <Box flexDirection="row">
-        <Text dimColor>{glyphs.branch} {paths[0]}</Text>
+    <MessageResponse>
+      <Box flexDirection="column">
+        {files.map((f, i) => (
+          <Text key={i} dimColor>
+            Read <Text bold>{f.path}</Text> ({f.lines} {f.lines === 1 ? "line" : "lines"})
+          </Text>
+        ))}
+        {planPath ? <Text dimColor>Plan file referenced ({planPath})</Text> : null}
       </Box>
-    ) : null}
+    </MessageResponse>
   </Box>
 );
-
-/** Collapse runs of consecutive tool-calls per the two rules above. A run
- *  stays inline when any member still awaits approval — the approval dialog
- *  renders inside the tool card, so collapsing the run would hide it behind
- *  the summary until ctrl+o (CC keeps pending tool uses visible). */
-function groupContent(content: any[], pendingApprovalIds: ReadonlySet<string>): any[] {
-  const out: any[] = [];
-  let i = 0;
-  while (i < content.length) {
-    const p = content[i];
-    if (p?.type !== "tool-call") { out.push(p); i++; continue; }
-    const name = p.toolName;
-    const run: any[] = [];
-    const isSearch = SEARCH_TOOLS.has(name);
-    while (i < content.length && content[i]?.type === "tool-call" && (isSearch ? SEARCH_TOOLS.has(content[i].toolName) : content[i].toolName === name)) {
-      run.push(content[i]); i++;
-    }
-    const runPending = run.some((c) => pendingApprovalIds.has(c.toolCallId));
-    if (run.length >= 2 && !runPending) {
-      if (isSearch) {
-        const info = readSearchRunInfo(run);
-        out.push({ type: "collapsed", run, label: info.title, hint: info.hint, active: info.active });
-      } else {
-        out.push({ type: "collapsed", run, label: `${run.length} ${name} operations` });
-      }
-    } else out.push(...run);
-  }
-  return out;
-}
 
 /** A single rendered message — extracted from MessageLine so the parent
  *  (`Messages` below) can render one component per row, mirroring CC's
@@ -124,21 +69,17 @@ function groupContent(content: any[], pendingApprovalIds: ReadonlySet<string>): 
  *  streaming (last) message with a fresh object per token, so every other row
  *  keeps its reference and skips re-render (CC `OffscreenFreeze`+memo parity). */
 const MessageRow = React.memo<{ message: ThreadMessageLike; isLast: boolean; isFirst: boolean }>(({ message, isLast, isFirst }) => {
+  // Compaction row: the ✻ boundary + `● Summarized conversation` summary
+  // are ALWAYS shown (the "Compacted (ctrl+o to see full summary)" bubble
+  // precedes them); ctrl+o additionally unfolds the full summary text
+  // (CC transcript-mode branch inside CompactSummary).
   const compaction = (message as any).metadata?.custom?.compaction;
-  if (compaction) return (<><CompactBoundaryMessage /><CompactSummary before={compaction.before} /></>);
+  if (compaction) return (<><CompactBoundaryMessage /><CompactSummary summarized={compaction.summarized} before={compaction.before} summary={compaction.summary} /></>);
   const compactionResume = (message as any).metadata?.custom?.compactionResume;
-  if (compactionResume) return <CompactionResumeRow count={compactionResume.count} paths={compactionResume.paths} />;
+  if (compactionResume) return <CompactionResumeRow files={compactionResume.files ?? []} planPath={compactionResume.planPath} />;
   const isUser = message.role === "user";
   const streaming = !isUser && isLast && message.status?.type === "running";
-  // toolCallIds still gated by an in-flight tool_approval interrupt. Their
-  // runs must not collapse (groupContent checks this) or the approval dialog
-  // would be hidden inside the collapsed group.
-  const interruptData = useInterruptData();
-  const pendingApprovalIds =
-    interruptData?.type === "tool_approval"
-      ? new Set(interruptData.approvals.map((a) => a.toolCallId))
-      : NO_PENDING_APPROVALS;
-  const blocks = groupContent(message.content, pendingApprovalIds);
+  const blocks = Array.isArray(message.content) ? message.content : [];
   return (
     <Box flexDirection="column" width="100%">
       {blocks.map((part: any, i: number) => (
@@ -149,7 +90,10 @@ const MessageRow = React.memo<{ message: ThreadMessageLike; isLast: boolean; isF
 });
 
 /** Top-level Messages — pulls the whole thread from the runtime context
- *  (REPL owns the canonical list) and renders each row. */
+ *  (REPL owns the canonical list), runs the CC read/search collapse pass
+ *  (`collapseReadSearchGroups`, Messages.tsx parity), then renders each row.
+ *  Non-candidate messages pass through by reference so per-row memo stays
+ *  valid across token streams (CC `OffscreenFreeze`+memo parity). */
 export const MessageLine: React.FC = () => {
   const runtime = useRuntime();
   // CC parity: defer the message list so a fast token stream doesn't block
@@ -157,12 +101,36 @@ export const MessageLine: React.FC = () => {
   // tokens stale at most) and keeps input/keystrokes responsive mid-stream.
   const list = React.useDeferredValue(runtime.messages);
   if (list.length === 0) return null;
-  const last = list.length - 1;
+  // toolCallIds still gated by an in-flight tool_approval interrupt. Their
+  // runs must not collapse or the approval dialog would be hidden inside
+  // the collapsed group.
+  const interruptData = useInterruptData();
+  const pendingApprovalIds =
+    interruptData?.type === "tool_approval"
+      ? new Set(interruptData.approvals.map((a) => a.toolCallId))
+      : NO_PENDING_APPROVALS;
+  const rows = React.useMemo(
+    () => collapseReadSearchGroups(list, pendingApprovalIds),
+    [list, pendingApprovalIds],
+  );
+  const last = rows.length - 1;
   return (
     <Box flexDirection="column" width="100%">
-      {list.map((m, i) => (
-        <MessageRow key={i} message={m} isLast={i === last} isFirst={i === 0} />
-      ))}
+      {rows.map((row, i) => {
+        if (row.type === "collapsed_read_search") {
+          return <CollapsedReadSearchContent key={row.key} group={row} />;
+        }
+        if (row.type === "part") {
+          const isUser = row.source.role === "user";
+          const streaming = !isUser && i === last && row.source.status?.type === "running";
+          return (
+            <Box key={`part-${i}`} flexDirection="column" width="100%">
+              <ContentBlock part={row.part} isUser={isUser} streaming={streaming} index={0} addMargin={i !== 0} />
+            </Box>
+          );
+        }
+        return <MessageRow key={i} message={row.msg} isLast={i === last} isFirst={i === 0} />;
+      })}
     </Box>
   );
 };

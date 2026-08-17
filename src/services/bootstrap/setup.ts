@@ -13,6 +13,7 @@ import { loadBuiltinPlugins, initProvider } from "@/services/plugins/loader.js";
 import { loadExternalMcpTools } from "@/services/mcp/index.js";
 import { initAgent } from "@/agents/index.js";
 import { initCron, setCronCallback, appendCronRun } from "@/services/scheduler/cron.js";
+import { checkSkillSuggest } from "@/services/scheduler/skill-suggest.js";
 import { dispatch, EVENTS } from "@/services/bootstrap/events.js";
 import { createSession } from "@/services/session/sessions.js";
 import { loadProjectContext } from "@/agents/core/project-context.js";
@@ -46,17 +47,12 @@ export async function setup(): Promise<void> {
   // listAgents() always includes it — the `<team>` roster, peer dispatch
   // (@main) and GET /agents all read from the registry. Pure in-memory
   // Map set; no disk write, no agent-store roundtrip. Idempotent.
-  {
-    const { loadConfig } = await import("@/config/index.js");
-    const cfg = loadConfig();
-    registerAgent({
-      name: "main",
-      sessionId: "main",
-      model: cfg.defaults.model.primary,
-      description: "user's primary session",
-      status: "idle",
-    });
-  }
+  registerAgent({
+    name: "main",
+    sessionId: "main",
+    description: "user's primary session",
+    status: "idle",
+  });
 
   // Reattach persisted agent defs (~/.lucky/agents/*.json) into the in-memory
   // registry at boot so the TUI and HTTP both list the user's saved agents
@@ -71,14 +67,6 @@ export async function setup(): Promise<void> {
     ["memory",     () => initMemory()],
     ["knowledge",  () => initKnowledge()],
     ["skills",     seq(migratePluginSkillCopies, () => initDefaultSkills())],
-    ["acp",        async () => {
-      // Warm the CLI binary index so the management panel's first poll doesn't
-      // pay the `where/which` probes. Fire-and-forget; a failure just leaves
-      // the index cold (probed lazily later).
-      const { cliInstalled } = await import("@/agents/acp/index.js");
-      cliInstalled("claude");
-      cliInstalled("codex");
-    }],
     ["provider",   seq(loadBuiltinPlugins, () => initProvider())],
     ["tools",      async () => {
       // Builtin + MCP tools must BOTH register before agent init so the
@@ -162,23 +150,12 @@ export async function setup(): Promise<void> {
  *  the scan never writes — runtime fields (status / pendingApproval /
  *  pendingCommand) stay recomputed by `registerAgent` on load. */
 async function loadPersistedAgents(): Promise<void> {
-  const { listAgentDefs } = await import("@/services/bootstrap/agent-store.js");
+  const { listAgentDefs, hydrateAgentFromDef } = await import("@/services/bootstrap/agent-store.js");
   const { getAgent, registerAgent } = await import("@/agents/core/registry.js");
   const defs = await listAgentDefs();
   for (const def of defs) {
     if (getAgent(def.name)) continue;
-    registerAgent({
-      name: def.name,
-      sessionId: def.sessionId,
-      parentName: def.parentName,
-      model: def.model,
-      description: def.description,
-      type: def.type,
-      cli: def.cli,
-      group: def.group,
-      enabled: def.enabled,
-      status: "idle",
-    });
+    registerAgent({ ...(await hydrateAgentFromDef(def)), status: "idle" });
   }
 }
 
@@ -196,6 +173,10 @@ function wireSchedulers(): void {
     const projectCtx = job.workdir ? await loadProjectContext(job.workdir) : "";
     const prompt = projectCtx ? projectCtx + "\n\n" + job.task : job.task;
     const start = Date.now();
+    // Fire-time event (aioncore CronTriggerEventData parity) — the WS bridge
+    // relays it so an open conversation can render the cron-trigger artifact
+    // row while the run is in flight.
+    dispatch(EVENTS.CRON_TRIGGERED, { sessionId: job.sessionId, jobId: job.id, jobName: job.name, triggeredAt: start });
     let result = "", err: string | undefined, ok = true;
     try {
       result = await invoke(prompt, {
@@ -213,7 +194,10 @@ function wireSchedulers(): void {
     // run ledger — the session transcript is the history, but the TUI/API
     // render runs from this file).
     await appendCronRun(job.id, { ts: start, durationMs: Date.now() - start, ok, error: err, result: ok ? result : undefined });
-    dispatch(EVENTS.CRON_RESULT, { sessionId: job.sessionId, text: ok ? result : (err ?? ""), jobId: job.id, ok });
+    dispatch(EVENTS.CRON_RESULT, { sessionId: job.sessionId, text: ok ? result : (err ?? ""), jobId: job.id, jobName: job.name, ok });
+    // aioncore SkillSuggestDetector parity: a successful run may have written
+    // <workdir>/SKILL_SUGGEST.md — surface it as a skill-suggest artifact.
+    if (ok) void checkSkillSuggest(job);
     return result;
   });
 }

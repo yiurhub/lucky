@@ -33,9 +33,7 @@ import { PhaseLoader } from "@/tui/components/Spinner/PhaseLoader.js";
 import { cycleMode, useMode } from "@/tui/stores/mode-store.js";
 import { useOpenPicker, closePicker } from "@/tui/stores/picker-store.js";
 import { toggleExpandShellOutput } from "@/tui/stores/expand-store.js";
-import { useMonitorAgent, toggleWatch } from "@/tui/hooks/use-split.js";
 import { ModelPicker } from "@/tui/components/pickers/ModelPicker.js";
-import { ModePicker } from "@/tui/components/pickers/ModePicker.js";
 import { PersonaPicker } from "@/tui/components/pickers/PersonaPicker.js";
 import { SkillPicker } from "@/tui/components/pickers/SkillPicker.js";
 import { CronPicker } from "@/tui/components/pickers/CronPicker.js";
@@ -43,7 +41,6 @@ import { PluginPicker } from "@/tui/components/pickers/PluginPicker.js";
 import { PermissionsPicker } from "@/tui/components/pickers/PermissionsPicker.js";
 import { TasksPanel } from "@/tui/components/TasksPanel.js";
 import { AgentsPanel } from "@/tui/components/AgentsPanel.js";
-import { MonitorPane } from "@/tui/components/MonitorPane.js";
 import { CommandSubPicker } from "@/tui/components/CommandSubPicker.js";
 import { listAgents } from "@/agents/core/registry.js";
 import type { PickerKind } from "@/tui/stores/picker-store.js";
@@ -75,7 +72,6 @@ export const App: FC<{ initialSession?: string; initialMessages?: readonly Threa
   }), [sessionId]);
   const mode = useMode();
   const openPicker = useOpenPicker();
-  const monitorAgent = useMonitorAgent();
   const usageVersion = useUsageVersion();
 
   // CC LogoV2 parity: the welcome logo's model line carries the effort
@@ -275,13 +271,14 @@ export const App: FC<{ initialSession?: string; initialMessages?: readonly Threa
   // later thread.reset() (session switch / remount) replaces it with the
   // checkpoint copy, so there is no double display.
   useEffect(() => {
-    const handler = (payload: { sessionId?: string; summary?: string; before?: number; after?: number; manual?: boolean }) => {
+    const handler = (payload: { sessionId?: string; summary?: string; before?: number; after?: number; summarized?: number; manual?: boolean }) => {
       if (payload.sessionId && payload.sessionId !== sessionId) return;
       if (payload.manual) return;
       const summary = payload.summary || "Conversation compacted.";
       const compaction: Record<string, unknown> = { summary };
       if (typeof payload.before === "number") compaction.before = payload.before;
       if (typeof payload.after === "number") compaction.after = payload.after;
+      if (typeof payload.summarized === "number") compaction.summarized = payload.summarized;
       runtimeRef.current.thread.append({
         role: "assistant",
         content: [{ type: "text", text: summary }],
@@ -318,7 +315,6 @@ export const App: FC<{ initialSession?: string; initialMessages?: readonly Threa
     // ctrl+o toggles the global shell-output expand (CC parity): folds in
     // bash/error output and search summaries unfold to their full content.
     if (key.ctrl && char === "o") { toggleExpandShellOutput(); return; }
-    if (key.ctrl && char === "\\") toggleWatch();
     // Esc aborts the running turn (Claude Code parity). cancelRun aborts the
     // adapter's abortSignal, which rides the signal pipe just connected in
     // the adapter (InvokeOptions.signal → graph RunnableConfig → tool
@@ -342,7 +338,6 @@ export const App: FC<{ initialSession?: string; initialMessages?: readonly Threa
   // time, so adding a new kind breaks the build here.
   const PICKERS: Record<PickerKind, () => React.ReactNode> = {
     model:   () => <ModelPicker sessionId={sessionId} current={modelName} />,
-    mode:    () => <ModePicker current={mode} />,
     tasks:   () => <TasksPanel sessionId={sessionId} />,
     agents:  () => <AgentsPanel active={activeAgent} onSwitch={setActiveAgent} />,
     persona: () => <PersonaPicker onRun={handleCommand} />,
@@ -406,11 +401,6 @@ export const App: FC<{ initialSession?: string; initialMessages?: readonly Threa
                 )}
               </ThreadPrimitive.Root>
             </Box>
-            {monitorAgent && (
-              <Box flexDirection="column" flexGrow={1} flexBasis={0} borderStyle="single" borderColor={colors.muted} borderLeft borderTop={false} borderBottom={false} borderRight={false}>
-                <MonitorPane agentName={monitorAgent} />
-              </Box>
-            )}
           </Box>
         </InterruptProvider>
       </AssistantRuntimeProvider>

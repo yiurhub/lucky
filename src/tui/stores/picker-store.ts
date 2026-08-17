@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
  *  the change without per-frame polling. Same external-store idiom as
  *  mode-store: a primitive so `Object.is` short-circuits no-op re-renders. */
 export type PickerKind =
-  | "model" | "mode" | "tasks" | "agents"
+  | "model" | "tasks" | "agents"
   | "plugin" | "cron" | "persona" | "memory" | "skill"
   | "usage" | "stats" | "permissions";
 

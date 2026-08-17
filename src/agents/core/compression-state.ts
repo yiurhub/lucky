@@ -20,7 +20,7 @@ import { writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { getLuckyDir } from "@/config/index.js";
 
-export type FailureKind = "auth" | "network" | "generic";
+export type FailureKind = "auth" | "network" | "generic" | "timeout";
 
 export type CompressionState = {
   /** Epoch ms; automatic compaction is blocked while `Date.now() < cooldownUntil`. */
@@ -37,6 +37,14 @@ export type CompressionState = {
   lastNetworkFailure: boolean;
   /** Defer one turn's effectiveness check (hermes `_compute_preflight_decision`). */
   awaitingRealUsageAfterCompaction: boolean;
+  /** Consecutive summary-timeout failures (hermes `_consecutive_timeout_failures`
+   *  — drives the 60→300→900 cooldown ladder). In-memory like hermes. */
+  consecutiveTimeoutFailures: number;
+  /** Anti-thrash recovery deadline, armed lazily on the first BLOCKED
+   *  evaluation after a trip (hermes `_anti_thrash_recovery_deadline`):
+   *  after 300s of continuous block, allow ONE compaction probe by dropping
+   *  the tripped counters to 1 strike. In-memory like hermes. */
+  antiThrashRecoveryDeadline: number;
 };
 
 const state = new Map<string, CompressionState>();
@@ -95,6 +103,8 @@ export function getOrCreate(sessionId: string): CompressionState {
       lastAuthFailure: false,
       lastNetworkFailure: false,
       awaitingRealUsageAfterCompaction: false,
+      consecutiveTimeoutFailures: 0,
+      antiThrashRecoveryDeadline: 0,
     };
     state.set(sessionId, s);
     loadFromDisk(sessionId, s);
@@ -107,9 +117,16 @@ export function isInCooldown(sessionId: string): boolean {
   return Date.now() < getOrCreate(sessionId).cooldownUntil;
 }
 
+/** Hermes `_ANTI_THRASH_RECOVERY_SECONDS` — after this long continuously
+ *  blocked, allow ONE compaction probe (counters drop to 1 strike). */
+const ANTI_THRASH_RECOVERY_SECONDS = 300;
+
 /** True when automatic compaction should be skipped: cooldown OR
  *  anti-thrash trip (ineffective >= 2 or fallback >= 2). Hermes
- *  `_automatic_compression_blocked` parity. */
+ *  `_automatic_compression_blocked` parity, INCLUDING the recovery probe:
+ *  a trip blocks for 300s, then allows exactly one attempt (hermes #14694 —
+ *  the tripped verdict was judged against the transcript as it was then; the
+ *  conversation keeps growing and may hold compressible material again). */
 export function isAutomaticBlocked(
   sessionId: string,
   ineffectiveTrip = 2,
@@ -117,30 +134,74 @@ export function isAutomaticBlocked(
 ): boolean {
   const s = getOrCreate(sessionId);
   if (Date.now() < s.cooldownUntil) return true;
-  if (s.ineffectiveCount >= ineffectiveTrip) return true;
-  if (s.fallbackStreak >= fallbackTrip) return true;
+  const tripped = s.ineffectiveCount >= ineffectiveTrip || s.fallbackStreak >= fallbackTrip;
+  if (!tripped) return false;
+  const now = Date.now();
+  if (s.antiThrashRecoveryDeadline <= 0) {
+    // Arm the clock lazily on the first BLOCKED evaluation (hermes parity —
+    // a fresh process loading a tripped counter starts a full window blocked).
+    s.antiThrashRecoveryDeadline = now + ANTI_THRASH_RECOVERY_SECONDS * 1000;
+    return true;
+  }
+  if (now < s.antiThrashRecoveryDeadline) return true;
+  // Recovery window elapsed — drop tripped counters to 1 strike so exactly
+  // one probe attempt is allowed (persist fallback; ineffective is memory).
+  s.antiThrashRecoveryDeadline = 0;
+  if (s.ineffectiveCount >= ineffectiveTrip) s.ineffectiveCount = 1;
+  if (s.fallbackStreak >= fallbackTrip) {
+    s.fallbackStreak = 1;
+    persist(sessionId);
+  }
   return false;
 }
 
-/** Record a summary LLM failure with cooldown + auth/network classification.
- *  `seconds` controls the cooldown window (default 60s, matches hermes). */
-export function recordFailure(sessionId: string, error: string, kind: FailureKind, seconds = 60): void {
+/** Hermes timeout cooldown ladder (60 → 300 → 900, consecutive timeouts). */
+const TIMEOUT_COOLDOWN_LADDER = [60, 300, 900];
+
+/** Record a summary LLM failure with cooldown + classification. Kind
+ *  `timeout` climbs the hermes ladder; `network` (stream closed / bad JSON)
+ *  is 30s; `generic`/`auth` are 60s. */
+export function recordFailure(sessionId: string, error: string, kind: FailureKind, seconds?: number): void {
   const s = getOrCreate(sessionId);
-  s.cooldownUntil = Date.now() + seconds * 1000;
+  let window = seconds ?? 60;
+  if (kind === "timeout") {
+    s.consecutiveTimeoutFailures = Math.min(s.consecutiveTimeoutFailures + 1, TIMEOUT_COOLDOWN_LADDER.length);
+    window = TIMEOUT_COOLDOWN_LADDER[s.consecutiveTimeoutFailures - 1] as number;
+  } else if (kind === "network") {
+    window = 30;
+  } else {
+    s.consecutiveTimeoutFailures = 0;
+  }
+  s.cooldownUntil = Date.now() + window * 1000;
   s.lastSummaryError = error;
   if (kind === "auth") s.lastAuthFailure = true;
-  if (kind === "network") s.lastNetworkFailure = true;
+  if (kind === "network" || kind === "timeout") s.lastNetworkFailure = true;
   persist(sessionId);
 }
 
-/** Clear cooldown + auth/network flags after a successful summary.
- *  Hermes `compress()` records success and clears these fields. */
+/** Clear ONLY the failure cooldown — hermes `_clear_compression_failure_cooldown`,
+ *  called by manual force compaction BEFORE running so `/compact` retries
+ *  immediately after an abort. Deliberately does NOT touch the auth/network
+ *  flags: they are set on a terminal failure and cleared by a successful
+ *  summary — clearing them eagerly would let the abort guard fall through to
+ *  the destructive static fallback (hermes #29559). */
+export function clearFailureCooldown(sessionId: string): void {
+  const s = getOrCreate(sessionId);
+  s.cooldownUntil = 0;
+  s.lastSummaryError = undefined;
+  persist(sessionId);
+}
+
+/** Clear cooldown + auth/network flags + recovery deadline after a successful
+ *  summary. Hermes `compress()` records success and clears these fields. */
 export function clearCooldown(sessionId: string): void {
   const s = getOrCreate(sessionId);
   s.cooldownUntil = 0;
   s.lastSummaryError = undefined;
   s.lastAuthFailure = false;
   s.lastNetworkFailure = false;
+  s.consecutiveTimeoutFailures = 0;
+  s.antiThrashRecoveryDeadline = 0;
   persist(sessionId);
 }
 

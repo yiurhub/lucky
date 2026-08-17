@@ -3,19 +3,20 @@
  *  (`query/preflight.ts` — Hermes preflight parity) — the old fixed-85%
  *  gateway hygiene was deleted: it compacted the PERSISTED checkpoint one
  *  turn behind the in-memory state the loop actually runs on. */
-import type { BaseMessage } from "@langchain/core/messages";
+import { HumanMessage, type BaseMessage } from "@langchain/core/messages";
 import logger from "@/utils/logger.js";
+import { randomUUID } from "crypto";
 import { join } from "path";
 import { existsSync } from "fs";
 import { getLuckyDir, loadConfig } from "@/config/index.js";
 import { sanitizeContentBlocks } from "../core/message-filter.js";
 import { getCompactPrompt } from "../core/prompt.js";
-import { compactionThresholdTokens } from "../core/compression-constants.js";
-import { compactMessages, extractText, getMsgType, rebuildMessage, stripCompactionMarkers } from "../graph/index.js";
+import { compactionThresholdTokens, SUMMARY_END_MARKER } from "../core/compression-constants.js";
+import { compactMessages, extractText, getMsgType, rebuildMessage, stripCompactionMarkers, buildStaticFallbackSummary, estimateTokens } from "../graph/index.js";
+import { reattachFiles } from "../query/compact.js";
 import { countTokens } from "@/utils/token/count.js";
 import { persistCheckpoint, decodeCheckpoint, readLatestCheckpoint } from "../checkpoint/index.js";
 import { createLLM } from "../factory/llm.js";
-import { getChatAgent } from "../factory/init.js";
 
 const log = logger("agent");
 
@@ -42,20 +43,26 @@ export async function readArchiveMessages(sessionId: string): Promise<BaseMessag
 
 /** Manual /compact: acquire the same in-process compression lock the auto
  *  path uses, run the LLM-summariser, persist the new checkpoint, and clear
- *  any cooldown so the auto path can compact again on the next overflow. */
+ *  any cooldown so the auto path can compact again on the next overflow.
+ *  `slashText` (e.g. "/compact focus on tests") is appended to the compacted
+ *  list before persist — CC appends the slash-command messages to
+ *  `messagesToKeep` so the transcript keeps the user's command line. */
 export async function compactSession(
   sessionId: string,
   prompt?: string,
   onChunk?: (chunk: { type: string; ratio: number }) => void,
+  slashText?: string,
 ): Promise<{ text: string; before: number; after: number }> {
   const { compressionLock } = await import("../core/compression-lock.js");
-  const { clearCooldown: _clearCooldown } = await import("../core/compression-state.js");
+  const { clearCooldown: _clearCooldown, clearFailureCooldown } = await import("../core/compression-state.js");
   const lockHandle = await compressionLock.acquire(sessionId);
   try {
   try {
-    const loopCtx = getChatAgent();
-    if (!loopCtx) return { text: "Agent not initialized", before: 0, after: 0 };
-
+    // Hermes `compress(force=True)` parity: manual /compact clears the
+    // summary-failure cooldown BEFORE running so it retries immediately
+    // after an auto-compact abort (auth/network flags stay — a successful
+    // summary clears them, hermes #29559).
+    clearFailureCooldown(sessionId);
     const r = readLatestCheckpoint(sessionId);
     const cv = (r?.checkpoint?.channel_values ?? {}) as Record<string, unknown>;
     let msgs: BaseMessage[] = Array.isArray(cv.messages) ? (cv.messages as any[]).map(rebuildMessage).filter((m): m is BaseMessage => m !== null) : [];
@@ -64,10 +71,14 @@ export async function compactSession(
     if (msgs.length < 4) {
       const archive = (await readArchiveMessages(sessionId)).map(rebuildMessage).filter((m): m is BaseMessage => m !== null);
       if (archive.length >= 4) msgs = archive;
-      else return { text: "History too short", before: msgs.length, after: msgs.length };
+      else return { text: "Not enough messages to compact.", before: msgs.length, after: msgs.length };
     }
 
-    const llm = await createLLM(false);
+    // Build the summariser LLM fresh (same resolver turns use) — respects the
+    // session's model override. The old `getChatAgent()` guard here was dead:
+    // `setChatAgent` is never called anywhere, so it always returned null and
+    // blocked every `/compact` with "Agent not initialized".
+    const llm = await createLLM(false, sessionId);
     const modelInfo = (llm as any)?.boundModel ?? (llm as any)?.model ?? (llm as any);
     const window = modelInfo?.model?.contextWindow ?? modelInfo?.contextWindow ?? 0;
     const maxOut = modelInfo?.model?.maxOutputTokens ?? modelInfo?.maxOutputTokens ?? 0;
@@ -90,14 +101,16 @@ export async function compactSession(
     let compacted: BaseMessage[] | null;
     try {
       const { repairMessageSequence } = await import("../core/message-filter.js");
+      const { invokeWithPTLRetry } = await import("../core/compact-ptl.js");
       // compactMessages calls `llmCall` directly — it does NOT route through
       // the transport's `prepareMessages` like a normal chat turn does. A
       // typeless content block (streaming residue / checkpoint corruption)
       // reaches the wire and the provider rejects with
       // `400 messages[N].content[M].type`, aborting compaction entirely.
       // Filter typeless blocks inline so the request actually goes out.
+      // CC prompt-too-long retry ladder wraps the call (compact-ptl.ts).
       const invoke = (m: BaseMessage[]): Promise<any> =>
-        llm.invoke(sanitizeContentBlocks(repairMessageSequence(m)));
+        invokeWithPTLRetry(m, (mm) => llm.invoke(sanitizeContentBlocks(repairMessageSequence(mm))));
       const ccfg = loadConfig().compaction;
       compacted = await compactMessages(
         msgs,
@@ -109,6 +122,9 @@ export async function compactSession(
           summaryMaxTokens: ccfg.summaryMaxTokens,
           toolOutputTrimChars: ccfg.toolOutputTrimChars,
           tokenCount: countTokens,
+          // Manual /compact forces summarization regardless of the auto
+          // threshold (CC parity) — see graph/compact.ts `force`.
+          force: true,
         },
       );
     } finally {
@@ -116,9 +132,30 @@ export async function compactSession(
     }
     onChunk?.({ type: "progress", ratio: 0.95 });
 
-    if (!compacted) return { text: "Nothing to compact", before: msgs.length, after: msgs.length };
+    if (!compacted) {
+      // The summariser LLM call failed (or hit the tool-loop guard). Fall back
+      // to a deterministic digest so the command still shrinks context — same
+      // static-fallback the auto path uses (query/compact.ts), CC parity.
+      const ccfg = loadConfig().compaction;
+      const tail = keepRecentByTokens(msgs, ccfg.keepRecentTokens);
+      compacted = [
+        new HumanMessage({ content: `${buildStaticFallbackSummary(msgs)}\n\n${SUMMARY_END_MARKER}`, id: "__compaction_summary__", additional_kwargs: { kind: "compaction_summary", before: msgs.length, after: tail.length + 1, summarized: msgs.length - tail.length } as any }),
+        ...tail,
+      ];
+    }
 
-    await persistCheckpoint(sessionId, { ...cv, messages: compacted, errors: [] }, { source: "compactSession" });
+    // CC `processSlashCommand` compact parity: the slash-command messages are
+    // kept in the post-compact transcript (user's "/compact …" line follows
+    // the summary, so scrollback shows what ran).
+    const withSlash = slashText
+      ? [...compacted, new HumanMessage({ content: slashText, id: crypto.randomUUID(), additional_kwargs: { createdAt: Date.now() } as any })]
+      : compacted;
+    // CC `createPostCompactFileAttachments` parity: re-attach recently-read
+    // files (+ plan reference) after compaction so the model keeps context
+    // and the UI shows the CC reads tree.
+    const finalMessages = await reattachFiles(sessionId, withSlash);
+
+    await persistCheckpoint(sessionId, { ...cv, messages: finalMessages, errors: [] }, { source: "compactSession" });
 
     // Successful manual compact — clear any cooldown so the auto path
     // can compact again on the next overflow (hermes `force=true` path
@@ -126,8 +163,8 @@ export async function compactSession(
     _clearCooldown(sessionId);
 
     onChunk?.({ type: "progress", ratio: 1 });
-    log.info({ sessionId, before: msgs.length, after: compacted.length }, "Session compacted");
-    return { text: `Compacted. ${msgs.length} → ${compacted.length} messages`, before: msgs.length, after: compacted.length };
+    log.info({ sessionId, before: msgs.length, after: finalMessages.length }, "Session compacted");
+    return { text: `Compacted. ${msgs.length} → ${finalMessages.length} messages`, before: msgs.length, after: finalMessages.length };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     log.error({ sessionId, err: msg }, "compactSession failed");
@@ -136,6 +173,13 @@ export async function compactSession(
   } finally {
     lockHandle.release();
   }
+}
+
+/** Token-budgeted recent tail — mirrors `query/compact.ts`'s
+ *  `keepRecentByTokensLocal` so the static-fallback path keeps the same recent
+ *  slice the auto path keeps. */
+function keepRecentByTokens(msgs: BaseMessage[], tokenBudget: number): BaseMessage[] {
+  return estimateTokens(msgs) <= tokenBudget ? msgs : msgs.slice(Math.floor(msgs.length / 2));
 }
 
 void getMsgType;

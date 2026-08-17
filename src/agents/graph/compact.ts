@@ -484,6 +484,12 @@ export interface CompactOptions {
   toolOutputTrimChars: number;
   /** BPE token estimator (the loop's `countTokens`). */
   tokenCount: (s: string) => number;
+  /** Manual `/compact` (CC parity): force summarization even when the whole
+   *  transcript fits the auto tail budget — keep only a minimal recent tail
+   *  and summarize the rest, instead of bailing with "nothing to compress".
+   *  Auto-compaction leaves this off so it stays a no-op until the threshold
+   *  is genuinely reached. */
+  force?: boolean;
 }
 
 /** Compress `messages` into head + summary + token-budgeted tail. Returns the
@@ -507,8 +513,20 @@ export async function compactMessages(
 
   // Phase 2 — boundaries.
   let compressStart = alignBoundaryForward(working, protectHeadSize(working, hasPreviousSummary));
-  const compressEnd = findTailCutByTokens(working, compressStart, tailBudget);
-  if (compressStart >= compressEnd) return null; // nothing to compress
+  let compressEnd = findTailCutByTokens(working, compressStart, tailBudget);
+  if (compressStart >= compressEnd) {
+    // Auto-compaction: nothing worth compressing (the tail budget covers the
+    // whole transcript). Manual `/compact` (force) overrides this — keep only
+    // a minimal recent tail and summarize everything else, so the command
+    // always shrinks context regardless of the threshold (CC parity).
+    if (!opts.force) return null;
+    const minTail = Math.max(2, Math.min(PROTECT_LAST_N, MAX_TAIL_MESSAGE_FLOOR));
+    compressEnd = Math.max(compressStart + 1, working.length - minTail);
+    compressEnd = alignBoundaryBackward(working, compressEnd);
+    compressEnd = ensureLastUserInTail(working, compressEnd, compressStart);
+    compressEnd = ensureLastAssistantInTail(working, compressEnd, compressStart);
+    if (compressStart >= compressEnd) return null;
+  }
 
   // Rehydrate iterative-update window: drop a persisted handoff summary from
   // the middle so we don't re-serialize it as a fresh turn.
@@ -554,7 +572,9 @@ export async function compactMessages(
   // Sanitize tool pairs (drop/backfill orphans created by the split) and
   // attach purge sentinels for dropped tool rows.
   const { messages: clean, removals } = sanitizeToolMessages(assembled);
-  summaryMsg.additional_kwargs = { ...summaryMsg.additional_kwargs, before: messages.length, after: clean.length };
+  // CC `summarizeMetadata.messagesSummarized` = the number of messages fed to
+  // the summariser (the middle turns), rendered as "Summarized N messages".
+  summaryMsg.additional_kwargs = { ...summaryMsg.additional_kwargs, before: messages.length, after: clean.length, summarized: turns.length };
 
   return [...removals, ...clean];
 }

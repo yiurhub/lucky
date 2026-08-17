@@ -259,7 +259,10 @@ export function runAgentBackground(opts: RunAgentBackgroundOpts): string {
           let summary = "";
           for await (const c of sgen) {
             if (typeof c === "string") summary += c;
-            else if (c?.type === "token") summary += c.content ?? "";
+            else if (c?.type === "content") {
+              const data = c.data as { content?: string } | string | undefined;
+              summary += typeof data === "string" ? data : (data?.content ?? "");
+            }
             if (summary.length > 80) break;
           }
           summary = summary.trim().replace(/\s+/g, " ").slice(0, 80);
@@ -274,8 +277,11 @@ export function runAgentBackground(opts: RunAgentBackgroundOpts): string {
         for await (const chunk of gen) {
           if (controller.signal.aborted) { killed = true; break; }
           if (typeof chunk === "string") acc.push(chunk);
-          else if (chunk?.type === "token") acc.push(chunk.content ?? "");
-          else if (chunk?.type === "interrupt") break;
+          else if (chunk?.type === "content") {
+            const data = chunk.data as { content?: string } | string | undefined;
+            acc.push(typeof data === "string" ? data : (data?.content ?? ""));
+          }
+          else if (chunk?.type === "permission" || chunk?.type === "ask") break;
         }
       } finally {
         clearInterval(summaryTimer);
@@ -366,8 +372,14 @@ async function runOneTurn(opts: {
   for await (const chunk of gen) {
     if (opts.signal?.aborted) { aborted = true; break; }
     if (typeof chunk === "string") { acc.push(chunk); opts.onChunk?.(chunk); }
-    else if (chunk?.type === "token") { acc.push(chunk.content ?? ""); opts.onChunk?.(chunk); }
-    else if (chunk?.type === "interrupt") { paused = true; break; }
+    else if (chunk?.type === "content") {
+      // IResponseMessage vocabulary — assistant prose is `content`; data is a
+      // string or {content}. Forwarded verbatim to the parent stream either way.
+      const data = chunk.data as { content?: string } | string | undefined;
+      acc.push(typeof data === "string" ? data : (data?.content ?? ""));
+      opts.onChunk?.(chunk);
+    }
+    else if (chunk?.type === "permission" || chunk?.type === "ask") { paused = true; opts.onChunk?.(chunk); break; }
     else opts.onChunk?.(chunk);
   }
   return { text: truncateSafe(acc.join(""), 4000) || "(no text output)", paused, aborted };

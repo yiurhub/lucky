@@ -69,12 +69,39 @@ export async function getSessionCwd(sessionId: string): Promise<string | undefin
   return s?.config.cwd;
 }
 
+/** Unpin a session's working directory (the Explorer "clear workspace" path).
+ *  Removes the cwd field from session.json so tools fall back to process.cwd(). */
+export async function clearSessionCwd(sessionId: string): Promise<boolean> {
+  const s = await getSession(sessionId);
+  if (!s) return false;
+  delete s.config.cwd;
+  s.config.updatedAt = Date.now();
+  await writeFile(configFile(sessionId), JSON.stringify(s.config, null, 2));
+  invalidateCacheFor(sessionId);
+  return true;
+}
+
 /** Resolve a user-supplied cwd to an absolute, existing directory — `~`
  *  expanded, invalid/missing dirs rejected. Returns undefined when unusable. */
 async function resolveSessionCwd(input: string): Promise<string | undefined> {
   const expanded = input.startsWith("~") ? join(homedir(), input.slice(1)) : input;
   const abs = resolve(expanded);
   try { await access(abs); return abs; } catch { return undefined; }
+}
+
+/** Set the session's display title (AionUi ChatTitleEditor parity — AionUi
+ *  `conversation.name`). null clears the title so the derived firstPrompt
+ *  shows again. Persists to session.json + invalidates the cached snapshot;
+ *  returns false for an unknown session. */
+export async function setSessionTitle(sessionId: string, title: string | null): Promise<boolean> {
+  const s = await getSession(sessionId);
+  if (!s) return false;
+  if (title === null || title === "") delete s.config.title;
+  else s.config.title = title;
+  s.config.updatedAt = Date.now();
+  await writeFile(configFile(sessionId), JSON.stringify(s.config, null, 2));
+  invalidateCacheFor(sessionId);
+  return true;
 }
 
 /** Set the per-session model. Writes session.json + invalidates the cached

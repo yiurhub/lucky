@@ -1,5 +1,6 @@
 /** callModel: streaming + non-streaming variants + post-response finalize. */
 import { AIMessage, AIMessageChunk, type BaseMessage } from "@langchain/core/messages";
+import crypto from "crypto";
 import { recordPromptTokens } from "../core/compression-state.js";
 import { writeUsageRow } from "../checkpoint/index.js";
 import { computeCallCost } from "@/services/usage/cost.js";
@@ -16,6 +17,7 @@ import { repairMessageSequence } from "../core/message-filter.js";
 import type { LoopContext, TurnOptions } from "./types.js";
 import type { AgentStateType, GraphError, ToolApproval } from "../core/state.js";
 import type { StreamChunk } from "../coordinator/types.js";
+import type { IResponseMessage, ContentData, ThinkingData, TipsData, ToolGroupItem, ToolGroupItemStatus } from "../wire.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("loop");
@@ -36,12 +38,30 @@ export interface CallModelResult {
   fallback?: "auth" | "ratelimit" | "overflow" | "breaker";
   /** Provider-reported input tokens of the failing attempt (overflow path). */
   inputTokens?: number;
+  /** Usage for this LLM call — surfaced in the turn's finish frame. */
+  usage?: { input_tokens: number; output_tokens: number };
 }
 
 /** CC `API_ERROR_MESSAGE_PREFIX` parity (errors.ts:54). All user-visible API
  *  errors use this prefix, NOT "LLM failed:" — matching CC's format so the
  *  agent's error surfaces read identically to CC. */
 const API_ERROR = "API Error";
+
+/** Helper to build IResponseMessage frames. */
+function buildFrame(type: string, data: unknown, msgId: string, conversationId: string, turnId?: string): IResponseMessage {
+  return { type, data, msg_id: msgId, conversation_id: conversationId, turn_id: turnId };
+}
+
+/** One-line summary of a tool call's parameters. */
+function buildParamSummary(input: Record<string, unknown>): string {
+  const keys = Object.keys(input);
+  if (keys.length === 0) return "";
+  const first = keys[0];
+  const v = input[first];
+  if (typeof v === "string") return v.slice(0, 100);
+  if (typeof v === "number" || typeof v === "boolean") return `${first}=${v}`;
+  return JSON.stringify(v).slice(0, 100);
+}
 
 export function callModelError(e: any, sessionId?: string): CallModelResult {
   if (e?.name === "CircuitBreakerOpen") {
@@ -105,6 +125,8 @@ export async function* callModelStream(state: AgentStateType, ctx: LoopContext, 
   let thinkingFor: string | null = null;
   let acc: AIMessageChunk | undefined;
   let lastErr: Error | null = null;
+  const sid = state.sessionId;
+  const turnMsgId = crypto.randomUUID();
 
   breakerBeforeInvoke(breakerKey);
   let callStart = 0;
@@ -126,21 +148,28 @@ export async function* callModelStream(state: AgentStateType, ctx: LoopContext, 
         if (opts.signal?.aborted) return { ok: false, done: true };
         acc = acc ? acc.concat(chunk as AIMessageChunk) : (chunk as AIMessageChunk);
         const msg = chunk as any;
-        if (msg.id && msg.id !== lastAiId) { lastAiId = msg.id; yield { type: "message_start", agent: opts.agentName, id: msg.id }; }
+        // Update the anchor for content/thinking frames; no separate message_start frame.
+        if (msg.id && msg.id !== lastAiId) { lastAiId = msg.id; }
         const blocks = Array.isArray(msg.content) ? msg.content : [];
-        if (typeof msg.content === "string" && msg.content.length > 0) yield { type: "token", content: msg.content, agent: opts.agentName };
+        if (typeof msg.content === "string" && msg.content.length > 0) {
+          const data: ContentData = msg.content;
+          yield buildFrame("content", data, lastAiId || turnMsgId, sid) as StreamChunk;
+        }
         for (const b of blocks) {
           if (b.thinking) {
-            if (thinkingFor !== msg.id) { thinkingFor = msg.id; yield { type: "thinking_start", agent: opts.agentName }; }
-            yield { type: "thinking", content: b.thinking, agent: opts.agentName };
+            const data: ThinkingData = { content: b.thinking, status: "thinking" };
+            yield buildFrame("thinking", data, lastAiId || turnMsgId, sid) as StreamChunk;
           }
-          if (b.text) yield { type: "token", content: b.text, agent: opts.agentName };
+          if (b.text) {
+            const data: ContentData = b.text;
+            yield buildFrame("content", data, lastAiId || turnMsgId, sid) as StreamChunk;
+          }
         }
         const ak = msg.additional_kwargs ?? {};
         const rk = typeof ak.reasoning_content === "string" ? ak.reasoning_content : typeof ak.reasoning === "string" ? ak.reasoning : "";
         if (rk) {
-          if (thinkingFor !== msg.id) { thinkingFor = msg.id; yield { type: "thinking_start", agent: opts.agentName }; }
-          yield { type: "thinking", content: rk, agent: opts.agentName };
+          const data: ThinkingData = { content: rk, status: "thinking" };
+          yield buildFrame("thinking", data, lastAiId || turnMsgId, sid) as StreamChunk;
         }
         const tcc = msg.tool_call_chunks;
         if (Array.isArray(tcc)) {
@@ -160,7 +189,28 @@ export async function* callModelStream(state: AgentStateType, ctx: LoopContext, 
               const input = JSON.parse(a.argsStr);
               if (typeof input !== "object" || !input || Object.keys(input).length === 0) continue;
               emittedToolIds.add(tcId);
-              yield { type: "tool_start", name: a.name, toolCallId: tcId, input, argsText: a.argsStr, agent: opts.agentName };
+              // Add to toolState and emit a per-tool `tool_call` frame (AionUi
+              // tool_call parity). The reloaded transcript maps every tool to
+              // the same IMessageToolCall shape, so the live list groups into
+              // the "View Steps" summary exactly like the reloaded one.
+              if (opts.toolState) {
+                const item: ToolGroupItem = {
+                  call_id: tcId,
+                  name: a.name,
+                  description: a.argsStr || buildParamSummary(input),
+                  render_output_as_markdown: true,
+                  status: "Executing" as ToolGroupItemStatus,
+                };
+                opts.toolState.set(tcId, item);
+                yield buildFrame("tool_call", {
+                  call_id: tcId,
+                  name: a.name,
+                  args: input,
+                  input,
+                  description: item.description,
+                  status: "running",
+                }, lastAiId || turnMsgId, sid) as StreamChunk;
+              }
             } catch { /* args fragment incomplete */ }
           }
         }
@@ -209,7 +259,8 @@ export async function* callModelStream(state: AgentStateType, ctx: LoopContext, 
         if (breakerRateLimit(breakerKey, e)) return callModelError(new CircuitBreakerOpen(e.message.slice(0, 200)), state.sessionId);
       }
       if (attempt < MAX_RETRIES - 1) {
-        opts.onChunk?.({ type: "retry", attempt: attempt + 1, max: MAX_RETRIES, delayMs: Math.round(delay), error: e.message.slice(0, 160) });
+        const data: TipsData = { content: `Retrying (${attempt + 1}/${MAX_RETRIES})…`, type: "warning" };
+        opts.onChunk?.(buildFrame("tips", data, turnMsgId, state.sessionId) as StreamChunk);
         await sleep(delay);
       }
     }
@@ -358,6 +409,7 @@ export async function callModelInvoke(state: AgentStateType, ctx: LoopContext, o
   const payload = ctx.transport.prepareMessages(repairMessageSequence(prepared.messagesForLLM));
   let lastErr: Error | null = null;
   const breakerKey = String(ctx.llmNostream?.model ?? ctx.llmStream?.model ?? state.sessionId ?? "default");
+  const turnMsgId = crypto.randomUUID();
   breakerBeforeInvoke(breakerKey);
   let callStart = 0;
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
@@ -392,7 +444,8 @@ export async function callModelInvoke(state: AgentStateType, ctx: LoopContext, o
         if (breakerRateLimit(breakerKey, e)) return callModelError(new CircuitBreakerOpen(e.message.slice(0, 200)), state.sessionId);
       }
       if (attempt < MAX_RETRIES - 1) {
-        opts.onChunk?.({ type: "retry", attempt: attempt + 1, max: MAX_RETRIES, delayMs: Math.round(delay), error: e.message.slice(0, 160) });
+        const data: TipsData = { content: `Retrying (${attempt + 1}/${MAX_RETRIES})…`, type: "warning" };
+        opts.onChunk?.(buildFrame("tips", data, turnMsgId, state.sessionId) as StreamChunk);
         await sleep(delay);
       }
     }
@@ -514,7 +567,21 @@ export async function finalizeCallModel(state: AgentStateType, _ctx: LoopContext
     }
   } catch {}
   const pending = await buildPendingApprovals(response, !!opts.unattended);
-  return { ok: true, response, pendingApprovals: pending, acceptEdits: opts.mode === "accept-edits", orphanRemovals: prepared.orphanRemovals };
+  // Surface usage for the finish frame.
+  const usage = raw?.usage_metadata ?? {};
+  const norm = rawUsage ? normalizeUsage(rawUsage, "anthropic-messages") : null;
+  const inputTok: number | null = norm ? norm.inputTokens + norm.cacheRead + norm.cacheWrite
+    : typeof usage.input_tokens === "number" ? usage.input_tokens : null;
+  const outputTok: number | null = norm ? norm.outputTokens
+    : typeof usage.output_tokens === "number" ? usage.output_tokens : null;
+  return {
+    ok: true,
+    response,
+    pendingApprovals: pending,
+    acceptEdits: opts.mode === "accept-edits",
+    orphanRemovals: prepared.orphanRemovals,
+    usage: inputTok != null && outputTok != null ? { input_tokens: inputTok, output_tokens: outputTok } : undefined,
+  };
 }
 
 import type { PreparedPayload } from "./payload.js";

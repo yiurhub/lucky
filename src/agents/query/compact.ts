@@ -62,7 +62,7 @@ export async function* runCompaction(state: AgentStateType, ctx: LoopContext, op
     }
     const cfg = loadConfig();
     const tokenEst = (s: string) => countTokens(s);
-    yield { type: "progress", ratio: 0 };
+    // Progress frames removed — AionUi has no progress frame
     const prompt = getCompactPrompt(
       typeof opts.compactPrompt === "string" && opts.compactPrompt.length > 0 ? opts.compactPrompt : undefined,
       (state.metadata as any)?.previousSummary,
@@ -71,12 +71,18 @@ export async function* runCompaction(state: AgentStateType, ctx: LoopContext, op
     const inputTokens = estimateTokens(msgs0);
     let compactedOut: BaseMessage[] | null = null;
     if (inputTokens + ctx.maxTokens <= ctx.contextWindow) {
-      yield { type: "progress", ratio: 1 };
+      // No compaction needed — return early
     } else {
-      yield { type: "progress", ratio: 0.2 };
       try {
         const llmCall = async (m: BaseMessage[]) => {
-          const res = await ctx.llmNostream.invoke(sanitizeContentBlocks(repairMessageSequence(m)));
+          // CC prompt-too-long retry ladder around the summariser call —
+          // on a PTL signature the oldest turns are dropped and the call
+          // retried (compact-ptl.ts, CC compact.ts:449-491 parity).
+          const { invokeWithPTLRetry } = await import("../core/compact-ptl.js");
+          const res = await invokeWithPTLRetry(
+            m,
+            (mm) => ctx.llmNostream.invoke(sanitizeContentBlocks(repairMessageSequence(mm))),
+          );
           // Hermes aux_accounting parity: the compaction summary is an LLM
           // call — record its usage (aux-kind prefix on the messageId) so
           // cumulative usage stays accurate. Best-effort.
@@ -93,14 +99,17 @@ export async function* runCompaction(state: AgentStateType, ctx: LoopContext, op
           toolOutputTrimChars: cfg.compaction.toolOutputTrimChars,
           tokenCount: tokenEst,
         }), 0.2, 8_000);
-        yield { type: "progress", ratio: 0.95 };
       } catch (e: any) {
-        yield { type: "progress", ratio: 0.95 };
         const msg = (e?.message ?? "").toLowerCase();
         const isAuth = /401|403|auth|unauthorized|forbidden|invalid.*key|api.*key/i.test(msg);
-        const isNet = /(?:econn|etimedout|enotfound|eai_again|fetch failed|socket hang up|network|stream.*closed)/i.test(msg);
-        if (isAuth || isNet) {
-          recordCompressionFailure(sid, e.message ?? String(e), isAuth ? "auth" : "network");
+        // Hermes failure classification: timeouts climb the 60→300→900
+        // ladder; stream-close/bad-response is 30s; both abort WITHOUT the
+        // destructive static fallback (#29559). Kind `timeout`/`network`
+        // both arm lastNetworkFailure.
+        const isTimeout = /etimedout|timed?\s*out|timeout/i.test(msg);
+        const isNet = /(?:econn|enotfound|eai_again|fetch failed|socket hang up|stream.*closed|aborted)/i.test(msg);
+        if (isAuth || isTimeout || isNet) {
+          recordCompressionFailure(sid, e.message ?? String(e), isAuth ? "auth" : isTimeout ? "timeout" : "network");
           return { compacted: false, metadata: { ...(state.metadata as any), needsCompaction: false } };
         }
         bumpFallback(sid);
@@ -108,9 +117,10 @@ export async function* runCompaction(state: AgentStateType, ctx: LoopContext, op
         // Deterministic digest (no LLM): user asks + tool names/file paths +
         // error text, capped. Hermes `_build_static_fallback_summary`. The
         // common path reattaches files once below — don't double-attach here.
+        const fbTail = keepRecentByTokensLocal(msgs0, cfg.compaction.keepRecentTokens);
         compactedOut = [
-          new HumanMessage({ content: `${buildStaticFallbackSummary(msgs0)}\n\n${SUMMARY_END_MARKER}`, id: "__compaction_summary__", additional_kwargs: { kind: "compaction_summary" } as any }),
-          ...keepRecentByTokensLocal(msgs0, cfg.compaction.keepRecentTokens),
+          new HumanMessage({ content: `${buildStaticFallbackSummary(msgs0)}\n\n${SUMMARY_END_MARKER}`, id: "__compaction_summary__", additional_kwargs: { kind: "compaction_summary", summarized: msgs0.length - fbTail.length } as any }),
+          ...fbTail,
         ];
       }
     }
@@ -130,8 +140,9 @@ export async function* runCompaction(state: AgentStateType, ctx: LoopContext, op
         const older0 = msgs0.slice(0, msgs0.length - tail0.length);
         if (older0.length >= 2 && msgs0.length >= 3) void fireSessionEnd({ sessionId: sid }, older0);
       } catch {}
-      dispatch(EVENTS.COMPACTION_DONE, { sessionId: sid, before: msgs0.length, after: finalMessages.length, ...(summary ? { summary } : {}), trigger: "auto" });
-      finalMessages = await reattachFiles(state, ctx, finalMessages);
+      const summarized = (summaryMsg as any)?.additional_kwargs?.summarized;
+      dispatch(EVENTS.COMPACTION_DONE, { sessionId: sid, before: msgs0.length, after: finalMessages.length, ...(summary ? { summary } : {}), ...(typeof summarized === "number" ? { summarized } : {}), trigger: "auto" });
+      finalMessages = await reattachFiles(state.sessionId, finalMessages);
     } else {
       bumpIneffective(sid);
     }
@@ -152,8 +163,11 @@ function keepRecentByTokensLocal(msgs: BaseMessage[], tokenBudget: number): Base
   return estimateTokens(msgs) <= tokenBudget ? msgs : msgs.slice(Math.floor(msgs.length / 2));
 }
 
-/** Re-attach recently-read files after compaction (CC fast-resume parity). */
-async function reattachFiles(state: AgentStateType, ctx: LoopContext, finalMessages: BaseMessage[]): Promise<BaseMessage[]> {
+/** Re-attach recently-read files after compaction (CC
+ *  `createPostCompactFileAttachments` fast-resume parity), plus the plan-file
+ *  reference (CC `createPlanAttachmentIfNeeded`). Shared by the auto path
+ *  (below) and the manual `/compact` path (coordinator/compact.ts). */
+export async function reattachFiles(sessionId: string, finalMessages: BaseMessage[]): Promise<BaseMessage[]> {
   try {
     const { pickFastResumePaths, POST_COMPACT_MAX_TOKENS_PER_FILE, POST_COMPACT_TOKEN_BUDGET } = await import("@/services/session/read-state.js");
     const { readFile, resolveMaxTokens } = await import("@/services/filesystem/index.js");
@@ -163,7 +177,7 @@ async function reattachFiles(state: AgentStateType, ctx: LoopContext, finalMessa
       const tcs = (m as any).tool_calls;
       if (Array.isArray(tcs)) for (const tc of tcs) if (tc?.args?.file_path) preservedPaths.add(tc.args.file_path);
     }
-    const candidates = pickFastResumePaths(state.sessionId, preservedPaths);
+    const candidates = pickFastResumePaths(sessionId, preservedPaths);
     const tokenEst = (s: string) => countTokens(s);
     const perFileCap = Math.min(POST_COMPACT_MAX_TOKENS_PER_FILE, resolveMaxTokens());
     const resumed: Array<{ path: string; content: string }> = [];
@@ -171,16 +185,28 @@ async function reattachFiles(state: AgentStateType, ctx: LoopContext, finalMessa
     for (const path of candidates) {
       if (used >= POST_COMPACT_TOKEN_BUDGET) break;
       let raw: string;
-      try { raw = (await readFile(path, state.sessionId, { tokens: perFileCap })) as string; } catch { continue; }
+      try { raw = (await readFile(path, sessionId, { tokens: perFileCap })) as string; } catch { continue; }
       if (!raw || raw.startsWith("Error:")) continue;
       const capped = capByTokensLocal(raw, perFileCap, tokenEst);
       const tok = tokenEst(capped);
       if (used + tok > POST_COMPACT_TOKEN_BUDGET) continue;
       resumed.push({ path, content: capped }); used += tok;
     }
-    if (!resumed.length) return finalMessages;
+    // CC `createPlanAttachmentIfNeeded`: an active plan file is re-referenced
+    // after compaction so the model keeps it in context.
+    let planPath: string | undefined;
+    try {
+      const { getPlan, getPlanFilePath } = await import("@/utils/plans.js");
+      if (await getPlan(sessionId)) planPath = getPlanFilePath(sessionId);
+    } catch { /* plan reference is best-effort */ }
+
+    if (!resumed.length && !planPath) return finalMessages;
     const body = resumed.map(({ path, content }) => `--- ${path} ---\n${content}`).join("\n\n");
-    const resumeMsg = new HumanMessage({ content: `[Fast resume after compaction — recently read files re-attached for context]\n\n${body}`, id: "__compaction_resume__", additional_kwargs: { kind: "compaction_resume" } as any });
+    const resumeMsg = new HumanMessage({
+      content: `[Fast resume after compaction — recently read files re-attached for context]\n\n${body}`,
+      id: "__compaction_resume__",
+      additional_kwargs: { kind: "compaction_resume", ...(planPath ? { planPath } : {}) } as any,
+    });
     const summaryMsg = finalMessages.find((m: any) => (m as any).id === "__compaction_summary__");
     return summaryMsg ? [summaryMsg, resumeMsg, ...tail] as BaseMessage[] : [resumeMsg, ...tail];
   } catch (e: any) {
@@ -202,10 +228,9 @@ function capByTokensLocal(text: string, maxTokens: number, tokenEst: (s: string)
 /** Yield a climbing progress ratio while `work` is pending, then return its
  *  result (rethrows on rejection). Replaces the old setInterval ramp — a
  *  yield is impossible from a timer callback, so the climb is driven by
- *  racing a 200ms sleep against the work promise (cap 0.9, same as before). */
+ *  racing a 200ms sleep against the work promise (cap 0.9, same as before).
+ * Progress frames removed — AionUi has no progress frame. */
 async function* progressRamp<T>(work: Promise<T>, startRatio: number, rampMs: number, stepMs = 200): AsyncGenerator<StreamChunk, T> {
-  const startedAt = Date.now();
-  const top = 0.9;
   while (true) {
     const settled = await Promise.race([
       work.then((v) => ({ ok: true as const, v }), (e: unknown) => ({ ok: false as const, e })),
@@ -215,8 +240,7 @@ async function* progressRamp<T>(work: Promise<T>, startRatio: number, rampMs: nu
       if (settled.ok) return settled.v;
       throw settled.e;
     }
-    const elapsed = Date.now() - startedAt;
-    yield { type: "progress", ratio: Math.min(top, startRatio + (elapsed / rampMs) * (top - startRatio)) };
+    // Progress frames removed — just wait for work to settle
   }
 }
 

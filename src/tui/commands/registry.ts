@@ -33,13 +33,16 @@ export type CommandDef = {
 export type LocalResult =
   | { type: "text"; value: string }
   /** Handled — emit no assistant bubble. Lets a command drive the UI
-   *  through `dispatch(EVENTS.*)` (e.g. /compact which refreshes the
-   *  thread from the post-compact checkpoint via the COMPACTION_DONE
-   *  listener — the visible boundary marker is MessageLine's CC verbatim
-   *  `CompactionBanner`) without adding a second "Compacted. N → M
-   *  messages" generic text on top. */
+   *  itself (e.g. /compact which replaces the thread with the post-compact
+   *  transcript via `thread.reset` and appends its own display bubble) —
+   *  the adapter yields only a bare status snapshot in response. */
   | { type: "silent" }
   | { type: "skip" }
+  /** Handled — then immediately kick off a new agent turn with `value` as the
+   *  user message, run in the CURRENT mode (CC `onDone(msg, {shouldQuery})`
+   *  parity; used by `/plan <description>` to enter plan mode and start a
+   *  planning turn in one step). */
+  | { type: "query"; value: string }
   | { type: "jsx"; value: ReactNode };
 
 /** Runtime context passed to every builtin command's `call`. The dispatcher
@@ -75,20 +78,17 @@ import * as cron from "./cron.js";
 import * as effort from "./effort.js";
 import * as help from "./help.js";
 import * as memory from "./memory.js";
-import * as mode from "./mode.js";
 import * as model from "./model.js";
 import * as newCmd from "./new.js";
 import * as permissions from "./permissions.js";
 import * as persona from "./persona.js";
+import * as plan from "./plan.js";
 import * as plugin from "./plugin.js";
-import * as pwd from "./pwd.js";
 import * as session from "./session.js";
 import * as skill from "./skill.js";
 import * as stats from "./stats.js";
 import * as tasks from "./tasks.js";
-import * as unwatch from "./unwatch.js";
 import * as usage from "./usage.js";
-import * as watch from "./watch.js";
 
 /** Wrap a `call` export as a builtin module. Args are an `args`-hint string
  *  the picker renders, plus an optional subcommand list. */
@@ -111,14 +111,14 @@ function builtin(
 }
 
 const BUILTINS: ResolvedModule[] = [
-  builtin("/clear", "Clear conversation history", clear),
+  builtin("/clear", "Clear the conversation history and free up context", clear),
+  builtin("/compact", "Clear conversation history but keep a summary in context", compact, { args: "[focus]" }),
+  builtin("/plan", "Enable plan mode or view the current session plan", plan, { args: "[open|<description>]" }),
   builtin("/help", "List available slash commands", help),
-  builtin("/pwd", "Print the current working directory", pwd),
-  builtin("/compact", "Compact conversation context", compact, { args: "[focus]" }),
   builtin("/new", "Start a new session", newCmd),
   builtin("/session", "Switch to or create a session", session, { args: "<id>" }),
   builtin("/agents", "Open the agent switcher", agents),
-  builtin("/tasks", "Show background tasks", tasks),
+  builtin("/tasks", "Manage background tasks", tasks),
   builtin("/cron", "Manage scheduled jobs", cron, {
     subcommands: [
       { name: "list", description: "List scheduled jobs" },
@@ -133,10 +133,9 @@ const BUILTINS: ResolvedModule[] = [
       { name: "list", description: "List recent memory entries" },
     ],
   }),
-  builtin("/mode", "Cycle agent mode", mode),
-  builtin("/model", "Switch the active model", model),
+  builtin("/model", "Switch the AI model", model),
   builtin("/effort", "Set effort level for model usage", effort, { args: "[low|medium|high|max|auto]" }),
-  builtin("/permissions", "Manage allowed-tools rules", permissions, {
+  builtin("/permissions", "Open the permissions screen", permissions, {
     subcommands: [
       { name: "list", description: "List current rules" },
       { name: "add", args: "<rule>", description: "Allow a tool/command" },
@@ -162,10 +161,8 @@ const BUILTINS: ResolvedModule[] = [
       { name: "run", args: "<name>", description: "Run a skill" },
     ],
   }),
-  builtin("/stats", "Show token / cost statistics", stats),
-  builtin("/usage", "Show session usage", usage),
-  builtin("/watch", "Start a monitor pane for an agent", watch, { args: "<agent>" }),
-  builtin("/unwatch", "Close the monitor pane", unwatch),
+  builtin("/stats", "Show token and cost statistics", stats),
+  builtin("/usage", "Show usage info", usage),
 ];
 
 // Optional runtime contributors (plugins / skills). The provider calls
@@ -240,7 +237,7 @@ export async function dispatchCommand(
     // union or the looser `{ type; value? }` shape — normalise to skip.
     if (!out) return { type: "skip" };
     if (out.type === "text") return { type: "text", value: out.value ?? "" };
-    if (out.type === "skip" || out.type === "silent" || out.type === "jsx") return out as LocalResult;
+    if (out.type === "skip" || out.type === "silent" || out.type === "jsx" || out.type === "query") return out as LocalResult;
     return { type: "skip" };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

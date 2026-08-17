@@ -4,17 +4,18 @@ import { loadPermissionMode, writePermissionMode } from "@/utils/permissions/ind
 /** Active agent mode — held outside React so the agent graph and the TUI
  *  status bar read the same value without polling. Persisted to
  *  permissions.json (CC settings.permissions.defaultMode parity): a flip via
- *  setMode survives restart, and hydrateMode() restores it at boot. Cycle is
- *  default → plan → default (accept-edits and bypass-permissions are explicit
- *  picks, not cycle stops). The graph reads getModeSnapshot() per turn, so a
- *  flip takes effect on the next callModel. */
+ *  setMode survives restart, and hydrateMode() restores it at boot. Plan mode
+ *  is owned by `/plan` + `exit_plan_mode` (not the shift+tab cycle); the
+ *  cycle reaches the execution-permission modes (default → accept-edits →
+ *  bypass-permissions). The graph reads getModeSnapshot() per turn, so a flip
+ *  takes effect on the next callModel. */
 let mode: AgentMode = "default";
 const listeners = new Set<() => void>();
 const notify = (): void => {
   for (const l of listeners) l();
 };
 
-const CYCLE: AgentMode[] = ["default", "plan"];
+const CYCLE: AgentMode[] = ["default", "accept-edits", "bypass-permissions"];
 
 /** Restore the persisted mode at boot (after initPermissionStore ensures the
  *  file). CC reads settings.permissions.defaultMode at startup — parity. */

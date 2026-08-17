@@ -14,6 +14,7 @@ import { contextTokens } from "./turn.js";
 import type { AgentStateType } from "../core/state.js";
 import type { LoopContext, TurnOptions } from "./types.js";
 import type { StreamChunk } from "../coordinator/types.js";
+import type { IResponseMessage, TipsData } from "../wire.js";
 
 const MAX_PREFLIGHT_PASSES = 3;
 
@@ -26,9 +27,11 @@ export async function* runPreflightCompress(state: AgentStateType, ctx: LoopCont
   for (let pass = 0; pass < MAX_PREFLIGHT_PASSES; pass++) {
     if (opts.signal?.aborted) return;
     const before = { count: state.messages.length, tokens: contextTokens(state.messages) };
-    yield { type: "phase", phase: "compacting", agent: opts.agentName };
+    const data: TipsData = { content: "Compacting…", type: "info" };
+    yield { type: "tips", data, msg_id: "", conversation_id: sid } as StreamChunk;
     const c = yield* runCompaction(state, ctx, opts);
-    yield { type: "phase", phase: "executing", agent: opts.agentName };
+    const data2: TipsData = { content: "Compaction complete", type: "info" };
+    yield { type: "tips", data: data2, msg_id: "", conversation_id: sid } as StreamChunk;
     if (c.metadata) state.metadata = { ...state.metadata, ...c.metadata };
     if (c.messages) state.messages = c.messages;
     if (!c.compacted) return; // blocked / failed — stop for this turn

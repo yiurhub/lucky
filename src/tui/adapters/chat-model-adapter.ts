@@ -37,7 +37,15 @@ export function createChatModelAdapter(options: ChatModelAdapterOptions): ChatMo
               yield* streamAgent(generator, options.sessionId, abortSignal, options.onInterrupt);
               return;
             }
-            yield { content: result != null ? [{ type: "text", text: result }] : [], status: { type: "complete", reason: "stop" } };
+            if (result != null) {
+              yield { content: [{ type: "text", text: result }], status: { type: "complete", reason: "stop" } };
+              return;
+            }
+            // silent command (e.g. /compact): it already drove the thread
+            // itself via thread.reset — yield a bare status so the stream
+            // doesn't append a bubble (an empty content array would still
+            // clobber the tail of the just-reset list).
+            yield { status: { type: "complete", reason: "stop" } };
             return;
           }
         }
@@ -123,46 +131,64 @@ function createTokenHandler(parts: any[], sessionId: string) {
 
   function handle(t: any) {
     if (typeof t === "string") markSpinnerActivity(t.length);
-    else if (t.type === "token") markSpinnerActivity((t.content || "").length);
+    else if (t.type === "content") markSpinnerActivity((t.data || "").length);
     else markSpinnerActivity();
 
-    if (t.type === "message_start") { flush(); return; }
-    if (t.type === "thinking_start") { flush(); return; }
-    if (t.type === "phase") { setPhase(t.phase as AgentPhase); return; }
-    if (t.type === "progress") { setProgress(t.ratio); return; }
-    if (t.type === "retry") { return; }
-    if (typeof t === "string") {
-      flush(); parts.push({ type: "text", text: t });
-    } else if (t.type === "token") {
+    // Old chunk types no longer exist
+    if (t.type === "message_start" || t.type === "thinking_start" || t.type === "phase" || t.type === "progress" || t.type === "retry" || t.type === "token" || t.type === "thinking" || t.type === "tool_start" || t.type === "tool_end") {
+      return; // These are gone
+    }
+
+    // New IResponseMessage types
+    if (t.type === "start") { flush(); return; }
+    if (t.type === "content") {
+      const content = typeof t.data === "string" ? t.data : (t.data?.content ?? "");
       if (pendingThinking) { parts.push({ type: "reasoning", text: pendingThinking }); pendingThinking = ""; }
-      pendingText += t.content || "";
+      pendingText += content;
     } else if (t.type === "thinking") {
       if (pendingText) { parts.push({ type: "text", text: pendingText }); pendingText = ""; }
-      pendingThinking += t.content || "";
-    } else if (t.type === "tool_start") {
-      addToolCall(t.name, t.input, t.toolCallId, t.argsText);
-    } else if (t.type === "tool_end") {
+      pendingThinking += t.data?.content || "";
+    } else if (t.type === "tool_group") {
       flush();
-      addToolEnd(t.name, t.output, t.toolCallId);
+      const tools = t.data || [];
+      for (const tool of tools) {
+        if (tool.status === "Executing") {
+          addToolCall(tool.name, { description: tool.description }, tool.call_id, tool.description);
+        } else {
+          addToolEnd(tool.name, tool.result_display || "", tool.call_id);
+        }
+      }
+    } else if (t.type === "tips") {
+      // Optional: could display tips in the UI
+    } else if (t.type === "finish") {
+      // Update usage store (bumpUsage takes no args - reads from store)
+      bumpUsage();
     }
   }
 
   return { handle, flush, pending: () => ({ text: pendingText, thinking: pendingThinking }) };
 }
 
-/** Convert an agent `interrupt` StreamChunk → TUI InterruptData. The graph
- *  folds an ask into the approvals list as a `toolName:"ask"` entry (see
- *  extractInterrupt); recognise it here so ask renders through the ask surface
- *  rather than the tool-approval dialog. CC AskUserQuestion parity: the
- *  interrupt payload always carries `args.questions: [...]`. */
+/** Convert an IResponseMessage permission/ask frame → TUI InterruptData. */
 function toInterruptData(t: any): InterruptData {
-  const approvals = (t.approvals ?? []) as any[];
-  // CC parity: ask interrupts ride as `toolName:"ask"` entries in the
-  // approvals list (extractInterrupt in index.ts folds them). Detect the
-  // all-ask batch so InterruptRenderer routes to AskUserQuestionPermissionRequest
-  // instead of the FallbackPermissionRequest (Yes/No approval dialog).
-  // A mixed batch (ask + tool_approval) is impossible — callModel skips
-  // building pending when ask is in the tool-call batch (hasAskInBatch).
+  if (t.type === "ask") {
+    const questions = t.data?.questions ?? [];
+    return { type: "ask", questions };
+  }
+  if (t.type === "permission") {
+    const confirmation = t.data;
+    // Convert IConfirmation to approval format
+    const approvals = [{
+      toolCallId: confirmation.call_id,
+      toolName: confirmation.title || "tool",
+      args: {}, // Not populated in permission frame
+      riskLevel: "medium" as "low" | "medium" | "high",
+      reason: confirmation.description,
+    }];
+    return { type: "tool_approval", approvals };
+  }
+  // Fallback for old-style interrupt (shouldn't happen with new wire format)
+  const approvals = (t.data?.approvals ?? []) as any[];
   if (approvals.length > 0 && approvals.every((a: any) => a.toolName === "ask")) {
     const questions = approvals[0]?.args?.questions ?? [];
     return { type: "ask", questions };
@@ -203,7 +229,7 @@ async function* handleInterrupt(
   let lastYieldTime = 0;
   for await (const rt of resumeGen) {
     if (abortSignal.aborted) break;
-    if ((rt as any).type === "interrupt") {
+    if ((rt as any).type === "permission" || (rt as any).type === "ask") {
       // Nested interrupt: recursively handle (e.g. second tool approval
       // after the first resolved). yield* delegates to the inner generator
       // so all its yields reach the outer caller.
@@ -252,9 +278,9 @@ async function* streamAgent(
       // text: the sub-agent's reply lands in the SubAgentCard summary, and
       // pushing it into the parent's reply parts would pollute the home message.
       const agentTag = (token as any)?.agent;
-      if (agentTag && agentTag !== "main" && (token as any).type === "token") continue;
+      if (agentTag && agentTag !== "main" && (token as any).type === "content") continue;
 
-      if ((token as any).type === "interrupt") {
+      if ((token as any).type === "permission" || (token as any).type === "ask") {
         // Delegate to recursive interrupt handler. yield* forwards all
         // intermediate snaps (interrupt UI + resume progress) to the caller.
         yield* handleInterrupt(token, parts, handle, flush, snap, sessionId, abortSignal, onInterrupt, FRAME_MS);
