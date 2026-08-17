@@ -1,0 +1,27 @@
+# @lucky/dsh-bundle — lucky's composition rows, applied when the profile's
+# dsh.profile.bundles lists this package. Registration is manifest-driven
+# (loadProfile discovers bundles from the profile package.json); the user's
+# own cordis.patch.yml layer is never touched by lucky code.
+
+- insert:
+    # Browser-side brand replacement (dsh.client dual-face package): hides the
+    # dsh wordmark/whale and shows the Lucky icon + wordmark.
+    - id: lucky-brand
+      name: '@lucky/dsh-client-brand'
+
+    # ACP delegation providers — external CLI agents as subagent backends.
+    - id: subagent-claude
+      name: '@deepseek-ai/dsh-subagent-acp'
+      config:
+        providerName: claude
+        command: claude
+        args: ['--acp']
+        permission: allow
+
+    - id: subagent-codex
+      name: '@deepseek-ai/dsh-subagent-acp'
+      config:
+        providerName: codex
+        command: codex
+        args: ['acp']
+        permission: allow

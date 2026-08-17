@@ -1,0 +1,19 @@
+{
+  "name": "@lucky/dsh-client-brand",
+  "version": "0.1.0",
+  "description": "Lucky brand override plugin for dsh web UI — replaces dsh wordmark/whale mark with Lucky branding",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "inject": [],
+      "immediately": true
+    }
+  },
+  "license": "MIT"
+}

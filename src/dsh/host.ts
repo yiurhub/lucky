@@ -23,6 +23,30 @@ import logger from "@/utils/logger.js";
 const log = logger("dsh");
 const PROFILE_NAME = "lucky";
 const BUNDLES = ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-web-app"] as const;
+const LUCKY_BUNDLE = "@lucky/dsh-bundle";
+
+/** Append missing lucky bundle entries to the profile manifest's
+ *  dsh.profile.bundles list (manifest-driven registration — loadProfile
+ *  discovers bundles from here, never from hand-edited patch files). */
+async function ensureProfileBundles(profileDir: string, bundles: readonly string[]): Promise<void> {
+  const { readFile, writeFile } = await import("node:fs/promises");
+  const manifestPath = join(profileDir, "package.json");
+  try {
+    const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as {
+      dsh?: { profile?: { bundles?: string[] } };
+    };
+    const list = manifest.dsh?.profile?.bundles ?? [];
+    const missing = bundles.filter(b => !list.includes(b));
+    if (missing.length === 0) return;
+    manifest.dsh ??= {};
+    manifest.dsh.profile ??= {};
+    manifest.dsh.profile.bundles = [...list, ...missing];
+    await writeFile(manifestPath, `${JSON.stringify(manifest, undefined, 2)}\n`);
+    log.info({ added: missing }, "profile bundles reconciled via manifest");
+  } catch (e) {
+    log.warn({ err: (e as Error)?.message }, "profile manifest reconcile failed");
+  }
+}
 
 /** Module-level cached Promise — ensures idempotency across calls. */
 let cachedHost: Promise<{ port: number; version: string; ctx: Context }> | undefined;
@@ -61,10 +85,15 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
       // 1. heal module fallback (flat symlink closure)
       healProfilesModuleFallback(getPackageJsonPath(), home);
 
-      // 2. init profile (idempotent)
+      // 2. init profile (idempotent), then reconcile the bundle list in the
+      // profile MANIFEST (the registration surface loadProfile discovers
+      // bundles from). Append-only and idempotent: user rows/profiles stay
+      // untouched, and lucky's rows live in the bundle package's own patch
+      // file — never hand-written into the user's cordis.patch.yml.
       if (!existsSync(profileDir)) {
         initProfile(profileDir, BUNDLES);
       }
+      await ensureProfileBundles(profileDir, [...BUNDLES, LUCKY_BUNDLE]);
 
       // 3. load profile
       const profile: Profile = loadProfile("lucky", PROFILE_NAME, getPackageJsonPath(), home);

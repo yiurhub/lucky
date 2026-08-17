@@ -1,0 +1,12 @@
+{
+  "name": "@lucky/dsh-bundle",
+  "version": "0.1.0",
+  "description": "Lucky's dsh composition bundle — mounts lucky-owned rows (brand client plugin, ACP delegation providers) into any profile that lists this bundle",
+  "type": "module",
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
