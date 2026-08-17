@@ -7,6 +7,10 @@ import type { AgentStateType } from "../core/state.js";
 import type { StreamChunk } from "../coordinator/types.js";
 import type { IResponseMessage, IConfirmation, TipsData } from "../wire.js";
 import { dshTurnStart, dshSinkChunk, dshTurnEnd } from "@/dsh/events.js";
+import { raceApproval, raceAsk, dshSubmitApproval, dshSubmitAsk } from "@/dsh/interaction.js";
+import logger from "@/utils/logger.js";
+
+const log = logger("pipe");
 
 /** How long an inline park waits for the user's verdict before the turn
  *  aborts (headless run / UI closed). A park is either answered fast or is
@@ -64,13 +68,44 @@ function pipeTurn(gen: AsyncGenerator<StreamChunk | ParkSignal, AgentStateType>,
           emitApprovalPending(sid, opts.agentName, sig.approvals);
           registerSuspended(sid, { gen, resolve: sig.resolve, agentName: opts.agentName, inline: true });
           const timer = setTimeout(() => sig.resolve(undefined), INLINE_PARK_TIMEOUT_MS);
-          try { await sig.promise; }
-          finally { clearTimeout(timer); }
+          try {
+            // Race the OS popup (sig.promise) against dsh interaction.
+            const isAsk = sig.approvals.length === 1 && sig.approvals[0]?.toolName === "ask";
+            if (isAsk && sig.approvals[0]?.args?.questions) {
+              const questions = sig.approvals[0].args.questions;
+              const { promise } = raceAsk(sid, questions, sig.promise);
+              const result = await promise;
+              if (result !== undefined) sig.resolve(result);
+            } else if (sig.approvals.length > 0) {
+              const { promise } = raceApproval(sid, sig.approvals[0], sig.promise);
+              const result = await promise;
+              if (result !== undefined) sig.resolve(result);
+            } else {
+              await sig.promise;
+            }
+          } finally { clearTimeout(timer); }
           continue;
         }
         registerSuspended(sid, { gen, resolve: sig.resolve, agentName: opts.agentName });
-        // Convert ParkSignal to permission or ask frame
+
+        // Fire-and-forget dsh submission for non-inline parks.
+        // dsh UI renders the approval/ask; actual resume comes via the OS window
+        // (or a future dsh→lucky callback). Submission failures are logged but ignored.
         const isAsk = sig.approvals.length === 1 && sig.approvals[0]?.toolName === "ask";
+        if (isAsk && sig.approvals[0]?.args?.questions) {
+          const questions = sig.approvals[0].args.questions;
+          // Non-blocking: don't await, let dsh handle the UI in the background
+          void dshSubmitAsk(sid, questions, new AbortController().signal).catch((err) => {
+            log.warn({ err: err?.message, sid }, "dsh ask submission failed (non-inline)");
+          });
+        } else if (sig.approvals.length > 0) {
+          // Non-blocking: don't await, let dsh handle the UI in the background
+          void dshSubmitApproval(sid, sig.approvals[0], new AbortController().signal).catch((err) => {
+            log.warn({ err: err?.message, sid }, "dsh approval submission failed (non-inline)");
+          });
+        }
+
+        // Convert ParkSignal to permission or ask frame
         let parkFrame: IResponseMessage;
         if (isAsk) {
           const questions = sig.approvals[0]?.args?.questions ?? [];
