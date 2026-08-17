@@ -13,7 +13,6 @@ import { agentReady, getChatAgent } from "../factory/init.js";
 import type { AgentStateType } from "../core/state.js";
 import type { InvokeOptions, StreamChunk } from "./types.js";
 import { ensureEngine } from "./engine.js";
-import { fireSyncTurn, fireQueuePrefetch } from "@/services/providers/memory/hooks.js";
 import { loadFullMessages, getSessionCwd } from "@/services/session/sessions.js";
 import { runPipeline } from "@/services/skills/skill-learner.js";
 import { getEffectiveModelConfig as _model } from "@/services/providers/providers.js";
@@ -125,8 +124,6 @@ async function runInvoke(state: AgentStateType, sessionId: string, unattended: b
     try {
       const { loadFullMessages } = await import("@/services/session/sessions.js");
       const postMessages = (await loadFullMessages(sessionId)) as any[];
-      void fireSyncTurn({ sessionId }, userInput, text);
-      void fireQueuePrefetch({ sessionId }, userInput);
       const postDelta = postMessages.slice(preMessages.length);
       void runPipeline({ sessionId, userInput, preMessages, postMessages: postDelta, startedAt: start, endedAt: Date.now() }).catch((e: any) => log.warn({ err: e?.message }, "skill learn failed"));
     } catch {}

@@ -27,7 +27,6 @@ import { basename, join, resolve, sep } from "path";
 import { getLuckyDir, loadConfig, writeConfig, reloadConfig } from "@/config/index.js";
 import { readPluginManifest, probeStaticCaps, detectPluginFormat, type PluginManifest, type PluginListEntry, type InstallResult } from "./types.js";
 import { findBuiltinPluginDirs, BUILTIN_PLUGINS_DIR } from "./loader.js";
-import { listMemoryProviders } from "../providers/memory/provider.js";
 
 export type { PluginManifest, PluginListEntry, InstallResult };
 
@@ -114,14 +113,11 @@ export function listBuiltins(): PluginListEntry[] {
   let dirs: string[];
   try { dirs = findBuiltinPluginDirs(BUILTIN_PLUGINS_DIR); }
   catch { return []; }
-  let providers: string[];
-  try { providers = listMemoryProviders(); } catch { providers = []; }
   const out: PluginListEntry[] = [];
   for (const dir of dirs) {
     const m = readPluginManifest(dir);
     const name = m?.name ?? basename(dir);
     const provides = probeStaticCaps(dir, m);
-    if (m?.entry && providers.includes(name)) provides.push("memory-provider");
     out.push({
       name,
       version: versionOf(dir, m),

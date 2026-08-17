@@ -191,12 +191,6 @@ export class QueryEngine {
     const acquired = reentrant ? null : await inflight.acquireRun(sessionId, { callerSignal: options.signal, gentle: options.gentle });
     const signal = acquired?.signal ?? options.signal ?? new AbortController().signal;
 
-    try {
-      const { fireTurnStart } = await import("@/services/providers/memory/hooks.js");
-      const query = options.agentName ? "" : "";
-      void fireTurnStart({ sessionId }, query);
-    } catch {}
-
     const { ctx: loopCtx, modelId, sig } = await this.resolveLoopContext(sessionId, signal);
     const turnOpts = {
       ...toTurnOptions(sessionId, unattended, { ...options, signal }, true, modelId),

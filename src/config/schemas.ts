@@ -356,27 +356,6 @@ export const LuckyConfigSchema = z.object({
      *  `_fallback_compression_streak >= N` parity. */
     fallbackStreakTripThreshold: z.number().int().positive(),
   }),
-  /** Memory subsystem: built-in layers always run; an optional external
-   *  Provider amplifies. `memory.provider` picks which one ("" = none).
-   *  Plugin-specific fields (embedder / vectorStore / llm / ...) are
-   *  passed through unchanged — the plugin owns their schema. */
-  memory: z.object({
-    /** Data directory for the plugin's vector DB + history files */
-    dataDir: z.string(),
-    /** Provider name matching `MemoryProvider.name()`. "mem0" is the
-     *  convention name; the community mem0 plugin registers under it when
-     *  installed. "" = built-ins only. */
-    provider: z.string(),
-    /** MEMORY.md char cap. Writes that exceed the cap return an error —
-     *  never truncate. */
-    memoryCharLimit: z.number().int().positive(),
-    /** USER.md char cap. */
-    userCharLimit: z.number().int().positive(),
-    /** Path to the directory holding MEMORY.md + USER.md, separate from
-     *  `~/.lucky/knowledge/` (skills / RAG corpora) and
-     *  `~/.lucky/characters/` (personas). */
-    notesDir: z.string().optional(),
-  }).passthrough(),
   /** External MCP servers to connect to as a client (Claude Code-style).
    *  Tools from these servers are injected into the agent at startup.
    *  Empty by default — no servers connected unless user opts in. */

@@ -42,17 +42,6 @@ export async function buildSystemPrompt(sessionId: string, personaId: string, ca
   try { const { loadKnowledgeContext } = await import("@/services/memory/knowledge.js"); knowledge = await loadKnowledgeContext(); } catch {}
   try { const { loadAll } = await import("@/services/skills/skill.js"); skills = await loadAll(); } catch {}
   const persona = await buildPersonaPrompt(personaId, sessionId);
-  let notesBlock = "";
-  try {
-    const { buildPromptBlock, ensureNotesDir } = await import("@/services/memory/memory-notes.js");
-    ensureNotesDir();
-    notesBlock = buildPromptBlock(sessionId) ?? "";
-  } catch {}
-  let providerBlock = "";
-  try {
-    const { fireSystemPromptBlock } = await import("@/services/providers/memory/hooks.js");
-    providerBlock = await fireSystemPromptBlock({ sessionId });
-  } catch {}
   // Team roster (Claude Code subagent model): list the OTHER registered
   // agents so this one can self-dispatch without a user @mention. The
   // roster logic now lives in coordinator/team — this call site just feeds
@@ -97,8 +86,6 @@ export async function buildSystemPrompt(sessionId: string, personaId: string, ca
     knowledge_context: knowledge,
     skills,
     team,
-    notes_block: notesBlock,
-    provider_block: providerBlock,
     env,
     caller: caller ?? "",
   });

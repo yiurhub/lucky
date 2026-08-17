@@ -207,8 +207,6 @@ export async function deleteSession(id: string): Promise<boolean> {
       await removeSessionFileHistory(id);
     } catch { /* file-history may not exist for this session */ }
     try {
-      const { fireSessionEnd, kwargsFrom } = await import("@/services/providers/memory/hooks.js");
-      void fireSessionEnd(kwargsFrom({ sessionId: id }));
     } catch {}
     return true;
   } catch { return false; }
@@ -230,10 +228,6 @@ export async function resetSession(id: string): Promise<boolean> {
     const { removeSessionFileHistory } = await import("@/services/filesystem/filesystem.js");
     await removeSessionFileHistory(id);
   } catch { /* file-history may not exist for this session */ }
-  try {
-    const { fireSessionEnd, kwargsFrom } = await import("@/services/providers/memory/hooks.js");
-    void fireSessionEnd(kwargsFrom({ sessionId: id }));
-  } catch {}
   return true;
 }
 

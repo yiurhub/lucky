@@ -51,13 +51,7 @@ export async function preparePayload(state: AgentStateType, ctx: LoopContext): P
           messagesForLLM = messagesForLLM.slice();
           messagesForLLM[hi] = new HumanMessage({ content: `[Your message was blocked by a hook: ${blocked}]`, additional_kwargs: m0.additional_kwargs });
         } else {
-          let memoryBlock = "";
-          try {
-            const { firePrefetch } = await import("@/services/providers/memory/hooks.js");
-            const { block } = await firePrefetch({ sessionId: state.sessionId }, q);
-            memoryBlock = block ?? "";
-          } catch {}
-          const additions = [extra, memoryBlock].filter(Boolean).join("\n\n");
+          const additions = extra ?? "";
           if (additions) {
             const base = typeof m0.content === "string" ? `${m0.content}\n\n${additions}`
               : Array.isArray(m0.content) ? [...m0.content, { type: "text", text: additions }] : additions;

@@ -65,13 +65,6 @@ export function createDefaultConfig(): LuckyConfig {
       // Anti-thrash: consecutive truncation-fallback compactions before block.
       fallbackStreakTripThreshold: 2,
     },
-    memory: {
-      // Plugin vector DB + history root — the one path-dependent default.
-      dataDir: join(LUCKY_DIR, "workspaces", "memory"),
-      provider: "mem0",
-      memoryCharLimit: 2200,
-      userCharLimit: 1375,
-    },
     mcpServers: {},
     skill: { autoLearn: false, minToolCalls: 5 },
     plugins: { enabledPlugins: {}, extraKnownMarketplaces: {}, pluginConfigs: {} },

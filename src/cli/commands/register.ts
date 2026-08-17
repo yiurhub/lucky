@@ -3,7 +3,6 @@ import { createServeCommand } from "./serve.js";
 import { createTaskCommand } from "./task.js";
 import { createFilesystemCommands } from "./filesystem.js";
 import { createSkillCommand } from "./skill.js";
-import { createMemoryCommand } from "./memory.js";
 import { createCronCommand } from "./cron.js";
 import { createPluginCommand } from "./plugin.js";
 import { createUsageCommand } from "./usage.js";
@@ -23,7 +22,6 @@ export function registerCommands(program: Command): void {
   program.addCommand(createTaskCommand());
   program.addCommand(createFilesystemCommands());
   program.addCommand(createSkillCommand());
-  program.addCommand(createMemoryCommand());
   program.addCommand(createCronCommand());
   program.addCommand(createPluginCommand());
   program.addCommand(createUsageCommand());

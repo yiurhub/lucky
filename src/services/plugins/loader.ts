@@ -14,7 +14,6 @@ import { getLuckyDir } from "@/config/index.js";
 import { config as loadConfigSingleton, loadConfig, writeConfig } from "@/config/index.js";
 import logger from "@/utils/logger.js";
 import { DEFAULT_SESSION } from "@/agents/core/state.js";
-import { registerProvider, getActiveProvider, activateProvider, deactivateProvider, type MemoryProvider } from "../providers/memory/provider.js";
 import type { StructuredTool } from "@langchain/core/tools";
 import { readPluginManifest, detectPluginFormat, type PluginManifest, type PluginCommand, type PluginCore } from "./types.js";
 
@@ -79,27 +78,6 @@ function warnMissingUserConfig(name: string, manifest: PluginManifest | null): v
   }
 }
 
-/** Duck-typed MemoryProvider probe — `instanceof` is unreliable across
- *  ESM realm boundaries (the plugin was imported in a different module
- *  graph), so we ask the shape instead. `name` is a getter declared on
- *  the ABC, so it lives on a parent prototype; walk the chain until we
- *  find the descriptor (or give up). */
-function looksLikeMemoryProvider(x: unknown): x is MemoryProvider {
-  if (!x) return false;
-  let proto = Object.getPrototypeOf(x);
-  let nameIsGetter = false;
-  while (proto && proto !== Object.prototype) {
-    const desc = Object.getOwnPropertyDescriptor(proto, "name");
-    if (desc && typeof desc.get === "function") { nameIsGetter = true; break; }
-    proto = Object.getPrototypeOf(proto);
-  }
-  return (
-    nameIsGetter &&
-    typeof (x as any).is_available === "function" &&
-    typeof (x as any).initialize === "function" &&
-    typeof (x as any).getToolSchemas === "function"
-  );
-}
 
 /** Resolve a manifest `entry` to an on-disk file. A ".js" entry that is absent
  *  falls back to its ".ts" sibling — the same manifest then works under
@@ -287,12 +265,7 @@ async function loadPluginDir(dir: string, name: string): Promise<string[]> {
           if (typeof instance.injectCore === "function") instance.injectCore(core);
 
           // A memory-provider plugin is registered as a provider; its tools are
-          // bound when it becomes the active provider (initProvider), so the
-          // getTools branch is mutually exclusive — no duplicate tool names.
-          if (looksLikeMemoryProvider(instance)) {
-            registerProvider(instance);
-            registered.push("memory-provider");
-          } else if (typeof instance.getTools === "function") {
+          if (typeof instance.getTools === "function") {
             try {
               const tools: StructuredTool[] = await instance.getTools();
               if (tools.length) {
@@ -385,36 +358,3 @@ export async function loadBuiltinPlugins(): Promise<number> {
   return loaded;
 }
 
-/** Re-exported for callers that want to check whether any provider is
- *  active — keeps the bootstrap call site short. */
-export function hasActiveProvider(): boolean {
-  return getActiveProvider() !== null;
-}
-
-/** Activate the configured provider (config.memory.provider), probe its
- *  availability, and register its tools. Called from the memory-stack
- *  phase after loadPlugins() has populated the registry and initMemory()
- *  has been called (which initialises the active provider). */
-export async function initProvider(): Promise<boolean> {
-  const name = loadConfig().memory?.provider;
-  if (!name) return false;
-  if (!activateProvider(name)) {
-    log.warn({ name }, "configured provider not in registry — install via `lucky plugin install`");
-    return false;
-  }
-  const p = getActiveProvider()!;
-  if (!(await p.is_available())) {
-    deactivateProvider();
-    return false;
-  }
-  try {
-    await p.initialize(DEFAULT_SESSION, {});
-    const { registerProviderTools } = await import("@/agents/core/tool-registry.js");
-    registerProviderTools(p);
-    return true;
-  } catch (e: any) {
-    log.warn({ name, err: e?.message ?? String(e) }, "provider init/tool registration failed");
-    deactivateProvider();
-    return false;
-  }
-}

@@ -6,10 +6,9 @@
 import { initOnce } from "./init.js";
 import { initDefaultLive2DModel } from "@/services/live2d/live2d.js";
 import { loadPlugins } from "@/services/plugins/loader.js";
-import { initMemory } from "@/services/providers/memory/provider.js";
 import { initKnowledge } from "@/services/memory/knowledge.js";
 import { initDefaultSkills, migratePluginSkillCopies } from "@/services/skills/skill.js";
-import { loadBuiltinPlugins, initProvider } from "@/services/plugins/loader.js";
+import { loadBuiltinPlugins } from "@/services/plugins/loader.js";
 import { loadExternalMcpTools } from "@/services/mcp/index.js";
 import { initAgent } from "@/agents/index.js";
 import { initCron, setCronCallback, appendCronRun } from "@/services/scheduler/cron.js";
@@ -64,10 +63,9 @@ export async function setup(): Promise<void> {
   const phases: Array<[string, PhaseFn, string?]> = [
     ["live2d",     () => initDefaultLive2DModel()],
     ["plugins",    () => loadPlugins()],
-    ["memory",     () => initMemory()],
     ["knowledge",  () => initKnowledge()],
     ["skills",     seq(migratePluginSkillCopies, () => initDefaultSkills())],
-    ["provider",   seq(loadBuiltinPlugins, () => initProvider())],
+    ["plugins-builtin", () => loadBuiltinPlugins()],
     ["dsh",        async () => {
       // dsh host boots in-process on a dynamic port. Failure is non-fatal:
       // the agents window simply stays unavailable; other features work.

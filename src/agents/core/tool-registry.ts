@@ -61,7 +61,7 @@ export function wrapAsPassthrough(def: {
   );
 }
 
-export function registerProviderTools(provider: import("@/services/providers/memory/provider.js").MemoryProvider): void {
+export function registerProviderTools(provider: { getToolSchemas(): Array<{ name: string; description: string; parameters: { type: "object"; properties: Record<string, unknown>; required?: string[] } }>; handleToolCall?: (name: string, args: Record<string, unknown>, ctx: { sessionId: string }) => Promise<unknown> }): void {
   const existing = new Set(tools.map((t) => t.name));
   for (const schema of provider.getToolSchemas()) {
     if (existing.has(schema.name)) continue;

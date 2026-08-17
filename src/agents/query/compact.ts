@@ -53,10 +53,6 @@ export async function* runCompaction(state: AgentStateType, ctx: LoopContext, op
   const sid = state.sessionId;
   const lockHandle = await compressionLock.acquire(sid);
   try {
-    try {
-      const { firePreCompress } = await import("@/services/providers/memory/hooks.js");
-      void firePreCompress({ sessionId: sid }, Array.isArray(state.messages) ? state.messages : []);
-    } catch {}
     if (isInCooldown(sid) || isAutomaticBlocked(sid)) {
       return { compacted: false, metadata: { ...(state.metadata as any), needsCompaction: false } };
     }
@@ -134,12 +130,6 @@ export async function* runCompaction(state: AgentStateType, ctx: LoopContext, op
     if (compactedOut) {
       clearCooldown(sid);
       flagAwaitingRealUsage(sid);
-      try {
-        const { fireSessionEnd } = await import("@/services/providers/memory/hooks.js");
-        const tail0 = keepRecentByTokensLocal(msgs0, cfg.compaction.keepRecentTokens);
-        const older0 = msgs0.slice(0, msgs0.length - tail0.length);
-        if (older0.length >= 2 && msgs0.length >= 3) void fireSessionEnd({ sessionId: sid }, older0);
-      } catch {}
       const summarized = (summaryMsg as any)?.additional_kwargs?.summarized;
       dispatch(EVENTS.COMPACTION_DONE, { sessionId: sid, before: msgs0.length, after: finalMessages.length, ...(summary ? { summary } : {}), ...(typeof summarized === "number" ? { summarized } : {}), trigger: "auto" });
       finalMessages = await reattachFiles(state.sessionId, finalMessages);
