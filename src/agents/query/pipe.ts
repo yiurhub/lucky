@@ -79,10 +79,9 @@ function pipeTurn(gen: AsyncGenerator<StreamChunk | ParkSignal, AgentStateType>,
         } else {
           const firstApproval = sig.approvals[0];
           const confirmation: IConfirmation = {
-            // AionUi confirmation shape: title = "{action} wants to use: …"
-            // style heading; action = the tool name (the approval window's
-            // tool label). The tool's real args ride on `args` so the OS
-            // window renders parameters, not just the description.
+            // Confirmation shape: title = "{action} wants to use: …"
+            // style heading; action = the tool name. The tool's real args
+            // ride on `args` so the OS window renders parameters.
             title: `${firstApproval?.toolName ?? "Tool"} wants to run`,
             action: firstApproval?.toolName ?? "",
             id: firstApproval?.toolCallId ?? "",

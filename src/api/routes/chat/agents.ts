@@ -30,9 +30,8 @@ app.get("/", async (c) => {
     if (!registry.getAgent(def.name)) {
       // Conversation-side fields (title / pinned / pinOrder / sortOrder / type /
       // cli / group / model) hydrate from the SESSION file — the def carries
-      // only agent identity (AionUi: conversation properties live on the
-      // conversation). hydrateAgentFromDef also migrates legacy def values into
-      // session.json once.
+      // only agent identity (conversation properties live on the conversation).
+      // hydrateAgentFromDef also migrates legacy def values into session.json once.
       registry.registerAgent({ ...(await hydrateAgentFromDef(def)), status: "idle" });
     }
   }
@@ -45,7 +44,7 @@ app.get("/", async (c) => {
       registry.registerAgent({
         name: s.id,
         sessionId: s.id,
-        type: s.type ?? "aionrs",
+        type: s.type ?? "lucky",
         cli: s.cli,
         group: s.group,
         customTitle: s.title,
@@ -57,14 +56,14 @@ app.get("/", async (c) => {
       });
     }
   }
-  // The sider lists CONVERSATIONS. Subagents (parentName set) are nested
+  // The list renders CONVERSATIONS. Subagents (parentName set) are nested
   // workers surfaced inside their parent's message stream (teammate avatar) —
-  // AionUi's conversation list never shows them as separate rows.
+  // the conversation list never shows them as separate rows.
   const agents = await Promise.all(registry.listAgents().filter((a) => !a.parentName).map(async (a) => ({
     name: a.name,
     sessionId: a.sessionId,
     parentName: a.parentName,
-    type: a.type ?? "aionrs",
+    type: a.type ?? "lucky",
     status: a.status,
     description: a.description,
     createdAt: a.createdAt,
@@ -78,13 +77,12 @@ app.get("/", async (c) => {
     pinOrder: a.pinOrder,
     sortOrder: a.sortOrder,
     // Session-pinned workspace (session.json cwd) — the Explorer column's
-    // bound root, server-side (AionUi conversation extra.workspace parity).
+    // bound root, server-side.
     cwd: (await getSessionCwd(a.sessionId)) ?? null,
-    // AionUi `conversation.name` parity: the session's stored title (user
-    // rename via ChatTitleEditor) wins, else the derived first user prompt,
-    // else the agent name. Read from the session entity itself — `main` is
-    // bootstrap-registered without a hydrated customTitle, so the registry
-    // field alone would lose its rename.
+    // The session's stored title (user rename) wins, else the derived first
+    // user prompt, else the agent name. Read from the session entity itself —
+    // `main` is bootstrap-registered without a hydrated customTitle, so the
+    // registry field alone would lose its rename.
     title: (await getSession(a.sessionId))?.config.title || (await getFirstUserPrompt(a.sessionId)) || a.name,
   })));
   return c.json({ agents });
@@ -108,12 +106,12 @@ const CreateBody = z.object({
   description: z.string().max(500).optional(),
   model: z.string().optional(),
   parentName: z.string().optional(),
-  /** Conversation type (AionUi parity): 'aionrs' (lucky runtime, default)
-   *  or 'acp' (ACP/CLI agent driven by the CLI-proxy runtime). */
-  type: z.enum(["acp", "aionrs"]).optional(),
-  /** CLI spawn spec — required for `type:'acp'` agents. */
+  /** Conversation type: 'lucky' (the runtime pipeline, default).
+   *  Legacy 'aionrs'/'acp' values are normalized to 'lucky' on read. */
+  type: z.enum(["lucky"]).optional(),
+  /** CLI spawn spec — required for CLI-based agents. */
   cli: CliSpawnSpecSchema.optional(),
-  /** Optional group label (AionUi "projects" parity). */
+  /** Optional group label. */
   group: z.string().max(120).optional(),
   /** Custom-agent enable toggle. Default true. */
   enabled: z.boolean().optional(),
@@ -156,11 +154,11 @@ app.post("/", async (c) => {
     sessionId = (await createSession(crypto.randomUUID())).id;
   }
 
-  // An acp agent requires a spawn spec — without it the CLI proxy can't drive
-  // it and the turn would 500. Enforce here so the panel's create flow (which
-  // sends `cli` only for acp) surfaces the error at creation, not first send.
-  if (parsed.data.type === "acp" && !parsed.data.cli) {
-    return c.json({ error: "cli spec required for acp agents" }, 400);
+  // An agent with a cli spec requires the spec to be present — without it
+  // the CLI proxy can't drive it and the turn would 500. Enforce here so the
+  // panel's create flow surfaces the error at creation, not first send.
+  if (parsed.data.cli !== undefined && !parsed.data.cli) {
+    return c.json({ error: "cli spec must be valid when provided" }, 400);
   }
   registry.registerAgent({
     name: parsed.data.name,
@@ -173,9 +171,9 @@ app.post("/", async (c) => {
     description: parsed.data.description ?? "",
     status: "idle",
   });
-  // Conversation-side fields persist to the SESSION file (AionUi: type / cli /
-  // model / group are TChatConversation properties; session.json is the
-  // conversation entity). The def file keeps only agent identity.
+  // Conversation-side fields persist to the SESSION file (type / cli / model /
+  // group are conversation properties; session.json is the conversation entity).
+  // The def file keeps only agent identity.
   const convPatch: Partial<SessionConfig> = {};
   if (parsed.data.type !== undefined) convPatch.type = parsed.data.type;
   if (parsed.data.cli !== undefined) convPatch.cli = parsed.data.cli;
@@ -201,25 +199,25 @@ const UpdateBody = z.object({
   description: z.string().max(500).optional(),
   group: z.string().max(120).nullable().optional(),
   cli: CliSpawnSpecSchema.optional(),
-  /** Conversation display title (AionUi ChatTitleEditor parity). null clears it
-   *  so the derived firstPrompt shows again. The agent `name` (the registry id)
-   *  is unchanged by a title edit — pass the same name. */
+  /** Conversation display title. null clears it so the derived firstPrompt
+   *  shows again. The agent `name` (the registry id) is unchanged by a title
+   *  edit — pass the same name. */
   customTitle: z.string().nullable().optional(),
-  /** Pin to the top of the conversation list (AionUi conversations.pinned). */
+  /** Pin to the top of the conversation list. */
   pinned: z.boolean().optional(),
-  /** Pinned-section drag order (AionUi extra.sortOrder parity). */
+  /** Pinned-section drag order. */
   pinOrder: z.number().nullable().optional(),
-  /** Assistants-page listing order (AionUi AssistantListItem.sort_order). */
+  /** Assistants-page listing order. */
   sortOrder: z.number().nullable().optional(),
 });
 
-/** Rename / edit an agent (AionUi ChatTitleEditor parity). The registry
- *  entry moves to the new name keeping sessionId + runtime fields
- *  (status / pendingApproval / pendingCommand); the def file is rewritten
- *  under the new name and the old file removed. `main` can't be renamed —
- *  it is hard-coded in bootstrap. Persona bindings key off sessionId, so a
- *  name change never orphans them. A title-only edit (customTitle set, name
- *  unchanged) skips the rename and just persists the display title. */
+/** Rename / edit an agent. The registry entry moves to the new name keeping
+ *  sessionId + runtime fields (status / pendingApproval / pendingCommand);
+ *  the def file is rewritten under the new name and the old file removed.
+ *  `main` can't be renamed — it is hard-coded in bootstrap. Persona bindings
+ *  key off sessionId, so a name change never orphans them. A title-only edit
+ *  (customTitle set, name unchanged) skips the rename and just persists the
+ *  display title. */
 app.put("/:name", async (c) => {
   const oldName = c.req.param("name");
   const body = await c.req.json().catch(() => null);
@@ -270,8 +268,7 @@ app.put("/:name", async (c) => {
   registry.setPendingApproval(nextName, a.pendingApproval ?? null);
   // Agent identity persists to the def file; conversation-side fields (title /
   // pinned / pinOrder / sortOrder / group / cli) persist to the SESSION file
-  // (AionUi: they are conversation properties — session.json is lucky's
-  // conversation entity).
+  // (they are conversation properties — session.json is the conversation entity).
   await writeAgent({
     name: nextName,
     sessionId: a.sessionId,
@@ -302,10 +299,10 @@ const CwdBody = z.object({
   cwd: z.string().nullable(),
 });
 
-/** PUT /:name/cwd — bind / clear the conversation workspace (AionUi
- *  conversation extra.workspace parity). Persisted on the session, so the
- *  Explorer column + project grouping survive restarts; the agent def file is
- *  deliberately not touched (cwd is session state, not agent state). */
+/** PUT /:name/cwd — bind / clear the conversation workspace. Persisted on
+ *  the session, so the Explorer column + project grouping survive restarts;
+ *  the agent def file is deliberately not touched (cwd is session state,
+ *  not agent state). */
 app.put("/:name/cwd", async (c) => {
   const a = registry.getAgent(c.req.param("name"));
   if (!a) return c.json({ error: "not found" }, 404);

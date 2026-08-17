@@ -204,8 +204,8 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
     let cm: CallModelResult | undefined;
     for (let i = 0; ; i++) {
       try {
-        // Sendbox phase hint (AionUi `thought` frame — the run phase drives
-        // the ThoughtDisplay above the input; the frontend shows it as a tag
+        // Sendbox phase hint (thought frame — the run phase drives the
+        // ThoughtDisplay above the input; the frontend shows it as a tag
         // + elapsed while the model call runs).
         if (i === 0) {
           yield buildFrame("thought", { subject: "Thinking", description: "" }, turnMsgId, opts.sessionId) as StreamChunk;
@@ -369,9 +369,9 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
         existing.result_display = output;
       }
     }
-    // Emit per-tool completion frames (AionUi tool_call update parity) — the
-    // frontend merge overlays status/output onto the running frame, keeping
-    // its args/input, so the summary card ends with the final state.
+    // Emit per-tool completion frames — the frontend merge overlays
+    // status/output onto the running frame, keeping its args/input, so
+    // the summary card ends with the final state.
     for (const [tcId, item] of toolState) {
       const failed = item.status === "Error";
       yield buildFrame("tool_call", {

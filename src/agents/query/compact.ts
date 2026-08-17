@@ -62,7 +62,7 @@ export async function* runCompaction(state: AgentStateType, ctx: LoopContext, op
     }
     const cfg = loadConfig();
     const tokenEst = (s: string) => countTokens(s);
-    // Progress frames removed — AionUi has no progress frame
+    // Progress frames removed — frontend has no progress frame
     const prompt = getCompactPrompt(
       typeof opts.compactPrompt === "string" && opts.compactPrompt.length > 0 ? opts.compactPrompt : undefined,
       (state.metadata as any)?.previousSummary,
@@ -229,7 +229,7 @@ function capByTokensLocal(text: string, maxTokens: number, tokenEst: (s: string)
  *  result (rethrows on rejection). Replaces the old setInterval ramp — a
  *  yield is impossible from a timer callback, so the climb is driven by
  *  racing a 200ms sleep against the work promise (cap 0.9, same as before).
- * Progress frames removed — AionUi has no progress frame. */
+ * Progress frames removed — frontend has no progress frame. */
 async function* progressRamp<T>(work: Promise<T>, startRatio: number, rampMs: number, stepMs = 200): AsyncGenerator<StreamChunk, T> {
   while (true) {
     const settled = await Promise.race([

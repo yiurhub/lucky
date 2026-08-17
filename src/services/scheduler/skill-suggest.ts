@@ -1,5 +1,4 @@
-/** Cron skill-suggestion detection — aioncore
- *  `crates/aionui-cron/src/skill_suggest.rs` + `skill_file.rs` parity.
+/** Cron skill-suggestion detection — parity with aioncore skill-suggest.
  *
  *  Rule (ported 1:1): after a successful cron run, when the job's workspace
  *  contains a `SKILL_SUGGEST.md` the agent wrote during the run AND no skill

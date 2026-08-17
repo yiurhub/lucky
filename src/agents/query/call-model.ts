@@ -189,10 +189,9 @@ export async function* callModelStream(state: AgentStateType, ctx: LoopContext, 
               const input = JSON.parse(a.argsStr);
               if (typeof input !== "object" || !input || Object.keys(input).length === 0) continue;
               emittedToolIds.add(tcId);
-              // Add to toolState and emit a per-tool `tool_call` frame (AionUi
-              // tool_call parity). The reloaded transcript maps every tool to
-              // the same IMessageToolCall shape, so the live list groups into
-              // the "View Steps" summary exactly like the reloaded one.
+              // Add to toolState and emit a per-tool `tool_call` frame.
+              // The reloaded transcript maps every tool to the same shape,
+              // so the live list groups into the "View Steps" summary.
               if (opts.toolState) {
                 const item: ToolGroupItem = {
                   call_id: tcId,

@@ -26,17 +26,18 @@ export interface AgentDef {
   sessionId: string;
   parentName?: string;
   description: string;
-  /** Custom-agent enable toggle (AionUi Assistant.enabled parity). Default true. */
+  /** Custom-agent enable toggle. Default true. */
   enabled?: boolean;
   // Legacy: conversation-side fields were persisted here before the session.json
   // move. Read-only — hydrateAgentFromDef migrates them into session.json once,
   // then never reads them again (writeAgent never emits them).
   model?: string;
-  /** Conversation type — 'aionrs' (lucky runtime, default) or 'acp'. */
-  type?: 'acp' | 'aionrs';
-  /** CLI spawn spec for acp conversations (command/args/env/cwd). */
+  /** Conversation type — 'lucky' (default). Legacy 'aionrs'/'acp' values
+   *  are normalized to 'lucky' on read. */
+  type?: 'lucky';
+  /** CLI spawn spec for conversations (command/args/env/cwd). */
   cli?: { command: string; args?: string[]; env?: Record<string, string>; cwd?: string };
-  /** Project/group label (AionUi project_id parity). */
+  /** Project/group label. */
   group?: string;
   customTitle?: string;
   pinned?: boolean;
@@ -44,10 +45,10 @@ export interface AgentDef {
   sortOrder?: number;
 }
 // Conversation-side fields do NOT live here anymore — session.json is the
-// conversation entity (AionUi TChatConversation), so type / cli / group /
-// model / title / pinned / pinOrder / sortOrder / cwd are read+written through
-// src/services/session/. Only agent identity (name / sessionId binding /
-// parentName / description / enabled) persists in the def file.
+// conversation entity, so type / cli / group / model / title / pinned /
+// pinOrder / sortOrder / cwd are read+written through src/services/session/.
+// Only agent identity (name / sessionId binding / parentName / description /
+// enabled) persists in the def file.
 
 const AGENTS_DIR = join(getLuckyDir(), "agents");
 let loaded = false;
@@ -62,7 +63,7 @@ export async function hydrateAgentFromDef(def: AgentDef): Promise<{
   sessionId: string;
   parentName?: string;
   description: string;
-  type?: 'acp' | 'aionrs';
+  type?: 'lucky';
   cli?: AgentDef["cli"];
   group?: string;
   enabled?: boolean;

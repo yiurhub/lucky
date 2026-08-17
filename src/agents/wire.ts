@@ -1,17 +1,16 @@
-/** AionUi aionrs wire contract — 1:1 port of the `IResponseMessage` envelope
- *  + its `data` payload shapes. This is the wire frame the agent loop yields
- *  (replacing the former `StreamChunk` union) and the shape `POST /api/v1/chat`
- *  streams to the frontend. The frontend's verbatim AionUi `transformMessage`
- *  consumes these frames directly, so this must stay field-for-field compatible
- *  with AionUi `common/adapter/ipcBridge.ts` (`IResponseMessage`) and
- *  `common/chat/chatLib.ts` (the `IMessage*` payload types `data` carries).
+/** Chat wire contract — the `IResponseMessage` envelope + its `data` payload
+ *  shapes. This is the wire frame the agent loop yields (replacing the former
+ *  `StreamChunk` union) and the shape `POST /api/v1/chat` streams to the
+ *  frontend. The frontend's `transformMessage` consumes these frames directly,
+ *  so this must stay field-for-field compatible with the frontend's
+ *  `IResponseMessage` and `IMessage*` payload types `data` carries.
  *
- *  Like AionUi, the envelope is intentionally loose: `type` discriminates the
- *  frame and `data` holds a per-type payload (typed by the helper interfaces
- *  below). `msg_id` groups the chunks of one logical message; `turn_id` groups
- *  one LLM turn. Both are backend-minted. */
+ *  The envelope is intentionally loose: `type` discriminates the frame and
+ *  `data` holds a per-type payload (typed by the helper interfaces below).
+ *  `msg_id` groups the chunks of one logical message; `turn_id` groups one
+ *  LLM turn. Both are backend-minted. */
 
-/** AionUi `IResponseMessage` (ipcBridge.ts:1725). Verbatim. */
+/** Frontend `IResponseMessage` — the verbatim wire envelope. */
 export interface IResponseMessage {
   type: string;
   data: unknown;
@@ -29,15 +28,14 @@ export interface IResponseMessage {
   replace?: boolean;
 }
 
-/** AionUi `ThoughtData` (components/chat/ThoughtDisplay.tsx:12) — the sendbox
- *  "thinking" hint. Carried by `thought` frames. */
+/** ThoughtData — the sendbox "thinking" hint. Carried by `thought` frames. */
 export interface ThoughtData {
   subject: string;
   description: string;
 }
 
-/** AionUi `IAskQuestion` (chatLib.ts:302) — one structured question in an `ask`
- *  / permission-recovery frame. Cross-vendor claude AskUserQuestion shape. */
+/** IAskQuestion — one structured question in an `ask` / permission-recovery frame.
+ *  Cross-vendor Claude AskUserQuestion shape. */
 export interface IAskQuestion {
   question: string;
   header?: string;
@@ -46,17 +44,16 @@ export interface IAskQuestion {
   options: Array<{ label: string; description?: string }>;
 }
 
-/** AionUi `IConfirmation` (chatLib.ts:427) — the `permission` frame payload.
- *  `call_id` correlates the tool call awaiting a decision; `options` is the
- *  decision list the UI renders. */
+/** IConfirmation — the `permission` frame payload. `call_id` correlates the
+ *  tool call awaiting a decision; `options` is the decision list the UI renders. */
 export interface IConfirmation<Option = any> {
   title?: string;
   id: string;
   action?: string;
   description: string;
   call_id: string;
-  /** The tool call's real arguments (AionUi approval parity — the OS window
-   *  renders parameters from the correlated tool call, not the description). */
+  /** The tool call's real arguments (the OS window renders parameters from the
+   *  correlated tool call, not the description). */
   args?: Record<string, unknown>;
   options: Array<{
     label: string;
@@ -71,7 +68,7 @@ export interface IConfirmation<Option = any> {
   command_type?: string;
 }
 
-/** AionUi tool_group item status (chatLib.ts IMessageToolGroup). */
+/** Tool_group item status. */
 export type ToolGroupItemStatus =
   | "Executing"
   | "Success"
@@ -80,9 +77,9 @@ export type ToolGroupItemStatus =
   | "Pending"
   | "Confirming";
 
-/** One entry in a `tool_group` frame's `data` array (chatLib.ts IMessageToolGroup
- *  content element). The backend snapshots the full tool set on each start/end
- *  so the UI renders one coherent group, not incremental start/end pairs. */
+/** One entry in a `tool_group` frame's `data` array. The backend snapshots the
+ *  full tool set on each start/end so the UI renders one coherent group, not
+ *  incremental start/end pairs. */
 export interface ToolGroupItem {
   call_id: string;
   description: string;
@@ -96,8 +93,8 @@ export interface ToolGroupItem {
   confirmationDetails?: unknown;
 }
 
-/** AionUi `IMessageThinking` content — the `thinking` frame payload (a real
- *  reasoning message, distinct from the sendbox `thought` hint). */
+/** IMessageThinking content — the `thinking` frame payload (a real reasoning
+ *  message, distinct from the sendbox `thought` hint). */
 export interface ThinkingData {
   content: string;
   subject?: string;
@@ -106,16 +103,14 @@ export interface ThinkingData {
   status: "thinking" | "done";
 }
 
-/** AionUi `IMessagePlan` entries (PlanUpdate, acpTypes.ts:159) — the `plan`
- *  frame payload's entry shape. */
+/** IMessagePlan entries — the `plan` frame payload's entry shape. */
 export interface PlanEntry {
   content: string;
   status: "pending" | "in_progress" | "completed";
   priority?: "low" | "medium" | "high";
 }
 
-/** AionUi `AcpTerminalOutputContent` (chatLib.ts:330) — the
- *  `acp_terminal_output` frame payload. */
+/** AcpTerminalOutputContent — the `acp_terminal_output` frame payload. */
 export interface AcpTerminalOutputContent {
   terminal_id: string;
   command: string;
@@ -124,14 +119,14 @@ export interface AcpTerminalOutputContent {
   exit_status?: { exit_code?: number | null; signaled?: boolean } | null;
 }
 
-/** `finish` frame payload — turn-end token usage (AionUi reads
+/** `finish` frame payload — turn-end token usage (the frontend reads
  *  `input_tokens`/`output_tokens` off the finish frame's data). */
 export interface FinishUsage {
   input_tokens?: number;
   output_tokens?: number;
 }
 
-/** `tips` frame payload (chatLib.ts IMessageTips content). */
+/** `tips` frame payload. */
 export interface TipsData {
   content: string;
   type: "error" | "info" | "success" | "warning";
@@ -139,7 +134,7 @@ export interface TipsData {
   params?: Record<string, unknown>;
 }
 
-/** `agent_status` frame payload (chatLib.ts IMessageAgentStatus content). */
+/** `agent_status` frame payload. */
 export interface AgentStatusData {
   backend: string;
   status: "connecting" | "connected" | "authenticated" | "session_active" | "error";
@@ -149,9 +144,9 @@ export interface AgentStatusData {
   has_active_session?: boolean;
 }
 
-/** `content`/`text` frame payload. AionUi accepts a bare string or an object
- *  with `content`; the teammate fields carry subagent peer identity (the
- *  AionUi teammate convention — no separate `agent` envelope field). */
+/** `content`/`text` frame payload. The frontend accepts a bare string or an
+ *  object with `content`; the teammate fields carry subagent peer identity (the
+ *  teammate convention — no separate `agent` envelope field). */
 export type ContentData =
   | string
   | {

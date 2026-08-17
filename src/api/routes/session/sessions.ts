@@ -68,9 +68,8 @@ app.get("/", async (c) => {
         active: s.id === active,
         stats: statsResults[i].status === "fulfilled" ? statsResults[i].value : null,
         firstPrompt,
-        // AionUi conversation.name parity: the session's stored title (user
-        // rename via ChatTitleEditor) wins; the derived firstPrompt is the
-        // fallback for untitled sessions.
+        // Session title parity: the session's stored title (user rename)
+        // wins; the derived firstPrompt is the fallback for untitled sessions.
         title: s.title ?? firstPrompt,
       };
     });
@@ -155,10 +154,10 @@ app.get("/:id/history", async (c) => {
   return c.json({ id, count: messages.length, totalTokens, currentTokens, systemPrompt, messages });
 });
 
-// Cursor-paged transcript window (AionUi `MessageCursorPage` parity) — the
-// SessionDetail modal + aionui conversation page page backward through a
-// 1000+ message history instead of mounting it all at once. `/history` stays
-// for the chat surfaces that read the full list.
+// Cursor-paged transcript window (MessageCursorPage parity) — the
+// SessionDetail modal pages backward through a 1000+ message history
+// instead of mounting it all at once. `/history` stays for the chat
+// surfaces that read the full list.
 app.get("/:id/messages", async (c) => {
   const id = c.req.param("id");
   if (!await getSession(id)) return c.json({ error: "Session not found" }, 404);
@@ -174,7 +173,7 @@ app.get("/:id/messages", async (c) => {
   // Assembled system prompt for the detail view's "system" tab (same as /history).
   let systemPrompt = "";
   try { systemPrompt = await getSystemPromptForSession(id, getSessionPersona(id) || "lucky"); } catch {}
-  // AionUi `MessageCursorPage` wire shape — the service speaks camelCase, the
+  // MessageCursorPage wire shape — the service speaks camelCase, the
   // wire speaks snake_case; mapping here keeps both sides aligned.
   return c.json({
     items: page.items,

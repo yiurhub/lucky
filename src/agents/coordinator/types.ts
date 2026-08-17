@@ -97,7 +97,7 @@ export type ApprovalEntry = {
   options?: Array<{ optionId: string; name: string; kind: string }>;
 };
 
-/** StreamChunk is now the AionUi aionrs wire envelope (IResponseMessage from
+/** StreamChunk is the chat wire envelope (IResponseMessage from
  *  src/agents/wire.ts), kept under its old name so the loop's existing
  *  AsyncGenerator<StreamChunk> signatures stay valid. Emit-sites construct
  *  frames per the contract in wire.ts. */

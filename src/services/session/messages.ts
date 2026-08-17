@@ -167,10 +167,11 @@ export async function getFirstUserPrompt(sessionId: string): Promise<string | nu
   });
 }
 
-/** Shared cursor-page slicing over an ordered message array (AionUi
- *  `MessageCursorPage` semantics): no cursor → the newest `limit`; `before` →
- *  the `limit` rows strictly older than the cursor; `anchor` → a `limit`-sized
- *  window centred on that message. Cursor/anchor not found → empty page. */
+/** Shared cursor-page slicing over an ordered message array
+ *  (MessageCursorPage semantics): no cursor → the newest `limit`;
+ *  `before` → the `limit` rows strictly older than the cursor;
+ *  `anchor` → a `limit`-sized window centred on that message.
+ *  Cursor/anchor not found → empty page. */
 export function sliceMessagePage<T extends { id?: string }>(msgs: T[], limit: number, before?: string, anchor?: string): {
   page: T[]; hasBefore: boolean; hasAfter: boolean;
 } {
@@ -190,7 +191,7 @@ export function sliceMessagePage<T extends { id?: string }>(msgs: T[], limit: nu
   return { page: msgs.slice(-limit), hasBefore: msgs.length > limit, hasAfter: false };
 }
 
-/** One cursor-paged window of the permanent archive (AionUi `MessageCursorPage`
+/** One cursor-paged window of the permanent archive (MessageCursorPage
  *  parity). Post-compaction + non-system rows only, mirroring `/history`.
  *  Inflates ONLY the page — a bounded request never pays for the whole
  *  transcript's attachments. */

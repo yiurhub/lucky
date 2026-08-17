@@ -31,36 +31,34 @@ export interface AgentRecord {
   /** Short label shown in the TUI list panel; from `subagent` `description` or
    *  the LLM's first user prompt for the main agent. */
   description: string;
-  /** Conversation type (AionUi TChatConversation.type parity):
-   *  'aionrs' = the lucky runtime pipeline (default), 'acp' = an ACP/CLI
-   *  agent (Claude/Codex) surfaced through the backend via the CLI proxy
-   *  runtime. Undefined behaves as 'aionrs'. Persisted in session.json
-   *  (`type`) — the registry copy is the runtime projection. */
-  type?: 'acp' | 'aionrs';
-  /** CLI spawn spec — present only on `type:'acp'` agents. Drives the
-   *  CLI-proxy runtime (cc-cli spawn + acp protocol). Persisted in
+  /** Conversation type: 'lucky' = the runtime pipeline (default).
+   *  Legacy 'aionrs'/'acp' values are normalized to 'lucky' on read.
+   *  Undefined behaves as 'lucky'. Persisted in session.json (`type`) —
+   *  the registry copy is the runtime projection. */
+  type?: 'lucky';
+  /** CLI spawn spec — present only when a CLI agent is active. Drives the
+   *  CLI-proxy runtime (cc-cli spawn + protocol). Persisted in
    *  session.json (`cli`) — the registry copy is the runtime projection. */
   cli?: { command: string; args?: string[]; env?: Record<string, string>; cwd?: string };
-  /** Project/group label (AionUi conversation project_id parity) — the sidebar
-   *  renders conversations sharing a group under a project-style header.
-   *  Persisted in session.json (`group`) — registry copy is runtime-only. */
+  /** Project/group label — the sidebar renders conversations sharing a group
+   *  under a project-style header. Persisted in session.json (`group`) —
+   *  registry copy is runtime-only. */
   group?: string;
-  /** User-set conversation title (AionUi ChatTitleEditor parity). Overrides the
-   *  auto-derived firstPrompt as the display title; the agent name is the stable
-   *  id and is not changed by a title rename. Persisted in the SESSION file
-   *  (session.json `title`) — the registry copy is the in-memory runtime
-   *  projection, hydrated on load. */
+  /** User-set conversation title. Overrides the auto-derived firstPrompt as
+   *  the display title; the agent name is the stable id and is not changed by
+   *  a title rename. Persisted in the SESSION file (session.json `title`) —
+   *  the registry copy is the in-memory runtime projection, hydrated on load. */
   customTitle?: string;
-  /** Custom-agent enable toggle (AionUi setAgentEnabled parity). Default true. */
+  /** Custom-agent enable toggle. Default true. */
   enabled?: boolean;
-  /** Pinned to the top of the conversation list (AionUi conversations.pinned).
+  /** Pinned to the top of the conversation list.
    *  Persisted in session.json (`pinned`) — registry copy is runtime-only. */
   pinned?: boolean;
-  /** Pinned-section drag order (AionUi extra.sortOrder parity). Persisted in
-   *  session.json (`pinOrder`) — registry copy is runtime-only. */
+  /** Pinned-section drag order. Persisted in session.json (`pinOrder`) —
+   *  registry copy is runtime-only. */
   pinOrder?: number;
-  /** Assistants-page listing order (AionUi AssistantListItem.sort_order).
-   *  Persisted in session.json (`sortOrder`) — registry copy is runtime-only. */
+  /** Assistants-page listing order. Persisted in session.json (`sortOrder`) —
+   *  registry copy is runtime-only. */
   sortOrder?: number;
   status: AgentStatus;
   createdAt: number;

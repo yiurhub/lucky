@@ -89,10 +89,9 @@ async function resolveSessionCwd(input: string): Promise<string | undefined> {
   try { await access(abs); return abs; } catch { return undefined; }
 }
 
-/** Set the session's display title (AionUi ChatTitleEditor parity — AionUi
- *  `conversation.name`). null clears the title so the derived firstPrompt
- *  shows again. Persists to session.json + invalidates the cached snapshot;
- *  returns false for an unknown session. */
+/** Set the session's display title. null clears the title so the derived
+ *  firstPrompt shows again. Persists to session.json + invalidates the
+ *  cached snapshot; returns false for an unknown session. */
 export async function setSessionTitle(sessionId: string, title: string | null): Promise<boolean> {
   const s = await getSession(sessionId);
   if (!s) return false;
