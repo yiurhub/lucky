@@ -126,6 +126,9 @@ export async function serve(): Promise<void> {
       const drain = new Promise<void>((r) => setTimeout(r, 500));
       await Promise.race([drain, served?.close?.() ?? drain]);
       await cleanupMcpClients();
+      // Stop dsh host and dispose cordis fiber
+      try { const { stopDshHost } = await import("@/dsh/host.js"); await stopDshHost(); }
+      catch (e: any) { logger("serve").warn({ err: e?.message }, "stopDshHost failed"); }
       resolve();
     };
     process.on("SIGINT", () => { void shutdown("SIGINT"); });

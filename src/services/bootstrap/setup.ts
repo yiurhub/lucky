@@ -68,6 +68,12 @@ export async function setup(): Promise<void> {
     ["knowledge",  () => initKnowledge()],
     ["skills",     seq(migratePluginSkillCopies, () => initDefaultSkills())],
     ["provider",   seq(loadBuiltinPlugins, () => initProvider())],
+    ["dsh",        async () => {
+      // dsh host boots in-process on a dynamic port. Failure is non-fatal:
+      // the agents window simply stays unavailable; other features work.
+      try { const { startDshHostAndUpdate } = await import("@/dsh/host.js"); await startDshHostAndUpdate(); }
+      catch (e: any) { log.warn({ err: e?.message }, "dsh host failed — agents window unavailable"); }
+    }, "booting"],
     ["tools",      async () => {
       // Builtin + MCP tools must BOTH register before agent init so the
       // tool pool is populated before the first turn binds them (CLAUDE.md
