@@ -221,11 +221,11 @@ class LuckyLoopFactory extends Service implements AgentFactory {
     const { sessions, agents } = this.ctx;
     const id = options.sessionId;
 
-    // Prepare session with seed/meta
+    // Prepare session with seed/meta (SessionStore.prepare returns the live Session).
     const session = sessions.prepare(id, {
       ...(options.seed ? { seed: options.seed } : {}),
       ...(options.meta ? { meta: options.meta } : {}),
-    }).session;
+    });
 
     // Build agent options from config
     const agentOptions: AgentOptions = {
@@ -238,19 +238,16 @@ class LuckyLoopFactory extends Service implements AgentFactory {
     // Create LuckyAgent instance
     const agent = new LuckyAgent(id, agentOptions, session, this.ctx);
 
-    // Enter registries
+    // Publish: enter the session store, register the agent (public API:
+    // enter + announce + agent/created), then notify session-start.
     const detachSession = sessions.enter(session);
-    const detachAgent = agents.enter(agent, ownerCtx.agent);
-
-    // Announce
-    sessions.announce(session);
-    agents.announce(agent);
+    const disposeAgent = agents.register(agent);
     emitAgentEvent(this.ctx, agent, "agent/session-start", { source: "startup" as SessionStartSource });
 
     // Return handle
     const dispose = async (): Promise<void> => {
+      disposeAgent();
       detachSession();
-      detachAgent();
     };
 
     return { agent, dispose };
@@ -291,16 +288,14 @@ class LuckyLoopFactory extends Service implements AgentFactory {
 
       const agent = new LuckyAgent(id, agentOptions, session, this.ctx);
 
+      // Publish: enter the session store, register the agent, notify session-start.
       const detachSession = sessions.enter(session);
-      const detachAgent = agents.enter(agent, ownerCtx.agent);
-
-      sessions.announce(session);
-      agents.announce(agent);
+      const disposeAgent = agents.register(agent);
       emitAgentEvent(this.ctx, agent, "agent/session-start", { source: "resume" as SessionStartSource });
 
       const dispose = async (): Promise<void> => {
+        disposeAgent();
         detachSession();
-        detachAgent();
       };
 
       return { agent, dispose };
@@ -316,28 +311,8 @@ class LuckyLoopFactory extends Service implements AgentFactory {
  * Creates and installs the LuckyLoopFactory service.
  */
 export function apply(ctx: Context, config: z.infer<typeof Config>): void {
-  try {
-    console.log("[lucky-loop] Plugin apply called with config:", config);
-    console.log("[lucky-loop] Context keys:", Object.keys(ctx).slice(0, 10).join(", "));
-
-    ctx.effect(() => {
-      console.log("[lucky-loop] Creating LuckyLoopFactory...");
-      const factory = new LuckyLoopFactory(ctx, config);
-      console.log("[lucky-loop] LuckyLoopFactory created:", factory.constructor.name);
-
-      // Verify factory was set
-      const agents = (ctx as { agents?: { factory?: any } }).agents;
-      console.log("[lucky-loop] Agents factory after set:", agents?.factory?.constructor?.name);
-
-      return () => {
-        console.log("[lucky-loop] Factory disposal");
-        // Factory disposal is handled by ctx.effect
-      };
-    }, "lucky-loop-plugin.apply()");
-
-    console.log("[lucky-loop] Plugin apply completed successfully");
-  } catch (err) {
-    console.error("[lucky-loop] Plugin apply FAILED:", err);
-    throw err;
-  }
+  ctx.effect(() => {
+    new LuckyLoopFactory(ctx, config);
+    return () => { /* Service disposal unwinds the factory effect */ };
+  }, "lucky-loop-plugin.apply()");
 }
