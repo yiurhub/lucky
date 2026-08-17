@@ -52,6 +52,16 @@ export async function runMessage(message: string, options: InvokeOptions): Promi
 
   const userContent: any[] = options.content ?? (message ? [{ type: "text", text: message }] : []);
   if (userContent.length === 0) userContent.push({ type: "text", text: "[scheduled task — please execute the latest instructions]" });
+
+  // dsh twin: ensure the session is registered as a live dsh agent and record
+  // the user message entering the turn (contained — a dsh-side failure never
+  // breaks the chat path). Continues skip the user/message (no new input).
+  if (!options.continue) {
+    try {
+      const { ensureLuckyAgent } = await import("@/dsh/loop.js");
+      await ensureLuckyAgent(sid, userContent.map((b: any) => b?.type === "text" ? b.text : "").join("") || message, effectiveCwd);
+    } catch {}
+  }
   // HumanMessage id: server-minted (Hermes `msg_<uuid>` / CC parity — the
   // wire never carries a client-owned user-message id; the renderer resolves
   // the archive id on its next history read).

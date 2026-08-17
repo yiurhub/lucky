@@ -6,6 +6,7 @@ import type { LoopContext, ParkSignal, ResumeValue, TurnOptions } from "./types.
 import type { AgentStateType } from "../core/state.js";
 import type { StreamChunk } from "../coordinator/types.js";
 import type { IResponseMessage, IConfirmation, TipsData } from "../wire.js";
+import { dshTurnStart, dshSinkChunk, dshTurnEnd } from "@/dsh/events.js";
 
 /** How long an inline park waits for the user's verdict before the turn
  *  aborts (headless run / UI closed). A park is either answered fast or is
@@ -49,10 +50,14 @@ function pipeTurn(gen: AsyncGenerator<StreamChunk | ParkSignal, AgentStateType>,
 
   return (async function* () {
     yield startFrame as StreamChunk;
+    dshTurnStart(sid, turnId);
 
     while (true) {
       const { value, done } = await gen.next();
-      if (done) return value as AgentStateType;
+      if (done) {
+        dshTurnEnd(sid, { kind: "completed" });
+        return value as AgentStateType;
+      }
       if (value && (value as ParkSignal).__park) {
         const sig = value as ParkSignal;
         if (opts.inlineParks) {
@@ -102,13 +107,16 @@ function pipeTurn(gen: AsyncGenerator<StreamChunk | ParkSignal, AgentStateType>,
           };
         }
         opts.onChunk?.(parkFrame as StreamChunk);
+        dshSinkChunk(sid, parkFrame as IResponseMessage);
         yield parkFrame as StreamChunk;
+        dshTurnEnd(sid, { kind: "blocked" });
         return;
       }
       // Stamp turn_id on every frame
       const chunk = value as IResponseMessage;
       chunk.turn_id = turnId;
       opts.onChunk?.(chunk as StreamChunk);
+      dshSinkChunk(sid, chunk);
       yield chunk as StreamChunk;
     }
   })();

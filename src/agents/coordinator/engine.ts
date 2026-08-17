@@ -27,6 +27,7 @@ import { canUseTool, type CanUseToolCtx, type CanUseToolDecision } from "./can-u
 import { compactSession } from "./compact.js";
 import type { AgentStateType } from "../core/state.js";
 import type { InvokeOptions, StreamChunk } from "./types.js";
+import { tapDshTurn } from "@/dsh/events.js";
 
 const log = logger("engine");
 
@@ -241,7 +242,7 @@ export class QueryEngine {
     };
     const gen = inline
       ? streamTurn(loopCtx, state, { ...toTurnOptions(sessionId, unattended, { ...options, signal, inlineParks: true }, false, modelId), modelSig: sig, refreshCtx })
-      : runTurn(loopCtx, state, { ...toTurnOptions(sessionId, unattended, { ...options, signal }, false, modelId), modelSig: sig, refreshCtx });
+      : tapDshTurn(runTurn(loopCtx, state, { ...toTurnOptions(sessionId, unattended, { ...options, signal }, false, modelId), modelSig: sig, refreshCtx }), sessionId);
     try {
       let result: AgentStateType | undefined;
       while (true) {

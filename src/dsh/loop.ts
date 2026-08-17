@@ -1,152 +1,184 @@
-/**
- * Lucky loop dual-write integration with dsh.
+/** LuckyAgent — lucky's QueryEngine loop as a first-class dsh agent.
  *
- * Minimal prototype demonstrating:
- * - Wire frames → SessionEvent mapping
- * - Dual projection (SSE + dsh persistence)
- * - dsh session/agent registration
- *
- * Full Agent interface with Inbox integration deferred to follow-up.
- */
-import type { Session, SessionId } from "@deepseek-ai/dsh-session";
+ *  Registered per session via ctx.agents.register() (NOT setFactory — the
+ *  dsh AgentLoop stays the sole factory; lucky sessions coexist as custom
+ *  registered agents, so the web UI can see them in session.list, replay
+ *  them via session.history, and drive live ones through followup/steer).
+ *  Turns driven over the wire (HTTP SSE / TUI / cron) flow through the same
+ *  QueryEngine path, so the event tap in the pipe logs them identically. */
 import type { Context } from "@deepseek-ai/cordis";
-import type { IResponseMessage } from "@/agents/wire.js";
-import { QueryEngine } from "@/agents/coordinator/engine.js";
-import type { AgentStateType } from "@/agents/core/state.js";
-import type { InvokeOptions } from "@/agents/coordinator/types.js";
-import { mapWireFrameToSessionEvents, appendEventDescriptor } from "./events.js";
-import { getDshContext } from "./host.js";
+import type { Agent, AgentCancelCause, AgentOptions, AgentStatus, CancelOptions, Inbox } from "@deepseek-ai/dsh-agent";
+import { Inbox as InboxClass } from "@deepseek-ai/dsh-agent";
+import { Session, SessionId, type Session as SessionType } from "@deepseek-ai/dsh-session";
+import type { UserMessage } from "@deepseek-ai/dsh-llm";
+import { getDshContext, isDshHostReady } from "./host.js";
+import { dshUserMessage } from "./events.js";
+import { invoke } from "../agents/coordinator/run.js";
+import { abortSuspendedTurn } from "../agents/query/suspended.js";
 import logger from "@/utils/logger.js";
 
-const log = logger("dsh:loop");
+const log = logger("dsh-loop");
 
-/** Cache of LuckyAgent instances per sessionId. */
-const agentCache = new Map<string, LuckyAgent>();
+/** Live dsh twin sessions by lucky session id. */
+const sessions = new Map<string, SessionType>();
+/** Registered LuckyAgents by lucky session id. */
+const agents = new Map<string, LuckyAgent>();
 
-/** Minimal Lucky agent prototype for dual-write demo. */
-class LuckyAgent {
-  readonly id: SessionId;
-  readonly session: Session;
-  readonly ctx: Context;
-  private readonly engine: QueryEngine;
+/** The live dsh session twin for a lucky session (null when the host is down/off). */
+export function getDshSession(sid: string): SessionType | null {
+  return sessions.get(sid) ?? null;
+}
 
-  constructor(
-    sessionId: SessionId,
-    session: Session,
-    ctx: Context,
-    engine: QueryEngine,
-  ) {
-    this.id = sessionId;
-    this.session = session;
-    this.ctx = ctx;
-    this.engine = engine;
-  }
+/** Provenance for assistant messages — provider route + model id, dsh vocabulary. */
+let provenance = { provider: "lucky", model: "lucky-agent" };
 
-  /**
-   * Drive one turn with dual-write.
-   * Core integration: each wire frame maps to SessionEvent.
-   */
-  async drive(prompt: string): Promise<void> {
-    try {
-      // Prepare initial state
-      const initialState: Partial<AgentStateType> = {
-        sessionId: this.id,
-        personaId: "lucky",
-        messages: [],
-        phase: "init",
-        taskContext: null,
-        pendingApprovals: [],
-        subagentDepth: 0,
-        errors: [],
-        metadata: {},
-      };
-
-      // Create async generator for streaming
-      const stream = await this.engine.stream(
-        initialState as AgentStateType,
-        this.id,
-        false,
-        {} as InvokeOptions,
-      );
-
-      // Mapper state for turn/step tracking
-      const mapperState = {
-        currentTurn: null,
-        currentStep: null,
-        turnState: null,
-        pendingToolCalls: new Map(),
-      } as any;
-
-      // Dual-write: each wire frame maps to SessionEvent
-      for await (const chunk of stream) {
-        const frame = chunk as IResponseMessage;
-
-        // Map wire frame to SessionEvent(s)
-        const events = mapWireFrameToSessionEvents(frame, mapperState, prompt);
-
-        // Append each event to the dsh session
-        for (const descriptor of events) {
-          appendEventDescriptor(this.session, descriptor);
-        }
-      }
-    } catch (err) {
-      log.error({ err, sessionId: this.id }, "turn drive failed");
-    }
-  }
+/** Set the provider/model stamped onto assistant messages (model-resolver hook). */
+export function setDshProvenance(provider: string, model: string): void {
+  provenance = { provider, model };
+}
+export function getDshProvenance(): { provider: string; model: string } {
+  return provenance;
 }
 
 /**
- * Ensure a LuckyAgent exists for the given sessionId.
- * Creates dsh session and registers agent.
+ * Ensure a lucky session has its dsh twin: prepare + enter the session,
+ * register a LuckyAgent, and (when `userText` is present — every runMessage
+ * entry) record the user message entering the turn. Contained: any dsh-side
+ * failure logs and leaves lucky's chat path untouched.
  */
-export async function ensureLuckyAgent(sessionId: string, options: { cwd?: string } = {}): Promise<LuckyAgent> {
-  // Check cache first
-  const cached = agentCache.get(sessionId);
-  if (cached) {
-    return cached;
+export async function ensureLuckyAgent(sid: string, userText?: string, cwd?: string): Promise<void> {
+  if (!isDshHostReady()) return;
+  try {
+    const ctx = await getDshContext();
+    if (!sessions.has(sid)) {
+      const session = ctx.sessions.prepare(SessionId(sid), cwd ? { meta: { cwd } } : undefined);
+      const detach = ctx.sessions.enter(session);
+      void detach;
+      sessions.set(sid, session);
+    }
+    if (!agents.has(sid)) {
+      const agent = new LuckyAgent(sid, sessions.get(sid)!, ctx);
+      const dispose = ctx.agents.register(agent);
+      void dispose;
+      agents.set(sid, agent);
+    }
+    if (userText !== undefined) dshUserMessage(sid, userText);
+  } catch (e) {
+    log.warn({ err: (e as Error)?.message, sid }, "ensure lucky dsh agent failed");
+  }
+}
+
+/** Tear down every registered twin (host shutdown path). */
+export function disposeAllLuckyAgents(): void {
+  agents.clear();
+  sessions.clear();
+}
+
+type CancelCause = string;
+
+/** lucky's loop wrapped in the dsh Agent interface. */
+class LuckyAgent implements Agent {
+  readonly id: SessionId;
+  readonly options: AgentOptions = {};
+  readonly session: SessionType;
+  readonly ctx: Context;
+  readonly inbox: Inbox;
+  private _status: AgentStatus = "idle";
+  private abort: AbortController | null = null;
+  private idleWaiters: Array<() => void> = [];
+  private waking = false;
+
+  constructor(sid: string, session: SessionType, ctx: Context) {
+    this.id = SessionId(sid);
+    this.session = session;
+    this.ctx = ctx;
+    const agent = this;
+    this.inbox = new InboxClass(session, {
+      inserted() { /* inbox state only — the UI reads it on demand */ },
+      discarded() { /* n/a */ },
+      claimed() { /* n/a */ },
+    });
+    void agent;
   }
 
-  // Get dsh context
-  const ctx = await getDshContext();
-
-  // Prepare session via dsh's session store
-  const brandedSessionId = sessionId as SessionId;
-  const sessionPrep = (ctx as any).sessions?.prepare?.(brandedSessionId, {
-    meta: {
-      cwd: options.cwd,
-      createdAt: Date.now(),
-    },
-  });
-
-  if (!sessionPrep?.session) {
-    throw new Error("failed to prepare session via dsh");
+  get status(): AgentStatus {
+    return this._status;
   }
 
-  const session = sessionPrep.session;
+  cancel(cause: AgentCancelCause, _options?: CancelOptions): void {
+    void cause;
+    const sid = this.id as string;
+    abortSuspendedTurn(sid);
+    this.abort?.abort();
+  }
 
-  // Create QueryEngine for this session
-  const engine = new QueryEngine({ id: sessionId });
+  whenIdle(): Promise<void> {
+    if (this._status === "idle") return Promise.resolve();
+    return new Promise<void>((resolve) => { this.idleWaiters.push(resolve); });
+  }
 
-  // Create LuckyAgent
-  const agent = new LuckyAgent(brandedSessionId, session, ctx, engine);
+  runMaintenance<T>(task: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    // lucky runs its maintenance (compaction, etc.) on its own paths; the
+    // registry contract only needs the promise passthrough.
+    const controller = new AbortController();
+    return task(controller.signal);
+  }
 
-  // Cache the agent
-  agentCache.set(sessionId, agent);
+  send(message: UserMessage, target: "next-turn" | "next-step", wakeup: boolean): void {
+    void target;
+    void wakeup;
+    this.drive(message);
+  }
 
-  log.info({ sessionId }, "lucky agent registered with dsh");
+  followup(message: UserMessage): void {
+    this.drive(message);
+  }
 
-  return agent;
+  steer(message: UserMessage): void {
+    this.drive(message);
+  }
+
+  inject(message: UserMessage): void {
+    void message;
+    // Context injection rides lucky's own system-prompt assembly; recorded as
+    // a no-op here so third-party callers get contract behavior, not a crash.
+  }
+
+  /** Run one turn through the same invoke() path the HTTP route uses — the
+   *  pipe's event tap logs the SessionEvents either way. */
+  private drive(message: UserMessage): void {
+    const sid = this.id as string;
+    const text = message.content.map((b) => (b.type === "text" ? b.text : "")).join("");
+    if (this.waking) return; // one queued wake is enough; inbox keeps the rest
+    this.waking = true;
+    void (async () => {
+      try {
+        if (this._status === "running") {
+          // A turn is active: the inflight gate inside the engine serializes
+          // callers, so just drive the follow-up after the current settles.
+          await this.whenIdle();
+        }
+        this._status = "running";
+        this.abort = new AbortController();
+        dshUserMessage(sid, text);
+        const stream = await invoke(text, { sessionId: sid, streaming: true, signal: this.abort.signal, unattended: false });
+        if (typeof stream !== "string") {
+          for await (const _chunk of stream) { void _chunk; }
+        }
+      } catch (e) {
+        log.warn({ err: (e as Error)?.message, sid }, "lucky agent turn failed");
+      } finally {
+        this.abort = null;
+        this._status = "idle";
+        this.waking = false;
+        const waiters = this.idleWaiters;
+        this.idleWaiters = [];
+        for (const w of waiters) w();
+      }
+    })();
+  }
 }
 
-/** Get an existing LuckyAgent by sessionId. */
-export function getLuckyAgent(sessionId: string): LuckyAgent | undefined {
-  return agentCache.get(sessionId);
-}
-
-/** Remove an agent from cache. */
-export function removeLuckyAgent(sessionId: string): void {
-  agentCache.delete(sessionId);
-}
-
-/** Export types for external use. */
-export type { LuckyAgent };
+// The Inbox constructor signature check above keeps the notifications object
+// honest; the Session import keeps the branded type live for declarations.
+void (null as unknown as Session);

@@ -136,6 +136,12 @@ export function getDshHostState(): { ready: boolean; port: number | null; versio
   return dshHostState;
 }
 
+/** Whether the embedded dsh host finished booting (cheap sync check for callers
+ *  that must not await — e.g. the event tap on the chat hot path). */
+export function isDshHostReady(): boolean {
+  return dshHostState.ready;
+}
+
 /** Synchronous state for API reads — updated by startDshHostAndUpdate. */
 let dshHostState: { ready: boolean; port: number | null; version: string | null } = {
   ready: false,
