@@ -57,11 +57,14 @@ importers:
         specifier: ^1.4.7
         version: 1.5.3(@aws-sdk/credential-provider-node@3.972.80)(@langchain/core@1.2.1(@opentelemetry/api@1.9.1)(openai@6.45.0(@aws-sdk/credential-provider-node@3.972.80)(@smithy/signature-v4@5.7.2)(ws@8.21.0)(zod@3.25.76))(ws@8.21.0))(@smithy/signature-v4@5.7.2)(ws@8.21.0)
       '@lucky/dsh-bundle':
-        specifier: file:plugins/lucky-bundle
-        version: file:plugins/lucky-bundle
+        specifier: link:plugins/lucky-bundle
+        version: link:plugins/lucky-bundle
       '@lucky/dsh-client-brand':
-        specifier: file:plugins/lucky-brand
-        version: file:plugins/lucky-brand
+        specifier: link:plugins/lucky-brand
+        version: link:plugins/lucky-brand
+      '@lucky/dsh-loop':
+        specifier: link:plugins/lucky-loop
+        version: link:plugins/lucky-loop
       '@mcp-b/agent-skills':
         specifier: ^2.0.5
         version: 2.0.5
@@ -2733,12 +2736,6 @@ packages:
 
   '@langchain/protocol@0.0.18':
     resolution: {integrity: sha512-XW1egQtPfsGI41w2AMZNFZrUIwFSQHTjVMZs0OaTpCAvht/QLoaPN8FQcsysMVypOhupG28J29yOorrc70otBQ==}
-
-  '@lucky/dsh-bundle@file:plugins/lucky-bundle':
-    resolution: {directory: plugins/lucky-bundle, type: directory}
-
-  '@lucky/dsh-client-brand@file:plugins/lucky-brand':
-    resolution: {directory: plugins/lucky-brand, type: directory}
 
   '@malept/cross-spawn-promise@1.1.1':
     resolution: {integrity: sha512-RTBGWL5FWQcg9orDOCcp4LvItNzUPcyEU9bwaeJX0rJ1IQxzucC48Y0/sQLp/g6t99IQgAlGIaesJS+gTn7tVQ==}
@@ -8239,10 +8236,6 @@ snapshots:
       - ws
 
   '@langchain/protocol@0.0.18': {}
-
-  '@lucky/dsh-bundle@file:plugins/lucky-bundle': {}
-
-  '@lucky/dsh-client-brand@file:plugins/lucky-brand': {}
 
   '@malept/cross-spawn-promise@1.1.1':
     dependencies:

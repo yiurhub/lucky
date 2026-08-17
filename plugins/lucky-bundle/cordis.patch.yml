@@ -3,8 +3,11 @@
 # (loadProfile discovers bundles from the profile package.json); the user's
 # own cordis.patch.yml layer is never touched by lucky code.
 
-- remove:
-    - agent-loop
+# Disable the default dsh agent-loop row from the base layer - lucky-loop
+# takes over the exclusive AgentFactory slot (top-level id-targeted entry,
+# same form upstream uses to disable rows from later bundle layers).
+- id: agent-loop
+  disabled: true
 
 - insert:
     # Lucky-loop becomes the default AgentFactory (replaces dsh agent-loop)
