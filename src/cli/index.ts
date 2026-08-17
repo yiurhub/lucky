@@ -6,7 +6,7 @@ export const program = new Command();
 
 program
   .name("lucky")
-  .description("AI Agent with TUI, WebSocket API, and Firecracker sandbox")
+  .description("Lucky — dsh-native agent host: HTTP API + embedded deepseek-harness web UI")
   .version(pkg.version, "-v, --version");
 
 registerCommands(program);

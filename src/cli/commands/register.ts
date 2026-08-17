@@ -11,7 +11,6 @@ import { createKnowledgeCommand } from "./knowledge.js";
 import mcpCommand from "./mcp.js";
 import { createPersonaCommand } from "./persona.js";
 import { createCompactCommand } from "./compact.js";
-import { createInitCommand } from "@/tui/wizard/init.js";
 import { createCheckpointsCommand } from "./checkpoints.js";
 
 /** Register every CLI subcommand on the given `program`. Each factory lives
@@ -32,6 +31,5 @@ export function registerCommands(program: Command): void {
   program.addCommand(mcpCommand);
   program.addCommand(createPersonaCommand());
   program.addCommand(createCompactCommand());
-  program.addCommand(createInitCommand());
   program.addCommand(createCheckpointsCommand());
 }

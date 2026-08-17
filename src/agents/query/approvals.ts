@@ -5,7 +5,7 @@ import { randomUUID } from "crypto";
 import { toolMeta, InteractiveType } from "../core/tool-registry.js";
 import { evaluateToolApproval, applyPermissionUpdates, extractBashPrefix, getAcceptEditsBashVerdict, type PermissionUpdateDestination, type PermissionRuleValue } from "../../utils/permissions/index.js";
 import { computeApprovalDiff } from "../graph/approval.js";
-import { getModeSnapshot } from "../../tui/stores/mode-store.js";
+import { getModeSnapshot } from "../core/mode-store.js";
 import { getMsgType } from "../graph/index.js";
 import type { AgentStateType, ToolApproval } from "../core/state.js";
 

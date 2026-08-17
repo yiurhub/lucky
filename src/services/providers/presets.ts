@@ -1,5 +1,5 @@
 /** Provider preset table + curated model fallback. Used by the `lucky init`
- *  wizard's provider/key/model flow (`src/tui/wizard/init.tsx`) and the
+ *  onboarding flow and the
  *  `/api/v1/providers/catalog` browse source (`src/api/routes/core/provider.ts`).
  *
  *  Base set is a 1:1 port of cc-switch's `hermesProviderPresets` (the app

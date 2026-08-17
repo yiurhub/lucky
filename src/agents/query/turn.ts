@@ -19,7 +19,7 @@ import type { CallModelResult } from "./call-model.js";
 import { shouldCompress } from "../core/compression-state.js";
 import { partitionByMode, applyAcceptSession } from "./approvals.js";
 import { park } from "./suspended.js";
-import { getModeSnapshot } from "../../tui/stores/mode-store.js";
+import { getModeSnapshot } from "../core/mode-store.js";
 import type { AgentStateType } from "../core/state.js";
 import type { LoopContext, ParkSignal, TurnOptions } from "./types.js";
 import type { StreamChunk } from "../coordinator/types.js";

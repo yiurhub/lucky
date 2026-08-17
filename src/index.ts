@@ -98,27 +98,14 @@ let permissionMode: AgentMode | null = null;
   }
 }
 
-// Parse -s/--session flag for TUI mode
-let tuiSession = "main";
-const sIdx = args.indexOf("-s");
-if (sIdx !== -1 && args[sIdx + 1]) {
-  tuiSession = args[sIdx + 1];
-} else {
-  const sLong = args.indexOf("--session");
-  if (sLong !== -1 && args[sLong + 1]) tuiSession = args[sLong + 1];
-}
-
-// TUI vs CLI dispatcher. Strip the "non-substantive" flags (the session
-// pair + the permission flag, including the session id VALUE that follows
-// -s/--session) — whatever remains is a subcommand token for commander.
-// Empty remainder → TUI (covers bare `lucky`, `lucky -s x`, and
-// `lucky --dangerously-skip-permissions [-s x]`); anything else → CLI.
+// Serve vs CLI dispatcher. Strip the "non-substantive" flags (the permission
+// flag pair) — whatever remains is a subcommand token for commander.
+// Empty remainder → serve (the API + embedded dsh web host; the interactive
+// terminal surface is a dsh TUI plugin users install themselves).
 const substantive = args.filter((a, i) => {
   if (DANGER_FLAGS.has(a)) return false;
   if (a === "--permission-mode" || a.startsWith("--permission-mode=")) return false;
-  if (a === "-s" || a === "--session") return false;
   const prev = args[i - 1];
-  if (prev === "-s" || prev === "--session") return false;
   if (prev === "--permission-mode") return false;
   return true;
 });
@@ -126,9 +113,9 @@ const substantive = args.filter((a, i) => {
 process.title = "Lucky";
 
 if (substantive.length === 0) {
-  // TUI mode
+  // Default mode — the HTTP API + embedded dsh web host.
   initServices().then(() => {
-    import("./tui/index.js").then(({ startTUI }) => startTUI(tuiSession).catch(() => {}));
+    import("./api/server.js").then(({ serve }) => { void serve(); });
   });
 } else {
   // CLI mode — init core services too so commands that depend on the
