@@ -149,3 +149,12 @@ export async function startDshHostAndUpdate(): Promise<{ port: number; version: 
   dshHostState = { ready: true, port: result.port, version: result.version };
   return result;
 }
+
+/** Get the dsh context after boot. Throws if host not started. */
+export async function getDshContext(): Promise<Context> {
+  if (!cachedHost) {
+    throw new Error("dsh host not started — call startDshHost() first");
+  }
+  const { ctx } = await cachedHost;
+  return ctx;
+}
