@@ -37,6 +37,7 @@
     "@langchain/openai": "^1.4.7",
     "@lucky/dsh-bundle": "file:plugins/lucky-bundle",
     "@lucky/dsh-client-brand": "file:plugins/lucky-brand",
+    "@lucky/dsh-loop": "file:plugins/lucky-loop",
     "@mcp-b/agent-skills": "^2.0.5",
     "@scalar/hono-api-reference": "^0.10.19",
     "@types/ink": "^2.0.3",

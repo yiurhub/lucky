@@ -3,7 +3,17 @@
 # (loadProfile discovers bundles from the profile package.json); the user's
 # own cordis.patch.yml layer is never touched by lucky code.
 
+- remove:
+    - agent-loop
+
 - insert:
+    # Lucky-loop becomes the default AgentFactory (replaces dsh agent-loop)
+    - id: lucky-loop
+      name: '@lucky/dsh-loop'
+      config:
+        # Session id prefixes that route to dsh loop instead of lucky
+        dshLoopSessions: []
+
     # Browser-side brand replacement (dsh.client dual-face package): hides the
     # dsh wordmark/whale and shows the Lucky icon + wordmark.
     - id: lucky-brand
