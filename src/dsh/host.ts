@@ -36,14 +36,10 @@ function getPackageJsonPath(): string {
 /** Create a minimal root config with empty entry list (profile-boot parity). */
 async function createRootConfig(profileDir: string): Promise<string> {
   const configPath = join(profileDir, "cordis.yml");
-  // Ensure the empty config exists (PROFILE_ROOT_CONFIG parity)
-  // Must be a top-level array, not "entries: []"
-  if (!existsSync(configPath)) {
-    const { writeFile } = await import("node:fs/promises");
-    await writeFile(configPath, "[]\n").catch((e: unknown) => {
-      log.warn({ err: (e as Error)?.message }, "failed to write cordis.yml");
-    });
-  }
+  // Always rewrite: the Loader's tree write-back can bake composed rows into
+  // this file, which would duplicate every bundle insert on the next boot.
+  const { writeFile } = await import("node:fs/promises");
+  await writeFile(configPath, "[]\n");
   return configPath;
 }
 
@@ -79,6 +75,9 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
       const allPatches: typeof profile.patches = [
         ...bundlePatches,
         ...profile.patches,
+        // Home-level user layer ($DSH_HOME/cordis.patch.yml) applies after the
+        // profile's own, matching the official profile-boot layer order.
+        ...(loadOptionalPatches("lucky", join(home, PROFILE_PATCH_FILENAME)) ?? []),
       ];
 
       // 5. create root config path (empty entry list per PROFILE_ROOT_CONFIG)
