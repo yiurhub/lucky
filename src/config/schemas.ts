@@ -370,21 +370,6 @@ export const LuckyConfigSchema = z.object({
      *  reusable procedure. Tunable per workspace. */
     minToolCalls: z.number().int().positive(),
   }),
-  /** Plugin subsystem (Claude-Code-aligned). `enabledPlugins` keys a plugin
-   *  by its dir name (= manifest name); the loader skips any key explicitly
-   *  `false` — absent or `true` means loaded, so already-installed plugins
-   *  keep working without re-enabling (disable is opt-in, unlike Claude
-   *  Code's explicit-enable). `extraKnownMarketplaces` mirrors CC's team-share
-   *  field; `addMarketplace` also writes here. `pluginConfigs` holds non-
-   *  sensitive `userConfig` values keyed by plugin name. */
-  plugins: z.object({
-    enabledPlugins: z.record(z.string(), z.boolean()),
-    extraKnownMarketplaces: z.record(z.string(), z.object({
-      source: z.union([z.string(), z.object({ source: z.string(), ref: z.string().optional(), path: z.string().optional() })]),
-      autoUpdate: z.boolean().optional(),
-    })),
-    pluginConfigs: z.record(z.string(), z.record(z.string(), z.unknown())),
-  }),
 });
 
 export type LuckyConfig = z.infer<typeof LuckyConfigSchema>;

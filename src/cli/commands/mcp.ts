@@ -56,7 +56,7 @@ mcpCmd
   .action(async (name: string, opts: { search?: boolean }) => {
     if (opts.search) {
       // Search the unified MCP sources
-      const { search } = await import("@/services/plugins/registry.js");
+      const { search } = await import("@/services/registries.js");
       const { results, errors } = await search("mcp", name);
       if (!results.length) {
         console.log(chalk.yellow("No matches."));
@@ -71,7 +71,7 @@ mcpCmd
     }
 
     // Try catalog first
-    const { BUILTIN_MCP_ENTRIES, installMcpCatalogEntry } = await import("@/services/plugins/registry.js");
+    const { BUILTIN_MCP_ENTRIES, installMcpCatalogEntry } = await import("@/services/registries.js");
     const entry = BUILTIN_MCP_ENTRIES.find((e) => e.id === name);
     if (!entry) {
       console.log(chalk.yellow(`"${name}" not found in built-in catalog.`));
@@ -95,7 +95,7 @@ mcpCmd
   .command("catalog")
   .description("List available built-in MCP catalog entries")
   .action(async () => {
-    const { BUILTIN_MCP_ENTRIES } = await import("@/services/plugins/registry.js");
+    const { BUILTIN_MCP_ENTRIES } = await import("@/services/registries.js");
     if (!BUILTIN_MCP_ENTRIES.length) { console.log(chalk.yellow("No catalog entries found.")); return; }
     for (const e of BUILTIN_MCP_ENTRIES) {
       console.log(`${chalk.cyan(e.name)}  ${chalk.gray(e.transport ?? "?")}  ${e.description}`);

@@ -26,7 +26,7 @@ export { CONFIG_VERSION, getLuckyDir, getEnvPath, loadDotenv, cfgGet };
 const CONFIG_PATH = join(getLuckyDir(), "config.json");
 
 /** Reassignable config singleton — updated in place by `loadConfig`; plugins
- *  read this live (`services/plugins/loader.ts` injects it into PluginCore). */
+ *  read this live. */
 export let config: LuckyConfig = null!;
 
 // In-process cache state.

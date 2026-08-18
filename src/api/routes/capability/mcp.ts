@@ -12,7 +12,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { listExternalServers, snapshotExternalServers, connectServer, disconnectServer, setServerEnabled, winResolveCommand, readMcpFile, invalidateMcpFileCache } from "@/services/mcp/index.js";
-import * as registry from "@/services/plugins/registry.js";
+import * as registry from "@/services/registries.js";
 import { loadConfig, getLuckyDir } from "@/config/index.js";
 import type { McpServerSpec } from "@/config/schemas.js";
 import { join } from "path";

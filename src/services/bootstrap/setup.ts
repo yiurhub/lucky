@@ -5,10 +5,8 @@
  *  call `setup()` so neither has to know the order of phases. */
 import { initOnce } from "./init.js";
 import { initDefaultLive2DModel } from "@/services/live2d/live2d.js";
-import { loadPlugins } from "@/services/plugins/loader.js";
 import { initKnowledge } from "@/services/memory/knowledge.js";
-import { initDefaultSkills, migratePluginSkillCopies } from "@/services/skills/skill.js";
-import { loadBuiltinPlugins } from "@/services/plugins/loader.js";
+import { initDefaultSkills } from "@/services/skills/skill.js";
 import { loadExternalMcpTools } from "@/services/mcp/index.js";
 import { initAgent } from "@/agents/index.js";
 import { initCron, setCronCallback, appendCronRun } from "@/services/scheduler/cron.js";
@@ -62,10 +60,8 @@ export async function setup(): Promise<void> {
 
   const phases: Array<[string, PhaseFn, string?]> = [
     ["live2d",     () => initDefaultLive2DModel()],
-    ["plugins",    () => loadPlugins()],
     ["knowledge",  () => initKnowledge()],
-    ["skills",     seq(migratePluginSkillCopies, () => initDefaultSkills())],
-    ["plugins-builtin", () => loadBuiltinPlugins()],
+    ["skills",     () => initDefaultSkills()],
     ["dsh",        async () => {
       // dsh host boots in-process on a dynamic port. Failure is non-fatal:
       // the agents window simply stays unavailable; other features work.

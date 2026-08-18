@@ -1,7 +1,7 @@
 /** Shared types for the multi-source skill adapters.
  *  Each adapter implements {@link SkillSourceAdapter} — `registry.ts` and
  *  `skill.ts` both import the adapter map from `./index.ts`. */
-import type { RegistrySource, RegistryHit } from "@/services/plugins/registry.js";
+import type { RegistrySource, RegistryHit } from "@/services/registries.js";
 
 /** Discriminator union — each value selects one adapter module. */
 export type SkillAdapter =

@@ -31,7 +31,7 @@ export const subagentTool = ToolMeta({ displayKeys: ["name", "description"] })(
       },
       config?: any,
     ) => {
-      const { getAgent, registerAgent, setAgentStatus } = await import("@/agents/core/registry.js");
+      const { getAgent, registerAgent } = await import("@/agents/core/registry.js");
       const { dispatch } = await import("@/agents/coordinator/index.js");
       const { createSession } = await import("@/services/session/sessions.js");
       const parentSessionId = (config?.configurable?.sessionId as string | undefined) ?? DEFAULT_SESSION;
@@ -92,28 +92,7 @@ export const subagentTool = ToolMeta({ displayKeys: ["name", "description"] })(
         if (prompts.length !== names.length) return `[subagent] \`prompt\` array length (${prompts.length}) must match \`name\` (${names.length}), or pass a single \`prompt\` string to broadcast to all.`;
         if (prompts.some((p) => !p.trim())) return `[subagent] every \`prompt\` must be non-empty.`;
         const onChunk = config?.configurable?.onChunk as ((c: any) => void) | undefined;
-        const dispatched = await dispatch.runPeerDispatch({ names, prompts, parentSessionId, signal, mode, onChunk });
-        // Plugin agents are templates never inserted into the runtime registry,
-        // so runPeerDispatch reports each as "no agent registered". Run them
-        // inline and APPEND the reply — previously the result was computed
-        // (full LLM turn) then discarded, leaving only the error block.
-        const missing = names.filter((n) => !getAgent(n));
-        const pluginBlocks: string[] = [];
-        if (missing.length) {
-          const { getPluginAgent } = await import("@/services/plugins/agents.js");
-          for (const n of missing) {
-            const pa = getPluginAgent(n);
-            if (!pa) continue;
-            const tempName = `plug-${crypto.randomUUID().slice(0, 6)}`;
-            registerAgent({ name: tempName, sessionId: parentSessionId, parentName, description: pa.description.slice(0, 200), status: "running" });
-            const r = await dispatch.runNestedTask({ agentName: tempName, sessionId: parentSessionId, prompt: `${pa.systemPrompt}\n\n# Task\n${prompts[names.indexOf(n)] ?? ""}`, mode, signal });
-            setAgentStatus(tempName, r.kind === "done" ? "done" : r.kind === "error" ? "failed" : "idle");
-            pluginBlocks.push(r.kind === "done" ? `[@${n} replied]\n${r.text}`
-              : r.kind === "error" ? `[@${n} error] ${r.message}`
-              : `[@${n} ${r.kind}]`);
-          }
-        }
-        return pluginBlocks.length ? `${dispatched}\n\n---\n\n${pluginBlocks.join("\n\n---\n\n")}` : dispatched;
+        return await dispatch.runPeerDispatch({ names, prompts, parentSessionId, signal, mode, onChunk });
       }
 
       // ── Nested Task

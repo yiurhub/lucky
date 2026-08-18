@@ -15,8 +15,7 @@
     "dev": "node --import tsx --watch src/index.ts",
     "serve": "node --import tsx src/index.ts serve",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test tests/**/*.test.ts",
-    "test:tui": "node --import tsx tests/tui/run.mjs"
+    "test": "node --import tsx --test tests/**/*.test.ts"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "^1.3.0",
@@ -40,7 +39,6 @@
     "@lucky/dsh-loop": "link:plugins/lucky-loop",
     "@mcp-b/agent-skills": "^2.0.5",
     "@scalar/hono-api-reference": "^0.10.19",
-    "@types/ink": "^2.0.3",
     "better-sqlite3": "^12.10.0",
     "chalk": "^5.0.0",
     "commander": "^13.0.0",
@@ -51,12 +49,10 @@
     "gpt-tokenizer": "^3.4.0",
     "hono": "^4.12.23",
     "iconv-lite": "^0.7.2",
-    "ink-prompt": "^0.3.0",
     "isbinaryfile": "^5.0.7",
     "langchain": "^1.4.2",
     "lru-cache": "^11.5.1",
     "marked": "^14.1.0",
-    "mem0ai": "^3.0.10",
     "msedge-tts": "^2.0.0",
     "ollama": "^0.6.3",
     "pino": "^10.3.1",

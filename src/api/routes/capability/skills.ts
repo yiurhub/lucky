@@ -9,8 +9,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { join } from "path";
 import * as skill from "@/services/skills/skill.js";
-import { PLUGINS_DIR } from "@/services/plugins/install.js";
-import * as registry from "@/services/plugins/registry.js";
+import * as registry from "@/services/registries.js";
 import { cachedJsonString } from "@/services/bootstrap/cache.js";
 import { getLuckyDir } from "@/config/index.js";
 import logger from "@/utils/logger.js";
@@ -23,12 +22,11 @@ const SKILL_STATE_FILE = join(getLuckyDir(), "skills.json");
 const app = new Hono();
 
 app.get("/", async (c) => {
-  // Cache on skills dir + state file + plugins dir (a plugin install/uninstall
-  // changes PLUGINS_DIR's mtime); pre-serialise to skip c.json's per-poll
+  // Cache on skills dir + state file; pre-serialise to skip c.json's per-poll
   // JSON.stringify.
   const body = await cachedJsonString(
     "skills:list",
-    [skill.USER_SKILLS_DIR, SKILL_STATE_FILE, PLUGINS_DIR],
+    [skill.USER_SKILLS_DIR, SKILL_STATE_FILE],
     async () => {
       const skills = await skill.list();
       const disabled = await skill.getDisabled();

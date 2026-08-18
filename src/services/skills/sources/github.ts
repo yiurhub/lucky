@@ -11,7 +11,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { getLuckyDir } from "@/config/index.js";
-import type { RegistrySource, RegistryHit } from "@/services/plugins/registry.js";
+import type { RegistrySource, RegistryHit } from "@/services/registries.js";
 import type { SkillSourceAdapter, SkillBundle } from "./types.js";
 import { referencedSupportPaths } from "./support-files.js";
 import logger from "@/utils/logger.js";

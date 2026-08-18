@@ -67,6 +67,5 @@ export function createDefaultConfig(): LuckyConfig {
     },
     mcpServers: {},
     skill: { autoLearn: false, minToolCalls: 5 },
-    plugins: { enabledPlugins: {}, extraKnownMarketplaces: {}, pluginConfigs: {} },
   };
 }

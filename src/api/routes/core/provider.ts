@@ -7,7 +7,7 @@ import {
   addProvider, deleteProvider, fetchCatalog, getEffectiveProviders,
   searchCatalog, updateProvider,
 } from "@/services/providers/providers.js";
-import { effectiveSources } from "@/services/plugins/registry.js";
+import { effectiveSources } from "@/services/registries.js";
 import { loadConfig, reloadConfig, writeConfig, getLuckyDir } from "@/config/index.js";
 import { cachedJsonString, invalidate } from "@/services/bootstrap/cache.js";
 
@@ -110,7 +110,7 @@ app.get("/sources", async (c) => {
 app.get("/search", async (c) => {
   const q = c.req.query("q") ?? "";
   if (q.trim().length < 2) return c.json({ results: [] });
-  const { search } = await import("@/services/plugins/registry.js");
+  const { search } = await import("@/services/registries.js");
   const { results, errors } = await search("provider", q);
   return c.json({ results, error: errors.length ? errors.join("; ") : undefined });
 });

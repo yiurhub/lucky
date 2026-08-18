@@ -4,8 +4,8 @@
  *  ephemerally inject memory recall + UserPromptSubmit hook output into
  *  the latest human turn (state is never mutated — the clone lives only
  *  for this call). */
-import { HumanMessage, type BaseMessage } from "@langchain/core/messages";
-import { ensureSystemFirst, sanitizeToolMessages, applyCacheControl, stripOldImages, estimateTokens, getMsgType, extractText } from "../graph/index.js";
+import { type BaseMessage } from "@langchain/core/messages";
+import { ensureSystemFirst, sanitizeToolMessages, applyCacheControl, stripOldImages, estimateTokens, getMsgType } from "../graph/index.js";
 import type { LoopContext } from "./types.js";
 import type { AgentStateType } from "../core/state.js";
 
@@ -26,42 +26,7 @@ export async function preparePayload(state: AgentStateType, ctx: LoopContext): P
 
   const head = slimmed.length > 0 ? [slimmed[0]] : [];
   const tailSafe = (slimmed.length > 1 ? slimmed.slice(1) : []).filter((m) => getMsgType(m) !== "system");
-  let messagesForLLM = [...head, ...tailSafe];
-
-  try {
-    let hi = -1;
-    for (let i = messagesForLLM.length - 1; i >= 0; i--) {
-      if (getMsgType(messagesForLLM[i]) === "human") { hi = i; break; }
-    }
-    if (hi >= 0) {
-      const m0 = messagesForLLM[hi] as any;
-      const q = extractText(m0.content);
-      if (q) {
-        let blocked: string | undefined;
-        let extra: string | undefined;
-        try {
-          const { hasHooks, runHooks } = await import("@/services/plugins/hooks.js");
-          if (hasHooks("UserPromptSubmit")) {
-            const hr = await runHooks({ sessionId: state.sessionId, event: "UserPromptSubmit", prompt: q });
-            blocked = hr.block;
-            if (!blocked && hr.feedback.length) extra = hr.feedback.join("\n\n");
-          }
-        } catch {}
-        if (blocked) {
-          messagesForLLM = messagesForLLM.slice();
-          messagesForLLM[hi] = new HumanMessage({ content: `[Your message was blocked by a hook: ${blocked}]`, additional_kwargs: m0.additional_kwargs });
-        } else {
-          const additions = extra ?? "";
-          if (additions) {
-            const base = typeof m0.content === "string" ? `${m0.content}\n\n${additions}`
-              : Array.isArray(m0.content) ? [...m0.content, { type: "text", text: additions }] : additions;
-            messagesForLLM = messagesForLLM.slice();
-            messagesForLLM[hi] = new HumanMessage({ content: base, additional_kwargs: m0.additional_kwargs });
-          }
-        }
-      }
-    }
-  } catch {}
+  const messagesForLLM = [...head, ...tailSafe];
 
   return { messagesForLLM, safeMessages, orphanRemovals, inputTokens };
 }

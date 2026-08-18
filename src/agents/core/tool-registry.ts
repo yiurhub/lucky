@@ -96,20 +96,6 @@ function schemaToZod(params: { type: "object"; properties: Record<string, any>; 
   return z.object(shape);
 }
 
-export function registerPluginTools(pluginTools: StructuredTool[]): void {
-  const existing = new Set(tools.map((t) => t.name));
-  let added = 0;
-  for (const t of pluginTools) {
-    if (existing.has(t.name)) continue;
-    (t as any)._source = "plugin";
-    tools.push(t);
-    existing.add(t.name);
-    added++;
-  }
-  if (added < pluginTools.length) {
-    log.warn({ skipped: pluginTools.length - added }, "plugin tools skipped (name collision with builtin)");
-  }
-}
 
 export function syncExternalTools(mcpTools: StructuredTool[]): void {
   for (const t of mcpTools) (t as any)._source = "mcp";

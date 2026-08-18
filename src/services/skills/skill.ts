@@ -22,15 +22,13 @@ import { join, dirname, resolve, sep } from "node:path";
 import { parseSkillContent, validateSkillContent, toPrompt, type SkillProperties } from "@mcp-b/agent-skills";
 import { getLuckyDir } from "@/config/index.js";
 import { hasInjectionPattern as scanForInjection } from "@/utils/scan.js";
-import { sourceBaseUrl } from "@/services/plugins/registry.js";
+import { sourceBaseUrl } from "@/services/registries.js";
 import logger from "@/utils/logger.js";
 import { invalidate as invalidateCache } from "@/services/bootstrap/cache.js";
-import { PLUGINS_DIR } from "../plugins/install.js";
 
 const log = logger("skill");
-/** Canonical user-installed skills root. Plugin-contributed skills are
- *  registered as additional roots via {@link registerSkillRoot} — this is
- *  the only root the hub install/uninstall path writes to. */
+/** Canonical user-installed skills root - the only root the hub
+ *  install/uninstall path touches. */
 export const USER_SKILLS_DIR = join(getLuckyDir(), "workspaces", "skills");
 // Internal alias so the local references in this file stay short.
 const SKILLS_DIR = USER_SKILLS_DIR;
@@ -79,8 +77,8 @@ export interface InstalledSkill {
   name: string;
   description: string;
   source: string;
-  /** Which root contributed this skill — "user" or "plugin:<name>". User
-   *  skills win on name collisions; the value flows to the API + prompt. */
+  /** Which root contributed this skill (always "user" now); flows to the
+   *  API + prompt. */
   origin: string;
   path: string;
   /** Wall-clock time of install (ms since epoch), read from
@@ -163,36 +161,8 @@ async function readSourceMeta(skillDir: string): Promise<{ source: string; insta
   catch { return { source: "local" }; }
 }
 
-/** A skill source root. The user root (`workspaces/skills`) is always present;
- *  plugin roots are added by the plugin loader for each `provides: ["skill"]`
- *  plugin. Roots are scanned live on every {@link list} call. */
-export interface SkillRoot {
-  origin: string;
-  dir: string;
-}
-
+interface SkillRoot { origin: string; dir: string; }
 const skillRoots: SkillRoot[] = [{ origin: "user", dir: USER_SKILLS_DIR }];
-
-/** Register an additional skill root (a plugin's `skills/` dir, or the plugin
- *  dir itself when it carries a root-level SKILL.md). Idempotent by origin.
- *  The dir is read on every {@link list} call, so edits land next turn — no
- *  materialisation, no watcher. */
-export function registerSkillRoot(origin: string, dir: string): void {
-  // Dedupe by dir (the physical entity); a plugin may register both its
-  // skills/ subdir and its own root under one origin.
-  if (skillRoots.some((r) => r.dir === dir)) return;
-  skillRoots.push({ origin, dir });
-  invalidateCache("skills:list");
-}
-
-/** Drop every root tagged with `origin` (e.g. on plugin uninstall — a plugin
- *  may have registered more than one). The dirs themselves are untouched. */
-export function unregisterSkillRoot(origin: string): void {
-  for (let i = skillRoots.length - 1; i >= 0; i--) {
-    if (skillRoots[i].origin === origin) skillRoots.splice(i, 1);
-  }
-  invalidateCache("skills:list");
-}
 
 /** First non-empty, non-heading markdown line — the fallback description when
  *  frontmatter omits one (CC loadSkillsDir tolerance: a valid skill without a
@@ -265,9 +235,8 @@ async function parseOne(skillDir: string, skillMd: string, origin: string, fallb
   }
 }
 
-/** Every skill across all registered roots, user-root first. A root may carry
- *  a root-level SKILL.md (single-skill plugin) and/or `<child>/SKILL.md`
- *  entries (the user dir + multi-skill plugins); both shapes are scanned.
+/** Every skill across all registered roots. A root may carry a root-level
+ *  SKILL.md and/or `<child>/SKILL.md` entries; both shapes are scanned.
  *  Name collisions resolve to the earliest root, so user skills always win. */
 export async function list(): Promise<InstalledSkill[]> {
   await ensureDir(SKILLS_DIR);
@@ -356,7 +325,7 @@ export async function install(hubId: string, registryId?: string): Promise<Insta
   if (await pathExists(dst)) return { ok: false, error: `Skill "${name}" is already installed. Uninstall first to overwrite.` };
 
   // Resolve the adapter and source (with correct baseUrl) from the registry
-  const { resolveSkillAdapter, effectiveSources } = await import("@/services/plugins/registry.js");
+  const { resolveSkillAdapter, effectiveSources } = await import("@/services/registries.js");
   const sources = await effectiveSources("skill");
   const src = sources.find((s) => s.id === (registryId ?? "skills.sh"))
     ?? { id: registryId ?? "skills.sh", kind: "skill" as const, name: "", baseUrl: "", builtin: true };
@@ -403,7 +372,7 @@ export async function uninstall(name: string): Promise<{ ok: boolean; error?: st
 export async function update(name: string): Promise<InstallResult> {
   if (!await exists(name)) return { ok: false, error: `Skill "${name}" is not installed.` };
   // Resolve via unified search across all sources
-  const { search: unifiedSearch } = await import("@/services/plugins/registry.js");
+  const { search: unifiedSearch } = await import("@/services/registries.js");
   const { results } = await unifiedSearch("skill", name);
   const hit = results.find(s => s.name === name) ?? results[0];
   if (!hit) return { ok: false, error: `Skill "${name}" not found in any source.` };
@@ -456,7 +425,7 @@ export async function info(name: string): Promise<SkillInfo> {
     out.integrity = await verify(name);
   }
   try {
-    const { search: unifiedSearch } = await import("@/services/plugins/registry.js");
+    const { search: unifiedSearch } = await import("@/services/registries.js");
     const { results } = await unifiedSearch("skill", name);
     const hit = results.find(s => s.name === name);
     if (hit) {
@@ -484,7 +453,7 @@ const DEFAULT_SOURCE = "anthropics/skills";
  *  source prefix, then concurrent installs. No hardcoded skill ids —
  *  new upstream skills appear automatically on the next call. */
 export async function installSource(source: string): Promise<InstallResult[]> {
-  const { search: unifiedSearch } = await import("@/services/plugins/registry.js");
+  const { search: unifiedSearch } = await import("@/services/registries.js");
   const { results } = await unifiedSearch("skill", source);
   const hits = results.filter(s => s.id.startsWith(source + "/"));
   const seen = new Set(hits.map(s => s.id));
@@ -508,37 +477,3 @@ export async function initDefaultSkills(): Promise<void> {
   log.info({ installed: ok, failed: results.length - ok }, "default skills done");
 }
 
-/** One-shot migration: remove stale `plugin-*` skill copies left by the old
- *  materialisation. Pre-refactor, install copied each plugin skill/command into
- *  workspaces/skills/plugin-<p>[-<slug>|-cmd-<c>]/ with a sidecar whose
- *  `source` was `plugin:<p>[:...]`. Now the plugin dir IS the skill source
- *  (registered live), so a copy whose plugin is still installed is stale
- *  duplication; a copy whose plugin is gone is the only remaining artefact and
- *  is kept. Idempotent — removing a copy takes its sidecar with it, so re-runs
- *  find nothing. */
-export async function migratePluginSkillCopies(): Promise<void> {
-  if (!(await pathExists(SKILLS_DIR))) return;
-  const removed: string[] = [];
-  const kept: string[] = [];
-  const entries = await readdir(SKILLS_DIR, { withFileTypes: true });
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    const dir = join(SKILLS_DIR, entry.name);
-    let source: string | undefined;
-    try {
-      source = (JSON.parse(await readFile(join(dir, ".skill-source.json"), "utf-8")) ?? {}).source;
-    } catch { /* no sidecar → not a plugin copy */ }
-    if (!source || !source.startsWith("plugin:")) continue;
-    const pluginName = source.split(":")[1];
-    if (!pluginName) continue;
-    if (await pathExists(join(PLUGINS_DIR, pluginName))) {
-      try { await rm(dir, { recursive: true, force: true }); removed.push(entry.name); }
-      catch (e: any) { kept.push(`${entry.name} (rm failed: ${e?.message ?? e})`); }
-    } else {
-      kept.push(`${entry.name} (plugin "${pluginName}" uninstalled — orphan kept)`);
-    }
-  }
-  if (removed.length || kept.length) {
-    log.info({ removed, kept }, "migrated stale plugin skill copies");
-  }
-}

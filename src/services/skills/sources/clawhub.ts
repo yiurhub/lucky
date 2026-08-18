@@ -3,7 +3,7 @@
  *  Fetch:  GET /skills/{slug} → latestVersion → /download?slug=&version= (ZIP).
  *  Falls back to /skills/{slug}/versions/{v} for inline files.
  *  SKILL.md only — no support files. */
-import type { RegistrySource, RegistryHit } from "@/services/plugins/registry.js";
+import type { RegistrySource, RegistryHit } from "@/services/registries.js";
 import type { SkillSourceAdapter, SkillBundle } from "./types.js";
 
 const TIMEOUT_MS = 30_000;

@@ -34,13 +34,6 @@ export async function* executeTools(state: AgentStateType, opts: TurnOptions): A
   // turn.ts (a per-call denial, never a whole-batch skip).
   const rejectedMap = new Map((((state.metadata as any)?.rejectedToolCalls ?? []) as Array<{ toolCallId: string; feedback?: string }>).map((r) => [r.toolCallId, r.feedback ?? ""] as const));
 
-  let hookCaps: { pre: boolean; post: boolean } | undefined;
-  try {
-    const { hasHooks } = await import("@/services/plugins/hooks.js");
-    const pre = hasHooks("PreToolUse"), post = hasHooks("PostToolUse");
-    if (pre || post) hookCaps = { pre, post };
-  } catch {}
-
   // `agentName` must ride in configurable so the subagent tool reads the real
   // parent identity (parentName) — without it nested/forked spawns default to
   // "main", deadening the fork recursion guard (CC isInForkChild parity).
@@ -111,14 +104,6 @@ ${plan}`;
       continue;
     }
 
-    if (tool && hookCaps?.pre) {
-      try {
-        const { runHooks } = await import("@/services/plugins/hooks.js");
-        const hr = await runHooks({ sessionId: sid, event: "PreToolUse", toolName: call.name, toolInput: call.args });
-        if (hr.block) { out.push(new ToolMessage({ content: `[Blocked by hook: ${hr.block}]`, name: call.name, tool_call_id: toolCallId })); continue; }
-      } catch {}
-    }
-
     // Permission re-check at execution authority.
     try {
       // CC parity: a tool the user denied in the sequential approval gate
@@ -161,13 +146,6 @@ ${plan}`;
         for (const c of subChunks.splice(0)) yield c;
         if (output == null) output = "";
         else if (typeof output !== "string" && !Array.isArray(output)) output = JSON.stringify(output);
-        if (hookCaps?.post) {
-          try {
-            const { runHooks } = await import("@/services/plugins/hooks.js");
-            const hr = await runHooks({ sessionId: sid, event: "PostToolUse", toolName: call.name, toolInput: call.args, toolResponse: output });
-            if (hr.modify) output = hr.modify;
-          } catch {}
-        }
       } else {
         output = `Tool "${call.name}" not available.`;
       }

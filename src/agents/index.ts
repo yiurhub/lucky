@@ -45,7 +45,6 @@ export {
   initBuiltinTools,
   wrapAsPassthrough,
   registerProviderTools,
-  registerPluginTools,
   syncExternalTools,
 } from "./core/tool-registry.js";
 export { setMode, getModeSnapshot, hydrateMode } from "./core/mode-store.js";

@@ -66,10 +66,6 @@ export function reviewOutput(state: AgentStateType, ctx: LoopContext): { state: 
 }
 
 async function finalizeTurn(state: AgentStateType, opts: TurnOptions): Promise<void> {
-  try {
-    const { hasHooks, runHooks } = await import("@/services/plugins/hooks.js");
-    if (hasHooks("Stop")) await runHooks({ sessionId: state.sessionId, event: "Stop" });
-  } catch {}
   const msgs: BaseMessage[] = Array.isArray(state.messages) ? state.messages : [];
   const last = msgs[msgs.length - 1] as any;
   if (last && getMsgType(last) === "ai") {
@@ -116,11 +112,6 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
   const turnMsgId = crypto.randomUUID();
   let totalInputTokens = 0;
   let totalOutputTokens = 0;
-  try {
-    const { hasHooks, runHooks } = await import("@/services/plugins/hooks.js");
-    if (hasHooks("SessionStart")) await runHooks({ sessionId: opts.sessionId, event: "SessionStart" });
-  } catch {}
-
   // Hermes turn_context preflight parity: compact an already-over-threshold
   // context before the first model call (replaces the old API-layer gateway
   // hygiene, which was one turn behind on the persisted checkpoint).

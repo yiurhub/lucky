@@ -14,7 +14,7 @@ export function createSkillCommand(): Command {
       for (const s of skills) console.log(`  ${s.name}: ${s.description}  [${s.source}]`);
     }))
     .addCommand(new Command("search").arguments("<keyword>").description("Search across all enabled skill sources").action(async (keyword: string) => {
-      const { search: unifiedSearch } = await import("@/services/plugins/registry.js");
+      const { search: unifiedSearch } = await import("@/services/registries.js");
       const { results, errors } = await unifiedSearch("skill", keyword);
       if (!results.length) { console.log("No matches."); if (errors.length) console.error(`  Errors: ${errors.join("; ")}`); return; }
       const trustLabel: Record<string, string> = { builtin: "★", trusted: "✓", community: "·" };

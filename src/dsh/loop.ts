@@ -32,10 +32,6 @@ export function getDshSession(sid: string): SessionType | null {
 /** Provenance for assistant messages — provider route + model id, dsh vocabulary. */
 let provenance = { provider: "lucky", model: "lucky-agent" };
 
-/** Set the provider/model stamped onto assistant messages (model-resolver hook). */
-export function setDshProvenance(provider: string, model: string): void {
-  provenance = { provider, model };
-}
 export function getDshProvenance(): { provider: string; model: string } {
   return provenance;
 }
