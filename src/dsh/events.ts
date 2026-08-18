@@ -14,8 +14,11 @@ import logger from "@/utils/logger.js";
 
 const log = logger("dsh-events");
 
-/** Why a turn ended, in dsh's TurnEndReason vocabulary (the subset lucky produces). */
-export type TurnEndReason = { kind: "completed" } | { kind: "blocked" } | { kind: "aborted" } | { kind: "error"; error: { message: string; code: string } };
+/** Why a turn ended, in dsh's TurnEndReason vocabulary (the subset lucky
+ *  produces). `aborted` carries dsh's `reason` field (`legacy` - lucky has no
+ *  structured cancel cause); `error` uses dsh's flattened `{message, code}`
+ *  LlmFailure form. */
+export type TurnEndReason = { kind: "completed" } | { kind: "blocked" } | { kind: "aborted"; reason: { kind: "legacy" } } | { kind: "error"; error: { message: string; code: string } };
 
 interface TurnState {
   turn: number;
@@ -140,6 +143,10 @@ export function dshSinkChunk(sid: string, frame: IResponseMessage): void {
         for (const item of items) {
           if (!st.toolArgs.has(item.call_id) && item.status !== "Pending" && item.status !== "Confirming") {
             st.toolArgs.set(item.call_id, true);
+            // Known deviation: dsh logs the raw model-argument JSON here, but
+            // lucky's wire tool_group frame carries only a display description
+            // (raw args live in the checkpoint, not the projection stream) -
+            // the dsh call card renders from the description placeholder.
             append(session, "tool/call", {
               turn: st.turn,
               step: st.step,
