@@ -293,6 +293,15 @@ export const LuckyConfigSchema = z.object({
   }),
   /** Session → persona mappings */
   personas: z.array(SessionPersonaSchema),
+  /** Where approval / ask prompts surface. "window" (default) pops the Lucky
+   *  OS window, "inline" renders only the dsh web card. Authoritative source
+   *  (the live2d frontend reads it via the config API, replacing its
+   *  localStorage copy); hot-reload applies without restart. Channel-neutral
+   *  for the backend: both surfaces race settle-once either way. */
+  interaction: z.object({
+    approval: z.object({ surface: z.enum(["window", "inline"]) }),
+    ask: z.object({ surface: z.enum(["window", "inline"]) }),
+  }),
   /** CC `fileCheckpointingEnabled` parity — per-message file snapshots for
    *  code rewind. Default true; the message-history layer reads this. */
   fileCheckpointingEnabled: z.boolean().optional(),

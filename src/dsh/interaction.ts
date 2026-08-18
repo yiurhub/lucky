@@ -165,6 +165,69 @@ export function raceAsk(
   return { promise, cancelDsh: () => dshController.abort() };
 }
 
+/** Pending non-inline dsh submissions by session id — aborted when the
+ *  lucky-side channel (OS window / inline card) answers first, so the dsh
+ *  card is withdrawn and can never double-answer. */
+const pendingSubmissions = new Map<string, Set<AbortController>>();
+
+function trackSubmission(sid: string, c: AbortController): void {
+  let set = pendingSubmissions.get(sid);
+  if (!set) { set = new Set(); pendingSubmissions.set(sid, set); }
+  set.add(c);
+  c.signal.addEventListener("abort", () => { set?.delete(c); }, { once: true });
+}
+
+/** Withdraw every pending dsh submission for `sid`. Called by resumeTurn the
+ *  moment the lucky-side channel claims the parked turn. */
+export function cancelDshSubmissions(sid: string): void {
+  const set = pendingSubmissions.get(sid);
+  if (!set) return;
+  pendingSubmissions.delete(sid);
+  for (const c of set) c.abort();
+}
+
+/** Drive the parked turn through the same engine.resume() funnel the lucky
+ *  frontend uses, consuming the resumed stream in the background — its
+ *  chunks reach the dsh twin via the pipe's event tap. A stale loser (the
+ *  lucky channel answered first) gets a null resume and drops out here. */
+async function driveResume(sid: string, resume: ResumeValue): Promise<void> {
+  try {
+    const { ensureEngine } = await import("../agents/coordinator/engine.js");
+    const engine = await ensureEngine();
+    const resumed = await engine.resume(sid, { sessionId: sid, resume, streaming: true });
+    if (typeof resumed !== "string") {
+      for await (const _chunk of resumed) { void _chunk; }
+    }
+  } catch (e) {
+    log.warn({ err: (e as Error)?.message, sid }, "dsh-driven resume failed");
+  }
+}
+
+/** Submit a NON-inline park to dsh and close the callback loop: when any dsh
+ *  answerer decides, the mapped verdict resumes the parked lucky turn. Fire
+ *  and forget from the pipe — the lucky-side channel wins the race by
+ *  cancelling the tracked controller (single-consumer). */
+export function dshApprovalLoop(sid: string, entry: ApprovalEntry): void {
+  const c = new AbortController();
+  trackSubmission(sid, c);
+  void dshSubmitApproval(sid, entry, c.signal).then((outcome) => {
+    if (outcome !== null) void driveResume(sid, mapApprovalOutcome(outcome));
+  }).catch((err) => {
+    log.warn({ err: err?.message, sid }, "dsh approval loop failed");
+  });
+}
+
+/** Ask-channel twin of {@link dshApprovalLoop}. */
+export function dshAskLoop(sid: string, questions: Array<{ id: string; question: string; options?: Array<{ label: string; value: string }> }>): void {
+  const c = new AbortController();
+  trackSubmission(sid, c);
+  void dshSubmitAsk(sid, questions, c.signal).then((answer) => {
+    if (answer !== null) void driveResume(sid, mapAskAnswer(answer));
+  }).catch((err) => {
+    log.warn({ err: err?.message, sid }, "dsh ask loop failed");
+  });
+}
+
 function mapApprovalOutcome(outcome: ApprovalOutcome): ResumeValue {
   switch (outcome) {
     case "allowed-once":

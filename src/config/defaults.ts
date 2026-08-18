@@ -30,6 +30,7 @@ export function createDefaultConfig(): LuckyConfig {
     /** Legacy declarative session→persona mirror; the authoritative binding
      *  lives in `sessions/<id>/session.json` (read by `getSessionPersona`). */
     personas: [],
+    interaction: { approval: { surface: "window" }, ask: { surface: "window" } },
     fileCheckpointingEnabled: true,
     // Hermes `checkpoints:` defaults — opt-in transparent git-shadow-repo
     // snapshots before destructive file ops. maxTotalSizeMb=500 / retention 7d

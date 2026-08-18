@@ -7,7 +7,7 @@ import type { AgentStateType } from "../core/state.js";
 import type { StreamChunk } from "../coordinator/types.js";
 import type { IResponseMessage, IConfirmation, TipsData } from "../wire.js";
 import { dshTurnStart, dshSinkChunk, dshTurnEnd } from "@/dsh/events.js";
-import { raceApproval, raceAsk, dshSubmitApproval, dshSubmitAsk } from "@/dsh/interaction.js";
+import { raceApproval, raceAsk, dshApprovalLoop, dshAskLoop, cancelDshSubmissions } from "@/dsh/interaction.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("pipe");
@@ -88,21 +88,15 @@ function pipeTurn(gen: AsyncGenerator<StreamChunk | ParkSignal, AgentStateType>,
         }
         registerSuspended(sid, { gen, resolve: sig.resolve, agentName: opts.agentName });
 
-        // Fire-and-forget dsh submission for non-inline parks.
-        // dsh UI renders the approval/ask; actual resume comes via the OS window
-        // (or a future dsh→lucky callback). Submission failures are logged but ignored.
+        // Non-inline park: submit to dsh AND close the loop — a dsh-side
+        // decision drives engine.resume() back into this parked turn
+        // (driveResume). Whichever channel answers first wins; resumeTurn
+        // aborts the losing dsh submissions (cancelDshSubmissions).
         const isAsk = sig.approvals.length === 1 && sig.approvals[0]?.toolName === "ask";
         if (isAsk && sig.approvals[0]?.args?.questions) {
-          const questions = sig.approvals[0].args.questions;
-          // Non-blocking: don't await, let dsh handle the UI in the background
-          void dshSubmitAsk(sid, questions, new AbortController().signal).catch((err) => {
-            log.warn({ err: err?.message, sid }, "dsh ask submission failed (non-inline)");
-          });
+          dshAskLoop(sid, sig.approvals[0].args.questions);
         } else if (sig.approvals.length > 0) {
-          // Non-blocking: don't await, let dsh handle the UI in the background
-          void dshSubmitApproval(sid, sig.approvals[0], new AbortController().signal).catch((err) => {
-            log.warn({ err: err?.message, sid }, "dsh approval submission failed (non-inline)");
-          });
+          dshApprovalLoop(sid, sig.approvals[0]);
         }
 
         // Convert ParkSignal to permission or ask frame
@@ -174,6 +168,13 @@ export function resumeTurn(sid: string, resume: ResumeValue, opts: { signal?: Ab
   const s = takeSuspended(sid);
   if (!s) return null;
   s.resolve(resume);
+  // Single-consumer arbitration: this channel claimed the park — withdraw any
+  // pending dsh submissions (the loser's card can never double-answer) and
+  // tell still-open OS windows the request settled.
+  cancelDshSubmissions(sid);
+  void import("@/services/bootstrap/events.js").then(({ bus, EVENTS }) => {
+    bus.emit(EVENTS.APPROVAL_SETTLED, { sessionId: sid });
+  });
   if (s.inline) return "inline";
   return pipeTurn(s.gen, sid, { sessionId: sid, agentName: s.agentName, signal: opts.signal, onChunk: opts.onChunk });
 }

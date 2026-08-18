@@ -64,6 +64,11 @@ export const EVENTS = {
    *  the WS bridge. Resolving resumes the parked session with
    *  `resumeTurn(sessionId, verdict)` (inline driver). */
   APPROVAL_PENDING: "approval:pending",
+  /** A parked approval/ask was settled from ANY channel (OS window, dsh
+   *  inline card, timeout, supersede). Payload: { sessionId }. The WS bridge
+   *  forwards it so a still-open OS approval/ask window for that session
+   *  dismisses itself instead of accepting a second, stale verdict. */
+  APPROVAL_SETTLED: "approval:settled",
   SKILL_INSTALL_PROGRESS: "skill:install:progress",
   /** LangGraph checkpoint was rewritten by the compactContext node.
    *  Payload: { sessionId, before, after, summary?, trigger: "auto"|"manual", focusTopic? }. */
