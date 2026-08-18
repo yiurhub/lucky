@@ -1,0 +1,23 @@
+{
+  "name": "@lucky/dsh-tools",
+  "version": "0.1.0",
+  "description": "Projects lucky's builtin tool pool into the dsh ctx.tools registry",
+  "type": "module",
+  "main": "src/index.ts",
+  "exports": {
+    ".": {
+      "default": "./src/index.ts"
+    }
+  },
+  "files": [
+    "src"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*",
+    "@deepseek-ai/dsh-tools": "*"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "*"
+  },
+  "isLuckyPlugin": true
+}
