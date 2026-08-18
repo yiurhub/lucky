@@ -37,6 +37,7 @@
     "@lucky/dsh-bundle": "link:plugins/lucky-bundle",
     "@lucky/dsh-client-brand": "link:plugins/lucky-brand",
     "@lucky/dsh-loop": "link:plugins/lucky-loop",
+    "@lucky/dsh-permissions": "link:plugins/lucky-permissions",
     "@lucky/dsh-tools": "link:plugins/lucky-tools",
     "@mcp-b/agent-skills": "^2.0.5",
     "@scalar/hono-api-reference": "^0.10.19",
