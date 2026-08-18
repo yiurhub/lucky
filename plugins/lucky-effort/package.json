@@ -1,0 +1,23 @@
+{
+  "name": "@lucky/dsh-effort",
+  "version": "0.1.0",
+  "description": "Applies lucky's session reasoning effort to dsh-native loop turns",
+  "type": "module",
+  "main": "src/index.ts",
+  "exports": {
+    ".": {
+      "default": "./src/index.ts"
+    }
+  },
+  "files": [
+    "src"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*",
+    "@deepseek-ai/dsh-llm": "*"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "*"
+  },
+  "isLuckyPlugin": true
+}

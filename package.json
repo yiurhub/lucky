@@ -36,6 +36,8 @@
     "@langchain/openai": "^1.4.7",
     "@lucky/dsh-bundle": "link:plugins/lucky-bundle",
     "@lucky/dsh-client-brand": "link:plugins/lucky-brand",
+    "@lucky/dsh-effort": "link:plugins/lucky-effort",
+    "@lucky/dsh-knowledge": "link:plugins/lucky-knowledge",
     "@lucky/dsh-loop": "link:plugins/lucky-loop",
     "@lucky/dsh-permissions": "link:plugins/lucky-permissions",
     "@lucky/dsh-tools": "link:plugins/lucky-tools",
