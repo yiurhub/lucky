@@ -24,6 +24,7 @@ const clientJs = `window.__ModuleLoader__.load({
 \t\tvar LUCKY_ICON = "${dataUrl}";
 
 \t\tfunction applyBrand() {
+\t\t\tif (document.getElementById("lucky-brand-override")) return;
 \t\t\t// 注入品牌覆盖样式
 \t\t\tvar style = document.createElement("style");
 \t\t\tstyle.id = "lucky-brand-override";
@@ -89,6 +90,13 @@ const clientJs = `window.__ModuleLoader__.load({
 \t\t\tapplyBrand();
 \t\t}
 
+\t\t// The loader applies every entry's exports as a cordis plugin — the
+\t\t// module shape MUST carry apply (an empty exports object fails with
+\t\t// "invalid plugin ... expect function or object with an apply method").
+\t\tmodule.exports = {
+\t\t\tname: "lucky-brand",
+\t\t\tapply: function () { /* browser-side brand injection ran above */ }
+\t\t};
 \t\treturn module.exports;
 \t},
 });
