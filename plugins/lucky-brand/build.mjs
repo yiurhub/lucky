@@ -1,7 +1,14 @@
 /** Build the lucky-brand client plugin bundle.
  *  Reads favicon.ico and inlines it as a base64 data-URI (image/x-icon,
  *  supported by Chromium). Emits client.js in the window.__ModuleLoader__.load
- *  handoff format. Zero runtime dependencies. */
+ *  handoff format.
+ *
+ *  Brand replacement goes through dsh's OWN slot seam — sidebar.brand.mark /
+ *  sidebar.brand.name / conversation.hero.brand.mark are the documented
+ *  extension points (ui-brand-official is the reference occupant). No DOM
+ *  mutation, no CSS hiding of dsh marks: React owns its tree, we only occupy
+ *  the slots it renders. react + ui-primitives are platform seed modules
+ *  (PLATFORM_MODULES) so `require` resolves them from the module table. */
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -15,88 +22,50 @@ const icoBuf = await readFile(faviconPath);
 const icoBase64 = icoBuf.toString("base64");
 const dataUrl = `data:image/x-icon;base64,${icoBase64}`;
 
+// The factory body is emitted verbatim inside the loader handoff. JSX is not
+// available in this hand-rolled bundle, so components use createElement.
 const clientJs = `window.__ModuleLoader__.load({
 \tid: "@lucky/dsh-client-brand",
 \tfactory: (require) => {
 \t\tvar module = { exports: {} };
 \t\tvar exports = module.exports;
 \t\tObject.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
-\t\tvar LUCKY_ICON = "${dataUrl}";
 
-\t\tfunction applyBrand() {
-\t\t\tif (document.getElementById("lucky-brand-override")) return;
-\t\t\t// 注入品牌覆盖样式
-\t\t\tvar style = document.createElement("style");
-\t\t\tstyle.id = "lucky-brand-override";
-\t\t\tstyle.textContent =
-\t\t\t\t/* 隐藏 dsh 词标 (展开态顶部 logo 文字) */
-\t\t\t\t"svg[viewBox=\\"0 0 182 24\\"] { display: none !important; }" +
-\t\t\t\t/* 隐藏 dsh 鲸标 (折叠态 toggle 按钮图标) */
-\t\t\t\t"svg[viewBox=\\"0 0 23.16 17.04\\"] { display: none !important; }";
-\t\t\tdocument.head.appendChild(style);
+\t\tvar LUCKY_ICON = ${JSON.stringify(dataUrl)};
+\t\tvar react = require("react");
+\t\tvar createElement = react.createElement;
 
-\t\t\t// 展开态 brand: 在 dsh 词标位置插入 Lucky 图标 + 文字
-\t\t\t// 折叠态 toggle: 在鲸标位置插入同尺寸 Lucky 图标, 不改变按钮布局
-\t\t\tvar observer = new MutationObserver(function () {
-\t\t\t\tinjectExpandedBrand();
-\t\t\t\tinjectCollapsedToggle();
+\t\t/** Lucky brand mark occupying 'sidebar.brand.mark' and
+\t\t *  'conversation.hero.brand.mark' ({size} mirrors FishLogo's owner
+\t\t *  prop; className passes the host's layout class through). */
+\t\tfunction LuckyBrandMark(props) {
+\t\t\treturn createElement("img", {
+\t\t\t\tsrc: LUCKY_ICON,
+\t\t\t\twidth: props.size || 24,
+\t\t\t\theight: props.size || 24,
+\t\t\t\tclassName: props.className,
+\t\t\t\talt: "Lucky",
+\t\t\t\tdraggable: false,
+\t\t\t\tstyle: { objectFit: "contain", display: "block" },
 \t\t\t});
-
-\t\t\tfunction injectExpandedBrand() {
-\t\t\t\tvar wordmark = document.querySelector('svg[viewBox="0 0 182 24"]');
-\t\t\t\tif (!wordmark) return;
-\t\t\t\tvar parent = wordmark.parentElement;
-\t\t\t\tif (!parent || parent.querySelector(".lucky-brand-expanded")) return;
-
-\t\t\t\tvar wrapper = document.createElement("div");
-\t\t\t\twrapper.className = "lucky-brand-expanded";
-\t\t\t\twrapper.style.cssText = "display:flex;align-items:center;gap:8px;pointer-events:none;";
-
-\t\t\t\tvar img = document.createElement("img");
-\t\t\t\timg.src = LUCKY_ICON;
-\t\t\t\timg.style.cssText = "width:24px;height:24px;object-fit:contain;";
-
-\t\t\t\tvar text = document.createElement("span");
-\t\t\t\ttext.textContent = "Lucky";
-\t\t\t\ttext.style.cssText = "font-size:16px;font-weight:600;letter-spacing:-0.01em;";
-
-\t\t\t\twrapper.appendChild(img);
-\t\t\t\twrapper.appendChild(text);
-
-\t\t\t\tparent.insertBefore(wrapper, wordmark);
-\t\t\t}
-
-\t\t\tfunction injectCollapsedToggle() {
-\t\t\t\tvar whale = document.querySelector('svg[viewBox="0 0 23.16 17.04"]');
-\t\t\t\tif (!whale) return;
-\t\t\t\tvar parent = whale.parentElement;
-\t\t\t\tif (!parent || parent.querySelector(".lucky-brand-collapsed")) return;
-
-\t\t\t\tvar img = document.createElement("img");
-\t\t\t\timg.className = "lucky-brand-collapsed";
-\t\t\t\timg.src = LUCKY_ICON;
-\t\t\t\timg.style.cssText = "width:23.16px;height:17.04px;object-fit:contain;pointer-events:none;";
-\t\t\t\tparent.insertBefore(img, whale);
-\t\t\t}
-
-\t\t\tobserver.observe(document.body, { childList: true, subtree: true });
-\t\t\tinjectExpandedBrand();
-\t\t\tinjectCollapsedToggle();
 \t\t}
 
-\t\tif (document.readyState === "loading") {
-\t\t\tdocument.addEventListener("DOMContentLoaded", applyBrand, { once: true });
-\t\t} else {
-\t\t\tapplyBrand();
+\t\t/** Lucky wordmark occupying 'sidebar.brand.name'. */
+\t\tfunction LuckyBrandName() {
+\t\t\treturn createElement("span", null, "Lucky");
 \t\t}
 
-\t\t// The loader applies every entry's exports as a cordis plugin — the
-\t\t// module shape MUST carry apply (an empty exports object fails with
-\t\t// "invalid plugin ... expect function or object with an apply method").
-\t\tmodule.exports = {
-\t\t\tname: "lucky-brand",
-\t\t\tapply: function () { /* browser-side brand injection ran above */ }
+\t\texports.inject = ["slots"];
+\t\texports.apply = function apply(ctx) {
+\t\t\tctx.slots.inject("sidebar.brand.mark", () =>
+\t\t\t\tctx.slots.inject("sidebar.brand.name", () =>
+\t\t\t\t\tctx.slots.inject("conversation.hero.brand.mark", function* () {
+\t\t\t\t\t\tyield ctx.slots.register({ name: "sidebar.brand.mark" }, LuckyBrandMark);
+\t\t\t\t\t\tyield ctx.slots.register({ name: "sidebar.brand.name" }, LuckyBrandName);
+\t\t\t\t\t\tyield ctx.slots.register({ name: "conversation.hero.brand.mark" }, LuckyBrandMark);
+\t\t\t\t\t})));
 \t\t};
+
 \t\treturn module.exports;
 \t},
 });

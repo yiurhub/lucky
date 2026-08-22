@@ -17,8 +17,8 @@
         # Session id prefixes that route to dsh loop instead of lucky
         dshLoopSessions: []
 
-    # Browser-side brand replacement (dsh.client dual-face package): hides the
-    # dsh wordmark/whale and shows the Lucky icon + wordmark.
+    # Browser-side brand replacement (dsh.client dual-face package): occupies
+    # the sidebar/hero brand slots with Lucky icon + wordmark.
     - id: lucky-brand
       name: '@lucky/dsh-client-brand'
 

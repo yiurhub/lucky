@@ -1,7 +1,7 @@
 {
   "name": "@lucky/dsh-client-brand",
   "version": "0.1.0",
-  "description": "Lucky brand override plugin for dsh web UI — replaces dsh wordmark/whale mark with Lucky branding",
+  "description": "Lucky brand override plugin — occupies dsh's sidebar/hero brand slots with Lucky branding",
   "type": "module",
   "exports": {
     ".": "./index.js",
@@ -11,7 +11,9 @@
   "dsh": {
     "client": {
       "platform": "web",
-      "inject": [],
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime"
+      ],
       "immediately": true
     }
   },
