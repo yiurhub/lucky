@@ -21,7 +21,7 @@ import { getPlan, getPlanFilePath } from "@/utils/plans.js";
 // layer. Computed once via buildCoreSystemPrompt() (pure/static) so the
 // prefix stays byte-stable across turns.
 const systemPromptTemplate = SystemMessagePromptTemplate.fromTemplate(
-  ["{core}", "{project_context}", "<caller>\n{caller}\n</caller>", "{persona}", "{knowledge_context}", "{skills}", "{team}", "{env}"].join("\n\n")
+  ["{core}", "{project_context}", "<caller>\n{caller}\n</caller>", "{persona}", "{knowledge_context}", "{skills}", "{team}", "{notes_block}", "{env}"].join("\n\n")
 );
 
 /** System prompt for a read-only viewer (the session-detail system tab):
@@ -42,6 +42,14 @@ export async function buildSystemPrompt(sessionId: string, personaId: string, ca
   try { const { loadKnowledgeContext } = await import("@/services/memory/knowledge.js"); knowledge = await loadKnowledgeContext(); } catch {}
   try { const { loadAll } = await import("@/services/skills/skill.js"); skills = await loadAll(); } catch {}
   const persona = await buildPersonaPrompt(personaId, sessionId);
+  // Native notes layer (MEMORY.md / USER.md) — frozen per-session snapshot;
+  // null when both files are empty so the section header is skipped.
+  let notesBlock = "";
+  try {
+    const { buildPromptBlock, ensureNotesDir } = await import("@/services/memory/memory-notes.js");
+    ensureNotesDir();
+    notesBlock = buildPromptBlock(sessionId) ?? "";
+  } catch {}
   // Team roster (Claude Code subagent model): list the OTHER registered
   // agents so this one can self-dispatch without a user @mention. The
   // roster logic now lives in coordinator/team — this call site just feeds
@@ -86,6 +94,7 @@ export async function buildSystemPrompt(sessionId: string, personaId: string, ca
     knowledge_context: knowledge,
     skills,
     team,
+    notes_block: notesBlock,
     env,
     caller: caller ?? "",
   });

@@ -9,6 +9,14 @@
 - id: agent-loop
   disabled: true
 
+# Lucky embeds the host in-process; the Electron frontend is the surface.
+# No default-browser handoff, no console URL line (web-runtime row comes
+# from the dsh-web-app bundle with openBrowser: true by default).
+- id: web-runtime
+  config:
+    openBrowser: false
+    printUrl: false
+
 - insert:
     # Lucky-loop becomes the default AgentFactory (replaces dsh agent-loop)
     - id: lucky-loop

@@ -114,12 +114,17 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
       // 4. prepare patches for boot (flat array, not nested)
       // composeEntries is for row index, boot takes flat PatchOptions[]
       const bundlePatches = profile.layers.flatMap((l: ProfileLayer) => l.patches);
+      // Shipped agent-preset root (apps/cli composeProfile parity): the roster
+      // dir ships inside the @deepseek-ai/dsh package; a launcher that skips
+      // this overlay still finds user presets in $DSH_HOME/.agent-presets.
+      const shippedPresetRoot = join(fileURLToPath(new URL("../../node_modules/@deepseek-ai/dsh", import.meta.url)), "config", "agent-presets");
       const allPatches: typeof profile.patches = [
         ...bundlePatches,
         ...profile.patches,
         // Home-level user layer ($DSH_HOME/cordis.patch.yml) applies after the
         // profile's own, matching the official profile-boot layer order.
         ...(loadOptionalPatches("lucky", join(home, PROFILE_PATCH_FILENAME)) ?? []),
+        { id: "agent-presets", config: { roots: [{ path: shippedPresetRoot, trust: "system" }] } },
       ];
 
       // 5. create root config path (empty entry list per PROFILE_ROOT_CONFIG)
