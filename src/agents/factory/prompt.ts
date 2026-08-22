@@ -21,7 +21,7 @@ import { getPlan, getPlanFilePath } from "@/utils/plans.js";
 // layer. Computed once via buildCoreSystemPrompt() (pure/static) so the
 // prefix stays byte-stable across turns.
 const systemPromptTemplate = SystemMessagePromptTemplate.fromTemplate(
-  ["{core}", "{project_context}", "<caller>\n{caller}\n</caller>", "{persona}", "{knowledge_context}", "{skills}", "{team}", "{notes_block}", "{provider_block}", "{env}"].join("\n\n")
+  ["{core}", "{project_context}", "<caller>\n{caller}\n</caller>", "{persona}", "{knowledge_context}", "{skills}", "{team}", "{env}"].join("\n\n")
 );
 
 /** System prompt for a read-only viewer (the session-detail system tab):
