@@ -24,8 +24,9 @@ import type {
   ResumeAgentOptions,
   SessionStartSource,
 } from "@deepseek-ai/dsh-agent";
+import { Inbox } from "@deepseek-ai/dsh-agent";
 import { Service } from "@deepseek-ai/cordis";
-import { SessionId, type Session } from "@deepseek-ai/dsh-session";
+import { SessionId, type AgentCancelCause, type Session } from "@deepseek-ai/dsh-session";
 import type {} from "@deepseek-ai/dsh-session-persistence";
 import { emitAgentEvent } from "@deepseek-ai/dsh-agent";
 import { invoke } from "../../../src/agents/coordinator/run.js";
@@ -48,6 +49,13 @@ export const inject = ["agents", "sessions", "sessionPersistence"] as const;
  */
 import z from "@deepseek-ai/schemastery";
 
+/** Resolved plugin configuration (hand-written — the official Config typing
+ *  idiom; schemastery's type face has no z.infer-style helper). */
+export interface ResolvedConfig {
+  /** Session id patterns (prefix match) that route to dsh loop instead of lucky. */
+  dshLoopSessions: string[];
+}
+
 export const Config = z.object({
   /** Session id patterns (prefix match) that route to dsh loop instead of lucky. */
   dshLoopSessions: z.array(z.string().min(1)).default([]),
@@ -63,6 +71,7 @@ class LuckyAgent implements Agent {
   readonly id: SessionId;
   readonly options: AgentOptions;
   readonly session: Session;
+  readonly inbox: Inbox;
   readonly ctx: Context;
 
   private _status: "idle" | "running" = "idle";
@@ -73,6 +82,10 @@ class LuckyAgent implements Agent {
     this.id = id;
     this.options = options;
     this.session = session;
+    // No-op notifications: lucky's QueryEngine owns delivery — the inbox is a
+    // contract stub (messages arrive via send/followup/steer below).
+    const noopNotifications = { inserted() {}, discarded() {}, claimed() {} };
+    this.inbox = new Inbox(session, noopNotifications);
     this.ctx = ctx;
   }
 
@@ -81,7 +94,8 @@ class LuckyAgent implements Agent {
   }
 
   /** Cancel the current turn via lucky's suspended-turn abort mechanism. */
-  cancel(cause: { kind: string }, _options?: { reason?: string }): void {
+  cancel(cause: AgentCancelCause, _options?: import("@deepseek-ai/dsh-agent").CancelOptions): void {
+    void cause;
     const sid = this.id as string;
     abortSuspendedTurn(sid);
     this.abort?.abort();
@@ -191,7 +205,7 @@ class LuckyLoopFactory extends Service implements AgentFactory {
 
   constructor(
     ctx: Context,
-    private readonly config: z.infer<typeof Config>,
+    private readonly config: ResolvedConfig,
   ) {
     super(ctx, "luckyLoop");
     // Install as the default agent factory
@@ -310,7 +324,7 @@ class LuckyLoopFactory extends Service implements AgentFactory {
  *
  * Creates and installs the LuckyLoopFactory service.
  */
-export function apply(ctx: Context, config: z.infer<typeof Config>): void {
+export function apply(ctx: Context, config: ResolvedConfig): void {
   ctx.effect(() => {
     new LuckyLoopFactory(ctx, config);
     return () => { /* Service disposal unwinds the factory effect */ };

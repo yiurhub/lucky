@@ -1,5 +1,11 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": { "noEmit": true, "rootDir": "." },
-  "include": ["plugins/lucky-knowledge/src/**/*", "plugins/lucky-effort/src/**/*"]
+  "include": [
+    "plugins/lucky-loop/src/**/*",
+    "plugins/lucky-tools/src/**/*",
+    "plugins/lucky-permissions/src/**/*",
+    "plugins/lucky-knowledge/src/**/*",
+    "plugins/lucky-effort/src/**/*"
+  ]
 }
