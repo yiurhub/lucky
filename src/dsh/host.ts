@@ -3,7 +3,7 @@
  *  exposed via /api/v1/dsh/info. Idempotent: module-level cache ensures startDshHost()
  *  returns the same Promise on repeated calls. */
 import { join } from "node:path";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Context } from "@deepseek-ai/cordis";
 import {
@@ -55,6 +55,19 @@ let cachedHost: Promise<{ port: number; version: string; ctx: Context }> | undef
 function getPackageJsonPath(): string {
   const rootDir = fileURLToPath(new URL("../..", import.meta.url));
   return join(rootDir, "package.json");
+}
+
+/** Read the dsh version from the boot core's own manifest (dsh CLI parity:
+ *  the version travels with the installed package, never a hardcoded string
+ *  that rots on upgrade). */
+function readDshVersion(): string {
+  const manifestPath = join(fileURLToPath(new URL("../..", import.meta.url)), "node_modules", "@deepseek-ai", "dsh-base", "package.json");
+  try {
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as { version?: unknown };
+    return typeof manifest.version === "string" ? manifest.version : "unknown";
+  } catch {
+    return "unknown";
+  }
 }
 
 /** Create a minimal root config with empty entry list (profile-boot parity). */
@@ -113,7 +126,7 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
       const rootConfigPath = await createRootConfig(profileDir);
 
       // 6. boot with --port 0 for dynamic port allocation
-      const version = "0.1.0-rc.6";
+      const version = readDshVersion();
       const ctx = await boot("lucky", rootConfigPath, allPatches, async (hostCtx) => {
         // Provide cmdline args for web startup plugin
         const cmdlineHost: CmdlineHost = {
