@@ -15,7 +15,7 @@ import { getDshContext, isDshHostReady } from "./host.js";
 import { dshUserMessage } from "./events.js";
 import { invoke } from "../agents/coordinator/run.js";
 import { abortSuspendedTurn } from "../agents/query/suspended.js";
-import logger from "@/utils/logger.js";
+import logger from "../utils/logger.js";
 
 const log = logger("dsh-loop");
 

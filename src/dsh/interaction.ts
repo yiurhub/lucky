@@ -18,7 +18,7 @@ import type {
 import type { ApprovalOutcome } from "@deepseek-ai/dsh-user-approval";
 import { getDshContext, isDshHostReady } from "./host.js";
 import { getDshSession } from "./loop.js";
-import logger from "@/utils/logger.js";
+import logger from "../utils/logger.js";
 import type { ApprovalEntry } from "../agents/coordinator/types.js";
 import type { ResumeValue } from "../agents/query/types.js";
 

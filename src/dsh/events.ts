@@ -10,7 +10,7 @@ import type { Session } from "@deepseek-ai/dsh-session";
 import { createMessage, type AssistantMessage, type CallId, type ContentBlock, type UserMessage } from "@deepseek-ai/dsh-llm";
 import type { IResponseMessage, ThinkingData, ToolGroupItem, FinishUsage, ContentData } from "../agents/wire.js";
 import { getDshSession } from "./loop.js";
-import logger from "@/utils/logger.js";
+import logger from "../utils/logger.js";
 
 const log = logger("dsh-events");
 
