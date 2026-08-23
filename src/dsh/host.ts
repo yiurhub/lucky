@@ -2,9 +2,10 @@
  *  Boots an in-process cordis tree (dsh-base + dsh-web-app) on a dynamic port,
  *  exposed via /api/v1/dsh/info. Idempotent: module-level cache ensures startDshHost()
  *  returns the same Promise on repeated calls. */
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
 import type { Context } from "@deepseek-ai/cordis";
 import {
   initProfile,
@@ -118,12 +119,22 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
       // profile-boot spreads the composed agent-presets row's config and
       // appends the shipped dir as a system-trust root; the preset dir ships
       // inside the @deepseek-ai/dsh package). Without this the roster is
-      // user-root only, which is empty on a fresh install.
-      const shippedPresetRoot = join(fileURLToPath(new URL("../../node_modules/@deepseek-ai/dsh/", import.meta.url)), "config", "agent-presets");
-      const composed = bundlePatches.flatMap(p => p.insert ?? []).find(r => r.id === "agent-presets");
-      const presetsOverlay = composed
-        ? [{ id: "agent-presets", config: { ...(composed.config as Record<string, unknown>), roots: [{ path: shippedPresetRoot, trust: "system" }] } }]
-        : [];
+      // user-root only, which is empty on a fresh install. The dir resolves
+      // from the installed package (createRequire), never from this file's
+      // own URL — src vs dist layouts would disagree.
+      let presetsOverlay: typeof profile.patches = [];
+      try {
+        const require = createRequire(import.meta.url);
+        const dshPkgDir = dirname(require.resolve("@deepseek-ai/dsh/package.json"));
+        const shippedPresetRoot = join(dshPkgDir, "config", "agent-presets");
+        const composed = bundlePatches.flatMap(p => p.insert ?? []).find(r => r.id === "agent-presets");
+        if (composed) {
+          presetsOverlay = [{ id: "agent-presets", config: { ...(composed.config as Record<string, unknown>), roots: [{ path: shippedPresetRoot, trust: "system" }] } }];
+        }
+      } catch {
+        // @deepseek-ai/dsh not installed — the roster falls back to the user
+        // root ($DSH_HOME/.agent-presets); no shipped presets.
+      }
       const allPatches: typeof profile.patches = [
         ...bundlePatches,
         ...profile.patches,
