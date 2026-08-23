@@ -26,21 +26,45 @@ vs lucky 投影层 `src/dsh/events.ts`（lucky QueryEngine 线框流 → dsh ses
 | `assistant/message.source` | `{ kind:"model", provider: request.provider, model: request.model }` — 实际路由 | 写死 `{provider:"lucky", model:"lucky-agent"}` | 🔧 已修：turn 开始时异步从 live config + 会话绑定解析（resolveModelId + getEffectiveModelConfig），flush 读最近一次解析值；解析落地前回退占位符（首条消息可能仍是占位——见未修偏差 #4） |
 | usage 字段名 | `TokenUsage{ inputTokens, outputTokens, cacheReadTokens?, cacheWriteTokens?, reasoningTokens? }`，**DISJOINT**（inputTokens 不含缓存命中） | camelCase 正确但把「含缓存的总输入」塞进 inputTokens；cache/reasoning 全丢 | 🔧 已修：wire FinishUsage 扩展 cache_read_tokens/cache_write_tokens/reasoning_tokens；turn.ts 聚合三项总和；tokenUsageOf() 按 disjoint 语义减去缓存拆分。注意 finish 帧是 turn 总和，挂到 finish 所在步（上游 usage 是 per-step 的——见未修偏差 #3） |
 
-## 二、双循环共存三路径结论
+## 二、双循环共存模型（组合级，非运行时路由级）
+
+**共存是组合级选择，不是会话级路由。** 依据：
+
+- AgentFactory 槽位排他：`setFactory` 对第二次注册直接抛错
+  （上游 `packages/core/agent/src/index.ts:368`，"an agent factory is already registered"）。
+  同一进程内 dsh agent-loop 与 lucky-loop 只能活一个。
+- lucky 默认组合：lucky-bundle 的 cordis.patch.yml 以 `- id: agent-loop, disabled: true`
+  禁用基座层的 agent-loop 行，`@lucky/dsh-loop` 插件占据唯一工厂槽。
+- 回到纯 dsh loop 的方式（部署/用户层操作，无需改 lucky 代码）：在 profile 层叠里删掉
+  那行禁用、不装载 `@lucky/dsh-bundle`、或自建不含本 bundle 的 profile ——
+  dsh agent-loop 插件完整存在且随时可用。
+- 曾存在的 `dshLoopSessions`「按前缀路由到 dsh loop」配置是死旋钮：工厂已被禁用，
+  命中前缀的会话在 createAgent/resume 里被 throw 且无处可去。已随本次修复删除
+  （commit 见 §四；残留的 `dshLoopSessions: []` 配置值仍在 lucky-bundle/cordis.patch.yml，
+  schemastery 静默忽略未声明键，功能无害，待 bundle 维护者顺手清掉）。
+
+**lucky 会话与 dsh 原生会话在同一部署里的并存**由双生注册机制承担：
+LuckyAgent 通过 `ctx.agents.register()` 挂在工厂旁边，每个 lucky 会话在
+ctx.sessions / ctx.agents 双 registry 各有一份登记，dsh web UI 一视同仁地
+list / history / trajectory 渲染它们；dsh 原生 loop 创建的会话同样出现在同一
+registry 里。这就是「可与 dsh 默认 loop 并存协作」的实际满足形态。
+
+**Deferred（本期不做）**：若未来需要运行时按会话切换 loop，正确路径是把
+lucky-loop 工厂内嵌 ReactLoopAgent 构造 + 补齐 dsh LLM adapter 注册
+（原 C 方案的工程化），让一个工厂能产出两种驱动。
+
+### 三路径结论
 
 **(a) web UI 新建会话经 LuckyAgent 工厂 — 可用，投影已接通**
-- lucky-bundle 禁用了 agent-loop 行，lucky-loop 插件占据唯一 AgentFactory 槽位。
 - 新会话由工厂 createAgent 创建：sessions.prepare + enter + agents.register，session 在 dsh store 里可见。
 - 修复前断路点：这条路径创建的 session 不在 `src/dsh/loop.ts` 的 sessions Map 里，`getDshSession()` 返回 null，全部投影函数静默早退 —— dsh 日志只有 user/message（插件 drive 里手动记的那次）。
 - 修复后：`ensureLuckyAgent` 先查 `ctx.sessions.get(sid)` / `ctx.agents.get(sid)`，工厂已发布的直接复用（re-prepare 会抛 "already exists"），投影从此接通。插件 drive() 里重复的 dshUserMessage 已删（runMessage→ensureLuckyAgent 统一记）。
 
-**(b) `dshLoopSessions` 路由到 dsh 默认 loop — 死路，已报协调者裁决**
-- 工厂槽排他：`setFactory` 二次注册直接 throw（agent/src/index.ts:368 "an agent factory is already registered"）。agent-loop 行已被 bundle 禁用，永远不存在第二个工厂。
-- 命中前缀的会话在 LuckyLoopFactory.createAgent/resume 里被 throw 拒绝，且无处可去 → 该配置项是死旋钮。默认 `[]` 所以现状无害，但配置即坏。
-- 方案已发协调者（推荐删除旋钮），等回复后处理 plugins/lucky-loop/**。
+**(b) `dshLoopSessions` 运行时路由 — 死旋钮，已删除**
+- 见上文共存模型一节。裁决记录：team-lead 采纳方案 A（删旋钮），deferred 方向留档。
 
 **(c) lucky 会话双生注册出现在 ctx.agents → list/history/trajectory 可渲染 — 可用**
-- ensureLuckyAgent 注册的 agent 带 id=session id，ctx.sessions/agents 双 registry 都有登记；session.list / session.history 读 store 即可渲染。
+- ensureLuckyAgent 注册的 agent 带 id=session id，ctx.sessions/agents 双 registry 都有登记。
 - 注意：TUI/dsh 直驱（agent.followup→drive→invoke）与 HTTP /chat 并发驱动同一会话时靠 engine 的 inflight gate 串行化，事件不会交错。
 
 ## 三、step 划分语义核对
@@ -71,6 +95,7 @@ lucky 投影的近似：
 | provenance 从 live config 解析（per-session，异步刷新） | src/dsh/events.ts（provenanceBySid + refreshProvenance） |
 | 工厂路径投影接通（复用 ctx.sessions/agents 已发布实例） | src/dsh/loop.ts（ensureLuckyAgent） |
 | 插件 drive() 双写 user/message 移除 | plugins/lucky-loop/src/index.ts |
+| `dshLoopSessions` 死旋钮删除（配置 schema、前缀路由、throw 分支） | plugins/lucky-loop/src/index.ts |
 
 ## 五、未修偏差及理由
 

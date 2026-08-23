@@ -3,8 +3,10 @@
  *
  * This plugin replaces the dsh agent-loop as the default factory: web UI new
  * sessions create LuckyAgents (powered by QueryEngine) instead of ReactLoopAgent.
- * The dsh agent-loop row is disabled in lucky-bundle; to use dsh loop for specific
- * sessions, users re-enable the agent-loop row via config.
+ * The dsh agent-loop row is disabled in lucky-bundle — the AgentFactory slot is
+ * exclusive (setFactory throws on a second registration), so coexistence with
+ * the native loop is composition-level (re-enable the row in an overlay /
+ * drop this bundle), never a per-session runtime route.
  *
  * Plugin contract (per dsh AGENTS.md):
  * - Exports `name` + `inject` + `apply(ctx, config)` + `Config` schema
@@ -41,25 +43,13 @@ export const name = "@lucky/dsh-loop";
 /** Dependencies injected by dsh before `apply` is called. */
 export const inject = ["agents", "sessions", "sessionPersistence"] as const;
 
-/**
- * Plugin configuration schema.
- *
- * - `dshLoopSessions`: session id patterns that route to dsh agent-loop instead of lucky.
- *   When enabled, those sessions bypass lucky factory and use dsh loop (requires agent-loop row).
- */
 import z from "@deepseek-ai/schemastery";
 
 /** Resolved plugin configuration (hand-written — the official Config typing
  *  idiom; schemastery's type face has no z.infer-style helper). */
-export interface ResolvedConfig {
-  /** Session id patterns (prefix match) that route to dsh loop instead of lucky. */
-  dshLoopSessions: string[];
-}
+export interface ResolvedConfig {}
 
-export const Config = z.object({
-  /** Session id patterns (prefix match) that route to dsh loop instead of lucky. */
-  dshLoopSessions: z.array(z.string().min(1)).default([]),
-});
+export const Config = z.object({});
 
 /**
  * LuckyAgent — dsh Agent interface wrapper around lucky's QueryEngine.
@@ -195,8 +185,9 @@ class LuckyAgent implements Agent {
 /**
  * Lucky-loop service — implements AgentFactory and installs as the default factory.
  *
- * The factory creates LuckyAgents (QueryEngine-backed) for all new sessions unless
- * the session id matches a `dshLoopSessions` pattern (routes to dsh loop instead).
+ * The factory creates LuckyAgents (QueryEngine-backed) for every new session;
+ * there is no per-session routing to the native dsh loop (the factory slot is
+ * exclusive — see the module docblock).
  */
 class LuckyLoopFactory extends Service implements AgentFactory {
   static inject = ["agents", "sessions", "sessionPersistence"];
@@ -206,30 +197,13 @@ class LuckyLoopFactory extends Service implements AgentFactory {
     private readonly config: ResolvedConfig,
   ) {
     super(ctx, "luckyLoop");
+    void config;
     // Install as the default agent factory
     ctx.effect(() => ctx.agents.setFactory(this), "luckyLoop.setFactory()");
   }
 
-  /** Check if a session should route to dsh loop instead of lucky. */
-  private shouldRouteToDshLoop(sessionId: SessionId): boolean {
-    const sid = sessionId as string;
-    return this.config.dshLoopSessions.some((pattern) => sid.startsWith(pattern));
-  }
-
-  /**
-   * Create a new agent via lucky's QueryEngine.
-   *
-   * If the session id matches a dshLoopSessions pattern, this throws (caller should
-   * use dsh factory directly for those sessions).
-   */
+  /** Create a new agent via lucky's QueryEngine. */
   async createAgent(ownerCtx: Context, options: CreateAgentOptions): Promise<AgentHandle> {
-    if (this.shouldRouteToDshLoop(options.sessionId)) {
-      throw new Error(
-        `Session "${options.sessionId}" matches dshLoopSessions pattern; ` +
-          `use dsh agent-loop factory for this session`,
-      );
-    }
-
     const { sessions, agents } = this.ctx;
     const id = options.sessionId;
 
@@ -272,13 +246,6 @@ class LuckyLoopFactory extends Service implements AgentFactory {
    * resumed lucky sessions continue using QueryEngine.
    */
   async resume(ownerCtx: Context, options: ResumeAgentOptions): Promise<AgentHandle> {
-    if (this.shouldRouteToDshLoop(options.resumeSessionId)) {
-      throw new Error(
-        `Session "${options.resumeSessionId}" matches dshLoopSessions pattern; ` +
-          `use dsh agent-loop factory for this session`,
-      );
-    }
-
     const persistence = this.ctx.get("sessionPersistence");
     if (!persistence) {
       throw new Error("cannot resume: session persistence not configured");
