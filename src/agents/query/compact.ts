@@ -200,7 +200,7 @@ export async function reattachFiles(sessionId: string, finalMessages: BaseMessag
     const summaryMsg = finalMessages.find((m: any) => (m as any).id === "__compaction_summary__");
     return summaryMsg ? [summaryMsg, resumeMsg, ...tail] as BaseMessage[] : [resumeMsg, ...tail];
   } catch (e: any) {
-    logger().warn({ err: e.message }, "fast-resume attachment failed (non-fatal)");
+    (await logger()).warn({ err: e.message }, "fast-resume attachment failed (non-fatal)");
     return finalMessages;
   }
 }
@@ -234,10 +234,9 @@ async function* progressRamp<T>(work: Promise<T>, startRatio: number, rampMs: nu
   }
 }
 
-function logger() {
-  // Lazy require to avoid cycle with utils/logger.ts during module load.
-  // (Same trick the loop's main entry used.)
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  return (require("../utils/logger.js") as { default: (ns: string) => { warn: (o: any, m: string) => void } }).default("loop");
+async function logger() {
+  // Lazy import to avoid cycle with utils/logger.ts during module load.
+  const { default: log } = await import("../../utils/logger.js");
+  return log("loop");
 }
 

@@ -10,9 +10,12 @@
     "lucky": "./bin/lucky.mjs"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && node scripts/build-plugins.mjs",
+    "build:plugins": "node scripts/build-plugins.mjs",
     "start": "node --import tsx src/index.ts",
+    "predev": "node scripts/build-plugins.mjs",
     "dev": "node --import tsx --watch src/index.ts",
+    "preserve": "node scripts/build-plugins.mjs",
     "serve": "node --import tsx src/index.ts serve",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test tests/**/*.test.ts"
