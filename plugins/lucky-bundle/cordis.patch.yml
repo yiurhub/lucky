@@ -21,9 +21,6 @@
     # Lucky-loop becomes the default AgentFactory (replaces dsh agent-loop)
     - id: lucky-loop
       name: '@lucky/dsh-loop'
-      config:
-        # Session id prefixes that route to dsh loop instead of lucky
-        dshLoopSessions: []
 
     # Browser-side brand replacement (dsh.client dual-face package): occupies
     # the sidebar/hero brand slots with Lucky icon + wordmark.
