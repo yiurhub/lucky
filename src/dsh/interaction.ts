@@ -70,7 +70,7 @@ export async function dshSubmitApproval(
  *  registered, or the call throws (caller falls back to OS popup). */
 export async function dshSubmitAsk(
   sid: string,
-  questions: Array<{ id: string; question: string; options?: Array<{ label: string; value: string }> }>,
+  questions: Array<{ id?: string; question: string; options?: Array<{ label: string; value: string }> }>,
   signal: AbortSignal,
 ): Promise<AskUserQuestionAnswer | null> {
   if (!isDshHostReady()) return null;
@@ -84,8 +84,11 @@ export async function dshSubmitAsk(
     const agents = (ctx as { agents?: any }).agents;
     const agent = agents?.get?.(sid);
 
+    // Key each item by its question text — the ask site reads
+    // resume.answers[question] back (execute.ts), so id must equal the
+    // question for the round-trip to land on the right slot.
     const items: AskUserQuestionItem[] = questions.map((q) => ({
-      id: q.id,
+      id: q.id ?? q.question,
       question: q.question,
       options: q.options?.map((o) => ({ label: o.label })),
     }));
@@ -141,7 +144,7 @@ export function raceApproval(
  *  parks. Returns a ResumeValue shaped for the ask site (answers map). */
 export function raceAsk(
   sid: string,
-  questions: Array<{ id: string; question: string; options?: Array<{ label: string; value: string }> }>,
+  questions: Array<{ id?: string; question: string; options?: Array<{ label: string; value: string }> }>,
   osPromise: Promise<ResumeValue | undefined>,
 ): { promise: Promise<ResumeValue | undefined>; cancelDsh: () => void } {
   const dshController = new AbortController();
@@ -218,7 +221,7 @@ export function dshApprovalLoop(sid: string, entry: ApprovalEntry): void {
 }
 
 /** Ask-channel twin of {@link dshApprovalLoop}. */
-export function dshAskLoop(sid: string, questions: Array<{ id: string; question: string; options?: Array<{ label: string; value: string }> }>): void {
+export function dshAskLoop(sid: string, questions: Array<{ id?: string; question: string; options?: Array<{ label: string; value: string }> }>): void {
   const c = new AbortController();
   trackSubmission(sid, c);
   void dshSubmitAsk(sid, questions, c.signal).then((answer) => {
@@ -226,6 +229,38 @@ export function dshAskLoop(sid: string, questions: Array<{ id: string; question:
   }).catch((err) => {
     log.warn({ err: err?.message, sid }, "dsh ask loop failed");
   });
+}
+
+/** Single-channel inline-mode waits (surface = "inline"): only the dsh card
+ *  answers — no OS popup exists. The submission joins the pending set so
+ *  resumeTurn's cancelDshSubmissions withdraws it if the park is claimed out
+ *  of band. With `drive` (the non-inline park path), a dsh verdict also
+ *  resumes the parked lucky turn through engine.resume() — same closure as
+ *  dshApprovalLoop. Returns null when the dsh channel cannot answer; callers
+ *  keep their own park timeout as the backstop. */
+export async function inlineApproval(sid: string, entry: ApprovalEntry, drive = false): Promise<ResumeValue | null> {
+  const c = new AbortController();
+  trackSubmission(sid, c);
+  const outcome = await dshSubmitApproval(sid, entry, c.signal);
+  if (outcome === null) return null;
+  const resume = mapApprovalOutcome(outcome);
+  if (drive) void driveResume(sid, resume);
+  return resume;
+}
+
+/** Ask-channel twin of {@link inlineApproval}. */
+export async function inlineAsk(
+  sid: string,
+  questions: Array<{ id?: string; question: string; options?: Array<{ label: string; value: string }> }>,
+  drive = false,
+): Promise<ResumeValue | null> {
+  const c = new AbortController();
+  trackSubmission(sid, c);
+  const answer = await dshSubmitAsk(sid, questions, c.signal);
+  if (answer === null) return null;
+  const resume = mapAskAnswer(answer);
+  if (drive) void driveResume(sid, resume);
+  return resume;
 }
 
 function mapApprovalOutcome(outcome: ApprovalOutcome): ResumeValue {

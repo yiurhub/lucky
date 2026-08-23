@@ -7,10 +7,33 @@ import type { AgentStateType } from "../core/state.js";
 import type { StreamChunk } from "../coordinator/types.js";
 import type { IResponseMessage, IConfirmation, TipsData } from "../wire.js";
 import { dshTurnStart, dshSinkChunk, dshTurnEnd, dshReasonFromFinalState } from "@/dsh/events.js";
-import { raceApproval, raceAsk, dshApprovalLoop, dshAskLoop, cancelDshSubmissions } from "@/dsh/interaction.js";
+import { raceApproval, raceAsk, dshApprovalLoop, dshAskLoop, cancelDshSubmissions, inlineApproval, inlineAsk } from "@/dsh/interaction.js";
+import { loadConfig } from "@/config/index.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("pipe");
+
+/** Read the configured approval/ask surface ("window" | "inline"). Read at
+ *  park time — never cached at module load — so a settings flip applies to
+ *  the NEXT park without restart (mtime hot reload keeps this cheap). A park
+ *  already in flight finishes under the mode it started in. */
+function approvalSurface(): "window" | "inline" {
+  try {
+    return loadConfig().interaction?.approval?.surface ?? "window";
+  } catch {
+    return "window";
+  }
+}
+
+/** Ask parks read the parallel ask switch (same vocabulary; split out so the
+ *  two surfaces can diverge later without touching call sites). */
+function askSurface(): "window" | "inline" {
+  try {
+    return loadConfig().interaction?.ask?.surface ?? "window";
+  } catch {
+    return "window";
+  }
+}
 
 /** How long an inline park waits for the user's verdict before the turn
  *  aborts (headless run / UI closed). A park is either answered fast or is
@@ -69,17 +92,29 @@ function pipeTurn(gen: AsyncGenerator<StreamChunk | ParkSignal, AgentStateType>,
           registerSuspended(sid, { gen, resolve: sig.resolve, agentName: opts.agentName, inline: true });
           const timer = setTimeout(() => sig.resolve(undefined), INLINE_PARK_TIMEOUT_MS);
           try {
-            // Race the OS popup (sig.promise) against dsh interaction.
             const isAsk = sig.approvals.length === 1 && sig.approvals[0]?.toolName === "ask";
+            // Surface mode decides the channel set: "window" races OS popup
+            // vs dsh card; "inline" waits on the dsh card only (no popup is
+            // opened — the bus event still fires so a live TUI can show it).
             if (isAsk && sig.approvals[0]?.args?.questions) {
               const questions = sig.approvals[0].args.questions;
-              const { promise } = raceAsk(sid, questions, sig.promise);
-              const result = await promise;
-              if (result !== undefined) sig.resolve(result);
+              if (askSurface() === "inline") {
+                const result = await inlineAsk(sid, questions);
+                if (result !== null) sig.resolve(result);
+              } else {
+                const { promise } = raceAsk(sid, questions, sig.promise);
+                const result = await promise;
+                if (result !== undefined) sig.resolve(result);
+              }
             } else if (sig.approvals.length > 0) {
-              const { promise } = raceApproval(sid, sig.approvals[0], sig.promise);
-              const result = await promise;
-              if (result !== undefined) sig.resolve(result);
+              if (approvalSurface() === "inline") {
+                const result = await inlineApproval(sid, sig.approvals[0]);
+                if (result !== null) sig.resolve(result);
+              } else {
+                const { promise } = raceApproval(sid, sig.approvals[0], sig.promise);
+                const result = await promise;
+                if (result !== undefined) sig.resolve(result);
+              }
             } else {
               await sig.promise;
             }
@@ -88,11 +123,25 @@ function pipeTurn(gen: AsyncGenerator<StreamChunk | ParkSignal, AgentStateType>,
         }
         registerSuspended(sid, { gen, resolve: sig.resolve, agentName: opts.agentName });
 
-        // Non-inline park: submit to dsh AND close the loop — a dsh-side
+        const isAsk = sig.approvals.length === 1 && sig.approvals[0]?.toolName === "ask";
+        // Inline surface: the dsh card is the ONLY channel. No permission/ask
+        // frame goes out (nothing opens the OS window), the SSE response ends
+        // quietly after the park, and a dsh-side decision drives
+        // engine.resume() back into this parked turn (drive=true).
+        if ((isAsk ? askSurface() : approvalSurface()) === "inline") {
+          if (isAsk && sig.approvals[0]?.args?.questions) {
+            void inlineAsk(sid, sig.approvals[0].args.questions, true);
+          } else if (sig.approvals.length > 0) {
+            void inlineApproval(sid, sig.approvals[0], true);
+          }
+          dshTurnEnd(sid, { kind: "blocked" });
+          return;
+        }
+
+        // Window surface: submit to dsh AND close the loop — a dsh-side
         // decision drives engine.resume() back into this parked turn
         // (driveResume). Whichever channel answers first wins; resumeTurn
         // aborts the losing dsh submissions (cancelDshSubmissions).
-        const isAsk = sig.approvals.length === 1 && sig.approvals[0]?.toolName === "ask";
         if (isAsk && sig.approvals[0]?.args?.questions) {
           dshAskLoop(sid, sig.approvals[0].args.questions);
         } else if (sig.approvals.length > 0) {
