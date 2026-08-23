@@ -119,7 +119,7 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
       // appends the shipped dir as a system-trust root; the preset dir ships
       // inside the @deepseek-ai/dsh package). Without this the roster is
       // user-root only, which is empty on a fresh install.
-      const shippedPresetRoot = join(fileURLToPath(new URL("../node_modules/@deepseek-ai/dsh/", import.meta.url)), "config", "agent-presets");
+      const shippedPresetRoot = join(fileURLToPath(new URL("../../node_modules/@deepseek-ai/dsh/", import.meta.url)), "config", "agent-presets");
       const composed = bundlePatches.flatMap(p => p.insert ?? []).find(r => r.id === "agent-presets");
       const presetsOverlay = composed
         ? [{ id: "agent-presets", config: { ...(composed.config as Record<string, unknown>), roots: [{ path: shippedPresetRoot, trust: "system" }] } }]
