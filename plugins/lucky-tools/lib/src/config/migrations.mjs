@@ -1,0 +1,2 @@
+import "./defaults.mjs";
+export {};

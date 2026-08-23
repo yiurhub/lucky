@@ -3,10 +3,11 @@
   "version": "0.1.0",
   "description": "Applies lucky's session reasoning effort to dsh-native loop turns",
   "type": "module",
-  "main": "src/index.ts",
+  "main": "./lib/index.mjs",
   "exports": {
     ".": {
-      "default": "./src/index.ts"
+      "types": "./src/index.ts",
+      "default": "./lib/index.mjs"
     }
   },
   "files": [

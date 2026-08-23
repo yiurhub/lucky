@@ -18,7 +18,8 @@
     "rootDir": "./src",
     "baseUrl": ".",
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "lucky/dist/*": ["./dist/*"]
     }
   },
   "include": ["src/**/*"],

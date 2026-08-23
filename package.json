@@ -75,9 +75,14 @@
     "@types/node": "^20.17.0",
     "@types/ws": "^8.5.13",
     "rcedit": "^5.0.1",
+    "tsdown": "^0.22.14",
     "tsx": "^4.19.0",
     "typescript": "^5.6.0"
   },
   "module": "src/index.ts",
-  "private": true
+  "private": true,
+  "exports": {
+    "./dist/*": "./dist/*",
+    "./package.json": "./package.json"
+  }
 }

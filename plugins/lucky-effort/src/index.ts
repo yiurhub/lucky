@@ -28,9 +28,9 @@ import type {} from "@deepseek-ai/dsh-agent";
 import type { LlmCallConfig } from "@deepseek-ai/dsh-llm";
 import { ReasoningEffortId } from "@deepseek-ai/dsh-llm";
 import z from "@deepseek-ai/schemastery";
-import { getEffortEnvOverride, type EffortLevel } from "../../../src/agents/runtime/effort.js";
-import { getSession } from "../../../src/services/session/config.js";
-import logger from "../../../src/utils/logger.js";
+import { getEffortEnvOverride, type EffortLevel } from "lucky/dist/agents/runtime/effort.js";
+import { getSession } from "lucky/dist/services/session/config.js";
+import logger from "lucky/dist/utils/logger.js";
 
 const log = logger("lucky-effort-plugin");
 

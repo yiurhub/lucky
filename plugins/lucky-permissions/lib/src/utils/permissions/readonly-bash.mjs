@@ -1,0 +1,91 @@
+//#region src/utils/permissions/readonly-bash.ts
+/** Read-only bash detector (CC isReadOnlyBash parity). Single home for both the
+*  approval gate (utils/permissions/match.ts) and the bash tool, so the
+*  classifier never drifts. */
+const SAFE_TAIL = "[^<>()$`|{}&;\\n\\r]";
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const SINGLE_CMDS = [
+	"cat",
+	"head",
+	"tail",
+	"wc",
+	"stat",
+	"strings",
+	"hexdump",
+	"od",
+	"nl",
+	"tac",
+	"rev",
+	"fold",
+	"expand",
+	"unexpand",
+	"fmt",
+	"cut",
+	"paste",
+	"column",
+	"comm",
+	"cmp",
+	"diff",
+	"readlink",
+	"seq",
+	"numfmt",
+	"pr",
+	"tsort",
+	"grep",
+	"egrep",
+	"fgrep",
+	"tr",
+	"uniq",
+	"cal",
+	"uptime",
+	"id",
+	"uname",
+	"df",
+	"du",
+	"free",
+	"nproc",
+	"locale",
+	"groups",
+	"getconf",
+	"basename",
+	"dirname",
+	"realpath",
+	"which",
+	"type",
+	"expr",
+	"test",
+	"true",
+	"false",
+	"sleep",
+	"printf"
+];
+const GIT_RO_SUBCMDS = [
+	"status",
+	"diff",
+	"log",
+	"show",
+	"blame",
+	"ls-files",
+	"ls-tree",
+	"cat-file",
+	"rev-parse",
+	"describe",
+	"shortlog",
+	"annotate",
+	"name-rev",
+	"reflog",
+	"rev-list",
+	"merge-base",
+	"for-each-ref",
+	"symbolic-ref",
+	"show-ref",
+	"check-ignore",
+	"check-attr"
+];
+[
+	...SINGLE_CMDS.map((c) => new RegExp(`^${escapeRe(c)}(?:\\s|$)${SAFE_TAIL}*$`)),
+	...GIT_RO_SUBCMDS.map((s) => new RegExp(`^git ${s}(?:\\s|$)${SAFE_TAIL}*$`)),
+	new RegExp(`^ls(?:\\s+${SAFE_TAIL}*)?$`)
+];
+//#endregion
+export {};

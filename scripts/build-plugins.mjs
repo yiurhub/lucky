@@ -1,31 +1,32 @@
 /** Build the lucky src plugins (@lucky/dsh-loop, -tools, -permissions,
- *  -knowledge, -effort) into single-file ESM bundles.
- *
- *  Why bundle: the dsh loader imports each plugin with Node's native loader
- *  (no tsx), and the plugins import lucky's TypeScript source — raw .ts
- *  fails under strip-only mode (parameter properties) and `.js`-suffixed
- *  specifiers don't exist on disk. esbuild resolves and inlines the lucky
- *  source + deps; @deepseek-ai/* peers stay external (provided by the host's
- *  module closure via healProfilesModuleFallback). */
-import { build } from "esbuild";
-import { mkdir } from "node:fs/promises";
+ *  -knowledge, -effort) following the official dsh two-stage pipeline:
+ *  tsc emits lib/types/*.js (NodeNext-resolvable), tsdown repackages that
+ *  into the runtime lib/index.js. Plugins keep their lucky-source imports
+ *  as real module edges — the host resolves them from lucky's own install
+ *  (healProfilesModuleFallback symlinks the app closure into
+ *  $DSH_HOME/profiles/node_modules), so there is exactly one QueryEngine /
+ *  tool-registry instance. No bundling. */
+import { build } from "tsdown";
 
 const plugins = ["lucky-loop", "lucky-tools", "lucky-permissions", "lucky-knowledge", "lucky-effort"];
 
-await mkdir("plugins/dist", { recursive: true });
 for (const p of plugins) {
   await build({
-    entryPoints: [`plugins/${p}/src/index.ts`],
-    outfile: `plugins/${p}/index.js`,
-    bundle: true,
-    platform: "node",
+    entry: [`plugins/${p}/src/index.ts`],
+    outDir: `plugins/${p}/lib`,
     format: "esm",
+    platform: "node",
     target: "node22",
-    // The dsh host resolves @deepseek-ai/* from its own module closure —
-    // keep them external so there is exactly one runtime instance.
-    external: ["@deepseek-ai/*"],
+    // Unbundled ESM: one-to-one file emission, imports stay imports.
+    bundle: false,
+    dts: false,
     sourcemap: false,
-    logLevel: "warning",
+    clean: true,
+    // Everything from @deepseek-ai/* stays an external specifier — the host
+    // resolves it from the healed profile closure ($DSH_HOME/profiles/
+    // node_modules), so schemastery/cordis keep a single runtime identity.
+    // (Official packages get this for free in the pnpm workspace.)
+    external: [/@deepseek-ai\//],
   });
-  console.log(`built plugins/${p}/index.js`);
+  console.log(`built plugins/${p}/lib`);
 }

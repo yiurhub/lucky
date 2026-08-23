@@ -20,10 +20,10 @@ import type { ToolCallKind, ToolCallView, ToolDefinition } from "@deepseek-ai/ds
 import type { StructuredTool } from "@langchain/core/tools";
 import { zodToJsonSchema } from "zod-to-json-schema";
 import z from "@deepseek-ai/schemastery";
-import { tools as luckyToolPool, toolMeta } from "../../../src/agents/core/tool-registry.js";
-import type { ToolMeta } from "../../../src/agents/core/tool.js";
-import { getBootState, onBootState } from "../../../src/services/bootstrap/state.js";
-import logger from "../../../src/utils/logger.js";
+import { tools as luckyToolPool, toolMeta } from "lucky/dist/agents/core/tool-registry.js";
+import type { ToolMeta } from "lucky/dist/agents/core/tool.js";
+import { getBootState, onBootState } from "lucky/dist/services/bootstrap/state.js";
+import logger from "lucky/dist/utils/logger.js";
 
 const log = logger("lucky-tools-plugin");
 

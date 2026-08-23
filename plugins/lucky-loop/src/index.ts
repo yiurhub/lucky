@@ -29,9 +29,9 @@ import { Service } from "@deepseek-ai/cordis";
 import { SessionId, type AgentCancelCause, type Session } from "@deepseek-ai/dsh-session";
 import type {} from "@deepseek-ai/dsh-session-persistence";
 import { emitAgentEvent } from "@deepseek-ai/dsh-agent";
-import { invoke } from "../../../src/agents/coordinator/run.js";
-import { abortSuspendedTurn } from "../../../src/agents/query/suspended.js";
-import logger from "../../../src/utils/logger.js";
+import { invoke } from "lucky/dist/agents/coordinator/run.js";
+import { abortSuspendedTurn } from "lucky/dist/agents/query/suspended.js";
+import logger from "lucky/dist/utils/logger.js";
 
 const log = logger("lucky-loop-plugin");
 

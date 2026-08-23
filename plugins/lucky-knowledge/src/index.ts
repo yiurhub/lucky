@@ -14,8 +14,8 @@
 import type { Context } from "@deepseek-ai/cordis";
 import type {} from "@deepseek-ai/dsh-system-prompt";
 import z from "@deepseek-ai/schemastery";
-import { loadKnowledgeContext } from "../../../src/services/memory/knowledge.js";
-import logger from "../../../src/utils/logger.js";
+import { loadKnowledgeContext } from "lucky/dist/services/memory/knowledge.js";
+import logger from "lucky/dist/utils/logger.js";
 
 const log = logger("lucky-knowledge-plugin");
 

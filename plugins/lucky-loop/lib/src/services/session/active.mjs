@@ -1,0 +1,2 @@
+import "./config.mjs";
+export {};

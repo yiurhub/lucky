@@ -25,8 +25,8 @@
 import type { Context } from "@deepseek-ai/cordis";
 import type { ApprovalOutcome } from "@deepseek-ai/dsh-user-approval";
 import z from "@deepseek-ai/schemastery";
-import { getModeSnapshot } from "../../../src/agents/core/mode-store.js";
-import { toolMeta } from "../../../src/agents/core/tool-registry.js";
+import { getModeSnapshot } from "lucky/dist/agents/core/mode-store.js";
+import { toolMeta } from "lucky/dist/agents/core/tool-registry.js";
 
 /** Plugin name — must match the package name for dsh plugin loading. */
 export const name = "@lucky/dsh-permissions";
