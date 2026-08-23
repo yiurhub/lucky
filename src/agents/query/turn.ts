@@ -112,6 +112,9 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
   const turnMsgId = crypto.randomUUID();
   let totalInputTokens = 0;
   let totalOutputTokens = 0;
+  let totalCacheRead = 0;
+  let totalCacheWrite = 0;
+  let totalReasoning = 0;
   // Hermes turn_context preflight parity: compact an already-over-threshold
   // context before the first model call (replaces the old API-layer gateway
   // hygiene, which was one turn behind on the persisted checkpoint).
@@ -242,9 +245,13 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
       const data: TipsData = { content: cm!.errors[0]?.message ?? "error", type: "error" };
       yield buildFrame("error", data, turnMsgId, opts.sessionId) as StreamChunk;
     }
-    if (cm!.usage) {
-      totalInputTokens += cm!.usage.input_tokens;
-      totalOutputTokens += cm!.usage.output_tokens;
+    const cmUsage = cm!.usage;
+    if (cmUsage) {
+      totalInputTokens += cmUsage.input_tokens ?? 0;
+      totalOutputTokens += cmUsage.output_tokens ?? 0;
+      totalCacheRead += cmUsage.cache_read_tokens ?? 0;
+      totalCacheWrite += cmUsage.cache_write_tokens ?? 0;
+      totalReasoning += cmUsage.reasoning_tokens ?? 0;
     }
     if (cm!.needsCompaction) { state.metadata = { ...state.metadata, needsCompaction: true }; }
     if (cm!.done || !cm!.ok) {
@@ -382,8 +389,16 @@ export async function* runTurn(ctx: LoopContext, state0: AgentStateType, opts: T
   state.phase = "done";
   // Clear the sendbox phase hint (empty thought frame ends the tag display).
   yield buildFrame("thought", { subject: "", description: "" }, turnMsgId, opts.sessionId) as StreamChunk;
-  // Emit finish frame with usage totals
-  const finishData: FinishUsage = { input_tokens: totalInputTokens, output_tokens: totalOutputTokens };
+  // Emit finish frame with usage totals (cache/reasoning ride along when any
+  // call in the turn reported them — the dsh projection folds the split into
+  // a disjoint TokenUsage).
+  const finishData: FinishUsage = {
+    input_tokens: totalInputTokens,
+    output_tokens: totalOutputTokens,
+    ...(totalCacheRead > 0 ? { cache_read_tokens: totalCacheRead } : {}),
+    ...(totalCacheWrite > 0 ? { cache_write_tokens: totalCacheWrite } : {}),
+    ...(totalReasoning > 0 ? { reasoning_tokens: totalReasoning } : {}),
+  };
   yield buildFrame("finish", finishData, turnMsgId, opts.sessionId) as StreamChunk;
   if (interrupted) {
     // CC query.ts:1015-1052 parity: an aborted turn's terminal reason is

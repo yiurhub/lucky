@@ -161,11 +161,9 @@ class LuckyAgent implements Agent {
         this._status = "running";
         this.abort = new AbortController();
 
-        // Import and use dsh's user message recording
-        const { dshUserMessage } = await import("../../../src/dsh/events.js");
-        dshUserMessage(sid, text);
-
-        // Invoke lucky's QueryEngine
+        // Invoke lucky's QueryEngine — runMessage's ensureLuckyAgent records
+        // the dsh user/message for this turn (a separate dshUserMessage here
+        // would double-append it).
         const stream = await invoke(text, {
           sessionId: sid,
           streaming: true,

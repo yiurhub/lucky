@@ -120,10 +120,15 @@ export interface AcpTerminalOutputContent {
 }
 
 /** `finish` frame payload — turn-end token usage (the frontend reads
- *  `input_tokens`/`output_tokens` off the finish frame's data). */
+ *  `input_tokens`/`output_tokens` off the finish frame's data; the dsh
+ *  projection additionally reads the cache split + reasoning when the
+ *  provider reported them). */
 export interface FinishUsage {
   input_tokens?: number;
   output_tokens?: number;
+  cache_read_tokens?: number;
+  cache_write_tokens?: number;
+  reasoning_tokens?: number;
 }
 
 /** `tips` frame payload. */

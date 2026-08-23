@@ -17,7 +17,7 @@ import { repairMessageSequence } from "../core/message-filter.js";
 import type { LoopContext, TurnOptions } from "./types.js";
 import type { AgentStateType, GraphError, ToolApproval } from "../core/state.js";
 import type { StreamChunk } from "../coordinator/types.js";
-import type { IResponseMessage, ContentData, ThinkingData, TipsData, ToolGroupItem, ToolGroupItemStatus } from "../wire.js";
+import type { IResponseMessage, ContentData, FinishUsage, ThinkingData, TipsData, ToolGroupItem, ToolGroupItemStatus } from "../wire.js";
 import logger from "@/utils/logger.js";
 
 const log = logger("loop");
@@ -38,8 +38,9 @@ export interface CallModelResult {
   fallback?: "auth" | "ratelimit" | "overflow" | "breaker";
   /** Provider-reported input tokens of the failing attempt (overflow path). */
   inputTokens?: number;
-  /** Usage for this LLM call — surfaced in the turn's finish frame. */
-  usage?: { input_tokens: number; output_tokens: number };
+  /** Usage for this LLM call — surfaced in the turn's finish frame (the
+   *  cache/reasoning split rides along when the provider reported it). */
+  usage?: FinishUsage;
 }
 
 /** CC `API_ERROR_MESSAGE_PREFIX` parity (errors.ts:54). All user-visible API
@@ -204,6 +205,9 @@ export async function* callModelStream(state: AgentStateType, ctx: LoopContext, 
                 yield buildFrame("tool_call", {
                   call_id: tcId,
                   name: a.name,
+                  // Raw model-argument JSON (the dsh tool/call contract rides
+                  // on this; the frontend renders `input`).
+                  raw_args: a.argsStr,
                   args: input,
                   input,
                   description: item.description,
@@ -566,20 +570,34 @@ export async function finalizeCallModel(state: AgentStateType, _ctx: LoopContext
     }
   } catch {}
   const pending = await buildPendingApprovals(response, !!opts.unattended);
-  // Surface usage for the finish frame.
+  // Surface usage for the finish frame — totals plus the cache split and
+  // reasoning when the provider reported them (the dsh projection folds
+  // these into a disjoint TokenUsage).
   const usage = raw?.usage_metadata ?? {};
   const norm = rawUsage ? normalizeUsage(rawUsage, "anthropic-messages") : null;
   const inputTok: number | null = norm ? norm.inputTokens + norm.cacheRead + norm.cacheWrite
     : typeof usage.input_tokens === "number" ? usage.input_tokens : null;
   const outputTok: number | null = norm ? norm.outputTokens
     : typeof usage.output_tokens === "number" ? usage.output_tokens : null;
+  const cacheReadTok: number | undefined = norm ? norm.cacheRead
+    : typeof usage.input_token_details?.cache_read === "number" ? usage.input_token_details.cache_read : undefined;
+  const cacheWriteTok: number | undefined = norm ? norm.cacheWrite
+    : typeof usage.input_token_details?.cache_creation === "number" ? usage.input_token_details.cache_creation : undefined;
+  const reasoningTok: number | undefined = norm ? (norm.reasoningTokens || undefined)
+    : typeof usage.output_token_details?.reasoning_tokens === "number" ? usage.output_token_details.reasoning_tokens : undefined;
   return {
     ok: true,
     response,
     pendingApprovals: pending,
     acceptEdits: opts.mode === "accept-edits",
     orphanRemovals: prepared.orphanRemovals,
-    usage: inputTok != null && outputTok != null ? { input_tokens: inputTok, output_tokens: outputTok } : undefined,
+    usage: inputTok != null && outputTok != null ? {
+      input_tokens: inputTok,
+      output_tokens: outputTok,
+      ...(cacheReadTok !== undefined ? { cache_read_tokens: cacheReadTok } : {}),
+      ...(cacheWriteTok !== undefined ? { cache_write_tokens: cacheWriteTok } : {}),
+      ...(reasoningTok !== undefined ? { reasoning_tokens: reasoningTok } : {}),
+    } : undefined,
   };
 }
 

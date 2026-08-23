@@ -6,7 +6,7 @@ import type { LoopContext, ParkSignal, ResumeValue, TurnOptions } from "./types.
 import type { AgentStateType } from "../core/state.js";
 import type { StreamChunk } from "../coordinator/types.js";
 import type { IResponseMessage, IConfirmation, TipsData } from "../wire.js";
-import { dshTurnStart, dshSinkChunk, dshTurnEnd } from "@/dsh/events.js";
+import { dshTurnStart, dshSinkChunk, dshTurnEnd, dshReasonFromFinalState } from "@/dsh/events.js";
 import { raceApproval, raceAsk, dshApprovalLoop, dshAskLoop, cancelDshSubmissions } from "@/dsh/interaction.js";
 import logger from "@/utils/logger.js";
 
@@ -59,7 +59,7 @@ function pipeTurn(gen: AsyncGenerator<StreamChunk | ParkSignal, AgentStateType>,
     while (true) {
       const { value, done } = await gen.next();
       if (done) {
-        dshTurnEnd(sid, { kind: "completed" });
+        dshTurnEnd(sid, dshReasonFromFinalState(value));
         return value as AgentStateType;
       }
       if (value && (value as ParkSignal).__park) {

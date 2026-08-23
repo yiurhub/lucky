@@ -29,30 +29,28 @@ export function getDshSession(sid: string): SessionType | null {
   return sessions.get(sid) ?? null;
 }
 
-/** Provenance for assistant messages — provider route + model id, dsh vocabulary. */
-let provenance = { provider: "lucky", model: "lucky-agent" };
-
-export function getDshProvenance(): { provider: string; model: string } {
-  return provenance;
-}
-
 /**
- * Ensure a lucky session has its dsh twin: prepare + enter the session,
- * register a LuckyAgent, and (when `userText` is present — every runMessage
- * entry) record the user message entering the turn. Contained: any dsh-side
- * failure logs and leaves lucky's chat path untouched.
+ * Ensure a lucky session has its dsh twin: reuse the session/agent the dsh
+ * factory already published for this id when present (the plugin-factory
+ * path — re-preparing would throw "already exists"), otherwise prepare +
+ * enter the session and register a LuckyAgent. When `userText` is present
+ * (every runMessage entry) record the user message entering the turn.
+ * Contained: any dsh-side failure logs and leaves lucky's chat path untouched.
  */
 export async function ensureLuckyAgent(sid: string, userText?: string, cwd?: string): Promise<void> {
   if (!isDshHostReady()) return;
   try {
     const ctx = await getDshContext();
     if (!sessions.has(sid)) {
-      const session = ctx.sessions.prepare(SessionId(sid), cwd ? { meta: { cwd } } : undefined);
-      const detach = ctx.sessions.enter(session);
-      void detach;
+      const existing = ctx.sessions.get(SessionId(sid));
+      const session = existing ?? ctx.sessions.prepare(SessionId(sid), cwd ? { meta: { cwd } } : undefined);
+      if (!existing) {
+        const detach = ctx.sessions.enter(session);
+        void detach;
+      }
       sessions.set(sid, session);
     }
-    if (!agents.has(sid)) {
+    if (!agents.has(sid) && !ctx.agents.get(SessionId(sid))) {
       const agent = new LuckyAgent(sid, sessions.get(sid)!, ctx);
       const dispose = ctx.agents.register(agent);
       void dispose;
