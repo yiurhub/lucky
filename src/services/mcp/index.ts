@@ -8,6 +8,7 @@
 import { MultiServerMCPClient, type Connection } from "@langchain/mcp-adapters";
 import type { StructuredTool } from "@langchain/core/tools";
 import { syncExternalTools } from "@/agents/core/tool-registry.js";
+import { pushMcpPoolToDsh } from "@/services/mcp/dsh-bridge.js";
 import { loadConfig, getLuckyDir } from "@/config/index.js";
 import { invalidate as invalidateCache } from "@/services/bootstrap/cache.js";
 import type { McpServerSpec } from "@/config/schemas.js";
@@ -280,6 +281,7 @@ export async function loadExternalMcpTools(): Promise<StructuredTool[]> {
   const servers = loadManagedServers();
   if (servers.size === 0) {
     log.info("No external MCP servers configured");
+    void pushMcpPoolToDsh();
     return [];
   }
 
@@ -290,6 +292,7 @@ export async function loadExternalMcpTools(): Promise<StructuredTool[]> {
   for (const tools of perServer) {
     for (const t of tools) if (!toolPool.has(t.name)) toolPool.set(t.name, t);
   }
+  void pushMcpPoolToDsh();
   return [...toolPool.values()];
 }
 
@@ -318,6 +321,7 @@ export async function connectServer(id: string, spec: McpServerSpec): Promise<St
   // which an MCP toggle never writes). Drop it so the renderer's
   // `mcp:enabled-changed` refetch returns the refreshed pool.
   invalidateCache("tools:list");
+  void pushMcpPoolToDsh();
   return tools;
 }
 
@@ -335,6 +339,7 @@ export function disconnectServer(id: string): void {
   statusCache.delete(id);
   syncExternalTools(getManagedTools());
   invalidateCache("tools:list");
+  void pushMcpPoolToDsh();
 }
 
 /** Snapshot of every currently-connected MCP tool. The agent reconciles its
@@ -357,6 +362,7 @@ export async function triggerMcpAuth(serverName: string): Promise<{ ok: boolean;
     for (const t of tools) toolPool.set(t.name, t);
     syncExternalTools(getManagedTools());
     invalidateCache("tools:list");
+    void pushMcpPoolToDsh();
     return { ok: true };
   } catch (e: any) {
     return { ok: false, error: e?.message ?? String(e) };
