@@ -106,5 +106,7 @@ class LuckyMcpBridge extends Service {
 export function apply(ctx: Context, _config: ResolvedConfig): void {
   ctx.effect(() => {
     new LuckyMcpBridge(ctx);
+    // Service disposal unwinds the bridge registration with the fiber.
+    return () => {};
   }, "lucky-mcp.apply()");
 }

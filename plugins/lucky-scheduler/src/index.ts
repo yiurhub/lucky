@@ -76,5 +76,7 @@ class LuckySchedulerBridge extends Service {
 export function apply(ctx: Context, _config: ResolvedConfig): void {
   ctx.effect(() => {
     new LuckySchedulerBridge(ctx);
+    // Service disposal unwinds the bridge registration with the fiber.
+    return () => {};
   }, "lucky-scheduler.apply()");
 }
