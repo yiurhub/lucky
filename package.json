@@ -17,7 +17,7 @@
     "dev": "node --import tsx --watch src/index.ts",
     "preserve": "node scripts/build-plugins.mjs",
     "serve": "node --import tsx src/index.ts serve",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.plugins.json",
     "test": "node --import tsx --test tests/**/*.test.ts"
   },
   "dependencies": {
