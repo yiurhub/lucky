@@ -1,0 +1,25 @@
+{
+  "name": "@lucky/dsh-memory",
+  "version": "0.1.0",
+  "description": "Bridges lucky's native notes layer (MEMORY.md/USER.md) onto dsh as a prompt context section plus a management tool",
+  "type": "module",
+  "main": "./lib/index.mjs",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./lib/index.mjs"
+    }
+  },
+  "files": [
+    "src"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*",
+    "@deepseek-ai/dsh-system-prompt": "*",
+    "@deepseek-ai/dsh-tools": "*"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "*"
+  },
+  "isLuckyPlugin": true
+}

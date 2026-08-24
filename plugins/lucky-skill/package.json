@@ -1,0 +1,24 @@
+{
+  "name": "@lucky/dsh-skill",
+  "version": "0.1.0",
+  "description": "Registers lucky's installed skills (~/.lucky/workspaces/skills) as a dsh ctx.skills provider",
+  "type": "module",
+  "main": "./lib/index.mjs",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./lib/index.mjs"
+    }
+  },
+  "files": [
+    "src"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*",
+    "@deepseek-ai/dsh-skill": "*"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "*"
+  },
+  "isLuckyPlugin": true
+}

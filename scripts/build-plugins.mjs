@@ -1,5 +1,6 @@
 /** Build the lucky src plugins (@lucky/dsh-loop, -tools, -permissions,
- *  -knowledge, -effort) following the official dsh two-stage pipeline:
+ *  -knowledge, -effort, -mcp, -memory, -scheduler, -skill) following the
+ *  official dsh two-stage pipeline:
  *  tsc emits lib/types/*.js (NodeNext-resolvable), tsdown repackages that
  *  into the runtime lib/index.js. Plugins keep their lucky-source imports
  *  as real module edges — the host resolves them from lucky's own install
@@ -8,7 +9,17 @@
  *  tool-registry instance. No bundling. */
 import { build } from "tsdown";
 
-const plugins = ["lucky-loop", "lucky-tools", "lucky-permissions", "lucky-knowledge", "lucky-effort"];
+const plugins = [
+  "lucky-loop",
+  "lucky-tools",
+  "lucky-permissions",
+  "lucky-knowledge",
+  "lucky-effort",
+  "lucky-mcp",
+  "lucky-memory",
+  "lucky-scheduler",
+  "lucky-skill",
+];
 
 for (const p of plugins) {
   await build({
