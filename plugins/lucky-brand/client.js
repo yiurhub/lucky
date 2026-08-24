@@ -34,9 +34,9 @@ window.__ModuleLoader__.load({
 			ctx.slots.inject("sidebar.brand.mark", () =>
 				ctx.slots.inject("sidebar.brand.name", () =>
 					ctx.slots.inject("conversation.hero.brand.mark", function* () {
-						yield ctx.slots.register({ name: "sidebar.brand.mark" }, LuckyBrandMark);
-						yield ctx.slots.register({ name: "sidebar.brand.name" }, LuckyBrandName);
-						yield ctx.slots.register({ name: "conversation.hero.brand.mark" }, LuckyBrandMark);
+						yield ctx.slots.register({ name: "sidebar.brand.mark", priority: -1 }, LuckyBrandMark);
+						yield ctx.slots.register({ name: "sidebar.brand.name", priority: -1 }, LuckyBrandName);
+						yield ctx.slots.register({ name: "conversation.hero.brand.mark", priority: -1 }, LuckyBrandMark);
 					})));
 		};
 

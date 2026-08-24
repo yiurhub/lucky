@@ -60,9 +60,9 @@ const clientJs = `window.__ModuleLoader__.load({
 \t\t\tctx.slots.inject("sidebar.brand.mark", () =>
 \t\t\t\tctx.slots.inject("sidebar.brand.name", () =>
 \t\t\t\t\tctx.slots.inject("conversation.hero.brand.mark", function* () {
-\t\t\t\t\t\tyield ctx.slots.register({ name: "sidebar.brand.mark" }, LuckyBrandMark);
-\t\t\t\t\t\tyield ctx.slots.register({ name: "sidebar.brand.name" }, LuckyBrandName);
-\t\t\t\t\t\tyield ctx.slots.register({ name: "conversation.hero.brand.mark" }, LuckyBrandMark);
+\t\t\t\t\t\tyield ctx.slots.register({ name: "sidebar.brand.mark", priority: -1 }, LuckyBrandMark);
+\t\t\t\t\t\tyield ctx.slots.register({ name: "sidebar.brand.name", priority: -1 }, LuckyBrandName);
+\t\t\t\t\t\tyield ctx.slots.register({ name: "conversation.hero.brand.mark", priority: -1 }, LuckyBrandMark);
 \t\t\t\t\t})));
 \t\t};
 
