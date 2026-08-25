@@ -118,9 +118,15 @@ function bindSpecs(tools: ToolSchema[] | undefined): any[] | undefined {
  * raw argument JSON, which is the protocol's lossless-arguments guarantee.
  */
 class LuckyLlmAdapter extends LlmAdapter {
-  override providerInfo(provider: string): LlmProviderInfo {
-    const p = getEffectiveProviders()[provider];
-    return { id: provider, name: p?.displayName && p.displayName !== provider ? p.displayName : provider };
+  /** "lucky-<storeKey>" route -> the real providers.json key. */
+  private storeKey(route: string): string {
+    return route.startsWith("lucky-") ? route.slice("lucky-".length) : route;
+  }
+
+  override providerInfo(route: string): LlmProviderInfo {
+    const key = this.storeKey(route);
+    const p = getEffectiveProviders()[key];
+    return { id: route, name: p?.displayName && p.displayName !== key ? p.displayName : key };
   }
 
   /** Routes this adapter serves: every chat-capable lucky provider at boot. */
@@ -132,8 +138,9 @@ class LuckyLlmAdapter extends LlmAdapter {
 
   /** Live catalog over lucky's merged provider store, ids in the full
    *  "provider/modelId" form createLLM resolves. Advisory only. */
-  override async listModels(provider: string): Promise<LlmModelInfo[]> {
-    const p = getEffectiveProviders()[provider];
+  override async listModels(route: string): Promise<LlmModelInfo[]> {
+    const key = this.storeKey(route);
+    const p = getEffectiveProviders()[key];
     if (!p) return [];
     const out: LlmModelInfo[] = [];
     for (const m of p.models ?? []) {
@@ -141,9 +148,11 @@ class LuckyLlmAdapter extends LlmAdapter {
       // TTS/embedding/image-gen entries the chat route cannot serve.
       if (!(m.input ?? ["text"]).includes("text")) continue;
       if ((m.output ?? ["text"])[0] !== "text") continue;
+      // Model ids keep the REAL store form ("<key>/<modelId>") — that is
+      // what createLLM resolves; only the route name carries the prefix.
       out.push({
-        provider,
-        id: `${provider}/${m.id}`,
+        provider: route,
+        id: `${key}/${m.id}`,
         name: m.name || m.id,
       });
     }
@@ -313,25 +322,37 @@ class LuckyLlmAdapter extends LlmAdapter {
  * directory entry, and the knob-free settings section marking it configured.
  */
 export function apply(ctx: Context, config: ResolvedConfig): void {
+  // Defer past plugin-tree apply: shipped adapters (llm-deepseek,
+  // llm-pi-ai) declare their configurable providers during their own
+  // apply, and registration order between siblings is unspecified.
+  // Running ours on the start hook means the directory is final when we
+  // read it, so the dedupe below is authoritative instead of racy.
   ctx.effect(() => {
-    const routes = LuckyLlmAdapter.routes();
+    // Route names are prefixed ("lucky-minimax") — pi-ai's directory
+    // declares its ENTIRE builtin catalog (deepseek, minimax, ...) and
+    // llm-deepseek owns "deepseek", so bare lucky provider names collide
+    // regardless of apply order. A prefixed route is namespace-clean.
+    const routes = LuckyLlmAdapter.routes().map((r) => `lucky-${r}`);
     if (routes.length === 0) {
       log.warn("no chat-capable lucky providers — nothing registered");
       return () => {};
     }
-        const adapter = new LuckyLlmAdapter();
+    const adapter = new LuckyLlmAdapter();
     ctx.llm.registerAdapter(routes, adapter);
     const entries: LlmConfigurableProvider[] = [];
     for (const provider of routes) {
+      // Prefixed route names are already kebab-safe (store keys may be
+      // non-ascii; the lucky- prefix + slug keeps the namespace legal).
+      let slug = provider.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'provider';
       // One knob-free section per route marks its Models-page row configured.
-      installSettingsSection(ctx, settingsNamespace(`${NS_PREFIX}:${provider}`), SectionSchema as never, {}, {
+      installSettingsSection(ctx, settingsNamespace(`${NS_PREFIX}-${slug}`), SectionSchema as never, {}, {
         setSource: () => {},
         onChange: () => {},
       });
       entries.push({
         provider,
         displayName: adapter.providerInfo(provider).name,
-        settingsNs: `${NS_PREFIX}:${provider}`,
+        settingsNs: `${NS_PREFIX}-${slug}`,
         settingsPath: [],
       });
     }

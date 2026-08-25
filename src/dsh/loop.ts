@@ -38,30 +38,61 @@ export function getDshSession(sid: string): SessionType | null {
  * path — re-preparing would throw "already exists"), otherwise prepare +
  * enter the session and register a LuckyAgent. When `userText` is present
  * (every runMessage entry) record the user message entering the turn.
+ *
+ * The twin is also attached to the "Lucky" workspace (created once at the
+ * lucky home dir) so the session shows in the dsh web sidebar's workspace
+ * grouping instead of Ungrouped. attachSession validates the session header's
+ * cwd against the workspace path, so the account only accepts sessions whose
+ * effective cwd IS the lucky home — sessions anchored elsewhere stay
+ * Ungrouped by design (the registry groups on real directories).
+ *
  * Contained: any dsh-side failure logs and leaves lucky's chat path untouched.
  */
 export async function ensureLuckyAgent(sid: string, userText?: string, cwd?: string): Promise<void> {
   if (!isDshHostReady()) return;
   try {
     const ctx = await getDshContext();
-    if (!sessions.has(sid)) {
-      const existing = ctx.sessions.get(SessionId(sid));
-      const session = existing ?? ctx.sessions.prepare(SessionId(sid), cwd ? { meta: { cwd } } : undefined);
-      if (!existing) {
-        const detach = ctx.sessions.enter(session);
-        void detach;
-      }
+    let session = sessions.get(sid) ?? ctx.sessions.get(SessionId(sid));
+    if (!session) {
+      const prepared = ctx.sessions.prepare(SessionId(sid), cwd ? { meta: { cwd } } : undefined);
+      const detach = ctx.sessions.enter(prepared);
+      void detach;
+      session = prepared;
       sessions.set(sid, session);
     }
     if (!agents.has(sid) && !ctx.agents.get(SessionId(sid))) {
-      const agent = new LuckyAgent(sid, sessions.get(sid)!, ctx);
+      const agent = new LuckyAgent(sid, session, ctx);
       const dispose = ctx.agents.register(agent);
       disposers.set(sid, dispose);
       agents.set(sid, agent);
     }
+    await attachTwinWorkspace(ctx, sid, cwd);
     if (userText !== undefined) dshUserMessage(sid, userText);
   } catch (e) {
     log.warn({ err: (e as Error)?.message, sid }, "ensure lucky dsh agent failed");
+  }
+}
+
+/** Lucky workspace id cache — one registry record for the lucky home dir. */
+let luckyWorkspaceId: string | null | undefined;
+
+/** Attach a twin session to the "Lucky" workspace (create-on-demand). Every
+ *  failure is contained and logged once per call site — grouping is cosmetic
+ *  and must never break the chat path. */
+async function attachTwinWorkspace(ctx: Context, sid: string, cwd?: string): Promise<void> {
+  try {
+    const registry = (ctx as { workspaceRegistry?: { create(path: string, title?: string): Promise<{ id: string; attachSession(id: string): Promise<unknown>; sessionIds: readonly string[] }> } }).workspaceRegistry;
+    if (!registry || !cwd) return;
+    if (luckyWorkspaceId === undefined) {
+      const ws = await registry.create(cwd, "Lucky");
+      luckyWorkspaceId = ws.id;
+    }
+    const workspaceId = luckyWorkspaceId as string;
+    const ws = (await (registry as unknown as { get(id: string): Promise<unknown> }).get(workspaceId)) as { id: string; attachSession(id: string): Promise<unknown>; sessionIds: readonly string[] } | null;
+    if (!ws) { luckyWorkspaceId = undefined; return; }
+    if (!ws.sessionIds.includes(SessionId(sid))) await ws.attachSession(SessionId(sid));
+  } catch (e) {
+    log.debug({ err: (e as Error)?.message, sid }, "workspace attach skipped");
   }
 }
 
