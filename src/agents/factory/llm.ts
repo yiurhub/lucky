@@ -54,5 +54,9 @@ export async function createLLM(streaming: boolean, sessionId?: string, signal?:
   // `fetch` taps the SSE stream so the raw `input_tokens`/`cache_*` survive —
   // LangChain's streaming usage_metadata zeroes them for Anthropic-compat
   // providers (see query/raw-usage-capture.ts).
-  return new ChatAnthropic({ apiKey: provider!.apiKey, model: modelInfo!.model.id, maxTokens, clientOptions: { baseURL: provider!.baseUrl, fetch: installUsageFetch() }, streaming, signal, ...baseConfig, ...effortOpts } as any);
+  // authToken: null — the SDK otherwise falls back to ANTHROPIC_AUTH_TOKEN
+  // from the environment (cc-switch injects one for its own proxy) and sends
+  // a stale Bearer header alongside our X-Api-Key; Anthropic-compat endpoints
+  // validate Authorization first, so the env token wins and every call 401s.
+  return new ChatAnthropic({ apiKey: provider!.apiKey, authToken: null, model: modelInfo!.model.id, maxTokens, clientOptions: { baseURL: provider!.baseUrl, fetch: installUsageFetch() }, streaming, signal, ...baseConfig, ...effortOpts } as any);
 }

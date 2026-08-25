@@ -91,7 +91,8 @@ async function resolveSessionCwd(input: string): Promise<string | undefined> {
 
 /** Set the session's display title. null clears the title so the derived
  *  firstPrompt shows again. Persists to session.json + invalidates the
- *  cached snapshot; returns false for an unknown session. */
+ *  cached snapshot; returns false for an unknown session. The dsh twin's
+ *  log-backed title follows via ctx.sessionTitle.rename (contained). */
 export async function setSessionTitle(sessionId: string, title: string | null): Promise<boolean> {
   const s = await getSession(sessionId);
   if (!s) return false;
@@ -100,6 +101,15 @@ export async function setSessionTitle(sessionId: string, title: string | null): 
   s.config.updatedAt = Date.now();
   await writeFile(configFile(sessionId), JSON.stringify(s.config, null, 2));
   invalidateCacheFor(sessionId);
+  try {
+    const { getDshSession } = await import("@/dsh/loop.js");
+    const { getDshContext } = await import("@/dsh/host.js");
+    const session = getDshSession(sessionId);
+    if (session && title) {
+      const ctx = await getDshContext();
+      ctx.get("sessionTitle")?.rename(session as never, title);
+    }
+  } catch { /* dsh host down — lucky-side title is authoritative anyway */ }
   return true;
 }
 
@@ -191,6 +201,12 @@ export async function getOrCreateSession(id: string): Promise<SessionConfig> {
 
 export async function deleteSession(id: string): Promise<boolean> {
   try {
+    // Drop the dsh twin FIRST (agent registry + live session entry) so the
+    // dsh UI stops listing a session whose lucky store is about to vanish.
+    try {
+      const { disposeDshTwin } = await import("@/dsh/loop.js");
+      disposeDshTwin(id);
+    } catch { /* dsh host down — nothing to tear down */ }
     // Close SqliteSaver's handle first — on Windows an open SQLite file
     // locks the dir and rm returns EBUSY even with force:true.
     try {

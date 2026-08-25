@@ -23,6 +23,9 @@ const log = logger("dsh-loop");
 const sessions = new Map<string, SessionType>();
 /** Registered LuckyAgents by lucky session id. */
 const agents = new Map<string, LuckyAgent>();
+/** Registry disposers by lucky session id — the twin teardown path needs the
+ *  exact disposer register() returned (no by-id unregister API exists). */
+const disposers = new Map<string, () => void>();
 
 /** The live dsh session twin for a lucky session (null when the host is down/off). */
 export function getDshSession(sid: string): SessionType | null {
@@ -53,7 +56,7 @@ export async function ensureLuckyAgent(sid: string, userText?: string, cwd?: str
     if (!agents.has(sid) && !ctx.agents.get(SessionId(sid))) {
       const agent = new LuckyAgent(sid, sessions.get(sid)!, ctx);
       const dispose = ctx.agents.register(agent);
-      void dispose;
+      disposers.set(sid, dispose);
       agents.set(sid, agent);
     }
     if (userText !== undefined) dshUserMessage(sid, userText);
@@ -66,6 +69,19 @@ export async function ensureLuckyAgent(sid: string, userText?: string, cwd?: str
 export function disposeAllLuckyAgents(): void {
   agents.clear();
   sessions.clear();
+}
+
+/** Tear down ONE session's dsh twin (agent + live session entry) — the lucky
+ *  side's delete path calls this so a removed lucky session does not linger in
+ *  dsh's session.list / agent registry. Contained: an absent twin is a no-op. */
+export function disposeDshTwin(sid: string): void {
+  const dispose = disposers.get(sid);
+  disposers.delete(sid);
+  agents.delete(sid);
+  sessions.delete(sid);
+  try { dispose?.(); } catch (e) {
+    log.warn({ err: (e as Error)?.message, sid }, "dispose dsh twin failed");
+  }
 }
 
 type CancelCause = string;
