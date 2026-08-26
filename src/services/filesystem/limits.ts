@@ -46,11 +46,15 @@ export function resolveMaxTokens(optsTokens?: number): number {
   return optsTokens ?? getEnvMaxTokens() ?? DEFAULT_MAX_OUTPUT_TOKENS;
 }
 
-export interface ReadLinesResult { lines: string[]; hasMore: boolean; totalLines: number }
+export interface ReadLinesResult {
+  lines: string[];
+  hasMore: boolean;
+  totalLines: number;
+}
 
 export interface WriteResult {
   diff: string;
-  mode: "overwrite" | "replace";
+  mode: 'overwrite' | 'replace';
   oldTotalLines: number;
   newTotalLines: number;
   contentBytes: number;

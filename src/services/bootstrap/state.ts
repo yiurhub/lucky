@@ -3,12 +3,12 @@
  *  setup() drives each phase through register/mark. Hermes parity: nothing
  *  renders this at boot — phases settle silently in the background; only the
  *  `lucky init` wizard blocks on them. */
-import logger from "@/utils/logger.js";
+import logger from '@/utils/logger.js';
 
-const log = logger("boot");
+const log = logger('boot');
 
-export type PhaseStatus = "pending" | "running" | "ready" | "failed";
-export type BootStatus = "pending" | "running" | "ready" | "failed";
+export type PhaseStatus = 'pending' | 'running' | 'ready' | 'failed';
+export type BootStatus = 'pending' | 'running' | 'ready' | 'failed';
 
 export interface PhaseRecord {
   name: string;
@@ -29,7 +29,7 @@ export interface BootState {
   message?: string;
 }
 
-const _state: BootState = { status: "pending", phases: {} };
+const _state: BootState = { status: 'pending', phases: {} };
 const _listeners = new Set<(s: BootState) => void>();
 
 export function getBootState(): BootState {
@@ -47,26 +47,30 @@ export function onBootState(fn: (s: BootState) => void): () => void {
 
 function notify(): void {
   for (const fn of _listeners) {
-    try { fn(_state); } catch (e: any) { log.warn({ err: e?.message }, "boot state listener threw"); }
+    try {
+      fn(_state);
+    } catch (e: any) {
+      log.warn({ err: e?.message }, 'boot state listener threw');
+    }
   }
 }
 
 export function markBootRunning(): void {
-  if (_state.status === "running") return;
-  _state.status = "running";
+  if (_state.status === 'running') return;
+  _state.status = 'running';
   _state.startedAt = Date.now();
   notify();
 }
 
 export function markBootReady(): void {
-  if (_state.status === "ready") return;
-  _state.status = "ready";
+  if (_state.status === 'ready') return;
+  _state.status = 'ready';
   _state.finishedAt = Date.now();
   notify();
 }
 
 export function markBootFailed(message: string): void {
-  _state.status = "failed";
+  _state.status = 'failed';
   _state.message = message;
   _state.finishedAt = Date.now();
   notify();
@@ -76,14 +80,14 @@ export function markBootFailed(message: string): void {
  *  full tree on the first frame, so registration must happen synchronously
  *  (before the first `await`). */
 export function registerPhase(name: string, detail?: string): void {
-  _state.phases[name] = { name, status: "pending", ...(detail ? { detail } : {}) };
+  _state.phases[name] = { name, status: 'pending', ...(detail ? { detail } : {}) };
   notify();
 }
 
 export function markPhaseRunning(name: string): void {
   const p = _state.phases[name];
   if (!p) return;
-  p.status = "running";
+  p.status = 'running';
   p.startedAt = Date.now();
   notify();
 }
@@ -91,7 +95,7 @@ export function markPhaseRunning(name: string): void {
 export function markPhaseReady(name: string): void {
   const p = _state.phases[name];
   if (!p) return;
-  p.status = "ready";
+  p.status = 'ready';
   p.finishedAt = Date.now();
   notify();
 }
@@ -99,7 +103,7 @@ export function markPhaseReady(name: string): void {
 export function markPhaseFailed(name: string, error: string): void {
   const p = _state.phases[name];
   if (!p) return;
-  p.status = "failed";
+  p.status = 'failed';
   p.error = error;
   p.finishedAt = Date.now();
   notify();
@@ -114,7 +118,9 @@ export function tryClaimCore(): boolean {
   _coreLatch = true;
   return true;
 }
-export function isCoreInitialised(): boolean { return _coreLatch; }
+export function isCoreInitialised(): boolean {
+  return _coreLatch;
+}
 
 /** Block until all registered phases are `ready` or `failed`. Used by the
  *  `lucky init` CLI to wait for the warm-up before exiting 0. */
@@ -123,7 +129,7 @@ export async function awaitAllPhases(timeoutMs = 60_000): Promise<void> {
   while (Date.now() - start < timeoutMs) {
     const ps = Object.values(_state.phases);
     if (ps.length === 0) return;
-    if (ps.every((p) => p.status === "ready" || p.status === "failed")) return;
+    if (ps.every((p) => p.status === 'ready' || p.status === 'failed')) return;
     await new Promise((r) => setTimeout(r, 100));
   }
 }

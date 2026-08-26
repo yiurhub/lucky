@@ -132,7 +132,8 @@ When you are using compact - please focus on test output and code changes. Inclu
 `;
 
 // CC `NO_TOOLS_TRAILER` (prompt.ts:269-272).
-const NO_TOOLS_TRAILER = '\n\nREMINDER: Do NOT call any tools. Respond with plain text only — ' +
+const NO_TOOLS_TRAILER =
+  '\n\nREMINDER: Do NOT call any tools. Respond with plain text only — ' +
   'an <analysis> block followed by a <summary> block. ' +
   'Tool calls will be rejected and you will fail the task.';
 
@@ -154,7 +155,9 @@ function temporalAnchoring(): string {
     const today = new Date().toISOString().slice(0, 10);
     if (!today) return '';
     return `\nTEMPORAL ANCHORING: The current date is ${today}. When an action has already been carried out, phrase it as a completed, dated, past-tense fact rather than an open instruction. For example, rewrite "email John about the proposal" as "Sent the proposal email to John on ${today}." Never leave a finished action worded as if it still needs doing, and never invent a date for work that has not happened yet.\n`;
-  } catch { return ''; }
+  } catch {
+    return '';
+  }
 }
 
 // Hermes iterative-update instruction (context_compressor.py:2217-2229).
@@ -177,10 +180,7 @@ Update the summary using this exact structure. PRESERVE all existing information
  *  redaction preamble. `customInstructions` comes from `/compact <focus>`
  *  or `config.compaction.compactPrompt`; `previousSummary` triggers
  *  Hermes's iterative-update path (update rather than rewrite). */
-export function getCompactPrompt(
-  customInstructions?: string,
-  previousSummary?: string,
-): string {
+export function getCompactPrompt(customInstructions?: string, previousSummary?: string): string {
   let prompt = NO_TOOLS_PREAMBLE;
 
   if (previousSummary) {

@@ -1,9 +1,9 @@
 // Per-key mtime-keyed cache. Stat the files; if their mtimes match
 // the cached entry, return it without re-running the loader.
 
-import { stat } from "fs/promises";
-import { LRUCache } from "lru-cache";
-import { arraysEqual } from "@/utils/token/compare.js";
+import { stat } from 'fs/promises';
+import { LRUCache } from 'lru-cache';
+import { arraysEqual } from '@/utils/token/compare.js';
 
 interface Entry<T> {
   mtimes: number[];
@@ -24,9 +24,15 @@ const MAX_AGE_MS = 2_000;
 const cache = new LRUCache<string, Entry<unknown>>({ max: 256, ttl: MAX_AGE_MS });
 
 async function mtimesOf(files: readonly string[]): Promise<number[]> {
-  return Promise.all(files.map(async (f) => {
-    try { return (await stat(f)).mtimeMs; } catch { return 0; }
-  }));
+  return Promise.all(
+    files.map(async (f) => {
+      try {
+        return (await stat(f)).mtimeMs;
+      } catch {
+        return 0;
+      }
+    })
+  );
 }
 
 export async function cachedByMtimes<T>(key: string, files: readonly string[], loader: () => Promise<T>): Promise<T> {
@@ -48,7 +54,11 @@ export function cachedJson<T>(key: string, file: string, loader: () => Promise<T
 
 /** Caches the serialised string so the route can `c.body(str, …)` and
  *  skip Hono's per-response `JSON.stringify`. */
-export async function cachedJsonString(key: string, files: readonly string[], loader: () => Promise<unknown>): Promise<string> {
+export async function cachedJsonString(
+  key: string,
+  files: readonly string[],
+  loader: () => Promise<unknown>
+): Promise<string> {
   return cachedByMtimes(key, files, async () => JSON.stringify(await loader()));
 }
 

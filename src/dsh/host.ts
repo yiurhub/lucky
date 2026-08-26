@@ -2,11 +2,11 @@
  *  Boots an in-process cordis tree (dsh-base + dsh-web-app) on a dynamic port,
  *  exposed via /api/v1/dsh/info. Idempotent: module-level cache ensures startDshHost()
  *  returns the same Promise on repeated calls. */
-import { join, dirname } from "node:path";
-import { existsSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { createRequire } from "node:module";
-import type { Context } from "@deepseek-ai/cordis";
+import { join, dirname } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import type { Context } from '@deepseek-ai/cordis';
 import {
   initProfile,
   loadProfile,
@@ -16,36 +16,36 @@ import {
   PROFILE_PATCH_FILENAME,
   type Profile,
   type ProfileLayer,
-} from "@deepseek-ai/dsh-app-boot";
-import { provideCmdline, type CmdlineHost } from "@deepseek-ai/dsh-cmdline";
-import { dshHomePath, resolveDshHome } from "@deepseek-ai/dsh-home-paths";
-import logger from "../utils/logger.js";
+} from '@deepseek-ai/dsh-app-boot';
+import { provideCmdline, type CmdlineHost } from '@deepseek-ai/dsh-cmdline';
+import { dshHomePath, resolveDshHome } from '@deepseek-ai/dsh-home-paths';
+import logger from '../utils/logger.js';
 
-const log = logger("dsh");
-const PROFILE_NAME = "lucky";
-const BUNDLES = ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-web-app"] as const;
-const LUCKY_BUNDLE = "@lucky/dsh-bundle";
+const log = logger('dsh');
+const PROFILE_NAME = 'lucky';
+const BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'] as const;
+const LUCKY_BUNDLE = '@lucky/dsh-bundle';
 
 /** Append missing lucky bundle entries to the profile manifest's
  *  dsh.profile.bundles list (manifest-driven registration — loadProfile
  *  discovers bundles from here, never from hand-edited patch files). */
 async function ensureProfileBundles(profileDir: string, bundles: readonly string[]): Promise<void> {
-  const { readFile, writeFile } = await import("node:fs/promises");
-  const manifestPath = join(profileDir, "package.json");
+  const { readFile, writeFile } = await import('node:fs/promises');
+  const manifestPath = join(profileDir, 'package.json');
   try {
-    const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as {
+    const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as {
       dsh?: { profile?: { bundles?: string[] } };
     };
     const list = manifest.dsh?.profile?.bundles ?? [];
-    const missing = bundles.filter(b => !list.includes(b));
+    const missing = bundles.filter((b) => !list.includes(b));
     if (missing.length === 0) return;
     manifest.dsh ??= {};
     manifest.dsh.profile ??= {};
     manifest.dsh.profile.bundles = [...list, ...missing];
     await writeFile(manifestPath, `${JSON.stringify(manifest, undefined, 2)}\n`);
-    log.info({ added: missing }, "profile bundles reconciled via manifest");
+    log.info({ added: missing }, 'profile bundles reconciled via manifest');
   } catch (e) {
-    log.warn({ err: (e as Error)?.message }, "profile manifest reconcile failed");
+    log.warn({ err: (e as Error)?.message }, 'profile manifest reconcile failed');
   }
 }
 
@@ -54,30 +54,36 @@ let cachedHost: Promise<{ port: number; version: string; ctx: Context }> | undef
 
 /** Get the package.json absolute path for healProfilesModuleFallback. */
 function getPackageJsonPath(): string {
-  const rootDir = fileURLToPath(new URL("../..", import.meta.url));
-  return join(rootDir, "package.json");
+  const rootDir = fileURLToPath(new URL('../..', import.meta.url));
+  return join(rootDir, 'package.json');
 }
 
 /** Read the dsh version from the boot core's own manifest (dsh CLI parity:
  *  the version travels with the installed package, never a hardcoded string
  *  that rots on upgrade). */
 function readDshVersion(): string {
-  const manifestPath = join(fileURLToPath(new URL("../..", import.meta.url)), "node_modules", "@deepseek-ai", "dsh-base", "package.json");
+  const manifestPath = join(
+    fileURLToPath(new URL('../..', import.meta.url)),
+    'node_modules',
+    '@deepseek-ai',
+    'dsh-base',
+    'package.json'
+  );
   try {
-    const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as { version?: unknown };
-    return typeof manifest.version === "string" ? manifest.version : "unknown";
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as { version?: unknown };
+    return typeof manifest.version === 'string' ? manifest.version : 'unknown';
   } catch {
-    return "unknown";
+    return 'unknown';
   }
 }
 
 /** Create a minimal root config with empty entry list (profile-boot parity). */
 async function createRootConfig(profileDir: string): Promise<string> {
-  const configPath = join(profileDir, "cordis.yml");
+  const configPath = join(profileDir, 'cordis.yml');
   // Always rewrite: the Loader's tree write-back can bake composed rows into
   // this file, which would duplicate every bundle insert on the next boot.
-  const { writeFile } = await import("node:fs/promises");
-  await writeFile(configPath, "[]\n");
+  const { writeFile } = await import('node:fs/promises');
+  await writeFile(configPath, '[]\n');
   return configPath;
 }
 
@@ -92,9 +98,9 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
   cachedHost = (async () => {
     try {
       const home = resolveDshHome();
-      const profileDir = join(home, "profiles", PROFILE_NAME);
+      const profileDir = join(home, 'profiles', PROFILE_NAME);
 
-      log.info({ profileDir }, "initializing dsh profile");
+      log.info({ profileDir }, 'initializing dsh profile');
 
       // 1. heal module fallback (flat symlink closure)
       healProfilesModuleFallback(getPackageJsonPath(), home);
@@ -110,7 +116,7 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
       await ensureProfileBundles(profileDir, [...BUNDLES, LUCKY_BUNDLE]);
 
       // 3. load profile
-      const profile: Profile = loadProfile("lucky", PROFILE_NAME, getPackageJsonPath(), home);
+      const profile: Profile = loadProfile('lucky', PROFILE_NAME, getPackageJsonPath(), home);
 
       // 4. prepare patches for boot (flat array, not nested)
       // composeEntries is for row index, boot takes flat PatchOptions[]
@@ -125,11 +131,19 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
       let presetsOverlay: typeof profile.patches = [];
       try {
         const require = createRequire(import.meta.url);
-        const dshPkgDir = dirname(require.resolve("@deepseek-ai/dsh/package.json"));
-        const shippedPresetRoot = join(dshPkgDir, "config", "agent-presets");
-        const composed = bundlePatches.flatMap(p => p.insert ?? []).find(r => r.id === "agent-presets");
+        const dshPkgDir = dirname(require.resolve('@deepseek-ai/dsh/package.json'));
+        const shippedPresetRoot = join(dshPkgDir, 'config', 'agent-presets');
+        const composed = bundlePatches.flatMap((p) => p.insert ?? []).find((r) => r.id === 'agent-presets');
         if (composed) {
-          presetsOverlay = [{ id: "agent-presets", config: { ...(composed.config as Record<string, unknown>), roots: [{ path: shippedPresetRoot, trust: "system" }] } }];
+          presetsOverlay = [
+            {
+              id: 'agent-presets',
+              config: {
+                ...(composed.config as Record<string, unknown>),
+                roots: [{ path: shippedPresetRoot, trust: 'system' }],
+              },
+            },
+          ];
         }
       } catch {
         // @deepseek-ai/dsh not installed — the roster falls back to the user
@@ -140,7 +154,7 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
         ...profile.patches,
         // Home-level user layer ($DSH_HOME/cordis.patch.yml) applies after the
         // profile's own, matching the official profile-boot layer order.
-        ...(loadOptionalPatches("lucky", join(home, PROFILE_PATCH_FILENAME)) ?? []),
+        ...(loadOptionalPatches('lucky', join(home, PROFILE_PATCH_FILENAME)) ?? []),
         ...presetsOverlay,
       ];
 
@@ -149,10 +163,10 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
 
       // 6. boot with --port 0 for dynamic port allocation
       const version = readDshVersion();
-      const ctx = await boot("lucky", rootConfigPath, allPatches, async (hostCtx) => {
+      const ctx = await boot('lucky', rootConfigPath, allPatches, async (hostCtx) => {
         // Provide cmdline args for web startup plugin
         const cmdlineHost: CmdlineHost = {
-          args: ["--port", "0"],
+          args: ['--port', '0'],
           exit: () => {
             // No-op exit — we handle shutdown via stopDshHost
           },
@@ -162,16 +176,16 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
 
       // 7. read the dynamically allocated port from webServer service
       // Try both ctx.webServer.port and ctx.get("webServer")?.port
-      const webServer = (ctx as { webServer?: { port?: number } }).webServer ?? ctx.get("webServer");
+      const webServer = (ctx as { webServer?: { port?: number } }).webServer ?? ctx.get('webServer');
       const port = webServer?.port ?? 0;
       if (port === 0) {
-        throw new Error("dsh webServer did not allocate a port");
+        throw new Error('dsh webServer did not allocate a port');
       }
 
-      log.info({ port, profile: PROFILE_NAME }, "dsh host ready");
+      log.info({ port, profile: PROFILE_NAME }, 'dsh host ready');
       return { port, version, ctx };
     } catch (e: any) {
-      log.error({ err: e?.message ?? String(e) }, "dsh host boot failed");
+      log.error({ err: e?.message ?? String(e) }, 'dsh host boot failed');
       cachedHost = undefined;
       throw e;
     }
@@ -188,9 +202,9 @@ export async function stopDshHost(): Promise<void> {
     const { ctx } = await cachedHost;
     // Dispose the cordis fiber
     await ctx?.fiber?.dispose?.();
-    log.info("dsh host stopped");
+    log.info('dsh host stopped');
   } catch (e: any) {
-    log.warn({ err: e?.message ?? String(e) }, "dsh host stop failed");
+    log.warn({ err: e?.message ?? String(e) }, 'dsh host stop failed');
   }
   cachedHost = undefined;
 }
@@ -223,7 +237,7 @@ export async function startDshHostAndUpdate(): Promise<{ port: number; version: 
 /** Get the dsh context after boot. Throws if host not started. */
 export async function getDshContext(): Promise<Context> {
   if (!cachedHost) {
-    throw new Error("dsh host not started — call startDshHost() first");
+    throw new Error('dsh host not started — call startDshHost() first');
   }
   const { ctx } = await cachedHost;
   return ctx;

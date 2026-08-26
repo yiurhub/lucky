@@ -1,11 +1,11 @@
 /** State inspection (getAgentState, getAgentStateHistory, updateAgentState).
  *  These wrap the standalone checkpoint helpers with the live-merge
  *  semantics LangGraph's updateState used to provide. */
-import type { BaseMessage } from "@langchain/core/messages";
-import { persistCheckpoint, readLatestCheckpoint, readCheckpointHistory } from "../checkpoint/index.js";
-import { inflateMessages } from "@/services/session/blobs.js";
-import { rebuildMessage } from "../graph/types.js";
-import { applyMessagesReducer } from "./reducer.js";
+import type { BaseMessage } from '@langchain/core/messages';
+import { persistCheckpoint, readLatestCheckpoint, readCheckpointHistory } from '../checkpoint/index.js';
+import { inflateMessages } from '@/services/session/blobs.js';
+import { rebuildMessage } from '../graph/types.js';
+import { applyMessagesReducer } from './reducer.js';
 
 export async function getAgentState(sessionId: string) {
   const r = readLatestCheckpoint(sessionId);
@@ -48,11 +48,16 @@ export async function updateAgentState(sessionId: string, values: Record<string,
   const r = readLatestCheckpoint(sessionId);
   const cv: Record<string, unknown> = { ...(r?.checkpoint?.channel_values ?? {}) };
   for (const [k, v] of Object.entries(values)) {
-    if (k === "messages") cv.messages = applyMessagesReducer(Array.isArray(cv.messages) ? (cv.messages as BaseMessage[]) : [], v as BaseMessage[]);
-    else if (k === "errors") cv.errors = [...((cv.errors as any[]) ?? []), ...(Array.isArray(v) ? v : [])];
-    else if (k === "metadata") cv.metadata = { ...((cv.metadata as Record<string, unknown>) ?? {}), ...(v as Record<string, unknown>) };
+    if (k === 'messages')
+      cv.messages = applyMessagesReducer(
+        Array.isArray(cv.messages) ? (cv.messages as BaseMessage[]) : [],
+        v as BaseMessage[]
+      );
+    else if (k === 'errors') cv.errors = [...((cv.errors as any[]) ?? []), ...(Array.isArray(v) ? v : [])];
+    else if (k === 'metadata')
+      cv.metadata = { ...((cv.metadata as Record<string, unknown>) ?? {}), ...(v as Record<string, unknown>) };
     else cv[k] = v;
   }
-  await persistCheckpoint(sessionId, cv, { source: "updateState", asNode });
+  await persistCheckpoint(sessionId, cv, { source: 'updateState', asNode });
   return { values: cv };
 }

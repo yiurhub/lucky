@@ -4,15 +4,15 @@
 // destructive file ops; exposes the same surface the frontend needs for
 // /rollback. Workdir defaults to the server process cwd.
 
-import { Hono } from "hono";
-import { z } from "zod";
-import { getCheckpointManager } from "@/services/checkpoints/checkpoint-manager.js";
+import { Hono } from 'hono';
+import { z } from 'zod';
+import { getCheckpointManager } from '@/services/checkpoints/checkpoint-manager.js';
 
 const app = new Hono();
 
 /** List checkpoints for a working directory (`?workdir=`, default server cwd). */
-app.get("/", async (c) => {
-  const workDir = c.req.query("workdir") || process.cwd();
+app.get('/', async (c) => {
+  const workDir = c.req.query('workdir') || process.cwd();
   const entries = await getCheckpointManager().list(workDir);
   return c.json({ workdir: workDir, checkpoints: entries });
 });
@@ -24,10 +24,10 @@ const RestoreSchema = z.object({
   filePath: z.string().optional(),
 });
 
-app.post("/restore", async (c) => {
+app.post('/restore', async (c) => {
   const raw = await c.req.json().catch(() => ({}));
   const parsed = RestoreSchema.safeParse(raw);
-  if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400);
   const mgr = getCheckpointManager();
   const workDir = parsed.data.workdir ?? process.cwd();
   const hash = await mgr.resolveSnapshot(workDir, parsed.data.ref);
@@ -37,9 +37,9 @@ app.post("/restore", async (c) => {
 });
 
 /** Preview the diff between a checkpoint (`?ref=`) and the current tree. */
-app.get("/diff", async (c) => {
-  const workDir = c.req.query("workdir") || process.cwd();
-  const ref = c.req.query("ref") ?? "";
+app.get('/diff', async (c) => {
+  const workDir = c.req.query('workdir') || process.cwd();
+  const ref = c.req.query('ref') ?? '';
   const mgr = getCheckpointManager();
   const hash = await mgr.resolveSnapshot(workDir, ref);
   if (!hash) return c.json({ error: `Checkpoint '${ref}' not found` }, 404);

@@ -11,11 +11,11 @@
  *  in-memory registry on the first `GET /agents` list (the route scans the
  *  dir and registers any def not already live), so a fresh boot still shows
  *  the saved agents without a boot-time scan. */
-import { loadConfig, loadDotenv } from "@/config/index.js";
-import { initPermissionStore } from "@/utils/permissions/index.js";
-import { hydrateMode } from "@/agents/core/mode-store.js";
-import { markLoaded } from "@/services/bootstrap/agent-store.js";
-import { tryClaimCore } from "@/services/bootstrap/state.js";
+import { loadConfig, loadDotenv } from '@/config/index.js';
+import { initPermissionStore } from '@/utils/permissions/index.js';
+import { hydrateMode } from '@/agents/core/mode-store.js';
+import { markLoaded } from '@/services/bootstrap/agent-store.js';
+import { tryClaimCore } from '@/services/bootstrap/state.js';
 
 /** Sync one-time warm-up. Idempotent via the state-machine latch; safe to
  *  call from CLI and HTTP entry paths alike. Returns true on the first run,
@@ -45,9 +45,9 @@ export async function initOnce(): Promise<boolean> {
  *  `process.exit()`. */
 export async function initAndWait(): Promise<number> {
   await initOnce();
-  const { awaitAllPhases, getBootState } = await import("@/services/bootstrap/state.js");
+  const { awaitAllPhases, getBootState } = await import('@/services/bootstrap/state.js');
   await awaitAllPhases();
   const state = getBootState();
-  if (state.status === "failed") return 1;
+  if (state.status === 'failed') return 1;
   return 0;
 }

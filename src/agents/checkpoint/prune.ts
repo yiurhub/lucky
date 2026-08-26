@@ -6,9 +6,9 @@
  *  exclusive lock and would block the live SessionStore's writes (cascading
  *  into API 503s under load). The user runs VACUUM via `bin/migrate.mjs`
  *  during a quiet window. */
-import { openDb } from "./schema.js";
-import { decodeCheckpoint, encodeCheckpoint } from "./codec.js";
-import { writeUsageRows, type UsageRow } from "./usage.js";
+import { openDb } from './schema.js';
+import { decodeCheckpoint, encodeCheckpoint } from './codec.js';
+import { writeUsageRows, type UsageRow } from './usage.js';
 
 export const KEEP_RECENT_CHECKPOINTS = 1;
 
@@ -25,23 +25,38 @@ export interface PruneResult {
 export function pruneOldCheckpoints(threadId: string, keepRecent = KEEP_RECENT_CHECKPOINTS): PruneResult {
   const db = openDb(threadId);
   try {
-    const bytesBefore = (db.prepare("SELECT page_count * page_size AS b FROM pragma_page_count(), pragma_page_size()").get() as { b: number }).b;
-    const rows = db.prepare(
-      `SELECT rowid, checkpoint_id, checkpoint, created_at FROM checkpoints
+    const bytesBefore = (
+      db.prepare('SELECT page_count * page_size AS b FROM pragma_page_count(), pragma_page_size()').get() as {
+        b: number;
+      }
+    ).b;
+    const rows = db
+      .prepare(
+        `SELECT rowid, checkpoint_id, checkpoint, created_at FROM checkpoints
        WHERE thread_id = ? AND checkpoint IS NOT NULL
-       ORDER BY created_at ASC`,
-    ).all(threadId) as Array<{ rowid: number; checkpoint_id: string; checkpoint: Buffer | string; created_at: number }>;
+       ORDER BY created_at ASC`
+      )
+      .all(threadId) as Array<{
+      rowid: number;
+      checkpoint_id: string;
+      checkpoint: Buffer | string;
+      created_at: number;
+    }>;
 
     const keepIds = new Set(
-      (db.prepare(
-        `SELECT checkpoint_id FROM checkpoints WHERE thread_id = ? AND checkpoint IS NOT NULL
-         ORDER BY created_at DESC LIMIT ?`,
-      ).all(threadId, keepRecent) as Array<{ checkpoint_id: string }>).map((r) => r.checkpoint_id),
+      (
+        db
+          .prepare(
+            `SELECT checkpoint_id FROM checkpoints WHERE thread_id = ? AND checkpoint IS NOT NULL
+         ORDER BY created_at DESC LIMIT ?`
+          )
+          .all(threadId, keepRecent) as Array<{ checkpoint_id: string }>
+      ).map((r) => r.checkpoint_id)
     );
 
     const deleteRow = db.prepare(`DELETE FROM checkpoints WHERE rowid = ?`);
     const deleteOrphanWrites = db.prepare(
-      `DELETE FROM writes WHERE thread_id = ? AND checkpoint_ns = ? AND checkpoint_id = ?`,
+      `DELETE FROM writes WHERE thread_id = ? AND checkpoint_ns = ? AND checkpoint_id = ?`
     );
 
     const usageToMigrate: UsageRow[] = [];
@@ -56,7 +71,11 @@ export function pruneOldCheckpoints(threadId: string, keepRecent = KEEP_RECENT_C
         // id is at kwargs.id (or kwargs.additional_kwargs.id) — NOT `id`, which
         // holds the lc constructor path.
         let cp: any;
-        try { cp = decodeCheckpoint(row.checkpoint); } catch { cp = null; }
+        try {
+          cp = decodeCheckpoint(row.checkpoint);
+        } catch {
+          cp = null;
+        }
         if (cp) {
           const rawMsgs = cp?.channel_values?.messages;
           const messages: any[] = Array.isArray(rawMsgs) ? rawMsgs : [];
@@ -64,10 +83,14 @@ export function pruneOldCheckpoints(threadId: string, keepRecent = KEEP_RECENT_C
             const um = m?.usage_metadata ?? m?.kwargs?.usage_metadata;
             if (!um) continue;
             const id = m?.kwargs?.id ?? m?.kwargs?.additional_kwargs?.id;
-            if (typeof id !== "string" || !id) continue;
+            if (typeof id !== 'string' || !id) continue;
             const details = um.output_token_details ?? {};
-            const reasoningTokens = typeof details.reasoning_tokens === "number" ? details.reasoning_tokens
-              : typeof details.reasoning === "number" ? details.reasoning : null;
+            const reasoningTokens =
+              typeof details.reasoning_tokens === 'number'
+                ? details.reasoning_tokens
+                : typeof details.reasoning === 'number'
+                  ? details.reasoning
+                  : null;
             const model = m?.response_metadata?.model_name ?? m?.kwargs?.response_metadata?.model_name ?? null;
             usageToMigrate.push({
               messageId: id,
@@ -79,11 +102,11 @@ export function pruneOldCheckpoints(threadId: string, keepRecent = KEEP_RECENT_C
               cacheRead: um.input_token_details?.cache_read ?? null,
               cacheWrite: um.input_token_details?.cache_creation ?? null,
               reasoningTokens,
-              model: typeof model === "string" && model ? model : null,
+              model: typeof model === 'string' && model ? model : null,
               provider: null,
               latencyMs: null,
               statusCode: null,
-              inputTokenSemantics: typeof um.input_tokens === "number" ? 1 : null,
+              inputTokenSemantics: typeof um.input_tokens === 'number' ? 1 : null,
               inputCostUsd: null,
               outputCostUsd: null,
               cacheReadCostUsd: null,
@@ -95,7 +118,7 @@ export function pruneOldCheckpoints(threadId: string, keepRecent = KEEP_RECENT_C
           }
         }
         deleteRow.run(row.rowid);
-        const w = deleteOrphanWrites.run(threadId, "", row.checkpoint_id);
+        const w = deleteOrphanWrites.run(threadId, '', row.checkpoint_id);
         prunedWrites += w.changes;
         prunedRows++;
       }
@@ -106,20 +129,37 @@ export function pruneOldCheckpoints(threadId: string, keepRecent = KEEP_RECENT_C
     // Recompress kept checkpoint(s): legacy rows were plain JSON text;
     // rewriting them as deflated BLOB shrinks the payload before VACUUM.
     for (const cid of keepIds) {
-      const r = db.prepare("SELECT checkpoint FROM checkpoints WHERE thread_id=? AND checkpoint_id=?").get(threadId, cid) as { checkpoint: unknown } | undefined;
+      const r = db
+        .prepare('SELECT checkpoint FROM checkpoints WHERE thread_id=? AND checkpoint_id=?')
+        .get(threadId, cid) as { checkpoint: unknown } | undefined;
       if (r && !Buffer.isBuffer(r.checkpoint)) {
         try {
-          db.prepare("UPDATE checkpoints SET checkpoint=? WHERE thread_id=? AND checkpoint_id=?")
-            .run(encodeCheckpoint(decodeCheckpoint(r.checkpoint)), threadId, cid);
-        } catch { /* leave as-is if a legacy row won't round-trip */ }
+          db.prepare('UPDATE checkpoints SET checkpoint=? WHERE thread_id=? AND checkpoint_id=?').run(
+            encodeCheckpoint(decodeCheckpoint(r.checkpoint)),
+            threadId,
+            cid
+          );
+        } catch {
+          /* leave as-is if a legacy row won't round-trip */
+        }
       }
     }
     // Sweep all orphan writes (parent checkpoint gone).
-    db.prepare(`DELETE FROM writes WHERE thread_id = ? AND checkpoint_id NOT IN (SELECT checkpoint_id FROM checkpoints WHERE thread_id = ?)`).run(threadId, threadId);
+    db.prepare(
+      `DELETE FROM writes WHERE thread_id = ? AND checkpoint_id NOT IN (SELECT checkpoint_id FROM checkpoints WHERE thread_id = ?)`
+    ).run(threadId, threadId);
     // Flush the WAL → main db so the write-ahead log doesn't accumulate
     // unbounded across many writes.
-    try { db.pragma("wal_checkpoint(TRUNCATE)"); } catch { /* non-fatal */ }
-    const bytesAfter = (db.prepare("SELECT page_count * page_size AS b FROM pragma_page_count(), pragma_page_size()").get() as { b: number }).b;
+    try {
+      db.pragma('wal_checkpoint(TRUNCATE)');
+    } catch {
+      /* non-fatal */
+    }
+    const bytesAfter = (
+      db.prepare('SELECT page_count * page_size AS b FROM pragma_page_count(), pragma_page_size()').get() as {
+        b: number;
+      }
+    ).b;
     return { threadId, totalRows: rows.length, prunedRows, prunedWrites, usageRows, bytesBefore, bytesAfter };
   } finally {
     db.close();

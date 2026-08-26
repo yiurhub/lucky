@@ -1,13 +1,13 @@
-import { existsSync, readFileSync, writeFileSync, renameSync } from "fs";
-import { join } from "path";
-import { getLuckyDir } from "@/config/index.js";
+import { existsSync, readFileSync, writeFileSync, renameSync } from 'fs';
+import { join } from 'path';
+import { getLuckyDir } from '@/config/index.js';
 
 /** CC `SKILL_USAGE_DEBOUNCE_MS` (skillUsageTracking.ts:3): a burst of calls for
  *  the same skill collapses to one write per minute. The ranking uses a 7-day
  *  half-life, so sub-minute granularity is irrelevant — bailing before the I/O
  *  keeps the keystroke path off the disk. */
 const SKILL_USAGE_DEBOUNCE_MS = 60_000;
-const USAGE_PATH = join(getLuckyDir(), "usage.json");
+const USAGE_PATH = join(getLuckyDir(), 'usage.json');
 
 type SkillUsageEntry = { usageCount: number; lastUsedAt: number };
 type SkillUsageMap = Record<string, SkillUsageEntry>;
@@ -27,7 +27,7 @@ function readUsage(): SkillUsageMap {
   if (cachedMap) return cachedMap;
   try {
     if (existsSync(USAGE_PATH)) {
-      cachedMap = JSON.parse(readFileSync(USAGE_PATH, "utf-8")) as SkillUsageMap;
+      cachedMap = JSON.parse(readFileSync(USAGE_PATH, 'utf-8')) as SkillUsageMap;
       return cachedMap;
     }
   } catch {
@@ -41,7 +41,7 @@ function readUsage(): SkillUsageMap {
  *  mid-write can't leave a truncated usage.json. Mutates the cached map in
  *  place before writing so a same-tick `getSkillUsageScore` sees the bump. */
 function writeUsage(map: SkillUsageMap): void {
-  const tmp = USAGE_PATH + ".tmp";
+  const tmp = USAGE_PATH + '.tmp';
   writeFileSync(tmp, JSON.stringify(map, null, 2));
   renameSync(tmp, USAGE_PATH);
 }

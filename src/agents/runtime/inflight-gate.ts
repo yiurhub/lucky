@@ -22,7 +22,7 @@
  *  free functions) so the seam is unit-testable and so future gateways
  *  (per-account, per-cluster) can swap implementations. */
 
-export type InflightKind = "run" | "write";
+export type InflightKind = 'run' | 'write';
 
 export interface InflightEntry {
   kind: InflightKind;
@@ -54,7 +54,7 @@ export class InflightGate {
    *  they don't own the turn, the run does. cron/task delivery reads this
    *  to decide whether to queue vs run immediately. */
   isRunning(sid: string): boolean {
-    return this.inflight.get(sid)?.kind === "run";
+    return this.inflight.get(sid)?.kind === 'run';
   }
 
   /** Resolve once no entry is held on `sid`. Re-checks after every
@@ -76,9 +76,11 @@ export class InflightGate {
       // Re-check after the await — another writer may have slipped in.
       if (this.inflight.has(sid)) continue;
       let resolveDone!: () => void;
-      const completion = new Promise<void>((r) => { resolveDone = r; });
+      const completion = new Promise<void>((r) => {
+        resolveDone = r;
+      });
       const entry: InflightEntry = {
-        kind: "write",
+        kind: 'write',
         controller: new AbortController(),
         completion,
         resolve: resolveDone,
@@ -95,7 +97,10 @@ export class InflightGate {
   /** Acquire the "run" slot. Drains any pending write, aborts any prior
    *  live run, installs a new entry, returns the composed abort signal +
    *  a release callback. */
-  async acquireRun(sid: string, opts?: { callerSignal?: AbortSignal; reentrant?: boolean; gentle?: boolean }): Promise<AcquiredRun> {
+  async acquireRun(
+    sid: string,
+    opts?: { callerSignal?: AbortSignal; reentrant?: boolean; gentle?: boolean }
+  ): Promise<AcquiredRun> {
     if (opts?.gentle) {
       // Background continuation: wait for ANY held entry (run or write) to
       // drain, never abort. A user turn submitted while we waited acquires
@@ -105,23 +110,26 @@ export class InflightGate {
         await this.inflight.get(sid)!.completion;
       }
     } else if (!opts?.reentrant) {
-      while (this.inflight.get(sid)?.kind === "write") {
+      while (this.inflight.get(sid)?.kind === 'write') {
         await this.inflight.get(sid)!.completion;
       }
       const prev = this.inflight.get(sid);
-      if (prev && prev.kind === "run" && !prev.controller.signal.aborted) {
+      if (prev && prev.kind === 'run' && !prev.controller.signal.aborted) {
         prev.controller.abort();
       }
     }
     const controller = new AbortController();
     let resolveDone!: () => void;
-    const completion = new Promise<void>((r) => { resolveDone = r; });
-    const entry: InflightEntry = { kind: "run", controller, completion, resolve: resolveDone };
+    const completion = new Promise<void>((r) => {
+      resolveDone = r;
+    });
+    const entry: InflightEntry = { kind: 'run', controller, completion, resolve: resolveDone };
     this.inflight.set(sid, entry);
     const callerSignal = opts?.callerSignal;
-    const signal = callerSignal && typeof AbortSignal.any === "function"
-      ? AbortSignal.any([callerSignal, controller.signal])
-      : controller.signal;
+    const signal =
+      callerSignal && typeof AbortSignal.any === 'function'
+        ? AbortSignal.any([callerSignal, controller.signal])
+        : controller.signal;
     return {
       signal,
       finish: () => this.release(sid, entry),

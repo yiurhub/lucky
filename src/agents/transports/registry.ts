@@ -1,6 +1,6 @@
-import type { ProviderTransport } from "./base.js";
-import { openaiTransport } from "./openai.js";
-import { anthropicTransport } from "./anthropic.js";
+import type { ProviderTransport } from './base.js';
+import { openaiTransport } from './openai.js';
+import { anthropicTransport } from './anthropic.js';
 
 /**
  * api-mode → transport registry. A provider's config `api` field selects the

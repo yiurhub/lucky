@@ -6,7 +6,7 @@
 const MAX_INFLIGHT = 64;
 
 export async function withSlot<T>(fn: () => Promise<T>): Promise<T> {
-  if (inflight >= MAX_INFLIGHT) throw new Error("server busy");
+  if (inflight >= MAX_INFLIGHT) throw new Error('server busy');
   inflight++;
   try {
     return await fn();

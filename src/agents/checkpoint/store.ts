@@ -3,8 +3,8 @@
  *  loop persists via the standalone persistCheckpoint / readLatestCheckpoint
  *  helpers (direct SQL), so this no longer implements the LangGraph
  *  BaseCheckpointSaver put/getTuple surface. */
-import Database from "better-sqlite3";
-import { openDb } from "./schema.js";
+import Database from 'better-sqlite3';
+import { openDb } from './schema.js';
 
 class SessionStore {
   private db: Database.Database;
@@ -14,11 +14,11 @@ class SessionStore {
   }
 
   deleteThread(): void {
-    this.db.prepare("DELETE FROM checkpoints WHERE thread_id=?").run(this.threadId);
-    this.db.prepare("DELETE FROM writes WHERE thread_id=?").run(this.threadId);
-    this.db.prepare("DELETE FROM messages WHERE thread_id=?").run(this.threadId);
-    this.db.prepare("DELETE FROM messages_fts WHERE thread_id=?").run(this.threadId);
-    this.db.prepare("DELETE FROM messages_fts_trigram WHERE thread_id=?").run(this.threadId);
+    this.db.prepare('DELETE FROM checkpoints WHERE thread_id=?').run(this.threadId);
+    this.db.prepare('DELETE FROM writes WHERE thread_id=?').run(this.threadId);
+    this.db.prepare('DELETE FROM messages WHERE thread_id=?').run(this.threadId);
+    this.db.prepare('DELETE FROM messages_fts WHERE thread_id=?').run(this.threadId);
+    this.db.prepare('DELETE FROM messages_fts_trigram WHERE thread_id=?').run(this.threadId);
   }
 
   close(): void {
@@ -31,7 +31,10 @@ export class SqliteSaver {
 
   private store(threadId: string): SessionStore {
     let s = this.stores.get(threadId);
-    if (!s) { s = new SessionStore(threadId); this.stores.set(threadId, s); }
+    if (!s) {
+      s = new SessionStore(threadId);
+      this.stores.set(threadId, s);
+    }
     return s;
   }
 

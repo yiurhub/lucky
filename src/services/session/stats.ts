@@ -1,29 +1,26 @@
 /** Aggregate stats for a session. Single place that reads the model cost table
  *  + walks messages to roll up tokens / cache / cost. Cached on .db + session.json
  *  mtime so repeated polls are free. */
-import { join } from "path";
-import { cachedByMtimes } from "@/services/bootstrap/cache.js";
-import { loadConfig } from "@/config/index.js";
-import { getEffectiveModelConfig } from "@/services/providers/providers.js";
-import type { SessionStats } from "./types.js";
-import { configFile, sessionDir } from "./config.js";
-import { loadFullMessages } from "./messages.js";
-import { loadAllHistoricalMessages } from "./messages.js";
-import { aggregateUsage } from "./normalize.js";
-import { getSession } from "./config.js";
+import { join } from 'path';
+import { cachedByMtimes } from '@/services/bootstrap/cache.js';
+import { loadConfig } from '@/config/index.js';
+import { getEffectiveModelConfig } from '@/services/providers/providers.js';
+import type { SessionStats } from './types.js';
+import { configFile, sessionDir } from './config.js';
+import { loadFullMessages } from './messages.js';
+import { loadAllHistoricalMessages } from './messages.js';
+import { aggregateUsage } from './normalize.js';
+import { getSession } from './config.js';
 
 export async function computeSessionStats(id: string, historical = true): Promise<SessionStats | null> {
   const session = await getSession(id);
   if (!session) return null;
   const dir = sessionDir(id);
-  const files = [
-    configFile(id),
-    join(dir, "checkpoints.db"),
-  ];
-  return cachedByMtimes(`stats:${id}:${historical ? "h" : "n"}`, files, async () => {
+  const files = [configFile(id), join(dir, 'checkpoints.db')];
+  return cachedByMtimes(`stats:${id}:${historical ? 'h' : 'n'}`, files, async () => {
     // Effective model: a session with an empty model follows the global
     // default, so resolve it the same way resolveModelId does for the LLM.
-    const modelId = session.config.model || loadConfig().defaults?.model?.primary || "";
+    const modelId = session.config.model || loadConfig().defaults?.model?.primary || '';
     const cfg = getEffectiveModelConfig(modelId);
     const contextWindow = cfg?.model.contextWindow ?? 0;
     const maxTokens = cfg?.model.maxTokens ?? 0;
@@ -38,14 +35,14 @@ export async function computeSessionStats(id: string, historical = true): Promis
     let currentTokens = 0;
     for (let i = currentMessages.length - 1; i >= 0; i--) {
       const m = currentMessages[i];
-      if (m.role === "assistant" && typeof m.inputTokens === "number" && m.inputTokens > 0) {
+      if (m.role === 'assistant' && typeof m.inputTokens === 'number' && m.inputTokens > 0) {
         currentTokens = m.inputTokens;
         break;
       }
     }
     if (currentTokens === 0) {
       for (const m of currentMessages) {
-        if (typeof m.tokenCount === "number") currentTokens += m.tokenCount;
+        if (typeof m.tokenCount === 'number') currentTokens += m.tokenCount;
       }
     }
 
@@ -79,14 +76,19 @@ export async function computeSessionStats(id: string, historical = true): Promis
       const modelCost = cfg?.model.cost;
       if (modelCost) {
         const nonCachedInput = Math.max(0, costInputTokens - cacheRead);
-        cost = (nonCachedInput * modelCost.input + outputTokens * (modelCost.output ?? 0) + cacheRead * (modelCost.cacheRead ?? 0) + cacheWrite * (modelCost.cacheWrite ?? 0)) / 1_000_000;
+        cost =
+          (nonCachedInput * modelCost.input +
+            outputTokens * (modelCost.output ?? 0) +
+            cacheRead * (modelCost.cacheRead ?? 0) +
+            cacheWrite * (modelCost.cacheWrite ?? 0)) /
+          1_000_000;
       }
     }
 
     return {
       id,
       modelId,
-      effort: session.config.effort || "max",
+      effort: session.config.effort || 'max',
       contextWindow,
       maxTokens,
       currentTokens,

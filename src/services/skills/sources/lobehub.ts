@@ -3,8 +3,8 @@
  *  Per-agent: GET https://chat-agents.lobehub.com/{agent_id}.json.
  *  Converts each agent JSON (a system-prompt template) to a SKILL.md on the
  *  fly — no support files, bundle is just {SKILL.md}. */
-import type { RegistrySource, RegistryHit } from "@/services/registries.js";
-import type { SkillSourceAdapter, SkillBundle } from "./types.js";
+import type { RegistrySource, RegistryHit } from '@/services/registries.js';
+import type { SkillSourceAdapter, SkillBundle } from './types.js';
 
 const TIMEOUT_MS = 30_000;
 
@@ -15,8 +15,14 @@ interface LobeAgent {
   config?: { systemRole?: string };
 }
 
-interface LobeIndexEntry { identifier: string; meta?: { title?: string; description?: string; tags?: string[] } }
-interface LobeIndex { agents?: LobeIndexEntry[]; schemaVersion?: number }
+interface LobeIndexEntry {
+  identifier: string;
+  meta?: { title?: string; description?: string; tags?: string[] };
+}
+interface LobeIndex {
+  agents?: LobeIndexEntry[];
+  schemaVersion?: number;
+}
 
 async function httpGet<T>(url: string): Promise<T> {
   const c = new AbortController();
@@ -24,16 +30,18 @@ async function httpGet<T>(url: string): Promise<T> {
   try {
     const res = await fetch(url, { signal: c.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
-    return await res.json() as T;
-  } finally { clearTimeout(t); }
+    return (await res.json()) as T;
+  } finally {
+    clearTimeout(t);
+  }
 }
 
 function convertToSkillMd(agent: LobeAgent): string {
   const name = agent.meta?.title ?? agent.identifier;
-  const description = agent.meta?.description ?? "";
-  const tags = (agent.meta?.tags ?? []).join(", ");
-  const body = agent.config?.systemRole ?? agent.systemRole ?? "";
-  return `---\nname: ${name}\ndescription: ${description}\n${tags ? `tags: [${tags}]\n` : ""}---\n\n${body}`;
+  const description = agent.meta?.description ?? '';
+  const tags = (agent.meta?.tags ?? []).join(', ');
+  const body = agent.config?.systemRole ?? agent.systemRole ?? '';
+  return `---\nname: ${name}\ndescription: ${description}\n${tags ? `tags: [${tags}]\n` : ''}---\n\n${body}`;
 }
 
 export const lobehubAdapter: SkillSourceAdapter = {
@@ -45,7 +53,7 @@ export const lobehubAdapter: SkillSourceAdapter = {
       const index = resp.agents ?? [];
       return index
         .filter((e) => {
-          const text = `${e.meta?.title ?? ""} ${e.meta?.description ?? ""} ${e.identifier}`.toLowerCase();
+          const text = `${e.meta?.title ?? ''} ${e.meta?.description ?? ''} ${e.identifier}`.toLowerCase();
           return text.includes(query);
         })
         .map((e): RegistryHit => ({
@@ -54,16 +62,18 @@ export const lobehubAdapter: SkillSourceAdapter = {
           registryId: src.id,
           name: e.meta?.title ?? e.identifier,
           description: e.meta?.description,
-          source: "lobehub",
-          trust: "community",
+          source: 'lobehub',
+          trust: 'community',
         }));
-    } catch { return []; }
+    } catch {
+      return [];
+    }
   },
 
   async fetch(id) {
-    const agentId = id.replace(/^lobehub\//, "");
+    const agentId = id.replace(/^lobehub\//, '');
     const agent = await httpGet<LobeAgent>(`https://chat-agents.lobehub.com/${agentId}.json`);
     const skillMd = convertToSkillMd(agent);
-    return { files: [{ path: "SKILL.md", contents: skillMd }], source: "lobehub" };
+    return { files: [{ path: 'SKILL.md', contents: skillMd }], source: 'lobehub' };
   },
 };

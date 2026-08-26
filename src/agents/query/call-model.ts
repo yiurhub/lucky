@@ -1,26 +1,47 @@
 /** callModel: streaming + non-streaming variants + post-response finalize. */
-import { AIMessage, AIMessageChunk, type BaseMessage } from "@langchain/core/messages";
-import crypto from "crypto";
-import { recordPromptTokens } from "../core/compression-state.js";
-import { writeUsageRow } from "../checkpoint/index.js";
-import { computeCallCost } from "@/services/usage/cost.js";
-import { normalizeUsage } from "@/services/usage/normalize.js";
-import { getEffectiveModelConfig } from "@/services/providers/providers.js";
-import { newCaptureHolder, runInCapture, type RawUsage } from "./raw-usage-capture.js";
-import { computeApprovalDiff } from "../graph/approval.js";
-import { buildPendingApprovals } from "./approvals.js";
-import { buildToolSet } from "./tools.js";
-import { preparePayload } from "./payload.js";
-import { breakerBeforeInvoke, breakerSuccess, breakerRateLimit, breakerExhausted, CircuitBreakerOpen, isRateLimit, isRetryable, retryDelay, MAX_RETRIES, MAX_529_RETRIES, LLM_TIMEOUT_MS, sleep } from "./breaker.js";
-import { classifyApiError, isAuthReason } from "./error-classifier.js";
-import { repairMessageSequence } from "../core/message-filter.js";
-import type { LoopContext, TurnOptions } from "./types.js";
-import type { AgentStateType, GraphError, ToolApproval } from "../core/state.js";
-import type { StreamChunk } from "../coordinator/types.js";
-import type { IResponseMessage, ContentData, FinishUsage, ThinkingData, TipsData, ToolGroupItem, ToolGroupItemStatus } from "../wire.js";
-import logger from "@/utils/logger.js";
+import { AIMessage, AIMessageChunk, type BaseMessage } from '@langchain/core/messages';
+import crypto from 'crypto';
+import { recordPromptTokens } from '../core/compression-state.js';
+import { writeUsageRow } from '../checkpoint/index.js';
+import { computeCallCost } from '@/services/usage/cost.js';
+import { normalizeUsage } from '@/services/usage/normalize.js';
+import { getEffectiveModelConfig } from '@/services/providers/providers.js';
+import { newCaptureHolder, runInCapture, type RawUsage } from './raw-usage-capture.js';
+import { computeApprovalDiff } from '../graph/approval.js';
+import { buildPendingApprovals } from './approvals.js';
+import { buildToolSet } from './tools.js';
+import { preparePayload } from './payload.js';
+import {
+  breakerBeforeInvoke,
+  breakerSuccess,
+  breakerRateLimit,
+  breakerExhausted,
+  CircuitBreakerOpen,
+  isRateLimit,
+  isRetryable,
+  retryDelay,
+  MAX_RETRIES,
+  MAX_529_RETRIES,
+  LLM_TIMEOUT_MS,
+  sleep,
+} from './breaker.js';
+import { classifyApiError, isAuthReason } from './error-classifier.js';
+import { repairMessageSequence } from '../core/message-filter.js';
+import type { LoopContext, TurnOptions } from './types.js';
+import type { AgentStateType, GraphError, ToolApproval } from '../core/state.js';
+import type { StreamChunk } from '../coordinator/types.js';
+import type {
+  IResponseMessage,
+  ContentData,
+  FinishUsage,
+  ThinkingData,
+  TipsData,
+  ToolGroupItem,
+  ToolGroupItemStatus,
+} from '../wire.js';
+import logger from '@/utils/logger.js';
 
-const log = logger("loop");
+const log = logger('loop');
 
 export interface CallModelResult {
   ok: boolean;
@@ -35,7 +56,7 @@ export interface CallModelResult {
   /** Failover trigger class (hermes `_fallback_chain` parity). The turn loop
    *  retries the NEXT model in the chain when set and the chain has room;
    *  only a chain-exhausted result becomes terminal. */
-  fallback?: "auth" | "ratelimit" | "overflow" | "breaker";
+  fallback?: 'auth' | 'ratelimit' | 'overflow' | 'breaker';
   /** Provider-reported input tokens of the failing attempt (overflow path). */
   inputTokens?: number;
   /** Usage for this LLM call — surfaced in the turn's finish frame (the
@@ -46,78 +67,183 @@ export interface CallModelResult {
 /** CC `API_ERROR_MESSAGE_PREFIX` parity (errors.ts:54). All user-visible API
  *  errors use this prefix, NOT "LLM failed:" — matching CC's format so the
  *  agent's error surfaces read identically to CC. */
-const API_ERROR = "API Error";
+const API_ERROR = 'API Error';
 
 /** Helper to build IResponseMessage frames. */
-function buildFrame(type: string, data: unknown, msgId: string, conversationId: string, turnId?: string): IResponseMessage {
+function buildFrame(
+  type: string,
+  data: unknown,
+  msgId: string,
+  conversationId: string,
+  turnId?: string
+): IResponseMessage {
   return { type, data, msg_id: msgId, conversation_id: conversationId, turn_id: turnId };
 }
 
 /** One-line summary of a tool call's parameters. */
 function buildParamSummary(input: Record<string, unknown>): string {
   const keys = Object.keys(input);
-  if (keys.length === 0) return "";
+  if (keys.length === 0) return '';
   const first = keys[0];
   const v = input[first];
-  if (typeof v === "string") return v.slice(0, 100);
-  if (typeof v === "number" || typeof v === "boolean") return `${first}=${v}`;
+  if (typeof v === 'string') return v.slice(0, 100);
+  if (typeof v === 'number' || typeof v === 'boolean') return `${first}=${v}`;
   return JSON.stringify(v).slice(0, 100);
 }
 
 export function callModelError(e: any, sessionId?: string): CallModelResult {
-  if (e?.name === "CircuitBreakerOpen") {
-    return { ok: false, done: true, fallback: "breaker", errors: [{ node: "callModel", message: `${API_ERROR}: Temporarily unavailable (circuit breaker open)`, timestamp: Date.now() }] };
+  if (e?.name === 'CircuitBreakerOpen') {
+    return {
+      ok: false,
+      done: true,
+      fallback: 'breaker',
+      errors: [
+        {
+          node: 'callModel',
+          message: `${API_ERROR}: Temporarily unavailable (circuit breaker open)`,
+          timestamp: Date.now(),
+        },
+      ],
+    };
   }
   const c = classifyApiError(e);
   const ts = Date.now();
   if (c.shouldCompress) {
     log.warn({ sessionId, reason: c.reason }, `${c.reason} — routing to compact`);
-    return { ok: false, needsCompaction: true, fallback: "overflow", errors: [{ node: "callModel", message: `${API_ERROR}: ${c.reason} — compacting`, timestamp: ts }] };
+    return {
+      ok: false,
+      needsCompaction: true,
+      fallback: 'overflow',
+      errors: [{ node: 'callModel', message: `${API_ERROR}: ${c.reason} — compacting`, timestamp: ts }],
+    };
   }
   // CC errors.ts parity — each message uses the "API Error:" prefix + the
   // specific CC message pattern for that error class.
-  if (c.reason === "content_policy_blocked") {
+  if (c.reason === 'content_policy_blocked') {
     // CC surfaces the provider's content-filter body verbatim (no custom text).
-    return { ok: false, done: true, errors: [{ node: "callModel", message: `${API_ERROR}: ${c.message || "Content policy violation"}`, timestamp: ts, code: "moderation" }] };
+    return {
+      ok: false,
+      done: true,
+      errors: [
+        {
+          node: 'callModel',
+          message: `${API_ERROR}: ${c.message || 'Content policy violation'}`,
+          timestamp: ts,
+          code: 'moderation',
+        },
+      ],
+    };
   }
-  if (c.reason === "billing") {
+  if (c.reason === 'billing') {
     // CC CREDIT_BALANCE_TOO_LOW_ERROR_MESSAGE (errors.ts:154).
-    return { ok: false, done: true, errors: [{ node: "callModel", message: `${API_ERROR}: Credit balance is too low`, timestamp: ts, code: "insufficient_balance" }] };
+    return {
+      ok: false,
+      done: true,
+      errors: [
+        {
+          node: 'callModel',
+          message: `${API_ERROR}: Credit balance is too low`,
+          timestamp: ts,
+          code: 'insufficient_balance',
+        },
+      ],
+    };
   }
-  if (c.reason === "ssl_cert_verification") {
-    return { ok: false, done: true, errors: [{ node: "callModel", message: `${API_ERROR}: TLS certificate verification failed — check your proxy/CA certificate`, timestamp: ts, code: "ssl_cert" }] };
+  if (c.reason === 'ssl_cert_verification') {
+    return {
+      ok: false,
+      done: true,
+      errors: [
+        {
+          node: 'callModel',
+          message: `${API_ERROR}: TLS certificate verification failed — check your proxy/CA certificate`,
+          timestamp: ts,
+          code: 'ssl_cert',
+        },
+      ],
+    };
   }
   if (isAuthReason(c.reason)) {
     // CC errors.ts:165 — "Authentication error · This may be a temporary
     // network issue, please try again".
-    return { ok: false, done: true, fallback: "auth", errors: [{ node: "callModel", message: `${API_ERROR}: Authentication error · This may be a temporary network issue, please try again`, timestamp: ts }] };
+    return {
+      ok: false,
+      done: true,
+      fallback: 'auth',
+      errors: [
+        {
+          node: 'callModel',
+          message: `${API_ERROR}: Authentication error · This may be a temporary network issue, please try again`,
+          timestamp: ts,
+        },
+      ],
+    };
   }
-  if (c.reason === "model_not_found") {
+  if (c.reason === 'model_not_found') {
     // CC errors.ts:896-897 — "Run /model to pick a different model".
-    return { ok: false, done: true, fallback: "auth", errors: [{ node: "callModel", message: `${API_ERROR}: Model not available. Run /model to pick a different model.`, timestamp: ts }] };
+    return {
+      ok: false,
+      done: true,
+      fallback: 'auth',
+      errors: [
+        {
+          node: 'callModel',
+          message: `${API_ERROR}: Model not available. Run /model to pick a different model.`,
+          timestamp: ts,
+        },
+      ],
+    };
   }
-  if (c.shouldFallback && (c.reason === "rate_limit" || c.reason === "upstream_rate_limit")) {
+  if (c.shouldFallback && (c.reason === 'rate_limit' || c.reason === 'upstream_rate_limit')) {
     // CC errors.ts:555 — "Request rejected (429) · this may be a temporary
     // capacity issue".
-    return { ok: false, done: true, fallback: "ratelimit", errors: [{ node: "callModel", message: `${API_ERROR}: Request rejected (429) · ${c.message || "this may be a temporary capacity issue"}`, timestamp: ts }] };
+    return {
+      ok: false,
+      done: true,
+      fallback: 'ratelimit',
+      errors: [
+        {
+          node: 'callModel',
+          message: `${API_ERROR}: Request rejected (429) · ${c.message || 'this may be a temporary capacity issue'}`,
+          timestamp: ts,
+        },
+      ],
+    };
   }
-  return { ok: false, done: true, errors: [{ node: "callModel", message: `${API_ERROR}: ${c.message}`, timestamp: ts }] };
+  return {
+    ok: false,
+    done: true,
+    errors: [{ node: 'callModel', message: `${API_ERROR}: ${c.message}`, timestamp: ts }],
+  };
 }
 
 /** Streaming callModel: drives `llm.stream()` directly and emits the same
  *  `StreamChunk` variants the graph's streamMode used to derive. Retry /
  *  timeout / circuit-breaker wrap the stream creation; `retry` chunks ride
  *  the `onChunk` side-channel. */
-export async function* callModelStream(state: AgentStateType, ctx: LoopContext, opts: TurnOptions): AsyncGenerator<StreamChunk, CallModelResult> {
+export async function* callModelStream(
+  state: AgentStateType,
+  ctx: LoopContext,
+  opts: TurnOptions
+): AsyncGenerator<StreamChunk, CallModelResult> {
   // Per-model breaker bucket — one provider's 429s must not short-circuit
   // turns on other models (zhipu down ≠ ollama down).
-  const breakerKey = String(ctx.llmStream?.model ?? ctx.llmNostream?.model ?? state.sessionId ?? "default");
+  const breakerKey = String(ctx.llmStream?.model ?? ctx.llmNostream?.model ?? state.sessionId ?? 'default');
   const prepared = await preparePayload(state, ctx);
   if (prepared.inputTokens + ctx.maxTokens > ctx.contextWindow) {
-    log.info({ sessionId: state.sessionId, inputTokens: prepared.inputTokens }, "proactive compaction: next call would overflow");
-    return { ok: false, needsCompaction: true, fallback: "overflow", inputTokens: prepared.inputTokens, orphanRemovals: prepared.orphanRemovals };
+    log.info(
+      { sessionId: state.sessionId, inputTokens: prepared.inputTokens },
+      'proactive compaction: next call would overflow'
+    );
+    return {
+      ok: false,
+      needsCompaction: true,
+      fallback: 'overflow',
+      inputTokens: prepared.inputTokens,
+      orphanRemovals: prepared.orphanRemovals,
+    };
   }
-  const llmWithTools = ctx.llmStream.bindTools(buildToolSet(opts));
+  const llmWithTools = ctx.llmStream.bindTools(await buildToolSet(opts));
   const payload = ctx.transport.prepareMessages(repairMessageSequence(prepared.messagesForLLM));
 
   const toolAcc = new Map<number, { id?: string; name?: string; argsStr?: string }>();
@@ -125,6 +251,10 @@ export async function* callModelStream(state: AgentStateType, ctx: LoopContext, 
   let lastAiId: string | null = null;
   let thinkingFor: string | null = null;
   let acc: AIMessageChunk | undefined;
+  // Frames actually yielded this attempt — the empty-stream guard below keys
+  // on this, not on acc's shape (concat keeps only the last reasoning_content
+  // fragment, so acc can look empty after a reasoning-only stream).
+  let frameCount = 0;
   let lastErr: Error | null = null;
   const sid = state.sessionId;
   const turnMsgId = crypto.randomUUID();
@@ -133,44 +263,60 @@ export async function* callModelStream(state: AgentStateType, ctx: LoopContext, 
   let callStart = 0;
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
     callStart = Date.now();
+    frameCount = 0;
     try {
       // Usage capture: the fetch tap (installed on the Anthropic client in
       // factory/llm.ts) reads the holder from the ALS scope active during
       // stream creation — AsyncGeneratorWithSetup eagerly advances the
       // generator, so the one `fetch` call lands inside this runInCapture.
       const holder = newCaptureHolder();
-      const stream = await runInCapture(holder, () => llmWithTools.stream(payload, { timeout: LLM_TIMEOUT_MS, signal: opts.signal }));
+      const stream = await runInCapture(holder, () =>
+        llmWithTools.stream(payload, { timeout: LLM_TIMEOUT_MS, signal: opts.signal })
+      );
       // Stale-stream watchdog (Hermes _check_stale_giveup parity): a gap with
       // no chunk longer than staleMs aborts the call. Reasoning models get a
       // higher floor (long thinking phases legitimately pause the stream).
       const staleMs = isReasoningModel(ctx.llmStream?.model) ? STALE_REASONING_MS : STALE_DEFAULT_MS;
-      const guarded = staleGuard((stream as any)[Symbol.asyncIterator](), staleMs, opts.signal, () => resetStaleStreak(breakerKey));
+      const guarded = staleGuard((stream as any)[Symbol.asyncIterator](), staleMs, opts.signal, () =>
+        resetStaleStreak(breakerKey)
+      );
       for await (const chunk of guarded) {
         if (opts.signal?.aborted) return { ok: false, done: true };
         acc = acc ? acc.concat(chunk as AIMessageChunk) : (chunk as AIMessageChunk);
         const msg = chunk as any;
         // Update the anchor for content/thinking frames; no separate message_start frame.
-        if (msg.id && msg.id !== lastAiId) { lastAiId = msg.id; }
+        if (msg.id && msg.id !== lastAiId) {
+          lastAiId = msg.id;
+        }
         const blocks = Array.isArray(msg.content) ? msg.content : [];
-        if (typeof msg.content === "string" && msg.content.length > 0) {
+        if (typeof msg.content === 'string' && msg.content.length > 0) {
           const data: ContentData = msg.content;
-          yield buildFrame("content", data, lastAiId || turnMsgId, sid) as StreamChunk;
+          frameCount++;
+          yield buildFrame('content', data, lastAiId || turnMsgId, sid) as StreamChunk;
         }
         for (const b of blocks) {
           if (b.thinking) {
-            const data: ThinkingData = { content: b.thinking, status: "thinking" };
-            yield buildFrame("thinking", data, lastAiId || turnMsgId, sid) as StreamChunk;
+            const data: ThinkingData = { content: b.thinking, status: 'thinking' };
+            frameCount++;
+            yield buildFrame('thinking', data, lastAiId || turnMsgId, sid) as StreamChunk;
           }
           if (b.text) {
             const data: ContentData = b.text;
-            yield buildFrame("content", data, lastAiId || turnMsgId, sid) as StreamChunk;
+            frameCount++;
+            yield buildFrame('content', data, lastAiId || turnMsgId, sid) as StreamChunk;
           }
         }
         const ak = msg.additional_kwargs ?? {};
-        const rk = typeof ak.reasoning_content === "string" ? ak.reasoning_content : typeof ak.reasoning === "string" ? ak.reasoning : "";
+        const rk =
+          typeof ak.reasoning_content === 'string'
+            ? ak.reasoning_content
+            : typeof ak.reasoning === 'string'
+              ? ak.reasoning
+              : '';
         if (rk) {
-          const data: ThinkingData = { content: rk, status: "thinking" };
-          yield buildFrame("thinking", data, lastAiId || turnMsgId, sid) as StreamChunk;
+          const data: ThinkingData = { content: rk, status: 'thinking' };
+          frameCount++;
+          yield buildFrame('thinking', data, lastAiId || turnMsgId, sid) as StreamChunk;
         }
         const tcc = msg.tool_call_chunks;
         if (Array.isArray(tcc)) {
@@ -179,7 +325,7 @@ export async function* callModelStream(state: AgentStateType, ctx: LoopContext, 
             const a = toolAcc.get(idx) || {};
             if (tc.id) a.id = tc.id;
             if (tc.name) a.name = tc.name;
-            if (tc.args) a.argsStr = (a.argsStr ?? "") + String(tc.args ?? "");
+            if (tc.args) a.argsStr = (a.argsStr ?? '') + String(tc.args ?? '');
             toolAcc.set(idx, a);
           }
           for (const [_idx, a] of toolAcc) {
@@ -188,7 +334,7 @@ export async function* callModelStream(state: AgentStateType, ctx: LoopContext, 
             if (emittedToolIds.has(tcId)) continue;
             try {
               const input = JSON.parse(a.argsStr);
-              if (typeof input !== "object" || !input || Object.keys(input).length === 0) continue;
+              if (typeof input !== 'object' || !input || Object.keys(input).length === 0) continue;
               emittedToolIds.add(tcId);
               // Add to toolState and emit a per-tool `tool_call` frame.
               // The reloaded transcript maps every tool to the same shape,
@@ -199,26 +345,42 @@ export async function* callModelStream(state: AgentStateType, ctx: LoopContext, 
                   name: a.name,
                   description: a.argsStr || buildParamSummary(input),
                   render_output_as_markdown: true,
-                  status: "Executing" as ToolGroupItemStatus,
+                  status: 'Executing' as ToolGroupItemStatus,
                 };
                 opts.toolState.set(tcId, item);
-                yield buildFrame("tool_call", {
-                  call_id: tcId,
-                  name: a.name,
-                  // Raw model-argument JSON (the dsh tool/call contract rides
-                  // on this; the frontend renders `input`).
-                  raw_args: a.argsStr,
-                  args: input,
-                  input,
-                  description: item.description,
-                  status: "running",
-                }, lastAiId || turnMsgId, sid) as StreamChunk;
+                frameCount++;
+                yield buildFrame(
+                  'tool_call',
+                  {
+                    call_id: tcId,
+                    name: a.name,
+                    // Raw model-argument JSON (the dsh tool/call contract rides
+                    // on this; the frontend renders `input`).
+                    raw_args: a.argsStr,
+                    args: input,
+                    input,
+                    description: item.description,
+                    status: 'running',
+                  },
+                  lastAiId || turnMsgId,
+                  sid
+                ) as StreamChunk;
               }
-            } catch { /* args fragment incomplete */ }
+            } catch {
+              /* args fragment incomplete */
+            }
           }
         }
       }
       breakerSuccess(breakerKey);
+      // Empty-stream guard: a gateway can hand back 200 + an SSE stream that
+      // ends without a single usable event. Finalizing that as ok would ship a
+      // blank bubble (start/finish with zero content), so treat a frame-less
+      // stream like any other transient failure — the message text hits the
+      // classifier's EMPTY_PROVIDER_RESPONSE_PATTERNS → retryable timeout.
+      if (frameCount === 0) {
+        throw new Error('provider returned an empty response stream');
+      }
       // Drain the SSE usage parser (the teed branch) before reading the raw
       // usage it captured — the parser runs concurrently with the stream loop.
       await holder.settled;
@@ -230,7 +392,7 @@ export async function* callModelStream(state: AgentStateType, ctx: LoopContext, 
       // User-initiated abort (client disconnect / new message supersedes the
       // turn) is not an error — surface it as a clean done so the transcript
       // doesn't accumulate a bogus "LLM failed: aborted" entry.
-      if (opts.signal?.aborted || e.name === "AbortError") return { ok: false, done: true };
+      if (opts.signal?.aborted || e.name === 'AbortError') return { ok: false, done: true };
       // Stale-stream giveup: a tripped stale streak rewrites the error so the
       // classifier's "consecutive stale attempts" branch fires → non-retryable
       // + shouldFallback (immediate failover instead of burning retries).
@@ -239,9 +401,9 @@ export async function* callModelStream(state: AgentStateType, ctx: LoopContext, 
         // the classifier matches "consecutive stale attempts" + "aborting this call".
         const n = staleStreak.get(breakerKey) ?? STALE_GIVEUP_THRESHOLD;
         const giveup = new Error(
-          `Provider has been unresponsive (no response received) for ${n} consecutive stale attempts — aborting this call to avoid an indefinite stall. Switch models or start a new session, then retry.`,
+          `Provider has been unresponsive (no response received) for ${n} consecutive stale attempts — aborting this call to avoid an indefinite stall. Switch models or start a new session, then retry.`
         );
-        giveup.name = "RuntimeError";
+        giveup.name = 'RuntimeError';
         writeFailedCallUsage(state, ctx, giveup, Date.now() - callStart);
         return callModelError(giveup, state.sessionId);
       }
@@ -253,32 +415,42 @@ export async function* callModelStream(state: AgentStateType, ctx: LoopContext, 
       // retries, not 10 — each retry during a capacity cascade is 3-10x
       // gateway amplification.
       const retryReason = classifyApiError(e).reason;
-      if ((retryReason === "overloaded" || retryReason === "server_error") && attempt >= MAX_529_RETRIES) {
+      if ((retryReason === 'overloaded' || retryReason === 'server_error') && attempt >= MAX_529_RETRIES) {
         writeFailedCallUsage(state, ctx, e, Date.now() - callStart);
         return callModelError(e, state.sessionId);
       }
       const delay = retryDelay(e, attempt);
       if (isRateLimit(e)) {
-        if (breakerRateLimit(breakerKey, e)) return callModelError(new CircuitBreakerOpen(e.message.slice(0, 200)), state.sessionId);
+        if (breakerRateLimit(breakerKey, e))
+          return callModelError(new CircuitBreakerOpen(e.message.slice(0, 200)), state.sessionId);
       }
       if (attempt < MAX_RETRIES - 1) {
-        const data: TipsData = { content: `Retrying (${attempt + 1}/${MAX_RETRIES})…`, type: "warning" };
-        opts.onChunk?.(buildFrame("tips", data, turnMsgId, state.sessionId) as StreamChunk);
+        const data: TipsData = { content: `Retrying (${attempt + 1}/${MAX_RETRIES})…`, type: 'warning' };
+        opts.onChunk?.(buildFrame('tips', data, turnMsgId, state.sessionId) as StreamChunk);
         await sleep(delay);
       }
     }
   }
   breakerExhausted(breakerKey, lastErr);
   writeFailedCallUsage(state, ctx, lastErr, Date.now() - callStart);
-  return classifyRetryExhausted(lastErr, state.sessionId, "LLM stream failed");
+  return classifyRetryExhausted(lastErr, state.sessionId, 'LLM stream failed');
 }
 
 /** Retry-exhausted terminal: a rate-limit storm becomes a failover trigger
  *  (hermes: rate-limited → `_try_activate_fallback`). Auth failures reach
  *  `callModelError`'s auth branch the same way — also a failover trigger. */
-function classifyRetryExhausted(lastErr: Error | null, sessionId: string | undefined, fallbackText: string): CallModelResult {
+function classifyRetryExhausted(
+  lastErr: Error | null,
+  sessionId: string | undefined,
+  fallbackText: string
+): CallModelResult {
   if (lastErr && isRateLimit(lastErr)) {
-    return { ok: false, done: true, fallback: "ratelimit", errors: [{ node: "callModel", message: `LLM failed: ${lastErr.message}`, timestamp: Date.now() }] };
+    return {
+      ok: false,
+      done: true,
+      fallback: 'ratelimit',
+      errors: [{ node: 'callModel', message: `LLM failed: ${lastErr.message}`, timestamp: Date.now() }],
+    };
   }
   return callModelError(lastErr ?? new Error(fallbackText), sessionId);
 }
@@ -296,7 +468,7 @@ const STALE_REASONING_MS = 180_000;
 /** Hermes `HERMES_STREAM_STALE_GIVEUP` parity — consecutive stale streams
  *  before the cross-call circuit breaker aborts. Env-overridable. */
 const STALE_GIVEUP_THRESHOLD = (() => {
-  const v = parseInt(process.env.HERMES_STREAM_STALE_GIVEUP ?? "", 10);
+  const v = parseInt(process.env.HERMES_STREAM_STALE_GIVEUP ?? '', 10);
   return Number.isFinite(v) && v > 0 ? v : 5;
 })();
 const staleStreak = new Map<string, number>();
@@ -304,7 +476,7 @@ const staleStreak = new Map<string, number>();
 class StaleStreamError extends Error {
   constructor(ms: number) {
     super(`stream stale — no chunk for ${Math.round(ms / 1000)}s`);
-    this.name = "StaleStreamError";
+    this.name = 'StaleStreamError';
   }
 }
 
@@ -316,13 +488,20 @@ function isReasoningModel(modelId: string | undefined): boolean {
 
 /** Wrap an async iterator so a gap longer than `staleMs` between chunks aborts
  *  the stream with StaleStreamError. Aborts cleanly on the caller's signal. */
-async function* staleGuard<T>(iter: AsyncIterator<T>, staleMs: number, signal: AbortSignal | undefined, onChunk: () => void): AsyncGenerator<T> {
+async function* staleGuard<T>(
+  iter: AsyncIterator<T>,
+  staleMs: number,
+  signal: AbortSignal | undefined,
+  onChunk: () => void
+): AsyncGenerator<T> {
   let last = Date.now();
   while (true) {
     if (signal?.aborted) return;
     const remaining = Math.max(5_000, staleMs - (Date.now() - last));
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new StaleStreamError(remaining)), remaining); });
+    const timeout = new Promise<never>((_, rej) => {
+      timer = setTimeout(() => rej(new StaleStreamError(remaining)), remaining);
+    });
     try {
       const step = iter.next();
       const r = await Promise.race([step, timeout]);
@@ -351,12 +530,11 @@ function resetStaleStreak(breakerKey: string): void {
   staleStreak.delete(breakerKey);
 }
 
-
 function extractFailureStatus(error: unknown): number {
   const e: any = error ?? {};
   const direct = e?.status ?? e?.statusCode ?? e?.response?.status ?? e?.response?.statusCode;
-  if (typeof direct === "number" && direct >= 400 && direct < 600) return direct;
-  const m = String(e?.message ?? "").toLowerCase();
+  if (typeof direct === 'number' && direct >= 400 && direct < 600) return direct;
+  const m = String(e?.message ?? '').toLowerCase();
   if (/429|rate\s*limit|quota|over\s*limit|too\s*many\s*requests/i.test(m)) return 429;
   if (/401|unauthorized|invalid.*api.?key|api.?key.*invalid/i.test(m)) return 401;
   if (/403|forbidden/i.test(m)) return 403;
@@ -386,8 +564,8 @@ function writeFailedCallUsage(state: AgentStateType, ctx: LoopContext, error: un
       cacheRead: null,
       cacheWrite: null,
       reasoningTokens: null,
-      model: typeof modelName === "string" && modelName ? modelName : null,
-      provider: modelName ? getEffectiveModelConfig(modelName)?.provider ?? null : null,
+      model: typeof modelName === 'string' && modelName ? modelName : null,
+      provider: modelName ? (getEffectiveModelConfig(modelName)?.provider ?? null) : null,
       latencyMs,
       statusCode: extractFailureStatus(error),
       inputTokenSemantics: null,
@@ -396,22 +574,34 @@ function writeFailedCallUsage(state: AgentStateType, ctx: LoopContext, error: un
       cacheReadCostUsd: null,
       cacheWriteCostUsd: null,
       totalCostUsd: null,
-      task: "main",
+      task: 'main',
     });
-  } catch { /* audit-only — a failed usage write must never break a turn */ }
+  } catch {
+    /* audit-only — a failed usage write must never break a turn */
+  }
 }
 
 /** Non-streaming callModel: same payload + retry, single `invoke`. Used by
  *  the non-stream turn driver. */
-export async function callModelInvoke(state: AgentStateType, ctx: LoopContext, opts: TurnOptions): Promise<CallModelResult> {
+export async function callModelInvoke(
+  state: AgentStateType,
+  ctx: LoopContext,
+  opts: TurnOptions
+): Promise<CallModelResult> {
   const prepared = await preparePayload(state, ctx);
   if (prepared.inputTokens + ctx.maxTokens > ctx.contextWindow) {
-    return { ok: false, needsCompaction: true, fallback: "overflow", inputTokens: prepared.inputTokens, orphanRemovals: prepared.orphanRemovals };
+    return {
+      ok: false,
+      needsCompaction: true,
+      fallback: 'overflow',
+      inputTokens: prepared.inputTokens,
+      orphanRemovals: prepared.orphanRemovals,
+    };
   }
-  const llmWithTools = ctx.llmNostream.bindTools(buildToolSet(opts));
+  const llmWithTools = ctx.llmNostream.bindTools(await buildToolSet(opts));
   const payload = ctx.transport.prepareMessages(repairMessageSequence(prepared.messagesForLLM));
   let lastErr: Error | null = null;
-  const breakerKey = String(ctx.llmNostream?.model ?? ctx.llmStream?.model ?? state.sessionId ?? "default");
+  const breakerKey = String(ctx.llmNostream?.model ?? ctx.llmStream?.model ?? state.sessionId ?? 'default');
   const turnMsgId = crypto.randomUUID();
   breakerBeforeInvoke(breakerKey);
   let callStart = 0;
@@ -419,7 +609,9 @@ export async function callModelInvoke(state: AgentStateType, ctx: LoopContext, o
     callStart = Date.now();
     try {
       const p = llmWithTools.invoke(payload, { timeout: LLM_TIMEOUT_MS, signal: opts.signal });
-      const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`LLM timeout after ${LLM_TIMEOUT_MS / 1000}s`)), LLM_TIMEOUT_MS + 5000));
+      const timeout = new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error(`LLM timeout after ${LLM_TIMEOUT_MS / 1000}s`)), LLM_TIMEOUT_MS + 5000)
+      );
       const response = await Promise.race([p, timeout]);
       const latencyMs = Date.now() - callStart;
       breakerSuccess(breakerKey);
@@ -429,7 +621,7 @@ export async function callModelInvoke(state: AgentStateType, ctx: LoopContext, o
       // User-initiated abort (client disconnect / new message supersedes the
       // turn) is not an error — surface it as a clean done so the transcript
       // doesn't accumulate a bogus "LLM failed: aborted" entry.
-      if (opts.signal?.aborted || e.name === "AbortError") return { ok: false, done: true };
+      if (opts.signal?.aborted || e.name === 'AbortError') return { ok: false, done: true };
       if (!isRetryable(e)) {
         writeFailedCallUsage(state, ctx, e, Date.now() - callStart);
         return callModelError(e, state.sessionId);
@@ -438,24 +630,25 @@ export async function callModelInvoke(state: AgentStateType, ctx: LoopContext, o
       // retries, not 10 — each retry during a capacity cascade is 3-10x
       // gateway amplification.
       const retryReason = classifyApiError(e).reason;
-      if ((retryReason === "overloaded" || retryReason === "server_error") && attempt >= MAX_529_RETRIES) {
+      if ((retryReason === 'overloaded' || retryReason === 'server_error') && attempt >= MAX_529_RETRIES) {
         writeFailedCallUsage(state, ctx, e, Date.now() - callStart);
         return callModelError(e, state.sessionId);
       }
       const delay = retryDelay(e, attempt);
       if (isRateLimit(e)) {
-        if (breakerRateLimit(breakerKey, e)) return callModelError(new CircuitBreakerOpen(e.message.slice(0, 200)), state.sessionId);
+        if (breakerRateLimit(breakerKey, e))
+          return callModelError(new CircuitBreakerOpen(e.message.slice(0, 200)), state.sessionId);
       }
       if (attempt < MAX_RETRIES - 1) {
-        const data: TipsData = { content: `Retrying (${attempt + 1}/${MAX_RETRIES})…`, type: "warning" };
-        opts.onChunk?.(buildFrame("tips", data, turnMsgId, state.sessionId) as StreamChunk);
+        const data: TipsData = { content: `Retrying (${attempt + 1}/${MAX_RETRIES})…`, type: 'warning' };
+        opts.onChunk?.(buildFrame('tips', data, turnMsgId, state.sessionId) as StreamChunk);
         await sleep(delay);
       }
     }
   }
   breakerExhausted(breakerKey, lastErr);
   writeFailedCallUsage(state, ctx, lastErr, Date.now() - callStart);
-  return classifyRetryExhausted(lastErr, state.sessionId, "LLM invoke failed");
+  return classifyRetryExhausted(lastErr, state.sessionId, 'LLM invoke failed');
 }
 
 /** Merge a streamed chunk chain into a concrete AIMessage with parsed
@@ -463,7 +656,7 @@ export async function callModelInvoke(state: AgentStateType, ctx: LoopContext, o
  *  source) — NOT from langchain's aggregated `a.tool_calls`, which mints
  *  fresh uuids for ids the provider omitted. */
 export function finalizeResponse(acc: AIMessageChunk | undefined): BaseMessage {
-  if (!acc) return new AIMessage({ content: "" });
+  if (!acc) return new AIMessage({ content: '' });
   const a = acc as any;
   const chunks = Array.isArray(a.tool_call_chunks) ? a.tool_call_chunks : [];
   let toolCalls: Array<{ id: string; name: string; args: any }> | undefined;
@@ -474,32 +667,45 @@ export function finalizeResponse(acc: AIMessageChunk | undefined): BaseMessage {
       const e = byIdx.get(idx) || {};
       if (tc.id) e.id = tc.id;
       if (tc.name) e.name = tc.name;
-      if (tc.args) e.argsStr = (e.argsStr ?? "") + String(tc.args ?? "");
+      if (tc.args) e.argsStr = (e.argsStr ?? '') + String(tc.args ?? '');
       byIdx.set(idx, e);
     }
     toolCalls = [];
     for (const [idx, e] of byIdx) {
       let args: any = {};
-      try { args = JSON.parse(e.argsStr ?? "{}"); } catch {}
-      toolCalls.push({ id: e.id ?? `tool_${idx}`, name: e.name ?? "tool", args });
+      try {
+        args = JSON.parse(e.argsStr ?? '{}');
+      } catch {}
+      toolCalls.push({ id: e.id ?? `tool_${idx}`, name: e.name ?? 'tool', args });
     }
   } else if (Array.isArray(a.tool_calls) && a.tool_calls.length) {
     toolCalls = a.tool_calls;
   }
   return new AIMessage({
-    content: a.content, additional_kwargs: a.additional_kwargs,
-    usage_metadata: a.usage_metadata, id: a.id, tool_calls: toolCalls,
+    content: a.content,
+    additional_kwargs: a.additional_kwargs,
+    usage_metadata: a.usage_metadata,
+    id: a.id,
+    tool_calls: toolCalls,
   } as any);
 }
 
 /** Shared post-response work: stamp the wall-clock `createdAt`, record prompt
  *  tokens for compaction effectiveness tracking, write a per-call row to the
  *  global usage store (C2), build the approval gate. */
-export async function finalizeCallModel(state: AgentStateType, _ctx: LoopContext, response: BaseMessage, prepared: PreparedPayload, opts: TurnOptions, latencyMs: number | null = null, rawUsage: RawUsage | null = null): Promise<CallModelResult> {
+export async function finalizeCallModel(
+  state: AgentStateType,
+  _ctx: LoopContext,
+  response: BaseMessage,
+  prepared: PreparedPayload,
+  opts: TurnOptions,
+  latencyMs: number | null = null,
+  rawUsage: RawUsage | null = null
+): Promise<CallModelResult> {
   const raw = response as any;
-  if (raw && typeof raw === "object") {
-    if (!raw.additional_kwargs || typeof raw.additional_kwargs !== "object") raw.additional_kwargs = {};
-    if (typeof raw.additional_kwargs.createdAt !== "number") raw.additional_kwargs.createdAt = Date.now();
+  if (raw && typeof raw === 'object') {
+    if (!raw.additional_kwargs || typeof raw.additional_kwargs !== 'object') raw.additional_kwargs = {};
+    if (typeof raw.additional_kwargs.createdAt !== 'number') raw.additional_kwargs.createdAt = Date.now();
   }
   try {
     const usage = raw?.usage_metadata ?? {};
@@ -510,22 +716,45 @@ export async function finalizeCallModel(state: AgentStateType, _ctx: LoopContext
     // normalize_usage parity). Stored `inputTokens` is TOTAL (fresh + cacheRead
     // + cacheWrite), preserving the convention every read path derives
     // 输入·未命中(fresh) = input − cacheRead − cacheWrite from.
-    const norm = rawUsage ? normalizeUsage(rawUsage, "anthropic-messages") : null;
-    const inputTok: number | null = norm ? norm.inputTokens + norm.cacheRead + norm.cacheWrite
-      : typeof usage.input_tokens === "number" ? usage.input_tokens : null;
-    const outputTok: number | null = norm ? norm.outputTokens
-      : typeof usage.output_tokens === "number" ? usage.output_tokens : null;
-    const cacheRead: number | null = norm ? norm.cacheRead
-      : typeof usage.input_token_details?.cache_read === "number" ? usage.input_token_details.cache_read : null;
-    const cacheWrite: number | null = norm ? norm.cacheWrite
-      : typeof usage.input_token_details?.cache_creation === "number" ? usage.input_token_details.cache_creation : null;
-    const reasoningTokens: number | null = norm ? norm.reasoningTokens
-      : (typeof usage.output_token_details?.reasoning_tokens === "number" ? usage.output_token_details.reasoning_tokens
-        : typeof usage.output_token_details?.reasoning === "number" ? usage.output_token_details.reasoning : null);
-    const totalTok = norm ? (inputTok ?? 0) + (outputTok ?? 0)
-      : typeof usage.total_tokens === "number" ? usage.total_tokens : (inputTok ?? 0) + (outputTok ?? 0);
-    const promptTokens = inputTok != null && inputTok > 0 ? inputTok
-      : typeof usage.total_tokens === "number" ? Math.max(0, usage.total_tokens - (usage.output_tokens ?? 0)) : 0;
+    const norm = rawUsage ? normalizeUsage(rawUsage, 'anthropic-messages') : null;
+    const inputTok: number | null = norm
+      ? norm.inputTokens + norm.cacheRead + norm.cacheWrite
+      : typeof usage.input_tokens === 'number'
+        ? usage.input_tokens
+        : null;
+    const outputTok: number | null = norm
+      ? norm.outputTokens
+      : typeof usage.output_tokens === 'number'
+        ? usage.output_tokens
+        : null;
+    const cacheRead: number | null = norm
+      ? norm.cacheRead
+      : typeof usage.input_token_details?.cache_read === 'number'
+        ? usage.input_token_details.cache_read
+        : null;
+    const cacheWrite: number | null = norm
+      ? norm.cacheWrite
+      : typeof usage.input_token_details?.cache_creation === 'number'
+        ? usage.input_token_details.cache_creation
+        : null;
+    const reasoningTokens: number | null = norm
+      ? norm.reasoningTokens
+      : typeof usage.output_token_details?.reasoning_tokens === 'number'
+        ? usage.output_token_details.reasoning_tokens
+        : typeof usage.output_token_details?.reasoning === 'number'
+          ? usage.output_token_details.reasoning
+          : null;
+    const totalTok = norm
+      ? (inputTok ?? 0) + (outputTok ?? 0)
+      : typeof usage.total_tokens === 'number'
+        ? usage.total_tokens
+        : (inputTok ?? 0) + (outputTok ?? 0);
+    const promptTokens =
+      inputTok != null && inputTok > 0
+        ? inputTok
+        : typeof usage.total_tokens === 'number'
+          ? Math.max(0, usage.total_tokens - (usage.output_tokens ?? 0))
+          : 0;
     if (promptTokens > 0 && state.sessionId) {
       recordPromptTokens(state.sessionId, promptTokens, Math.floor(_ctx.contextWindow * 0.92), promptTokens);
     }
@@ -533,17 +762,22 @@ export async function finalizeCallModel(state: AgentStateType, _ctx: LoopContext
     // checkpoint prune (C2). message_id dedups via INSERT OR IGNORE; the
     // prune-time INSERT stays as backfill for legacy rows.
     const msgId = (response as any).id;
-    if (state.sessionId && typeof msgId === "string" && msgId) {
+    if (state.sessionId && typeof msgId === 'string' && msgId) {
       // Model attribution: response_metadata.model_name is provider-specific —
       // OpenAI sets it from the API's `model` field, Anthropic only sets `model`.
       // Fall back to the actually-requested model on the LLM client so the
       // usage_log model/provider are never empty for provider/model stats.
       const requestedModel = _ctx.llmStream?.model ?? _ctx.llmNostream?.model ?? null;
-      const modelName = raw?.response_metadata?.model_name ?? raw?.response_metadata?.model
-        ?? (typeof requestedModel === "string" && requestedModel ? requestedModel : null);
+      const modelName =
+        raw?.response_metadata?.model_name ??
+        raw?.response_metadata?.model ??
+        (typeof requestedModel === 'string' && requestedModel ? requestedModel : null);
       // 输入·未命中(fresh) = total input − cacheRead − cacheWrite.
-      const fresh = inputTok != null ? Math.max(0, inputTok - (cacheRead ?? 0) - (cacheWrite ?? 0)) : Math.max(0, totalTok - (outputTok ?? 0));
-      const provider = modelName ? getEffectiveModelConfig(modelName)?.provider ?? null : null;
+      const fresh =
+        inputTok != null
+          ? Math.max(0, inputTok - (cacheRead ?? 0) - (cacheWrite ?? 0))
+          : Math.max(0, totalTok - (outputTok ?? 0));
+      const provider = modelName ? (getEffectiveModelConfig(modelName)?.provider ?? null) : null;
       const costs = computeCallCost(modelName, fresh, outputTok ?? 0, cacheRead ?? 0, cacheWrite ?? 0);
       writeUsageRow(state.sessionId, {
         messageId: msgId,
@@ -555,7 +789,7 @@ export async function finalizeCallModel(state: AgentStateType, _ctx: LoopContext
         cacheRead,
         cacheWrite,
         reasoningTokens,
-        model: typeof modelName === "string" && modelName ? modelName : null,
+        model: typeof modelName === 'string' && modelName ? modelName : null,
         provider,
         latencyMs,
         statusCode: 200,
@@ -565,7 +799,7 @@ export async function finalizeCallModel(state: AgentStateType, _ctx: LoopContext
         cacheReadCostUsd: costs.cacheReadCostUsd,
         cacheWriteCostUsd: costs.cacheWriteCostUsd,
         totalCostUsd: costs.totalCostUsd,
-        task: "main",
+        task: 'main',
       });
     }
   } catch {}
@@ -574,32 +808,50 @@ export async function finalizeCallModel(state: AgentStateType, _ctx: LoopContext
   // reasoning when the provider reported them (the dsh projection folds
   // these into a disjoint TokenUsage).
   const usage = raw?.usage_metadata ?? {};
-  const norm = rawUsage ? normalizeUsage(rawUsage, "anthropic-messages") : null;
-  const inputTok: number | null = norm ? norm.inputTokens + norm.cacheRead + norm.cacheWrite
-    : typeof usage.input_tokens === "number" ? usage.input_tokens : null;
-  const outputTok: number | null = norm ? norm.outputTokens
-    : typeof usage.output_tokens === "number" ? usage.output_tokens : null;
-  const cacheReadTok: number | undefined = norm ? norm.cacheRead
-    : typeof usage.input_token_details?.cache_read === "number" ? usage.input_token_details.cache_read : undefined;
-  const cacheWriteTok: number | undefined = norm ? norm.cacheWrite
-    : typeof usage.input_token_details?.cache_creation === "number" ? usage.input_token_details.cache_creation : undefined;
-  const reasoningTok: number | undefined = norm ? (norm.reasoningTokens || undefined)
-    : typeof usage.output_token_details?.reasoning_tokens === "number" ? usage.output_token_details.reasoning_tokens : undefined;
+  const norm = rawUsage ? normalizeUsage(rawUsage, 'anthropic-messages') : null;
+  const inputTok: number | null = norm
+    ? norm.inputTokens + norm.cacheRead + norm.cacheWrite
+    : typeof usage.input_tokens === 'number'
+      ? usage.input_tokens
+      : null;
+  const outputTok: number | null = norm
+    ? norm.outputTokens
+    : typeof usage.output_tokens === 'number'
+      ? usage.output_tokens
+      : null;
+  const cacheReadTok: number | undefined = norm
+    ? norm.cacheRead
+    : typeof usage.input_token_details?.cache_read === 'number'
+      ? usage.input_token_details.cache_read
+      : undefined;
+  const cacheWriteTok: number | undefined = norm
+    ? norm.cacheWrite
+    : typeof usage.input_token_details?.cache_creation === 'number'
+      ? usage.input_token_details.cache_creation
+      : undefined;
+  const reasoningTok: number | undefined = norm
+    ? norm.reasoningTokens || undefined
+    : typeof usage.output_token_details?.reasoning_tokens === 'number'
+      ? usage.output_token_details.reasoning_tokens
+      : undefined;
   return {
     ok: true,
     response,
     pendingApprovals: pending,
-    acceptEdits: opts.mode === "accept-edits",
+    acceptEdits: opts.mode === 'accept-edits',
     orphanRemovals: prepared.orphanRemovals,
-    usage: inputTok != null && outputTok != null ? {
-      input_tokens: inputTok,
-      output_tokens: outputTok,
-      ...(cacheReadTok !== undefined ? { cache_read_tokens: cacheReadTok } : {}),
-      ...(cacheWriteTok !== undefined ? { cache_write_tokens: cacheWriteTok } : {}),
-      ...(reasoningTok !== undefined ? { reasoning_tokens: reasoningTok } : {}),
-    } : undefined,
+    usage:
+      inputTok != null && outputTok != null
+        ? {
+            input_tokens: inputTok,
+            output_tokens: outputTok,
+            ...(cacheReadTok !== undefined ? { cache_read_tokens: cacheReadTok } : {}),
+            ...(cacheWriteTok !== undefined ? { cache_write_tokens: cacheWriteTok } : {}),
+            ...(reasoningTok !== undefined ? { reasoning_tokens: reasoningTok } : {}),
+          }
+        : undefined,
   };
 }
 
-import type { PreparedPayload } from "./payload.js";
+import type { PreparedPayload } from './payload.js';
 void computeApprovalDiff;

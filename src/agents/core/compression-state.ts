@@ -15,12 +15,12 @@
  *  Pause/resume of in-flight tasks is implicit (see compression-lock.ts).
  *  No additional pause logic here. */
 
-import { readFileSync } from "node:fs";
-import { writeFile, mkdir } from "node:fs/promises";
-import { join } from "node:path";
-import { getLuckyDir } from "@/config/index.js";
+import { readFileSync } from 'node:fs';
+import { writeFile, mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { getLuckyDir } from '@/config/index.js';
 
-export type FailureKind = "auth" | "network" | "generic" | "timeout";
+export type FailureKind = 'auth' | 'network' | 'generic' | 'timeout';
 
 export type CompressionState = {
   /** Epoch ms; automatic compaction is blocked while `Date.now() < cooldownUntil`. */
@@ -58,19 +58,21 @@ const state = new Map<string, CompressionState>();
 // fire-and-forget so a mutator never blocks the agent loop.
 const loaded = new Set<string>();
 function stateFilePath(sessionId: string): string {
-  return join(getLuckyDir(), "sessions", sessionId, "compression-state.json");
+  return join(getLuckyDir(), 'sessions', sessionId, 'compression-state.json');
 }
 /** Merge persisted anti-thrash fields into a freshly-created state, once. */
 function loadFromDisk(sessionId: string, s: CompressionState): void {
   if (loaded.has(sessionId)) return;
   loaded.add(sessionId);
   try {
-    const p = JSON.parse(readFileSync(stateFilePath(sessionId), "utf-8"));
-    if (typeof p.cooldownUntil === "number") s.cooldownUntil = p.cooldownUntil;
-    if (typeof p.fallbackStreak === "number") s.fallbackStreak = p.fallbackStreak;
-    if (typeof p.lastAuthFailure === "boolean") s.lastAuthFailure = p.lastAuthFailure;
-    if (typeof p.lastNetworkFailure === "boolean") s.lastNetworkFailure = p.lastNetworkFailure;
-  } catch { /* absent/corrupt — start fresh */ }
+    const p = JSON.parse(readFileSync(stateFilePath(sessionId), 'utf-8'));
+    if (typeof p.cooldownUntil === 'number') s.cooldownUntil = p.cooldownUntil;
+    if (typeof p.fallbackStreak === 'number') s.fallbackStreak = p.fallbackStreak;
+    if (typeof p.lastAuthFailure === 'boolean') s.lastAuthFailure = p.lastAuthFailure;
+    if (typeof p.lastNetworkFailure === 'boolean') s.lastNetworkFailure = p.lastNetworkFailure;
+  } catch {
+    /* absent/corrupt — start fresh */
+  }
 }
 /** Fire-and-forget persist of the durable anti-thrash fields. */
 function persist(sessionId: string): void {
@@ -84,9 +86,11 @@ function persist(sessionId: string): void {
   };
   void (async () => {
     try {
-      await mkdir(join(getLuckyDir(), "sessions", sessionId), { recursive: true });
+      await mkdir(join(getLuckyDir(), 'sessions', sessionId), { recursive: true });
       await writeFile(stateFilePath(sessionId), JSON.stringify(data, null, 2));
-    } catch { /* best-effort — in-memory state still works */ }
+    } catch {
+      /* best-effort — in-memory state still works */
+    }
   })();
 }
 
@@ -127,11 +131,7 @@ const ANTI_THRASH_RECOVERY_SECONDS = 300;
  *  a trip blocks for 300s, then allows exactly one attempt (hermes #14694 —
  *  the tripped verdict was judged against the transcript as it was then; the
  *  conversation keeps growing and may hold compressible material again). */
-export function isAutomaticBlocked(
-  sessionId: string,
-  ineffectiveTrip = 2,
-  fallbackTrip = 2,
-): boolean {
+export function isAutomaticBlocked(sessionId: string, ineffectiveTrip = 2, fallbackTrip = 2): boolean {
   const s = getOrCreate(sessionId);
   if (Date.now() < s.cooldownUntil) return true;
   const tripped = s.ineffectiveCount >= ineffectiveTrip || s.fallbackStreak >= fallbackTrip;
@@ -164,18 +164,18 @@ const TIMEOUT_COOLDOWN_LADDER = [60, 300, 900];
 export function recordFailure(sessionId: string, error: string, kind: FailureKind, seconds?: number): void {
   const s = getOrCreate(sessionId);
   let window = seconds ?? 60;
-  if (kind === "timeout") {
+  if (kind === 'timeout') {
     s.consecutiveTimeoutFailures = Math.min(s.consecutiveTimeoutFailures + 1, TIMEOUT_COOLDOWN_LADDER.length);
     window = TIMEOUT_COOLDOWN_LADDER[s.consecutiveTimeoutFailures - 1] as number;
-  } else if (kind === "network") {
+  } else if (kind === 'network') {
     window = 30;
   } else {
     s.consecutiveTimeoutFailures = 0;
   }
   s.cooldownUntil = Date.now() + window * 1000;
   s.lastSummaryError = error;
-  if (kind === "auth") s.lastAuthFailure = true;
-  if (kind === "network" || kind === "timeout") s.lastNetworkFailure = true;
+  if (kind === 'auth') s.lastAuthFailure = true;
+  if (kind === 'network' || kind === 'timeout') s.lastNetworkFailure = true;
   persist(sessionId);
 }
 
@@ -230,7 +230,12 @@ export function flagAwaitingRealUsage(sessionId: string): void {
 /** Called when LLM usage recording lands; if the compact-flagged turn
  *  has reported real prompt tokens, decide whether this session's compact
  *  was effective (returned below threshold). Hermes `_compute_preflight_decision` parity. */
-export function recordPromptTokens(sessionId: string, promptTokens: number, thresholdTokens: number, baselineTokens = 0): boolean {
+export function recordPromptTokens(
+  sessionId: string,
+  promptTokens: number,
+  thresholdTokens: number,
+  baselineTokens = 0
+): boolean {
   const s = getOrCreate(sessionId);
   // Hermes: if the provider hasn't reported real usage yet, skip — defer.
   if (!s.awaitingRealUsageAfterCompaction) return false;

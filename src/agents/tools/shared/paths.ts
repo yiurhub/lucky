@@ -1,5 +1,5 @@
-import { resolve } from "path";
-import fs from "fs";
+import { resolve } from 'path';
+import fs from 'fs';
 
 /** Resolve a tool path against the agent's pinned cwd (`configurable.cwd`) when
  *  it is relative; absolute paths are returned untouched. Absent cwd (normal

@@ -12,16 +12,16 @@
  * absent/stale snapshot simply means the previous generation stays live.
  */
 
-import type { Context } from "@deepseek-ai/cordis";
-import { Service } from "@deepseek-ai/cordis";
-import type { ToolDefinition } from "@deepseek-ai/dsh-tools";
-import z from "@deepseek-ai/schemastery";
+import type { Context } from '@deepseek-ai/cordis';
+import { Service } from '@deepseek-ai/cordis';
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools';
+import z from '@deepseek-ai/schemastery';
 
 /** Plugin name — must match the package name for dsh plugin loading. */
-export const name = "@lucky/dsh-mcp";
+export const name = '@lucky/dsh-mcp';
 
 /** Dependencies injected by dsh before `apply` is called. */
-export const inject = ["tools"] as const;
+export const inject = ['tools'] as const;
 
 /** Plugin configuration schema (no options — lucky's push cadence drives it). */
 export const Config = z.object({});
@@ -49,7 +49,7 @@ class LuckyMcpBridge extends Service {
   private readonly generations = new Map<string, Array<() => void>>();
 
   constructor(ctx: Context) {
-    super(ctx, "luckyMcpBridge");
+    super(ctx, 'luckyMcpBridge');
   }
 
   /** Swap every snapshot server to its new generation; servers absent from
@@ -83,7 +83,7 @@ class LuckyMcpBridge extends Service {
           // text block, unconstrained canonical value.
           schema: {},
           render: (_args, value) => [
-            { type: "text", text: typeof value === "string" ? value : JSON.stringify(value, null, 2) },
+            { type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) },
           ],
         },
         async execute(args, exec) {
@@ -108,5 +108,5 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
     new LuckyMcpBridge(ctx);
     // Service disposal unwinds the bridge registration with the fiber.
     return () => {};
-  }, "lucky-mcp.apply()");
+  }, 'lucky-mcp.apply()');
 }

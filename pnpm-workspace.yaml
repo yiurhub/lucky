@@ -9,3 +9,4 @@ allowBuilds:
   msedge-tts: true
   node-pty: true
   protobufjs: true
+  unrs-resolver: true

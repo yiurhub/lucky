@@ -6,18 +6,20 @@
  *  A factory (not a const) because `memory.dataDir` is path-dependent
  *  (`~/.lucky/workspaces/memory`); each call returns a fresh object callers can
  *  mutate freely (hermes deep-copies `DEFAULT_CONFIG` for the same reason). */
-import { join } from "path";
-import { homedir } from "os";
-import type { LuckyConfig } from "./schemas.js";
+import { join } from 'path';
+import { homedir } from 'os';
+import type { LuckyConfig } from './schemas.js';
 
-const LUCKY_DIR = join(homedir(), ".lucky");
+const LUCKY_DIR = join(homedir(), '.lucky');
 
 /** Current config schema version. Bump when a migration is added to `migrations.ts`. */
-export const CONFIG_VERSION = 1;
+export const CONFIG_VERSION = 2;
 
 /** Root of the on-disk user store (`~/.lucky/`). Defined here (not `index.ts`)
  *  so `createDefaultConfig` can derive the one path-dependent default. */
-export function getLuckyDir(): string { return LUCKY_DIR; }
+export function getLuckyDir(): string {
+  return LUCKY_DIR;
+}
 
 export function createDefaultConfig(): LuckyConfig {
   return {
@@ -26,11 +28,8 @@ export function createDefaultConfig(): LuckyConfig {
     api: { port: 14521 },
     /** Empty `primary` = "not chosen yet"; the agent layer treats this as
      *  "no default, prompt the user". */
-    defaults: { model: { primary: "", fallback: [] }, tts: { primary: "" } },
-    /** Legacy declarative session→persona mirror; the authoritative binding
-     *  lives in `sessions/<id>/session.json` (read by `getSessionPersona`). */
-    personas: [],
-    interaction: { approval: { surface: "window" }, ask: { surface: "window" } },
+    defaults: { model: { primary: '', fallback: [] }, tts: { primary: '' } },
+    interaction: { approval: { surface: 'window' }, ask: { surface: 'window' } },
     fileCheckpointingEnabled: true,
     // Hermes `checkpoints:` defaults — opt-in transparent git-shadow-repo
     // snapshots before destructive file ops. maxTotalSizeMb=500 / retention 7d

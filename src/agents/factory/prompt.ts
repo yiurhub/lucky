@@ -9,19 +9,29 @@
  *  cache hits without lucky having to store anything. The team roster lists
  *  every other registered agent so this one can self-dispatch via the
  *  `subagent` tool — empty when this is the only agent. */
-import { SystemMessagePromptTemplate } from "@langchain/core/prompts";
-import { buildPersonaPrompt } from "@/services/persona/persona.js";
-import { getSession } from "@/services/session/index.js";
-import { buildRoster, renderRosterBlock, wireTeamRoster } from "../coordinator/team/index.js";
-import { buildCoreSystemPrompt } from "../core/system-prompt.js";
-import { getPlan, getPlanFilePath } from "@/utils/plans.js";
+import { SystemMessagePromptTemplate } from '@langchain/core/prompts';
+import { buildPersonaPrompt } from '@/services/persona/persona.js';
+import { getSession } from '@/services/session/index.js';
+import { buildRoster, renderRosterBlock, wireTeamRoster } from '../coordinator/team/index.js';
+import { buildCoreSystemPrompt } from '../core/system-prompt.js';
+import { getPlan, getPlanFilePath } from '@/utils/plans.js';
 
 // {core} is the fused CC+Hermes agent "operating system" (capabilities +
 // behavior + tone); it leads the prompt, ahead of the roleplay <persona>
 // layer. Computed once via buildCoreSystemPrompt() (pure/static) so the
 // prefix stays byte-stable across turns.
 const systemPromptTemplate = SystemMessagePromptTemplate.fromTemplate(
-  ["{core}", "{project_context}", "<caller>\n{caller}\n</caller>", "{persona}", "{knowledge_context}", "{skills}", "{team}", "{notes_block}", "{env}"].join("\n\n")
+  [
+    '{core}',
+    '{project_context}',
+    '<caller>\n{caller}\n</caller>',
+    '{persona}',
+    '{knowledge_context}',
+    '{skills}',
+    '{team}',
+    '{notes_block}',
+    '{env}',
+  ].join('\n\n')
 );
 
 /** System prompt for a read-only viewer (the session-detail system tab):
@@ -35,20 +45,35 @@ export async function getSystemPromptForSession(sid: string, personaId: string):
  *  prompt on the first turn after a compaction. Verbatim wording (lucky's
  *  memory files are the same MEMORY.md / USER.md names). */
 const COMPACTED_NOTE =
-  "[Note: Some earlier conversation turns have been compacted into a handoff summary to preserve context space. The current session state may still reflect earlier work, so build on that summary and state rather than re-doing work. Your persistent memory (MEMORY.md, USER.md) remains fully authoritative regardless of compaction.]";
+  '[Note: Some earlier conversation turns have been compacted into a handoff summary to preserve context space. The current session state may still reflect earlier work, so build on that summary and state rather than re-doing work. Your persistent memory (MEMORY.md, USER.md) remains fully authoritative regardless of compaction.]';
 
-export async function buildSystemPrompt(sessionId: string, personaId: string, caller?: string, selfName?: string, compacted = false, cwd?: string, mode?: string): Promise<string> {
-  let knowledge = "", skills = "";
-  try { const { loadKnowledgeContext } = await import("@/services/memory/knowledge.js"); knowledge = await loadKnowledgeContext(); } catch {}
-  try { const { loadAll } = await import("@/services/skills/skill.js"); skills = await loadAll(); } catch {}
+export async function buildSystemPrompt(
+  sessionId: string,
+  personaId: string,
+  caller?: string,
+  selfName?: string,
+  compacted = false,
+  cwd?: string,
+  mode?: string
+): Promise<string> {
+  let knowledge = '',
+    skills = '';
+  try {
+    const { loadKnowledgeContext } = await import('@/services/memory/knowledge.js');
+    knowledge = await loadKnowledgeContext();
+  } catch {}
+  try {
+    const { loadAll } = await import('@/services/skills/skill.js');
+    skills = await loadAll();
+  } catch {}
   const persona = await buildPersonaPrompt(personaId, sessionId);
   // Native notes layer (MEMORY.md / USER.md) — frozen per-session snapshot;
   // null when both files are empty so the section header is skipped.
-  let notesBlock = "";
+  let notesBlock = '';
   try {
-    const { buildPromptBlock, ensureNotesDir } = await import("@/services/memory/memory-notes.js");
+    const { buildPromptBlock, ensureNotesDir } = await import('@/services/memory/memory-notes.js');
     ensureNotesDir();
-    notesBlock = buildPromptBlock(sessionId) ?? "";
+    notesBlock = buildPromptBlock(sessionId) ?? '';
   } catch {}
   // Team roster (Claude Code subagent model): list the OTHER registered
   // agents so this one can self-dispatch without a user @mention. The
@@ -60,11 +85,11 @@ export async function buildSystemPrompt(sessionId: string, personaId: string, ca
   // Self identity is derived from the session when the caller didn't pass
   // one — a non-main agent chatting via /chat must NOT default to "main",
   // or its model believes it IS main and @main is treated as itself.
-  let team = "";
+  let team = '';
   try {
     await wireTeamRoster();
-    const { listAgents, findAgentBySession } = await import("@/agents/core/registry.js");
-    const self = selfName ?? findAgentBySession(sessionId)?.name ?? "main";
+    const { listAgents, findAgentBySession } = await import('@/agents/core/registry.js');
+    const self = selfName ?? findAgentBySession(sessionId)?.name ?? 'main';
     const entries = await buildRoster(self, listAgents);
     team = renderRosterBlock(entries);
   } catch {}
@@ -81,11 +106,13 @@ export async function buildSystemPrompt(sessionId: string, personaId: string, ca
   // P0 (O03): project instruction files (AGENTS.md/CLAUDE.md/.cursorrules) are
   // loaded into the system prompt — CC/Hermes both inject them, lucky only
   // fed them to cron/task jobs.
-  let projectContext = "";
+  let projectContext = '';
   try {
-    const { loadProjectContext } = await import("@/agents/core/project-context.js");
+    const { loadProjectContext } = await import('@/agents/core/project-context.js');
     projectContext = await loadProjectContext(effectiveCwd);
-  } catch { /* best-effort — no project context is not fatal */ }
+  } catch {
+    /* best-effort — no project context is not fatal */
+  }
 
   const msg = await systemPromptTemplate.format({
     core,
@@ -96,15 +123,15 @@ export async function buildSystemPrompt(sessionId: string, personaId: string, ca
     team,
     notes_block: notesBlock,
     env,
-    caller: caller ?? "",
+    caller: caller ?? '',
   });
   // Plan mode (CC `messages.ts` plan-mode system message parity): when the
   // turn runs in plan mode, append the read-only constraint + the live plan
   // file path so the model writes the plan to the file then calls
   // exit_plan_mode. The "supersedes any other instructions" clause keeps
   // precedence even though it lands at the tail of the system prompt.
-  let planBlock = "";
-  if (mode === "plan") {
+  let planBlock = '';
+  if (mode === 'plan') {
     try {
       const planPath = getPlanFilePath(sessionId);
       const existing = await getPlan(sessionId);
@@ -112,7 +139,9 @@ export async function buildSystemPrompt(sessionId: string, personaId: string, ca
         ? `A plan file already exists at ${planPath}. You can read it and make incremental edits using the edit tool.`
         : `No plan file exists yet. You should create your plan at ${planPath} using the write tool.`;
       planBlock = `\n\n# Plan mode\n\nPlan mode is active. The user indicated that they do not want you to execute yet — you MUST NOT make any edits (with the exception of the plan file below), run any non-readonly tools (including changing configs or making commits), or otherwise make any changes to the system. This supersedes any other instructions you have received.\n\n${fileLine}\n\nExplore the codebase with read-only tools to understand the task, then write your plan to the file above. When the plan is complete and unambiguous, call exit_plan_mode to request user approval. Do NOT use ask to ask whether the plan is okay — exit_plan_mode is how you request approval. If you have unresolved questions about requirements or approach, use ask first, then exit_plan_mode.`;
-    } catch { /* best-effort — plan block is non-critical */ }
+    } catch {
+      /* best-effort — plan block is non-critical */
+    }
   }
-  return (msg.content as string) + (compacted ? `\n\n${COMPACTED_NOTE}` : "") + planBlock;
+  return (msg.content as string) + (compacted ? `\n\n${COMPACTED_NOTE}` : '') + planBlock;
 }

@@ -21,7 +21,7 @@ type SessionReader = SessionLike | null;
 export async function resolveModelId(
   sessionId: string | undefined,
   primary: string,
-  getSession: (sid: string) => Promise<SessionReader>,
+  getSession: (sid: string) => Promise<SessionReader>
 ): Promise<string> {
   if (!sessionId) return primary;
   const session = await getSession(sessionId);

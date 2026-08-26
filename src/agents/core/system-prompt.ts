@@ -23,18 +23,18 @@
 // interpolate their own tool names; these are Lucky's values for the same
 // slots. Kept as a map so the verbatim block text reads naturally.
 const T = {
-  bash: "bash",
-  read: "read",
-  write: "write",
-  edit: "edit",
-  glob: "glob",
-  grep: "grep",
-  subagent: "subagent",
-  task: "task_create",
-  skill: "skill",
-  ask: "ask",
-  memory: "memory",
-  session_search: "session_search",
+  bash: 'bash',
+  read: 'read',
+  write: 'write',
+  edit: 'edit',
+  glob: 'glob',
+  grep: 'grep',
+  subagent: 'subagent',
+  task: 'task_create',
+  skill: 'skill',
+  ask: 'ask',
+  memory: 'memory',
+  session_search: 'session_search',
 } as const;
 
 // ── Block 1: identity intro (CC `getSimpleIntroSection` prompts.ts:175-184) ──
@@ -181,5 +181,5 @@ export function buildCoreSystemPrompt(): string {
     SKILLS,
     TONE,
     OUTPUT_EFFICIENCY,
-  ].join("\n\n");
+  ].join('\n\n');
 }

@@ -4,10 +4,17 @@
  *  ephemerally inject memory recall + UserPromptSubmit hook output into
  *  the latest human turn (state is never mutated — the clone lives only
  *  for this call). */
-import { type BaseMessage } from "@langchain/core/messages";
-import { ensureSystemFirst, sanitizeToolMessages, applyCacheControl, stripOldImages, estimateTokens, getMsgType } from "../graph/index.js";
-import type { LoopContext } from "./types.js";
-import type { AgentStateType } from "../core/state.js";
+import { type BaseMessage } from '@langchain/core/messages';
+import {
+  ensureSystemFirst,
+  sanitizeToolMessages,
+  applyCacheControl,
+  stripOldImages,
+  estimateTokens,
+  getMsgType,
+} from '../graph/index.js';
+import type { LoopContext } from './types.js';
+import type { AgentStateType } from '../core/state.js';
 
 export interface PreparedPayload {
   messagesForLLM: BaseMessage[];
@@ -25,7 +32,7 @@ export async function preparePayload(state: AgentStateType, ctx: LoopContext): P
   const inputTokens = estimateTokens(safeMessages);
 
   const head = slimmed.length > 0 ? [slimmed[0]] : [];
-  const tailSafe = (slimmed.length > 1 ? slimmed.slice(1) : []).filter((m) => getMsgType(m) !== "system");
+  const tailSafe = (slimmed.length > 1 ? slimmed.slice(1) : []).filter((m) => getMsgType(m) !== 'system');
   const messagesForLLM = [...head, ...tailSafe];
 
   return { messagesForLLM, safeMessages, orphanRemovals, inputTokens };

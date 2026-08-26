@@ -6,18 +6,19 @@
  *  them via session.history, and drive live ones through followup/steer).
  *  Turns driven over the wire (HTTP SSE / TUI / cron) flow through the same
  *  QueryEngine path, so the event tap in the pipe logs them identically. */
-import type { Context } from "@deepseek-ai/cordis";
-import type { Agent, AgentCancelCause, AgentOptions, AgentStatus, CancelOptions, Inbox } from "@deepseek-ai/dsh-agent";
-import { Inbox as InboxClass } from "@deepseek-ai/dsh-agent";
-import { Session, SessionId, type Session as SessionType } from "@deepseek-ai/dsh-session";
-import type { UserMessage } from "@deepseek-ai/dsh-llm";
-import { getDshContext, isDshHostReady } from "./host.js";
-import { dshUserMessage } from "./events.js";
-import { invoke } from "../agents/coordinator/run.js";
-import { abortSuspendedTurn } from "../agents/query/suspended.js";
-import logger from "../utils/logger.js";
+import type { Context } from '@deepseek-ai/cordis';
+import type { Agent, AgentCancelCause, AgentOptions, AgentStatus, CancelOptions, Inbox } from '@deepseek-ai/dsh-agent';
+import { Inbox as InboxClass } from '@deepseek-ai/dsh-agent';
+import { Session, SessionId, type Session as SessionType } from '@deepseek-ai/dsh-session';
+import type { UserMessage } from '@deepseek-ai/dsh-llm';
+import { getDshContext, isDshHostReady } from './host.js';
+import { dshUserMessage } from './events.js';
+import { invoke } from '../agents/coordinator/run.js';
+import { abortSuspendedTurn } from '../agents/query/suspended.js';
+import { getSession } from '../services/session/config.js';
+import logger from '../utils/logger.js';
 
-const log = logger("dsh-loop");
+const log = logger('dsh-loop');
 
 /** Live dsh twin sessions by lucky session id. */
 const sessions = new Map<string, SessionType>();
@@ -26,6 +27,18 @@ const agents = new Map<string, LuckyAgent>();
 /** Registry disposers by lucky session id — the twin teardown path needs the
  *  exact disposer register() returned (no by-id unregister API exists). */
 const disposers = new Map<string, () => void>();
+/** Sessions whose turns are driven through lucky's engine (every
+ *  ensureLuckyAgent entry). The interaction router reads this to attribute a
+ *  park: members are lucky-originated (OS popup allowed per the knob),
+ *  everything else is a dsh-native session (inline-only, no OS popup). */
+const luckyOwned = new Set<string>();
+
+/** Whether `sid` is a lucky-originated session (driven through lucky's
+ *  engine). dsh-native sessions — created by the web UI on the upstream
+ *  loop — return false. */
+export function isLuckyOwnedSession(sid: string): boolean {
+  return luckyOwned.has(sid);
+}
 
 /** The live dsh session twin for a lucky session (null when the host is down/off). */
 export function getDshSession(sid: string): SessionType | null {
@@ -33,66 +46,113 @@ export function getDshSession(sid: string): SessionType | null {
 }
 
 /**
+ * Fire-and-forget durability checkpoint for one session's dsh twin — the
+ * upstream checkpoint-policy barrier (`ctx.sessions.flush(session)`) wired at
+ * lucky's own boundaries, which the policy's AgentLoop listeners never see
+ * (lucky drives the QueryEngine, not the upstream loop). Contained: failure
+ * logs and never throws into the chat path.
+ */
+export function flushDshTwin(sid: string): void {
+  if (!isDshHostReady()) return;
+  void (async () => {
+    try {
+      const ctx = await getDshContext();
+      const session = sessions.get(sid);
+      if (!session) {
+        log.warn({ sid }, 'TEMP-PROBE flush: no live twin in map');
+        return;
+      }
+      const participated = await ctx.sessions.flush(session);
+      log.warn({ sid, participated, events: session.events.length }, 'TEMP-PROBE flush done');
+    } catch (e) {
+      log.warn({ err: (e as Error)?.message, sid }, 'TEMP-PROBE dsh twin flush failed');
+    }
+  })();
+}
+
+/**
  * Ensure a lucky session has its dsh twin: reuse the session/agent the dsh
  * factory already published for this id when present (the plugin-factory
  * path — re-preparing would throw "already exists"), otherwise prepare +
- * enter the session and register a LuckyAgent. When `userText` is present
+ * enter the session and register a LuckyAgent. Either way the live session
+ * is mirrored into the local map — the projection calls in events.ts gate
+ * on {@link getDshSession}, so a factory-published twin must be visible
+ * there too or every append silently no-ops. When `userText` is present
  * (every runMessage entry) record the user message entering the turn.
  *
- * The twin is also attached to the "Lucky" workspace (created once at the
- * lucky home dir) so the session shows in the dsh web sidebar's workspace
- * grouping instead of Ungrouped. attachSession validates the session header's
- * cwd against the workspace path, so the account only accepts sessions whose
- * effective cwd IS the lucky home — sessions anchored elsewhere stay
- * Ungrouped by design (the registry groups on real directories).
+ * The twin carries the lucky session's REAL cwd (explicit param, else the
+ * persisted session.json cwd) as meta.cwd, so dsh's workspaceRegistry groups
+ * it by real directory natively. A persisted title is projected via dsh's
+ * native log-only `session/title` event (user-rename shape) for the sidebar.
  *
  * Contained: any dsh-side failure logs and leaves lucky's chat path untouched.
  */
 export async function ensureLuckyAgent(sid: string, userText?: string, cwd?: string): Promise<void> {
+  // Attribution first: this call site is every lucky-engine turn entry, so
+  // the session is lucky-originated even when the twin itself can't be
+  // created (host down) — the interaction router must still route its parks.
+  luckyOwned.add(sid);
   if (!isDshHostReady()) return;
   try {
     const ctx = await getDshContext();
+    // Real-cwd parity: explicit param wins, else the session.json cwd — the
+    // same anchor invoke() forces onto tools and system prompt.
+    const stored = await getSession(sid);
+    const effectiveCwd = cwd ?? stored?.config.cwd;
     let session = sessions.get(sid) ?? ctx.sessions.get(SessionId(sid));
     if (!session) {
-      const prepared = ctx.sessions.prepare(SessionId(sid), cwd ? { meta: { cwd } } : undefined);
+      const prepared = ctx.sessions.prepare(SessionId(sid), effectiveCwd ? { meta: { cwd: effectiveCwd } } : undefined);
       const detach = ctx.sessions.enter(prepared);
       void detach;
+      // Upstream sessions.create() transaction tail: announce fires
+      // `session/created`, which registers the twin with the persistence
+      // backend so its header/cwd materialize immediately (before turn 1)
+      // and every later flush finds owned state instead of an adopt that
+      // can collide. Contained: an unannounced twin still turns fine, its
+      // log just registers lazily on first append.
+      try {
+        ctx.sessions.announce(prepared);
+        flushDshTwin(sid);
+      } catch (e) {
+        log.warn({ err: (e as Error)?.message, sid }, 'announce dsh twin failed');
+      }
       session = prepared;
-      sessions.set(sid, session);
     }
+    sessions.set(sid, session);
     if (!agents.has(sid) && !ctx.agents.get(SessionId(sid))) {
       const agent = new LuckyAgent(sid, session, ctx);
       const dispose = ctx.agents.register(agent);
       disposers.set(sid, dispose);
       agents.set(sid, agent);
     }
-    await attachTwinWorkspace(ctx, sid, cwd);
     if (userText !== undefined) dshUserMessage(sid, userText);
+    projectTwinTitle(session, stored?.config.title);
   } catch (e) {
-    log.warn({ err: (e as Error)?.message, sid }, "ensure lucky dsh agent failed");
+    log.warn({ err: (e as Error)?.message, sid }, 'ensure lucky dsh agent failed');
   }
 }
 
-/** Lucky workspace id cache — one registry record for the lucky home dir. */
-let luckyWorkspaceId: string | null | undefined;
-
-/** Attach a twin session to the "Lucky" workspace (create-on-demand). Every
- *  failure is contained and logged once per call site — grouping is cosmetic
- *  and must never break the chat path. */
-async function attachTwinWorkspace(ctx: Context, sid: string, cwd?: string): Promise<void> {
+/**
+ * Project the lucky session's persisted title onto the twin via dsh's native
+ * log-only `session/title` event (user-rename shape: empty messageSeqs pin the
+ * title; the type is not surface-eligible, so no surfaceOp). Skipped when the
+ * folded title already matches. Contained: a failure logs and moves on.
+ */
+function projectTwinTitle(session: SessionType, title?: string): void {
   try {
-    const registry = (ctx as { workspaceRegistry?: { create(path: string, title?: string): Promise<{ id: string; attachSession(id: string): Promise<unknown>; sessionIds: readonly string[] }> } }).workspaceRegistry;
-    if (!registry || !cwd) return;
-    if (luckyWorkspaceId === undefined) {
-      const ws = await registry.create(cwd, "Lucky");
-      luckyWorkspaceId = ws.id;
-    }
-    const workspaceId = luckyWorkspaceId as string;
-    const ws = (await (registry as unknown as { get(id: string): Promise<unknown> }).get(workspaceId)) as { id: string; attachSession(id: string): Promise<unknown>; sessionIds: readonly string[] } | null;
-    if (!ws) { luckyWorkspaceId = undefined; return; }
-    if (!ws.sessionIds.includes(SessionId(sid))) await ws.attachSession(SessionId(sid));
+    if (!title) return;
+    // session/title is a plugin-merged SessionEventMap member — outside this
+    // compilation's core vocabulary, so the fold reads through a loose cast.
+    const titles = session.events.filter((e) => (e as { type: string }).type === 'session/title');
+    const current = titles[titles.length - 1] as { data?: { title?: string } } | undefined;
+    if (current?.data?.title === title) return;
+    (session as unknown as { append(type: string, data: unknown): unknown }).append('session/title', {
+      title,
+      messageSeqs: [],
+      source: { kind: 'user' },
+    });
   } catch (e) {
-    log.debug({ err: (e as Error)?.message, sid }, "workspace attach skipped");
+    log.debug({ err: (e as Error)?.message }, 'twin title projection skipped');
   }
 }
 
@@ -100,6 +160,7 @@ async function attachTwinWorkspace(ctx: Context, sid: string, cwd?: string): Pro
 export function disposeAllLuckyAgents(): void {
   agents.clear();
   sessions.clear();
+  luckyOwned.clear();
 }
 
 /** Tear down ONE session's dsh twin (agent + live session entry) — the lucky
@@ -110,8 +171,11 @@ export function disposeDshTwin(sid: string): void {
   disposers.delete(sid);
   agents.delete(sid);
   sessions.delete(sid);
-  try { dispose?.(); } catch (e) {
-    log.warn({ err: (e as Error)?.message, sid }, "dispose dsh twin failed");
+  luckyOwned.delete(sid);
+  try {
+    dispose?.();
+  } catch (e) {
+    log.warn({ err: (e as Error)?.message, sid }, 'dispose dsh twin failed');
   }
 }
 
@@ -124,7 +188,7 @@ class LuckyAgent implements Agent {
   readonly session: SessionType;
   readonly ctx: Context;
   readonly inbox: Inbox;
-  private _status: AgentStatus = "idle";
+  private _status: AgentStatus = 'idle';
   private abort: AbortController | null = null;
   private idleWaiters: Array<() => void> = [];
   private waking = false;
@@ -135,9 +199,15 @@ class LuckyAgent implements Agent {
     this.ctx = ctx;
     const agent = this;
     this.inbox = new InboxClass(session, {
-      inserted() { /* inbox state only — the UI reads it on demand */ },
-      discarded() { /* n/a */ },
-      claimed() { /* n/a */ },
+      inserted() {
+        /* inbox state only — the UI reads it on demand */
+      },
+      discarded() {
+        /* n/a */
+      },
+      claimed() {
+        /* n/a */
+      },
     });
     void agent;
   }
@@ -154,8 +224,10 @@ class LuckyAgent implements Agent {
   }
 
   whenIdle(): Promise<void> {
-    if (this._status === "idle") return Promise.resolve();
-    return new Promise<void>((resolve) => { this.idleWaiters.push(resolve); });
+    if (this._status === 'idle') return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      this.idleWaiters.push(resolve);
+    });
   }
 
   runMaintenance<T>(task: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -165,7 +237,7 @@ class LuckyAgent implements Agent {
     return task(controller.signal);
   }
 
-  send(message: UserMessage, target: "next-turn" | "next-step", wakeup: boolean): void {
+  send(message: UserMessage, target: 'next-turn' | 'next-step', wakeup: boolean): void {
     void target;
     void wakeup;
     this.drive(message);
@@ -186,31 +258,39 @@ class LuckyAgent implements Agent {
   }
 
   /** Run one turn through the same invoke() path the HTTP route uses — the
-   *  pipe's event tap logs the SessionEvents either way. */
+   *  pipe's event tap logs the SessionEvents either way. runMessage's
+   *  ensureLuckyAgent records the dsh user/message for this turn (a separate
+   *  dshUserMessage here would double-append it). */
   private drive(message: UserMessage): void {
     const sid = this.id as string;
-    const text = message.content.map((b) => (b.type === "text" ? b.text : "")).join("");
+    const text = message.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
     if (this.waking) return; // one queued wake is enough; inbox keeps the rest
     this.waking = true;
     void (async () => {
       try {
-        if (this._status === "running") {
+        if (this._status === 'running') {
           // A turn is active: the inflight gate inside the engine serializes
           // callers, so just drive the follow-up after the current settles.
           await this.whenIdle();
         }
-        this._status = "running";
+        this._status = 'running';
         this.abort = new AbortController();
-        dshUserMessage(sid, text);
-        const stream = await invoke(text, { sessionId: sid, streaming: true, signal: this.abort.signal, unattended: false });
-        if (typeof stream !== "string") {
-          for await (const _chunk of stream) { void _chunk; }
+        const stream = await invoke(text, {
+          sessionId: sid,
+          streaming: true,
+          signal: this.abort.signal,
+          unattended: false,
+        });
+        if (typeof stream !== 'string') {
+          for await (const _chunk of stream) {
+            void _chunk;
+          }
         }
       } catch (e) {
-        log.warn({ err: (e as Error)?.message, sid }, "lucky agent turn failed");
+        log.warn({ err: (e as Error)?.message, sid }, 'lucky agent turn failed');
       } finally {
         this.abort = null;
-        this._status = "idle";
+        this._status = 'idle';
         this.waking = false;
         const waiters = this.idleWaiters;
         this.idleWaiters = [];

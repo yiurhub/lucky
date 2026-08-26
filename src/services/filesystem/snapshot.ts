@@ -3,10 +3,10 @@
  *  deterministic name `sha256(path).slice(0,16)@v<n>`; each version is a full
  *  copy of the file at that point (copyFile, no content hashing — CC never
  *  dedupes). A null backupFileName marks "file did not exist at this version". */
-import { createHash } from "node:crypto";
-import { chmod, copyFile, mkdir, rm, stat } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { getLuckyDir } from "@/config/index.js";
+import { createHash } from 'node:crypto';
+import { chmod, copyFile, mkdir, rm, stat } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { getLuckyDir } from '@/config/index.js';
 
 export type BackupFileName = string | null;
 
@@ -18,22 +18,27 @@ export interface FileHistoryBackup {
 
 /** CC getBackupFileName — deterministic path-hash + version. */
 export function getBackupFileName(filePath: string, version: number): string {
-  const fileNameHash = createHash("sha256").update(filePath).digest("hex").slice(0, 16);
+  const fileNameHash = createHash('sha256').update(filePath).digest('hex').slice(0, 16);
   return `${fileNameHash}@v${version}`;
 }
 
 /** CC resolveBackupPath. */
 export function resolveBackupPath(backupFileName: string, sessionId: string): string {
-  return join(getLuckyDir(), "file-history", sessionId, backupFileName);
+  return join(getLuckyDir(), 'file-history', sessionId, backupFileName);
 }
 
 /** Resolve a versioned backup for `absPath` directly (the backup name embeds
  *  the path hash + version, so no directory scan is needed). */
 export async function snapshotFile(sessionId: string, absPath: string, ref: string): Promise<string | null> {
-  const version = Number(String(ref).replace(/^.*@v/, "").replace(/^v/, ""));
+  const version = Number(String(ref).replace(/^.*@v/, '').replace(/^v/, ''));
   if (!Number.isFinite(version) || version < 1) return null;
   const p = resolveBackupPath(getBackupFileName(absPath, version), sessionId);
-  try { await stat(p); return p; } catch { return null; }
+  try {
+    await stat(p);
+    return p;
+  } catch {
+    return null;
+  }
 }
 
 /** CC createBackup — stat first (ENOENT → null marker, so "source missing" is
@@ -43,11 +48,11 @@ export async function createBackup(filePath: string, version: number, sessionId:
   const backupFileName = getBackupFileName(filePath, version);
   const backupPath = resolveBackupPath(backupFileName, sessionId);
 
-  let srcStats: import("node:fs").Stats;
+  let srcStats: import('node:fs').Stats;
   try {
     srcStats = await stat(filePath);
   } catch (e: unknown) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
       return { backupFileName: null, version, backupTime: new Date() };
     }
     throw e;
@@ -59,7 +64,7 @@ export async function createBackup(filePath: string, version: number, sessionId:
   try {
     await copyFile(filePath, backupPath);
   } catch (e: unknown) {
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
     await mkdir(dirname(backupPath), { recursive: true });
     await copyFile(filePath, backupPath);
   }
@@ -73,18 +78,18 @@ export async function createBackup(filePath: string, version: number, sessionId:
 export async function restoreBackup(filePath: string, backupFileName: string, sessionId: string): Promise<void> {
   const backupPath = resolveBackupPath(backupFileName, sessionId);
 
-  let backupStats: import("node:fs").Stats;
+  let backupStats: import('node:fs').Stats;
   try {
     backupStats = await stat(backupPath);
   } catch (e: unknown) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return;
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return;
     throw e;
   }
 
   try {
     await copyFile(backupPath, filePath);
   } catch (e: unknown) {
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
     await mkdir(dirname(filePath), { recursive: true });
     await copyFile(backupPath, filePath);
   }
@@ -99,23 +104,23 @@ export async function checkOriginFileChanged(
   originalFile: string,
   backupFileName: string,
   sessionId: string,
-  originalStatsHint?: import("node:fs").Stats,
+  originalStatsHint?: import('node:fs').Stats
 ): Promise<boolean> {
   const backupPath = resolveBackupPath(backupFileName, sessionId);
 
-  let originalStats: import("node:fs").Stats | null = originalStatsHint ?? null;
+  let originalStats: import('node:fs').Stats | null = originalStatsHint ?? null;
   if (!originalStats) {
     try {
       originalStats = await stat(originalFile);
     } catch (e: unknown) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") return true;
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return true;
     }
   }
-  let backupStats: import("node:fs").Stats | null = null;
+  let backupStats: import('node:fs').Stats | null = null;
   try {
     backupStats = await stat(backupPath);
   } catch (e: unknown) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return true;
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return true;
   }
 
   // One exists, one missing → changed
@@ -131,10 +136,10 @@ export async function checkOriginFileChanged(
 
   // Expensive content comparison.
   try {
-    const { readFile } = await import("node:fs/promises");
+    const { readFile } = await import('node:fs/promises');
     const [originalContent, backupContent] = await Promise.all([
-      readFile(originalFile, "utf-8"),
-      readFile(backupPath, "utf-8"),
+      readFile(originalFile, 'utf-8'),
+      readFile(backupPath, 'utf-8'),
     ]);
     return originalContent !== backupContent;
   } catch {
@@ -147,20 +152,27 @@ export async function checkOriginFileChanged(
 export async function readBackupContent(sessionId: string, backupFileName: BackupFileName): Promise<string | null> {
   if (backupFileName === null) return null;
   try {
-    const { readFile } = await import("node:fs/promises");
-    return await readFile(resolveBackupPath(backupFileName, sessionId), "utf-8");
+    const { readFile } = await import('node:fs/promises');
+    return await readFile(resolveBackupPath(backupFileName, sessionId), 'utf-8');
   } catch {
     return null;
   }
 }
 
 export async function pathExists(p: string): Promise<boolean> {
-  try { await stat(p); return true; } catch { return false; }
+  try {
+    await stat(p);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Remove the entire file-history tree for a session. Called on session
  *  deletion. No-op when the session never wrote anything. */
 export async function removeSessionFileHistory(sessionId: string): Promise<void> {
-  const dir = join(getLuckyDir(), "file-history", sessionId);
-  try { await rm(dir, { recursive: true, force: true }); } catch {}
+  const dir = join(getLuckyDir(), 'file-history', sessionId);
+  try {
+    await rm(dir, { recursive: true, force: true });
+  } catch {}
 }

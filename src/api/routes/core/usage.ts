@@ -7,25 +7,69 @@
 // the per-session checkpoints, clearing or deleting a session never erases
 // its usage; orphan threads (deleted sessions) still show up in bySession.
 
-import { Hono } from "hono";
-import { join } from "path";
-import { listSessions, getSession } from "@/services/session/sessions.js";
-import { getLuckyDir } from "@/config/index.js";
-import { getEffectiveModelConfig } from "@/services/providers/providers.js";
-import { loadAllUsageRows, loadUsageRows, usageDbFile, type UsageRow } from "@/agents/checkpoint/index.js";
-import { computeCallCost } from "@/services/usage/cost.js";
-import { cachedJsonString } from "@/services/bootstrap/cache.js";
-import logger from "@/utils/logger.js";
+import { Hono } from 'hono';
+import { join } from 'path';
+import { listSessions, getSession } from '@/services/session/sessions.js';
+import { getLuckyDir } from '@/config/index.js';
+import { getEffectiveModelConfig } from '@/services/providers/providers.js';
+import { loadAllUsageRows, loadUsageRows, usageDbFile, type UsageRow } from '@/agents/checkpoint/index.js';
+import { computeCallCost } from '@/services/usage/cost.js';
+import { cachedJsonString } from '@/services/bootstrap/cache.js';
+import logger from '@/utils/logger.js';
 
-const log = logger("usage-route");
+const log = logger('usage-route');
 
 const app = new Hono();
 
-interface DailyBucket { date: string; messages: number; tokens: number; inputTokens: number; outputTokens: number; cacheRead: number; cacheWrite: number; reasoningTokens: number; cacheHitRate: number; cost: number }
-interface HeatmapCell { day: number; hour: number; count: number }
-interface ModelUsage { model: string; messages: number; tokens: number; inputTokens: number; outputTokens: number; cacheRead: number; cacheWrite: number; reasoningTokens: number; cost: number }
-interface SessionUsage { id: string; daily: DailyBucket[]; heatmap: HeatmapCell[]; totalMessages: number; totalTokens: number; totalInputTokens: number; totalOutputTokens: number; totalCacheRead: number; totalCacheWrite: number; totalReasoningTokens: number; totalCost: number; byModel: ModelUsage[] }
-interface AggregateUsage { days: number; rangeStart: string; rangeEnd: string; all: SessionUsage; bySession: SessionUsage[] }
+interface DailyBucket {
+  date: string;
+  messages: number;
+  tokens: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheRead: number;
+  cacheWrite: number;
+  reasoningTokens: number;
+  cacheHitRate: number;
+  cost: number;
+}
+interface HeatmapCell {
+  day: number;
+  hour: number;
+  count: number;
+}
+interface ModelUsage {
+  model: string;
+  messages: number;
+  tokens: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheRead: number;
+  cacheWrite: number;
+  reasoningTokens: number;
+  cost: number;
+}
+interface SessionUsage {
+  id: string;
+  daily: DailyBucket[];
+  heatmap: HeatmapCell[];
+  totalMessages: number;
+  totalTokens: number;
+  totalInputTokens: number;
+  totalOutputTokens: number;
+  totalCacheRead: number;
+  totalCacheWrite: number;
+  totalReasoningTokens: number;
+  totalCost: number;
+  byModel: ModelUsage[];
+}
+interface AggregateUsage {
+  days: number;
+  rangeStart: string;
+  rangeEnd: string;
+  all: SessionUsage;
+  bySession: SessionUsage[];
+}
 
 function buildDailyBuckets(days: number): { date: string; startMs: number; endMs: number }[] {
   const buckets: { date: string; startMs: number; endMs: number }[] = [];
@@ -34,7 +78,7 @@ function buildDailyBuckets(days: number): { date: string; startMs: number; endMs
   for (let i = days - 1; i >= 0; i--) {
     const start = todayStart - i * 86_400_000;
     const d = new Date(start);
-    const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     buckets.push({ date, startMs: start, endMs: start + 86_400_000 });
   }
   return buckets;
@@ -48,14 +92,33 @@ function emptyHeatmap(): number[][] {
  *  cache_creation is the cache-write rate (Anthropic's 1.25× input) and cache_read is
  *  the cache-hit rate (Anthropic's 0.1× input). When a model has no `cost` config
  *  we fall back to 0 — the dashboard just doesn't show a cost. */
-function readCostTable(modelId?: string): { input: number; output: number; cacheRead: number; cacheWrite: number } | null {
+function readCostTable(
+  modelId?: string
+): { input: number; output: number; cacheRead: number; cacheWrite: number } | null {
   try {
     if (!modelId) return null;
     const c = getEffectiveModelConfig(modelId)?.model?.cost as
-      { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; cache_read?: number; cache_write?: number } | undefined;
+      | {
+          input?: number;
+          output?: number;
+          cacheRead?: number;
+          cacheWrite?: number;
+          cache_read?: number;
+          cache_write?: number;
+        }
+      | undefined;
     // Model.cost 类型是 camelCase，但部分来源可能是 snake_case —— 两者都读。
-    return c ? { input: c.input ?? 0, output: c.output ?? 0, cacheRead: c.cacheRead ?? c.cache_read ?? 0, cacheWrite: c.cacheWrite ?? c.cache_write ?? 0 } : null;
-  } catch { return null; }
+    return c
+      ? {
+          input: c.input ?? 0,
+          output: c.output ?? 0,
+          cacheRead: c.cacheRead ?? c.cache_read ?? 0,
+          cacheWrite: c.cacheWrite ?? c.cache_write ?? 0,
+        }
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Fold usage_log rows into per-day buckets. Each row is one LLM call — the
@@ -63,8 +126,23 @@ function readCostTable(modelId?: string): { input: number; output: number; cache
  *
  *  Per-model costing: each row's model is looked up in the provider catalog;
  *  rows without a model name fall back to the session's default. */
-function foldRows(rows: UsageRow[], buckets: { date: string; startMs: number; endMs: number }[], defaultModel?: string): SessionUsage {
-  const daily: DailyBucket[] = buckets.map((b) => ({ date: b.date, messages: 0, tokens: 0, inputTokens: 0, outputTokens: 0, cacheRead: 0, cacheWrite: 0, reasoningTokens: 0, cacheHitRate: 0, cost: 0 }));
+function foldRows(
+  rows: UsageRow[],
+  buckets: { date: string; startMs: number; endMs: number }[],
+  defaultModel?: string
+): SessionUsage {
+  const daily: DailyBucket[] = buckets.map((b) => ({
+    date: b.date,
+    messages: 0,
+    tokens: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    reasoningTokens: 0,
+    cacheHitRate: 0,
+    cost: 0,
+  }));
   const heat = emptyHeatmap();
   const byModelMap = new Map<string, ModelUsage>();
   // Per-fold cost-table memo: modelId set is tiny but row count can be in
@@ -81,7 +159,7 @@ function foldRows(rows: UsageRow[], buckets: { date: string; startMs: number; en
   let totalCost = 0;
   for (const r of rows) {
     const ts = r.createdAt;
-    if (typeof ts !== "number" || !Number.isFinite(ts)) continue;
+    if (typeof ts !== 'number' || !Number.isFinite(ts)) continue;
     // totalTokens is provider total_tokens (input + output); the token COUNT
     // uses it directly. For COST, decompose: fresh (uncached) input at the
     // input rate, cache_read at the cache-read rate, cache_write at the
@@ -100,10 +178,16 @@ function foldRows(rows: UsageRow[], buckets: { date: string; startMs: number; en
     const total = inTok;
     // Per-row model lookup: use row's model if present, else fall back to session default
     const modelId = r.model || defaultModel;
-    const key = modelId ?? "";
+    const key = modelId ?? '';
     let cost = costCache.get(key);
-    if (cost === undefined) { cost = readCostTable(modelId); costCache.set(key, cost); }
-    const callCost = cost ? (fresh * cost.input + outTok * cost.output + cacheRead * cost.cacheRead + cacheWrite * cost.cacheWrite) / 1_000_000 : 0;
+    if (cost === undefined) {
+      cost = readCostTable(modelId);
+      costCache.set(key, cost);
+    }
+    const callCost = cost
+      ? (fresh * cost.input + outTok * cost.output + cacheRead * cost.cacheRead + cacheWrite * cost.cacheWrite) /
+        1_000_000
+      : 0;
     totalMessages++;
     totalTokens += total;
     totalInputTokens += fresh;
@@ -161,17 +245,42 @@ function foldRows(rows: UsageRow[], buckets: { date: string; startMs: number; en
     b.cacheHitRate = totalInput > 0 ? b.cacheRead / totalInput : 0;
   }
   const cells: HeatmapCell[] = [];
-  for (let day = 0; day < 7; day++) for (let hour = 0; hour < 24; hour++) {
-    if (heat[day][hour] > 0) cells.push({ day, hour, count: heat[day][hour] });
-  }
+  for (let day = 0; day < 7; day++)
+    for (let hour = 0; hour < 24; hour++) {
+      if (heat[day][hour] > 0) cells.push({ day, hour, count: heat[day][hour] });
+    }
   const byModel = Array.from(byModelMap.values()).sort((a, b) => b.cost - a.cost);
-  return { id: "", daily, heatmap: cells, totalMessages, totalTokens, totalInputTokens, totalOutputTokens, totalCacheRead, totalCacheWrite, totalReasoningTokens, totalCost, byModel };
+  return {
+    id: '',
+    daily,
+    heatmap: cells,
+    totalMessages,
+    totalTokens,
+    totalInputTokens,
+    totalOutputTokens,
+    totalCacheRead,
+    totalCacheWrite,
+    totalReasoningTokens,
+    totalCost,
+    byModel,
+  };
 }
 
 function zeroUsage(id: string, buckets: { date: string; startMs: number; endMs: number }[]): SessionUsage {
   return {
     id,
-    daily: buckets.map((b) => ({ date: b.date, messages: 0, tokens: 0, inputTokens: 0, outputTokens: 0, cacheRead: 0, cacheWrite: 0, reasoningTokens: 0, cacheHitRate: 0, cost: 0 })),
+    daily: buckets.map((b) => ({
+      date: b.date,
+      messages: 0,
+      tokens: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      reasoningTokens: 0,
+      cacheHitRate: 0,
+      cost: 0,
+    })),
     heatmap: [],
     totalMessages: 0,
     totalTokens: 0,
@@ -186,7 +295,19 @@ function zeroUsage(id: string, buckets: { date: string; startMs: number; endMs: 
 }
 
 function sumUsage(parts: SessionUsage[]): SessionUsage {
-  const daily: DailyBucket[] = parts[0]?.daily.map((b) => ({ date: b.date, messages: 0, tokens: 0, inputTokens: 0, outputTokens: 0, cacheRead: 0, cacheWrite: 0, reasoningTokens: 0, cacheHitRate: 0, cost: 0 })) ?? [];
+  const daily: DailyBucket[] =
+    parts[0]?.daily.map((b) => ({
+      date: b.date,
+      messages: 0,
+      tokens: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      reasoningTokens: 0,
+      cacheHitRate: 0,
+      cost: 0,
+    })) ?? [];
   const heat = emptyHeatmap();
   const byModelMap = new Map<string, ModelUsage>();
   let totalMessages = 0;
@@ -240,26 +361,40 @@ function sumUsage(parts: SessionUsage[]): SessionUsage {
     b.cacheHitRate = totalInput > 0 ? b.cacheRead / totalInput : 0;
   }
   const heatmap: HeatmapCell[] = [];
-  for (let day = 0; day < 7; day++) for (let hour = 0; hour < 24; hour++) {
-    if (heat[day][hour] > 0) heatmap.push({ day, hour, count: heat[day][hour] });
-  }
+  for (let day = 0; day < 7; day++)
+    for (let hour = 0; hour < 24; hour++) {
+      if (heat[day][hour] > 0) heatmap.push({ day, hour, count: heat[day][hour] });
+    }
   const byModel = Array.from(byModelMap.values()).sort((a, b) => b.cost - a.cost);
-  return { id: "all", daily, heatmap, totalMessages, totalTokens, totalInputTokens, totalOutputTokens, totalCacheRead, totalCacheWrite, totalReasoningTokens, totalCost, byModel };
+  return {
+    id: 'all',
+    daily,
+    heatmap,
+    totalMessages,
+    totalTokens,
+    totalInputTokens,
+    totalOutputTokens,
+    totalCacheRead,
+    totalCacheWrite,
+    totalReasoningTokens,
+    totalCost,
+    byModel,
+  };
 }
 
-app.get("/aggregate", async (c) => {
-  const raw = c.req.query("days");
+app.get('/aggregate', async (c) => {
+  const raw = c.req.query('days');
   const days = Number(raw);
   if (!raw || !Number.isFinite(days) || days < 1) {
-    return c.json({ error: "Query parameter `days` is required (positive integer)." }, 400);
+    return c.json({ error: 'Query parameter `days` is required (positive integer).' }, 400);
   }
-  const sessionFilter = c.req.query("session");
+  const sessionFilter = c.req.query('session');
   const buckets = buildDailyBuckets(Math.floor(days));
   // Cache on usage.db (the rows) + the sessions dir (membership changes:
   // create/delete moves the parent dir mtime).
   const all = await listSessions();
-  const sessionsDir = join(getLuckyDir(), "sessions");
-  const cacheKey = `usage:aggregate:${Math.floor(days)}:${sessionFilter ?? "all"}`;
+  const sessionsDir = join(getLuckyDir(), 'sessions');
+  const cacheKey = `usage:aggregate:${Math.floor(days)}:${sessionFilter ?? 'all'}`;
 
   // Pre-serialise to skip c.json's per-poll JSON.stringify.
   const body = await cachedJsonString(cacheKey, [usageDbFile(), sessionsDir], async () => {
@@ -267,7 +402,10 @@ app.get("/aggregate", async (c) => {
     const byThread = new Map<string, UsageRow[]>();
     for (const r of rows) {
       let a = byThread.get(r.threadId);
-      if (!a) { a = []; byThread.set(r.threadId, a); }
+      if (!a) {
+        a = [];
+        byThread.set(r.threadId, a);
+      }
       a.push(r);
     }
     const parts: SessionUsage[] = [];
@@ -278,7 +416,7 @@ app.get("/aggregate", async (c) => {
         // Pass the session's default model as a fallback for rows without modelName
         parts.push({ ...foldRows(byThread.get(s.id) ?? [], buckets, s.model), id: s.id });
       } catch (e) {
-        log.warn({ sessionId: s.id, err: (e as Error).message }, "aggregate: skip session");
+        log.warn({ sessionId: s.id, err: (e as Error).message }, 'aggregate: skip session');
         parts.push(zeroUsage(s.id, buckets));
       }
     }
@@ -286,26 +424,30 @@ app.get("/aggregate", async (c) => {
     // Usage survives deletion (global store), so their buckets stay visible.
     for (const [tid, rs] of byThread) {
       if (seen.has(tid)) continue;
-      try { parts.push({ ...foldRows(rs, buckets), id: tid }); } catch { /* skip unreadable */ }
+      try {
+        parts.push({ ...foldRows(rs, buckets), id: tid });
+      } catch {
+        /* skip unreadable */
+      }
     }
     const filtered = sessionFilter ? parts.filter((p) => p.id === sessionFilter) : parts;
     const total = sumUsage(filtered);
-    const rangeStart = buckets[0]?.date ?? "";
-    const rangeEnd = buckets[buckets.length - 1]?.date ?? "";
+    const rangeStart = buckets[0]?.date ?? '';
+    const rangeEnd = buckets[buckets.length - 1]?.date ?? '';
     const out: AggregateUsage = { days, rangeStart, rangeEnd, all: total, bySession: filtered };
-    log.info({ days, sessions: filtered.length }, "aggregate");
+    log.info({ days, sessions: filtered.length }, 'aggregate');
     return out;
   });
-  return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
+  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
 });
 
 /** Single-session usage — folds ONLY this session's rows from the global
  *  store. The cheap, non-fan-out path a status-bar poll or `lucky usage`
  *  hits. Works for deleted sessions too (usage survives). Cache key covers
  *  usage.db only. */
-app.get("/session/:id", async (c) => {
-  const id = c.req.param("id");
-  const raw = c.req.query("days");
+app.get('/session/:id', async (c) => {
+  const id = c.req.param('id');
+  const raw = c.req.query('days');
   const days = raw && Number.isFinite(Number(raw)) && Number(raw) >= 1 ? Math.floor(Number(raw)) : 30;
   const buckets = buildDailyBuckets(days);
   const cacheKey = `usage:session:${id}:${days}`;
@@ -314,10 +456,10 @@ app.get("/session/:id", async (c) => {
     // sessions have none, so those rows just cost 0.
     const cfg = await getSession(id);
     const u = foldRows(loadUsageRows(id), buckets, cfg?.config?.model);
-    log.info({ sessionId: id, days, messages: u.totalMessages }, "session usage");
+    log.info({ sessionId: id, days, messages: u.totalMessages }, 'session usage');
     return { ...u, id };
   });
-  return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
+  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
 });
 
 // ── cc-switch 同款：请求日志 / Provider 统计 / 模型统计 / 趋势 ─────────────
@@ -337,7 +479,9 @@ function parseRange(q: Record<string, string | undefined>): { startMs: number | 
 function rowFreshCost(r: UsageRow): { fresh: number; costUsd: string } {
   const inputTok = r.inputTokens ?? Math.max(0, (r.totalTokens ?? 0) - (r.outputTokens ?? 0));
   const fresh = Math.max(0, inputTok - (r.cacheRead ?? 0) - (r.cacheWrite ?? 0));
-  const costUsd = r.totalCostUsd ?? computeCallCost(r.model, fresh, r.outputTokens ?? 0, r.cacheRead ?? 0, r.cacheWrite ?? 0).totalCostUsd;
+  const costUsd =
+    r.totalCostUsd ??
+    computeCallCost(r.model, fresh, r.outputTokens ?? 0, r.cacheRead ?? 0, r.cacheWrite ?? 0).totalCostUsd;
   return { fresh, costUsd };
 }
 
@@ -345,24 +489,29 @@ function inRange(r: UsageRow, s: number | null, e: number | null): boolean {
   return (s == null || r.createdAt >= s) && (e == null || r.createdAt <= e);
 }
 
-app.get("/request-logs", async (c) => {
-  const page = Math.max(0, Math.floor(Number(c.req.query("page") ?? 0) || 0));
-  const pageSize = Math.min(100, Math.max(1, Math.floor(Number(c.req.query("pageSize") ?? 20) || 20)));
+app.get('/request-logs', async (c) => {
+  const page = Math.max(0, Math.floor(Number(c.req.query('page') ?? 0) || 0));
+  const pageSize = Math.min(100, Math.max(1, Math.floor(Number(c.req.query('pageSize') ?? 20) || 20)));
   const { startMs, endMs } = parseRange(c.req.query());
-  const statusCode = c.req.query("statusCode") != null ? Number(c.req.query("statusCode")) : null;
-  const session = c.req.query("session");
-  const cacheKey = `usage:request-logs:${page}:${pageSize}:${startMs ?? 0}:${endMs ?? 0}:${statusCode ?? -1}:${session ?? ""}`;
+  const statusCode = c.req.query('statusCode') != null ? Number(c.req.query('statusCode')) : null;
+  const session = c.req.query('session');
+  const cacheKey = `usage:request-logs:${page}:${pageSize}:${startMs ?? 0}:${endMs ?? 0}:${statusCode ?? -1}:${session ?? ''}`;
   const body = await cachedJsonString(cacheKey, [usageDbFile()], async () => {
     const rows = loadAllUsageRows()
-      .filter((r) => (session == null || r.threadId === session) && inRange(r, startMs, endMs) && (statusCode == null || (r.statusCode ?? 200) === statusCode))
+      .filter(
+        (r) =>
+          (session == null || r.threadId === session) &&
+          inRange(r, startMs, endMs) &&
+          (statusCode == null || (r.statusCode ?? 200) === statusCode)
+      )
       .sort((a, b) => b.createdAt - a.createdAt); // newest first — page 0 = latest logs
     const total = rows.length;
     const data = rows.slice(page * pageSize, (page + 1) * pageSize).map((r) => {
       const { fresh, costUsd } = rowFreshCost(r);
       return {
         requestId: r.messageId,
-        provider: r.provider ?? "unknown",
-        model: r.model ?? "",
+        provider: r.provider ?? 'unknown',
+        model: r.model ?? '',
         inputTokens: fresh,
         outputTokens: r.outputTokens ?? 0,
         cacheRead: r.cacheRead ?? 0,
@@ -371,88 +520,107 @@ app.get("/request-logs", async (c) => {
         latencyMs: r.latencyMs,
         statusCode: r.statusCode ?? 200,
         createdAt: r.createdAt,
-        dataSource: "agent",
+        dataSource: 'agent',
       };
     });
     return { data, total, page, pageSize };
   });
-  return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
+  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
 });
 
-app.get("/provider-stats", async (c) => {
+app.get('/provider-stats', async (c) => {
   const { startMs, endMs } = parseRange(c.req.query());
-  const session = c.req.query("session");
-  const cacheKey = `usage:provider-stats:${startMs ?? 0}:${endMs ?? 0}:${session ?? ""}`;
+  const session = c.req.query('session');
+  const cacheKey = `usage:provider-stats:${startMs ?? 0}:${endMs ?? 0}:${session ?? ''}`;
   const body = await cachedJsonString(cacheKey, [usageDbFile()], async () => {
-    const map = new Map<string, { requests: number; tokens: number; cost: number; latencySum: number; latencyN: number; successCount: number }>();
+    const map = new Map<
+      string,
+      { requests: number; tokens: number; cost: number; latencySum: number; latencyN: number; successCount: number }
+    >();
     for (const r of loadAllUsageRows()) {
       if (session != null && r.threadId !== session) continue;
       if (!inRange(r, startMs, endMs)) continue;
-      const p = r.provider ?? "unknown";
+      const p = r.provider ?? 'unknown';
       let e = map.get(p);
-      if (!e) { e = { requests: 0, tokens: 0, cost: 0, latencySum: 0, latencyN: 0, successCount: 0 }; map.set(p, e); }
+      if (!e) {
+        e = { requests: 0, tokens: 0, cost: 0, latencySum: 0, latencyN: 0, successCount: 0 };
+        map.set(p, e);
+      }
       e.requests++;
       e.tokens += r.totalTokens ?? 0;
       e.cost += parseFloat(rowFreshCost(r).costUsd);
       if (r.statusCode === 200) e.successCount++;
-      if (r.latencyMs != null) { e.latencySum += r.latencyMs; e.latencyN++; }
+      if (r.latencyMs != null) {
+        e.latencySum += r.latencyMs;
+        e.latencyN++;
+      }
     }
-    return Array.from(map.entries()).map(([provider, e]) => ({
-      provider,
-      requests: e.requests,
-      tokens: e.tokens,
-      cost: e.cost.toFixed(6),
-      successRate: e.requests > 0 ? Math.round((e.successCount / e.requests) * 100) : 100,
-      avgLatencyMs: e.latencyN > 0 ? Math.round(e.latencySum / e.latencyN) : 0,
-    })).sort((a, b) => parseFloat(b.cost) - parseFloat(a.cost));
+    return Array.from(map.entries())
+      .map(([provider, e]) => ({
+        provider,
+        requests: e.requests,
+        tokens: e.tokens,
+        cost: e.cost.toFixed(6),
+        successRate: e.requests > 0 ? Math.round((e.successCount / e.requests) * 100) : 100,
+        avgLatencyMs: e.latencyN > 0 ? Math.round(e.latencySum / e.latencyN) : 0,
+      }))
+      .sort((a, b) => parseFloat(b.cost) - parseFloat(a.cost));
   });
-  return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
+  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
 });
 
-app.get("/model-stats", async (c) => {
+app.get('/model-stats', async (c) => {
   const { startMs, endMs } = parseRange(c.req.query());
-  const session = c.req.query("session");
-  const cacheKey = `usage:model-stats:${startMs ?? 0}:${endMs ?? 0}:${session ?? ""}`;
+  const session = c.req.query('session');
+  const cacheKey = `usage:model-stats:${startMs ?? 0}:${endMs ?? 0}:${session ?? ''}`;
   const body = await cachedJsonString(cacheKey, [usageDbFile()], async () => {
     const map = new Map<string, { requests: number; tokens: number; cost: number }>();
     for (const r of loadAllUsageRows()) {
       if (session != null && r.threadId !== session) continue;
       if (!inRange(r, startMs, endMs)) continue;
-      const m = r.model ?? "unknown";
+      const m = r.model ?? 'unknown';
       let e = map.get(m);
-      if (!e) { e = { requests: 0, tokens: 0, cost: 0 }; map.set(m, e); }
+      if (!e) {
+        e = { requests: 0, tokens: 0, cost: 0 };
+        map.set(m, e);
+      }
       e.requests++;
       e.tokens += r.totalTokens ?? 0;
       e.cost += parseFloat(rowFreshCost(r).costUsd);
     }
-    return Array.from(map.entries()).map(([model, e]) => ({
-      model,
-      requests: e.requests,
-      tokens: e.tokens,
-      cost: e.cost.toFixed(6),
-      avgCostPerRequest: e.requests > 0 ? (e.cost / e.requests).toFixed(6) : "0.000000",
-    })).sort((a, b) => parseFloat(b.cost) - parseFloat(a.cost));
+    return Array.from(map.entries())
+      .map(([model, e]) => ({
+        model,
+        requests: e.requests,
+        tokens: e.tokens,
+        cost: e.cost.toFixed(6),
+        avgCostPerRequest: e.requests > 0 ? (e.cost / e.requests).toFixed(6) : '0.000000',
+      }))
+      .sort((a, b) => parseFloat(b.cost) - parseFloat(a.cost));
   });
-  return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
+  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
 });
 
-app.get("/trends", async (c) => {
+app.get('/trends', async (c) => {
   const { startMs, endMs } = parseRange(c.req.query());
-  const session = c.req.query("session");
+  const session = c.req.query('session');
   const now = Date.now();
   const s = startMs ?? now - 29 * 86_400_000;
   const e = endMs ?? now;
   const isHourly = e - s <= 24 * 3_600_000;
-  const cacheKey = `usage:trends:v2:${s}:${e}:${session ?? ""}`;
+  const cacheKey = `usage:trends:v2:${s}:${e}:${session ?? ''}`;
   const body = await cachedJsonString(cacheKey, [usageDbFile()], async () => {
-    const pad = (n: number) => String(n).padStart(2, "0");
+    const pad = (n: number) => String(n).padStart(2, '0');
     // 本地时区桶（与 aggregate 一致），每日 YYYY-MM-DD / 每小时 YYYY-MM-DDTHH:00。
     const bucketKey = (ts: number) => {
       const d = new Date(ts);
       const base = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
       return isHourly ? `${base}T${pad(d.getHours())}:00` : base;
     };
-    const buckets = new Map<string, { date: string; input: number; output: number; cacheRead: number; cacheWrite: number; cost: number }>();
+    const buckets = new Map<
+      string,
+      { date: string; input: number; output: number; cacheRead: number; cacheWrite: number; cost: number }
+    >();
     // 零填充空桶：近 N 天每天（/ 每小时）一个桶，保证趋势图连续。
     if (isHourly) {
       for (let t = Math.floor(s / 3_600_000) * 3_600_000; t <= e; t += 3_600_000) {
@@ -482,7 +650,7 @@ app.get("/trends", async (c) => {
     }
     return Array.from(buckets.values()).sort((a, b) => a.date.localeCompare(b.date));
   });
-  return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
+  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
 });
 
 export default app;

@@ -2,7 +2,7 @@
  *  write-slot for background writers. The actual `InflightGate` lives in
  *  `runtime/inflight-gate.ts`; this file is the legacy re-export surface
  *  the call sites already use (cron/task writeback, registry meta). */
-import { InflightGate } from "../runtime/inflight-gate.js";
+import { InflightGate } from '../runtime/inflight-gate.js';
 
 const inflight = new InflightGate();
 

@@ -22,17 +22,17 @@
  * - default            → always delegates (`next()`)
  */
 
-import type { Context } from "@deepseek-ai/cordis";
-import type { ApprovalOutcome } from "@deepseek-ai/dsh-user-approval";
-import z from "@deepseek-ai/schemastery";
-import { getModeSnapshot } from "lucky/dist/agents/core/mode-store.js";
-import { toolMeta } from "lucky/dist/agents/core/tool-registry.js";
+import type { Context } from '@deepseek-ai/cordis';
+import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval';
+import z from '@deepseek-ai/schemastery';
+import { getModeSnapshot } from 'lucky/dist/agents/core/mode-store.js';
+import { toolMeta } from 'lucky/dist/agents/core/tool-registry.js';
 
 /** Plugin name — must match the package name for dsh plugin loading. */
-export const name = "@lucky/dsh-permissions";
+export const name = '@lucky/dsh-permissions';
 
 /** Dependencies injected by dsh before `apply` is called. */
-export const inject = ["approval"] as const;
+export const inject = ['approval'] as const;
 
 /** Plugin configuration schema (no options — the mode store drives behavior). */
 export const Config = z.object({});
@@ -41,19 +41,19 @@ export interface ResolvedConfig extends Record<string, unknown> {}
 /** Edit-class tool names without a lucky ToolMeta entry (the dsh-native
  *  editors) — accept-edits auto-allows these alongside lucky tools that
  *  declare `mutates: true`. */
-const EDIT_CLASS = new Set(["edit", "write", "str_replace_editor"]);
+const EDIT_CLASS = new Set(['edit', 'write', 'str_replace_editor']);
 
 /** Mode-driven pre-decision for one ask. `undefined` = no opinion — delegate
  *  to the next answerer in the chain. */
 function preDecide(toolName: string): ApprovalOutcome | undefined {
   const meta = toolMeta[toolName];
   switch (getModeSnapshot()) {
-    case "bypass-permissions":
-      return "allowed-once";
-    case "accept-edits":
-      return meta?.mutates || EDIT_CLASS.has(toolName) ? "allowed-once" : undefined;
-    case "plan":
-      return meta?.readOnly ? undefined : "rejected";
+    case 'bypass-permissions':
+      return 'allowed-once';
+    case 'accept-edits':
+      return meta?.mutates || EDIT_CLASS.has(toolName) ? 'allowed-once' : undefined;
+    case 'plan':
+      return meta?.readOnly ? undefined : 'rejected';
     default:
       return undefined;
   }
@@ -65,8 +65,8 @@ function preDecide(toolName: string): ApprovalOutcome | undefined {
  */
 export function apply(ctx: Context, _config: ResolvedConfig): void {
   ctx.effect(() => {
-    return ctx.on("approval/request", async (req, next) => {
-      return preDecide(req.toolName) ?? await next();
+    return ctx.on('approval/request', async (req, next) => {
+      return preDecide(req.toolName) ?? (await next());
     });
-  }, "lucky-permissions.apply()");
+  }, 'lucky-permissions.apply()');
 }

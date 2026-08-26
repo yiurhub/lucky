@@ -1,6 +1,6 @@
-import pino, { type Logger } from "pino";
-import { join } from "path";
-import { getLuckyDir } from "@/config/index.js";
+import pino, { type Logger } from 'pino';
+import { join } from 'path';
+import { getLuckyDir } from '@/config/index.js';
 
 /** Per-session file-operation audit log. One pino instance per session,
  *  cached for the process lifetime. The pino-roll transport runs in a
@@ -19,32 +19,27 @@ function loggerFor(sessionId: string): Logger {
 
   const log = pino(
     {
-      name: "lucky:ops",
+      name: 'lucky:ops',
       base: { sessionId },
       timestamp: pino.stdTimeFunctions.isoTime,
     },
     pino.transport({
-      target: "pino-roll",
+      target: 'pino-roll',
       options: {
-        file: join(getLuckyDir(), "file-history", sessionId, "operations.jsonl"),
-        size: "10m",
-        frequency: "daily",
+        file: join(getLuckyDir(), 'file-history', sessionId, 'operations.jsonl'),
+        size: '10m',
+        frequency: 'daily',
         limit: { count: 5 },
         mkdir: true,
       },
-    }),
+    })
   );
   cache.set(sessionId, log);
   return log;
 }
 
-export function logFileOp(
-  sessionId: string,
-  op: string,
-  path: string,
-  size?: number,
-): void {
-  loggerFor(sessionId).info({ op, path, size: size ?? 0 }, "file_op");
+export function logFileOp(sessionId: string, op: string, path: string, size?: number): void {
+  loggerFor(sessionId).info({ op, path, size: size ?? 0 }, 'file_op');
 }
 
 /** Flush + close all cached loggers. Call on graceful shutdown so the
@@ -57,8 +52,8 @@ export async function shutdownOpsLoggers(): Promise<void> {
           log.flush();
           // Give the worker one tick to settle after flush drains the queue.
           setImmediate(resolve);
-        }),
-    ),
+        })
+    )
   );
   cache.clear();
 }

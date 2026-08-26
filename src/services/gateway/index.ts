@@ -6,18 +6,18 @@
  *
  *  One broken platform never blocks the others: each connect runs in its own
  *  try/catch and lands in `status` so the gateway stays partially up. */
-import type { BasePlatformAdapter, PlatformAdapterFactory } from "./base-adapter.js";
-import { loadGatewayConfig, type platformConfigFromDict } from "./config.js";
-import type { DeliveryTarget, PlatformConfig, SendResult, InboundMessage } from "./types.js";
-import createLogger from "@/utils/logger.js";
-const log = createLogger("gateway");
+import type { BasePlatformAdapter, PlatformAdapterFactory } from './base-adapter.js';
+import { loadGatewayConfig, type platformConfigFromDict } from './config.js';
+import type { DeliveryTarget, PlatformConfig, SendResult, InboundMessage } from './types.js';
+import createLogger from '@/utils/logger.js';
+const log = createLogger('gateway');
 
 /** Registered adapter factories by platform name (telegram, discord, …). */
 const factories = new Map<string, PlatformAdapterFactory>();
 /** Live adapters by platform name (only connected ones). */
 const adapters = new Map<string, BasePlatformAdapter>();
 /** Per-platform connect status (connected / error). */
-const status = new Map<string, { state: "connected" | "error" | "disabled"; error?: string }>();
+const status = new Map<string, { state: 'connected' | 'error' | 'disabled'; error?: string }>();
 
 /** Inbound-message dispatcher — set by bootstrap (like setCronCallback). When
  *  a platform adapter receives a message, it calls this with an InboundMessage
@@ -25,10 +25,12 @@ const status = new Map<string, { state: "connected" | "error" | "disabled"; erro
  *  back to the source platform. */
 type GatewayCallback = (msg: InboundMessage) => Promise<string>;
 let onInbound: GatewayCallback | null = null;
-export function setGatewayCallback(fn: GatewayCallback): void { onInbound = fn; }
+export function setGatewayCallback(fn: GatewayCallback): void {
+  onInbound = fn;
+}
 /** Dispatch an inbound message to the agent (called by platform adapters). */
 export async function dispatchInbound(msg: InboundMessage): Promise<string> {
-  if (!onInbound) return "(gateway not wired — no callback)";
+  if (!onInbound) return '(gateway not wired — no callback)';
   return onInbound(msg);
 }
 
@@ -41,12 +43,12 @@ export function registerPlatform(name: string, factory: PlatformAdapterFactory):
 /** Connect a single platform by config; never throws. */
 async function connectPlatform(name: string, config: PlatformConfig): Promise<void> {
   if (!config.enabled) {
-    status.set(name, { state: "disabled" });
+    status.set(name, { state: 'disabled' });
     return;
   }
   const factory = factories.get(name);
   if (!factory) {
-    status.set(name, { state: "error", error: `no adapter registered for "${name}"` });
+    status.set(name, { state: 'error', error: `no adapter registered for "${name}"` });
     return;
   }
   const adapter = factory(config);
@@ -54,12 +56,12 @@ async function connectPlatform(name: string, config: PlatformConfig): Promise<vo
     const ok = await adapter.connect({ config, isReconnect: false });
     if (ok) {
       adapters.set(name, adapter);
-      status.set(name, { state: "connected" });
+      status.set(name, { state: 'connected' });
     } else {
-      status.set(name, { state: "error", error: "connect returned false" });
+      status.set(name, { state: 'error', error: 'connect returned false' });
     }
   } catch (e: any) {
-    status.set(name, { state: "error", error: e?.message ?? String(e) });
+    status.set(name, { state: 'error', error: e?.message ?? String(e) });
   }
 }
 
@@ -77,40 +79,54 @@ export async function initGateway(): Promise<void> {
  *  so a missing optional dependency never breaks the gateway core. */
 async function registerBundledPlatforms(): Promise<void> {
   try {
-    const { TelegramAdapter } = await import("./platforms/telegram.js");
-    registerPlatform("telegram", (config) => new TelegramAdapter());
+    const { TelegramAdapter } = await import('./platforms/telegram.js');
+    registerPlatform('telegram', (config) => new TelegramAdapter());
     void TelegramAdapter; // referenced for the import side-effect
-  } catch (e: any) { log.debug({ err: e?.message }, "telegram adapter load skipped"); }
+  } catch (e: any) {
+    log.debug({ err: e?.message }, 'telegram adapter load skipped');
+  }
   try {
-    const { DiscordAdapter } = await import("./platforms/discord.js");
-    registerPlatform("discord", (config) => new DiscordAdapter());
+    const { DiscordAdapter } = await import('./platforms/discord.js');
+    registerPlatform('discord', (config) => new DiscordAdapter());
     void DiscordAdapter;
-  } catch (e: any) { log.debug({ err: e?.message }, "discord adapter load skipped"); }
+  } catch (e: any) {
+    log.debug({ err: e?.message }, 'discord adapter load skipped');
+  }
   try {
-    const { FeishuAdapter } = await import("./platforms/feishu.js");
-    registerPlatform("feishu", (config) => new FeishuAdapter());
+    const { FeishuAdapter } = await import('./platforms/feishu.js');
+    registerPlatform('feishu', (config) => new FeishuAdapter());
     void FeishuAdapter;
-  } catch (e: any) { log.debug({ err: e?.message }, "feishu adapter load skipped"); }
+  } catch (e: any) {
+    log.debug({ err: e?.message }, 'feishu adapter load skipped');
+  }
   try {
-    const { WeComAdapter } = await import("./platforms/wecom.js");
-    registerPlatform("wecom", (config) => new WeComAdapter());
+    const { WeComAdapter } = await import('./platforms/wecom.js');
+    registerPlatform('wecom', (config) => new WeComAdapter());
     void WeComAdapter;
-  } catch (e: any) { log.debug({ err: e?.message }, "wecom adapter load skipped"); }
+  } catch (e: any) {
+    log.debug({ err: e?.message }, 'wecom adapter load skipped');
+  }
   try {
-    const { DingTalkAdapter } = await import("./platforms/dingtalk.js");
-    registerPlatform("dingtalk", (config) => new DingTalkAdapter());
+    const { DingTalkAdapter } = await import('./platforms/dingtalk.js');
+    registerPlatform('dingtalk', (config) => new DingTalkAdapter());
     void DingTalkAdapter;
-  } catch (e: any) { log.debug({ err: e?.message }, "dingtalk adapter load skipped"); }
+  } catch (e: any) {
+    log.debug({ err: e?.message }, 'dingtalk adapter load skipped');
+  }
   try {
-    const { WeixinAdapter } = await import("./platforms/weixin.js");
-    registerPlatform("weixin", (config) => new WeixinAdapter());
+    const { WeixinAdapter } = await import('./platforms/weixin.js');
+    registerPlatform('weixin', (config) => new WeixinAdapter());
     void WeixinAdapter;
-  } catch (e: any) { log.debug({ err: e?.message }, "weixin adapter load skipped"); }
+  } catch (e: any) {
+    log.debug({ err: e?.message }, 'weixin adapter load skipped');
+  }
   try {
-    const { QQBotAdapter } = await import("./platforms/qqbot.js");
-    registerPlatform("qqbot", (config) => new QQBotAdapter());
+    const { QQBotAdapter } = await import('./platforms/qqbot.js');
+    registerPlatform('qqbot', (config) => new QQBotAdapter());
     void QQBotAdapter;
-  } catch (e: any) { log.debug({ err: e?.message }, "qqbot adapter load skipped"); }
+  } catch (e: any) {
+    log.debug({ err: e?.message }, 'qqbot adapter load skipped');
+  }
 }
 
 /** Disconnect every live adapter (shutdown). */
@@ -155,7 +171,17 @@ export function getGatewayStatus(): Array<{ platform: string; state: string; err
   return [...status.entries()].map(([platform, s]) => ({ platform, ...s }));
 }
 
-export type { BasePlatformAdapter, PlatformAdapterFactory } from "./base-adapter.js";
-export type { PlatformConfig, GatewayConfig, DeliveryTarget, SendResult, HomeChannel, SessionContext, SessionSource, Platform, InboundMessage } from "./types.js";
-export { parseDeliveryTarget, defaultGatewayConfig, defaultPlatformConfig } from "./types.js";
-export { loadGatewayConfig, saveGatewayConfig, platformConfigFromDict, gatewayConfigExists } from "./config.js";
+export type { BasePlatformAdapter, PlatformAdapterFactory } from './base-adapter.js';
+export type {
+  PlatformConfig,
+  GatewayConfig,
+  DeliveryTarget,
+  SendResult,
+  HomeChannel,
+  SessionContext,
+  SessionSource,
+  Platform,
+  InboundMessage,
+} from './types.js';
+export { parseDeliveryTarget, defaultGatewayConfig, defaultPlatformConfig } from './types.js';
+export { loadGatewayConfig, saveGatewayConfig, platformConfigFromDict, gatewayConfigExists } from './config.js';

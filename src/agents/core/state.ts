@@ -1,10 +1,10 @@
-import type { BaseMessage } from "@langchain/core/messages";
+import type { BaseMessage } from '@langchain/core/messages';
 
 export interface ToolApproval {
   toolCallId: string;
   toolName: string;
   args: Record<string, unknown>;
-  riskLevel: "low" | "medium" | "high";
+  riskLevel: 'low' | 'medium' | 'high';
   reason: string;
   /** Precomputed unified diff for mutating file tools (write/update/edit_persona).
    *  Built once at approval assembly so both the TUI and the live2d approval
@@ -20,7 +20,7 @@ export interface ToolApproval {
  *  removed with the StateGraph. Kept so checkpoint channel_values stay
  *  shape-compatible across restarts. */
 export interface TaskContext {
-  type: "task" | "cron";
+  type: 'task' | 'cron';
   taskId: string;
   name: string;
   description: string;
@@ -39,8 +39,8 @@ export interface GraphError {
   code?: string;
 }
 
-export const DEFAULT_SESSION = "main";
-export type AgentPhase = "init" | "routing" | "executing" | "reviewing" | "compacting" | "done";
+export const DEFAULT_SESSION = 'main';
+export type AgentPhase = 'init' | 'routing' | 'executing' | 'reviewing' | 'compacting' | 'done';
 
 /** Agent mode (shift+tab or `/mode`). Aligned with Claude Code:
  *  - `default`     — run tools straight through.
@@ -55,7 +55,7 @@ export type AgentPhase = "init" | "routing" | "executing" | "reviewing" | "compa
  *                    `ask` / `exit_plan_mode` are tool-internal interrupts,
  *                    not the approval gate, so they still pause —
  *                    bypass-immune, matching Claude Code. */
-export type AgentMode = "default" | "plan" | "accept-edits" | "bypass-permissions";
+export type AgentMode = 'default' | 'plan' | 'accept-edits' | 'bypass-permissions';
 
 /** Per-turn agent state. The loop owns one instance and mutates it directly:
  *  message accumulation (RemoveMessage drops / replace-by-id / append in

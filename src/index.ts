@@ -1,7 +1,7 @@
-import { execSync, spawn } from "node:child_process";
-import { availableParallelism } from "node:os";
-import { fileURLToPath } from "node:url";
-import type { AgentMode } from "./agents/core/state.js";
+import { execSync, spawn } from 'node:child_process';
+import { availableParallelism } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import type { AgentMode } from './agents/core/state.js';
 
 // Windows console defaults to the system code page (GBK/936 on Chinese
 // Windows); Node writes UTF-8, so non-ASCII output — status banners,
@@ -11,8 +11,10 @@ import type { AgentMode } from "./agents/core/state.js";
 // it shares our process's console, so the code-page change sticks for us.
 // Bash child processes inherit this console code-page change; no per-child
 // chcp prefix is needed (the bash tool spawns Git Bash directly).
-if (process.platform === "win32") {
-  try { execSync("chcp 65001", { stdio: "ignore" }); } catch {}
+if (process.platform === 'win32') {
+  try {
+    execSync('chcp 65001', { stdio: 'ignore' });
+  } catch {}
   setConsoleIcon();
 }
 
@@ -25,13 +27,14 @@ if (process.platform === "win32") {
  *  cosmetic icon must never gate startup. */
 function setConsoleIcon(): void {
   try {
-    const ps1 = fileURLToPath(new URL("../scripts/set-console-icon.ps1", import.meta.url));
-    const ico = fileURLToPath(new URL("../public/favicon.ico", import.meta.url));
-    const child = spawn("powershell.exe", [
-      "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-      "-File", ps1, "-Path", ico,
-    ], { stdio: "ignore" });
-    child.on("error", () => {});
+    const ps1 = fileURLToPath(new URL('../scripts/set-console-icon.ps1', import.meta.url));
+    const ico = fileURLToPath(new URL('../public/favicon.ico', import.meta.url));
+    const child = spawn(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ps1, '-Path', ico],
+      { stdio: 'ignore' }
+    );
+    child.on('error', () => {});
     child.unref();
   } catch {
     // cosmetic — never affect startup
@@ -55,24 +58,27 @@ if (!process.env.UV_THREADPOOL_SIZE) {
 /** Map a --permission-mode token (kebab or camelCase, CC's vocabulary) to
  *  the internal AgentMode union. Unknown → null (caller warns). */
 function normalizePermissionMode(raw: string): AgentMode | null {
-  const m = raw.toLowerCase().replace(/[_\s]/g, "-");
-  if (["bypasspermissions", "bypass-permissions", "dangerously-skip-permissions"].includes(m)) return "bypass-permissions";
-  if (["acceptedits", "accept-edits"].includes(m)) return "accept-edits";
-  if (m === "plan") return "plan";
-  if (m === "default") return "default";
+  const m = raw.toLowerCase().replace(/[_\s]/g, '-');
+  if (['bypasspermissions', 'bypass-permissions', 'dangerously-skip-permissions'].includes(m))
+    return 'bypass-permissions';
+  if (['acceptedits', 'accept-edits'].includes(m)) return 'accept-edits';
+  if (m === 'plan') return 'plan';
+  if (m === 'default') return 'default';
   return null;
 }
 
 async function initServices() {
   try {
-    const { initCoreServices } = await import("./services/bootstrap/bootstrap.js");
+    const { initCoreServices } = await import('./services/bootstrap/bootstrap.js');
     await initCoreServices();
     // Precedence (Claude Code parity): --dangerously-skip-permissions beats
     // --permission-mode. Applied for both TUI and CLI/serve entry points.
-    const { setMode } = await import("./agents/core/mode-store.js");
-    if (dangerouslySkipPermissions) setMode("bypass-permissions");
+    const { setMode } = await import('./agents/core/mode-store.js');
+    if (dangerouslySkipPermissions) setMode('bypass-permissions');
     else if (permissionMode) setMode(permissionMode);
-  } catch (e: any) { console.log("Core:", e.message); }
+  } catch (e: any) {
+    console.log('Core:', e.message);
+  }
 }
 
 // Start
@@ -81,19 +87,20 @@ const args = process.argv.slice(2);
 // --dangerously-skip-permissions (Claude Code parity): start the process
 // in bypass-permissions mode. Read globally here; initServices() applies
 // it. Lives outside the TUI/CLI branch so it covers BOTH entry points.
-const DANGER_FLAGS = new Set(["--dangerously-skip-permissions"]);
+const DANGER_FLAGS = new Set(['--dangerously-skip-permissions']);
 const dangerouslySkipPermissions = args.some((a) => DANGER_FLAGS.has(a));
 
 // --permission-mode <mode> (Claude Code parity): default|plan|acceptEdits|
 // bypassPermissions. --dangerously-skip-permissions takes precedence.
 let permissionMode: AgentMode | null = null;
 {
-  const i = args.findIndex((a) => a === "--permission-mode" || a.startsWith("--permission-mode="));
+  const i = args.findIndex((a) => a === '--permission-mode' || a.startsWith('--permission-mode='));
   if (i !== -1) {
-    const raw = args[i].startsWith("--permission-mode=") ? args[i].slice("--permission-mode=".length) : args[i + 1];
+    const raw = args[i].startsWith('--permission-mode=') ? args[i].slice('--permission-mode='.length) : args[i + 1];
     if (raw) {
       permissionMode = normalizePermissionMode(raw);
-      if (!permissionMode) console.log(`Unknown --permission-mode "${raw}" (expected default|plan|acceptEdits|bypassPermissions)`);
+      if (!permissionMode)
+        console.log(`Unknown --permission-mode "${raw}" (expected default|plan|acceptEdits|bypassPermissions)`);
     }
   }
 }
@@ -104,23 +111,25 @@ let permissionMode: AgentMode | null = null;
 // terminal surface is a dsh TUI plugin users install themselves).
 const substantive = args.filter((a, i) => {
   if (DANGER_FLAGS.has(a)) return false;
-  if (a === "--permission-mode" || a.startsWith("--permission-mode=")) return false;
+  if (a === '--permission-mode' || a.startsWith('--permission-mode=')) return false;
   const prev = args[i - 1];
-  if (prev === "--permission-mode") return false;
+  if (prev === '--permission-mode') return false;
   return true;
 });
 
-process.title = "Lucky";
+process.title = 'Lucky';
 
 if (substantive.length === 0) {
   // Default mode — the HTTP API + embedded dsh web host.
   initServices().then(() => {
-    import("./api/server.js").then(({ serve }) => { void serve(); });
+    import('./api/server.js').then(({ serve }) => {
+      void serve();
+    });
   });
 } else {
   // CLI mode — init core services too so commands that depend on the
   // agent / checkpoint (e.g. `compact`) work without a running server.
-  import("./cli/index.js").then(async ({ default: program }) => {
+  import('./cli/index.js').then(async ({ default: program }) => {
     await program.parseAsync(process.argv);
     process.exit(0);
   });

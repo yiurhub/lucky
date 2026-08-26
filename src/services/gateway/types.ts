@@ -7,11 +7,30 @@
 /** Supported messaging platforms (Hermes `Platform` enum, config.py:272). The
  *  built-in set; plugin platforms extend this at runtime via the registry. */
 export type Platform =
-  | "local" | "telegram" | "discord" | "whatsapp" | "whatsapp_cloud"
-  | "slack" | "signal" | "mattermost" | "matrix" | "homeassistant"
-  | "email" | "sms" | "dingtalk" | "api_server" | "webhook"
-  | "msgraph_webhook" | "feishu" | "wecom" | "wecom_callback" | "weixin"
-  | "bluebubbles" | "qqbot" | "yuanbao" | "relay";
+  | 'local'
+  | 'telegram'
+  | 'discord'
+  | 'whatsapp'
+  | 'whatsapp_cloud'
+  | 'slack'
+  | 'signal'
+  | 'mattermost'
+  | 'matrix'
+  | 'homeassistant'
+  | 'email'
+  | 'sms'
+  | 'dingtalk'
+  | 'api_server'
+  | 'webhook'
+  | 'msgraph_webhook'
+  | 'feishu'
+  | 'wecom'
+  | 'wecom_callback'
+  | 'weixin'
+  | 'bluebubbles'
+  | 'qqbot'
+  | 'yuanbao'
+  | 'relay';
 
 /** Default destination for a platform (config.py:421). When a cron job
  *  specifies deliver="telegram" without a chat id, the message goes here. */
@@ -26,7 +45,7 @@ export interface HomeChannel {
 
 /** Controls when sessions reset / lose context (config.py:486). */
 export interface SessionResetPolicy {
-  mode: "daily" | "idle" | "both" | "none";
+  mode: 'daily' | 'idle' | 'both' | 'none';
   atHour: number;
   idleMinutes: number;
   notify: boolean;
@@ -35,11 +54,11 @@ export interface SessionResetPolicy {
 }
 
 export const DEFAULT_RESET_POLICY: SessionResetPolicy = {
-  mode: "none",
+  mode: 'none',
   atHour: 4,
   idleMinutes: 1440,
   notify: true,
-  notifyExcludePlatforms: ["api_server", "webhook"],
+  notifyExcludePlatforms: ['api_server', 'webhook'],
   bgProcessMaxAgeHours: 24,
 };
 
@@ -56,7 +75,7 @@ export interface PlatformConfig {
   token?: string;
   apiKey?: string;
   homeChannel?: HomeChannel;
-  replyToMode: "off" | "first" | "all";
+  replyToMode: 'off' | 'first' | 'all';
   gatewayRestartNotification: boolean;
   typingIndicator: boolean;
   typingStatusText?: string;
@@ -67,7 +86,7 @@ export interface PlatformConfig {
 export function defaultPlatformConfig(): PlatformConfig {
   return {
     enabled: false,
-    replyToMode: "first",
+    replyToMode: 'first',
     gatewayRestartNotification: true,
     typingIndicator: true,
     channelOverrides: {},
@@ -120,13 +139,20 @@ export interface DeliveryTarget {
 export function parseDeliveryTarget(target: string, origin?: SessionSource): DeliveryTarget {
   const t = target.trim();
   const lower = t.toLowerCase();
-  if (lower === "origin") {
-    if (origin) return { platform: origin.platform, chatId: origin.chatId, threadId: origin.threadId, isOrigin: true, isExplicit: false };
-    return { platform: "local", isOrigin: true, isExplicit: false };
+  if (lower === 'origin') {
+    if (origin)
+      return {
+        platform: origin.platform,
+        chatId: origin.chatId,
+        threadId: origin.threadId,
+        isOrigin: true,
+        isExplicit: false,
+      };
+    return { platform: 'local', isOrigin: true, isExplicit: false };
   }
-  if (lower === "local") return { platform: "local", isOrigin: false, isExplicit: false };
+  if (lower === 'local') return { platform: 'local', isOrigin: false, isExplicit: false };
   // platform[:chat_id[:thread_id]]
-  const parts = t.split(":");
+  const parts = t.split(':');
   const platform = parts[0]!.toLowerCase();
   if (parts.length === 1) return { platform, isOrigin: false, isExplicit: false };
   const chatId = parts[1];

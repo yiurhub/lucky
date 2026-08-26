@@ -1,7 +1,7 @@
-import createLogger from "@/utils/logger.js";
-import { getEffectiveProviders } from "@/services/providers/providers.js";
+import createLogger from '@/utils/logger.js';
+import { getEffectiveProviders } from '@/services/providers/providers.js';
 
-const log = createLogger("tts");
+const log = createLogger('tts');
 
 /** TTS engine contract — return a ReadableStream of audio bytes, not a
  *  fully-buffered ArrayBuffer. The route pipes the stream straight to
@@ -31,10 +31,10 @@ export type TTSRequest = {
 
 // ── Edge TTS (special: msedge-tts npm package, no credentials) ──
 class EdgeTTSEngine implements TTSEngine {
-  readonly id = "edge";
-  readonly displayName = "Microsoft Edge TTS";
+  readonly id = 'edge';
+  readonly displayName = 'Microsoft Edge TTS';
   async synthesize(data: TTSRequest, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>> {
-    const { MsEdgeTTS, OUTPUT_FORMAT } = await import("msedge-tts");
+    const { MsEdgeTTS, OUTPUT_FORMAT } = await import('msedge-tts');
     const tts = new MsEdgeTTS();
     await tts.setMetadata(data.voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
     const rate = data.speed ? `${Math.round((data.speed - 1) * 100)}%` : undefined;
@@ -63,7 +63,7 @@ class GenericHttpTTSEngine implements TTSEngine {
     readonly id: string,
     private providerId: string,
     private modelId: string,
-    url: string,
+    url: string
   ) {
     this.displayName = `${providerId}/${modelId}`;
     this.url = url;
@@ -72,7 +72,7 @@ class GenericHttpTTSEngine implements TTSEngine {
   async synthesize(data: TTSRequest, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>> {
     const provider = getEffectiveProviders()[this.providerId];
     const apiKey = provider?.apiKey;
-    if (!apiKey || apiKey === "your-api-key") {
+    if (!apiKey || apiKey === 'your-api-key') {
       throw new Error(`TTS ${this.providerId}: provider apiKey 未配置 (请在 ~/.lucky/config.json 里设置)`);
     }
 
@@ -80,8 +80,8 @@ class GenericHttpTTSEngine implements TTSEngine {
     body.model = this.modelId;
 
     const res = await fetch(this.url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify(body),
       signal,
     });
@@ -91,8 +91,8 @@ class GenericHttpTTSEngine implements TTSEngine {
     // fetch's body is already a ReadableStream<Uint8Array>. For JSON
     // envelopes, buffer once (small), decode, then re-emit as a
     // single-chunk stream.
-    const ct = res.headers.get("content-type") ?? "";
-    if (ct.startsWith("audio/")) {
+    const ct = res.headers.get('content-type') ?? '';
+    if (ct.startsWith('audio/')) {
       if (!res.body) throw new Error(`TTS ${this.providerId}: empty response body`);
       return res.body;
     }
@@ -100,15 +100,23 @@ class GenericHttpTTSEngine implements TTSEngine {
     try {
       const json = JSON.parse(new TextDecoder().decode(buf)) as Record<string, unknown>;
       const audio = pickAudio(json);
-      if (typeof audio === "string") {
+      if (typeof audio === 'string') {
         const out = hexToBytes(audio);
         return new ReadableStream<Uint8Array>({
-          start(controller) { controller.enqueue(out); controller.close(); },
+          start(controller) {
+            controller.enqueue(out);
+            controller.close();
+          },
         });
       }
-    } catch { /* not JSON — fall through */ }
+    } catch {
+      /* not JSON — fall through */
+    }
     return new ReadableStream<Uint8Array>({
-      start(controller) { controller.enqueue(buf); controller.close(); },
+      start(controller) {
+        controller.enqueue(buf);
+        controller.close();
+      },
     });
   }
 }
@@ -121,28 +129,53 @@ class GenericHttpTTSEngine implements TTSEngine {
 function nodeReadableToWeb(node: NodeJS.ReadableStream, signal?: AbortSignal): ReadableStream<Uint8Array> {
   return new ReadableStream<Uint8Array>({
     start(controller) {
-      node.on("data", (chunk: Buffer | string) => {
-        const u8 = typeof chunk === "string" ? new TextEncoder().encode(chunk) : new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
-        try { controller.enqueue(u8); } catch { /* closed */ }
+      node.on('data', (chunk: Buffer | string) => {
+        const u8 =
+          typeof chunk === 'string'
+            ? new TextEncoder().encode(chunk)
+            : new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+        try {
+          controller.enqueue(u8);
+        } catch {
+          /* closed */
+        }
       });
-      node.on("end", () => { try { controller.close(); } catch { /* already closed */ } });
-      node.on("error", (e) => { try { controller.error(e); } catch { /* already closed */ } });
+      node.on('end', () => {
+        try {
+          controller.close();
+        } catch {
+          /* already closed */
+        }
+      });
+      node.on('error', (e) => {
+        try {
+          controller.error(e);
+        } catch {
+          /* already closed */
+        }
+      });
       if (signal) {
         const onAbort = (): void => {
           (node as unknown as { destroy?: () => void }).destroy?.();
-          try { controller.error(new Error("aborted")); } catch { /* already closed */ }
+          try {
+            controller.error(new Error('aborted'));
+          } catch {
+            /* already closed */
+          }
         };
         if (signal.aborted) onAbort();
-        else signal.addEventListener("abort", onAbort, { once: true });
+        else signal.addEventListener('abort', onAbort, { once: true });
       }
     },
-    cancel() { (node as unknown as { destroy?: () => void }).destroy?.(); },
+    cancel() {
+      (node as unknown as { destroy?: () => void }).destroy?.();
+    },
   });
 }
 
 /** Hex string → Uint8Array. */
 function hexToBytes(hex: string): Uint8Array {
-  const clean = hex.length % 2 === 0 ? hex : "0" + hex;
+  const clean = hex.length % 2 === 0 ? hex : '0' + hex;
   const bytes = new Uint8Array(clean.length / 2);
   for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(clean.substr(i * 2, 2), 16);
   return bytes;
@@ -151,12 +184,12 @@ function hexToBytes(hex: string): Uint8Array {
 /** Walk the most common JSON envelope shapes for a hex audio field. */
 function pickAudio(json: Record<string, unknown>): unknown {
   const outer = json.data as Record<string, unknown> | undefined;
-  if (outer && typeof outer === "object") {
+  if (outer && typeof outer === 'object') {
     const inner = outer.data as Record<string, unknown> | undefined;
-    if (inner && typeof inner === "object" && typeof inner.audio === "string") return inner.audio;
-    if (typeof outer.audio === "string") return outer.audio;
+    if (inner && typeof inner === 'object' && typeof inner.audio === 'string') return inner.audio;
+    if (typeof outer.audio === 'string') return outer.audio;
   }
-  if (typeof json.audio === "string") return json.audio;
+  if (typeof json.audio === 'string') return json.audio;
   return undefined;
 }
 
@@ -165,13 +198,23 @@ function pickAudio(json: Record<string, unknown>): unknown {
 class TTSService {
   private engines = new Map<string, TTSEngine>();
 
-  register(e: TTSEngine) { this.engines.set(e.id, e); }
-  getEngine(id: string) { return this.engines.get(id); }
+  register(e: TTSEngine) {
+    this.engines.set(e.id, e);
+  }
+  getEngine(id: string) {
+    return this.engines.get(id);
+  }
   listEngines() {
     return [...this.engines.values()].map((e) => {
-      const slash = e.id.indexOf("/");
+      const slash = e.id.indexOf('/');
       const providerId = slash > 0 ? e.id.slice(0, slash) : e.id;
-      return { id: e.id, displayName: e.displayName, providerId, modelId: slash > 0 ? e.id.slice(slash + 1) : e.id, url: e.url };
+      return {
+        id: e.id,
+        displayName: e.displayName,
+        providerId,
+        modelId: slash > 0 ? e.id.slice(slash + 1) : e.id,
+        url: e.url,
+      };
     });
   }
 
@@ -181,10 +224,10 @@ class TTSService {
   rebuild() {
     for (const k of [...this.engines.keys()]) this.engines.delete(k);
 
-    this.register(new EdgeTTSEngine());                 // id === "edge"
+    this.register(new EdgeTTSEngine()); // id === "edge"
 
     for (const [providerId, provider] of Object.entries(getEffectiveProviders())) {
-      const ttsModels = provider.models.filter((m) => m.input.includes("tts") && m.url);
+      const ttsModels = provider.models.filter((m) => m.input.includes('tts') && m.url);
       for (const model of ttsModels) {
         const engineId = `${providerId}/${model.id}`;
         this.register(new GenericHttpTTSEngine(engineId, providerId, model.id, model.url!));
@@ -212,6 +255,6 @@ export const ttsService = new TTSService();
 
 export async function initTTS() {
   ttsService.rebuild();
-  const { onConfigChange } = await import("@/config/index.js");
+  const { onConfigChange } = await import('@/config/index.js');
   onConfigChange(() => ttsService.rebuild());
 }

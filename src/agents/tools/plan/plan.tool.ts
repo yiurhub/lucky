@@ -9,9 +9,9 @@
 // ever bypassed. CC's ExitPlanMode takes no `plan` param: the model writes
 // the plan to the file with the `write` tool, then calls this, which reads it
 // back from disk.
-import { z } from "zod";
-import { lcTool, ToolMeta } from "@/agents/core/tool.js";
-import { setMode } from "@/agents/core/mode-store.js";
+import { z } from 'zod';
+import { lcTool, ToolMeta } from '@/agents/core/tool.js';
+import { setMode } from '@/agents/core/mode-store.js';
 
 const ENTER_PLAN_MODE_PROMPT = `Use this tool proactively when you're about to start a non-trivial implementation task. Getting user sign-off on your approach before writing code prevents wasted effort and ensures alignment. This tool transitions you into plan mode where you can explore the codebase and design an implementation approach for user approval.
 
@@ -105,10 +105,10 @@ Ensure that your plan is complete and unambiguous:
 
 **Important:** Do NOT use ask to ask "Is this plan okay?" or "Should I proceed?" - that's exactly what THIS tool does. exit_plan_mode inherently requests user approval of your plan.`;
 
-export const enterPlanModeTool = ToolMeta({ displayKeys: [], riskLevel: "low" })(
+export const enterPlanModeTool = ToolMeta({ displayKeys: [], riskLevel: 'low' })(
   lcTool(
     async () => {
-      setMode("plan");
+      setMode('plan');
       // CC `EnterPlanModeTool.mapToolResultToToolResultBlockParam` (external,
       // non-interview) verbatim — tool names mapped to lucky builtins.
       return `Entered plan mode. You should now focus on exploring the codebase and designing an implementation approach.
@@ -124,14 +124,14 @@ In plan mode, you should:
 Remember: DO NOT write or edit any files yet. This is a read-only exploration and planning phase.`;
     },
     {
-      name: "enter_plan_mode",
+      name: 'enter_plan_mode',
       description: ENTER_PLAN_MODE_PROMPT,
       schema: z.object({}),
-    },
-  ),
+    }
+  )
 );
 
-export const exitPlanModeTool = ToolMeta({ displayKeys: [], riskLevel: "medium" })(
+export const exitPlanModeTool = ToolMeta({ displayKeys: [], riskLevel: 'medium' })(
   lcTool(
     async () => {
       // Intercepted by name in the agent loop's executeTools: the loop reads
@@ -140,12 +140,12 @@ export const exitPlanModeTool = ToolMeta({ displayKeys: [], riskLevel: "medium" 
       // keeps a stray direct invoke honest instead of silently no-op'ing if
       // the interception is ever bypassed. CC parity: the model writes the
       // plan to the file with `write`, then calls this with no arguments.
-      throw new Error("exit_plan_mode is intercepted by the agent loop and must not be invoked directly.");
+      throw new Error('exit_plan_mode is intercepted by the agent loop and must not be invoked directly.');
     },
     {
-      name: "exit_plan_mode",
+      name: 'exit_plan_mode',
       description: EXIT_PLAN_MODE_PROMPT,
       schema: z.object({}),
-    },
-  ),
+    }
+  )
 );

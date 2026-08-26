@@ -1,45 +1,47 @@
 // Write tool (CC FileWriteTool/prompt.ts getWriteToolDescription verbatim).
 // Renamed `path` → `file_path` for CC alignment. Same whole-file overwrite
 // semantics; lines/content size is uncapped to match CC's contract.
-import { z } from "zod";
-import { lcTool, ToolMeta, InteractiveType } from "@/agents/core/tool.js";
-import { writeFile } from "@/services/filesystem/filesystem.js";
-import { DEFAULT_SESSION } from "@/agents/core/state.js";
-import { resolveToolPath } from "../shared/paths.js";
-import { loadConfig } from "@/config/index.js";
-import { getPlansDirectory } from "@/utils/plans.js";
+import { z } from 'zod';
+import { lcTool, ToolMeta, InteractiveType } from '@/agents/core/tool.js';
+import { writeFile } from '@/services/filesystem/filesystem.js';
+import { DEFAULT_SESSION } from '@/agents/core/state.js';
+import { resolveToolPath } from '../shared/paths.js';
+import { loadConfig } from '@/config/index.js';
+import { getPlansDirectory } from '@/utils/plans.js';
 
 const WRITE_DESCRIPTION =
-  "Writes a file to the local filesystem.\n\n" +
-  "Usage:\n" +
-  "- This tool will overwrite the existing file if there is one at the provided path.\n" +
+  'Writes a file to the local filesystem.\n\n' +
+  'Usage:\n' +
+  '- This tool will overwrite the existing file if there is one at the provided path.\n' +
   "- If this is an existing file, you MUST use the Read tool first to read the file's contents. This tool will fail if you did not read the file first.\n" +
-  "- Prefer the Edit tool for modifying existing files — it only sends the diff. Only use this tool to create new files or for complete rewrites.\n" +
-  "- NEVER create documentation files (*.md) or README files unless explicitly requested by the User.\n" +
-  "- Only use emojis if the user explicitly requests it. Avoid writing emojis to files unless asked.\n" +
-  "- Each write is saved as a versioned snapshot for rollback unless `noGit` is set. Parent directories are created as needed.";
+  '- Prefer the Edit tool for modifying existing files — it only sends the diff. Only use this tool to create new files or for complete rewrites.\n' +
+  '- NEVER create documentation files (*.md) or README files unless explicitly requested by the User.\n' +
+  '- Only use emojis if the user explicitly requests it. Avoid writing emojis to files unless asked.\n' +
+  '- Each write is saved as a versioned snapshot for rollback unless `noGit` is set. Parent directories are created as needed.';
 
 const writeSchema = z.object({
-  file_path: z
-    .string()
-    .describe("The absolute path to the file to write (will be overwritten if it exists)."),
-  content: z
-    .string()
-    .describe("The text content to write to the file."),
+  file_path: z.string().describe('The absolute path to the file to write (will be overwritten if it exists).'),
+  content: z.string().describe('The text content to write to the file.'),
   noGit: z
     .boolean()
     .optional()
-    .describe("If true, skip automatic snapshot for this write. Use for temporary or intermediate files."),
+    .describe('If true, skip automatic snapshot for this write. Use for temporary or intermediate files.'),
 });
 
-export const writeTool = ToolMeta({ displayKeys: ["file_path"], showDiff: true, mutates: true, interactive: InteractiveType.ToolApproval, riskLevel: "medium", userFacingName: "Write" })(
+export const writeTool = ToolMeta({
+  displayKeys: ['file_path'],
+  showDiff: true,
+  mutates: true,
+  interactive: InteractiveType.ToolApproval,
+  riskLevel: 'medium',
+})(
   lcTool(
     async ({ file_path, content, noGit }, config?: any) => {
       const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
       const resolved = resolveToolPath(file_path, config);
       // Plan mode (CC `isPlanFile` parity): the only writable target is the
       // plan file. Anything else is blocked so plan mode stays read-only.
-      if (config?.configurable?.mode === "plan" && !resolved.startsWith(getPlansDirectory())) {
+      if (config?.configurable?.mode === 'plan' && !resolved.startsWith(getPlansDirectory())) {
         return `[Blocked: plan mode allows writing only the plan file under ${getPlansDirectory()}]`;
       }
       const opts = noGit ? { noGit: true } : undefined;
@@ -47,14 +49,16 @@ export const writeTool = ToolMeta({ displayKeys: ["file_path"], showDiff: true, 
       // file is overwritten — a failed snapshot never blocks the write.
       if (loadConfig().checkpoints?.enabled) {
         try {
-          const { getCheckpointManager } = await import("@/services/checkpoints/checkpoint-manager.js");
-          await getCheckpointManager().ensureCheckpoint(config?.configurable?.cwd ?? process.cwd(), "before write");
-        } catch { /* never block the write */ }
+          const { getCheckpointManager } = await import('@/services/checkpoints/checkpoint-manager.js');
+          await getCheckpointManager().ensureCheckpoint(config?.configurable?.cwd ?? process.cwd(), 'before write');
+        } catch {
+          /* never block the write */
+        }
       }
       const result = await writeFile(resolved, content, sid, opts);
       // Track for fast-resume (CC `extractReadFilesFromMessages` parity — Write
       // counts as access too, so the post-edit file content is re-attached).
-      void import("@/services/session/read-state.js").then(({ recordAccess }) => recordAccess(sid, resolved));
+      void import('@/services/session/read-state.js').then(({ recordAccess }) => recordAccess(sid, resolved));
       return (
         `[WRITE OK] ${file_path}\n` +
         `mode: overwrite\n` +
@@ -63,9 +67,9 @@ export const writeTool = ToolMeta({ displayKeys: ["file_path"], showDiff: true, 
       );
     },
     {
-      name: "write",
+      name: 'write',
       description: WRITE_DESCRIPTION,
       schema: writeSchema,
-    },
-  ),
+    }
+  )
 );

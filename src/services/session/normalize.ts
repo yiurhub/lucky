@@ -2,11 +2,11 @@
  *  Pure functions; no I/O. The renderer-facing shape (SessionMessage) is
  *  consumed directly by SessionDetail / agent-panel, so this module is the
  *  single home for the shape contract. */
-import type { SessionAttachment, SessionMessage } from "./types.js";
-import { estimateTokens } from "./types.js";
-import { getMsgType } from "@/agents/graph/index.js";
-import { isMediaBlock, pickData } from "@/services/session/blobs.js";
-import { messageArchiveId } from "@/agents/checkpoint/fts.js";
+import type { SessionAttachment, SessionMessage } from './types.js';
+import { estimateTokens } from './types.js';
+import { getMsgType } from '@/agents/graph/index.js';
+import { isMediaBlock, pickData } from '@/services/session/blobs.js';
+import { messageArchiveId } from '@/agents/checkpoint/fts.js';
 
 /** Pull a tool call's arguments out of either shape LangChain persists: the
  *  parsed `args` object on `AIMessage.tool_calls`, or the raw OpenAI
@@ -15,8 +15,12 @@ function extractToolArgs(tc: { args?: unknown; function?: { arguments?: unknown 
   if (!tc) return undefined;
   if (tc.args !== undefined) return tc.args;
   const fn = tc.function;
-  if (typeof fn?.arguments === "string") {
-    try { return JSON.parse(fn.arguments); } catch { return fn.arguments; }
+  if (typeof fn?.arguments === 'string') {
+    try {
+      return JSON.parse(fn.arguments);
+    } catch {
+      return fn.arguments;
+    }
   }
   return fn?.arguments;
 }
@@ -29,18 +33,33 @@ function buildToolCallIndex(messages: unknown[]): Map<string, { name: string; ar
   if (!Array.isArray(messages)) return idx;
   for (const raw of messages) {
     const m = raw as {
-      tool_calls?: Array<{ id?: string; name?: string; args?: unknown; function?: { name?: string; arguments?: unknown } }>;
+      tool_calls?: Array<{
+        id?: string;
+        name?: string;
+        args?: unknown;
+        function?: { name?: string; arguments?: unknown };
+      }>;
       additional_kwargs?: {
-        tool_calls?: Array<{ id?: string; name?: string; args?: unknown; function?: { name?: string; arguments?: unknown } }>;
+        tool_calls?: Array<{
+          id?: string;
+          name?: string;
+          args?: unknown;
+          function?: { name?: string; arguments?: unknown };
+        }>;
       };
       kwargs?: {
-        tool_calls?: Array<{ id?: string; name?: string; args?: unknown; function?: { name?: string; arguments?: unknown } }>;
+        tool_calls?: Array<{
+          id?: string;
+          name?: string;
+          args?: unknown;
+          function?: { name?: string; arguments?: unknown };
+        }>;
       };
     };
     // Same classification as the normalizer: {lc:1} dicts carry
     // type:"constructor" with the class in id[last] — live messages
     // report _getType() — and tool_calls nest under kwargs there.
-    if (getMsgType(m) !== "ai") continue;
+    if (getMsgType(m) !== 'ai') continue;
     const tcs = m.tool_calls ?? m.additional_kwargs?.tool_calls ?? m.kwargs?.tool_calls ?? [];
     for (const tc of tcs) {
       const name = tc?.name ?? tc?.function?.name;
@@ -57,20 +76,36 @@ function buildToolCallIndex(messages: unknown[]): Map<string, { name: string; ar
  *  tool rows fall back to `tool:<tool_call_id>`; anything else gets a stable
  *  content-derived `auto:` id. Undefined only for messages the archive never
  *  stores (no id, no createdAt, empty content) — syncCheckpoint skips those. */
-function extractMessageId(m: { id?: string | string[]; kwargs?: { id?: string }; lc_kwargs?: { id?: string } | { name?: string; tool_call_id?: string; content?: unknown } }): string | undefined {
+function extractMessageId(m: {
+  id?: string | string[];
+  kwargs?: { id?: string };
+  lc_kwargs?: { id?: string } | { name?: string; tool_call_id?: string; content?: unknown };
+}): string | undefined {
   const canonical = messageArchiveId(m);
-  return typeof canonical === "string" && canonical.length > 0 ? canonical : undefined;
+  return typeof canonical === 'string' && canonical.length > 0 ? canonical : undefined;
 }
 
 /** Map a single LangChain BaseMessage to the renderer-facing SessionMessage shape. */
-export function normalizeMessage(raw: unknown, fallbackTs: number, toolCallIndex: Map<string, { name: string; args?: unknown }>, opts?: { extractMedia?: boolean }): SessionMessage {
+export function normalizeMessage(
+  raw: unknown,
+  fallbackTs: number,
+  toolCallIndex: Map<string, { name: string; args?: unknown }>,
+  opts?: { extractMedia?: boolean }
+): SessionMessage {
   const m = raw as {
     type?: string;
     role?: string;
     content?: unknown;
     name?: string;
     lc_kwargs?: { name?: string; tool_call_id?: string; content?: unknown };
-    kwargs?: { content?: unknown; id?: string; name?: string; tool_call_id?: string; tool_calls?: unknown[]; additional_kwargs?: { createdAt?: number; tool_calls?: unknown[] } };
+    kwargs?: {
+      content?: unknown;
+      id?: string;
+      name?: string;
+      tool_call_id?: string;
+      tool_calls?: unknown[];
+      additional_kwargs?: { createdAt?: number; tool_calls?: unknown[] };
+    };
     tool_call_id?: string;
     tool_calls?: Array<{ id?: string; name?: string; args?: unknown }>;
     id?: string | string[];
@@ -94,51 +129,58 @@ export function normalizeMessage(raw: unknown, fallbackTs: number, toolCallIndex
   // user / tool / system rows don't carry chain-of-thought. Walked on every
   // path (inflate and non-inflate) so the agent-panel's thinking block rehydrates
   // from a checkpoint cache miss too, not only from the archive.
-  const reasoning = role === "assistant" ? extractReasoning(rawContent) : undefined;
+  const reasoning = role === 'assistant' ? extractReasoning(rawContent) : undefined;
   const tcId = m.tool_call_id ?? m.lc_kwargs?.tool_call_id ?? m.kwargs?.tool_call_id;
   const tcEntry = tcId ? toolCallIndex.get(tcId) : undefined;
-  const toolName = m.name
-    ?? m.kwargs?.name
-    ?? m.lc_kwargs?.name
-    ?? m.tool_calls?.[0]?.name
-    ?? m.additional_kwargs?.tool_calls?.[0]?.name
-    ?? (m.kwargs?.additional_kwargs?.tool_calls?.[0] as { name?: string } | undefined)?.name
-    ?? tcEntry?.name;
+  const toolName =
+    m.name ??
+    m.kwargs?.name ??
+    m.lc_kwargs?.name ??
+    m.tool_calls?.[0]?.name ??
+    m.additional_kwargs?.tool_calls?.[0]?.name ??
+    (m.kwargs?.additional_kwargs?.tool_calls?.[0] as { name?: string } | undefined)?.name ??
+    tcEntry?.name;
   // Args only travel on the assistant's tool_calls; the result row resolves
   // them back via the index so the historic card shows its Input.
-  const toolArgs = role === "tool"
-    ? (tcEntry?.args ?? extractToolArgs(m.tool_calls?.[0] ?? m.additional_kwargs?.tool_calls?.[0]))
-    : undefined;
+  const toolArgs =
+    role === 'tool'
+      ? (tcEntry?.args ?? extractToolArgs(m.tool_calls?.[0] ?? m.additional_kwargs?.tool_calls?.[0]))
+      : undefined;
   const usage = extractUsage(raw);
   // Prefer explicit stamp at message creation; without it, checkpoint reads can
   // re-interpret old messages as just-landed and the usage panel mis-buckets them.
   // Stamp lives at m.additional_kwargs on live BaseMessage, m.kwargs.additional_kwargs on raw {lc:1,...}.
-  const ak = m.additional_kwargs ?? (m as { kwargs?: { additional_kwargs?: { createdAt?: number } } }).kwargs?.additional_kwargs ?? {};
+  const ak =
+    m.additional_kwargs ??
+    (m as { kwargs?: { additional_kwargs?: { createdAt?: number } } }).kwargs?.additional_kwargs ??
+    {};
   const explicitTs = ak.createdAt;
-  const createdAt = typeof explicitTs === "number" && explicitTs > 0
-    ? explicitTs
-    : (raw as { createdAt?: number })?.createdAt ?? fallbackTs;
+  const createdAt =
+    typeof explicitTs === 'number' && explicitTs > 0
+      ? explicitTs
+      : ((raw as { createdAt?: number })?.createdAt ?? fallbackTs);
   // Surface the synthetic kind (compaction_summary / agent_notification) so
   // the renderer doesn't have to grep content. agent_notification rows are
   // background-agent writebacks stored as HumanMessage — flagged here so the
   // panel/pet render them as injected agent replies, not user turns.
   const rawKind = (ak as any).kind;
-  const kind = rawKind === "compaction_summary" || rawKind === "agent_notification"
-    ? rawKind as "compaction_summary" | "agent_notification"
-    : undefined;
+  const kind =
+    rawKind === 'compaction_summary' || rawKind === 'agent_notification'
+      ? (rawKind as 'compaction_summary' | 'agent_notification')
+      : undefined;
   const before = (ak as any).before;
   const after = (ak as any).after;
   return {
     id: extractMessageId(m),
     role,
     content,
-    toolName: role === "tool" ? toolName : undefined,
-    toolArgs: role === "tool" ? toolArgs : undefined,
+    toolName: role === 'tool' ? toolName : undefined,
+    toolArgs: role === 'tool' ? toolArgs : undefined,
     tokenCount: estimateTokens(content),
     createdAt,
     ...(kind ? { kind } : {}),
-    ...(typeof before === "number" ? { before } : {}),
-    ...(typeof after === "number" ? { after } : {}),
+    ...(typeof before === 'number' ? { before } : {}),
+    ...(typeof after === 'number' ? { after } : {}),
     ...(reasoning ? { reasoning } : {}),
     ...(attachments && attachments.length > 0 ? { attachments } : {}),
     ...(usage.usageTokens !== undefined ? { usageTokens: usage.usageTokens } : {}),
@@ -168,27 +210,45 @@ interface UsageMeta {
 /** Pull real token usage + cache fields from `usage_metadata` and model name from `response_metadata`. Returns only
  *  fields actually present so callers can fall back to the length-based estimate.
  *  Latest assistant's inputTokens IS the current context size at rest. */
-function extractUsage(raw: unknown): { usageTokens?: number; outputTokens?: number; inputTokens?: number; cacheRead?: number; cacheWrite?: number; reasoning?: number; modelName?: string } {
+function extractUsage(raw: unknown): {
+  usageTokens?: number;
+  outputTokens?: number;
+  inputTokens?: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+  reasoning?: number;
+  modelName?: string;
+} {
   // {lc:1, kwargs:{usage_metadata}} dicts nest inside kwargs; live BaseMessage exposes at top.
-  const r = raw as { usage_metadata?: UsageMeta; kwargs?: { usage_metadata?: UsageMeta; response_metadata?: { model_name?: string } }; response_metadata?: { model_name?: string } };
+  const r = raw as {
+    usage_metadata?: UsageMeta;
+    kwargs?: { usage_metadata?: UsageMeta; response_metadata?: { model_name?: string } };
+    response_metadata?: { model_name?: string };
+  };
   const um = r.usage_metadata ?? r.kwargs?.usage_metadata;
   const rm = r.response_metadata ?? r.kwargs?.response_metadata;
   if (!um) return {};
   const total = um.total_tokens ?? (um.input_tokens ?? 0) + (um.output_tokens ?? 0);
-  const inputTokens = um.input_tokens ?? (typeof um.total_tokens === "number" && typeof um.output_tokens === "number"
-    ? um.total_tokens - um.output_tokens
-    : undefined);
+  const inputTokens =
+    um.input_tokens ??
+    (typeof um.total_tokens === 'number' && typeof um.output_tokens === 'number'
+      ? um.total_tokens - um.output_tokens
+      : undefined);
   const modelName = rm?.model_name;
   // Reasoning tokens ride on output_token_details — Anthropic extended-thinking
   // and OpenAI o-series both surface them here (under `reasoning_tokens` /
   // `reasoning` respectively).
   const details = um.output_token_details ?? {};
-  const reasoning = typeof details.reasoning_tokens === "number" ? details.reasoning_tokens
-    : typeof details.reasoning === "number" ? details.reasoning : undefined;
+  const reasoning =
+    typeof details.reasoning_tokens === 'number'
+      ? details.reasoning_tokens
+      : typeof details.reasoning === 'number'
+        ? details.reasoning
+        : undefined;
   return {
     ...(total > 0 ? { usageTokens: total } : {}),
     ...(um.output_tokens !== undefined ? { outputTokens: um.output_tokens } : {}),
-    ...(typeof inputTokens === "number" ? { inputTokens } : {}),
+    ...(typeof inputTokens === 'number' ? { inputTokens } : {}),
     ...(um.input_token_details?.cache_read ? { cacheRead: um.input_token_details.cache_read } : {}),
     ...(um.input_token_details?.cache_creation ? { cacheWrite: um.input_token_details.cache_creation } : {}),
     ...(reasoning !== undefined ? { reasoning } : {}),
@@ -218,13 +278,14 @@ export interface CanonicalUsage {
 }
 
 function num(x: unknown): number {
-  return typeof x === "number" && Number.isFinite(x) ? x : 0;
+  return typeof x === 'number' && Number.isFinite(x) ? x : 0;
 }
 
 export function normalizeUsage(meta: unknown, model?: string): CanonicalUsage | undefined {
   if (!meta) return undefined;
   const m = meta as UsageMeta;
-  if (!m || (m.input_tokens === undefined && m.output_tokens === undefined && m.total_tokens === undefined)) return undefined;
+  if (!m || (m.input_tokens === undefined && m.output_tokens === undefined && m.total_tokens === undefined))
+    return undefined;
   const input = num(m.input_tokens);
   const output = num(m.output_tokens);
   const cacheRead = num(m.input_token_details?.cache_read);
@@ -234,12 +295,18 @@ export function normalizeUsage(meta: unknown, model?: string): CanonicalUsage | 
   return { input, output, cacheRead, cacheWrite, reasoning, ...(model ? { model } : {}) };
 }
 
-function normaliseRole(t: string | undefined): SessionMessage["role"] {
+function normaliseRole(t: string | undefined): SessionMessage['role'] {
   switch (t) {
-    case "human": case "user": return "user";
-    case "ai": case "assistant": return "assistant";
-    case "tool": return "tool";
-    default: return "system";
+    case 'human':
+    case 'user':
+      return 'user';
+    case 'ai':
+    case 'assistant':
+      return 'assistant';
+    case 'tool':
+      return 'tool';
+    default:
+      return 'system';
   }
 }
 
@@ -248,36 +315,66 @@ function normaliseRole(t: string | undefined): SessionMessage["role"] {
  *  stats aggregation and the propagated message written back to the
  *  user session after a delegated run. Returns undefined when no
  *  assistant reported any usage. */
-export function aggregateUsage(msgs: SessionMessage[]): {
-  input: number; output: number; total: number; cacheRead: number; cacheWrite: number; reasoning: number;
-} | undefined {
-  let input = 0, output = 0, total = 0, cacheRead = 0, cacheWrite = 0, reasoning = 0;
+export function aggregateUsage(msgs: SessionMessage[]):
+  | {
+      input: number;
+      output: number;
+      total: number;
+      cacheRead: number;
+      cacheWrite: number;
+      reasoning: number;
+    }
+  | undefined {
+  let input = 0,
+    output = 0,
+    total = 0,
+    cacheRead = 0,
+    cacheWrite = 0,
+    reasoning = 0;
   let seen = false;
   for (const m of msgs) {
-    if (m.role !== "assistant") continue;
-    if (typeof m.usageTokens === "number") { total += m.usageTokens; seen = true; }
-    if (typeof m.inputTokens === "number") { input += m.inputTokens; seen = true; }
-    if (typeof m.outputTokens === "number") { output += m.outputTokens; seen = true; }
-    if (typeof m.cacheRead === "number") { cacheRead += m.cacheRead; seen = true; }
-    if (typeof m.cacheWrite === "number") { cacheWrite += m.cacheWrite; seen = true; }
-    if (typeof m.reasoningTokens === "number") { reasoning += m.reasoningTokens; seen = true; }
+    if (m.role !== 'assistant') continue;
+    if (typeof m.usageTokens === 'number') {
+      total += m.usageTokens;
+      seen = true;
+    }
+    if (typeof m.inputTokens === 'number') {
+      input += m.inputTokens;
+      seen = true;
+    }
+    if (typeof m.outputTokens === 'number') {
+      output += m.outputTokens;
+      seen = true;
+    }
+    if (typeof m.cacheRead === 'number') {
+      cacheRead += m.cacheRead;
+      seen = true;
+    }
+    if (typeof m.cacheWrite === 'number') {
+      cacheWrite += m.cacheWrite;
+      seen = true;
+    }
+    if (typeof m.reasoningTokens === 'number') {
+      reasoning += m.reasoningTokens;
+      seen = true;
+    }
   }
   return seen ? { input, output, total, cacheRead, cacheWrite, reasoning } : undefined;
 }
 
 /** BaseMessage.content is `string | Array<{ type, text?, ... }>`. */
 function extractContent(c: unknown): string {
-  if (typeof c === "string") return c;
+  if (typeof c === 'string') return c;
   if (Array.isArray(c)) {
     return c
       .map((part) => {
-        if (typeof part === "string") return part;
+        if (typeof part === 'string') return part;
         const p = part as { type?: string; text?: string };
-        return p.type === "text" ? (p.text ?? "") : "";
+        return p.type === 'text' ? (p.text ?? '') : '';
       })
-      .join("");
+      .join('');
   }
-  return "";
+  return '';
 }
 
 /** Pull reasoning text out of a content array. Anthropic ships it as content
@@ -289,15 +386,13 @@ function extractContent(c: unknown): string {
  *  the block-form reasoning. The walker tolerates both spellings so a future
  *  LangChain upgrade doesn't strand archived reasoning. */
 function extractReasoning(c: unknown): string {
-  if (!Array.isArray(c)) return "";
-  let out = "";
+  if (!Array.isArray(c)) return '';
+  let out = '';
   for (const part of c) {
-    if (typeof part === "string") continue;
+    if (typeof part === 'string') continue;
     const p = part as { type?: string; text?: string; thinking?: string };
-    if (p.type !== "thinking") continue;
-    out += typeof p.text === "string" ? p.text
-      : typeof p.thinking === "string" ? p.thinking
-        : "";
+    if (p.type !== 'thinking') continue;
+    out += typeof p.text === 'string' ? p.text : typeof p.thinking === 'string' ? p.thinking : '';
   }
   return out;
 }
@@ -305,13 +400,13 @@ function extractReasoning(c: unknown): string {
 /** File extension for a mime type, for synthesising attachment filenames on
  *  messages that lost their original name in storage. */
 function mimeExt(mime?: string): string {
-  const base = (mime ?? "").split(";")[0].trim().toLowerCase();
-  if (base === "image/png") return ".png";
-  if (base === "image/jpeg" || base === "image/jpg") return ".jpg";
-  if (base === "image/gif") return ".gif";
-  if (base === "image/webp") return ".webp";
-  if (base === "image/svg+xml") return ".svg";
-  return base.startsWith("image/") ? ".bin" : "";
+  const base = (mime ?? '').split(';')[0].trim().toLowerCase();
+  if (base === 'image/png') return '.png';
+  if (base === 'image/jpeg' || base === 'image/jpg') return '.jpg';
+  if (base === 'image/gif') return '.gif';
+  if (base === 'image/webp') return '.webp';
+  if (base === 'image/svg+xml') return '.svg';
+  return base.startsWith('image/') ? '.bin' : '';
 }
 
 /** Pull image/media blocks out of (already-inflated) multimodal content into
@@ -324,10 +419,15 @@ function extractAttachments(c: unknown): SessionAttachment[] {
     if (!isMediaBlock(block)) return;
     const field = pickData(block);
     if (!field) return;
-    const dataUrl = field.inflateAs === "dataUrl"
-      ? field.value
-      : `data:${field.mime ?? "image/png"};base64,${field.value}`;
-    out.push({ id: `att-${i}`, name: `image-${i + 1}${mimeExt(field.mime)}`, kind: "image", dataUrl, size: dataUrl.length });
+    const dataUrl =
+      field.inflateAs === 'dataUrl' ? field.value : `data:${field.mime ?? 'image/png'};base64,${field.value}`;
+    out.push({
+      id: `att-${i}`,
+      name: `image-${i + 1}${mimeExt(field.mime)}`,
+      kind: 'image',
+      dataUrl,
+      size: dataUrl.length,
+    });
   });
   return out;
 }

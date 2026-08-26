@@ -1,17 +1,24 @@
-import { Hono } from "hono";
-import { streamSSE } from "hono/streaming";
-import { invoke, initAgent, isAgentInitialized, getAgentState, getAgentStateHistory, updateAgentState } from "@/agents/index.js";
-import { getCheckpointer } from "@/agents/checkpoint/index.js";
-import { loadConfig } from "@/config/index.js";
-import { getEffectiveModelConfig } from "@/services/providers/providers.js";
-import { setSessionCwd } from "@/services/session/sessions.js";
-import { ChatRequestSchema } from "@/api/schemas.js";
-import { cachedJsonString } from "@/services/bootstrap/cache.js";
-import { join } from "path";
-import { getLuckyDir } from "@/config/index.js";
-import logger from "@/utils/logger.js";
+import { Hono } from 'hono';
+import { streamSSE } from 'hono/streaming';
+import {
+  invoke,
+  initAgent,
+  isAgentInitialized,
+  getAgentState,
+  getAgentStateHistory,
+  updateAgentState,
+} from '@/agents/index.js';
+import { getCheckpointer } from '@/agents/checkpoint/index.js';
+import { loadConfig } from '@/config/index.js';
+import { getEffectiveModelConfig } from '@/services/providers/providers.js';
+import { setSessionCwd } from '@/services/session/sessions.js';
+import { ChatRequestSchema } from '@/api/schemas.js';
+import { cachedJsonString } from '@/services/bootstrap/cache.js';
+import { join } from 'path';
+import { getLuckyDir } from '@/config/index.js';
+import logger from '@/utils/logger.js';
 
-const log = logger("chat-route");
+const log = logger('chat-route');
 
 const app = new Hono();
 
@@ -27,18 +34,18 @@ const app = new Hono();
 // fetchEventSource aborts on a non-text/event-stream content-type, so
 // falling back to c.json() for errors would silently drop the request
 // from the user's perspective; SSE keeps the error visible.
-app.post("/", async (c) => {
+app.post('/', async (c) => {
   const parsed = ChatRequestSchema.safeParse(await c.req.json());
   if (!parsed.success) {
-    if (parsed.error.issues.length) log.warn({ issues: parsed.error.issues }, "chat schema rejected");
+    if (parsed.error.issues.length) log.warn({ issues: parsed.error.issues }, 'chat schema rejected');
     const wantsStream = (await c.req.json().catch(() => ({})))?.stream === true;
     if (wantsStream) {
       return streamSSE(c, async (sse) => {
-        await sse.writeSSE({ data: JSON.stringify({ error: "Invalid request", details: parsed.error.issues }) });
-        await sse.writeSSE({ data: "[DONE]" });
+        await sse.writeSSE({ data: JSON.stringify({ error: 'Invalid request', details: parsed.error.issues }) });
+        await sse.writeSSE({ data: '[DONE]' });
       });
     }
-    return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+    return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400);
   }
 
   const body = parsed.data;
@@ -61,12 +68,16 @@ app.post("/", async (c) => {
       // through the abort callback plus a write-side catch.
       const safeWriteSSE = async (data: string): Promise<void> => {
         if (closed) return;
-        try { await sse.writeSSE({ data }); } catch { closed = true; }
+        try {
+          await sse.writeSSE({ data });
+        } catch {
+          closed = true;
+        }
       };
 
       try {
         if (body.cwd) await setSessionCwd(body.sessionId, body.cwd).catch(() => {});
-        const gen = await invoke(body.continue ? "" : (body.resume ? "" : body.message), {
+        const gen = await invoke(body.continue ? '' : body.resume ? '' : body.message, {
           sessionId: body.sessionId,
           streaming: true,
           tools: body.tools,
@@ -93,7 +104,7 @@ app.post("/", async (c) => {
           if (closed) break;
           await safeWriteSSE(JSON.stringify(chunk));
         }
-        await safeWriteSSE("[DONE]");
+        await safeWriteSSE('[DONE]');
       } catch (e: any) {
         if (controller.signal.aborted) return; // client gone — silence the error
         await safeWriteSSE(JSON.stringify({ error: e.message }));
@@ -109,7 +120,7 @@ app.post("/", async (c) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 110_000);
     if (body.cwd) await setSessionCwd(body.sessionId, body.cwd).catch(() => {});
-    const response = await invoke(body.continue ? "" : (body.resume ? "" : body.message), {
+    const response = (await invoke(body.continue ? '' : body.resume ? '' : body.message, {
       sessionId: body.sessionId,
       streaming: false,
       tools: body.tools,
@@ -117,7 +128,7 @@ app.post("/", async (c) => {
       system: body.system,
       signal: controller.signal,
       ...(body.resume ? { resume: body.resume } : {}),
-    }) as string;
+    })) as string;
     clearTimeout(timer);
     return c.json({ response, sessionId: body.sessionId });
   } catch (e: any) {
@@ -126,13 +137,13 @@ app.post("/", async (c) => {
 });
 
 // GET /api/v1/chat/health — agent + model + db status
-app.get("/health", async (c) => {
+app.get('/health', async (c) => {
   const config = loadConfig();
-  const modelId = config.defaults?.model?.primary || "";
+  const modelId = config.defaults?.model?.primary || '';
   const modelInfo = getEffectiveModelConfig(modelId);
 
   const health: any = {
-    status: "ok",
+    status: 'ok',
     agent: isAgentInitialized(),
     model: modelId,
     modelConfigured: !!modelInfo,
@@ -143,7 +154,9 @@ app.get("/health", async (c) => {
   try {
     const cp = getCheckpointer();
     health.db = cp.stats;
-  } catch { health.db = { error: "unavailable" }; }
+  } catch {
+    health.db = { error: 'unavailable' };
+  }
 
   // Agent reachability ping: a cheap checkpoint read confirms the loop +
   //  store are live (no full LLM round-trip). Same intent as the old graph
@@ -151,50 +164,48 @@ app.get("/health", async (c) => {
   if (isAgentInitialized()) {
     try {
       const start = Date.now();
-      await getAgentState("_health_");
-      health.llm = { status: "available" };
+      await getAgentState('_health_');
+      health.llm = { status: 'available' };
       health.llmLatencyMs = Date.now() - start;
     } catch (e: any) {
-      health.llm = { status: "error", message: e.message };
+      health.llm = { status: 'error', message: e.message };
     }
   } else {
-    health.llm = { status: "not_initialized" };
+    health.llm = { status: 'not_initialized' };
   }
 
-  const allOk = health.agent && health.modelConfigured && health.llm?.status !== "error";
-  return c.json({ ...health, status: allOk ? "ok" : "degraded" }, allOk ? 200 : 503);
+  const allOk = health.agent && health.modelConfigured && health.llm?.status !== 'error';
+  return c.json({ ...health, status: allOk ? 'ok' : 'degraded' }, allOk ? 200 : 503);
 });
 
 // GET /api/v1/chat/state/:sessionId — current checkpoint state. mtime-cached
 // against the per-session checkpoints.db so repeated polls (the renderer
 // shows a task panel that pings this) skip the SQLite roundtrip.
-app.get("/state/:sessionId", async (c) => {
-  if (!isAgentInitialized()) return c.json({ error: "Not initialized" }, 503);
-  const id = c.req.param("sessionId");
-  const db = join(getLuckyDir(), "sessions", id, "checkpoints.db");
+app.get('/state/:sessionId', async (c) => {
+  if (!isAgentInitialized()) return c.json({ error: 'Not initialized' }, 503);
+  const id = c.req.param('sessionId');
+  const db = join(getLuckyDir(), 'sessions', id, 'checkpoints.db');
   const body = await cachedJsonString(`chat:state:${id}`, [db], async () => {
     const state = await getAgentState(id);
-    return state ?? { error: "No state" };
+    return state ?? { error: 'No state' };
   });
-  return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
+  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
 });
 
 // GET /api/v1/chat/state/:sessionId/history — checkpoint lineage
-app.get("/state/:sessionId/history", async (c) => {
-  if (!isAgentInitialized()) return c.json({ error: "Not initialized" }, 503);
-  const id = c.req.param("sessionId");
-  const db = join(getLuckyDir(), "sessions", id, "checkpoints.db");
-  const body = await cachedJsonString(`chat:state:${id}:history`, [db], async () =>
-    await getAgentStateHistory(id),
-  );
-  return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
+app.get('/state/:sessionId/history', async (c) => {
+  if (!isAgentInitialized()) return c.json({ error: 'Not initialized' }, 503);
+  const id = c.req.param('sessionId');
+  const db = join(getLuckyDir(), 'sessions', id, 'checkpoints.db');
+  const body = await cachedJsonString(`chat:state:${id}:history`, [db], async () => await getAgentStateHistory(id));
+  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
 });
 
 // PUT /api/v1/chat/state/:sessionId — manual state update (debug)
-app.put("/state/:sessionId", async (c) => {
-  if (!isAgentInitialized()) return c.json({ error: "Not initialized" }, 503);
+app.put('/state/:sessionId', async (c) => {
+  if (!isAgentInitialized()) return c.json({ error: 'Not initialized' }, 503);
   const body = await c.req.json();
-  const result = await updateAgentState(c.req.param("sessionId"), body.values, body.asNode);
+  const result = await updateAgentState(c.req.param('sessionId'), body.values, body.asNode);
   return c.json(result);
 });
 

@@ -15,23 +15,23 @@
  * are not re-projected.
  */
 
-import type { Context } from "@deepseek-ai/cordis";
-import type { ToolCallKind, ToolCallView, ToolDefinition } from "@deepseek-ai/dsh-tools";
-import type { StructuredTool } from "@langchain/core/tools";
-import { zodToJsonSchema } from "zod-to-json-schema";
-import z from "@deepseek-ai/schemastery";
-import { tools as luckyToolPool, toolMeta } from "lucky/dist/agents/core/tool-registry.js";
-import type { ToolMeta } from "lucky/dist/agents/core/tool.js";
-import { getBootState, onBootState } from "lucky/dist/services/bootstrap/state.js";
-import logger from "lucky/dist/utils/logger.js";
+import type { Context } from '@deepseek-ai/cordis';
+import type { ToolCallKind, ToolCallView, ToolDefinition } from '@deepseek-ai/dsh-tools';
+import type { StructuredTool } from '@langchain/core/tools';
+import { zodToJsonSchema } from 'zod-to-json-schema';
+import z from '@deepseek-ai/schemastery';
+import { tools as luckyToolPool, toolMeta } from 'lucky/dist/agents/core/tool-registry.js';
+import type { ToolMeta } from 'lucky/dist/agents/core/tool.js';
+import { getBootState, onBootState } from 'lucky/dist/services/bootstrap/state.js';
+import logger from 'lucky/dist/utils/logger.js';
 
-const log = logger("lucky-tools-plugin");
+const log = logger('lucky-tools-plugin');
 
 /** Plugin name — must match the package name for dsh plugin loading. */
-export const name = "@lucky/dsh-tools";
+export const name = '@lucky/dsh-tools';
 
 /** Dependencies injected by dsh before `apply` is called. */
-export const inject = ["tools"] as const;
+export const inject = ['tools'] as const;
 
 /** Plugin configuration schema (no options — projection is unconditional). */
 export const Config = z.object({});
@@ -42,15 +42,17 @@ function whenToolsSettled(): Promise<void> {
   return new Promise((resolve) => {
     let off: (() => void) | null = null;
     const check = (): boolean => {
-      const p = getBootState().phases["tools"];
-      if (p && (p.status === "ready" || p.status === "failed")) {
+      const p = getBootState().phases['tools'];
+      if (p && (p.status === 'ready' || p.status === 'failed')) {
         off?.();
         resolve();
         return true;
       }
       return false;
     };
-    off = onBootState(() => { check(); });
+    off = onBootState(() => {
+      check();
+    });
     check();
   });
 }
@@ -60,22 +62,30 @@ function whenToolsSettled(): Promise<void> {
  *  convert still registers (raw tools own their input validation). */
 function jsonSchemaOf(t: StructuredTool): Record<string, unknown> {
   try {
-    const { $schema: _drop, ...rest } = zodToJsonSchema(t.schema as never, { target: "openApi3" }) as Record<string, unknown>;
+    const { $schema: _drop, ...rest } = zodToJsonSchema(t.schema as never, { target: 'openApi3' }) as Record<
+      string,
+      unknown
+    >;
     void _drop;
     return rest;
   } catch {
-    return { type: "object", properties: {} };
+    return { type: 'object', properties: {} };
   }
 }
 
 /** Map lucky's ToolMeta render hints onto a dsh pending-call card. */
 function presentCallOf(toolName: string, meta: ToolMeta | undefined, args: unknown): ToolCallView | undefined {
   const a = (args ?? {}) as Record<string, unknown>;
-  const label = meta?.customLabel?.(a)
-    || (meta?.displayKeys ?? []).map((k) => String(a[k] ?? "")).filter(Boolean).join(" ");
-  const kind: ToolCallKind = toolName === "bash" ? "execute" : meta?.mutates ? "edit" : meta?.readOnly ? "read" : "other";
-  const title = meta?.userFacingName ?? toolName;
-  return { card: "generic", title: label ? `${title} (${label})` : title, kind, ...(label ? { rawInput: label } : {}) };
+  const label =
+    meta?.customLabel?.(a) ||
+    (meta?.displayKeys ?? [])
+      .map((k) => String(a[k] ?? ''))
+      .filter(Boolean)
+      .join(' ');
+  const kind: ToolCallKind =
+    toolName === 'bash' ? 'execute' : meta?.mutates ? 'edit' : meta?.readOnly ? 'read' : 'other';
+  const title = toolName;
+  return { card: 'generic', title: label ? `${title} (${label})` : title, kind, ...(label ? { rawInput: label } : {}) };
 }
 
 /** Adapt one lucky StructuredTool to a dsh ToolDefinition. Execution reuses
@@ -85,14 +95,14 @@ function toDefinition(t: StructuredTool): ToolDefinition {
   const meta = toolMeta[t.name];
   return {
     name: t.name,
-    description: t.description || "",
+    description: t.description || '',
     parameters: jsonSchemaOf(t),
     output: {
       // lucky tools return model-facing strings; the value passes through
       // unconstrained and renders as one text block.
       schema: {},
       render: (_args: unknown, value: unknown) => [
-        { type: "text", text: typeof value === "string" ? value : JSON.stringify(value, null, 2) },
+        { type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) },
       ],
     },
     async execute(args: unknown, exec) {
@@ -118,19 +128,22 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
         if (!active) return;
         // The reserved Code Mode transport can never be registered, and a
         // name a dsh shipped tool already owns is left to that tool.
-        if (t.name === "run_code" || ctx.tools.get(t.name)) { skipped++; continue; }
+        if (t.name === 'run_code' || ctx.tools.get(t.name)) {
+          skipped++;
+          continue;
+        }
         try {
           disposers.push(ctx.tools.register(toDefinition(t)));
           registered++;
         } catch (e: any) {
-          log.warn({ tool: t.name, err: e?.message ?? String(e) }, "dsh tool registration failed");
+          log.warn({ tool: t.name, err: e?.message ?? String(e) }, 'dsh tool registration failed');
         }
       }
-      log.info({ registered, skipped }, "lucky tool pool projected into dsh tools registry");
+      log.info({ registered, skipped }, 'lucky tool pool projected into dsh tools registry');
     })();
     return () => {
       active = false;
       for (const d of disposers.splice(0)) d();
     };
-  }, "lucky-tools.apply()");
+  }, 'lucky-tools.apply()');
 }

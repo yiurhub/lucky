@@ -16,9 +16,9 @@
  *     timeout proceeds without the cross-process guard rather than wedging the
  *     agent — the in-process mutex still protects the single-process case. */
 
-import { readFileSync, writeFileSync, unlinkSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
-import { getLuckyDir } from "@/config/index.js";
+import { readFileSync, writeFileSync, unlinkSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { getLuckyDir } from '@/config/index.js';
 
 export interface CompressionLockHandle {
   release: () => void;
@@ -39,8 +39,13 @@ class InProcessCompressionLock implements CompressionLock {
   async acquire(sessionId: string): Promise<CompressionLockHandle> {
     const prev = this.tails.get(sessionId) ?? Promise.resolve();
     let release!: () => void;
-    const next = new Promise<void>((resolve) => { release = resolve; });
-    this.tails.set(sessionId, prev.then(() => next));
+    const next = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    this.tails.set(
+      sessionId,
+      prev.then(() => next)
+    );
     await prev;
     return {
       release: () => {
@@ -61,11 +66,11 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const heldLeases = new Map<string, string>();
 
 function leasePath(sessionId: string): string {
-  return join(getLuckyDir(), "sessions", sessionId, ".compression.lock");
+  return join(getLuckyDir(), 'sessions', sessionId, '.compression.lock');
 }
 
 function holderIdentity(): string {
-  const agent = (globalThis as { LUCKY_AGENT_NAME?: string }).LUCKY_AGENT_NAME ?? "main";
+  const agent = (globalThis as { LUCKY_AGENT_NAME?: string }).LUCKY_AGENT_NAME ?? 'main';
   return `${process.pid}:${agent}:${Math.random().toString(36).slice(2, 10)}`;
 }
 
@@ -74,7 +79,7 @@ function holderIdentity(): string {
 async function acquireLease(sessionId: string): Promise<void> {
   const me = holderIdentity();
   const path = leasePath(sessionId);
-  const dir = join(getLuckyDir(), "sessions", sessionId);
+  const dir = join(getLuckyDir(), 'sessions', sessionId);
   const deadline = Date.now() + ACQUIRE_TIMEOUT_MS;
   while (Date.now() < deadline) {
     try {
@@ -82,10 +87,12 @@ async function acquireLease(sessionId: string): Promise<void> {
       let heldBy: string | null = null;
       let expiresAt = 0;
       try {
-        const p = JSON.parse(readFileSync(path, "utf-8"));
-        heldBy = typeof p.holder === "string" ? p.holder : null;
-        expiresAt = typeof p.expiresAt === "number" ? p.expiresAt : 0;
-      } catch { /* absent/corrupt → free */ }
+        const p = JSON.parse(readFileSync(path, 'utf-8'));
+        heldBy = typeof p.holder === 'string' ? p.holder : null;
+        expiresAt = typeof p.expiresAt === 'number' ? p.expiresAt : 0;
+      } catch {
+        /* absent/corrupt → free */
+      }
       const now = Date.now();
       if (!heldBy || now >= expiresAt || heldBy === me) {
         writeFileSync(path, JSON.stringify({ holder: me, expiresAt: now + LEASE_TTL_MS, pid: process.pid }));
@@ -107,9 +114,11 @@ function releaseLease(sessionId: string): void {
   if (!me) return;
   heldLeases.delete(sessionId);
   try {
-    const p = JSON.parse(readFileSync(leasePath(sessionId), "utf-8"));
+    const p = JSON.parse(readFileSync(leasePath(sessionId), 'utf-8'));
     if (p.holder === me) unlinkSync(leasePath(sessionId));
-  } catch { /* absent/corrupt → nothing to release */ }
+  } catch {
+    /* absent/corrupt → nothing to release */
+  }
 }
 
 /** Composite lock: in-process mutex first (fast queue), then the file lease
@@ -122,7 +131,9 @@ class FileLeaseCompressionLock implements CompressionLock {
     await acquireLease(sessionId);
     return {
       release: () => {
-        try { releaseLease(sessionId); } catch {}
+        try {
+          releaseLease(sessionId);
+        } catch {}
         innerHandle.release();
       },
     };

@@ -1,6 +1,6 @@
-import { AIMessage, type BaseMessage } from "@langchain/core/messages";
-import type { ProviderTransport } from "./base.js";
-import { sanitizeContentBlocks } from "../core/message-filter.js";
+import { AIMessage, type BaseMessage } from '@langchain/core/messages';
+import type { ProviderTransport } from './base.js';
+import { sanitizeContentBlocks } from '../core/message-filter.js';
 
 /**
  * OpenAI-compatible transport — config `api` values routed through
@@ -40,7 +40,7 @@ import { sanitizeContentBlocks } from "../core/message-filter.js";
  * reuse that helper via `sanitizeContentBlocks` before the standard-path
  * opt-in so a single malformed sibling doesn't kill the request.
  */
-const STANDARD_OUTPUT_VERSION = "v1";
+const STANDARD_OUTPUT_VERSION = 'v1';
 
 /** Return a CLONE of `m` opted into LangChain's standard converter path.
  *  The clone preserves the message's prototype (so the converter's
@@ -55,12 +55,12 @@ function withStandardPath(m: BaseMessage): BaseMessage {
 }
 
 function isAi(m: any): boolean {
-  const t = typeof m?._getType === "function" ? m._getType() : m?.type;
-  return t === "ai";
+  const t = typeof m?._getType === 'function' ? m._getType() : m?.type;
+  return t === 'ai';
 }
 function isTool(m: any): boolean {
-  const t = typeof m?._getType === "function" ? m._getType() : m?.type;
-  return t === "tool";
+  const t = typeof m?._getType === 'function' ? m._getType() : m?.type;
+  return t === 'tool';
 }
 function readToolCallId(m: any): string | undefined {
   return m?.tool_call_id ?? m?.lc_kwargs?.tool_call_id ?? m?.additional_kwargs?.tool_call_id;
@@ -71,7 +71,7 @@ function declaredIds(m: any): Set<string> {
   for (const tc of m?.additional_kwargs?.tool_calls ?? []) if (tc?.id) ids.add(tc.id);
   if (Array.isArray(m?.content)) {
     for (const b of m.content) {
-      if ((b?.type === "tool_use" || b?.type === "server_tool_use") && b.id) ids.add(b.id);
+      if ((b?.type === 'tool_use' || b?.type === 'server_tool_use') && b.id) ids.add(b.id);
     }
   }
   return ids;
@@ -107,7 +107,7 @@ function backfillAiToolCalls(messages: BaseMessage[]): BaseMessage[] {
     const toolCalls = [...(m.tool_calls ?? [])];
     if (Array.isArray(m.content)) {
       for (const b of m.content) {
-        if ((b?.type === "tool_use" || b?.type === "server_tool_use") && b.id && needed.has(b.id)) {
+        if ((b?.type === 'tool_use' || b?.type === 'server_tool_use') && b.id && needed.has(b.id)) {
           toolCalls.push({ id: b.id, name: b.name, args: b.input ?? {} });
         }
       }
@@ -115,7 +115,7 @@ function backfillAiToolCalls(messages: BaseMessage[]): BaseMessage[] {
     // Anything still uncovered gets a placeholder so the provider sees the id.
     for (const id of needed) {
       if (!toolCalls.some((tc) => tc.id === id)) {
-        toolCalls.push({ id, name: "_backfilled", args: {} });
+        toolCalls.push({ id, name: '_backfilled', args: {} });
       }
     }
     const clone = new AIMessage({
@@ -134,7 +134,7 @@ function backfillAiToolCalls(messages: BaseMessage[]): BaseMessage[] {
 }
 
 export const openaiTransport: ProviderTransport = {
-  apiMode: "openai",
+  apiMode: 'openai',
   prepareMessages(messages: BaseMessage[]): BaseMessage[] {
     let out = messages;
     out = backfillAiToolCalls(out);

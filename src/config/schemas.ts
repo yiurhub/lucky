@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from 'zod';
 
 // ── Model definition (single schema, discriminated by `input` array contents) ──
 // Generator kinds — the union covers every multimodal modality used by
@@ -24,12 +24,12 @@ const ModelSchema = z.object({
   name: z.string(),
   /** Input kinds this model accepts. Multimodal in; output is
    *  expressed via the parallel `output` field. */
-  input: z.array(z.enum(["text", "tts", "image", "audio", "video", "embedding"])),
+  input: z.array(z.enum(['text', 'tts', 'image', 'audio', 'video', 'embedding'])),
   /** Output kinds this model produces. Informational — the runtime
    *  uses it to assert that the agent's expected output modality
    *  matches the chosen model (e.g. a TTS request will fail-fast if
    *  the picked model has output: ["text"] only). */
-  output: z.array(z.enum(["text", "tts", "image", "audio", "video", "embedding"])).optional(),
+  output: z.array(z.enum(['text', 'tts', 'image', 'audio', 'video', 'embedding'])).optional(),
   /** Per-token / per-image / per-second cost in USD. Interpretation
    *  depends on the generator kind — LLM uses token cost, image
    *  uses per-image cost (storing as `input` cost with metadata), audio
@@ -65,26 +65,54 @@ const ModelSchema = z.object({
 });
 
 // ── LLM provider ──
-const ProviderSchema = z.object({
-  /** API base URL */
-  baseUrl: z.string(),
-  /** API key */
-  apiKey: z.string(),
-  /** API protocol: "openai" | "anthropic-messages" | "ollama" */
-  api: z.string(),
-  /** Display name for the UI — defaults to the provider id when absent */
-  displayName: z.string().optional(),
-  /** Icon name — resolved by the frontend icon registry (cc-switch port) */
-  icon: z.string().optional(),
-  /** Icon tint (hex) for monochrome inline-SVG icons */
-  iconColor: z.string().optional(),
-  /** Provider category: official | cn_official | aggregator | third_party | custom */
-  category: z.string().optional(),
-  /** Provider homepage for the card link */
-  websiteUrl: z.string().optional(),
-  /** Available models under this provider */
-  models: z.array(ModelSchema),
-});
+/** cc-switch `ProviderCategory` union, verbatim (src/types.ts) — the shared
+ *  vocabulary for vendor classification across both frontends. */
+export const PROVIDER_CATEGORIES = [
+  'official',
+  'cn_official',
+  'cloud_provider',
+  'aggregator',
+  'third_party',
+  'custom',
+  'omo',
+  'omo-slim',
+] as const;
+
+/** cc-switch `ClaudeApiKeyField` union, verbatim — names the conceptual auth
+ *  slot a provider's key belongs in (Anthropic-style endpoints distinguish
+ *  the two headers). */
+export const PROVIDER_API_KEY_FIELDS = ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY'] as const;
+
+const ProviderSchema = z
+  .object({
+    /** API base URL */
+    baseUrl: z.string(),
+    /** API key */
+    apiKey: z.string(),
+    /** API protocol: "openai" | "anthropic-messages" | "ollama" */
+    api: z.string(),
+    /** Display name for the UI — defaults to the provider id when absent */
+    displayName: z.string().optional(),
+    /** Icon name — resolved by the frontend icon registry (cc-switch port) */
+    icon: z.string().optional(),
+    /** Icon tint (hex) for monochrome inline-SVG icons */
+    iconColor: z.string().optional(),
+    /** Provider category (cc-switch union) */
+    category: z.enum(PROVIDER_CATEGORIES).optional(),
+    /** Auth env-field selector (cc-switch ClaudeApiKeyField); meaningful for
+     *  anthropic-messages providers — which header the key authenticates. */
+    apiKeyField: z.enum(PROVIDER_API_KEY_FIELDS).optional(),
+    /** Vendor type marker (cc-switch providerType parity, free-form incl.
+     *  oauth markers like "github_copilot"). */
+    providerType: z.string().optional(),
+    /** Provider homepage for the card link */
+    websiteUrl: z.string().optional(),
+    /** Available models under this provider */
+    models: z.array(ModelSchema),
+  })
+  // cc-switch parity: fields we don't model yet (notes, meta, sortIndex, …)
+  // round-trip through the store instead of being stripped on write.
+  .passthrough();
 
 // ── Live2D model config (consumed by the lucky-live2d desktop pet) ──
 //
@@ -163,9 +191,7 @@ const Live2DConfigSchema = z.object({
    *  every name playable by click actions or the LLM tool must appear
    *  somewhere. Categories give the model grouping context in the system
    *  prompt (see persona.buildPersonaPrompt). */
-  expressions: z
-    .union([z.array(z.string()), z.record(z.string(), z.array(z.string()))])
-    .default({}),
+  expressions: z.union([z.array(z.string()), z.record(z.string(), z.array(z.string()))]).default({}),
 
   // ── INTERACTION (runtime-driven) ───────────────
   /** Motion group names the runtime tries for idle motions.
@@ -226,14 +252,6 @@ const PersonaSchema = z.object({
   avatar: z.string().optional(),
 });
 
-// ── Session → persona binding ──
-const SessionPersonaSchema = z.object({
-  /** Session ID */
-  sessionId: z.string(),
-  /** Persona name to use for this session */
-  name: z.string(),
-});
-
 // ── Memory section (core owns only the slots it uses itself) ──
 //
 //   `embedder` / `vectorStore` / `llm` are NOT validated here — they're
@@ -255,10 +273,10 @@ const McpServerStdioSchema = z.object({
 const McpServerHttpSchema = z.object({
   url: z.string(),
   /** Defaults to "http" (streamable HTTP). "sse" forces the SSE transport. */
-  type: z.enum(["http", "sse"]).optional(),
+  type: z.enum(['http', 'sse']).optional(),
   headers: z.record(z.string(), z.string()).optional(),
   /** Set to "oauth" for servers requiring OAuth 2.1 authorization. */
-  auth: z.enum(["oauth"]).optional(),
+  auth: z.enum(['oauth']).optional(),
 });
 export const McpServerSchema = z.union([McpServerStdioSchema, McpServerHttpSchema]);
 export type McpServerSpec = z.infer<typeof McpServerSchema>;
@@ -291,32 +309,41 @@ export const LuckyConfigSchema = z.object({
     /** TTS selection in "provider/model" format */
     tts: z.object({ primary: z.string() }),
   }),
-  /** Session → persona mappings */
-  personas: z.array(SessionPersonaSchema),
   /** Where approval / ask prompts surface. "window" (default) pops the Lucky
    *  OS window, "inline" renders only the dsh web card. Authoritative source
    *  (the live2d frontend reads it via the config API, replacing its
    *  localStorage copy); hot-reload applies without restart. Channel-neutral
    *  for the backend: both surfaces race settle-once either way. */
   interaction: z.object({
-    approval: z.object({ surface: z.enum(["window", "inline"]) }),
-    ask: z.object({ surface: z.enum(["window", "inline"]) }),
+    approval: z.object({ surface: z.enum(['window', 'inline']) }),
+    ask: z.object({ surface: z.enum(['window', 'inline']) }),
   }),
+  /** dsh-host composition. loopDefault picks the AgentFactory engine for NEW
+   *  agent lifecycles: "lucky" (QueryEngine) or "dsh" (upstream ReactLoop).
+   *  Hot-reload applies to the next create/resume without restart; existing
+   *  sessions keep running on their current engine until disposed. */
+  dsh: z
+    .object({
+      loopDefault: z.enum(['lucky', 'dsh']).optional(),
+    })
+    .optional(),
   /** CC `fileCheckpointingEnabled` parity — per-message file snapshots for
    *  code rewind. Default true; the message-history layer reads this. */
   fileCheckpointingEnabled: z.boolean().optional(),
   /** Hermes `checkpoints` parity — transparent whole-worktree git-shadow-repo
    *  snapshots before destructive file operations (opt-in, default disabled).
    *  Values mirror hermes `config.yaml checkpoints:` block. */
-  checkpoints: z.object({
-    enabled: z.boolean().optional(),
-    maxSnapshots: z.number().int().nonnegative().optional(),
-    maxTotalSizeMb: z.number().int().nonnegative().optional(),
-    maxFileSizeMb: z.number().int().nonnegative().optional(),
-    autoPrune: z.boolean().optional(),
-    retentionDays: z.number().int().nonnegative().optional(),
-    minIntervalHours: z.number().int().nonnegative().optional(),
-  }).optional(),
+  checkpoints: z
+    .object({
+      enabled: z.boolean().optional(),
+      maxSnapshots: z.number().int().nonnegative().optional(),
+      maxTotalSizeMb: z.number().int().nonnegative().optional(),
+      maxFileSizeMb: z.number().int().nonnegative().optional(),
+      autoPrune: z.boolean().optional(),
+      retentionDays: z.number().int().nonnegative().optional(),
+      minIntervalHours: z.number().int().nonnegative().optional(),
+    })
+    .optional(),
   /** One-time EffortCallout dismissal (CC `effortCalloutV2Dismissed` in its
    *  global config). Set when the callout is shown and completed either way,
    *  so it never re-appears for the session's opus-4-6 model. */
@@ -385,4 +412,3 @@ export type LuckyConfig = z.infer<typeof LuckyConfigSchema>;
 export type Model = z.infer<typeof ModelSchema>;
 export type Provider = z.infer<typeof ProviderSchema>;
 export type Persona = z.infer<typeof PersonaSchema>;
-export type SessionPersona = z.infer<typeof SessionPersonaSchema>;

@@ -9,19 +9,28 @@
 // live2d settings window's MCP panel shows whatever's actually
 // wired up, regardless of which config file it lives in.
 
-import { Hono } from "hono";
-import { z } from "zod";
-import { listExternalServers, snapshotExternalServers, connectServer, disconnectServer, setServerEnabled, winResolveCommand, readMcpFile, invalidateMcpFileCache } from "@/services/mcp/index.js";
-import * as registry from "@/services/registries.js";
-import { loadConfig, getLuckyDir } from "@/config/index.js";
-import type { McpServerSpec } from "@/config/schemas.js";
-import { join } from "path";
-import { spawn } from "child_process";
-import { mkdir, writeFile } from "fs/promises";
-import { bus, dispatch, EVENTS } from "@/services/bootstrap/events.js";
-import logger from "@/utils/logger.js";
+import { Hono } from 'hono';
+import { z } from 'zod';
+import {
+  listExternalServers,
+  snapshotExternalServers,
+  connectServer,
+  disconnectServer,
+  setServerEnabled,
+  winResolveCommand,
+  readMcpFile,
+  invalidateMcpFileCache,
+} from '@/services/mcp/index.js';
+import * as registry from '@/services/registries.js';
+import { loadConfig, getLuckyDir } from '@/config/index.js';
+import type { McpServerSpec } from '@/config/schemas.js';
+import { join } from 'path';
+import { spawn } from 'child_process';
+import { mkdir, writeFile } from 'fs/promises';
+import { bus, dispatch, EVENTS } from '@/services/bootstrap/events.js';
+import logger from '@/utils/logger.js';
 
-const log = logger("mcp-route");
+const log = logger('mcp-route');
 
 interface McpEntry {
   id: string;
@@ -31,18 +40,18 @@ interface McpEntry {
   env?: Record<string, string>;
   url?: string;
   /** HTTP/SSE transport tag (only meaningful when `url` is set). */
-  type?: "http" | "sse";
+  type?: 'http' | 'sse';
   /** Source — `ipc` = mcp.json (managed by this route),
    *  `config` = config.json's mcpServers block (agent runtime). */
-  source: "ipc" | "config";
+  source: 'ipc' | 'config';
 }
 
-const MCP_FILE = join(getLuckyDir(), "mcp.json");
+const MCP_FILE = join(getLuckyDir(), 'mcp.json');
 
 function loadIpcConfig(): { servers: McpEntry[]; disabled: string[] } {
   const file = readMcpFile();
   return {
-    servers: (file.servers ?? []).map((s) => ({ ...s, source: "ipc" as const })),
+    servers: (file.servers ?? []).map((s) => ({ ...s, source: 'ipc' as const })),
     disabled: Array.isArray(file.disabled) ? file.disabled : [],
   };
 }
@@ -50,10 +59,14 @@ function loadIpcConfig(): { servers: McpEntry[]; disabled: string[] } {
 function saveIpcConfig(cfg: { servers: McpEntry[]; disabled: string[] }): Promise<void> {
   const dir = getLuckyDir();
   // Strip the `source` discriminator — it's an API-only tag.
-  const body = JSON.stringify({
-    servers: cfg.servers.map(({ source, ...rest }) => rest),
-    disabled: cfg.disabled,
-  }, null, 2);
+  const body = JSON.stringify(
+    {
+      servers: cfg.servers.map(({ source, ...rest }) => rest),
+      disabled: cfg.disabled,
+    },
+    null,
+    2
+  );
   invalidateMcpFileCache();
   return mkdir(dir, { recursive: true }).then(() => writeFile(MCP_FILE, body));
 }
@@ -69,25 +82,27 @@ function mergedServers(): McpEntry[] {
   const fromConfig: McpEntry[] = Object.entries(cfg.mcpServers ?? {}).map(([name, spec]) => {
     // Stdio vs http union — pick the fields that exist on the
     // concrete variant so the IPC payload stays uniform.
-    if ("command" in spec) {
+    if ('command' in spec) {
       return {
-        id: name, name,
+        id: name,
+        name,
         command: spec.command,
         args: spec.args ?? [],
         env: spec.env,
-        source: "config" as const,
+        source: 'config' as const,
       };
     }
     return {
-      id: name, name,
+      id: name,
+      name,
       command: spec.url,
       args: [],
-      source: "config" as const,
+      source: 'config' as const,
     };
   });
   const byName = new Map<string, McpEntry>();
   for (const s of fromConfig) byName.set(s.name, s);
-  for (const s of ipc.servers) byName.set(s.name, s);  // IPC wins on conflict
+  for (const s of ipc.servers) byName.set(s.name, s); // IPC wins on conflict
   return [...byName.values()];
 }
 
@@ -101,7 +116,7 @@ function disabledSet(): Set<string> {
 
 const app = new Hono();
 
-app.get("/", (c) => {
+app.get('/', (c) => {
   // Hot path — return the static merged config + last-known live
   // status from the in-memory cache. The settings window calls this
   // on every paint, so re-running a 15s handshake per server on
@@ -109,11 +124,11 @@ app.get("/", (c) => {
   // a re-probe (the panel calls it once on first mount + once
   // after a create/delete).
   const url = new URL(c.req.url);
-  const forceRefresh = url.searchParams.get("refresh") === "1";
+  const forceRefresh = url.searchParams.get('refresh') === '1';
   return c.json({ servers: buildServerList(forceRefresh) });
 });
 
-app.get("/refresh", async (c) => {
+app.get('/refresh', async (c) => {
   // Re-probe every server; slow. Use sparingly.
   await listExternalServers();
   return c.json({ servers: buildServerList(false) });
@@ -124,16 +139,16 @@ app.get("/refresh", async (c) => {
  *  install it with one tap via the existing POST / (add) — no separate install
  *  endpoint. First search against the official registry fetches a bounded page
  *  set and caches it for the process; subsequent searches are instant. */
-app.get("/search", async (c) => {
-  const q = c.req.query("q") ?? "";
+app.get('/search', async (c) => {
+  const q = c.req.query('q') ?? '';
   if (q.trim().length < 2) return c.json({ results: [] });
-  const { results, errors } = await registry.search("mcp", q);
-  return c.json({ results, error: errors.length ? errors.join("; ") : undefined });
+  const { results, errors } = await registry.search('mcp', q);
+  return c.json({ results, error: errors.length ? errors.join('; ') : undefined });
 });
 
 /** Effective MCP sources, for display + the manage-sources UI. */
-app.get("/sources", async (c) => {
-  return c.json({ sources: await registry.effectiveSources("mcp") });
+app.get('/sources', async (c) => {
+  return c.json({ sources: await registry.effectiveSources('mcp') });
 });
 
 function buildServerList(refresh: boolean): unknown[] {
@@ -148,19 +163,13 @@ function buildServerList(refresh: boolean): unknown[] {
     return {
       id: s.id,
       name: s.name,
-      command: s.command ?? "",
+      command: s.command ?? '',
       args: s.args ?? [],
       env: s.env,
       url: s.url,
       source: s.source,
-      transport: cached?.transport ?? "stdio",
-      status: cached
-        ? cached.neverProbed
-          ? "idle"
-          : cached.error
-            ? "error"
-            : "connected"
-        : "idle",
+      transport: cached?.transport ?? 'stdio',
+      status: cached ? (cached.neverProbed ? 'idle' : cached.error ? 'error' : 'connected') : 'idle',
       toolCount: cached?.toolNames?.length ?? 0,
       lastError: cached?.error,
       // Disabled list is keyed by id (the stable unique key set by
@@ -185,24 +194,24 @@ const StdioAddSchema = z.object({
 const HttpAddSchema = z.object({
   name: z.string().min(1),
   url: z.string().url(),
-  type: z.enum(["http", "sse"]).optional(),
+  type: z.enum(['http', 'sse']).optional(),
 });
 const AddSchema = z.union([StdioAddSchema, HttpAddSchema]);
 
-app.post("/", async (c) => {
+app.post('/', async (c) => {
   const raw = await c.req.json().catch(() => ({}));
   const parsed = AddSchema.safeParse(raw);
   if (!parsed.success) {
-    return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+    return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400);
   }
   const cfg = loadIpcConfig();
   const id = parsed.data.name;
   if (cfg.servers.some((s) => s.id === id)) {
-    return c.json({ error: "MCP server with this name already exists" }, 409);
+    return c.json({ error: 'MCP server with this name already exists' }, 409);
   }
-  cfg.servers.push({ id, ...parsed.data, source: "ipc" as const });
+  cfg.servers.push({ id, ...parsed.data, source: 'ipc' as const });
   await saveIpcConfig(cfg);
-  log.info({ name: id }, "mcp added");
+  log.info({ name: id }, 'mcp added');
 
   // Connect immediately + inject into the agent's live tool set so the new
   // server is callable on the next turn (no restart). probeServer never
@@ -211,12 +220,13 @@ app.post("/", async (c) => {
   // can fix the manifest and retry. The await is what lets the frontend show
   // a real "connecting → connected" instead of an instant phantom success.
   const d = parsed.data;
-  const spec: McpServerSpec = "command" in d
-    ? { command: d.command, args: d.args ?? [], ...(d.env ? { env: d.env } : {}) }
-    : { url: d.url, ...(d.type ? { type: d.type } : {}) };
+  const spec: McpServerSpec =
+    'command' in d
+      ? { command: d.command, args: d.args ?? [], ...(d.env ? { env: d.env } : {}) }
+      : { url: d.url, ...(d.type ? { type: d.type } : {}) };
   const tools = await connectServer(id, spec);
   const live = snapshotExternalServers().find((s) => s.id === id);
-  const status = !live || live.neverProbed ? "connecting" : live.error ? "error" : "connected";
+  const status = !live || live.neverProbed ? 'connecting' : live.error ? 'error' : 'connected';
   return c.json({
     ok: true,
     id,
@@ -226,12 +236,12 @@ app.post("/", async (c) => {
   });
 });
 
-app.delete("/:id", (c) => {
-  const id = c.req.param("id");
+app.delete('/:id', (c) => {
+  const id = c.req.param('id');
   const cfg = loadIpcConfig();
   const before = cfg.servers.length;
   cfg.servers = cfg.servers.filter((s) => s.id !== id);
-  if (cfg.servers.length === before) return c.json({ error: "Not found" }, 404);
+  if (cfg.servers.length === before) return c.json({ error: 'Not found' }, 404);
   saveIpcConfig(cfg);
   // Tear down the live connection + drop its tools from the agent's set so
   // the next turn no longer offers them.
@@ -243,28 +253,29 @@ app.delete("/:id", (c) => {
  *  under the same id so on-disk identity stays canonical; config-sourced
  *  entries (`source: "config"`) are read-only and rejected up here. */
 const UpdateSchema = z.union([StdioAddSchema, HttpAddSchema]);
-app.put("/:id", async (c) => {
-  const id = c.req.param("id");
+app.put('/:id', async (c) => {
+  const id = c.req.param('id');
   const cfg = loadIpcConfig();
   const idx = cfg.servers.findIndex((s) => s.id === id);
-  if (idx < 0) return c.json({ error: "Not found" }, 404);
+  if (idx < 0) return c.json({ error: 'Not found' }, 404);
   const raw = await c.req.json().catch(() => ({}));
   const parsed = UpdateSchema.safeParse(raw);
-  if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400);
   disconnectServer(id);
-  cfg.servers.splice(idx, 1, { id, ...parsed.data, source: "ipc" as const });
+  cfg.servers.splice(idx, 1, { id, ...parsed.data, source: 'ipc' as const });
   // AMEND lifts the id out of `disabled` — editing a manifest implies
   // the user wants this server live; toggle stays the explicit disable.
   if (cfg.disabled?.includes(id)) cfg.disabled = cfg.disabled.filter((n) => n !== id);
   await saveIpcConfig(cfg);
   const d = parsed.data;
-  const spec: McpServerSpec = "command" in d
-    ? { command: d.command, args: d.args ?? [], ...(d.env ? { env: d.env } : {}) }
-    : { url: d.url, ...(d.type ? { type: d.type } : {}) };
+  const spec: McpServerSpec =
+    'command' in d
+      ? { command: d.command, args: d.args ?? [], ...(d.env ? { env: d.env } : {}) }
+      : { url: d.url, ...(d.type ? { type: d.type } : {}) };
   const tools = await connectServer(id, spec);
   const live = snapshotExternalServers().find((s) => s.id === id);
-  const status = !live || live.neverProbed ? "connecting" : live.error ? "error" : "connected";
-  log.info({ name: id }, "mcp updated");
+  const status = !live || live.neverProbed ? 'connecting' : live.error ? 'error' : 'connected';
+  log.info({ name: id }, 'mcp updated');
   return c.json({
     ok: true,
     id,
@@ -278,11 +289,11 @@ app.put("/:id", async (c) => {
 // past a 3-second window. We don't try to speak MCP protocol — just
 // "does the command exist + can it start". Searches BOTH sources so
 // config.json mcpServers entries are testable too.
-app.post("/:id/test", (c) => {
-  const id = c.req.param("id");
+app.post('/:id/test', (c) => {
+  const id = c.req.param('id');
   const entry = mergedServers().find((s) => s.id === id);
-  if (!entry) return c.json({ error: "Not found" }, 404);
-  if (!entry.command) return c.json({ error: "Not a stdio server (no command)" }, 400);
+  if (!entry) return c.json({ error: 'Not found' }, 404);
+  if (!entry.command) return c.json({ error: 'Not a stdio server (no command)' }, 400);
   const start = Date.now();
   try {
     // Same Windows shim as the live connect — a bare `npx` would ENOENT here
@@ -290,13 +301,13 @@ app.post("/:id/test", (c) => {
     const { command, args } = winResolveCommand(entry.command, entry.args ?? []);
     const child = spawn(command, args, {
       env: { ...process.env, ...(entry.env ?? {}) },
-      stdio: "ignore",
+      stdio: 'ignore',
     });
     const timer = setTimeout(() => {
       child.kill();
       return c.json({ ok: true, latencyMs: Date.now() - start });
     }, 3000);
-    child.on("error", (err) => {
+    child.on('error', (err) => {
       clearTimeout(timer);
       return c.json({ ok: false, error: err.message, latencyMs: Date.now() - start }, 500);
     });
@@ -311,20 +322,20 @@ const McpToggleSchema = z.object({
   enabled: z.boolean(),
 });
 
-app.post("/:id/toggle", async (c) => {
-  const id = c.req.param("id");
+app.post('/:id/toggle', async (c) => {
+  const id = c.req.param('id');
   const entry = mergedServers().find((s) => s.id === id);
-  if (!entry) return c.json({ error: "Not found" }, 404);
+  if (!entry) return c.json({ error: 'Not found' }, 404);
   // Config-sourced seeds live in config.json — toggling them is
   // out of scope (the user edits config.json directly). The UI
   // hides the affordance; the route enforces it.
-  if (entry.source === "config") return c.json({ error: "Config-sourced servers are read-only" }, 403);
+  if (entry.source === 'config') return c.json({ error: 'Config-sourced servers are read-only' }, 403);
   const raw = await c.req.json().catch(() => ({}));
   const parsed = McpToggleSchema.safeParse(raw);
-  if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400);
   const r = await setServerEnabled(id, parsed.data.enabled);
-  if (!r.ok) return c.json({ error: r.error ?? "Toggle failed" }, 400);
-  log.info({ id, enabled: parsed.data.enabled }, "mcp toggled");
+  if (!r.ok) return c.json({ error: r.error ?? 'Toggle failed' }, 400);
+  log.info({ id, enabled: parsed.data.enabled }, 'mcp toggled');
   dispatch(EVENTS.MCP_ENABLED_CHANGED, { id, enabled: parsed.data.enabled });
   return c.json({ ok: true });
 });

@@ -4,8 +4,9 @@
  *  current schema version. Steps are pure in-place transforms of the raw (pre-
  *  merge, pre-expand) object, best-effort (a throwing step is skipped, not
  *  fatal — a partial migration still beats blocking boot). */
-import { coerceConfigVersion } from "./engine.js";
-import { CONFIG_VERSION as CURRENT_VERSION } from "./defaults.js";
+import { coerceConfigVersion } from './engine.js';
+import { CONFIG_VERSION as CURRENT_VERSION } from './defaults.js';
+import { PROVIDER_CATEGORIES } from './schemas.js';
 
 type Plain = Record<string, any>;
 
@@ -26,22 +27,46 @@ export interface Migration {
 function migrateCompactionV1(raw: Plain): void {
   const c = raw.compaction as Plain | undefined;
   if (!c) return;
-  if (typeof c.keepRecent === "number" && typeof c.keepRecentTokens !== "number") {
+  if (typeof c.keepRecent === 'number' && typeof c.keepRecentTokens !== 'number') {
     c.keepRecentTokens = c.keepRecent * 500;
     delete c.keepRecent;
   }
-  if (typeof c.summaryMaxChars === "number" && typeof c.summaryMaxTokens !== "number") {
+  if (typeof c.summaryMaxChars === 'number' && typeof c.summaryMaxTokens !== 'number') {
     c.summaryMaxTokens = Math.max(1, Math.floor(c.summaryMaxChars / 4));
     delete c.summaryMaxChars;
   }
   delete c.maxPasses;
-  if (typeof c.toolOutputTrimChars !== "number") c.toolOutputTrimChars = 500;
+  if (typeof c.toolOutputTrimChars !== 'number') c.toolOutputTrimChars = 500;
+}
+
+/** v2: provider categories joined cc-switch's `ProviderCategory` union — the
+ *  five previously-documented lucky values carry over unchanged; anything else
+ *  (hand-edited or from an older experiment) falls back to "custom" so the
+ *  z.enum in ProviderSchema never rejects an existing file. */
+function migrateProviderCategoriesV2(raw: Plain): void {
+  const providers = (raw.models as Plain | undefined)?.providers as Plain | undefined;
+  if (!providers || typeof providers !== 'object') return;
+  for (const p of Object.values(providers)) {
+    if (!p || typeof p !== 'object') continue;
+    const rec = p as Plain;
+    if (rec.category === undefined) continue;
+    if (!PROVIDER_CATEGORIES.includes(rec.category)) rec.category = 'custom';
+  }
 }
 
 /** Ordered by `version`. Add new steps by appending; never edit a shipped step
  *  (bump a fresh version instead) so already-migrated files stay stable. */
 export const MIGRATIONS: readonly Migration[] = [
-  { version: 1, description: "compaction: keepRecent/summaryMaxChars/maxPasses → token-based", apply: migrateCompactionV1 },
+  {
+    version: 1,
+    description: 'compaction: keepRecent/summaryMaxChars/maxPasses → token-based',
+    apply: migrateCompactionV1,
+  },
+  {
+    version: 2,
+    description: 'providers: categories normalized onto the cc-switch union',
+    apply: migrateProviderCategoriesV2,
+  },
 ];
 
 /** Apply every step past `raw.configVersion`, then stamp the current version.
@@ -51,7 +76,11 @@ export function runMigrations(raw: Plain): void {
   const current = coerceConfigVersion(raw.configVersion);
   for (const m of MIGRATIONS) {
     if (current < m.version) {
-      try { m.apply(raw); } catch { /* best-effort: a failed step must not block load */ }
+      try {
+        m.apply(raw);
+      } catch {
+        /* best-effort: a failed step must not block load */
+      }
     }
   }
   raw.configVersion = CURRENT_VERSION;

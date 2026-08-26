@@ -2,18 +2,31 @@
  *  token budget + AbortSignal. Called once at init (`createLLM(true/false)`
  *  for stream/no-stream variants) and again per-call inside the compaction
  *  path (which uses its own client, bypassing the loop's chat client). */
-import { ChatOpenAI } from "@langchain/openai";
-import { ChatAnthropic } from "@langchain/anthropic";
-import { loadConfig } from "@/config/index.js";
-import { getEffectiveProvider, getEffectiveModelConfig } from "@/services/providers/providers.js";
-import { resolveModelId } from "../runtime/model-resolver.js";
-import { resolveAppliedEffort, effortToOpenAI, effortToAnthropicBudget } from "../runtime/effort.js";
-import { getSession } from "@/services/session/sessions.js";
-import { installUsageFetch } from "../query/raw-usage-capture.js";
+import { ChatOpenAI } from '@langchain/openai';
+import { ChatAnthropic } from '@langchain/anthropic';
+import Anthropic from '@anthropic-ai/sdk';
+import { loadConfig } from '@/config/index.js';
+import { getEffectiveProvider, getEffectiveModelConfig } from '@/services/providers/providers.js';
+import { resolveModelId } from '../runtime/model-resolver.js';
+import { resolveAppliedEffort, effortToOpenAI, effortToAnthropicBudget } from '../runtime/effort.js';
+import { getSession } from '@/services/session/sessions.js';
+import { installUsageFetch } from '../query/raw-usage-capture.js';
 
-export async function createLLM(streaming: boolean, sessionId?: string, signal?: AbortSignal, overrideModelId?: string) {
+/** cc-switch UniversalProviderFormModal.tsx:154 verbatim — 确保 base_url 以 /v1 结尾
+ *  （OpenAI 兼容 API）：endsWith("/v1") 原样返回，否则剥尾斜杠后追加 `/v1`。 */
+function openaiBaseURL(baseUrl: string): string {
+  return baseUrl.endsWith('/v1') ? baseUrl : `${baseUrl.replace(/\/+$/, '')}/v1`;
+}
+
+export async function createLLM(
+  streaming: boolean,
+  sessionId?: string,
+  signal?: AbortSignal,
+  overrideModelId?: string
+) {
   const config = loadConfig();
-  const modelId = overrideModelId || await resolveModelId(sessionId, config.defaults?.model?.primary || "", getSession);
+  const modelId =
+    overrideModelId || (await resolveModelId(sessionId, config.defaults?.model?.primary || '', getSession));
   const modelInfo = getEffectiveModelConfig(modelId);
   const provider = getEffectiveProvider(modelInfo!.provider);
   const baseConfig = { configuration: { baseURL: provider!.baseUrl }, timeout: 120_000 };
@@ -34,19 +47,32 @@ export async function createLLM(streaming: boolean, sessionId?: string, signal?:
   if (modelInfo!.model.effort !== false) {
     const session = sessionId ? await getSession(sessionId) : null;
     const level = resolveAppliedEffort(session?.config.effort);
-    if (level && provider!.api.startsWith("openai") && provider!.api !== "ollama") {
+    if (level && provider!.api.startsWith('openai') && provider!.api !== 'ollama') {
       effortOpts.reasoning_effort = effortToOpenAI(level);
-    } else if (level && provider!.api === "anthropic-messages" && maxTokens && maxTokens > 2048) {
-      effortOpts.thinking = { type: "enabled", budget_tokens: Math.min(effortToAnthropicBudget(level), maxTokens - 1024) };
+    } else if (level && provider!.api === 'anthropic-messages' && maxTokens && maxTokens > 2048) {
+      effortOpts.thinking = {
+        type: 'enabled',
+        budget_tokens: Math.min(effortToAnthropicBudget(level), maxTokens - 1024),
+      };
     }
   }
-  if (provider!.api.startsWith("openai") || provider!.api === "ollama") {
+  if (provider!.api.startsWith('openai') || provider!.api === 'ollama') {
     // streamUsage makes the OpenAI-compatible stream emit a trailing usage
     // chunk so the checkpointed AIMessage carries usage_metadata — without it
     // every streaming turn (the main chat path) records zero tokens. Ollama
     // skips it: older builds reject stream_options.
-    const streamUsage = streaming && provider!.api !== "ollama";
-    return new ChatOpenAI({ apiKey: provider!.apiKey || "not-needed", model: modelInfo!.model.id, maxTokens, ...baseConfig, streaming, streamUsage, signal, ...effortOpts } as any);
+    const streamUsage = streaming && provider!.api !== 'ollama';
+    return new ChatOpenAI({
+      apiKey: provider!.apiKey || 'not-needed',
+      model: modelInfo!.model.id,
+      maxTokens,
+      ...baseConfig,
+      configuration: { baseURL: openaiBaseURL(provider!.baseUrl) },
+      streaming,
+      streamUsage,
+      signal,
+      ...effortOpts,
+    } as any);
   }
   // For Anthropic, `signal` is plumbed at the top level so per-call
   // invokes abort; `clientOptions.signal` only governs the underlying
@@ -54,9 +80,28 @@ export async function createLLM(streaming: boolean, sessionId?: string, signal?:
   // `fetch` taps the SSE stream so the raw `input_tokens`/`cache_*` survive —
   // LangChain's streaming usage_metadata zeroes them for Anthropic-compat
   // providers (see query/raw-usage-capture.ts).
-  // authToken: null — the SDK otherwise falls back to ANTHROPIC_AUTH_TOKEN
-  // from the environment (cc-switch injects one for its own proxy) and sends
-  // a stale Bearer header alongside our X-Api-Key; Anthropic-compat endpoints
-  // validate Authorization first, so the env token wins and every call 401s.
-  return new ChatAnthropic({ apiKey: provider!.apiKey, authToken: null, model: modelInfo!.model.id, maxTokens, clientOptions: { baseURL: provider!.baseUrl, fetch: installUsageFetch() }, streaming, signal, ...baseConfig, ...effortOpts } as any);
+  // Auth slot follows the provider's apiKeyField (cc-switch parity):
+  // ANTHROPIC_API_KEY (default) → x-api-key with authToken suppressed;
+  // ANTHROPIC_AUTH_TOKEN → Authorization Bearer with apiKey nulled. The swap
+  // happens inside createClient because ChatAnthropic re-asserts
+  // `apiKey: this.apiKey` AFTER spreading clientOptions (and falls back to
+  // ANTHROPIC_AUTH_TOKEN from the environment when fields.apiKey is absent —
+  // cc-switch injects one for its own proxy), so neither slot can be forced
+  // through clientOptions alone. A literal null reaches the SDK
+  // (null !== undefined) and suppresses both the header and the env fallback.
+  const anthropicAuth =
+    provider!.apiKeyField === 'ANTHROPIC_AUTH_TOKEN'
+      ? { apiKey: null, authToken: provider!.apiKey }
+      : { authToken: null };
+  return new ChatAnthropic({
+    apiKey: provider!.apiKey,
+    model: modelInfo!.model.id,
+    maxTokens,
+    clientOptions: { baseURL: provider!.baseUrl, fetch: installUsageFetch() },
+    createClient: (options: Record<string, unknown>) => new Anthropic({ ...options, ...anthropicAuth }),
+    streaming,
+    signal,
+    ...baseConfig,
+    ...effortOpts,
+  } as any);
 }

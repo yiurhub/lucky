@@ -9,26 +9,28 @@
 // always re-enabled on next agent init (the registry re-creates
 // them); skill + MCP tools honour the persisted state.
 
-import { Hono } from "hono";
-import { z } from "zod";
-import { tools } from "@/agents/core/tool-registry.js";
-import { mkdir, writeFile, readFile } from "fs/promises";
-import { join } from "path";
-import { getLuckyDir } from "@/config/index.js";
-import { dispatch, EVENTS } from "@/services/bootstrap/events.js";
-import { cachedJson, cachedJsonString, invalidate } from "@/services/bootstrap/cache.js";
-import logger from "@/utils/logger.js";
+import { Hono } from 'hono';
+import { z } from 'zod';
+import { tools } from '@/agents/core/tool-registry.js';
+import { mkdir, writeFile, readFile } from 'fs/promises';
+import { join } from 'path';
+import { getLuckyDir } from '@/config/index.js';
+import { dispatch, EVENTS } from '@/services/bootstrap/events.js';
+import { cachedJson, cachedJsonString, invalidate } from '@/services/bootstrap/cache.js';
+import logger from '@/utils/logger.js';
 
-const log = logger("tools-route");
+const log = logger('tools-route');
 
-const TOOLS_FILE = join(getLuckyDir(), "tools.json");
+const TOOLS_FILE = join(getLuckyDir(), 'tools.json');
 
-interface ToolState { enabled: Record<string, boolean> }
+interface ToolState {
+  enabled: Record<string, boolean>;
+}
 
 async function loadState(): Promise<ToolState> {
-  return cachedJson<ToolState>("tools:state", TOOLS_FILE, async () => {
+  return cachedJson<ToolState>('tools:state', TOOLS_FILE, async () => {
     try {
-      return JSON.parse(await readFile(TOOLS_FILE, "utf-8")) as ToolState;
+      return JSON.parse(await readFile(TOOLS_FILE, 'utf-8')) as ToolState;
     } catch {
       return { enabled: {} };
     }
@@ -42,8 +44,8 @@ function saveState(s: ToolState): Promise<void> {
   const next = saveQueue.then(async () => {
     await mkdir(getLuckyDir(), { recursive: true });
     await writeFile(TOOLS_FILE, JSON.stringify(s, null, 2));
-    invalidate("tools:state");
-    invalidate("tools:list");
+    invalidate('tools:state');
+    invalidate('tools:list');
   });
   saveQueue = next.catch(() => undefined);
   return next;
@@ -51,23 +53,23 @@ function saveState(s: ToolState): Promise<void> {
 
 const app = new Hono();
 
-app.get("/", async (c) => {
+app.get('/', async (c) => {
   // Pre-serialise so cache hits skip both the file read and JSON.stringify.
-  const body = await cachedJsonString("tools:list", [TOOLS_FILE], async () => {
+  const body = await cachedJsonString('tools:list', [TOOLS_FILE], async () => {
     const state = await loadState();
     const list = tools.map((t) => {
-      const isMcp = (t as any)._source === "mcp";
+      const isMcp = (t as any)._source === 'mcp';
       return {
         name: t.name,
         description: t.description,
         enabled: state.enabled[t.name] ?? true,
-        source: (isMcp ? "mcp" : "builtin") as "builtin" | "mcp",
+        source: (isMcp ? 'mcp' : 'builtin') as 'builtin' | 'mcp',
         mcpServer: isMcp ? ((t as any)._mcpServer as string | undefined) : undefined,
       };
     });
     return { tools: list, enabled: state.enabled };
   });
-  return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
+  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
 });
 
 const ToggleSchema = z.object({
@@ -75,16 +77,16 @@ const ToggleSchema = z.object({
   enabled: z.boolean(),
 });
 
-app.post("/toggle", async (c) => {
+app.post('/toggle', async (c) => {
   const raw = await c.req.json().catch(() => ({}));
   const parsed = ToggleSchema.safeParse(raw);
   if (!parsed.success) {
-    return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+    return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400);
   }
   const state = await loadState();
   state.enabled[parsed.data.name] = parsed.data.enabled;
   saveState(state);
-  log.info({ name: parsed.data.name, enabled: parsed.data.enabled }, "tool toggled");
+  log.info({ name: parsed.data.name, enabled: parsed.data.enabled }, 'tool toggled');
   dispatch(EVENTS.TOOL_ENABLED_CHANGED, { name: parsed.data.name, enabled: parsed.data.enabled });
   return c.json({ ok: true });
 });

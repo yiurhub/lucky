@@ -4,7 +4,7 @@
  *  adapters through it, never to a concrete platform. The methods mirror the
  *  Python abstractmethods verbatim (connect/is_reconnect, disconnect, send,
  *  send_typing, send_image) so a TS adapter is a drop-in for the Python one. */
-import type { PlatformConfig, SendResult } from "./types.js";
+import type { PlatformConfig, SendResult } from './types.js';
 
 /** Optional platform-specific send metadata (reply threading, parse mode,
  *  silent, etc.). Opaque to the gateway — the adapter interprets it. */

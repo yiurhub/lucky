@@ -5,18 +5,18 @@
 // PUT-rename disconnects and reconnects the right client instead of orphaning
 // the old one and leaving its tools dangling.
 
-import { MultiServerMCPClient, type Connection } from "@langchain/mcp-adapters";
-import type { StructuredTool } from "@langchain/core/tools";
-import { syncExternalTools } from "@/agents/core/tool-registry.js";
-import { pushMcpPoolToDsh } from "@/services/mcp/dsh-bridge.js";
-import { loadConfig, getLuckyDir } from "@/config/index.js";
-import { invalidate as invalidateCache } from "@/services/bootstrap/cache.js";
-import type { McpServerSpec } from "@/config/schemas.js";
-import { existsSync, readFileSync, writeFileSync, renameSync, statSync } from "fs";
-import { join } from "path";
-import logger, { onceProcessOn } from "@/utils/logger.js";
+import { MultiServerMCPClient, type Connection } from '@langchain/mcp-adapters';
+import type { StructuredTool } from '@langchain/core/tools';
+import { syncExternalTools } from '@/agents/core/tool-registry.js';
+import { pushMcpPoolToDsh } from '@/services/mcp/dsh-bridge.js';
+import { loadConfig, getLuckyDir } from '@/config/index.js';
+import { invalidate as invalidateCache } from '@/services/bootstrap/cache.js';
+import type { McpServerSpec } from '@/config/schemas.js';
+import { existsSync, readFileSync, writeFileSync, renameSync, statSync } from 'fs';
+import { join } from 'path';
+import logger, { onceProcessOn } from '@/utils/logger.js';
 
-const log = logger("mcp-client");
+const log = logger('mcp-client');
 
 const clients = new Map<string, MultiServerMCPClient>();
 const toolPool = new Map<string, StructuredTool>();
@@ -25,7 +25,10 @@ const toolPool = new Map<string, StructuredTool>();
  *  `needsAuthAt` carries the 15-min TTL — within it, probeServer skips the
  *  reconnect so a server awaiting authorization doesn't burn the timeout on
  *  every turn; the model triggers auth via the `mcp_auth` tool. */
-const statusCache = new Map<string, { status: "connected" | "needs-auth" | "error"; toolNames: string[]; error?: string; needsAuthAt?: number }>();
+const statusCache = new Map<
+  string,
+  { status: 'connected' | 'needs-auth' | 'error'; toolNames: string[]; error?: string; needsAuthAt?: number }
+>();
 /** CC mcp-needs-auth-cache.json TTL (client.ts:280-287): a 401 server is not
  *  re-probed for this long after the auth failure. */
 const NEEDS_AUTH_TTL_MS = 15 * 60_000;
@@ -39,8 +42,8 @@ const CONNECT_TIMEOUT_MS = 30_000;
  *  way → `spawn npx ENOENT`). Wrap bare PATH-resolved names in
  *  `cmd /d /s /c` so PATHEXT resolution kicks in. */
 export function winResolveCommand(command: string, args: string[]): { command: string; args: string[] } {
-  if (process.platform === "win32" && command && !/[\\/]/.test(command) && !/\.[A-Za-z0-9]+$/.test(command)) {
-    return { command: "cmd", args: ["/d", "/s", "/c", command, ...args] };
+  if (process.platform === 'win32' && command && !/[\\/]/.test(command) && !/\.[A-Za-z0-9]+$/.test(command)) {
+    return { command: 'cmd', args: ['/d', '/s', '/c', command, ...args] };
   }
   return { command, args };
 }
@@ -50,7 +53,7 @@ export function winResolveCommand(command: string, args: string[]): { command: s
  *  `-`-vs-`_` choice follows CC (Hermes also converts hyphens; CC is the
  *  CLAUDE.md-priority reference for the runtime surface). */
 function sanitizeMcpName(s: string): string {
-  return s.replace(/[^a-zA-Z0-9_-]/g, "_");
+  return s.replace(/[^a-zA-Z0-9_-]/g, '_');
 }
 
 /** CC `buildMcpToolName` parity (src/services/mcp/client.ts:1768): every MCP
@@ -70,7 +73,7 @@ function qualifyToolName(t: StructuredTool, serverName: string, serverId: string
   (t as any)._mcpServer = serverName;
   (t as any)._mcpServerId = serverId;
   (t as any)._mcpTool = t.name;
-  Object.defineProperty(t, "name", { value: buildMcpToolName(serverName, t.name), configurable: true });
+  Object.defineProperty(t, 'name', { value: buildMcpToolName(serverName, t.name), configurable: true });
   return t;
 }
 
@@ -78,33 +81,40 @@ function qualifyToolName(t: StructuredTool, serverName: string, serverId: string
  *  .mcp.json field names: stdio inferred from `command`; http/sse carry `type`).
  *  For OAuth servers, builds an `authProvider` via the OAuth module. */
 async function buildConnection(spec: McpServerSpec, serverName?: string): Promise<Connection> {
-  if ("command" in spec) {
+  if ('command' in spec) {
     const { command, args } = winResolveCommand(spec.command, spec.args ?? []);
     // Default `stderr: "pipe"` — the SDK's "inherit" leaks a child server's
     // shutdown traceback (e.g. pyautogui-mcp's KeyboardInterrupt on cancel)
     // into the user's terminal. Piping it diverts into the SDK's PassThrough
     // that's closed and GC'd on child exit.
-    return { command, args, stderr: "pipe", ...(spec.env ? { env: spec.env } : {}) };
+    return { command, args, stderr: 'pipe', ...(spec.env ? { env: spec.env } : {}) };
   }
-  const base: Connection = { url: spec.url, type: spec.type ?? "http", ...(spec.headers ? { headers: spec.headers } : {}) };
+  const base: Connection = {
+    url: spec.url,
+    type: spec.type ?? 'http',
+    ...(spec.headers ? { headers: spec.headers } : {}),
+  };
   // OAuth: build an OAuthClientProvider and attach it to the connection.
-  if ("auth" in spec && spec.auth === "oauth" && serverName) {
+  if ('auth' in spec && spec.auth === 'oauth' && serverName) {
     try {
-      const { buildOAuthProvider } = await import("@/services/mcp/oauth.js");
+      const { buildOAuthProvider } = await import('@/services/mcp/oauth.js');
       (base as any).authProvider = await buildOAuthProvider(serverName, spec.url);
-      log.info({ server: serverName }, "OAuth provider attached");
+      log.info({ server: serverName }, 'OAuth provider attached');
     } catch (e: any) {
-      log.error({ server: serverName, err: e?.message }, "Failed to build OAuth provider");
+      log.error({ server: serverName, err: e?.message }, 'Failed to build OAuth provider');
     }
   }
   return base;
 }
 
 function transportOf(spec: McpServerSpec): string {
-  return "command" in spec ? "stdio" : (spec.type ?? "http");
+  return 'command' in spec ? 'stdio' : (spec.type ?? 'http');
 }
 
-interface McpFile { servers?: IpcMcpEntry[]; disabled?: string[] }
+interface McpFile {
+  servers?: IpcMcpEntry[];
+  disabled?: string[];
+}
 interface IpcMcpEntry {
   id: string;
   name: string;
@@ -112,14 +122,14 @@ interface IpcMcpEntry {
   args?: string[];
   env?: Record<string, string>;
   url?: string;
-  type?: "http" | "sse";
+  type?: 'http' | 'sse';
 }
 
 interface ManagedServer {
   id: string;
   name: string;
   spec: McpServerSpec;
-  source: "config" | "ipc";
+  source: 'config' | 'ipc';
 }
 
 // mtime cache — the settings window paints GET /mcp on every tick; explicit
@@ -137,32 +147,45 @@ export function invalidateMcpFileCache(): void {
 /** Read mcp.json (cached by mtime) + migrate legacy per-entry `enabled: false`
  *  into the top-level `disabled` list (id-keyed, atomic rewrite). */
 export function readMcpFile(): McpFile {
-  const file = join(getLuckyDir(), "mcp.json");
+  const file = join(getLuckyDir(), 'mcp.json');
   let mtime = 0;
-  try { mtime = statSync(file).mtimeMs; } catch { mcpFileCache = null; return {}; }
+  try {
+    mtime = statSync(file).mtimeMs;
+  } catch {
+    mcpFileCache = null;
+    return {};
+  }
   if (mcpFileCache && mtime === mcpFileCache.mtime) return mcpFileCache.data;
 
   let raw: { servers?: Array<Record<string, unknown>>; disabled?: string[] };
-  try { raw = JSON.parse(readFileSync(file, "utf-8")); }
-  catch { mcpFileCache = null; return {}; }
-  const hasLegacy = (raw.servers ?? []).some((s) => "enabled" in s);
+  try {
+    raw = JSON.parse(readFileSync(file, 'utf-8'));
+  } catch {
+    mcpFileCache = null;
+    return {};
+  }
+  const hasLegacy = (raw.servers ?? []).some((s) => 'enabled' in s);
   let data: McpFile;
   if (!hasLegacy) {
     data = { ...raw, servers: (raw.servers ?? []) as unknown as IpcMcpEntry[], disabled: raw.disabled ?? [] };
   } else {
     const legacyDisabled = (raw.servers ?? [])
       .filter((s) => s.enabled === false)
-      .map((s) => (typeof s.id === "string" ? s.id : (s.name as string | undefined)))
+      .map((s) => (typeof s.id === 'string' ? s.id : (s.name as string | undefined)))
       .filter(Boolean) as string[];
     const disabled = Array.from(new Set([...(raw.disabled ?? []), ...legacyDisabled]));
     const servers = (raw.servers ?? []).map(({ enabled: _e, ...rest }) => rest) as unknown as IpcMcpEntry[];
     data = { ...raw, servers, disabled };
     try {
-      const tmp = file + ".tmp";
+      const tmp = file + '.tmp';
       writeFileSync(tmp, JSON.stringify(data, null, 2));
       renameSync(tmp, file);
-    } catch { /* migration is best-effort; the in-memory shape is correct */ }
-    try { mtime = statSync(file).mtimeMs; } catch {}
+    } catch {
+      /* migration is best-effort; the in-memory shape is correct */
+    }
+    try {
+      mtime = statSync(file).mtimeMs;
+    } catch {}
   }
   mcpFileCache = { data, mtime };
   return data;
@@ -175,7 +198,7 @@ export function readMcpFile(): McpFile {
 function loadManagedServers(): Map<string, ManagedServer> {
   const byName = new Map<string, ManagedServer>();
   for (const [name, spec] of Object.entries(loadConfig().mcpServers ?? {})) {
-    byName.set(name, { id: name, name, spec, source: "config" });
+    byName.set(name, { id: name, name, spec, source: 'config' });
   }
   const file = readMcpFile();
   const disabled = new Set(file.disabled ?? []);
@@ -186,7 +209,7 @@ function loadManagedServers(): Map<string, ManagedServer> {
     const spec: McpServerSpec = s.command
       ? { command: s.command, args: s.args ?? [], ...(s.env ? { env: s.env } : {}) }
       : { url: s.url!, ...(s.type ? { type: s.type } : {}) };
-    byName.set(s.name, { id, name: s.name, spec, source: "ipc" });
+    byName.set(s.name, { id, name: s.name, spec, source: 'ipc' });
   }
   const byId = new Map<string, ManagedServer>();
   for (const m of byName.values()) byId.set(m.id, m);
@@ -213,12 +236,12 @@ async function probeServer(srv: ManagedServer, keep: boolean): Promise<Structure
   // turn just burns the connect timeout. The model triggers auth via
   // `mcp_auth`; that path clears the TTL and reconnects.
   const prev = statusCache.get(srv.id);
-  if (prev?.status === "needs-auth" && prev.needsAuthAt && Date.now() - prev.needsAuthAt < NEEDS_AUTH_TTL_MS) {
-    log.debug({ server: srv.name }, "skip — needs-auth within TTL");
+  if (prev?.status === 'needs-auth' && prev.needsAuthAt && Date.now() - prev.needsAuthAt < NEEDS_AUTH_TTL_MS) {
+    log.debug({ server: srv.name }, 'skip — needs-auth within TTL');
     return [];
   }
   const transport = transportOf(srv.spec);
-  log.info({ server: srv.name, transport }, "connecting");
+  log.info({ server: srv.name, transport }, 'connecting');
 
   /** Try once; if auth fails but OAuth tokens appeared during the attempt,
    *  retry — the SDK will find the tokens and connect. */
@@ -234,8 +257,8 @@ async function probeServer(srv: ManagedServer, keep: boolean): Promise<Structure
 
   try {
     const tools = await attempt();
-    log.info({ server: srv.name, tools: tools.length }, "connected");
-    statusCache.set(srv.id, { status: "connected", toolNames: tools.map((t) => t.name) });
+    log.info({ server: srv.name, tools: tools.length }, 'connected');
+    statusCache.set(srv.id, { status: 'connected', toolNames: tools.map((t) => t.name) });
     return tools;
   } catch (e: any) {
     const raw = e?.message ?? String(e);
@@ -244,29 +267,34 @@ async function probeServer(srv: ManagedServer, keep: boolean): Promise<Structure
     // and connects.
     if (/401|unauthorized|invalid_token|oauth/i.test(raw)) {
       try {
-        const { hasValidTokens } = await import("@/services/mcp/oauth.js");
+        const { hasValidTokens } = await import('@/services/mcp/oauth.js');
         if (await hasValidTokens(srv.name)) {
-          log.info({ server: srv.name }, "OAuth tokens found after auth flow — retrying");
+          log.info({ server: srv.name }, 'OAuth tokens found after auth flow — retrying');
           const tools = await attempt();
-          log.info({ server: srv.name, tools: tools.length }, "connected (after OAuth)");
-          statusCache.set(srv.id, { status: "connected", toolNames: tools.map((t) => t.name) });
+          log.info({ server: srv.name, tools: tools.length }, 'connected (after OAuth)');
+          statusCache.set(srv.id, { status: 'connected', toolNames: tools.map((t) => t.name) });
           return tools;
         }
       } catch (retryErr: any) {
-        log.warn({ server: srv.name, err: retryErr?.message }, "OAuth retry failed");
+        log.warn({ server: srv.name, err: retryErr?.message }, 'OAuth retry failed');
       }
     }
     const isAuth = /401|unauthorized|invalid_token|oauth/i.test(raw);
     if (isAuth) {
       // CC needs-auth state: park the server for the TTL so the agent loop
       // doesn't re-probe every turn; the model drives auth via `mcp_auth`.
-      log.warn({ server: srv.name }, "needs-auth — parked for TTL");
-      statusCache.set(srv.id, { status: "needs-auth", toolNames: [], error: "需要 OAuth 授权", needsAuthAt: Date.now() });
+      log.warn({ server: srv.name }, 'needs-auth — parked for TTL');
+      statusCache.set(srv.id, {
+        status: 'needs-auth',
+        toolNames: [],
+        error: '需要 OAuth 授权',
+        needsAuthAt: Date.now(),
+      });
       return [];
     }
     const msg = raw;
-    log.warn({ server: srv.name, err: raw }, "connect failed");
-    statusCache.set(srv.id, { status: "error", toolNames: [], error: msg });
+    log.warn({ server: srv.name, err: raw }, 'connect failed');
+    statusCache.set(srv.id, { status: 'error', toolNames: [], error: msg });
     return [];
   }
 }
@@ -280,7 +308,7 @@ export async function loadExternalMcpTools(): Promise<StructuredTool[]> {
   toolPool.clear();
   const servers = loadManagedServers();
   if (servers.size === 0) {
-    log.info("No external MCP servers configured");
+    log.info('No external MCP servers configured');
     void pushMcpPoolToDsh();
     return [];
   }
@@ -314,13 +342,13 @@ export async function connectServer(id: string, spec: McpServerSpec): Promise<St
     existing.close().catch(() => {});
     for (const [toolName, t] of toolPool) if ((t as any)._mcpServerId === id) toolPool.delete(toolName);
   }
-  const tools = await probeServer({ id, name: nameOf(id), spec, source: "ipc" }, true);
+  const tools = await probeServer({ id, name: nameOf(id), spec, source: 'ipc' }, true);
   for (const t of tools) toolPool.set(t.name, t);
   syncExternalTools(getManagedTools());
   // The GET /tools route serves from `tools:list` (mtime-keyed on tools.json,
   // which an MCP toggle never writes). Drop it so the renderer's
   // `mcp:enabled-changed` refetch returns the refreshed pool.
-  invalidateCache("tools:list");
+  invalidateCache('tools:list');
   void pushMcpPoolToDsh();
   return tools;
 }
@@ -331,14 +359,14 @@ export function disconnectServer(id: string): void {
   const client = clients.get(id);
   if (client) {
     clients.delete(id);
-    client.close().catch((e) => log.debug({ server: nameOf(id), err: e?.message }, "MCP client close failed"));
+    client.close().catch((e) => log.debug({ server: nameOf(id), err: e?.message }, 'MCP client close failed'));
   }
   for (const [toolName, t] of toolPool) {
     if ((t as any)._mcpServerId === id) toolPool.delete(toolName);
   }
   statusCache.delete(id);
   syncExternalTools(getManagedTools());
-  invalidateCache("tools:list");
+  invalidateCache('tools:list');
   void pushMcpPoolToDsh();
 }
 
@@ -361,7 +389,7 @@ export async function triggerMcpAuth(serverName: string): Promise<{ ok: boolean;
     const tools = await probeServer(srv, true);
     for (const t of tools) toolPool.set(t.name, t);
     syncExternalTools(getManagedTools());
-    invalidateCache("tools:list");
+    invalidateCache('tools:list');
     void pushMcpPoolToDsh();
     return { ok: true };
   } catch (e: any) {
@@ -372,7 +400,7 @@ export async function triggerMcpAuth(serverName: string): Promise<{ ok: boolean;
 /** MCP servers currently parked in needs-auth (for the mcp_auth tool's
  *  not-found hint). */
 export function needsAuthServers(): string[] {
-  return [...statusCache.entries()].filter(([, v]) => v.status === "needs-auth").map(([id]) => nameOf(id));
+  return [...statusCache.entries()].filter(([, v]) => v.status === 'needs-auth').map(([id]) => nameOf(id));
 }
 
 export interface McpServerInfo {
@@ -391,7 +419,7 @@ export async function listExternalServers(): Promise<McpServerInfo[]> {
     [...servers.values()].map(async (srv): Promise<McpServerInfo> => {
       const tools = await probeServer(srv, false);
       return { id: srv.id, name: srv.name, transport: transportOf(srv.spec), toolNames: tools.map((t) => t.name) };
-    }),
+    })
   );
 }
 
@@ -417,13 +445,16 @@ export function snapshotExternalServers(): Array<McpServerInfo & { neverProbed: 
  *  Keyed by id (not name) so collisions and PUT-renames don't desync state.
  *  Idempotent. */
 export async function setServerEnabled(id: string, enabled: boolean): Promise<{ ok: boolean; error?: string }> {
-  const file = join(getLuckyDir(), "mcp.json");
-  if (!existsSync(file)) return { ok: false, error: "no mcp.json" };
+  const file = join(getLuckyDir(), 'mcp.json');
+  if (!existsSync(file)) return { ok: false, error: 'no mcp.json' };
   let parsed: McpFile;
-  try { parsed = JSON.parse(readFileSync(file, "utf-8")); }
-  catch (e: any) { return { ok: false, error: `read failed: ${e?.message ?? e}` }; }
+  try {
+    parsed = JSON.parse(readFileSync(file, 'utf-8'));
+  } catch (e: any) {
+    return { ok: false, error: `read failed: ${e?.message ?? e}` };
+  }
   const entry = (parsed.servers ?? []).find((s) => s.id === id);
-  if (!entry) return { ok: false, error: "not found" };
+  if (!entry) return { ok: false, error: 'not found' };
   const cur = parsed.disabled ?? [];
   const next = enabled ? cur.filter((n) => n !== id) : cur.includes(id) ? cur : [...cur, id];
   const changed = next.length !== cur.length || next.some((n, i) => n !== cur[i]);
@@ -432,11 +463,13 @@ export async function setServerEnabled(id: string, enabled: boolean): Promise<{ 
     try {
       // Atomic rename — same pattern as config/skill. Avoids leaving
       // mcp.json half-written if the process dies mid-write.
-      const tmp = file + ".tmp";
+      const tmp = file + '.tmp';
       writeFileSync(tmp, JSON.stringify(parsed, null, 2));
       renameSync(tmp, file);
       invalidateMcpFileCache();
-    } catch (e: any) { return { ok: false, error: `write failed: ${e?.message ?? e}` }; }
+    } catch (e: any) {
+      return { ok: false, error: `write failed: ${e?.message ?? e}` };
+    }
   }
   if (!enabled) {
     disconnectServer(id);
@@ -459,16 +492,22 @@ function cleanup(): void {
   const live = [...clients.values()];
   clients.clear();
   toolPool.clear();
-  for (const c of live) { try { c.close().catch(() => {}); } catch { /* already torn down */ } }
+  for (const c of live) {
+    try {
+      c.close().catch(() => {});
+    } catch {
+      /* already torn down */
+    }
+  }
 }
 
 // onceProcessOn dedupes listeners — `lucky serve` imports this module twice
 // and `tsx --watch` reloads it on every save; raw `process.on` here would
 // stack and trip MaxListeners=10.
-onceProcessOn("mcp", "beforeExit", cleanup);
-onceProcessOn("mcp", "SIGINT", cleanup);
-onceProcessOn("mcp", "SIGTERM", cleanup);
-onceProcessOn("mcp", "SIGHUP", cleanup);
+onceProcessOn('mcp', 'beforeExit', cleanup);
+onceProcessOn('mcp', 'SIGINT', cleanup);
+onceProcessOn('mcp', 'SIGTERM', cleanup);
+onceProcessOn('mcp', 'SIGHUP', cleanup);
 
 /** Graceful async close — `await`-ed by the HTTP server's SIGINT handler
  *  before `process.exit(0)`. Without it the parent exits mid-close and
@@ -483,9 +522,11 @@ export async function cleanupMcpClients(): Promise<void> {
   toolPool.clear();
   await Promise.all(
     live.map(async (c) => {
-      try { await c.close(); } catch (e: any) {
-        log.debug({ err: e?.message ?? String(e) }, "MCP client close failed (graceful)");
+      try {
+        await c.close();
+      } catch (e: any) {
+        log.debug({ err: e?.message ?? String(e) }, 'MCP client close failed (graceful)');
       }
-    }),
+    })
   );
 }

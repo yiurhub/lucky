@@ -1,13 +1,13 @@
-import { mkdir, readFile, writeFile, readdir, stat, access, rename } from "node:fs/promises";
-import { join } from "node:path";
-import { SystemMessagePromptTemplate } from "@langchain/core/prompts";
-import type { Persona } from "@/config/schemas.js";
-import { getLuckyDir } from "@/config/index.js";
+import { mkdir, readFile, writeFile, readdir, stat, access, rename } from 'node:fs/promises';
+import { join } from 'node:path';
+import { SystemMessagePromptTemplate } from '@langchain/core/prompts';
+import type { Persona } from '@/config/schemas.js';
+import { getLuckyDir } from '@/config/index.js';
 
 export const DEFAULT_PERSONA: Persona = {
-  id: "lucky",
-  name: "LUCKY",
-  live2d_model: "lucky/model",
+  id: 'lucky',
+  name: 'LUCKY',
+  live2d_model: 'lucky/model',
   live2d_config: {
     // idleMotionGroups + idleTriggerMs + lipSyncParam are runtime knobs;
     // expressions / emotionVector / clickActions live on the frontend
@@ -19,14 +19,14 @@ export const DEFAULT_PERSONA: Persona = {
     idleMotionGroups: [],
     clickActions: {},
     idleTriggerMs: 12_000,
-    lipSyncParam: "ParamMouthOpenY",
+    lipSyncParam: 'ParamMouthOpenY',
   },
 };
-import { getSession } from "../session/sessions.js";
-import createLogger from "@/utils/logger.js";
+import { getSession } from '../session/sessions.js';
+import createLogger from '@/utils/logger.js';
 
-const log = createLogger("persona");
-const CHARS_DIR = join(getLuckyDir(), "characters");
+const log = createLogger('persona');
+const CHARS_DIR = join(getLuckyDir(), 'characters');
 let activeCharId: string | null = null;
 
 /** Ensure the built-in `lucky` persona exists on disk. Lazy: only runs
@@ -38,9 +38,9 @@ let activeCharId: string | null = null;
  *  lookup recreate it. Other persona ids are untouched here;
  *  `writePersona` owns their lifecycle. */
 export async function ensureDefaultPersona(): Promise<void> {
-  const luckyDir = join(CHARS_DIR, "lucky");
+  const luckyDir = join(CHARS_DIR, 'lucky');
   await mkdir(luckyDir, { recursive: true });
-  const p = join(luckyDir, "persona.json");
+  const p = join(luckyDir, 'persona.json');
   // Strict lazy: only seed when the file genuinely does not exist. Any
   // user-edited persona on disk — even if it's empty, even if it's the
   // same JSON we would write — is left alone. The `id` is the identity
@@ -58,7 +58,7 @@ export async function ensureDefaultPersona(): Promise<void> {
 export async function writePersona(persona: Persona): Promise<void> {
   const dir = join(CHARS_DIR, persona.id);
   await mkdir(dir, { recursive: true });
-  const target = join(dir, "persona.json");
+  const target = join(dir, 'persona.json');
   const tmp = `${target}.tmp.${process.pid}.${Date.now()}`;
   await writeFile(tmp, JSON.stringify(persona, null, 2));
   await rename(tmp, target);
@@ -83,24 +83,30 @@ export async function listPersonas(): Promise<Persona[]> {
     const out: Persona[] = [];
     for (const d of dirs) {
       if (!d.isDirectory()) continue;
-      const p = join(CHARS_DIR, d.name, "persona.json");
+      const p = join(CHARS_DIR, d.name, 'persona.json');
       if (!(await pathExists(p))) continue;
-      try { out.push({ ...JSON.parse(await readFile(p, "utf-8")), id: d.name }); } catch {}
+      try {
+        out.push({ ...JSON.parse(await readFile(p, 'utf-8')), id: d.name });
+      } catch {}
     }
     personasCache = { mtimeMs: dirStat.mtimeMs, entries: out };
     return out;
-  } catch { return []; }
+  } catch {
+    return [];
+  }
 }
 
-function invalidatePersonaCache(): void { personasCache = null; }
+function invalidatePersonaCache(): void {
+  personasCache = null;
+}
 
 export async function getPersona(id: string): Promise<Persona | undefined> {
   // The default "lucky" persona is lazy-seeded the first time anyone asks
   // for it. Without this hook, a fresh install would surface DEFAULT_PERSONA
   // in-memory only (writePersona / setSessionPersona would crash on no
   // directory) and persona switching would silently no-op.
-  if (id === "lucky") await ensureDefaultPersona();
-  return (await listPersonas()).find(p => p.id === id);
+  if (id === 'lucky') await ensureDefaultPersona();
+  return (await listPersonas()).find((p) => p.id === id);
 }
 
 export async function getActivePersona(): Promise<Persona> {
@@ -110,8 +116,12 @@ export async function getActivePersona(): Promise<Persona> {
 
 export async function setActivePersona(id: string): Promise<boolean> {
   const c = await getPersona(id);
-  if (!c) { log.warn(`Persona "${id}" not found`); return false; }
-  activeCharId = id; return true;
+  if (!c) {
+    log.warn(`Persona "${id}" not found`);
+    return false;
+  }
+  activeCharId = id;
+  return true;
 }
 
 async function ensureDir(): Promise<void> {
@@ -119,7 +129,12 @@ async function ensureDir(): Promise<void> {
 }
 
 async function pathExists(p: string): Promise<boolean> {
-  try { await access(p); return true; } catch { return false; }
+  try {
+    await access(p);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function setSessionPersona(sid: string, pid: string): Promise<boolean> {
@@ -127,33 +142,20 @@ export async function setSessionPersona(sid: string, pid: string): Promise<boole
   const s = await getSession(sid);
   if (!s) return false;
   s.config.persona = pid;
-  // Persist both the per-session binding (session.json — the source
-  // of truth for getSessionPersona) and the top-level personas list
-  // in config.json. Without both, the next read can return a stale
-  // persona after a restart.
+  // session.json is the single source of truth for the binding.
   try {
-    await writeFile(
-      join(getLuckyDir(), "sessions", sid, "session.json"),
-      JSON.stringify(s.config, null, 2),
-    );
+    await writeFile(join(getLuckyDir(), 'sessions', sid, 'session.json'), JSON.stringify(s.config, null, 2));
   } catch (e) {
     log.warn(`setSessionPersona: session.json write failed for ${sid}: ${(e as Error).message}`);
     return false;
   }
-  const { loadConfig, writeConfig, reloadConfig } = await import("@/config/index.js");
-  const cfg = loadConfig();
-  const list = cfg.personas?.filter((p) => p.sessionId !== sid) ?? [];
-  list.push({ sessionId: sid, name: pid });
-  cfg.personas = list;
-  writeConfig(cfg);
-  reloadConfig();
   return true;
 }
 
 export async function getSessionPersona(sid: string): Promise<Persona> {
   const s = await getSession(sid);
   const id = s?.config?.persona || activeCharId;
-  return id ? ((await getPersona(id)) || DEFAULT_PERSONA) : DEFAULT_PERSONA;
+  return id ? (await getPersona(id)) || DEFAULT_PERSONA : DEFAULT_PERSONA;
 }
 
 const template = SystemMessagePromptTemplate.fromTemplate(
@@ -169,15 +171,19 @@ Always stay in character.
 export async function buildPersonaPrompt(personaId?: string, sessionId?: string): Promise<string> {
   const persona = personaId
     ? (await getPersona(personaId)) || DEFAULT_PERSONA
-    : sessionId ? await getSessionPersona(sessionId) : await getActivePersona();
+    : sessionId
+      ? await getSessionPersona(sessionId)
+      : await getActivePersona();
 
-  if (!persona) return "";
+  if (!persona) return '';
 
   const msg = await template.format({
     name: persona.name,
-    character: persona.character ? `## Character\n${persona.character}` : "",
-    traits: persona.traits?.length ? `## Personality Traits\n${persona.traits.map((t: string) => `- ${t}`).join("\n")}` : "",
-    voice: persona.voice ? `## Voice\n${persona.voice}` : "",
+    character: persona.character ? `## Character\n${persona.character}` : '',
+    traits: persona.traits?.length
+      ? `## Personality Traits\n${persona.traits.map((t: string) => `- ${t}`).join('\n')}`
+      : '',
+    voice: persona.voice ? `## Voice\n${persona.voice}` : '',
   });
   return msg.content as string;
 }

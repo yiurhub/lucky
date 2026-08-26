@@ -11,19 +11,19 @@
  * on the next refresh, no restart).
  */
 
-import type { Context } from "@deepseek-ai/cordis";
-import type {} from "@deepseek-ai/dsh-system-prompt";
-import z from "@deepseek-ai/schemastery";
-import { loadKnowledgeContext } from "lucky/dist/services/memory/knowledge.js";
-import logger from "lucky/dist/utils/logger.js";
+import type { Context } from '@deepseek-ai/cordis';
+import type {} from '@deepseek-ai/dsh-system-prompt';
+import z from '@deepseek-ai/schemastery';
+import { loadKnowledgeContext } from 'lucky/dist/services/memory/knowledge.js';
+import logger from 'lucky/dist/utils/logger.js';
 
-const log = logger("lucky-knowledge-plugin");
+const log = logger('lucky-knowledge-plugin');
 
 /** Plugin name — must match the package name for dsh plugin loading. */
-export const name = "@lucky/dsh-knowledge";
+export const name = '@lucky/dsh-knowledge';
 
 /** Dependencies injected by dsh before `apply` is called. */
-export const inject = ["systemPrompt"] as const;
+export const inject = ['systemPrompt'] as const;
 
 /** Plugin configuration schema (no options — the KB dir is lucky's own). */
 export const Config = z.object({});
@@ -38,16 +38,18 @@ const REFRESH_MS = 60_000;
  */
 export function apply(ctx: Context, _config: ResolvedConfig): void {
   ctx.effect(() => {
-    let knowledgeText = "";
+    let knowledgeText = '';
     const refresh = (): void => {
       loadKnowledgeContext()
-        .then((text) => { knowledgeText = text; })
-        .catch((e: any) => log.warn({ err: e?.message }, "knowledge refresh failed"));
+        .then((text) => {
+          knowledgeText = text;
+        })
+        .catch((e: any) => log.warn({ err: e?.message }, 'knowledge refresh failed'));
     };
     refresh();
     const timer = setInterval(refresh, REFRESH_MS);
     const dispose = ctx.systemPrompt.context({
-      name: "lucky:knowledge",
+      name: 'lucky:knowledge',
       order: 118,
       text: () => knowledgeText,
     });
@@ -55,5 +57,5 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
       clearInterval(timer);
       dispose();
     };
-  }, "lucky-knowledge.apply()");
+  }, 'lucky-knowledge.apply()');
 }

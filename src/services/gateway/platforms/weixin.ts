@@ -9,21 +9,21 @@
  *
  *  Advanced Hermes features (AES-128-ECB CDN media, QR onboarding, typing
  *  state machine, disk-backed context_token store) are follow-ups. */
-import type { BasePlatformAdapter, SendMetadata } from "../base-adapter.js";
-import type { PlatformConfig, SendResult, InboundMessage, SessionSource } from "../types.js";
-import { dispatchInbound } from "../index.js";
-import logger from "@/utils/logger.js";
+import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js';
+import type { PlatformConfig, SendResult, InboundMessage, SessionSource } from '../types.js';
+import { dispatchInbound } from '../index.js';
+import logger from '@/utils/logger.js';
 
-const log = logger("gateway:weixin");
-const ILINK_BASE_URL = "https://ilinkai.weixin.qq.com";
+const log = logger('gateway:weixin');
+const ILINK_BASE_URL = 'https://ilinkai.weixin.qq.com';
 const LONG_POLL_TIMEOUT_MS = 35_000;
 const MSG_TYPE_BOT = 2;
 const MSG_STATE_FINISH = 2;
 const ITEM_TEXT = 1;
 
 export class WeixinAdapter implements BasePlatformAdapter {
-  readonly platform = "weixin";
-  readonly displayName = "微信 (WeChat)";
+  readonly platform = 'weixin';
+  readonly displayName = '微信 (WeChat)';
   private token!: string;
   private baseUrl!: string;
   private clientId!: string;
@@ -34,15 +34,18 @@ export class WeixinAdapter implements BasePlatformAdapter {
 
   connect = async (opts: { config: PlatformConfig; isReconnect?: boolean }): Promise<boolean> => {
     const extra = opts.config.extra;
-    this.token = opts.config.token || (extra.token as string) || process.env.WEIXIN_TOKEN || "";
-    this.baseUrl = ((extra.base_url as string) || process.env.WEIXIN_BASE_URL || ILINK_BASE_URL).replace(/\/+$/, "");
-    this.clientId = (extra.client_id as string) || "";
-    if (!this.token) { log.error("no token configured"); return false; }
+    this.token = opts.config.token || (extra.token as string) || process.env.WEIXIN_TOKEN || '';
+    this.baseUrl = ((extra.base_url as string) || process.env.WEIXIN_BASE_URL || ILINK_BASE_URL).replace(/\/+$/, '');
+    this.clientId = (extra.client_id as string) || '';
+    if (!this.token) {
+      log.error('no token configured');
+      return false;
+    }
     this.polling = true;
     void this.pollLoop();
-    log.info("connected (long-polling started)");
+    log.info('connected (long-polling started)');
     return true;
-  }
+  };
 
   /** Long-poll getupdates (Hermes _poll_task parity). Each update -> InboundMessage. */
   private async pollLoop(): Promise<void> {
@@ -50,19 +53,30 @@ export class WeixinAdapter implements BasePlatformAdapter {
       this.pollAbort = new AbortController();
       try {
         const res = await fetch(`${this.baseUrl}/ilink/bot/getupdates`, {
-          method: "POST",
+          method: 'POST',
           headers: this.headers(JSON.stringify({ client_id: this.clientId })),
           body: JSON.stringify({ client_id: this.clientId }),
           signal: this.pollAbort.signal,
         });
         // Long-poll returns 200 with updates (or a timeout body when idle).
-        if (!res.ok) { log.warn({ status: res.status }, "getupdates non-200"); await this.sleep(3000); continue; }
-        const data = await res.json() as { messages?: any[]; errcode?: number };
-        if (data.errcode && data.errcode !== 0) { log.warn({ errcode: data.errcode }, "getupdates error"); await this.sleep(5000); continue; }
+        if (!res.ok) {
+          log.warn({ status: res.status }, 'getupdates non-200');
+          await this.sleep(3000);
+          continue;
+        }
+        const data = (await res.json()) as { messages?: any[]; errcode?: number };
+        if (data.errcode && data.errcode !== 0) {
+          log.warn({ errcode: data.errcode }, 'getupdates error');
+          await this.sleep(5000);
+          continue;
+        }
         for (const msg of data.messages ?? []) void this.handleInbound(msg);
       } catch (e: any) {
         if (!this.polling) break;
-        if (e.name !== "AbortError") { log.warn({ err: e.message }, "getupdates failed"); await this.sleep(3000); }
+        if (e.name !== 'AbortError') {
+          log.warn({ err: e.message }, 'getupdates failed');
+          await this.sleep(3000);
+        }
       }
     }
   }
@@ -70,17 +84,17 @@ export class WeixinAdapter implements BasePlatformAdapter {
   /** Parse an inbound iLink message -> InboundMessage -> agent -> reply (Hermes parity). */
   private async handleInbound(msg: any): Promise<void> {
     const fromUserId = msg.from_user_id ?? msg.user_id;
-    const text = msg.item_list?.[0]?.text_item?.text ?? msg.text ?? "";
+    const text = msg.item_list?.[0]?.text_item?.text ?? msg.text ?? '';
     if (!fromUserId || !text?.trim()) return;
     // Cache the context_token for this peer (replies must echo it).
     if (msg.context_token) this.contextTokens.set(fromUserId, msg.context_token);
-    const source: SessionSource = { platform: "weixin", chatId: fromUserId, userId: fromUserId, name: fromUserId };
+    const source: SessionSource = { platform: 'weixin', chatId: fromUserId, userId: fromUserId, name: fromUserId };
     const inbound: InboundMessage = { source, text };
     try {
       const reply = await dispatchInbound(inbound);
       if (reply) await this.send(fromUserId, reply);
     } catch (e: any) {
-      log.error({ err: e.message, fromUserId }, "inbound handling failed");
+      log.error({ err: e.message, fromUserId }, 'inbound handling failed');
     }
   }
 
@@ -89,7 +103,7 @@ export class WeixinAdapter implements BasePlatformAdapter {
     if (!content?.trim()) return { success: true };
     try {
       const message = {
-        from_user_id: "",
+        from_user_id: '',
         to_user_id: chatId,
         client_id: this.clientId,
         message_type: MSG_TYPE_BOT,
@@ -98,24 +112,29 @@ export class WeixinAdapter implements BasePlatformAdapter {
         ...(this.contextTokens.get(chatId) ? { context_token: this.contextTokens.get(chatId) } : {}),
       };
       const res = await fetch(`${this.baseUrl}/ilink/bot/sendmessage`, {
-        method: "POST",
+        method: 'POST',
         headers: this.headers(JSON.stringify({ msg: message })),
         body: JSON.stringify({ msg: message }),
       });
-      const json = await res.json() as { errcode?: number; errmsg?: string };
-      if (json.errcode && json.errcode !== 0) return { success: false, error: `WeChat ${json.errcode}: ${json.errmsg}` };
+      const json = (await res.json()) as { errcode?: number; errmsg?: string };
+      if (json.errcode && json.errcode !== 0)
+        return { success: false, error: `WeChat ${json.errcode}: ${json.errmsg}` };
       return { success: true };
-    } catch (e: any) { return { success: false, error: e.message }; }
+    } catch (e: any) {
+      return { success: false, error: e.message };
+    }
   };
 
   /** iLink auth headers (AuthorizationType: ilink_bot_token + Bearer). */
   private headers(body: string): Record<string, string> {
-    const h: Record<string, string> = { "Content-Type": "application/json", "AuthorizationType": "ilink_bot_token" };
-    if (this.token) h["Authorization"] = `Bearer ${this.token}`;
+    const h: Record<string, string> = { 'Content-Type': 'application/json', AuthorizationType: 'ilink_bot_token' };
+    if (this.token) h['Authorization'] = `Bearer ${this.token}`;
     return h;
   }
 
-  private sleep(ms: number): Promise<void> { return new Promise((r) => setTimeout(r, ms)); }
+  private sleep(ms: number): Promise<void> {
+    return new Promise((r) => setTimeout(r, ms));
+  }
 
   disconnect = async (): Promise<void> => {
     this.polling = false;

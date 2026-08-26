@@ -5,13 +5,13 @@
  *  directory counts as a model when it (recursively) holds a Cubism manifest
  *  (*.model3.json), matching the renderer's own model resolution. */
 
-import { Hono } from "hono";
-import { readdir } from "fs/promises";
-import { join } from "path";
-import { cachedJsonString } from "@/services/bootstrap/cache.js";
-import { getLuckyDir } from "@/config/index.js";
+import { Hono } from 'hono';
+import { readdir } from 'fs/promises';
+import { join } from 'path';
+import { cachedJsonString } from '@/services/bootstrap/cache.js';
+import { getLuckyDir } from '@/config/index.js';
 
-const LIVE2D_DIR = join(getLuckyDir(), "live2d");
+const LIVE2D_DIR = join(getLuckyDir(), 'live2d');
 
 const app = new Hono();
 
@@ -19,7 +19,7 @@ const app = new Hono();
 // MODEL_SKIP_DIRS (lucky-live2d src/shared/app-config.ts) — kept in sync
 // manually like the inlined findGitBash, since the two repos share no package.
 const MODEL3_RE = /\.model3\.json$/i;
-const SKIP_DIRS = new Set(["node_modules"]);
+const SKIP_DIRS = new Set(['node_modules']);
 
 /** Walk `root`, collecting every directory that directly holds a Cubism
  *  manifest, each returned as its path relative to LIVE2D_DIR using forward
@@ -28,10 +28,7 @@ const SKIP_DIRS = new Set(["node_modules"]);
  *  the dropdown value the persona modal binds to and the literal written to
  *  disk, so a stored binding round-trips instead of mismatching a top-level-
  *  only option list. Hidden dirs and node_modules are pruned. */
-async function findModelDirs(
-  root: string,
-  rel: string,
-): Promise<Array<{ id: string; name: string }>> {
+async function findModelDirs(root: string, rel: string): Promise<Array<{ id: string; name: string }>> {
   let entries;
   try {
     entries = await readdir(root, { withFileTypes: true });
@@ -47,7 +44,7 @@ async function findModelDirs(
   }
   for (const e of entries) {
     if (!e.isDirectory()) continue;
-    if (SKIP_DIRS.has(e.name) || e.name.startsWith(".")) continue;
+    if (SKIP_DIRS.has(e.name) || e.name.startsWith('.')) continue;
     const childRel = rel ? `${rel}/${e.name}` : e.name;
     out.push(...(await findModelDirs(join(root, e.name), childRel)));
   }
@@ -55,16 +52,16 @@ async function findModelDirs(
 }
 
 async function listModels(): Promise<Array<{ id: string; name: string }>> {
-  return findModelDirs(LIVE2D_DIR, "");
+  return findModelDirs(LIVE2D_DIR, '');
 }
 
-app.get("/models", async (c) => {
+app.get('/models', async (c) => {
   // Keyed off the live2d dir mtime — adding/removing a model dir bumps it, so
   // the cache invalidates exactly when the list could change.
-  const body = await cachedJsonString("live2d:models", [LIVE2D_DIR], async () => ({
+  const body = await cachedJsonString('live2d:models', [LIVE2D_DIR], async () => ({
     models: await listModels(),
   }));
-  return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
+  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
 });
 
 export default app;

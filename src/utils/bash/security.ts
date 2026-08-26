@@ -28,21 +28,21 @@ export interface BashInjectionHit {
  *  backticks as safe via hasUnescapedChar; for the deny-fast-path we want
  *  strict and just block all backticks, escaping included). */
 export const COMMAND_SUBSTITUTION_PATTERNS: ReadonlyArray<{ pattern: RegExp; message: string }> = [
-  { pattern: /<\(/, message: "process substitution <()" },
-  { pattern: />\(/, message: "process substitution >()" },
-  { pattern: /=\(/, message: "Zsh process substitution =()" },
+  { pattern: /<\(/, message: 'process substitution <()' },
+  { pattern: />\(/, message: 'process substitution >()' },
+  { pattern: /=\(/, message: 'Zsh process substitution =()' },
   // Zsh EQUALS expansion: =curl evil.com → /usr/bin/curl evil.com
-  { pattern: /(?:^|[\s;&|])=[a-zA-Z_]/, message: "Zsh equals expansion (=cmd)" },
-  { pattern: /\$\(/, message: "$() command substitution" },
-  { pattern: /\$\{/, message: "${} parameter substitution" },
-  { pattern: /\$\[/, message: "$[] legacy arithmetic expansion" },
-  { pattern: /~\[/, message: "Zsh-style parameter expansion" },
-  { pattern: /\(e:/, message: "Zsh-style glob qualifiers" },
-  { pattern: /\(\+/, message: "Zsh glob qualifier with command execution" },
-  { pattern: /\}\s*always\s*\{/, message: "Zsh always block (try/always construct)" },
+  { pattern: /(?:^|[\s;&|])=[a-zA-Z_]/, message: 'Zsh equals expansion (=cmd)' },
+  { pattern: /\$\(/, message: '$() command substitution' },
+  { pattern: /\$\{/, message: '${} parameter substitution' },
+  { pattern: /\$\[/, message: '$[] legacy arithmetic expansion' },
+  { pattern: /~\[/, message: 'Zsh-style parameter expansion' },
+  { pattern: /\(e:/, message: 'Zsh-style glob qualifiers' },
+  { pattern: /\(\+/, message: 'Zsh glob qualifier with command execution' },
+  { pattern: /\}\s*always\s*\{/, message: 'Zsh always block (try/always construct)' },
   // Defense in depth: block PowerShell comment syntax even though lucky's
   // default shell isn't PowerShell.
-  { pattern: /<#/, message: "PowerShell comment syntax" },
+  { pattern: /<#/, message: 'PowerShell comment syntax' },
 ];
 
 /** Backtick command substitution — separated from the main pattern list so
@@ -52,24 +52,24 @@ const BACKTICK_PATTERN = /`/;
 
 /** Ported verbatim from CC bashSecurity.ts:45-74 — zsh module/builtin gate. */
 export const ZSH_DANGEROUS_COMMANDS: ReadonlySet<string> = new Set([
-  "zmodload",
-  "emulate",
-  "sysopen",
-  "sysread",
-  "syswrite",
-  "sysseek",
-  "zpty",
-  "ztcp",
-  "zsocket",
-  "mapfile",
-  "zf_rm",
-  "zf_mv",
-  "zf_ln",
-  "zf_chmod",
-  "zf_chown",
-  "zf_mkdir",
-  "zf_rmdir",
-  "zf_chgrp",
+  'zmodload',
+  'emulate',
+  'sysopen',
+  'sysread',
+  'syswrite',
+  'sysseek',
+  'zpty',
+  'ztcp',
+  'zsocket',
+  'mapfile',
+  'zf_rm',
+  'zf_mv',
+  'zf_ln',
+  'zf_chmod',
+  'zf_chown',
+  'zf_mkdir',
+  'zf_rmdir',
+  'zf_chgrp',
 ]);
 
 /** Scan the unquoted region of a command for any forbidden injection pattern.
@@ -86,10 +86,11 @@ export function checkBashInjection(command: string): BashInjectionHit | null {
   const unquoted = stripQuoted(command);
   for (const { pattern, message } of COMMAND_SUBSTITUTION_PATTERNS) {
     const m = unquoted.match(pattern);
-    if (m && typeof m.index === "number") return { pattern: pattern.source, message, index: m.index };
+    if (m && typeof m.index === 'number') return { pattern: pattern.source, message, index: m.index };
   }
   const bt = unquoted.match(BACKTICK_PATTERN);
-  if (bt && typeof bt.index === "number") return { pattern: "`", message: "backtick command substitution", index: bt.index };
+  if (bt && typeof bt.index === 'number')
+    return { pattern: '`', message: 'backtick command substitution', index: bt.index };
   return null;
 }
 
@@ -106,15 +107,36 @@ export function isZshDangerousCommand(baseCommand: string): boolean {
  *  the input with quoted regions replaced by spaces so substring indices
  *  line up with the original for `index` reporting. */
 function stripQuoted(input: string): string {
-  let out = "";
-  let inSq = false, inDq = false, esc = false;
+  let out = '';
+  let inSq = false,
+    inDq = false,
+    esc = false;
   for (let i = 0; i < input.length; i++) {
     const ch = input[i];
-    if (esc) { out += ch; esc = false; continue; }
-    if (ch === "\\" && !inSq) { out += ch; esc = true; continue; }
-    if (ch === "'" && !inDq) { inSq = !inSq; out += " "; continue; }
-    if (ch === '"' && !inSq) { inDq = !inDq; out += " "; continue; }
-    if (inSq) { out += " "; continue; }
+    if (esc) {
+      out += ch;
+      esc = false;
+      continue;
+    }
+    if (ch === '\\' && !inSq) {
+      out += ch;
+      esc = true;
+      continue;
+    }
+    if (ch === "'" && !inDq) {
+      inSq = !inSq;
+      out += ' ';
+      continue;
+    }
+    if (ch === '"' && !inSq) {
+      inDq = !inDq;
+      out += ' ';
+      continue;
+    }
+    if (inSq) {
+      out += ' ';
+      continue;
+    }
     out += ch;
   }
   return out;

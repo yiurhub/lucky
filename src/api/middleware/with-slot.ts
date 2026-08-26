@@ -1,5 +1,5 @@
-import type { MiddlewareHandler } from "hono";
-import { withSlot } from "@/api/concurrency.js";
+import type { MiddlewareHandler } from 'hono';
+import { withSlot } from '@/api/concurrency.js';
 
 /** Wrap every request in the process-wide in-flight semaphore (`withSlot`).
  *  `/api/v1/chat` (and the agent turns that now share it) is a long-running
@@ -7,15 +7,13 @@ import { withSlot } from "@/api/concurrency.js";
  *  can't starve read-only endpoints. Slot overflow returns 503 with a fixed
  *  retry message. */
 export const withSlotMiddleware: MiddlewareHandler = async (c, next) => {
-  if (
-    c.req.path.startsWith("/api/v1/chat")
-  ) {
+  if (c.req.path.startsWith('/api/v1/chat')) {
     return next();
   }
   try {
     return await withSlot(() => next());
   } catch (e: any) {
-    if (e?.message === "server busy") return c.json({ error: "Server busy, retry shortly" }, 503);
+    if (e?.message === 'server busy') return c.json({ error: 'Server busy, retry shortly' }, 503);
     throw e;
   }
 };

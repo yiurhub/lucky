@@ -1,7 +1,7 @@
-import type { BaseMessage } from "@langchain/core/messages";
-import { HumanMessage, SystemMessage, ToolMessage } from "@langchain/core/messages";
-import type { ProviderTransport } from "./base.js";
-import { isMediaBlock } from "@/services/session/blobs.js";
+import type { BaseMessage } from '@langchain/core/messages';
+import { HumanMessage, SystemMessage, ToolMessage } from '@langchain/core/messages';
+import type { ProviderTransport } from './base.js';
+import { isMediaBlock } from '@/services/session/blobs.js';
 
 /**
  * Anthropic Messages transport — config `api`: "anthropic-messages".
@@ -33,12 +33,12 @@ import { isMediaBlock } from "@/services/session/blobs.js";
  *    compat) applied to human + tool messages.
  * */
 export const anthropicTransport: ProviderTransport = {
-  apiMode: "anthropic-messages",
+  apiMode: 'anthropic-messages',
   prepareMessages(messages) {
     let touched = false;
     const out = messages.map((m: any) => {
       const type = m._getType?.();
-      if (type === "human") {
+      if (type === 'human') {
         const c = m.content;
         if (!Array.isArray(c)) return m;
         const converted = convertHumanContent(c);
@@ -48,13 +48,11 @@ export const anthropicTransport: ProviderTransport = {
         // image-only sends too (no text blocks at all), and the frontend
         // deliberately omits the text block for those. Replace only when
         // nothing remains to show: no blocks, or text-only and all empty.
-        const blocks = needsEmptyGuard(converted)
-          ? [{ type: "text", text: "(empty message)" }]
-          : converted;
+        const blocks = needsEmptyGuard(converted) ? [{ type: 'text', text: '(empty message)' }] : converted;
         touched = true;
         return new HumanMessage({ content: blocks, id: m.id, additional_kwargs: m.additional_kwargs });
       }
-      if (type === "tool") {
+      if (type === 'tool') {
         const c = m.content;
         if (!Array.isArray(c)) return m;
         const blocks = contentPartsToAnthropicBlocks(c);
@@ -68,16 +66,19 @@ export const anthropicTransport: ProviderTransport = {
           additional_kwargs: m.additional_kwargs,
         });
       }
-      if (type !== "system") return m;
+      if (type !== 'system') return m;
       const c = m.content;
-      if (typeof c === "string") return m;
+      if (typeof c === 'string') return m;
       if (!Array.isArray(c)) return m;
       // Coerce array content to plain string — Anthropic-native accepts both,
       // but Anthropic-compatible proxies (MiniMax) only accept system as string.
       // cache_control on the system message is NOT a cache breakpoint here;
       // the markers live on the last few human/assistant messages (graph/cache.ts
       // applyCacheControl).
-      const text = c.filter((b: any) => b?.type === "text").map((b: any) => b.text).join("\n");
+      const text = c
+        .filter((b: any) => b?.type === 'text')
+        .map((b: any) => b.text)
+        .join('\n');
       touched = true;
       return new SystemMessage({ content: text, id: m.id, additional_kwargs: m.additional_kwargs });
     });
@@ -89,20 +90,20 @@ export const anthropicTransport: ProviderTransport = {
  *  data: URL → `{type:"base64", media_type, data}` (media_type from the data:
  *  header, default image/jpeg); anything else → `{type:"url", url}`. */
 function imageSourceFromOpenaiUrl(url: string): Record<string, string> {
-  const u = String(url ?? "").trim();
-  if (!u) return { type: "url", url: "" };
-  if (u.startsWith("data:")) {
-    const comma = u.indexOf(",");
+  const u = String(url ?? '').trim();
+  if (!u) return { type: 'url', url: '' };
+  if (u.startsWith('data:')) {
+    const comma = u.indexOf(',');
     const header = comma < 0 ? u : u.slice(0, comma);
-    const data = comma < 0 ? "" : u.slice(comma + 1);
-    let mediaType = "image/jpeg";
-    if (header.startsWith("data:")) {
-      const mimePart = header.slice("data:".length).split(";")[0].trim();
-      if (mimePart.startsWith("image/")) mediaType = mimePart;
+    const data = comma < 0 ? '' : u.slice(comma + 1);
+    let mediaType = 'image/jpeg';
+    if (header.startsWith('data:')) {
+      const mimePart = header.slice('data:'.length).split(';')[0].trim();
+      if (mimePart.startsWith('image/')) mediaType = mimePart;
     }
-    return { type: "base64", media_type: mediaType, data };
+    return { type: 'base64', media_type: mediaType, data };
   }
-  return { type: "url", url: u };
+  return { type: 'url', url: u };
 }
 
 /** Port of the `video_url` branch of hermes `auxiliary_client.py`
@@ -110,18 +111,18 @@ function imageSourceFromOpenaiUrl(url: string): Record<string, string> {
  *  endpoint expects a `video` block (M3 only; URL/base64 per its Messages-field
  *  table), not OpenAI's `video_url`. Same source shape as `image`. */
 function videoSourceFromOpenaiUrl(url: string): Record<string, string> {
-  const u = String(url ?? "").trim();
-  if (u.startsWith("data:")) {
-    const comma = u.indexOf(",");
+  const u = String(url ?? '').trim();
+  if (u.startsWith('data:')) {
+    const comma = u.indexOf(',');
     const header = comma < 0 ? u : u.slice(0, comma);
-    const data = comma < 0 ? "" : u.slice(comma + 1);
-    let mediaType = "video/mp4";
-    const colon = header.indexOf(":");
-    const semi = header.indexOf(";");
-    if (colon >= 0 && semi >= 0) mediaType = header.slice(colon + 1).split(";")[0];
-    return { type: "base64", media_type: mediaType, data };
+    const data = comma < 0 ? '' : u.slice(comma + 1);
+    let mediaType = 'video/mp4';
+    const colon = header.indexOf(':');
+    const semi = header.indexOf(';');
+    if (colon >= 0 && semi >= 0) mediaType = header.slice(colon + 1).split(';')[0];
+    return { type: 'base64', media_type: mediaType, data };
   }
-  return { type: "url", url: u };
+  return { type: 'url', url: u };
 }
 
 /** Port of hermes `_convert_content_part_to_anthropic` (anthropic_adapter.py:1722).
@@ -132,30 +133,28 @@ function videoSourceFromOpenaiUrl(url: string): Record<string, string> {
  *  Returns undefined to drop the part. `cache_control` always survives. */
 function convertContentPartToAnthropic(part: any): any {
   if (part === null || part === undefined) return undefined;
-  if (typeof part === "string") return { type: "text", text: part };
-  if (typeof part !== "object") return { type: "text", text: String(part) };
+  if (typeof part === 'string') return { type: 'text', text: part };
+  if (typeof part !== 'object') return { type: 'text', text: String(part) };
 
   const ptype = part.type;
   let block: any;
-  if (ptype === "input_text") {
-    block = { type: "text", text: part.text ?? "" };
-  } else if (ptype === "text") {
-    block = { type: "text", text: part.text ?? "" };
+  if (ptype === 'input_text') {
+    block = { type: 'text', text: part.text ?? '' };
+  } else if (ptype === 'text') {
+    block = { type: 'text', text: part.text ?? '' };
     const cits = part.citations;
     if (Array.isArray(cits) && cits.length > 0) block.citations = cits;
-  } else if (ptype === "image_url" || ptype === "input_image") {
+  } else if (ptype === 'image_url' || ptype === 'input_image') {
     const imageValue = part.image_url ?? {};
-    const url = imageValue && typeof imageValue === "object"
-      ? String(imageValue.url ?? "")
-      : String(imageValue ?? "");
-    block = { type: "image", source: imageSourceFromOpenaiUrl(url) };
-  } else if (ptype === "video_url") {
-    const url = (part.video_url ?? {}).url ?? "";
-    block = { type: "video", source: videoSourceFromOpenaiUrl(String(url)) };
+    const url = imageValue && typeof imageValue === 'object' ? String(imageValue.url ?? '') : String(imageValue ?? '');
+    block = { type: 'image', source: imageSourceFromOpenaiUrl(url) };
+  } else if (ptype === 'video_url') {
+    const url = (part.video_url ?? {}).url ?? '';
+    block = { type: 'video', source: videoSourceFromOpenaiUrl(String(url)) };
   } else {
     return part;
   }
-  if (part.cache_control && typeof part.cache_control === "object") {
+  if (part.cache_control && typeof part.cache_control === 'object') {
     block.cache_control = { ...part.cache_control };
   }
   return block;
@@ -169,8 +168,14 @@ function convertHumanContent(content: any[]): any[] | undefined {
   const out: any[] = [];
   for (const part of content) {
     const block = convertContentPartToAnthropic(part);
-    if (block === undefined) { changed = true; continue; }
-    if (block === part) { out.push(part); continue; }
+    if (block === undefined) {
+      changed = true;
+      continue;
+    }
+    if (block === part) {
+      out.push(part);
+      continue;
+    }
     changed = true;
     out.push(block);
   }
@@ -182,8 +187,8 @@ function convertHumanContent(content: any[]): any[] | undefined {
  *  (image/video/audio) count as content even without accompanying text. */
 function needsEmptyGuard(blocks: any[]): boolean {
   if (blocks.length === 0) return true;
-  if (blocks.some((b) => b && typeof b === "object" && isMediaBlock(b))) return false;
-  return blocks.every((b) => !b || typeof b !== "object" || b.type !== "text" || !String(b.text ?? "").trim());
+  if (blocks.some((b) => b && typeof b === 'object' && isMediaBlock(b))) return false;
+  return blocks.every((b) => !b || typeof b !== 'object' || b.type !== 'text' || !String(b.text ?? '').trim());
 }
 
 /** Port of hermes `_content_parts_to_anthropic_blocks` (anthropic_adapter.py:1832):
@@ -195,10 +200,10 @@ function contentPartsToAnthropicBlocks(parts: any[]): any[] {
   for (const part of parts) {
     const block = convertContentPartToAnthropic(part);
     if (!block) continue;
-    if (block.type === "text") {
-      if (typeof block.text === "string" && block.text) out.push(block);
-    } else if (block.type === "image") {
-      if (block.source && typeof block.source === "object") out.push(block);
+    if (block.type === 'text') {
+      if (typeof block.text === 'string' && block.text) out.push(block);
+    } else if (block.type === 'image') {
+      if (block.source && typeof block.source === 'object') out.push(block);
     }
   }
   return out;

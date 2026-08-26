@@ -3,20 +3,34 @@
  *  uses this to bind one window per registered agent. Chat turns go through
  *  the shared POST /api/v1/chat route (sessionId = the agent's session). */
 
-import { Hono } from "hono";
-import { z } from "zod";
-import * as registry from "@/agents/core/registry.js";
-import { createSession, deleteSession, resetSession, getActiveSessionId, getFirstUserPrompt, getSession, getSessionCwd, setSessionCwd, clearSessionCwd, setSessionTitle, patchSession, getOrCreateSession, listSessions } from "@/services/session/sessions.js";
-import type { SessionConfig } from "@/services/session/types.js";
-import { getSessionPersona } from "@/services/persona/persona.js";
-import { writeAgent, deleteAgentFile, listAgentDefs, hydrateAgentFromDef } from "@/services/bootstrap/agent-store.js";
-import logger from "@/utils/logger.js";
+import { Hono } from 'hono';
+import { z } from 'zod';
+import * as registry from '@/agents/core/registry.js';
+import {
+  createSession,
+  deleteSession,
+  resetSession,
+  getActiveSessionId,
+  getFirstUserPrompt,
+  getSession,
+  getSessionCwd,
+  setSessionCwd,
+  clearSessionCwd,
+  setSessionTitle,
+  patchSession,
+  getOrCreateSession,
+  listSessions,
+} from '@/services/session/sessions.js';
+import type { SessionConfig } from '@/services/session/types.js';
+import { getSessionPersona } from '@/services/persona/persona.js';
+import { writeAgent, deleteAgentFile, listAgentDefs, hydrateAgentFromDef } from '@/services/bootstrap/agent-store.js';
+import logger from '@/utils/logger.js';
 
-const log = logger("agents-route");
+const log = logger('agents-route');
 
 const app = new Hono();
 
-app.get("/", async (c) => {
+app.get('/', async (c) => {
   // `main` is registered at boot by setup(); the list below reattaches
   // persisted agent defs (~/.lucky/agents/*.json) that aren't yet
   // in the in-memory registry. Defs are durably written on POST/DELETE but
@@ -32,7 +46,7 @@ app.get("/", async (c) => {
       // cli / group / model) hydrate from the SESSION file — the def carries
       // only agent identity (conversation properties live on the conversation).
       // hydrateAgentFromDef also migrates legacy def values into session.json once.
-      registry.registerAgent({ ...(await hydrateAgentFromDef(def)), status: "idle" });
+      registry.registerAgent({ ...(await hydrateAgentFromDef(def)), status: 'idle' });
     }
   }
   // Sessions without a def file (created through the chat API directly) still
@@ -44,53 +58,58 @@ app.get("/", async (c) => {
       registry.registerAgent({
         name: s.id,
         sessionId: s.id,
-        type: s.type ?? "lucky",
+        type: s.type ?? 'lucky',
         cli: s.cli,
         group: s.group,
         customTitle: s.title,
         pinned: s.pinned,
         pinOrder: s.pinOrder,
         sortOrder: s.sortOrder,
-        description: "",
-        status: "idle",
+        description: '',
+        status: 'idle',
       });
     }
   }
   // The list renders CONVERSATIONS. Subagents (parentName set) are nested
   // workers surfaced inside their parent's message stream (teammate avatar) —
   // the conversation list never shows them as separate rows.
-  const agents = await Promise.all(registry.listAgents().filter((a) => !a.parentName).map(async (a) => ({
-    name: a.name,
-    sessionId: a.sessionId,
-    parentName: a.parentName,
-    type: a.type ?? "lucky",
-    status: a.status,
-    description: a.description,
-    createdAt: a.createdAt,
-    lastActiveAt: a.lastActiveAt,
-    pendingApproval: a.pendingApproval,
-    personaName: (await getSessionPersona(a.sessionId))?.name ?? null,
-    cli: a.cli,
-    group: a.group,
-    customTitle: a.customTitle,
-    pinned: a.pinned ?? false,
-    pinOrder: a.pinOrder,
-    sortOrder: a.sortOrder,
-    // Session-pinned workspace (session.json cwd) — the Explorer column's
-    // bound root, server-side.
-    cwd: (await getSessionCwd(a.sessionId)) ?? null,
-    // The session's stored title (user rename) wins, else the derived first
-    // user prompt, else the agent name. Read from the session entity itself —
-    // `main` is bootstrap-registered without a hydrated customTitle, so the
-    // registry field alone would lose its rename.
-    title: (await getSession(a.sessionId))?.config.title || (await getFirstUserPrompt(a.sessionId)) || a.name,
-  })));
+  const agents = await Promise.all(
+    registry
+      .listAgents()
+      .filter((a) => !a.parentName)
+      .map(async (a) => ({
+        name: a.name,
+        sessionId: a.sessionId,
+        parentName: a.parentName,
+        type: a.type ?? 'lucky',
+        status: a.status,
+        description: a.description,
+        createdAt: a.createdAt,
+        lastActiveAt: a.lastActiveAt,
+        pendingApproval: a.pendingApproval,
+        personaName: (await getSessionPersona(a.sessionId))?.name ?? null,
+        cli: a.cli,
+        group: a.group,
+        customTitle: a.customTitle,
+        pinned: a.pinned ?? false,
+        pinOrder: a.pinOrder,
+        sortOrder: a.sortOrder,
+        // Session-pinned workspace (session.json cwd) — the Explorer column's
+        // bound root, server-side.
+        cwd: (await getSessionCwd(a.sessionId)) ?? null,
+        // The session's stored title (user rename) wins, else the derived first
+        // user prompt, else the agent name. Read from the session entity itself —
+        // `main` is bootstrap-registered without a hydrated customTitle, so the
+        // registry field alone would lose its rename.
+        title: (await getSession(a.sessionId))?.config.title || (await getFirstUserPrompt(a.sessionId)) || a.name,
+      }))
+  );
   return c.json({ agents });
 });
 
-app.get("/:name", (c) => {
-  const a = registry.getAgent(c.req.param("name"));
-  if (!a) return c.json({ error: "not found" }, 404);
+app.get('/:name', (c) => {
+  const a = registry.getAgent(c.req.param('name'));
+  if (!a) return c.json({ error: 'not found' }, 404);
   return c.json(a);
 });
 
@@ -108,7 +127,7 @@ const CreateBody = z.object({
   parentName: z.string().optional(),
   /** Conversation type: 'lucky' (the runtime pipeline, default).
    *  Legacy 'aionrs'/'acp' values are normalized to 'lucky' on read. */
-  type: z.enum(["lucky"]).optional(),
+  type: z.enum(['lucky']).optional(),
   /** CLI spawn spec — required for CLI-based agents. */
   cli: CliSpawnSpecSchema.optional(),
   /** Optional group label. */
@@ -122,11 +141,11 @@ const CreateBody = z.object({
   sessionId: z.string().optional(),
 });
 
-app.post("/", async (c) => {
+app.post('/', async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = CreateBody.safeParse(body);
-  if (!parsed.success) return c.json({ error: "invalid body", details: parsed.error.flatten() }, 400);
-  if (registry.getAgent(parsed.data.name)) return c.json({ error: "name in use" }, 409);
+  if (!parsed.success) return c.json({ error: 'invalid body', details: parsed.error.flatten() }, 400);
+  if (registry.getAgent(parsed.data.name)) return c.json({ error: 'name in use' }, 409);
 
   // Resolve which session this agent belongs to, in priority order:
   //   1. Explicit `sessionId` from the caller — bind to an existing
@@ -158,7 +177,7 @@ app.post("/", async (c) => {
   // the CLI proxy can't drive it and the turn would 500. Enforce here so the
   // panel's create flow surfaces the error at creation, not first send.
   if (parsed.data.cli !== undefined && !parsed.data.cli) {
-    return c.json({ error: "cli spec must be valid when provided" }, 400);
+    return c.json({ error: 'cli spec must be valid when provided' }, 400);
   }
   registry.registerAgent({
     name: parsed.data.name,
@@ -168,8 +187,8 @@ app.post("/", async (c) => {
     cli: parsed.data.cli,
     group: parsed.data.group,
     enabled: parsed.data.enabled,
-    description: parsed.data.description ?? "",
-    status: "idle",
+    description: parsed.data.description ?? '',
+    status: 'idle',
   });
   // Conversation-side fields persist to the SESSION file (type / cli / model /
   // group are conversation properties; session.json is the conversation entity).
@@ -179,7 +198,10 @@ app.post("/", async (c) => {
   if (parsed.data.cli !== undefined) convPatch.cli = parsed.data.cli;
   if (parsed.data.model) convPatch.model = parsed.data.model;
   if (parsed.data.group !== undefined) convPatch.group = parsed.data.group;
-  if (Object.keys(convPatch).length > 0) await patchSession(sessionId, convPatch).catch(() => { /* best-effort */ });
+  if (Object.keys(convPatch).length > 0)
+    await patchSession(sessionId, convPatch).catch(() => {
+      /* best-effort */
+    });
   // Persist the definition so the agent comes back on restart. Runtime
   // fields (status / pendingApproval / pendingCommand / timestamps)
   // stay memory-only — recomputed on load. `main` is registered in
@@ -189,7 +211,7 @@ app.post("/", async (c) => {
     sessionId,
     parentName: parsed.data.parentName,
     enabled: parsed.data.enabled,
-    description: parsed.data.description ?? "",
+    description: parsed.data.description ?? '',
   });
   return c.json({ ok: true, name: parsed.data.name, sessionId }, 201);
 });
@@ -218,20 +240,20 @@ const UpdateBody = z.object({
  *  key off sessionId, so a name change never orphans them. A title-only edit
  *  (customTitle set, name unchanged) skips the rename and just persists the
  *  display title. */
-app.put("/:name", async (c) => {
-  const oldName = c.req.param("name");
+app.put('/:name', async (c) => {
+  const oldName = c.req.param('name');
   const body = await c.req.json().catch(() => null);
   const parsed = UpdateBody.safeParse(body);
-  if (!parsed.success) return c.json({ error: "invalid body", details: parsed.error.flatten() }, 400);
+  if (!parsed.success) return c.json({ error: 'invalid body', details: parsed.error.flatten() }, 400);
   const a = registry.getAgent(oldName);
-  if (!a) return c.json({ error: "not found" }, 404);
+  if (!a) return c.json({ error: 'not found' }, 404);
   const nextName = parsed.data.name;
-  const isMain = oldName === "main";
+  const isMain = oldName === 'main';
   // `main` can't be RENAMED (its id is hard-coded in bootstrap), but its
   // display title is a plain conversation property — a title-only edit must
   // not hit the rename guard (the frontend's setAgentCustomTitle sends
   // {name, customTitle} with name unchanged).
-  if (isMain && nextName === "main" && parsed.data.customTitle !== undefined) {
+  if (isMain && nextName === 'main' && parsed.data.customTitle !== undefined) {
     a.customTitle = parsed.data.customTitle || undefined;
     await setSessionTitle(a.sessionId, parsed.data.customTitle ?? null);
     if (parsed.data.pinned !== undefined || parsed.data.pinOrder !== undefined || parsed.data.sortOrder !== undefined) {
@@ -243,12 +265,12 @@ app.put("/:name", async (c) => {
     }
     return c.json({ ok: true, name: nextName });
   }
-  if (isMain && nextName === "main") return c.json({ error: "cannot rename main" }, 400);
-  if (nextName !== oldName && registry.getAgent(nextName)) return c.json({ error: "name in use" }, 409);
-  const customTitle = parsed.data.customTitle !== undefined ? parsed.data.customTitle ?? undefined : a.customTitle;
+  if (isMain && nextName === 'main') return c.json({ error: 'cannot rename main' }, 400);
+  if (nextName !== oldName && registry.getAgent(nextName)) return c.json({ error: 'name in use' }, 409);
+  const customTitle = parsed.data.customTitle !== undefined ? (parsed.data.customTitle ?? undefined) : a.customTitle;
   const pinned = parsed.data.pinned ?? a.pinned;
-  const pinOrder = parsed.data.pinOrder !== undefined ? parsed.data.pinOrder ?? undefined : a.pinOrder;
-  const sortOrder = parsed.data.sortOrder !== undefined ? parsed.data.sortOrder ?? undefined : a.sortOrder;
+  const pinOrder = parsed.data.pinOrder !== undefined ? (parsed.data.pinOrder ?? undefined) : a.pinOrder;
+  const sortOrder = parsed.data.sortOrder !== undefined ? (parsed.data.sortOrder ?? undefined) : a.sortOrder;
   registry.unregisterAgent(oldName);
   registry.registerAgent({
     name: nextName,
@@ -256,7 +278,7 @@ app.put("/:name", async (c) => {
     parentName: a.parentName,
     type: a.type,
     cli: parsed.data.cli ?? a.cli,
-    group: parsed.data.group !== undefined ? parsed.data.group ?? undefined : a.group,
+    group: parsed.data.group !== undefined ? (parsed.data.group ?? undefined) : a.group,
     customTitle,
     enabled: a.enabled,
     pinned,
@@ -277,8 +299,13 @@ app.put("/:name", async (c) => {
     description: parsed.data.description ?? a.description,
   });
   if (parsed.data.customTitle !== undefined) await setSessionTitle(a.sessionId, parsed.data.customTitle ?? null);
-  if (parsed.data.pinned !== undefined || parsed.data.pinOrder !== undefined || parsed.data.sortOrder !== undefined
-    || parsed.data.group !== undefined || parsed.data.cli !== undefined) {
+  if (
+    parsed.data.pinned !== undefined ||
+    parsed.data.pinOrder !== undefined ||
+    parsed.data.sortOrder !== undefined ||
+    parsed.data.group !== undefined ||
+    parsed.data.cli !== undefined
+  ) {
     await patchSession(a.sessionId, {
       ...(parsed.data.pinned !== undefined ? { pinned: parsed.data.pinned } : {}),
       ...(parsed.data.pinOrder !== undefined ? { pinOrder: parsed.data.pinOrder ?? undefined } : {}),
@@ -288,7 +315,9 @@ app.put("/:name", async (c) => {
     });
   }
   if (nextName !== oldName) {
-    await deleteAgentFile(oldName).catch((e) => log.warn({ err: e?.message, name: oldName }, "agent file delete failed"));
+    await deleteAgentFile(oldName).catch((e) =>
+      log.warn({ err: e?.message, name: oldName }, 'agent file delete failed')
+    );
   }
   return c.json({ ok: true, name: nextName });
 });
@@ -303,31 +332,30 @@ const CwdBody = z.object({
  *  the session, so the Explorer column + project grouping survive restarts;
  *  the agent def file is deliberately not touched (cwd is session state,
  *  not agent state). */
-app.put("/:name/cwd", async (c) => {
-  const a = registry.getAgent(c.req.param("name"));
-  if (!a) return c.json({ error: "not found" }, 404);
+app.put('/:name/cwd', async (c) => {
+  const a = registry.getAgent(c.req.param('name'));
+  if (!a) return c.json({ error: 'not found' }, 404);
   const parsed = CwdBody.safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json({ error: "invalid body", details: parsed.error.flatten() }, 400);
-  const ok = parsed.data.cwd === null
-    ? await clearSessionCwd(a.sessionId)
-    : await setSessionCwd(a.sessionId, parsed.data.cwd);
-  if (!ok) return c.json({ error: "workspace not set (unknown session or missing directory)" }, 400);
+  if (!parsed.success) return c.json({ error: 'invalid body', details: parsed.error.flatten() }, 400);
+  const ok =
+    parsed.data.cwd === null ? await clearSessionCwd(a.sessionId) : await setSessionCwd(a.sessionId, parsed.data.cwd);
+  if (!ok) return c.json({ error: 'workspace not set (unknown session or missing directory)' }, 400);
   return c.json({ ok: true, cwd: parsed.data.cwd });
 });
 
-app.delete("/:name", async (c) => {
-  const name = c.req.param("name");
-  if (name === "main") return c.json({ error: "cannot delete main" }, 400);
+app.delete('/:name', async (c) => {
+  const name = c.req.param('name');
+  if (name === 'main') return c.json({ error: 'cannot delete main' }, 400);
   const a = registry.getAgent(name);
-  if (!a) return c.json({ error: "not found" }, 404);
+  if (!a) return c.json({ error: 'not found' }, 404);
   // Refuse while a turn is in flight — yanking the registry entry mid-run
   // leaves an in-flight graph writing to a session that's about to be wiped.
-  if (a.status === "running") return c.json({ error: "agent is running; stop it first" }, 409);
+  if (a.status === 'running') return c.json({ error: 'agent is running; stop it first' }, 409);
   const sid = a.sessionId;
   registry.unregisterAgent(name);
   // Drop the persisted definition; safe to ignore failures — the
   // worst case is an orphan file, surfaced again on next boot.
-  await deleteAgentFile(name).catch((e) => log.warn({ err: e?.message, name }, "agent file delete failed"));
+  await deleteAgentFile(name).catch((e) => log.warn({ err: e?.message, name }, 'agent file delete failed'));
   // Always wipe the conversation context — checkpoints, memory, file-history —
   // so deleting an agent truly removes its messages (open-webui "delete chat"),
   // including when the prior guard silently skipped it. A session that is still
@@ -335,9 +363,11 @@ app.delete("/:name", async (c) => {
   // can't be rm'd without yanking state out from under its other users, so it
   // is reset in place; an owned, inactive, non-main session is removed whole.
   const shared = registry.listAgents().some((x) => x.sessionId === sid);
-  const removable = sid !== "main" && !shared && getActiveSessionId() !== sid;
+  const removable = sid !== 'main' && !shared && getActiveSessionId() !== sid;
   const wipe = removable ? deleteSession(sid) : resetSession(sid);
-  await wipe.catch((e) => log.error({ err: e?.message, sid }, removable ? "session delete failed" : "session reset failed"));
+  await wipe.catch((e) =>
+    log.error({ err: e?.message, sid }, removable ? 'session delete failed' : 'session reset failed')
+  );
   return c.json({ ok: true });
 });
 

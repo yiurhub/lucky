@@ -1,4 +1,4 @@
-import { cors } from "hono/cors";
+import { cors } from 'hono/cors';
 
 /** CORS for the local-only Lucky API. The HTTP server binds 127.0.0.1 by
  *  default; the Electron renderer hits it from the same machine, but the

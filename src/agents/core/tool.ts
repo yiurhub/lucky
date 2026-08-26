@@ -7,12 +7,12 @@
  *  normalization shape `{name,description,schema}`) + `extractToolMeta`;
  *  the two are unrelated and must not be conflated. */
 
-export { tool as lcTool } from "langchain";
-export type { StructuredTool } from "@langchain/core/tools";
+export { tool as lcTool } from 'langchain';
+export type { StructuredTool } from '@langchain/core/tools';
 
 export enum InteractiveType {
-  Ask = "ask",
-  ToolApproval = "tool_approval",
+  Ask = 'ask',
+  ToolApproval = 'tool_approval',
 }
 
 /** Per-tool rendering metadata consumed by the TUI and agent graph. */
@@ -26,7 +26,7 @@ export interface ToolMeta {
   /** If true, render the tool result as a highlighted diff. Used by `write`. */
   showDiff?: boolean;
   /** Approval risk level. "high" triggers an explicit confirm prompt in interactive mode. */
-  riskLevel?: "low" | "medium" | "high";
+  riskLevel?: 'low' | 'medium' | 'high';
   /** When set, the tool requires user interaction before completing. */
   interactive?: InteractiveType;
   /** If true, render actual execution time as a footer below the tool result.
@@ -44,8 +44,6 @@ export interface ToolMeta {
    *  Defaults to true when unset; a tool sets false to suppress that option —
    *  CC's `shouldShowAlwaysAllowOptions()` gate. */
   alwaysAllow?: boolean;
-  /** Human-readable label for the tool in approval prompts (e.g. "Bash" instead of "bash"). */
-  userFacingName?: string;
 }
 
 /** Runtime side-table of per-tool render hints, keyed by tool name. Populated
@@ -76,7 +74,10 @@ export function toolDisplayLabel(name: string, args: any): string {
     }
   }
   const keys = meta?.displayKeys;
-  if (!keys) return "";
+  if (!keys) return '';
   const a = (args ?? {}) as Record<string, unknown>;
-  return keys.map((k) => String(a[k] ?? "")).filter(Boolean).join(" ");
+  return keys
+    .map((k) => String(a[k] ?? ''))
+    .filter(Boolean)
+    .join(' ');
 }

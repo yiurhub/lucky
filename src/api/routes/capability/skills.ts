@@ -5,37 +5,33 @@
 // today; install/uninstall are wired to the same backend service
 // the TUI uses.
 
-import { Hono } from "hono";
-import { z } from "zod";
-import { join } from "path";
-import * as skill from "@/services/skills/skill.js";
-import * as registry from "@/services/registries.js";
-import { cachedJsonString } from "@/services/bootstrap/cache.js";
-import { getLuckyDir } from "@/config/index.js";
-import logger from "@/utils/logger.js";
-import { dispatch, EVENTS } from "@/services/bootstrap/events.js";
+import { Hono } from 'hono';
+import { z } from 'zod';
+import { join } from 'path';
+import * as skill from '@/services/skills/skill.js';
+import * as registry from '@/services/registries.js';
+import { cachedJsonString } from '@/services/bootstrap/cache.js';
+import { getLuckyDir } from '@/config/index.js';
+import logger from '@/utils/logger.js';
+import { dispatch, EVENTS } from '@/services/bootstrap/events.js';
 
-const log = logger("skills-route");
+const log = logger('skills-route');
 
-const SKILL_STATE_FILE = join(getLuckyDir(), "skills.json");
+const SKILL_STATE_FILE = join(getLuckyDir(), 'skills.json');
 
 const app = new Hono();
 
-app.get("/", async (c) => {
+app.get('/', async (c) => {
   // Cache on skills dir + state file; pre-serialise to skip c.json's per-poll
   // JSON.stringify.
-  const body = await cachedJsonString(
-    "skills:list",
-    [skill.USER_SKILLS_DIR, SKILL_STATE_FILE],
-    async () => {
-      const skills = await skill.list();
-      const disabled = await skill.getDisabled();
-      return {
-        skills: skills.map((s) => ({ ...s, enabled: !disabled.has(s.name) })),
-      };
-    },
-  );
-  return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
+  const body = await cachedJsonString('skills:list', [skill.USER_SKILLS_DIR, SKILL_STATE_FILE], async () => {
+    const skills = await skill.list();
+    const disabled = await skill.getDisabled();
+    return {
+      skills: skills.map((s) => ({ ...s, enabled: !disabled.has(s.name) })),
+    };
+  });
+  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
 });
 
 /** Local search across installed skills. The hub has its own /search
@@ -48,8 +44,8 @@ const LocalSearchSchema = z.object({
   q: z.string().min(1).max(100),
 });
 
-app.get("/local-search", async (c) => {
-  const parsed = LocalSearchSchema.safeParse({ q: c.req.query("q") ?? "" });
+app.get('/local-search', async (c) => {
+  const parsed = LocalSearchSchema.safeParse({ q: c.req.query('q') ?? '' });
   if (!parsed.success) return c.json({ results: [] });
   const results = await skill.search(parsed.data.q);
   return c.json({ results });
@@ -66,18 +62,18 @@ const SearchSchema = z.object({
   q: z.string().min(1).max(100),
 });
 
-app.get("/search", async (c) => {
-  const parsed = SearchSchema.safeParse({ q: c.req.query("q") ?? "" });
+app.get('/search', async (c) => {
+  const parsed = SearchSchema.safeParse({ q: c.req.query('q') ?? '' });
   if (!parsed.success) return c.json({ results: [] });
   // Aggregated search across every enabled skills.sh-compatible source.
   // Each hit carries `registryId` so install knows which hub to resolve from.
-  const { results, errors } = await registry.search("skill", parsed.data.q);
-  return c.json({ results, error: errors.length ? errors.join("; ") : undefined });
+  const { results, errors } = await registry.search('skill', parsed.data.q);
+  return c.json({ results, error: errors.length ? errors.join('; ') : undefined });
 });
 
 /** Effective skill sources (built-ins + custom), for the manage-sources UI. */
-app.get("/sources", async (c) => {
-  return c.json({ sources: await registry.effectiveSources("skill") });
+app.get('/sources', async (c) => {
+  return c.json({ sources: await registry.effectiveSources('skill') });
 });
 
 const InstallSchema = z.object({
@@ -97,7 +93,7 @@ const InstallSchema = z.object({
  *  response still carries the full result list — the events are an
  *  enhancement for UX, not a replacement for the response. */
 async function runInstallWithProgress(source: string, registryId?: string) {
-  const parts = source.split("/").filter(Boolean);
+  const parts = source.split('/').filter(Boolean);
   // Resolve to the canonical install list up front so we know what
   // "done" looks like before we start, then map each completion back
   // to its target id.
@@ -106,11 +102,11 @@ async function runInstallWithProgress(source: string, registryId?: string) {
     targets = [{ id: source, promise: skill.install(source, registryId) }];
   } else if (parts.length === 2) {
     // Bulk install — discover via unified search across all sources
-    const { results } = await registry.search("skill", source);
+    const { results } = await registry.search('skill', source);
     const seen = new Set<string>();
     targets = [];
     for (const h of results) {
-      if (!h.id.startsWith(source + "/") || seen.has(h.id)) continue;
+      if (!h.id.startsWith(source + '/') || seen.has(h.id)) continue;
       seen.add(h.id);
       targets.push({ id: h.id, promise: skill.install(h.id, h.registryId) });
     }
@@ -119,36 +115,40 @@ async function runInstallWithProgress(source: string, registryId?: string) {
   }
 
   if (targets.length === 0) {
-    return [{
-      ok: false,
-      error: `Could not resolve "${source}" to any hub skill. ` +
-        `Pass a hub id (owner/repo/slug) or a source repo (owner/repo).`,
-    }];
+    return [
+      {
+        ok: false,
+        error:
+          `Could not resolve "${source}" to any hub skill. ` +
+          `Pass a hub id (owner/repo/slug) or a source repo (owner/repo).`,
+      },
+    ];
   }
 
   return Promise.all(
     targets.map(async ({ id, promise }) => {
-      dispatch(EVENTS.SKILL_INSTALL_PROGRESS, { id, status: "started" });
+      dispatch(EVENTS.SKILL_INSTALL_PROGRESS, { id, status: 'started' });
       const result = await promise;
       dispatch(
         EVENTS.SKILL_INSTALL_PROGRESS,
-        result.ok
-          ? { id, status: "done", name: result.skill?.name }
-          : { id, status: "failed", error: result.error },
+        result.ok ? { id, status: 'done', name: result.skill?.name } : { id, status: 'failed', error: result.error }
       );
       return result;
-    }),
+    })
   );
 }
 
-app.post("/install", async (c) => {
+app.post('/install', async (c) => {
   const raw = await c.req.json().catch(() => ({}));
   const parsed = InstallSchema.safeParse(raw);
   if (!parsed.success) {
-    return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+    return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400);
   }
   const results = await runInstallWithProgress(parsed.data.source, parsed.data.registryId);
-  log.info({ source: parsed.data.source, registryId: parsed.data.registryId, count: results.length }, "skill install attempted");
+  log.info(
+    { source: parsed.data.source, registryId: parsed.data.registryId, count: results.length },
+    'skill install attempted'
+  );
   return c.json({ results });
 });
 
@@ -161,22 +161,22 @@ const CreateSkillSchema = z.object({
   content: z.string().min(1),
 });
 
-app.post("/create", async (c) => {
+app.post('/create', async (c) => {
   const raw = await c.req.json().catch(() => ({}));
   const parsed = CreateSkillSchema.safeParse(raw);
   if (!parsed.success) {
-    return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+    return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400);
   }
-  const { saveCronSkill } = await import("@/services/scheduler/skill-suggest.js");
+  const { saveCronSkill } = await import('@/services/scheduler/skill-suggest.js');
   const result = await saveCronSkill(parsed.data.jobId, parsed.data.content);
-  if (!result.ok) return c.json({ error: result.error ?? "save failed" }, 400);
+  if (!result.ok) return c.json({ error: result.error ?? 'save failed' }, 400);
   return c.json({ ok: true });
 });
 
-app.delete("/:name", async (c) => {
-  const name = c.req.param("name");
+app.delete('/:name', async (c) => {
+  const name = c.req.param('name');
   const r = await skill.uninstall(name);
-  if (!r.ok) return c.json({ error: r.error ?? "Uninstall failed" }, 400);
+  if (!r.ok) return c.json({ error: r.error ?? 'Uninstall failed' }, 400);
   return c.json({ ok: true });
 });
 
@@ -185,10 +185,10 @@ app.delete("/:name", async (c) => {
  *  parsed frontmatter, and check install metadata without leaving the
  *  app. Body is the full markdown (including the frontmatter the
  *  parser normally strips) so a power user can audit the source. */
-app.get("/:name", async (c) => {
-  const name = c.req.param("name");
+app.get('/:name', async (c) => {
+  const name = c.req.param('name');
   const skillRow = await skill.get(name);
-  if (!skillRow) return c.json({ error: "Not found" }, 404);
+  if (!skillRow) return c.json({ error: 'Not found' }, 404);
   return c.json({ skill: { ...skillRow, enabled: !(await skill.getDisabled()).has(name) } });
 });
 
@@ -196,15 +196,15 @@ const ToggleSchema = z.object({
   enabled: z.boolean(),
 });
 
-app.post("/:name/toggle", async (c) => {
-  const name = c.req.param("name");
+app.post('/:name/toggle', async (c) => {
+  const name = c.req.param('name');
   const exists = await skill.exists(name);
-  if (!exists) return c.json({ error: "Not found" }, 404);
+  if (!exists) return c.json({ error: 'Not found' }, 404);
   const raw = await c.req.json().catch(() => ({}));
   const parsed = ToggleSchema.safeParse(raw);
-  if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400);
   skill.setDisabled(name, parsed.data.enabled);
-  log.info({ name, enabled: parsed.data.enabled }, "skill toggled");
+  log.info({ name, enabled: parsed.data.enabled }, 'skill toggled');
   dispatch(EVENTS.SKILL_ENABLED_CHANGED, { name, enabled: parsed.data.enabled });
   return c.json({ ok: true });
 });

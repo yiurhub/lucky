@@ -14,9 +14,9 @@
  * sessions' snapshots without a restart.
  */
 
-import type { Context } from "@deepseek-ai/cordis";
-import type { ToolDefinition } from "@deepseek-ai/dsh-tools";
-import z from "@deepseek-ai/schemastery";
+import type { Context } from '@deepseek-ai/cordis';
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools';
+import z from '@deepseek-ai/schemastery';
 import {
   applyBatch,
   addEntry,
@@ -26,13 +26,13 @@ import {
   replaceEntry,
   type MemOp,
   type MemResult,
-} from "lucky/dist/services/memory/memory-notes.js";
+} from 'lucky/dist/services/memory/memory-notes.js';
 
 /** Plugin name — must match the package name for dsh plugin loading. */
-export const name = "@lucky/dsh-memory";
+export const name = '@lucky/dsh-memory';
 
 /** Dependencies injected by dsh before `apply` is called. */
-export const inject = ["systemPrompt", "tools"] as const;
+export const inject = ['systemPrompt', 'tools'] as const;
 
 /** Plugin configuration schema (no options — the notes store is lucky's own). */
 export const Config = z.object({});
@@ -43,26 +43,38 @@ const REFRESH_MS = 60_000;
 
 /** Default session the context provider renders for. dsh-native agents have
  *  no lucky session binding yet; "main" carries the user's primary notes. */
-const DEFAULT_SESSION = "main";
+const DEFAULT_SESSION = 'main';
 
 const MEMORY_TOOL_PARAMETERS = {
-  type: "object",
+  type: 'object',
   properties: {
-    target: { type: "string", enum: ["memory", "user"], description: "'memory' = your personal notes; 'user' = the user profile." },
-    action: { type: "string", enum: ["add", "replace", "remove"], description: "Single-op action. Omit when using 'operations'." },
-    content: { type: "string", description: "Entry content. Required for add/replace (single-op)." },
-    old_text: { type: "string", description: "Short unique substring identifying the whole entry to replace/remove (single-op)." },
+    target: {
+      type: 'string',
+      enum: ['memory', 'user'],
+      description: "'memory' = your personal notes; 'user' = the user profile.",
+    },
+    action: {
+      type: 'string',
+      enum: ['add', 'replace', 'remove'],
+      description: "Single-op action. Omit when using 'operations'.",
+    },
+    content: { type: 'string', description: 'Entry content. Required for add/replace (single-op).' },
+    old_text: {
+      type: 'string',
+      description: 'Short unique substring identifying the whole entry to replace/remove (single-op).',
+    },
     operations: {
-      type: "array",
-      description: "Batch applied atomically in one call; char limit checked on the FINAL result. Preferred for multiple changes or consolidating to make room.",
+      type: 'array',
+      description:
+        'Batch applied atomically in one call; char limit checked on the FINAL result. Preferred for multiple changes or consolidating to make room.',
       items: {
-        type: "object",
+        type: 'object',
         properties: {
-          action: { type: "string", enum: ["add", "replace", "remove"] },
-          content: { type: "string", description: "Entry content for add/replace." },
-          old_text: { type: "string", description: "Substring identifying the entry for replace/remove." },
+          action: { type: 'string', enum: ['add', 'replace', 'remove'] },
+          content: { type: 'string', description: 'Entry content for add/replace.' },
+          old_text: { type: 'string', description: 'Substring identifying the entry for replace/remove.' },
         },
-        required: ["action"],
+        required: ['action'],
       },
     },
   },
@@ -74,52 +86,67 @@ const MEMORY_TOOL_PARAMETERS = {
  */
 export function apply(ctx: Context, _config: ResolvedConfig): void {
   ctx.effect(() => {
-    try { ensureNotesDir(); } catch { /* first write will mkdir */ }
+    try {
+      ensureNotesDir();
+    } catch {
+      /* first write will mkdir */
+    }
 
     // The provider must be synchronous → cached text refreshed on an interval.
-    let notesText = "";
+    let notesText = '';
     const refresh = (): void => {
-      try { notesText = buildPromptBlock(DEFAULT_SESSION) ?? ""; }
-      catch (e) { ctx.logger.warn(`lucky-memory: refresh failed: ${String(e)}`); }
+      try {
+        notesText = buildPromptBlock(DEFAULT_SESSION) ?? '';
+      } catch (e) {
+        ctx.logger.warn(`lucky-memory: refresh failed: ${String(e)}`);
+      }
     };
     refresh();
     const timer = setInterval(refresh, REFRESH_MS);
     const disposeContext = ctx.systemPrompt.context({
-      name: "lucky:memory",
+      name: 'lucky:memory',
       order: 119,
       text: () => notesText,
     });
 
     const definition: ToolDefinition = {
-      name: "lucky_memory",
+      name: 'lucky_memory',
       description:
-        "Save durable facts to persistent memory (MEMORY.md / USER.md) that survive across sessions. " +
-        "Memory is injected into every future turn as a frozen snapshot, so keep entries compact and high-signal. " +
+        'Save durable facts to persistent memory (MEMORY.md / USER.md) that survive across sessions. ' +
+        'Memory is injected into every future turn as a frozen snapshot, so keep entries compact and high-signal. ' +
         "Make ALL changes in ONE call via an 'operations' array (each item: {action, content?, old_text?}) — the batch applies atomically " +
-        "and the char limit is checked only on the FINAL result, so one call can free room AND add. " +
-        "old_text is a SHORT UNIQUE SUBSTRING identifying the WHOLE entry to replace/remove.",
+        'and the char limit is checked only on the FINAL result, so one call can free room AND add. ' +
+        'old_text is a SHORT UNIQUE SUBSTRING identifying the WHOLE entry to replace/remove.',
       parameters: MEMORY_TOOL_PARAMETERS,
       output: {
         schema: {},
         render: (_args, value) => [
-          { type: "text", text: typeof value === "string" ? value : JSON.stringify(value, null, 2) },
+          { type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) },
         ],
       },
       async execute(args) {
-        const a = (typeof args === "object" && args !== null ? args : {}) as {
-          target?: "memory" | "user";
-          action?: "add" | "replace" | "remove";
+        const a = (typeof args === 'object' && args !== null ? args : {}) as {
+          target?: 'memory' | 'user';
+          action?: 'add' | 'replace' | 'remove';
           content?: string;
           old_text?: string;
           operations?: MemOp[];
         };
-        const target = a.target ?? "memory";
+        const target = a.target ?? 'memory';
         let r: MemResult;
         if (a.operations?.length) r = applyBatch(target, a.operations);
-        else if (a.action === "add") r = addEntry(target, a.content ?? "");
-        else if (a.action === "replace") r = replaceEntry(target, a.old_text ?? "", a.content ?? "");
-        else if (a.action === "remove") r = removeEntry(target, a.old_text ?? "");
-        else r = { ok: false, target, reason: "empty", charCount: 0, charLimit: 0, note: "provide action+content/old_text, or operations" };
+        else if (a.action === 'add') r = addEntry(target, a.content ?? '');
+        else if (a.action === 'replace') r = replaceEntry(target, a.old_text ?? '', a.content ?? '');
+        else if (a.action === 'remove') r = removeEntry(target, a.old_text ?? '');
+        else
+          r = {
+            ok: false,
+            target,
+            reason: 'empty',
+            charCount: 0,
+            charLimit: 0,
+            note: 'provide action+content/old_text, or operations',
+          };
         return JSON.stringify(r);
       },
     };
@@ -130,5 +157,5 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
       disposeContext();
       disposeTool();
     };
-  }, "lucky-memory.apply()");
+  }, 'lucky-memory.apply()');
 }

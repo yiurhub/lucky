@@ -1,8 +1,8 @@
 /** Public InvokeOptions + ApprovalEntry + StreamChunk — the wire shape the
  *  home / SSE consumer / TUI adapter reads. External callers (api routes,
  *  TUI, subagent tool) keep importing these via `@/agents/index.js`. */
-import type { AgentMode } from "../core/state.js";
-import type { IResponseMessage } from "../wire.js";
+import type { AgentMode } from '../core/state.js';
+import type { IResponseMessage } from '../wire.js';
 
 export interface InvokeOptions {
   sessionId: string;
@@ -23,7 +23,15 @@ export interface InvokeOptions {
    *  Threads into `configurable.mode`, read by callModel's approval gate and
    *  bindTools filter. Defaults to "default". */
   mode?: AgentMode;
-  resume?: { behavior?: "allow" | "deny"; option?: "accept-once" | "accept-session" | "reject"; destination?: "userSettings" | "projectSettings" | "localSettings" | "session"; feedback?: string; selected?: number; custom?: string; answers?: Record<string, string> };
+  resume?: {
+    behavior?: 'allow' | 'deny';
+    option?: 'accept-once' | 'accept-session' | 'reject';
+    destination?: 'userSettings' | 'projectSettings' | 'localSettings' | 'session';
+    feedback?: string;
+    selected?: number;
+    custom?: string;
+    answers?: Record<string, string>;
+  };
   task?: { name: string; description: string };
   tools?: Array<{ type: string; function?: any; name?: string; description?: string; input_schema?: any }>;
   system?: string;
@@ -51,7 +59,14 @@ export interface InvokeOptions {
    *  voice / speed / volume / provider-specific extras match the
    *  renderer's selection. The renderer is the source of truth
    *  for these preferences. */
-  tts?: { provider: string; voice: string; speed: number; volume: number; pitch: number; extras?: Record<string, unknown> };
+  tts?: {
+    provider: string;
+    voice: string;
+    speed: number;
+    volume: number;
+    pitch: number;
+    extras?: Record<string, unknown>;
+  };
   /** Stream hook used by the subagent tool to forward tagged peer
    *  chunks back to the home SSE consumer. Only meaningful when the
    *  call is initiated from inside the subagent dispatch loop —

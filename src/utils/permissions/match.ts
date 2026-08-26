@@ -1,8 +1,8 @@
 /** Approval-gate decision + rule matching + accept-edits bash filter.
  *  Single home for the match-side of the permission system; store.ts owns
  *  the persistence layer. */
-import { checkBashInjection, isZshDangerousCommand } from "@/utils/bash/security.js";
-import { stripSafeWrappers, startsWithBareShellPrefix } from "@/utils/bash/wrappers.js";
+import { checkBashInjection, isZshDangerousCommand } from '@/utils/bash/security.js';
+import { stripSafeWrappers, startsWithBareShellPrefix } from '@/utils/bash/wrappers.js';
 import type {
   ApprovalVerdict,
   PermMatch,
@@ -10,18 +10,15 @@ import type {
   PermissionRule,
   PermissionUpdate,
   PermissionUpdateDestination,
-} from "./types.js";
-import {
-  loadPermissions,
-  writePermissions,
-} from "./store.js";
-import { isReadOnlyBash, splitCompound } from "./readonly-bash.js";
+} from './types.js';
+import { loadPermissions, writePermissions } from './store.js';
+import { isReadOnlyBash, splitCompound } from './readonly-bash.js';
 
 // ── 5-layer rule matching (deny wins globally) ───────────────────────────
 // Precedence high→low: policy > user > project > local > session. A deny in
 // ANY layer wins (CC merges sources, deny>allow>prompt); otherwise the first
 // allow match is used. Order matches the schema comment in config/schemas.ts.
-const LAYERS = ["policy", "user", "project", "local", "session"] as const;
+const LAYERS = ['policy', 'user', 'project', 'local', 'session'] as const;
 
 /** CC PermissionRule matching: toolName must match exactly; a rule with no
  *  ruleContent is a whole-tool rule (CC's bare `{toolName}`). For bash the
@@ -32,33 +29,33 @@ const LAYERS = ["policy", "user", "project", "local", "session"] as const;
 function ruleMatches(rule: PermissionRule, toolName: string, args: Record<string, unknown>): boolean {
   if (rule.toolName !== toolName) return false;
   if (!rule.ruleContent) return true;
-  if (toolName === "bash") {
-    const cmd = typeof args.command === "string" ? args.command.trimStart() : "";
-    const prefix = rule.ruleContent.replace(/:\s*\*$/, "").trim();
+  if (toolName === 'bash') {
+    const cmd = typeof args.command === 'string' ? args.command.trimStart() : '';
+    const prefix = rule.ruleContent.replace(/:\s*\*$/, '').trim();
     return prefix.length > 0 && cmd.startsWith(prefix);
   }
   return Object.values(args).some(
-    (v) => typeof v === "string" && (v === rule.ruleContent || v.startsWith(rule.ruleContent!)),
+    (v) => typeof v === 'string' && (v === rule.ruleContent || v.startsWith(rule.ruleContent!))
   );
 }
 
-export function matchPermissionPattern(
-  toolName: string,
-  args: Record<string, unknown>,
-): PermMatch | null {
+export function matchPermissionPattern(toolName: string, args: Record<string, unknown>): PermMatch | null {
   const perm = loadPermissions();
   let allow: PermMatch | null = null;
   for (const layer of LAYERS) {
     const rules = perm[layer];
     if (!Array.isArray(rules)) continue;
     for (const rule of rules) {
-      if (!rule || typeof rule.toolName !== "string" || !ruleMatches(rule, toolName, args)) continue;
+      if (!rule || typeof rule.toolName !== 'string' || !ruleMatches(rule, toolName, args)) continue;
       // Deny wins globally; ask wins over allow and read-only auto-allow
       // (CC semantics: an explicit ask rule forces a prompt even when an
       // allow rule or a read-only heuristic would otherwise let it through).
-      if (rule.behavior === "deny") return { layer, behavior: "deny", toolName: rule.toolName, ruleContent: rule.ruleContent };
-      if (rule.behavior === "ask") return { layer, behavior: "ask", toolName: rule.toolName, ruleContent: rule.ruleContent };
-      if (rule.behavior === "allow" && !allow) allow = { layer, behavior: "allow", toolName: rule.toolName, ruleContent: rule.ruleContent };
+      if (rule.behavior === 'deny')
+        return { layer, behavior: 'deny', toolName: rule.toolName, ruleContent: rule.ruleContent };
+      if (rule.behavior === 'ask')
+        return { layer, behavior: 'ask', toolName: rule.toolName, ruleContent: rule.ruleContent };
+      if (rule.behavior === 'allow' && !allow)
+        allow = { layer, behavior: 'allow', toolName: rule.toolName, ruleContent: rule.ruleContent };
     }
   }
   return allow;
@@ -76,7 +73,7 @@ export function extractBashPrefix(command: string): string {
   // target token. Redirects are separate AST nodes in CC and never reach the
   // prefix — strip them here (target optional: `> file` and bare `2>&1` both drop).
   c = c.split(/\s*(?:\|\||&&|;|\|)\s*/)[0].trim();
-  c = c.replace(/\s*(?:>>?|2>&1|1>&2)(?:\s+\S+)?/g, "").trim();
+  c = c.replace(/\s*(?:>>?|2>&1|1>&2)(?:\s+\S+)?/g, '').trim();
   const flag = c.search(/\s+-/);
   if (flag > 0) c = c.slice(0, flag).trim();
   return c;
@@ -85,11 +82,11 @@ export function extractBashPrefix(command: string): string {
 /** CC writes "don't ask again" rules to localSettings by default; lucky stores
  *  all layers in ~/.lucky/permissions.json, so a CC destination maps to a layer.
  *  `policy` has no CC equivalent (lucky's extra org-override top layer). */
-const DEST_TO_LAYER: Record<PermissionUpdateDestination, "user" | "project" | "local" | "session"> = {
-  userSettings: "user",
-  projectSettings: "project",
-  localSettings: "local",
-  session: "session",
+const DEST_TO_LAYER: Record<PermissionUpdateDestination, 'user' | 'project' | 'local' | 'session'> = {
+  userSettings: 'user',
+  projectSettings: 'project',
+  localSettings: 'local',
+  session: 'session',
 };
 
 /** CC persistPermissionUpdates parity: apply addRules/removeRules to the
@@ -101,19 +98,24 @@ export function applyPermissionUpdates(updates: PermissionUpdate[]): void {
   for (const u of updates) {
     const layer = DEST_TO_LAYER[u.destination];
     const arr = (next[layer] = [...next[layer]]);
-    if (u.type === "addRules") {
+    if (u.type === 'addRules') {
       for (const r of u.rules) {
-        const rc = r.ruleContent ?? "";
+        const rc = r.ruleContent ?? '';
         const exists = arr.some(
-          (x) => x.toolName === r.toolName && (x.ruleContent ?? "") === rc && x.behavior === u.behavior,
+          (x) => x.toolName === r.toolName && (x.ruleContent ?? '') === rc && x.behavior === u.behavior
         );
         if (!exists) {
-          arr.push({ toolName: r.toolName, ...(rc ? { ruleContent: rc } : {}), behavior: u.behavior, createdAt: Date.now() });
+          arr.push({
+            toolName: r.toolName,
+            ...(rc ? { ruleContent: rc } : {}),
+            behavior: u.behavior,
+            createdAt: Date.now(),
+          });
         }
       }
     } else {
       next[layer] = arr.filter(
-        (x) => !u.rules.some((r) => r.toolName === x.toolName && (r.ruleContent ?? "") === (x.ruleContent ?? "")),
+        (x) => !u.rules.some((r) => r.toolName === x.toolName && (r.ruleContent ?? '') === (x.ruleContent ?? ''))
       );
     }
   }
@@ -126,9 +128,7 @@ export function applyPermissionUpdates(updates: PermissionUpdate[]): void {
 // mutating but considered safe alongside edits: mkdir / touch / rm / rmdir /
 // mv / cp / sed. Without this gate, accept-edits auto-allows ALL bash, which
 // is too broad — `rm -rf ~` would slip through.
-const ACCEPT_EDITS_BASH_ALLOWLIST: ReadonlySet<string> = new Set([
-  "mkdir", "touch", "rm", "rmdir", "mv", "cp", "sed",
-]);
+const ACCEPT_EDITS_BASH_ALLOWLIST: ReadonlySet<string> = new Set(['mkdir', 'touch', 'rm', 'rmdir', 'mv', 'cp', 'sed']);
 
 /** CC cd+write compound guard: a compound command that runs `cd` AND then a
  *  write/mutation against a different directory is treated as a cross-dir
@@ -148,8 +148,8 @@ function isCdWriteCompound(command: string): boolean {
     }
     if (sawCd) {
       // After a cd, any of the write/file-modifying base commands triggers the guard.
-      const base = trimmed.split(/\s+/)[0] ?? "";
-      if (["rm", "rmdir", "mv", "cp", "sed", "touch", "mkdir", "chmod", "chown"].includes(base)) return true;
+      const base = trimmed.split(/\s+/)[0] ?? '';
+      if (['rm', 'rmdir', 'mv', 'cp', 'sed', 'touch', 'mkdir', 'chmod', 'chown'].includes(base)) return true;
     }
   }
   return false;
@@ -165,26 +165,28 @@ function isCdWriteCompound(command: string): boolean {
  *  prefix mismatch. */
 export function evaluateToolApproval(
   toolName: string,
-  args: Record<string, unknown>,
+  args: Record<string, unknown>
 ): { verdict: ApprovalVerdict; layer?: string; reason: string } {
   const m = matchPermissionPattern(toolName, args);
-  if (m?.behavior === "deny") return { verdict: "deny", layer: m.layer, reason: `Blocked by ${m.layer} permission rule` };
-  if (m?.behavior === "ask") return { verdict: "prompt", layer: m.layer, reason: `Forced prompt by ${m.layer} permission rule` };
+  if (m?.behavior === 'deny')
+    return { verdict: 'deny', layer: m.layer, reason: `Blocked by ${m.layer} permission rule` };
+  if (m?.behavior === 'ask')
+    return { verdict: 'prompt', layer: m.layer, reason: `Forced prompt by ${m.layer} permission rule` };
 
-  if (toolName === "bash" && typeof args.command === "string") {
+  if (toolName === 'bash' && typeof args.command === 'string') {
     const command = args.command;
     // (1) Injection deny-fast-path: command/process substitution + zsh-only
     //     expansions + PowerShell syntax (bash injection validators).
     const injection = checkBashInjection(command);
-    if (injection) return { verdict: "deny", reason: `Bash injection blocked (${injection.message})` };
+    if (injection) return { verdict: 'deny', reason: `Bash injection blocked (${injection.message})` };
     // (2) Strip safe wrappers before further checks, so a wrapped read-only
     //     command auto-allows and a wrapped dangerous command denies via the
     //     inner base-command's verdict.
     const stripped = stripSafeWrappers(command);
     // (3) Zsh-dangerous base-command deny-fast-path.
-    const firstBase = stripped.split(/[\s;&|]+/)[0] ?? "";
+    const firstBase = stripped.split(/[\s;&|]+/)[0] ?? '';
     if (isZshDangerousCommand(firstBase)) {
-      return { verdict: "deny", reason: `Zsh module/builtin blocked: ${firstBase}` };
+      return { verdict: 'deny', reason: `Zsh module/builtin blocked: ${firstBase}` };
     }
     // (4) Bare-shell-prefix guard: a wrapped command that starts with bash/zsh/etc.
     //     escapes our deny-layer prefix matching — fall through to prompt so the
@@ -194,15 +196,16 @@ export function evaluateToolApproval(
     }
     // (5) cd+write compound guard (CC pathValidation + readOnlyValidation).
     if (isCdWriteCompound(command)) {
-      return { verdict: "prompt", reason: "Compound cd + write requires approval (cross-directory mutation)" };
+      return { verdict: 'prompt', reason: 'Compound cd + write requires approval (cross-directory mutation)' };
     }
     // (6) Read-only auto-allow on the STRIPPED command so `FOO=bar ls` matches
     //     the same regex as bare `ls`.
-    if (isReadOnlyBash(stripped)) return { verdict: "allow", reason: "Read-only command" };
+    if (isReadOnlyBash(stripped)) return { verdict: 'allow', reason: 'Read-only command' };
   }
 
-  if (m?.behavior === "allow") return { verdict: "allow", layer: m.layer, reason: `Allowed by ${m.layer} permission rule` };
-  return { verdict: "prompt", reason: `${toolName} requires approval` };
+  if (m?.behavior === 'allow')
+    return { verdict: 'allow', layer: m.layer, reason: `Allowed by ${m.layer} permission rule` };
+  return { verdict: 'prompt', reason: `${toolName} requires approval` };
 }
 
 /** Compute a per-bash-call verdict adjustment for accept-edits mode. CC
@@ -215,6 +218,6 @@ export function evaluateToolApproval(
  *  gate has already returned prompt. */
 export function getAcceptEditsBashVerdict(command: string): ApprovalVerdict {
   const stripped = stripSafeWrappers(command);
-  const base = stripped.split(/[\s;&|]+/)[0] ?? stripped.split(/\s+/)[0] ?? "";
-  return ACCEPT_EDITS_BASH_ALLOWLIST.has(base) ? "allow" : "prompt";
+  const base = stripped.split(/[\s;&|]+/)[0] ?? stripped.split(/\s+/)[0] ?? '';
+  return ACCEPT_EDITS_BASH_ALLOWLIST.has(base) ? 'allow' : 'prompt';
 }

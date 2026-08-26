@@ -8,17 +8,20 @@
  *  the one doc injected into the system prompt (`loadKnowledgeContext`). */
 
 /** Persona worldview markdown. Empty by default - never seed a worldview. */
-export const DEFAULT_WORLDVIEW_MD = "";
+export const DEFAULT_WORLDVIEW_MD = '';
 
 /** Example dialogue lines (jsonl). Empty by default. */
-export const DEFAULT_DIALOGUES_JSONL = "";
+export const DEFAULT_DIALOGUES_JSONL = '';
 
 /** Core facts injected into the system prompt as `<knowledge>`. Describes the
  *  on-disk layout and the memory/skill tools so a fresh agent knows its own
  *  environment without a human-authored knowledge base. */
 export const DEFAULT_FACTS: Record<string, string> = {
-  workspace: "Workspace at ~/.lucky/workspaces/. Cron jobs at ~/.lucky/cron/<id>.json (delete file to remove job). Sessions at ~/.lucky/sessions/<id>/. Config at ~/.lucky/config.json.",
-  docs: "Knowledge docs: worldview.md (persona worldview), dialogues.jsonl (example dialogues), facts.json (core knowledge).",
-  memory: "Local semantic memory. Data at ~/.lucky/workspaces/memory/ (session-scoped). Tools: memory_add (store), memory_search (semantic recall, topK default 5). Auto-injected into prompts as <memory_context>.",
-  skills: "Reusable agent behaviors. User-installed skills live at ~/.lucky/workspaces/skills/<name>/SKILL.md; plugin-contributed skills live in each plugin's own directory. Both merge into the same metadata-only <available_skills> index (name + description + location, ~50-100 tokens per skill). Format: YAML frontmatter + markdown body; full bodies are NOT pre-loaded. To follow a skill's workflow, call the `skill` tool with its name - it returns the SKILL.md markdown body as the tool result. Marketplace: skills.sh (https://skills.sh).",
+  workspace:
+    'Workspace at ~/.lucky/workspaces/. Cron jobs at ~/.lucky/cron/<id>.json (delete file to remove job). Sessions at ~/.lucky/sessions/<id>/. Config at ~/.lucky/config.json.',
+  docs: 'Knowledge docs: worldview.md (persona worldview), dialogues.jsonl (example dialogues), facts.json (core knowledge).',
+  memory:
+    'Local semantic memory. Data at ~/.lucky/workspaces/memory/ (session-scoped). Tools: memory_add (store), memory_search (semantic recall, topK default 5). Auto-injected into prompts as <memory_context>.',
+  skills:
+    "Reusable agent behaviors. User-installed skills live at ~/.lucky/workspaces/skills/<name>/SKILL.md; plugin-contributed skills live in each plugin's own directory. Both merge into the same metadata-only <available_skills> index (name + description + location, ~50-100 tokens per skill). Format: YAML frontmatter + markdown body; full bodies are NOT pre-loaded. To follow a skill's workflow, call the `skill` tool with its name - it returns the SKILL.md markdown body as the tool result. Marketplace: skills.sh (https://skills.sh).",
 };

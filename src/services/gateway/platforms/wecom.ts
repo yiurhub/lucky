@@ -10,14 +10,14 @@
  *
  *  Advanced Hermes features (AES callback crypto, media upload, reply
  *  correlation via req_id, heartbeat probe, SSRF guards) are follow-ups. */
-import WebSocket from "ws";
-import type { BasePlatformAdapter, SendMetadata } from "../base-adapter.js";
-import type { PlatformConfig, SendResult, InboundMessage, SessionSource } from "../types.js";
-import { dispatchInbound } from "../index.js";
-import logger from "@/utils/logger.js";
+import WebSocket from 'ws';
+import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js';
+import type { PlatformConfig, SendResult, InboundMessage, SessionSource } from '../types.js';
+import { dispatchInbound } from '../index.js';
+import logger from '@/utils/logger.js';
 
-const log = logger("gateway:wecom");
-const DEFAULT_WS_URL = "wss://openws.work.weixin.qq.com";
+const log = logger('gateway:wecom');
+const DEFAULT_WS_URL = 'wss://openws.work.weixin.qq.com';
 const HEARTBEAT_INTERVAL_MS = 30_000;
 const MAX_MESSAGE_LENGTH = 4096;
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -30,8 +30,8 @@ interface PendingRequest {
 }
 
 export class WeComAdapter implements BasePlatformAdapter {
-  readonly platform = "wecom";
-  readonly displayName = "企业微信 (WeCom)";
+  readonly platform = 'wecom';
+  readonly displayName = '企业微信 (WeCom)';
   private botId!: string;
   private secret!: string;
   private wsUrl!: string;
@@ -42,39 +42,75 @@ export class WeComAdapter implements BasePlatformAdapter {
   private connected = false;
 
   connect = async (opts: { config: PlatformConfig; isReconnect?: boolean }): Promise<boolean> => {
-    this.botId = (opts.config.extra.bot_id as string) || process.env.WECOM_BOT_ID || "";
-    this.secret = (opts.config.extra.secret as string) || process.env.WECOM_SECRET || "";
+    this.botId = (opts.config.extra.bot_id as string) || process.env.WECOM_BOT_ID || '';
+    this.secret = (opts.config.extra.secret as string) || process.env.WECOM_SECRET || '';
     this.wsUrl = (opts.config.extra.websocket_url as string) || DEFAULT_WS_URL;
-    if (!this.botId || !this.secret) { log.error("bot_id/secret not configured"); return false; }
+    if (!this.botId || !this.secret) {
+      log.error('bot_id/secret not configured');
+      return false;
+    }
     return new Promise<boolean>((resolve) => {
       let resolved = false;
-      const done = (ok: boolean) => { if (!resolved) { resolved = true; resolve(ok); } };
+      const done = (ok: boolean) => {
+        if (!resolved) {
+          resolved = true;
+          resolve(ok);
+        }
+      };
       try {
         this.ws = new WebSocket(this.wsUrl);
-        this.ws.on("open", () => { void this.onOpen(done); });
-        this.ws.on("message", (data: WebSocket.RawData) => { try { this.onMessage(JSON.parse(data.toString())); } catch (e: any) { log.warn({ err: e.message }, "ws message parse failed"); } });
-        this.ws.on("close", (code: number) => { log.info({ code }, "ws closed"); this.cleanup(); });
-        this.ws.on("error", (err: Error) => { log.error({ err: err.message }, "ws error"); done(false); });
+        this.ws.on('open', () => {
+          void this.onOpen(done);
+        });
+        this.ws.on('message', (data: WebSocket.RawData) => {
+          try {
+            this.onMessage(JSON.parse(data.toString()));
+          } catch (e: any) {
+            log.warn({ err: e.message }, 'ws message parse failed');
+          }
+        });
+        this.ws.on('close', (code: number) => {
+          log.info({ code }, 'ws closed');
+          this.cleanup();
+        });
+        this.ws.on('error', (err: Error) => {
+          log.error({ err: err.message }, 'ws error');
+          done(false);
+        });
         setTimeout(() => done(this.connected), 15_000);
-      } catch (e: any) { done(false); }
+      } catch (e: any) {
+        done(false);
+      }
     });
   };
 
   /** On WS open: send aibot_subscribe, start heartbeat (adapter.py connect parity). */
   private async onOpen(done: (ok: boolean) => void): Promise<void> {
     try {
-      const resp = await this.sendRequest("aibot_subscribe", { bot_id: this.botId, secret: this.secret });
+      const resp = await this.sendRequest('aibot_subscribe', { bot_id: this.botId, secret: this.secret });
       if (resp?.code === 0 || resp?.ok) {
-        log.info("subscribed to WeCom AI Bot");
+        log.info('subscribed to WeCom AI Bot');
         this.connected = true;
         this.startHeartbeat();
         done(true);
-      } else { log.error({ resp }, "subscribe failed"); done(false); }
-    } catch (e: any) { log.error({ err: e.message }, "subscribe error"); done(false); }
+      } else {
+        log.error({ resp }, 'subscribe failed');
+        done(false);
+      }
+    } catch (e: any) {
+      log.error({ err: e.message }, 'subscribe error');
+      done(false);
+    }
   }
 
   private startHeartbeat(): void {
-    this.heartbeatTimer = setInterval(() => { try { this.ws?.ping(); } catch { /* ignore */ } }, HEARTBEAT_INTERVAL_MS);
+    this.heartbeatTimer = setInterval(() => {
+      try {
+        this.ws?.ping();
+      } catch {
+        /* ignore */
+      }
+    }, HEARTBEAT_INTERVAL_MS);
     this.heartbeatTimer.unref?.();
   }
 
@@ -91,7 +127,7 @@ export class WeComAdapter implements BasePlatformAdapter {
       return;
     }
     // Inbound message callback.
-    if (cmd === "aibot_msg_callback" || cmd === "aibot_callback") {
+    if (cmd === 'aibot_msg_callback' || cmd === 'aibot_callback') {
       void this.handleInbound(msg?.body ?? msg);
     }
   }
@@ -99,30 +135,43 @@ export class WeComAdapter implements BasePlatformAdapter {
   /** aibot_msg_callback -> InboundMessage -> agent -> reply (adapter.py:524). */
   private async handleInbound(body: any): Promise<void> {
     const chatId = body?.chatid ?? body?.chat_id;
-    const text = body?.text ?? body?.content ?? (typeof body?.message === "string" ? body.message : "");
+    const text = body?.text ?? body?.content ?? (typeof body?.message === 'string' ? body.message : '');
     if (!chatId || !text?.trim()) return;
-    const source: SessionSource = { platform: "wecom", chatId: String(chatId), userId: body?.user_id, name: body?.user_name ?? String(chatId), threadId: body?.req_id };
+    const source: SessionSource = {
+      platform: 'wecom',
+      chatId: String(chatId),
+      userId: body?.user_id,
+      name: body?.user_name ?? String(chatId),
+      threadId: body?.req_id,
+    };
     const inbound: InboundMessage = { source, text, replyToMessageId: body?.req_id };
     try {
       const reply = await dispatchInbound(inbound);
       if (reply) await this.send(String(chatId), reply, body?.req_id);
     } catch (e: any) {
-      log.error({ err: e.message, chatId }, "inbound handling failed");
+      log.error({ err: e.message, chatId }, 'inbound handling failed');
     }
   }
 
   /** Send aibot_send_msg via the WS (adapter.py:1422 send parity). Reply
    *  correlation: if replyTo is a req_id, use aibot_respond_msg instead. */
   send = async (chatId: string, content: string, replyTo?: string, _metadata?: SendMetadata): Promise<SendResult> => {
-    if (!content?.trim() || this.ws?.readyState !== WebSocket.OPEN) return { success: !content?.trim(), error: this.ws?.readyState !== WebSocket.OPEN ? "not connected" : undefined };
+    if (!content?.trim() || this.ws?.readyState !== WebSocket.OPEN)
+      return { success: !content?.trim(), error: this.ws?.readyState !== WebSocket.OPEN ? 'not connected' : undefined };
     try {
-      const cmd = replyTo ? "aibot_respond_msg" : "aibot_send_msg";
-      const body: Record<string, unknown> = { chatid: chatId, msgtype: "markdown", markdown: { content: content.slice(0, MAX_MESSAGE_LENGTH) } };
+      const cmd = replyTo ? 'aibot_respond_msg' : 'aibot_send_msg';
+      const body: Record<string, unknown> = {
+        chatid: chatId,
+        msgtype: 'markdown',
+        markdown: { content: content.slice(0, MAX_MESSAGE_LENGTH) },
+      };
       if (replyTo) body.req_id = replyTo;
       const resp = await this.sendRequest(cmd, body);
       if (resp?.code === 0 || resp?.ok) return { success: true, messageId: resp?.headers?.req_id };
       return { success: false, error: `WeCom ${resp?.code}: ${resp?.msg ?? resp?.message}` };
-    } catch (e: any) { return { success: false, error: e.message }; }
+    } catch (e: any) {
+      return { success: false, error: e.message };
+    }
   };
 
   /** Send a {cmd, headers:{req_id}, body} frame + await the correlated
@@ -130,21 +179,41 @@ export class WeComAdapter implements BasePlatformAdapter {
   private sendRequest(cmd: string, body: Record<string, unknown>): Promise<any> {
     const reqId = `req_${++this.reqCounter}_${Date.now()}`;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { this.pending.delete(reqId); reject(new Error(`WeCom ${cmd} timeout`)); }, REQUEST_TIMEOUT_MS);
+      const timer = setTimeout(() => {
+        this.pending.delete(reqId);
+        reject(new Error(`WeCom ${cmd} timeout`));
+      }, REQUEST_TIMEOUT_MS);
       this.pending.set(reqId, { resolve, reject, timer });
-      try { this.ws?.send(JSON.stringify({ cmd, headers: { req_id: reqId }, body })); }
-      catch (e: any) { clearTimeout(timer); this.pending.delete(reqId); reject(e); }
+      try {
+        this.ws?.send(JSON.stringify({ cmd, headers: { req_id: reqId }, body }));
+      } catch (e: any) {
+        clearTimeout(timer);
+        this.pending.delete(reqId);
+        reject(e);
+      }
     });
   }
 
-  disconnect = async (): Promise<void> => { this.cleanup(); };
+  disconnect = async (): Promise<void> => {
+    this.cleanup();
+  };
 
   private cleanup(): void {
     this.connected = false;
-    if (this.heartbeatTimer) { clearInterval(this.heartbeatTimer); this.heartbeatTimer = null; }
-    for (const [, p] of this.pending) { clearTimeout(p.timer); p.reject(new Error("disconnected")); }
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+    for (const [, p] of this.pending) {
+      clearTimeout(p.timer);
+      p.reject(new Error('disconnected'));
+    }
     this.pending.clear();
-    try { this.ws?.close(); } catch { /* ignore */ }
+    try {
+      this.ws?.close();
+    } catch {
+      /* ignore */
+    }
     this.ws = null;
   }
 }

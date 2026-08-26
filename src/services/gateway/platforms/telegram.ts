@@ -14,13 +14,13 @@
  *  Advanced Hermes features (rich MarkdownV2, inline keyboards, forum topics,
  *  user authorization, text batching, media) are documented follow-ups — each
  *  is a substantial port from the 8800-line Hermes adapter. */
-import type { BasePlatformAdapter, SendMetadata } from "../base-adapter.js";
-import type { PlatformConfig, SendResult, InboundMessage, SessionSource } from "../types.js";
-import { dispatchInbound } from "../index.js";
-import logger from "@/utils/logger.js";
+import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js';
+import type { PlatformConfig, SendResult, InboundMessage, SessionSource } from '../types.js';
+import { dispatchInbound } from '../index.js';
+import logger from '@/utils/logger.js';
 
-const log = logger("gateway:telegram");
-const BOT_API_BASE = "https://api.telegram.org";
+const log = logger('gateway:telegram');
+const BOT_API_BASE = 'https://api.telegram.org';
 const MAX_MESSAGE_LENGTH = 4096;
 const POLL_TIMEOUT_SECONDS = 30;
 
@@ -37,42 +37,50 @@ interface TelegramMessage {
 async function botApi(token: string, method: string, body: Record<string, unknown>, baseUrl?: string): Promise<any> {
   const base = baseUrl || BOT_API_BASE;
   const res = await fetch(`${base}/bot${token}/${method}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  const json = await res.json() as { ok: boolean; result?: any; description?: string };
-  if (!json.ok) throw new Error(`Telegram ${method}: ${json.description ?? "unknown error"}`);
+  const json = (await res.json()) as { ok: boolean; result?: any; description?: string };
+  if (!json.ok) throw new Error(`Telegram ${method}: ${json.description ?? 'unknown error'}`);
   return json.result;
 }
 
 export class TelegramAdapter implements BasePlatformAdapter {
-  readonly platform = "telegram";
-  readonly displayName = "Telegram";
+  readonly platform = 'telegram';
+  readonly displayName = 'Telegram';
   private token!: string;
   private baseUrl?: string;
   private polling = false;
   private offset = 0;
   private pollAbort?: AbortController;
-  private replyToMode: "off" | "first" | "all" = "first";
+  private replyToMode: 'off' | 'first' | 'all' = 'first';
 
   connect = async (opts: { config: PlatformConfig; isReconnect?: boolean }): Promise<boolean> => {
     const token = opts.config.token;
-    if (!token) { log.error("no bot token configured"); return false; }
+    if (!token) {
+      log.error('no bot token configured');
+      return false;
+    }
     this.token = token;
     this.baseUrl = opts.config.extra.base_url as string | undefined;
     this.replyToMode = opts.config.replyToMode;
     // Verify the token with getMe before starting the loop.
     try {
-      const me = await botApi(this.token, "getMe", {}, this.baseUrl);
-      log.info({ username: me.username }, "connected");
+      const me = await botApi(this.token, 'getMe', {}, this.baseUrl);
+      log.info({ username: me.username }, 'connected');
     } catch (e: any) {
-      log.error({ err: e.message }, "getMe failed — invalid token?");
+      log.error({ err: e.message }, 'getMe failed — invalid token?');
       return false;
     }
     // Cold boot: drop pending updates (Hermes is_reconnect=false parity).
     if (!opts.isReconnect) {
-      try { const updates = await botApi(this.token, "getUpdates", { offset: -1 }, this.baseUrl); if (updates[0]) this.offset = updates[0].update_id + 1; } catch { /* ignore */ }
+      try {
+        const updates = await botApi(this.token, 'getUpdates', { offset: -1 }, this.baseUrl);
+        if (updates[0]) this.offset = updates[0].update_id + 1;
+      } catch {
+        /* ignore */
+      }
     }
     this.polling = true;
     void this.pollLoop();
@@ -85,7 +93,12 @@ export class TelegramAdapter implements BasePlatformAdapter {
     while (this.polling) {
       this.pollAbort = new AbortController();
       try {
-        const updates = await botApi(this.token, "getUpdates", { offset: this.offset, timeout: POLL_TIMEOUT_SECONDS }, this.baseUrl);
+        const updates = await botApi(
+          this.token,
+          'getUpdates',
+          { offset: this.offset, timeout: POLL_TIMEOUT_SECONDS },
+          this.baseUrl
+        );
         for (const update of updates) {
           this.offset = update.update_id + 1;
           const msg = update.message as TelegramMessage | undefined;
@@ -93,7 +106,7 @@ export class TelegramAdapter implements BasePlatformAdapter {
         }
       } catch (e: any) {
         if (!this.polling) break;
-        log.warn({ err: e.message }, "getUpdates failed — retrying");
+        log.warn({ err: e.message }, 'getUpdates failed — retrying');
         await new Promise((r) => setTimeout(r, 3000));
       }
     }
@@ -104,19 +117,28 @@ export class TelegramAdapter implements BasePlatformAdapter {
   private async handleInbound(msg: TelegramMessage): Promise<void> {
     if (!msg.text) return;
     const source: SessionSource = {
-      platform: "telegram",
+      platform: 'telegram',
       chatId: String(msg.chat.id),
       userId: msg.from ? String(msg.from.id) : undefined,
       name: msg.chat.title ?? msg.chat.username ?? msg.from?.first_name ?? msg.chat.id.toString(),
       threadId: msg.reply_to_message ? String(msg.reply_to_message.message_id) : undefined,
     };
-    const inbound: InboundMessage = { source, text: msg.text!, replyToMessageId: msg.reply_to_message ? String(msg.reply_to_message.message_id) : undefined };
+    const inbound: InboundMessage = {
+      source,
+      text: msg.text!,
+      replyToMessageId: msg.reply_to_message ? String(msg.reply_to_message.message_id) : undefined,
+    };
     try {
       await this.sendTyping(String(msg.chat.id));
       const reply = await dispatchInbound(inbound);
-      if (reply) await this.send(String(msg.chat.id), reply, msg.reply_to_message ? String(msg.reply_to_message.message_id) : undefined);
+      if (reply)
+        await this.send(
+          String(msg.chat.id),
+          reply,
+          msg.reply_to_message ? String(msg.reply_to_message.message_id) : undefined
+        );
     } catch (e: any) {
-      log.error({ err: e.message, chatId: msg.chat.id }, "inbound handling failed");
+      log.error({ err: e.message, chatId: msg.chat.id }, 'inbound handling failed');
       await this.send(String(msg.chat.id), `[error: ${e.message}]`).catch(() => {});
     }
   }
@@ -135,7 +157,12 @@ export class TelegramAdapter implements BasePlatformAdapter {
       let lastId: string | undefined;
       for (let i = 0; i < chunks.length; i++) {
         const replyToId = this.resolveReplyTo(replyTo, i, chunks.length);
-        const result = await botApi(this.token, "sendMessage", { chat_id: chatId, text: chunks[i], ...(replyToId ? { reply_to_message_id: parseInt(replyToId, 10) } : {}) }, this.baseUrl);
+        const result = await botApi(
+          this.token,
+          'sendMessage',
+          { chat_id: chatId, text: chunks[i], ...(replyToId ? { reply_to_message_id: parseInt(replyToId, 10) } : {}) },
+          this.baseUrl
+        );
         lastId = String(result.message_id);
       }
       return { success: true, messageId: lastId };
@@ -145,15 +172,19 @@ export class TelegramAdapter implements BasePlatformAdapter {
   };
 
   sendTyping = async (chatId: string): Promise<void> => {
-    try { await botApi(this.token, "sendChatAction", { chat_id: chatId, action: "typing" }, this.baseUrl); } catch { /* non-fatal */ }
+    try {
+      await botApi(this.token, 'sendChatAction', { chat_id: chatId, action: 'typing' }, this.baseUrl);
+    } catch {
+      /* non-fatal */
+    }
   };
 
   /** reply_to resolution (Hermes _reply_to_message_id_for_send, adapter.py:1216):
    *  off → never; first → only first chunk; all → every chunk. */
   private resolveReplyTo(replyTo: string | undefined, chunkIndex: number, totalChunks: number): string | undefined {
     if (!replyTo) return undefined;
-    if (this.replyToMode === "off") return undefined;
-    if (this.replyToMode === "first" && chunkIndex > 0) return undefined;
+    if (this.replyToMode === 'off') return undefined;
+    if (this.replyToMode === 'first' && chunkIndex > 0) return undefined;
     void totalChunks;
     return replyTo;
   }
@@ -162,6 +193,6 @@ export class TelegramAdapter implements BasePlatformAdapter {
   private chunk(text: string, max: number): string[] {
     const chunks: string[] = [];
     for (let i = 0; i < text.length; i += max) chunks.push(text.slice(i, i + max));
-    return chunks.map((c, i) => chunks.length > 1 ? `${c} (${i + 1}/${chunks.length})` : c);
+    return chunks.map((c, i) => (chunks.length > 1 ? `${c} (${i + 1}/${chunks.length})` : c));
   }
 }

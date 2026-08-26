@@ -23,22 +23,22 @@
  * on unknown ids.
  */
 
-import type { Context } from "@deepseek-ai/cordis";
-import type {} from "@deepseek-ai/dsh-agent";
-import type { LlmCallConfig } from "@deepseek-ai/dsh-llm";
-import { ReasoningEffortId } from "@deepseek-ai/dsh-llm";
-import z from "@deepseek-ai/schemastery";
-import { getEffortEnvOverride, type EffortLevel } from "lucky/dist/agents/runtime/effort.js";
-import { getSession } from "lucky/dist/services/session/config.js";
-import logger from "lucky/dist/utils/logger.js";
+import type { Context } from '@deepseek-ai/cordis';
+import type {} from '@deepseek-ai/dsh-agent';
+import type { LlmCallConfig } from '@deepseek-ai/dsh-llm';
+import { ReasoningEffortId } from '@deepseek-ai/dsh-llm';
+import z from '@deepseek-ai/schemastery';
+import { getEffortEnvOverride, type EffortLevel } from 'lucky/dist/agents/runtime/effort.js';
+import { getSession } from 'lucky/dist/services/session/config.js';
+import logger from 'lucky/dist/utils/logger.js';
 
-const log = logger("lucky-effort-plugin");
+const log = logger('lucky-effort-plugin');
 
 /** Plugin name — must match the package name for dsh plugin loading. */
-export const name = "@lucky/dsh-effort";
+export const name = '@lucky/dsh-effort';
 
 /** Dependencies injected by dsh before `apply` is called. */
-export const inject = ["llm"] as const;
+export const inject = ['llm'] as const;
 
 /** Plugin configuration schema (no options — the lucky session store drives it). */
 export const Config = z.object({});
@@ -47,10 +47,10 @@ export interface ResolvedConfig extends Record<string, unknown> {}
 /** Candidate ids per lucky level, most-preferred first — `max` clamps down
  *  to `high` when the model has no `max` id (lucky's OpenAI mapping clamp). */
 const CANDIDATES: Record<EffortLevel, string[]> = {
-  low: ["low"],
-  medium: ["medium"],
-  high: ["high"],
-  max: ["max", "high"],
+  low: ['low'],
+  medium: ['medium'],
+  high: ['high'],
+  max: ['max', 'high'],
 };
 
 /** Explicit effort for a dsh agent's lucky session, if any. `undefined` when
@@ -61,7 +61,7 @@ async function explicitEffort(sid: string): Promise<EffortLevel | undefined> {
   if (env !== undefined) return env ?? undefined; // env auto/unset suppresses
   const session = await getSession(sid).catch(() => null);
   const stored = session?.config?.effort;
-  if (stored && stored !== "auto") return stored as EffortLevel;
+  if (stored && stored !== 'auto') return stored as EffortLevel;
   return undefined;
 }
 
@@ -74,7 +74,7 @@ async function supportedEffort(ctx: Context, config: LlmCallConfig, level: Effor
       return prepared.config.reasoningEffort === undefined ? id : prepared.config.reasoningEffort;
     } catch (e: any) {
       if (/UNSUPPORTED_REASONING_EFFORT/.test(String(e?.code ?? e?.message))) continue;
-      log.warn({ err: e?.message, id }, "effort validation failed — keeping dsh default");
+      log.warn({ err: e?.message, id }, 'effort validation failed — keeping dsh default');
       return undefined;
     }
   }
@@ -87,12 +87,12 @@ async function supportedEffort(ctx: Context, config: LlmCallConfig, level: Effor
  */
 export function apply(ctx: Context, _config: ResolvedConfig): void {
   ctx.effect(() => {
-    return ctx.on("agent/request", async (payload, next) => {
+    return ctx.on('agent/request', async (payload, next) => {
       const config = await next();
       const level = await explicitEffort(payload.agent.id as string);
       if (!level) return config;
       const effort = await supportedEffort(ctx, config, level);
       return effort === undefined ? config : { ...config, reasoningEffort: ReasoningEffortId(effort) };
     });
-  }, "lucky-effort.apply()");
+  }, 'lucky-effort.apply()');
 }

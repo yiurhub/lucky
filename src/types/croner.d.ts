@@ -3,7 +3,7 @@
  * croner ships types at types/croner.d.ts but its package.json "exports"
  * doesn't include them. This mirrors croner's own types verbatim.
  */
-declare module "croner" {
+declare module 'croner' {
   interface CronOptions {
     paused?: boolean;
     kill?: boolean;

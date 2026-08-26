@@ -22,8 +22,8 @@ export interface IResponseMessage {
    *  `backend_turn_id`. Optional — emitted when the turn has a stable id. */
   backend_turn_id?: string;
   hidden?: boolean;
-  position?: "left" | "right" | "center" | "pop";
-  status?: "finish" | "pending" | "error" | "work";
+  position?: 'left' | 'right' | 'center' | 'pop';
+  status?: 'finish' | 'pending' | 'error' | 'work';
   /** Replace accumulated text for the same msg_id instead of appending. */
   replace?: boolean;
 }
@@ -69,13 +69,7 @@ export interface IConfirmation<Option = any> {
 }
 
 /** Tool_group item status. */
-export type ToolGroupItemStatus =
-  | "Executing"
-  | "Success"
-  | "Error"
-  | "Canceled"
-  | "Pending"
-  | "Confirming";
+export type ToolGroupItemStatus = 'Executing' | 'Success' | 'Error' | 'Canceled' | 'Pending' | 'Confirming';
 
 /** One entry in a `tool_group` frame's `data` array. The backend snapshots the
  *  full tool set on each start/end so the UI renders one coherent group, not
@@ -85,10 +79,7 @@ export interface ToolGroupItem {
   description: string;
   name: string;
   render_output_as_markdown: boolean;
-  result_display?:
-    | string
-    | { file_diff: string; file_name: string }
-    | { img_url: string; relative_path: string };
+  result_display?: string | { file_diff: string; file_name: string } | { img_url: string; relative_path: string };
   status: ToolGroupItemStatus;
   confirmationDetails?: unknown;
 }
@@ -100,14 +91,14 @@ export interface ThinkingData {
   subject?: string;
   duration?: number;
   duration_ms?: number;
-  status: "thinking" | "done";
+  status: 'thinking' | 'done';
 }
 
 /** IMessagePlan entries — the `plan` frame payload's entry shape. */
 export interface PlanEntry {
   content: string;
-  status: "pending" | "in_progress" | "completed";
-  priority?: "low" | "medium" | "high";
+  status: 'pending' | 'in_progress' | 'completed';
+  priority?: 'low' | 'medium' | 'high';
 }
 
 /** AcpTerminalOutputContent — the `acp_terminal_output` frame payload. */
@@ -134,7 +125,7 @@ export interface FinishUsage {
 /** `tips` frame payload. */
 export interface TipsData {
   content: string;
-  type: "error" | "info" | "success" | "warning";
+  type: 'error' | 'info' | 'success' | 'warning';
   code?: string;
   params?: Record<string, unknown>;
 }
@@ -142,7 +133,7 @@ export interface TipsData {
 /** `agent_status` frame payload. */
 export interface AgentStatusData {
   backend: string;
-  status: "connecting" | "connected" | "authenticated" | "session_active" | "error";
+  status: 'connecting' | 'connected' | 'authenticated' | 'session_active' | 'error';
   agent_name?: string;
   session_id?: string;
   is_connected?: boolean;

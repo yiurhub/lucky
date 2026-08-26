@@ -2,13 +2,13 @@
  *  `LoopContext` carries the two LLM clients + per-model budget; `TurnOptions`
  *  carries the per-call knobs (mode, agentName, cwd, extra passthrough tools,
  *  signal, chunk side-channel). */
-import type { StructuredTool } from "@langchain/core/tools";
-import type { ProviderTransport } from "../transports/index.js";
-import type { ApprovalEntry } from "../coordinator/types.js";
-import type { AgentMode, AgentStateType } from "../core/state.js";
-import type { PermissionOption, PermissionUpdateDestination } from "../../utils/permissions/types.js";
-import type { StreamChunk } from "../coordinator/types.js";
-import type { ToolGroupItem } from "../wire.js";
+import type { StructuredTool } from '@langchain/core/tools';
+import type { ProviderTransport } from '../transports/index.js';
+import type { ApprovalEntry } from '../coordinator/types.js';
+import type { AgentMode, AgentStateType } from '../core/state.js';
+import type { PermissionOption, PermissionUpdateDestination } from '../../utils/permissions/types.js';
+import type { StreamChunk } from '../coordinator/types.js';
+import type { ToolGroupItem } from '../wire.js';
 
 export interface LoopContext {
   llmStream: any;
@@ -23,13 +23,13 @@ export interface LoopContext {
  *  `errors`. Hermes `run_conversation` exit-reason / CC query return reason
  *  parity. */
 export type TerminalReason =
-  | "completed"
-  | "aborted_streaming"   // user aborted mid-LLM-stream
-  | "aborted_tools"       // user aborted between tools / mid-tool
-  | "budget_exhausted"    // iteration budget hit (max_iterations)
-  | "max_turns"           // optional turn cap reached
-  | "model_error"         // non-retryable, non-fallback terminal error
-  | "prompt_too_long";    // context overflow that compaction couldn't fix
+  | 'completed'
+  | 'aborted_streaming' // user aborted mid-LLM-stream
+  | 'aborted_tools' // user aborted between tools / mid-tool
+  | 'budget_exhausted' // iteration budget hit (max_iterations)
+  | 'max_turns' // optional turn cap reached
+  | 'model_error' // non-retryable, non-fallback terminal error
+  | 'prompt_too_long'; // context overflow that compaction couldn't fix
 
 export interface TurnOptions {
   sessionId: string;
@@ -80,7 +80,7 @@ export interface TurnOptions {
  *  ask site reads `answers`. Carries the union so one deferred type serves
  *  every park site — each site reads only the field it cares about. */
 export type ResumeValue = {
-  behavior?: "allow" | "deny";
+  behavior?: 'allow' | 'deny';
   option?: PermissionOption;
   destination?: PermissionUpdateDestination;
   feedback?: string;

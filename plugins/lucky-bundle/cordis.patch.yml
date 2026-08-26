@@ -3,9 +3,12 @@
 # (loadProfile discovers bundles from the profile package.json); the user's
 # own cordis.patch.yml layer is never touched by lucky code.
 
-# Disable the default dsh agent-loop row from the base layer - lucky-loop
-# takes over the exclusive AgentFactory slot (top-level id-targeted entry,
-# same form upstream uses to disable rows from later bundle layers).
+# Disable the default dsh agent-loop row from the base layer. The
+# AgentFactory slot is exclusive (setFactory throws on a second claim), so
+# exactly one concrete loop owns it at a time; the runtime knob
+# (~/.lucky/config.json dsh.loopDefault) flips ownership by mounting/
+# disposing an in-memory upstream AgentLoop fiber inside @lucky/dsh-loop —
+# composition-level swap, no delegation layer.
 - id: agent-loop
   disabled: true
 

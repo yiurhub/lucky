@@ -9,7 +9,7 @@
  *  forwarding a tool without a name would surface as a confusing 400
  *  from the provider mid-conversation. */
 
-import { z } from "zod";
+import { z } from 'zod';
 
 export interface ToolMetaInput {
   type?: string;
@@ -30,8 +30,8 @@ export interface ToolMeta {
 
 export function extractToolMeta(def: ToolMetaInput): ToolMeta {
   const name = def.function?.name ?? def.name;
-  if (!name) throw new Error("wrapAsPassthrough: tool name is required");
-  const description = def.function?.description ?? def.description ?? "";
+  if (!name) throw new Error('wrapAsPassthrough: tool name is required');
+  const description = def.function?.description ?? def.description ?? '';
   const schema = def.function?.parameters ?? def.input_schema ?? z.any();
   return { name, description, schema };
 }

@@ -6,7 +6,10 @@
  *  if the call runs past `ms` even when the client is still attached. */
 
 export class TimeoutError extends Error {
-  constructor(ms: number) { super(`aborted after ${ms}ms`); this.name = "TimeoutError"; }
+  constructor(ms: number) {
+    super(`aborted after ${ms}ms`);
+    this.name = 'TimeoutError';
+  }
 }
 
 /** Combine a parent signal (client disconnect) with a deadline.
@@ -16,14 +19,14 @@ export function withTimeout(parent: AbortSignal | undefined, ms: number): { sign
   const onParent = (): void => ctrl.abort(parent?.reason);
   if (parent) {
     if (parent.aborted) ctrl.abort(parent.reason);
-    else parent.addEventListener("abort", onParent, { once: true });
+    else parent.addEventListener('abort', onParent, { once: true });
   }
   const timer = setTimeout(() => ctrl.abort(new TimeoutError(ms)), ms);
   const cancel = (): void => {
     clearTimeout(timer);
-    if (parent) parent.removeEventListener("abort", onParent);
+    if (parent) parent.removeEventListener('abort', onParent);
   };
   // Auto-cleanup once the signal settles (success path also clears the timer).
-  ctrl.signal.addEventListener("abort", cancel, { once: true });
+  ctrl.signal.addEventListener('abort', cancel, { once: true });
   return { signal: ctrl.signal, cancel };
 }

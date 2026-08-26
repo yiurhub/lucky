@@ -2,17 +2,17 @@
  *  five tables (checkpoints + writes + messages_fts + messages_fts_trigram +
  *  messages archive) and sets WAL pragmas. Idempotent. Usage lives in the
  *  global usage.db (agents/checkpoint/usage.ts), not here. */
-import Database from "better-sqlite3";
-import { join } from "path";
-import { existsSync, mkdirSync } from "fs";
-import { SESSIONS_DIR, dbPath } from "./codec.js";
+import Database from 'better-sqlite3';
+import { join } from 'path';
+import { existsSync, mkdirSync } from 'fs';
+import { SESSIONS_DIR, dbPath } from './codec.js';
 
 export function openDb(threadId: string): Database.Database {
   const dir = join(SESSIONS_DIR, threadId);
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
   const db = new Database(dbPath(threadId));
-  db.pragma("journal_mode = WAL");
-  db.pragma("busy_timeout = 5000");
+  db.pragma('journal_mode = WAL');
+  db.pragma('busy_timeout = 5000');
   db.exec(`CREATE TABLE IF NOT EXISTS checkpoints (
     thread_id TEXT NOT NULL,
     checkpoint_ns TEXT NOT NULL DEFAULT '',

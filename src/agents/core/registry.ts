@@ -7,7 +7,7 @@
  *  child / dispatch to peer), and graph nodes (status flips on phase
  *  changes). */
 
-export type AgentStatus = "running" | "idle" | "done" | "failed" | "killed";
+export type AgentStatus = 'running' | 'idle' | 'done' | 'failed' | 'killed';
 
 /** Wire shape of a paused tool approval — mirrors the `interrupt` StreamChunk
  *  approval entry so the frontend can rehydrate its ApprovalCard verbatim. */
@@ -85,7 +85,7 @@ export interface AgentRecord {
 
 const agents = new Map<string, AgentRecord>();
 
-export function registerAgent(record: Omit<AgentRecord, "createdAt" | "lastActiveAt">): void {
+export function registerAgent(record: Omit<AgentRecord, 'createdAt' | 'lastActiveAt'>): void {
   agents.set(record.name, { ...record, createdAt: Date.now(), lastActiveAt: Date.now() });
 }
 
@@ -106,8 +106,8 @@ export function getAgent(name: string): AgentRecord | undefined {
  *  insensitive, so the canonical order is safe for them too. */
 export function listAgents(): AgentRecord[] {
   return [...agents.values()].sort((a, b) => {
-    if (a.name === "main") return -1;
-    if (b.name === "main") return 1;
+    if (a.name === 'main') return -1;
+    if (b.name === 'main') return 1;
     return b.lastActiveAt - a.lastActiveAt;
   });
 }

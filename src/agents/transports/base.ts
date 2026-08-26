@@ -1,4 +1,4 @@
-import type { BaseMessage } from "@langchain/core/messages";
+import type { BaseMessage } from '@langchain/core/messages';
 
 /**
  * Provider transport — owns the message data-path for one provider config

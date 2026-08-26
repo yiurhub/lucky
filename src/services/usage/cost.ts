@@ -5,7 +5,7 @@
  *  Rates come from `Model.cost` (input / output / cache_read / cache_write);
  *  0 for every bucket when the model has no pricing. All fields are TEXT
  *  USD with 6 decimals (cc-switch stores money as strings). */
-import { getEffectiveModelConfig } from "@/services/providers/providers.js";
+import { getEffectiveModelConfig } from '@/services/providers/providers.js';
 
 export interface CallCosts {
   inputCostUsd: string;
@@ -17,14 +17,21 @@ export interface CallCosts {
 
 const fmt = (n: number) => n.toFixed(6);
 
-type CostShape = { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; cache_read?: number; cache_write?: number };
+type CostShape = {
+  input?: number;
+  output?: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+  cache_read?: number;
+  cache_write?: number;
+};
 
 export function computeCallCost(
   modelId: string | null | undefined,
   fresh: number,
   output: number,
   cacheRead: number,
-  cacheWrite: number,
+  cacheWrite: number
 ): CallCosts {
   const c = modelId ? (getEffectiveModelConfig(modelId)?.model?.cost as CostShape | undefined) : undefined;
   const million = 1_000_000;

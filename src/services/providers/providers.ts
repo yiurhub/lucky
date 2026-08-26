@@ -12,15 +12,15 @@
  *
  * Writes go to providers.json only. config.json is never touched here.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync, watchFile } from "fs";
-import { join } from "path";
-import { getLuckyDir, loadConfig } from "@/config/index.js";
-import { LuckyConfigSchema, ProvidersRecordSchema, type Model, type Provider } from "@/config/schemas.js";
-import logger from "@/utils/logger.js";
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync, watchFile } from 'fs';
+import { join } from 'path';
+import { getLuckyDir, loadConfig } from '@/config/index.js';
+import { LuckyConfigSchema, ProvidersRecordSchema, type Model, type Provider } from '@/config/schemas.js';
+import logger from '@/utils/logger.js';
 
-const log = logger("providers");
-const STORE_FILE = join(getLuckyDir(), "providers.json");
-const CATALOG_URL = "https://models.dev/api.json";
+const log = logger('providers');
+const STORE_FILE = join(getLuckyDir(), 'providers.json');
+const CATALOG_URL = 'https://models.dev/api.json';
 const FETCH_TIMEOUT_MS = 30_000;
 
 // ── Local store ──────────────────────────────────────────────────────
@@ -38,17 +38,21 @@ let watcherStarted = false;
 export function loadLocalStore(): StoreShape {
   if (!existsSync(STORE_FILE)) return { providers: {} };
   let mtime = 0;
-  try { mtime = statSync(STORE_FILE).mtimeMs; } catch { /* missing or unreadable */ }
+  try {
+    mtime = statSync(STORE_FILE).mtimeMs;
+  } catch {
+    /* missing or unreadable */
+  }
   if (cache && mtime && mtime === cachedMtime) return cache;
   try {
-    const raw = JSON.parse(readFileSync(STORE_FILE, "utf-8"));
+    const raw = JSON.parse(readFileSync(STORE_FILE, 'utf-8'));
     const parsed: StoreShape = { providers: raw?.providers ?? {} };
     cache = parsed;
     cachedMtime = mtime;
     startWatcher();
     return parsed;
   } catch (e: any) {
-    log.warn({ err: e?.message ?? String(e) }, "providers.json corrupt — using empty store");
+    log.warn({ err: e?.message ?? String(e) }, 'providers.json corrupt — using empty store');
     cache = { providers: {} };
     cachedMtime = mtime;
     return cache;
@@ -56,7 +60,10 @@ export function loadLocalStore(): StoreShape {
 }
 
 /** Force next loadLocalStore() to re-read disk. Called after writes. */
-function invalidate(): void { cache = null; cachedMtime = 0; }
+function invalidate(): void {
+  cache = null;
+  cachedMtime = 0;
+}
 
 function startWatcher(): void {
   if (watcherStarted) return;
@@ -69,7 +76,7 @@ function startWatcher(): void {
 }
 
 // ── Effective (merged) accessors ─────────────────────────────────────
-export type ProviderSource = "seed" | "local";
+export type ProviderSource = 'seed' | 'local';
 
 export interface EffectiveProvider extends Provider {
   /** "seed" = sourced from config.json, read-only; "local" = from providers.json, editable */
@@ -83,17 +90,18 @@ export function getEffectiveProviders(): Record<string, EffectiveProvider> {
   const seed = cfg.models?.providers ?? {};
   const local = loadLocalStore().providers;
   const out: Record<string, EffectiveProvider> = {};
-  for (const [name, p] of Object.entries(seed)) out[name] = { ...p, source: "seed" };
+  for (const [name, p] of Object.entries(seed)) out[name] = { ...p, source: 'seed' };
   for (const [name, localP] of Object.entries(local)) {
     const seedP = out[name];
     if (!seedP) {
-      out[name] = { ...localP, source: "local" };
+      out[name] = { ...localP, source: 'local' };
     } else {
       const seedModelsById = new Map(seedP.models.map((m) => [m.id, m]));
-      const mergedModels: Model[] = localP.models.length > 0
-        ? localP.models.map((m) => seedModelsById.get(m.id) ? { ...seedModelsById.get(m.id), ...m } : m)
-        : seedP.models;
-      out[name] = { ...seedP, ...localP, models: mergedModels, source: "seed" };
+      const mergedModels: Model[] =
+        localP.models.length > 0
+          ? localP.models.map((m) => (seedModelsById.get(m.id) ? { ...seedModelsById.get(m.id), ...m } : m))
+          : seedP.models;
+      out[name] = { ...seedP, ...localP, models: mergedModels, source: 'seed' };
     }
   }
   return out;
@@ -103,8 +111,10 @@ export function getEffectiveProvider(name: string): EffectiveProvider | undefine
   return getEffectiveProviders()[name];
 }
 
-export function getEffectiveModelConfig(modelId: string): { provider: string; model: Model; source: ProviderSource } | undefined {
-  const parts = modelId.split("/");
+export function getEffectiveModelConfig(
+  modelId: string
+): { provider: string; model: Model; source: ProviderSource } | undefined {
+  const parts = modelId.split('/');
   const providerKey = parts.length === 2 ? parts[0] : null;
   const modelKey = parts.length === 2 ? parts[1] : modelId;
   const providers = providerKey ? { [providerKey]: getEffectiveProviders()[providerKey] } : getEffectiveProviders();
@@ -120,9 +130,9 @@ export function getEffectiveModelConfig(modelId: string): { provider: string; mo
 function writeStore(store: StoreShape): void {
   const dir = getLuckyDir();
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-  const tmp = STORE_FILE + ".tmp";
+  const tmp = STORE_FILE + '.tmp';
   writeFileSync(tmp, JSON.stringify(store, null, 2));
-  if (existsSync(STORE_FILE)) renameSync(STORE_FILE, STORE_FILE + ".bak");
+  if (existsSync(STORE_FILE)) renameSync(STORE_FILE, STORE_FILE + '.bak');
   renameSync(tmp, STORE_FILE);
   invalidate();
 }
@@ -161,20 +171,26 @@ export function deleteProvider(name: string): void {
 
 // ── Authenticated model probe (lucky init) ───────────────────────────
 export type FetchProviderModelsResult =
-  | { ok: true; models: string[]; resolvedBaseUrl: string }
-  | { ok: false; error: string };
+  { ok: true; models: string[]; resolvedBaseUrl: string } | { ok: false; error: string };
 
 /** Build the auth headers for a provider's `/models` probe. OpenAI-compatible
- *  + ollama use `Authorization: Bearer`; Anthropic Messages uses `x-api-key`
- *  + the required `anthropic-version`. The Bearer header is omitted entirely
- *  when there's no key (local ollama/lmstudio) — some servers reject a bare
- *  `Bearer ` value. */
-function probeHeaders(api: Provider["api"], apiKey: string): Record<string, string> {
-  if (api === "anthropic-messages") {
-    return { "x-api-key": apiKey, "anthropic-version": "2023-06-01" };
+ *  + ollama use `Authorization: Bearer`; Anthropic Messages uses the slot its
+ *  `apiKeyField` names — `Authorization: Bearer` (cc-switch ANTHROPIC_AUTH_TOKEN,
+ *  what most relays validate) or `x-api-key` — plus the required
+ *  `anthropic-version`. The Bearer header is omitted entirely when there's no
+ *  key (local ollama/lmstudio) — some servers reject a bare `Bearer ` value. */
+function probeHeaders(
+  api: Provider['api'],
+  apiKey: string,
+  apiKeyField?: Provider['apiKeyField']
+): Record<string, string> {
+  if (api === 'anthropic-messages') {
+    return apiKeyField === 'ANTHROPIC_AUTH_TOKEN' && apiKey
+      ? { Authorization: `Bearer ${apiKey}`, 'anthropic-version': '2023-06-01' }
+      : { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' };
   }
   const h: Record<string, string> = {};
-  if (apiKey) h["Authorization"] = `Bearer ${apiKey}`;
+  if (apiKey) h['Authorization'] = `Bearer ${apiKey}`;
   return h;
 }
 
@@ -184,30 +200,43 @@ function probeHeaders(api: Provider["api"], apiKey: string): Record<string, stri
  *  `/v1`-toggle: some servers expose the list only under `/v1`). Parses
  *  `data[].id`. 30s timeout, never throws — returns `{ok:false,error}` so the
  *  wizard can warn + fall back to manual entry instead of hard-failing. */
-export async function fetchProviderModels(baseUrl: string, apiKey: string, api: Provider["api"]): Promise<FetchProviderModelsResult> {
-  const base = baseUrl.replace(/\/+$/, "");
+export async function fetchProviderModels(
+  baseUrl: string,
+  apiKey: string,
+  api: Provider['api'],
+  apiKeyField?: Provider['apiKeyField']
+): Promise<FetchProviderModelsResult> {
+  const base = baseUrl.replace(/\/+$/, '');
   const candidates = [`${base}/models`];
   if (!/\/v1$/i.test(base)) candidates.push(`${base}/v1/models`);
-  const headers = probeHeaders(api, apiKey);
+  const headers = probeHeaders(api, apiKey, apiKeyField);
 
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
   try {
-    let lastErr = "no endpoint tried";
+    let lastErr = 'no endpoint tried';
     for (const url of candidates) {
       try {
         const res = await fetch(url, { signal: ctrl.signal, headers });
-        if (!res.ok) { lastErr = `${url} → HTTP ${res.status} ${res.statusText}`; continue; }
-        const body = await res.json() as any;
+        if (!res.ok) {
+          lastErr = `${url} → HTTP ${res.status} ${res.statusText}`;
+          continue;
+        }
+        const body = (await res.json()) as any;
         const ids: string[] = Array.isArray(body?.data)
-          ? body.data.map((m: any) => m?.id).filter((x: any): x is string => typeof x === "string")
+          ? body.data.map((m: any) => m?.id).filter((x: any): x is string => typeof x === 'string')
           : Array.isArray(body?.models)
-            ? body.models.map((m: any) => (typeof m === "string" ? m : m?.id)).filter((x: any): x is string => typeof x === "string")
+            ? body.models
+                .map((m: any) => (typeof m === 'string' ? m : m?.id))
+                .filter((x: any): x is string => typeof x === 'string')
             : [];
-        if (ids.length === 0) { lastErr = `${url} → empty model list`; continue; }
-        return { ok: true, models: ids, resolvedBaseUrl: url.replace(/\/models$/, "") };
+        if (ids.length === 0) {
+          lastErr = `${url} → empty model list`;
+          continue;
+        }
+        return { ok: true, models: ids, resolvedBaseUrl: url.replace(/\/models$/, '') };
       } catch (e: any) {
-        lastErr = `${url} → ${e?.name === "AbortError" ? "timed out" : (e?.message ?? String(e))}`;
+        lastErr = `${url} → ${e?.name === 'AbortError' ? 'timed out' : (e?.message ?? String(e))}`;
       }
     }
     return { ok: false, error: lastErr };
@@ -218,30 +247,47 @@ export async function fetchProviderModels(baseUrl: string, apiKey: string, api: 
 
 // ── Catalog (models.dev) ─────────────────────────────────────────────
 /** Per-model cost shape from models.dev (USD per 1M tokens). */
-interface CatalogCost { input?: number; output?: number; cache_read?: number; cache_write?: number }
-interface CatalogLimit { context?: number; output?: number }
-interface CatalogModalities { input?: string[]; output?: string[] }
+interface CatalogCost {
+  input?: number;
+  output?: number;
+  cache_read?: number;
+  cache_write?: number;
+}
+interface CatalogLimit {
+  context?: number;
+  output?: number;
+}
+interface CatalogModalities {
+  input?: string[];
+  output?: string[];
+}
 interface CatalogModel {
-  id: string; name?: string; cost?: CatalogCost;
-  limit?: CatalogLimit; modalities?: CatalogModalities; tool_call?: boolean;
+  id: string;
+  name?: string;
+  cost?: CatalogCost;
+  limit?: CatalogLimit;
+  modalities?: CatalogModalities;
+  tool_call?: boolean;
 }
 interface CatalogProvider {
-  id: string; name?: string;
-  api?: string; env?: string[];
+  id: string;
+  name?: string;
+  api?: string;
+  env?: string[];
   npm?: string;
   models: Record<string, CatalogModel>;
 }
 type Catalog = Record<string, CatalogProvider>;
 
-const PROTOCOL_INFER: Record<string, Provider["api"]> = {
-  anthropic: "anthropic-messages",
-  ollama: "ollama",
-  openai: "openai",
-  google: "openai",
+const PROTOCOL_INFER: Record<string, Provider['api']> = {
+  anthropic: 'anthropic-messages',
+  ollama: 'ollama',
+  openai: 'openai',
+  google: 'openai',
 };
 
-function inferProtocol(providerId: string): Provider["api"] {
-  return PROTOCOL_INFER[providerId] ?? "openai";
+function inferProtocol(providerId: string): Provider['api'] {
+  return PROTOCOL_INFER[providerId] ?? 'openai';
 }
 
 async function fetchOnce(url: string, signal: AbortSignal): Promise<unknown> {
@@ -254,18 +300,23 @@ async function fetchOnce(url: string, signal: AbortSignal): Promise<unknown> {
  *  source's native shape. The /v1/models endpoints only return model IDs —
  *  no cost or context-window info — so the resulting Catalog entries have
  *  empty pricing/window fields; the user fills those in via the add modal. */
-export async function fetchCatalog(baseUrl: string, adapter: "modelsdev" | "openai" | "anthropic" = "modelsdev"): Promise<Catalog> {
+export async function fetchCatalog(
+  baseUrl: string,
+  adapter: 'modelsdev' | 'openai' | 'anthropic' = 'modelsdev'
+): Promise<Catalog> {
   const c = new AbortController();
   const t = setTimeout(() => c.abort(), FETCH_TIMEOUT_MS);
   try {
-    if (adapter === "modelsdev") return await fetchOnce(baseUrl, c.signal) as Catalog;
-    const r = await fetchOnce(baseUrl, c.signal) as { data?: Array<{ id: string; display_name?: string }> };
+    if (adapter === 'modelsdev') return (await fetchOnce(baseUrl, c.signal)) as Catalog;
+    const r = (await fetchOnce(baseUrl, c.signal)) as { data?: Array<{ id: string; display_name?: string }> };
     const rows = (r.data ?? []).filter((m) => m.id);
     const models: Record<string, CatalogModel> = {};
     for (const m of rows) models[m.id] = { id: m.id, name: m.display_name ?? m.id };
     const providerId = adapter;
     return { [providerId]: { id: providerId, name: providerId, models } };
-  } finally { clearTimeout(t); }
+  } finally {
+    clearTimeout(t);
+  }
 }
 
 export interface CatalogEntry {
@@ -274,7 +325,7 @@ export interface CatalogEntry {
   model: {
     id: string;
     name: string;
-    cost?: Provider["models"][number]["cost"];
+    cost?: Provider['models'][number]['cost'];
     contextWindow?: number;
     maxTokens?: number;
     /** Input + output modalities, mirrored from models.dev verbatim.
@@ -285,41 +336,51 @@ export interface CatalogEntry {
     toolCall: boolean;
   };
   baseUrl: string;
-  api: Provider["api"];
+  api: Provider['api'];
 }
 
 /** Convert one (provider, model) catalog entry to a "preview payload"
  *  the add form can pre-fill. Pulls modalities through to the schema
  *  (image/audio/video/etc.) — the universal schema accepts whatever
  *  models.dev reports. */
-export function catalogToProvider(providerId: string, p: CatalogProvider, modelId: string): { providerPayload: Record<string, unknown>; model: Model } | null {
+export function catalogToProvider(
+  providerId: string,
+  p: CatalogProvider,
+  modelId: string
+): { providerPayload: Record<string, unknown>; model: Model } | null {
   const m = p.models[modelId];
   if (!m) return null;
-  const rawInput = (m.modalities?.input ?? []).filter((s): s is "text" | "tts" | "image" | "audio" | "video" | "embedding" =>
-    s === "text" || s === "tts" || s === "image" || s === "audio" || s === "video" || s === "embedding");
-  const input = rawInput.length > 0 ? rawInput : ["text"];
-  const rawOutput = (m.modalities?.output ?? []).filter((s): s is "text" | "tts" | "image" | "audio" | "video" | "embedding" =>
-    s === "text" || s === "tts" || s === "image" || s === "audio" || s === "video" || s === "embedding");
+  const rawInput = (m.modalities?.input ?? []).filter(
+    (s): s is 'text' | 'tts' | 'image' | 'audio' | 'video' | 'embedding' =>
+      s === 'text' || s === 'tts' || s === 'image' || s === 'audio' || s === 'video' || s === 'embedding'
+  );
+  const input = rawInput.length > 0 ? rawInput : ['text'];
+  const rawOutput = (m.modalities?.output ?? []).filter(
+    (s): s is 'text' | 'tts' | 'image' | 'audio' | 'video' | 'embedding' =>
+      s === 'text' || s === 'tts' || s === 'image' || s === 'audio' || s === 'video' || s === 'embedding'
+  );
   const model: Model = {
     id: m.id,
     name: m.name ?? m.id,
-    input: input as Model["input"],
+    input: input as Model['input'],
     effort: true,
-    ...(rawOutput.length > 0 ? { output: rawOutput as Model["output"] } : {}),
-    ...(m.cost ? {
-      cost: {
-        input: m.cost.input ?? 0,
-        output: m.cost.output ?? 0,
-        cacheRead: m.cost.cache_read ?? 0,
-        cacheWrite: m.cost.cache_write ?? 0,
-      },
-    } : {}),
+    ...(rawOutput.length > 0 ? { output: rawOutput as Model['output'] } : {}),
+    ...(m.cost
+      ? {
+          cost: {
+            input: m.cost.input ?? 0,
+            output: m.cost.output ?? 0,
+            cacheRead: m.cost.cache_read ?? 0,
+            cacheWrite: m.cost.cache_write ?? 0,
+          },
+        }
+      : {}),
     ...(m.limit?.context ? { contextWindow: m.limit.context } : {}),
     ...(m.limit?.output ? { maxTokens: m.limit.output } : {}),
   };
   const providerPayload: Record<string, unknown> = {
-    baseUrl: p.api ?? "",
-    apiKey: "",
+    baseUrl: p.api ?? '',
+    apiKey: '',
     api: inferProtocol(providerId),
     models: [model],
   };
@@ -332,14 +393,14 @@ export function searchCatalog(catalog: Catalog, query: string): CatalogEntry[] {
   const out: CatalogEntry[] = [];
   for (const [pid, p] of Object.entries(catalog)) {
     for (const [mid, m] of Object.entries(p.models ?? {})) {
-      if (q && !`${pid}/${mid}`.toLowerCase().includes(q) && !(m.name ?? "").toLowerCase().includes(q)) continue;
+      if (q && !`${pid}/${mid}`.toLowerCase().includes(q) && !(m.name ?? '').toLowerCase().includes(q)) continue;
       const conv = catalogToProvider(pid, p, mid);
       if (!conv) continue;
       out.push({
         providerId: pid,
         providerName: p.name ?? pid,
         baseUrl: conv.providerPayload.baseUrl as string,
-        api: conv.providerPayload.api as Provider["api"],
+        api: conv.providerPayload.api as Provider['api'],
         model: {
           id: conv.model.id,
           name: conv.model.name,

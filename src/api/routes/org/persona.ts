@@ -5,34 +5,34 @@
  *  only mutable fields are accepted, and writePersona rebuilds the on-disk
  *  shape so renderer-supplied extras never leak into persona.json. */
 
-import { Hono } from "hono";
-import { z } from "zod";
-import { rm, readFile, writeFile } from "fs/promises";
-import { join } from "path";
-import * as persona from "@/services/persona/persona.js";
-import { cachedJsonString, invalidate } from "@/services/bootstrap/cache.js";
-import { getLuckyDir } from "@/config/index.js";
-import logger from "@/utils/logger.js";
+import { Hono } from 'hono';
+import { z } from 'zod';
+import { rm, readFile, writeFile } from 'fs/promises';
+import { join } from 'path';
+import * as persona from '@/services/persona/persona.js';
+import { cachedJsonString, invalidate } from '@/services/bootstrap/cache.js';
+import { getLuckyDir } from '@/config/index.js';
+import logger from '@/utils/logger.js';
 
-const log = logger("personas-route");
+const log = logger('personas-route');
 
-const PERSONAS_DIR = join(getLuckyDir(), "characters");
-const CONFIG_FILE = join(getLuckyDir(), "config.json");
+const PERSONAS_DIR = join(getLuckyDir(), 'characters');
+const CONFIG_FILE = join(getLuckyDir(), 'config.json');
 
 const app = new Hono();
 
-app.get("/", async (c) => {
-  const body = await cachedJsonString("personas:list", [PERSONAS_DIR, CONFIG_FILE], async () => ({
+app.get('/', async (c) => {
+  const body = await cachedJsonString('personas:list', [PERSONAS_DIR, CONFIG_FILE], async () => ({
     personas: await persona.listPersonas(),
   }));
-  return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
+  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
 });
 
-app.get("/current", async (c) => {
-  const body = await cachedJsonString("personas:current", [CONFIG_FILE], async () => ({
+app.get('/current', async (c) => {
+  const body = await cachedJsonString('personas:current', [CONFIG_FILE], async () => ({
     persona: await persona.getActivePersona(),
   }));
-  return c.body(body, 200, { "Content-Type": "application/json; charset=utf-8" });
+  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
 });
 
 // The persona schema has a strict live2d_config shape; the renderer only
@@ -48,16 +48,22 @@ const ClickActionSchema = z.object({
   durationMs: z.number().int().nonnegative().optional(),
 });
 
-const Live2DConfigSchema = z.object({
-  expressions: z.union([z.array(z.string()), z.record(z.string(), z.array(z.string()))]).optional(),
-  idleMotionGroups: z.array(z.string()).optional(),
-  clickActions: z.record(z.string(), ClickActionSchema).optional(),
-  idleTriggerMs: z.number().int().positive().optional(),
-  lipSyncParam: z.string().optional(),
-}).optional();
+const Live2DConfigSchema = z
+  .object({
+    expressions: z.union([z.array(z.string()), z.record(z.string(), z.array(z.string()))]).optional(),
+    idleMotionGroups: z.array(z.string()).optional(),
+    clickActions: z.record(z.string(), ClickActionSchema).optional(),
+    idleTriggerMs: z.number().int().positive().optional(),
+    lipSyncParam: z.string().optional(),
+  })
+  .optional();
 
 const CreateSchema = z.object({
-  id: z.string().min(1).max(64).regex(/^[a-z0-9][a-z0-9_-]*$/, "id must be kebab-case"),
+  id: z
+    .string()
+    .min(1)
+    .max(64)
+    .regex(/^[a-z0-9][a-z0-9_-]*$/, 'id must be kebab-case'),
   name: z.string().min(1),
   character: z.string().optional(),
   voice: z.string().optional(),
@@ -81,74 +87,77 @@ const UpdateSchema = z.object({
   avatar: z.string().optional(),
 });
 
-app.post("/", async (c) => {
+app.post('/', async (c) => {
   const raw = await c.req.json().catch(() => ({}));
   const parsed = CreateSchema.safeParse(raw);
-  if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400);
   const data = parsed.data;
   if (await persona.getPersona(data.id)) return c.json({ error: `persona already exists: ${data.id}` }, 409);
   const existing = await persona.getPersona(data.id);
-  await persona.writePersona({ ...(existing ?? {}), ...data, id: data.id } as Parameters<typeof persona.writePersona>[0]);
-  invalidate("personas:list");
-  log.info({ id: data.id }, "persona created");
+  await persona.writePersona({ ...(existing ?? {}), ...data, id: data.id } as Parameters<
+    typeof persona.writePersona
+  >[0]);
+  invalidate('personas:list');
+  log.info({ id: data.id }, 'persona created');
   return c.json({ ok: true, id: data.id, persona: await persona.getPersona(data.id) });
 });
 
-app.put("/:id", async (c) => {
-  const id = c.req.param("id");
-  if (!id.match(/^[a-z0-9][a-z0-9_-]*$/)) return c.json({ error: "Invalid id" }, 400);
+app.put('/:id', async (c) => {
+  const id = c.req.param('id');
+  if (!id.match(/^[a-z0-9][a-z0-9_-]*$/)) return c.json({ error: 'Invalid id' }, 400);
   const existing = await persona.getPersona(id);
-  if (!existing) return c.json({ error: "Persona not found" }, 404);
+  if (!existing) return c.json({ error: 'Persona not found' }, 404);
   const raw = await c.req.json().catch(() => ({}));
   const parsed = UpdateSchema.safeParse(raw);
-  if (!parsed.success) return c.json({ error: "Invalid request", details: parsed.error.issues }, 400);
+  if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400);
   const data = parsed.data;
   await persona.writePersona({ ...existing, ...data, id } as Parameters<typeof persona.writePersona>[0]);
-  invalidate("personas:list");
-  log.info({ id }, "persona updated");
+  invalidate('personas:list');
+  log.info({ id }, 'persona updated');
   return c.json({ ok: true, id, persona: await persona.getPersona(id) });
 });
 
 /** Save the persona's avatar image — a PNG data URL from the renderer's
  *  Live2D head close-up. Decodes, writes characters/<id>/avatar.png, and
  *  patches persona.json's `avatar` field so the list route carries it. */
-app.put("/:id/avatar", async (c) => {
-  const id = c.req.param("id");
-  if (!id.match(/^[a-z0-9][a-z0-9_-]*$/)) return c.json({ error: "Invalid id" }, 400);
+app.put('/:id/avatar', async (c) => {
+  const id = c.req.param('id');
+  if (!id.match(/^[a-z0-9][a-z0-9_-]*$/)) return c.json({ error: 'Invalid id' }, 400);
   const existing = await persona.getPersona(id);
-  if (!existing) return c.json({ error: "Persona not found" }, 404);
+  if (!existing) return c.json({ error: 'Persona not found' }, 404);
   const raw = await c.req.json().catch(() => ({}));
-  const dataUrl = typeof (raw as { dataUrl?: unknown })?.dataUrl === "string" ? (raw as { dataUrl: string }).dataUrl : "";
+  const dataUrl =
+    typeof (raw as { dataUrl?: unknown })?.dataUrl === 'string' ? (raw as { dataUrl: string }).dataUrl : '';
   const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
-  if (!m) return c.json({ error: "dataUrl must be a base64 PNG" }, 400);
+  if (!m) return c.json({ error: 'dataUrl must be a base64 PNG' }, 400);
   const dir = join(PERSONAS_DIR, id);
-  await writeFile(join(dir, "avatar.png"), Buffer.from(m[1], "base64"));
-  await persona.writePersona({ ...existing, id, avatar: "avatar.png" });
-  invalidate("personas:list");
-  log.info({ id }, "persona avatar saved");
+  await writeFile(join(dir, 'avatar.png'), Buffer.from(m[1], 'base64'));
+  await persona.writePersona({ ...existing, id, avatar: 'avatar.png' });
+  invalidate('personas:list');
+  log.info({ id }, 'persona avatar saved');
   return c.json({ ok: true, id, persona: await persona.getPersona(id) });
 });
 
 /** Serve the persona's avatar image (PNG). */
-app.get("/:id/avatar", async (c) => {
-  const id = c.req.param("id");
-  if (!id.match(/^[a-z0-9][a-z0-9_-]*$/)) return c.json({ error: "Invalid id" }, 400);
+app.get('/:id/avatar', async (c) => {
+  const id = c.req.param('id');
+  if (!id.match(/^[a-z0-9][a-z0-9_-]*$/)) return c.json({ error: 'Invalid id' }, 400);
   try {
-    const buf = await readFile(join(PERSONAS_DIR, id, "avatar.png"));
-    return c.body(buf, 200, { "Content-Type": "image/png", "Cache-Control": "no-cache" });
+    const buf = await readFile(join(PERSONAS_DIR, id, 'avatar.png'));
+    return c.body(buf, 200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-cache' });
   } catch {
     return c.body(null, 404);
   }
 });
 
-app.delete("/:id", async (c) => {
-  const id = c.req.param("id");
-  if (!id.match(/^[a-z0-9][a-z0-9_-]*$/)) return c.json({ error: "Invalid id" }, 400);
-  if (!(await persona.getPersona(id))) return c.json({ error: "Persona not found" }, 404);
-  const dir = join(getLuckyDir(), "characters", id);
+app.delete('/:id', async (c) => {
+  const id = c.req.param('id');
+  if (!id.match(/^[a-z0-9][a-z0-9_-]*$/)) return c.json({ error: 'Invalid id' }, 400);
+  if (!(await persona.getPersona(id))) return c.json({ error: 'Persona not found' }, 404);
+  const dir = join(getLuckyDir(), 'characters', id);
   await rm(dir, { recursive: true, force: true });
-  invalidate("personas:list");
-  log.info({ id }, "persona removed");
+  invalidate('personas:list');
+  log.info({ id }, 'persona removed');
   return c.json({ ok: true });
 });
 

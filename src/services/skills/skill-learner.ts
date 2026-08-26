@@ -26,14 +26,14 @@
  *  (YAML frontmatter + markdown body) so generated skills load
  *  through the same skill discovery path as hand-authored ones. */
 
-import { mkdir, readFile, writeFile, readdir } from "fs/promises";
-import { join } from "path";
-import { loadConfig } from "@/config/index.js";
-import logger from "@/utils/logger.js";
-import { invoke } from "@/agents/index.js";
-import { USER_SKILLS_DIR } from "@/services/skills/skill.js";
+import { mkdir, readFile, writeFile, readdir } from 'fs/promises';
+import { join } from 'path';
+import { loadConfig } from '@/config/index.js';
+import logger from '@/utils/logger.js';
+import { invoke } from '@/agents/index.js';
+import { USER_SKILLS_DIR } from '@/services/skills/skill.js';
 
-const log = logger("skill-learner");
+const log = logger('skill-learner');
 
 // ── Stage 1: Tracker ───────────────────────────────────────────────
 
@@ -74,7 +74,7 @@ export function buildTrajectory(opts: {
   const newMsgs = postMessages.slice(preMessages.length);
   const toolCalls: ToolCall[] = [];
   let totalTokens = 0;
-  let finalReply = "";
+  let finalReply = '';
   let success = true;
 
   // Walk new messages: AI messages contribute tool_calls, Tool
@@ -84,20 +84,26 @@ export function buildTrajectory(opts: {
   for (const raw of newMsgs) {
     const m = raw as any;
     const cls = m?.id?.[m.id.length - 1] ?? m?.type;
-    if (cls === "ToolMessage" || cls === "tool") {
+    if (cls === 'ToolMessage' || cls === 'tool') {
       const tid = m?.kwargs?.tool_call_id ?? m?.tool_call_id;
-      if (tid) resultById.set(tid, { result: String(m?.kwargs?.content ?? m?.content ?? ""), ok: !String(m?.kwargs?.content ?? "").toLowerCase().startsWith("error") });
+      if (tid)
+        resultById.set(tid, {
+          result: String(m?.kwargs?.content ?? m?.content ?? ''),
+          ok: !String(m?.kwargs?.content ?? '')
+            .toLowerCase()
+            .startsWith('error'),
+        });
     }
   }
   for (const raw of newMsgs) {
     const m = raw as any;
     const cls = m?.id?.[m.id.length - 1] ?? m?.type;
-    if (cls === "AIMessage" || cls === "ai") {
+    if (cls === 'AIMessage' || cls === 'ai') {
       const tcs = m?.kwargs?.tool_calls ?? m?.tool_calls ?? [];
       for (const tc of tcs) {
         const r = tc?.id ? resultById.get(tc.id) : undefined;
         toolCalls.push({
-          name: tc?.name ?? "unknown",
+          name: tc?.name ?? 'unknown',
           args: tc?.args ?? {},
           result: r?.result,
           ok: r ? r.ok : true,
@@ -105,10 +111,13 @@ export function buildTrajectory(opts: {
         });
       }
       // Last AI message's content is the final reply.
-      const content = m?.kwargs?.content ?? m?.content ?? "";
-      if (typeof content === "string" && content.length > 0) finalReply = content;
+      const content = m?.kwargs?.content ?? m?.content ?? '';
+      if (typeof content === 'string' && content.length > 0) finalReply = content;
       else if (Array.isArray(content)) {
-        const text = content.filter((b: any) => b?.type === "text").map((b: any) => b.text).join("");
+        const text = content
+          .filter((b: any) => b?.type === 'text')
+          .map((b: any) => b.text)
+          .join('');
         if (text) finalReply = text;
       }
       const um = m?.kwargs?.usage_metadata ?? m?.usage_metadata;
@@ -132,7 +141,7 @@ export function buildTrajectory(opts: {
  *  only reads the message_id array, not the full content. */
 export async function snapshotMessages(sessionId: string): Promise<string[]> {
   try {
-    const { loadFullMessages } = await import("@/services/session/sessions.js");
+    const { loadFullMessages } = await import('@/services/session/sessions.js');
     const msgs = await loadFullMessages(sessionId);
     return msgs.map((m: any) => String(m.id));
   } catch {
@@ -156,7 +165,7 @@ export interface EvalResult {
  *  skipped. */
 export async function evaluate(t: Trajectory): Promise<EvalResult> {
   const minToolCalls = loadConfig().skill?.minToolCalls ?? 5;
-  if (!t.success) return { worth: false, reason: "task did not succeed" };
+  if (!t.success) return { worth: false, reason: 'task did not succeed' };
   if (t.toolCalls.length < minToolCalls) {
     return { worth: false, reason: `only ${t.toolCalls.length} tool calls (< ${minToolCalls})` };
   }
@@ -167,14 +176,20 @@ export async function evaluate(t: Trajectory): Promise<EvalResult> {
     const skills = await listExistingSkills();
     const lowerInput = t.userInput.toLowerCase();
     for (const [name, desc] of skills) {
-      if (lowerInput.includes(name.toLowerCase()) || desc.toLowerCase().split(/\s+/).some((w) => w.length > 3 && lowerInput.includes(w))) {
+      if (
+        lowerInput.includes(name.toLowerCase()) ||
+        desc
+          .toLowerCase()
+          .split(/\s+/)
+          .some((w) => w.length > 3 && lowerInput.includes(w))
+      ) {
         return { worth: false, reason: `duplicate of existing skill: ${name}`, duplicateOf: name };
       }
     }
   } catch (e) {
-    log.warn({ err: (e as Error).message }, "evaluator: skill list failed");
+    log.warn({ err: (e as Error).message }, 'evaluator: skill list failed');
   }
-  return { worth: true, reason: "met criteria" };
+  return { worth: true, reason: 'met criteria' };
 }
 
 async function listExistingSkills(): Promise<Array<[string, string]>> {
@@ -184,14 +199,16 @@ async function listExistingSkills(): Promise<Array<[string, string]>> {
     for (const e of entries) {
       if (!e.isDirectory()) continue;
       try {
-        const skill = await readFile(join(USER_SKILLS_DIR, e.name, "SKILL.md"), "utf-8");
+        const skill = await readFile(join(USER_SKILLS_DIR, e.name, 'SKILL.md'), 'utf-8');
         // Pull the description field from frontmatter.
         const match = skill.match(/^description:\s*(.+)$/m);
         if (match) out.push([e.name, match[1]]);
       } catch {}
     }
     return out;
-  } catch { return []; }
+  } catch {
+    return [];
+  }
 }
 
 // ── Stage 3: Reflector ─────────────────────────────────────────────
@@ -207,10 +224,14 @@ export interface Reflection {
  *  wasted, what's the optimal ordering. Returns structured insight
  *  the Crystallizer uses to author the skill body. */
 export async function reflect(t: Trajectory): Promise<Reflection> {
-  const transcript = t.toolCalls.map((c, i) =>
-    `${i + 1}. [${c.ok ? "OK" : "FAIL"}] ${c.name}(${JSON.stringify(c.args).slice(0, 100)}) -> ${(c.result ?? "").slice(0, 200)} (${c.elapsedMs}ms)`,
-  ).join("\n");
-  const prompt = `Analyse this tool-call trajectory and return STRICT JSON, no prose:\n` +
+  const transcript = t.toolCalls
+    .map(
+      (c, i) =>
+        `${i + 1}. [${c.ok ? 'OK' : 'FAIL'}] ${c.name}(${JSON.stringify(c.args).slice(0, 100)}) -> ${(c.result ?? '').slice(0, 200)} (${c.elapsedMs}ms)`
+    )
+    .join('\n');
+  const prompt =
+    `Analyse this tool-call trajectory and return STRICT JSON, no prose:\n` +
     `User goal: ${t.userInput}\n` +
     `Tool calls (in order):\n${transcript}\n\n` +
     `Return a JSON object with these keys:\n` +
@@ -224,15 +245,15 @@ export async function reflect(t: Trajectory): Promise<Reflection> {
       sessionId: `__reflect__${t.sessionId}`,
       unattended: true,
       streaming: false,
-      system: "You are a precise trajectory analyst. Output ONLY valid JSON, no markdown.",
+      system: 'You are a precise trajectory analyst. Output ONLY valid JSON, no markdown.',
     });
-    const text = typeof resp === "string" ? resp : String(resp);
+    const text = typeof resp === 'string' ? resp : String(resp);
     const match = text.match(/\{[\s\S]*\}/);
-    if (!match) return { necessarySteps: [], wastedSteps: [], optimalOrder: "", parallelisable: false };
+    if (!match) return { necessarySteps: [], wastedSteps: [], optimalOrder: '', parallelisable: false };
     return JSON.parse(match[0]);
   } catch (e) {
-    log.warn({ err: (e as Error).message }, "reflector failed");
-    return { necessarySteps: [], wastedSteps: [], optimalOrder: "", parallelisable: false };
+    log.warn({ err: (e as Error).message }, 'reflector failed');
+    return { necessarySteps: [], wastedSteps: [], optimalOrder: '', parallelisable: false };
   }
 }
 
@@ -252,8 +273,9 @@ export interface SkillMd {
  *  output is structured JSON; the Storage stage writes it as
  *  frontmatter + markdown body. */
 export async function crystallize(t: Trajectory, refl: Reflection): Promise<SkillMd> {
-  const transcript = t.toolCalls.map((c) => c.name).join(", ");
-  const prompt = `Convert this trajectory into a reusable skill. Return STRICT JSON:\n` +
+  const transcript = t.toolCalls.map((c) => c.name).join(', ');
+  const prompt =
+    `Convert this trajectory into a reusable skill. Return STRICT JSON:\n` +
     `User goal: ${t.userInput}\n` +
     `Tools used: ${transcript}\n` +
     `Reflection: ${JSON.stringify(refl)}\n\n` +
@@ -269,15 +291,28 @@ export async function crystallize(t: Trajectory, refl: Reflection): Promise<Skil
       sessionId: `__crystallize__${t.sessionId}`,
       unattended: true,
       streaming: false,
-      system: "You are a precise skill author. Output ONLY valid JSON, no markdown.",
+      system: 'You are a precise skill author. Output ONLY valid JSON, no markdown.',
     });
-    const text = typeof resp === "string" ? resp : String(resp);
+    const text = typeof resp === 'string' ? resp : String(resp);
     const match = text.match(/\{[\s\S]*\}/);
-    if (!match) return { name: "unnamed-skill", description: t.userInput.slice(0, 100), triggerKeywords: [], steps: [], gotchas: [] };
+    if (!match)
+      return {
+        name: 'unnamed-skill',
+        description: t.userInput.slice(0, 100),
+        triggerKeywords: [],
+        steps: [],
+        gotchas: [],
+      };
     return JSON.parse(match[0]);
   } catch (e) {
-    log.warn({ err: (e as Error).message }, "crystallizer failed");
-    return { name: "unnamed-skill", description: t.userInput.slice(0, 100), triggerKeywords: [], steps: [], gotchas: [] };
+    log.warn({ err: (e as Error).message }, 'crystallizer failed');
+    return {
+      name: 'unnamed-skill',
+      description: t.userInput.slice(0, 100),
+      triggerKeywords: [],
+      steps: [],
+      gotchas: [],
+    };
   }
 }
 
@@ -294,27 +329,27 @@ export async function store(skill: SkillMd): Promise<string> {
   const dir = join(USER_SKILLS_DIR, skill.name);
   await mkdir(dir, { recursive: true });
   const frontmatter = [
-    "---",
+    '---',
     `name: ${skill.name}`,
     `description: ${skill.description}`,
-    `trigger: [${skill.triggerKeywords.map((k) => `"${k}"`).join(", ")}]`,
-    "source: auto",
-    "---",
-  ].join("\n");
+    `trigger: [${skill.triggerKeywords.map((k) => `"${k}"`).join(', ')}]`,
+    'source: auto',
+    '---',
+  ].join('\n');
   const body = [
     `# ${skill.name}`,
-    "",
+    '',
     skill.description,
-    "",
-    "## Steps",
-    "",
+    '',
+    '## Steps',
+    '',
     ...skill.steps.map((s, i) => `${i + 1}. ${s}`),
-    "",
-    ...(skill.gotchas.length > 0 ? ["## Gotchas", "", ...skill.gotchas.map((g) => `- ${g}`), ""] : []),
-  ].join("\n");
-  const path = join(dir, "SKILL.md");
-  await writeFile(path, frontmatter + "\n" + body);
-  log.info({ path, name: skill.name }, "skill auto-generated");
+    '',
+    ...(skill.gotchas.length > 0 ? ['## Gotchas', '', ...skill.gotchas.map((g) => `- ${g}`), ''] : []),
+  ].join('\n');
+  const path = join(dir, 'SKILL.md');
+  await writeFile(path, frontmatter + '\n' + body);
+  log.info({ path, name: skill.name }, 'skill auto-generated');
   return path;
 }
 
@@ -341,17 +376,17 @@ export async function runPipeline(opts: {
   const t = buildTrajectory(opts);
   const eval0 = await evaluate(t);
   if (!eval0.worth) {
-    log.debug({ sessionId: t.sessionId, reason: eval0.reason }, "skill eval: skipped");
+    log.debug({ sessionId: t.sessionId, reason: eval0.reason }, 'skill eval: skipped');
     return null;
   }
   const refl = await reflect(t);
   if (refl.necessarySteps.length === 0) {
-    log.warn({ sessionId: t.sessionId }, "reflector returned no steps; skipping");
+    log.warn({ sessionId: t.sessionId }, 'reflector returned no steps; skipping');
     return null;
   }
   const skill = await crystallize(t, refl);
-  if (!skill.name || skill.name === "unnamed-skill") {
-    log.warn({ sessionId: t.sessionId }, "crystallizer returned no name; skipping");
+  if (!skill.name || skill.name === 'unnamed-skill') {
+    log.warn({ sessionId: t.sessionId }, 'crystallizer returned no name; skipping');
     return null;
   }
   return await store(skill);

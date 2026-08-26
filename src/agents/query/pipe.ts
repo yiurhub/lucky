@@ -1,38 +1,41 @@
 /** Stream pipe + resume (the lifecycle glue). */
-import { randomUUID } from "crypto";
-import { registerSuspended, takeSuspended } from "./suspended.js";
-import { runTurn, runTurnSync } from "./turn.js";
-import type { LoopContext, ParkSignal, ResumeValue, TurnOptions } from "./types.js";
-import type { AgentStateType } from "../core/state.js";
-import type { StreamChunk } from "../coordinator/types.js";
-import type { IResponseMessage, IConfirmation, TipsData } from "../wire.js";
-import { dshTurnStart, dshSinkChunk, dshTurnEnd, dshReasonFromFinalState } from "@/dsh/events.js";
-import { raceApproval, raceAsk, dshApprovalLoop, dshAskLoop, cancelDshSubmissions, inlineApproval, inlineAsk } from "@/dsh/interaction.js";
-import { loadConfig } from "@/config/index.js";
-import logger from "@/utils/logger.js";
-
-const log = logger("pipe");
+import { randomUUID } from 'crypto';
+import { registerSuspended, takeSuspended } from './suspended.js';
+import { runTurn, runTurnSync } from './turn.js';
+import type { LoopContext, ParkSignal, ResumeValue, TurnOptions } from './types.js';
+import type { AgentStateType } from '../core/state.js';
+import type { StreamChunk } from '../coordinator/types.js';
+import type { IResponseMessage, IConfirmation, TipsData } from '../wire.js';
+import { dshTurnStart, dshSinkChunk, dshTurnEnd, dshReasonFromFinalState } from '@/dsh/events.js';
+import { cancelDshSubmissions, inlineApproval, inlineAsk } from '@/dsh/interaction.js';
+import { isLuckyOwnedSession } from '@/dsh/loop.js';
+import { loadConfig } from '@/config/index.js';
 
 /** Read the configured approval/ask surface ("window" | "inline"). Read at
  *  park time — never cached at module load — so a settings flip applies to
  *  the NEXT park without restart (mtime hot reload keeps this cheap). A park
  *  already in flight finishes under the mode it started in. */
-function approvalSurface(): "window" | "inline" {
+function approvalSurface(): 'window' | 'inline' {
   try {
-    return loadConfig().interaction?.approval?.surface ?? "window";
+    return loadConfig().interaction?.approval?.surface ?? 'window';
   } catch {
-    return "window";
+    return 'window';
   }
 }
 
 /** Ask parks read the parallel ask switch (same vocabulary; split out so the
  *  two surfaces can diverge later without touching call sites). */
-function askSurface(): "window" | "inline" {
+function askSurface(): 'window' | 'inline' {
   try {
-    return loadConfig().interaction?.ask?.surface ?? "window";
+    return loadConfig().interaction?.ask?.surface ?? 'window';
   } catch {
-    return "window";
+    return 'window';
   }
+}
+
+/** The surface knob for this park's kind (ask vs approval). */
+function askOrApprovalSurface(isAsk: boolean): 'window' | 'inline' {
+  return isAsk ? askSurface() : approvalSurface();
 }
 
 /** How long an inline park waits for the user's verdict before the turn
@@ -44,8 +47,12 @@ const INLINE_PARK_TIMEOUT_MS = 5 * 60_000;
  *  so a turn with no active chat stream — subagent / cron / task / background
  *  — still renders its approval prompt. In-process TUI subscribes to the bus;
  *  the WS bridge forwards it to the frontend. */
-export function emitApprovalPending(sessionId: string, agentName: string | undefined, approvals: ParkSignal["approvals"]): void {
-  void import("@/services/bootstrap/events.js").then(({ bus, EVENTS }) => {
+export function emitApprovalPending(
+  sessionId: string,
+  agentName: string | undefined,
+  approvals: ParkSignal['approvals']
+): void {
+  void import('@/services/bootstrap/events.js').then(({ bus, EVENTS }) => {
     bus.emit(EVENTS.APPROVAL_PENDING, { sessionId, agentName, approvals });
   });
 }
@@ -62,13 +69,17 @@ export function emitApprovalPending(sessionId: string, agentName: string | undef
  *  park's promise — the caller keeps iterating after the user decides, so
  *  the turn resumes IN PLACE (CC sync-sub-agent approval bubbling) with no
  *  separate resume stream and no double-iteration. */
-function pipeTurn(gen: AsyncGenerator<StreamChunk | ParkSignal, AgentStateType>, sid: string, opts: TurnOptions): AsyncGenerator<StreamChunk, AgentStateType | void> {
+function pipeTurn(
+  gen: AsyncGenerator<StreamChunk | ParkSignal, AgentStateType>,
+  sid: string,
+  opts: TurnOptions
+): AsyncGenerator<StreamChunk, AgentStateType | void> {
   const turnId = randomUUID();
   const turnMsgId = randomUUID();
 
   // Emit start frame first
   const startFrame: IResponseMessage = {
-    type: "start",
+    type: 'start',
     data: {},
     msg_id: turnMsgId,
     turn_id: turnId,
@@ -92,69 +103,74 @@ function pipeTurn(gen: AsyncGenerator<StreamChunk | ParkSignal, AgentStateType>,
           registerSuspended(sid, { gen, resolve: sig.resolve, agentName: opts.agentName, inline: true });
           const timer = setTimeout(() => sig.resolve(undefined), INLINE_PARK_TIMEOUT_MS);
           try {
-            const isAsk = sig.approvals.length === 1 && sig.approvals[0]?.toolName === "ask";
-            // Surface mode decides the channel set: "window" races OS popup
-            // vs dsh card; "inline" waits on the dsh card only (no popup is
-            // opened — the bus event still fires so a live TUI can show it).
+            const isAsk = sig.approvals.length === 1 && sig.approvals[0]?.toolName === 'ask';
+            // Single-channel routing: the surface decides the ONE channel.
+            // "window" waits on the OS popup only (the bus event already
+            // surfaced it to TUI/WS); "inline" — and every dsh-native
+            // session regardless of the knob (no OS popup may open for
+            // upstream-loop turns) — waits on the dsh card only.
+            const useDshCard = !isLuckyOwnedSession(sid) || askOrApprovalSurface(isAsk) === 'inline';
             if (isAsk && sig.approvals[0]?.args?.questions) {
-              const questions = sig.approvals[0].args.questions;
-              if (askSurface() === "inline") {
-                const result = await inlineAsk(sid, questions);
+              if (useDshCard) {
+                const result = await inlineAsk(sid, sig.approvals[0].args.questions);
                 if (result !== null) sig.resolve(result);
               } else {
-                const { promise } = raceAsk(sid, questions, sig.promise);
-                const result = await promise;
+                const result = await sig.promise;
                 if (result !== undefined) sig.resolve(result);
               }
             } else if (sig.approvals.length > 0) {
-              if (approvalSurface() === "inline") {
+              if (useDshCard) {
                 const result = await inlineApproval(sid, sig.approvals[0]);
                 if (result !== null) sig.resolve(result);
               } else {
-                const { promise } = raceApproval(sid, sig.approvals[0], sig.promise);
-                const result = await promise;
+                const result = await sig.promise;
                 if (result !== undefined) sig.resolve(result);
               }
             } else {
               await sig.promise;
             }
-          } finally { clearTimeout(timer); }
+          } finally {
+            clearTimeout(timer);
+          }
           continue;
         }
         registerSuspended(sid, { gen, resolve: sig.resolve, agentName: opts.agentName });
 
-        const isAsk = sig.approvals.length === 1 && sig.approvals[0]?.toolName === "ask";
-        // Inline surface: the dsh card is the ONLY channel. No permission/ask
-        // frame goes out (nothing opens the OS window), the SSE response ends
-        // quietly after the park, and a dsh-side decision drives
-        // engine.resume() back into this parked turn (drive=true).
-        if ((isAsk ? askSurface() : approvalSurface()) === "inline") {
+        const isAsk = sig.approvals.length === 1 && sig.approvals[0]?.toolName === 'ask';
+        // Single-channel attribution (requirement 六.2). The dsh card is the
+        // channel when the surface says "inline" OR the session is dsh-native
+        // (upstream loop — an OS popup must never open for its parks; lucky's
+        // projected tools are the one way such a park can reach this pipe).
+        // No submission goes to the other channel at all — the old race and
+        // its settle-once bookkeeping are structurally gone.
+        const useDshCard = !isLuckyOwnedSession(sid) || askOrApprovalSurface(isAsk) === 'inline';
+        if (useDshCard) {
+          // Inline: no permission/ask frame goes out (nothing opens the OS
+          // window), the SSE response ends quietly after the park, and a
+          // dsh-side decision drives engine.resume() back into this parked
+          // turn (drive=true).
           if (isAsk && sig.approvals[0]?.args?.questions) {
             void inlineAsk(sid, sig.approvals[0].args.questions, true);
           } else if (sig.approvals.length > 0) {
             void inlineApproval(sid, sig.approvals[0], true);
           }
-          dshTurnEnd(sid, { kind: "blocked" });
+          dshTurnEnd(sid, { kind: 'blocked' });
           return;
         }
 
-        // Window surface: submit to dsh AND close the loop — a dsh-side
-        // decision drives engine.resume() back into this parked turn
-        // (driveResume). Whichever channel answers first wins; resumeTurn
-        // aborts the losing dsh submissions (cancelDshSubmissions).
-        if (isAsk && sig.approvals[0]?.args?.questions) {
-          dshAskLoop(sid, sig.approvals[0].args.questions);
-        } else if (sig.approvals.length > 0) {
-          dshApprovalLoop(sid, sig.approvals[0]);
-        }
-
+        // Window surface, lucky-originated: ONLY the OS popup channel — no
+        // dsh submission is made at all. The consuming SSE surface (pet /
+        // console / agents panel) opens the popup from the permission/ask
+        // frame below; the bus stays quiet here so the WS-side
+        // `approval.pending` handler can't double-open the same popup and
+        // divert the verdict to the non-streaming resume path.
         // Convert ParkSignal to permission or ask frame
         let parkFrame: IResponseMessage;
         if (isAsk) {
           const questions = sig.approvals[0]?.args?.questions ?? [];
           parkFrame = {
-            type: "ask",
-            data: { session_id: sid, request_id: sig.approvals[0]?.toolCallId ?? "", questions },
+            type: 'ask',
+            data: { session_id: sid, request_id: sig.approvals[0]?.toolCallId ?? '', questions },
             msg_id: turnMsgId,
             turn_id: turnId,
             conversation_id: sid,
@@ -165,19 +181,19 @@ function pipeTurn(gen: AsyncGenerator<StreamChunk | ParkSignal, AgentStateType>,
             // Confirmation shape: title = "{action} wants to use: …"
             // style heading; action = the tool name. The tool's real args
             // ride on `args` so the OS window renders parameters.
-            title: `${firstApproval?.toolName ?? "Tool"} wants to run`,
-            action: firstApproval?.toolName ?? "",
-            id: firstApproval?.toolCallId ?? "",
-            call_id: firstApproval?.toolCallId ?? "",
-            description: firstApproval?.reason ?? "",
+            title: `${firstApproval?.toolName ?? 'Tool'} wants to run`,
+            action: firstApproval?.toolName ?? '',
+            id: firstApproval?.toolCallId ?? '',
+            call_id: firstApproval?.toolCallId ?? '',
+            description: firstApproval?.reason ?? '',
             args: firstApproval?.args,
             options: [
-              { label: "Allow", value: "allow" },
-              { label: "Deny", value: "deny" },
+              { label: 'Allow', value: 'allow' },
+              { label: 'Deny', value: 'deny' },
             ],
           };
           parkFrame = {
-            type: "permission",
+            type: 'permission',
             data: confirmation,
             msg_id: turnMsgId,
             turn_id: turnId,
@@ -187,7 +203,7 @@ function pipeTurn(gen: AsyncGenerator<StreamChunk | ParkSignal, AgentStateType>,
         opts.onChunk?.(parkFrame as StreamChunk);
         dshSinkChunk(sid, parkFrame as IResponseMessage);
         yield parkFrame as StreamChunk;
-        dshTurnEnd(sid, { kind: "blocked" });
+        dshTurnEnd(sid, { kind: 'blocked' });
         return;
       }
       // Stamp turn_id on every frame
@@ -213,7 +229,11 @@ export function streamTurn(ctx: LoopContext, state: AgentStateType, opts: TurnOp
  *  cron / task / background) — that driver already owns the iteration, so the
  *  caller must NOT consume a resumed generator (there is none); just treat the
  *  verdict as delivered. */
-export function resumeTurn(sid: string, resume: ResumeValue, opts: { signal?: AbortSignal; onChunk?: (c: any) => void } = {}): AsyncGenerator<StreamChunk> | "inline" | null {
+export function resumeTurn(
+  sid: string,
+  resume: ResumeValue,
+  opts: { signal?: AbortSignal; onChunk?: (c: any) => void } = {}
+): AsyncGenerator<StreamChunk> | 'inline' | null {
   const s = takeSuspended(sid);
   if (!s) return null;
   s.resolve(resume);
@@ -221,10 +241,10 @@ export function resumeTurn(sid: string, resume: ResumeValue, opts: { signal?: Ab
   // pending dsh submissions (the loser's card can never double-answer) and
   // tell still-open OS windows the request settled.
   cancelDshSubmissions(sid);
-  void import("@/services/bootstrap/events.js").then(({ bus, EVENTS }) => {
+  void import('@/services/bootstrap/events.js').then(({ bus, EVENTS }) => {
     bus.emit(EVENTS.APPROVAL_SETTLED, { sessionId: sid });
   });
-  if (s.inline) return "inline";
+  if (s.inline) return 'inline';
   return pipeTurn(s.gen, sid, { sessionId: sid, agentName: s.agentName, signal: opts.signal, onChunk: opts.onChunk });
 }
 

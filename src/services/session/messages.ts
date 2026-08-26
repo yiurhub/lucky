@@ -1,14 +1,14 @@
 /** Checkpoint + archive readers. Read SQLite directly so the renderer can
  *  hydrate large transcripts without LangGraph re-constituting the full
  *  state graph in memory. mtime-cached via cache.ts. */
-import { join } from "path";
-import { existsSync } from "fs";
-import { cachedByMtimes } from "@/services/bootstrap/cache.js";
-import { inflateMessages } from "@/services/session/blobs.js";
-import { decodeCheckpoint, loadUsageRows } from "@/agents/checkpoint/index.js";
-import type { SessionMessage } from "./types.js";
-import { SESSIONS_DIR, invalidateCacheFor } from "./config.js";
-import { buildToolCallIndexPublic, normalizeMessage } from "./normalize.js";
+import { join } from 'path';
+import { existsSync } from 'fs';
+import { cachedByMtimes } from '@/services/bootstrap/cache.js';
+import { inflateMessages } from '@/services/session/blobs.js';
+import { decodeCheckpoint, loadUsageRows } from '@/agents/checkpoint/index.js';
+import type { SessionMessage } from './types.js';
+import { SESSIONS_DIR, invalidateCacheFor } from './config.js';
+import { buildToolCallIndexPublic, normalizeMessage } from './normalize.js';
 
 /** CC LogOption.firstPrompt parity (utils/log.ts): first genuine user message's
  *  first line, truncated to 50 chars with an ellipsis when longer. Derived on
@@ -16,10 +16,10 @@ import { buildToolCallIndexPublic, normalizeMessage } from "./normalize.js";
  *  (which derive the same display title from different readers) so the two lists
  *  never drift on the truncation rule. */
 export function deriveFirstPrompt(messages: { role: string; kind?: string; content: string }[]): string {
-  const first = messages.find((m) => m.role === "user" && !m.kind && m.content);
-  const text = first?.content ?? "";
-  const line = text.split("\n")[0]?.slice(0, 50) ?? "";
-  return line + (text.length > 50 ? "…" : "") || "No prompt";
+  const first = messages.find((m) => m.role === 'user' && !m.kind && m.content);
+  const text = first?.content ?? '';
+  const line = text.split('\n')[0]?.slice(0, 50) ?? '';
+  return line + (text.length > 50 ? '…' : '') || 'No prompt';
 }
 
 /** Read the full conversation from the LATEST checkpoint for the given session.
@@ -28,9 +28,9 @@ export function deriveFirstPrompt(messages: { role: string; kind?: string; conte
 export async function loadFullMessages(sessionId: string): Promise<SessionMessage[]> {
   // Cache key on .db only — SQLite rewrites -wal on every checkpoint, so its
   // mtime shifts on writes unrelated to the caller; .db mtime is the stable signal.
-  const files = [join(SESSIONS_DIR, sessionId, "checkpoints.db")];
+  const files = [join(SESSIONS_DIR, sessionId, 'checkpoints.db')];
   return cachedByMtimes(`full:${sessionId}`, files, async () => {
-    const dbPath = join(SESSIONS_DIR, sessionId, "checkpoints.db");
+    const dbPath = join(SESSIONS_DIR, sessionId, 'checkpoints.db');
     if (!existsSync(dbPath)) return [];
     return readLatestCheckpointMessagesFromSqlite(dbPath, sessionId);
   });
@@ -40,16 +40,22 @@ export async function loadFullMessages(sessionId: string): Promise<SessionMessag
  *  Shared by `loadFullMessages` and the archive-empty fallback in
  *  `loadArchivedMessages` so both paths resolve BlobRefs the same way. */
 async function readLatestCheckpointRaw(dbPath: string, threadId: string): Promise<unknown[]> {
-  const mod = await import("better-sqlite3");
+  const mod = await import('better-sqlite3');
   const Database = (mod as unknown as { default?: unknown }).default ?? mod;
   const db = new (Database as new (p: string, opts?: { readonly?: boolean }) => any)(dbPath, { readonly: true });
   try {
-    const row = db.prepare(
-      `SELECT checkpoint FROM checkpoints WHERE thread_id = ? AND checkpoint IS NOT NULL ORDER BY created_at DESC LIMIT 1`,
-    ).get(threadId) as { checkpoint: string } | undefined;
+    const row = db
+      .prepare(
+        `SELECT checkpoint FROM checkpoints WHERE thread_id = ? AND checkpoint IS NOT NULL ORDER BY created_at DESC LIMIT 1`
+      )
+      .get(threadId) as { checkpoint: string } | undefined;
     if (!row) return [];
     let cp: any;
-    try { cp = decodeCheckpoint(row.checkpoint); } catch { return []; }
+    try {
+      cp = decodeCheckpoint(row.checkpoint);
+    } catch {
+      return [];
+    }
     const raw = cp?.channel_values?.messages;
     return Array.isArray(raw) ? raw : [];
   } finally {
@@ -73,7 +79,7 @@ async function readLatestCheckpointMessagesFromSqlite(dbPath: string, threadId: 
  *  merges non-pruned checkpoints with usage stubs from the global store. */
 export async function loadAllHistoricalMessages(sessionId: string): Promise<SessionMessage[]> {
   const dir = join(SESSIONS_DIR, sessionId);
-  const dbPath = join(dir, "checkpoints.db");
+  const dbPath = join(dir, 'checkpoints.db');
   const files = [dbPath];
   return cachedByMtimes(`hist:${sessionId}`, files, async () => {
     if (!existsSync(dbPath)) return [];
@@ -86,18 +92,28 @@ export async function loadAllHistoricalMessages(sessionId: string): Promise<Sess
  *  Shared by `loadArchivedMessages` and the cursor-paged reader so both paths
  *  resolve rows the same way. */
 async function readArchiveRawRowsUncached(sessionId: string): Promise<unknown[]> {
-  const dbPath = join(SESSIONS_DIR, sessionId, "checkpoints.db");
+  const dbPath = join(SESSIONS_DIR, sessionId, 'checkpoints.db');
   if (!existsSync(dbPath)) return [];
-  const mod = await import("better-sqlite3");
+  const mod = await import('better-sqlite3');
   const Database = (mod as unknown as { default?: unknown }).default ?? mod;
   const db = new (Database as new (p: string, opts?: { readonly?: boolean }) => any)(dbPath, { readonly: true });
   const raws: unknown[] = [];
   try {
-    const rows = db.prepare(
-      `SELECT message FROM messages WHERE thread_id = ? ORDER BY rowid ASC`,
-    ).all(sessionId) as Array<{ message: Buffer | string }>;
-    for (const r of rows) { try { raws.push(decodeCheckpoint(r.message)); } catch { /* skip corrupt row */ } }
-  } catch { /* archive table absent on legacy dbs — fall back below */ } finally { db.close(); }
+    const rows = db
+      .prepare(`SELECT message FROM messages WHERE thread_id = ? ORDER BY rowid ASC`)
+      .all(sessionId) as Array<{ message: Buffer | string }>;
+    for (const r of rows) {
+      try {
+        raws.push(decodeCheckpoint(r.message));
+      } catch {
+        /* skip corrupt row */
+      }
+    }
+  } catch {
+    /* archive table absent on legacy dbs — fall back below */
+  } finally {
+    db.close();
+  }
   if (raws.length === 0) return readLatestCheckpointRaw(dbPath, sessionId);
   return raws;
 }
@@ -105,7 +121,7 @@ async function readArchiveRawRowsUncached(sessionId: string): Promise<unknown[]>
 /** Decoded archive rows, mtime-cached separately from the normalised lists so
  *  cursor pages can slice + inflate only their own window. */
 async function readArchiveRawRows(sessionId: string): Promise<unknown[]> {
-  const dbPath = join(SESSIONS_DIR, sessionId, "checkpoints.db");
+  const dbPath = join(SESSIONS_DIR, sessionId, 'checkpoints.db');
   return cachedByMtimes(`archive-raw:${sessionId}`, [dbPath], () => readArchiveRawRowsUncached(sessionId));
 }
 
@@ -115,9 +131,9 @@ async function readArchiveRawRows(sessionId: string): Promise<unknown[]> {
  *  and checkpoint pruning. Falls back to the latest checkpoint window when the
  *  archive is empty (a brand-new session before its first sync). */
 export async function loadArchivedMessages(sessionId: string, opts?: { inflate?: boolean }): Promise<SessionMessage[]> {
-  const dbPath = join(SESSIONS_DIR, sessionId, "checkpoints.db");
+  const dbPath = join(SESSIONS_DIR, sessionId, 'checkpoints.db');
   const inflate = !!opts?.inflate;
-  return cachedByMtimes(`archive:${sessionId}:${inflate ? "i" : "n"}`, [dbPath], async () => {
+  return cachedByMtimes(`archive:${sessionId}:${inflate ? 'i' : 'n'}`, [dbPath], async () => {
     const raws = await readArchiveRawRowsUncached(sessionId);
     // Resolve BlobRefs back to real bytes (images → data URLs, large tool/text
     // → original content) BEFORE normalising — /history is the only reader that
@@ -125,7 +141,9 @@ export async function loadArchivedMessages(sessionId: string, opts?: { inflate?:
     const rows = inflate ? await inflateMessages(sessionId, raws) : raws;
     const toolCallIndex = buildToolCallIndexPublic(raws);
     const fallback = Date.now();
-    return rows.map((raw) => normalizeMessage(raw, fallback, toolCallIndex, inflate ? { extractMedia: true } : undefined));
+    return rows.map((raw) =>
+      normalizeMessage(raw, fallback, toolCallIndex, inflate ? { extractMedia: true } : undefined)
+    );
   });
 }
 
@@ -137,22 +155,28 @@ export async function loadArchivedMessages(sessionId: string, opts?: { inflate?:
  *  the full-archive decode `loadArchivedMessages` pays. Returns null when there
  *  is no user message yet (caller falls back to the agent name). */
 export async function getFirstUserPrompt(sessionId: string): Promise<string | null> {
-  const dbPath = join(SESSIONS_DIR, sessionId, "checkpoints.db");
+  const dbPath = join(SESSIONS_DIR, sessionId, 'checkpoints.db');
   return cachedByMtimes(`firstprompt:${sessionId}`, [dbPath], async () => {
     if (!existsSync(dbPath)) return null;
-    const mod = await import("better-sqlite3");
+    const mod = await import('better-sqlite3');
     const Database = (mod as unknown as { default?: unknown }).default ?? mod;
     const db = new (Database as new (p: string, opts?: { readonly?: boolean }) => any)(dbPath, { readonly: true });
     const fallback = Date.now();
     try {
-      const rows = db.prepare(`SELECT message FROM messages WHERE thread_id = ? ORDER BY rowid ASC`).all(sessionId) as Array<{ message: Buffer | string }>;
+      const rows = db
+        .prepare(`SELECT message FROM messages WHERE thread_id = ? ORDER BY rowid ASC`)
+        .all(sessionId) as Array<{ message: Buffer | string }>;
       for (const r of rows) {
         let raw: unknown;
-        try { raw = decodeCheckpoint(r.message); } catch { continue; }
+        try {
+          raw = decodeCheckpoint(r.message);
+        } catch {
+          continue;
+        }
         // A user text message carries no tool calls, so an empty toolCallIndex
         // is correct here and keeps the early-exit cheap.
         const msg = normalizeMessage(raw, fallback, new Map());
-        if (msg.role === "user" && !msg.kind && msg.content) {
+        if (msg.role === 'user' && !msg.kind && msg.content) {
           return deriveFirstPrompt([msg]);
         }
       }
@@ -160,10 +184,14 @@ export async function getFirstUserPrompt(sessionId: string): Promise<string | nu
       const cpRaw = await readLatestCheckpointRaw(dbPath, sessionId);
       for (const raw of cpRaw) {
         const msg = normalizeMessage(raw, fallback, new Map());
-        if (msg.role === "user" && !msg.kind && msg.content) return deriveFirstPrompt([msg]);
+        if (msg.role === 'user' && !msg.kind && msg.content) return deriveFirstPrompt([msg]);
       }
       return null;
-    } catch { return null; } finally { db.close(); }
+    } catch {
+      return null;
+    } finally {
+      db.close();
+    }
   });
 }
 
@@ -172,8 +200,15 @@ export async function getFirstUserPrompt(sessionId: string): Promise<string | nu
  *  `before` → the `limit` rows strictly older than the cursor;
  *  `anchor` → a `limit`-sized window centred on that message.
  *  Cursor/anchor not found → empty page. */
-export function sliceMessagePage<T extends { id?: string }>(msgs: T[], limit: number, before?: string, anchor?: string): {
-  page: T[]; hasBefore: boolean; hasAfter: boolean;
+export function sliceMessagePage<T extends { id?: string }>(
+  msgs: T[],
+  limit: number,
+  before?: string,
+  anchor?: string
+): {
+  page: T[];
+  hasBefore: boolean;
+  hasAfter: boolean;
 } {
   if (anchor) {
     const pos = msgs.findIndex((m) => m.id === anchor);
@@ -197,27 +232,41 @@ export function sliceMessagePage<T extends { id?: string }>(msgs: T[], limit: nu
  *  transcript's attachments. */
 export async function loadArchivedMessagePage(
   sessionId: string,
-  opts: { limit: number; before?: string; anchorMessageId?: string; compact?: boolean },
-): Promise<{ items: SessionMessage[]; oldestCursor: string | null; newestCursor: string | null; hasMoreBefore: boolean; hasMoreAfter: boolean }> {
+  opts: { limit: number; before?: string; anchorMessageId?: string; compact?: boolean }
+): Promise<{
+  items: SessionMessage[];
+  oldestCursor: string | null;
+  newestCursor: string | null;
+  hasMoreBefore: boolean;
+  hasMoreAfter: boolean;
+}> {
   const norm = await loadArchivedMessages(sessionId);
   const raws = await readArchiveRawRows(sessionId);
   // base = post-compaction + non-system rows, indices aligned 1:1 with raws
   const baseIdx: number[] = [];
   let startIdx = 0;
   for (let i = norm.length - 1; i >= 0; i--) {
-    if (norm[i].kind === "compaction_summary" || norm[i].id === "__compaction_summary__") { startIdx = i; break; }
+    if (norm[i].kind === 'compaction_summary' || norm[i].id === '__compaction_summary__') {
+      startIdx = i;
+      break;
+    }
   }
   for (let i = startIdx; i < norm.length; i++) {
-    if (norm[i].role !== "system") baseIdx.push(i);
+    if (norm[i].role !== 'system') baseIdx.push(i);
   }
   const base = baseIdx.map((i) => norm[i]);
   const { page, hasBefore, hasAfter } = sliceMessagePage(base, opts.limit, opts.before, opts.anchorMessageId);
-  const idxOf = new Map(baseIdx.map((i, k) => [norm[i].id ?? "", k]));
-  const pageRaws = page.map((m) => baseIdx[idxOf.get(m.id ?? "") ?? -1]).filter((i) => i >= 0).map((i) => raws[i]);
+  const idxOf = new Map(baseIdx.map((i, k) => [norm[i].id ?? '', k]));
+  const pageRaws = page
+    .map((m) => baseIdx[idxOf.get(m.id ?? '') ?? -1])
+    .filter((i) => i >= 0)
+    .map((i) => raws[i]);
   const rows = opts.compact ? pageRaws : await inflateMessages(sessionId, pageRaws);
   const toolCallIndex = buildToolCallIndexPublic(raws);
   const fallback = Date.now();
-  const items = rows.map((raw) => normalizeMessage(raw, fallback, toolCallIndex, opts.compact ? undefined : { extractMedia: true }));
+  const items = rows.map((raw) =>
+    normalizeMessage(raw, fallback, toolCallIndex, opts.compact ? undefined : { extractMedia: true })
+  );
   return {
     items,
     oldestCursor: items[0]?.id ?? null,
@@ -232,19 +281,25 @@ export async function loadArchivedMessagePage(
  *  usage store (carried usage metadata for assistant turns whose parent
  *  checkpoint was pruned). */
 async function readAllCheckpointMessagesFromSqlite(dbPath: string, threadId: string): Promise<SessionMessage[]> {
-  const mod = await import("better-sqlite3");
+  const mod = await import('better-sqlite3');
   const Database = (mod as unknown as { default?: unknown }).default ?? mod;
   const db = new (Database as new (p: string, opts?: { readonly?: boolean }) => any)(dbPath, { readonly: true });
   try {
     const all: { msg: SessionMessage; ts: number }[] = [];
-    const rows = db.prepare(
-      `SELECT checkpoint, created_at FROM checkpoints
+    const rows = db
+      .prepare(
+        `SELECT checkpoint, created_at FROM checkpoints
        WHERE thread_id = ? AND checkpoint IS NOT NULL
-       ORDER BY created_at ASC`,
-    ).all(threadId) as Array<{ checkpoint: string; created_at: number }>;
+       ORDER BY created_at ASC`
+      )
+      .all(threadId) as Array<{ checkpoint: string; created_at: number }>;
     for (const row of rows) {
       let cp: any;
-      try { cp = decodeCheckpoint(row.checkpoint); } catch { continue; }
+      try {
+        cp = decodeCheckpoint(row.checkpoint);
+      } catch {
+        continue;
+      }
       const rawMsgs = cp?.channel_values?.messages;
       const messages: unknown[] = Array.isArray(rawMsgs) ? rawMsgs : [];
       if (messages.length === 0) continue;
@@ -261,8 +316,8 @@ async function readAllCheckpointMessagesFromSqlite(dbPath: string, threadId: str
       const ts = u.createdAt;
       const stub: SessionMessage = {
         id: u.messageId,
-        role: "assistant",
-        content: "",
+        role: 'assistant',
+        content: '',
         tokenCount: 0,
         createdAt: ts,
         ...(u.totalTokens != null ? { usageTokens: u.totalTokens } : {}),
@@ -280,7 +335,7 @@ async function readAllCheckpointMessagesFromSqlite(dbPath: string, threadId: str
       if (!msg.id) continue;
       const existing = byId.get(msg.id);
       // Prefer the full-content version; only fall back to stub when no in-checkpoint copy survived.
-      if (!existing || (existing.content === "" && msg.content !== "")) {
+      if (!existing || (existing.content === '' && msg.content !== '')) {
         byId.set(msg.id, msg);
       }
     }
@@ -301,25 +356,33 @@ async function readAllCheckpointMessagesFromSqlite(dbPath: string, threadId: str
 export async function deleteSessionMessage(sessionId: string, msgId: string): Promise<boolean> {
   if (!msgId) return false;
   try {
-    const { updateAgentState } = await import("@/agents/index.js");
-    const { RemoveMessage } = await import("@langchain/core/messages");
+    const { updateAgentState } = await import('@/agents/index.js');
+    const { RemoveMessage } = await import('@langchain/core/messages');
     await updateAgentState(sessionId, { messages: [new RemoveMessage({ id: msgId })] });
-  } catch { /* agent cold / id absent in checkpoint — archive pass still runs */ }
-  const dbPath = join(SESSIONS_DIR, sessionId, "checkpoints.db");
+  } catch {
+    /* agent cold / id absent in checkpoint — archive pass still runs */
+  }
+  const dbPath = join(SESSIONS_DIR, sessionId, 'checkpoints.db');
   if (existsSync(dbPath)) {
     try {
-      const mod = await import("better-sqlite3");
+      const mod = await import('better-sqlite3');
       const Database = (mod as unknown as { default?: unknown }).default ?? mod;
       const db = new (Database as new (p: string) => any)(dbPath);
       try {
-        db.prepare("DELETE FROM messages WHERE thread_id = ? AND message_id = ?").run(sessionId, msgId);
-        for (const t of ["messages_fts", "messages_fts_trigram"]) {
-          try { db.prepare(`DELETE FROM ${t} WHERE thread_id = ? AND message_id = ?`).run(sessionId, msgId); } catch { /* sidecar table may not exist on a cold db */ }
+        db.prepare('DELETE FROM messages WHERE thread_id = ? AND message_id = ?').run(sessionId, msgId);
+        for (const t of ['messages_fts', 'messages_fts_trigram']) {
+          try {
+            db.prepare(`DELETE FROM ${t} WHERE thread_id = ? AND message_id = ?`).run(sessionId, msgId);
+          } catch {
+            /* sidecar table may not exist on a cold db */
+          }
         }
       } finally {
         db.close();
       }
-    } catch { /* db unreadable / locked — best-effort */ }
+    } catch {
+      /* db unreadable / locked — best-effort */
+    }
   }
   invalidateCacheFor(sessionId);
   return true;
@@ -338,39 +401,58 @@ export async function truncateSessionFromMessage(sessionId: string, fromMessageI
   if (!fromMessageId) return false;
   const droppedIds: string[] = [];
   try {
-    const { readLatestCheckpoint, persistCheckpoint } = await import("@/agents/checkpoint/index.js");
-    const { messageArchiveId } = await import("@/agents/checkpoint/fts.js");
+    const { readLatestCheckpoint, persistCheckpoint } = await import('@/agents/checkpoint/index.js');
+    const { messageArchiveId } = await import('@/agents/checkpoint/fts.js');
     const r = readLatestCheckpoint(sessionId);
     if (!r) return false;
-    const cv = { ...((r.checkpoint?.channel_values) ?? {}) } as Record<string, unknown>;
+    const cv = { ...(r.checkpoint?.channel_values ?? {}) } as Record<string, unknown>;
     const msgs = Array.isArray(cv.messages) ? (cv.messages as any[]) : [];
     let idx = -1;
     for (let i = 0; i < msgs.length; i++) {
-      if (messageArchiveId(msgs[i]) === fromMessageId) { idx = i; break; }
+      if (messageArchiveId(msgs[i]) === fromMessageId) {
+        idx = i;
+        break;
+      }
     }
     if (idx < 0) return false;
     for (const m of msgs.slice(idx)) {
       const id = messageArchiveId(m);
-      if (typeof id === "string") droppedIds.push(id);
+      if (typeof id === 'string') droppedIds.push(id);
     }
     cv.messages = msgs.slice(0, idx);
-    await persistCheckpoint(sessionId, cv, { source: "truncate" });
-  } catch { /* checkpoint cold / unreadable - archive pass below still runs */ }
+    await persistCheckpoint(sessionId, cv, { source: 'truncate' });
+  } catch {
+    /* checkpoint cold / unreadable - archive pass below still runs */
+  }
   if (droppedIds.length === 0) return false;
-  const dbPath = join(SESSIONS_DIR, sessionId, "checkpoints.db");
+  const dbPath = join(SESSIONS_DIR, sessionId, 'checkpoints.db');
   if (existsSync(dbPath)) {
     try {
-      const mod = await import("better-sqlite3");
+      const mod = await import('better-sqlite3');
       const Database = (mod as unknown as { default?: unknown }).default ?? mod;
       const db = new (Database as new (p: string) => any)(dbPath);
       try {
-        const placeholders = droppedIds.map(() => "?").join(",");
-        db.prepare(`DELETE FROM messages WHERE thread_id = ? AND message_id IN (${placeholders})`).run(sessionId, ...droppedIds);
-        for (const t of ["messages_fts", "messages_fts_trigram"]) {
-          try { db.prepare(`DELETE FROM ${t} WHERE thread_id = ? AND message_id IN (${placeholders})`).run(sessionId, ...droppedIds); } catch { /* sidecar may not exist on a cold db */ }
+        const placeholders = droppedIds.map(() => '?').join(',');
+        db.prepare(`DELETE FROM messages WHERE thread_id = ? AND message_id IN (${placeholders})`).run(
+          sessionId,
+          ...droppedIds
+        );
+        for (const t of ['messages_fts', 'messages_fts_trigram']) {
+          try {
+            db.prepare(`DELETE FROM ${t} WHERE thread_id = ? AND message_id IN (${placeholders})`).run(
+              sessionId,
+              ...droppedIds
+            );
+          } catch {
+            /* sidecar may not exist on a cold db */
+          }
         }
-      } finally { db.close(); }
-    } catch { /* db unreadable / locked - best-effort */ }
+      } finally {
+        db.close();
+      }
+    } catch {
+      /* db unreadable / locked - best-effort */
+    }
   }
   invalidateCacheFor(sessionId);
   return true;
@@ -385,18 +467,19 @@ export async function truncateSessionFromMessage(sessionId: string, fromMessageI
 export async function replaceSessionMessage(
   sessionId: string,
   msgId: string,
-  patch: { content: string },
+  patch: { content: string }
 ): Promise<boolean> {
   if (!msgId) return false;
-  let role = "";
+  let role = '';
   let createdAt = Date.now();
   let ftsContent: string | null = null;
   try {
-    const { readLatestCheckpoint, persistCheckpoint, extractMessageContentForFts } = await import("@/agents/checkpoint/index.js");
-    const { messageArchiveId, messageRole } = await import("@/agents/checkpoint/fts.js");
+    const { readLatestCheckpoint, persistCheckpoint, extractMessageContentForFts } =
+      await import('@/agents/checkpoint/index.js');
+    const { messageArchiveId, messageRole } = await import('@/agents/checkpoint/fts.js');
     const r = readLatestCheckpoint(sessionId);
     if (!r) return false;
-    const cv = { ...((r.checkpoint?.channel_values) ?? {}) } as Record<string, unknown>;
+    const cv = { ...(r.checkpoint?.channel_values ?? {}) } as Record<string, unknown>;
     const msgs = Array.isArray(cv.messages) ? (cv.messages as any[]) : [];
     let found = false;
     const next = msgs.map((m) => {
@@ -410,27 +493,41 @@ export async function replaceSessionMessage(
     });
     if (!found) return false;
     cv.messages = next;
-    await persistCheckpoint(sessionId, cv, { source: "replaceMessage" });
+    await persistCheckpoint(sessionId, cv, { source: 'replaceMessage' });
     const mutated = next.find((m) => messageArchiveId(m) === msgId);
     ftsContent = extractMessageContentForFts(mutated) ?? null;
-  } catch { /* checkpoint cold / unreadable - best-effort archive pass below */ }
+  } catch {
+    /* checkpoint cold / unreadable - best-effort archive pass below */
+  }
   // FTS reindex: syncCheckpoint skipped it (row already archived), so delete the
   // stale text and insert the new content for both sidecars.
   if (ftsContent) {
-    const dbPath = join(SESSIONS_DIR, sessionId, "checkpoints.db");
+    const dbPath = join(SESSIONS_DIR, sessionId, 'checkpoints.db');
     if (existsSync(dbPath)) {
       try {
-        const mod = await import("better-sqlite3");
+        const mod = await import('better-sqlite3');
         const Database = (mod as unknown as { default?: unknown }).default ?? mod;
         const db = new (Database as new (p: string) => any)(dbPath);
         try {
-          for (const t of ["messages_fts", "messages_fts_trigram"]) {
-            try { db.prepare(`DELETE FROM ${t} WHERE thread_id = ? AND message_id = ?`).run(sessionId, msgId); } catch { /* sidecar may not exist */ }
+          for (const t of ['messages_fts', 'messages_fts_trigram']) {
+            try {
+              db.prepare(`DELETE FROM ${t} WHERE thread_id = ? AND message_id = ?`).run(sessionId, msgId);
+            } catch {
+              /* sidecar may not exist */
+            }
           }
-          db.prepare("INSERT INTO messages_fts (message_id, thread_id, role, created_at, content) VALUES (?, ?, ?, ?, ?)").run(msgId, sessionId, role, createdAt, ftsContent);
-          db.prepare("INSERT INTO messages_fts_trigram (message_id, thread_id, role, created_at, content) VALUES (?, ?, ?, ?, ?)").run(msgId, sessionId, role, createdAt, ftsContent);
-        } finally { db.close(); }
-      } catch { /* db unreadable / locked - best-effort */ }
+          db.prepare(
+            'INSERT INTO messages_fts (message_id, thread_id, role, created_at, content) VALUES (?, ?, ?, ?, ?)'
+          ).run(msgId, sessionId, role, createdAt, ftsContent);
+          db.prepare(
+            'INSERT INTO messages_fts_trigram (message_id, thread_id, role, created_at, content) VALUES (?, ?, ?, ?, ?)'
+          ).run(msgId, sessionId, role, createdAt, ftsContent);
+        } finally {
+          db.close();
+        }
+      } catch {
+        /* db unreadable / locked - best-effort */
+      }
     }
   }
   invalidateCacheFor(sessionId);
@@ -444,10 +541,13 @@ function applyContentEdit(origContent: unknown, newText: string): unknown {
   if (Array.isArray(origContent)) {
     let textReplaced = false;
     const out = (origContent as any[]).map((b) => {
-      if (b?.type === "text" && !textReplaced) { textReplaced = true; return { type: "text", text: newText }; }
+      if (b?.type === 'text' && !textReplaced) {
+        textReplaced = true;
+        return { type: 'text', text: newText };
+      }
       return b;
     });
-    if (!textReplaced && newText) out.push({ type: "text", text: newText });
+    if (!textReplaced && newText) out.push({ type: 'text', text: newText });
     return out;
   }
   return newText;

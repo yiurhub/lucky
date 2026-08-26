@@ -4,11 +4,11 @@
  *  mirrors CC's FileHistoryState exactly: one snapshot per user message records
  *  every tracked file's {backupFileName, version, backupTime}; rewind restores
  *  the recorded versions (or deletes files whose recorded marker is null). */
-import { readFile as nodeReadFile, unlink, mkdir, writeFile as nodeWriteFile, stat } from "node:fs/promises";
-import { isAbsolute, join, relative } from "node:path";
-import { diffLines } from "diff";
-import { loadConfig, getLuckyDir } from "@/config/index.js";
-import { logFileOp } from "@/services/session/operations-logger.js";
+import { readFile as nodeReadFile, unlink, mkdir, writeFile as nodeWriteFile, stat } from 'node:fs/promises';
+import { isAbsolute, join, relative } from 'node:path';
+import { diffLines } from 'diff';
+import { loadConfig, getLuckyDir } from '@/config/index.js';
+import { logFileOp } from '@/services/session/operations-logger.js';
 import {
   checkOriginFileChanged,
   createBackup,
@@ -16,7 +16,7 @@ import {
   resolveBackupPath,
   restoreBackup,
   type FileHistoryBackup,
-} from "./snapshot.js";
+} from './snapshot.js';
 
 /** CC `MAX_SNAPSHOTS` parity — keep the last 100 per-message snapshots. */
 const MAX_SNAPSHOTS = 100;
@@ -57,27 +57,30 @@ export type DiffStats =
   | undefined;
 
 function isEnvTruthy(v: string | undefined): boolean {
-  return v !== undefined && !["", "0", "false", "no", "off"].includes(v.trim().toLowerCase());
+  return v !== undefined && !['', '0', 'false', 'no', 'off'].includes(v.trim().toLowerCase());
 }
 
 /** CC `fileCheckpointingEnabled` parity — on unless config disables it or
  *  LUCKY_DISABLE_FILE_CHECKPOINTING is set. */
 export function isEnabled(): boolean {
-  return (loadConfig().fileCheckpointingEnabled ?? true) !== false && !isEnvTruthy(process.env.LUCKY_DISABLE_FILE_CHECKPOINTING);
+  return (
+    (loadConfig().fileCheckpointingEnabled ?? true) !== false &&
+    !isEnvTruthy(process.env.LUCKY_DISABLE_FILE_CHECKPOINTING)
+  );
 }
 
 async function stateFile(sessionId: string): Promise<string> {
-  return join(getLuckyDir(), "file-history", sessionId, "snapshots.json");
+  return join(getLuckyDir(), 'file-history', sessionId, 'snapshots.json');
 }
 
 /** State accessor for the io.ts CLI listing (backup names → paths). */
 export async function loadState(sessionId: string): Promise<FileHistoryState> {
   try {
-    const raw = JSON.parse(await nodeReadFile(await stateFile(sessionId), "utf-8")) as FileHistoryState;
+    const raw = JSON.parse(await nodeReadFile(await stateFile(sessionId), 'utf-8')) as FileHistoryState;
     return {
       snapshots: Array.isArray(raw.snapshots) ? raw.snapshots : [],
       trackedFiles: Array.isArray(raw.trackedFiles) ? raw.trackedFiles : [],
-      snapshotSequence: typeof raw.snapshotSequence === "number" ? raw.snapshotSequence : 0,
+      snapshotSequence: typeof raw.snapshotSequence === 'number' ? raw.snapshotSequence : 0,
     };
   } catch {
     return { snapshots: [], trackedFiles: [], snapshotSequence: 0 };
@@ -86,7 +89,7 @@ export async function loadState(sessionId: string): Promise<FileHistoryState> {
 
 async function saveState(sessionId: string, state: FileHistoryState): Promise<void> {
   const f = await stateFile(sessionId);
-  await mkdir(join(f, ".."), { recursive: true });
+  await mkdir(join(f, '..'), { recursive: true });
   await nodeWriteFile(f, JSON.stringify(state));
 }
 
@@ -104,7 +107,7 @@ function maybeExpandFilePath(filePath: string): string {
 }
 
 function isENOENT(e: unknown): boolean {
-  return (e as NodeJS.ErrnoException).code === "ENOENT";
+  return (e as NodeJS.ErrnoException).code === 'ENOENT';
 }
 
 /** CC fileHistoryTrackEdit — pre-write v1 backup, retroactively tracked into
@@ -174,7 +177,7 @@ export async function makeSnapshot(sessionId: string, messageId: string): Promis
             const nextVersion = latestBackup ? latestBackup.version + 1 : 1;
 
             // Stat the file once; ENOENT means the tracked file was deleted.
-            let fileStats: import("node:fs").Stats | undefined;
+            let fileStats: import('node:fs').Stats | undefined;
             try {
               fileStats = await stat(filePath);
             } catch (e: unknown) {
@@ -205,7 +208,7 @@ export async function makeSnapshot(sessionId: string, messageId: string): Promis
           } catch {
             /* best-effort per file */
           }
-        }),
+        })
       );
     }
 
@@ -269,7 +272,11 @@ function getBackupFileNameFirstVersion(trackingPath: string, state: FileHistoryS
 /** CC applySnapshot — restore every tracked file to the version recorded at the
  *  target snapshot (null marker → delete), only writing when the live file
  *  differs from the backup (checkOriginFileChanged). Returns the changed paths. */
-async function applySnapshot(sessionId: string, state: FileHistoryState, targetSnapshot: FileHistorySnapshot): Promise<string[]> {
+async function applySnapshot(
+  sessionId: string,
+  state: FileHistoryState,
+  targetSnapshot: FileHistorySnapshot
+): Promise<string[]> {
   const filesChanged: string[] = [];
   for (const trackingPath of state.trackedFiles) {
     try {
@@ -289,7 +296,7 @@ async function applySnapshot(sessionId: string, state: FileHistoryState, targetS
         try {
           await unlink(filePath);
           filesChanged.push(filePath);
-          logFileOp(sessionId, "rewind_delete", filePath);
+          logFileOp(sessionId, 'rewind_delete', filePath);
         } catch (e: unknown) {
           if (!isENOENT(e)) throw e;
         }
@@ -299,7 +306,7 @@ async function applySnapshot(sessionId: string, state: FileHistoryState, targetS
       if (await checkOriginFileChanged(filePath, backupFileName, sessionId)) {
         await restoreBackup(filePath, backupFileName, sessionId);
         filesChanged.push(filePath);
-        logFileOp(sessionId, "rewind", filePath);
+        logFileOp(sessionId, 'rewind', filePath);
       }
     } catch {
       /* best-effort per file */
@@ -347,7 +354,7 @@ export async function getDiffStats(sessionId: string, messageId: string): Promis
       } catch {
         return null;
       }
-    }),
+    })
   );
 
   const filesChanged: string[] = [];
@@ -395,7 +402,7 @@ export async function hasAnyChanges(sessionId: string, messageId: string): Promi
 async function computeDiffStatsForFile(
   sessionId: string,
   originalFile: string,
-  backupFileName: string | null,
+  backupFileName: string | null
 ): Promise<{ filesChanged: string[]; insertions: number; deletions: number }> {
   const filesChanged: string[] = [];
   let insertions = 0;
@@ -413,7 +420,7 @@ async function computeDiffStatsForFile(
 
     filesChanged.push(originalFile);
 
-    const changes = diffLines(originalContent ?? "", backupContent ?? "");
+    const changes = diffLines(originalContent ?? '', backupContent ?? '');
     changes.forEach((c) => {
       if (c.added) insertions += c.count || 0;
       if (c.removed) deletions += c.count || 0;
@@ -447,7 +454,7 @@ export async function list(sessionId: string): Promise<MessageSnapshot[]> {
 /** Async read that swallows all errors and returns null (best-effort). */
 async function readFileAsyncOrNull(path: string): Promise<string | null> {
   try {
-    return await nodeReadFile(path, "utf-8");
+    return await nodeReadFile(path, 'utf-8');
   } catch {
     return null;
   }

@@ -1,15 +1,15 @@
-import { Command } from "commander";
-import { createServeCommand } from "./serve.js";
-import { createTaskCommand } from "./task.js";
-import { createFilesystemCommands } from "./filesystem.js";
-import { createSkillCommand } from "./skill.js";
-import { createCronCommand } from "./cron.js";
-import { createUsageCommand } from "./usage.js";
-import { createKnowledgeCommand } from "./knowledge.js";
-import mcpCommand from "./mcp.js";
-import { createPersonaCommand } from "./persona.js";
-import { createCompactCommand } from "./compact.js";
-import { createCheckpointsCommand } from "./checkpoints.js";
+import { Command } from 'commander';
+import { createServeCommand } from './serve.js';
+import { createTaskCommand } from './task.js';
+import { createFilesystemCommands } from './filesystem.js';
+import { createSkillCommand } from './skill.js';
+import { createCronCommand } from './cron.js';
+import { createUsageCommand } from './usage.js';
+import { createKnowledgeCommand } from './knowledge.js';
+import mcpCommand from './mcp.js';
+import { createPersonaCommand } from './persona.js';
+import { createCompactCommand } from './compact.js';
+import { createCheckpointsCommand } from './checkpoints.js';
 
 /** Register every CLI subcommand on the given `program`. Each factory lives
  *  in its own file under `commands/`; this module is the only place that

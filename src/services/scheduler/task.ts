@@ -7,14 +7,14 @@
  *
  * Persisted at ~/.lucky/tasks/{sessionId}/{taskId}.json
  */
-import { join } from "path";
-import { mkdir, readFile, writeFile, readdir, access, unlink } from "fs/promises";
-import { z } from "zod";
-import { getLuckyDir } from "@/config/index.js";
+import { join } from 'path';
+import { mkdir, readFile, writeFile, readdir, access, unlink } from 'fs/promises';
+import { z } from 'zod';
+import { getLuckyDir } from '@/config/index.js';
 
 // ─── State ──────────────────────────────────────────────────────────
 
-export const TaskStatusValues = ["pending", "in_progress", "completed"] as const;
+export const TaskStatusValues = ['pending', 'in_progress', 'completed'] as const;
 export type TaskStatus = (typeof TaskStatusValues)[number];
 
 export const TaskSchema = z.object({
@@ -36,13 +36,19 @@ export type Task = z.infer<typeof TaskSchema>;
 
 // ─── File persistence: ~/.lucky/tasks/{sessionId}/{taskId}.json ─────
 
-const TASKS_DIR = join(getLuckyDir(), "tasks");
+const TASKS_DIR = join(getLuckyDir(), 'tasks');
 
-function sessionDir(sid: string): string { return join(TASKS_DIR, sid); }
+function sessionDir(sid: string): string {
+  return join(TASKS_DIR, sid);
+}
 
-function taskFilePath(sid: string, tid: string): string { return join(sessionDir(sid), `${tid}.json`); }
+function taskFilePath(sid: string, tid: string): string {
+  return join(sessionDir(sid), `${tid}.json`);
+}
 
-async function ensureDir(dir: string): Promise<void> { await mkdir(dir, { recursive: true }); }
+async function ensureDir(dir: string): Promise<void> {
+  await mkdir(dir, { recursive: true });
+}
 
 // In-memory index keyed by task id. Built once at startup (or first lookup)
 // and kept current by write-through on every save. The on-disk JSON stays
@@ -59,10 +65,10 @@ async function rebuildTaskIndex(): Promise<void> {
     for (const d of dirs) {
       const dp = join(TASKS_DIR, d.name);
       try {
-        const files = (await readdir(dp)).filter((x) => x.endsWith(".json"));
+        const files = (await readdir(dp)).filter((x) => x.endsWith('.json'));
         for (const f of files) {
           try {
-            const text = await readFile(join(dp, f), "utf-8");
+            const text = await readFile(join(dp, f), 'utf-8');
             taskIndex.set(JSON.parse(text).id, TaskSchema.parse(JSON.parse(text)));
           } catch {}
         }
@@ -74,7 +80,9 @@ async function rebuildTaskIndex(): Promise<void> {
 async function ensureIndex(): Promise<void> {
   if (indexBuilt) return;
   if (indexBuildPromise) return indexBuildPromise;
-  indexBuildPromise = rebuildTaskIndex().then(() => { indexBuilt = true; });
+  indexBuildPromise = rebuildTaskIndex().then(() => {
+    indexBuilt = true;
+  });
   return indexBuildPromise;
 }
 
@@ -91,7 +99,12 @@ async function findTaskById(id: string): Promise<Task | null> {
 }
 
 async function pathExists(p: string): Promise<boolean> {
-  try { await access(p); return true; } catch { return false; }
+  try {
+    await access(p);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // ─── Public API (CC TaskCreateTool / TaskUpdateTool / TaskListTool parity) ──
@@ -101,19 +114,28 @@ export async function createTask(
   sessionId: string,
   subject: string,
   description: string,
-  metadata?: Record<string, any>,
+  metadata?: Record<string, any>
 ): Promise<Task> {
   const id = `task_${crypto.randomUUID()}`;
   const task = TaskSchema.parse({
-    id, subject, description, status: "pending" as const,
-    sessionId, blocks: [], blockedBy: [], metadata: metadata ?? {},
-    createdAt: Date.now(), updatedAt: Date.now(),
+    id,
+    subject,
+    description,
+    status: 'pending' as const,
+    sessionId,
+    blocks: [],
+    blockedBy: [],
+    metadata: metadata ?? {},
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
   });
   await saveTask(task);
   return task;
 }
 
-export async function getTask(id: string): Promise<Task | null> { return findTaskById(id); }
+export async function getTask(id: string): Promise<Task | null> {
+  return findTaskById(id);
+}
 
 /** List tasks, newest first. Filter by session / status when given. */
 export async function listAllTasks(sessionId?: string, status?: TaskStatus): Promise<Task[]> {
@@ -127,11 +149,11 @@ export async function listAllTasks(sessionId?: string, status?: TaskStatus): Pro
 /** Update task fields (CC TaskUpdateTool). A `null` metadata key deletes it. */
 export async function updateTask(
   id: string,
-  patch: Partial<Pick<Task, "subject" | "description" | "activeForm" | "status" | "owner">> & {
+  patch: Partial<Pick<Task, 'subject' | 'description' | 'activeForm' | 'status' | 'owner'>> & {
     addBlocks?: string[];
     addBlockedBy?: string[];
     metadata?: Record<string, unknown>;
-  },
+  }
 ): Promise<Task | null> {
   const t = await findTaskById(id);
   if (!t) return null;
@@ -144,7 +166,8 @@ export async function updateTask(
   if (patch.metadata) {
     const merged = { ...(next.metadata ?? {}) };
     for (const [k, v] of Object.entries(patch.metadata)) {
-      if (v === null) delete merged[k]; else merged[k] = v;
+      if (v === null) delete merged[k];
+      else merged[k] = v;
     }
     next.metadata = merged;
   }
@@ -209,9 +232,9 @@ export async function getTaskStats() {
   const count = (s: TaskStatus) => all.filter((t) => t.status === s).length;
   return {
     total: all.length,
-    pending: count("pending"),
-    in_progress: count("in_progress"),
-    completed: count("completed"),
+    pending: count('pending'),
+    in_progress: count('in_progress'),
+    completed: count('completed'),
   };
 }
 
@@ -224,10 +247,14 @@ export async function showTask(id: string): Promise<void> {
 
 export async function listTasks(): Promise<void> {
   const tasks = await listAllTasks();
-  if (!tasks.length) { console.log("No tasks."); return; }
+  if (!tasks.length) {
+    console.log('No tasks.');
+    return;
+  }
   const emoji: Record<TaskStatus, string> = {
-    pending: "○", in_progress: "●",
-    completed: "✅",
+    pending: '○',
+    in_progress: '●',
+    completed: '✅',
   };
   for (const t of tasks) console.log(`  ${emoji[t.status]} [${t.id}] ${t.subject} — ${t.status}`);
 }

@@ -2,9 +2,9 @@
  *  networks where DuckDuckGo often isn't. Bing serves a captcha when the
  *  request looks bot-shaped — a real-browser UA + Accept-Language keeps
  *  the path open. Layout changes surface as a zero-result parse error. */
-import createLogger from "@/utils/logger.js";
+import createLogger from '@/utils/logger.js';
 
-const log = createLogger("websearch");
+const log = createLogger('websearch');
 
 export interface SearchResult {
   title: string;
@@ -12,14 +12,14 @@ export interface SearchResult {
   snippet: string;
 }
 
-const ENDPOINT = "https://www.bing.com/search";
+const ENDPOINT = 'https://www.bing.com/search';
 const DEFAULT_LIMIT = 8;
 const MAX_LIMIT = 20;
 // Real-browser UA + zh-CN Accept-Language — Bing serves captcha when the
 // request looks like a bot.
 const USER_AGENT =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-  "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
+  '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
 /** Search Bing and return up to `limit` results.
  *  Throws on network errors; callers should treat this as a tool failure
@@ -27,19 +27,19 @@ const USER_AGENT =
 export async function searchWeb(query: string, limit = DEFAULT_LIMIT): Promise<SearchResult[]> {
   const n = Math.max(1, Math.min(MAX_LIMIT, limit));
   const url = `${ENDPOINT}?q=${encodeURIComponent(query)}&count=${n}`;
-  log.info({ query, limit: n }, "search");
+  log.info({ query, limit: n }, 'search');
 
   const res = await fetch(url, {
     headers: {
-      "User-Agent": USER_AGENT,
-      Accept: "text/html,application/xhtml+xml",
-      "Accept-Language": "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7",
+      'User-Agent': USER_AGENT,
+      Accept: 'text/html,application/xhtml+xml',
+      'Accept-Language': 'zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7',
     },
   });
   if (!res.ok) throw new Error(`websearch: HTTP ${res.status} ${res.statusText}`);
   const html = await res.text();
   const results = parseResults(html, n);
-  if (results.length === 0) throw new Error("websearch: no results parsed (Bing layout changed or captcha)");
+  if (results.length === 0) throw new Error('websearch: no results parsed (Bing layout changed or captcha)');
   return results;
 }
 
@@ -56,7 +56,7 @@ function parseResults(html: string, limit: number): SearchResult[] {
     const href = decodeHtmlEntities(m[1]);
     const title = stripTags(m[2]).trim();
     const pMatch = m[3].match(/<p[^>]*>([\s\S]*?)<\/p>/);
-    const snippet = pMatch ? stripTags(pMatch[1]).trim() : "";
+    const snippet = pMatch ? stripTags(pMatch[1]).trim() : '';
     if (!title || !href) continue;
     out.push({ title, url: href, snippet });
     if (out.length >= limit) break;
@@ -65,15 +65,18 @@ function parseResults(html: string, limit: number): SearchResult[] {
 }
 
 function stripTags(s: string): string {
-  return s.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+  return s
+    .replace(/<[^>]+>/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function decodeHtmlEntities(s: string): string {
   return s
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
-    .replace(/&nbsp;/g, " ");
+    .replace(/&nbsp;/g, ' ');
 }

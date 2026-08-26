@@ -12,7 +12,9 @@ const MAX_PTL_RETRIES = 3;
 /** CC `PROMPT_TOO_LONG_ERROR_MESSAGE`-class signatures, plus the provider
  *  rejection texts (LangChain throws instead of returning them). */
 function isPTLSignal(text: string): boolean {
-  return /prompt\s*(is\s*)?too\s+long|too\s+many\s+tokens|maximum\s+context|context\s+length\s+(exceed|too)|reduce\s+(the\s+)?length|input\s+length\s+too\s+long/i.test(text);
+  return /prompt\s*(is\s*)?too\s+long|too\s+many\s+tokens|maximum\s+context|context\s+length\s+(exceed|too)|reduce\s+(the\s+)?length|input\s+length\s+too\s+long/i.test(
+    text
+  );
 }
 
 /** Drop the oldest ~1/3 of serialized turns from the summariser user
@@ -21,7 +23,7 @@ function isPTLSignal(text: string): boolean {
  *  serializeForSummary vocabulary), falling back to a raw char cut when no
  *  turn marker is found. */
 function truncateOldestTurns(content: string): string {
-  const markerIdx = content.indexOf("\n\n---\n\n");
+  const markerIdx = content.indexOf('\n\n---\n\n');
   if (markerIdx < 0) {
     // No separator — the whole content is the payload: cut a third.
     return content.slice(Math.floor(content.length / 3));
@@ -33,21 +35,18 @@ function truncateOldestTurns(content: string): string {
     return head + body.slice(Math.floor(body.length / 3));
   }
   const drop = Math.max(1, Math.ceil(turns.length / 3));
-  return head + turns.slice(drop).join("");
+  return head + turns.slice(drop).join('');
 }
 
 /** Invoke the summariser with CC's PTL retry ladder. `messages` are the
  *  role-dict list compactMessages passes to its llmCall ([system, user]);
  *  retries shrink the user payload's oldest turns. */
-export async function invokeWithPTLRetry(
-  messages: any[],
-  invoke: (m: any[]) => Promise<any>,
-): Promise<any> {
+export async function invokeWithPTLRetry(messages: any[], invoke: (m: any[]) => Promise<any>): Promise<any> {
   let current = messages;
   for (let attempt = 0; ; attempt++) {
     try {
       const res = await invoke(current);
-      const text = typeof res?.content === "string" ? res.content : String(res?.content ?? "");
+      const text = typeof res?.content === 'string' ? res.content : String(res?.content ?? '');
       if (attempt < MAX_PTL_RETRIES && isPTLSignal(text)) {
         current = truncate(current);
         continue;
@@ -66,6 +65,6 @@ export async function invokeWithPTLRetry(
 
 function truncate(messages: any[]): any[] {
   const last = messages[messages.length - 1];
-  if (!last || typeof last.content !== "string") return messages;
+  if (!last || typeof last.content !== 'string') return messages;
   return [...messages.slice(0, -1), { ...last, content: truncateOldestTurns(last.content) }];
 }

@@ -8,19 +8,22 @@
  *  approval-required bus event the TUI/live2d render (subagent / cron / task
  *  — CC's sync-sub-agent approval bubbling) is decided by the stream driver
  *  (`pipeTurn`'s inlineParks mode), not here. */
-import { ToolMessage, type BaseMessage } from "@langchain/core/messages";
-import type { StructuredTool } from "@langchain/core/tools";
-import { randomUUID } from "crypto";
-import { tools, toolMeta, InteractiveType } from "../core/tool-registry.js";
-import { evaluateToolApproval } from "../../utils/permissions/index.js";
-import { computeApprovalDiff } from "../graph/approval.js";
-import { setMode } from "../core/mode-store.js";
-import { DEFAULT_SESSION, type AgentStateType } from "../core/state.js";
-import { park } from "./suspended.js";
-import type { StreamChunk } from "../coordinator/types.js";
-import type { ParkSignal, TurnOptions } from "./types.js";
+import { ToolMessage, type BaseMessage } from '@langchain/core/messages';
+import type { StructuredTool } from '@langchain/core/tools';
+import { randomUUID } from 'crypto';
+import { tools, toolMeta, InteractiveType } from '../core/tool-registry.js';
+import { evaluateToolApproval } from '../../utils/permissions/index.js';
+import { computeApprovalDiff } from '../graph/approval.js';
+import { setMode } from '../core/mode-store.js';
+import { DEFAULT_SESSION, type AgentStateType } from '../core/state.js';
+import { park } from './suspended.js';
+import type { StreamChunk } from '../coordinator/types.js';
+import type { ParkSignal, TurnOptions } from './types.js';
 
-export async function* executeTools(state: AgentStateType, opts: TurnOptions): AsyncGenerator<StreamChunk | ParkSignal, ToolMessage[]> {
+export async function* executeTools(
+  state: AgentStateType,
+  opts: TurnOptions
+): AsyncGenerator<StreamChunk | ParkSignal, ToolMessage[]> {
   const extraTools = opts.extraTools ?? [];
   const toolMap = new Map<string, StructuredTool>();
   for (const t of tools) toolMap.set(t.name, t);
@@ -32,7 +35,11 @@ export async function* executeTools(state: AgentStateType, opts: TurnOptions): A
   const sid = state.sessionId || opts.sessionId || DEFAULT_SESSION;
   // toolCallId → `[Rejected]` suffix set by the sequential approval gate in
   // turn.ts (a per-call denial, never a whole-batch skip).
-  const rejectedMap = new Map((((state.metadata as any)?.rejectedToolCalls ?? []) as Array<{ toolCallId: string; feedback?: string }>).map((r) => [r.toolCallId, r.feedback ?? ""] as const));
+  const rejectedMap = new Map(
+    (((state.metadata as any)?.rejectedToolCalls ?? []) as Array<{ toolCallId: string; feedback?: string }>).map(
+      (r) => [r.toolCallId, r.feedback ?? ''] as const
+    )
+  );
 
   // `agentName` must ride in configurable so the subagent tool reads the real
   // parent identity (parentName) — without it nested/forked spawns default to
@@ -45,26 +52,45 @@ export async function* executeTools(state: AgentStateType, opts: TurnOptions): A
   // execution inline instead of dropping it on the `onChunk` side-channel no
   // caller wires up.
   const subChunks: any[] = [];
-  const toolConfig = { configurable: { sessionId: sid, thread_id: sid, cwd: opts.cwd, mode: opts.mode, agentName: opts.agentName, onChunk: (c: any) => { subChunks.push(c); } }, signal: opts.signal };
+  const toolConfig = {
+    configurable: {
+      sessionId: sid,
+      thread_id: sid,
+      cwd: opts.cwd,
+      mode: opts.mode,
+      agentName: opts.agentName,
+      onChunk: (c: any) => {
+        subChunks.push(c);
+      },
+    },
+    signal: opts.signal,
+  };
   const out: ToolMessage[] = [];
   for (const call of calls) {
     const tool = toolMap.get(call.name);
     const toolCallId = call.id || (call.id = `tc_${randomUUID()}`);
 
     // ask: park for the question set, format the answer map ourselves.
-    if (call.name === "ask") {
+    if (call.name === 'ask') {
       const qs = Array.isArray(call.args?.questions) ? call.args.questions : [];
-      const { promise, signal } = park([{
-        toolCallId: "ask", toolName: "ask", args: { questions: qs }, riskLevel: "low",
-        reason: qs[0]?.question ?? "",
-      }]);
+      const { promise, signal } = park([
+        {
+          toolCallId: 'ask',
+          toolName: 'ask',
+          args: { questions: qs },
+          riskLevel: 'low',
+          reason: qs[0]?.question ?? '',
+        },
+      ]);
       yield signal;
       const reply = (await promise) as { answers?: Record<string, string> } | undefined;
       const answers = reply?.answers ?? {};
-      const body = qs.map((q: any) => {
-        const a = answers[q.question];
-        return a != null && a !== "" ? `"${q.question}"\n  "${a}"` : `"${q.question}"\n  (no answer)`;
-      }).join("\n");
+      const body = qs
+        .map((q: any) => {
+          const a = answers[q.question];
+          return a != null && a !== '' ? `"${q.question}"\n  "${a}"` : `"${q.question}"\n  (no answer)`;
+        })
+        .join('\n');
       out.push(new ToolMessage({ content: body, name: call.name, tool_call_id: toolCallId }));
       continue;
     }
@@ -74,26 +100,31 @@ export async function* executeTools(state: AgentStateType, opts: TurnOptions): A
     // back to `default` on allow. Takes no plan argument — the file is the
     // source of truth, exactly like CC (the model writes the plan file, then
     // calls this; the tool reads it back).
-    if (call.name === "exit_plan_mode") {
-      const { getPlan, getPlanFilePath } = await import("@/utils/plans.js");
+    if (call.name === 'exit_plan_mode') {
+      const { getPlan, getPlanFilePath } = await import('@/utils/plans.js');
       const planFile = getPlanFilePath(sid);
-      const plan = (await getPlan(sid)) ?? "";
-      const { promise, signal } = park([{
-        toolCallId: `exit-plan-${randomUUID()}`, toolName: "exit_plan_mode",
-        args: { plan, planFile }, riskLevel: "medium",
-        reason: "Exit plan mode?",
-      }]);
+      const plan = (await getPlan(sid)) ?? '';
+      const { promise, signal } = park([
+        {
+          toolCallId: `exit-plan-${randomUUID()}`,
+          toolName: 'exit_plan_mode',
+          args: { plan, planFile },
+          riskLevel: 'medium',
+          reason: 'Exit plan mode?',
+        },
+      ]);
       yield signal;
-      const choice = (await promise) as { behavior?: "allow" | "deny"; feedback?: string } | undefined;
+      const choice = (await promise) as { behavior?: 'allow' | 'deny'; feedback?: string } | undefined;
       let body: string;
-      if (choice?.behavior === "deny") {
-        body = `Plan rejected${choice.feedback ? ` — feedback: ${choice.feedback}` : ""}. Stay in plan mode, revise the plan file, and call exit_plan_mode again.`;
+      if (choice?.behavior === 'deny') {
+        body = `Plan rejected${choice.feedback ? ` — feedback: ${choice.feedback}` : ''}. Stay in plan mode, revise the plan file, and call exit_plan_mode again.`;
       } else {
-        setMode("default");
+        setMode('default');
         // CC `mapToolResultToToolResultBlockParam` parity.
-        body = plan.trim() === ""
-          ? "User has approved exiting plan mode. You can now proceed."
-          : `User has approved your plan. You can now start coding.
+        body =
+          plan.trim() === ''
+            ? 'User has approved exiting plan mode. You can now proceed.'
+            : `User has approved your plan. You can now start coding.
 
 Your plan has been saved to: ${planFile}
 
@@ -111,25 +142,47 @@ ${plan}`;
       // Approved tools skip via autoApproved (alreadyHandled below).
       const rejected = rejectedMap.get(toolCallId);
       if (rejected !== undefined) {
-        out.push(new ToolMessage({ content: `[Rejected]${rejected ? ` ${rejected}` : ""}`, name: call.name, tool_call_id: toolCallId }));
+        out.push(
+          new ToolMessage({
+            content: `[Rejected]${rejected ? ` ${rejected}` : ''}`,
+            name: call.name,
+            tool_call_id: toolCallId,
+          })
+        );
         continue;
       }
       const v = evaluateToolApproval(call.name, call.args ?? {});
-      if (v.verdict === "deny") { out.push(new ToolMessage({ content: `[Blocked: ${v.reason}]`, name: call.name, tool_call_id: toolCallId })); continue; }
+      if (v.verdict === 'deny') {
+        out.push(new ToolMessage({ content: `[Blocked: ${v.reason}]`, name: call.name, tool_call_id: toolCallId }));
+        continue;
+      }
       const meta = toolMeta[call.name];
       const autoApproved = (state.metadata as any)?.autoApproved as string[] | undefined;
       const alreadyHandled = !!autoApproved?.includes(toolCallId);
-      if (v.verdict === "prompt" && meta?.interactive === InteractiveType.ToolApproval && getModeSnapshot() === "default" && !alreadyHandled) {
+      if (
+        v.verdict === 'prompt' &&
+        meta?.interactive === InteractiveType.ToolApproval &&
+        getModeSnapshot() === 'default' &&
+        !alreadyHandled
+      ) {
         const diff = await computeApprovalDiff(call.name, call.args ?? {});
-        const { promise, signal } = park([{
-          toolCallId, toolName: call.name, args: call.args ?? {},
-          riskLevel: meta?.riskLevel ?? "medium", reason: v.reason,
-          canAlwaysAllow: meta?.alwaysAllow !== false,
-          ...(diff ? { diff } : {}),
-        }]);
+        const { promise, signal } = park([
+          {
+            toolCallId,
+            toolName: call.name,
+            args: call.args ?? {},
+            riskLevel: meta?.riskLevel ?? 'medium',
+            reason: v.reason,
+            canAlwaysAllow: meta?.alwaysAllow !== false,
+            ...(diff ? { diff } : {}),
+          },
+        ]);
         yield signal;
-        const resumed = (await promise) as { behavior?: "allow" | "deny" } | undefined;
-        if (resumed?.behavior === "deny") { out.push(new ToolMessage({ content: `[Rejected]`, name: call.name, tool_call_id: toolCallId })); continue; }
+        const resumed = (await promise) as { behavior?: 'allow' | 'deny' } | undefined;
+        if (resumed?.behavior === 'deny') {
+          out.push(new ToolMessage({ content: `[Rejected]`, name: call.name, tool_call_id: toolCallId }));
+          continue;
+        }
       }
     } catch (e: any) {
       // No LangGraph interrupt sentinel to propagate here — park signals are
@@ -144,8 +197,8 @@ ${plan}`;
         // peer dispatch) into the parent's stream, in order, BEFORE the tool
         // result lands. This is what makes a sub-agent's execution visible.
         for (const c of subChunks.splice(0)) yield c;
-        if (output == null) output = "";
-        else if (typeof output !== "string" && !Array.isArray(output)) output = JSON.stringify(output);
+        if (output == null) output = '';
+        else if (typeof output !== 'string' && !Array.isArray(output)) output = JSON.stringify(output);
       } else {
         output = `Tool "${call.name}" not available.`;
       }
@@ -157,4 +210,4 @@ ${plan}`;
   return out;
 }
 
-import { getModeSnapshot } from "../core/mode-store.js";
+import { getModeSnapshot } from '../core/mode-store.js';

@@ -1,5 +1,5 @@
-import type { AgentMode } from "./state.js";
-import { loadPermissionMode, writePermissionMode } from "@/utils/permissions/index.js";
+import type { AgentMode } from './state.js';
+import { loadPermissionMode, writePermissionMode } from '@/utils/permissions/index.js';
 
 /** Active agent mode — held outside React so the agent graph and the TUI
  *  status bar read the same value without polling. Persisted to
@@ -9,13 +9,13 @@ import { loadPermissionMode, writePermissionMode } from "@/utils/permissions/ind
  *  cycle reaches the execution-permission modes (default → accept-edits →
  *  bypass-permissions). The graph reads getModeSnapshot() per turn, so a flip
  *  takes effect on the next callModel. */
-let mode: AgentMode = "default";
+let mode: AgentMode = 'default';
 const listeners = new Set<() => void>();
 const notify = (): void => {
   for (const l of listeners) l();
 };
 
-const CYCLE: AgentMode[] = ["default", "accept-edits", "bypass-permissions"];
+const CYCLE: AgentMode[] = ['default', 'accept-edits', 'bypass-permissions'];
 
 /** Restore the persisted mode at boot (after initPermissionStore ensures the
  *  file). CC reads settings.permissions.defaultMode at startup — parity. */

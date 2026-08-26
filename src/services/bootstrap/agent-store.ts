@@ -15,11 +15,11 @@
  *  `main` is never persisted — it's hard-coded in bootstrap.
  */
 
-import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { getLuckyDir } from "@/config/index.js";
-import { getSession, patchSession } from "@/services/session/config.js";
-import type { SessionConfig } from "@/services/session/types.js";
+import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { getLuckyDir } from '@/config/index.js';
+import { getSession, patchSession } from '@/services/session/config.js';
+import type { SessionConfig } from '@/services/session/types.js';
 
 export interface AgentDef {
   name: string;
@@ -50,7 +50,7 @@ export interface AgentDef {
 // Only agent identity (name / sessionId binding / parentName / description /
 // enabled) persists in the def file.
 
-const AGENTS_DIR = join(getLuckyDir(), "agents");
+const AGENTS_DIR = join(getLuckyDir(), 'agents');
 let loaded = false;
 
 /** Hydrate a persisted def into registry-ready fields. Conversation-side
@@ -64,7 +64,7 @@ export async function hydrateAgentFromDef(def: AgentDef): Promise<{
   parentName?: string;
   description: string;
   type?: 'lucky';
-  cli?: AgentDef["cli"];
+  cli?: AgentDef['cli'];
   group?: string;
   enabled?: boolean;
   customTitle?: string;
@@ -132,7 +132,7 @@ export async function writeAgent(def: AgentDef): Promise<void> {
 export async function deleteAgentFile(name: string): Promise<void> {
   const target = join(AGENTS_DIR, `${name}.json`);
   await unlink(target).catch((e: NodeJS.ErrnoException) => {
-    if (e.code !== "ENOENT") throw e;
+    if (e.code !== 'ENOENT') throw e;
   });
 }
 
@@ -146,27 +146,41 @@ let cache: { mtimeMs: number; entries: AgentDef[] } | null = null;
 
 export async function listAgentDefs(): Promise<AgentDef[]> {
   let dirStat: Awaited<ReturnType<typeof stat>>;
-  try { dirStat = await stat(AGENTS_DIR); }
-  catch { return cache?.entries ?? []; }
+  try {
+    dirStat = await stat(AGENTS_DIR);
+  } catch {
+    return cache?.entries ?? [];
+  }
   if (cache && cache.mtimeMs === dirStat.mtimeMs) return cache.entries;
   const out: AgentDef[] = [];
   try {
     const dirs = await readdir(AGENTS_DIR, { withFileTypes: true });
     for (const d of dirs) {
-      if (!d.isFile() || !d.name.endsWith(".json")) continue;
+      if (!d.isFile() || !d.name.endsWith('.json')) continue;
       try {
-        const raw = await readFile(join(AGENTS_DIR, d.name), "utf-8");
+        const raw = await readFile(join(AGENTS_DIR, d.name), 'utf-8');
         out.push(JSON.parse(raw) as AgentDef);
-      } catch { /* skip corrupted */ }
+      } catch {
+        /* skip corrupted */
+      }
     }
-  } catch { /* no dir yet */ }
+  } catch {
+    /* no dir yet */
+  }
   cache = { mtimeMs: dirStat.mtimeMs, entries: out };
   return out;
 }
 
-export function invalidateAgentStore(): void { cache = null; loaded = false; }
+export function invalidateAgentStore(): void {
+  cache = null;
+  loaded = false;
+}
 
 /** Tracks whether the boot-time loader has run this process, so the
  *  GET /agents route can lazy-load on first hit without re-scanning. */
-export function markLoaded(): void { loaded = true; }
-export function isLoaded(): boolean { return loaded; }
+export function markLoaded(): void {
+  loaded = true;
+}
+export function isLoaded(): boolean {
+  return loaded;
+}

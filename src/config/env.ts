@@ -2,16 +2,18 @@
  *  Secrets live out of `config.json`; `${VAR}` references in config values
  *  expand against `process.env`, which this populates at bootstrap. Shell env
  *  wins (an existing `process.env` value is never overridden). */
-import { readFileSync, statSync, existsSync } from "fs";
-import { join } from "path";
-import { getLuckyDir } from "./defaults.js";
+import { readFileSync, statSync, existsSync } from 'fs';
+import { join } from 'path';
+import { getLuckyDir } from './defaults.js';
 
-export function getEnvPath(): string { return join(getLuckyDir(), ".env"); }
+export function getEnvPath(): string {
+  return join(getLuckyDir(), '.env');
+}
 
 const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** UTF-8 BOM (U+FEFF) first-code-unit check — kept as a number to avoid an
  *  invisible byte in the source. */
-const UTF8_BOM = 0xFEFF;
+const UTF8_BOM = 0xfeff;
 
 /** `.env` value grammar (config.py:7243). Double quotes unescape `\"`→`"` and
  *  `\\`→`\` (unknown escapes are left literal); single quotes are literal;
@@ -19,10 +21,7 @@ const UTF8_BOM = 0xFEFF;
 export function parseEnvValue(raw: string): string {
   const v = raw.trim();
   if (v.length >= 2 && v[0] === '"' && v[v.length - 1] === '"') {
-    return v.slice(1, -1).replace(
-      /\\(.)/g,
-      (_m, c: string) => (c === '"' ? '"' : c === "\\" ? "\\" : "\\" + c),
-    );
+    return v.slice(1, -1).replace(/\\(.)/g, (_m, c: string) => (c === '"' ? '"' : c === '\\' ? '\\' : '\\' + c));
   }
   if (v.length >= 2 && v[0] === "'" && v[v.length - 1] === "'") return v.slice(1, -1);
   return v;
@@ -46,13 +45,13 @@ export function loadEnv(): Record<string, string> {
   const vars: Record<string, string> = {};
   if (existsSync(path)) {
     try {
-      const raw = readFileSync(path, "utf-8");
+      const raw = readFileSync(path, 'utf-8');
       const text = raw.charCodeAt(0) === UTF8_BOM ? raw.slice(1) : raw;
       for (const line of text.split(/\r?\n/)) {
         const trimmed = line.trim();
-        if (!trimmed || trimmed.startsWith("#")) continue;
-        const l = trimmed.replace(/^export\s+/, "");
-        const eq = l.indexOf("=");
+        if (!trimmed || trimmed.startsWith('#')) continue;
+        const l = trimmed.replace(/^export\s+/, '');
+        const eq = l.indexOf('=');
         if (eq < 0) continue;
         const name = l.slice(0, eq).trim();
         if (!ENV_NAME_RE.test(name)) continue;
@@ -66,7 +65,9 @@ export function loadEnv(): Record<string, string> {
 
 /** Drop the in-memory `.env` cache. Writers (none in-tree today) should call
  *  this so the next `loadEnv` rebuilds even on filesystems with coarse mtime. */
-export function invalidateEnvCache(): void { envCache = null; }
+export function invalidateEnvCache(): void {
+  envCache = null;
+}
 
 /** Populate `process.env` from `~/.lucky/.env` without overriding existing
  *  shell values. Idempotent + mtime-cached; call once at bootstrap before

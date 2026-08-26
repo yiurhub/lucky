@@ -32,8 +32,11 @@ const ZERO: NormalizedUsage = { inputTokens: 0, outputTokens: 0, cacheRead: 0, c
 
 /** Coerce a maybe-missing/alt-typed token count to a finite int (Hermes `_to_int`). */
 function num(v: unknown): number {
-  if (typeof v === "number" && Number.isFinite(v)) return Math.trunc(v);
-  if (typeof v === "string" && v.trim()) { const n = Number(v); if (Number.isFinite(n)) return Math.trunc(n); }
+  if (typeof v === 'number' && Number.isFinite(v)) return Math.trunc(v);
+  if (typeof v === 'string' && v.trim()) {
+    const n = Number(v);
+    if (Number.isFinite(n)) return Math.trunc(n);
+  }
   return 0;
 }
 
@@ -41,21 +44,21 @@ function num(v: unknown): number {
  *  ("anthropic-messages" | "openai" | "codex_responses" | …). Unknown modes
  *  fall through to the OpenAI Chat Completions shape. */
 export function normalizeUsage(responseUsage: any, apiMode?: string): NormalizedUsage {
-  if (!responseUsage || typeof responseUsage !== "object") return { ...ZERO };
-  const mode = (apiMode ?? "").trim().toLowerCase();
+  if (!responseUsage || typeof responseUsage !== 'object') return { ...ZERO };
+  const mode = (apiMode ?? '').trim().toLowerCase();
 
   let inputTokens: number;
   let outputTokens: number;
   let cacheRead: number;
   let cacheWrite: number;
 
-  if (mode === "anthropic_messages" || mode === "anthropic") {
+  if (mode === 'anthropic_messages' || mode === 'anthropic') {
     // Anthropic native: input_tokens is FRESH, cache in sibling fields.
     inputTokens = num(responseUsage.input_tokens);
     outputTokens = num(responseUsage.output_tokens);
     cacheRead = num(responseUsage.cache_read_input_tokens);
     cacheWrite = num(responseUsage.cache_creation_input_tokens);
-  } else if (mode === "codex_responses") {
+  } else if (mode === 'codex_responses') {
     const inputTotal = num(responseUsage.input_tokens);
     outputTokens = num(responseUsage.output_tokens);
     const details = responseUsage.input_tokens_details;
@@ -70,7 +73,10 @@ export function normalizeUsage(responseUsage: any, apiMode?: string): Normalized
     // Primary: OpenAI nested shape. Fallbacks: Anthropic-style top-level fields
     // some proxies (OpenRouter / Vercel AI Gateway / Cline) surface when routing
     // Claude, then DeepSeek's prompt_cache_hit_tokens. Port of cline#10266 / Hermes.
-    cacheRead = num(details?.cached_tokens) || num(responseUsage.cache_read_input_tokens) || num(responseUsage.prompt_cache_hit_tokens);
+    cacheRead =
+      num(details?.cached_tokens) ||
+      num(responseUsage.cache_read_input_tokens) ||
+      num(responseUsage.prompt_cache_hit_tokens);
     cacheWrite = num(details?.cache_write_tokens) || num(responseUsage.cache_creation_input_tokens);
     inputTokens = Math.max(0, promptTotal - cacheRead - cacheWrite);
   }

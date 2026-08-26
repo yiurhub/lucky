@@ -19,10 +19,10 @@ export const POST_COMPACT_TOKEN_BUDGET = 50_000;
  *  or already re-attached on every turn (skills). CC parity: `MEMORY_TYPE_VALUES`
  *  in utils/memory/types.ts. */
 const EXCLUDED_PREFIXES = [
-  "~/.lucky/knowledge/",   // knowledge/ — injected into system prompt each turn
-  "~/.lucky/workspaces/", // workspaces/skills/ — re-attached on every invoke
-  "~/.lucky/memory/",      // mem0 / Hermes MEMORY.md equivalent
-  "~/.lucky/personas/",    // persona files — in system prompt
+  '~/.lucky/knowledge/', // knowledge/ — injected into system prompt each turn
+  '~/.lucky/workspaces/', // workspaces/skills/ — re-attached on every invoke
+  '~/.lucky/memory/', // mem0 / Hermes MEMORY.md equivalent
+  '~/.lucky/personas/', // persona files — in system prompt
 ];
 
 type Entry = { timestamp: number };
@@ -30,7 +30,10 @@ const cache = new Map<string, Map<string, Entry>>();
 
 function getSession(sid: string): Map<string, Entry> {
   let m = cache.get(sid);
-  if (!m) { m = new Map(); cache.set(sid, m); }
+  if (!m) {
+    m = new Map();
+    cache.set(sid, m);
+  }
   return m;
 }
 
@@ -62,13 +65,15 @@ export function shouldExcludeFromPostCompactRestore(path: string): boolean {
  *  appears as a read tool call's `file_path` argument. Used by the caller to
  *  dedupe vs preserved tail — already-visible reads are skipped. CC parity:
  *  `collectReadToolFilePaths` (compact.ts:1610). */
-export function collectReadToolFilePaths(messages: Array<{ tool_calls?: Array<{ args?: { file_path?: string } }> }>): Set<string> {
+export function collectReadToolFilePaths(
+  messages: Array<{ tool_calls?: Array<{ args?: { file_path?: string } }> }>
+): Set<string> {
   const paths = new Set<string>();
   for (const m of messages) {
     const tcs = m.tool_calls ?? [];
     for (const tc of tcs) {
       const p = tc?.args?.file_path;
-      if (typeof p === "string" && p) paths.add(p);
+      if (typeof p === 'string' && p) paths.add(p);
     }
   }
   return paths;
@@ -78,7 +83,11 @@ export function collectReadToolFilePaths(messages: Array<{ tool_calls?: Array<{ 
  *  the caller says are excluded (already preserved in tail, or part of the
  *  system prompt). Returns PATH ONLY — caller re-reads from disk. CC parity:
  *  `createPostCompactFileAttachments` filter + sort + slice. */
-export function pickFastResumePaths(sid: string, preservedPaths: Set<string>, max = POST_COMPACT_MAX_FILES_TO_RESTORE): string[] {
+export function pickFastResumePaths(
+  sid: string,
+  preservedPaths: Set<string>,
+  max = POST_COMPACT_MAX_FILES_TO_RESTORE
+): string[] {
   const m = cache.get(sid);
   if (!m) return [];
   return [...m.entries()]

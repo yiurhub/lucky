@@ -10,14 +10,14 @@
  *  "INSECURE_NO_AUTH" to skip). `prompt` is a `{json}` / `{field}` template
  *  formatted with the POST body. `deliverOnly=true` skips the agent — the
  *  rendered prompt is the delivered message (push notifications / alerts). */
-import { Hono } from "hono";
-import { createHmac, timingSafeEqual } from "node:crypto";
-import { loadGatewayConfig } from "../config.js";
-import { dispatchInbound, deliver } from "../index.js";
-import { parseDeliveryTarget, type SessionSource } from "../types.js";
-import logger from "@/utils/logger.js";
+import { Hono } from 'hono';
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { loadGatewayConfig } from '../config.js';
+import { dispatchInbound, deliver } from '../index.js';
+import { parseDeliveryTarget, type SessionSource } from '../types.js';
+import logger from '@/utils/logger.js';
 
-const log = logger("gateway:webhook");
+const log = logger('gateway:webhook');
 
 interface WebhookRoute {
   path: string;
@@ -30,10 +30,10 @@ interface WebhookRoute {
 
 /** Timing-safe HMAC-SHA256 signature comparison (Hermes webhook.py parity). */
 function verifyHmac(secret: string, body: string, signature: string | undefined): boolean {
-  if (secret === "INSECURE_NO_AUTH") return true;
+  if (secret === 'INSECURE_NO_AUTH') return true;
   if (!signature) return false;
-  const expected = createHmac("sha256", secret).update(body).digest("hex");
-  const sigBuf = Buffer.from(signature.replace(/^sha256=/, ""));
+  const expected = createHmac('sha256', secret).update(body).digest('hex');
+  const sigBuf = Buffer.from(signature.replace(/^sha256=/, ''));
   const expBuf = Buffer.from(expected);
   if (sigBuf.length !== expBuf.length) return false;
   return timingSafeEqual(sigBuf, expBuf);
@@ -41,14 +41,20 @@ function verifyHmac(secret: string, body: string, signature: string | undefined)
 
 /** Format the prompt template with the webhook payload (Hermes `{json}` + dot-path). */
 function formatPrompt(template: string, payload: unknown): string {
-  const json = typeof payload === "string" ? payload : JSON.stringify(payload, null, 2);
+  const json = typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2);
   let out = template.replace(/\{json\}/g, json);
   // {field.subfield} → dot-path into the JSON object.
-  if (payload && typeof payload === "object") {
+  if (payload && typeof payload === 'object') {
     out = out.replace(/\{([\w.]+)\}/g, (_, path: string) => {
-      const parts = path.split(".");
+      const parts = path.split('.');
       let val: unknown = payload;
-      for (const p of parts) { if (val && typeof val === "object") val = (val as Record<string, unknown>)[p]; else { val = undefined; break; } }
+      for (const p of parts) {
+        if (val && typeof val === 'object') val = (val as Record<string, unknown>)[p];
+        else {
+          val = undefined;
+          break;
+        }
+      }
       return val != null ? String(val) : `{${path}}`;
     });
   }
@@ -59,27 +65,34 @@ function formatPrompt(template: string, payload: unknown): string {
 export async function buildWebhookRouter(): Promise<Hono> {
   const app = new Hono();
   const cfg = await loadGatewayConfig();
-  const routes = ((cfg.platforms.webhook?.extra?.routes as WebhookRoute[]) ?? []);
+  const routes = (cfg.platforms.webhook?.extra?.routes as WebhookRoute[]) ?? [];
   for (const route of routes) {
     if (!route.path || !route.secret || !route.prompt) {
-      log.warn({ route: route.path }, "webhook route missing path/secret/prompt — skipped");
+      log.warn({ route: route.path }, 'webhook route missing path/secret/prompt — skipped');
       continue;
     }
-    const fullPath = `/api/v1/webhook/${route.path.replace(/^\//, "")}`;
+    const fullPath = `/api/v1/webhook/${route.path.replace(/^\//, '')}`;
     app.post(fullPath, async (c) => {
       const body = await c.req.text();
       // HMAC validation (X-Webhook-Signature / X-Hub-Signature-256).
-      const sig = c.req.header("x-webhook-signature") ?? c.req.header("x-hub-signature-256") ?? c.req.header("x-webhook-signature-v2");
+      const sig =
+        c.req.header('x-webhook-signature') ??
+        c.req.header('x-hub-signature-256') ??
+        c.req.header('x-webhook-signature-v2');
       if (!verifyHmac(route.secret, body, sig ?? undefined)) {
-        return c.json({ error: "invalid signature" }, 401);
+        return c.json({ error: 'invalid signature' }, 401);
       }
       // Event filter (optional header-based).
       if (route.events?.length) {
-        const event = c.req.header("x-github-event") ?? c.req.header("x-event-type") ?? "";
+        const event = c.req.header('x-github-event') ?? c.req.header('x-event-type') ?? '';
         if (event && !route.events.includes(event)) return c.json({ skipped: true, event }, 200);
       }
       let payload: unknown;
-      try { payload = JSON.parse(body); } catch { payload = body; }
+      try {
+        payload = JSON.parse(body);
+      } catch {
+        payload = body;
+      }
       const prompt = formatPrompt(route.prompt, payload);
       // deliverOnly: skip the agent — the rendered prompt IS the message.
       if (route.deliverOnly && route.deliver) {
@@ -88,7 +101,7 @@ export async function buildWebhookRouter(): Promise<Hono> {
         return c.json({ delivered: r.success, error: r.error }, r.success ? 200 : 502);
       }
       // Full agent dispatch.
-      const source: SessionSource = { platform: "webhook", chatId: route.path };
+      const source: SessionSource = { platform: 'webhook', chatId: route.path };
       const reply = await dispatchInbound({ source, text: prompt });
       if (route.deliver) {
         const target = parseDeliveryTarget(route.deliver);
@@ -96,7 +109,7 @@ export async function buildWebhookRouter(): Promise<Hono> {
       }
       return c.json({ ok: true, reply: reply?.slice(0, 500) });
     });
-    log.info({ path: fullPath }, "webhook route mounted");
+    log.info({ path: fullPath }, 'webhook route mounted');
   }
   return app;
 }

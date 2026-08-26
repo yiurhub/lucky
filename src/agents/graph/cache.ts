@@ -1,11 +1,11 @@
 /** Token-budget / cache-control helpers. The agent loop runs these between
  *  the LLM call and the next tool round-trip so context growth doesn't
  *  blow the provider's window. */
-import type { BaseMessage } from "@langchain/core/messages";
-import { AIMessage, SystemMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
-import { isMediaBlock } from "@/services/session/blobs.js";
-import { countTokens } from "@/utils/token/count.js";
-import { getMsgType } from "./types.js";
+import type { BaseMessage } from '@langchain/core/messages';
+import { AIMessage, SystemMessage, HumanMessage, ToolMessage } from '@langchain/core/messages';
+import { isMediaBlock } from '@/services/session/blobs.js';
+import { countTokens } from '@/utils/token/count.js';
+import { getMsgType } from './types.js';
 
 /** Estimate the token cost of a message list. Sums content-string token
  *  counts (BPE) plus per-tool-call metadata. The result feeds the
@@ -14,13 +14,13 @@ export function estimateTokens(msgs: BaseMessage[]): number {
   let total = 0;
   for (const m of msgs) {
     const c = (m as any).content;
-    if (typeof c === "string") total += countTokens(c);
+    if (typeof c === 'string') total += countTokens(c);
     else if (Array.isArray(c)) {
       for (const b of c) {
-        if (typeof b === "string") total += countTokens(b);
-        else if (b && typeof b === "object") {
-          if (b.type === "text") total += countTokens(b.text ?? "");
-          else if (b.type === "thinking") total += countTokens(b.text ?? b.thinking ?? "");
+        if (typeof b === 'string') total += countTokens(b);
+        else if (b && typeof b === 'object') {
+          if (b.type === 'text') total += countTokens(b.text ?? '');
+          else if (b.type === 'thinking') total += countTokens(b.text ?? b.thinking ?? '');
         }
       }
     }
@@ -38,13 +38,13 @@ function withCacheMarker(m: BaseMessage): BaseMessage {
   const c: any = (m as any).content;
   if (Array.isArray(c) && c.length > 0) {
     const last = c[c.length - 1];
-    if (last && typeof last === "object") {
-      last.cache_control = { type: "ephemeral" };
+    if (last && typeof last === 'object') {
+      last.cache_control = { type: 'ephemeral' };
       return m;
     }
   }
-  if (typeof c === "string") {
-    (m as any).content = [{ type: "text", text: c, cache_control: { type: "ephemeral" } }];
+  if (typeof c === 'string') {
+    (m as any).content = [{ type: 'text', text: c, cache_control: { type: 'ephemeral' } }];
   }
   return m;
 }
@@ -58,7 +58,7 @@ export function applyCacheControl(messages: BaseMessage[]): BaseMessage[] {
   for (let i = out.length - 1; i >= 0 && marked < 4; i--) {
     const m = out[i];
     const t = getMsgType(m);
-    if (t === "tool") continue;
+    if (t === 'tool') continue;
     out[i] = withCacheMarker(m);
     marked++;
   }
@@ -80,7 +80,7 @@ export function stripOldImages(messages: BaseMessage[], keepLast = 1): BaseMessa
         kept++;
       } else {
         const cleaned = c.filter((b: any) => !isMediaBlock(b));
-        const cloned = new (m.constructor)({ ...m, content: cleaned });
+        const cloned = new m.constructor({ ...m, content: cleaned });
         out.unshift(cloned);
       }
     } else {

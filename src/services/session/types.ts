@@ -1,15 +1,15 @@
 /** Session shape + types. Pure data; no I/O. */
-import { z } from "zod";
-import { countTokens } from "@/utils/token/count.js";
+import { z } from 'zod';
+import { countTokens } from '@/utils/token/count.js';
 
 export const SessionConfigSchema = z.object({
   id: z.string(),
-  persona: z.string().default("lucky"),
+  persona: z.string().default('lucky'),
   model: z.string(),
   /** Reasoning effort: "low"|"medium"|"high"|"max"|"auto". "auto" follows the
    *  default (max). Defaults to "max" so a fresh session thinks hardest; the
    *  Zod default also retro-fills existing session.json files on parse. */
-  effort: z.string().default("max"),
+  effort: z.string().default('max'),
   /** Session working directory (Hermes `session_cwd` / CC `cwd` parity). Anchors
    *  every file/shell tool this session runs and surfaces as the system-prompt
    *  `Working directory:` line. Absent → tools fall back to `process.cwd()`. */
@@ -26,7 +26,7 @@ export const SessionConfigSchema = z.object({
   /** Conversation type: 'lucky' (the runtime pipeline, default). Absent = 'lucky'.
    *  Legacy 'aionrs'/'acp' values are normalized to 'lucky' on read. */
   type: z
-    .preprocess((v) => (v && (v === "aionrs" || v === "acp") ? "lucky" : v), z.literal("lucky").optional())
+    .preprocess((v) => (v && (v === 'aionrs' || v === 'acp') ? 'lucky' : v), z.literal('lucky').optional())
     .optional(),
   /** CLI spawn spec for conversations. Present only when a CLI agent is active. */
   cli: z
@@ -59,7 +59,7 @@ export type SessionConfig = z.infer<typeof SessionConfigSchema>;
 export interface SessionAttachment {
   id: string;
   name: string;
-  kind: "image" | "file";
+  kind: 'image' | 'file';
   dataUrl: string;
   size: number;
 }
@@ -68,7 +68,7 @@ export interface SessionMessage {
   /** Archive message_id (explicit uuid / `tool:<tool_call_id>` / `auto:` hash).
    *  Absent only for rows the archive never stores (id-less system/synthetic). */
   id?: string;
-  role: "user" | "assistant" | "tool" | "system";
+  role: 'user' | 'assistant' | 'tool' | 'system';
   content: string;
   /** Inflated image/media blocks — only populated on the /history inflate
    *  path, where BlobRefs have been resolved back to data URLs. */
@@ -90,7 +90,7 @@ export interface SessionMessage {
    *  agent_notification (a background-agent writeback stored as HumanMessage)
    *  renders as an injected agent reply. Both are flagged so they never show
    *  as a regular user turn. */
-  kind?: "compaction_summary" | "agent_notification";
+  kind?: 'compaction_summary' | 'agent_notification';
   /** Message counts before/after compaction (only on compaction_summary rows). */
   before?: number;
   after?: number;

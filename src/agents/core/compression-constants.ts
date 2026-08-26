@@ -7,7 +7,7 @@
 /** Minimum tokens for the summary output. */
 export const MIN_SUMMARY_TOKENS = 2000;
 /** Proportion of compressed content allocated to the summary. */
-export const SUMMARY_RATIO = 0.20;
+export const SUMMARY_RATIO = 0.2;
 /** Absolute ceiling for summary tokens (a larger summary is itself pressure). */
 export const SUMMARY_TOKENS_CEILING = 10_000;
 
@@ -46,9 +46,9 @@ export const PROTECT_FIRST_N = 3;
 /** `protect_last_n` — minimum tail message count (capped by MAX_TAIL_MESSAGE_FLOOR). */
 export const PROTECT_LAST_N = 20;
 /** `summary_target_ratio` — tail token budget as a fraction of the threshold. */
-export const SUMMARY_TARGET_RATIO = 0.20;
+export const SUMMARY_TARGET_RATIO = 0.2;
 /** `threshold_percent` — fraction of the input budget at which compaction fires. */
-export const THRESHOLD_PERCENT = 0.50;
+export const THRESHOLD_PERCENT = 0.5;
 
 /** Summarizer-input truncation limits (chars). Bound how much of each message
  *  the summary model sees — the budget is the summarizer's window, not the
@@ -67,10 +67,10 @@ export const TOOL_RESULT_STUB_THRESHOLD = 200;
 /** End marker appended to the summary so the model knows where it ends and the
  *  live tail begins (weak models otherwise read the summary as fresh input). */
 export const SUMMARY_END_MARKER =
-  "--- END OF CONTEXT SUMMARY — respond to the message below, not the summary above ---";
+  '--- END OF CONTEXT SUMMARY — respond to the message below, not the summary above ---';
 
 /** Placeholder for a pruned tool result (when no richer stub can be derived). */
-export const PRUNED_TOOL_PLACEHOLDER = "[Old tool output cleared to save context space";
+export const PRUNED_TOOL_PLACEHOLDER = '[Old tool output cleared to save context space';
 
 /** Compute the compaction trigger threshold in tokens. Small-context floor
  *  (raise-only) + degenerate-window guard so a minimum-context model still

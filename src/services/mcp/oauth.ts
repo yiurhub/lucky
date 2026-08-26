@@ -6,15 +6,15 @@
  *  Handles the full OAuth flow: RFC 9728 metadata discovery →
  *  dynamic client registration → PKCE → browser authorization →
  *  local callback server → token exchange → disk persistence. */
-import { mkdir, readFile, writeFile, unlink } from "node:fs/promises";
-import { join } from "node:path";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { getLuckyDir } from "@/config/index.js";
-import logger from "@/utils/logger.js";
+import { mkdir, readFile, writeFile, unlink } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { getLuckyDir } from '@/config/index.js';
+import logger from '@/utils/logger.js';
 
-const log = logger("mcp-oauth");
+const log = logger('mcp-oauth');
 
-const TOKENS_DIR = join(getLuckyDir(), "mcp-tokens");
+const TOKENS_DIR = join(getLuckyDir(), 'mcp-tokens');
 const CALLBACK_TIMEOUT_MS = 300_000;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -48,20 +48,34 @@ interface OAuthMetadata {
 
 // ── Disk helpers ───────────────────────────────────────────────────
 
-async function ensureTokensDir(): Promise<void> { await mkdir(TOKENS_DIR, { recursive: true }); }
-function tokensPath(s: string): string { return join(TOKENS_DIR, `${s}.json`); }
-function clientPath(s: string): string { return join(TOKENS_DIR, `${s}.client.json`); }
-function metaPath(s: string): string { return join(TOKENS_DIR, `${s}.meta.json`); }
-function verifierPath(s: string): string { return join(TOKENS_DIR, `${s}.verifier.json`); }
+async function ensureTokensDir(): Promise<void> {
+  await mkdir(TOKENS_DIR, { recursive: true });
+}
+function tokensPath(s: string): string {
+  return join(TOKENS_DIR, `${s}.json`);
+}
+function clientPath(s: string): string {
+  return join(TOKENS_DIR, `${s}.client.json`);
+}
+function metaPath(s: string): string {
+  return join(TOKENS_DIR, `${s}.meta.json`);
+}
+function verifierPath(s: string): string {
+  return join(TOKENS_DIR, `${s}.verifier.json`);
+}
 
 async function readJson<T>(p: string): Promise<T | undefined> {
-  try { return JSON.parse(await readFile(p, "utf-8")) as T; } catch { return undefined; }
+  try {
+    return JSON.parse(await readFile(p, 'utf-8')) as T;
+  } catch {
+    return undefined;
+  }
 }
 async function writeJson(p: string, d: unknown): Promise<void> {
   await ensureTokensDir();
-  const tmp = p + ".tmp";
+  const tmp = p + '.tmp';
   await writeFile(tmp, JSON.stringify(d, null, 2));
-  const { rename } = await import("node:fs/promises");
+  const { rename } = await import('node:fs/promises');
   await rename(tmp, p);
 }
 
@@ -74,19 +88,25 @@ async function discoverMetadata(serverUrl: string): Promise<OAuthMetadata> {
   try {
     const prm = await fetch(`${base}/.well-known/oauth-protected-resource`, { signal: AbortSignal.timeout(5000) });
     if (prm.ok) {
-      const data = await prm.json() as any;
+      const data = (await prm.json()) as any;
       const asUrl = data.authorization_servers?.[0];
       if (asUrl) {
-        const asm = await fetch(`${asUrl}/.well-known/oauth-authorization-server`, { signal: AbortSignal.timeout(5000) });
-        if (asm.ok) return await asm.json() as OAuthMetadata;
+        const asm = await fetch(`${asUrl}/.well-known/oauth-authorization-server`, {
+          signal: AbortSignal.timeout(5000),
+        });
+        if (asm.ok) return (await asm.json()) as OAuthMetadata;
       }
     }
-  } catch { /* fall through */ }
+  } catch {
+    /* fall through */
+  }
   // Fallback: standard RFC 8414 discovery
   try {
     const r = await fetch(`${base}/.well-known/oauth-authorization-server`, { signal: AbortSignal.timeout(5000) });
-    if (r.ok) return await r.json() as OAuthMetadata;
-  } catch { /* fall through */ }
+    if (r.ok) return (await r.json()) as OAuthMetadata;
+  } catch {
+    /* fall through */
+  }
   return {};
 }
 
@@ -94,13 +114,13 @@ async function discoverMetadata(serverUrl: string): Promise<OAuthMetadata> {
 
 async function registerClient(registrationEndpoint: string, metadata: any): Promise<StoredClientInfo> {
   const res = await fetch(registrationEndpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(metadata),
     signal: AbortSignal.timeout(10000),
   });
   if (!res.ok) throw new Error(`Client registration failed: ${res.status}`);
-  return await res.json() as StoredClientInfo;
+  return (await res.json()) as StoredClientInfo;
 }
 
 // ── Token exchange ─────────────────────────────────────────────────
@@ -110,18 +130,18 @@ async function exchangeCode(
   code: string,
   codeVerifier: string,
   redirectUri: string,
-  clientId: string,
+  clientId: string
 ): Promise<StoredTokens> {
   const body = new URLSearchParams({
-    grant_type: "authorization_code",
+    grant_type: 'authorization_code',
     code,
     code_verifier: codeVerifier,
     redirect_uri: redirectUri,
     client_id: clientId,
   });
   const res = await fetch(tokenEndpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: body.toString(),
     signal: AbortSignal.timeout(15000),
   });
@@ -129,7 +149,7 @@ async function exchangeCode(
     const err = await res.text();
     throw new Error(`Token exchange failed: ${res.status} ${err}`);
   }
-  return await res.json() as StoredTokens;
+  return (await res.json()) as StoredTokens;
 }
 
 // ── PKCE helpers ───────────────────────────────────────────────────
@@ -142,14 +162,14 @@ function generateCodeVerifier(): string {
 
 async function generateCodeChallenge(verifier: string): Promise<string> {
   const data = new TextEncoder().encode(verifier);
-  const hash = await crypto.subtle.digest("SHA-256", data);
+  const hash = await crypto.subtle.digest('SHA-256', data);
   return base64UrlEncode(new Uint8Array(hash));
 }
 
 function base64UrlEncode(bytes: Uint8Array): string {
-  let binary = "";
+  let binary = '';
   for (const b of bytes) binary += String.fromCharCode(b);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
 function generateState(): string {
@@ -163,23 +183,29 @@ function generateState(): string {
 function waitForCallback(port: number): Promise<{ code: string; state: string }> {
   return new Promise((resolve, reject) => {
     const server = createServer((req: IncomingMessage, res: ServerResponse) => {
-      const url = new URL(req.url ?? "/", `http://127.0.0.1:${port}`);
-      if (url.pathname === "/callback") {
-        const code = url.searchParams.get("code");
-        const state = url.searchParams.get("state");
-        res.writeHead(200, { "Content-Type": "text/html" });
-        res.end("<h1>Authorization successful!</h1><p>You can close this window and return to Lucky.</p>");
+      const url = new URL(req.url ?? '/', `http://127.0.0.1:${port}`);
+      if (url.pathname === '/callback') {
+        const code = url.searchParams.get('code');
+        const state = url.searchParams.get('state');
+        res.writeHead(200, { 'Content-Type': 'text/html' });
+        res.end('<h1>Authorization successful!</h1><p>You can close this window and return to Lucky.</p>');
         server.close();
         if (code && state) resolve({ code, state });
-        else reject(new Error("Missing code or state in callback"));
+        else reject(new Error('Missing code or state in callback'));
       } else {
         res.writeHead(404);
         res.end();
       }
     });
-    const timeout = setTimeout(() => { server.close(); reject(new Error("OAuth callback timeout")); }, CALLBACK_TIMEOUT_MS);
-    server.on("error", (e) => { clearTimeout(timeout); reject(e); });
-    server.listen(port, "127.0.0.1", () => log.info({ port }, "OAuth callback server listening"));
+    const timeout = setTimeout(() => {
+      server.close();
+      reject(new Error('OAuth callback timeout'));
+    }, CALLBACK_TIMEOUT_MS);
+    server.on('error', (e) => {
+      clearTimeout(timeout);
+      reject(e);
+    });
+    server.listen(port, '127.0.0.1', () => log.info({ port }, 'OAuth callback server listening'));
   });
 }
 
@@ -187,12 +213,17 @@ function waitForCallback(port: number): Promise<{ code: string; state: string }>
 
 async function openBrowser(url: string): Promise<void> {
   try {
-    const { exec } = await import("node:child_process");
-    const cmd = process.platform === "win32" ? `start "" "${url}"`
-      : process.platform === "darwin" ? `open "${url}"`
-      : `xdg-open "${url}"`;
+    const { exec } = await import('node:child_process');
+    const cmd =
+      process.platform === 'win32'
+        ? `start "" "${url}"`
+        : process.platform === 'darwin'
+          ? `open "${url}"`
+          : `xdg-open "${url}"`;
     exec(cmd);
-  } catch { log.warn({ url }, "Could not open browser"); }
+  } catch {
+    log.warn({ url }, 'Could not open browser');
+  }
 }
 
 // ── Provider cache ─────────────────────────────────────────────────
@@ -207,23 +238,28 @@ export async function buildOAuthProvider(serverName: string, serverUrl: string):
   const existingClient = await readJson<StoredClientInfo>(clientPath(serverName));
   let callbackPort: number;
   if (existingClient?.redirect_uris?.[0]) {
-    try { callbackPort = Number(new URL(existingClient.redirect_uris[0]).port); }
-    catch { callbackPort = await getFreePort(); }
+    try {
+      callbackPort = Number(new URL(existingClient.redirect_uris[0]).port);
+    } catch {
+      callbackPort = await getFreePort();
+    }
   } else {
     callbackPort = await getFreePort();
   }
   const redirectUri = `http://127.0.0.1:${callbackPort}/callback`;
 
   const provider: OAuthClientProvider = {
-    get redirectUrl() { return redirectUri; },
+    get redirectUrl() {
+      return redirectUri;
+    },
 
     get clientMetadata() {
       return {
         redirect_uris: [redirectUri],
-        grant_types: ["authorization_code", "refresh_token"],
-        response_types: ["code"],
-        token_endpoint_auth_method: "none",
-        client_name: "Lucky Agent",
+        grant_types: ['authorization_code', 'refresh_token'],
+        response_types: ['code'],
+        token_endpoint_auth_method: 'none',
+        client_name: 'Lucky Agent',
       };
     },
 
@@ -233,7 +269,7 @@ export async function buildOAuthProvider(serverName: string, serverUrl: string):
 
     async saveClientInformation(info: any) {
       await writeJson(clientPath(serverName), info);
-      log.info({ server: serverName }, "Saved OAuth client info");
+      log.info({ server: serverName }, 'Saved OAuth client info');
     },
 
     async tokens() {
@@ -251,20 +287,20 @@ export async function buildOAuthProvider(serverName: string, serverUrl: string):
         toStore.expires_at = Math.floor(Date.now() / 1000) + toStore.expires_in;
       }
       await writeJson(tokensPath(serverName), toStore);
-      log.info({ server: serverName }, "Saved OAuth tokens");
+      log.info({ server: serverName }, 'Saved OAuth tokens');
     },
 
     /** Opens browser + starts callback server + exchanges code for tokens.
      *  This runs the FULL OAuth flow inline because `@langchain/mcp-adapters`
      *  doesn't support the SDK's `finishAuth` two-step pattern. */
     async redirectToAuthorization(authorizationUrl: URL) {
-      log.info({ server: serverName, url: authorizationUrl.toString() }, "OAuth authorization starting");
+      log.info({ server: serverName, url: authorizationUrl.toString() }, 'OAuth authorization starting');
       console.log(`\n  OAuth authorization required for "${serverName}":`);
       console.log(`  Opening browser: ${authorizationUrl}\n`);
 
       // Discover OAuth metadata for token exchange
       const metadata = await discoverMetadata(serverUrl);
-      if (!metadata.token_endpoint) throw new Error("Cannot discover OAuth token endpoint");
+      if (!metadata.token_endpoint) throw new Error('Cannot discover OAuth token endpoint');
 
       // Generate PKCE
       const codeVerifier = generateCodeVerifier();
@@ -273,25 +309,23 @@ export async function buildOAuthProvider(serverName: string, serverUrl: string):
 
       // Build authorization URL with PKCE
       const clientInfo = await readJson<StoredClientInfo>(clientPath(serverName));
-      if (!clientInfo?.client_id) throw new Error("No registered OAuth client");
+      if (!clientInfo?.client_id) throw new Error('No registered OAuth client');
       const state = generateState();
       const authUrl = new URL(metadata.authorization_endpoint!);
-      authUrl.searchParams.set("response_type", "code");
-      authUrl.searchParams.set("client_id", clientInfo.client_id);
-      authUrl.searchParams.set("redirect_uri", redirectUri);
-      authUrl.searchParams.set("code_challenge", codeChallenge);
-      authUrl.searchParams.set("code_challenge_method", "S256");
-      authUrl.searchParams.set("state", state);
-      authUrl.searchParams.set("scope", "read write");
+      authUrl.searchParams.set('response_type', 'code');
+      authUrl.searchParams.set('client_id', clientInfo.client_id);
+      authUrl.searchParams.set('redirect_uri', redirectUri);
+      authUrl.searchParams.set('code_challenge', codeChallenge);
+      authUrl.searchParams.set('code_challenge_method', 'S256');
+      authUrl.searchParams.set('state', state);
+      authUrl.searchParams.set('scope', 'read write');
 
       // Open browser + wait for callback
       await openBrowser(authUrl.toString());
       const { code } = await waitForCallback(callbackPort);
 
       // Exchange code for tokens
-      const tokens = await exchangeCode(
-        metadata.token_endpoint, code, codeVerifier, redirectUri, clientInfo.client_id,
-      );
+      const tokens = await exchangeCode(metadata.token_endpoint, code, codeVerifier, redirectUri, clientInfo.client_id);
       const toStore: StoredTokens = { ...tokens };
       if (toStore.expires_in) {
         toStore.expires_at = Math.floor(Date.now() / 1000) + toStore.expires_in;
@@ -299,7 +333,7 @@ export async function buildOAuthProvider(serverName: string, serverUrl: string):
       await writeJson(tokensPath(serverName), toStore);
       // Save metadata for future refreshes
       await writeJson(metaPath(serverName), metadata);
-      log.info({ server: serverName }, "OAuth authorization complete — tokens saved");
+      log.info({ server: serverName }, 'OAuth authorization complete — tokens saved');
       console.log(`  ✓ "${serverName}" authorized successfully.\n`);
     },
 
@@ -309,7 +343,7 @@ export async function buildOAuthProvider(serverName: string, serverUrl: string):
 
     async codeVerifier() {
       const data = await readJson<{ verifier: string }>(verifierPath(serverName));
-      if (!data?.verifier) throw new Error("PKCE code verifier not found");
+      if (!data?.verifier) throw new Error('PKCE code verifier not found');
       return data.verifier;
     },
   };
@@ -329,11 +363,11 @@ export async function hasValidTokens(serverName: string): Promise<boolean> {
 async function getFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = createServer();
-    server.listen(0, "127.0.0.1", () => {
+    server.listen(0, '127.0.0.1', () => {
       const addr = server.address();
-      const port = typeof addr === "object" && addr ? addr.port : 0;
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
       server.close(() => resolve(port));
     });
-    server.on("error", reject);
+    server.on('error', reject);
   });
 }

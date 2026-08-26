@@ -1,9 +1,9 @@
-import { getEffectiveModelConfig, getEffectiveProvider } from "@/services/providers/providers.js";
-import type { ProviderTransport } from "./base.js";
-import { getTransport } from "./registry.js";
+import { getEffectiveModelConfig, getEffectiveProvider } from '@/services/providers/providers.js';
+import type { ProviderTransport } from './base.js';
+import { getTransport } from './registry.js';
 
-export type { ProviderTransport } from "./base.js";
-export { getTransport } from "./registry.js";
+export type { ProviderTransport } from './base.js';
+export { getTransport } from './registry.js';
 
 /** Resolve the transport for a "provider/modelId" spec via the provider's
  *  config `api` mode. The single resolution path — createLLM picks the
@@ -12,5 +12,5 @@ export { getTransport } from "./registry.js";
 export function getTransportForModel(modelId: string): ProviderTransport {
   const info = getEffectiveModelConfig(modelId);
   const provider = info ? getEffectiveProvider(info.provider) : undefined;
-  return getTransport(provider?.api ?? "");
+  return getTransport(provider?.api ?? '');
 }

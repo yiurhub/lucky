@@ -8,10 +8,10 @@
  *  drained/busy provider must not starve other models' turns — zhipu 429s
  *  used to trip the process-global breaker and short-circuit every ollama /
  *  minimax request that followed. */
-import logger from "@/utils/logger.js";
-import { classifyApiError, isAuthReason } from "./error-classifier.js";
+import logger from '@/utils/logger.js';
+import { classifyApiError, isAuthReason } from './error-classifier.js';
 
-const log = logger("loop");
+const log = logger('loop');
 
 /** CC `withRetry.ts:52` parity — DEFAULT_MAX_RETRIES = 10. The foreground query
  *  loop retries up to this many times before bailing. 529 (overloaded) is
@@ -35,7 +35,7 @@ const breakers = new Map<string, BreakerState>();
 function stateFor(key: string): BreakerState {
   let s = breakers.get(key);
   if (!s) {
-    s = { failures: 0, openedAt: 0, reason: "" };
+    s = { failures: 0, openedAt: 0, reason: '' };
     breakers.set(key, s);
   }
   return s;
@@ -43,8 +43,8 @@ function stateFor(key: string): BreakerState {
 
 export class CircuitBreakerOpen extends Error {
   constructor(reason?: string) {
-    super(reason ? `Circuit breaker open — ${reason}` : "Circuit breaker open — LLM temporarily unavailable");
-    this.name = "CircuitBreakerOpen";
+    super(reason ? `Circuit breaker open — ${reason}` : 'Circuit breaker open — LLM temporarily unavailable');
+    this.name = 'CircuitBreakerOpen';
   }
 }
 
@@ -54,7 +54,7 @@ export class CircuitBreakerOpen extends Error {
  *  every OTHER provider's requests (the breaker is process-global). The user
  *  must top up the account; no code path can make it succeed sooner. */
 export function isInsufficientBalance(err: Error): boolean {
-  return classifyApiError(err).reason === "billing";
+  return classifyApiError(err).reason === 'billing';
 }
 /** Credential/endpoint rejection — broken key, revoked OAuth, blocked
  *  account. Non-retryable AND a failover trigger (hermes `classified.is_auth`
@@ -72,19 +72,19 @@ export function isRetryable(err: Error): boolean {
  *  per-credential rate limit — same backoff, but no breaker/pool rotation. */
 export function isRateLimit(err: Error): boolean {
   const r = classifyApiError(err).reason;
-  return r === "rate_limit" || r === "upstream_rate_limit";
+  return r === 'rate_limit' || r === 'upstream_rate_limit';
 }
 /** Context is too large — compact, don't failover. Covers context_overflow
  *  and long_context_tier (compress-and-retry); payload_too_large is excluded
  *  (it has its own shouldCompress but is not a context-window issue). */
 export function isContextOverflow(err: Error): boolean {
   const c = classifyApiError(err);
-  return c.shouldCompress && c.reason !== "payload_too_large";
+  return c.shouldCompress && c.reason !== 'payload_too_large';
 }
 /** Provider safety filter rejected the prompt — deterministic per-request,
  *  don't retry unchanged; failover instead (hermes content_policy_blocked). */
 export function isModeration(err: Error): boolean {
-  return classifyApiError(err).reason === "content_policy_blocked";
+  return classifyApiError(err).reason === 'content_policy_blocked';
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -93,15 +93,15 @@ export function breakerBeforeInvoke(key: string): void {
   const s = stateFor(key);
   if (s.openedAt > 0) {
     if (Date.now() - s.openedAt < CB_OPEN_TIMEOUT_MS) throw new CircuitBreakerOpen(s.reason);
-    log.info({ key }, "Circuit breaker half-open — probing");
-    s.reason = "";
+    log.info({ key }, 'Circuit breaker half-open — probing');
+    s.reason = '';
   }
 }
 export function breakerSuccess(key: string): void {
   const s = stateFor(key);
   s.failures = 0;
   s.openedAt = 0;
-  s.reason = "";
+  s.reason = '';
 }
 /** Count a rate-limit failure; returns true when this call tripped the
  *  breaker open (5 consecutive) so the caller can short-circuit immediately. */
@@ -111,7 +111,7 @@ export function breakerRateLimit(key: string, e: Error): boolean {
   if (s.failures >= CB_FAILURE_THRESHOLD) {
     s.openedAt = Date.now();
     s.reason = e.message.slice(0, 200);
-    log.error({ key, consecutiveFailures: s.failures, reason: s.reason }, "Circuit breaker opened");
+    log.error({ key, consecutiveFailures: s.failures, reason: s.reason }, 'Circuit breaker opened');
     return true;
   }
   return false;
@@ -121,15 +121,15 @@ export function breakerExhausted(key: string, lastErr: Error | null): void {
   s.failures++;
   if (s.failures >= CB_FAILURE_THRESHOLD) {
     s.openedAt = Date.now();
-    s.reason = (lastErr?.message ?? "").slice(0, 200);
-    log.error({ key, consecutiveFailures: s.failures, reason: s.reason }, "Circuit breaker opened (exhausted)");
+    s.reason = (lastErr?.message ?? '').slice(0, 200);
+    log.error({ key, consecutiveFailures: s.failures, reason: s.reason }, 'Circuit breaker opened (exhausted)');
   }
 }
 
 export function retryDelay(e: Error, attempt: number): number {
   if (!isRateLimit(e)) return BASE_DELAY_MS * Math.pow(2, attempt) + Math.random() * 300;
   const headers = (e as any).headers as Record<string, string> | undefined;
-  const retryAfter = headers?.["retry-after"];
+  const retryAfter = headers?.['retry-after'];
   return (retryAfter ? parseInt(retryAfter) * 1000 : 5000) + Math.random() * 1000;
 }
 

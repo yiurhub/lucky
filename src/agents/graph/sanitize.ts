@@ -1,16 +1,18 @@
 /** Message-list shape repair: system-first ordering, tool-call pairing,
  *  compaction-marker stripping. Pure functions; the agent loop calls these
  *  on every checkpoint reload to keep the LLM provider's input shape valid. */
-import type { BaseMessage } from "@langchain/core/messages";
-import { RemoveMessage, ToolMessage } from "@langchain/core/messages";
-import { getMsgType, rebuildMessage } from "./types.js";
+import type { BaseMessage } from '@langchain/core/messages';
+import { RemoveMessage, ToolMessage } from '@langchain/core/messages';
+import { getMsgType, rebuildMessage } from './types.js';
 
 export function ensureSystemFirst(msgs: BaseMessage[]): BaseMessage[] {
   // Filter out empty objects {} left by LangGraph's RemoveMessage in the
   // checkpoint channel — these crash LLM calls with "Unable to coerce".
-  const valid = msgs.filter((m: any) => m && typeof m === "object" && (getMsgType(m) || m._getType?.() || m.kwargs || m.lc));
-  const nonSystem = valid.filter((m: any) => getMsgType(m) !== "system");
-  const lastSystem = [...valid].reverse().find((m: any) => getMsgType(m) === "system");
+  const valid = msgs.filter(
+    (m: any) => m && typeof m === 'object' && (getMsgType(m) || m._getType?.() || m.kwargs || m.lc)
+  );
+  const nonSystem = valid.filter((m: any) => getMsgType(m) !== 'system');
+  const lastSystem = [...valid].reverse().find((m: any) => getMsgType(m) === 'system');
   const clean = lastSystem ? [lastSystem, ...nonSystem] : nonSystem;
   // rebuildMessage returns null for unrecoverable entries (empty {}) — drop them.
   const out: BaseMessage[] = [];
@@ -49,14 +51,16 @@ export function sanitizeToolMessages(messages: BaseMessage[]): { messages: BaseM
    *  across turns). */
   const declaredIds = (m: any): { ids: string[]; backfill: Array<{ id: string; name: string; args: any }> } => {
     const ids: string[] = [];
-    const push = (id?: string) => { if (id && !ids.includes(id)) ids.push(id); };
+    const push = (id?: string) => {
+      if (id && !ids.includes(id)) ids.push(id);
+    };
     for (const tc of m.tool_calls ?? []) push(tc?.id);
     for (const tc of m.additional_kwargs?.tool_calls ?? []) push(tc?.id);
     const backfill: Array<{ id: string; name: string; args: any }> = [];
     if (Array.isArray(m.content)) {
       const existingIds = new Set(ids);
       for (const block of m.content) {
-        if ((block?.type === "tool_use" || block?.type === "server_tool_use") && block.id) {
+        if ((block?.type === 'tool_use' || block?.type === 'server_tool_use') && block.id) {
           push(block.id);
           if (!existingIds.has(block.id)) {
             backfill.push({ id: block.id, name: block.name, args: block.input });
@@ -72,7 +76,7 @@ export function sanitizeToolMessages(messages: BaseMessage[]): { messages: BaseM
   const declared: Map<number, Set<string>> = new Map();
   for (let i = 0; i < messages.length; i++) {
     const m: any = messages[i];
-    if (getMsgType(m) !== "ai") continue;
+    if (getMsgType(m) !== 'ai') continue;
     const { ids } = declaredIds(m);
     if (ids.length) declared.set(i, new Set(ids));
   }
@@ -91,7 +95,10 @@ export function sanitizeToolMessages(messages: BaseMessage[]): { messages: BaseM
       // Find the AIMessage that declared this tool_use (any earlier index).
       let declaredHere = false;
       for (const [aiIdx, ids] of declared) {
-        if (ids.has(tcid)) { declaredHere = true; break; }
+        if (ids.has(tcid)) {
+          declaredHere = true;
+          break;
+        }
       }
       if (!declaredHere) {
         const id = msgId(m);
@@ -109,7 +116,7 @@ export function sanitizeToolMessages(messages: BaseMessage[]): { messages: BaseM
     }
     // Backfill AIMessage tool_calls if missing in `m.tool_calls` but declared
     // via content blocks (LangChain v1 emits tool_use inside content).
-    if (getMsgType(m) === "ai") {
+    if (getMsgType(m) === 'ai') {
       const { ids, backfill } = declaredIds(m);
       const tcArr = m.tool_calls ?? [];
       const have = new Set(tcArr.map((tc: any) => tc.id));
@@ -119,7 +126,7 @@ export function sanitizeToolMessages(messages: BaseMessage[]): { messages: BaseM
       }
       if (merged.length !== tcArr.length) {
         // Clone so we never mutate the persisted checkpoint.
-        const cloned = new (m.constructor)({ ...m, tool_calls: merged });
+        const cloned = new m.constructor({ ...m, tool_calls: merged });
         out.push(cloned as BaseMessage);
         continue;
       }
@@ -136,9 +143,9 @@ export function sanitizeToolMessages(messages: BaseMessage[]): { messages: BaseM
   for (let i = 0; i < out.length; i++) {
     const m: any = out[i];
     rebuilt.push(m);
-    if (getMsgType(m) !== "ai") continue;
+    if (getMsgType(m) !== 'ai') continue;
     for (const id of declaredIds(m).ids) {
-      if (!seenResults.has(id)) rebuilt.push(new ToolMessage({ content: "(no result)", tool_call_id: id }));
+      if (!seenResults.has(id)) rebuilt.push(new ToolMessage({ content: '(no result)', tool_call_id: id }));
     }
   }
 
@@ -149,5 +156,5 @@ export function sanitizeToolMessages(messages: BaseMessage[]): { messages: BaseM
  *  (a few helper libraries print "[summary: ...]" tokens that pollute the
  *  context). Pure regex; cheap. */
 export function stripCompactionMarkers(text: string): string {
-  return text.replace(/\[summary:[^\]]*\]/g, "").trim();
+  return text.replace(/\[summary:[^\]]*\]/g, '').trim();
 }

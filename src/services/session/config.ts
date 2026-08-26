@@ -1,23 +1,30 @@
 /** Session lifecycle: create / read / list / delete / reset / set-model.
  *  Owns the session.json on-disk shape; stat reads go through cache.ts.
  *  Best-effort throughout — agent checkpoints / file-history may be cold. */
-import { join, resolve } from "path";
-import { homedir } from "os";
-import { existsSync } from "fs";
-import { readFile, readdir, writeFile, rm, mkdir, access } from "fs/promises";
-import { getLuckyDir } from "@/config/index.js";
-import { invalidate } from "@/services/bootstrap/cache.js";
-import type { SessionConfig } from "./types.js";
-import { SessionConfigSchema } from "./types.js";
+import { join, resolve } from 'path';
+import { homedir } from 'os';
+import { existsSync } from 'fs';
+import { readFile, readdir, writeFile, rm, mkdir, access } from 'fs/promises';
+import { getLuckyDir } from '@/config/index.js';
+import { invalidate } from '@/services/bootstrap/cache.js';
+import type { SessionConfig } from './types.js';
+import { SessionConfigSchema } from './types.js';
 
-export const SESSIONS_DIR = join(getLuckyDir(), "sessions");
+export const SESSIONS_DIR = join(getLuckyDir(), 'sessions');
 export const sessionDir = (id: string) => join(SESSIONS_DIR, id);
-export const configFile = (id: string) => join(sessionDir(id), "session.json");
+export const configFile = (id: string) => join(sessionDir(id), 'session.json');
 
-async function ensureDir() { if (!existsSync(SESSIONS_DIR)) await mkdir(SESSIONS_DIR, { recursive: true }); }
+async function ensureDir() {
+  if (!existsSync(SESSIONS_DIR)) await mkdir(SESSIONS_DIR, { recursive: true });
+}
 
 /** Idempotent: a re-create returns the existing config without clobbering createdAt. */
-export async function createSession(sessionId: string, persona?: string, model?: string, cwd?: string): Promise<SessionConfig> {
+export async function createSession(
+  sessionId: string,
+  persona?: string,
+  model?: string,
+  cwd?: string
+): Promise<SessionConfig> {
   const existing = await getSession(sessionId);
   if (existing) {
     invalidateCacheFor(existing.config.id);
@@ -30,11 +37,11 @@ export async function createSession(sessionId: string, persona?: string, model?:
   const resolvedCwd = cwd ? await resolveSessionCwd(cwd) : undefined;
   const config = SessionConfigSchema.parse({
     id: sid,
-    persona: persona || "lucky",
+    persona: persona || 'lucky',
     // Empty = follow the global default (config.defaults.model.primary) via
     // resolveModelId. Only pin a concrete model when the caller explicitly
     // chose one, so switching the default in Providers takes effect at once.
-    model: model || "",
+    model: model || '',
     // Hermes `session_cwd` / CC `cwd` parity: an explicitly provided (and
     // existing) working directory is pinned on the session. Omitted → the
     // field stays absent and tools fall back to process.cwd().
@@ -84,9 +91,14 @@ export async function clearSessionCwd(sessionId: string): Promise<boolean> {
 /** Resolve a user-supplied cwd to an absolute, existing directory — `~`
  *  expanded, invalid/missing dirs rejected. Returns undefined when unusable. */
 async function resolveSessionCwd(input: string): Promise<string | undefined> {
-  const expanded = input.startsWith("~") ? join(homedir(), input.slice(1)) : input;
+  const expanded = input.startsWith('~') ? join(homedir(), input.slice(1)) : input;
   const abs = resolve(expanded);
-  try { await access(abs); return abs; } catch { return undefined; }
+  try {
+    await access(abs);
+    return abs;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Set the session's display title. null clears the title so the derived
@@ -96,20 +108,22 @@ async function resolveSessionCwd(input: string): Promise<string | undefined> {
 export async function setSessionTitle(sessionId: string, title: string | null): Promise<boolean> {
   const s = await getSession(sessionId);
   if (!s) return false;
-  if (title === null || title === "") delete s.config.title;
+  if (title === null || title === '') delete s.config.title;
   else s.config.title = title;
   s.config.updatedAt = Date.now();
   await writeFile(configFile(sessionId), JSON.stringify(s.config, null, 2));
   invalidateCacheFor(sessionId);
   try {
-    const { getDshSession } = await import("@/dsh/loop.js");
-    const { getDshContext } = await import("@/dsh/host.js");
+    const { getDshSession } = await import('@/dsh/loop.js');
+    const { getDshContext } = await import('@/dsh/host.js');
     const session = getDshSession(sessionId);
     if (session && title) {
       const ctx = await getDshContext();
-      ctx.get("sessionTitle")?.rename(session as never, title);
+      ctx.get('sessionTitle')?.rename(session as never, title);
     }
-  } catch { /* dsh host down — lucky-side title is authoritative anyway */ }
+  } catch {
+    /* dsh host down — lucky-side title is authoritative anyway */
+  }
   return true;
 }
 
@@ -158,13 +172,19 @@ export async function patchSession(sessionId: string, patch: Partial<SessionConf
  *  A marker left behind at hydrate time means the previous turn was killed or
  *  crashed mid-flight. */
 export async function markTurnInFlight(sessionId: string, reason?: string): Promise<boolean> {
-  return patchSession(sessionId, { inFlightTurn: { startedAt: Date.now(), ...(reason ? { reason } : {}) }, resumePending: undefined });
+  return patchSession(sessionId, {
+    inFlightTurn: { startedAt: Date.now(), ...(reason ? { reason } : {}) },
+    resumePending: undefined,
+  });
 }
 
 /** Mark a turn interrupted in-process (aborted). Sets `resumePending` so the
  *  next hydrate injects the recovery note. */
 export async function markTurnInterrupted(sessionId: string, reason?: string): Promise<boolean> {
-  return patchSession(sessionId, { resumePending: { since: Date.now(), ...(reason ? { reason } : {}) }, inFlightTurn: undefined });
+  return patchSession(sessionId, {
+    resumePending: { since: Date.now(), ...(reason ? { reason } : {}) },
+    inFlightTurn: undefined,
+  });
 }
 
 /** Clear both turn markers (clean finalize, or after hydrate has consumed them). */
@@ -174,9 +194,11 @@ export async function clearTurnMarkers(sessionId: string): Promise<boolean> {
 
 export async function getSession(id: string): Promise<{ config: SessionConfig } | null> {
   try {
-    const raw = await readFile(configFile(id), "utf-8");
+    const raw = await readFile(configFile(id), 'utf-8');
     return { config: SessionConfigSchema.parse(JSON.parse(raw)) };
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
 export async function listSessions(): Promise<SessionConfig[]> {
@@ -186,13 +208,17 @@ export async function listSessions(): Promise<SessionConfig[]> {
     const rows = await Promise.all(
       dirs.map(async (d) => {
         try {
-          const raw = await readFile(configFile(d.name), "utf-8");
+          const raw = await readFile(configFile(d.name), 'utf-8');
           return SessionConfigSchema.parse(JSON.parse(raw));
-        } catch { return null; }
-      }),
+        } catch {
+          return null;
+        }
+      })
     );
     return rows.filter((r): r is SessionConfig => r !== null);
-  } catch { return []; }
+  } catch {
+    return [];
+  }
 }
 
 export async function getOrCreateSession(id: string): Promise<SessionConfig> {
@@ -204,28 +230,36 @@ export async function deleteSession(id: string): Promise<boolean> {
     // Drop the dsh twin FIRST (agent registry + live session entry) so the
     // dsh UI stops listing a session whose lucky store is about to vanish.
     try {
-      const { disposeDshTwin } = await import("@/dsh/loop.js");
+      const { disposeDshTwin } = await import('@/dsh/loop.js');
       disposeDshTwin(id);
-    } catch { /* dsh host down — nothing to tear down */ }
+    } catch {
+      /* dsh host down — nothing to tear down */
+    }
     // Close SqliteSaver's handle first — on Windows an open SQLite file
     // locks the dir and rm returns EBUSY even with force:true.
     try {
-      const { getCheckpointer } = await import("@/agents/checkpoint/index.js");
+      const { getCheckpointer } = await import('@/agents/checkpoint/index.js');
       await getCheckpointer().deleteThread(id);
-    } catch { /* agent cold — fine */ }
+    } catch {
+      /* agent cold — fine */
+    }
     // Drop the cache BEFORE rm: deleteThread already wiped the checkpoint
     // rows, so if rm then fails (locked file on Windows) a stale cached
     // transcript must not mask the now-empty store.
     invalidateCacheFor(id);
     await rm(sessionDir(id), { recursive: true, force: true });
     try {
-      const { removeSessionFileHistory } = await import("@/services/filesystem/filesystem.js");
+      const { removeSessionFileHistory } = await import('@/services/filesystem/filesystem.js');
       await removeSessionFileHistory(id);
-    } catch { /* file-history may not exist for this session */ }
+    } catch {
+      /* file-history may not exist for this session */
+    }
     try {
     } catch {}
     return true;
-  } catch { return false; }
+  } catch {
+    return false;
+  }
 }
 
 /** Wipe a session's checkpoint history + file-history snapshots; session.json
@@ -236,14 +270,18 @@ export async function resetSession(id: string): Promise<boolean> {
   const session = await getSession(id);
   if (!session) return false;
   try {
-    const { getCheckpointer } = await import("@/agents/checkpoint/index.js");
+    const { getCheckpointer } = await import('@/agents/checkpoint/index.js');
     await getCheckpointer().deleteThread(id);
-  } catch { /* agent cold — checkpoint may not exist yet, that's fine */ }
+  } catch {
+    /* agent cold — checkpoint may not exist yet, that's fine */
+  }
   invalidateCacheFor(id);
   try {
-    const { removeSessionFileHistory } = await import("@/services/filesystem/filesystem.js");
+    const { removeSessionFileHistory } = await import('@/services/filesystem/filesystem.js');
     await removeSessionFileHistory(id);
-  } catch { /* file-history may not exist for this session */ }
+  } catch {
+    /* file-history may not exist for this session */
+  }
   return true;
 }
 

@@ -11,23 +11,30 @@
  *  plus the tool executions it requested): the step's assistant/message is
  *  flushed when its first tool call lands, tool/call + tool/result append
  *  inside that step, and model content after tools opens the next step. */
-import type { Session } from "@deepseek-ai/dsh-session";
-import { createMessage, type AssistantMessage, type CallId, type ContentBlock, type TokenUsage, type UserMessage } from "@deepseek-ai/dsh-llm";
-import type { IResponseMessage, ThinkingData, FinishUsage, ContentData } from "../agents/wire.js";
-import { getDshSession } from "./loop.js";
-import logger from "../utils/logger.js";
+import type { Session } from '@deepseek-ai/dsh-session';
+import {
+  createMessage,
+  type AssistantMessage,
+  type CallId,
+  type ContentBlock,
+  type TokenUsage,
+  type UserMessage,
+} from '@deepseek-ai/dsh-llm';
+import type { IResponseMessage, ThinkingData, FinishUsage, ContentData } from '../agents/wire.js';
+import { getDshSession, flushDshTwin } from './loop.js';
+import logger from '../utils/logger.js';
 
-const log = logger("dsh-events");
+const log = logger('dsh-events');
 
 /** Why a turn ended, in dsh's TurnEndReason vocabulary (the subset lucky
  *  produces). `aborted` carries dsh's `reason` field (`user` — lucky aborts
  *  originate from the client channel; `legacy` kept for unknown causes);
  *  `error` uses dsh's flattened `{message, code}` LlmFailure form. */
 export type TurnEndReason =
-  | { kind: "completed" }
-  | { kind: "blocked" }
-  | { kind: "aborted"; reason: { kind: "user" } | { kind: "legacy" } }
-  | { kind: "error"; error: { message: string; code: string } };
+  | { kind: 'completed' }
+  | { kind: 'blocked' }
+  | { kind: 'aborted'; reason: { kind: 'user' } | { kind: 'legacy' } }
+  | { kind: 'error'; error: { message: string; code: string } };
 
 interface TurnState {
   turn: number;
@@ -61,24 +68,28 @@ const callRecords = new Map<string, Map<string, CallRecord>>();
 
 function callRecord(sid: string): Map<string, CallRecord> {
   let m = callRecords.get(sid);
-  if (!m) { m = new Map(); callRecords.set(sid, m); }
+  if (!m) {
+    m = new Map();
+    callRecords.set(sid, m);
+  }
   return m;
 }
 
-function append(session: Session, type: string, data: unknown, surface?: { surfaceOp: "append" }): void {
+function append(session: Session, type: string, data: unknown, surface?: { surfaceOp: 'append' }): void {
   try {
-    if (surface) (session as unknown as { append(t: string, d: unknown, s: unknown): unknown }).append(type, data, surface);
+    if (surface)
+      (session as unknown as { append(t: string, d: unknown, s: unknown): unknown }).append(type, data, surface);
     else (session as unknown as { append(t: string, d: unknown): unknown }).append(type, data);
   } catch (e) {
-    log.warn({ err: (e as Error)?.message, type }, "dsh session append failed");
+    log.warn({ err: (e as Error)?.message, type }, 'dsh session append failed');
   }
 }
 
 /** content payload → plain string (the wire allows string | {content} objects). */
 function textOf(data: unknown): string {
-  if (typeof data === "string") return data;
-  const c = (data as ContentData | undefined) as { content?: string } | undefined;
-  return c?.content ?? "";
+  if (typeof data === 'string') return data;
+  const c = data as ContentData | undefined as { content?: string } | undefined;
+  return c?.content ?? '';
 }
 
 // ── provenance ──
@@ -87,7 +98,7 @@ function textOf(data: unknown): string {
 // lucky-agent placeholder until the first refresh lands.
 
 const provenanceBySid = new Map<string, { provider: string; model: string }>();
-const DEFAULT_PROVENANCE = { provider: "lucky", model: "lucky-agent" };
+const DEFAULT_PROVENANCE = { provider: 'lucky', model: 'lucky-agent' };
 
 function provenanceFor(sid: string): { provider: string; model: string } {
   return provenanceBySid.get(sid) ?? DEFAULT_PROVENANCE;
@@ -98,17 +109,17 @@ function provenanceFor(sid: string): { provider: string; model: string } {
 function refreshProvenance(sid: string): void {
   void (async () => {
     try {
-      const { resolveModelId } = await import("../agents/runtime/model-resolver.js");
-      const { getSession } = await import("../services/session/sessions.js");
-      const { loadConfig } = await import("../config/index.js");
-      const { getEffectiveModelConfig } = await import("../services/providers/providers.js");
-      const primary = loadConfig().defaults?.model?.primary || "";
+      const { resolveModelId } = await import('../agents/runtime/model-resolver.js');
+      const { getSession } = await import('../services/session/sessions.js');
+      const { loadConfig } = await import('../config/index.js');
+      const { getEffectiveModelConfig } = await import('../services/providers/providers.js');
+      const primary = loadConfig().defaults?.model?.primary || '';
       const modelId = await resolveModelId(sid, primary, getSession);
       const cfg = getEffectiveModelConfig(modelId);
-      const bare = modelId.includes("/") ? modelId.slice(modelId.lastIndexOf("/") + 1) : modelId;
+      const bare = modelId.includes('/') ? modelId.slice(modelId.lastIndexOf('/') + 1) : modelId;
       provenanceBySid.set(sid, { provider: cfg?.provider ?? DEFAULT_PROVENANCE.provider, model: bare });
     } catch (e) {
-      log.debug({ err: (e as Error)?.message, sid }, "provenance refresh failed");
+      log.debug({ err: (e as Error)?.message, sid }, 'provenance refresh failed');
     }
   })();
 }
@@ -116,19 +127,20 @@ function refreshProvenance(sid: string): void {
 /** Open a turn (and its first step) in the dsh log. Called by the pipe before the first chunk. */
 export function dshTurnStart(sid: string, turnId: string): void {
   const session = getDshSession(sid);
+  log.warn({ sid, hasTwin: !!session }, 'TEMP-PROBE turn start');
   if (!session) return;
-  const turn = (session.events.filter((e) => e.type === "turn/start").length) + 1;
-  turns.set(sid, { turn, step: 1, stepOpen: true, text: "", reasoning: "", flushed: false, sawTools: false });
+  const turn = session.events.filter((e) => e.type === 'turn/start').length + 1;
+  turns.set(sid, { turn, step: 1, stepOpen: true, text: '', reasoning: '', flushed: false, sawTools: false });
   refreshProvenance(sid);
-  append(session, "turn/start", { turn });
-  append(session, "step/start", { turn, step: 1 });
+  append(session, 'turn/start', { turn });
+  append(session, 'step/start', { turn, step: 1 });
   void turnId;
 }
 
 /** Close the open step (if any). */
 function closeStep(session: Session, st: TurnState): void {
   if (!st.stepOpen) return;
-  append(session, "step/end", { turn: st.turn, step: st.step });
+  append(session, 'step/end', { turn: st.turn, step: st.step });
   st.stepOpen = false;
 }
 
@@ -138,7 +150,7 @@ function nextStep(session: Session, st: TurnState): void {
   st.step += 1;
   st.stepOpen = true;
   st.flushed = false;
-  append(session, "step/start", { turn: st.turn, step: st.step });
+  append(session, 'step/start', { turn: st.turn, step: st.step });
 }
 
 /** Flush the accumulated assistant message for this step (content blocks +
@@ -148,18 +160,23 @@ function nextStep(session: Session, st: TurnState): void {
 function flushAssistant(session: Session, st: TurnState, usage?: TokenUsage, force = false): void {
   if (st.flushed) return;
   const blocks: ContentBlock[] = [];
-  if (st.reasoning) blocks.push({ type: "reasoning", text: st.reasoning });
-  if (st.text) blocks.push({ type: "text", text: st.text });
+  if (st.reasoning) blocks.push({ type: 'reasoning', text: st.reasoning });
+  if (st.text) blocks.push({ type: 'text', text: st.text });
   if (blocks.length === 0 && usage === undefined && !force) return;
-  const { provider, model } = provenanceFor((session.header.id) as string);
+  const { provider, model } = provenanceFor(session.header.id as string);
   const message = createMessage({
-    role: "assistant",
+    role: 'assistant',
     content: blocks,
-    source: { kind: "model", provider, model },
+    source: { kind: 'model', provider, model },
   }) as AssistantMessage;
-  append(session, "assistant/message", { turn: st.turn, step: st.step, message, ...(usage ? { usage } : {}) }, { surfaceOp: "append" });
-  st.text = "";
-  st.reasoning = "";
+  append(
+    session,
+    'assistant/message',
+    { turn: st.turn, step: st.step, message, ...(usage ? { usage } : {}) },
+    { surfaceOp: 'append' }
+  );
+  st.text = '';
+  st.reasoning = '';
   st.flushed = true;
 }
 
@@ -175,31 +192,55 @@ export function dshTurnEnd(sid: string, reason: TurnEndReason): void {
     const records = callRecord(sid);
     for (const [callId, rec] of records) {
       if (rec.done) continue;
-      appendToolResult(session, st, callId, rec.name,
-        "Error: tool call aborted before dispatch", true, "ABORTED_BEFORE_DISPATCH");
+      appendToolResult(
+        session,
+        st,
+        callId,
+        rec.name,
+        'Error: tool call aborted before dispatch',
+        true,
+        'ABORTED_BEFORE_DISPATCH'
+      );
       rec.done = true;
     }
     flushAssistant(session, st);
     closeStep(session, st);
-    append(session, "turn/end", { turn: st.turn, reason });
+    append(session, 'turn/end', { turn: st.turn, reason });
   } finally {
     turns.delete(sid);
+    log.warn({ sid, reason }, 'TEMP-PROBE turn end');
+    // Durability: the checkpoint policy's listeners only fire inside the
+    // upstream AgentLoop, so lucky-engine turns must flush their own twin.
+    flushDshTwin(sid);
   }
 }
 
 /** Append one tool/result surface event linked to its tool/call. */
-function appendToolResult(session: Session, st: TurnState, callId: string, name: string, text: string, failed: boolean, code?: string): void {
+function appendToolResult(
+  session: Session,
+  st: TurnState,
+  callId: string,
+  name: string,
+  text: string,
+  failed: boolean,
+  code?: string
+): void {
   const message = createMessage({
-    role: "user",
-    content: [{ type: "tool-result", toolCallId: callId as unknown as CallId, content: [{ type: "text", text }] }],
-    source: { kind: "tool", callId: callId as unknown as CallId },
+    role: 'user',
+    content: [{ type: 'tool-result', toolCallId: callId as unknown as CallId, content: [{ type: 'text', text }] }],
+    source: { kind: 'tool', callId: callId as unknown as CallId },
   });
-  append(session, "tool/result", {
-    turn: st.turn,
-    step: st.step,
-    message,
-    ...(failed ? { error: { name, code: code ?? "TOOL_ERROR" } } : {}),
-  }, { surfaceOp: "append" });
+  append(
+    session,
+    'tool/result',
+    {
+      turn: st.turn,
+      step: st.step,
+      message,
+      ...(failed ? { error: { name, code: code ?? 'TOOL_ERROR' } } : {}),
+    },
+    { surfaceOp: 'append' }
+  );
 }
 
 /** Map a finished turn's final loop state onto the dsh TurnEndReason
@@ -207,19 +248,26 @@ function appendToolResult(session: Session, st: TurnState, callId: string, name:
  *  last recorded GraphError → error/LlmFailure-flat (code UNKNOWN unless the
  *  error carried one); otherwise completed. */
 export function dshReasonFromFinalState(finalState: unknown): TurnEndReason {
-  const s = (finalState ?? {}) as { errors?: Array<{ message?: string; code?: string }>; metadata?: { terminalReason?: string } };
-  if (s.metadata?.terminalReason === "aborted_streaming") return { kind: "aborted", reason: { kind: "user" } };
+  const s = (finalState ?? {}) as {
+    errors?: Array<{ message?: string; code?: string }>;
+    metadata?: { terminalReason?: string };
+  };
+  if (s.metadata?.terminalReason === 'aborted_streaming') return { kind: 'aborted', reason: { kind: 'user' } };
   const err = s.errors?.[s.errors.length - 1];
-  if (err?.message) return { kind: "error", error: { message: err.message, code: err.code ?? "UNKNOWN" } };
-  return { kind: "completed" };
+  if (err?.message) return { kind: 'error', error: { message: err.message, code: err.code ?? 'UNKNOWN' } };
+  return { kind: 'completed' };
 }
 
 /** Record one user message entering a turn (appended by ensureLuckyAgent at runMessage). */
 export function dshUserMessage(sid: string, text: string): void {
   const session = getDshSession(sid);
   if (!session) return;
-  const message = createMessage({ role: "user", content: [{ type: "text", text }], source: { kind: "user" } }) as UserMessage;
-  append(session, "user/message", message, { surfaceOp: "append" });
+  const message = createMessage({
+    role: 'user',
+    content: [{ type: 'text', text }],
+    source: { kind: 'user' },
+  }) as UserMessage;
+  append(session, 'user/message', message, { surfaceOp: 'append' });
 }
 
 /** tool_call wire frame payload — the live frame the loop emits (the former
@@ -231,7 +279,7 @@ interface ToolCallFrameData {
   raw_args?: string;
   args?: unknown;
   input?: unknown;
-  status: "running" | "completed" | "error";
+  status: 'running' | 'completed' | 'error';
   output?: string;
   error?: string;
 }
@@ -243,24 +291,38 @@ export function dshSinkChunk(sid: string, frame: IResponseMessage): void {
   if (!session || !st) return;
   try {
     switch (frame.type) {
-      case "text":
-      case "content": {
+      case 'text':
+      case 'content': {
         const delta = textOf(frame.data);
         if (!delta) return;
-        if (st.sawTools) { nextStep(session, st); st.sawTools = false; }
+        if (st.sawTools) {
+          nextStep(session, st);
+          st.sawTools = false;
+        }
         st.text += delta;
-        append(session, "assistant/chunk", { turn: st.turn, step: st.step, chunk: { type: "text-delta", index: 0, text: delta } });
+        append(session, 'assistant/chunk', {
+          turn: st.turn,
+          step: st.step,
+          chunk: { type: 'text-delta', index: 0, text: delta },
+        });
         return;
       }
-      case "thinking": {
+      case 'thinking': {
         const d = frame.data as ThinkingData;
         if (!d?.content) return;
-        if (st.sawTools) { nextStep(session, st); st.sawTools = false; }
+        if (st.sawTools) {
+          nextStep(session, st);
+          st.sawTools = false;
+        }
         st.reasoning += d.content;
-        append(session, "assistant/chunk", { turn: st.turn, step: st.step, chunk: { type: "reasoning-delta", index: 0, text: d.content } });
+        append(session, 'assistant/chunk', {
+          turn: st.turn,
+          step: st.step,
+          chunk: { type: 'reasoning-delta', index: 0, text: d.content },
+        });
         return;
       }
-      case "tool_call": {
+      case 'tool_call': {
         const d = frame.data as ToolCallFrameData;
         if (!d?.call_id) return;
         const records = callRecord(sid);
@@ -269,14 +331,16 @@ export function dshSinkChunk(sid: string, frame: IResponseMessage): void {
         // with the raw model-argument JSON (the dsh contract).
         let rec = records.get(d.call_id);
         if (!rec) {
-          if (st.sawTools) { nextStep(session, st); st.sawTools = false; }
+          if (st.sawTools) {
+            nextStep(session, st);
+            st.sawTools = false;
+          }
           flushAssistant(session, st, undefined, true);
-          const argsJson = typeof d.raw_args === "string" && d.raw_args
-            ? d.raw_args
-            : JSON.stringify(d.input ?? d.args ?? {});
+          const argsJson =
+            typeof d.raw_args === 'string' && d.raw_args ? d.raw_args : JSON.stringify(d.input ?? d.args ?? {});
           rec = { name: d.name, argsJson, done: false };
           records.set(d.call_id, rec);
-          append(session, "tool/call", {
+          append(session, 'tool/call', {
             turn: st.turn,
             step: st.step,
             callId: d.call_id as unknown as CallId,
@@ -284,16 +348,16 @@ export function dshSinkChunk(sid: string, frame: IResponseMessage): void {
             arguments: argsJson,
           });
         }
-        if ((d.status === "completed" || d.status === "error") && !rec.done) {
-          const failed = d.status === "error";
-          const text = failed ? (d.error ?? "tool failed") : (d.output ?? "");
+        if ((d.status === 'completed' || d.status === 'error') && !rec.done) {
+          const failed = d.status === 'error';
+          const text = failed ? (d.error ?? 'tool failed') : (d.output ?? '');
           appendToolResult(session, st, d.call_id, d.name, text, failed);
           rec.done = true;
           st.sawTools = true;
         }
         return;
       }
-      case "finish": {
+      case 'finish': {
         const u = frame.data as FinishUsage | undefined;
         flushAssistant(session, st, tokenUsageOf(u));
         return;
@@ -302,7 +366,7 @@ export function dshSinkChunk(sid: string, frame: IResponseMessage): void {
         return;
     }
   } catch (e) {
-    log.warn({ err: (e as Error)?.message, type: frame.type }, "dsh sink chunk failed");
+    log.warn({ err: (e as Error)?.message, type: frame.type }, 'dsh sink chunk failed');
   }
 }
 
@@ -312,18 +376,18 @@ export function dshSinkChunk(sid: string, frame: IResponseMessage): void {
  *  total − cached. */
 function tokenUsageOf(u: FinishUsage | undefined): TokenUsage | undefined {
   if (!u) return undefined;
-  const input = typeof u.input_tokens === "number" ? u.input_tokens : 0;
-  const output = typeof u.output_tokens === "number" ? u.output_tokens : null;
+  const input = typeof u.input_tokens === 'number' ? u.input_tokens : 0;
+  const output = typeof u.output_tokens === 'number' ? u.output_tokens : null;
   if (u.input_tokens === undefined && output === null) return undefined;
-  const cacheRead = typeof u.cache_read_tokens === "number" ? u.cache_read_tokens : 0;
-  const cacheWrite = typeof u.cache_write_tokens === "number" ? u.cache_write_tokens : 0;
+  const cacheRead = typeof u.cache_read_tokens === 'number' ? u.cache_read_tokens : 0;
+  const cacheWrite = typeof u.cache_write_tokens === 'number' ? u.cache_write_tokens : 0;
   const disjointInput = Math.max(0, input - cacheRead - cacheWrite);
   return {
     inputTokens: disjointInput,
     outputTokens: output ?? 0,
     ...(cacheRead > 0 ? { cacheReadTokens: cacheRead } : {}),
     ...(cacheWrite > 0 ? { cacheWriteTokens: cacheWrite } : {}),
-    ...(typeof u.reasoning_tokens === "number" ? { reasoningTokens: u.reasoning_tokens } : {}),
+    ...(typeof u.reasoning_tokens === 'number' ? { reasoningTokens: u.reasoning_tokens } : {}),
   };
 }
 
@@ -333,7 +397,7 @@ function tokenUsageOf(u: FinishUsage | undefined): TokenUsage | undefined {
  *  {@link dshReasonFromFinalState}; a thrown generator maps to error/UNKNOWN. */
 export async function* tapDshTurn<T>(gen: AsyncGenerator<any, T>, sid: string): AsyncGenerator<any, T> {
   let started = false;
-  let reason: TurnEndReason = { kind: "completed" };
+  let reason: TurnEndReason = { kind: 'completed' };
   try {
     while (true) {
       const { value, done } = await gen.next();
@@ -342,16 +406,16 @@ export async function* tapDshTurn<T>(gen: AsyncGenerator<any, T>, sid: string): 
         return value;
       }
       if (!started) {
-        dshTurnStart(sid, String((value as { turn_id?: string })?.turn_id ?? ""));
+        dshTurnStart(sid, String((value as { turn_id?: string })?.turn_id ?? ''));
         started = true;
       }
-      if (value && typeof value === "object" && !(value as { __park?: unknown }).__park) {
+      if (value && typeof value === 'object' && !(value as { __park?: unknown }).__park) {
         dshSinkChunk(sid, value as IResponseMessage);
       }
       yield value;
     }
   } catch (e) {
-    reason = { kind: "error", error: { message: (e as Error)?.message ?? String(e), code: "UNKNOWN" } };
+    reason = { kind: 'error', error: { message: (e as Error)?.message ?? String(e), code: 'UNKNOWN' } };
     throw e;
   } finally {
     if (started) dshTurnEnd(sid, reason);

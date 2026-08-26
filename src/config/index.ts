@@ -9,21 +9,28 @@
  *  only validates. `config` stays a reassignable `let` singleton that plugins
  *  read live, and every public symbol keeps its existing signature.
  */
-import { join } from "path";
-import { existsSync, readFileSync, statSync, mkdirSync, watchFile } from "fs";
-import { LuckyConfigSchema, type LuckyConfig, type Provider, type Model, type Persona, type SessionPersona } from "./schemas.js";
-import { createDefaultConfig, CONFIG_VERSION, getLuckyDir } from "./defaults.js";
+import { join } from 'path';
+import { existsSync, readFileSync, statSync, mkdirSync, watchFile } from 'fs';
+import { LuckyConfigSchema, type LuckyConfig, type Provider, type Model, type Persona } from './schemas.js';
+import { createDefaultConfig, CONFIG_VERSION, getLuckyDir } from './defaults.js';
 import {
-  deepMerge, expandEnvVars, envRefSnapshot, explicitConfigPaths,
-  stripDefaultValues, preserveEnvRefTemplates, cfgGet, atomicWriteJson, backupCorruptConfig,
-} from "./engine.js";
-import { runMigrations } from "./migrations.js";
-import { loadDotenv, getEnvPath } from "./env.js";
+  deepMerge,
+  expandEnvVars,
+  envRefSnapshot,
+  explicitConfigPaths,
+  stripDefaultValues,
+  preserveEnvRefTemplates,
+  cfgGet,
+  atomicWriteJson,
+  backupCorruptConfig,
+} from './engine.js';
+import { runMigrations } from './migrations.js';
+import { loadDotenv, getEnvPath } from './env.js';
 
-export type { Persona, LuckyConfig, Provider, Model, SessionPersona };
+export type { Persona, LuckyConfig, Provider, Model };
 export { CONFIG_VERSION, getLuckyDir, getEnvPath, loadDotenv, cfgGet };
 
-const CONFIG_PATH = join(getLuckyDir(), "config.json");
+const CONFIG_PATH = join(getLuckyDir(), 'config.json');
 
 /** Reassignable config singleton — updated in place by `loadConfig`; plugins
  *  read this live. */
@@ -51,7 +58,10 @@ const configListeners: ConfigChangeListener[] = [];
 /** Register a callback that fires whenever config.json changes on disk. */
 export function onConfigChange(fn: ConfigChangeListener): () => void {
   configListeners.push(fn);
-  return () => { const i = configListeners.indexOf(fn); if (i >= 0) configListeners.splice(i, 1); };
+  return () => {
+    const i = configListeners.indexOf(fn);
+    if (i >= 0) configListeners.splice(i, 1);
+  };
 }
 
 function notifyConfigListeners(cfg: LuckyConfig) {
@@ -64,7 +74,10 @@ function startConfigWatcher() {
   if (!existsSync(CONFIG_PATH)) return;
   watcherStarted = true;
   watchFile(CONFIG_PATH, { interval: 2000 }, () => {
-    try { const c = loadConfig(); notifyConfigListeners(c); } catch {}
+    try {
+      const c = loadConfig();
+      notifyConfigListeners(c);
+    } catch {}
   });
 }
 
@@ -110,9 +123,11 @@ function recoverFromParseFailure(sig: string, phase: string): LuckyConfig {
   if (!warnedSigs.has(sig)) {
     warnedSigs.add(sig);
     const how = lastKnownGood
-      ? "serving last-known-good config in-memory"
-      : "serving defaults — fix or restore config.json and it reloads";
-    console.error(`[Config] config.json failed ${phase}; ${bak ? `backed up to ${bak}` : "could not back up"} — ${how}.`);
+      ? 'serving last-known-good config in-memory'
+      : 'serving defaults — fix or restore config.json and it reloads';
+    console.error(
+      `[Config] config.json failed ${phase}; ${bak ? `backed up to ${bak}` : 'could not back up'} — ${how}.`
+    );
   }
   const serve = lastKnownGood ?? expandEnvVars(LuckyConfigSchema.parse(createDefaultConfig()));
   config = serve;
@@ -142,7 +157,7 @@ export function loadConfig(): LuckyConfig {
     return expanded;
   }
 
-  const rawText = readFileSync(CONFIG_PATH, "utf-8");
+  const rawText = readFileSync(CONFIG_PATH, 'utf-8');
   let raw: any;
   try {
     raw = JSON.parse(rawText);
@@ -173,7 +188,11 @@ export interface WriteConfigOptions {
 
 /** Read the raw (un-normalised, un-expanded) on-disk config, or {} if absent. */
 function readRawConfig(): any {
-  try { return JSON.parse(readFileSync(CONFIG_PATH, "utf-8")); } catch { return {}; }
+  try {
+    return JSON.parse(readFileSync(CONFIG_PATH, 'utf-8'));
+  } catch {
+    return {};
+  }
 }
 
 /** Refuse to overwrite an unreadable config — the save pipeline needs a valid
@@ -181,9 +200,12 @@ function readRawConfig(): any {
  *  file is fine (first write). */
 function requireReadableBeforeWrite(): void {
   if (!existsSync(CONFIG_PATH)) return;
-  try { JSON.parse(readFileSync(CONFIG_PATH, "utf-8")); }
-  catch (err: any) {
-    throw new Error(`Refusing to write config.json — current file is unparseable (${err.message}). Fix or remove it first.`);
+  try {
+    JSON.parse(readFileSync(CONFIG_PATH, 'utf-8'));
+  } catch (err: any) {
+    throw new Error(
+      `Refusing to write config.json — current file is unparseable (${err.message}). Fix or remove it first.`
+    );
   }
 }
 
@@ -203,12 +225,12 @@ export function writeConfig(cfg: LuckyConfig, opts: WriteConfigOptions = {}): vo
   if (strip) {
     const preserve = new Set<string>(explicit);
     // Always keep the version stamp even though it equals the default.
-    preserve.add("configVersion");
+    preserve.add('configVersion');
     normalized = stripDefaultValues(normalized, createDefaultConfig() as any, preserve);
   }
   normalized.configVersion = CONFIG_VERSION;
   atomicWriteJson(CONFIG_PATH, normalized);
-  cachedSig = null;  // force the next loadConfig to re-read the new bytes
+  cachedSig = null; // force the next loadConfig to re-read the new bytes
 }
 
 /** Drop the cache and reload — call after programmatic writes. */
@@ -221,14 +243,16 @@ export function reloadConfig(): LuckyConfig {
  *  `session.json` written by `setSessionPersona` (services/persona.ts) — the
  *  source of truth; `config.personas[]` is only a legacy declarative mirror. */
 export function getSessionPersona(sessionId: string): string {
-  const sessionFile = join(getLuckyDir(), "sessions", sessionId, "session.json");
-  if (!existsSync(sessionFile)) return "lucky";
+  const sessionFile = join(getLuckyDir(), 'sessions', sessionId, 'session.json');
+  if (!existsSync(sessionFile)) return 'lucky';
   try {
-    const parsed = JSON.parse(readFileSync(sessionFile, "utf-8")) as { persona?: string };
-    return parsed.persona || "lucky";
+    const parsed = JSON.parse(readFileSync(sessionFile, 'utf-8')) as { persona?: string };
+    return parsed.persona || 'lucky';
   } catch {
-    return "lucky";
+    return 'lucky';
   }
 }
 
-export function getApiPort(): number { return loadConfig().api.port; }
+export function getApiPort(): number {
+  return loadConfig().api.port;
+}
