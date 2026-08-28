@@ -78,8 +78,8 @@ export async function setup(): Promise<void> {
         // dsh host boots in-process on a dynamic port. Failure is non-fatal:
         // the agents window simply stays unavailable; other features work.
         try {
-          const { startDshHostAndUpdate } = await import('@/dsh/host.js');
-          await startDshHostAndUpdate();
+          const { startDshHost } = await import('@/dsh/host.js');
+          await startDshHost();
         } catch (e: any) {
           log.warn({ err: e?.message }, 'dsh host failed — agents window unavailable');
         }

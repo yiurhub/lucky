@@ -192,6 +192,7 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
   })();
 
   const { port, version } = await cachedHost;
+  dshHostState = { ready: true, port, version };
   return { port, version };
 }
 
@@ -207,6 +208,7 @@ export async function stopDshHost(): Promise<void> {
     log.warn({ err: e?.message ?? String(e) }, 'dsh host stop failed');
   }
   cachedHost = undefined;
+  dshHostState = { ready: false, port: null, version: null };
 }
 
 /** Get the current host state without booting (for /api/v1/dsh/info). */
@@ -220,19 +222,14 @@ export function isDshHostReady(): boolean {
   return dshHostState.ready;
 }
 
-/** Synchronous state for API reads — updated by startDshHostAndUpdate. */
+/** Synchronous state for API reads — kept in lock-step with the cached host
+ *  promise by startDshHost()/stopDshHost() so isDshHostReady() can never
+ *  disagree with the actual boot state regardless of the call path. */
 let dshHostState: { ready: boolean; port: number | null; version: string | null } = {
   ready: false,
   port: null,
   version: null,
 };
-
-/** Boot wrapper that updates the sync state. */
-export async function startDshHostAndUpdate(): Promise<{ port: number; version: string }> {
-  const result = await startDshHost();
-  dshHostState = { ready: true, port: result.port, version: result.version };
-  return result;
-}
 
 /** Get the dsh context after boot. Throws if host not started. */
 export async function getDshContext(): Promise<Context> {
