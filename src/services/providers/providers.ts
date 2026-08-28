@@ -31,6 +31,26 @@ interface StoreShape {
 let cache: StoreShape | null = null;
 let cachedMtime = 0;
 let watcherStarted = false;
+type StoreListener = () => void;
+const storeListeners = new Set<StoreListener>();
+
+/** Subscribe to providers.json mutations (programmatic writes and file
+ * swaps). The callback fires after the cache is invalidated, so a fresh
+ * `getEffectiveProviders()` inside it observes the new content. */
+export function onStoreChange(cb: StoreListener): () => void {
+  storeListeners.add(cb);
+  return () => storeListeners.delete(cb);
+}
+
+function notifyStoreChange(): void {
+  for (const cb of [...storeListeners]) {
+    try {
+      cb();
+    } catch (e: any) {
+      log.warn({ err: e?.message ?? String(e) }, 'providers store listener failed');
+    }
+  }
+}
 
 /** Read ~/.lucky/providers.json. Missing file → empty store. Corrupt file
  *  → log + return empty (we do NOT overwrite to avoid clobbering the user's
@@ -72,6 +92,7 @@ function startWatcher(): void {
   watchFile(STORE_FILE, { interval: 2000 }, () => {
     invalidate();
     loadLocalStore();
+    notifyStoreChange();
   });
 }
 
@@ -135,6 +156,7 @@ function writeStore(store: StoreShape): void {
   if (existsSync(STORE_FILE)) renameSync(STORE_FILE, STORE_FILE + '.bak');
   renameSync(tmp, STORE_FILE);
   invalidate();
+  notifyStoreChange();
 }
 
 /** Validate a Provider payload against the schema. Returns the parsed

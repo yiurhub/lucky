@@ -1,7 +1,7 @@
 {
   "name": "@lucky/dsh-llm",
   "version": "0.1.0",
-  "description": "Lucky's model catalog + createLLM stack exposed as a dsh LlmAdapter (provider route \"lucky\")",
+  "description": "Lucky providers as native llm-pi-ai profiles on the dsh Models page",
   "type": "module",
   "main": "./lib/index.mjs",
   "exports": {
@@ -15,7 +15,7 @@
   ],
   "peerDependencies": {
     "@deepseek-ai/cordis": "*",
-    "@deepseek-ai/dsh-llm": "*",
+    "@deepseek-ai/dsh-credentials": "*",
     "@deepseek-ai/dsh-settings": "*"
   },
   "dependencies": {
