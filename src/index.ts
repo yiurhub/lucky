@@ -131,6 +131,11 @@ if (substantive.length === 0) {
   // agent / checkpoint (e.g. `compact`) work without a running server.
   import('./cli/index.js').then(async ({ default: program }) => {
     await program.parseAsync(process.argv);
-    process.exit(0);
+    // Drain, then exit: a hard immediate process.exit() races pino's file
+    // destination (sonic-boom's on-exit flushSync throws "not ready yet"
+    // when the fd never got a tick to open). The unref'd timer guarantees
+    // exit even if a service handle lingers; an emptied loop exits first.
+    process.exitCode = 0;
+    setTimeout(() => process.exit(0), 500).unref();
   });
 }

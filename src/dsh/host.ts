@@ -49,8 +49,21 @@ async function ensureProfileBundles(profileDir: string, bundles: readonly string
   }
 }
 
-/** Module-level cached Promise — ensures idempotency across calls. */
-let cachedHost: Promise<{ port: number; version: string; ctx: Context }> | undefined;
+/** Cross-build singleton bridge. The backend boots this module from src
+ *  (tsx dev), while the dsh plugins import its dist copy — two module
+ *  instances with separate module-level state. The booted host + readiness
+ *  flag live on a Symbol.for global so both instances agree: a turn driven
+ *  through the dist pipeline still sees the host the src side started (and
+ *  vice versa), or every dist-side isDshHostReady() check would silently
+ *  no-op the twin projection for dsh-native sessions. */
+const HOST_GLOBAL = Symbol.for('lucky.dshHost');
+interface DshHostGlobal {
+  cachedHost?: Promise<{ port: number; version: string; ctx: Context }>;
+  state: { ready: boolean; port: number | null; version: string | null };
+}
+const hostGlobal = ((globalThis as Record<symbol, DshHostGlobal>)[HOST_GLOBAL] ??= {
+  state: { ready: false, port: null, version: null },
+});
 
 /** Get the package.json absolute path for healProfilesModuleFallback. */
 function getPackageJsonPath(): string {
@@ -90,12 +103,12 @@ async function createRootConfig(profileDir: string): Promise<string> {
 /** Boot the dsh host and return the listening port + version.
  *  Idempotent: returns the same Promise on repeated calls. */
 export async function startDshHost(): Promise<{ port: number; version: string }> {
-  if (cachedHost) {
-    const { port, version } = await cachedHost;
+  if (hostGlobal.cachedHost) {
+    const { port, version } = await hostGlobal.cachedHost;
     return { port, version };
   }
 
-  cachedHost = (async () => {
+  const bootPromise = (async () => {
     try {
       const home = resolveDshHome();
       const profileDir = join(home, 'profiles', PROFILE_NAME);
@@ -186,56 +199,48 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
       return { port, version, ctx };
     } catch (e: any) {
       log.error({ err: e?.message ?? String(e) }, 'dsh host boot failed');
-      cachedHost = undefined;
+      hostGlobal.cachedHost = undefined;
       throw e;
     }
   })();
 
-  const { port, version } = await cachedHost;
-  dshHostState = { ready: true, port, version };
+  hostGlobal.cachedHost = bootPromise;
+  const { port, version } = await bootPromise;
+  hostGlobal.state = { ready: true, port, version };
   return { port, version };
 }
 
 /** Stop the dsh host and dispose resources. Call on process shutdown. */
 export async function stopDshHost(): Promise<void> {
-  if (!cachedHost) return;
+  if (!hostGlobal.cachedHost) return;
   try {
-    const { ctx } = await cachedHost;
+    const { ctx } = await hostGlobal.cachedHost;
     // Dispose the cordis fiber
     await ctx?.fiber?.dispose?.();
     log.info('dsh host stopped');
   } catch (e: any) {
     log.warn({ err: e?.message ?? String(e) }, 'dsh host stop failed');
   }
-  cachedHost = undefined;
-  dshHostState = { ready: false, port: null, version: null };
+  hostGlobal.cachedHost = undefined;
+  hostGlobal.state = { ready: false, port: null, version: null };
 }
 
 /** Get the current host state without booting (for /api/v1/dsh/info). */
 export function getDshHostState(): { ready: boolean; port: number | null; version: string | null } {
-  return dshHostState;
+  return hostGlobal.state;
 }
 
 /** Whether the embedded dsh host finished booting (cheap sync check for callers
  *  that must not await — e.g. the event tap on the chat hot path). */
 export function isDshHostReady(): boolean {
-  return dshHostState.ready;
+  return hostGlobal.state.ready;
 }
-
-/** Synchronous state for API reads — kept in lock-step with the cached host
- *  promise by startDshHost()/stopDshHost() so isDshHostReady() can never
- *  disagree with the actual boot state regardless of the call path. */
-let dshHostState: { ready: boolean; port: number | null; version: string | null } = {
-  ready: false,
-  port: null,
-  version: null,
-};
 
 /** Get the dsh context after boot. Throws if host not started. */
 export async function getDshContext(): Promise<Context> {
-  if (!cachedHost) {
+  if (!hostGlobal.cachedHost) {
     throw new Error('dsh host not started — call startDshHost() first');
   }
-  const { ctx } = await cachedHost;
+  const { ctx } = await hostGlobal.cachedHost;
   return ctx;
 }
