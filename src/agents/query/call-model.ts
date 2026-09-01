@@ -80,6 +80,47 @@ function buildFrame(
   return { type, data, msg_id: msgId, conversation_id: conversationId, turn_id: turnId };
 }
 
+/** Reasoning-flavoured block type markers. dsh-llm-pi-ai folds every one of
+ *  these into a single `reasoning` block regardless of the field carrying the
+ *  text — `thinking` (Anthropic + GLM z.ai), `reasoning` (OpenRouter),
+ *  `reasoning_content` (OpenAI-compat gateways). */
+const THINKING_BLOCK_TYPES = new Set(['thinking', 'reasoning', 'reasoning_content']);
+/** Drop-warned block types, warned once per process (a stream can repeat them). */
+const unprojectedWarned = new Set<string>();
+
+/** Classify one streamed assistant content block into a wire frame kind.
+ *  Type marker wins over field name: a thinking-marked block projects its
+ *  payload whichever field carries it (thinking/reasoning/reasoning_content/
+ *  content/text) and never the body; blocks with no reasoning marker and no
+ *  text payload (redacted_thinking, compaction, tool-shaped) are dropped with
+ *  a warn instead of falling into content. */
+export function projectContentBlock(b: any): { kind: 'thinking' | 'content' | 'drop'; text: string } {
+  const reasoningField =
+    typeof b?.reasoning === 'string' ? 'reasoning' : typeof b?.reasoning_content === 'string' ? 'reasoning_content' : '';
+  if (THINKING_BLOCK_TYPES.has(b?.type) || reasoningField) {
+    // First NON-EMPTY payload wins — a present-but-empty field (the signature
+    // tail block carries `thinking: ''`-shaped empties) must not shadow a
+    // payload sitting in a later field.
+    const text =
+      (typeof b.thinking === 'string' && b.thinking) ||
+      (reasoningField && b[reasoningField]) ||
+      (typeof b.content === 'string' && b.content) ||
+      (typeof b.text === 'string' && b.text) ||
+      '';
+    return { kind: 'thinking', text: text ?? '' };
+  }
+  if (b?.type === 'text' || typeof b?.text === 'string') {
+    const text = (typeof b.text === 'string' && b.text) || (typeof b.content === 'string' && b.content) || '';
+    return { kind: 'content', text };
+  }
+  const t = String(b?.type ?? '?');
+  if (!unprojectedWarned.has(t)) {
+    unprojectedWarned.add(t);
+    log.warn({ blockType: t }, 'assistant content block has no body projection — dropped');
+  }
+  return { kind: 'drop', text: '' };
+}
+
 /** One-line summary of a tool call's parameters. */
 function buildParamSummary(input: Record<string, unknown>): string {
   const keys = Object.keys(input);
@@ -295,14 +336,14 @@ export async function* callModelStream(
           yield buildFrame('content', data, lastAiId || turnMsgId, sid) as StreamChunk;
         }
         for (const b of blocks) {
-          if (b.thinking) {
-            const data: ThinkingData = { content: b.thinking, status: 'thinking' };
-            frameCount++;
+          const { kind, text } = projectContentBlock(b);
+          if (!text) continue;
+          frameCount++;
+          if (kind === 'thinking') {
+            const data: ThinkingData = { content: text, status: 'thinking' };
             yield buildFrame('thinking', data, lastAiId || turnMsgId, sid) as StreamChunk;
-          }
-          if (b.text) {
-            const data: ContentData = b.text;
-            frameCount++;
+          } else if (kind === 'content') {
+            const data: ContentData = text;
             yield buildFrame('content', data, lastAiId || turnMsgId, sid) as StreamChunk;
           }
         }
