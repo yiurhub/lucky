@@ -10,7 +10,9 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { Agent, AgentCancelCause, AgentOptions, AgentStatus, CancelOptions, Inbox } from '@deepseek-ai/dsh-agent';
 import { Inbox as InboxClass } from '@deepseek-ai/dsh-agent';
 import { createScope } from '@deepseek-ai/dsh-scope';
-import { Session, SessionId, type Session as SessionType } from '@deepseek-ai/dsh-session';
+import { Session, SessionId, SessionPreparation, type Session as SessionType } from '@deepseek-ai/dsh-session';
+// The ambient `ctx.sessionPersistence` typing rides this module's cordis merge.
+import type SessionPersistence from '@deepseek-ai/dsh-session-persistence';
 import type { UserMessage } from '@deepseek-ai/dsh-llm';
 import { getDshContext, isDshHostReady } from './host.js';
 import { legacySeedEvents } from './read.js';
@@ -100,13 +102,40 @@ export async function ensureLuckyAgent(sid: string, userText?: string, cwd?: str
     const effectiveCwd = cwd ?? stored?.config.cwd;
     let session = sessions.get(sid) ?? ctx.sessions.get(SessionId(sid));
     if (!session) {
+      // Restart resume parity (upstream factory.resume shape) FIRST: a session
+      // whose log the persistence backend already holds must come back as the
+      // RESTORED log. A bare prepare over an existing artifact would publish
+      // an unadopted twin whose empty surface shadows the stored log and
+      // whose id then blocks persistence.prepare. Throws "not found" for a
+      // genuinely new session — that case falls through to the legacy-seed
+      // branch below. No announce on this path: the session was created once,
+      // the first append claims ownership (onCreated case 1), mirroring the
+      // factory's resume which enters without announcing.
+      const persistence = ctx.sessionPersistence as
+        | { prepare(id: SessionId, signal?: AbortSignal): Promise<SessionPreparation> }
+        | undefined;
+      if (persistence) {
+        try {
+          const preparation = await persistence.prepare(SessionId(sid));
+          const resumed = preparation.session;
+          const detach = ctx.sessions.enter(resumed);
+          void detach;
+          preparation[Symbol.dispose]();
+          session = resumed;
+        } catch (e) {
+          log.debug({ err: (e as Error)?.message, sid }, 'dsh resume not applicable — falling back to a fresh twin');
+        }
+      }
+    }
+    if (!session) {
       // Legacy transition: a lucky session whose history predates the dsh
       // store (checkpoint-only — chatted while the host was down, or created
       // before the store became the transcript source) replays that history
       // into the fresh twin as a constructor seed, upstream's own replay
       // mechanism (the Session constructor projects session/end-seed itself).
-      // A session with a stored log never reaches here — the get() above
-      // restores it — so the seed can never duplicate history.
+      // Only sessions with NO stored log reach this branch — a stored log is
+      // adopted by the resume path above — so the seed can never duplicate
+      // history.
       const seed = await legacySeedEvents(sid);
       const prepared = ctx.sessions.prepare(
         SessionId(sid),
