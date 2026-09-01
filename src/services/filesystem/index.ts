@@ -17,3 +17,4 @@ export {
 } from './message-history.js';
 export type { MessageSnapshot, FileHistoryState, FileHistorySnapshot } from './message-history.js';
 export { readFile, writeFile, exists, getFileSize, listFiles, findFiles, fileHistory, diff, rollback } from './io.js';
+export { buildGitDiff, countLines } from './io.js';

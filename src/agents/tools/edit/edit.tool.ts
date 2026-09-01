@@ -9,9 +9,12 @@
 // source. `preserveQuoteStyle` mirrors the same normalisation back into
 // `new_string` so a swap inside curly-quoted prose stays curly-quoted.
 import fs from 'fs';
+import { resolve } from 'path';
 import { z } from 'zod';
 import { lcTool, ToolMeta, InteractiveType } from '@/agents/core/tool.js';
-import { writeFile } from '@/services/filesystem/filesystem.js';
+import { buildGitDiff, countLines, writeFile, type WriteResult } from '@/services/filesystem/filesystem.js';
+import { trackEdit } from '@/services/filesystem/message-history.js';
+import { hasFsSeam, seamEditGuard, seamErrorCode, seamReadTextAt, seamWriteGuarded } from '@/dsh/fs.js';
 import { DEFAULT_SESSION } from '@/agents/core/state.js';
 import { resolveToolPath } from '../shared/paths.js';
 import { loadConfig } from '@/config/index.js';
@@ -119,8 +122,51 @@ const editSchema = z.object({
   noGit: z.boolean().optional().describe('If true, skip snapshot for this edit.'),
 });
 
-function escapeRegExp(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Count literal (non-regex) occurrences of `needle` in `haystack`. */
+function countOccurrences(haystack: string, needle: string): number {
+  let count = 0;
+  let index = 0;
+  while (true) {
+    const found = haystack.indexOf(needle, index);
+    if (found === -1) return count;
+    count += 1;
+    index = found + needle.length;
+  }
+}
+
+/** Splice `actual` → `finalNew` into `oldContent` (all-occurrences when
+ *  `replaceAll`). Returns the edited full text. */
+function applyEdit(oldContent: string, actual: string, finalNew: string, replaceAll: boolean): string {
+  return replaceAll ? oldContent.split(actual).join(finalNew) : oldContent.replace(actual, finalNew);
+}
+
+/** Transparent pre-edit snapshot pair (Hermes checkpoint parity + the rewind
+ *  backup ring) before the file is rewritten — failures never block the edit. */
+async function snapshotBeforeEdit(resolved: string, sid: string, cwd: string | undefined, noGit: boolean | undefined): Promise<void> {
+  if (loadConfig().checkpoints?.enabled) {
+    try {
+      const { getCheckpointManager } = await import('@/services/checkpoints/checkpoint-manager.js');
+      await getCheckpointManager().ensureCheckpoint(cwd ?? process.cwd(), 'before edit');
+    } catch {
+      /* never block the edit */
+    }
+  }
+  if (!noGit) {
+    try {
+      await trackEdit(sid, resolve(resolved));
+    } catch {
+      /* never block the edit */
+    }
+  }
+}
+
+function editOk(resolved: string, replaceAll: boolean | undefined, result: WriteResult): string {
+  return (
+    `[EDIT OK] ${resolved}\n` +
+    `mode: ${replaceAll ? 'replace_all' : 'replace'}\n` +
+    `lines: ${result.oldTotalLines} → ${result.newTotalLines} | bytes: ${result.contentBytes}\n\n` +
+    result.diff
+  );
 }
 
 export const editTool = ToolMeta({
@@ -139,6 +185,50 @@ export const editTool = ToolMeta({
       if (config?.configurable?.mode === 'plan' && !resolved.startsWith(getPlansDirectory())) {
         return `[Blocked: plan mode allows editing only the plan file under ${getPlansDirectory()}]`;
       }
+      const cwd = config?.configurable?.cwd as string | undefined;
+      const signal = config?.signal as AbortSignal | undefined;
+
+      if (hasFsSeam()) {
+        // dsh seam flow (dsh-tool-str-replace-editor shape): the edit-intent
+        // waterfall fails fast when the file was never observed, the read is
+        // recorded, and the splice publishes as a version-guarded write.
+        try {
+          const guard = await seamEditGuard(sid, resolved, { cwd, signal });
+          const { text } = await seamReadTextAt(sid, guard.target, guard.version, { cwd, signal });
+          const actual = findActualString(text, old_string);
+          if (actual === null) {
+            return `Error: \`old_string\` not found in ${resolved}. Re-read the file to ensure the substring is current.`;
+          }
+          if (!replace_all) {
+            const occurrences = countOccurrences(text, actual);
+            if (occurrences > 1)
+              return `Error: \`old_string\` is not unique in ${resolved} (matched ${occurrences} times). Provide more context or set \`replace_all: true\`.`;
+          }
+          const finalNew = preserveQuoteStyle(old_string, actual, new_string);
+          const next = applyEdit(text, actual, finalNew, replace_all === true);
+          await snapshotBeforeEdit(resolved, sid, cwd, noGit);
+          const outcome = await seamWriteGuarded(sid, guard.target, next, guard.version, { cwd, signal });
+          void import('@/services/session/read-state.js').then(({ recordAccess }) => recordAccess(sid, resolved));
+          return editOk(resolved, replace_all, {
+            diff: buildGitDiff(resolved, outcome.before ?? '', outcome.after),
+            mode: 'replace',
+            oldTotalLines: countLines(outcome.before ?? ''),
+            newTotalLines: countLines(outcome.after),
+            contentBytes: Buffer.byteLength(next, 'utf-8'),
+          });
+        } catch (e) {
+          const code = seamErrorCode(e);
+          if (code === 'FS_NOT_FOUND') return `Error: file not found: ${resolved}. Use Read first.`;
+          if (code === 'FS_NOT_OBSERVED')
+            return `Error: editing ${resolved} requires reading it first — read the file, then retry.`;
+          if (code === 'FS_STALE_VERSION')
+            return `Error: ${resolved} changed since it was read — re-read the file, then retry.`;
+          if (code === 'FS_SANDBOX_DENIED')
+            return `Error: file edit denied by the sandbox (workspace-write allows the session workspace and platform temp areas): ${resolved}`;
+          return `Error: cannot edit ${resolved}: ${(e as Error)?.message ?? String(e)}`;
+        }
+      }
+
       let oldContent: string;
       try {
         oldContent = fs.readFileSync(resolved, 'utf-8');
@@ -150,22 +240,13 @@ export const editTool = ToolMeta({
         return `Error: \`old_string\` not found in ${resolved}. Re-read the file to ensure the substring is current.`;
       }
       if (!replace_all) {
-        const occurrences = (oldContent.match(new RegExp(escapeRegExp(actual), 'g')) ?? []).length;
+        const occurrences = countOccurrences(oldContent, actual);
         if (occurrences > 1)
           return `Error: \`old_string\` is not unique in ${resolved} (matched ${occurrences} times). Provide more context or set \`replace_all: true\`.`;
       }
       const finalNew = preserveQuoteStyle(old_string, actual, new_string);
-      const next = replace_all ? oldContent.split(actual).join(finalNew) : oldContent.replace(actual, finalNew);
-      // Transparent pre-edit snapshot (Hermes checkpoint parity) before the
-      // file is rewritten — a failed snapshot never blocks the edit.
-      if (loadConfig().checkpoints?.enabled) {
-        try {
-          const { getCheckpointManager } = await import('@/services/checkpoints/checkpoint-manager.js');
-          await getCheckpointManager().ensureCheckpoint(config?.configurable?.cwd ?? process.cwd(), 'before edit');
-        } catch {
-          /* never block the edit */
-        }
-      }
+      const next = applyEdit(oldContent, actual, finalNew, replace_all === true);
+      await snapshotBeforeEdit(resolved, sid, cwd, noGit);
       // Reuse the existing overwrite path — full-file snapshot / diff / line-ending
       // normalisation all live in filesystem.writeFile.
       const opts = noGit ? { noGit: true } : undefined;
@@ -173,12 +254,7 @@ export const editTool = ToolMeta({
       // Track for fast-resume (CC `extractReadFilesFromMessages` parity — Edit
       // counts as access too, post-edit content re-attached after compaction).
       void import('@/services/session/read-state.js').then(({ recordAccess }) => recordAccess(sid, resolved));
-      return (
-        `[EDIT OK] ${resolved}\n` +
-        `mode: ${replace_all ? 'replace_all' : 'replace'}\n` +
-        `lines: ${result.oldTotalLines} → ${result.newTotalLines} | bytes: ${result.contentBytes}\n\n` +
-        result.diff
-      );
+      return editOk(resolved, replace_all, result);
     },
     {
       name: 'edit',

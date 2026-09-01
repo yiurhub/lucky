@@ -41,10 +41,20 @@ export const writeTool = ToolMeta({
       const resolved = resolveToolPath(file_path, config);
       // Plan mode (CC `isPlanFile` parity): the only writable target is the
       // plan file. Anything else is blocked so plan mode stays read-only.
-      if (config?.configurable?.mode === 'plan' && !resolved.startsWith(getPlansDirectory())) {
+      const planMode = config?.configurable?.mode === 'plan';
+      if (planMode && !resolved.startsWith(getPlansDirectory())) {
         return `[Blocked: plan mode allows writing only the plan file under ${getPlansDirectory()}]`;
       }
-      const opts = noGit ? { noGit: true } : undefined;
+      const opts = {
+        noGit,
+        cwd: config?.configurable?.cwd as string | undefined,
+        signal: config?.signal as AbortSignal | undefined,
+        // The plan file lives under ~/.lucky/plan, outside every session
+        // workspace, so the workspace-write fence would refuse it. The
+        // plan-mode block above is the approval that widens this one call
+        // (upstream stamps the same wider mode after its approval step).
+        widerMode: planMode ? ('danger-full-access' as const) : undefined,
+      };
       // Transparent pre-write snapshot (Hermes checkpoint parity) before the
       // file is overwritten — a failed snapshot never blocks the write.
       if (loadConfig().checkpoints?.enabled) {

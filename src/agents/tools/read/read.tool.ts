@@ -46,13 +46,21 @@ export const readTool = ToolMeta({ displayKeys: ['file_path'], readOnly: true })
     async (args: z.infer<typeof readSchema>, config?: any) => {
       const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
       const path = resolveToolPath(args.file_path, config);
-      if (args.size) return `${getFileSize(path)} bytes`;
+      const opts = {
+        cwd: config?.configurable?.cwd as string | undefined,
+        signal: config?.signal as AbortSignal | undefined,
+      };
+      if (args.size) return `${await getFileSize(path, sid, opts)} bytes`;
 
       // line mode — deliberately NOT recorded for fast-resume; a slice isn't
       // a complete file and re-attaching a snippet would mislead the model
       // after compaction. Full reads below are the only entry point.
       if (args.startLine !== undefined) {
-        const r = (await readFile(path, sid, { startLine: args.startLine, lines: args.lines })) as ReadLinesResult;
+        const r = (await readFile(path, sid, {
+          ...opts,
+          startLine: args.startLine,
+          lines: args.lines,
+        })) as ReadLinesResult;
         if (r.totalLines === 0) return `--- ${path} is empty ---`;
         const start = args.startLine ?? 0;
         const end = start + r.lines.length;
@@ -67,7 +75,7 @@ export const readTool = ToolMeta({ displayKeys: ['file_path'], readOnly: true })
       }
       // full read
       try {
-        const full = (await readFile(path, sid)) as string;
+        const full = (await readFile(path, sid, opts)) as string;
         // Track for fast-resume (CC `extractReadFilesFromMessages` parity).
         void import('@/services/session/read-state.js').then(({ recordAccess }) => recordAccess(sid, path));
         return full;

@@ -1,13 +1,21 @@
 /** Read / write / find / list / diff / rollback against the user's working
  *  tree. All paths resolve()ed up front so the agent's relative paths land
  *  in the right place. The pre-write backup side-effect lives in
- *  message-history.ts; this module calls `track` before writing. */
+ *  message-history.ts; this module calls `track` before writing.
+ *
+ *  Model-facing IO goes through the dsh filesystem seam (src/dsh/fs.ts) when
+ *  the host is booted — resolve/stat/read/write ride ctx.fs, mutation guards
+ *  come from the fs-observation-policy, and fs/observed records land under the
+ *  session's twin. Without a host (pure CLI command mode) the direct node:fs
+ *  path below is the fallback. */
 import { mkdir, readFile as nodeReadFile, writeFile as nodeWriteFile, readdir, stat } from 'node:fs/promises';
 import { resolve, join, relative } from 'node:path';
 import { structuredPatch, formatPatch } from 'diff';
 import fg from 'fast-glob';
 import { isBinaryFile } from 'isbinaryfile';
 import { logFileOp } from '@/services/session/operations-logger.js';
+import { decodeBuffer } from '@/utils/bash/decode.js';
+import { hasFsSeam, seamErrorCode, seamReadBytesAt, seamStat, seamWrite, seamWriteGuarded } from '@/dsh/fs.js';
 import {
   DEFAULT_MAX_OUTPUT_TOKENS,
   MAX_OUTPUT_SIZE,
@@ -19,49 +27,61 @@ import {
 } from './limits.js';
 import { pathExists, snapshotFile } from './snapshot.js';
 import { trackEdit } from './message-history.js';
+import logger from '@/utils/logger.js';
 
-function buildGitDiff(absPath: string, oldContent: string, newContent: string): string {
+const log = logger('fs');
+
+/** One-shot notice that a call took the direct node:fs path — the seam is the
+ *  expected route, so repeated fallback use would otherwise slip by silently. */
+let warnedFallback = false;
+function noticeFallback(): void {
+  if (warnedFallback) return;
+  warnedFallback = true;
+  log.warn('dsh fs seam unavailable — file IO on the direct node:fs path (CLI command mode)');
+}
+
+/** Unified "git-style" patch for tool results and the diff/rollback CLI,
+ *  keyed by a repo-relative path. Shared by the write path (both the seam and
+ *  the direct one) and the edit tool's seam splice. */
+export function buildGitDiff(absPath: string, oldContent: string, newContent: string): string {
   const relPath = relative(process.cwd(), absPath).replace(/\\/g, '/');
   const patch = structuredPatch(`a/${relPath}`, `b/${relPath}`, oldContent, newContent);
   (patch as any).isGit = true;
   return formatPatch(patch);
 }
 
-/** Read file: full text or line range. CC `FileReadTool` parity —
- *  two-tier limit (256 KB pre-read, 25K-token post-read) with env var
- *  override; binary files rejected with a size message. */
-export async function readFile(path: string, sessionId: string, opts?: ReadOptions): Promise<string | ReadLinesResult> {
-  const rp = resolve(path);
-  let stat: import('node:fs').Stats;
-  try {
-    stat = await (await import('node:fs/promises')).stat(rp);
-  } catch {
-    return 'Not found: ' + path;
-  }
-  // CC `MAX_OUTPUT_SIZE` 256 KB pre-read check (limits.ts:5-7). Throws
-  // rather than truncates — the LLM gets a tiny error tool-result and
-  // retries with offset/limit (CC limits.ts:9-14 rationale).
-  if (stat.size > MAX_OUTPUT_SIZE) {
-    const err =
-      `Error: ${path} is too large (${stat.size} bytes > ${MAX_OUTPUT_SIZE} byte cap). ` +
-      `Use offset and limit parameters to read specific portions, or search for specific content instead.`;
-    logFileOp(sessionId, 'read_oversize', `${path} ${stat.size}B`);
-    return err;
-  }
-  let buf: Buffer;
-  try {
-    buf = await nodeReadFile(rp);
-  } catch {
-    return 'Not found: ' + path;
-  }
-  // Without this guard a 50MB ZIP would land in the LLM context as UTF-8 replacement chars.
+/** CC `MAX_OUTPUT_SIZE` 256 KB pre-read rejection message. Throws rather than
+ *  truncates — the LLM gets a tiny error tool-result and retries with
+ *  offset/limit (CC limits.ts:9-14 rationale). */
+function oversizeError(path: string, size: number): string {
+  return (
+    `Error: ${path} is too large (${size} bytes > ${MAX_OUTPUT_SIZE} byte cap). ` +
+    `Use offset and limit parameters to read specific portions, or search for specific content instead.`
+  );
+}
+
+/** Decode read bytes to model-facing text: binary files rejected with a size
+ *  message (a 50MB ZIP would otherwise land in context as replacement chars),
+ *  non-UTF-8 text falls back to GBK (Windows legacy encodings). */
+async function decodeRead(path: string, buf: Buffer): Promise<string | { error: string }> {
   if (await isBinaryFile(buf, buf.length)) {
-    return (
-      `Error: ${path} appears to be a binary file (${buf.length} bytes). ` +
-      `Use a specialized skill (pdf, xlsx, etc.) for binary content.`
-    );
+    return {
+      error:
+        `Error: ${path} appears to be a binary file (${buf.length} bytes). ` +
+        `Use a specialized skill (pdf, xlsx, etc.) for binary content.`,
+    };
   }
-  const text = buf.toString('utf-8');
+  return decodeBuffer(buf);
+}
+
+/** Shared read tail: line windowing and the CC post-read token cap, applied to
+ *  the decoded text whichever read path produced it. */
+async function finishRead(
+  path: string,
+  sessionId: string,
+  text: string,
+  opts: ReadOptions | undefined
+): Promise<string | ReadLinesResult> {
   if (opts?.startLine !== undefined) {
     // Drop a single trailing empty element so totalLines matches *visible* line count for files ending in "\n".
     let all = text.split('\n');
@@ -85,6 +105,62 @@ export async function readFile(path: string, sessionId: string, opts?: ReadOptio
   }
   logFileOp(sessionId, 'read', path);
   return text;
+}
+
+/** Read file: full text or line range. CC `FileReadTool` parity —
+ *  two-tier limit (256 KB pre-read, 25K-token post-read) with env var
+ *  override; binary files rejected with a size message. */
+export async function readFile(path: string, sessionId: string, opts?: ReadOptions): Promise<string | ReadLinesResult> {
+  const rp = resolve(path);
+  if (hasFsSeam()) {
+    try {
+      // The stat doubles as the read-window guard: the oversize rejection
+      // stays byte-identical with the CC message, and the observed version
+      // is what authorizes this session's next guarded write.
+      const probe = await seamStat(sessionId, path, { cwd: opts?.cwd, signal: opts?.signal });
+      if (!probe || probe.info.type !== 'file') return 'Not found: ' + path;
+      if ((probe.info.size ?? 0) > MAX_OUTPUT_SIZE) {
+        logFileOp(sessionId, 'read_oversize', `${path} ${probe.info.size}B`);
+        return oversizeError(path, probe.info.size ?? 0);
+      }
+      const { bytes } = await seamReadBytesAt(
+        sessionId,
+        probe.target,
+        probe.info.version,
+        MAX_OUTPUT_SIZE,
+        opts
+      );
+      const decoded = await decodeRead(path, Buffer.from(bytes));
+      if (typeof decoded === 'object') return decoded.error;
+      return await finishRead(path, sessionId, decoded, opts);
+    } catch (e) {
+      const code = seamErrorCode(e);
+      if (code === 'FS_NOT_FOUND' || code === 'FS_NOT_REGULAR_FILE') return 'Not found: ' + path;
+      if (code === 'FS_TOO_LARGE') return oversizeError(path, MAX_OUTPUT_SIZE);
+      logFileOp(sessionId, 'read_error', `${path} ${code ?? String(e)}`);
+      return `Error: cannot read ${path}: ${(e as Error)?.message ?? String(e)}`;
+    }
+  }
+  noticeFallback();
+  let stat: import('node:fs').Stats;
+  try {
+    stat = await (await import('node:fs/promises')).stat(rp);
+  } catch {
+    return 'Not found: ' + path;
+  }
+  if (stat.size > MAX_OUTPUT_SIZE) {
+    logFileOp(sessionId, 'read_oversize', `${path} ${stat.size}B`);
+    return oversizeError(path, stat.size);
+  }
+  let buf: Buffer;
+  try {
+    buf = await nodeReadFile(rp);
+  } catch {
+    return 'Not found: ' + path;
+  }
+  const decoded = await decodeRead(path, buf);
+  if (typeof decoded === 'object') return decoded.error;
+  return await finishRead(path, sessionId, decoded, opts);
 }
 
 function lineOffset(text: string, i: number): number {
@@ -111,6 +187,27 @@ function applyLineEdit(text: string, startLine: number, lines: number, content: 
   return text.slice(0, start) + normalized + tail;
 }
 
+/** CC-visible line count: split-form, matching the historical formula (a
+ *  trailing newline does not start a new line). */
+export function countLines(text: string): number {
+  return text.length === 0 ? 0 : text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
+}
+
+/** Map a seam write failure to a model-actionable message: the observation
+ *  policy's two guard codes carry the upstream remedy, a sandbox denial names
+ *  the fence, everything else passes the provider text through. */
+function writeError(path: string, e: unknown): Error {
+  const code = seamErrorCode(e);
+  const message = (e as Error)?.message ?? String(e);
+  if (code === 'FS_NOT_OBSERVED') return new Error(`Error: cannot write "${path}" without reading it first — read the file, then retry.`);
+  if (code === 'FS_STALE_VERSION') return new Error(`Error: "${path}" changed since it was read — re-read the file, then retry.`);
+  if (code === 'FS_SANDBOX_DENIED')
+    return new Error(
+      `Error: file write denied by the sandbox (workspace-write allows the session workspace and platform temp areas): ${path}`
+    );
+  return new Error(`Error: cannot write ${path}: ${message}`);
+}
+
 /** Write content and back up the pre-write state (unless opts.noGit) — CC
  *  `fileHistoryTrackEdit` parity: the pre-edit content becomes the v1 backup
  *  (once), retroactively tracked into this message's snapshot so a rewind to
@@ -118,7 +215,13 @@ function applyLineEdit(text: string, startLine: number, lines: number, content: 
  *  Modes: full overwrite, line-range replace (lines=0 = pure insert). For CRLF
  *  files the spliced content is normalized so every line ends with `\r\n` —
  *  otherwise a mixed-ending file makes the diff look like every line changed.
- *  Bounds-checked in line-range mode. */
+ *  Bounds-checked in line-range mode.
+ *
+ *  Full overwrite goes through the dsh seam when the host is up: the
+ *  fs/write-intent waterfall supplies the guard (read-before-write for an
+ *  observed file), the provider publishes atomically, and the LF-normalized
+ *  before/after pair is the diff basis. The rewind backup (file-history ring)
+ *  is lucky-internal and stays on the direct path. */
 export async function writeFile(
   path: string,
   content: string,
@@ -126,13 +229,38 @@ export async function writeFile(
   opts?: WriteOptions
 ): Promise<WriteResult> {
   const rp = resolve(path);
+
+  if (opts?.startLine === undefined && hasFsSeam()) {
+    // Transparent pre-write snapshot (rewind data source) before the file is
+    // overwritten — a failed snapshot never blocks the write.
+    if (!opts?.noGit) await trackEdit(sessionId, rp);
+    try {
+      const outcome = await seamWrite(sessionId, path, content, {
+        cwd: opts?.cwd,
+        signal: opts?.signal,
+        widerMode: opts?.widerMode,
+      });
+      const before = outcome.before ?? '';
+      logFileOp(sessionId, 'write', path, content.length);
+      return {
+        diff: buildGitDiff(rp, before, outcome.after),
+        mode: 'overwrite',
+        oldTotalLines: countLines(before),
+        newTotalLines: countLines(outcome.after),
+        contentBytes: Buffer.byteLength(content, 'utf-8'),
+      };
+    } catch (e) {
+      throw writeError(path, e);
+    }
+  }
+
+  noticeFallback();
   const dirP = join(rp, '..');
   await mkdir(dirP, { recursive: true });
 
   const fileExists = await pathExists(rp);
   const oldContent = fileExists ? await nodeReadFile(rp, 'utf-8') : '';
-  const oldTotalLines =
-    oldContent.length === 0 ? 0 : oldContent.split('\n').length - (oldContent.endsWith('\n') ? 1 : 0);
+  const oldTotalLines = countLines(oldContent);
   let finalContent: string;
   let mode: 'overwrite' | 'replace';
 
@@ -168,14 +296,11 @@ export async function writeFile(
     mode = 'overwrite';
   }
 
-  const newTotalLines =
-    finalContent.length === 0 ? 0 : finalContent.split('\n').length - (finalContent.endsWith('\n') ? 1 : 0);
-
   return {
     diff: buildGitDiff(rp, oldContent, finalContent),
     mode,
     oldTotalLines,
-    newTotalLines,
+    newTotalLines: countLines(finalContent),
     contentBytes: Buffer.byteLength(finalContent, 'utf-8'),
   };
 }
@@ -184,7 +309,22 @@ export async function exists(path: string): Promise<boolean> {
   return pathExists(resolve(path));
 }
 
-export async function getFileSize(path: string): Promise<number> {
+/** Owner placeholder for seam calls with no session in scope — the
+ *  observation policy ignores records without a derivable owner, matching
+ *  upstream agentless behavior. */
+const OWNERLESS_SID = '';
+
+/** File size in bytes, -1 when absent. Routed through the seam stat when the
+ *  host is up (the probe records the observation), else a direct stat. */
+export async function getFileSize(path: string, sessionId?: string, opts?: ReadOptions): Promise<number> {
+  if (hasFsSeam()) {
+    try {
+      const probe = await seamStat(sessionId ?? OWNERLESS_SID, path, { cwd: opts?.cwd, signal: opts?.signal });
+      return probe?.info.size ?? -1;
+    } catch {
+      return -1;
+    }
+  }
   try {
     return (await stat(resolve(path))).size;
   } catch {

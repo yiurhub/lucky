@@ -1,8 +1,9 @@
 /** Size / token limits for the read tool. CC parity verbatim, namespaced as
  *  LUCKY_* so a sibling CC install on the same machine doesn't see a
  *  colliding env var. */
+import type { SeamOpts } from '@/dsh/fs.js';
 
-export interface ReadOptions {
+export interface ReadOptions extends SeamOpts {
   startLine?: number;
   lines?: number;
   /** CC `FileReadingLimits` parity: callers in the post-compact fast-resume
@@ -60,7 +61,7 @@ export interface WriteResult {
   contentBytes: number;
 }
 
-export interface WriteOptions {
+export interface WriteOptions extends SeamOpts {
   startLine?: number;
   lines?: number;
   noGit?: boolean;
