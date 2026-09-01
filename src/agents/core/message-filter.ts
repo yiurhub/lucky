@@ -1,6 +1,7 @@
 import type { BaseMessage } from '@langchain/core/messages';
 import { HumanMessage, ToolMessage } from '@langchain/core/messages';
 import { getMsgType } from '../graph/index.js';
+import { projectContentBlock } from '../query/call-model.js';
 
 /** Hermes `tool_result_classification.py` NO_EFFECT_TOOL_NAMES parity —
  *  tools whose interrupted/dangling execution is safe to discard (cannot
@@ -363,6 +364,11 @@ const VALID_TYPES = new Set([
   'video_url',
   'thinking',
   'redacted_thinking',
+  // Reasoning-typed markers (OpenRouter / OpenAI-compat gateways) — admitted
+  // only to be rebuilt into the wire-canonical `thinking` block below, so
+  // reasoning history survives the whitelist instead of dropping as unknown.
+  'reasoning',
+  'reasoning_content',
 ]);
 
 function sanitizeContentBlock(b: any): any | null {
@@ -375,12 +381,6 @@ function sanitizeContentBlock(b: any): any | null {
   // a `type not allowed` rejection.
   if (t === 'input_text' || t === 'output_text') {
     return { type: 'text', text: typeof b.text === 'string' ? b.text : '' };
-  }
-  if (t === 'text') {
-    const out: any = { type: 'text', text: typeof b.text === 'string' ? b.text : '' };
-    if (Array.isArray(b.citations) && b.citations.length > 0) out.citations = b.citations;
-    if (b.cache_control && typeof b.cache_control === 'object') out.cache_control = b.cache_control;
-    return out;
   }
   if (t === 'tool_use') {
     if (!b.id || !b.name) return null;
@@ -423,9 +423,22 @@ function sanitizeContentBlock(b: any): any | null {
     if (b.cache_control && typeof b.cache_control === 'object') out.cache_control = b.cache_control;
     return out;
   }
-  if (t === 'thinking') {
-    const out: any = { type: 'thinking', thinking: typeof b.thinking === 'string' ? b.thinking : '' };
-    if (typeof b.signature === 'string') out.signature = b.signature;
+  if (t === 'thinking' || t === 'reasoning' || t === 'reasoning_content' || t === 'text') {
+    // Same block semantics as the wire projection (query/call-model
+    // projectContentBlock): the type marker decides the class and the payload
+    // rides whichever field the provider used. A reasoning-carrying block
+    // rebuilds as `thinking` — the old `b.thinking ?? ''` flattened history
+    // to an empty payload whenever the text sat in content/text/reasoning —
+    // and never surfaces as body text; text-class stays body text.
+    const { kind, text } = projectContentBlock(b);
+    if (kind === 'thinking') {
+      const out: any = { type: 'thinking', thinking: text };
+      if (typeof b.signature === 'string') out.signature = b.signature;
+      return out;
+    }
+    const out: any = { type: 'text', text };
+    if (Array.isArray(b.citations) && b.citations.length > 0) out.citations = b.citations;
+    if (b.cache_control && typeof b.cache_control === 'object') out.cache_control = b.cache_control;
     return out;
   }
   if (t === 'redacted_thinking') {

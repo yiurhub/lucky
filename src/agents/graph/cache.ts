@@ -6,6 +6,7 @@ import { AIMessage, SystemMessage, HumanMessage, ToolMessage } from '@langchain/
 import { isMediaBlock } from '@/services/session/blobs.js';
 import { countTokens } from '@/utils/token/count.js';
 import { getMsgType } from './types.js';
+import { projectContentBlock } from '../query/call-model.js';
 
 /** Estimate the token cost of a message list. Sums content-string token
  *  counts (BPE) plus per-tool-call metadata. The result feeds the
@@ -19,8 +20,14 @@ export function estimateTokens(msgs: BaseMessage[]): number {
       for (const b of c) {
         if (typeof b === 'string') total += countTokens(b);
         else if (b && typeof b === 'object') {
-          if (b.type === 'text') total += countTokens(b.text ?? '');
-          else if (b.type === 'thinking') total += countTokens(b.text ?? b.thinking ?? '');
+          // Classifier parity (query/call-model): reasoning-carrying blocks
+          // bill their thinking payload, text blocks their body. The old
+          // `b.text ?? b.thinking` billed a thinking block's `text` sibling
+          // as body, and reasoning-typed blocks counted nothing at all.
+          if (b.type === 'text' || b.type === 'thinking' || b.type === 'reasoning' || b.type === 'reasoning_content') {
+            const { text } = projectContentBlock(b);
+            if (text) total += countTokens(text);
+          }
         }
       }
     }
