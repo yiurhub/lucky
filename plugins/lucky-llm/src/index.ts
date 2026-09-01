@@ -60,19 +60,21 @@ const EDITOR_NS = settingsNamespace('llm-pi-ai');
 /** The decoy profile keys the pre-native projection seeded — removed on sight. */
 const LEGACY_PREFIX = 'store-';
 
-/** Lucky wire protocol → pi-ai protocol id (the section's validator refuses
- *  any route without one this build can serve). */
+/** Lucky wire protocol (cc-switch ClaudeApiFormat vocabulary) → pi-ai protocol
+ *  id (the section's validator refuses any route without one this build can
+ *  serve). gemini_native has no pi-ai protocol — such providers stay off the
+ *  Models page projection (the lucky loop owns them). */
 const PI_AI_API: Record<string, string> = {
-  openai: 'openai-completions',
-  'anthropic-messages': 'anthropic-messages',
-  ollama: 'openai-completions',
+  openai_chat: 'openai-completions',
+  openai_responses: 'openai-responses',
+  anthropic: 'anthropic-messages',
 };
 
 /** pi-ai protocol id → lucky wire protocol, for adopting a page-created route. */
 const LUCKY_API: Record<string, string> = {
-  'openai-completions': 'openai',
-  'openai-responses': 'openai',
-  'anthropic-messages': 'anthropic-messages',
+  'openai-completions': 'openai_chat',
+  'openai-responses': 'openai_responses',
+  'anthropic-messages': 'anthropic',
 };
 
 /** ui-settings-models `deriveKeyRef` verbatim — the conventional credential

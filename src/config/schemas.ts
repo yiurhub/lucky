@@ -89,7 +89,9 @@ const ProviderSchema = z
     baseUrl: z.string(),
     /** API key */
     apiKey: z.string(),
-    /** API protocol: "openai" | "anthropic-messages" | "ollama" */
+    /** API protocol — cc-switch `ClaudeApiFormat` vocabulary (anthropic /
+     *  openai_chat / openai_responses / gemini_native). Free-form on purpose:
+     *  legacy spellings on disk alias to these at the merged-view choke point. */
     api: z.string(),
     /** Display name for the UI — defaults to the provider id when absent */
     displayName: z.string().optional(),

@@ -97,6 +97,18 @@ function startWatcher(): void {
 }
 
 // ── Effective (merged) accessors ─────────────────────────────────────
+
+/** Legacy wire-protocol spellings → the cc-switch `ClaudeApiFormat` vocabulary
+ *  (anthropic / openai_chat / openai_responses / gemini_native) the store now
+ *  speaks. Normalized at the merged-view choke point so every consumer (LLM
+ *  factory, probes, pi-ai projection, API routes) sees one vocabulary while
+ *  pre-migration data on disk keeps working. */
+const API_ALIASES: Record<string, string> = {
+  'anthropic-messages': 'anthropic',
+  openai: 'openai_chat',
+  ollama: 'openai_chat',
+};
+
 export type ProviderSource = 'seed' | 'local';
 
 export interface EffectiveProvider extends Provider {
@@ -124,6 +136,9 @@ export function getEffectiveProviders(): Record<string, EffectiveProvider> {
           : seedP.models;
       out[name] = { ...seedP, ...localP, models: mergedModels, source: 'seed' };
     }
+  }
+  for (const name of Object.keys(out)) {
+    out[name] = { ...out[name], api: API_ALIASES[out[name].api] ?? out[name].api };
   }
   return out;
 }
@@ -196,20 +211,23 @@ export type FetchProviderModelsResult =
   { ok: true; models: string[]; resolvedBaseUrl: string } | { ok: false; error: string };
 
 /** Build the auth headers for a provider's `/models` probe. OpenAI-compatible
- *  + ollama use `Authorization: Bearer`; Anthropic Messages uses the slot its
+ *  uses `Authorization: Bearer`; Anthropic Messages uses the slot its
  *  `apiKeyField` names — `Authorization: Bearer` (cc-switch ANTHROPIC_AUTH_TOKEN,
  *  what most relays validate) or `x-api-key` — plus the required
- *  `anthropic-version`. The Bearer header is omitted entirely when there's no
- *  key (local ollama/lmstudio) — some servers reject a bare `Bearer ` value. */
+ *  `anthropic-version`; Gemini native uses `x-goog-api-key`. The auth header is
+ *  omitted entirely when there's no key — some servers reject a bare value. */
 function probeHeaders(
   api: Provider['api'],
   apiKey: string,
   apiKeyField?: Provider['apiKeyField']
 ): Record<string, string> {
-  if (api === 'anthropic-messages') {
+  if (api === 'anthropic') {
     return apiKeyField === 'ANTHROPIC_AUTH_TOKEN' && apiKey
       ? { Authorization: `Bearer ${apiKey}`, 'anthropic-version': '2023-06-01' }
       : { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' };
+  }
+  if (api === 'gemini_native') {
+    return apiKey ? { 'x-goog-api-key': apiKey } : {};
   }
   const h: Record<string, string> = {};
   if (apiKey) h['Authorization'] = `Bearer ${apiKey}`;
@@ -302,14 +320,14 @@ interface CatalogProvider {
 type Catalog = Record<string, CatalogProvider>;
 
 const PROTOCOL_INFER: Record<string, Provider['api']> = {
-  anthropic: 'anthropic-messages',
-  ollama: 'ollama',
-  openai: 'openai',
-  google: 'openai',
+  anthropic: 'anthropic',
+  ollama: 'openai_chat',
+  openai: 'openai_chat',
+  google: 'gemini_native',
 };
 
 function inferProtocol(providerId: string): Provider['api'] {
-  return PROTOCOL_INFER[providerId] ?? 'openai';
+  return PROTOCOL_INFER[providerId] ?? 'openai_chat';
 }
 
 async function fetchOnce(url: string, signal: AbortSignal): Promise<unknown> {

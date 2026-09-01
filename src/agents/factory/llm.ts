@@ -47,21 +47,30 @@ export async function createLLM(
   if (modelInfo!.model.effort !== false) {
     const session = sessionId ? await getSession(sessionId) : null;
     const level = resolveAppliedEffort(session?.config.effort);
-    if (level && provider!.api.startsWith('openai') && provider!.api !== 'ollama') {
+    if (level && provider!.api === 'openai_chat') {
       effortOpts.reasoning_effort = effortToOpenAI(level);
-    } else if (level && provider!.api === 'anthropic-messages' && maxTokens && maxTokens > 2048) {
+    } else if (level && provider!.api === 'anthropic' && maxTokens && maxTokens > 2048) {
       effortOpts.thinking = {
         type: 'enabled',
         budget_tokens: Math.min(effortToAnthropicBudget(level), maxTokens - 1024),
       };
     }
   }
-  if (provider!.api.startsWith('openai') || provider!.api === 'ollama') {
+  if (provider!.api === 'openai_responses' || provider!.api === 'gemini_native') {
+    // cc-switch serves both formats through its local proxy's wire conversion;
+    // lucky calls providers directly and ships no converter — fail loud with
+    // the fix instead of silently speaking the wrong protocol.
+    throw new Error(
+      provider!.api === 'openai_responses'
+        ? `lucky 未接入 OpenAI Responses 客户端：provider "${modelInfo!.provider}" 的 apiFormat 为 openai_responses，请改为 openai_chat 或换用支持的端点`
+        : `lucky 未接入 Gemini Native 客户端：provider "${modelInfo!.provider}" 的 apiFormat 为 gemini_native，请改为 openai_chat（Gemini 的 OpenAI 兼容端点）或 anthropic`
+    );
+  }
+  if (provider!.api === 'openai_chat') {
     // streamUsage makes the OpenAI-compatible stream emit a trailing usage
     // chunk so the checkpointed AIMessage carries usage_metadata — without it
-    // every streaming turn (the main chat path) records zero tokens. Ollama
-    // skips it: older builds reject stream_options.
-    const streamUsage = streaming && provider!.api !== 'ollama';
+    // every streaming turn (the main chat path) records zero tokens.
+    const streamUsage = streaming;
     return new ChatOpenAI({
       apiKey: provider!.apiKey || 'not-needed',
       model: modelInfo!.model.id,
