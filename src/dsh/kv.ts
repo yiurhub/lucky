@@ -5,7 +5,13 @@
  *  the same JSON backend dsh-workspace uses. Opens lazily and caches the
  *  handle: the host not being ready (or any open failure) yields `null` so
  *  every caller keeps its legacy session.json path working. */
-import { defineDomain, domainTable, type Domain, type DomainTableSpec, type KvTable } from '@deepseek-ai/dsh-storage-domain';
+import {
+  defineDomain,
+  domainTable,
+  type Domain,
+  type DomainTableSpec,
+  type KvTable,
+} from '@deepseek-ai/dsh-storage-domain';
 import { SessionConfigSchema, type SessionConfig } from '@/services/session/types.js';
 import { getDshContext, isDshHostReady } from './host.js';
 import logger from '@/utils/logger.js';

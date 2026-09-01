@@ -3,7 +3,12 @@
  *  semantics LangGraph's updateState used to provide. */
 import type { BaseMessage } from '@langchain/core/messages';
 import logger from '@/utils/logger.js';
-import { persistCheckpoint, readLatestCheckpoint, readCheckpointHistory, dshOwnsTranscript } from '../checkpoint/index.js';
+import {
+  persistCheckpoint,
+  readLatestCheckpoint,
+  readCheckpointHistory,
+  dshOwnsTranscript,
+} from '../checkpoint/index.js';
 import { dshContextMessages } from '@/dsh/read.js';
 import { inflateMessages } from '@/services/session/blobs.js';
 import { rebuildMessage } from '../graph/types.js';

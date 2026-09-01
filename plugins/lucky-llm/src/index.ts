@@ -166,10 +166,16 @@ function storeModelRow(key: string, row: PiAiModelRow): StoreModel {
     ...(current?.cost ? { cost: current.cost } : {}),
     ...(current?.effort !== undefined ? { effort: current.effort } : {}),
     ...(current?.url ? { url: current.url } : {}),
-    ...(typeof row.contextWindow === 'number' ? { contextWindow: row.contextWindow }
-      : current?.contextWindow !== undefined ? { contextWindow: current.contextWindow } : {}),
-    ...(typeof row.maxTokens === 'number' ? { maxTokens: row.maxTokens }
-      : current?.maxTokens !== undefined ? { maxTokens: current.maxTokens } : {}),
+    ...(typeof row.contextWindow === 'number'
+      ? { contextWindow: row.contextWindow }
+      : current?.contextWindow !== undefined
+        ? { contextWindow: current.contextWindow }
+        : {}),
+    ...(typeof row.maxTokens === 'number'
+      ? { maxTokens: row.maxTokens }
+      : current?.maxTokens !== undefined
+        ? { maxTokens: current.maxTokens }
+        : {}),
   };
 }
 
@@ -188,17 +194,13 @@ function chatProviderKeys(): string[] {
 
 /** The routes another adapter owns (skipped, never projected): live routes the
  *  section does not already pin and lucky's store does not drive. */
-function foreignRoutes(
-  ctx: Context,
-  current: Record<string, PiAiProfile>,
-  storeKeys: string[],
-): Set<string> {
+function foreignRoutes(ctx: Context, current: Record<string, PiAiProfile>, storeKeys: string[]): Set<string> {
   const pinned = new Set(Object.keys(current));
   return new Set(
     ctx.llm
       .listProviders()
       .map((p) => p.id)
-      .filter((k) => !k.startsWith(LEGACY_PREFIX) && !pinned.has(k) && !storeKeys.includes(k)),
+      .filter((k) => !k.startsWith(LEGACY_PREFIX) && !pinned.has(k) && !storeKeys.includes(k))
   );
 }
 
@@ -254,8 +256,7 @@ async function bridgeStore(ctx: Context, next: unknown, prev: unknown): Promise<
         ...stripSource(provider),
         ...(profile.baseURL ? { baseUrl: profile.baseURL } : {}),
         ...(profile.displayName ? { displayName: profile.displayName } : {}),
-        ...(Array.isArray(profile.models)
-          ? { models: profile.models.map((row) => storeModelRow(key, row)) } : {}),
+        ...(Array.isArray(profile.models) ? { models: profile.models.map((row) => storeModelRow(key, row)) } : {}),
       };
       if (!jsonEqual(stripSource(provider), merged)) {
         updateProvider(key, merged);
@@ -290,9 +291,7 @@ export function apply(ctx: Context, config: ResolvedConfig): void {
     const queue = (fn: () => Promise<void>): void => {
       chain = chain
         .then(fn)
-        .catch((e: unknown) =>
-          log.warn({ err: e instanceof Error ? e.message : String(e) }, 'reconcile failed')
-        );
+        .catch((e: unknown) => log.warn({ err: e instanceof Error ? e.message : String(e) }, 'reconcile failed'));
     };
     const offStore = onStoreChange(() => queue(() => reconcileSection(ctx)));
     ctx.on('settings/updated', (ns: unknown, next: unknown, prev: unknown) => {

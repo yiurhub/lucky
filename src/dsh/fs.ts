@@ -230,13 +230,16 @@ export async function seamReadTextAt(
  *  guard (observed-present → replaceIfVersion at the observed version; unseen →
  *  createIfAbsent, which the provider refuses on an existing file), the
  *  provider publishes atomically, and the resulting version is recorded. */
-export async function seamWrite(sid: string, path: string, content: string, opts?: SeamOpts): Promise<SeamWriteOutcome> {
+export async function seamWrite(
+  sid: string,
+  path: string,
+  content: string,
+  opts?: SeamOpts
+): Promise<SeamWriteOutcome> {
   const { fs, events } = await seamCtx();
   const target = await fs.resolve(path, { cwd: opts?.cwd, signal: opts?.signal });
   const intent = (await events.waterfall('fs/write-intent', target, actorFor(sid), () => undefined)) as
-    | { kind: 'createIfAbsent' }
-    | { kind: 'replaceIfVersion'; version: string }
-    | undefined;
+    { kind: 'createIfAbsent' } | { kind: 'replaceIfVersion'; version: string } | undefined;
   const outcome = await fs.writeText(target, content, intent, opts?.signal, policyFor(events, sid, opts ?? {}));
   events.emit('fs/observed', target, { kind: 'present', version: outcome.version }, actorFor(sid));
   return outcome;
@@ -254,8 +257,7 @@ export async function seamEditGuard(
   const { fs, events } = await seamCtx();
   const target = await fs.resolve(path, { cwd: opts?.cwd, signal: opts?.signal });
   const intent = (await events.waterfall('fs/edit-intent', target, actorFor(sid), () => undefined)) as
-    | { version: string }
-    | undefined;
+    { version: string } | undefined;
   const info = await fs.stat(target, opts?.signal);
   if (!info) {
     events.emit('fs/observed', target, { kind: 'absent' }, actorFor(sid));

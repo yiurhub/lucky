@@ -142,7 +142,12 @@ function applyEdit(oldContent: string, actual: string, finalNew: string, replace
 
 /** Transparent pre-edit snapshot pair (Hermes checkpoint parity + the rewind
  *  backup ring) before the file is rewritten — failures never block the edit. */
-async function snapshotBeforeEdit(resolved: string, sid: string, cwd: string | undefined, noGit: boolean | undefined): Promise<void> {
+async function snapshotBeforeEdit(
+  resolved: string,
+  sid: string,
+  cwd: string | undefined,
+  noGit: boolean | undefined
+): Promise<void> {
   if (loadConfig().checkpoints?.enabled) {
     try {
       const { getCheckpointManager } = await import('@/services/checkpoints/checkpoint-manager.js');

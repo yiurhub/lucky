@@ -7,28 +7,28 @@
  *  (healProfilesModuleFallback symlinks the app closure into
  *  $DSH_HOME/profiles/node_modules), so there is exactly one QueryEngine /
  *  tool-registry instance. No bundling. */
-import { build } from "tsdown";
+import { build } from 'tsdown';
 
 const plugins = [
-  "lucky-loop",
-  "lucky-tools",
-  "lucky-permissions",
-  "lucky-knowledge",
-  "lucky-effort",
-  "lucky-mcp",
-  "lucky-memory",
-  "lucky-scheduler",
-  "lucky-skill",
-  "lucky-llm",
+  'lucky-loop',
+  'lucky-tools',
+  'lucky-permissions',
+  'lucky-knowledge',
+  'lucky-effort',
+  'lucky-mcp',
+  'lucky-memory',
+  'lucky-scheduler',
+  'lucky-skill',
+  'lucky-llm',
 ];
 
 for (const p of plugins) {
   await build({
     entry: [`plugins/${p}/src/index.ts`],
     outDir: `plugins/${p}/lib`,
-    format: "esm",
-    platform: "node",
-    target: "node22",
+    format: 'esm',
+    platform: 'node',
+    target: 'node22',
     // Unbundled ESM: one-to-one file emission, imports stay imports.
     bundle: false,
     dts: false,

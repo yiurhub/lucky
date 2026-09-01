@@ -70,7 +70,10 @@ async function classify(opts: MigrateSessionsOptions): Promise<MigrateRow[]> {
   ]);
   const logSids = await dshLogSids();
   const entries = await readdir(SESSIONS_DIR, { withFileTypes: true });
-  const dirs = entries.filter((d) => d.isDirectory()).map((d) => d.name).filter((id) => !opts.session || id === opts.session);
+  const dirs = entries
+    .filter((d) => d.isDirectory())
+    .map((d) => d.name)
+    .filter((id) => !opts.session || id === opts.session);
   dirs.sort();
   const rows: MigrateRow[] = [];
   for (const sid of dirs) {
@@ -83,7 +86,8 @@ async function classify(opts: MigrateSessionsOptions): Promise<MigrateRow[]> {
     let detail: string;
     if (logSids.has(sid)) {
       action = 'has-log';
-      detail = 'dsh log already present (projection-era transcript may be partial) — `--rebuild` re-seeds the full checkpoint history';
+      detail =
+        'dsh log already present (projection-era transcript may be partial) — `--rebuild` re-seeds the full checkpoint history';
     } else if (seeded) {
       action = 'migrate';
       detail = `checkpoint ${raw.length} msgs, no dsh log${cwd ? `, cwd=${cwd}` : ''}`;
@@ -113,7 +117,8 @@ async function seedOne(sid: string): Promise<string> {
       import('@/dsh/migrations.js'),
     ]);
   const ctx = await getDshContext();
-  if (ctx.sessions.get(SessionId(sid))) return 'failed: a live dsh session with this id already exists (host adopted it) — run with Lucky.exe closed';
+  if (ctx.sessions.get(SessionId(sid)))
+    return 'failed: a live dsh session with this id already exists (host adopted it) — run with Lucky.exe closed';
   const seed = await legacySeedEvents(sid);
   if (seed.length === 0) return 'failed: checkpoint produced no seedable events';
   const cwd = (await getSession(sid))?.config.cwd;
@@ -184,16 +189,31 @@ export async function runMigrateSessions(opts: MigrateSessionsOptions): Promise<
   const { startDshHost, stopDshHost } = await import('@/dsh/host.js');
   const mutating = !!opts.apply || !!opts.rebuild;
   console.log('migrate-sessions — absorb legacy lucky sessions into the dsh store');
-  console.log('  ⚠ run with Lucky.exe closed (the embedded host\'s task board holds a process lock)');
-  console.log(`  mode: ${mutating ? (opts.rebuild ? 'apply + rebuild' : 'apply') : 'dry-run (no writes)'} — lucky sources stay read-only`);
+  console.log("  ⚠ run with Lucky.exe closed (the embedded host's task board holds a process lock)");
+  console.log(
+    `  mode: ${mutating ? (opts.rebuild ? 'apply + rebuild' : 'apply') : 'dry-run (no writes)'} — lucky sources stay read-only`
+  );
   const rows = await classify(opts);
-  for (const r of rows) console.log(`  ${r.sid}${r.title ? ` [${r.title}]` : ''} → ${r.action.toUpperCase()}  ${r.detail}`);
-  const counts = rows.reduce<Record<string, number>>((acc, r) => ({ ...acc, [r.action]: (acc[r.action] ?? 0) + 1 }), {});
-  console.log(`  ${rows.length} session(s) — ${Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}`);
+  for (const r of rows)
+    console.log(`  ${r.sid}${r.title ? ` [${r.title}]` : ''} → ${r.action.toUpperCase()}  ${r.detail}`);
+  const counts = rows.reduce<Record<string, number>>(
+    (acc, r) => ({ ...acc, [r.action]: (acc[r.action] ?? 0) + 1 }),
+    {}
+  );
+  console.log(
+    `  ${rows.length} session(s) — ${
+      Object.entries(counts)
+        .map(([k, v]) => `${k} ${v}`)
+        .join(', ') || 'none'
+    }`
+  );
 
   const needsWork = rows.filter((r) => r.action === 'migrate' || (r.action === 'has-log' && opts.rebuild));
   if (rows.length === 0) console.log('  nothing to do');
-  else if (!mutating && needsWork.length > 0) console.log(`  dry-run: ${needsWork.length} session(s) would be seeded — rerun with --apply (add --rebuild to re-seed partial logs)`);
+  else if (!mutating && needsWork.length > 0)
+    console.log(
+      `  dry-run: ${needsWork.length} session(s) would be seeded — rerun with --apply (add --rebuild to re-seed partial logs)`
+    );
   if (mutating && needsWork.length > 0) {
     await startDshHost();
     try {
@@ -219,7 +239,11 @@ export function createMigrateSessionsCommand(): Command {
   cmd.description('Absorb legacy checkpoint-only sessions into the dsh store (default: dry-run plan)');
   cmd.option('--dry-run', 'print the plan only (default when no apply flag is given)', false);
   cmd.option('--apply', 'seed checkpoint-only sessions into fresh dsh logs', false);
-  cmd.option('--rebuild', 'archive a session\'s existing dsh log and re-seed the full checkpoint history (implies --apply)', false);
+  cmd.option(
+    '--rebuild',
+    "archive a session's existing dsh log and re-seed the full checkpoint history (implies --apply)",
+    false
+  );
   cmd.option('--session <id>', 'limit the pass to one session id');
   cmd.action(async (opts: MigrateSessionsOptions) => {
     await runMigrateSessions(opts);

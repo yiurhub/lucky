@@ -7,7 +7,7 @@
   },
   "description": "AI Agent with TUI, WebSocket API, Firecracker sandbox, and Claude model support",
   "bin": {
-    "lucky": "./bin/lucky.mjs"
+    "lucky": "scripts/lucky.mjs"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json && node scripts/build-plugins.mjs",
@@ -92,7 +92,6 @@
     "eslint-plugin-promise": "^7.3.0",
     "eslint-plugin-sonarjs": "^4.2.0",
     "prettier": "^3.9.6",
-    "rcedit": "^5.0.1",
     "tsdown": "^0.22.14",
     "tsx": "^4.19.0",
     "typescript": "^5.6.0",

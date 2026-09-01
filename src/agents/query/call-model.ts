@@ -96,7 +96,11 @@ const unprojectedWarned = new Set<string>();
  *  a warn instead of falling into content. */
 export function projectContentBlock(b: any): { kind: 'thinking' | 'content' | 'drop'; text: string } {
   const reasoningField =
-    typeof b?.reasoning === 'string' ? 'reasoning' : typeof b?.reasoning_content === 'string' ? 'reasoning_content' : '';
+    typeof b?.reasoning === 'string'
+      ? 'reasoning'
+      : typeof b?.reasoning_content === 'string'
+        ? 'reasoning_content'
+        : '';
   if (THINKING_BLOCK_TYPES.has(b?.type) || reasoningField) {
     // First NON-EMPTY payload wins — a present-but-empty field (the signature
     // tail block carries `thinking: ''`-shaped empties) must not shadow a

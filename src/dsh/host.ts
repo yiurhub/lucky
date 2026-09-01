@@ -119,7 +119,9 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
   const flagAt = process.argv.indexOf('--profile');
   if (flagAt === -1) process.argv.push('--profile', PROFILE_NAME);
   else if (process.argv[flagAt + 1] !== PROFILE_NAME) {
-    throw new Error(`dsh host boots profile "${PROFILE_NAME}" but argv carries --profile "${process.argv[flagAt + 1]}"`);
+    throw new Error(
+      `dsh host boots profile "${PROFILE_NAME}" but argv carries --profile "${process.argv[flagAt + 1]}"`
+    );
   }
 
   const bootPromise = (async () => {

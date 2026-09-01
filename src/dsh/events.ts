@@ -91,7 +91,12 @@ function callRecord(sid: string): Map<string, CallRecord> {
 
 /** Append one event and return its seq (`undefined` when the append failed —
  *  contained; a result whose call seq is lost simply cites no sources). */
-function append(session: Session, type: string, data: unknown, opts?: { surfaceOp: 'append'; sourceEventSeqs?: number[] }): number | undefined {
+function append(
+  session: Session,
+  type: string,
+  data: unknown,
+  opts?: { surfaceOp: 'append'; sourceEventSeqs?: number[] }
+): number | undefined {
   try {
     const surface = opts?.surfaceOp
       ? { surfaceOp: opts.surfaceOp, ...(opts.sourceEventSeqs ? { sourceEventSeqs: opts.sourceEventSeqs } : {}) }
@@ -286,7 +291,8 @@ function flushAssistant(session: Session, st: TurnState, usage?: TokenUsage, for
   const blocks: ContentBlock[] = [];
   if (st.reasoning) blocks.push({ type: 'reasoning', text: st.reasoning });
   if (st.text) blocks.push({ type: 'text', text: st.text });
-  for (const c of st.calls) blocks.push({ type: 'tool-call', id: c.callId as CallId, name: c.name, arguments: c.argsJson });
+  for (const c of st.calls)
+    blocks.push({ type: 'tool-call', id: c.callId as CallId, name: c.name, arguments: c.argsJson });
   if (blocks.length === 0 && usage === undefined && !force) return;
   const { provider, model } = provenanceFor(session.header.id as string);
   const message = createMessage({

@@ -123,13 +123,7 @@ export async function readFile(path: string, sessionId: string, opts?: ReadOptio
         logFileOp(sessionId, 'read_oversize', `${path} ${probe.info.size}B`);
         return oversizeError(path, probe.info.size ?? 0);
       }
-      const { bytes } = await seamReadBytesAt(
-        sessionId,
-        probe.target,
-        probe.info.version,
-        MAX_OUTPUT_SIZE,
-        opts
-      );
+      const { bytes } = await seamReadBytesAt(sessionId, probe.target, probe.info.version, MAX_OUTPUT_SIZE, opts);
       const decoded = await decodeRead(path, Buffer.from(bytes));
       if (typeof decoded === 'object') return decoded.error;
       return await finishRead(path, sessionId, decoded, opts);
@@ -199,8 +193,10 @@ export function countLines(text: string): number {
 function writeError(path: string, e: unknown): Error {
   const code = seamErrorCode(e);
   const message = (e as Error)?.message ?? String(e);
-  if (code === 'FS_NOT_OBSERVED') return new Error(`Error: cannot write "${path}" without reading it first — read the file, then retry.`);
-  if (code === 'FS_STALE_VERSION') return new Error(`Error: "${path}" changed since it was read — re-read the file, then retry.`);
+  if (code === 'FS_NOT_OBSERVED')
+    return new Error(`Error: cannot write "${path}" without reading it first — read the file, then retry.`);
+  if (code === 'FS_STALE_VERSION')
+    return new Error(`Error: "${path}" changed since it was read — re-read the file, then retry.`);
   if (code === 'FS_SANDBOX_DENIED')
     return new Error(
       `Error: file write denied by the sandbox (workspace-write allows the session workspace and platform temp areas): ${path}`

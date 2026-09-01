@@ -9,7 +9,14 @@
  *  A session with no dsh records reads as `null` so every caller keeps its
  *  legacy checkpoint path. */
 import { SessionId, isAppendSurfaceEvent, type SessionEvent, type SurfaceEvent } from '@deepseek-ai/dsh-session';
-import { createMessage, type AssistantMessage, type CallId, type ContentBlock, type TokenUsage, type UserMessage } from '@deepseek-ai/dsh-llm';
+import {
+  createMessage,
+  type AssistantMessage,
+  type CallId,
+  type ContentBlock,
+  type TokenUsage,
+  type UserMessage,
+} from '@deepseek-ai/dsh-llm';
 import type { SessionQueryEngine, SessionSurfaceSnapshot } from '@deepseek-ai/dsh-session-query';
 import { HumanMessage, AIMessage, ToolMessage, type BaseMessage } from '@langchain/core/messages';
 import type { SessionMessage } from '@/services/session/types.js';
@@ -119,7 +126,10 @@ function usageFields(usage: TokenUsage | undefined): Partial<SessionMessage> {
 /** One surface event → zero or one renderer row. Empty-content assistant
  *  messages (usage-host nodes) project to nothing, matching upstream's
  *  `deriveEventMessage`. */
-function projectSurfaceEvent(ev: SurfaceEvent, callIndex: Map<string, { name: string; args?: unknown }>): SessionMessage | null {
+function projectSurfaceEvent(
+  ev: SurfaceEvent,
+  callIndex: Map<string, { name: string; args?: unknown }>
+): SessionMessage | null {
   const base = { createdAt: ev.time, tokenCount: 0 };
   switch (ev.type) {
     case 'user/message': {
@@ -221,7 +231,9 @@ export async function dshLogVersion(sid: string): Promise<number | string | null
     if (!isDshHostReady()) return null;
     const ctx = await getDshContext();
     const ps = (
-      ctx as { sessionPersistence?: { listSnapshots?: () => Promise<Array<{ header: { id: string }; revision: unknown }>> } }
+      ctx as {
+        sessionPersistence?: { listSnapshots?: () => Promise<Array<{ header: { id: string }; revision: unknown }>> };
+      }
     ).sessionPersistence;
     if (!ps?.listSnapshots) return null;
     const hit = (await ps.listSnapshots()).find((s) => s.header.id === sid);
@@ -368,31 +380,62 @@ export async function legacySeedEvents(sid: string): Promise<SessionEvent[]> {
       if (!content) continue;
       push(
         'user/message',
-        createMessage({ role: 'user', content: [{ type: 'text', text: content }], source: { kind: 'user' } }) as UserMessage,
+        createMessage({
+          role: 'user',
+          content: [{ type: 'text', text: content }],
+          source: { kind: 'user' },
+        }) as UserMessage,
         { surfaceOp: 'append' }
       );
     } else if (type === 'ai') {
       const blocks: ContentBlock[] = [];
-      const parts = Array.isArray(m.content) ? (m.content as Array<{ type?: string; text?: string; thinking?: string }>) : [];
+      const parts = Array.isArray(m.content)
+        ? (m.content as Array<{ type?: string; text?: string; thinking?: string }>)
+        : [];
       const reasoning = parts
         .filter((p) => p.type === 'thinking')
         .map((p) => p.thinking ?? p.text ?? '')
         .join('');
-      const text = parts.filter((p) => p.type === 'text').map((p) => p.text ?? '').join('') || (typeof m.content === 'string' ? m.content : '');
+      const text =
+        parts
+          .filter((p) => p.type === 'text')
+          .map((p) => p.text ?? '')
+          .join('') || (typeof m.content === 'string' ? m.content : '');
       if (reasoning) blocks.push({ type: 'reasoning', text: reasoning });
       if (text) blocks.push({ type: 'text', text });
-      for (const tc of ((m as unknown as { tool_calls?: Array<{ id?: string; name?: string; args?: unknown }> }).tool_calls ?? [])) {
+      for (const tc of (m as unknown as { tool_calls?: Array<{ id?: string; name?: string; args?: unknown }> })
+        .tool_calls ?? []) {
         if (!tc.id || !tc.name) continue;
-        blocks.push({ type: 'tool-call', id: tc.id as CallId, name: tc.name, arguments: JSON.stringify(tc.args ?? {}) });
+        blocks.push({
+          type: 'tool-call',
+          id: tc.id as CallId,
+          name: tc.name,
+          arguments: JSON.stringify(tc.args ?? {}),
+        });
       }
       if (blocks.length === 0) continue;
-      const um = (m as unknown as { usage_metadata?: { input_tokens?: number; output_tokens?: number; input_token_details?: { cache_read?: number; cache_creation?: number } } }).usage_metadata;
+      const um = (
+        m as unknown as {
+          usage_metadata?: {
+            input_tokens?: number;
+            output_tokens?: number;
+            input_token_details?: { cache_read?: number; cache_creation?: number };
+          };
+        }
+      ).usage_metadata;
       const usage: TokenUsage | undefined = um
         ? {
-            inputTokens: Math.max(0, (um.input_tokens ?? 0) - (um.input_token_details?.cache_read ?? 0) - (um.input_token_details?.cache_creation ?? 0)),
+            inputTokens: Math.max(
+              0,
+              (um.input_tokens ?? 0) -
+                (um.input_token_details?.cache_read ?? 0) -
+                (um.input_token_details?.cache_creation ?? 0)
+            ),
             outputTokens: um.output_tokens ?? 0,
             ...(um.input_token_details?.cache_read ? { cacheReadTokens: um.input_token_details.cache_read } : {}),
-            ...(um.input_token_details?.cache_creation ? { cacheWriteTokens: um.input_token_details.cache_creation } : {}),
+            ...(um.input_token_details?.cache_creation
+              ? { cacheWriteTokens: um.input_token_details.cache_creation }
+              : {}),
           }
         : undefined;
       push(
@@ -400,7 +443,11 @@ export async function legacySeedEvents(sid: string): Promise<SessionEvent[]> {
         {
           turn: 1,
           step: 1,
-          message: createMessage({ role: 'assistant', content: blocks, source: { kind: 'model', provider: 'lucky', model: 'legacy' } }) as AssistantMessage,
+          message: createMessage({
+            role: 'assistant',
+            content: blocks,
+            source: { kind: 'model', provider: 'lucky', model: 'legacy' },
+          }) as AssistantMessage,
           ...(usage ? { usage } : {}),
         },
         { surfaceOp: 'append' }
@@ -415,7 +462,9 @@ export async function legacySeedEvents(sid: string): Promise<SessionEvent[]> {
           step: 1,
           message: createMessage({
             role: 'user',
-            content: [{ type: 'tool-result', toolCallId: toolCallId as CallId, content: [{ type: 'text', text: content }] }],
+            content: [
+              { type: 'tool-result', toolCallId: toolCallId as CallId, content: [{ type: 'text', text: content }] },
+            ],
             source: { kind: 'tool', callId: toolCallId as CallId },
           }),
         },

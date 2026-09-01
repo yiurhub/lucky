@@ -9,17 +9,17 @@
  *  mutation, no CSS hiding of dsh marks: React owns its tree, we only occupy
  *  the slots it renders. react + ui-primitives are platform seed modules
  *  (PLATFORM_MODULES) so `require` resolves them from the module table. */
-import { readFile, writeFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
+import { readFile, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const repoRoot = join(__dirname, "..", "..");
-const faviconPath = join(repoRoot, "public", "favicon.ico");
-const outPath = join(__dirname, "client.js");
+const repoRoot = join(__dirname, '..', '..');
+const faviconPath = join(repoRoot, 'public', 'favicon.ico');
+const outPath = join(__dirname, 'client.js');
 
 const icoBuf = await readFile(faviconPath);
-const icoBase64 = icoBuf.toString("base64");
+const icoBase64 = icoBuf.toString('base64');
 const dataUrl = `data:image/x-icon;base64,${icoBase64}`;
 
 // The factory body is emitted verbatim inside the loader handoff. JSX is not

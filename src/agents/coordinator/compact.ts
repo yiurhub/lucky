@@ -90,7 +90,8 @@ export async function compactSession(
         const { getAgentState } = await import('./state.js');
         const st = await getAgentState(sessionId);
         msgs = (((st?.values as Record<string, unknown> | undefined)?.messages as BaseMessage[]) ?? []).filter(Boolean);
-        if (msgs.length < 4) return { text: 'Not enough messages to compact.', before: msgs.length, after: msgs.length };
+        if (msgs.length < 4)
+          return { text: 'Not enough messages to compact.', before: msgs.length, after: msgs.length };
       } else {
         const r = readLatestCheckpoint(sessionId);
         cv = (r?.checkpoint?.channel_values ?? {}) as Record<string, unknown>;
@@ -124,12 +125,12 @@ export async function compactSession(
           ? // A prior compaction's replacement checkpoint rides the surface as
             // a plain user message — recover its summary for the incremental
             // merge input the summarizer prompt expects.
-            (await import('@/dsh/compaction.js')).stripCheckpointFraming(
+            ((await import('@/dsh/compaction.js')).stripCheckpointFraming(
               extractText(
                 (msgs.find((m: any) => String(extractText(m.content ?? '')).includes('<compacted-summary>')) as any)
                   ?.content || ''
               )
-            ) ?? undefined
+            ) ?? undefined)
           : undefined;
 
       // Emit progress chunks — same ramp as compactContext node (0→0.1→0.2→tick→0.95→1)
@@ -216,9 +217,7 @@ export async function compactSession(
         const summaryMsg = compacted.find((m: any) => m.id === '__compaction_summary__');
         const summaryText = summaryMsg ? stripCompactionMarkers(extractText((summaryMsg as any).content || '')) : '';
         const keepIds = new Set(
-          compacted
-            .filter((m: any) => m.id && m.id !== '__compaction_summary__')
-            .map((m: any) => String(m.id))
+          compacted.filter((m: any) => m.id && m.id !== '__compaction_summary__').map((m: any) => String(m.id))
         );
         const result = await commitDshCompaction(sessionId, {
           summaryText,

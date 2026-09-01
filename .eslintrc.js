@@ -55,9 +55,7 @@ export default tseslint.config(
       // sonarjs deep-analysis rules flag ~10k legacy sites; per the cleanup
       // plan they start as warnings and graduate to errors as dirs get
       // cleaned. Everything below stays an error.
-      ...Object.fromEntries(
-        Object.keys(sonarjs.configs.recommended.rules).map((r) => [`sonarjs/${r}`, 'warn']),
-      ),
+      ...Object.fromEntries(Object.keys(sonarjs.configs.recommended.rules).map((r) => [`sonarjs/${r}`, 'warn'])),
       eqeqeq: ['error', 'smart'],
       curly: ['error', 'multi-line'],
       'no-var': 'error',
@@ -83,7 +81,10 @@ export default tseslint.config(
       // ── TypeScript ─────────────────────────────────────────────────────
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
       '@typescript-eslint/no-explicit-any': ['warn', { fixToUnknown: false, ignoreRestArgs: true }],
-      '@typescript-eslint/explicit-function-return-type': ['warn', { allowExpressions: true, allowTypedFunctionExpressions: true }],
+      '@typescript-eslint/explicit-function-return-type': [
+        'warn',
+        { allowExpressions: true, allowTypedFunctionExpressions: true },
+      ],
       '@typescript-eslint/naming-convention': [
         'warn',
         { selector: 'typeLike', format: ['PascalCase'] },
@@ -91,5 +92,5 @@ export default tseslint.config(
         { selector: 'variableLike', format: ['camelCase', 'UPPER_CASE'], leadingUnderscore: 'allow' },
       ],
     },
-  },
+  }
 );

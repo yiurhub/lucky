@@ -155,7 +155,11 @@ export async function commitDshCompaction(sid: string, input: DshCompactionInput
   const compactionId = CompactionId(randomUUID());
   const lifecycle = { compactionId, turn: null };
   const append = (type: string, data: unknown, surfaceOpts?: unknown): { seq: number } =>
-    (session as unknown as { append(t: string, d: unknown, s?: unknown): { seq: number } }).append(type, data, surfaceOpts);
+    (session as unknown as { append(t: string, d: unknown, s?: unknown): { seq: number } }).append(
+      type,
+      data,
+      surfaceOpts
+    );
 
   const summaryBlocks = [{ type: 'text', text: input.summaryText }];
   const framed = [
@@ -170,7 +174,13 @@ export async function commitDshCompaction(sid: string, input: DshCompactionInput
     // estimator the token count uses.
     const framedTokens = estimateTokens(framed.map((b) => b.text).join(''));
     if (framedTokens >= shadowedTokenCount) {
-      append('compaction/end', { ...lifecycle, error: { message: `summary is not smaller than the shadowed content (${framedTokens} >= ${shadowedTokenCount})`, code: 'UNKNOWN' } });
+      append('compaction/end', {
+        ...lifecycle,
+        error: {
+          message: `summary is not smaller than the shadowed content (${framedTokens} >= ${shadowedTokenCount})`,
+          code: 'UNKNOWN',
+        },
+      });
       return { committed: false, reason: 'summary not smaller than shadowed content' };
     }
     const summaryEvent = append('compaction/summary', {
@@ -216,6 +226,9 @@ export async function commitDshCompaction(sid: string, input: DshCompactionInput
  *  compaction). Null when the text carries no dsh framing. */
 export function stripCheckpointFraming(text: string): string | null {
   if (!text.includes(SUMMARY_OPEN_TAG)) return null;
-  const inner = text.slice(text.indexOf(SUMMARY_OPEN_TAG) + SUMMARY_OPEN_TAG.length, text.lastIndexOf(SUMMARY_CLOSE_TAG));
+  const inner = text.slice(
+    text.indexOf(SUMMARY_OPEN_TAG) + SUMMARY_OPEN_TAG.length,
+    text.lastIndexOf(SUMMARY_CLOSE_TAG)
+  );
   return inner.trim();
 }

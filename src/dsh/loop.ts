@@ -18,8 +18,8 @@ import { getDshContext, isDshHostReady } from './host.js';
 import { legacySeedEvents } from './read.js';
 import { disposeDshProjection } from './events.js';
 import { dshUserMessage } from './events.js';
-import { invoke } from '../agents/coordinator/run.js';
-import { abortSuspendedTurn } from '../agents/query/suspended.js';
+import { invoke } from '@/agents/index.js';
+import { abortSuspendedTurn } from '@/agents/query/index.js';
 import { getSession } from '../services/session/config.js';
 import logger from '../utils/logger.js';
 
@@ -112,8 +112,7 @@ export async function ensureLuckyAgent(sid: string, userText?: string, cwd?: str
       // the first append claims ownership (onCreated case 1), mirroring the
       // factory's resume which enters without announcing.
       const persistence = ctx.sessionPersistence as
-        | { prepare(id: SessionId, signal?: AbortSignal): Promise<SessionPreparation> }
-        | undefined;
+        { prepare(id: SessionId, signal?: AbortSignal): Promise<SessionPreparation> } | undefined;
       if (persistence) {
         try {
           const preparation = await persistence.prepare(SessionId(sid));
