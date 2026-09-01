@@ -1,8 +1,8 @@
 // Install sources management — unified across Skills + MCP.
 
+import { join } from 'path';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { join } from 'path';
 import { listManageableSources, setManageableSources, type RegistrySource } from '@/services/registries.js';
 import { cachedJsonString, invalidate } from '@/services/bootstrap/cache.js';
 import { getLuckyDir } from '@/config/index.js';

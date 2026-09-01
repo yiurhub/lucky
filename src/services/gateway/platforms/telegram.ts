@@ -132,11 +132,11 @@ export class TelegramAdapter implements BasePlatformAdapter {
       await this.sendTyping(String(msg.chat.id));
       const reply = await dispatchInbound(inbound);
       if (reply)
-        await this.send(
+        {await this.send(
           String(msg.chat.id),
           reply,
           msg.reply_to_message ? String(msg.reply_to_message.message_id) : undefined
-        );
+        );}
     } catch (e: any) {
       log.error({ err: e.message, chatId: msg.chat.id }, 'inbound handling failed');
       await this.send(String(msg.chat.id), `[error: ${e.message}]`).catch(() => {});

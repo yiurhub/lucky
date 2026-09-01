@@ -3,12 +3,10 @@
  *  (`query/preflight.ts` — Hermes preflight parity) — the old fixed-85%
  *  gateway hygiene was deleted: it compacted the PERSISTED checkpoint one
  *  turn behind the in-memory state the loop actually runs on. */
-import { HumanMessage, type BaseMessage } from '@langchain/core/messages';
-import logger from '@/utils/logger.js';
 import { randomUUID } from 'crypto';
 import { join } from 'path';
 import { existsSync } from 'fs';
-import { getLuckyDir, loadConfig } from '@/config/index.js';
+import { HumanMessage, type BaseMessage } from '@langchain/core/messages';
 import { sanitizeContentBlocks } from '../core/message-filter.js';
 import { getCompactPrompt } from '../core/prompt.js';
 import { compactionThresholdTokens, SUMMARY_END_MARKER } from '../core/compression-constants.js';
@@ -22,9 +20,11 @@ import {
   estimateTokens,
 } from '../graph/index.js';
 import { reattachFiles } from '../query/compact.js';
-import { countTokens } from '@/utils/token/count.js';
 import { persistCheckpoint, decodeCheckpoint, readLatestCheckpoint } from '../checkpoint/index.js';
 import { createLLM } from '../factory/llm.js';
+import { getLuckyDir, loadConfig } from '@/config/index.js';
+import logger from '@/utils/logger.js';
+import { countTokens } from '@/utils/token/count.js';
 
 const log = logger('agent');
 
@@ -91,7 +91,7 @@ export async function compactSession(
         const st = await getAgentState(sessionId);
         msgs = (((st?.values as Record<string, unknown> | undefined)?.messages as BaseMessage[]) ?? []).filter(Boolean);
         if (msgs.length < 4)
-          return { text: 'Not enough messages to compact.', before: msgs.length, after: msgs.length };
+          {return { text: 'Not enough messages to compact.', before: msgs.length, after: msgs.length };}
       } else {
         const r = readLatestCheckpoint(sessionId);
         cv = (r?.checkpoint?.channel_values ?? {}) as Record<string, unknown>;

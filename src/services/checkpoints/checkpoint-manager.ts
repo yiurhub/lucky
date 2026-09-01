@@ -13,8 +13,8 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, parse, relative, resolve } from 'node:path';
 import type { Dirent } from 'node:fs';
 import { mkdir, readdir, readFile, stat, rm, writeFile } from 'node:fs/promises';
-import { loadConfig, getLuckyDir } from '@/config/index.js';
 import { runGit, gitAvailable, checkpointTimeoutMs } from './git.js';
+import { loadConfig, getLuckyDir } from '@/config/index.js';
 import logger from '@/utils/logger.js';
 
 const log = logger('checkpoints');

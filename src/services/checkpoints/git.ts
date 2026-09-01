@@ -110,7 +110,7 @@ function isolatedGitEnv(): NodeJS.ProcessEnv {
   env.GIT_CONFIG_SYSTEM = gitNullDevice();
   env.GIT_CONFIG_NOSYSTEM = '1';
   for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_NAMESPACE', 'GIT_ALTERNATE_OBJECT_DIRECTORIES'])
-    delete env[k];
+    {delete env[k];}
   return env;
 }
 

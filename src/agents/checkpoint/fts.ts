@@ -2,12 +2,12 @@
  *  in full (deduped by id, deflated, never pruned); FTS gets text-bearing
  *  ones for cold search. */
 import { createHash } from 'crypto';
-import Database from 'better-sqlite3';
 import { existsSync, mkdirSync, readdirSync } from 'fs';
 import { join } from 'path';
-import logger from '@/utils/logger.js';
+import Database from 'better-sqlite3';
 import { SESSIONS_DIR, encodeCheckpoint, extractMessageContentForFts } from './codec.js';
 import { openDb } from './schema.js';
+import logger from '@/utils/logger.js';
 
 const log = logger('checkpoint');
 

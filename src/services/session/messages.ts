@@ -9,13 +9,13 @@
  *  records, so pre-existing sessions keep reading through the transition. */
 import { join } from 'path';
 import { existsSync } from 'fs';
+import type { SessionMessage } from './types.js';
+import { SESSIONS_DIR, invalidateCacheFor } from './config.js';
+import { buildToolCallIndexPublic, normalizeMessage } from './normalize.js';
 import { cachedByMtimes } from '@/services/bootstrap/cache.js';
 import { inflateMessages } from '@/services/session/blobs.js';
 import { decodeCheckpoint, loadUsageRows } from '@/agents/checkpoint/index.js';
 import { dshSurfaceMessages, dshTranscriptMessages, dshFirstUserPrompt } from '@/dsh/read.js';
-import type { SessionMessage } from './types.js';
-import { SESSIONS_DIR, invalidateCacheFor } from './config.js';
-import { buildToolCallIndexPublic, normalizeMessage } from './normalize.js';
 
 /** CC LogOption.firstPrompt parity (utils/log.ts): first genuine user message's
  *  first line, truncated to 50 chars with an ellipsis when longer. Derived on

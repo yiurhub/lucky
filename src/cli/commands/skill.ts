@@ -32,7 +32,7 @@ export function createSkillCommand(): Command {
           }
           const trustLabel: Record<string, string> = { builtin: '★', trusted: '✓', community: '·' };
           for (const r of results)
-            console.log(`  [${trustLabel[r.trust] ?? r.trust}] ${r.name} — ${r.source}  (${r.registryId})`);
+            {console.log(`  [${trustLabel[r.trust] ?? r.trust}] ${r.name} — ${r.source}  (${r.registryId})`);}
         })
     )
     .addCommand(

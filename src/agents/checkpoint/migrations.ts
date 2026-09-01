@@ -1,11 +1,11 @@
 /** One-shot migrations for the per-thread checkpoint db, called from
  *  `bin/migrate.mjs` during quiet windows. Idempotent — safe to re-run. */
-import Database from 'better-sqlite3';
 import { existsSync, unlinkSync, renameSync } from 'fs';
 import { deflateSync, inflateSync } from 'node:zlib';
-import logger from '@/utils/logger.js';
+import Database from 'better-sqlite3';
 import { dbPath, decodeCheckpoint, encodeCheckpoint, extractMessageContentForFts } from './codec.js';
 import { openDb } from './schema.js';
+import logger from '@/utils/logger.js';
 import { externalizeStateMessages } from '@/services/session/blobs.js';
 
 const log = logger('checkpoint');
@@ -116,7 +116,7 @@ export async function migrateExternalizeBlobs(
   threshold: number
 ): Promise<{ scanned: number; rewritten: number; externalised: number; bytesSaved: number }> {
   if (threshold <= 0 || !existsSync(dbPath(threadId)))
-    return { scanned: 0, rewritten: 0, externalised: 0, bytesSaved: 0 };
+    {return { scanned: 0, rewritten: 0, externalised: 0, bytesSaved: 0 };}
   let scanned = 0;
   let rewritten = 0;
   let externalised = 0;
@@ -206,12 +206,12 @@ export function migratePageSize(threadId: string): boolean {
     db.exec(`VACUUM INTO '${dst.replace(/\\/g, '/')}'`);
     db.close();
     try {
-      unlinkSync(src + '-wal');
+      unlinkSync(`${src  }-wal`);
     } catch {
       /* absent */
     }
     try {
-      unlinkSync(src + '-shm');
+      unlinkSync(`${src  }-shm`);
     } catch {
       /* absent */
     }

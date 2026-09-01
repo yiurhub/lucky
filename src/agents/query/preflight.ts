@@ -6,15 +6,15 @@
  *  MAX_COMPRESSION_ATTEMPTS. Replaces the old API-layer `maybeGatewayCompress`
  *  (fixed 85% gate over the PERSISTED checkpoint — one turn behind the
  *  in-memory state this runs on). */
-import { loadConfig } from '@/config/index.js';
 import { shouldCompress } from '../core/compression-state.js';
 import { compactionThresholdTokens } from '../core/compression-constants.js';
-import { runCompaction } from './compact.js';
-import { contextTokens } from './turn.js';
 import type { AgentStateType } from '../core/state.js';
-import type { LoopContext, TurnOptions } from './types.js';
 import type { StreamChunk } from '../coordinator/types.js';
 import type { IResponseMessage, TipsData } from '../wire.js';
+import { runCompaction } from './compact.js';
+import { contextTokens } from './turn.js';
+import type { LoopContext, TurnOptions } from './types.js';
+import { loadConfig } from '@/config/index.js';
 
 const MAX_PREFLIGHT_PASSES = 3;
 

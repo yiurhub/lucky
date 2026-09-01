@@ -73,7 +73,7 @@ async function readJson<T>(p: string): Promise<T | undefined> {
 }
 async function writeJson(p: string, d: unknown): Promise<void> {
   await ensureTokensDir();
-  const tmp = p + '.tmp';
+  const tmp = `${p  }.tmp`;
   await writeFile(tmp, JSON.stringify(d, null, 2));
   const { rename } = await import('node:fs/promises');
   await rename(tmp, p);

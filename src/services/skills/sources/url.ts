@@ -2,9 +2,9 @@
  *  `search` returns [] (URLs can't be searched). `fetch` GETs an HTTP(S) URL
  *  ending in `.md`, parses it, then fetches any referenced support files
  *  (references/templates/scripts/assets/examples) from the same netloc only. */
-import type { RegistrySource, RegistryHit } from '@/services/registries.js';
 import type { SkillSourceAdapter, SkillBundle } from './types.js';
 import { referencedSupportPaths } from './support-files.js';
+import type { RegistrySource, RegistryHit } from '@/services/registries.js';
 
 const TIMEOUT_MS = 30_000;
 const MAX_REDIRECTS = 5;

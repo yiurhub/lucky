@@ -5,9 +5,9 @@
 // today; install/uninstall are wired to the same backend service
 // the TUI uses.
 
+import { join } from 'path';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { join } from 'path';
 import * as skill from '@/services/skills/skill.js';
 import * as registry from '@/services/registries.js';
 import { cachedJsonString } from '@/services/bootstrap/cache.js';
@@ -106,7 +106,7 @@ async function runInstallWithProgress(source: string, registryId?: string) {
     const seen = new Set<string>();
     targets = [];
     for (const h of results) {
-      if (!h.id.startsWith(source + '/') || seen.has(h.id)) continue;
+      if (!h.id.startsWith(`${source  }/`) || seen.has(h.id)) continue;
       seen.add(h.id);
       targets.push({ id: h.id, promise: skill.install(h.id, h.registryId) });
     }

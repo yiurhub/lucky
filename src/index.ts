@@ -60,7 +60,7 @@ if (!process.env.UV_THREADPOOL_SIZE) {
 function normalizePermissionMode(raw: string): AgentMode | null {
   const m = raw.toLowerCase().replace(/[_\s]/g, '-');
   if (['bypasspermissions', 'bypass-permissions', 'dangerously-skip-permissions'].includes(m))
-    return 'bypass-permissions';
+    {return 'bypass-permissions';}
   if (['acceptedits', 'accept-edits'].includes(m)) return 'accept-edits';
   if (m === 'plan') return 'plan';
   if (m === 'default') return 'default';
@@ -100,7 +100,7 @@ let permissionMode: AgentMode | null = null;
     if (raw) {
       permissionMode = normalizePermissionMode(raw);
       if (!permissionMode)
-        console.log(`Unknown --permission-mode "${raw}" (expected default|plan|acceptEdits|bypassPermissions)`);
+        {console.log(`Unknown --permission-mode "${raw}" (expected default|plan|acceptEdits|bypassPermissions)`);}
     }
   }
 }

@@ -7,8 +7,6 @@
 import { readFile as nodeReadFile, unlink, mkdir, writeFile as nodeWriteFile, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative } from 'node:path';
 import { diffLines } from 'diff';
-import { loadConfig, getLuckyDir } from '@/config/index.js';
-import { logFileOp } from '@/services/session/operations-logger.js';
 import {
   checkOriginFileChanged,
   createBackup,
@@ -17,6 +15,8 @@ import {
   restoreBackup,
   type FileHistoryBackup,
 } from './snapshot.js';
+import { loadConfig, getLuckyDir } from '@/config/index.js';
+import { logFileOp } from '@/services/session/operations-logger.js';
 
 /** CC `MAX_SNAPSHOTS` parity — keep the last 100 per-message snapshots. */
 const MAX_SNAPSHOTS = 100;

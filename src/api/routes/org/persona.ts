@@ -5,10 +5,10 @@
  *  only mutable fields are accepted, and writePersona rebuilds the on-disk
  *  shape so renderer-supplied extras never leak into persona.json. */
 
-import { Hono } from 'hono';
-import { z } from 'zod';
 import { rm, readFile, writeFile } from 'fs/promises';
 import { join } from 'path';
+import { Hono } from 'hono';
+import { z } from 'zod';
 import * as persona from '@/services/persona/persona.js';
 import { cachedJsonString, invalidate } from '@/services/bootstrap/cache.js';
 import { getLuckyDir } from '@/config/index.js';

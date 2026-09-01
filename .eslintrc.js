@@ -9,7 +9,7 @@
 import js from '@eslint/js';
 import comments from '@eslint-community/eslint-plugin-eslint-comments/configs';
 import prettier from 'eslint-config-prettier';
-import importPlugin from 'eslint-plugin-import';
+import importX from 'eslint-plugin-import-x';
 import promise from 'eslint-plugin-promise';
 import sonarjs from 'eslint-plugin-sonarjs';
 import tseslint from 'typescript-eslint';
@@ -21,7 +21,7 @@ export default tseslint.config(
 
   js.configs.recommended,
   ...tseslint.configs.recommended,
-  importPlugin.flatConfigs.recommended,
+  importX.flatConfigs.recommended,
   promise.configs['flat/recommended'],
   sonarjs.configs.recommended,
   comments.recommended,
@@ -29,6 +29,9 @@ export default tseslint.config(
 
   {
     files: ['src/**/*.ts', 'plugins/*/src/**/*.ts'],
+    plugins: {
+      import: importX,
+    },
     languageOptions: {
       parserOptions: {
         // Type-aware rules are enabled selectively below; the project service
@@ -55,7 +58,7 @@ export default tseslint.config(
       // sonarjs deep-analysis rules flag ~10k legacy sites; per the cleanup
       // plan they start as warnings and graduate to errors as dirs get
       // cleaned. Everything below stays an error.
-      ...Object.fromEntries(Object.keys(sonarjs.configs.recommended.rules).map((r) => [`sonarjs/${r}`, 'warn'])),
+      ...Object.fromEntries(Object.entries(sonarjs.configs.recommended.rules).map(([key]) => [key, 'warn'])),
       eqeqeq: ['error', 'smart'],
       curly: ['error', 'multi-line'],
       'no-var': 'error',

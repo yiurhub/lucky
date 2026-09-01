@@ -75,7 +75,7 @@ export function buildTrajectory(opts: {
   const toolCalls: ToolCall[] = [];
   let totalTokens = 0;
   let finalReply = '';
-  let success = true;
+  const success = true;
 
   // Walk new messages: AI messages contribute tool_calls, Tool
   // messages contribute results. We pair them by tool_call_id so
@@ -87,12 +87,12 @@ export function buildTrajectory(opts: {
     if (cls === 'ToolMessage' || cls === 'tool') {
       const tid = m?.kwargs?.tool_call_id ?? m?.tool_call_id;
       if (tid)
-        resultById.set(tid, {
+        {resultById.set(tid, {
           result: String(m?.kwargs?.content ?? m?.content ?? ''),
           ok: !String(m?.kwargs?.content ?? '')
             .toLowerCase()
             .startsWith('error'),
-        });
+        });}
     }
   }
   for (const raw of newMsgs) {
@@ -296,13 +296,13 @@ export async function crystallize(t: Trajectory, refl: Reflection): Promise<Skil
     const text = typeof resp === 'string' ? resp : String(resp);
     const match = text.match(/\{[\s\S]*\}/);
     if (!match)
-      return {
+      {return {
         name: 'unnamed-skill',
         description: t.userInput.slice(0, 100),
         triggerKeywords: [],
         steps: [],
         gotchas: [],
-      };
+      };}
     return JSON.parse(match[0]);
   } catch (e) {
     log.warn({ err: (e as Error).message }, 'crystallizer failed');
@@ -348,7 +348,7 @@ export async function store(skill: SkillMd): Promise<string> {
     ...(skill.gotchas.length > 0 ? ['## Gotchas', '', ...skill.gotchas.map((g) => `- ${g}`), ''] : []),
   ].join('\n');
   const path = join(dir, 'SKILL.md');
-  await writeFile(path, frontmatter + '\n' + body);
+  await writeFile(path, `${frontmatter  }\n${  body}`);
   log.info({ path, name: skill.name }, 'skill auto-generated');
   return path;
 }

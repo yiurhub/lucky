@@ -10,13 +10,13 @@
  *  every other case — host down, twin missing (never turned / creation
  *  failed) — keeps the checkpoint authoritative so a dsh boot failure never
  *  bricks chat persistence. */
-import logger from '@/utils/logger.js';
 import { existsSync, mkdirSync } from 'fs';
 import { join } from 'path';
 import { SESSIONS_DIR, encodeCheckpoint, dbPath } from './codec.js';
 import { openDb } from './schema.js';
 import { syncCheckpoint } from './fts.js';
 import { pruneOldCheckpoints } from './prune.js';
+import logger from '@/utils/logger.js';
 import { externalizeStateMessages } from '@/services/session/blobs.js';
 import { loadConfig } from '@/config/index.js';
 

@@ -9,12 +9,12 @@
  *  `Authorization: Bearer <key>` (Hermes `_check_auth`: no key configured →
  *  open by default). The session is taken from the `x-session-id` header
  *  (or `extra_body.session`), defaulting to "openai". */
+import { join } from 'path';
+import { createHash } from 'node:crypto';
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { invoke, initAgent, isAgentInitialized } from '@/agents/index.js';
 import { getLuckyDir } from '@/config/index.js';
-import { join } from 'path';
-import { createHash } from 'node:crypto';
 import logger from '@/utils/logger.js';
 
 const log = logger('openai-route');

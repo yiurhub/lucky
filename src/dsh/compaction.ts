@@ -20,10 +20,10 @@ import {
 } from '@deepseek-ai/dsh-compaction';
 import type { Session, SessionEvent, SurfaceEvent } from '@deepseek-ai/dsh-session';
 import { createMessage } from '@deepseek-ai/dsh-llm';
+import logger from '../utils/logger.js';
 import { getDshSession, flushDshTwin } from './loop.js';
 import { invalidateDshReads } from './read.js';
 import { estimateTokens } from '@/services/session/types.js';
-import logger from '../utils/logger.js';
 
 const log = logger('dsh-compaction');
 

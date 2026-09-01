@@ -5,9 +5,9 @@
  *  plugin's separate module instance never holds a stale lucky singleton).
  *  Contained: every failure logs and leaves lucky's own chat path untouched. */
 
+import { createRequire } from 'node:module';
 import { getManagedTools } from '@/services/mcp/index.js';
 import { getDshContext, isDshHostReady } from '@/dsh/host.js';
-import { createRequire } from 'node:module';
 import logger from '@/utils/logger.js';
 
 const log = logger('mcp-dsh-bridge');

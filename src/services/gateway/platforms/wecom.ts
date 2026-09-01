@@ -157,7 +157,7 @@ export class WeComAdapter implements BasePlatformAdapter {
    *  correlation: if replyTo is a req_id, use aibot_respond_msg instead. */
   send = async (chatId: string, content: string, replyTo?: string, _metadata?: SendMetadata): Promise<SendResult> => {
     if (!content?.trim() || this.ws?.readyState !== WebSocket.OPEN)
-      return { success: !content?.trim(), error: this.ws?.readyState !== WebSocket.OPEN ? 'not connected' : undefined };
+      {return { success: !content?.trim(), error: this.ws?.readyState !== WebSocket.OPEN ? 'not connected' : undefined };}
     try {
       const cmd = replyTo ? 'aibot_respond_msg' : 'aibot_send_msg';
       const body: Record<string, unknown> = {

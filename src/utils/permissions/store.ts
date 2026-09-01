@@ -4,12 +4,12 @@
  *  per-call file I/O. */
 import { readFileSync, writeFileSync, existsSync, renameSync, statSync, watchFile } from 'fs';
 import { join } from 'path';
-import { getLuckyDir } from '@/config/index.js';
 import type { PermissionLayers, PermissionMode } from './types.js';
 import { VALID_MODES } from './types.js';
+import { getLuckyDir } from '@/config/index.js';
 
 const PERMISSIONS_PATH = join(getLuckyDir(), 'permissions.json');
-const PERMISSIONS_BAK = PERMISSIONS_PATH + '.bak';
+const PERMISSIONS_BAK = `${PERMISSIONS_PATH  }.bak`;
 
 const EMPTY_LAYERS = (): PermissionLayers => ({ policy: [], user: [], project: [], local: [], session: [] });
 

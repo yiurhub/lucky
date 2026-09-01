@@ -40,15 +40,14 @@ export async function computeApprovalDiff(toolName: string, args: Record<string,
     const allLines = oldContent.split('\n');
     const before = allLines.slice(0, startLine).join('\n');
     const after = allLines.slice(startLine + lines).join('\n');
-    newContent = (startLine > 0 ? before + '\n' : '') + content + (after ? '\n' + after : '');
+    newContent = (startLine > 0 ? `${before  }\n` : '') + content + (after ? `\n${  after}` : '');
   } else {
     return '';
   }
   // Stub local imports kept here so approval.ts stays self-contained; the
   // diff helper itself is a tiny CC-parity port.
   const { createPatch } = await import('diff');
-  const patch = createPatch(path, oldContent, newContent, 'before', 'after');
-  return patch;
+  return createPatch(path, oldContent, newContent, 'before', 'after');
 }
 
 /** Quote-style detection helpers for the `edit` tool's old_string → new_string

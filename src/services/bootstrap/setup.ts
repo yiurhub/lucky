@@ -8,7 +8,7 @@ import { initDefaultLive2DModel } from '@/services/live2d/live2d.js';
 import { initKnowledge } from '@/services/memory/knowledge.js';
 import { initDefaultSkills } from '@/services/skills/skill.js';
 import { loadExternalMcpTools } from '@/services/mcp/index.js';
-import { initAgent } from '@/agents/index.js';
+import { initAgent, invoke, registerAgent  } from '@/agents/index.js';
 import { initCron, setCronCallback, appendCronRun } from '@/services/scheduler/cron.js';
 import { checkSkillSuggest } from '@/services/scheduler/skill-suggest.js';
 import { dispatch, EVENTS } from '@/services/bootstrap/events.js';
@@ -26,7 +26,7 @@ import {
   onBootState,
   getBootState,
 } from '@/services/bootstrap/state.js';
-import { invoke, registerAgent } from '@/agents/index.js';
+
 
 const log = logger('scheduler');
 
@@ -221,7 +221,7 @@ function wireSchedulers(): void {
     // priority:'later'). Project context is prepended to the prompt (Hermes
     // `_build_job_prompt` parity). The result lands in the session naturally.
     const projectCtx = job.workdir ? await loadProjectContext(job.workdir) : '';
-    const prompt = projectCtx ? projectCtx + '\n\n' + job.task : job.task;
+    const prompt = projectCtx ? `${projectCtx  }\n\n${  job.task}` : job.task;
     const start = Date.now();
     // Fire-time event (aioncore CronTriggerEventData parity) — the WS bridge
     // relays it so an open conversation can render the cron-trigger artifact

@@ -94,7 +94,7 @@ export const sessionSearchTool = ToolMeta({ displayKeys: ['query'], readOnly: tr
             const ts = new Date(h.created_at).toISOString().slice(0, 19).replace('T', ' ');
             const isSummary = h.snippet.startsWith('[CONTEXT COMPACTION');
             const cap = isSummary ? 280 : 120;
-            const snip = h.snippet.length > cap ? h.snippet.slice(0, cap) + '...' : h.snippet;
+            const snip = h.snippet.length > cap ? `${h.snippet.slice(0, cap)  }...` : h.snippet;
             const tag = isSummary ? ' ⟨compaction summary⟩' : '';
             return `[${i + 1}] ${ts} ${h.role}${tag} (${h.thread_id}): ${snip}`;
           })

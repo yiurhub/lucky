@@ -21,7 +21,7 @@ const UTF8_BOM = 0xfeff;
 export function parseEnvValue(raw: string): string {
   const v = raw.trim();
   if (v.length >= 2 && v[0] === '"' && v[v.length - 1] === '"') {
-    return v.slice(1, -1).replace(/\\(.)/g, (_m, c: string) => (c === '"' ? '"' : c === '\\' ? '\\' : '\\' + c));
+    return v.slice(1, -1).replace(/\\(.)/g, (_m, c: string) => (c === '"' ? '"' : c === '\\' ? '\\' : `\\${  c}`));
   }
   if (v.length >= 2 && v[0] === "'" && v[v.length - 1] === "'") return v.slice(1, -1);
   return v;

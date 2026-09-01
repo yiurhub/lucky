@@ -2,7 +2,6 @@
  *  Both `registry.ts` and `skill.ts` import from here so adapter selection
  *  is never duplicated. */
 import type { SkillAdapter, SkillSourceAdapter } from './types.js';
-
 import { skillshAdapter } from './skillsh.js';
 import { githubAdapter } from './github.js';
 import { claudeMarketplaceAdapter } from './claude-marketplace.js';

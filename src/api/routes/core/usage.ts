@@ -7,8 +7,8 @@
 // the per-session checkpoints, clearing or deleting a session never erases
 // its usage; orphan threads (deleted sessions) still show up in bySession.
 
-import { Hono } from 'hono';
 import { join } from 'path';
+import { Hono } from 'hono';
 import { listSessions, getSession } from '@/services/session/sessions.js';
 import { getLuckyDir } from '@/config/index.js';
 import { getEffectiveModelConfig } from '@/services/providers/providers.js';
@@ -246,9 +246,9 @@ function foldRows(
   }
   const cells: HeatmapCell[] = [];
   for (let day = 0; day < 7; day++)
-    for (let hour = 0; hour < 24; hour++) {
+    {for (let hour = 0; hour < 24; hour++) {
       if (heat[day][hour] > 0) cells.push({ day, hour, count: heat[day][hour] });
-    }
+    }}
   const byModel = Array.from(byModelMap.values()).sort((a, b) => b.cost - a.cost);
   return {
     id: '',
@@ -362,9 +362,9 @@ function sumUsage(parts: SessionUsage[]): SessionUsage {
   }
   const heatmap: HeatmapCell[] = [];
   for (let day = 0; day < 7; day++)
-    for (let hour = 0; hour < 24; hour++) {
+    {for (let hour = 0; hour < 24; hour++) {
       if (heat[day][hour] > 0) heatmap.push({ day, hour, count: heat[day][hour] });
-    }
+    }}
   const byModel = Array.from(byModelMap.values()).sort((a, b) => b.cost - a.cost);
   return {
     id: 'all',

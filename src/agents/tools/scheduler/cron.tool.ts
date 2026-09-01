@@ -1,8 +1,8 @@
 // Cron tools — schedule, list, and remove session-scoped cron jobs. The
 // `cron` service lives at @/services/cron.js; these are just the LangChain
 // tool wrappers + schemas.
-import { z } from 'zod';
 import { basename } from 'path';
+import { z } from 'zod';
 import { lcTool, ToolMeta } from '@/agents/core/tool.js';
 import { DEFAULT_SESSION } from '@/agents/core/state.js';
 
@@ -45,9 +45,9 @@ export const cronAddTool = ToolMeta({ displayKeys: ['name', 'cron'], mutates: tr
       const id = await addCronJob(name, cron, task, sid, { runOnce, workdir });
       const now = new Date().toISOString();
       return (
-        `Cron job created — id: ${id} | name: ${name} | schedule: ${cron} | created: ${now}` +
-        (runOnce ? ' | one-shot' : '') +
-        (workdir ? ` | workdir: ${workdir}` : '')
+        `Cron job created — id: ${id} | name: ${name} | schedule: ${cron} | created: ${now}${ 
+        runOnce ? ' | one-shot' : '' 
+        }${workdir ? ` | workdir: ${workdir}` : ''}`
       );
     },
     {

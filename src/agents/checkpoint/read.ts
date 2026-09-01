@@ -1,8 +1,8 @@
 /** Read-only access to the per-thread checkpoint db. Standalone — the
  *  loop never goes through the LangGraph graph; it pulls state directly
  *  from these helpers. */
-import Database from 'better-sqlite3';
 import { existsSync } from 'fs';
+import Database from 'better-sqlite3';
 import { dbPath, decodeCheckpoint } from './codec.js';
 
 /** Decode the latest checkpoint row for a thread into `{checkpoint, metadata,

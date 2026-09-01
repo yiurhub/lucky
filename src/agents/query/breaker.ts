@@ -8,8 +8,8 @@
  *  drained/busy provider must not starve other models' turns — zhipu 429s
  *  used to trip the process-global breaker and short-circuit every ollama /
  *  minimax request that followed. */
-import logger from '@/utils/logger.js';
 import { classifyApiError, isAuthReason } from './error-classifier.js';
+import logger from '@/utils/logger.js';
 
 const log = logger('loop');
 

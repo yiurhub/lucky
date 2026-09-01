@@ -2,12 +2,12 @@
 // fallback for when `rg` is not on PATH. Same wire shape as CC: pattern +
 // path/glob filters + content/files_with_matches/count output mode.
 import fs from 'fs';
-import fg from 'fast-glob';
 import { spawn } from 'child_process';
 import { resolve } from 'path';
+import fg from 'fast-glob';
 import { z } from 'zod';
-import { lcTool, ToolMeta } from '@/agents/core/tool.js';
 import { pathExists } from '../shared/paths.js';
+import { lcTool, ToolMeta } from '@/agents/core/tool.js';
 
 const GREP_DESCRIPTION =
   'A powerful search tool built on ripgrep\n\n' +
@@ -108,10 +108,10 @@ function globToRegex(g: string): RegExp {
   for (const ch of g) {
     if (ch === '*') r += '[^/]*';
     else if (ch === '?') r += '[^/]';
-    else if (/[.+^$|(){}\\]/.test(ch)) r += '\\' + ch;
+    else if (/[.+^$|(){}\\]/.test(ch)) r += `\\${  ch}`;
     else r += ch;
   }
-  return new RegExp('^' + r + '$');
+  return new RegExp(`^${  r  }$`);
 }
 
 export const grepTool = ToolMeta({ displayKeys: ['pattern'], readOnly: true })(

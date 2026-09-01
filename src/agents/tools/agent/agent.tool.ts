@@ -127,7 +127,7 @@ export const subagentTool = ToolMeta({ displayKeys: ['name', 'description'] })(
         const broadcast = !Array.isArray(prompt);
         const prompts = broadcast ? names.map(() => String(prompt ?? '')) : (prompt as string[]).map((p) => String(p));
         if (prompts.length !== names.length)
-          return `[subagent] \`prompt\` array length (${prompts.length}) must match \`name\` (${names.length}), or pass a single \`prompt\` string to broadcast to all.`;
+          {return `[subagent] \`prompt\` array length (${prompts.length}) must match \`name\` (${names.length}), or pass a single \`prompt\` string to broadcast to all.`;}
         if (prompts.some((p) => !p.trim())) return `[subagent] every \`prompt\` must be non-empty.`;
         const onChunk = config?.configurable?.onChunk as ((c: any) => void) | undefined;
         return await dispatch.runPeerDispatch({ names, prompts, parentSessionId, signal, mode, onChunk });
@@ -188,11 +188,11 @@ export const subagentTool = ToolMeta({ displayKeys: ['name', 'description'] })(
         }
       } finally {
         if (worktreeCleanup)
-          try {
+          {try {
             await worktreeCleanup();
           } catch {
             /* isolation teardown is best-effort */
-          }
+          }}
       }
     },
     {

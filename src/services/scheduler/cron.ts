@@ -3,15 +3,15 @@
  * session that created it); when it fires the callback (`setCronCallback`)
  * injects the job prompt into that same session — no scratch session.
  */
-import { getLuckyDir } from '@/config/index.js';
 import { watch } from 'fs';
 import { mkdir, readFile, writeFile, unlink, readdir, stat, open, access } from 'fs/promises';
 import { join, extname, isAbsolute } from 'path';
 import { Cron } from 'croner';
+import { getLuckyDir } from '@/config/index.js';
 import { getSessionCwd } from '@/services/session/sessions.js';
 import { cachedByMtimes } from '@/services/bootstrap/cache.js';
-import { onceProcessOn } from '@/utils/logger.js';
-import createLogger from '@/utils/logger.js';
+import createLogger, { onceProcessOn } from '@/utils/logger.js';
+
 
 const log = createLogger('cron');
 const CRON_DIR = join(getLuckyDir(), 'cron');
@@ -124,10 +124,10 @@ export async function appendCronRun(jobId: string, run: CronRun): Promise<void> 
   const file = historyFile(jobId);
   try {
     await mkdir(HISTORY_DIR, { recursive: true });
-    await writeFile(file, JSON.stringify(run) + '\n', { flag: 'a' });
+    await writeFile(file, `${JSON.stringify(run)  }\n`, { flag: 'a' });
     const text = await readFile(file, 'utf-8');
     const lines = text.split('\n').filter(Boolean);
-    if (lines.length > 200) await writeFile(file, lines.slice(-150).join('\n') + '\n');
+    if (lines.length > 200) await writeFile(file, `${lines.slice(-150).join('\n')  }\n`);
   } catch (e: any) {
     log.error({ err: e?.message ?? String(e), jobId }, 'appendCronRun failed');
   }
@@ -271,7 +271,7 @@ async function scheduleJob(job: CronJob): Promise<void> {
 
   if (!job.enabled) return;
 
-  const expr = job.cron.trim().split(/\s+/).length === 5 ? '0 ' + job.cron.trim() : job.cron;
+  const expr = job.cron.trim().split(/\s+/).length === 5 ? `0 ${  job.cron.trim()}` : job.cron;
   let instance!: { stop: () => void };
   instance = new Cron(expr, () => runCronFire(job, instance)) as unknown as { stop: () => void };
   activeJobs.set(job.id, instance);
@@ -285,7 +285,7 @@ async function scheduleJob(job: CronJob): Promise<void> {
  *  tick was missed. */
 async function fireIfMissed(job: CronJob): Promise<void> {
   if (!job.enabled) return;
-  const expr = job.cron.trim().split(/\s+/).length === 5 ? '0 ' + job.cron.trim() : job.cron;
+  const expr = job.cron.trim().split(/\s+/).length === 5 ? `0 ${  job.cron.trim()}` : job.cron;
   let prev: Date | null = null;
   try {
     prev = new Cron(expr, () => {}).previous();
@@ -366,7 +366,7 @@ export async function listCronJobs(): Promise<CronJob[]> {
 /** Next scheduled fire for a job (croner `next()`), or null when the
  *  expression has no future occurrence. */
 export function cronNextRun(job: CronJob): Date | null {
-  const expr = job.cron.trim().split(/\s+/).length === 5 ? '0 ' + job.cron.trim() : job.cron;
+  const expr = job.cron.trim().split(/\s+/).length === 5 ? `0 ${  job.cron.trim()}` : job.cron;
   try {
     return new Cron(expr, () => {}).next() ?? null;
   } catch {
@@ -430,7 +430,7 @@ export async function addCronJob(
   const workdir = opts.workdir ?? (await getSessionCwd(sessionId).catch(() => undefined)) ?? process.cwd();
   const recurring = !(opts.runOnce ?? false);
   const job: CronJob = {
-    id: id,
+    id,
     name: name.trim(),
     cron: cron.trim(),
     task: task.trim(),

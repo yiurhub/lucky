@@ -11,10 +11,6 @@
  *  checkpoint is never mutated in place. */
 import type { BaseMessage } from '@langchain/core/messages';
 import { HumanMessage, RemoveMessage } from '@langchain/core/messages';
-import { sanitizeToolMessages, stripCompactionMarkers } from './sanitize.js';
-import { estimateTokens } from './cache.js';
-import { getMsgType } from './types.js';
-import { isMediaBlock } from '@/services/session/blobs.js';
 import {
   MIN_SUMMARY_TOKENS,
   SUMMARY_RATIO,
@@ -35,6 +31,10 @@ import {
   FALLBACK_TURN_MAX_CHARS,
   AUTO_FOCUS_TURN_MAX_CHARS,
 } from '../core/compression-constants.js';
+import { sanitizeToolMessages, stripCompactionMarkers } from './sanitize.js';
+import { estimateTokens } from './cache.js';
+import { getMsgType } from './types.js';
+import { isMediaBlock } from '@/services/session/blobs.js';
 
 /** Fraction of the context window older messages must consume before
  *  automatic compaction kicks in. Re-exported via the graph barrel. */
@@ -109,7 +109,7 @@ function extractToolCalls(m: any): Array<{ id: string; name: string; argsStr: st
 /** Recursively shrink long string leaves inside a parsed JSON value, keeping
  *  the structure valid JSON (Hermes `_truncate_tool_call_args_json._shrink`). */
 function shrinkLongStrings(obj: any, headChars: number): any {
-  if (typeof obj === 'string') return obj.length > headChars ? obj.slice(0, headChars) + '...[truncated]' : obj;
+  if (typeof obj === 'string') return obj.length > headChars ? `${obj.slice(0, headChars)  }...[truncated]` : obj;
   if (Array.isArray(obj)) return obj.map((v) => shrinkLongStrings(v, headChars));
   if (obj && typeof obj === 'object') {
     const o: Record<string, any> = {};
@@ -290,7 +290,7 @@ function isCompactionSummary(m: any): boolean {
  *  N non-system messages, where N DECAYS to 0 once a prior compaction exists
  *  (early turns are already in the handoff summary — don't fossilize them). */
 function protectHeadSize(messages: BaseMessage[], hasPreviousSummary: boolean): number {
-  let head = messages.length && roleOf(messages[0]) === 'system' ? 1 : 0;
+  const head = messages.length && roleOf(messages[0]) === 'system' ? 1 : 0;
   const eff = hasPreviousSummary ? 0 : PROTECT_FIRST_N;
   return head + eff;
 }
@@ -404,7 +404,7 @@ function findTailCutByTokens(messages: BaseMessage[], headEnd: number, tokenBudg
  *  the prompt preamble). */
 function serializeForSummary(turns: BaseMessage[]): string {
   const cap = (s: string, max: number): string =>
-    s.length <= max ? s : s.slice(0, CONTENT_HEAD) + '\n...[truncated]...\n' + s.slice(-CONTENT_TAIL);
+    s.length <= max ? s : `${s.slice(0, CONTENT_HEAD)  }\n...[truncated]...\n${  s.slice(-CONTENT_TAIL)}`;
   const parts: string[] = [];
   for (const m of turns) {
     const role = roleOf(m);
@@ -418,7 +418,7 @@ function serializeForSummary(turns: BaseMessage[]): string {
       let body = text;
       if (tcs.length) {
         body +=
-          '\n[Tool calls:\n' + tcs.map((tc) => `  ${tc.name}(${cap(tc.argsStr, TOOL_ARGS_MAX)})`).join('\n') + '\n]';
+          `\n[Tool calls:\n${  tcs.map((tc) => `  ${tc.name}(${cap(tc.argsStr, TOOL_ARGS_MAX)})`).join('\n')  }\n]`;
       }
       parts.push(`[ASSISTANT]: ${body}`);
       continue;
@@ -533,12 +533,12 @@ export function buildStaticFallbackSummary(messages: BaseMessage[]): string {
   const sections = ['# Context Summary (compacted — earlier turns summarized)', ...lines];
   if (filePaths.size) sections.push(`\nKey files touched: ${[...filePaths].slice(0, 40).join(', ')}`);
   if (errors.length)
-    sections.push(
+    {sections.push(
       `\nErrors encountered:\n${errors
         .slice(-10)
         .map((e) => `- ${e}`)
         .join('\n')}`
-    );
+    );}
   let out = sections.join('\n');
   if (out.length > FALLBACK_SUMMARY_MAX_CHARS) out = out.slice(0, FALLBACK_SUMMARY_MAX_CHARS);
   return out;
@@ -628,7 +628,7 @@ export async function compactMessages(
   if (!summary) return null;
   if (opts.tokenCount(summary) > budget) {
     // Char-approximate truncation to the budget (BPE ≈ chars/4).
-    summary = summary.slice(0, Math.max(0, budget * CHARS_PER_TOKEN)) + '...';
+    summary = `${summary.slice(0, Math.max(0, budget * CHARS_PER_TOKEN))  }...`;
   }
 
   // Phase 4 — assemble. Summary is a user-role handoff (Lucky's existing
@@ -640,7 +640,7 @@ export async function compactMessages(
   });
   const head = working.slice(0, compressStart);
   const tail = working.slice(compressEnd);
-  let assembled: BaseMessage[] = [...head, summaryMsg, ...tail];
+  const assembled: BaseMessage[] = [...head, summaryMsg, ...tail];
 
   // Sanitize tool pairs (drop/backfill orphans created by the split) and
   // attach purge sentinels for dropped tool rows.

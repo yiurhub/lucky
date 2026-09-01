@@ -118,7 +118,7 @@ export class WeixinAdapter implements BasePlatformAdapter {
       });
       const json = (await res.json()) as { errcode?: number; errmsg?: string };
       if (json.errcode && json.errcode !== 0)
-        return { success: false, error: `WeChat ${json.errcode}: ${json.errmsg}` };
+        {return { success: false, error: `WeChat ${json.errcode}: ${json.errmsg}` };}
       return { success: true };
     } catch (e: any) {
       return { success: false, error: e.message };

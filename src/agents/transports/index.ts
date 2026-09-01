@@ -1,6 +1,6 @@
-import { getEffectiveModelConfig, getEffectiveProvider } from '@/services/providers/providers.js';
 import type { ProviderTransport } from './base.js';
 import { getTransport } from './registry.js';
+import { getEffectiveModelConfig, getEffectiveProvider } from '@/services/providers/providers.js';
 
 export type { ProviderTransport } from './base.js';
 export { getTransport } from './registry.js';

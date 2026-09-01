@@ -2,9 +2,9 @@
 // Thin HTTP wrapper over @/services/sessions.ts. The live2d settings
 // Sessions panel and SessionDetail modal are the primary consumers.
 
+import { join } from 'path';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { join } from 'path';
 import {
   listSessions,
   getSession,

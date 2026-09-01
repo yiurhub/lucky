@@ -10,10 +10,10 @@
  *  every other registered agent so this one can self-dispatch via the
  *  `subagent` tool — empty when this is the only agent. */
 import { SystemMessagePromptTemplate } from '@langchain/core/prompts';
-import { buildPersonaPrompt } from '@/services/persona/persona.js';
-import { getSession } from '@/services/session/index.js';
 import { buildRoster, renderRosterBlock, wireTeamRoster } from '../coordinator/team/index.js';
 import { buildCoreSystemPrompt } from '../core/system-prompt.js';
+import { buildPersonaPrompt } from '@/services/persona/persona.js';
+import { getSession } from '@/services/session/index.js';
 import { getPlan, getPlanFilePath } from '@/utils/plans.js';
 
 // {core} is the fused CC+Hermes agent "operating system" (capabilities +

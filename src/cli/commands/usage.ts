@@ -64,9 +64,9 @@ export function createUsageCommand(): Command {
       console.log(`Cost: $${data.cost.toFixed(4)}`);
       console.log(`Tokens: ${data.tokens.input.toLocaleString()} input, ${data.tokens.output.toLocaleString()} output`);
       if (data.tokens.cacheRead > 0)
-        console.log(
+        {console.log(
           `Cache: ${data.tokens.cacheRead.toLocaleString()} read, ${data.tokens.cacheWrite.toLocaleString()} write`
-        );
+        );}
       console.log(`Context window: ${Math.round(data.contextWindowFillPct * 100)}% filled`);
     });
 

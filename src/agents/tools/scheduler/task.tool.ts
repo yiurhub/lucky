@@ -45,7 +45,7 @@ export const taskCreateTool = ToolMeta({ displayKeys: ['subject'], mutates: true
       const { createTask } = await import('@/services/scheduler/task.js');
       const task = await createTask(sid, subject, description, metadata);
       if (activeForm)
-        await import('@/services/scheduler/task.js').then(({ updateTask }) => updateTask(task.id, { activeForm }));
+        {await import('@/services/scheduler/task.js').then(({ updateTask }) => updateTask(task.id, { activeForm }));}
       return `Task created — id: ${task.id} | subject: ${task.subject} | status: pending`;
     },
     {

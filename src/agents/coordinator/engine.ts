@@ -5,12 +5,8 @@
  *  verbs that replace the bare `streamTurn` / `resumeTurn` / `runTurnSync`
  *  call sites inside `run.ts`. The legacy `invoke` wrapper stays as a
  *  thin facade over `defaultEngine` so existing callers keep working. */
-import { HumanMessage, SystemMessage, type BaseMessage } from '@langchain/core/messages';
 import { join } from 'path';
-import logger from '@/utils/logger.js';
-import { getLuckyDir, loadConfig, getSessionPersona } from '@/config/index.js';
-import { getEffectiveModelConfig, getEffectiveProvider } from '@/services/providers/providers.js';
-import { createSession, getSession, clearTurnMarkers } from '@/services/session/sessions.js';
+import { HumanMessage, SystemMessage, type BaseMessage } from '@langchain/core/messages';
 import { getTransportForModel } from '../transports/index.js';
 import { extractText, getMsgType } from '../graph/types.js';
 import { abortSuspendedTurn, resumeTurn, runTurn, streamTurn, type LoopContext } from '../query/index.js';
@@ -19,14 +15,18 @@ import { createLLM } from '../factory/llm.js';
 import { resolveModelId } from '../runtime/model-resolver.js';
 import { resolveAppliedEffort } from '../runtime/effort.js';
 import { buildSystemPrompt } from '../factory/prompt.js';
+import type { AgentStateType } from '../core/state.js';
 import { applyMessagesReducer } from './reducer.js';
 import { getAgentState } from './state.js';
 import { toTurnOptions } from './turn-options.js';
 import { inflight } from './inflight.js';
 import { canUseTool, type CanUseToolCtx, type CanUseToolDecision } from './can-use-tool.js';
 import { compactSession } from './compact.js';
-import type { AgentStateType } from '../core/state.js';
 import type { InvokeOptions, StreamChunk } from './types.js';
+import { createSession, getSession, clearTurnMarkers } from '@/services/session/sessions.js';
+import { getEffectiveModelConfig, getEffectiveProvider } from '@/services/providers/providers.js';
+import logger from '@/utils/logger.js';
+import { getLuckyDir, loadConfig, getSessionPersona } from '@/config/index.js';
 import { tapDshTurn } from '@/dsh/events.js';
 
 const log = logger('engine');
@@ -336,16 +336,16 @@ export class QueryEngine {
       // marker string would leak through the route's `for await` as
       // per-character SSE garbage the renderer silently drops.
       if (options.streaming)
-        return resumeError(
+        {return resumeError(
           'This approval is owned by its driver (subagent/cron/task) — it cannot be resumed over /chat.'
-        );
+        );}
       return '[resumed]';
     }
     if (!resumed) {
       // Stale: server restart (the registry is in-memory) or a new turn
       // superseded the park. CC parity: surface an error, never silence.
       if (options.streaming)
-        return resumeError('No paused turn to resume — the interrupt expired (server restart or a new turn started).');
+        {return resumeError('No paused turn to resume — the interrupt expired (server restart or a new turn started).');}
       return '[Interrupted: no suspended turn — stale resume]';
     }
     // Re-acquire the per-session inflight run slot for the resumed generator.

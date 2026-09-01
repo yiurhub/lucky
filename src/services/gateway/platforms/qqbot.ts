@@ -196,7 +196,7 @@ export class QQBotAdapter implements BasePlatformAdapter {
   /** REST send: c2c -> POST /v2/users/{id}/messages; group -> POST /channels/{id}/messages (adapter.py:2472). */
   send = async (chatId: string, content: string, _replyTo?: string, _metadata?: SendMetadata): Promise<SendResult> => {
     if (!content?.trim() || !this.accessToken)
-      return { success: !content?.trim(), error: !this.accessToken ? 'no token' : undefined };
+      {return { success: !content?.trim(), error: !this.accessToken ? 'no token' : undefined };}
     const route = this.chatRoutes.get(chatId) ?? { type: 'group' as const, id: chatId };
     try {
       const path = route.type === 'c2c' ? `/v2/users/${route.id}/messages` : `/channels/${route.id}/messages`;

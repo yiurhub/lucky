@@ -166,9 +166,9 @@ export function getEffectiveModelConfig(
 function writeStore(store: StoreShape): void {
   const dir = getLuckyDir();
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-  const tmp = STORE_FILE + '.tmp';
+  const tmp = `${STORE_FILE  }.tmp`;
   writeFileSync(tmp, JSON.stringify(store, null, 2));
-  if (existsSync(STORE_FILE)) renameSync(STORE_FILE, STORE_FILE + '.bak');
+  if (existsSync(STORE_FILE)) renameSync(STORE_FILE, `${STORE_FILE  }.bak`);
   renameSync(tmp, STORE_FILE);
   invalidate();
   notifyStoreChange();

@@ -6,8 +6,8 @@
  * `change_events: true` so the client can demote its poll loops), then every
  * bus event is forwarded with a dotted `type` (`cron.result`, `agent.done`…).
  */
-import { WebSocketServer } from 'ws';
 import type { Server as HttpServer } from 'node:http';
+import { WebSocketServer } from 'ws';
 import { bus } from '@/services/bootstrap/events.js';
 import createLogger from '@/utils/logger.js';
 const log = createLogger('ws-events');
@@ -52,7 +52,7 @@ export function attachEventsWebSocket(http: HttpServer): void {
         const payloadSid = p?.sessionId;
         const payloadParent = p?.parentSessionId;
         if (clientSessionId && payloadSid && payloadSid !== clientSessionId && payloadParent !== clientSessionId)
-          return;
+          {return;}
         try {
           // Hermes gateway envelope: { method:"event", payload:{ type, ...fields } }.
           ws.send(JSON.stringify({ method: 'event', payload: { type: dottedType(event), ...(p ?? {}) } }));

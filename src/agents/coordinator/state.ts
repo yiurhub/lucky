@@ -2,17 +2,17 @@
  *  These wrap the standalone checkpoint helpers with the live-merge
  *  semantics LangGraph's updateState used to provide. */
 import type { BaseMessage } from '@langchain/core/messages';
-import logger from '@/utils/logger.js';
 import {
   persistCheckpoint,
   readLatestCheckpoint,
   readCheckpointHistory,
   dshOwnsTranscript,
 } from '../checkpoint/index.js';
-import { dshContextMessages } from '@/dsh/read.js';
-import { inflateMessages } from '@/services/session/blobs.js';
 import { rebuildMessage } from '../graph/types.js';
 import { applyMessagesReducer } from './reducer.js';
+import logger from '@/utils/logger.js';
+import { dshContextMessages } from '@/dsh/read.js';
+import { inflateMessages } from '@/services/session/blobs.js';
 
 const log = logger('agent-state');
 
@@ -81,13 +81,13 @@ export async function updateAgentState(sessionId: string, values: Record<string,
   const cv: Record<string, unknown> = { ...(r?.checkpoint?.channel_values ?? {}) };
   for (const [k, v] of Object.entries(values)) {
     if (k === 'messages')
-      cv.messages = applyMessagesReducer(
+      {cv.messages = applyMessagesReducer(
         Array.isArray(cv.messages) ? (cv.messages as BaseMessage[]) : [],
         v as BaseMessage[]
-      );
+      );}
     else if (k === 'errors') cv.errors = [...((cv.errors as any[]) ?? []), ...(Array.isArray(v) ? v : [])];
     else if (k === 'metadata')
-      cv.metadata = { ...((cv.metadata as Record<string, unknown>) ?? {}), ...(v as Record<string, unknown>) };
+      {cv.metadata = { ...((cv.metadata as Record<string, unknown>) ?? {}), ...(v as Record<string, unknown>) };}
     else cv[k] = v;
   }
   await persistCheckpoint(sessionId, cv, { source: 'updateState', asNode });

@@ -1,7 +1,7 @@
-import { Command } from 'commander';
 import { readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { Command } from 'commander';
 
 /** `lucky plugin --profile <env> add <target>` — dsh's profile plugin
  *  manager under the lucky command head. Forwards verbatim to dsh's

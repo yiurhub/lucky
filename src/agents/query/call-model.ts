@@ -1,16 +1,24 @@
 /** callModel: streaming + non-streaming variants + post-response finalize. */
-import { AIMessage, AIMessageChunk, type BaseMessage } from '@langchain/core/messages';
 import crypto from 'crypto';
+import { AIMessage, AIMessageChunk, type BaseMessage } from '@langchain/core/messages';
 import { recordPromptTokens } from '../core/compression-state.js';
 import { writeUsageRow } from '../checkpoint/index.js';
 import { computeCallCost } from '@/services/usage/cost.js';
-import { normalizeUsage } from '@/services/usage/normalize.js';
-import { getEffectiveModelConfig } from '@/services/providers/providers.js';
-import { newCaptureHolder, runInCapture, type RawUsage } from './raw-usage-capture.js';
 import { computeApprovalDiff } from '../graph/approval.js';
-import { buildPendingApprovals } from './approvals.js';
-import { buildToolSet } from './tools.js';
-import { preparePayload } from './payload.js';
+import { repairMessageSequence } from '../core/message-filter.js';
+import type { AgentStateType, GraphError, ToolApproval } from '../core/state.js';
+import type { StreamChunk } from '../coordinator/types.js';
+import type {
+  IResponseMessage,
+  ContentData,
+  FinishUsage,
+  ThinkingData,
+  TipsData,
+  ToolGroupItem,
+  ToolGroupItemStatus,
+} from '../wire.js';
+import type { LoopContext, TurnOptions } from './types.js';
+import { classifyApiError, isAuthReason } from './error-classifier.js';
 import {
   breakerBeforeInvoke,
   breakerSuccess,
@@ -25,20 +33,10 @@ import {
   LLM_TIMEOUT_MS,
   sleep,
 } from './breaker.js';
-import { classifyApiError, isAuthReason } from './error-classifier.js';
-import { repairMessageSequence } from '../core/message-filter.js';
-import type { LoopContext, TurnOptions } from './types.js';
-import type { AgentStateType, GraphError, ToolApproval } from '../core/state.js';
-import type { StreamChunk } from '../coordinator/types.js';
-import type {
-  IResponseMessage,
-  ContentData,
-  FinishUsage,
-  ThinkingData,
-  TipsData,
-  ToolGroupItem,
-  ToolGroupItemStatus,
-} from '../wire.js';
+import { preparePayload } from './payload.js';
+import { buildToolSet } from './tools.js';
+import { buildPendingApprovals } from './approvals.js';
+import { newCaptureHolder, runInCapture, type RawUsage } from './raw-usage-capture.js';
 import logger from '@/utils/logger.js';
 
 const log = logger('loop');
@@ -294,7 +292,7 @@ export async function* callModelStream(
   const toolAcc = new Map<number, { id?: string; name?: string; argsStr?: string }>();
   const emittedToolIds = new Set<string>();
   let lastAiId: string | null = null;
-  let thinkingFor: string | null = null;
+  const thinkingFor: string | null = null;
   let acc: AIMessageChunk | undefined;
   // Frames actually yielded this attempt — the empty-stream guard below keys
   // on this, not on acc's shape (concat keeps only the last reasoning_content
@@ -467,7 +465,7 @@ export async function* callModelStream(
       const delay = retryDelay(e, attempt);
       if (isRateLimit(e)) {
         if (breakerRateLimit(breakerKey, e))
-          return callModelError(new CircuitBreakerOpen(e.message.slice(0, 200)), state.sessionId);
+          {return callModelError(new CircuitBreakerOpen(e.message.slice(0, 200)), state.sessionId);}
       }
       if (attempt < MAX_RETRIES - 1) {
         const data: TipsData = { content: `Retrying (${attempt + 1}/${MAX_RETRIES})…`, type: 'warning' };
@@ -682,7 +680,7 @@ export async function callModelInvoke(
       const delay = retryDelay(e, attempt);
       if (isRateLimit(e)) {
         if (breakerRateLimit(breakerKey, e))
-          return callModelError(new CircuitBreakerOpen(e.message.slice(0, 200)), state.sessionId);
+          {return callModelError(new CircuitBreakerOpen(e.message.slice(0, 200)), state.sessionId);}
       }
       if (attempt < MAX_RETRIES - 1) {
         const data: TipsData = { content: `Retrying (${attempt + 1}/${MAX_RETRIES})…`, type: 'warning' };
@@ -899,4 +897,6 @@ export async function finalizeCallModel(
 }
 
 import type { PreparedPayload } from './payload.js';
+import { getEffectiveModelConfig } from '@/services/providers/providers.js';
+import { normalizeUsage } from '@/services/usage/normalize.js';
 void computeApprovalDiff;

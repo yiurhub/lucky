@@ -2,15 +2,13 @@
  *  + walks messages to roll up tokens / cache / cost. Cached on .db + session.json
  *  mtime so repeated polls are free. */
 import { join } from 'path';
-import { cachedByMtimes } from '@/services/bootstrap/cache.js';
-import { loadConfig } from '@/config/index.js';
-import { getEffectiveModelConfig } from '@/services/providers/providers.js';
 import type { SessionStats } from './types.js';
-import { configFile, sessionDir } from './config.js';
-import { loadFullMessages } from './messages.js';
-import { loadAllHistoricalMessages } from './messages.js';
+import { configFile, sessionDir, getSession  } from './config.js';
+import { loadFullMessages, loadAllHistoricalMessages  } from './messages.js';
 import { aggregateUsage } from './normalize.js';
-import { getSession } from './config.js';
+import { getEffectiveModelConfig } from '@/services/providers/providers.js';
+import { loadConfig } from '@/config/index.js';
+import { cachedByMtimes } from '@/services/bootstrap/cache.js';
 
 export async function computeSessionStats(id: string, historical = true): Promise<SessionStats | null> {
   const session = await getSession(id);

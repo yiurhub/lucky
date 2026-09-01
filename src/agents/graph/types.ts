@@ -63,9 +63,9 @@ export function rebuildMessage(m: any): BaseMessage | null {
 export function extractText(content: any): string {
   if (typeof content === 'string') return content;
   if (Array.isArray(content))
-    return content
+    {return content
       .filter((b: any) => b.type === 'text')
       .map((b: any) => b.text)
-      .join('');
+      .join('');}
   return String(content || '');
 }

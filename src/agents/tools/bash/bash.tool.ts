@@ -2,11 +2,6 @@
 // task poll/kill companion. The execution engine lives in ./shell.ts; this
 // file is just the LangChain tool wrappers + their schemas/prompt text.
 import { z } from 'zod';
-import { lcTool, ToolMeta, InteractiveType } from '@/agents/core/tool.js';
-import { DEFAULT_SESSION } from '@/agents/core/state.js';
-import { decodeBuffer } from '@/utils/bash/decode.js';
-import { loadConfig } from '@/config/index.js';
-import { isDestructiveCommand } from '@/services/checkpoints/checkpoint-manager.js';
 import {
   runShell,
   spawnBackground,
@@ -17,6 +12,11 @@ import {
   BASH_TIMEOUT_MAX,
   type BgTask,
 } from './shell.js';
+import { lcTool, ToolMeta, InteractiveType } from '@/agents/core/tool.js';
+import { DEFAULT_SESSION } from '@/agents/core/state.js';
+import { decodeBuffer } from '@/utils/bash/decode.js';
+import { loadConfig } from '@/config/index.js';
+import { isDestructiveCommand } from '@/services/checkpoints/checkpoint-manager.js';
 
 /** CC BashTool/prompt.ts getSimplePrompt verbatim (the external user-facing variant;
  *  the ant-native / undercover / sandbox variant is intentionally not ported — lucky
@@ -102,9 +102,9 @@ export const bashTool = ToolMeta({
             `[BACKGROUND] Task started\n` +
             `id: ${id}\n` +
             `sessionId: ${sid}\n` +
-            `command: ${command}\n` +
-            (args.description ? `description: ${args.description}\n` : '') +
-            `cwd: ${bgCwd ? expandHome(bgCwd) : process.cwd()}\n` +
+            `command: ${command}\n${ 
+            args.description ? `description: ${args.description}\n` : '' 
+            }cwd: ${bgCwd ? expandHome(bgCwd) : process.cwd()}\n` +
             `Output streams live via bg:task:output; use bash_output(id='${id}') to poll, action='kill' to terminate.`
           );
         }

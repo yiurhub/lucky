@@ -3,8 +3,8 @@
  *  Per-agent: GET https://chat-agents.lobehub.com/{agent_id}.json.
  *  Converts each agent JSON (a system-prompt template) to a SKILL.md on the
  *  fly — no support files, bundle is just {SKILL.md}. */
-import type { RegistrySource, RegistryHit } from '@/services/registries.js';
 import type { SkillSourceAdapter, SkillBundle } from './types.js';
+import type { RegistrySource, RegistryHit } from '@/services/registries.js';
 
 const TIMEOUT_MS = 30_000;
 

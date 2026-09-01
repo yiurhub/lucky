@@ -14,14 +14,13 @@ import { Session, SessionId, SessionPreparation, type Session as SessionType } f
 // The ambient `ctx.sessionPersistence` typing rides this module's cordis merge.
 import type SessionPersistence from '@deepseek-ai/dsh-session-persistence';
 import type { UserMessage } from '@deepseek-ai/dsh-llm';
-import { getDshContext, isDshHostReady } from './host.js';
-import { legacySeedEvents } from './read.js';
-import { disposeDshProjection } from './events.js';
-import { dshUserMessage } from './events.js';
-import { invoke } from '@/agents/index.js';
-import { abortSuspendedTurn } from '@/agents/query/index.js';
 import { getSession } from '../services/session/config.js';
 import logger from '../utils/logger.js';
+import { getDshContext, isDshHostReady } from './host.js';
+import { legacySeedEvents } from './read.js';
+import { disposeDshProjection, dshUserMessage  } from './events.js';
+import { invoke } from '@/agents/index.js';
+import { abortSuspendedTurn } from '@/agents/query/index.js';
 
 const log = logger('dsh-loop');
 

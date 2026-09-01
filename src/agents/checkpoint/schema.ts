@@ -2,9 +2,9 @@
  *  five tables (checkpoints + writes + messages_fts + messages_fts_trigram +
  *  messages archive) and sets WAL pragmas. Idempotent. Usage lives in the
  *  global usage.db (agents/checkpoint/usage.ts), not here. */
-import Database from 'better-sqlite3';
 import { join } from 'path';
 import { existsSync, mkdirSync } from 'fs';
+import Database from 'better-sqlite3';
 import { SESSIONS_DIR, dbPath } from './codec.js';
 
 export function openDb(threadId: string): Database.Database {

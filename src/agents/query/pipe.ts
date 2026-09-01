@@ -1,11 +1,11 @@
 /** Stream pipe + resume (the lifecycle glue). */
 import { randomUUID } from 'crypto';
-import { registerSuspended, takeSuspended } from './suspended.js';
-import { runTurn, runTurnSync } from './turn.js';
-import type { LoopContext, ParkSignal, ResumeValue, TurnOptions } from './types.js';
 import type { AgentStateType } from '../core/state.js';
 import type { StreamChunk } from '../coordinator/types.js';
 import type { IResponseMessage, IConfirmation, TipsData } from '../wire.js';
+import { registerSuspended, takeSuspended } from './suspended.js';
+import { runTurn, runTurnSync } from './turn.js';
+import type { LoopContext, ParkSignal, ResumeValue, TurnOptions } from './types.js';
 import { dshTurnStart, dshSinkChunk, dshTurnEnd, dshReasonFromFinalState } from '@/dsh/events.js';
 import { cancelDshSubmissions, inlineApproval, inlineAsk } from '@/dsh/interaction.js';
 import { isLuckyOwnedSession } from '@/dsh/loop.js';

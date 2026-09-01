@@ -1,8 +1,6 @@
 /** Approval-gate decision + rule matching + accept-edits bash filter.
  *  Single home for the match-side of the permission system; store.ts owns
  *  the persistence layer. */
-import { checkBashInjection, isZshDangerousCommand } from '@/utils/bash/security.js';
-import { stripSafeWrappers, startsWithBareShellPrefix } from '@/utils/bash/wrappers.js';
 import type {
   ApprovalVerdict,
   PermMatch,
@@ -13,6 +11,8 @@ import type {
 } from './types.js';
 import { loadPermissions, writePermissions } from './store.js';
 import { isReadOnlyBash, splitCompound } from './readonly-bash.js';
+import { stripSafeWrappers, startsWithBareShellPrefix } from '@/utils/bash/wrappers.js';
+import { checkBashInjection, isZshDangerousCommand } from '@/utils/bash/security.js';
 
 // ── 5-layer rule matching (deny wins globally) ───────────────────────────
 // Precedence high→low: policy > user > project > local > session. A deny in
@@ -51,11 +51,11 @@ export function matchPermissionPattern(toolName: string, args: Record<string, un
       // (CC semantics: an explicit ask rule forces a prompt even when an
       // allow rule or a read-only heuristic would otherwise let it through).
       if (rule.behavior === 'deny')
-        return { layer, behavior: 'deny', toolName: rule.toolName, ruleContent: rule.ruleContent };
+        {return { layer, behavior: 'deny', toolName: rule.toolName, ruleContent: rule.ruleContent };}
       if (rule.behavior === 'ask')
-        return { layer, behavior: 'ask', toolName: rule.toolName, ruleContent: rule.ruleContent };
+        {return { layer, behavior: 'ask', toolName: rule.toolName, ruleContent: rule.ruleContent };}
       if (rule.behavior === 'allow' && !allow)
-        allow = { layer, behavior: 'allow', toolName: rule.toolName, ruleContent: rule.ruleContent };
+        {allow = { layer, behavior: 'allow', toolName: rule.toolName, ruleContent: rule.ruleContent };}
     }
   }
   return allow;
@@ -169,9 +169,9 @@ export function evaluateToolApproval(
 ): { verdict: ApprovalVerdict; layer?: string; reason: string } {
   const m = matchPermissionPattern(toolName, args);
   if (m?.behavior === 'deny')
-    return { verdict: 'deny', layer: m.layer, reason: `Blocked by ${m.layer} permission rule` };
+    {return { verdict: 'deny', layer: m.layer, reason: `Blocked by ${m.layer} permission rule` };}
   if (m?.behavior === 'ask')
-    return { verdict: 'prompt', layer: m.layer, reason: `Forced prompt by ${m.layer} permission rule` };
+    {return { verdict: 'prompt', layer: m.layer, reason: `Forced prompt by ${m.layer} permission rule` };}
 
   if (toolName === 'bash' && typeof args.command === 'string') {
     const command = args.command;
@@ -204,7 +204,7 @@ export function evaluateToolApproval(
   }
 
   if (m?.behavior === 'allow')
-    return { verdict: 'allow', layer: m.layer, reason: `Allowed by ${m.layer} permission rule` };
+    {return { verdict: 'allow', layer: m.layer, reason: `Allowed by ${m.layer} permission rule` };}
   return { verdict: 'prompt', reason: `${toolName} requires approval` };
 }
 

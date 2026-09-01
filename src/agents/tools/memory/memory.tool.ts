@@ -32,14 +32,14 @@ export const memoryTool = ToolMeta({
       else if (action === 'replace') r = mn.replaceEntry(target, old_text ?? '', content ?? '');
       else if (action === 'remove') r = mn.removeEntry(target, old_text ?? '');
       else
-        r = {
+        {r = {
           ok: false,
           target,
           reason: 'empty',
           charCount: 0,
           charLimit: 0,
           note: 'provide action+content/old_text, or operations',
-        };
+        };}
       return JSON.stringify(r);
     },
     {

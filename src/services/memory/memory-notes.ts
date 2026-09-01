@@ -119,7 +119,7 @@ const loadEntries = (t: Target): { entries: string[]; charLimit: number } => {
 const persistEntries = (t: Target, entries: string[]): void => {
   const dest = fileFor(t);
   mkdirSync(notesDir(), { recursive: true });
-  const tmp = dest + '.tmp';
+  const tmp = `${dest  }.tmp`;
   writeFileSync(tmp, entries.join(SEP));
   renameSync(tmp, dest);
 };
@@ -166,14 +166,14 @@ export function addEntry(target: Target, content: string): MemResult {
   const { entries, charLimit } = loadEntries(target);
   if (!trimmed) return { ok: false, target, reason: 'empty', charCount: totalChars(entries), charLimit };
   if (hasInjectionPattern(trimmed))
-    return {
+    {return {
       ok: false,
       target,
       reason: 'blocked',
       charCount: totalChars(entries),
       charLimit,
       note: 'content blocked by security scan — rewrite without injection patterns',
-    };
+    };}
   if (entries.includes(trimmed)) {
     return {
       ok: true,
@@ -199,51 +199,51 @@ export function replaceEntry(target: Target, oldText: string, newContent: string
   const neo = newContent.trim();
   const { entries, charLimit } = loadEntries(target);
   if (!old)
-    return {
+    {return {
       ok: false,
       target,
       reason: 'empty',
       charCount: totalChars(entries),
       charLimit,
       note: 'old_text is required',
-    };
+    };}
   if (!neo)
-    return {
+    {return {
       ok: false,
       target,
       reason: 'empty',
       charCount: totalChars(entries),
       charLimit,
       note: 'content is required (use remove to delete)',
-    };
+    };}
   if (hasInjectionPattern(neo))
-    return {
+    {return {
       ok: false,
       target,
       reason: 'blocked',
       charCount: totalChars(entries),
       charLimit,
       note: 'content blocked by security scan — rewrite without injection patterns',
-    };
+    };}
   const idxs = matchIndices(entries, old);
   if (!idxs.length)
-    return {
+    {return {
       ok: false,
       target,
       reason: 'not_found',
       charCount: totalChars(entries),
       charLimit,
       currentEntries: entries,
-    };
+    };}
   if (new Set(idxs.map((i) => entries[i])).size > 1)
-    return {
+    {return {
       ok: false,
       target,
       reason: 'ambiguous',
       charCount: totalChars(entries),
       charLimit,
       currentEntries: entries,
-    };
+    };}
   const next = entries.slice();
   next[idxs[0]] = neo;
   if (totalChars(next) > charLimit) return overLimit(target, entries, totalChars(next), charLimit);
@@ -256,33 +256,33 @@ export function removeEntry(target: Target, oldText: string): MemResult {
   const old = oldText.trim();
   const { entries, charLimit } = loadEntries(target);
   if (!old)
-    return {
+    {return {
       ok: false,
       target,
       reason: 'empty',
       charCount: totalChars(entries),
       charLimit,
       note: 'old_text is required',
-    };
+    };}
   const idxs = matchIndices(entries, old);
   if (!idxs.length)
-    return {
+    {return {
       ok: false,
       target,
       reason: 'not_found',
       charCount: totalChars(entries),
       charLimit,
       currentEntries: entries,
-    };
+    };}
   if (new Set(idxs.map((i) => entries[i])).size > 1)
-    return {
+    {return {
       ok: false,
       target,
       reason: 'ambiguous',
       charCount: totalChars(entries),
       charLimit,
       currentEntries: entries,
-    };
+    };}
   const next = entries.slice();
   next.splice(idxs[0], 1);
   persistEntries(target, next);
@@ -297,14 +297,14 @@ export function removeEntry(target: Target, oldText: string): MemResult {
 export function applyBatch(target: Target, operations: MemOp[]): MemResult {
   const { entries, charLimit } = loadEntries(target);
   if (!operations.length)
-    return {
+    {return {
       ok: false,
       target,
       reason: 'empty',
       charCount: totalChars(entries),
       charLimit,
       note: 'operations list is empty',
-    };
+    };}
   const working = entries.slice();
   for (let i = 0; i < operations.length; i++) {
     const op = operations[i] ?? {};
@@ -314,7 +314,7 @@ export function applyBatch(target: Target, operations: MemOp[]): MemResult {
     const pos = `Operation ${i + 1} (${act || 'unknown'})`;
     if (act === 'add') {
       if (!content)
-        return {
+        {return {
           ok: false,
           target,
           reason: 'empty',
@@ -322,9 +322,9 @@ export function applyBatch(target: Target, operations: MemOp[]): MemResult {
           charLimit,
           currentEntries: entries,
           note: `${pos}: content is required`,
-        };
+        };}
       if (hasInjectionPattern(content))
-        return {
+        {return {
           ok: false,
           target,
           reason: 'blocked',
@@ -332,12 +332,12 @@ export function applyBatch(target: Target, operations: MemOp[]): MemResult {
           charLimit,
           currentEntries: entries,
           note: `${pos}: content blocked by security scan`,
-        };
+        };}
       if (working.includes(content)) continue; // idempotent skip, don't fail the batch
       working.push(content);
     } else if (act === 'replace') {
       if (!oldText)
-        return {
+        {return {
           ok: false,
           target,
           reason: 'empty',
@@ -345,9 +345,9 @@ export function applyBatch(target: Target, operations: MemOp[]): MemResult {
           charLimit,
           currentEntries: entries,
           note: `${pos}: old_text is required`,
-        };
+        };}
       if (!content)
-        return {
+        {return {
           ok: false,
           target,
           reason: 'empty',
@@ -355,9 +355,9 @@ export function applyBatch(target: Target, operations: MemOp[]): MemResult {
           charLimit,
           currentEntries: entries,
           note: `${pos}: content is required (use remove to delete)`,
-        };
+        };}
       if (hasInjectionPattern(content))
-        return {
+        {return {
           ok: false,
           target,
           reason: 'blocked',
@@ -365,10 +365,10 @@ export function applyBatch(target: Target, operations: MemOp[]): MemResult {
           charLimit,
           currentEntries: entries,
           note: `${pos}: content blocked by security scan`,
-        };
+        };}
       const idxs = matchIndices(working, oldText);
       if (!idxs.length)
-        return {
+        {return {
           ok: false,
           target,
           reason: 'not_found',
@@ -376,9 +376,9 @@ export function applyBatch(target: Target, operations: MemOp[]): MemResult {
           charLimit,
           currentEntries: entries,
           note: `${pos}: no entry matched '${oldText}'`,
-        };
+        };}
       if (new Set(idxs.map((j) => working[j])).size > 1)
-        return {
+        {return {
           ok: false,
           target,
           reason: 'ambiguous',
@@ -386,11 +386,11 @@ export function applyBatch(target: Target, operations: MemOp[]): MemResult {
           charLimit,
           currentEntries: entries,
           note: `${pos}: '${oldText}' matched multiple distinct entries`,
-        };
+        };}
       working[idxs[0]] = content;
     } else if (act === 'remove') {
       if (!oldText)
-        return {
+        {return {
           ok: false,
           target,
           reason: 'empty',
@@ -398,10 +398,10 @@ export function applyBatch(target: Target, operations: MemOp[]): MemResult {
           charLimit,
           currentEntries: entries,
           note: `${pos}: old_text is required`,
-        };
+        };}
       const idxs = matchIndices(working, oldText);
       if (!idxs.length)
-        return {
+        {return {
           ok: false,
           target,
           reason: 'not_found',
@@ -409,9 +409,9 @@ export function applyBatch(target: Target, operations: MemOp[]): MemResult {
           charLimit,
           currentEntries: entries,
           note: `${pos}: no entry matched '${oldText}'`,
-        };
+        };}
       if (new Set(idxs.map((j) => working[j])).size > 1)
-        return {
+        {return {
           ok: false,
           target,
           reason: 'ambiguous',
@@ -419,7 +419,7 @@ export function applyBatch(target: Target, operations: MemOp[]): MemResult {
           charLimit,
           currentEntries: entries,
           note: `${pos}: '${oldText}' matched multiple distinct entries`,
-        };
+        };}
       working.splice(idxs[0], 1);
     } else {
       return {
@@ -482,7 +482,7 @@ export function buildPromptBlock(sessionId: string): string | null {
   const { memory, user } = CHAR_LIMITS;
   const lines: string[] = [];
   if (mem)
-    lines.push(`# MEMORY (your personal notes) [${pct(mem.length, memory)} — ${mem.length}/${memory} chars]\n${mem}`);
+    {lines.push(`# MEMORY (your personal notes) [${pct(mem.length, memory)} — ${mem.length}/${memory} chars]\n${mem}`);}
   if (usr) lines.push(`# USER (user profile) [${pct(usr.length, user)} — ${usr.length}/${user} chars]\n${usr}`);
   return `<notes>\n${lines.join('\n\n')}\n</notes>`;
 }

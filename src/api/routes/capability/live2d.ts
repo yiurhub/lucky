@@ -5,9 +5,9 @@
  *  directory counts as a model when it (recursively) holds a Cubism manifest
  *  (*.model3.json), matching the renderer's own model resolution. */
 
-import { Hono } from 'hono';
 import { readdir } from 'fs/promises';
 import { join } from 'path';
+import { Hono } from 'hono';
 import { cachedJsonString } from '@/services/bootstrap/cache.js';
 import { getLuckyDir } from '@/config/index.js';
 

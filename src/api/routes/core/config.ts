@@ -4,9 +4,9 @@
  * path. Cache key off config.json mtime so editor saves are visible within
  * one poll instead of waiting for the next manual restart.
  */
+import { join } from 'path';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { join } from 'path';
 import { loadConfig, writeConfig, reloadConfig, getLuckyDir } from '@/config/index.js';
 import { cachedJsonString } from '@/services/bootstrap/cache.js';
 

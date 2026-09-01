@@ -13,9 +13,6 @@ import { resolve, join, relative } from 'node:path';
 import { structuredPatch, formatPatch } from 'diff';
 import fg from 'fast-glob';
 import { isBinaryFile } from 'isbinaryfile';
-import { logFileOp } from '@/services/session/operations-logger.js';
-import { decodeBuffer } from '@/utils/bash/decode.js';
-import { hasFsSeam, seamErrorCode, seamReadBytesAt, seamStat, seamWrite, seamWriteGuarded } from '@/dsh/fs.js';
 import {
   DEFAULT_MAX_OUTPUT_TOKENS,
   MAX_OUTPUT_SIZE,
@@ -27,6 +24,9 @@ import {
 } from './limits.js';
 import { pathExists, snapshotFile } from './snapshot.js';
 import { trackEdit } from './message-history.js';
+import { logFileOp } from '@/services/session/operations-logger.js';
+import { decodeBuffer } from '@/utils/bash/decode.js';
+import { hasFsSeam, seamErrorCode, seamReadBytesAt, seamStat, seamWrite, seamWriteGuarded } from '@/dsh/fs.js';
 import logger from '@/utils/logger.js';
 
 const log = logger('fs');
@@ -84,7 +84,7 @@ async function finishRead(
 ): Promise<string | ReadLinesResult> {
   if (opts?.startLine !== undefined) {
     // Drop a single trailing empty element so totalLines matches *visible* line count for files ending in "\n".
-    let all = text.split('\n');
+    const all = text.split('\n');
     if (all.length > 0 && all[all.length - 1] === '') all.pop();
     const end = opts.lines ? opts.startLine + opts.lines : all.length;
     logFileOp(sessionId, 'read_lines', `${path} L${opts.startLine}-${end}`);
@@ -118,7 +118,7 @@ export async function readFile(path: string, sessionId: string, opts?: ReadOptio
       // stays byte-identical with the CC message, and the observed version
       // is what authorizes this session's next guarded write.
       const probe = await seamStat(sessionId, path, { cwd: opts?.cwd, signal: opts?.signal });
-      if (!probe || probe.info.type !== 'file') return 'Not found: ' + path;
+      if (!probe || probe.info.type !== 'file') return `Not found: ${  path}`;
       if ((probe.info.size ?? 0) > MAX_OUTPUT_SIZE) {
         logFileOp(sessionId, 'read_oversize', `${path} ${probe.info.size}B`);
         return oversizeError(path, probe.info.size ?? 0);
@@ -129,7 +129,7 @@ export async function readFile(path: string, sessionId: string, opts?: ReadOptio
       return await finishRead(path, sessionId, decoded, opts);
     } catch (e) {
       const code = seamErrorCode(e);
-      if (code === 'FS_NOT_FOUND' || code === 'FS_NOT_REGULAR_FILE') return 'Not found: ' + path;
+      if (code === 'FS_NOT_FOUND' || code === 'FS_NOT_REGULAR_FILE') return `Not found: ${  path}`;
       if (code === 'FS_TOO_LARGE') return oversizeError(path, MAX_OUTPUT_SIZE);
       logFileOp(sessionId, 'read_error', `${path} ${code ?? String(e)}`);
       return `Error: cannot read ${path}: ${(e as Error)?.message ?? String(e)}`;
@@ -140,7 +140,7 @@ export async function readFile(path: string, sessionId: string, opts?: ReadOptio
   try {
     stat = await (await import('node:fs/promises')).stat(rp);
   } catch {
-    return 'Not found: ' + path;
+    return `Not found: ${  path}`;
   }
   if (stat.size > MAX_OUTPUT_SIZE) {
     logFileOp(sessionId, 'read_oversize', `${path} ${stat.size}B`);
@@ -150,7 +150,7 @@ export async function readFile(path: string, sessionId: string, opts?: ReadOptio
   try {
     buf = await nodeReadFile(rp);
   } catch {
-    return 'Not found: ' + path;
+    return `Not found: ${  path}`;
   }
   const decoded = await decodeRead(path, buf);
   if (typeof decoded === 'object') return decoded.error;
@@ -194,13 +194,13 @@ function writeError(path: string, e: unknown): Error {
   const code = seamErrorCode(e);
   const message = (e as Error)?.message ?? String(e);
   if (code === 'FS_NOT_OBSERVED')
-    return new Error(`Error: cannot write "${path}" without reading it first — read the file, then retry.`);
+    {return new Error(`Error: cannot write "${path}" without reading it first — read the file, then retry.`);}
   if (code === 'FS_STALE_VERSION')
-    return new Error(`Error: "${path}" changed since it was read — re-read the file, then retry.`);
+    {return new Error(`Error: "${path}" changed since it was read — re-read the file, then retry.`);}
   if (code === 'FS_SANDBOX_DENIED')
-    return new Error(
+    {return new Error(
       `Error: file write denied by the sandbox (workspace-write allows the session workspace and platform temp areas): ${path}`
-    );
+    );}
   return new Error(`Error: cannot write ${path}: ${message}`);
 }
 

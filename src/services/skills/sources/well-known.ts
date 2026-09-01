@@ -2,8 +2,8 @@
  *  Fetches `{base}/.well-known/skills/index.json`, where `base` is extracted
  *  from the search query (which must be a URL). Each entry advertises
  *  `name`, `description`, and `files` (default ["SKILL.md"]). */
-import type { RegistrySource, RegistryHit } from '@/services/registries.js';
 import type { SkillSourceAdapter, SkillBundle } from './types.js';
+import type { RegistrySource, RegistryHit } from '@/services/registries.js';
 
 const TIMEOUT_MS = 30_000;
 

@@ -14,7 +14,7 @@ const HISTORY_FILE = join(SESSIONS_DIR, 'history.jsonl');
 export async function appendHistory(sessionId: string, input: string): Promise<void> {
   try {
     await ensureDir();
-    await writeFile(HISTORY_FILE, JSON.stringify({ sessionId, input, timestamp: Date.now() }) + '\n', { flag: 'a' });
+    await writeFile(HISTORY_FILE, `${JSON.stringify({ sessionId, input, timestamp: Date.now() })  }\n`, { flag: 'a' });
   } catch {}
 }
 

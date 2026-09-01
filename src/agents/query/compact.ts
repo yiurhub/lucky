@@ -22,13 +22,13 @@ import {
 } from '../graph/index.js';
 import { repairMessageSequence, sanitizeContentBlocks } from '../core/message-filter.js';
 import { compactionThresholdTokens, SUMMARY_END_MARKER } from '../core/compression-constants.js';
-import { sleep } from './breaker.js';
 import type { StreamChunk } from '../coordinator/types.js';
+import type { AgentStateType } from '../core/state.js';
+import { sleep } from './breaker.js';
+import type { LoopContext, TurnOptions } from './types.js';
 import { loadConfig } from '@/config/index.js';
 import { countTokens } from '@/utils/token/count.js';
 import { dispatch, EVENTS } from '@/services/bootstrap/events.js';
-import type { AgentStateType } from '../core/state.js';
-import type { LoopContext, TurnOptions } from './types.js';
 
 // Re-exported so `query/turn.ts` imports the single threshold helper from here.
 export { compactionThresholdTokens };
@@ -272,7 +272,7 @@ function capByTokensLocal(text: string, maxTokens: number, tokenEst: (s: string)
     if (tokenEst(text.slice(0, mid)) <= maxTokens) lo = mid;
     else hi = mid - 1;
   }
-  return text.slice(0, lo).trimEnd() + '…';
+  return `${text.slice(0, lo).trimEnd()  }…`;
 }
 
 /** Yield a climbing progress ratio while `work` is pending, then return its

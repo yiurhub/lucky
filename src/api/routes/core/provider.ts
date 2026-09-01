@@ -1,8 +1,8 @@
 // Providers — CRUD over ~/.lucky/providers.json + models.dev catalog browse.
 
+import { join } from 'path';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { join } from 'path';
 import {
   addProvider,
   deleteProvider,

@@ -5,12 +5,12 @@
 import { ChatOpenAI } from '@langchain/openai';
 import { ChatAnthropic } from '@langchain/anthropic';
 import Anthropic from '@anthropic-ai/sdk';
-import { loadConfig } from '@/config/index.js';
-import { getEffectiveProvider, getEffectiveModelConfig } from '@/services/providers/providers.js';
 import { resolveModelId } from '../runtime/model-resolver.js';
 import { resolveAppliedEffort, effortToOpenAI, effortToAnthropicBudget } from '../runtime/effort.js';
-import { getSession } from '@/services/session/sessions.js';
 import { installUsageFetch } from '../query/raw-usage-capture.js';
+import { loadConfig } from '@/config/index.js';
+import { getEffectiveProvider, getEffectiveModelConfig } from '@/services/providers/providers.js';
+import { getSession } from '@/services/session/sessions.js';
 
 /** cc-switch UniversalProviderFormModal.tsx:154 verbatim — 确保 base_url 以 /v1 结尾
  *  （OpenAI 兼容 API）：endsWith("/v1") 原样返回，否则剥尾斜杠后追加 `/v1`。 */

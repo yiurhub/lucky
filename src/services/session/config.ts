@@ -11,11 +11,11 @@ import { join, resolve } from 'path';
 import { homedir } from 'os';
 import { existsSync } from 'fs';
 import { readFile, readdir, writeFile, rm, mkdir, access } from 'fs/promises';
-import { getLuckyDir } from '@/config/index.js';
-import { invalidate } from '@/services/bootstrap/cache.js';
 import type { KvTable } from '@deepseek-ai/dsh-storage-domain';
 import type { SessionConfig } from './types.js';
 import { SessionConfigSchema } from './types.js';
+import { invalidate } from '@/services/bootstrap/cache.js';
+import { getLuckyDir } from '@/config/index.js';
 import { invalidateDshReads } from '@/dsh/read.js';
 
 export const SESSIONS_DIR = join(getLuckyDir(), 'sessions');

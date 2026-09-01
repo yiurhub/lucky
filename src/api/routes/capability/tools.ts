@@ -9,11 +9,11 @@
 // always re-enabled on next agent init (the registry re-creates
 // them); skill + MCP tools honour the persisted state.
 
+import { mkdir, writeFile, readFile } from 'fs/promises';
+import { join } from 'path';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { tools } from '@/agents/core/tool-registry.js';
-import { mkdir, writeFile, readFile } from 'fs/promises';
-import { join } from 'path';
 import { getLuckyDir } from '@/config/index.js';
 import { dispatch, EVENTS } from '@/services/bootstrap/events.js';
 import { cachedJson, cachedJsonString, invalidate } from '@/services/bootstrap/cache.js';

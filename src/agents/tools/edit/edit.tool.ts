@@ -11,12 +11,12 @@
 import fs from 'fs';
 import { resolve } from 'path';
 import { z } from 'zod';
+import { resolveToolPath } from '../shared/paths.js';
 import { lcTool, ToolMeta, InteractiveType } from '@/agents/core/tool.js';
 import { buildGitDiff, countLines, writeFile, type WriteResult } from '@/services/filesystem/filesystem.js';
 import { trackEdit } from '@/services/filesystem/message-history.js';
 import { hasFsSeam, seamEditGuard, seamErrorCode, seamReadTextAt, seamWriteGuarded } from '@/dsh/fs.js';
 import { DEFAULT_SESSION } from '@/agents/core/state.js';
-import { resolveToolPath } from '../shared/paths.js';
 import { loadConfig } from '@/config/index.js';
 import { getPlansDirectory } from '@/utils/plans.js';
 
@@ -169,8 +169,8 @@ function editOk(resolved: string, replaceAll: boolean | undefined, result: Write
   return (
     `[EDIT OK] ${resolved}\n` +
     `mode: ${replaceAll ? 'replace_all' : 'replace'}\n` +
-    `lines: ${result.oldTotalLines} → ${result.newTotalLines} | bytes: ${result.contentBytes}\n\n` +
-    result.diff
+    `lines: ${result.oldTotalLines} → ${result.newTotalLines} | bytes: ${result.contentBytes}\n\n${ 
+    result.diff}`
   );
 }
 
@@ -207,7 +207,7 @@ export const editTool = ToolMeta({
           if (!replace_all) {
             const occurrences = countOccurrences(text, actual);
             if (occurrences > 1)
-              return `Error: \`old_string\` is not unique in ${resolved} (matched ${occurrences} times). Provide more context or set \`replace_all: true\`.`;
+              {return `Error: \`old_string\` is not unique in ${resolved} (matched ${occurrences} times). Provide more context or set \`replace_all: true\`.`;}
           }
           const finalNew = preserveQuoteStyle(old_string, actual, new_string);
           const next = applyEdit(text, actual, finalNew, replace_all === true);
@@ -225,11 +225,11 @@ export const editTool = ToolMeta({
           const code = seamErrorCode(e);
           if (code === 'FS_NOT_FOUND') return `Error: file not found: ${resolved}. Use Read first.`;
           if (code === 'FS_NOT_OBSERVED')
-            return `Error: editing ${resolved} requires reading it first — read the file, then retry.`;
+            {return `Error: editing ${resolved} requires reading it first — read the file, then retry.`;}
           if (code === 'FS_STALE_VERSION')
-            return `Error: ${resolved} changed since it was read — re-read the file, then retry.`;
+            {return `Error: ${resolved} changed since it was read — re-read the file, then retry.`;}
           if (code === 'FS_SANDBOX_DENIED')
-            return `Error: file edit denied by the sandbox (workspace-write allows the session workspace and platform temp areas): ${resolved}`;
+            {return `Error: file edit denied by the sandbox (workspace-write allows the session workspace and platform temp areas): ${resolved}`;}
           return `Error: cannot edit ${resolved}: ${(e as Error)?.message ?? String(e)}`;
         }
       }
@@ -247,7 +247,7 @@ export const editTool = ToolMeta({
       if (!replace_all) {
         const occurrences = countOccurrences(oldContent, actual);
         if (occurrences > 1)
-          return `Error: \`old_string\` is not unique in ${resolved} (matched ${occurrences} times). Provide more context or set \`replace_all: true\`.`;
+          {return `Error: \`old_string\` is not unique in ${resolved} (matched ${occurrences} times). Provide more context or set \`replace_all: true\`.`;}
       }
       const finalNew = preserveQuoteStyle(old_string, actual, new_string);
       const next = applyEdit(oldContent, actual, finalNew, replace_all === true);

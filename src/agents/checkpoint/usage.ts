@@ -11,9 +11,9 @@
  *  (input + cache_read + cache_write) for both Anthropic and OpenAI, so we
  *  store `input_token_semantics = 1` (TOTAL, cc-switch constant). Fresh input
  *  (输入·未命中) is derived at aggregation: input − cache_read − cache_write. */
-import Database from 'better-sqlite3';
 import { existsSync, mkdirSync, readdirSync } from 'fs';
 import { dirname, join } from 'path';
+import Database from 'better-sqlite3';
 import { getLuckyDir } from '@/config/index.js';
 import { dispatch, EVENTS } from '@/services/bootstrap/events.js';
 import { getEffectiveModelConfig } from '@/services/providers/providers.js';
@@ -261,7 +261,7 @@ export function writeUsageRows(rows: UsageRow[]): void {
     const tx = db.transaction((rs: UsageRow[]) => {
       let inserted = 0;
       for (const r of rs)
-        inserted += insert.run(
+        {inserted += insert.run(
           r.messageId,
           r.threadId,
           r.createdAt,
@@ -282,7 +282,7 @@ export function writeUsageRows(rows: UsageRow[]): void {
           r.cacheWriteCostUsd,
           r.totalCostUsd,
           r.task
-        ).changes;
+        ).changes;}
       return inserted;
     });
     if (tx(rows) > 0) dispatch(EVENTS.USAGE_RECORDED);

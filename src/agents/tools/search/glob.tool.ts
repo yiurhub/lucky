@@ -2,8 +2,8 @@
 // Internal shim that delegates to the local fast-glob binding + filesystem.listFiles
 // (which already excludes node_modules/.git). Sort by mtime desc so newest files surface.
 import fs from 'fs';
-import fg from 'fast-glob';
 import { resolve } from 'path';
+import fg from 'fast-glob';
 import { z } from 'zod';
 import { lcTool, ToolMeta } from '@/agents/core/tool.js';
 

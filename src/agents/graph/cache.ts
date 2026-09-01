@@ -3,10 +3,10 @@
  *  blow the provider's window. */
 import type { BaseMessage } from '@langchain/core/messages';
 import { AIMessage, SystemMessage, HumanMessage, ToolMessage } from '@langchain/core/messages';
+import { projectContentBlock } from '../query/call-model.js';
+import { getMsgType } from './types.js';
 import { isMediaBlock } from '@/services/session/blobs.js';
 import { countTokens } from '@/utils/token/count.js';
-import { getMsgType } from './types.js';
-import { projectContentBlock } from '../query/call-model.js';
 
 /** Estimate the token cost of a message list. Sums content-string token
  *  counts (BPE) plus per-tool-call metadata. The result feeds the

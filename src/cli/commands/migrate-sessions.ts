@@ -11,9 +11,9 @@
  *  The lucky sources (~/.lucky) are read-only here — only the dsh store gains
  *  logs. Run with Lucky.exe closed: the embedded host's task board holds a
  *  process lock and a second host cannot boot alongside it. */
-import { Command } from 'commander';
 import { readdir } from 'fs/promises';
 import { join } from 'path';
+import { Command } from 'commander';
 
 export interface MigrateSessionsOptions {
   dryRun?: boolean;
@@ -118,7 +118,7 @@ async function seedOne(sid: string): Promise<string> {
     ]);
   const ctx = await getDshContext();
   if (ctx.sessions.get(SessionId(sid)))
-    return 'failed: a live dsh session with this id already exists (host adopted it) — run with Lucky.exe closed';
+    {return 'failed: a live dsh session with this id already exists (host adopted it) — run with Lucky.exe closed';}
   const seed = await legacySeedEvents(sid);
   if (seed.length === 0) return 'failed: checkpoint produced no seedable events';
   const cwd = (await getSession(sid))?.config.cwd;
@@ -195,7 +195,7 @@ export async function runMigrateSessions(opts: MigrateSessionsOptions): Promise<
   );
   const rows = await classify(opts);
   for (const r of rows)
-    console.log(`  ${r.sid}${r.title ? ` [${r.title}]` : ''} → ${r.action.toUpperCase()}  ${r.detail}`);
+    {console.log(`  ${r.sid}${r.title ? ` [${r.title}]` : ''} → ${r.action.toUpperCase()}  ${r.detail}`);}
   const counts = rows.reduce<Record<string, number>>(
     (acc, r) => ({ ...acc, [r.action]: (acc[r.action] ?? 0) + 1 }),
     {}
@@ -211,9 +211,9 @@ export async function runMigrateSessions(opts: MigrateSessionsOptions): Promise<
   const needsWork = rows.filter((r) => r.action === 'migrate' || (r.action === 'has-log' && opts.rebuild));
   if (rows.length === 0) console.log('  nothing to do');
   else if (!mutating && needsWork.length > 0)
-    console.log(
+    {console.log(
       `  dry-run: ${needsWork.length} session(s) would be seeded — rerun with --apply (add --rebuild to re-seed partial logs)`
-    );
+    );}
   if (mutating && needsWork.length > 0) {
     await startDshHost();
     try {

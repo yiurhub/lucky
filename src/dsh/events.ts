@@ -25,8 +25,8 @@ import {
   type UserMessage,
 } from '@deepseek-ai/dsh-llm';
 import type { IResponseMessage, ThinkingData, FinishUsage, ContentData } from '../agents/wire.js';
-import { getDshSession, flushDshTwin, markTwinRunning } from './loop.js';
 import logger from '../utils/logger.js';
+import { getDshSession, flushDshTwin, markTwinRunning } from './loop.js';
 
 const log = logger('dsh-events');
 
@@ -102,11 +102,11 @@ function append(
       ? { surfaceOp: opts.surfaceOp, ...(opts.sourceEventSeqs ? { sourceEventSeqs: opts.sourceEventSeqs } : {}) }
       : undefined;
     if (surface)
-      return (session as unknown as { append(t: string, d: unknown, s: unknown): { seq: number } }).append(
+      {return (session as unknown as { append(t: string, d: unknown, s: unknown): { seq: number } }).append(
         type,
         data,
         surface
-      )?.seq;
+      )?.seq;}
     return (session as unknown as { append(t: string, d: unknown): { seq: number } }).append(type, data)?.seq;
   } catch (e) {
     log.warn({ err: (e as Error)?.message, type }, 'dsh session append failed');
@@ -292,7 +292,7 @@ function flushAssistant(session: Session, st: TurnState, usage?: TokenUsage, for
   if (st.reasoning) blocks.push({ type: 'reasoning', text: st.reasoning });
   if (st.text) blocks.push({ type: 'text', text: st.text });
   for (const c of st.calls)
-    blocks.push({ type: 'tool-call', id: c.callId as CallId, name: c.name, arguments: c.argsJson });
+    {blocks.push({ type: 'tool-call', id: c.callId as CallId, name: c.name, arguments: c.argsJson });}
   if (blocks.length === 0 && usage === undefined && !force) return;
   const { provider, model } = provenanceFor(session.header.id as string);
   const message = createMessage({
@@ -325,13 +325,13 @@ function logStepCalls(session: Session, st: TurnState): void {
   if (!st.flushed) flushAssistant(session, st, undefined, true);
   for (const c of st.calls) {
     if (c.callSeq === undefined)
-      c.callSeq = append(session, 'tool/call', {
+      {c.callSeq = append(session, 'tool/call', {
         turn: st.turn,
         step: st.step,
         callId: c.callId as CallId,
         name: c.name,
         arguments: c.argsJson,
-      });
+      });}
   }
   st.callsLogged = true;
 }

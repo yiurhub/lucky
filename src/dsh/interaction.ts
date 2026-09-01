@@ -15,11 +15,11 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { CallId } from '@deepseek-ai/dsh-llm';
 import type { AskUserQuestionAnswer, AskUserQuestionItem } from '@deepseek-ai/dsh-user-questions';
 import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval';
-import { getDshContext, isDshHostReady } from './host.js';
-import { getDshSession } from './loop.js';
 import logger from '../utils/logger.js';
 import type { ApprovalEntry } from '../agents/coordinator/types.js';
 import type { ResumeValue } from '../agents/query/types.js';
+import { getDshSession } from './loop.js';
+import { getDshContext, isDshHostReady } from './host.js';
 
 const log = logger('dsh-interaction');
 
@@ -47,14 +47,13 @@ export async function dshSubmitApproval(
     const agent = agents?.get?.(sid);
     if (!agent) return null;
 
-    const outcome = await approval.request({
+    return await approval.request({
       agent,
       toolName: entry.toolName,
       callId: entry.toolCallId as CallId,
       reason: entry.reason || undefined,
       signal,
     });
-    return outcome;
   } catch (e) {
     log.warn({ err: (e as Error)?.message, sid, tool: entry.toolName }, 'dsh approval bridge failed');
     return null;
@@ -90,12 +89,11 @@ export async function dshSubmitAsk(
       options: q.options?.map((o) => ({ label: o.label })),
     }));
 
-    const answer = await userQuestions.ask({
+    return await userQuestions.ask({
       questions: items,
       agent: agent ?? undefined,
       signal,
     });
-    return answer;
   } catch (e) {
     // NO_PROVIDER is expected when no UI is attached — not a real error.
     const msg = (e as Error)?.message ?? '';

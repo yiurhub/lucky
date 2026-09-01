@@ -90,7 +90,7 @@ export function checkBashInjection(command: string): BashInjectionHit | null {
   }
   const bt = unquoted.match(BACKTICK_PATTERN);
   if (bt && typeof bt.index === 'number')
-    return { pattern: '`', message: 'backtick command substitution', index: bt.index };
+    {return { pattern: '`', message: 'backtick command substitution', index: bt.index };}
   return null;
 }
 

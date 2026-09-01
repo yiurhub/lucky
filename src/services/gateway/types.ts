@@ -141,13 +141,13 @@ export function parseDeliveryTarget(target: string, origin?: SessionSource): Del
   const lower = t.toLowerCase();
   if (lower === 'origin') {
     if (origin)
-      return {
+      {return {
         platform: origin.platform,
         chatId: origin.chatId,
         threadId: origin.threadId,
         isOrigin: true,
         isExplicit: false,
-      };
+      };}
     return { platform: 'local', isOrigin: true, isExplicit: false };
   }
   if (lower === 'local') return { platform: 'local', isOrigin: false, isExplicit: false };

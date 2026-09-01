@@ -8,16 +8,16 @@
  *  approval-required bus event the TUI/live2d render (subagent / cron / task
  *  — CC's sync-sub-agent approval bubbling) is decided by the stream driver
  *  (`pipeTurn`'s inlineParks mode), not here. */
+import { randomUUID } from 'crypto';
 import { ToolMessage, type BaseMessage } from '@langchain/core/messages';
 import type { StructuredTool } from '@langchain/core/tools';
-import { randomUUID } from 'crypto';
 import { tools, toolMeta, InteractiveType } from '../core/tool-registry.js';
 import { evaluateToolApproval } from '../../utils/permissions/index.js';
 import { computeApprovalDiff } from '../graph/approval.js';
-import { setMode } from '../core/mode-store.js';
+import { setMode, getModeSnapshot  } from '../core/mode-store.js';
 import { DEFAULT_SESSION, type AgentStateType } from '../core/state.js';
-import { park } from './suspended.js';
 import type { StreamChunk } from '../coordinator/types.js';
+import { park } from './suspended.js';
 import type { ParkSignal, TurnOptions } from './types.js';
 
 export async function* executeTools(
@@ -210,4 +210,4 @@ ${plan}`;
   return out;
 }
 
-import { getModeSnapshot } from '../core/mode-store.js';
+

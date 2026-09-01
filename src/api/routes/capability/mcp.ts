@@ -9,6 +9,9 @@
 // live2d settings window's MCP panel shows whatever's actually
 // wired up, regardless of which config file it lives in.
 
+import { join } from 'path';
+import { spawn } from 'child_process';
+import { mkdir, writeFile } from 'fs/promises';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import {
@@ -24,9 +27,6 @@ import {
 import * as registry from '@/services/registries.js';
 import { loadConfig, getLuckyDir } from '@/config/index.js';
 import type { McpServerSpec } from '@/config/schemas.js';
-import { join } from 'path';
-import { spawn } from 'child_process';
-import { mkdir, writeFile } from 'fs/promises';
 import { bus, dispatch, EVENTS } from '@/services/bootstrap/events.js';
 import logger from '@/utils/logger.js';
 

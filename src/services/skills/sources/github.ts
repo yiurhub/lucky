@@ -10,10 +10,10 @@
  *  Identifier format: `owner/repo/<path>/dir`. */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { getLuckyDir } from '@/config/index.js';
-import type { RegistrySource, RegistryHit } from '@/services/registries.js';
 import type { SkillSourceAdapter, SkillBundle } from './types.js';
 import { referencedSupportPaths } from './support-files.js';
+import { getLuckyDir } from '@/config/index.js';
+import type { RegistrySource, RegistryHit } from '@/services/registries.js';
 import logger from '@/utils/logger.js';
 
 const log = logger('github-adapter');
@@ -317,9 +317,9 @@ export async function checkGithubReachable(): Promise<boolean> {
     githubReachable = false;
   }
   if (!githubReachable)
-    setTimeout(() => {
+    {setTimeout(() => {
       githubReachable = null;
-    }, 300_000);
+    }, 300_000);}
   return githubReachable;
 }
 

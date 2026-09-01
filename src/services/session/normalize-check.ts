@@ -3,8 +3,8 @@
  *  never degrade to the positional `msg_{i}` fallback. Run: npx tsx src/services/session/normalize-check.ts */
 import assert from 'node:assert';
 import { HumanMessage, ToolMessage, AIMessage } from '@langchain/core/messages';
-import { messageArchiveId } from '@/agents/checkpoint/fts.js';
 import { normalizeMessage } from './normalize.js';
+import { messageArchiveId } from '@/agents/checkpoint/fts.js';
 
 // The archive stores JSON of the message ({lc:1} dict shape after
 // deflate/inflate) — JSON round-trip mirrors the checkpoint round-trip.

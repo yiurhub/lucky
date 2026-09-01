@@ -3,19 +3,19 @@
  *  `runMessage` / `runResume` from `@/agents/index.js`; new code should
  *  use `createQueryEngine` + `engine.stream/resume/sync` directly. */
 import { HumanMessage, SystemMessage, type BaseMessage } from '@langchain/core/messages';
-import logger from '@/utils/logger.js';
-import { loadConfig, getSessionPersona } from '@/config/index.js';
-import { getEffectiveModelConfig } from '@/services/providers/providers.js';
 import { extractText, getMsgType } from '../graph/types.js';
-import { applyMessagesReducer } from './reducer.js';
 import { persistCheckpoint } from '../checkpoint/index.js';
 import { agentReady, getChatAgent } from '../factory/init.js';
 import type { AgentStateType } from '../core/state.js';
+import { applyMessagesReducer } from './reducer.js';
 import type { InvokeOptions, StreamChunk } from './types.js';
 import { ensureEngine } from './engine.js';
+import { getEffectiveModelConfig, getEffectiveModelConfig as _model  } from '@/services/providers/providers.js';
+import { loadConfig, getSessionPersona } from '@/config/index.js';
+import logger from '@/utils/logger.js';
 import { loadFullMessages, getSessionCwd } from '@/services/session/sessions.js';
 import { runPipeline } from '@/services/skills/skill-learner.js';
-import { getEffectiveModelConfig as _model } from '@/services/providers/providers.js';
+
 
 const log = logger('agent');
 
@@ -57,7 +57,7 @@ export async function runMessage(
 
   const userContent: any[] = options.content ?? (message ? [{ type: 'text', text: message }] : []);
   if (userContent.length === 0)
-    userContent.push({ type: 'text', text: '[scheduled task — please execute the latest instructions]' });
+    {userContent.push({ type: 'text', text: '[scheduled task — please execute the latest instructions]' });}
 
   // dsh twin: ensure the session is registered as a live dsh agent and record
   // the user message entering the turn (contained — a dsh-side failure never

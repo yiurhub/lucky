@@ -2,10 +2,10 @@
 // Renamed `path` → `file_path` for CC alignment. Same whole-file overwrite
 // semantics; lines/content size is uncapped to match CC's contract.
 import { z } from 'zod';
+import { resolveToolPath } from '../shared/paths.js';
 import { lcTool, ToolMeta, InteractiveType } from '@/agents/core/tool.js';
 import { writeFile } from '@/services/filesystem/filesystem.js';
 import { DEFAULT_SESSION } from '@/agents/core/state.js';
-import { resolveToolPath } from '../shared/paths.js';
 import { loadConfig } from '@/config/index.js';
 import { getPlansDirectory } from '@/utils/plans.js';
 
@@ -72,8 +72,8 @@ export const writeTool = ToolMeta({
       return (
         `[WRITE OK] ${file_path}\n` +
         `mode: overwrite\n` +
-        `lines: ${result.oldTotalLines} → ${result.newTotalLines} | bytes: ${result.contentBytes}\n\n` +
-        result.diff
+        `lines: ${result.oldTotalLines} → ${result.newTotalLines} | bytes: ${result.contentBytes}\n\n${ 
+        result.diff}`
       );
     },
     {

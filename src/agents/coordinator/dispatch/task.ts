@@ -9,11 +9,11 @@
  *  The `subagent` tool body is the only caller; the lifecycle helpers
  *  (`deliverAgentResult`, `seedForkSession`, worktree create/teardown) all
  *  moved into this module so the tool is just a routing switch. */
-import { HumanMessage } from '@langchain/core/messages';
-import { truncateSafe } from '@/utils/token/truncate.js';
-import { runShell } from '../../tools/bash/shell.js';
 import { join } from 'path';
 import { mkdir, readFile, writeFile, unlink, readdir } from 'fs/promises';
+import { HumanMessage } from '@langchain/core/messages';
+import { runShell } from '../../tools/bash/shell.js';
+import { truncateSafe } from '@/utils/token/truncate.js';
 import { getLuckyDir } from '@/config/index.js';
 import { bus, EVENTS } from '@/services/bootstrap/events.js';
 
@@ -389,7 +389,7 @@ export function runAgentBackground(opts: RunAgentBackgroundOpts): string {
         entry.error = error;
       }
       if (!killed)
-        await deliverAgentResult(
+        {await deliverAgentResult(
           opts.parentSessionId,
           opts.agentName,
           result,
@@ -397,7 +397,7 @@ export function runAgentBackground(opts: RunAgentBackgroundOpts): string {
           id,
           error ? 'failed' : 'completed',
           { durationMs: Date.now() - (entry?.startedAt ?? Date.now()) }
-        );
+        );}
       // Persist the terminal result so a parent-side crash before writeback
       // can re-deliver on restart (Hermes async_delegation completion log).
       void writeBgTask({
@@ -423,11 +423,11 @@ export function runAgentBackground(opts: RunAgentBackgroundOpts): string {
         stopped: killed,
       });
       if (opts.cleanup)
-        try {
+        {try {
           await opts.cleanup();
         } catch {
           /* best-effort */
-        }
+        }}
       setTimeout(() => {
         bgAgents.delete(id);
         void unlink(bgTaskFile(id)).catch(() => undefined);

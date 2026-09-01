@@ -325,7 +325,7 @@ function dedupeSignatures(content: unknown): unknown {
   for (let i = 0; i < content.length; i++) {
     const b: any = content[i];
     if (i !== lastThinking && b && typeof b === 'object' && b.type === 'thinking' && typeof b.signature === 'string')
-      continue;
+      {continue;}
     kept.push(b);
   }
   const idx = kept.indexOf(content[lastThinking]);
@@ -405,7 +405,7 @@ function sanitizeContentBlock(b: any): any | null {
     // ollama transports; without it the block was dropped as unknown and the
     // model saw text-only turns ("user didn't provide an image").
     if (!b.image_url || typeof b.image_url !== 'object' || typeof b.image_url.url !== 'string' || !b.image_url.url)
-      return null;
+      {return null;}
     const out: any = { type: 'image_url', image_url: { url: b.image_url.url } };
     if (b.cache_control && typeof b.cache_control === 'object') out.cache_control = b.cache_control;
     return out;
@@ -418,7 +418,7 @@ function sanitizeContentBlock(b: any): any | null {
   if (t === 'video_url') {
     // OpenAI-compatible video shape — { video_url: { url: data:|https: } }.
     if (!b.video_url || typeof b.video_url !== 'object' || typeof b.video_url.url !== 'string' || !b.video_url.url)
-      return null;
+      {return null;}
     const out: any = { type: 'video_url', video_url: { url: b.video_url.url } };
     if (b.cache_control && typeof b.cache_control === 'object') out.cache_control = b.cache_control;
     return out;

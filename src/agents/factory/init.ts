@@ -5,13 +5,13 @@
  *  callers share the same Promise) so the graph compile happens lazily and
  *  the server can bind before graph is ready. First chat pays a one-shot
  *  compile cost; subsequent chats hit the cached `compiled` immediately. */
+import { getTransportForModel } from '../transports/index.js';
+import type { LoopContext } from '../query/index.js';
+import { initBuiltinTools } from '../core/tool-registry.js';
+import { createLLM } from './llm.js';
 import logger from '@/utils/logger.js';
 import { loadConfig } from '@/config/index.js';
 import { getEffectiveModelConfig } from '@/services/providers/providers.js';
-import { getTransportForModel } from '../transports/index.js';
-import type { LoopContext } from '../query/index.js';
-import { createLLM } from './llm.js';
-import { initBuiltinTools } from '../core/tool-registry.js';
 
 const log = logger('agent');
 

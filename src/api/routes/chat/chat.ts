@@ -1,3 +1,4 @@
+import { join } from 'path';
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import {
@@ -9,13 +10,11 @@ import {
   updateAgentState,
 } from '@/agents/index.js';
 import { getCheckpointer } from '@/agents/checkpoint/index.js';
-import { loadConfig } from '@/config/index.js';
+import { loadConfig, getLuckyDir  } from '@/config/index.js';
 import { getEffectiveModelConfig } from '@/services/providers/providers.js';
 import { setSessionCwd } from '@/services/session/sessions.js';
 import { ChatRequestSchema } from '@/api/schemas.js';
 import { cachedJsonString } from '@/services/bootstrap/cache.js';
-import { join } from 'path';
-import { getLuckyDir } from '@/config/index.js';
 import logger from '@/utils/logger.js';
 
 const log = logger('chat-route');

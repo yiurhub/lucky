@@ -5,6 +5,8 @@
 // PUT-rename disconnects and reconnects the right client instead of orphaning
 // the old one and leaving its tools dangling.
 
+import { existsSync, readFileSync, writeFileSync, renameSync, statSync } from 'fs';
+import { join } from 'path';
 import { MultiServerMCPClient, type Connection } from '@langchain/mcp-adapters';
 import type { StructuredTool } from '@langchain/core/tools';
 import { syncExternalTools } from '@/agents/core/tool-registry.js';
@@ -12,8 +14,6 @@ import { pushMcpPoolToDsh } from '@/services/mcp/dsh-bridge.js';
 import { loadConfig, getLuckyDir } from '@/config/index.js';
 import { invalidate as invalidateCache } from '@/services/bootstrap/cache.js';
 import type { McpServerSpec } from '@/config/schemas.js';
-import { existsSync, readFileSync, writeFileSync, renameSync, statSync } from 'fs';
-import { join } from 'path';
 import logger, { onceProcessOn } from '@/utils/logger.js';
 
 const log = logger('mcp-client');
@@ -177,7 +177,7 @@ export function readMcpFile(): McpFile {
     const servers = (raw.servers ?? []).map(({ enabled: _e, ...rest }) => rest) as unknown as IpcMcpEntry[];
     data = { ...raw, servers, disabled };
     try {
-      const tmp = file + '.tmp';
+      const tmp = `${file  }.tmp`;
       writeFileSync(tmp, JSON.stringify(data, null, 2));
       renameSync(tmp, file);
     } catch {
@@ -463,7 +463,7 @@ export async function setServerEnabled(id: string, enabled: boolean): Promise<{ 
     try {
       // Atomic rename — same pattern as config/skill. Avoids leaving
       // mcp.json half-written if the process dies mid-write.
-      const tmp = file + '.tmp';
+      const tmp = `${file  }.tmp`;
       writeFileSync(tmp, JSON.stringify(parsed, null, 2));
       renameSync(tmp, file);
       invalidateMcpFileCache();

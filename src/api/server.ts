@@ -1,18 +1,17 @@
-import { Hono } from 'hono';
-import { Scalar } from '@scalar/hono-api-reference';
-import { serve as honoServe } from '@hono/node-server';
 import { Server as HttpServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import cluster from 'node:cluster';
 import { availableParallelism } from 'node:os';
+import { serve as honoServe } from '@hono/node-server';
+import { Scalar } from '@scalar/hono-api-reference';
+import { Hono } from 'hono';
 import { getApiPort } from '@/config/index.js';
 import { initCoreServices } from '@/services/bootstrap/bootstrap.js';
 import { listSessions } from '@/services/session/sessions.js';
 import { openapiSpec } from '@/api/openapi.js';
 import { corsMiddleware, compressMiddleware, slowLogMiddleware, withSlotMiddleware } from '@/api/middleware/index.js';
 import logger from '@/utils/logger.js';
-
 import { coreRouter } from '@/api/routes/core/index.js';
 import { chatRouter } from '@/api/routes/chat/index.js';
 import { sessionRouter } from '@/api/routes/session/index.js';

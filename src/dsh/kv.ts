@@ -12,8 +12,8 @@ import {
   type DomainTableSpec,
   type KvTable,
 } from '@deepseek-ai/dsh-storage-domain';
-import { SessionConfigSchema, type SessionConfig } from '@/services/session/types.js';
 import { getDshContext, isDshHostReady } from './host.js';
+import { SessionConfigSchema, type SessionConfig } from '@/services/session/types.js';
 import logger from '@/utils/logger.js';
 
 const log = logger('dsh-kv');

@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { getLuckyDir } from '@/config/index.js';
 import { DEFAULT_WORLDVIEW_MD, DEFAULT_DIALOGUES_JSONL, DEFAULT_FACTS } from './default-knowledge.js';
+import { getLuckyDir } from '@/config/index.js';
 
 const KNOWLEDGE_DIR = join(getLuckyDir(), 'knowledge');
 

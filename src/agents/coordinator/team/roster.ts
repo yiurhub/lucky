@@ -23,14 +23,14 @@ export function renderRosterBlock(entries: RosterEntry[]): string {
   if (!entries.length) return '';
   const lines = entries.map((e) => `- @${e.name}${e.description ? ` - ${e.description}` : ''}`);
   return (
-    '<team>\nRegistered agents you can dispatch focused work to via the `subagent(name, prompt)` tool. ' +
-    'Each runs in its own session and its reply returns to you as the tool result - pick the specialist that fits, ' +
-    'or fan out to several in one call with `name=["a","b"]` and a parallel `prompt` array. ' +
-    'When the user addresses a message to `@name`, route it to that agent with `subagent(name, prompt)` and then continue from its reply. ' +
-    'For asynchronous messaging - telling a peer something without waiting for its reply inline - use `send_message(name, message)` instead; ' +
-    'the peer runs in the background and its reply lands in your thread as a system message when it finishes. ' +
-    "Synthesize the final answer yourself from each peer's reply - don't delegate understanding by re-dispatching the synthesis step; you own the conclusion.\n" +
-    lines.join('\n') +
-    '\n</team>'
+    `<team>\nRegistered agents you can dispatch focused work to via the \`subagent(name, prompt)\` tool. ` +
+    `Each runs in its own session and its reply returns to you as the tool result - pick the specialist that fits, ` +
+    `or fan out to several in one call with \`name=["a","b"]\` and a parallel \`prompt\` array. ` +
+    `When the user addresses a message to \`@name\`, route it to that agent with \`subagent(name, prompt)\` and then continue from its reply. ` +
+    `For asynchronous messaging - telling a peer something without waiting for its reply inline - use \`send_message(name, message)\` instead; ` +
+    `the peer runs in the background and its reply lands in your thread as a system message when it finishes. ` +
+    `Synthesize the final answer yourself from each peer's reply - don't delegate understanding by re-dispatching the synthesis step; you own the conclusion.\n${ 
+    lines.join('\n') 
+    }\n</team>`
   );
 }

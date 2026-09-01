@@ -199,9 +199,9 @@ app.post('/', async (c) => {
   if (parsed.data.model) convPatch.model = parsed.data.model;
   if (parsed.data.group !== undefined) convPatch.group = parsed.data.group;
   if (Object.keys(convPatch).length > 0)
-    await patchSession(sessionId, convPatch).catch(() => {
+    {await patchSession(sessionId, convPatch).catch(() => {
       /* best-effort */
-    });
+    });}
   // Persist the definition so the agent comes back on restart. Runtime
   // fields (status / pendingApproval / pendingCommand / timestamps)
   // stay memory-only — recomputed on load. `main` is registered in

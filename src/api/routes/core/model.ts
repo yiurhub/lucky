@@ -2,8 +2,8 @@
 // + max output tokens. The session-detail modal reads this to
 // draw the "X% of context window" usage bar.
 
-import { Hono } from 'hono';
 import { join } from 'path';
+import { Hono } from 'hono';
 import { loadConfig, getLuckyDir } from '@/config/index.js';
 import { getEffectiveProviders } from '@/services/providers/providers.js';
 import { cachedJsonString } from '@/services/bootstrap/cache.js';

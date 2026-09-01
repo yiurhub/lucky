@@ -10,8 +10,8 @@ import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import type { StructuredTool } from '@langchain/core/tools';
 import { tools, toolMeta, syncDshTools } from '../core/tool-registry.js';
-import { getLuckyDir } from '@/config/index.js';
 import type { TurnOptions } from './types.js';
+import { getLuckyDir } from '@/config/index.js';
 
 export async function buildToolSet(opts: TurnOptions): Promise<StructuredTool[]> {
   await syncDshTools();

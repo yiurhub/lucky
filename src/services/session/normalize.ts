@@ -285,7 +285,7 @@ export function normalizeUsage(meta: unknown, model?: string): CanonicalUsage | 
   if (!meta) return undefined;
   const m = meta as UsageMeta;
   if (!m || (m.input_tokens === undefined && m.output_tokens === undefined && m.total_tokens === undefined))
-    return undefined;
+    {return undefined;}
   const input = num(m.input_tokens);
   const output = num(m.output_tokens);
   const cacheRead = num(m.input_token_details?.cache_read);

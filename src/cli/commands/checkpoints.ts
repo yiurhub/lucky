@@ -1,6 +1,6 @@
-import { Command } from 'commander';
 import { createInterface } from 'node:readline';
 import { stdin as readStdin, stdout as writeStdout } from 'node:process';
+import { Command } from 'commander';
 import { getCheckpointManager } from '@/services/checkpoints/checkpoint-manager.js';
 
 /** `lucky checkpoints status|list|restore|diff|prune|clear` — direct
@@ -41,7 +41,7 @@ async function cmdStatus(): Promise<void> {
     console.log(`  ${'WORKDIR'.padEnd(60)}  ${'COMMITS'.padStart(7)}  ${'LAST TOUCH'.padStart(12)}  STATE`);
     for (const p of projects.slice(0, 20)) {
       let wd = p.workdir || '(unknown)';
-      if (wd.length > 60) wd = '…' + wd.slice(-59);
+      if (wd.length > 60) wd = `…${  wd.slice(-59)}`;
       const state = p.exists ? 'live' : 'orphan';
       console.log(
         `  ${wd.padEnd(60)}  ${String(p.commits).padStart(7)}  ${fmtAge(p.last_touch).padStart(12)}  ${state}`

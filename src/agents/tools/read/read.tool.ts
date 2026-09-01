@@ -4,10 +4,10 @@
 // byte-offset-based, not what lucky's filesystem layer returns. The cat -n
 // line-numbered rendering is preserved verbatim.
 import { z } from 'zod';
+import { resolveToolPath } from '../shared/paths.js';
 import { lcTool, ToolMeta } from '@/agents/core/tool.js';
 import { readFile, getFileSize, type ReadLinesResult } from '@/services/filesystem/filesystem.js';
 import { DEFAULT_SESSION } from '@/agents/core/state.js';
-import { resolveToolPath } from '../shared/paths.js';
 
 const FILE_READ_MAX_LINES = 2000;
 
@@ -80,7 +80,7 @@ export const readTool = ToolMeta({ displayKeys: ['file_path'], readOnly: true })
         void import('@/services/session/read-state.js').then(({ recordAccess }) => recordAccess(sid, path));
         return full;
       } catch {
-        return 'Not found: ' + path;
+        return `Not found: ${  path}`;
       }
     },
     {

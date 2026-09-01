@@ -5,11 +5,11 @@
  *  fallback is actually needed) so a healthy primary never pays for extra
  *  LLM clients. The circuit breaker is keyed per model (`ctx.llmStream.model`),
  *  so a fallback's failures never burn the primary's bucket. */
-import { loadConfig } from '@/config/index.js';
-import { getEffectiveModelConfig } from '@/services/providers/providers.js';
 import { getTransportForModel } from '../transports/index.js';
 import { createLLM } from '../factory/llm.js';
 import type { LoopContext, TurnOptions } from '../query/types.js';
+import { getEffectiveModelConfig } from '@/services/providers/providers.js';
+import { loadConfig } from '@/config/index.js';
 
 const MAX_CHAIN = 3; // primary + 2 fallbacks
 

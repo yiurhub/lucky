@@ -2,9 +2,9 @@
  *  Index: raw Contents API fetch of `.claude-plugin/marketplace.json` per repo.
  *  Known marketplaces: `anthropics/skills`, `aiskillstore/marketplace`.
  *  `fetch` delegates to the `github` adapter (rewrites `source`). */
-import type { RegistrySource, RegistryHit } from '@/services/registries.js';
 import type { SkillSourceAdapter, SkillBundle } from './types.js';
 import { checkGithubReachable } from './github.js';
+import type { RegistrySource, RegistryHit } from '@/services/registries.js';
 
 const TIMEOUT_MS = 30_000;
 const KNOWN_MARKETPLACES = ['anthropics/skills', 'aiskillstore/marketplace'];

@@ -50,7 +50,7 @@ async function writeSkillState(s: SkillState): Promise<void> {
   await mkdir(getLuckyDir(), { recursive: true });
   // Atomic write via rename — same pattern as config/index.ts so a
   // half-written file can't leave the disabled set inconsistent.
-  const tmp = SKILL_STATE_FILE + '.tmp';
+  const tmp = `${SKILL_STATE_FILE  }.tmp`;
   await writeFile(tmp, JSON.stringify(s, null, 2));
   await rename(tmp, SKILL_STATE_FILE);
 }
@@ -251,11 +251,11 @@ async function parseOne(
     const meta = await readSourceMeta(skillDir);
     let installedAt: number = meta.installedAt ?? 0;
     if (!installedAt)
-      try {
+      {try {
         installedAt = (await stat(skillDir)).mtimeMs;
       } catch {
         /* leave 0 */
-      }
+      }}
     return {
       name,
       description,
@@ -358,7 +358,7 @@ export async function install(hubId: string, registryId?: string): Promise<Insta
   await ensureDir(SKILLS_DIR);
   const dst = join(SKILLS_DIR, name);
   if (await pathExists(dst))
-    return { ok: false, error: `Skill "${name}" is already installed. Uninstall first to overwrite.` };
+    {return { ok: false, error: `Skill "${name}" is already installed. Uninstall first to overwrite.` };}
 
   // Resolve the adapter and source (with correct baseUrl) from the registry
   const { resolveSkillAdapter, effectiveSources } = await import('@/services/registries.js');
@@ -388,7 +388,7 @@ export async function install(hubId: string, registryId?: string): Promise<Insta
   for (const f of files) {
     if (escapesInstallDir(dst, f.path)) quarantined.push(`${f.path} (path traversal)`);
     else if (f.path.toLowerCase().endsWith('skill.md') && scanForInjection(f.contents))
-      quarantined.push(`${f.path} (prompt-injection pattern)`);
+      {quarantined.push(`${f.path} (prompt-injection pattern)`);}
   }
   if (quarantined.length) {
     log.warn({ skill: name, files: quarantined }, 'install quarantined — refusing to write');
@@ -507,7 +507,7 @@ const DEFAULT_SOURCE = 'anthropics/skills';
 export async function installSource(source: string): Promise<InstallResult[]> {
   const { search: unifiedSearch } = await import('@/services/registries.js');
   const { results } = await unifiedSearch('skill', source);
-  const hits = results.filter((s) => s.id.startsWith(source + '/'));
+  const hits = results.filter((s) => s.id.startsWith(`${source  }/`));
   const seen = new Set(hits.map((s) => s.id));
   return Promise.all(
     [...seen].map((id) => {

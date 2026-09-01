@@ -1,7 +1,7 @@
 /** Approval gate (callModel's pending-approvals builder + mode-aware split +
  *  rejection backfill + accept-session rule write). */
-import { ToolMessage, type BaseMessage } from '@langchain/core/messages';
 import { randomUUID } from 'crypto';
+import { ToolMessage, type BaseMessage } from '@langchain/core/messages';
 import { toolMeta, InteractiveType } from '../core/tool-registry.js';
 import {
   evaluateToolApproval,

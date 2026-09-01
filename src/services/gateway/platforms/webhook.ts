@@ -10,8 +10,8 @@
  *  "INSECURE_NO_AUTH" to skip). `prompt` is a `{json}` / `{field}` template
  *  formatted with the POST body. `deliverOnly=true` skips the agent — the
  *  rendered prompt is the delivered message (push notifications / alerts). */
-import { Hono } from 'hono';
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { Hono } from 'hono';
 import { loadGatewayConfig } from '../config.js';
 import { dispatchInbound, deliver } from '../index.js';
 import { parseDeliveryTarget, type SessionSource } from '../types.js';

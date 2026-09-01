@@ -19,9 +19,9 @@ import {
 } from '@deepseek-ai/dsh-llm';
 import type { SessionQueryEngine, SessionSurfaceSnapshot } from '@deepseek-ai/dsh-session-query';
 import { HumanMessage, AIMessage, ToolMessage, type BaseMessage } from '@langchain/core/messages';
+import { getDshContext, isDshHostReady } from './host.js';
 import type { SessionMessage } from '@/services/session/types.js';
 import { estimateTokens } from '@/services/session/types.js';
-import { getDshContext, isDshHostReady } from './host.js';
 import logger from '@/utils/logger.js';
 
 const log = logger('dsh-read');

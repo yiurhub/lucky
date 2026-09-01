@@ -1,29 +1,29 @@
 /** The main loop: callModel → approveTool → tools → reviewOutput → compact
  *  → finalize. Pure orchestration; every helper lives in a sibling module. */
-import type { BaseMessage } from '@langchain/core/messages';
 import crypto from 'crypto';
-import { getSessionPersona, loadConfig } from '@/config/index.js';
+import type { BaseMessage } from '@langchain/core/messages';
 import { estimateTokens, getMsgType } from '../graph/index.js';
 import { persistCheckpoint } from '../checkpoint/index.js';
-import { getCheckpointManager } from '@/services/checkpoints/checkpoint-manager.js';
-import { markTurnInFlight, markTurnInterrupted, clearTurnMarkers } from '@/services/session/index.js';
 import * as registry from '../core/registry.js';
+import { resolveFallbackChainIds, buildFallbackRuntime } from '../runtime/fallback.js';
+import { shouldCompress } from '../core/compression-state.js';
+import { getModeSnapshot } from '../core/mode-store.js';
+import type { AgentStateType } from '../core/state.js';
+import type { StreamChunk } from '../coordinator/types.js';
+import type { IResponseMessage, FinishUsage, TipsData, ToolGroupItem, ToolGroupItemStatus } from '../wire.js';
 import { callModelStream, callModelInvoke } from './call-model.js';
 import { executeTools } from './execute.js';
 import { runCompaction, compactionThresholdTokens, detectToolLoop, toolFingerprint } from './compact.js';
 import { runPreflightCompress } from './preflight.js';
 import { IterationBudget, PARENT_MAX_ITERATIONS } from './iteration-budget.js';
-import { resolveFallbackChainIds, buildFallbackRuntime } from '../runtime/fallback.js';
-import { getEffectiveModelConfig } from '@/services/providers/providers.js';
 import type { CallModelResult } from './call-model.js';
-import { shouldCompress } from '../core/compression-state.js';
 import { partitionByMode, applyAcceptSession } from './approvals.js';
 import { park } from './suspended.js';
-import { getModeSnapshot } from '../core/mode-store.js';
-import type { AgentStateType } from '../core/state.js';
 import type { LoopContext, ParkSignal, TurnOptions } from './types.js';
-import type { StreamChunk } from '../coordinator/types.js';
-import type { IResponseMessage, FinishUsage, TipsData, ToolGroupItem, ToolGroupItemStatus } from '../wire.js';
+import { getEffectiveModelConfig } from '@/services/providers/providers.js';
+import { markTurnInFlight, markTurnInterrupted, clearTurnMarkers } from '@/services/session/index.js';
+import { getSessionPersona, loadConfig } from '@/config/index.js';
+import { getCheckpointManager } from '@/services/checkpoints/checkpoint-manager.js';
 
 /** Helper to build IResponseMessage frames. */
 function buildFrame(type: string, data: unknown, msgId: string, conversationId: string): IResponseMessage {
@@ -308,7 +308,7 @@ export async function* runTurn(
     }
 
     if (cm!.orphanRemovals?.length)
-      state.messages = state.messages.filter((m) => !cm!.orphanRemovals!.some((r: any) => r.id && m.id === r.id));
+      {state.messages = state.messages.filter((m) => !cm!.orphanRemovals!.some((r: any) => r.id && m.id === r.id));}
     if (cm!.errors?.length) {
       state.errors = [...(state.errors ?? []), ...cm!.errors];
       const data: TipsData = { content: cm!.errors[0]?.message ?? 'error', type: 'error' };

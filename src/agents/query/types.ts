@@ -4,10 +4,9 @@
  *  signal, chunk side-channel). */
 import type { StructuredTool } from '@langchain/core/tools';
 import type { ProviderTransport } from '../transports/index.js';
-import type { ApprovalEntry } from '../coordinator/types.js';
+import type { ApprovalEntry, StreamChunk  } from '../coordinator/types.js';
 import type { AgentMode, AgentStateType } from '../core/state.js';
 import type { PermissionOption, PermissionUpdateDestination } from '../../utils/permissions/types.js';
-import type { StreamChunk } from '../coordinator/types.js';
 import type { ToolGroupItem } from '../wire.js';
 
 export interface LoopContext {
