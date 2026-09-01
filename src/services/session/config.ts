@@ -227,7 +227,20 @@ export async function getOrCreateSession(id: string): Promise<SessionConfig> {
 
 export async function deleteSession(id: string): Promise<boolean> {
   try {
-    // Drop the dsh twin FIRST (agent registry + live session entry) so the
+    // dsh-native delete parity FIRST: the web sidebar's remove IS a workspace
+    // archive — hide the twin from every dsh surface (durable in the
+    // registry's storage) before tearing the live twin down. Without this a
+    // deleted lucky session resurrects in the dsh sidebar on the next boot.
+    try {
+      const { isDshHostReady, getDshContext } = await import('@/dsh/host.js');
+      if (isDshHostReady()) {
+        const ctx = (await getDshContext()) as { workspaceRegistry?: { archiveSession(sid: string): Promise<void> } };
+        await ctx.workspaceRegistry?.archiveSession(id);
+      }
+    } catch {
+      /* host down or session unknown to the registry — teardown below still runs */
+    }
+    // Drop the dsh twin (agent registry + live session entry) so the
     // dsh UI stops listing a session whose lucky store is about to vanish.
     try {
       const { disposeDshTwin } = await import('@/dsh/loop.js');

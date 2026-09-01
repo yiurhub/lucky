@@ -9,6 +9,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent, AgentCancelCause, AgentOptions, AgentStatus, CancelOptions, Inbox } from '@deepseek-ai/dsh-agent';
 import { Inbox as InboxClass } from '@deepseek-ai/dsh-agent';
+import { createScope } from '@deepseek-ai/dsh-scope';
 import { Session, SessionId, type Session as SessionType } from '@deepseek-ai/dsh-session';
 import type { UserMessage } from '@deepseek-ai/dsh-llm';
 import { getDshContext, isDshHostReady } from './host.js';
@@ -58,14 +59,10 @@ export function flushDshTwin(sid: string): void {
     try {
       const ctx = await getDshContext();
       const session = sessions.get(sid);
-      if (!session) {
-        log.warn({ sid }, 'TEMP-PROBE flush: no live twin in map');
-        return;
-      }
-      const participated = await ctx.sessions.flush(session);
-      log.warn({ sid, participated, events: session.events.length }, 'TEMP-PROBE flush done');
+      if (!session) return;
+      await ctx.sessions.flush(session);
     } catch (e) {
-      log.warn({ err: (e as Error)?.message, sid }, 'TEMP-PROBE dsh twin flush failed');
+      log.warn({ err: (e as Error)?.message, sid }, 'dsh twin flush failed');
     }
   })();
 }
@@ -158,6 +155,13 @@ function projectTwinTitle(session: SessionType, title?: string): void {
 
 /** Tear down every registered twin (host shutdown path). */
 export function disposeAllLuckyAgents(): void {
+  for (const agent of agents.values()) {
+    try {
+      agent.dispose();
+    } catch {
+      /* teardown best-effort */
+    }
+  }
   agents.clear();
   sessions.clear();
   luckyOwned.clear();
@@ -168,12 +172,14 @@ export function disposeAllLuckyAgents(): void {
  *  dsh's session.list / agent registry. Contained: an absent twin is a no-op. */
 export function disposeDshTwin(sid: string): void {
   const dispose = disposers.get(sid);
+  const twin = agents.get(sid);
   disposers.delete(sid);
   agents.delete(sid);
   sessions.delete(sid);
   luckyOwned.delete(sid);
   try {
     dispose?.();
+    twin?.dispose();
   } catch (e) {
     log.warn({ err: (e as Error)?.message, sid }, 'dispose dsh twin failed');
   }
@@ -188,6 +194,7 @@ class LuckyAgent implements Agent {
   readonly session: SessionType;
   readonly ctx: Context;
   readonly inbox: Inbox;
+  private readonly scope: ReturnType<typeof createScope>;
   private _status: AgentStatus = 'idle';
   private abort: AbortController | null = null;
   private idleWaiters: Array<() => void> = [];
@@ -196,8 +203,11 @@ class LuckyAgent implements Agent {
   constructor(sid: string, session: SessionType, ctx: Context) {
     this.id = SessionId(sid);
     this.session = session;
-    this.ctx = ctx;
-    const agent = this;
+    // Scoped context with the `agent` own property (ReactLoopAgent parity):
+    // model-selection listeners installed on the twin's ctx must land on its
+    // own scope, not the host root, where they would leak host-wide.
+    this.scope = createScope(ctx, this);
+    this.ctx = this.scope.ctx.extend({ agent: this });
     this.inbox = new InboxClass(session, {
       inserted() {
         /* inbox state only — the UI reads it on demand */
@@ -209,7 +219,11 @@ class LuckyAgent implements Agent {
         /* n/a */
       },
     });
-    void agent;
+  }
+
+  /** Release the scope fiber — the twin-teardown tail. */
+  dispose(): void {
+    void this.scope.dispose();
   }
 
   get status(): AgentStatus {

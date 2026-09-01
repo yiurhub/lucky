@@ -124,16 +124,28 @@ function refreshProvenance(sid: string): void {
   })();
 }
 
+/** User message awaiting its turn — runMessage records the message BEFORE the
+ *  stream starts, but dsh-native order places it INSIDE the turn (after
+ *  step/start, before the first assistant chunk; upstream agent.ts appends it
+ *  right after step/start). Stashed here and flushed by dshTurnStart. */
+const pendingUser = new Map<string, string>();
+
 /** Open a turn (and its first step) in the dsh log. Called by the pipe before the first chunk. */
 export function dshTurnStart(sid: string, turnId: string): void {
   const session = getDshSession(sid);
-  log.warn({ sid, hasTwin: !!session }, 'TEMP-PROBE turn start');
   if (!session) return;
   const turn = session.events.filter((e) => e.type === 'turn/start').length + 1;
   turns.set(sid, { turn, step: 1, stepOpen: true, text: '', reasoning: '', flushed: false, sawTools: false });
   refreshProvenance(sid);
   append(session, 'turn/start', { turn });
   append(session, 'step/start', { turn, step: 1 });
+  // The turn's user message rides inside step 1 (native order) — runMessage
+  // stashed it before the stream existed.
+  const pending = pendingUser.get(sid);
+  if (pending !== undefined) {
+    pendingUser.delete(sid);
+    appendUserMessage(session, pending);
+  }
   void turnId;
 }
 
@@ -208,7 +220,6 @@ export function dshTurnEnd(sid: string, reason: TurnEndReason): void {
     append(session, 'turn/end', { turn: st.turn, reason });
   } finally {
     turns.delete(sid);
-    log.warn({ sid, reason }, 'TEMP-PROBE turn end');
     // Durability: the checkpoint policy's listeners only fire inside the
     // upstream AgentLoop, so lucky-engine turns must flush their own twin.
     flushDshTwin(sid);
@@ -258,16 +269,33 @@ export function dshReasonFromFinalState(finalState: unknown): TurnEndReason {
   return { kind: 'completed' };
 }
 
-/** Record one user message entering a turn (appended by ensureLuckyAgent at runMessage). */
-export function dshUserMessage(sid: string, text: string): void {
-  const session = getDshSession(sid);
-  if (!session) return;
+/** Append one user/message event (native surface shape). */
+function appendUserMessage(session: Session, text: string): void {
   const message = createMessage({
     role: 'user',
     content: [{ type: 'text', text }],
     source: { kind: 'user' },
   }) as UserMessage;
   append(session, 'user/message', message, { surfaceOp: 'append' });
+}
+
+/** Record one user message entering a turn (called by ensureLuckyAgent at
+ *  runMessage, BEFORE the stream starts). Native order places it inside the
+ *  turn's first step, so it is stashed for dshTurnStart to flush; a message
+ *  arriving mid-turn (steer/followup) appends in place. Empty text never
+ *  logs (native batches carry real content). */
+export function dshUserMessage(sid: string, text: string): void {
+  if (!text.trim()) return;
+  if (!turns.has(sid)) {
+    pendingUser.set(sid, text);
+    return;
+  }
+  const session = getDshSession(sid);
+  if (!session) {
+    pendingUser.set(sid, text);
+    return;
+  }
+  appendUserMessage(session, text);
 }
 
 /** tool_call wire frame payload — the live frame the loop emits (the former
