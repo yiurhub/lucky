@@ -76,7 +76,8 @@
     "pino-roll": "^4.0.0",
     "yaml": "^2.9.0",
     "zod": "3.25.76",
-    "zod-to-json-schema": "3.25.2"
+    "zod-to-json-schema": "3.25.2",
+    "@deepseek-ai/dsh-compaction": "^0.1.1-rc.2"
   },
   "devDependencies": {
     "@eslint-community/eslint-plugin-eslint-comments": "^4.7.2",

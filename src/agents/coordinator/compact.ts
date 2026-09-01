@@ -73,36 +73,39 @@ export async function compactSession(
   const lockHandle = await compressionLock.acquire(sessionId);
   try {
     try {
-      // dsh-owned transcript: the session log is authoritative and compaction
-      // must ride the upstream surface-replace protocol (P1.1b). Running the
-      // checkpoint flow would summarize into a store nobody reads — visible
-      // no-op instead, never a silent wrong result.
+      // dsh-owned transcript: the log is authoritative — hydrate the message
+      // window from its surface view and commit the result through the
+      // compaction bridge at the tail (the checkpoint flow below is the
+      // legacy store's path).
       const { dshOwnsTranscript } = await import('../checkpoint/index.js');
-      if (await dshOwnsTranscript(sessionId)) {
-        return {
-          text: 'Session history is owned by the dsh store; compaction lands with the surface-replace bridge (next phase).',
-          before: 0,
-          after: 0,
-        };
-      }
+      const dshOwned = await dshOwnsTranscript(sessionId);
       // Hermes `compress(force=True)` parity: manual /compact clears the
       // summary-failure cooldown BEFORE running so it retries immediately
       // after an auto-compact abort (auth/network flags stay — a successful
       // summary clears them, hermes #29559).
       clearFailureCooldown(sessionId);
-      const r = readLatestCheckpoint(sessionId);
-      const cv = (r?.checkpoint?.channel_values ?? {}) as Record<string, unknown>;
-      let msgs: BaseMessage[] = Array.isArray(cv.messages)
-        ? (cv.messages as any[]).map(rebuildMessage).filter((m): m is BaseMessage => m !== null)
-        : [];
+      let cv: Record<string, unknown> = {};
+      let msgs: BaseMessage[];
+      if (dshOwned) {
+        const { getAgentState } = await import('./state.js');
+        const st = await getAgentState(sessionId);
+        msgs = (((st?.values as Record<string, unknown> | undefined)?.messages as BaseMessage[]) ?? []).filter(Boolean);
+        if (msgs.length < 4) return { text: 'Not enough messages to compact.', before: msgs.length, after: msgs.length };
+      } else {
+        const r = readLatestCheckpoint(sessionId);
+        cv = (r?.checkpoint?.channel_values ?? {}) as Record<string, unknown>;
+        msgs = Array.isArray(cv.messages)
+          ? (cv.messages as any[]).map(rebuildMessage).filter((m): m is BaseMessage => m !== null)
+          : [];
 
-      // Fallback: checkpoint empty but archive has history (e.g. after prune).
-      if (msgs.length < 4) {
-        const archive = (await readArchiveMessages(sessionId))
-          .map(rebuildMessage)
-          .filter((m): m is BaseMessage => m !== null);
-        if (archive.length >= 4) msgs = archive;
-        else return { text: 'Not enough messages to compact.', before: msgs.length, after: msgs.length };
+        // Fallback: checkpoint empty but archive has history (e.g. after prune).
+        if (msgs.length < 4) {
+          const archive = (await readArchiveMessages(sessionId))
+            .map(rebuildMessage)
+            .filter((m): m is BaseMessage => m !== null);
+          if (archive.length >= 4) msgs = archive;
+          else return { text: 'Not enough messages to compact.', before: msgs.length, after: msgs.length };
+        }
       }
 
       // Build the summariser LLM fresh (same resolver turns use) — respects the
@@ -117,7 +120,17 @@ export async function compactSession(
         ? stripCompactionMarkers(
             extractText((msgs.find((m: any) => m.id === '__compaction_summary__') as any).content || '')
           )
-        : undefined;
+        : dshOwned
+          ? // A prior compaction's replacement checkpoint rides the surface as
+            // a plain user message — recover its summary for the incremental
+            // merge input the summarizer prompt expects.
+            (await import('@/dsh/compaction.js')).stripCheckpointFraming(
+              extractText(
+                (msgs.find((m: any) => String(extractText(m.content ?? '')).includes('<compacted-summary>')) as any)
+                  ?.content || ''
+              )
+            ) ?? undefined
+          : undefined;
 
       // Emit progress chunks — same ramp as compactContext node (0→0.1→0.2→tick→0.95→1)
       onChunk?.({ type: 'progress', ratio: 0 });
@@ -194,6 +207,38 @@ export async function compactSession(
             }),
           ]
         : compacted;
+
+      if (dshOwned) {
+        // Commit as an upstream compaction transaction on the dsh log — the
+        // only durable store this session has. The kept tail's message ids
+        // define the span; everything before them is shadowed.
+        const { commitDshCompaction } = await import('@/dsh/compaction.js');
+        const summaryMsg = compacted.find((m: any) => m.id === '__compaction_summary__');
+        const summaryText = summaryMsg ? stripCompactionMarkers(extractText((summaryMsg as any).content || '')) : '';
+        const keepIds = new Set(
+          compacted
+            .filter((m: any) => m.id && m.id !== '__compaction_summary__')
+            .map((m: any) => String(m.id))
+        );
+        const result = await commitDshCompaction(sessionId, {
+          summaryText,
+          keepIds,
+          provider: modelInfo?.provider ?? 'lucky',
+          model: modelInfo?.model?.id ?? '',
+        });
+        _clearCooldown(sessionId);
+        onChunk?.({ type: 'progress', ratio: 1 });
+        if (!result.committed) {
+          return { text: `Compaction failed: ${result.reason}`, before: msgs.length, after: msgs.length };
+        }
+        log.info({ sessionId, shadowed: result.shadowed, kept: result.kept }, 'Session compacted (dsh log)');
+        return {
+          text: `Compacted. ${msgs.length} → ${result.kept} messages`,
+          before: msgs.length,
+          after: result.kept ?? 0,
+        };
+      }
+
       // CC `createPostCompactFileAttachments` parity: re-attach recently-read
       // files (+ plan reference) after compaction so the model keeps context
       // and the UI shows the CC reads tree.
