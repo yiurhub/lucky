@@ -1,11 +1,18 @@
 /** Checkpoint + archive readers. Read SQLite directly so the renderer can
  *  hydrate large transcripts without LangGraph re-constituting the full
- *  state graph in memory. mtime-cached via cache.ts. */
+ *  state graph in memory. mtime-cached via cache.ts.
+ *
+ *  Store precedence: every reader folds the dsh session log first (the
+ *  transcript's source of truth once the dsh host is up — src/dsh/read.ts
+ *  projects it back to SessionMessage[]) and falls back to the legacy
+ *  checkpoint/archive when the host is down or the session has no dsh
+ *  records, so pre-existing sessions keep reading through the transition. */
 import { join } from 'path';
 import { existsSync } from 'fs';
 import { cachedByMtimes } from '@/services/bootstrap/cache.js';
 import { inflateMessages } from '@/services/session/blobs.js';
 import { decodeCheckpoint, loadUsageRows } from '@/agents/checkpoint/index.js';
+import { dshSurfaceMessages, dshTranscriptMessages, dshFirstUserPrompt } from '@/dsh/read.js';
 import type { SessionMessage } from './types.js';
 import { SESSIONS_DIR, invalidateCacheFor } from './config.js';
 import { buildToolCallIndexPublic, normalizeMessage } from './normalize.js';
@@ -26,6 +33,10 @@ export function deriveFirstPrompt(messages: { role: string; kind?: string; conte
  *  Source of truth for SessionDetail view. Post-compaction messages are gone here;
  *  use `loadAllHistoricalMessages` for compaction-immutable totals. */
 export async function loadFullMessages(sessionId: string): Promise<SessionMessage[]> {
+  // dsh log first — the current model surface is this reader's exact
+  // equivalent (post-replacement, post-compaction view).
+  const dsh = await dshSurfaceMessages(sessionId).catch(() => null);
+  if (dsh) return dsh;
   // Cache key on .db only — SQLite rewrites -wal on every checkpoint, so its
   // mtime shifts on writes unrelated to the caller; .db mtime is the stable signal.
   const files = [join(SESSIONS_DIR, sessionId, 'checkpoints.db')];
@@ -78,6 +89,10 @@ async function readLatestCheckpointMessagesFromSqlite(dbPath: string, threadId: 
  *  Reads SQLite directly to avoid LangGraph hydration blowing up the heap;
  *  merges non-pruned checkpoints with usage stubs from the global store. */
 export async function loadAllHistoricalMessages(sessionId: string): Promise<SessionMessage[]> {
+  // The append-origin transcript is the dsh equivalent (every message the
+  // user ever saw, usage riding on the assistant events).
+  const dsh = await dshTranscriptMessages(sessionId).catch(() => null);
+  if (dsh) return dsh;
   const dir = join(SESSIONS_DIR, sessionId);
   const dbPath = join(dir, 'checkpoints.db');
   const files = [dbPath];
@@ -131,6 +146,10 @@ async function readArchiveRawRows(sessionId: string): Promise<unknown[]> {
  *  and checkpoint pruning. Falls back to the latest checkpoint window when the
  *  archive is empty (a brand-new session before its first sync). */
 export async function loadArchivedMessages(sessionId: string, opts?: { inflate?: boolean }): Promise<SessionMessage[]> {
+  // dsh append-origin transcript: same "everything the user saw" contract,
+  // with content stored inline (no BlobRefs, so `inflate` is a no-op there).
+  const dsh = await dshTranscriptMessages(sessionId).catch(() => null);
+  if (dsh) return dsh;
   const dbPath = join(SESSIONS_DIR, sessionId, 'checkpoints.db');
   const inflate = !!opts?.inflate;
   return cachedByMtimes(`archive:${sessionId}:${inflate ? 'i' : 'n'}`, [dbPath], async () => {
@@ -155,6 +174,8 @@ export async function loadArchivedMessages(sessionId: string, opts?: { inflate?:
  *  the full-archive decode `loadArchivedMessages` pays. Returns null when there
  *  is no user message yet (caller falls back to the agent name). */
 export async function getFirstUserPrompt(sessionId: string): Promise<string | null> {
+  const dsh = await dshFirstUserPrompt(sessionId).catch(() => null);
+  if (dsh) return dsh;
   const dbPath = join(SESSIONS_DIR, sessionId, 'checkpoints.db');
   return cachedByMtimes(`firstprompt:${sessionId}`, [dbPath], async () => {
     if (!existsSync(dbPath)) return null;
@@ -240,6 +261,19 @@ export async function loadArchivedMessagePage(
   hasMoreBefore: boolean;
   hasMoreAfter: boolean;
 }> {
+  // dsh path: the current surface IS the post-compaction base (replaced
+  // nodes are already shadowed), content is inline so no inflate pass runs.
+  const dsh = await dshSurfaceMessages(sessionId).catch(() => null);
+  if (dsh) {
+    const { page, hasBefore, hasAfter } = sliceMessagePage(dsh, opts.limit, opts.before, opts.anchorMessageId);
+    return {
+      items: page,
+      oldestCursor: page[0]?.id ?? null,
+      newestCursor: page[page.length - 1]?.id ?? null,
+      hasMoreBefore: hasBefore,
+      hasMoreAfter: hasAfter,
+    };
+  }
   const norm = await loadArchivedMessages(sessionId);
   const raws = await readArchiveRawRows(sessionId);
   // base = post-compaction + non-system rows, indices aligned 1:1 with raws

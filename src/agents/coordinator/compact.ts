@@ -73,6 +73,18 @@ export async function compactSession(
   const lockHandle = await compressionLock.acquire(sessionId);
   try {
     try {
+      // dsh-owned transcript: the session log is authoritative and compaction
+      // must ride the upstream surface-replace protocol (P1.1b). Running the
+      // checkpoint flow would summarize into a store nobody reads — visible
+      // no-op instead, never a silent wrong result.
+      const { dshOwnsTranscript } = await import('../checkpoint/index.js');
+      if (await dshOwnsTranscript(sessionId)) {
+        return {
+          text: 'Session history is owned by the dsh store; compaction lands with the surface-replace bridge (next phase).',
+          before: 0,
+          after: 0,
+        };
+      }
       // Hermes `compress(force=True)` parity: manual /compact clears the
       // summary-failure cooldown BEFORE running so it retries immediately
       // after an auto-compact abort (auth/network flags stay — a successful

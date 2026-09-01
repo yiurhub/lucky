@@ -6,7 +6,7 @@ export { encodeCheckpoint, decodeCheckpoint, dbPath, SESSIONS_DIR, extractMessag
 export { openDb } from './schema.js';
 export { SqliteSaver, createCheckpointer, getCheckpointer } from './store.js';
 export { readLatestCheckpoint, readCheckpointHistory } from './read.js';
-export { persistCheckpoint } from './write.js';
+export { persistCheckpoint, dshOwnsTranscript } from './write.js';
 export {
   writeUsageRow,
   writeUsageRows,

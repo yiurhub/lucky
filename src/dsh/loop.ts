@@ -13,6 +13,8 @@ import { createScope } from '@deepseek-ai/dsh-scope';
 import { Session, SessionId, type Session as SessionType } from '@deepseek-ai/dsh-session';
 import type { UserMessage } from '@deepseek-ai/dsh-llm';
 import { getDshContext, isDshHostReady } from './host.js';
+import { legacySeedEvents } from './read.js';
+import { disposeDshProjection } from './events.js';
 import { dshUserMessage } from './events.js';
 import { invoke } from '../agents/coordinator/run.js';
 import { abortSuspendedTurn } from '../agents/query/suspended.js';
@@ -98,7 +100,25 @@ export async function ensureLuckyAgent(sid: string, userText?: string, cwd?: str
     const effectiveCwd = cwd ?? stored?.config.cwd;
     let session = sessions.get(sid) ?? ctx.sessions.get(SessionId(sid));
     if (!session) {
-      const prepared = ctx.sessions.prepare(SessionId(sid), effectiveCwd ? { meta: { cwd: effectiveCwd } } : undefined);
+      // Legacy transition: a lucky session whose history predates the dsh
+      // store (checkpoint-only — chatted while the host was down, or created
+      // before the store became the transcript source) replays that history
+      // into the fresh twin as a constructor seed, upstream's own replay
+      // mechanism (the Session constructor projects session/end-seed itself).
+      // A session with a stored log never reaches here — the get() above
+      // restores it — so the seed can never duplicate history.
+      const seed = await legacySeedEvents(sid);
+      const prepared = ctx.sessions.prepare(
+        SessionId(sid),
+        seed.length > 0
+          ? {
+              seed,
+              meta: { ...(effectiveCwd ? { cwd: effectiveCwd } : {}), seedLength: seed.length },
+            }
+          : effectiveCwd
+            ? { meta: { cwd: effectiveCwd } }
+            : undefined
+      );
       const detach = ctx.sessions.enter(prepared);
       void detach;
       // Upstream sessions.create() transaction tail: announce fires
@@ -155,6 +175,13 @@ function projectTwinTitle(session: SessionType, title?: string): void {
 
 /** Tear down every registered twin (host shutdown path). */
 export function disposeAllLuckyAgents(): void {
+  for (const sid of sessions.keys()) {
+    try {
+      disposeDshProjection(sid);
+    } catch {
+      /* teardown best-effort */
+    }
+  }
   for (const agent of agents.values()) {
     try {
       agent.dispose();
@@ -177,6 +204,11 @@ export function disposeDshTwin(sid: string): void {
   agents.delete(sid);
   sessions.delete(sid);
   luckyOwned.delete(sid);
+  try {
+    disposeDshProjection(sid);
+  } catch {
+    /* projection state teardown best-effort */
+  }
   try {
     dispose?.();
     twin?.dispose();

@@ -2,12 +2,30 @@
  *  These wrap the standalone checkpoint helpers with the live-merge
  *  semantics LangGraph's updateState used to provide. */
 import type { BaseMessage } from '@langchain/core/messages';
-import { persistCheckpoint, readLatestCheckpoint, readCheckpointHistory } from '../checkpoint/index.js';
+import logger from '@/utils/logger.js';
+import { persistCheckpoint, readLatestCheckpoint, readCheckpointHistory, dshOwnsTranscript } from '../checkpoint/index.js';
+import { dshContextMessages } from '@/dsh/read.js';
 import { inflateMessages } from '@/services/session/blobs.js';
 import { rebuildMessage } from '../graph/types.js';
 import { applyMessagesReducer } from './reducer.js';
 
+const log = logger('agent-state');
+
 export async function getAgentState(sessionId: string) {
+  // dsh-first: the session log is the context's source of truth once the host
+  // is up (checkpoint writes are gated off for dsh-owned sessions, so the
+  // checkpoint would go stale). Sessions with no dsh records — legacy ones —
+  // keep reading the checkpoint.
+  const dshMsgs = await dshContextMessages(sessionId).catch(() => null);
+  if (dshMsgs) {
+    return {
+      values: { messages: dshMsgs },
+      next: [],
+      tasks: [],
+      config: { configurable: { thread_id: sessionId } },
+      metadata: undefined,
+    };
+  }
   const r = readLatestCheckpoint(sessionId);
   if (!r) return undefined;
   const cv = (r.checkpoint?.channel_values ?? {}) as Record<string, unknown>;
@@ -40,6 +58,15 @@ export async function getAgentStateHistory(sessionId: string, limit?: number) {
 }
 
 export async function updateAgentState(sessionId: string, values: Record<string, unknown>, asNode?: string) {
+  // dsh-owned transcripts no longer checkpoint, so message mutations riding
+  // this path (renderer edit/delete via RemoveMessage, replay seeding) would
+  // merge into a stale row nobody reads. Contained loud no-op until the
+  // surface-replace bridge lands; fork/task seeding onto fresh (twin-less)
+  // sessions still takes the checkpoint path below.
+  if (await dshOwnsTranscript(sessionId)) {
+    log.warn({ sid: sessionId }, 'updateAgentState on dsh-owned session — bridge pending, update dropped');
+    return { values: (await getAgentState(sessionId))?.values ?? {} };
+  }
   // Merge `values` onto the latest checkpoint's channel_values the way
   // LangGraph's updateState did: the messages channel runs through the reducer
   // (RemoveMessage drops, replace-by-id, append); errors append; metadata

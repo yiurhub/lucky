@@ -1,14 +1,22 @@
 /** Session lifecycle: create / read / list / delete / reset / set-model.
  *  Owns the session.json on-disk shape; stat reads go through cache.ts.
- *  Best-effort throughout — agent checkpoints / file-history may be cold. */
+ *  Best-effort throughout — agent checkpoints / file-history may be cold.
+ *
+ *  Metadata store: lucky-scoped session metadata lives in the dsh `lucky`
+ *  domain KV (src/dsh/kv.ts, one record per session id) once the dsh host is
+ *  up; session.json is the read-only legacy store — a readable row migrates
+ *  into KV on first read, and when the host is down everything still works
+ *  against session.json so a boot failure never strands sessions. */
 import { join, resolve } from 'path';
 import { homedir } from 'os';
 import { existsSync } from 'fs';
 import { readFile, readdir, writeFile, rm, mkdir, access } from 'fs/promises';
 import { getLuckyDir } from '@/config/index.js';
 import { invalidate } from '@/services/bootstrap/cache.js';
+import type { KvTable } from '@deepseek-ai/dsh-storage-domain';
 import type { SessionConfig } from './types.js';
 import { SessionConfigSchema } from './types.js';
+import { invalidateDshReads } from '@/dsh/read.js';
 
 export const SESSIONS_DIR = join(getLuckyDir(), 'sessions');
 export const sessionDir = (id: string) => join(SESSIONS_DIR, id);
@@ -16,6 +24,54 @@ export const configFile = (id: string) => join(sessionDir(id), 'session.json');
 
 async function ensureDir() {
   if (!existsSync(SESSIONS_DIR)) await mkdir(SESSIONS_DIR, { recursive: true });
+}
+
+/** The KV table when the dsh host is up, else `null` (legacy session.json path). */
+async function kv(): Promise<KvTable<string, SessionConfig> | null> {
+  const { getLuckySessionsTable } = await import('@/dsh/kv.js');
+  return getLuckySessionsTable();
+}
+
+/** Read one legacy session.json row (unparsed failures → null). */
+async function readLegacy(id: string): Promise<SessionConfig | null> {
+  try {
+    const raw = await readFile(configFile(id), 'utf-8');
+    return SessionConfigSchema.parse(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+/** Resolve a session's metadata: KV record first; a KV miss migrates the
+ *  legacy row in (fire-and-forget) and serves it. Null when neither store
+ *  knows the id. */
+async function resolveConfig(id: string): Promise<SessionConfig | null> {
+  const table = await kv();
+  if (!table) return readLegacy(id);
+  const record = table.get(id);
+  if (record) return record;
+  const legacy = await readLegacy(id);
+  if (legacy) {
+    try {
+      await table.put(id, legacy);
+    } catch {
+      /* KV write failed — keep serving the legacy row */
+    }
+  }
+  return legacy;
+}
+
+/** Persist a full config: KV when available (the only store the host-up path
+ *  writes), session.json otherwise. */
+async function storeConfig(id: string, config: SessionConfig): Promise<void> {
+  const table = await kv();
+  if (table) {
+    await table.put(id, config);
+    return;
+  }
+  await ensureDir();
+  await mkdir(sessionDir(id), { recursive: true });
+  await writeFile(configFile(id), JSON.stringify(config, null, 2));
 }
 
 /** Idempotent: a re-create returns the existing config without clobbering createdAt. */
@@ -30,10 +86,8 @@ export async function createSession(
     invalidateCacheFor(existing.config.id);
     return existing.config;
   }
-  await ensureDir();
   const sid = sessionId || crypto.randomUUID();
   const now = Date.now();
-  await mkdir(sessionDir(sid), { recursive: true });
   const resolvedCwd = cwd ? await resolveSessionCwd(cwd) : undefined;
   const config = SessionConfigSchema.parse({
     id: sid,
@@ -49,7 +103,7 @@ export async function createSession(
     createdAt: now,
     updatedAt: now,
   });
-  await writeFile(configFile(sid), JSON.stringify(config, null, 2));
+  await storeConfig(sid, config);
   return config;
 }
 
@@ -64,7 +118,7 @@ export async function setSessionCwd(sessionId: string, cwd: string): Promise<boo
   if (!resolved) return false;
   s.config.cwd = resolved;
   s.config.updatedAt = Date.now();
-  await writeFile(configFile(sessionId), JSON.stringify(s.config, null, 2));
+  await storeConfig(sessionId, s.config);
   invalidateCacheFor(sessionId);
   return true;
 }
@@ -77,13 +131,13 @@ export async function getSessionCwd(sessionId: string): Promise<string | undefin
 }
 
 /** Unpin a session's working directory (the Explorer "clear workspace" path).
- *  Removes the cwd field from session.json so tools fall back to process.cwd(). */
+ *  Removes the cwd field so tools fall back to process.cwd(). */
 export async function clearSessionCwd(sessionId: string): Promise<boolean> {
   const s = await getSession(sessionId);
   if (!s) return false;
   delete s.config.cwd;
   s.config.updatedAt = Date.now();
-  await writeFile(configFile(sessionId), JSON.stringify(s.config, null, 2));
+  await storeConfig(sessionId, s.config);
   invalidateCacheFor(sessionId);
   return true;
 }
@@ -102,16 +156,17 @@ async function resolveSessionCwd(input: string): Promise<string | undefined> {
 }
 
 /** Set the session's display title. null clears the title so the derived
- *  firstPrompt shows again. Persists to session.json + invalidates the
- *  cached snapshot; returns false for an unknown session. The dsh twin's
- *  log-backed title follows via ctx.sessionTitle.rename (contained). */
+ *  firstPrompt shows again. Persists to the session metadata store +
+ *  invalidates the cached snapshot; returns false for an unknown session.
+ *  The dsh twin's log-backed title follows via ctx.sessionTitle.rename
+ *  (contained). */
 export async function setSessionTitle(sessionId: string, title: string | null): Promise<boolean> {
   const s = await getSession(sessionId);
   if (!s) return false;
   if (title === null || title === '') delete s.config.title;
   else s.config.title = title;
   s.config.updatedAt = Date.now();
-  await writeFile(configFile(sessionId), JSON.stringify(s.config, null, 2));
+  await storeConfig(sessionId, s.config);
   invalidateCacheFor(sessionId);
   try {
     const { getDshSession } = await import('@/dsh/loop.js');
@@ -127,43 +182,44 @@ export async function setSessionTitle(sessionId: string, title: string | null): 
   return true;
 }
 
-/** Set the per-session model. Writes session.json + invalidates the cached
- *  stats snapshot so the next computeSessionStats() reads the new model.
- *  Returns false if the session id is unknown. The new model takes effect
- *  on the NEXT invoke (the in-flight LLM call, if any, finishes with the
- *  old model). */
+/** Set the per-session model. Persists + invalidates the cached stats
+ *  snapshot so the next computeSessionStats() reads the new model. Returns
+ *  false if the session id is unknown. The new model takes effect on the
+ *  NEXT invoke (the in-flight LLM call, if any, finishes with the old
+ *  model). */
 export async function setSessionModel(sessionId: string, modelId: string): Promise<boolean> {
   const s = await getSession(sessionId);
   if (!s) return false;
   s.config.model = modelId;
   s.config.updatedAt = Date.now();
-  await writeFile(configFile(sessionId), JSON.stringify(s.config, null, 2));
+  await storeConfig(sessionId, s.config);
   invalidateCacheFor(sessionId);
   return true;
 }
 
-/** Set the per-session reasoning effort. Writes session.json + invalidates the
- *  cached stats snapshot so the next computeSessionStats() reads the new level.
- *  "auto" clears the override so the default (max) applies. Takes effect on the
- *  NEXT invoke (the in-flight LLM call, if any, finishes with the old effort). */
+/** Set the per-session reasoning effort. Persists + invalidates the cached
+ *  stats snapshot so the next computeSessionStats() reads the new level.
+ *  "auto" clears the override so the default (max) applies. Takes effect on
+ *  the NEXT invoke (the in-flight LLM call, if any, finishes with the old
+ *  effort). */
 export async function setSessionEffort(sessionId: string, effort: string): Promise<boolean> {
   const s = await getSession(sessionId);
   if (!s) return false;
   s.config.effort = effort;
   s.config.updatedAt = Date.now();
-  await writeFile(configFile(sessionId), JSON.stringify(s.config, null, 2));
+  await storeConfig(sessionId, s.config);
   invalidateCacheFor(sessionId);
   return true;
 }
 
-/** Merge a partial update into session.json (read-modify-write). Best-effort;
- *  returns false if the session id is unknown. Drives the turn in-flight /
- *  resume-pending markers used by restart hot-recovery. */
+/** Merge a partial update into the session's metadata (read-modify-write).
+ *  Best-effort; returns false if the session id is unknown. Drives the turn
+ *  in-flight / resume-pending markers used by restart hot-recovery. */
 export async function patchSession(sessionId: string, patch: Partial<SessionConfig>): Promise<boolean> {
   const s = await getSession(sessionId);
   if (!s) return false;
   const next: SessionConfig = { ...s.config, ...patch, updatedAt: Date.now() };
-  await writeFile(configFile(sessionId), JSON.stringify(next, null, 2));
+  await storeConfig(sessionId, next);
   invalidateCacheFor(sessionId);
   return true;
 }
@@ -194,31 +250,39 @@ export async function clearTurnMarkers(sessionId: string): Promise<boolean> {
 
 export async function getSession(id: string): Promise<{ config: SessionConfig } | null> {
   try {
-    const raw = await readFile(configFile(id), 'utf-8');
-    return { config: SessionConfigSchema.parse(JSON.parse(raw)) };
+    const config = await resolveConfig(id);
+    return config ? { config } : null;
   } catch {
     return null;
   }
 }
 
 export async function listSessions(): Promise<SessionConfig[]> {
+  // KV rows are the store once the host is up; legacy rows still on disk (and
+  // therefore invisible to KV listing until read-migrated) union in.
+  const table = await kv();
+  const rows = new Map<string, SessionConfig>();
+  if (table) {
+    try {
+      for (const [id, config] of table.entries()) rows.set(id, config);
+    } catch {
+      /* domain unreadable — legacy listing below still runs */
+    }
+  }
   try {
     const entries = await readdir(SESSIONS_DIR, { withFileTypes: true });
     const dirs = entries.filter((d) => d.isDirectory());
-    const rows = await Promise.all(
+    await Promise.all(
       dirs.map(async (d) => {
-        try {
-          const raw = await readFile(configFile(d.name), 'utf-8');
-          return SessionConfigSchema.parse(JSON.parse(raw));
-        } catch {
-          return null;
-        }
+        if (rows.has(d.name)) return;
+        const legacy = await readLegacy(d.name);
+        if (legacy) rows.set(d.name, legacy);
       })
     );
-    return rows.filter((r): r is SessionConfig => r !== null);
   } catch {
-    return [];
+    /* no legacy dir — KV rows only */
   }
+  return [...rows.values()];
 }
 
 export async function getOrCreateSession(id: string): Promise<SessionConfig> {
@@ -248,6 +312,14 @@ export async function deleteSession(id: string): Promise<boolean> {
     } catch {
       /* dsh host down — nothing to tear down */
     }
+    // Drop the KV record too — a deleted session must not reappear from the
+    // metadata store.
+    try {
+      const table = await kv();
+      await table?.delete(id);
+    } catch {
+      /* KV delete is best-effort */
+    }
     // Close SqliteSaver's handle first — on Windows an open SQLite file
     // locks the dir and rm returns EBUSY even with force:true.
     try {
@@ -275,8 +347,8 @@ export async function deleteSession(id: string): Promise<boolean> {
   }
 }
 
-/** Wipe a session's checkpoint history + file-history snapshots; session.json
- *  is kept so the row reappears. The shared history.jsonl is intentionally left
+/** Wipe a session's checkpoint history + file-history snapshots; the session
+ *  row is kept so it reappears. The shared history.jsonl is intentionally left
  *  intact (audit log, not conversation state). Used by /clear and by agent
  *  delete for sessions that can't be rm'd (shared / active / main). */
 export async function resetSession(id: string): Promise<boolean> {
@@ -307,4 +379,5 @@ export function invalidateCacheFor(id: string): void {
   invalidate(`stats:${id}:n`);
   invalidate(`archive:${id}:i`);
   invalidate(`archive:${id}:n`);
+  invalidateDshReads(id);
 }

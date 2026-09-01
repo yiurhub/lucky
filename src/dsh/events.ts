@@ -8,10 +8,14 @@
  *  never breaks the chat stream.
  *
  *  Step semantics mirror the upstream agent loop (one step = one model call
- *  plus the tool executions it requested): the step's assistant/message is
- *  flushed when its first tool call lands, tool/call + tool/result append
- *  inside that step, and model content after tools opens the next step. */
+ *  plus the tool executions it requested): the step's assistant/message —
+ *  carrying the step's text/reasoning AND its tool-call blocks — is flushed
+ *  with the assistant/chunk seqs as sourceEventSeqs, then each tool/call
+ *  logs, then each tool/result cites its call's seq. Because the wire's
+ *  running tool_call frames arrive DURING the model stream, the calls they
+ *  announce buffer until the first completed frame proves the step ended. */
 import type { Session } from '@deepseek-ai/dsh-session';
+import { canonicalHeader } from '@deepseek-ai/dsh-session';
 import {
   createMessage,
   type AssistantMessage,
@@ -36,6 +40,17 @@ export type TurnEndReason =
   | { kind: 'aborted'; reason: { kind: 'user' } | { kind: 'legacy' } }
   | { kind: 'error'; error: { message: string; code: string } };
 
+interface CallRecord {
+  callId: string;
+  name: string;
+  /** Raw model-argument JSON (the tool/call contract). */
+  argsJson: string;
+  /** The tool/call event's seq — cited by the paired result's sources. */
+  callSeq?: number;
+  /** The tool/result has been appended (or synthesized at turn end). */
+  done: boolean;
+}
+
 interface TurnState {
   turn: number;
   step: number;
@@ -44,6 +59,12 @@ interface TurnState {
   reasoning: string;
   /** Whether this step's assistant/message has been flushed yet. */
   flushed: boolean;
+  /** assistant/chunk seqs since this step opened — the message's sources. */
+  chunkSeqs: number[];
+  /** This step's tool calls in model order, announced by running frames. */
+  calls: CallRecord[];
+  /** Whether the step's tool/call events have been logged. */
+  callsLogged: boolean;
   /** A finished tool call landed in this step — the next model-driven content opens a new step. */
   sawTools: boolean;
 }
@@ -57,13 +78,6 @@ const turns = new Map<string, TurnState>();
  *  pre-park running frame carried. Unfinished entries are finalized with a
  *  synthetic aborted result at turn end (upstream's skipped-call parity), so
  *  every tool/call keeps its paired tool/result. */
-interface CallRecord {
-  name: string;
-  argsJson: string;
-  /** The tool/result has been appended (or synthesized at turn end). */
-  done: boolean;
-}
-
 const callRecords = new Map<string, Map<string, CallRecord>>();
 
 function callRecord(sid: string): Map<string, CallRecord> {
@@ -75,13 +89,23 @@ function callRecord(sid: string): Map<string, CallRecord> {
   return m;
 }
 
-function append(session: Session, type: string, data: unknown, surface?: { surfaceOp: 'append' }): void {
+/** Append one event and return its seq (`undefined` when the append failed —
+ *  contained; a result whose call seq is lost simply cites no sources). */
+function append(session: Session, type: string, data: unknown, opts?: { surfaceOp: 'append'; sourceEventSeqs?: number[] }): number | undefined {
   try {
+    const surface = opts?.surfaceOp
+      ? { surfaceOp: opts.surfaceOp, ...(opts.sourceEventSeqs ? { sourceEventSeqs: opts.sourceEventSeqs } : {}) }
+      : undefined;
     if (surface)
-      (session as unknown as { append(t: string, d: unknown, s: unknown): unknown }).append(type, data, surface);
-    else (session as unknown as { append(t: string, d: unknown): unknown }).append(type, data);
+      return (session as unknown as { append(t: string, d: unknown, s: unknown): { seq: number } }).append(
+        type,
+        data,
+        surface
+      )?.seq;
+    return (session as unknown as { append(t: string, d: unknown): { seq: number } }).append(type, data)?.seq;
   } catch (e) {
     log.warn({ err: (e as Error)?.message, type }, 'dsh session append failed');
+    return undefined;
   }
 }
 
@@ -97,10 +121,16 @@ function textOf(data: unknown): string {
 // refresh); flushes read the last resolved value, falling back to the
 // lucky-agent placeholder until the first refresh lands.
 
-const provenanceBySid = new Map<string, { provider: string; model: string }>();
+interface ProvInfo {
+  provider: string;
+  model: string;
+  contextWindow?: number;
+}
+
+const provenanceBySid = new Map<string, ProvInfo>();
 const DEFAULT_PROVENANCE = { provider: 'lucky', model: 'lucky-agent' };
 
-function provenanceFor(sid: string): { provider: string; model: string } {
+function provenanceFor(sid: string): ProvInfo {
   return provenanceBySid.get(sid) ?? DEFAULT_PROVENANCE;
 }
 
@@ -117,11 +147,63 @@ function refreshProvenance(sid: string): void {
       const modelId = await resolveModelId(sid, primary, getSession);
       const cfg = getEffectiveModelConfig(modelId);
       const bare = modelId.includes('/') ? modelId.slice(modelId.lastIndexOf('/') + 1) : modelId;
-      provenanceBySid.set(sid, { provider: cfg?.provider ?? DEFAULT_PROVENANCE.provider, model: bare });
+      provenanceBySid.set(sid, {
+        provider: cfg?.provider ?? DEFAULT_PROVENANCE.provider,
+        model: bare,
+        ...(cfg?.model.contextWindow ? { contextWindow: cfg.model.contextWindow } : {}),
+      });
     } catch (e) {
       log.debug({ err: (e as Error)?.message, sid }, 'provenance refresh failed');
     }
   })();
+}
+
+// ── request records ──
+// Upstream logs the model call's request/header once per agent lifetime
+// (`initial` on a fresh log, `resume` over a restored baseline) and again only
+// when the header changes (`change`), plus request/context whenever the
+// recorded route differs — both positionally inside the step that made the
+// call. The trajectory view is request-centric: it resolves step headers from
+// these records, so every step must carry them.
+
+/** Per-process "this loop instance already logged a request header" flags —
+ *  upstream's requestHeaderLogged rides the agent instance, so a twin
+ *  surviving across turns logs once and a re-created twin logs again. */
+const headerLogged = new Set<string>();
+
+/** Log the request/header + request/context pair for the model call about to
+ *  open this step — upstream appends both right before dispatch. Contained:
+ *  a fold/append failure logs and leaves the step without records. */
+function logRequestEvents(session: Session): void {
+  try {
+    const sid = session.header.id as string;
+    const prov = provenanceFor(sid);
+    // Skip while the async refresh hasn't landed — the placeholder ids are an
+    // invention and would stick in the log as the baseline for change checks.
+    if (prov === DEFAULT_PROVENANCE) return;
+    const { provider, model, contextWindow } = prov;
+    const header = canonicalHeader({ config: { provider, model } });
+    let last: { data?: { header?: { config?: { provider?: string; model?: string } } } } | undefined;
+    for (let i = session.events.length - 1; i >= 0; i--) {
+      if ((session.events[i] as { type: string }).type === 'request/header') {
+        last = session.events[i] as typeof last;
+        break;
+      }
+    }
+    if (!headerLogged.has(sid)) {
+      headerLogged.add(sid);
+      append(session, 'request/header', { header, reason: last ? 'resume' : 'initial' });
+      append(session, 'request/context', { provider, model, ...(contextWindow ? { contextWindow } : {}) });
+      return;
+    }
+    const prev = last?.data?.header?.config;
+    if (!prev || prev.provider !== provider || prev.model !== model) {
+      append(session, 'request/header', { header, reason: 'change' });
+      append(session, 'request/context', { provider, model, ...(contextWindow ? { contextWindow } : {}) });
+    }
+  } catch (e) {
+    log.debug({ err: (e as Error)?.message }, 'request record skipped');
+  }
 }
 
 /** User message awaiting its turn — runMessage records the message BEFORE the
@@ -130,12 +212,33 @@ function refreshProvenance(sid: string): void {
  *  right after step/start). Stashed here and flushed by dshTurnStart. */
 const pendingUser = new Map<string, string>();
 
+/** Drop every per-sid projection state entry (twin teardown path — a later
+ *  twin for the same id must re-log its request header, not inherit flags). */
+export function disposeDshProjection(sid: string): void {
+  pendingUser.delete(sid);
+  turns.delete(sid);
+  callRecord(sid).clear();
+  provenanceBySid.delete(sid);
+  headerLogged.delete(sid);
+}
+
 /** Open a turn (and its first step) in the dsh log. Called by the pipe before the first chunk. */
 export function dshTurnStart(sid: string, turnId: string): void {
   const session = getDshSession(sid);
   if (!session) return;
   const turn = session.events.filter((e) => e.type === 'turn/start').length + 1;
-  turns.set(sid, { turn, step: 1, stepOpen: true, text: '', reasoning: '', flushed: false, sawTools: false });
+  turns.set(sid, {
+    turn,
+    step: 1,
+    stepOpen: true,
+    text: '',
+    reasoning: '',
+    flushed: false,
+    chunkSeqs: [],
+    calls: [],
+    callsLogged: false,
+    sawTools: false,
+  });
   refreshProvenance(sid);
   append(session, 'turn/start', { turn });
   append(session, 'step/start', { turn, step: 1 });
@@ -146,6 +249,7 @@ export function dshTurnStart(sid: string, turnId: string): void {
     pendingUser.delete(sid);
     appendUserMessage(session, pending);
   }
+  logRequestEvents(session);
   void turnId;
 }
 
@@ -158,22 +262,30 @@ function closeStep(session: Session, st: TurnState): void {
 
 /** Start the next step — used when assistant content resumes after tools (a new model call). */
 function nextStep(session: Session, st: TurnState): void {
+  logStepCalls(session, st);
   closeStep(session, st);
   st.step += 1;
   st.stepOpen = true;
   st.flushed = false;
+  st.calls = [];
+  st.callsLogged = false;
+  st.chunkSeqs = [];
   append(session, 'step/start', { turn: st.turn, step: st.step });
+  logRequestEvents(session);
 }
 
 /** Flush the accumulated assistant message for this step (content blocks +
- *  usage). `force` writes an empty-stream message so a pure tool-call step
- *  still carries its assistant node in derived history (upstream's
- *  known-empty allowance on `assistant/message`). */
-function flushAssistant(session: Session, st: TurnState, usage?: TokenUsage, force = false): void {
+ *  usage). The message carries the step's tool-call blocks alongside its
+ *  text/reasoning (upstream assembles the same content) and cites the step's
+ *  chunk seqs. `force` writes a tool-call-only or interrupted message so a
+ *  step without streamed text still carries its assistant node;
+ *  `interrupted` marks a turn cancelled mid-stream (upstream parity). */
+function flushAssistant(session: Session, st: TurnState, usage?: TokenUsage, force = false, interrupted = false): void {
   if (st.flushed) return;
   const blocks: ContentBlock[] = [];
   if (st.reasoning) blocks.push({ type: 'reasoning', text: st.reasoning });
   if (st.text) blocks.push({ type: 'text', text: st.text });
+  for (const c of st.calls) blocks.push({ type: 'tool-call', id: c.callId as CallId, name: c.name, arguments: c.argsJson });
   if (blocks.length === 0 && usage === undefined && !force) return;
   const { provider, model } = provenanceFor(session.header.id as string);
   const message = createMessage({
@@ -184,12 +296,37 @@ function flushAssistant(session: Session, st: TurnState, usage?: TokenUsage, for
   append(
     session,
     'assistant/message',
-    { turn: st.turn, step: st.step, message, ...(usage ? { usage } : {}) },
-    { surfaceOp: 'append' }
+    {
+      turn: st.turn,
+      step: st.step,
+      message,
+      ...(usage ? { usage } : {}),
+      ...(interrupted ? { interrupted: true as const } : {}),
+    },
+    { surfaceOp: 'append', sourceEventSeqs: st.chunkSeqs.filter((s) => s >= 0) }
   );
   st.text = '';
   st.reasoning = '';
   st.flushed = true;
+}
+
+/** Log the step's buffered tool/call events — the assistant/message lands
+ *  first (upstream order: the message that requested the calls precedes
+ *  them), then one call per buffered record, model order. */
+function logStepCalls(session: Session, st: TurnState): void {
+  if (st.callsLogged) return;
+  if (!st.flushed) flushAssistant(session, st, undefined, true);
+  for (const c of st.calls) {
+    if (c.callSeq === undefined)
+      c.callSeq = append(session, 'tool/call', {
+        turn: st.turn,
+        step: st.step,
+        callId: c.callId as CallId,
+        name: c.name,
+        arguments: c.argsJson,
+      });
+  }
+  st.callsLogged = true;
 }
 
 /** Close a turn in the dsh log. Called by the pipe on completion / park / abort. */
@@ -198,21 +335,20 @@ export function dshTurnEnd(sid: string, reason: TurnEndReason): void {
   const st = turns.get(sid);
   if (!session || !st) return;
   try {
+    const aborted = reason.kind === 'aborted';
+    // An abort with streamed-but-unflushed content finalizes the prefix as an
+    // interrupted message (upstream parity: only when content exists).
+    if (!st.flushed) {
+      const hasContent = !!(st.text || st.reasoning || st.calls.length > 0);
+      if (hasContent) flushAssistant(session, st, undefined, true, aborted);
+    }
+    logStepCalls(session, st);
     // Synthetic results for calls whose completion frame never arrived
     // (aborted / budget-exhausted turn) — upstream's appendSkippedToolCall
     // parity: every tool/call keeps its paired tool/result.
-    const records = callRecord(sid);
-    for (const [callId, rec] of records) {
+    for (const rec of st.calls) {
       if (rec.done) continue;
-      appendToolResult(
-        session,
-        st,
-        callId,
-        rec.name,
-        'Error: tool call aborted before dispatch',
-        true,
-        'ABORTED_BEFORE_DISPATCH'
-      );
+      appendToolResult(session, st, rec, 'Error: tool call aborted before dispatch', true, 'ABORTED_BEFORE_DISPATCH');
       rec.done = true;
     }
     flushAssistant(session, st);
@@ -230,16 +366,17 @@ export function dshTurnEnd(sid: string, reason: TurnEndReason): void {
 function appendToolResult(
   session: Session,
   st: TurnState,
-  callId: string,
-  name: string,
+  rec: CallRecord,
   text: string,
   failed: boolean,
   code?: string
 ): void {
   const message = createMessage({
     role: 'user',
-    content: [{ type: 'tool-result', toolCallId: callId as unknown as CallId, content: [{ type: 'text', text }] }],
-    source: { kind: 'tool', callId: callId as unknown as CallId },
+    content: [
+      { type: 'tool-result', toolCallId: rec.callId as CallId, isError: failed, content: [{ type: 'text', text }] },
+    ],
+    source: { kind: 'tool', callId: rec.callId as CallId },
   });
   append(
     session,
@@ -248,9 +385,12 @@ function appendToolResult(
       turn: st.turn,
       step: st.step,
       message,
-      ...(failed ? { error: { name, code: code ?? 'TOOL_ERROR' } } : {}),
+      ...(failed ? { error: { name: rec.name, code: code ?? 'TOOL_ERROR' } } : {}),
     },
-    { surfaceOp: 'append' }
+    {
+      surfaceOp: 'append',
+      ...(rec.callSeq !== undefined ? { sourceEventSeqs: [rec.callSeq] } : {}),
+    }
   );
 }
 
@@ -318,6 +458,10 @@ export function dshSinkChunk(sid: string, frame: IResponseMessage): void {
   const st = turns.get(sid);
   if (!session || !st) return;
   try {
+    // Retry the step-opening request/header pair here: turn 1's provenance
+    // refresh is async and usually lands between dshTurnStart and the first
+    // streamed chunk — this is the last position still ahead of the chunks.
+    if (frame.type === 'text' || frame.type === 'content' || frame.type === 'thinking') logRequestEvents(session);
     switch (frame.type) {
       case 'text':
       case 'content': {
@@ -328,11 +472,13 @@ export function dshSinkChunk(sid: string, frame: IResponseMessage): void {
           st.sawTools = false;
         }
         st.text += delta;
-        append(session, 'assistant/chunk', {
-          turn: st.turn,
-          step: st.step,
-          chunk: { type: 'text-delta', index: 0, text: delta },
-        });
+        st.chunkSeqs.push(
+          append(session, 'assistant/chunk', {
+            turn: st.turn,
+            step: st.step,
+            chunk: { type: 'text-delta', index: 0, text: delta },
+          }) ?? -1
+        );
         return;
       }
       case 'thinking': {
@@ -343,43 +489,40 @@ export function dshSinkChunk(sid: string, frame: IResponseMessage): void {
           st.sawTools = false;
         }
         st.reasoning += d.content;
-        append(session, 'assistant/chunk', {
-          turn: st.turn,
-          step: st.step,
-          chunk: { type: 'reasoning-delta', index: 0, text: d.content },
-        });
+        st.chunkSeqs.push(
+          append(session, 'assistant/chunk', {
+            turn: st.turn,
+            step: st.step,
+            chunk: { type: 'reasoning-delta', index: 0, text: d.content },
+          }) ?? -1
+        );
         return;
       }
       case 'tool_call': {
         const d = frame.data as ToolCallFrameData;
         if (!d?.call_id) return;
+        if (st.sawTools) {
+          nextStep(session, st);
+          st.sawTools = false;
+        }
+        // First sighting: buffer the call (args the model produced). The
+        // record is shared with the per-session map so a park/resume — which
+        // re-drives completion frames into a NEW turn state — sees the same
+        // done flag and never double-logs a call.
         const records = callRecord(sid);
-        // First sighting: flush the requesting step's assistant message,
-        // open a fresh step when tools already ran here, then log the call
-        // with the raw model-argument JSON (the dsh contract).
         let rec = records.get(d.call_id);
         if (!rec) {
-          if (st.sawTools) {
-            nextStep(session, st);
-            st.sawTools = false;
-          }
-          flushAssistant(session, st, undefined, true);
           const argsJson =
             typeof d.raw_args === 'string' && d.raw_args ? d.raw_args : JSON.stringify(d.input ?? d.args ?? {});
-          rec = { name: d.name, argsJson, done: false };
+          rec = { callId: d.call_id, name: d.name, argsJson, done: false };
           records.set(d.call_id, rec);
-          append(session, 'tool/call', {
-            turn: st.turn,
-            step: st.step,
-            callId: d.call_id as unknown as CallId,
-            name: d.name,
-            arguments: argsJson,
-          });
         }
+        if (!st.calls.includes(rec)) st.calls.push(rec);
         if ((d.status === 'completed' || d.status === 'error') && !rec.done) {
           const failed = d.status === 'error';
           const text = failed ? (d.error ?? 'tool failed') : (d.output ?? '');
-          appendToolResult(session, st, d.call_id, d.name, text, failed);
+          logStepCalls(session, st);
+          appendToolResult(session, st, rec, text, failed);
           rec.done = true;
           st.sawTools = true;
         }

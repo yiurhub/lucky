@@ -2,7 +2,14 @@
  *  Called on every turn after tools settle + at finalize — replaces
  *  LangGraph's per-node auto-checkpoint with one explicit snapshot.
  *  Best-effort: a failure is logged and swallowed so a checkpoint write
- *  never breaks the turn. */
+ *  never breaks the turn.
+ *
+ *  dsh-store gating: when the dsh host is up AND the session has a live dsh
+ *  twin, the dsh session log is the transcript's source of truth (events.ts
+ *  projects every message there) and this legacy checkpoint write is skipped;
+ *  every other case — host down, twin missing (never turned / creation
+ *  failed) — keeps the checkpoint authoritative so a dsh boot failure never
+ *  bricks chat persistence. */
 import logger from '@/utils/logger.js';
 import { existsSync, mkdirSync } from 'fs';
 import { join } from 'path';
@@ -15,6 +22,18 @@ import { loadConfig } from '@/config/index.js';
 
 const log = logger('checkpoint');
 
+/** Whether the dsh session log owns this thread's transcript (host up + live twin). */
+export async function dshOwnsTranscript(threadId: string): Promise<boolean> {
+  try {
+    const { isDshHostReady } = await import('@/dsh/host.js');
+    if (!isDshHostReady()) return false;
+    const { getDshSession } = await import('@/dsh/loop.js');
+    return getDshSession(threadId) !== null;
+  } catch {
+    return false;
+  }
+}
+
 /** Write a fresh checkpoint row for a thread from a raw `channel_values` map:
  *  externalise oversized blobs, INSERT (replacing the lineage), prune old rows,
  *  and sync the message archive + FTS. */
@@ -23,6 +42,7 @@ export async function persistCheckpoint(
   channelValues: Record<string, unknown>,
   metadata: Record<string, unknown> = {}
 ): Promise<void> {
+  if (await dshOwnsTranscript(threadId)) return;
   try {
     const dir = join(SESSIONS_DIR, threadId);
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
