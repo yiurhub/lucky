@@ -11,6 +11,7 @@ import { createPersonaCommand } from './persona.js';
 import { createCompactCommand } from './compact.js';
 import { createCheckpointsCommand } from './checkpoints.js';
 import { createPluginCommand } from './plugin.js';
+import { createMigrateSessionsCommand } from './migrate-sessions.js';
 
 /** Register every CLI subcommand on the given `program`. Each factory lives
  *  in its own file under `commands/`; this module is the only place that
@@ -30,4 +31,5 @@ export function registerCommands(program: Command): void {
   program.addCommand(createCompactCommand());
   program.addCommand(createCheckpointsCommand());
   program.addCommand(createPluginCommand());
+  program.addCommand(createMigrateSessionsCommand());
 }
