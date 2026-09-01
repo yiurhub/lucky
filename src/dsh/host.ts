@@ -108,6 +108,20 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
     return { port, version };
   }
 
+  // CLI parity: a real `dsh --profile lucky` process carries the flag in
+  // argv, and in-profile plugins legitimately key on it (dshmarket resolves
+  // its profile as config ?? argv --profile ?? 'web' — without this the
+  // market inside the embedded host manages the WRONG profile: it would
+  // install/verify against `web` while the running composition is `lucky`,
+  // and "restart to activate" can never fire). Appended after commander has
+  // parsed (startDshHost runs from bootstrap, post-dispatch), so no CLI
+  // parsing is affected.
+  const flagAt = process.argv.indexOf('--profile');
+  if (flagAt === -1) process.argv.push('--profile', PROFILE_NAME);
+  else if (process.argv[flagAt + 1] !== PROFILE_NAME) {
+    throw new Error(`dsh host boots profile "${PROFILE_NAME}" but argv carries --profile "${process.argv[flagAt + 1]}"`);
+  }
+
   const bootPromise = (async () => {
     try {
       const home = resolveDshHome();
