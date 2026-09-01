@@ -426,6 +426,12 @@ function appendUserMessage(session: Session, text: string): void {
  *  logs (native batches carry real content). */
 export function dshUserMessage(sid: string, text: string): void {
   if (!text.trim()) return;
+  // Pre-warm the provenance chain here: the resolve takes ~2s (imports +
+  // config + providers), and dshTurnStart's logRequestEvents skips while it
+  // is unsettled — warming at message-arrival time (LLM connect happens in
+  // between) lets the request records land at their native position, ahead
+  // of the first streamed chunk.
+  refreshProvenance(sid);
   if (!turns.has(sid)) {
     pendingUser.set(sid, text);
     return;
