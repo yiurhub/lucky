@@ -17,7 +17,13 @@ export async function computeSessionStats(id: string, historical = true): Promis
   if (!session) return null;
   const dir = sessionDir(id);
   const files = [configFile(id), join(dir, 'checkpoints.db')];
-  return cachedByMtimes(`stats:${id}:${historical ? 'h' : 'n'}`, files, async () => {
+  // dsh-owned transcripts advance the dsh log, not these files, so the log
+  // position joins the cache key — without it the mtime cache never busts and
+  // stats go stale.
+  const { dshLogVersion } = await import('@/dsh/read.js');
+  const version = await dshLogVersion(id).catch(() => null);
+  const key = `stats:${id}:${historical ? 'h' : 'n'}${version != null ? `:dsh${version}` : ''}`;
+  return cachedByMtimes(key, files, async () => {
     // Effective model: a session with an empty model follows the global
     // default, so resolve it the same way resolveModelId does for the LLM.
     const modelId = session.config.model || loadConfig().defaults?.model?.primary || '';

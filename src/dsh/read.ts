@@ -202,6 +202,37 @@ export function invalidateDshReads(sid: string): void {
   transcriptCache.delete(sid);
 }
 
+/** Short memo for the persisted-revision lookup — listSnapshots walks the
+ *  whole store per call, and stats polls repeat it for unchanged sessions. */
+const versionMemo = new Map<string, { until: number; value: number | string | null }>();
+const VERSION_MEMO_MS = 1000;
+
+/** A cheap change signal for one session's dsh log — the live twin's event
+ *  count, else the persisted artifact's revision. `null` when the host is
+ *  down or the session has no records; callers fold it into mtime cache keys
+ *  that would otherwise never bust for dsh-owned transcripts. */
+export async function dshLogVersion(sid: string): Promise<number | string | null> {
+  try {
+    const { getDshSession } = await import('./loop.js');
+    const live = getDshSession(sid);
+    if (live) return (live as unknown as { events: unknown[] }).events.length;
+    const memo = versionMemo.get(sid);
+    if (memo && memo.until > Date.now()) return memo.value;
+    if (!isDshHostReady()) return null;
+    const ctx = await getDshContext();
+    const ps = (
+      ctx as { sessionPersistence?: { listSnapshots?: () => Promise<Array<{ header: { id: string }; revision: unknown }>> } }
+    ).sessionPersistence;
+    if (!ps?.listSnapshots) return null;
+    const hit = (await ps.listSnapshots()).find((s) => s.header.id === sid);
+    const value = hit ? String(hit.revision) : null;
+    versionMemo.set(sid, { until: Date.now() + VERSION_MEMO_MS, value });
+    return value;
+  } catch {
+    return null;
+  }
+}
+
 /** Current model surface → renderer rows. `null` keeps the caller on its
  *  legacy reader (host down / no dsh records). */
 export async function dshSurfaceMessages(sid: string): Promise<SessionMessage[] | null> {
