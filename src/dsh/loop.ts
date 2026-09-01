@@ -202,6 +202,13 @@ function projectTwinTitle(session: SessionType, title?: string): void {
   }
 }
 
+/** Flip the registered twin's running phase for an engine-driven turn —
+ *  the events projection calls this at turn boundaries so the live2d entry's
+ *  turns surface in dsh's agent registry exactly like drive()'s do. */
+export function markTwinRunning(sid: string, running: boolean): void {
+  agents.get(sid)?.markRunning(running);
+}
+
 /** Tear down every registered twin (host shutdown path). */
 export function disposeAllLuckyAgents(): void {
   for (const sid of sessions.keys()) {
@@ -291,6 +298,24 @@ class LuckyAgent implements Agent {
     return this._status;
   }
 
+  /** Mirror an engine-driven turn's phase onto the registry agent. The
+   *  live2d entry (QueryEngine via /api/v1/chat) never routes through
+   *  drive(), so its turns must still flip the public status and emit
+   *  `agent/status` — what session.list reads for `running` (the "Deep
+   *  diving..." turn status) and the api-proxy streams as
+   *  host/session-status frames. */
+  markRunning(running: boolean): void {
+    const next: AgentStatus = running ? 'running' : 'idle';
+    if (this._status === next) return;
+    this._status = next;
+    this.ctx.emit('agent/status', { agent: this, status: next });
+    if (!running) {
+      const waiters = this.idleWaiters;
+      this.idleWaiters = [];
+      for (const w of waiters) w();
+    }
+  }
+
   cancel(cause: AgentCancelCause, _options?: CancelOptions): void {
     void cause;
     const sid = this.id as string;
@@ -349,6 +374,7 @@ class LuckyAgent implements Agent {
           await this.whenIdle();
         }
         this._status = 'running';
+        this.ctx.emit('agent/status', { agent: this, status: 'running' });
         this.abort = new AbortController();
         const stream = await invoke(text, {
           sessionId: sid,
@@ -365,11 +391,8 @@ class LuckyAgent implements Agent {
         log.warn({ err: (e as Error)?.message, sid }, 'lucky agent turn failed');
       } finally {
         this.abort = null;
-        this._status = 'idle';
+        this.markRunning(false);
         this.waking = false;
-        const waiters = this.idleWaiters;
-        this.idleWaiters = [];
-        for (const w of waiters) w();
       }
     })();
   }

@@ -25,7 +25,7 @@ import {
   type UserMessage,
 } from '@deepseek-ai/dsh-llm';
 import type { IResponseMessage, ThinkingData, FinishUsage, ContentData } from '../agents/wire.js';
-import { getDshSession, flushDshTwin } from './loop.js';
+import { getDshSession, flushDshTwin, markTwinRunning } from './loop.js';
 import logger from '../utils/logger.js';
 
 const log = logger('dsh-events');
@@ -240,6 +240,7 @@ export function dshTurnStart(sid: string, turnId: string): void {
     sawTools: false,
   });
   refreshProvenance(sid);
+  markTwinRunning(sid, true);
   append(session, 'turn/start', { turn });
   append(session, 'step/start', { turn, step: 1 });
   // The turn's user message rides inside step 1 (native order) — runMessage
@@ -356,6 +357,7 @@ export function dshTurnEnd(sid: string, reason: TurnEndReason): void {
     append(session, 'turn/end', { turn: st.turn, reason });
   } finally {
     turns.delete(sid);
+    markTwinRunning(sid, false);
     // Durability: the checkpoint policy's listeners only fire inside the
     // upstream AgentLoop, so lucky-engine turns must flush their own twin.
     flushDshTwin(sid);
