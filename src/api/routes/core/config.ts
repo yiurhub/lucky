@@ -40,4 +40,22 @@ app.put('/interaction-surface', async (c) => {
   return c.json({ ok: true, surface: loadConfig().interaction });
 });
 
+/** Patch the runtime loop owner (`dsh.loopDefault`: "lucky" = QueryEngine,
+ *  "dsh" = upstream AgentLoop). The lucky-loop plugin watches config flips
+ *  and swaps the exclusive AgentFactory slot live — the next session
+ *  create/resume runs on the new engine, no restart. */
+const LoopPatchSchema = z.object({ loopDefault: z.enum(['lucky', 'dsh']) });
+
+app.put('/loop-default', async (c) => {
+  const parsed = LoopPatchSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400);
+  }
+  const cfg = loadConfig();
+  cfg.dsh = { ...cfg.dsh, loopDefault: parsed.data.loopDefault };
+  writeConfig(cfg);
+  reloadConfig();
+  return c.json({ ok: true, dsh: loadConfig().dsh });
+});
+
 export default app;

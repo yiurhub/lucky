@@ -34,11 +34,13 @@ import type {
 } from '@deepseek-ai/dsh-agent';
 import { Inbox } from '@deepseek-ai/dsh-agent';
 import { Service } from '@deepseek-ai/cordis';
+import { createScope } from '@deepseek-ai/dsh-scope';
 import { SessionId, type AgentCancelCause, type Session } from '@deepseek-ai/dsh-session';
 import type {} from '@deepseek-ai/dsh-session-persistence';
 import { emitAgentEvent } from '@deepseek-ai/dsh-agent';
 import { invoke } from 'lucky/dist/agents/coordinator/run.js';
 import { abortSuspendedTurn } from 'lucky/dist/agents/query/suspended.js';
+import { loadConfig } from 'lucky/dist/config/index.js';
 import logger from 'lucky/dist/utils/logger.js';
 
 const log = logger('lucky-loop-plugin');
@@ -66,11 +68,29 @@ type LoopOwner = 'lucky' | 'dsh';
 /** Read lucky's `dsh.loopDefault` knob ('lucky' when unset/invalid). */
 async function readLoopDefault(): Promise<LoopOwner> {
   try {
-    const { loadConfig } = await import('lucky/dist/config/index.js');
     return loadConfig().dsh?.loopDefault === 'dsh' ? 'dsh' : 'lucky';
   } catch {
     return 'lucky';
   }
+}
+
+/** Default agent options: the caller's selection (the api-proxy passes the
+ *  dsh-persisted default) or lucky's `defaults.model.primary`
+ *  ("provider/modelId") — never an invented id no route serves. */
+function resolveAgentOptions(overrides?: AgentOptions): AgentOptions {
+  let provider: string | undefined;
+  let model: string | undefined;
+  try {
+    const [p, m] = (loadConfig().defaults?.model?.primary ?? '').split('/');
+    if (p && m) {
+      provider = p;
+      model = m;
+    }
+  } catch {
+    /* config unreadable — the caller's values stand on their own */
+  }
+  const { provider: op, model: om, ...rest } = overrides ?? {};
+  return { provider: op ?? provider, model: om ?? model, ...rest };
 }
 
 /**
@@ -85,6 +105,7 @@ class LuckyAgent implements Agent {
   readonly session: Session;
   readonly inbox: Inbox;
   readonly ctx: Context;
+  private readonly scope: ReturnType<typeof createScope>;
 
   private _status: 'idle' | 'running' = 'idle';
   private abort: AbortController | null = null;
@@ -98,7 +119,17 @@ class LuckyAgent implements Agent {
     // contract stub (messages arrive via send/followup/steer below).
     const noopNotifications = { inserted() {}, discarded() {}, claimed() {} };
     this.inbox = new Inbox(session, noopNotifications);
-    this.ctx = ctx;
+    // Scoped context with the `agent` own property (ReactLoopAgent parity):
+    // the api-proxy's preset setup reads `agentCtx.agent` to install the
+    // model selection, and the selection's event listeners must land on this
+    // agent's scope — not the factory root, where they would leak host-wide.
+    this.scope = createScope(ctx, this);
+    this.ctx = this.scope.ctx.extend({ agent: this });
+  }
+
+  /** Release the scope fiber — the handle-dispose tail. */
+  dispose(): void {
+    void this.scope.dispose();
   }
 
   get status(): 'idle' | 'running' {
@@ -236,19 +267,27 @@ class LuckyLoopFactory extends Service implements AgentFactory {
     });
 
     // Build agent options from config
-    const agentOptions: AgentOptions = {
-      provider: options.agentOptions?.provider ?? 'lucky',
-      model: options.agentOptions?.model ?? 'lucky-agent',
-      maxTokens: options.agentOptions?.maxTokens,
-      ...options.agentOptions,
-    };
+    const agentOptions: AgentOptions = resolveAgentOptions(options.agentOptions);
 
     // Create LuckyAgent instance
     const agent = new LuckyAgent(id, agentOptions, session, this.ctx);
 
-    // Publish: enter the session store, register the agent (public API:
-    // enter + announce + agent/created), then notify session-start.
+    // Agent-preset setup (the api-proxy passes the composed preset's setup):
+    // run it against the agent scope before publication — upstream's contract.
+    // Nothing is entered yet, so a throw leaves no half-published session.
+    const setupCommit = await options.setup?.(agent.ctx);
+    setupCommit?.commit();
+
+    // Publish: enter + announce the session (announce fires session/created,
+    // which registers it with the persistence backend so header/cwd
+    // materialize before turn 1 — upstream publish parity), register the
+    // agent (enter + announce + agent/created), then notify session-start.
     const detachSession = sessions.enter(session);
+    try {
+      sessions.announce(session);
+    } catch (e) {
+      log.warn({ err: (e as Error)?.message, id }, 'announce dsh session failed');
+    }
     const disposeAgent = agents.register(agent);
     emitAgentEvent(this.ctx, agent, 'agent/session-start', { source: 'startup' as SessionStartSource });
 
@@ -256,6 +295,7 @@ class LuckyLoopFactory extends Service implements AgentFactory {
     const dispose = async (): Promise<void> => {
       disposeAgent();
       detachSession();
+      agent.dispose();
     };
 
     return { agent, dispose };
@@ -280,12 +320,7 @@ class LuckyLoopFactory extends Service implements AgentFactory {
       const { sessions, agents } = this.ctx;
       const session = preparation.session;
 
-      const agentOptions: AgentOptions = {
-        provider: options.agentOptions?.provider ?? 'lucky',
-        model: options.agentOptions?.model ?? 'lucky-agent',
-        maxTokens: options.agentOptions?.maxTokens,
-        ...options.agentOptions,
-      };
+      const agentOptions: AgentOptions = resolveAgentOptions(options.agentOptions);
 
       const agent = new LuckyAgent(id, agentOptions, session, this.ctx);
 
@@ -297,6 +332,7 @@ class LuckyLoopFactory extends Service implements AgentFactory {
       const dispose = async (): Promise<void> => {
         disposeAgent();
         detachSession();
+        agent.dispose();
       };
 
       return { agent, dispose };
@@ -316,22 +352,42 @@ class LuckyLoopFactory extends Service implements AgentFactory {
  */
 class LoopSwitch {
   private fiber: import('@deepseek-ai/cordis').Fiber | null = null;
+  /** Which engine currently owns the slot — 'none' until a mount succeeds.
+   *  Tracking the OWNER (not "is a fiber live") is load-bearing: a fiber-less
+   *  state means nothing is mounted, not that lucky's factory is serving, so
+   *  guarding on fiber presence alone skips the boot mount entirely and leaves
+   *  the exclusive slot empty — every dsh-native new session then fails with
+   *  "no agent factory registered". */
+  private owner: 'none' | LoopOwner = 'none';
   private switching = false;
+  /** A flip that met busy agents and is waiting for them to go idle. */
+  private pending: LoopOwner | null = null;
+  private retryTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(private readonly ctx: Context) {}
 
   /** Apply the knob's current value (idempotent). */
   async syncTo(owner: LoopOwner): Promise<void> {
-    const wantUpstream = owner === 'dsh';
-    const haveUpstream = this.fiber !== null;
-    if (wantUpstream === haveUpstream || this.switching) return;
+    if (this.owner === owner || this.switching) {
+      // A sync that matches the mounted owner makes any older deferred flip
+      // stale — drop it so the retry poll stops chasing it.
+      if (this.owner === owner) this.pending = null;
+      return;
+    }
 
     // Transition safety: only swap while every live agent on either engine is
     // idle — a running turn would be torn down mid-flight by the factory
-    // disposal side effects. Log + defer; the next knob flip retries.
+    // disposal side effects. Park the flip; the retry poll below applies it
+    // the moment the last agent goes idle (a bare defer would never fire
+    // again — the knob is already written, so no second change event comes).
     const busy = this.ctx.agents.list().filter((a) => a.status !== 'idle');
     if (busy.length > 0) {
-      log.warn({ busy: busy.map((a) => a.id) }, 'loop switch deferred — turns in flight');
+      log.warn(
+        { busy: busy.map((a) => a.id), target: owner },
+        'loop switch deferred — turns in flight; will apply when agents go idle'
+      );
+      this.pending = owner;
+      this.scheduleRetry();
       return;
     }
 
@@ -343,45 +399,85 @@ class LoopSwitch {
       this.fiber = null;
       await current?.dispose();
 
-      if (wantUpstream) {
+      if (owner === 'dsh') {
         // Mount the upstream AgentLoop plugin; its constructor claims the
         // now-free slot and keeps it until this fiber is disposed again.
         const { AgentLoop } = await import('@deepseek-ai/dsh-agent-loop');
         this.fiber = this.ctx.plugin(AgentLoop, { agents: [] });
         await this.fiber.await();
+        this.owner = 'dsh';
         log.info('dsh loop owns the AgentFactory slot (upstream AgentLoop mounted)');
       } else {
-        // Mount lucky's factory on its own child fiber so the flip-back can
-        // free the slot the same way.
-        this.fiber = ctxPlugin(this.ctx, () => new LuckyLoopFactory(this.ctx, {}));
+        // Mount lucky's factory as a CLASS plugin: cordis constructs it on
+        // the fiber's own ctx (service + setFactory effect ride that fiber,
+        // so this dispose frees both). A function body would run as an effect
+        // callback — constructing-and-returning the Service there throws
+        // "Invalid effect" and half-claims the slot.
+        this.fiber = this.ctx.plugin(LuckyLoopFactory, {});
         await this.fiber.await();
+        this.owner = 'lucky';
         log.info('lucky loop owns the AgentFactory slot (QueryEngine factory restored)');
       }
     } catch (e) {
       log.error({ err: (e as Error)?.message }, 'loop switch failed');
+      // A failed mount may leave the service/effect half-registered — unwind
+      // the fiber so the slot and the 'luckyLoop' service name come free.
+      const failed = this.fiber;
       this.fiber = null;
+      this.owner = 'none';
+      try {
+        await failed?.dispose?.();
+      } catch {
+        /* teardown best-effort */
+      }
     } finally {
       this.switching = false;
+    }
+  }
+
+  /** Poll a deferred flip: once every live agent is idle, run the parked
+   *  syncTo (which re-defers onto a fresh poll if agents started again). */
+  private scheduleRetry(): void {
+    if (this.retryTimer !== null) return;
+    this.retryTimer = setInterval(() => {
+      const target = this.pending;
+      if (target === null || this.owner === target) {
+        this.pending = null;
+        this.cancelRetry();
+        return;
+      }
+      const busy = this.ctx.agents.list().filter((a) => a.status !== 'idle');
+      if (busy.length > 0) return;
+      this.cancelRetry();
+      this.pending = null;
+      void this.syncTo(target).catch(() => undefined);
+    }, 2000);
+    this.retryTimer.unref?.();
+  }
+
+  private cancelRetry(): void {
+    if (this.retryTimer !== null) {
+      clearInterval(this.retryTimer);
+      this.retryTimer = null;
     }
   }
 
   /** Unmount whichever loop fiber is live (plugin unload path). The slot
    *  frees with it; nothing re-claims until the next boot. */
   async dispose(): Promise<void> {
+    this.cancelRetry();
+    this.pending = null;
     const fiber = this.fiber;
     this.fiber = null;
-    await fiber?.dispose().catch(() => undefined);
+    this.owner = 'none';
+    try {
+      // cordis Fiber.dispose returns void (it is the effect disposer call) —
+      // no promise to chain, so guard rather than .catch the result.
+      await fiber?.dispose?.();
+    } catch {
+      /* teardown best-effort */
+    }
   }
-}
-
-/** Mount a callback plugin on a child fiber — the cordis function-plugin
- *  shape; the fiber's dispose unloads whatever the body registered. */
-function ctxPlugin(
-  ctx: Context,
-  body: () => void
-): import('@deepseek-ai/cordis').Fiber & PromiseLike<import('@deepseek-ai/cordis').Fiber> {
-  type AnyPlugin = Parameters<Context['plugin']>[0];
-  return ctx.plugin(body as unknown as AnyPlugin, {});
 }
 
 /**
