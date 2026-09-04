@@ -1,41 +1,27 @@
-// Connects to user-configured EXTERNAL MCP servers and pulls their tools into
-// the agent. The builtin FastMCP server was deliberately removed. One
-// MultiServerMCPClient per server (15s timeout, failures skipped — never block
-// the agent). Every live map is keyed by stable `id` (NOT display `name`) so a
-// PUT-rename disconnects and reconnects the right client instead of orphaning
-// the old one and leaving its tools dangling.
+// External-MCP config store + dsh ownership bridge. Connection ownership
+// lives on the embedded dsh tree: the `@lucky/dsh-mcp` plugin mounts one
+// @deepseek-ai/dsh-mcp-client row per configured server and registers its
+// tools on ctx.tools (`mcp__<server>__<tool>`), which dsh loops and the
+// lucky pool's ctx.tools union both consume. This module owns the config
+// surface (~/.lucky/mcp.json + config.json `mcpServers`, the file the
+// settings window edits), translates specs into dsh mount configs, and
+// mirrors the plugin's per-server state for the read model. OAuth token
+// files stay in ~/.lucky/mcp-tokens/ — at mount time a stored token
+// becomes the streamable-http Authorization header.
+//
+// Every live map is keyed by stable `id` (NOT display `name`) so a
+// PUT-rename disconnects and reconnects the right server instead of
+// orphaning the old row and leaving its tools dangling.
 
-import { existsSync, readFileSync, writeFileSync, renameSync, statSync } from 'fs';
+import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'fs';
 import { join } from 'path';
-import { MultiServerMCPClient, type Connection } from '@langchain/mcp-adapters';
-import type { StructuredTool } from '@langchain/core/tools';
-import { syncExternalTools } from '@/agents/core/tool-registry.js';
-import { pushMcpPoolToDsh } from '@/services/mcp/dsh-bridge.js';
 import { loadConfig, getLuckyDir } from '@/config/index.js';
 import { invalidate as invalidateCache } from '@/services/bootstrap/cache.js';
 import type { McpServerSpec } from '@/config/schemas.js';
-import logger, { onceProcessOn } from '@/utils/logger.js';
+import { pushMcpMount, getLuckyMcp, type LuckyMcpFace } from '@/services/mcp/dsh-bridge.js';
+import logger from '@/utils/logger.js';
 
 const log = logger('mcp-client');
-
-const clients = new Map<string, MultiServerMCPClient>();
-const toolPool = new Map<string, StructuredTool>();
-/** CC `getMcpToolsCommandsAndResources` four-state parity (client.ts:2226):
- *  connected / needs-auth / error (disabled is implied by an absent server).
- *  `needsAuthAt` carries the 15-min TTL — within it, probeServer skips the
- *  reconnect so a server awaiting authorization doesn't burn the timeout on
- *  every turn; the model triggers auth via the `mcp_auth` tool. */
-const statusCache = new Map<
-  string,
-  { status: 'connected' | 'needs-auth' | 'error'; toolNames: string[]; error?: string; needsAuthAt?: number }
->();
-/** CC mcp-needs-auth-cache.json TTL (client.ts:280-287): a 401 server is not
- *  re-probed for this long after the auth failure. */
-const NEEDS_AUTH_TTL_MS = 15 * 60_000;
-
-// 15s killed legit `npx -y @scope/pkg` installs (first connect downloads the
-// package before the JSON-RPC handshake); 30s is the empirical safe ceiling.
-const CONNECT_TIMEOUT_MS = 30_000;
 
 /** On Windows a bare command like `npx` is a `.cmd` shim that child_process
  *  cannot resolve with `shell:false` (the MCP SDK spawns stdio servers that
@@ -49,66 +35,9 @@ export function winResolveCommand(command: string, args: string[]): { command: s
 }
 
 /** CC `normalization.ts` parity: `[^a-zA-Z0-9_-]` → `_`, hyphens preserved
- *  (compatible with the `^[a-zA-Z0-9_-]{1,64}$` tool-name charset). The
- *  `-`-vs-`_` choice follows CC (Hermes also converts hyphens; CC is the
- *  CLAUDE.md-priority reference for the runtime surface). */
+ *  (compatible with the `^[a-zA-Z0-9_-]{1,64}$` tool-name charset). */
 function sanitizeMcpName(s: string): string {
   return s.replace(/[^a-zA-Z0-9_-]/g, '_');
-}
-
-/** CC `buildMcpToolName` parity (src/services/mcp/client.ts:1768): every MCP
- *  tool is exposed as `mcp__<normalizedServer>__<normalizedTool>`. The prefix
- *  gives cross-server same-name tools distinct identities (CC/Hermes both
- *  namespace) and stops MCP tools colliding with builtins. The tool's original
- *  name + owning server are kept on the tool for permission/display. */
-function buildMcpToolName(serverName: string, toolName: string): string {
-  return `mcp__${sanitizeMcpName(serverName)}__${sanitizeMcpName(toolName)}`;
-}
-
-/** Rename an MCP tool to its fully-qualified name and stamp ownership
- *  metadata (`_mcpServer`/`_mcpServerId`/`_mcpTool` = original name). The
- *  agent's permission rules and tool listing then address it by full name,
- *  CC `mcpInfo` style. */
-function qualifyToolName(t: StructuredTool, serverName: string, serverId: string): StructuredTool {
-  (t as any)._mcpServer = serverName;
-  (t as any)._mcpServerId = serverId;
-  (t as any)._mcpTool = t.name;
-  Object.defineProperty(t, 'name', { value: buildMcpToolName(serverName, t.name), configurable: true });
-  return t;
-}
-
-/** Translate a config spec into an mcp-adapters Connection (Claude Code's
- *  .mcp.json field names: stdio inferred from `command`; http/sse carry `type`).
- *  For OAuth servers, builds an `authProvider` via the OAuth module. */
-async function buildConnection(spec: McpServerSpec, serverName?: string): Promise<Connection> {
-  if ('command' in spec) {
-    const { command, args } = winResolveCommand(spec.command, spec.args ?? []);
-    // Default `stderr: "pipe"` — the SDK's "inherit" leaks a child server's
-    // shutdown traceback (e.g. pyautogui-mcp's KeyboardInterrupt on cancel)
-    // into the user's terminal. Piping it diverts into the SDK's PassThrough
-    // that's closed and GC'd on child exit.
-    return { command, args, stderr: 'pipe', ...(spec.env ? { env: spec.env } : {}) };
-  }
-  const base: Connection = {
-    url: spec.url,
-    type: spec.type ?? 'http',
-    ...(spec.headers ? { headers: spec.headers } : {}),
-  };
-  // OAuth: build an OAuthClientProvider and attach it to the connection.
-  if ('auth' in spec && spec.auth === 'oauth' && serverName) {
-    try {
-      const { buildOAuthProvider } = await import('@/services/mcp/oauth.js');
-      (base as any).authProvider = await buildOAuthProvider(serverName, spec.url);
-      log.info({ server: serverName }, 'OAuth provider attached');
-    } catch (e: any) {
-      log.error({ server: serverName, err: e?.message }, 'Failed to build OAuth provider');
-    }
-  }
-  return base;
-}
-
-function transportOf(spec: McpServerSpec): string {
-  return 'command' in spec ? 'stdio' : (spec.type ?? 'http');
 }
 
 interface McpFile {
@@ -123,14 +52,26 @@ interface IpcMcpEntry {
   env?: Record<string, string>;
   url?: string;
   type?: 'http' | 'sse';
+  headers?: Record<string, string>;
+  auth?: string;
 }
 
+/** A configured server from either source (config.json seed or mcp.json). */
 interface ManagedServer {
   id: string;
   name: string;
   spec: McpServerSpec;
+  /** Legacy mcp.json extras (not part of the config schema — the settings
+   *  window never writes them; kept so a hand-edited entry still works). */
+  auth?: string;
+  headers?: Record<string, string>;
   source: 'config' | 'ipc';
 }
+
+/** Servers awaiting OAuth: mounted only after the flow completes (the model
+ *  drives it via the `mcp_auth` tool). No TTL — nothing re-probes a parked
+ *  server, so the park is stable until auth or config change clears it. */
+const needsAuth = new Map<string, string>(); // id → display name
 
 // mtime cache — the settings window paints GET /mcp on every tick; explicit
 // invalidate after the route writes (Windows mtime can miss rapid
@@ -191,10 +132,10 @@ export function readMcpFile(): McpFile {
   return data;
 }
 
-/** Merge config.json `mcpServers` (seed / agent-runtime defaults) with
- *  ~/.lucky/mcp.json (the store the settings window edits). IPC wins on name
- *  conflict; disabled IPC entries (id in top-level `disabled`) are kept on disk
- *  but skipped from the live set. Result is keyed by stable `id`. */
+/** Merge config.json `mcpServers` (seed) with ~/.lucky/mcp.json (the store
+ *  the settings window edits). IPC wins on name conflict; disabled IPC
+ *  entries (id in top-level `disabled`) are kept on disk but skipped from
+ *  the live set. Result is keyed by stable `id`. */
 function loadManagedServers(): Map<string, ManagedServer> {
   const byName = new Map<string, ManagedServer>();
   for (const [name, spec] of Object.entries(loadConfig().mcpServers ?? {})) {
@@ -209,14 +150,31 @@ function loadManagedServers(): Map<string, ManagedServer> {
     const spec: McpServerSpec = s.command
       ? { command: s.command, args: s.args ?? [], ...(s.env ? { env: s.env } : {}) }
       : { url: s.url!, ...(s.type ? { type: s.type } : {}) };
-    byName.set(s.name, { id, name: s.name, spec, source: 'ipc' });
+    byName.set(s.name, {
+      id,
+      name: s.name,
+      spec,
+      source: 'ipc',
+      ...(s.auth ? { auth: s.auth } : {}),
+      ...(s.headers ? { headers: s.headers } : {}),
+    });
   }
   const byId = new Map<string, ManagedServer>();
   for (const m of byName.values()) byId.set(m.id, m);
   return byId;
 }
 
-/** Race a promise against a timeout; rejects with a labelled message on expiry. */
+function transportOf(spec: McpServerSpec): string {
+  return 'command' in spec ? 'stdio' : (spec.type ?? 'http');
+}
+
+function nameOf(id: string): string {
+  return loadManagedServers().get(id)?.name ?? id;
+}
+
+/** Race a promise against a timeout — boot never blocks longer than the
+ *  legacy connect window did (one 30s cap across all servers, not per
+ *  server: dsh rows reconnect in the background anyway). */
 function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
@@ -227,180 +185,108 @@ function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
   });
 }
 
-/** Connect one server and return its tools. Never throws — failures land in
- *  statusCache. Stamps each tool with the owning id (for pool filtering
- *  through renames) and the display name (for the Tools route's grouping). */
-async function probeServer(srv: ManagedServer, keep: boolean): Promise<StructuredTool[]> {
-  // CC needs-auth TTL parity: a server that 401'd within the last 15 min is
-  // not re-probed — the user hasn't finished auth yet, and reconnecting every
-  // turn just burns the connect timeout. The model triggers auth via
-  // `mcp_auth`; that path clears the TTL and reconnects.
-  const prev = statusCache.get(srv.id);
-  if (prev?.status === 'needs-auth' && prev.needsAuthAt && Date.now() - prev.needsAuthAt < NEEDS_AUTH_TTL_MS) {
-    log.debug({ server: srv.name }, 'skip — needs-auth within TTL');
-    return [];
+/** Translate one managed server into a dsh mount spec. Servers parked on
+ *  OAuth (http spec flagged `auth: oauth` with no stored token) resolve to
+ *  null and land in `needsAuth` — the flow runs interactively via mcp_auth.
+ *  A stored token becomes the streamable-http Authorization header. */
+async function toMountSpec(m: ManagedServer): Promise<Record<string, unknown> | null> {
+  const serverName = sanitizeMcpName(m.name).slice(0, 32);
+  if (!serverName) {
+    log.warn({ server: m.name }, 'server name sanitises to empty — skipped');
+    return null;
   }
-  const transport = transportOf(srv.spec);
-  log.info({ server: srv.name, transport }, 'connecting');
-
-  /** Try once; if auth fails but OAuth tokens appeared during the attempt,
-   *  retry — the SDK will find the tokens and connect. */
-  async function attempt(): Promise<StructuredTool[]> {
-    const conn = await buildConnection(srv.spec, srv.name);
-    const client = new MultiServerMCPClient({ [srv.name]: conn });
-    const tools = await withTimeout(client.getTools(), CONNECT_TIMEOUT_MS, `MCP server "${srv.name}"`);
-    for (const t of tools) qualifyToolName(t, srv.name, srv.id);
-    if (keep) clients.set(srv.id, client);
-    else await client.close().catch(() => {});
-    return tools;
+  const base = { id: m.id, serverName };
+  if ('command' in m.spec) {
+    const { command, args } = winResolveCommand(m.spec.command, m.spec.args ?? []);
+    return { ...base, transport: 'stdio', command, args, env: m.spec.env ?? {} };
   }
-
-  try {
-    const tools = await attempt();
-    log.info({ server: srv.name, tools: tools.length }, 'connected');
-    statusCache.set(srv.id, { status: 'connected', toolNames: tools.map((t) => t.name) });
-    return tools;
-  } catch (e: any) {
-    const raw = e?.message ?? String(e);
-    // If the first attempt triggered OAuth (redirectToAuthorization ran the
-    // full flow and saved tokens), retry — the second attempt finds tokens
-    // and connects.
-    if (/401|unauthorized|invalid_token|oauth/i.test(raw)) {
-      try {
-        const { hasValidTokens } = await import('@/services/mcp/oauth.js');
-        if (await hasValidTokens(srv.name)) {
-          log.info({ server: srv.name }, 'OAuth tokens found after auth flow — retrying');
-          const tools = await attempt();
-          log.info({ server: srv.name, tools: tools.length }, 'connected (after OAuth)');
-          statusCache.set(srv.id, { status: 'connected', toolNames: tools.map((t) => t.name) });
-          return tools;
-        }
-      } catch (retryErr: any) {
-        log.warn({ server: srv.name, err: retryErr?.message }, 'OAuth retry failed');
-      }
+  if (m.auth === 'oauth') {
+    const { readAccessToken } = await import('@/services/mcp/oauth.js');
+    const token = await readAccessToken(m.name);
+    if (!token) {
+      needsAuth.set(m.id, m.name);
+      return null;
     }
-    const isAuth = /401|unauthorized|invalid_token|oauth/i.test(raw);
-    if (isAuth) {
-      // CC needs-auth state: park the server for the TTL so the agent loop
-      // doesn't re-probe every turn; the model drives auth via `mcp_auth`.
-      log.warn({ server: srv.name }, 'needs-auth — parked for TTL');
-      statusCache.set(srv.id, {
-        status: 'needs-auth',
-        toolNames: [],
-        error: '需要 OAuth 授权',
-        needsAuthAt: Date.now(),
-      });
-      return [];
-    }
-    const msg = raw;
-    log.warn({ server: srv.name, err: raw }, 'connect failed');
-    statusCache.set(srv.id, { status: 'error', toolNames: [], error: msg });
-    return [];
+    needsAuth.delete(m.id);
+    return {
+      ...base,
+      transport: 'streamable-http',
+      url: m.spec.url,
+      headers: { ...(m.headers ?? {}), Authorization: `Bearer ${token}` },
+    };
   }
+  return { ...base, transport: 'streamable-http', url: m.spec.url, headers: m.headers ?? {} };
 }
 
-/** Load tools from ALL configured external MCP servers. Called once from
- *  initCoreServices() — the caller then reconciles the agent's `tools` array.
- *  Returns [] when nothing is configured and never throws (broken/missing
- *  setup must not block the agent). Hermes parity: servers connect silently
- *  in the background; per-server progress goes to the process log, not a UI. */
-export async function loadExternalMcpTools(): Promise<StructuredTool[]> {
-  toolPool.clear();
-  const servers = loadManagedServers();
-  if (servers.size === 0) {
-    log.info('No external MCP servers configured');
-    void pushMcpPoolToDsh();
-    return [];
+/** All mountable servers, translated. Never throws — a broken entry is
+ *  skipped and surfaces in the read model instead of blocking the pool. */
+async function resolveMountSpecs(excludeId?: string): Promise<Record<string, unknown>[]> {
+  const out: Record<string, unknown>[] = [];
+  for (const m of loadManagedServers().values()) {
+    if (m.id === excludeId) continue;
+    const spec = await toMountSpec(m);
+    if (spec) out.push(spec);
   }
-
-  const perServer = await Promise.all([...servers.values()].map((srv) => probeServer(srv, true)));
-
-  // Dedupe by tool name across servers (first wins). Collisions with builtin
-  // tool names are resolved in syncExternalTools — builtins win.
-  for (const tools of perServer) {
-    for (const t of tools) if (!toolPool.has(t.name)) toolPool.set(t.name, t);
-  }
-  void pushMcpPoolToDsh();
-  return [...toolPool.values()];
+  return out;
 }
 
-/** Resolve the display name for a server id (best-effort — falls back to id). */
-function nameOf(id: string): string {
-  return loadManagedServers().get(id)?.name ?? id;
-}
-
-/** Connect a single server (keep-alive) and merge its tools into the pool,
- *  then reconcile the agent's live `tools` array. Called by the mcp
- *  add/toggle route so a freshly-added server is callable on the next agent
- *  turn without a restart. Never throws — failures land in statusCache. */
-export async function connectServer(id: string, spec: McpServerSpec): Promise<StructuredTool[]> {
-  // Re-connect of an already-live id (re-add after edit): close the old
-  // client first so we don't leak a dangling stdio child / SSE socket.
-  const existing = clients.get(id);
-  if (existing) {
-    clients.delete(id);
-    existing.close().catch(() => {});
-    for (const [toolName, t] of toolPool) if ((t as any)._mcpServerId === id) toolPool.delete(toolName);
-  }
-  const tools = await probeServer({ id, name: nameOf(id), spec, source: 'ipc' }, true);
-  for (const t of tools) toolPool.set(t.name, t);
-  syncExternalTools(getManagedTools());
-  // The GET /tools route serves from `tools:list` (mtime-keyed on tools.json,
-  // which an MCP toggle never writes). Drop it so the renderer's
-  // `mcp:enabled-changed` refetch returns the refreshed pool.
-  invalidateCache('tools:list');
-  void pushMcpPoolToDsh();
-  return tools;
-}
-
-/** Close one server's client and drop its tools from the pool, then reconcile
- *  the agent's live `tools` array. Best-effort — close failure is logged. */
-export function disconnectServer(id: string): void {
-  const client = clients.get(id);
-  if (client) {
-    clients.delete(id);
-    client.close().catch((e) => log.debug({ server: nameOf(id), err: e?.message }, 'MCP client close failed'));
-  }
-  for (const [toolName, t] of toolPool) {
-    if ((t as any)._mcpServerId === id) toolPool.delete(toolName);
-  }
-  statusCache.delete(id);
-  syncExternalTools(getManagedTools());
-  invalidateCache('tools:list');
-  void pushMcpPoolToDsh();
-}
-
-/** Snapshot of every currently-connected MCP tool. The agent reconciles its
- *  `tools` array against this (syncExternalTools) after any add/remove. */
-export function getManagedTools(): StructuredTool[] {
-  return [...toolPool.values()];
-}
-
-/** CC `createMcpAuthTool` parity — the model calls this to (re)authorize a
- *  server parked in the needs-auth state. Clears the TTL, re-probes (which
- *  runs the OAuth flow via buildConnection's authProvider), and syncs the
- *  fresh tool set. Interactive — opens a browser + waits for the callback. */
-export async function triggerMcpAuth(serverName: string): Promise<{ ok: boolean; error?: string }> {
-  const servers = loadManagedServers();
-  const srv = [...servers.values()].find((s) => s.name === serverName);
-  if (!srv) return { ok: false, error: `no MCP server named "${serverName}"` };
-  statusCache.delete(srv.id); // clear the needs-auth TTL so probeServer tries
+/** Push the full live server set to the dsh plugin and wait for the mounts
+ *  to settle (bounded — rows reconnect in the background past the cap). */
+async function syncAndSettle(timeoutMs: number): Promise<LuckyMcpFace | undefined> {
+  const specs = await resolveMountSpecs();
+  const svc = await pushMcpMount(specs);
+  if (!svc) return undefined;
   try {
-    const tools = await probeServer(srv, true);
-    for (const t of tools) toolPool.set(t.name, t);
-    syncExternalTools(getManagedTools());
-    invalidateCache('tools:list');
-    void pushMcpPoolToDsh();
-    return { ok: true };
+    await withTimeout(svc.waitIdle(), timeoutMs, 'mcp pool settle');
   } catch (e: any) {
-    return { ok: false, error: e?.message ?? String(e) };
+    log.warn({ err: e?.message }, 'mcp pool settle timed out');
   }
+  return svc;
 }
 
-/** MCP servers currently parked in needs-auth (for the mcp_auth tool's
- *  not-found hint). */
-export function needsAuthServers(): string[] {
-  return [...statusCache.entries()].filter(([, v]) => v.status === 'needs-auth').map(([id]) => nameOf(id));
+function toolCount(svc: LuckyMcpFace | undefined): number {
+  return (svc?.snapshot() ?? []).reduce((n, s) => n + s.toolNames.length, 0);
+}
+
+/** Boot hook — mount every configured server on the dsh tree and return the
+ *  number of tools registered after the initial settle. The QueryEngine
+ *  pool picks the tools up per turn via its ctx.tools union (syncDshTools);
+ *  dsh loops see them immediately. Returns 0 when nothing is configured or
+ *  the host is down (never throws — broken setup must not block the agent). */
+export async function loadExternalMcpTools(): Promise<number> {
+  const svc = await syncAndSettle(30_000);
+  const count = toolCount(svc);
+  log.info({ servers: svc?.snapshot().length ?? 0, tools: count }, 'external MCP pool synced');
+  return count;
+}
+
+/** Reconnect every server from the current config (used by the route's
+ *  refresh endpoint and after an OAuth re-auth). */
+export async function refreshMcpServers(): Promise<void> {
+  const specs = await resolveMountSpecs();
+  const svc = await pushMcpMount(specs, true);
+  if (svc) await svc.waitIdle().catch(() => {});
+}
+
+/** Mount one server (post add/edit — the file already holds the entry) and
+ *  wait for its initial settle. Returns the registered tool count. */
+export async function connectServer(id: string): Promise<number> {
+  const svc = await syncAndSettle(30_000);
+  invalidateCache('tools:list');
+  const count = toolCount(svc);
+  log.info({ server: nameOf(id), tools: count }, 'server connected');
+  return count;
+}
+
+/** Drop one server's row (post delete/disable — the file no longer lists
+ *  it, so a full reconcile unmounts it). */
+export async function disconnectServer(id: string): Promise<void> {
+  const specs = await resolveMountSpecs(id);
+  const svc = await pushMcpMount(specs);
+  if (svc) await svc.waitIdle().catch(() => {});
+  needsAuth.delete(id);
+  invalidateCache('tools:list');
+  log.info({ server: nameOf(id) }, 'server disconnected');
 }
 
 export interface McpServerInfo {
@@ -411,29 +297,21 @@ export interface McpServerInfo {
   error?: string;
 }
 
-/** Best-effort introspection for `lucky mcp list`. Each server is probed and
- *  closed immediately (nothing kept alive). Slow path; only the CLI uses it. */
-export async function listExternalServers(): Promise<McpServerInfo[]> {
-  const servers = loadManagedServers();
-  return Promise.all(
-    [...servers.values()].map(async (srv): Promise<McpServerInfo> => {
-      const tools = await probeServer(srv, false);
-      return { id: srv.id, name: srv.name, transport: transportOf(srv.spec), toolNames: tools.map((t) => t.name) };
-    })
-  );
-}
-
-/** Snapshot of every configured server's last-known state, keyed by id. Reads
- *  the in-memory cache — never re-probes. Hot path; the settings window calls
- *  this on every paint. */
-export function snapshotExternalServers(): Array<McpServerInfo & { neverProbed: boolean }> {
-  const servers = loadManagedServers();
-  return [...servers.values()].map((srv): McpServerInfo & { neverProbed: boolean } => {
-    const cached = statusCache.get(srv.id);
+/** Snapshot of every configured server's last-known state, keyed by id.
+ *  Reads the plugin's in-memory cache — never re-probes. Hot path; the
+ *  settings window calls this on every paint. */
+export async function snapshotExternalServers(): Promise<Array<McpServerInfo & { neverProbed: boolean }>> {
+  const svc = await getLuckyMcp();
+  const live = new Map((svc?.snapshot() ?? []).map((s) => [s.id, s]));
+  return [...loadManagedServers().values()].map((m): McpServerInfo & { neverProbed: boolean } => {
+    if (needsAuth.has(m.id)) {
+      return { id: m.id, name: m.name, transport: transportOf(m.spec), toolNames: [], neverProbed: false, error: '需要 OAuth 授权' };
+    }
+    const cached = live.get(m.id);
     return {
-      id: srv.id,
-      name: srv.name,
-      transport: transportOf(srv.spec),
+      id: m.id,
+      name: m.name,
+      transport: cached?.transport ?? transportOf(m.spec),
       toolNames: cached?.toolNames ?? [],
       ...(cached?.error ? { error: cached.error } : {}),
       neverProbed: !cached,
@@ -441,7 +319,7 @@ export function snapshotExternalServers(): Array<McpServerInfo & { neverProbed: 
   });
 }
 
-/** Toggle a server's enabled state in mcp.json and reconcile the live client.
+/** Toggle a server's enabled state in mcp.json and reconcile the dsh rows.
  *  Keyed by id (not name) so collisions and PUT-renames don't desync state.
  *  Idempotent. */
 export async function setServerEnabled(id: string, enabled: boolean): Promise<{ ok: boolean; error?: string }> {
@@ -472,61 +350,41 @@ export async function setServerEnabled(id: string, enabled: boolean): Promise<{ 
     }
   }
   if (!enabled) {
-    disconnectServer(id);
+    await disconnectServer(id);
   } else {
-    const spec: McpServerSpec = entry.command
-      ? { command: entry.command, args: entry.args ?? [], ...(entry.env ? { env: entry.env } : {}) }
-      : { url: entry.url!, ...(entry.type ? { type: entry.type } : {}) };
-    await connectServer(id, spec);
+    await connectServer(id);
   }
   return { ok: true };
 }
 
-let cleanedUp = false;
-/** Synchronous fire-and-forget close for signal handlers. Idempotent;
- *  rejection swallowed and the synchronous close() wrapped so a transport
- *  tearing down mid-exit can't throw out of a signal handler. */
-function cleanup(): void {
-  if (cleanedUp) return;
-  cleanedUp = true;
-  const live = [...clients.values()];
-  clients.clear();
-  toolPool.clear();
-  for (const c of live) {
-    try {
-      c.close().catch(() => {});
-    } catch {
-      /* already torn down */
-    }
+/** Interactive OAuth (re)authorization for a server parked in needs-auth —
+ *  runs the full flow (browser + callback + token exchange, saving to
+ *  ~/.lucky/mcp-tokens/), then re-mounts with the fresh Authorization
+ *  header. This is the mcp_auth tool's backend. */
+export async function triggerMcpAuth(serverName: string): Promise<{ ok: boolean; error?: string }> {
+  const m = [...loadManagedServers().values()].find((s) => s.name === serverName);
+  if (!m || 'command' in m.spec) {
+    return { ok: false, error: `no OAuth MCP server named "${serverName}"` };
+  }
+  try {
+    const { buildOAuthProvider } = await import('@/services/mcp/oauth.js');
+    const provider = await buildOAuthProvider(serverName, m.spec.url);
+    await provider.redirectToAuthorization(new URL(m.spec.url));
+    needsAuth.delete(m.id);
+    await connectServer(m.id);
+    return { ok: true };
+  } catch (e: any) {
+    return { ok: false, error: e?.message ?? String(e) };
   }
 }
 
-// onceProcessOn dedupes listeners — `lucky serve` imports this module twice
-// and `tsx --watch` reloads it on every save; raw `process.on` here would
-// stack and trip MaxListeners=10.
-onceProcessOn('mcp', 'beforeExit', cleanup);
-onceProcessOn('mcp', 'SIGINT', cleanup);
-onceProcessOn('mcp', 'SIGTERM', cleanup);
-onceProcessOn('mcp', 'SIGHUP', cleanup);
-
-/** Graceful async close — `await`-ed by the HTTP server's SIGINT handler
- *  before `process.exit(0)`. Without it the parent exits mid-close and
- *  stdio children get TerminateProcess'd with no chance to send clean
- *  shutdown messages (the source of the KeyboardInterrupt tracebacks
- *  third-party MCP servers leak on Ctrl+C). */
-export async function cleanupMcpClients(): Promise<void> {
-  if (cleanedUp) return;
-  cleanedUp = true;
-  const live = [...clients.values()];
-  clients.clear();
-  toolPool.clear();
-  await Promise.all(
-    live.map(async (c) => {
-      try {
-        await c.close();
-      } catch (e: any) {
-        log.debug({ err: e?.message ?? String(e) }, 'MCP client close failed (graceful)');
-      }
-    })
-  );
+/** MCP servers currently parked in needs-auth (for the mcp_auth tool's
+ *  not-found hint). */
+export function needsAuthServers(): string[] {
+  return [...needsAuth.values()];
 }
+
+/** Graceful async close — the dsh host's own teardown disposes the plugin
+ *  rows (each mcp-client instance closes its transport), so there is nothing
+ *  left to close on this side. Kept for the HTTP server's SIGINT handler. */
+export async function cleanupMcpClients(): Promise<void> {}

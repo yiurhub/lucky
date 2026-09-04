@@ -1,0 +1,24 @@
+{
+  "name": "@lucky/dsh-tool-search",
+  "version": "0.1.0",
+  "description": "Lucky's search tools (glob/grep/session_search/web_search) as an independent dsh tool plugin",
+  "type": "module",
+  "main": "./lib/index.mjs",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./lib/index.mjs"
+    }
+  },
+  "files": [
+    "src"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*",
+    "@deepseek-ai/dsh-tools": "*"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "*"
+  },
+  "isLuckyPlugin": true
+}

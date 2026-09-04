@@ -30,19 +30,6 @@ export function createDefaultConfig(): LuckyConfig {
      *  "no default, prompt the user". */
     defaults: { model: { primary: '', fallback: [] }, tts: { primary: '' } },
     interaction: { approval: { surface: 'window' }, ask: { surface: 'window' } },
-    fileCheckpointingEnabled: true,
-    // Hermes `checkpoints:` defaults — opt-in transparent git-shadow-repo
-    // snapshots before destructive file ops. maxTotalSizeMb=500 / retention 7d
-    // mirror hermes_cli/config.py.
-    checkpoints: {
-      enabled: false,
-      maxSnapshots: 20,
-      maxTotalSizeMb: 500,
-      maxFileSizeMb: 10,
-      autoPrune: true,
-      retentionDays: 7,
-      minIntervalHours: 24,
-    },
     compaction: {
       // Token budget for the kept-tail block — token-based (not message-count)
       // because one tool result can be 8K tokens and four messages can be 100.

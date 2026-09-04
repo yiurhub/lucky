@@ -211,7 +211,7 @@ export async function reattachFiles(sessionId: string, finalMessages: BaseMessag
   try {
     const { pickFastResumePaths, POST_COMPACT_MAX_TOKENS_PER_FILE, POST_COMPACT_TOKEN_BUDGET } =
       await import('@/services/session/read-state.js');
-    const { readFile, resolveMaxTokens } = await import('@/services/filesystem/index.js');
+    const { readFile, resolveMaxTokens } = await import('@/dsh/fs.js');
     const tail = finalMessages.filter((m: any) => (m as any).id !== '__compaction_summary__');
     const preservedPaths = new Set<string>();
     for (const m of tail) {

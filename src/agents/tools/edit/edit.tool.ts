@@ -9,15 +9,21 @@
 // source. `preserveQuoteStyle` mirrors the same normalisation back into
 // `new_string` so a swap inside curly-quoted prose stays curly-quoted.
 import fs from 'fs';
-import { resolve } from 'path';
 import { z } from 'zod';
 import { resolveToolPath } from '../shared/paths.js';
 import { lcTool, ToolMeta, InteractiveType } from '@/agents/core/tool.js';
-import { buildGitDiff, countLines, writeFile, type WriteResult } from '@/services/filesystem/filesystem.js';
-import { trackEdit } from '@/services/filesystem/message-history.js';
-import { hasFsSeam, seamEditGuard, seamErrorCode, seamReadTextAt, seamWriteGuarded } from '@/dsh/fs.js';
+import {
+  buildGitDiff,
+  countLines,
+  writeFile,
+  hasFsSeam,
+  seamEditGuard,
+  seamErrorCode,
+  seamReadTextAt,
+  seamWriteGuarded,
+  type WriteResult,
+} from '@/dsh/fs.js';
 import { DEFAULT_SESSION } from '@/agents/core/state.js';
-import { loadConfig } from '@/config/index.js';
 import { getPlansDirectory } from '@/utils/plans.js';
 
 const LEFT_SINGLE_CURLY_QUOTE = '‘';
@@ -119,7 +125,6 @@ const editSchema = z.object({
     .optional()
     .default(false)
     .describe('Replace all occurrences of old_string in the file (default false — fail on non-unique match).'),
-  noGit: z.boolean().optional().describe('If true, skip snapshot for this edit.'),
 });
 
 /** Count literal (non-regex) occurrences of `needle` in `haystack`. */
@@ -140,31 +145,6 @@ function applyEdit(oldContent: string, actual: string, finalNew: string, replace
   return replaceAll ? oldContent.split(actual).join(finalNew) : oldContent.replace(actual, finalNew);
 }
 
-/** Transparent pre-edit snapshot pair (Hermes checkpoint parity + the rewind
- *  backup ring) before the file is rewritten — failures never block the edit. */
-async function snapshotBeforeEdit(
-  resolved: string,
-  sid: string,
-  cwd: string | undefined,
-  noGit: boolean | undefined
-): Promise<void> {
-  if (loadConfig().checkpoints?.enabled) {
-    try {
-      const { getCheckpointManager } = await import('@/services/checkpoints/checkpoint-manager.js');
-      await getCheckpointManager().ensureCheckpoint(cwd ?? process.cwd(), 'before edit');
-    } catch {
-      /* never block the edit */
-    }
-  }
-  if (!noGit) {
-    try {
-      await trackEdit(sid, resolve(resolved));
-    } catch {
-      /* never block the edit */
-    }
-  }
-}
-
 function editOk(resolved: string, replaceAll: boolean | undefined, result: WriteResult): string {
   return (
     `[EDIT OK] ${resolved}\n` +
@@ -182,7 +162,7 @@ export const editTool = ToolMeta({
   riskLevel: 'medium',
 })(
   lcTool(
-    async ({ file_path, old_string, new_string, replace_all, noGit }, config?: any) => {
+    async ({ file_path, old_string, new_string, replace_all }, config?: any) => {
       const sid = config?.configurable?.sessionId || DEFAULT_SESSION;
       const resolved = resolveToolPath(file_path, config);
       // Plan mode (CC `isPlanFile` parity): the only editable target is the
@@ -211,7 +191,6 @@ export const editTool = ToolMeta({
           }
           const finalNew = preserveQuoteStyle(old_string, actual, new_string);
           const next = applyEdit(text, actual, finalNew, replace_all === true);
-          await snapshotBeforeEdit(resolved, sid, cwd, noGit);
           const outcome = await seamWriteGuarded(sid, guard.target, next, guard.version, { cwd, signal });
           void import('@/services/session/read-state.js').then(({ recordAccess }) => recordAccess(sid, resolved));
           return editOk(resolved, replace_all, {
@@ -251,11 +230,7 @@ export const editTool = ToolMeta({
       }
       const finalNew = preserveQuoteStyle(old_string, actual, new_string);
       const next = applyEdit(oldContent, actual, finalNew, replace_all === true);
-      await snapshotBeforeEdit(resolved, sid, cwd, noGit);
-      // Reuse the existing overwrite path — full-file snapshot / diff / line-ending
-      // normalisation all live in filesystem.writeFile.
-      const opts = noGit ? { noGit: true } : undefined;
-      const result = await writeFile(resolved, next, sid, opts);
+      const result = await writeFile(resolved, next, sid);
       // Track for fast-resume (CC `extractReadFilesFromMessages` parity — Edit
       // counts as access too, post-edit content re-attached after compaction).
       void import('@/services/session/read-state.js').then(({ recordAccess }) => recordAccess(sid, resolved));

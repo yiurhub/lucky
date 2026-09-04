@@ -1,0 +1,189 @@
+/** DingTalk (钉钉) platform adapter - Hermes `plugins/platforms/dingtalk/adapter.py`
+ *  core-behavior port. DingTalk uses a **Stream** connection (WebSocket to
+ *  DingTalk's gateway) for real-time message reception + per-message
+ *  **session_webhook** URLs for replies (each incoming message carries its own
+ *  reply endpoint). This replaces the Hermes dingtalk-stream SDK with direct
+ *  WebSocket + fetch.
+ *
+ *  Auth: POST /v1.0/gateway/connections/open {clientId, clientSecret} -> ticket
+ *  + endpoint. WS connect to {endpoint}?ticket={ticket}.
+ *
+ *  Config: extra.client_id (or DINGTALK_CLIENT_ID env) + extra.client_secret
+ *  (or DINGTALK_CLIENT_SECRET env).
+ *
+ *  Advanced Hermes features (AI Cards, rich cards, media, group policy, @mention
+ *  filtering, session_webhook expiry tracking) are follow-ups. */
+import WebSocket from 'ws';
+import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js';
+import type { PlatformConfig, SendResult, InboundMessage, SessionSource } from '../types.js';
+import { dispatchInbound } from '../index.js';
+import logger from '../logger.js';
+
+const log = logger('gateway:dingtalk');
+const OPEN_API = 'https://api.dingtalk.com';
+const HEARTBEAT_MS = 30_000;
+const MAX_MESSAGE_LENGTH = 5000;
+
+/** Cached session_webhook per chat (with expiry) for reply routing. */
+interface SessionWebhook {
+  url: string;
+  expiresAt: number;
+}
+
+export class DingTalkAdapter implements BasePlatformAdapter {
+  readonly platform = 'dingtalk';
+  readonly displayName = '钉钉 (DingTalk)';
+  private clientId!: string;
+  private clientSecret!: string;
+  private ws: WebSocket | null = null;
+  private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private webhooks = new Map<string, SessionWebhook>();
+  private connected = false;
+
+  connect = async (opts: { config: PlatformConfig; isReconnect?: boolean }): Promise<boolean> => {
+    this.clientId = (opts.config.extra.client_id as string) || process.env.DINGTALK_CLIENT_ID || '';
+    this.clientSecret = (opts.config.extra.client_secret as string) || process.env.DINGTALK_CLIENT_SECRET || '';
+    if (!this.clientId || !this.clientSecret) {
+      log.error('client_id/client_secret not configured');
+      return false;
+    }
+    // Step 1: get the Stream ticket + endpoint.
+    let ticket: string, endpoint: string;
+    try {
+      const res = await fetch(`${OPEN_API}/v1.0/gateway/connections/open`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clientId: this.clientId, clientSecret: this.clientSecret }),
+      });
+      const json = (await res.json()) as { ticket?: string; endpoint?: string };
+      if (!json.ticket || !json.endpoint) {
+        log.error({ json }, 'open gateway failed');
+        return false;
+      }
+      ticket = json.ticket;
+      endpoint = json.endpoint;
+    } catch (e: any) {
+      log.error({ err: e.message }, 'open gateway error');
+      return false;
+    }
+    // Step 2: connect the WebSocket.
+    return new Promise<boolean>((resolve) => {
+      let resolved = false;
+      const done = (ok: boolean) => {
+        if (!resolved) {
+          resolved = true;
+          resolve(ok);
+        }
+      };
+      try {
+        this.ws = new WebSocket(`${endpoint}?ticket=${encodeURIComponent(ticket)}`);
+        this.ws.on('open', () => {
+          log.info('stream ws open');
+          this.connected = true;
+          this.startHeartbeat();
+          done(true);
+        });
+        this.ws.on('message', (data: WebSocket.RawData) => {
+          try {
+            void this.onMessage(JSON.parse(data.toString()));
+          } catch (e: any) {
+            log.warn({ err: e.message }, 'ws parse failed');
+          }
+        });
+        this.ws.on('close', (code: number) => {
+          log.info({ code }, 'ws closed');
+          this.cleanup();
+        });
+        this.ws.on('error', (err: Error) => {
+          log.error({ err: err.message }, 'ws error');
+          done(false);
+        });
+        setTimeout(() => done(this.connected), 15_000);
+      } catch (e: any) {
+        done(false);
+      }
+    });
+  };
+
+  /** Process one Stream message: chatbot callback -> InboundMessage (adapter.py ChatbotHandler). */
+  private async onMessage(msg: any): Promise<void> {
+    // DingTalk Stream frames: {conversationId, text, sessionWebhook, sessionWebhookExpiredTime, senderStaffId, msgId, ...}
+    if (msg?.conversationId && msg?.text) {
+      const chatId = msg.conversationId as string;
+      // Cache the session_webhook for this chat (with expiry).
+      if (msg.sessionWebhook) {
+        this.webhooks.set(chatId, {
+          url: msg.sessionWebhook,
+          expiresAt: msg.sessionWebhookExpiredTime ?? Date.now() + 7200_000,
+        });
+      }
+      const source: SessionSource = {
+        platform: 'dingtalk',
+        chatId,
+        userId: msg.senderStaffId,
+        name: msg.senderNick ?? chatId,
+        threadId: msg.msgId,
+      };
+      const inbound: InboundMessage = { source, text: msg.text, replyToMessageId: msg.msgId };
+      try {
+        const reply = await dispatchInbound(inbound);
+        if (reply) await this.send(chatId, reply);
+      } catch (e: any) {
+        log.error({ err: e.message, chatId }, 'inbound handling failed');
+      }
+    }
+  }
+
+  /** Reply via the session_webhook URL (adapter.py send parity). Each incoming
+   *  message carries its own reply URL - the adapter caches it per chat. */
+  send = async (chatId: string, content: string, _replyTo?: string, _metadata?: SendMetadata): Promise<SendResult> => {
+    if (!content?.trim()) return { success: true };
+    const hook = this.webhooks.get(chatId);
+    if (!hook || Date.now() >= hook.expiresAt) return { success: false, error: 'no valid session_webhook for chat' };
+    try {
+      // DingTalk session_webhook accepts markdown: {msgtype:"markdown", markdown:{title, text}}.
+      const res = await fetch(hook.url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          msgtype: 'markdown',
+          markdown: { title: 'Lucky', text: content.slice(0, MAX_MESSAGE_LENGTH) },
+        }),
+      });
+      const json = (await res.json()) as { errcode?: number; errmsg?: string };
+      if (json.errcode !== 0) return { success: false, error: `DingTalk ${json.errcode}: ${json.errmsg}` };
+      return { success: true };
+    } catch (e: any) {
+      return { success: false, error: e.message };
+    }
+  };
+
+  disconnect = async (): Promise<void> => {
+    this.cleanup();
+  };
+
+  private startHeartbeat(): void {
+    this.heartbeatTimer = setInterval(() => {
+      try {
+        this.ws?.ping();
+      } catch {
+        /* ignore */
+      }
+    }, HEARTBEAT_MS);
+    this.heartbeatTimer.unref?.();
+  }
+
+  private cleanup(): void {
+    this.connected = false;
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+    try {
+      this.ws?.close();
+    } catch {
+      /* ignore */
+    }
+    this.ws = null;
+  }
+}

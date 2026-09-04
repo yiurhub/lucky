@@ -1,20 +1,39 @@
 /**
- * Lucky-loop plugin — Lucky's QueryEngine as the default dsh AgentFactory.
+ * Lucky-loop plugin — lucky's loop flavor as an extension layer over the
+ * official dsh AgentLoop (decision D5=B: the QueryEngine is no longer a loop).
  *
- * The dsh agent-loop row is disabled in lucky-bundle — the AgentFactory slot is
- * exclusive (setFactory throws on a second registration). The config knob
- * `dsh.loopDefault` ("lucky" | "dsh") decides who owns the slot at runtime:
+ * Both knob states mount an in-memory AgentLoop fiber as the exclusive
+ * AgentFactory; the config knob `dsh.loopDefault` ("lucky" | "dsh") decides
+ * which concrete factory class owns the slot:
  *
- *  - "lucky" (default): this plugin installs LuckyLoopFactory (QueryEngine).
- *  - "dsh": this plugin does NOT claim the slot and instead mounts the
- *    upstream AgentLoop plugin in memory (`ctx.plugin(AgentLoop, …)`),
- *    keeping the returned fiber; flipping back disposes that fiber — which
- *    frees the factory slot through the loop's own setFactory effect — and
- *    re-claims it. Swap = fiber dispose/mount, exactly what composition
- *    would do; there is no delegation layer and no wrapping of ReactLoopAgent.
+ *  - "lucky" (default): {@link LuckyAgentLoop} — the upstream AgentLoop with
+ *    one extension: a model route defaulted from lucky's
+ *    `defaults.model.primary` whenever the caller named none.
+ *  - "dsh": the vanilla upstream AgentLoop.
+ *
+ * The defaulting happens at create/resume time on AgentOptions — NOT on the
+ * agent/request waterfall — because prompt assembly runs BEFORE the request:
+ * the loop renders `{{provider}}`/`{{model}}` prompt variables from
+ * `agent.options` in pre-step, so an option-less agent dies with a prompt
+ * variable error before any model call could be configured (this is the exact
+ * behavior the QueryEngine-era factory provided via resolveAgentOptions).
+ *
+ * Everything else lucky's loop used to own is native by construction:
+ * turn/step session events are appended by ReactLoopAgent itself (isomorphic
+ * by definition), `agent/status` drives the registry running flag the web UI
+ * derives "Deep diving" from, compaction is dsh's own (compaction-basic +
+ * /compact), approvals/asks flow through ctx.approval / ctx.userQuestions to
+ * whichever answerers are mounted, and per-session model provenance logs as
+ * request/header + request/context. Lucky sessions still driven over the
+ * legacy wire (the SSE chat route, cron/task funnels) keep their existing
+ * twin machinery in src/dsh/loop.ts until those funnels re-point at the
+ * registry — this plugin does not duplicate it.
  *
  * The knob is watched via lucky's config hot-reload; a flip applies only when
- * every live agent on both engines is idle (log + defer otherwise).
+ * every live agent on the current engine is idle (log + defer otherwise).
+ * Swapping disposes the whole in-memory fiber — its setFactory effect frees
+ * the exclusive slot — then mounts the new factory; there is no delegation
+ * layer and no wrapping of ReactLoopAgent.
  *
  * Plugin contract (per dsh AGENTS.md):
  * - Exports `name` + `inject` + `apply(ctx, config)` + `Config` schema
@@ -23,23 +42,9 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis';
-import type {
-  Agent,
-  AgentFactory,
-  AgentHandle,
-  AgentOptions,
-  CreateAgentOptions,
-  ResumeAgentOptions,
-  SessionStartSource,
-} from '@deepseek-ai/dsh-agent';
-import { Inbox } from '@deepseek-ai/dsh-agent';
-import { Service } from '@deepseek-ai/cordis';
-import { createScope } from '@deepseek-ai/dsh-scope';
-import { SessionId, type AgentCancelCause, type Session } from '@deepseek-ai/dsh-session';
-import type {} from '@deepseek-ai/dsh-session-persistence';
-import { emitAgentEvent } from '@deepseek-ai/dsh-agent';
-import { invoke } from 'lucky/dist/agents/coordinator/run.js';
-import { abortSuspendedTurn } from 'lucky/dist/agents/query/suspended.js';
+import type { AgentHandle, AgentOptions, CreateAgentOptions, ResumeAgentOptions } from '@deepseek-ai/dsh-agent';
+import { AgentLoop } from '@deepseek-ai/dsh-agent-loop';
+import z from '@deepseek-ai/schemastery';
 import { loadConfig } from 'lucky/dist/config/index.js';
 import logger from 'lucky/dist/utils/logger.js';
 
@@ -49,9 +54,7 @@ const log = logger('lucky-loop-plugin');
 export const name = '@lucky/dsh-loop';
 
 /** Dependencies injected by dsh before `apply` is called. */
-export const inject = ['agents', 'sessions', 'sessionPersistence'] as const;
-
-import z from '@deepseek-ai/schemastery';
+export const inject = ['agents', 'sessions', 'sessionPersistence', 'llm', 'tools', 'systemPrompt'] as const;
 
 /** Resolved plugin configuration (hand-written — the official Config typing
  *  idiom; schemastery's type face has no z.infer-style helper). */
@@ -59,10 +62,7 @@ export interface ResolvedConfig {}
 
 export const Config = z.object({});
 
-/**
- * Which concrete loop owns the exclusive AgentFactory slot. Read from lucky's
- * config knob at apply() time and re-read by the watcher.
- */
+/** Which concrete factory owns the exclusive AgentFactory slot. */
 type LoopOwner = 'lucky' | 'dsh';
 
 /** Read lucky's `dsh.loopDefault` knob ('lucky' when unset/invalid). */
@@ -76,7 +76,7 @@ async function readLoopDefault(): Promise<LoopOwner> {
 
 /** Default agent options: the caller's selection (the api-proxy passes the
  *  dsh-persisted default) or lucky's `defaults.model.primary`
- *  ("provider/modelId") — never an invented id no route serves. */
+ *  ("provider/model") — never an invented id no route serves. */
 function resolveAgentOptions(overrides?: AgentOptions): AgentOptions {
   let provider: string | undefined;
   let model: string | undefined;
@@ -94,265 +94,34 @@ function resolveAgentOptions(overrides?: AgentOptions): AgentOptions {
 }
 
 /**
- * LuckyAgent — dsh Agent interface wrapper around lucky's QueryEngine.
- *
- * Implements the Agent contract: status tracking, cancellation, maintenance hooks,
- * and message delivery (send/followup/steer/inject).
+ * Lucky's AgentLoop: the upstream factory, unchanged except that create and
+ * resume default the model route from lucky's config when the caller named
+ * none (the QueryEngine-era factory's resolveAgentOptions, kept as a subclass
+ * rather than a wrapper so the exclusive-slot mechanics, lifecycle safety, and
+ * settings registration stay the upstream implementation's).
  */
-class LuckyAgent implements Agent {
-  readonly id: SessionId;
-  readonly options: AgentOptions;
-  readonly session: Session;
-  readonly inbox: Inbox;
-  readonly ctx: Context;
-  private readonly scope: ReturnType<typeof createScope>;
-
-  private _status: 'idle' | 'running' = 'idle';
-  private abort: AbortController | null = null;
-  private pendingFollowups: Array<() => void> = [];
-
-  constructor(id: SessionId, options: AgentOptions, session: Session, ctx: Context) {
-    this.id = id;
-    this.options = options;
-    this.session = session;
-    // No-op notifications: lucky's QueryEngine owns delivery — the inbox is a
-    // contract stub (messages arrive via send/followup/steer below).
-    const noopNotifications = { inserted() {}, discarded() {}, claimed() {} };
-    this.inbox = new Inbox(session, noopNotifications);
-    // Scoped context with the `agent` own property (ReactLoopAgent parity):
-    // the api-proxy's preset setup reads `agentCtx.agent` to install the
-    // model selection, and the selection's event listeners must land on this
-    // agent's scope — not the factory root, where they would leak host-wide.
-    this.scope = createScope(ctx, this);
-    this.ctx = this.scope.ctx.extend({ agent: this });
+class LuckyAgentLoop extends AgentLoop {
+  override async createAgent(ownerCtx: Context, options: CreateAgentOptions): Promise<AgentHandle> {
+    return super.createAgent(ownerCtx, { ...options, agentOptions: resolveAgentOptions(options.agentOptions) });
   }
 
-  /** Release the scope fiber — the handle-dispose tail. */
-  dispose(): void {
-    void this.scope.dispose();
-  }
-
-  get status(): 'idle' | 'running' {
-    return this._status;
-  }
-
-  /** Cancel the current turn via lucky's suspended-turn abort mechanism. */
-  cancel(cause: AgentCancelCause, _options?: import('@deepseek-ai/dsh-agent').CancelOptions): void {
-    void cause;
-    const sid = this.id as string;
-    abortSuspendedTurn(sid);
-    this.abort?.abort();
-    this._status = 'idle';
-  }
-
-  /** Resolve immediately if idle; otherwise wait for the current turn to finish. */
-  whenIdle(): Promise<void> {
-    if (this._status === 'idle') return Promise.resolve();
-    return new Promise<void>((resolve) => {
-      const check = () => {
-        if (this._status === 'idle') resolve();
-      };
-      const interval = setInterval(check, 50);
-      // Clean up after 5 seconds (safety net)
-      setTimeout(() => {
-        clearInterval(interval);
-        resolve();
-      }, 5000);
-    });
-  }
-
-  /** Run maintenance tasks (compaction, etc.) through lucky's existing paths. */
-  async runMaintenance<T>(task: (signal: AbortSignal) => Promise<T>): Promise<T> {
-    // lucky runs maintenance on its own schedule; this is a passthrough for the contract.
-    const controller = new AbortController();
-    return task(controller.signal);
-  }
-
-  /** Deliver a user message to the QueryEngine. */
-  send(message: import('@deepseek-ai/dsh-llm').UserMessage, target: 'next-turn' | 'next-step', wakeup: boolean): void {
-    void target;
-    void wakeup;
-    this.drive(message);
-  }
-
-  followup(message: import('@deepseek-ai/dsh-llm').UserMessage): void {
-    this.drive(message);
-  }
-
-  steer(message: import('@deepseek-ai/dsh-llm').UserMessage): void {
-    this.drive(message);
-  }
-
-  /** Context injection is handled by lucky's system prompt assembly. */
-  inject(message: import('@deepseek-ai/dsh-llm').UserMessage): void {
-    void message;
-  }
-
-  /** Run one turn through lucky's QueryEngine invoke path. */
-  private drive(message: import('@deepseek-ai/dsh-llm').UserMessage): void {
-    const sid = this.id as string;
-    const text = message.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
-
-    // Queue the followup if a turn is active
-    if (this._status === 'running') {
-      this.pendingFollowups.push(() => this.drive(message));
-      return;
-    }
-
-    void (async () => {
-      try {
-        this._status = 'running';
-        this.abort = new AbortController();
-
-        // Invoke lucky's QueryEngine — runMessage's ensureLuckyAgent records
-        // the dsh user/message for this turn (a separate dshUserMessage here
-        // would double-append it).
-        const stream = await invoke(text, {
-          sessionId: sid,
-          streaming: true,
-          signal: this.abort.signal,
-          unattended: false,
-        });
-
-        if (typeof stream !== 'string') {
-          for await (const _chunk of stream) {
-            void _chunk;
-          }
-        }
-
-        // Process queued followups
-        while (this.pendingFollowups.length > 0) {
-          const next = this.pendingFollowups.shift();
-          next?.();
-        }
-      } catch (e) {
-        log.warn({ err: (e as Error)?.message, sid }, 'lucky agent turn failed');
-      } finally {
-        this.abort = null;
-        this._status = 'idle';
-      }
-    })();
+  override async resume(ownerCtx: Context, options: ResumeAgentOptions): Promise<AgentHandle> {
+    return super.resume(ownerCtx, { ...options, agentOptions: resolveAgentOptions(options.agentOptions) });
   }
 }
 
 /**
- * Lucky-loop service — implements AgentFactory and installs as the default factory.
- *
- * The factory creates LuckyAgents (QueryEngine-backed) for every new session;
- * there is no per-session routing to the native dsh loop (the factory slot is
- * exclusive — see the module docblock).
- */
-class LuckyLoopFactory extends Service implements AgentFactory {
-  static inject = ['agents', 'sessions', 'sessionPersistence'];
-
-  constructor(
-    ctx: Context,
-    private readonly config: ResolvedConfig
-  ) {
-    super(ctx, 'luckyLoop');
-    void config;
-    // Install as the default agent factory
-    ctx.effect(() => ctx.agents.setFactory(this), 'luckyLoop.setFactory()');
-  }
-
-  /** Create a new agent via lucky's QueryEngine. */
-  async createAgent(ownerCtx: Context, options: CreateAgentOptions): Promise<AgentHandle> {
-    const { sessions, agents } = this.ctx;
-    const id = options.sessionId;
-
-    // Prepare session with seed/meta (SessionStore.prepare returns the live Session).
-    const session = sessions.prepare(id, {
-      ...(options.seed ? { seed: options.seed } : {}),
-      ...(options.meta ? { meta: options.meta } : {}),
-    });
-
-    // Build agent options from config
-    const agentOptions: AgentOptions = resolveAgentOptions(options.agentOptions);
-
-    // Create LuckyAgent instance
-    const agent = new LuckyAgent(id, agentOptions, session, this.ctx);
-
-    // Agent-preset setup (the api-proxy passes the composed preset's setup):
-    // run it against the agent scope before publication — upstream's contract.
-    // Nothing is entered yet, so a throw leaves no half-published session.
-    const setupCommit = await options.setup?.(agent.ctx);
-    setupCommit?.commit();
-
-    // Publish: enter + announce the session (announce fires session/created,
-    // which registers it with the persistence backend so header/cwd
-    // materialize before turn 1 — upstream publish parity), register the
-    // agent (enter + announce + agent/created), then notify session-start.
-    const detachSession = sessions.enter(session);
-    try {
-      sessions.announce(session);
-    } catch (e) {
-      log.warn({ err: (e as Error)?.message, id }, 'announce dsh session failed');
-    }
-    const disposeAgent = agents.register(agent);
-    emitAgentEvent(this.ctx, agent, 'agent/session-start', { source: 'startup' as SessionStartSource });
-
-    // Return handle
-    const dispose = async (): Promise<void> => {
-      disposeAgent();
-      detachSession();
-      agent.dispose();
-    };
-
-    return { agent, dispose };
-  }
-
-  /**
-   * Resume an agent from persistence.
-   *
-   * Lucky sessions are persisted in ~/.lucky/sessions/<id>/; this hook ensures
-   * resumed lucky sessions continue using QueryEngine.
-   */
-  async resume(ownerCtx: Context, options: ResumeAgentOptions): Promise<AgentHandle> {
-    const persistence = this.ctx.get('sessionPersistence');
-    if (!persistence) {
-      throw new Error('cannot resume: session persistence not configured');
-    }
-
-    const id = options.resumeSessionId;
-    const preparation = await persistence.prepare(id, options.signal ?? new AbortController().signal);
-
-    try {
-      const { sessions, agents } = this.ctx;
-      const session = preparation.session;
-
-      const agentOptions: AgentOptions = resolveAgentOptions(options.agentOptions);
-
-      const agent = new LuckyAgent(id, agentOptions, session, this.ctx);
-
-      // Publish: enter the session store, register the agent, notify session-start.
-      const detachSession = sessions.enter(session);
-      const disposeAgent = agents.register(agent);
-      emitAgentEvent(this.ctx, agent, 'agent/session-start', { source: 'resume' as SessionStartSource });
-
-      const dispose = async (): Promise<void> => {
-        disposeAgent();
-        detachSession();
-        agent.dispose();
-      };
-
-      return { agent, dispose };
-    } finally {
-      preparation[Symbol.dispose]();
-    }
-  }
-}
-
-/**
- * Runtime loop ownership — the one place that decides who holds the factory
- * slot. Both engines are concrete plugins mounted as in-memory fibers:
- * lucky's factory lives on a dedicated child fiber, the upstream AgentLoop on
- * its own. Swapping = dispose one fiber (its setFactory effect frees the
- * exclusive slot) then mount the other — exactly what composition would do;
- * no delegation layer and no wrapping of ReactLoopAgent.
+ * Runtime loop ownership — the one place that decides which factory class
+ * owns the exclusive AgentFactory slot. Both concrete factories are mounted
+ * as in-memory fibers (the static bundle row stays disabled — see
+ * cordis.patch.yml — because bundle-row mount order is not guaranteed; this
+ * switch is the sole owner of the slot). Swapping = dispose the current fiber
+ * (its setFactory effect frees the slot), then mount the other — exactly what
+ * composition would do; no delegation layer and no wrapping of ReactLoopAgent.
  */
 class LoopSwitch {
   private fiber: import('@deepseek-ai/cordis').Fiber | null = null;
-  /** Which engine currently owns the slot — 'none' until a mount succeeds.
+  /** Which factory currently owns the slot — 'none' until a mount succeeds.
    *  Tracking the OWNER (not "is a fiber live") is load-bearing: a fiber-less
    *  state means nothing is mounted, not that lucky's factory is serving, so
    *  guarding on fiber presence alone skips the boot mount entirely and leaves
@@ -400,28 +169,25 @@ class LoopSwitch {
       await current?.dispose();
 
       if (owner === 'dsh') {
-        // Mount the upstream AgentLoop plugin; its constructor claims the
-        // now-free slot and keeps it until this fiber is disposed again.
-        const { AgentLoop } = await import('@deepseek-ai/dsh-agent-loop');
+        // Mount the vanilla upstream AgentLoop plugin; its constructor claims
+        // the now-free slot and keeps it until this fiber is disposed again.
         this.fiber = this.ctx.plugin(AgentLoop, { agents: [] });
         await this.fiber.await();
-        this.owner = 'dsh';
-        log.info('dsh loop owns the AgentFactory slot (upstream AgentLoop mounted)');
+        log.info('dsh loop owns the AgentFactory slot (vanilla AgentLoop mounted)');
       } else {
         // Mount lucky's factory as a CLASS plugin: cordis constructs it on
         // the fiber's own ctx (service + setFactory effect ride that fiber,
         // so this dispose frees both). A function body would run as an effect
         // callback — constructing-and-returning the Service there throws
         // "Invalid effect" and half-claims the slot.
-        this.fiber = this.ctx.plugin(LuckyLoopFactory, {});
+        this.fiber = this.ctx.plugin(LuckyAgentLoop, { agents: [] });
         await this.fiber.await();
-        this.owner = 'lucky';
-        log.info('lucky loop owns the AgentFactory slot (QueryEngine factory restored)');
+        log.info('lucky loop owns the AgentFactory slot (AgentLoop + lucky route defaulting)');
       }
     } catch (e) {
       log.error({ err: (e as Error)?.message }, 'loop switch failed');
       // A failed mount may leave the service/effect half-registered — unwind
-      // the fiber so the slot and the 'luckyLoop' service name come free.
+      // the fiber so the slot and the 'agentLoop' service name come free.
       const failed = this.fiber;
       this.fiber = null;
       this.owner = 'none';
@@ -484,8 +250,9 @@ class LoopSwitch {
  * Plugin apply function — called by dsh when the bundle loads.
  *
  * Delegates to LoopSwitch for BOTH boot states: the knob decides which
- * concrete loop mounts at startup, and the config watcher swaps ownership on
- * flips without a restart. The subscription is disposed with the plugin fiber.
+ * concrete factory mounts at startup, and the config watcher swaps ownership
+ * on flips without a restart. The subscription is disposed with the plugin
+ * fiber.
  */
 export function apply(ctx: Context, config: ResolvedConfig): void {
   void config;
@@ -495,15 +262,14 @@ export function apply(ctx: Context, config: ResolvedConfig): void {
     const sw = new LoopSwitch(ctx);
 
     void (async () => {
-      // Boot: mount whichever engine the knob names. (The patch layer keeps
+      // Boot: mount whichever factory the knob names. (The patch layer keeps
       // the static agent-loop row disabled because bundle-row mount order is
       // not guaranteed — the switch is the single owner of the slot.)
       await sw.syncTo(await readLoopDefault());
       // Watch the knob for flips without restart. Contained: a watcher
       // failure only means restart-required switching.
       try {
-        const luckyCfg = await import('lucky/dist/config/index.js');
-        offConfig = luckyCfg.onConfigChange((cfg) => {
+        offConfig = (await import('lucky/dist/config/index.js')).onConfigChange((cfg) => {
           if (disposed) return;
           void sw.syncTo(cfg.dsh?.loopDefault === 'dsh' ? 'dsh' : 'lucky');
         });

@@ -23,7 +23,6 @@ import type { LoopContext, ParkSignal, TurnOptions } from './types.js';
 import { getEffectiveModelConfig } from '@/services/providers/providers.js';
 import { markTurnInFlight, markTurnInterrupted, clearTurnMarkers } from '@/services/session/index.js';
 import { getSessionPersona, loadConfig } from '@/config/index.js';
-import { getCheckpointManager } from '@/services/checkpoints/checkpoint-manager.js';
 
 /** Helper to build IResponseMessage frames. */
 function buildFrame(type: string, data: unknown, msgId: string, conversationId: string): IResponseMessage {
@@ -159,8 +158,6 @@ export async function* runTurn(
 
   const budget = new IterationBudget(opts.maxIterations ?? PARENT_MAX_ITERATIONS);
   while (true) {
-    // Hermes parity: each LLM iteration resets the per-turn checkpoint dedup.
-    getCheckpointManager().newTurn();
     // Resolve the fallback chain + active model per-iteration so a config
     // hot-reload (CC per-iteration model resolution parity) picks up the new
     // model immediately. activeCtx/activeModel may be swapped by the refreshCtx

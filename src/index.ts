@@ -105,10 +105,9 @@ let permissionMode: AgentMode | null = null;
   }
 }
 
-// Serve vs CLI dispatcher. Strip the "non-substantive" flags (the permission
-// flag pair) — whatever remains is a subcommand token for commander.
-// Empty remainder → serve (the API + embedded dsh web host; the interactive
-// terminal surface is a dsh TUI plugin users install themselves).
+// Serve vs dsh-head dispatcher. Strip the "non-substantive" flags (the
+// permission flag pair) — whatever remains is either lucky's own serve
+// surface or a dsh launcher invocation.
 const substantive = args.filter((a, i) => {
   if (DANGER_FLAGS.has(a)) return false;
   if (a === '--permission-mode' || a.startsWith('--permission-mode=')) return false;
@@ -119,18 +118,22 @@ const substantive = args.filter((a, i) => {
 
 process.title = 'Lucky';
 
-if (substantive.length === 0) {
-  // Default mode — the HTTP API + embedded dsh web host.
+if (substantive.length === 0 || substantive[0] === 'serve') {
+  // Lucky's own surface — the HTTP API + embedded dsh web host. Default
+  // with no arguments, or the explicit `serve` token (kept so existing
+  // launchers/scripts that spawn `lucky serve` keep working).
   initServices().then(() => {
     import('./api/server.js').then(({ serve }) => {
       void serve();
     });
   });
 } else {
-  // CLI mode — init core services too so commands that depend on the
-  // agent / checkpoint (e.g. `compact`) work without a running server.
-  import('./cli/index.js').then(async ({ default: program }) => {
-    await program.parseAsync(process.argv);
+  // dsh command head — `lucky` replaces the `dsh` binary: web / plugin /
+  // --profile / --patch / --dump-config, with anything after the launcher's
+  // own flags handed to the booted profile's app plugins verbatim. No lucky
+  // service boots here; the tree the profile composes owns the process.
+  import('./cli/head.js').then(async ({ runHead }) => {
+    await runHead(substantive);
     // Drain, then exit: a hard immediate process.exit() races pino's file
     // destination (sonic-boom's on-exit flushSync throws "not ready yet"
     // when the fd never got a tick to open). The unref'd timer guarantees

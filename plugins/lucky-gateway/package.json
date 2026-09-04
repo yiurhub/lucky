@@ -1,0 +1,25 @@
+{
+  "name": "@lucky/dsh-gateway",
+  "version": "0.1.0",
+  "description": "Messaging gateway plugin — platform adapters (telegram/discord/feishu/…), inbound dispatch, delivery and the visualization data service",
+  "type": "module",
+  "main": "./lib/index.mjs",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./lib/index.mjs"
+    }
+  },
+  "files": [
+    "src"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*",
+    "hono": "*",
+    "ws": "*"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "*"
+  },
+  "isLuckyPlugin": true
+}

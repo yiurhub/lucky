@@ -360,6 +360,15 @@ export async function hasValidTokens(serverName: string): Promise<boolean> {
   return true;
 }
 
+/** Current access token for a server, when stored and unexpired — mount-time
+ *  Authorization header translation for streamable-http servers (the dsh
+ *  mcp-client carries auth as static headers, not an OAuth client). */
+export async function readAccessToken(serverName: string): Promise<string | undefined> {
+  if (!(await hasValidTokens(serverName))) return undefined;
+  const stored = await readJson<StoredTokens>(tokensPath(serverName));
+  return stored?.access_token;
+}
+
 async function getFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = createServer();

@@ -14,6 +14,8 @@ node bin/lucky.mjs  # same as above (global `lucky` if linked)
 
 There is **no test runner, no test files, no lint script**. `typecheck` is the gate. The README mentions `bun`; ignore it — this repo runs on Node + `tsx` (yarn.lock present, deps installed with yarn/npm).
 
+**Stale-artifact trap**: `dist/` and `plugins/*/lib/` are build outputs that src-side tools and the dsh plugins import (via `lucky/dist/...`). After any src/ edit, typecheck and runtime may silently use STALE copies — recurring false errors/crashes (inject lists, deleted modules). Before any verification pass, run: `npm run build` (rebuilds dist) + `node scripts/build-plugins.mjs` (rebuilds all plugin libs).
+
 Run modes (all dispatch from `src/index.ts` on `process.argv`):
 
 - **TUI** (default, or `-s/--session <id>`): Ink React terminal app.
@@ -53,7 +55,7 @@ callModel ⇄ approveTool ⇄ tools → reviewOutput → {compactContext | final
 - `knowledge.ts`: flat-file KB at `~/.lucky/knowledge/<charId>/`; only `facts.json` is injected into the system prompt. (qdrant is a dep but **only** a mem0 vectorStore option, not used by knowledge.)
 - `skill.ts`: `~/.lucky/workspaces/skills/<name>/SKILL.md` via `@mcp-b/agent-skills`.
 - `tts.ts`: registry; `"edge"` provider → msedge-tts, else generic HTTP T2A. **`apiKey` is re-read from config on every `synthesize`** (hot rotation).
-- `filesystem.ts`: **misnamed "git"** (`noGit` flag, tool text) — CC `fileHistory` 1:1 (`Claude-Code/src/utils/fileHistory.ts`): flat backups `~/.lucky/file-history/<sessionId>/<sha256(path)16>@v<n>` (copyFile, path-hash names, no content dedup) + a `snapshots.json` state machine (`trackEdit` pre-write v1 backup → `makeSnapshot` per message → `rewind`/`getDiffStats`/`hasAnyChanges`, MAX 100 ring, relative tracking keys, null marker = file didn't exist). `writeFile` returns a unified diff.
+- File IO: `src/dsh/fs.ts` — seam-primary (ctx.fs waterfall + observation policy); model-facing read/write presentation (read windows/caps, unified diffs, CRLF-safe line edits) sits in the same module, with a direct node:fs path only as no-host fallback. No version history / backup / rollback (dsh parity — removed in the D1 integration).
 - `sessions.ts` (async, all I/O via `fs/promises`), `cron.ts` (croner + file watcher), `task.ts` (data-driven state machine), `events.ts` (EventEmitter `bus`, `CRON_RESULT`/`TASK_RESULT`).
 
 ### API layer (`src/api/`)
@@ -78,7 +80,7 @@ callModel ⇄ approveTool ⇄ tools → reviewOutput → {compactContext | final
 config.json (+ .bak)            characters/<id>/persona.json
 live2d/lucky/                   knowledge/<charId>/{catalog.json,*.md,*.jsonl,facts.json}
 workspaces/{memory,skills/}     sessions/<id>/{session.json,history.jsonl,checkpoints.db}
-file-history/<sid>/<pathHash>/<contentHash>@v<n>   cron/<id>.json   tasks/<sid>/<id>.json   usage.db
+cron/<id>.json   tasks/<sid>/<id>.json   usage.db
 ```
 
 `sessionId` is simultaneously the checkpoint thread id, the session dir name, and the mem0 `agentId`. Default session is `"main"`. Default model `minimax/MiniMax-M2.7`, default persona `lucky`.

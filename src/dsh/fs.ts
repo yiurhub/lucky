@@ -17,8 +17,16 @@
  *  goes through a cast. Reads return raw bytes or raw text; decoding, binary
  *  rejection and presentation stay lucky-side. */
 import type { Context } from '@deepseek-ai/cordis';
+import { mkdir, readFile as nodeReadFile, writeFile as nodeWriteFile, stat } from 'node:fs/promises';
+import { join, relative, resolve } from 'node:path';
+import { formatPatch, structuredPatch } from 'diff';
+import { isBinaryFile } from 'isbinaryfile';
 import { getDshContext, isDshHostReady } from './host.js';
 import { getDshSession } from './loop.js';
+import { decodeBuffer } from '@/utils/bash/decode.js';
+import logger from '@/utils/logger.js';
+
+const log = logger('fs');
 
 /** Opaque target identity from `fs.resolve` — the key is backend-owned and
  *  never parsed lucky-side (upstream FsTarget). */
@@ -285,4 +293,303 @@ export async function seamWriteGuarded(
   );
   events.emit('fs/observed', target, { kind: 'present', version: outcome.version }, actorFor(sid));
   return outcome;
+}
+
+// ── Model-facing read/write presentation (dsh-tool-fs role) ─────────────────
+// Read windows, caps, decoding and unified diffs over the seam above — the
+// surface the read/write/edit tools and the post-compact fast-resume path
+// consume. All file IO rides the seam when the host is up; the direct node:fs
+// path below is the no-host fallback (a boot race or hostless mode), noticed
+// once per process so it cannot slip by silently.
+
+/** Read caps. 256 KB pre-read rejection (throw, not truncate — the model gets
+ *  a tiny error tool-result and retries with a window); 25K-token post-read
+ *  cap, overridable per call (`tokens`, the post-compact budget) or via
+ *  LUCKY_FILE_READ_MAX_OUTPUT_TOKENS / CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS. */
+export const MAX_OUTPUT_SIZE = 0.25 * 1024 * 1024;
+export const DEFAULT_MAX_OUTPUT_TOKENS = 25_000;
+
+function getEnvMaxTokens(): number | undefined {
+  const override = process.env.LUCKY_FILE_READ_MAX_OUTPUT_TOKENS ?? process.env.CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS;
+  if (override) {
+    const parsed = parseInt(override, 10);
+    if (!isNaN(parsed) && parsed > 0) return parsed;
+  }
+  return undefined;
+}
+
+export function resolveMaxTokens(optsTokens?: number): number {
+  return optsTokens ?? getEnvMaxTokens() ?? DEFAULT_MAX_OUTPUT_TOKENS;
+}
+
+export interface ReadOptions extends SeamOpts {
+  startLine?: number;
+  lines?: number;
+  tokens?: number;
+}
+
+export interface ReadLinesResult {
+  lines: string[];
+  hasMore: boolean;
+  totalLines: number;
+}
+
+export interface WriteOptions extends SeamOpts {
+  startLine?: number;
+  lines?: number;
+}
+
+export interface WriteResult {
+  diff: string;
+  mode: 'overwrite' | 'replace';
+  oldTotalLines: number;
+  newTotalLines: number;
+  contentBytes: number;
+}
+
+let warnedFallback = false;
+function noticeFallback(): void {
+  if (warnedFallback) return;
+  warnedFallback = true;
+  log.warn('dsh fs seam unavailable — file IO on the direct node:fs path');
+}
+
+/** Unified "git-style" patch for tool results, keyed by a cwd-relative path. */
+export function buildGitDiff(absPath: string, oldContent: string, newContent: string): string {
+  const relPath = relative(process.cwd(), absPath).replace(/\\/g, '/');
+  const patch = structuredPatch(`a/${relPath}`, `b/${relPath}`, oldContent, newContent);
+  (patch as any).isGit = true;
+  return formatPatch(patch);
+}
+
+function oversizeError(path: string, size: number): string {
+  return (
+    `Error: ${path} is too large (${size} bytes > ${MAX_OUTPUT_SIZE} byte cap). ` +
+    `Use offset and limit parameters to read specific portions, or search for specific content instead.`
+  );
+}
+
+/** Binary files rejected with a size message (a 50MB ZIP would otherwise land
+ *  in context as replacement chars); non-UTF-8 text falls back to GBK. */
+async function decodeRead(path: string, buf: Buffer): Promise<string | { error: string }> {
+  if (await isBinaryFile(buf, buf.length)) {
+    return {
+      error:
+        `Error: ${path} appears to be a binary file (${buf.length} bytes). ` +
+        `Use a specialized skill (pdf, xlsx, etc.) for binary content.`,
+    };
+  }
+  return decodeBuffer(buf);
+}
+
+/** Shared read tail: line windowing and the post-read token cap, applied to
+ *  the decoded text whichever read path produced it. */
+async function finishRead(
+  path: string,
+  text: string,
+  opts: ReadOptions | undefined
+): Promise<string | ReadLinesResult> {
+  if (opts?.startLine !== undefined) {
+    const all = text.split('\n');
+    if (all.length > 0 && all[all.length - 1] === '') all.pop();
+    const end = opts.lines ? opts.startLine + opts.lines : all.length;
+    return { lines: all.slice(opts.startLine, end), hasMore: end < all.length, totalLines: all.length };
+  }
+  // Post-read token cap (4 chars ≈ 1 token is the rough estimate; the BPE
+  // counter used by the LLM call is closer, so it wins).
+  const maxTokens = resolveMaxTokens(opts?.tokens);
+  const tokCount = await import('@/utils/token/count.js').then((m) => m.countTokens(text));
+  if (tokCount > maxTokens) {
+    return (
+      `Error: File content (${tokCount} tokens) exceeds maximum allowed tokens (${maxTokens}). ` +
+      `Use offset and limit parameters to read specific portions of the file, or search for specific content instead of reading the whole file.`
+    );
+  }
+  return text;
+}
+
+/** Read file: full text or line range, with the two-tier cap. The stat doubles
+ *  as the read-window guard; the observed version authorizes this session's
+ *  next guarded write. */
+export async function readFile(path: string, sessionId: string, opts?: ReadOptions): Promise<string | ReadLinesResult> {
+  const rp = resolve(path);
+  if (hasFsSeam()) {
+    try {
+      const probe = await seamStat(sessionId, path, { cwd: opts?.cwd, signal: opts?.signal });
+      if (!probe || probe.info.type !== 'file') return `Not found: ${  path}`;
+      if ((probe.info.size ?? 0) > MAX_OUTPUT_SIZE) return oversizeError(path, probe.info.size ?? 0);
+      const { bytes } = await seamReadBytesAt(sessionId, probe.target, probe.info.version, MAX_OUTPUT_SIZE, opts);
+      const decoded = await decodeRead(path, Buffer.from(bytes));
+      if (typeof decoded === 'object') return decoded.error;
+      return await finishRead(path, decoded, opts);
+    } catch (e) {
+      const code = seamErrorCode(e);
+      if (code === 'FS_NOT_FOUND' || code === 'FS_NOT_REGULAR_FILE') return `Not found: ${  path}`;
+      if (code === 'FS_TOO_LARGE') return oversizeError(path, MAX_OUTPUT_SIZE);
+      return `Error: cannot read ${path}: ${(e as Error)?.message ?? String(e)}`;
+    }
+  }
+  noticeFallback();
+  try {
+    const st = await stat(rp);
+    if (st.size > MAX_OUTPUT_SIZE) return oversizeError(path, st.size);
+    const decoded = await decodeRead(path, await nodeReadFile(rp));
+    if (typeof decoded === 'object') return decoded.error;
+    return await finishRead(path, decoded, opts);
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'ENOENT' ? `Not found: ${  path}` : `Error: cannot read ${path}: ${(e as Error)?.message ?? String(e)}`;
+  }
+}
+
+async function pathExists(p: string): Promise<boolean> {
+  try {
+    await stat(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function lineOffset(text: string, i: number): number {
+  if (i <= 0) return 0;
+  let off = 0;
+  for (let k = 0; k < i; k++) {
+    const nl = text.indexOf('\n', off);
+    if (nl === -1) return text.length;
+    off = nl + 1;
+  }
+  return off;
+}
+
+/** Replace [startLine, startLine + lines) with `content`, appending the file's
+ *  line terminator when the insert would glue onto the next kept line. */
+function applyLineEdit(text: string, startLine: number, lines: number, content: string): string {
+  const start = lineOffset(text, startLine);
+  const end = lineOffset(text, startLine + lines);
+  const tail = text.slice(end);
+  const term = text.includes('\r\n') ? '\r\n' : '\n';
+  const needsSep = !content.endsWith('\n') && tail.length > 0;
+  return text.slice(0, start) + (needsSep ? content + term : content) + tail;
+}
+
+/** CC-visible line count: a trailing newline does not start a new line. */
+export function countLines(text: string): number {
+  return text.length === 0 ? 0 : text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
+}
+
+/** Map a seam write failure to a model-actionable message: the observation
+ *  policy's two guard codes carry the remedy, a sandbox denial names the fence. */
+function writeError(path: string, e: unknown): Error {
+  const code = seamErrorCode(e);
+  const message = (e as Error)?.message ?? String(e);
+  if (code === 'FS_NOT_OBSERVED')
+    {return new Error(`Error: cannot write "${path}" without reading it first — read the file, then retry.`);}
+  if (code === 'FS_STALE_VERSION')
+    {return new Error(`Error: "${path}" changed since it was read — re-read the file, then retry.`);}
+  if (code === 'FS_SANDBOX_DENIED')
+    {return new Error(
+      `Error: file write denied by the sandbox (workspace-write allows the session workspace and platform temp areas): ${path}`
+    );}
+  return new Error(`Error: cannot write ${path}: ${message}`);
+}
+
+/** Write content — full overwrite or line-range replace (lines=0 = pure
+ *  insert), CRLF-normalised on line-edit of a CRLF file so the diff doesn't
+ *  show every line changed. Full overwrite goes through the seam when the host
+ *  is up (write-intent guard + atomic publish + observation record); the
+ *  seam-less path writes directly. Returns the unified diff for display. */
+export async function writeFile(
+  path: string,
+  content: string,
+  sessionId: string,
+  opts?: WriteOptions
+): Promise<WriteResult> {
+  const rp = resolve(path);
+
+  if (opts?.startLine === undefined && hasFsSeam()) {
+    try {
+      const outcome = await seamWrite(sessionId, path, content, {
+        cwd: opts?.cwd,
+        signal: opts?.signal,
+        widerMode: opts?.widerMode,
+      });
+      const before = outcome.before ?? '';
+      return {
+        diff: buildGitDiff(rp, before, outcome.after),
+        mode: 'overwrite',
+        oldTotalLines: countLines(before),
+        newTotalLines: countLines(outcome.after),
+        contentBytes: Buffer.byteLength(content, 'utf-8'),
+      };
+    } catch (e) {
+      throw writeError(path, e);
+    }
+  }
+
+  noticeFallback();
+  const dirP = join(rp, '..');
+  await mkdir(dirP, { recursive: true });
+
+  const fileExists = await pathExists(rp);
+  const oldContent = fileExists ? await nodeReadFile(rp, 'utf-8') : '';
+  const oldTotalLines = countLines(oldContent);
+  let finalContent: string;
+  let mode: 'overwrite' | 'replace';
+
+  if (opts?.startLine !== undefined) {
+    if (opts.lines === undefined) {
+      throw new Error('writeFile: startLine requires lines (count of lines to replace)');
+    }
+    if (!fileExists) {
+      throw new Error(`writeFile: cannot line-edit; file does not exist: ${path}`);
+    }
+    // Catches stale/guessed line counts from prior edits; pure inserts skip it.
+    if (opts.lines > 0 && opts.startLine + opts.lines > oldTotalLines) {
+      throw new Error(
+        `writeFile: line range out of bounds for ${path}: ` +
+          `startLine=${opts.startLine} + lines=${opts.lines} = ${opts.startLine + opts.lines}, ` +
+          `but file has only ${oldTotalLines} line(s). ` +
+          `Re-read the file to refresh line indices before retrying.`
+      );
+    }
+    finalContent = applyLineEdit(oldContent, opts.startLine, opts.lines, content);
+    if (oldContent.includes('\r\n')) {
+      finalContent = finalContent.replace(/(?<!\r)\n/g, '\r\n');
+    }
+    await nodeWriteFile(rp, finalContent, 'utf-8');
+    mode = 'replace';
+  } else {
+    await nodeWriteFile(rp, content);
+    finalContent = content;
+    mode = 'overwrite';
+  }
+
+  return {
+    diff: buildGitDiff(rp, oldContent, finalContent),
+    mode,
+    oldTotalLines,
+    newTotalLines: countLines(finalContent),
+    contentBytes: Buffer.byteLength(finalContent, 'utf-8'),
+  };
+}
+
+/** Owner placeholder for seam calls with no session in scope. */
+const OWNERLESS_SID = '';
+
+/** File size in bytes, -1 when absent. Routed through the seam stat when the
+ *  host is up (the probe records the observation), else a direct stat. */
+export async function getFileSize(path: string, sessionId?: string, opts?: ReadOptions): Promise<number> {
+  if (hasFsSeam()) {
+    try {
+      const probe = await seamStat(sessionId ?? OWNERLESS_SID, path, { cwd: opts?.cwd, signal: opts?.signal });
+      return probe?.info.size ?? -1;
+    } catch {
+      return -1;
+    }
+  }
+  try {
+    return (await stat(resolve(path))).size;
+  } catch {
+    return -1;
+  }
 }

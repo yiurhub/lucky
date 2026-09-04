@@ -1,13 +1,14 @@
 // MCP Servers — list / add / remove / test.
 //
-// Backed by `@/services/mcp/index.ts` which manages external MCP
-// server lifecycle (spawn child process, list tools, tear down).
 // Server config is persisted to ~/.lucky/mcp.json by the IPC route;
 // the AGENT's runtime MCP servers come from `config.json`'s
 // `mcpServers` block (a separate concept — user-curated servers
 // the agent connects to at startup). This route lists BOTH so the
 // live2d settings window's MCP panel shows whatever's actually
 // wired up, regardless of which config file it lives in.
+// Connections are owned by the embedded dsh host (one dsh-mcp-client
+// row per server, mounted through @/services/mcp/index.ts); the route
+// only reads back their last-known state.
 
 import { join } from 'path';
 import { spawn } from 'child_process';
@@ -15,7 +16,7 @@ import { mkdir, writeFile } from 'fs/promises';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import {
-  listExternalServers,
+  refreshMcpServers,
   snapshotExternalServers,
   connectServer,
   disconnectServer,
@@ -26,8 +27,7 @@ import {
 } from '@/services/mcp/index.js';
 import * as registry from '@/services/registries.js';
 import { loadConfig, getLuckyDir } from '@/config/index.js';
-import type { McpServerSpec } from '@/config/schemas.js';
-import { bus, dispatch, EVENTS } from '@/services/bootstrap/events.js';
+import { dispatch, EVENTS } from '@/services/bootstrap/events.js';
 import logger from '@/utils/logger.js';
 
 const log = logger('mcp-route');
@@ -107,31 +107,30 @@ function mergedServers(): McpEntry[] {
 }
 
 /** Disabled server names from the IPC-managed file. Used to annotate
- *  mergedServers with the `enabled` flag for the UI. Same source of
- *  truth as `loadManagedServers` in mcp-client.ts (both read the
- *  same top-level `disabled` list). */
+ *  mergedServers with the `enabled` flag for the UI (the same top-level
+ *  `disabled` list the pool's live-set filter reads). */
 function disabledSet(): Set<string> {
   return new Set(loadIpcConfig().disabled);
 }
 
 const app = new Hono();
 
-app.get('/', (c) => {
-  // Hot path — return the static merged config + last-known live
-  // status from the in-memory cache. The settings window calls this
-  // on every paint, so re-running a 15s handshake per server on
-  // every refresh is the wrong default. Use `?refresh=1` to force
-  // a re-probe (the panel calls it once on first mount + once
-  // after a create/delete).
+app.get('/', async (c) => {
+  // Hot path — return the static merged config + last-known live status
+  // from the dsh rows' in-memory state (a local snapshot read, no probe).
+  // The settings window calls this on every paint. Use `?refresh=1` to
+  // force a reconnect cycle once (the panel calls it on first mount).
   const url = new URL(c.req.url);
   const forceRefresh = url.searchParams.get('refresh') === '1';
-  return c.json({ servers: buildServerList(forceRefresh) });
+  if (forceRefresh) await refreshMcpServers();
+  return c.json({ servers: await buildServerList() });
 });
 
 app.get('/refresh', async (c) => {
-  // Re-probe every server; slow. Use sparingly.
-  await listExternalServers();
-  return c.json({ servers: buildServerList(false) });
+  // Reconnect every server row (fresh probe on the dsh side); slow.
+  // Use sparingly.
+  await refreshMcpServers();
+  return c.json({ servers: await buildServerList() });
 });
 
 /** Search enabled MCP registries (official registry + any custom). Each hit
@@ -151,10 +150,10 @@ app.get('/sources', async (c) => {
   return c.json({ sources: await registry.effectiveSources('mcp') });
 });
 
-function buildServerList(refresh: boolean): unknown[] {
+async function buildServerList(): Promise<unknown[]> {
   const servers = mergedServers();
-  const live = refresh ? null : snapshotExternalServers();
-  const statusById = new Map((live ?? []).map((s) => [s.id, s]));
+  const live = await snapshotExternalServers();
+  const statusById = new Map(live.map((s) => [s.id, s]));
   // Disabled state comes from the top-level `disabled` list in mcp.json
   // (same source of truth as the mcp-client `loadManagedServers` filter).
   const disabled = disabledSet();
@@ -213,39 +212,33 @@ app.post('/', async (c) => {
   await saveIpcConfig(cfg);
   log.info({ name: id }, 'mcp added');
 
-  // Connect immediately + inject into the agent's live tool set so the new
-  // server is callable on the next turn (no restart). probeServer never
-  // throws — the outcome lands in statusCache; read it back to report
-  // connected/error to the UI. The server is saved either way so the user
-  // can fix the manifest and retry. The await is what lets the frontend show
-  // a real "connecting → connected" instead of an instant phantom success.
-  const d = parsed.data;
-  const spec: McpServerSpec =
-    'command' in d
-      ? { command: d.command, args: d.args ?? [], ...(d.env ? { env: d.env } : {}) }
-      : { url: d.url, ...(d.type ? { type: d.type } : {}) };
-  const tools = await connectServer(id, spec);
-  const live = snapshotExternalServers().find((s) => s.id === id);
+  // Connect immediately so the new server is callable on the next turn (no
+  // restart): mount its dsh row and read the outcome back for the UI. The
+  // server is saved either way so the user can fix the manifest and retry.
+  // The await is what lets the frontend show a real "connecting →
+  // connected" instead of an instant phantom success.
+  const count = await connectServer(id);
+  const live = (await snapshotExternalServers()).find((s) => s.id === id);
   const status = !live || live.neverProbed ? 'connecting' : live.error ? 'error' : 'connected';
   return c.json({
     ok: true,
     id,
     status,
-    toolCount: live?.toolNames.length ?? tools.length,
+    toolCount: live?.toolNames.length ?? count,
     ...(live?.error ? { error: live.error } : {}),
   });
 });
 
-app.delete('/:id', (c) => {
+app.delete('/:id', async (c) => {
   const id = c.req.param('id');
   const cfg = loadIpcConfig();
   const before = cfg.servers.length;
   cfg.servers = cfg.servers.filter((s) => s.id !== id);
   if (cfg.servers.length === before) return c.json({ error: 'Not found' }, 404);
-  saveIpcConfig(cfg);
-  // Tear down the live connection + drop its tools from the agent's set so
-  // the next turn no longer offers them.
-  disconnectServer(id);
+  await saveIpcConfig(cfg);
+  // Reconcile the dsh rows — the row is gone from the file, so the next
+  // push unmounts it and its tools leave the registry.
+  await disconnectServer(id);
   return c.json({ ok: true });
 });
 
@@ -261,26 +254,22 @@ app.put('/:id', async (c) => {
   const raw = await c.req.json().catch(() => ({}));
   const parsed = UpdateSchema.safeParse(raw);
   if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400);
-  disconnectServer(id);
   cfg.servers.splice(idx, 1, { id, ...parsed.data, source: 'ipc' as const });
   // AMEND lifts the id out of `disabled` — editing a manifest implies
   // the user wants this server live; toggle stays the explicit disable.
   if (cfg.disabled?.includes(id)) cfg.disabled = cfg.disabled.filter((n) => n !== id);
   await saveIpcConfig(cfg);
-  const d = parsed.data;
-  const spec: McpServerSpec =
-    'command' in d
-      ? { command: d.command, args: d.args ?? [], ...(d.env ? { env: d.env } : {}) }
-      : { url: d.url, ...(d.type ? { type: d.type } : {}) };
-  const tools = await connectServer(id, spec);
-  const live = snapshotExternalServers().find((s) => s.id === id);
+  // connectServer reconciles the dsh rows — the changed spec forces a
+  // disconnect + reconnect under the same id.
+  const count = await connectServer(id);
+  const live = (await snapshotExternalServers()).find((s) => s.id === id);
   const status = !live || live.neverProbed ? 'connecting' : live.error ? 'error' : 'connected';
   log.info({ name: id }, 'mcp updated');
   return c.json({
     ok: true,
     id,
     status,
-    toolCount: live?.toolNames.length ?? tools.length,
+    toolCount: live?.toolNames.length ?? count,
     ...(live?.error ? { error: live.error } : {}),
   });
 });

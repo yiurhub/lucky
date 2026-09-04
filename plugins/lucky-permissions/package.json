@@ -1,7 +1,7 @@
 {
   "name": "@lucky/dsh-permissions",
   "version": "0.1.0",
-  "description": "Bridges lucky's CC-parity permission mode onto the dsh approval seam",
+  "description": "Lucky CC-parity permission presets — bundle-injected vocabulary + follow-loop default binding + mode API service",
   "type": "module",
   "main": "./lib/index.mjs",
   "exports": {
@@ -15,7 +15,9 @@
   ],
   "peerDependencies": {
     "@deepseek-ai/cordis": "*",
-    "@deepseek-ai/dsh-user-approval": "*"
+    "@deepseek-ai/dsh-user-approval": "*",
+    "@deepseek-ai/dsh-permission-presets": "*",
+    "@deepseek-ai/dsh-settings": "*"
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "*"

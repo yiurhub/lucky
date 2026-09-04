@@ -69,6 +69,25 @@ export async function loadDshRawLog(sid: string): Promise<SessionEvent[] | null>
   }
 }
 
+/** Detached header + full raw log for one session — the metadata layer's
+ *  single read: header (id/createdAt/cwd), `session/title` events, and the
+ *  request/header EpochHeader fold (the session's model binding) all derive
+ *  from one observation. `null` when the host is down / the log does not
+ *  exist (callers keep their legacy-row path). */
+export async function dshSessionLog(
+  sid: string
+): Promise<{ header: { id: string; createdAt: number; cwd?: string }; events: SessionEvent[] } | null> {
+  const q = await query();
+  if (!q) return null;
+  try {
+    const snap = await q.readSession(SessionId(sid));
+    return { header: snap.session, events: snap.events };
+  } catch (e) {
+    log.debug({ err: (e as Error)?.message, sid }, 'dsh session log read failed');
+    return null;
+  }
+}
+
 /** Text of a message's content blocks. */
 function textOfBlocks(blocks: readonly ContentBlock[]): string {
   return blocks

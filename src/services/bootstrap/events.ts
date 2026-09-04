@@ -36,8 +36,19 @@ class BusWithAny extends EventEmitter {
   }
 }
 
-export const bus = new BusWithAny();
+export const bus = sharedBus();
 bus.setMaxListeners(50);
+
+/** Cross-build singleton bridge (host.ts parity): the backend boots this
+ *  module from src (tsx dev) while dsh plugins import its dist copy — two
+ *  module instances. Sharing one bus instance on a Symbol.for global keeps
+ *  plugin-fired events (cron:result, skill:suggest) visible to src-side
+ *  subscribers (the WS bridge) in dev as well as prod. */
+function sharedBus(): BusWithAny {
+  const KEY = Symbol.for('lucky.eventBus');
+  const g = (globalThis as Record<symbol, { bus?: BusWithAny }>)[KEY] ??= {};
+  return (g.bus ??= new BusWithAny());
+}
 
 export const EVENTS = {
   CRON_RESULT: 'cron:result',

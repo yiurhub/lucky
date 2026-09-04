@@ -204,8 +204,32 @@ function foreignRoutes(ctx: Context, current: Record<string, PiAiProfile>, store
   );
 }
 
+/** Store one provider key in the host credential store. A Windows rename
+ *  race (AV scan on the freshly written temp) fails the atomic write with
+ *  EPERM/EACCES — bounded retry rides those out. A key that still fails
+ *  logs and moves on: the next store change or boot mirrors it again. */
+async function mirrorCredential(ctx: Context, ref: string, value: string): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await ctx.credentials.set(credentialRef(ref), value);
+      return;
+    } catch (e: any) {
+      const code = (e as NodeJS.ErrnoException | null)?.code ?? '';
+      if (attempt >= 3 || (code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY')) {
+        log.warn({ err: e?.message ?? String(e), ref }, 'credential mirror failed — retried on next reconcile');
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 150 * attempt));
+    }
+  }
+}
+
 /** Project the store onto the section: seed/refresh each provider's profile,
- *  unset the legacy decoys, and mirror stored keys onto the credential refs. */
+ *  unset the legacy decoys, and mirror stored keys onto the credential refs.
+ *  The two halves are independent reconciliations — a refused profile or a
+ *  failed settings write must not starve the credential store, because
+ *  dsh-native routes (llm-deepseek's `deepseek-official`) resolve their keys
+ *  from the same refs. */
 async function reconcileSection(ctx: Context): Promise<void> {
   const descriptor = ctx.settings.describe().find((d) => d.ns === EDITOR_NS);
   const current = profileDict(descriptor?.user);
@@ -225,11 +249,17 @@ async function reconcileSection(ctx: Context): Promise<void> {
     if (!desired || jsonEqual(current[key], desired)) continue;
     ops.push({ op: 'set', path: ['providers', key], value: desired });
   }
-  if (ops.length > 0) await ctx.settings.mutate(EDITOR_NS, ops as never[]);
+  if (ops.length > 0) {
+    try {
+      await ctx.settings.mutate(EDITOR_NS, ops as never[]);
+    } catch (e: any) {
+      log.warn({ err: e?.message ?? String(e) }, 'section projection rejected — kept for the next reconcile');
+    }
+  }
   for (const key of storeKeys) {
     if (foreign.has(key)) continue;
     const provider = getEffectiveProvider(key);
-    if (provider?.apiKey) await ctx.credentials.set(credentialRef(deriveKeyRef(key)), provider.apiKey);
+    if (provider?.apiKey) await mirrorCredential(ctx, deriveKeyRef(key), provider.apiKey);
   }
 }
 

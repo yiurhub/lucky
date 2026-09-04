@@ -61,47 +61,8 @@ export async function serve(): Promise<void> {
   app.route('/', capabilityRouter);
   app.route('/', orgRouter);
   app.route('/', openaiRouter);
-  // Hermes gateway webhook parity: mount webhook routes (if configured) so
-  // external services can POST → HMAC-validate → agent. Fire-and-forget —
-  // webhook routes are additive; the server stays up without them.
-  try {
-    const { buildWebhookRouter } = await import('@/services/gateway/platforms/webhook.js');
-    app.route('/', await buildWebhookRouter());
-  } catch {
-    /* gateway webhook not configured — skip */
-  }
-
-  app.post('/api/v1/feishu/webhook', async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as any;
-    if (body.type === 'url_verification' && body.challenge) return c.json({ challenge: body.challenge });
-    const event = body.event;
-    if (event?.message?.message_type === 'text' && event.message.chat_id) {
-      let text = '';
-      try {
-        const content = JSON.parse(event.message.content);
-        text = content?.text ?? '';
-      } catch {
-        text = String(event.message.content ?? '');
-      }
-      if (text.trim()) {
-        const { dispatchInbound, deliver } = await import('@/services/gateway/index.js');
-        const { parseDeliveryTarget } = await import('@/services/gateway/types.js');
-        void (async () => {
-          const reply = await dispatchInbound({
-            source: {
-              platform: 'feishu',
-              chatId: event.message.chat_id,
-              userId: event.sender?.sender_id?.open_id,
-              threadId: event.message.message_id,
-            },
-            text,
-          });
-          if (reply) await deliver(parseDeliveryTarget(`feishu:${event.message.chat_id}`), reply);
-        })();
-      }
-    }
-    return c.json({ ok: true });
-  });
+  // Gateway inbound endpoints (webhook routes + feishu callback) moved into
+  // the org router — they delegate to the @lucky/dsh-gateway plugin service.
 
   const served = (await honoServe({ fetch: app.fetch, port })) as HttpServer | undefined;
   served?.on('error', (e) => {

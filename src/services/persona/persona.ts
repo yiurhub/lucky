@@ -22,7 +22,7 @@ export const DEFAULT_PERSONA: Persona = {
     lipSyncParam: 'ParamMouthOpenY',
   },
 };
-import { getSession } from '../session/sessions.js';
+import { getSession, patchSession } from '../session/sessions.js';
 import createLogger from '@/utils/logger.js';
 
 const log = createLogger('persona');
@@ -139,17 +139,9 @@ async function pathExists(p: string): Promise<boolean> {
 
 export async function setSessionPersona(sid: string, pid: string): Promise<boolean> {
   if (!(await getPersona(pid))) return false;
-  const s = await getSession(sid);
-  if (!s) return false;
-  s.config.persona = pid;
-  // session.json is the single source of truth for the binding.
-  try {
-    await writeFile(join(getLuckyDir(), 'sessions', sid, 'session.json'), JSON.stringify(s.config, null, 2));
-  } catch (e) {
-    log.warn(`setSessionPersona: session.json write failed for ${sid}: ${(e as Error).message}`);
-    return false;
-  }
-  return true;
+  // The binding rides the session's dsh-log config snapshot (the session
+  // facade's storeConfig) — no separate session.json write exists anymore.
+  return patchSession(sid, { persona: pid });
 }
 
 export async function getSessionPersona(sid: string): Promise<Persona> {

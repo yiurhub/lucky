@@ -327,23 +327,9 @@ export const LuckyConfigSchema = z.object({
   dsh: z
     .object({
       loopDefault: z.enum(['lucky', 'dsh']).optional(),
-    })
-    .optional(),
-  /** CC `fileCheckpointingEnabled` parity — per-message file snapshots for
-   *  code rewind. Default true; the message-history layer reads this. */
-  fileCheckpointingEnabled: z.boolean().optional(),
-  /** Hermes `checkpoints` parity — transparent whole-worktree git-shadow-repo
-   *  snapshots before destructive file operations (opt-in, default disabled).
-   *  Values mirror hermes `config.yaml checkpoints:` block. */
-  checkpoints: z
-    .object({
-      enabled: z.boolean().optional(),
-      maxSnapshots: z.number().int().nonnegative().optional(),
-      maxTotalSizeMb: z.number().int().nonnegative().optional(),
-      maxFileSizeMb: z.number().int().nonnegative().optional(),
-      autoPrune: z.boolean().optional(),
-      retentionDays: z.number().int().nonnegative().optional(),
-      minIntervalHours: z.number().int().nonnegative().optional(),
+      /** Manual permission-preset override (a dsh table preset id). Set →
+       *  the default stops following the loop; cleared → follow-loop resumes. */
+      permissionPreset: z.string().optional(),
     })
     .optional(),
   /** One-time EffortCallout dismissal (CC `effortCalloutV2Dismissed` in its

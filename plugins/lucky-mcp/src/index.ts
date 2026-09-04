@@ -1,21 +1,25 @@
 /**
- * Lucky-mcp plugin — receives snapshots of lucky's live external-MCP pool
- * (pushed from src/services/mcp through the `luckyMcpBridge` service) and
- * mirrors them onto `ctx.tools` under the qualified names lucky already
- * assigned (`mcp__<server>__<raw>`). Connection ownership stays with lucky's
- * MultiServerMCPClient — this side owns only registry presentation, per-call
- * forwarding, and generation teardown.
+ * Lucky-mcp plugin — owns the external-MCP pool on the dsh side. Lucky's MCP
+ * config module (~/.lucky/mcp.json + config.json mcpServers) pushes one mount
+ * spec per server through the `luckyMcp` service; this side mounts a Cordis
+ * plugin row per server — an `@deepseek-ai/dsh-mcp-client` instance that owns
+ * the connection, reconnect loop, tool registration and teardown for exactly
+ * that server. Tools land on ctx.tools under the dsh-native
+ * `mcp__<serverName>__<rawName>` names, so dsh loops and the lucky loop's
+ * ctx.tools union (syncDshTools) both consume them with no mirror.
  *
- * The bridge is a Service, not a startup read: lucky's module graph and the
- * plugin's are separate instances (tsx src vs dist closure), so state flows
- * one way — lucky pushes a plain snapshot after every pool mutation, and an
- * absent/stale snapshot simply means the previous generation stays live.
+ * The bridge stays one-way from lucky (which owns the config files) to dsh;
+ * snapshot queries return the live per-server state for lucky's read model.
+ * A static per-server package is this same shape promoted to a row in
+ * cordis.patch.yml with a fixed config — the dynamic mount is what keeps
+ * mcp.json edits live without a restart.
  */
 
-import type { Context } from '@deepseek-ai/cordis';
+import type { Context, Fiber } from '@deepseek-ai/cordis';
 import { Service } from '@deepseek-ai/cordis';
-import type { ToolDefinition } from '@deepseek-ai/dsh-tools';
 import z from '@deepseek-ai/schemastery';
+// Side-effect type import: declaration-merges `ctx.tools` onto Context.
+import type {} from '@deepseek-ai/dsh-tools';
 
 /** Plugin name — must match the package name for dsh plugin loading. */
 export const name = '@lucky/dsh-mcp';
@@ -27,76 +31,173 @@ export const inject = ['tools'] as const;
 export const Config = z.object({});
 export interface ResolvedConfig extends Record<string, unknown> {}
 
-/** Plain snapshot of one server's live tools (structural — no shared module
- *  with lucky; see src/services/mcp/dsh-bridge.ts for the producer side). */
-interface McpServerSnapshot {
-  serverId: string;
+/** One server's resolved connection config, translated by lucky's MCP module
+ *  into the dsh mcp-client config shape (transport-discriminated). */
+export interface MountSpec {
+  /** Stable lucky-side key (route/status identity); the mcp.json entry id. */
+  id: string;
+  /** mcp-client namespace `[A-Za-z0-9_-]{1,32}`, unique across live rows. */
   serverName: string;
-  tools: Array<{
-    /** Qualified public name (`mcp__<server>__<raw>`) lucky already assigned. */
-    name: string;
-    rawName: string;
-    description: string;
-    parameters: Record<string, unknown>;
-    invoke: (args: unknown, signal: AbortSignal) => Promise<unknown>;
-  }>;
+  transport: 'stdio' | 'streamable-http';
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
+  cwd?: string;
+  url?: string;
+  headers?: Record<string, string>;
 }
 
-/** Registry bridge service — the push target lucky's MCP module resolves
- *  through `ctx.get("luckyMcpBridge")`. */
-class LuckyMcpBridge extends Service {
-  /** Live disposers per server id — one generation per server, swapped whole. */
-  private readonly generations = new Map<string, Array<() => void>>();
+/** One server's last-known state for lucky's read model. */
+export interface ServerState {
+  id: string;
+  serverName: string;
+  transport: string;
+  status: 'connected' | 'error' | 'mounting';
+  error?: string;
+  toolNames: string[];
+}
+
+/** Stable identity of a mount — the fields whose change forces a reconnect. */
+function specKey(s: MountSpec): string {
+  return JSON.stringify(
+    s.transport === 'stdio' ? [s.serverName, s.command, s.args, s.env, s.cwd] : [s.serverName, s.url, s.headers]
+  );
+}
+
+/** Translate one mount spec into the dsh mcp-client config. All fields are
+ *  filled explicitly — a direct ctx.plugin bypasses the Schemastery Config
+ *  defaults the loader would otherwise apply. */
+function mcpClientConfig(spec: MountSpec): import('@deepseek-ai/dsh-mcp-client').Config {
+  return spec.transport === 'stdio'
+    ? {
+        transport: 'stdio',
+        serverName: spec.serverName,
+        command: spec.command ?? '',
+        args: spec.args ?? [],
+        env: spec.env ?? {},
+        cwd: spec.cwd ?? '',
+        toolCallTimeoutMs: 60_000,
+        failOnStartupError: false,
+      }
+    : {
+        transport: 'streamable-http',
+        serverName: spec.serverName,
+        url: spec.url ?? '',
+        headers: spec.headers ?? {},
+        toolCallTimeoutMs: 60_000,
+        failOnStartupError: false,
+      };
+}
+
+/** Registry bridge service — the push/pull target lucky's MCP module
+ *  resolves through `ctx.get("luckyMcp")`. */
+class LuckyMcp extends Service {
+  private readonly mounts = new Map<string, { spec: MountSpec; fiber?: Fiber }>();
+  private readonly states = new Map<string, ServerState>();
+  private chain: Promise<unknown> = Promise.resolve();
 
   constructor(ctx: Context) {
-    super(ctx, 'luckyMcpBridge');
-  }
-
-  /** Swap every snapshot server to its new generation; servers absent from
-   *  the snapshot are unregistered (add/edit/toggle/disconnect all funnel
-   *  through full-pool snapshots, so absence means gone). */
-  syncAll(servers: McpServerSnapshot[]): void {
-    const seen = new Set<string>();
-    for (const s of servers) {
-      seen.add(s.serverId);
-      this.swap(s);
-    }
-    for (const [id, disposers] of this.generations) {
-      if (!seen.has(id)) {
-        for (const d of disposers.splice(0)) d();
-        this.generations.delete(id);
+    super(ctx, 'luckyMcp');
+    // Tool registrations settle after a connection sync (initial, reconnect,
+    // tool-list change) — refresh every mounted server's names on the event.
+    ctx.on('tools/change', () => {
+      for (const [id, mount] of this.mounts) {
+        const state = this.states.get(id);
+        if (!state) continue;
+        state.toolNames = this.collect(mount.spec.serverName);
+        // A reconnect that finally synced tools clears a prior load error.
+        if (state.status === 'mounting' || (state.status === 'error' && state.toolNames.length > 0)) {
+          state.status = 'connected';
+        }
       }
+    });
+  }
+
+  /** Replace the mounted set with the given specs (diffed per server).
+   *  Serialised through a chain so a later push never races an in-flight
+   *  swap — mcp-client rejects a duplicate serverName at load, and dispose
+   *  must fully unwind before the replacement row starts. Force restarts
+   *  every row regardless of spec identity (route refresh / re-auth). */
+  mount(specs: MountSpec[], force = false): void {
+    this.chain = this.chain
+      .then(() => this.reconcile(specs, force))
+      .catch((e) => {
+        this.ctx.logger.warn(`lucky-mcp: reconcile failed: ${String(e)}`);
+      });
+  }
+
+  /** Resolves when every mount queued so far has settled (connected or failed). */
+  waitIdle(): Promise<void> {
+    return this.chain.then(() => undefined);
+  }
+
+  /** Snapshot of every mounted server's last-known state. */
+  snapshot(): ServerState[] {
+    return [...this.states.entries()].map(([id, s]) => ({ ...s, id, toolNames: [...s.toolNames] }));
+  }
+
+  private async reconcile(specs: MountSpec[], force: boolean): Promise<void> {
+    const byId = new Map(specs.map((s) => [s.id, s]));
+    for (const [id, mount] of this.mounts) {
+      const next = byId.get(id);
+      if (force || !next || specKey(next) !== specKey(mount.spec)) await this.stop(id);
+    }
+    for (const spec of specs) {
+      const current = this.mounts.get(spec.id);
+      const retry = current && this.states.get(spec.id)?.status === 'error';
+      if (!force && !retry && current && specKey(spec) === specKey(current.spec)) continue;
+      await this.start(spec);
     }
   }
 
-  /** Replace one server's generation: tear the old down, register the new. */
-  private swap(s: McpServerSnapshot): void {
-    for (const d of this.generations.get(s.serverId)?.splice(0) ?? []) d();
-    const disposers: Array<() => void> = [];
-    for (const t of s.tools) {
-      const definition: ToolDefinition = {
-        name: t.name,
-        description: t.description,
-        parameters: t.parameters,
-        output: {
-          // lucky tools return model-facing strings; pass through as one
-          // text block, unconstrained canonical value.
-          schema: {},
-          render: (_args, value) => [
-            { type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) },
-          ],
-        },
-        async execute(args, exec) {
-          return await t.invoke(args, exec.signal);
-        },
-      };
+  private async stop(id: string): Promise<void> {
+    const mount = this.mounts.get(id);
+    this.mounts.delete(id);
+    this.states.delete(id);
+    await mount?.fiber?.dispose();
+  }
+
+  private async start(spec: MountSpec): Promise<void> {
+    const state: ServerState = {
+      id: spec.id,
+      serverName: spec.serverName,
+      transport: spec.transport,
+      status: 'mounting',
+      toolNames: [],
+    };
+    this.states.set(spec.id, state);
+    const mount: { spec: MountSpec; fiber?: Fiber } = { spec };
+    this.mounts.set(spec.id, mount);
+    try {
+      const mod = await import('@deepseek-ai/dsh-mcp-client');
+      const fiber = this.ctx.plugin(
+        { name: mod.name, apply: mod.apply, inject: mod.inject, Config: mod.Config },
+        mcpClientConfig(spec)
+      );
+      mount.fiber = fiber;
+      await fiber.await();
+      state.toolNames = this.collect(spec.serverName);
+      state.status = 'connected';
+    } catch (e: any) {
+      // A rejected row keeps its namespace reservation until disposed —
+      // unwind it so a later retry can claim the name again.
+      const failed = mount.fiber;
+      mount.fiber = undefined;
       try {
-        disposers.push(this.ctx.tools.register(definition));
-      } catch (e) {
-        this.ctx.logger.warn(`lucky-mcp(${s.serverName}): register ${t.name} failed: ${String(e)}`);
+        await failed?.dispose();
+      } catch {
+        /* already unwound */
       }
+      state.status = 'error';
+      state.error = e?.message ?? String(e);
+      this.ctx.logger.warn(`lucky-mcp(${spec.serverName}): ${state.error}`);
     }
-    this.generations.set(s.serverId, disposers);
+  }
+
+  /** Tool names registered by one server — the mcp__<serverName>__ namespace. */
+  private collect(serverName: string): string[] {
+    const prefix = `mcp__${serverName}__`;
+    return this.ctx.tools.schemas().filter((s) => s.name.startsWith(prefix)).map((s) => s.name);
   }
 }
 
@@ -105,8 +206,8 @@ class LuckyMcpBridge extends Service {
  */
 export function apply(ctx: Context, _config: ResolvedConfig): void {
   ctx.effect(() => {
-    new LuckyMcpBridge(ctx);
-    // Service disposal unwinds the bridge registration with the fiber.
+    new LuckyMcp(ctx);
+    // Service disposal unwinds the registry with the fiber.
     return () => {};
   }, 'lucky-mcp.apply()');
 }

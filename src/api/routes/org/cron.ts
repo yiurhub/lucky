@@ -11,7 +11,6 @@ import {
   removeCronJob,
   getCronJob,
   readCronRuns,
-  triggerCronNow,
 } from '@/services/scheduler/cron.js';
 import { getActiveSessionId } from '@/services/session/sessions.js';
 import { getLuckyDir } from '@/config/index.js';
@@ -107,10 +106,22 @@ app.delete('/:id', (c) => {
 
 app.post('/:id/run', async (c) => {
   const id = c.req.param('id');
-  const job = getCronJob(id);
+  const job = await getCronJob(id);
   if (!job) return c.json({ error: 'Not found' }, 404);
   try {
-    const result = await triggerCronNow(id);
+    // The fire callback lives in the @lucky/dsh-scheduler plugin (dsh host
+    // owns the cron engine lifecycle) — route manual runs through it.
+    let result: string | null = null;
+    try {
+      const { isDshHostReady, getDshContext } = await import('@/dsh/host.js');
+      if (isDshHostReady()) {
+        const ctx = await getDshContext();
+        const svc = ctx.get('luckyScheduler') as { trigger(id: string): Promise<string | null> } | undefined;
+        result = svc ? await svc.trigger(id) : null;
+      }
+    } catch {
+      result = null;
+    }
     if (result === null) return c.json({ error: 'No cron callback registered' }, 503);
     return c.json({ ok: true, text: result });
   } catch (e: any) {

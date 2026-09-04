@@ -172,7 +172,7 @@ export async function ensureLuckyAgent(sid: string, userText?: string, cwd?: str
     if (userText !== undefined) dshUserMessage(sid, userText);
     projectTwinTitle(session, stored?.config.title);
   } catch (e) {
-    log.warn({ err: (e as Error)?.message, sid }, 'ensure lucky dsh agent failed');
+    log.warn({ err: (e as Error)?.message, stack: (e as Error)?.stack, sid }, 'ensure lucky dsh agent failed');
   }
 }
 
@@ -274,6 +274,11 @@ class LuckyAgent implements Agent {
     // own scope, not the host root, where they would leak host-wide.
     this.scope = createScope(ctx, this);
     this.ctx = this.scope.ctx.extend({ agent: this });
+    // The isolated scope doesn't inherit the host's tools registry; agent-
+    // scoped plugins (dsh-schedule's registerScheduleTools) read
+    // agent.ctx.tools, so provide the root registry explicitly
+    // (ReactLoopAgent parity).
+    this.ctx.provide('tools', ctx.get('tools'));
     this.inbox = new InboxClass(session, {
       inserted() {
         /* inbox state only — the UI reads it on demand */

@@ -1,4 +1,5 @@
 packages: []
+nodeLinker: hoisted
 
 allowBuilds:
   '@deepseek-ai/dsh-subprocess-local': true

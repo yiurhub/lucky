@@ -6,6 +6,8 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { loadPermissions, writePermissions, matchPermissionPattern } from '@/utils/permissions/index.js';
 import { getModeSnapshot, setMode } from '@/agents/core/mode-store.js';
+import { loadConfig, writeConfig, reloadConfig } from '@/config/index.js';
+import { getDshContext, isDshHostReady } from '@/dsh/host.js';
 import logger from '@/utils/logger.js';
 
 const log = logger('permissions-route');
@@ -102,21 +104,125 @@ app.delete('/', async (c) => {
   }
 });
 
-const ModeBody = z.object({ mode: z.enum(['default', 'plan', 'accept-edits', 'bypass-permissions']) });
+const CC_MODES = ['default', 'plan', 'accept-edits', 'bypass-permissions'] as const;
+type CcMode = (typeof CC_MODES)[number];
 
-// GET /api/v1/permissions/mode — the live permission mode (CC parity).
-app.get('/mode', (c) => c.json({ mode: getModeSnapshot() }));
+/** CC mode ↔ lucky preset vocabulary (mirror of @lucky/dsh-permissions). */
+const MODE_TO_PRESET: Record<CcMode, string> = {
+  default: 'lucky-default',
+  plan: 'lucky-plan',
+  'accept-edits': 'lucky-accept-edits',
+  'bypass-permissions': 'lucky-bypass-permissions',
+};
+const PRESET_TO_MODE: Record<string, CcMode> = {
+  'lucky-default': 'default',
+  'lucky-plan': 'plan',
+  'lucky-accept-edits': 'accept-edits',
+  'lucky-bypass-permissions': 'bypass-permissions',
+  'workspace-write': 'default',
+  'read-only': 'plan',
+  'danger-full-access': 'bypass-permissions',
+};
 
-// PUT /api/v1/permissions/mode — flip the mode. bypass-permissions skips every
-// approval gate (CC's --dangerously-skip-permissions); the graph reads the mode
-// per turn, so the flip takes effect on the next callModel.
+/** Structural shape of the @lucky/dsh-permissions ctx service. */
+interface LuckyPermissionsSvc {
+  syncNow(): Promise<string | null>;
+  snapshot(): {
+    loopDefault?: string;
+    override?: { source: 'config' | 'legacy-mode' | null; preset?: string };
+    defaultPreset: string;
+    presets: Array<{ id: string; name?: string; sandbox: string; approval: string }>;
+  };
+}
+
+async function permissionsSvc(): Promise<LuckyPermissionsSvc | null> {
+  if (!isDshHostReady()) return null;
+  try {
+    const ctx = await getDshContext();
+    return (ctx.get('luckyPermissions') as LuckyPermissionsSvc | undefined) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Persist a manual preset override in config.json (`dsh.permissionPreset`;
+ *  null clears it and resumes follow-loop). */
+function persistOverride(preset: string | null): void {
+  const cfg = loadConfig();
+  const dsh = cfg.dsh ?? { loopDefault: 'lucky' as const };
+  if (preset) dsh.permissionPreset = preset;
+  else delete dsh.permissionPreset;
+  cfg.dsh = dsh;
+  writeConfig(cfg);
+  reloadConfig();
+}
+
+/** Known preset ids (lucky four + the dsh trio). */
+const KNOWN_PRESETS = new Set([
+  ...Object.values(MODE_TO_PRESET),
+  'workspace-write',
+  'read-only',
+  'danger-full-access',
+  'custom',
+]);
+
+const ModeBody = z.object({
+  /** CC-parity mode name (legacy vocabulary). */
+  mode: z.enum(CC_MODES).optional(),
+  /** Preset id from the dsh table; null clears the manual override. */
+  preset: z.string().min(1).nullable().optional(),
+});
+
+// GET /api/v1/permissions/mode — the live permission model: the legacy CC
+// mode (QueryEngine parity) plus the dsh preset default, the preset table,
+// the loop owner and the manual override state. Superset response so both
+// the legacy console selector and the new preset UI read one endpoint.
+app.get('/mode', async (c) => {
+  const legacy = { mode: getModeSnapshot() };
+  const svc = await permissionsSvc();
+  if (!svc) {
+    // Host still booting — derive the expected state from config alone.
+    const cfg = loadConfig();
+    const override = cfg.dsh?.permissionPreset;
+    const preset = override ?? (cfg.dsh?.loopDefault === 'dsh' ? 'workspace-write' : 'lucky-default');
+    return c.json({ ...legacy, dshAvailable: false, preset, presets: [], loopDefault: cfg.dsh?.loopDefault, override: override ? { source: 'config', preset: override } : { source: null } });
+  }
+  const snap = svc.snapshot();
+  const preset = snap.override?.preset ?? snap.defaultPreset;
+  return c.json({
+    ...legacy,
+    dshAvailable: true,
+    preset,
+    mode: PRESET_TO_MODE[preset] ?? legacy.mode,
+    presets: snap.presets,
+    loopDefault: snap.loopDefault,
+    override: snap.override,
+  });
+});
+
+// PUT /api/v1/permissions/mode — set the permission preset. Accepts either
+// the legacy CC mode name (mapped to its lucky preset) or a preset id;
+// `preset: null` clears the manual override so the default follows the loop
+// again. The legacy mode store is kept in sync so the QueryEngine's own
+// gate honors the same choice; the dsh default preset updates via the
+// plugin (immediately through the service, and on the config watcher).
 app.put('/mode', async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = ModeBody.safeParse(body);
   if (!parsed.success) return c.json({ error: 'invalid body', details: parsed.error.flatten() }, 400);
-  setMode(parsed.data.mode);
-  log.info({ mode: parsed.data.mode }, 'Permission mode set');
-  return c.json({ ok: true, mode: parsed.data.mode });
+  const clear = parsed.data.preset === null;
+  const preset = clear
+    ? null
+    : (parsed.data.preset ?? (parsed.data.mode ? MODE_TO_PRESET[parsed.data.mode] : undefined));
+  if (!clear && !preset) return c.json({ error: 'provide mode or preset' }, 400);
+  if (!clear && !KNOWN_PRESETS.has(preset!)) return c.json({ error: `unknown preset "${preset}"` }, 400);
+  const ccMode = clear ? 'default' : (PRESET_TO_MODE[preset!] ?? (parsed.data.mode ?? 'default'));
+  setMode(ccMode); // QueryEngine-interim legacy store (rules + mode file)
+  persistOverride(clear ? null : preset!);
+  log.info({ mode: ccMode, preset }, 'Permission mode set');
+  const svc = await permissionsSvc();
+  const applied = svc ? await svc.syncNow() : null;
+  return c.json({ ok: true, mode: ccMode, preset: preset ?? undefined, ...(applied ? { applied } : {}) });
 });
 
 // POST /api/v1/permissions/match — test a tool call against current rules

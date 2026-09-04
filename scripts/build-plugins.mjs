@@ -20,9 +20,28 @@ const plugins = [
   'lucky-scheduler',
   'lucky-skill',
   'lucky-llm',
+  'lucky-commands',
+  'lucky-gateway',
+  'lucky-tool-agent',
+  'lucky-tool-ask',
+  'lucky-tool-bash',
+  'lucky-tool-edit',
+  'lucky-tool-mcp',
+  'lucky-tool-memory',
+  'lucky-tool-persona',
+  'lucky-tool-plan',
+  'lucky-tool-read',
+  'lucky-tool-scheduler',
+  'lucky-tool-search',
+  'lucky-tool-skill',
+  'lucky-tool-write',
 ];
 
-for (const p of plugins) {
+// Optional single-plugin filter: `node scripts/build-plugins.mjs lucky-effort`
+// rebuilds one plugin without touching the other lib dirs.
+const only = process.argv[2];
+
+for (const p of only ? plugins.filter((x) => x === only) : plugins) {
   await build({
     entry: [`plugins/${p}/src/index.ts`],
     outDir: `plugins/${p}/lib`,

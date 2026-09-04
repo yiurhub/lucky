@@ -891,7 +891,9 @@ export const CURATED_MODELS: Readonly<Record<string, readonly string[]>> = {
     'gpt-4o',
     'gpt-4o-mini',
   ],
-  deepseek: ['deepseek-v4-pro', 'deepseek-v4-flash', 'deepseek-chat', 'deepseek-reasoner'],
+  // dsh default provider parity (llm-deepseek advisory catalog): V4 Flash +
+  // V4 Pro only — no older alias ids the dsh default does not ship.
+  deepseek: ['deepseek-v4-pro', 'deepseek-v4-flash'],
   zai: ['glm-5.2', 'glm-5.1', 'glm-5', 'glm-5v-turbo', 'glm-5-turbo', 'glm-4.7', 'glm-4.5', 'glm-4.5-flash'],
   kimi: [
     'kimi-k2.7-code',

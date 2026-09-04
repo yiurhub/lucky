@@ -23,6 +23,25 @@ const STORE_FILE = join(getLuckyDir(), 'providers.json');
 const CATALOG_URL = 'https://models.dev/api.json';
 const FETCH_TIMEOUT_MS = 30_000;
 
+/** dsh default-value parity — llm-deepseek `DEFAULT_CONTEXT_WINDOW` /
+ *  `DEFAULT_MAX_TOKENS`: what a chat model without an explicit capacity
+ *  resolves to (1M context / 256k output cap). One value set for every
+ *  consumer; no caller invents its own fallback. */
+export const DEFAULT_CONTEXT_WINDOW = 1_000_000;
+export const DEFAULT_MAX_TOKENS = 256_000;
+
+/** Capacity for a chat-capable model row missing it (dsh resolves
+ *  uncatalogued models the same way). Rows with no text input (tts /
+ *  embedding / generators) carry no LLM capacity. */
+function fillCapacity(m: Model): Model {
+  if (!m.input.includes('text')) return m;
+  return {
+    ...m,
+    contextWindow: m.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
+    maxTokens: m.maxTokens ?? DEFAULT_MAX_TOKENS,
+  };
+}
+
 // ── Local store ──────────────────────────────────────────────────────
 interface StoreShape {
   providers: Record<string, Provider>;
@@ -138,7 +157,11 @@ export function getEffectiveProviders(): Record<string, EffectiveProvider> {
     }
   }
   for (const name of Object.keys(out)) {
-    out[name] = { ...out[name], api: API_ALIASES[out[name].api] ?? out[name].api };
+    out[name] = {
+      ...out[name],
+      models: out[name].models.map(fillCapacity),
+      api: API_ALIASES[out[name].api] ?? out[name].api,
+    };
   }
   return out;
 }

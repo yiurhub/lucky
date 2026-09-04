@@ -15,8 +15,6 @@ import {
 import { lcTool, ToolMeta, InteractiveType } from '@/agents/core/tool.js';
 import { DEFAULT_SESSION } from '@/agents/core/state.js';
 import { decodeBuffer } from '@/utils/bash/decode.js';
-import { loadConfig } from '@/config/index.js';
-import { isDestructiveCommand } from '@/services/checkpoints/checkpoint-manager.js';
 
 /** CC BashTool/prompt.ts getSimplePrompt verbatim (the external user-facing variant;
  *  the ant-native / undercover / sandbox variant is intentionally not ported — lucky
@@ -111,18 +109,6 @@ export const bashTool = ToolMeta({
 
         const signal = config?.signal as AbortSignal | undefined;
         const timeoutMs = args.timeout ?? BASH_TIMEOUT_DEFAULT;
-        // Transparent pre-command snapshot for destructive terminals (Hermes
-        // checkpoint parity) — rm/cp/mv/redirects etc. A failed snapshot never
-        // blocks the command.
-        if (loadConfig().checkpoints?.enabled && isDestructiveCommand(command)) {
-          try {
-            const { getCheckpointManager } = await import('@/services/checkpoints/checkpoint-manager.js');
-            const cwd = expandHome(args.cwd ?? config?.configurable?.cwd ?? process.cwd());
-            await getCheckpointManager().ensureCheckpoint(cwd, `before terminal: ${command.slice(0, 60)}`);
-          } catch {
-            /* never block the command */
-          }
-        }
         const result = await runShell(command, { timeoutMs, signal, cwd: args.cwd ?? config?.configurable?.cwd });
         const parts = [result.stdout, result.stderr].filter(Boolean);
         const meta: string[] = [];

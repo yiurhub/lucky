@@ -6,7 +6,7 @@
 import { z } from 'zod';
 import { resolveToolPath } from '../shared/paths.js';
 import { lcTool, ToolMeta } from '@/agents/core/tool.js';
-import { readFile, getFileSize, type ReadLinesResult } from '@/services/filesystem/filesystem.js';
+import { readFile, getFileSize, type ReadLinesResult } from '@/dsh/fs.js';
 import { DEFAULT_SESSION } from '@/agents/core/state.js';
 
 const FILE_READ_MAX_LINES = 2000;

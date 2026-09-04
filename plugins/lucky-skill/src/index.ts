@@ -1,27 +1,28 @@
 /**
- * Lucky-skill plugin — registers lucky's installed-skills root
- * (~/.lucky/workspaces/skills/<name>/SKILL.md) as a `ctx.skills` provider, so
- * the dsh web UI and the preset's `tool-skill` see and load the same skills
- * lucky's QueryEngine lists.
+ * Lucky-skill plugin — registers each installed skill under
+ * (~/.lucky/workspaces/skills/<name>/SKILL.md) as its own `ctx.skills`
+ * entry, so the dsh web UI and the `tool-skill` catalog/loader see exactly
+ * the same per-skill catalog lucky's hub manages — one store, per-skill
+ * registry granularity (D3: dynamic registration covers hub-installed
+ * skills; a packaged per-skill plugin is a folder that calls the same
+ * register path at apply time).
  *
- * The provider is disk-backed: discovery reads each SKILL.md frontmatter on
- * every `list()` (the registry caches per cwd/revision), and `get()` re-reads
- * the file — one data source, no duplicated store. Invocation policy is
- * all-invocable (lucky has no per-surface distinction). Names outside dsh's
- * kebab-case grammar are skipped — they could never be addressed through the
- * registry anyway.
+ * Registration is a full re-sync per change: the hub's install/uninstall/
+ * toggle flows poke the `luckySkillBridge` service (instant, deterministic)
+ * and a filesystem watcher on the skills root catches everything else
+ * (hand edits, auto-learned skills, cron-suggested skills). Disabled skills
+ * (state file ~/.lucky/skills.json, the same file lucky's own loader reads)
+ * register with invocation turned off — invisible to model and user
+ * surfaces on both loops, still listed for management. Names outside dsh's
+ * kebab-case grammar are skipped — they could never be addressed through
+ * the registry anyway.
  */
 
 import { watch, type FSWatcher } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
-import type { Context } from '@deepseek-ai/cordis';
-import type {
-  SkillCandidate,
-  SkillDefinition,
-  SkillLookupOptions,
-  SkillProvider,
-  SkillProviderControl,
-} from '@deepseek-ai/dsh-skill';
+import { join } from 'node:path';
+import { Context, Service } from '@deepseek-ai/cordis';
+import type { SkillRegistration } from '@deepseek-ai/dsh-skill';
 import z from '@deepseek-ai/schemastery';
 import { USER_SKILLS_DIR } from 'lucky/dist/services/skills/skill.js';
 import logger from 'lucky/dist/utils/logger.js';
@@ -38,135 +39,180 @@ export const inject = ['skills'] as const;
 export const Config = z.object({});
 export interface ResolvedConfig extends Record<string, unknown> {}
 
-/** dsh skill-name grammar — candidates outside it can never be addressed. */
+/** dsh skill-name grammar — entries outside it can never be addressed. */
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-interface ParsedFrontmatter {
-  name?: string;
+/** Disabled-state sidecar — sibling of the workspaces root
+ *  (~/.lucky/skills.json); written by the hub service's toggle. */
+const SKILL_STATE_FILE = join(USER_SKILLS_DIR, '..', '..', 'skills.json');
+
+const INVOCATION_ALL = { modelInvocable: true, userInvocable: true };
+const INVOCATION_DISABLED = { modelInvocable: false, userInvocable: false };
+
+interface ParsedSkill {
+  name: string;
   description?: string;
   whenToUse?: string;
   body: string;
 }
 
-/** Minimal YAML frontmatter reader — scalar `key:` fields only, which is all
- *  hub-installed SKILL.md files carry. A malformed file yields undefined and
- *  is skipped (same tolerance direction as lucky's own lenient parser). */
-function parseFrontmatter(raw: string): ParsedFrontmatter | undefined {
+/** Lenient SKILL.md parse (scalar YAML frontmatter + folded `>|` blocks).
+ *  Falls back name → dir name, description → first non-heading markdown
+ *  line, mirroring the hub service's lenient loader so the registry covers
+ *  every skill the local loader lists. */
+function parseSkillFile(raw: string, fallbackName: string): ParsedSkill {
   const m = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
-  if (!m) return undefined;
-  const out: ParsedFrontmatter = { body: (m[2] ?? '').trim() };
+  const body = m ? (m[2] ?? '').trim() : raw.trim();
+  if (!m) return { name: fallbackName, description: firstMarkdownLine(body), body };
+  const fields: Record<string, string> = {};
+  let open = '';
   for (const line of (m[1] ?? '').split(/\r?\n/)) {
     const kv = line.match(/^([A-Za-z][A-Za-z0-9_-]*):\s*(.*)$/);
-    if (!kv) continue;
-    const value = (kv[2] ?? '').trim().replace(/^["']|["']$/g, '');
-    if (kv[1] === 'name' && !out.name) out.name = value;
-    else if (kv[1] === 'description' && !out.description) out.description = value;
-    else if (kv[1] === 'whenToUse' && !out.whenToUse) out.whenToUse = value;
-  }
-  return out;
-}
-
-const ALL_INVOCABLE = { modelInvocable: true, userInvocable: true };
-
-/** Provider over lucky's user skills root. `list()` scans `<root>/<name>/
- *  SKILL.md`; `get()` loads the full body via a previously listed locator. */
-class LuckySkillProvider implements SkillProvider {
-  readonly name = 'lucky';
-
-  constructor(private readonly invalidate: () => void) {}
-
-  async list(_options: SkillLookupOptions): Promise<SkillCandidate[]> {
-    let entries: Array<{ isDirectory(): boolean; name: string }>;
-    try {
-      entries = await readdir(USER_SKILLS_DIR, { withFileTypes: true });
-    } catch {
-      return [];
-    }
-    const candidates: SkillCandidate[] = [];
-    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-      if (!entry.isDirectory() || !SKILL_NAME.test(entry.name)) continue;
-      const dir = `${USER_SKILLS_DIR}/${entry.name}`;
-      const path = `${dir}/SKILL.md`;
-      let raw: string;
-      try {
-        raw = await readFile(path, 'utf8');
-      } catch {
+    if (kv) {
+      const key = kv[1];
+      if (key in fields) {
+        open = ''; // first key wins — later duplicates ignored
         continue;
       }
-      const parsed = parseFrontmatter(raw);
-      const description = parsed?.description?.trim();
-      if (!description) continue;
-      candidates.push({
-        name: entry.name,
-        description,
-        ...(parsed?.whenToUse ? { whenToUse: parsed.whenToUse } : {}),
-        invocation: ALL_INVOCABLE,
-        source: 'custom',
-        provider: this.name,
-        rank: 300,
-        resourceBase: { kind: 'directory', path: dir },
-        path,
-        locator: path,
-      });
+      let value = (kv[2] ?? '').trim().replace(/^["']|["']$/g, '');
+      // Folded/block scalar marker (`desc: >` / `|`) — indented lines
+      // below append to this key.
+      open = /^[>|][+-]?$/.test(value) ? key : '';
+      if (open) value = '';
+      fields[key] = value;
+    } else if (open && /^\s+\S/.test(line)) {
+      fields[open] += ` ${line.trim()}`;
     }
-    return candidates;
+  }
+  const name = fields.name?.trim() || fallbackName;
+  const description = fields.description?.trim() || firstMarkdownLine(body);
+  return { name, description, whenToUse: fields.whenToUse, body };
+}
+
+/** First non-empty, non-heading markdown line — the fallback description. */
+function firstMarkdownLine(md: string): string {
+  const first = md
+    .split('\n')
+    .map((l) => l.trim())
+    .find((l) => l && !l.startsWith('#'));
+  return (first ?? '').slice(0, 120);
+}
+
+async function readDisabled(): Promise<Set<string>> {
+  try {
+    const parsed = JSON.parse(await readFile(SKILL_STATE_FILE, 'utf-8')) as { disabled?: unknown };
+    return new Set(Array.isArray(parsed.disabled) ? parsed.disabled.filter((n): n is string => typeof n === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+/** Bridge service the hub service pokes after programmatic writes — the
+ *  deterministic sync path; the filesystem watcher is the safety net. */
+class LuckySkillBridge extends Service {
+  constructor(ctx: Context, private readonly schedule: () => void) {
+    super(ctx, 'luckySkillBridge');
   }
 
-  async get(candidate: SkillCandidate, options: SkillLookupOptions): Promise<SkillDefinition | undefined> {
-    const path = candidate.locator as string;
-    let raw: string;
-    try {
-      raw = await readFile(path, 'utf8');
-    } catch {
-      return undefined;
-    }
-    options.signal?.throwIfAborted();
-    const parsed = parseFrontmatter(raw);
-    if (!parsed) return undefined;
-    return {
-      name: candidate.name,
-      description: parsed.description ?? candidate.description,
-      ...(parsed.whenToUse ? { whenToUse: parsed.whenToUse } : {}),
-      invocation: ALL_INVOCABLE,
-      source: candidate.source,
-      provider: this.name,
-      resourceBase: candidate.resourceBase,
-      path,
-      content: parsed.body,
-    };
+  refresh(): void {
+    this.schedule();
   }
 }
 
 /**
- * Plugin apply function — registers the provider on `ctx.skills` and feeds
- * root-directory changes into the registration-scoped invalidation so hub
- * installs/uninstalls land on the next catalog read without a restart.
+ * Plugin apply function — publishes the bridge service, registers every
+ * installed skill as its own `ctx.skills` entry, and keeps the catalog in
+ * sync through the watcher + bridge refresh.
  */
 export function apply(ctx: Context, _config: ResolvedConfig): void {
-  ctx.effect(() => {
-    let invalidate = (): void => {};
-    ctx.skills.registerProvider((control) => {
-      invalidate = control.invalidate;
-      return new LuckySkillProvider(control.invalidate);
+  let disposers = new Map<string, () => void>();
+  let watcher: FSWatcher | undefined;
+  let watcherTimer: ReturnType<typeof setTimeout> | null = null;
+  let closed = false;
+  let chain: Promise<void> = Promise.resolve();
+
+  const schedule = (): void => {
+    chain = chain.then(refresh).catch((e) => {
+      if (!closed) log.warn({ err: (e as Error)?.message ?? String(e) }, 'skill sync failed');
     });
-    // Debounced watch: atomic writes fan out multiple fs events per install.
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    let watcher: FSWatcher | undefined;
+  };
+
+  /** Watch the skills root (recursive where the platform supports it —
+   *  win32/macOS — so in-place SKILL.md edits land too; dir add/remove
+   *  fires everywhere). Attached once the root exists, so a first boot
+   *  that installs default skills after this plugin mounts still gets one. */
+  const ensureWatcher = (): void => {
+    if (watcher || closed) return;
+    const onChange = (): void => {
+      if (watcherTimer) clearTimeout(watcherTimer);
+      watcherTimer = setTimeout(() => {
+        watcherTimer = null;
+        schedule();
+      }, 300);
+    };
     try {
-      watcher = watch(USER_SKILLS_DIR, () => {
-        if (timer) clearTimeout(timer);
-        timer = setTimeout(() => {
-          timer = null;
-          invalidate();
-        }, 300);
-      });
-      watcher.on('error', (e) => log.warn({ err: e.message }, 'skills root watch failed — installs need a restart'));
-    } catch (e) {
-      log.warn({ err: (e as Error)?.message }, 'skills root watch failed — installs need a restart');
+      watcher = watch(USER_SKILLS_DIR, { recursive: true }, onChange);
+    } catch {
+      try {
+        watcher = watch(USER_SKILLS_DIR, onChange);
+      } catch (e) {
+        log.warn({ err: (e as Error)?.message ?? String(e) }, 'skills root watch failed — bridge refresh covers programmatic writes');
+      }
     }
+    watcher?.on('error', (e) => {
+      log.warn({ err: e.message }, 'skills root watch failed — bridge refresh covers programmatic writes');
+      watcher = undefined;
+    });
+  };
+
+  /** Full re-sync: dispose every entry, re-scan the root, register one
+   *  entry per skill with its current invocation state. */
+  const refresh = async (): Promise<void> => {
+    if (closed) return;
+    for (const dispose of disposers.values()) dispose();
+    disposers.clear();
+    const disabled = await readDisabled();
+    let entries;
+    try {
+      entries = await readdir(USER_SKILLS_DIR, { withFileTypes: true });
+    } catch {
+      return; // root absent — nothing installed yet
+    }
+    ensureWatcher();
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      try {
+        const skillDir = join(USER_SKILLS_DIR, entry.name);
+        const raw = await readFile(join(skillDir, 'SKILL.md'), 'utf-8');
+        const parsed = parseSkillFile(raw, entry.name);
+        if (!SKILL_NAME.test(parsed.name) || !parsed.description) continue;
+        const registration: SkillRegistration = {
+          name: parsed.name,
+          description: parsed.description,
+          ...(parsed.whenToUse ? { whenToUse: parsed.whenToUse } : {}),
+          source: 'custom',
+          provider: 'lucky',
+          content: parsed.body,
+          path: join(skillDir, 'SKILL.md'),
+          resourceBase: { kind: 'directory', path: skillDir },
+          invocation: disabled.has(parsed.name) ? INVOCATION_DISABLED : INVOCATION_ALL,
+        };
+        disposers.set(parsed.name, ctx.skills.register(registration));
+      } catch (e) {
+        log.warn({ skill: entry.name, err: (e as Error)?.message ?? String(e) }, 'skill registration skipped');
+      }
+    }
+  };
+
+  ctx.effect(() => {
+    void new LuckySkillBridge(ctx, schedule);
+    schedule();
     return () => {
-      if (timer) clearTimeout(timer);
+      closed = true;
+      if (watcherTimer) clearTimeout(watcherTimer);
       watcher?.close();
+      for (const dispose of disposers.values()) dispose();
+      disposers.clear();
     };
   }, 'lucky-skill.apply()');
 }

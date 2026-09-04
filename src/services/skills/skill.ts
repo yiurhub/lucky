@@ -23,6 +23,7 @@ import { parseSkillContent, validateSkillContent, toPrompt, type SkillProperties
 import { getLuckyDir } from '@/config/index.js';
 import { hasInjectionPattern as scanForInjection } from '@/utils/scan.js';
 import { sourceBaseUrl } from '@/services/registries.js';
+import { isDshHostReady, getDshContext } from '@/dsh/host.js';
 import logger from '@/utils/logger.js';
 import { invalidate as invalidateCache } from '@/services/bootstrap/cache.js';
 
@@ -34,6 +35,56 @@ export const USER_SKILLS_DIR = join(getLuckyDir(), 'workspaces', 'skills');
 const SKILLS_DIR = USER_SKILLS_DIR;
 const SKILL_STATE_FILE = join(getLuckyDir(), 'skills.json');
 const TIMEOUT_MS = 30_000;
+
+// ── dsh registry seam ────────────────────────────────────────────
+// Structural face of the ctx.skills registry (its real interface is
+// peer-only, kept in sync with @deepseek-ai/dsh-skill by the lucky-skill
+// plugin). Model-facing reads go through the shared registry when the
+// embedded dsh host is up — one catalog across both loops — while the
+// local store stays the management/CLI/no-host read path.
+interface RegistrySkillFace {
+  list(options?: { cwd?: string }): Promise<Array<{ name: string; source: string; invocation?: { modelInvocable: boolean } }>>;
+  get(
+    name: string,
+    options?: { cwd?: string }
+  ): Promise<
+    | {
+        name: string;
+        content: string;
+        path?: string;
+        invocation?: { modelInvocable: boolean };
+        resourceBase?: { kind: string; path?: string };
+      }
+    | undefined
+  >;
+}
+
+async function dshRegistry(): Promise<RegistrySkillFace | undefined> {
+  if (!isDshHostReady()) return undefined;
+  try {
+    const ctx = await getDshContext();
+    return (ctx as unknown as { skills?: RegistrySkillFace }).skills;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Poke the mounted lucky-skill plugin to re-sync its per-skill registry
+ *  entries after a programmatic store mutation (install/uninstall/toggle).
+ *  No-op when the host is down — the plugin's filesystem watcher is the
+ *  fallback there. */
+async function notifyRegistrySync(): Promise<void> {
+  if (!isDshHostReady()) return;
+  try {
+    const ctx = await getDshContext();
+    const bridge = (ctx as unknown as { get?: (name: string) => unknown }).get?.('luckySkillBridge') as
+      | { refresh?: () => void }
+      | undefined;
+    bridge?.refresh?.();
+  } catch {
+    /* host mid-boot — the plugin's watcher catches the change */
+  }
+}
 
 interface SkillState {
   disabled: string[];
@@ -64,6 +115,7 @@ export async function setDisabled(name: string, enabled: boolean): Promise<void>
   const next = enabled ? cur.filter((n) => n !== name) : cur.includes(name) ? cur : [...cur, name];
   if (next.length === cur.length && next.every((n, i) => n === cur[i])) return;
   await writeSkillState({ disabled: next });
+  await notifyRegistrySync();
 }
 
 // ── Types ──────────────────────────────────────────────────────
@@ -402,6 +454,7 @@ export async function install(hubId: string, registryId?: string): Promise<Insta
     await writeFile(target, f.contents);
   }
   await writeFile(metadataFile(dst), JSON.stringify({ source, installedAt: Date.now() }, null, 2));
+  await notifyRegistrySync();
   const skill = await get(name);
   return skill ? { ok: true, skill } : { ok: false, error: 'install completed but SKILL.md not found post-write' };
 }
@@ -411,6 +464,7 @@ export async function uninstall(name: string): Promise<{ ok: boolean; error?: st
   if (!(await pathExists(p))) return { ok: false, error: `Skill "${name}" not installed.` };
   try {
     await rm(p, { recursive: true, force: true });
+    await notifyRegistrySync();
     return { ok: true };
   } catch (e: any) {
     return { ok: false, error: e?.message ?? String(e) };
@@ -434,6 +488,27 @@ export async function load(name: string, sessionId?: string): Promise<string | n
   // same error a deleted skill would — consistent with the user's
   // expectation that an off skill is invisible to the LLM.
   if ((await getDisabled()).has(name)) return null;
+  // Host-up: load from the shared ctx.skills registry — the same catalog
+  // the dsh loop's tool-skill serves, including dsh-native skills. The
+  // local store remains the fallback for CLI/no-host runs.
+  const reg = await dshRegistry();
+  if (reg) {
+    try {
+      const skill = await reg.get(name, { cwd: process.cwd() });
+      if (skill !== undefined) {
+        if (skill.invocation?.modelInvocable === false || typeof skill.content !== 'string') return null;
+        // CC `getPromptForCommand` parity: the base-directory prefix +
+        // skill-scoped placeholders are applied on load so bash-capable
+        // skills can reference their bundled scripts.
+        const dir =
+          skill.resourceBase?.kind === 'directory' ? skill.resourceBase.path : skill.path ? dirname(skill.path) : undefined;
+        const prefix = dir ? `Base directory for this skill: ${dir}\n\n` : '';
+        return `${prefix}${preprocessSkillContent(skill.content, dir, sessionId)}`;
+      }
+    } catch (e: any) {
+      log.warn({ err: e?.message }, 'registry skill load failed — using the local store');
+    }
+  }
   const skill = await get(name);
   if (!skill) return null;
   // CC `getPromptForCommand` parity: the base-directory prefix + skill-scoped
@@ -451,6 +526,26 @@ export async function load(name: string, sessionId?: string): Promise<string | n
 const SKILL_LISTING_BUDGET_CHARS = 8_000;
 
 export async function loadAll(): Promise<string> {
+  // Host-up: the shared ctx.skills catalog (both loops see the same
+  // available-skills set, dsh-native entries included). The local store is
+  // the fallback for CLI/no-host runs and for the boot window before the
+  // plugin's first registration sync.
+  const reg = await dshRegistry();
+  if (reg) {
+    try {
+      const listed = await reg.list({ cwd: process.cwd() });
+      const items: Array<{ content: string; location: string }> = [];
+      for (const s of listed ?? []) {
+        if (s.invocation?.modelInvocable === false) continue;
+        const def = await reg.get(s.name, { cwd: process.cwd() });
+        if (def === undefined) continue;
+        items.push({ content: def.content, location: registryLocation(s.source, s.name) });
+      }
+      if (items.length > 0) return renderSkillListing(items);
+    } catch (e: any) {
+      log.warn({ err: e?.message }, 'registry skill catalog failed — using the local store');
+    }
+  }
   const disabled = await getDisabled();
   const skills = (await list()).filter((s) => !disabled.has(s.name));
   if (skills.length === 0) return '';
@@ -460,6 +555,17 @@ export async function loadAll(): Promise<string> {
       location: s.origin === 'user' ? join('skills', s.name, 'SKILL.md') : `${s.origin}/${s.name}/SKILL.md`,
     }))
   );
+  return renderSkillListing(items);
+}
+
+/** Registry source → prompt listing location label, matching the local
+ *  loader's convention (user-root skills read as skills/<name>/SKILL.md,
+ *  other origins keep their source prefix). */
+function registryLocation(source: string, name: string): string {
+  return source === 'custom' ? join('skills', name, 'SKILL.md') : `${source}/${name}/SKILL.md`;
+}
+
+function renderSkillListing(items: Array<{ content: string; location: string }>): string {
   const raw = toPrompt(items);
   if (raw.length <= SKILL_LISTING_BUDGET_CHARS) return raw;
   return `${raw.slice(0, SKILL_LISTING_BUDGET_CHARS)}\n…[skill listing truncated to fit the context budget — use the skill tool to load a specific skill in full]`;

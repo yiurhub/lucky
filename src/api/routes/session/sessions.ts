@@ -1,8 +1,10 @@
 // Sessions — list / get / create / bind / delete + history + stats.
-// Thin HTTP wrapper over @/services/sessions.ts. The live2d settings
-// Sessions panel and SessionDetail modal are the primary consumers.
+// Thin HTTP wrapper over @/services/sessions.ts — the services fold the dsh
+// session log (headers + session/title events + request/header EpochHeaders),
+// so this layer carries no session.json / checkpoints.db reads anymore. The
+// live2d settings Sessions panel and SessionDetail modal are the primary
+// consumers.
 
-import { join } from 'path';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import {
@@ -20,59 +22,57 @@ import {
   loadAllHistoricalMessages,
   loadArchivedMessages,
   loadArchivedMessagePage,
-  sliceMessagePage,
   computeSessionStats,
   deriveFirstPrompt,
 } from '@/services/session/sessions.js';
 import type { SessionMessage } from '@/services/session/types.js';
-import { getSessionPersona, getLuckyDir } from '@/config/index.js';
 import * as persona from '@/services/persona/persona.js';
 import { getSystemPromptForSession } from '@/agents/factory/prompt.js';
-import { cachedJsonString } from '@/services/bootstrap/cache.js';
 import logger from '@/utils/logger.js';
 
 const log = logger('sessions-route');
 
-const SESSIONS_DIR = join(getLuckyDir(), 'sessions');
-
 const app = new Hono();
 
 // List every session inlined with cumulative stats. `historical: true`
-// so tokensByRole/cacheRead/cacheWrite reflect every billed turn —
-// after compaction, the latest checkpoint's usage drops to only
-// post-compaction turns, so `false` would zero the usage rings.
-// mtime-cached on every session.json + checkpoints.db so firstPrompt /
-// stats (message-derived) stay fresh as turns land; renderer polls.
+// so tokensByRole/cacheRead/cacheWrite reflect every billed turn. The
+// per-session cost is absorbed by the services' own memo layers (listSessions
+// config folds + dsh read-model folds), keyed on the dsh log's change signal
+// — there is no session.json/checkpoints.db mtime to key a route cache on.
 app.get('/', async (c) => {
   const active = getActiveSessionId();
   const sessions = await listSessions();
-  const files = [
-    SESSIONS_DIR,
-    ...sessions.flatMap((s) => [join(SESSIONS_DIR, s.id, 'session.json'), join(SESSIONS_DIR, s.id, 'checkpoints.db')]),
-  ];
-  const body = await cachedJsonString(`sessions:list:${active ?? ''}`, files, async () => {
-    const [statsResults, promptResults] = await Promise.all([
-      Promise.allSettled(sessions.map((s) => computeSessionStats(s.id, true))),
-      Promise.allSettled(sessions.map((s) => loadArchivedMessages(s.id))),
-    ]);
-    const data = sessions.map((s, i) => {
+  const [statsResults, promptResults] = await Promise.all([
+    Promise.allSettled(sessions.map((s) => computeSessionStats(s.id, true))),
+    Promise.allSettled(sessions.map((s) => loadArchivedMessages(s.id))),
+  ]);
+  const data = await Promise.all(
+    sessions.map(async (s, i) => {
       const firstPrompt =
         promptResults[i].status === 'fulfilled' ? deriveFirstPrompt(promptResults[i].value) : 'No prompt';
       return {
         ...s,
-        boundPersona: getSessionPersona(s.id),
+        boundPersona: (await persona.getSessionPersona(s.id))?.id ?? null,
         active: s.id === active,
         stats: statsResults[i].status === 'fulfilled' ? statsResults[i].value : null,
         firstPrompt,
-        // Session title parity: the session's stored title (user rename)
-        // wins; the derived firstPrompt is the fallback for untitled sessions.
+        // Session title parity: the session's log title (user rename or the
+        // dsh fallback derivation) wins; the derived firstPrompt is the
+        // fallback for untitled sessions.
         title: s.title ?? firstPrompt,
       };
-    });
-    // Hermes api_server.py:3278 pagination shape parity: {object:"list",
-    // data, limit, offset, has_more}. `sessions` kept as a legacy key for
-    // backward compat with frontend consumers that read `.sessions`.
-    return { object: 'list' as const, data, sessions: data, limit: data.length, offset: 0, has_more: false };
+    })
+  );
+  // Hermes api_server.py:3278 pagination shape parity: {object:"list",
+  // data, limit, offset, has_more}. `sessions` kept as a legacy key for
+  // backward compat with frontend consumers that read `.sessions`.
+  const body = JSON.stringify({
+    object: 'list' as const,
+    data,
+    sessions: data,
+    limit: data.length,
+    offset: 0,
+    has_more: false,
   });
   return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
 });
@@ -83,7 +83,7 @@ app.get('/:id', async (c) => {
   if (!s) return c.json({ error: 'Session not found' }, 404);
   return c.json({
     ...s.config,
-    boundPersona: getSessionPersona(s.config.id),
+    boundPersona: (await persona.getSessionPersona(s.config.id))?.id ?? null,
     active: s.config.id === getActiveSessionId(),
   });
 });
@@ -147,7 +147,7 @@ app.get('/:id/history', async (c) => {
   // bubble), so embedding the prompt there would dump it into chat.
   let systemPrompt = '';
   try {
-    systemPrompt = await getSystemPromptForSession(id, getSessionPersona(id) || 'lucky');
+    systemPrompt = await getSystemPromptForSession(id, (await persona.getSessionPersona(id))?.id ?? 'lucky');
   } catch {}
   return c.json({ id, count: messages.length, totalTokens, currentTokens, systemPrompt, messages });
 });
@@ -177,7 +177,7 @@ app.get('/:id/messages', async (c) => {
   // Assembled system prompt for the detail view's "system" tab (same as /history).
   let systemPrompt = '';
   try {
-    systemPrompt = await getSystemPromptForSession(id, getSessionPersona(id) || 'lucky');
+    systemPrompt = await getSystemPromptForSession(id, (await persona.getSessionPersona(id))?.id ?? 'lucky');
   } catch {}
   // MessageCursorPage wire shape — the service speaks camelCase, the
   // wire speaks snake_case; mapping here keeps both sides aligned.
@@ -192,26 +192,14 @@ app.get('/:id/messages', async (c) => {
 });
 
 // Single-session breakdown: model + per-role counts + real token totals
-// from the checkpoint. `historical: true` sums across every checkpoint
-// so totals survive compaction. Shares `computeSessionStats` with list.
-// mtime-cached like the list endpoint — the detail modal + agents header
-// read this on every open, and computing it over a 1000+ message session is
-// the slowest leg of the detail load.
+// from the dsh transcript fold. `historical: true` sums across every logged
+// turn so totals survive compaction. Shares `computeSessionStats` with list —
+// the detail modal + agents header read this on every open.
 app.get('/:id/stats', async (c) => {
   const id = c.req.param('id');
   if (!(await getSession(id))) return c.json({ error: 'Session not found' }, 404);
-  const body = await cachedJsonString(
-    `sessions:stats:${id}`,
-    [join(SESSIONS_DIR, id, 'session.json'), join(SESSIONS_DIR, id, 'checkpoints.db')],
-    async () => {
-      // cachedJsonString already JSON.stringify's the loader's return value;
-      // returning a pre-stringified string here double-encodes it (res.json()
-      // then yields a string, not the stats object), which made the frontend's
-      // token ring read `stats.currentTokens` off a string and crash.
-      return await computeSessionStats(id, true);
-    }
-  );
-  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
+  const stats = await computeSessionStats(id, true);
+  return c.json(stats ?? null);
 });
 
 // Single-session usage endpoint returning cost, tokens, context window fill %, and model.
@@ -285,8 +273,6 @@ app.post('/:id/persona', async (c) => {
   if (!session) return c.json({ error: 'Session not found' }, 404);
   const parsed = BindPersonaSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400);
-  // Persist via setSessionPersona so BOTH session.json and config.json update;
-  // getSessionPersona reads session.json, so an in-memory-only write would no-op after restart.
   const ok = await persona.setSessionPersona(id, parsed.data.persona);
   if (!ok) return c.json({ error: `Persona "${parsed.data.persona}" not found` }, 404);
   log.info({ sessionId: id, persona: parsed.data.persona }, 'session persona bound');
@@ -383,43 +369,6 @@ app.put('/:id/messages/:msgId', async (c) => {
   if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400);
   const ok = await replaceSessionMessage(id, msgId, { content: parsed.data.content });
   return c.json({ ok });
-});
-
-// Per-message file snapshots (CC file-history parity) — which files changed
-// per user message, so the UI can offer "rewind to this message". Cached on the
-// snapshots.json mtime; the actual diff stats are re-derived per miss.
-app.get('/:id/file-history', async (c) => {
-  const id = c.req.param('id');
-  if (!(await getSession(id))) return c.json({ error: 'Session not found' }, 404);
-  const snapsFile = join(getLuckyDir(), 'file-history', id, 'snapshots.json');
-  const body = await cachedJsonString(`file-history:${id}`, [snapsFile], async () => {
-    const { list } = await import('@/services/filesystem/filesystem.js');
-    const snaps = await list(id);
-    return {
-      snapshots: snaps.map((s) => ({
-        messageId: s.messageId,
-        timestamp: s.timestamp,
-        filesChanged: s.filesChanged,
-        insertions: s.insertions,
-        deletions: s.deletions,
-      })),
-    };
-  });
-  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
-});
-
-// Rewind tracked files to a message's snapshot. Restores each file to the
-// version recorded at that message (deleting files that didn't exist then).
-const RewindSchema = z.object({ messageId: z.string().min(1) });
-app.post('/:id/file-history/rewind', async (c) => {
-  const id = c.req.param('id');
-  if (!(await getSession(id))) return c.json({ error: 'Session not found' }, 404);
-  const parsed = RewindSchema.safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400);
-  const { rewind } = await import('@/services/filesystem/filesystem.js');
-  const res = await rewind(id, parsed.data.messageId);
-  if (!res.found) return c.json({ error: 'Snapshot not found' }, 404);
-  return c.json({ changed: res.changed });
 });
 
 export default app;
