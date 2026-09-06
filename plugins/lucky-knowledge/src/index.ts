@@ -47,12 +47,12 @@ export const knowledgeDomainSpec = defineDomain({
 // ── Default seed (legacy default-knowledge parity — data, not logic) ──
 const DEFAULT_FACTS: Record<string, string> = {
   workspace:
-    'Workspace at ~/.lucky/workspaces/. Cron jobs at ~/.lucky/cron/<id>.json (delete file to remove job). Sessions at ~/.lucky/sessions/<id>/. Config at ~/.lucky/config.json.',
+    'Workspace at ~/.lucky/. Model providers live in the dsh settings (managed via /api/v1/providers and the dsh Models page). Session schedules and jobs are dsh-native (schedule_* / job_* tools). Config at ~/.lucky/config.json.',
   docs: 'Knowledge docs: worldview.md (persona worldview), dialogues.jsonl (example dialogues), facts.json (core knowledge).',
   memory:
-    'Local semantic memory. Data at ~/.lucky/workspaces/memory/ (session-scoped). Tools: memory_add (store), memory_search (semantic recall, topK default 5). Auto-injected into prompts as <memory_context>.',
+    'Local semantic memory. Native notes at ~/.lucky/memory/ (MEMORY.md / USER.md); semantic recall via the dsh memory domain. Tools: memory_add (store), memory_search (semantic recall, topK default 5). Auto-injected into prompts as <memory_context>.',
   skills:
-    "Reusable agent behaviors. User-installed skills live at ~/.lucky/workspaces/skills/<name>/SKILL.md; plugin-contributed skills live in each plugin's own directory. Both merge into the same metadata-only <available_skills> index (name + description + location, ~50-100 tokens per skill). Format: YAML frontmatter + markdown body; full bodies are NOT pre-loaded. To follow a skill's workflow, call the `skill` tool with its name - it returns the SKILL.md markdown body as the tool result. Marketplace: skills.sh (https://skills.sh).",
+    "Reusable agent behaviors. User-installed skills live at ~/.lucky/skills/<name>/SKILL.md; plugin-contributed skills live in each plugin's own directory. Both merge into the same metadata-only <available_skills> index (name + description + location, ~50-100 tokens per skill). Format: YAML frontmatter + markdown body; full bodies are NOT pre-loaded. To follow a skill's workflow, call the `skill` tool with its name - it returns the SKILL.md markdown body as the tool result. Marketplace: skills.sh (https://skills.sh).",
 };
 
 const DEFAULT_CHAR = 'lucky';

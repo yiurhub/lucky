@@ -99,7 +99,7 @@ export class DingTalkAdapter implements BasePlatformAdapter {
           done(false);
         });
         setTimeout(() => done(this.connected), 15_000);
-      } catch (e: any) {
+      } catch {
         done(false);
       }
     });

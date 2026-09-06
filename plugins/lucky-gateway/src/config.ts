@@ -5,8 +5,8 @@
  *  portable with a key-rename). Hot-reloaded on file mtime change. */
 import { readFile, writeFile, mkdir, access } from 'fs/promises';
 import { join } from 'path';
-import { defaultGatewayConfig, defaultPlatformConfig, type GatewayConfig, type PlatformConfig } from './types.js';
 import { homedir } from 'node:os';
+import { defaultGatewayConfig, type GatewayConfig, type PlatformConfig } from './types.js';
 
 // Lucky home — same fixed constant the backend uses (~/.lucky).
 const LUCKY_DIR = join(homedir(), '.lucky');

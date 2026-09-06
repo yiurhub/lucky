@@ -13,7 +13,8 @@ const RING_CAP = 400;
 const ring: GatewayLogEntry[] = [];
 
 function push(scope: string, level: GatewayLogEntry['level'], obj: unknown, msg?: unknown): void {
-  const text = msg === undefined ? String(obj ?? '') : `${String(msg)} ${obj === undefined ? '' : JSON.stringify(obj)}`.trim();
+  const text =
+    msg === undefined ? String(obj ?? '') : `${String(msg)} ${obj === undefined ? '' : JSON.stringify(obj)}`.trim();
   ring.push({ ts: Date.now(), scope, level, text });
   if (ring.length > RING_CAP) ring.splice(0, ring.length - RING_CAP);
   const line = `[${scope}] ${text}`;

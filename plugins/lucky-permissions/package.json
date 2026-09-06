@@ -1,7 +1,7 @@
 {
   "name": "@lucky/dsh-permissions",
   "version": "0.1.0",
-  "description": "Lucky CC-parity permission presets — bundle-injected vocabulary + follow-loop default binding + mode API service",
+  "description": "Lucky permission rule engine (allow/deny layers) as a front-of-waterfall answerer in the dsh approval waterfall",
   "type": "module",
   "main": "./lib/index.mjs",
   "exports": {
@@ -14,13 +14,8 @@
     "src"
   ],
   "peerDependencies": {
-    "@deepseek-ai/cordis": "*",
-    "@deepseek-ai/dsh-user-approval": "*",
-    "@deepseek-ai/dsh-permission-presets": "*",
-    "@deepseek-ai/dsh-settings": "*"
-  },
-  "dependencies": {
-    "@deepseek-ai/schemastery": "*"
+    "@deepseek-ai/cordis": "^4.0.1",
+    "@deepseek-ai/dsh-user-approval": "^0.1.1-rc.2"
   },
   "isLuckyPlugin": true
 }

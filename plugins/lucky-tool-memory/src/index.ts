@@ -10,8 +10,8 @@ import type { ToolCallKind, ToolCallView, ToolDefinition } from '@deepseek-ai/ds
 import type { StructuredTool } from '@langchain/core/tools';
 import z from '@deepseek-ai/schemastery';
 import { zodToJsonSchema } from 'zod-to-json-schema';
-import { memoryTool } from 'lucky/dist/agents/tools/memory/memory.tool.js';
-import { toolMeta, type ToolMeta } from 'lucky/dist/agents/core/tool.js';
+import { memoryTool } from 'lucky/dist/tools/memory/memory.tool.js';
+import { toolMeta, type ToolMeta } from 'lucky/dist/tools/core.js';
 
 /** Plugin name — must match the package name for dsh plugin loading. */
 export const name = '@lucky/dsh-tool-memory';

@@ -14,19 +14,9 @@
  */
 import type { Context, Plugin } from '@deepseek-ai/cordis';
 import z from '@deepseek-ai/schemastery';
-import * as toolAgent from '../../lucky-tool-agent/src/index.js';
-import * as toolAsk from '../../lucky-tool-ask/src/index.js';
-import * as toolBash from '../../lucky-tool-bash/src/index.js';
-import * as toolEdit from '../../lucky-tool-edit/src/index.js';
 import * as toolMcp from '../../lucky-tool-mcp/src/index.js';
 import * as toolMemory from '../../lucky-tool-memory/src/index.js';
 import * as toolPersona from '../../lucky-tool-persona/src/index.js';
-import * as toolPlan from '../../lucky-tool-plan/src/index.js';
-import * as toolRead from '../../lucky-tool-read/src/index.js';
-import * as toolScheduler from '../../lucky-tool-scheduler/src/index.js';
-import * as toolSearch from '../../lucky-tool-search/src/index.js';
-import * as toolSkill from '../../lucky-tool-skill/src/index.js';
-import * as toolWrite from '../../lucky-tool-write/src/index.js';
 
 /** Plugin name — must match the package name for dsh plugin loading. */
 export const name = '@lucky/dsh-tools';
@@ -38,21 +28,7 @@ export const inject = ['tools'] as const;
 export const Config = z.object({});
 
 /** Every per-tool plugin this aggregate mounts (mount = register order). */
-const TOOL_PLUGINS: Plugin[] = [
-  toolAgent,
-  toolAsk,
-  toolBash,
-  toolEdit,
-  toolMcp,
-  toolMemory,
-  toolPersona,
-  toolPlan,
-  toolRead,
-  toolScheduler,
-  toolSearch,
-  toolSkill,
-  toolWrite,
-];
+const TOOL_PLUGINS: Plugin[] = [toolMcp, toolMemory, toolPersona];
 
 /** Mount one child plugin; a failure is contained and logged, never fatal. */
 function mount(ctx: Context, plugin: Plugin): void {

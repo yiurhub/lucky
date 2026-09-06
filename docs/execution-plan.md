@@ -3,6 +3,13 @@
 > 依据：`docs/requirements.md`（需求唯一标准）+ 四个仓库的实地探查（dsh 源码、lucky 现状、lucky-live2d、cc-switch）。
 > 探查结论与需求冲突处，以「决策点」列出，需协调者确认后执行。
 
+> **⚠ 2026-09-05 架构收敛（用户指令，覆盖本文档中 loop 切换相关设计）**：
+> lucky loop 移除，**只用 dsh 原生 loop**；权限 mode **只用 dsh 三个原生 preset**（lucky 规则 allow/deny 保留为前置门控插件）；审批路由**写死**（dsh 会话=内联卡，live2d 会话=OS 弹窗，无配置项）；skill/mcp/tools/memory/knowledge/effort/llm/scheduler/gateway/persona 全部作为 **dsh 原生插件的额外支持**保留；session/filesystem 已 dsh 原生。`dsh.loopDefault` / `dsh.permissionPreset` / 审批表面配置键全部删除。
+
+> **⚠ 2026-09-05 仓库合并（用户指令）**：lucky + lucky-live2d 合并为**一个 monorepo**，结构参照 dsh（pnpm workspaces）：
+> `apps/server`（原后端）+ `apps/desktop`（原 live2d Electron 端）+ `plugins/*`；根 package.json 一条命令并起 serve + 桌面端。
+> **前置：架构收敛波（R1/R2/R4）落地后执行**，避免与进行中的源码编辑冲突。合并要点：workspace 协议替换 link:、每 app 独立 tsconfig/deps、`@/*` 别名随 app 迁移、build-plugins/tsconfig.plugins 路径更新、CLAUDE.md 重写、lucky-live2d 旧仓归档。
+
 ## 一、现状快照（探查结论）
 
 ### dsh 本体（`~/WebstormProjects/deepseek-harness`，npm 包 @deepseek-ai/dsh@0.1.1-rc.2）

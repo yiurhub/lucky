@@ -86,8 +86,9 @@ export class FeishuAdapter implements BasePlatformAdapter {
 
   /** POST /im/v1/messages with tenant_access_token (adapter.py:1928 send parity). */
   send = async (chatId: string, content: string, _replyTo?: string, _metadata?: SendMetadata): Promise<SendResult> => {
-    if (!content?.trim() || !this.token)
-      {return { success: !content?.trim(), error: !this.token ? 'no token' : undefined };}
+    if (!content?.trim() || !this.token) {
+      return { success: !content?.trim(), error: !this.token ? 'no token' : undefined };
+    }
     try {
       const res = await fetch(`${this.domain}/open-apis/im/v1/messages?receive_id_type=chat_id`, {
         method: 'POST',

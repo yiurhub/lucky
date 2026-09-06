@@ -14,12 +14,12 @@
     "src"
   ],
   "peerDependencies": {
-    "@deepseek-ai/cordis": "*",
+    "@deepseek-ai/cordis": "^4.0.1",
     "hono": "*",
     "ws": "*"
   },
   "dependencies": {
-    "@deepseek-ai/schemastery": "*"
+    "@deepseek-ai/schemastery": "^3.18.1"
   },
   "isLuckyPlugin": true
 }

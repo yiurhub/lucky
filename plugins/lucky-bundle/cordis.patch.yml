@@ -2,15 +2,10 @@
 # dsh.profile.bundles lists this package. Registration is manifest-driven
 # (loadProfile discovers bundles from the profile package.json); the user's
 # own cordis.patch.yml layer is never touched by lucky code.
-
-# Disable the default dsh agent-loop row from the base layer. The
-# AgentFactory slot is exclusive (setFactory throws on a second claim), so
-# exactly one concrete loop owns it at a time; the runtime knob
-# (~/.lucky/config.json dsh.loopDefault) flips ownership by mounting/
-# disposing an in-memory upstream AgentLoop fiber inside @lucky/dsh-loop —
-# composition-level swap, no delegation layer.
-- id: agent-loop
-  disabled: true
+#
+# The loop, the permission presets and the sessions/filesystem stack are
+# dsh-native (base bundle rows, untouched here). Lucky ships only extra
+# support plugins on top.
 
 # Lucky embeds the host in-process; the Electron frontend is the surface.
 # No default-browser handoff, no console URL line (web-runtime row comes
@@ -20,79 +15,29 @@
     openBrowser: false
     printUrl: false
 
-# Permission presets — restate the base `permission` row wholesale (patch
-# layers replace a row's whole config; the insert list above would collide
-# with the existing id) with the four CC-parity lucky presets added to the
-# dsh trio, so both loops select lucky semantics from one preset table.
-- id: permission
-  name: '@deepseek-ai/dsh-permission-presets'
-  config:
-    presets:
-      read-only:
-        sandbox: read-only
-        approval: ask
-      workspace-write:
-        sandbox: workspace-write
-        approval: ask
-      danger-full-access:
-        sandbox: danger-full-access
-        approval: never
-      lucky-default:
-        sandbox: workspace-write
-        approval: ask
-        name: Lucky default
-        description: CC default parity — workspace writes allowed, risky calls ask
-      lucky-plan:
-        sandbox: read-only
-        approval: ask
-        name: Lucky plan
-        description: CC plan parity — read-only sandbox
-      lucky-accept-edits:
-        sandbox: workspace-write
-        approval: ask
-        name: Lucky accept-edits
-        description: CC accept-edits parity — edits auto-accepted, bash still asks
-      lucky-bypass-permissions:
-        sandbox: danger-full-access
-        approval: never
-        name: Lucky bypass-permissions
-        description: CC bypass parity — every gate skipped
-
-# Follow-loop binding + /permissions mode API (preset table lives in the
-# top-level `permission` override above).
 - insert:
-    # Lucky-loop becomes the default AgentFactory (replaces dsh agent-loop)
-    - id: lucky-loop
-      name: '@lucky/dsh-loop'
-
-    # Browser-side brand replacement (dsh.client dual-face package): occupies
-    # the sidebar/hero brand slots with Lucky icon + wordmark.
-    - id: lucky-brand
-      name: '@lucky/dsh-client-brand'
-
-    # Lucky builtin tools projected into ctx.tools (web UI catalog + dsh
-    # ecosystem visibility; QueryEngine keeps its own pool).
+    # Lucky builtin tools registered into ctx.tools (web UI catalog + dsh
+    # ecosystem visibility).
     - id: lucky-tools
       name: '@lucky/dsh-tools'
 
-    # Follow-loop binding + /permissions mode API (the preset table lives in
-    # the top-level `permission` override above — an insert would collide
-    # with the base row id).
+    # Lucky permission rules (allow/deny gates) as an extra answerer in front
+    # of the dsh-native approval waterfall. Modes stay dsh-native.
     - id: lucky-permissions
       name: '@lucky/dsh-permissions'
 
     # Lucky knowledge base (facts + doc listing) as a system-prompt context
-    # section — dsh-native agents see the same KB lucky's QueryEngine injects.
+    # section.
     - id: lucky-knowledge
       name: '@lucky/dsh-knowledge'
 
-    # Lucky session reasoning effort applied to dsh-native loop turns via the
-    # agent/request waterfall (lucky-loop turns apply it in their own factory).
-    - id: lucky-effort
-      name: '@lucky/dsh-effort'
+    # The session's character card (persona binding + character dir) as a
+    # system-prompt section, re-assembled every turn.
+    - id: lucky-persona
+      name: '@lucky/dsh-persona'
 
-    # Live external-MCP pool mirror — lucky pushes snapshots after every pool
-    # mutation onto this bridge service (mcp__<server>__<tool> names preserved).
+    # External MCP servers — each mounts a dsh-mcp-client row (independent
+    # fiber, mcp__<server>__<tool> names on ctx.tools).
     - id: lucky-mcp
       name: '@lucky/dsh-mcp'
 
@@ -101,32 +46,15 @@
     - id: lucky-memory
       name: '@lucky/dsh-memory'
 
-    # Cron/task delivery bridge — lucky scheduler fires land on the session's
-    # live agent via followup (idle) / inject (busy) through this service.
-    - id: lucky-scheduler
-      name: '@lucky/dsh-scheduler'
-
-    # Installed skills (~/.lucky/workspaces/skills) as a ctx.skills provider,
+    # Installed skills (~/.lucky/skills) as a ctx.skills provider,
     # so dsh discovery and tool-skill load the same catalog lucky lists.
     - id: lucky-skill
       name: '@lucky/dsh-skill'
-
-    # Lucky's model catalog + createLLM stack as the dsh provider route
-    # "lucky" — dsh model pickers and auxiliary calls (session-title,
-    # compaction) route into lucky's own LLM factory.
-    - id: lucky-llm
-      name: '@lucky/dsh-llm'
 
     # Messaging gateway engine (adapters, inbound dispatch, delivery) plus
     # the luckyGateway service the backend visualization routes read.
     - id: lucky-gateway
       name: '@lucky/dsh-gateway'
-
-    # Lucky's own slash commands on the shared registry (global rows; an
-    # agent-realm /compact from the preset composition shadows these per
-    # agent where one exists).
-    - id: lucky-commands
-      name: '@lucky/dsh-commands'
 
     # ACP delegation providers — external CLI agents as subagent backends.
     - id: subagent-claude

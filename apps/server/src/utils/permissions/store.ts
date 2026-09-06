@@ -1,0 +1,128 @@
+/** Permission store — sync mtime-cached singleton over
+ *  ~/.lucky/permissions.json. Atomic rename-bak write + watchFile hot-reload.
+ *  Mirrors config/index.ts so the sync approval gate reads in-memory without
+ *  per-call file I/O. */
+import { readFileSync, writeFileSync, existsSync, renameSync, statSync, watchFile } from 'fs';
+import { join } from 'path';
+import type { PermissionLayers, PermissionMode } from './types.js';
+import { VALID_MODES } from './types.js';
+import { getLuckyDir } from '@/config/index.js';
+
+const PERMISSIONS_PATH = join(getLuckyDir(), 'permissions.json');
+const PERMISSIONS_BAK = `${PERMISSIONS_PATH}.bak`;
+
+const EMPTY_LAYERS = (): PermissionLayers => ({ policy: [], user: [], project: [], local: [], session: [] });
+
+interface PermissionFile {
+  mode?: PermissionMode;
+  policy?: unknown;
+  user?: unknown;
+  project?: unknown;
+  local?: unknown;
+  session?: unknown;
+}
+
+let layers: PermissionLayers = EMPTY_LAYERS();
+let mode: PermissionMode = 'default';
+let permCachedMtime = 0;
+let permWatcherStarted = false;
+
+/** Coerce a parsed blob into a clean PermissionLayers, dropping malformed rules
+ *  so a hand-edit typo can't crash the approval gate. */
+function normalizeLayers(raw: PermissionFile | null | undefined): PermissionLayers {
+  const pick = (k: 'policy' | 'user' | 'project' | 'local' | 'session'): any[] => {
+    const arr = raw?.[k];
+    if (!Array.isArray(arr)) return [];
+    return arr.filter(
+      (r): r is any => !!r && typeof r.toolName === 'string' && (r.behavior === 'allow' || r.behavior === 'deny')
+    );
+  };
+  return {
+    policy: pick('policy'),
+    user: pick('user'),
+    project: pick('project'),
+    local: pick('local'),
+    session: pick('session'),
+  };
+}
+
+function startPermissionWatcher(): void {
+  if (permWatcherStarted || !existsSync(PERMISSIONS_PATH)) return;
+  permWatcherStarted = true;
+  watchFile(PERMISSIONS_PATH, { interval: 2000 }, () => {
+    try {
+      reload();
+    } catch {
+      /* keep last good */
+    }
+  });
+}
+
+/** Sync reload with mtime cache — re-reads the file only when its mtime
+ *  changes, then refreshes both the rule layers and the persisted mode. */
+function reload(): void {
+  if (!existsSync(PERMISSIONS_PATH)) {
+    layers = EMPTY_LAYERS();
+    mode = 'default';
+    permCachedMtime = 0;
+    return;
+  }
+  const mtime = statSync(PERMISSIONS_PATH).mtimeMs;
+  if (mtime === permCachedMtime) return;
+  try {
+    const raw = JSON.parse(readFileSync(PERMISSIONS_PATH, 'utf-8')) as PermissionFile;
+    layers = normalizeLayers(raw);
+    mode = VALID_MODES.includes(raw.mode as PermissionMode) ? (raw.mode as PermissionMode) : 'default';
+    permCachedMtime = mtime;
+  } catch {
+    // keep the last good in-memory state on parse failure (config parity: never clobber)
+  }
+  startPermissionWatcher();
+}
+
+/** Sync load with mtime cache — returns the in-memory layers singleton
+ *  (config.loadConfig parity). */
+export function loadPermissions(): PermissionLayers {
+  reload();
+  return layers;
+}
+
+/** The persisted runtime mode (CC settings.permissions.defaultMode). */
+export function loadPermissionMode(): PermissionMode {
+  reload();
+  return mode;
+}
+
+/** Atomic write (rename → .bak → write) preserving whichever of layers/mode
+ *  the caller didn't touch, then update the in-memory cache + mtime. */
+function writeRaw(nextLayers: PermissionLayers, nextMode: PermissionMode): void {
+  if (existsSync(PERMISSIONS_PATH)) {
+    try {
+      renameSync(PERMISSIONS_PATH, PERMISSIONS_BAK);
+    } catch {
+      /* best-effort backup */
+    }
+  }
+  writeFileSync(PERMISSIONS_PATH, JSON.stringify({ mode: nextMode, ...nextLayers }, null, 2));
+  layers = nextLayers;
+  mode = nextMode;
+  permCachedMtime = statSync(PERMISSIONS_PATH).mtimeMs;
+  startPermissionWatcher();
+}
+
+/** Swap the rule layers, keeping the current mode. Mirrors config.writeConfig. */
+export function writePermissions(perms: PermissionLayers): void {
+  writeRaw(perms, mode);
+}
+
+/** CC PermissionUpdate setMode parity: persist the new mode, keeping the rules. */
+export function writePermissionMode(next: PermissionMode): void {
+  writeRaw(layers, next);
+}
+
+/** Boot init — ensure the permissions file exists (empty on first run), then
+ *  prime the in-memory store + watcher. Called from bootstrap. */
+export function initPermissionStore(): void {
+  if (!existsSync(PERMISSIONS_PATH)) writePermissions(EMPTY_LAYERS());
+  reload();
+}

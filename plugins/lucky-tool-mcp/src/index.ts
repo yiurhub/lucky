@@ -10,8 +10,8 @@ import type { ToolCallKind, ToolCallView, ToolDefinition } from '@deepseek-ai/ds
 import type { StructuredTool } from '@langchain/core/tools';
 import z from '@deepseek-ai/schemastery';
 import { zodToJsonSchema } from 'zod-to-json-schema';
-import { mcpAuthTool } from 'lucky/dist/agents/tools/mcp/mcp-auth.tool.js';
-import { toolMeta, type ToolMeta } from 'lucky/dist/agents/core/tool.js';
+import { mcpAuthTool } from 'lucky/dist/tools/mcp/mcp-auth.tool.js';
+import { toolMeta, type ToolMeta } from 'lucky/dist/tools/core.js';
 
 /** Plugin name — must match the package name for dsh plugin loading. */
 export const name = '@lucky/dsh-tool-mcp';

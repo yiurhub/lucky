@@ -197,7 +197,10 @@ class LuckyMcp extends Service {
   /** Tool names registered by one server — the mcp__<serverName>__ namespace. */
   private collect(serverName: string): string[] {
     const prefix = `mcp__${serverName}__`;
-    return this.ctx.tools.schemas().filter((s) => s.name.startsWith(prefix)).map((s) => s.name);
+    return this.ctx.tools
+      .schemas()
+      .filter((s) => s.name.startsWith(prefix))
+      .map((s) => s.name);
   }
 }
 

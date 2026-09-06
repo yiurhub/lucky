@@ -2,33 +2,54 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Monorepo layout (pnpm workspaces)
+
+```
+lucky/
+  apps/server/    ← backend agent + HTTP API (package name "lucky"; src/, tsconfig*.json, .eslintrc.js)
+  apps/desktop/   ← Live2D Electron client (package name "lucky-live2d"; src/ main+preload+shared, renderer/, electron.vite.config.ts, electron-builder.config.cjs)
+  plugins/        ← lucky-* dsh plugins (@lucky/* workspace packages; lib/ is tsdown output)
+  resources/      ← shared assets, one copy (favicon.ico, live2d model seed)
+  scripts/        ← lucky.mjs (global `lucky` bin), build-plugins.mjs
+  docs/
+```
+
+Root is `lucky-monorepo` and owns only orchestration. In this doc, `src/` means `apps/server/src/` and `renderer/` means `apps/desktop/renderer/` unless prefixed.
+
+The server package is named **`lucky`** and must stay that way: `apps/server/package.json` is the dsh heal anchor (`getPackageJsonPath()` in `src/dsh/host.ts`), the runtime identity plugins resolve `lucky/dist/*` against, and what `healProfilesModuleFallback` symlinks into the profile closure. The bundle patch overlay lives at the workspace root (`plugins/lucky-bundle/cordis.patch.yml`) and is resolved two levels above the app package. `plugins/*` are workspace packages (`@lucky/*`, `workspace:*` deps); their dsh peer ranges are pinned to the server's rc line — never leave them floating `*`, or resolution drifts into unpublished dsh releases.
+
 ## Commands
 
 ```bash
-npm run typecheck   # tsc --noEmit — the ONLY static check; run after edits
-npm run build       # tsc -p tsconfig.build.json  → dist/
-npm run dev         # node --import tsx --watch src/index.ts  (TUI, restarts on change)
-npm start           # node --import tsx src/index.ts          (TUI or CLI by args)
-node bin/lucky.mjs  # same as above (global `lucky` if linked)
+pnpm dev            # concurrently: server (serve) + desktop (electron-vite dev)
+pnpm serve          # backend: node --import tsx src/index.ts serve  (cwd apps/server)
+pnpm desktop        # desktop: electron-vite dev  (cwd apps/desktop)
+pnpm build          # server tsc build + tsc-alias (→ apps/server/dist, @/* rewritten to relative) + plugins libs + electron-vite build (desktop out/)
+pnpm build:desktop  # electron-vite build (cwd apps/desktop, no launch)
+pnpm dist           # one command: pnpm build + NSIS installer (apps/desktop/release/); backend is assembled at package time
+pnpm typecheck      # pnpm -r typecheck: server (tsc --noEmit + tsconfig.plugins.json) and desktop (tsc --noEmit)
+pnpm check          # typecheck + lint (the gates; one shared root eslint.config.js)
+node scripts/lucky.mjs …  # global `lucky` entry (npm link from root); spawns apps/server with tsx
 ```
 
-There is **no test runner, no test files, no lint script**. `typecheck` is the gate. The README mentions `bun`; ignore it — this repo runs on Node + `tsx` (yarn.lock present, deps installed with yarn/npm).
+`typecheck` + `lint` are the static gates; there is no test runner. Dependency operations use **pnpm** (`pnpm-workspace.yaml`, `nodeLinker: hoisted` — all deps hoisted to the root `node_modules/`; tsx resolves tsconfig `paths` from the **cwd**, so always start the server through pnpm scripts or from `apps/server/`, never raw node from root).
 
-**Stale-artifact trap**: `dist/` and `plugins/*/lib/` are build outputs that src-side tools and the dsh plugins import (via `lucky/dist/...`). After any src/ edit, typecheck and runtime may silently use STALE copies — recurring false errors/crashes (inject lists, deleted modules). Before any verification pass, run: `npm run build` (rebuilds dist) + `node scripts/build-plugins.mjs` (rebuilds all plugin libs).
+**Packaging** — `pnpm dist` produces the single Windows distributable; electron-builder (`--config electron-builder.config.cjs`) assembles the bundled backend at package time from the real source locations (no staging dir): `../server/{package.json,dist,public}` → extraResources `backend/`, `plugins/*` manifests + lib → `backend/plugins/`, desktop `renderer/public/favicon.ico` → `resources/favicon.ico` (also win.icon). afterPack copies the hoisted runtime from the root `node_modules` (filters `.bin`/`.pnpm`/`electron`), the `@lucky/*` links from `apps/server/node_modules`, and writes the `lucky` self-copy (`package.json` + `dist`) so `lucky/dist/*` resolves in-bundle. Server `build` runs tsc-alias after tsc — emitted `dist/` has no `@/*` specifiers, so the packaged backend boots on bare node. The packaged main process spawns it itself (`src/main/backend.ts`: `process.execPath` + `ELECTRON_RUN_AS_NODE=1 resources/backend/dist/index.js serve`); `LUCKY_BACKEND_URL` points the app at an external backend instead. Dev is unchanged — serve and electron-vite run separately. The electron-builder binaries mirror + `--use-system-ca` are baked into the desktop `dist` script (corporate TLS).
 
-Run modes (all dispatch from `src/index.ts` on `process.argv`):
+**Stale-artifact trap**: `apps/server/dist/` and `plugins/*/lib/` are build outputs that src-side tools and the dsh plugins import (via `lucky/dist/...`). After any src/ edit, typecheck and runtime may silently use STALE copies — recurring false errors/crashes (inject lists, deleted modules). Before any verification pass, run `pnpm build` (rebuilds both).
 
-- **TUI** (default, or `-s/--session <id>`): Ink React terminal app.
-- **CLI** (any other args): commander subcommands — `serve`, `task`, `write|read|find|history|diff|rollback`, `skill`, `memory`, `cron`, `knowledge`, `mcp`, `persona|char`, `config`. Subcommands lazy-load via `await import("@/...")`.
-- **HTTP API**: `lucky serve` → Hono on **port 14521**, Scalar docs at `/docs`, spec at `/openapi.json`.
+Run modes (dispatch in `apps/server/src/index.ts` on `process.argv`; `--dangerously-skip-permissions` / `--permission-mode <m>` apply to both):
 
-Path alias: `@/*` → `src/*` (tsconfig). Module resolution is Node16/ESM — use `.js` specifiers in imports (`@/services/bootstrap.js`), even though source is `.ts`.
+- **serve** (default — no args, or explicit `serve`): `initCoreServices()` then `serve()` — HTTP API (Hono on **port 14521** from `config.api.port`; Scalar docs at `/docs`, spec at `/openapi.json`) plus the embedded dsh web host. `pnpm serve` passes `serve` explicitly so existing launchers keep working.
+- **dsh command head** (any other args): `lucky` replaces the `dsh` binary — `web` / `plugin` / `--profile` / `--patch` / `--dump-config`, dispatched by `src/cli/head.ts` (mirrors the dsh bin switch over dsh's hash-named lib chunks). No lucky service boots here; the profile's composed tree owns the process, and inner args ride into `ctx.cmdlineArgs` for the profile's app plugins to parse.
+
+Path aliases: server `@/*` → `apps/server/src/*` (`apps/server/tsconfig.json`, NodeNext — use `.js` specifiers in imports even though source is `.ts`); desktop `@main/*` `@preload/*` `@shared/*` → `apps/desktop/src/*` and `@renderer/*` → `apps/desktop/renderer/*` (`apps/desktop/tsconfig.json`, Bundler resolution).
 
 ## Architecture
 
 ### Single source of init
 
-`initCoreServices()` in `src/services/bootstrap.ts` boots everything (config, dirs, persona, memory, knowledge, skills, MCP tools, agent, cron/tasks). Both `src/index.ts` (TUI/CLI) and `src/api/server.ts` (`serve()`) call it — **never add entry-point-specific init; extend bootstrap**. `loadConfig()` ensures only `~/.lucky/` root; each service creates its own subdir inside its own `initXxx()` — do not pre-create directories centrally. Init is numbered (follow the inline step numbers); order matters: **external MCP tools must `registerExternalTools()` before `initAgent()`** so the builtin+MCP tool pool is populated before the first turn binds them.
+`initCoreServices()` in `src/services/bootstrap/bootstrap.ts` boots everything (config, dirs, persona, memory, knowledge, skills, MCP tools, agent, cron/tasks). Both `src/index.ts` (serve path) and `src/api/server.ts` (`serve()`) call it — **never add entry-point-specific init; extend bootstrap**. `loadConfig()` ensures only `~/.lucky/` root; each service creates its own subdir inside its own `initXxx()` — do not pre-create directories centrally. Init is numbered (follow the inline step numbers); order matters: **external MCP tools must `registerExternalTools()` before `initAgent()`** so the builtin+MCP tool pool is populated before the first turn binds them.
 
 ### Agent pipeline (`src/agents/`)
 
@@ -53,7 +74,7 @@ callModel ⇄ approveTool ⇄ tools → reviewOutput → {compactContext | final
 - `cache.ts`: mtime-keyed LRU (256 entries, via `lru-cache`) for read-heavy route handlers. Exports `cachedJson(file)`, `cachedByMtimes(files)`, `cachedJsonString(files)` (pre-serialised so `c.body(str, …)` skips Hono's per-poll `JSON.stringify`). Invalidates on file mtime change; explicit `invalidate(key)` after programmatic writes.
 - `memory.ts`: wraps mem0 (default Ollama embedder/llm, in-memory sqlite vector store); session-scoped (`agentId: sessionId`).
 - `knowledge.ts`: flat-file KB at `~/.lucky/knowledge/<charId>/`; only `facts.json` is injected into the system prompt. (qdrant is a dep but **only** a mem0 vectorStore option, not used by knowledge.)
-- `skill.ts`: `~/.lucky/workspaces/skills/<name>/SKILL.md` via `@mcp-b/agent-skills`.
+- `skill.ts`: `~/.lucky/skills/<name>/SKILL.md` via `@mcp-b/agent-skills`.
 - `tts.ts`: registry; `"edge"` provider → msedge-tts, else generic HTTP T2A. **`apiKey` is re-read from config on every `synthesize`** (hot rotation).
 - File IO: `src/dsh/fs.ts` — seam-primary (ctx.fs waterfall + observation policy); model-facing read/write presentation (read windows/caps, unified diffs, CRLF-safe line edits) sits in the same module, with a direct node:fs path only as no-host fallback. No version history / backup / rollback (dsh parity — removed in the D1 integration).
 - `sessions.ts` (async, all I/O via `fs/promises`), `cron.ts` (croner + file watcher), `task.ts` (data-driven state machine), `events.ts` (EventEmitter `bus`, `CRON_RESULT`/`TASK_RESULT`).
@@ -72,18 +93,19 @@ callModel ⇄ approveTool ⇄ tools → reviewOutput → {compactContext | final
 
 ### Frontend/backend relationship
 
-`lucky-live2d` is the bound frontend — a sibling repo at `../lucky-live2d` (independent git repo under the same `WebstormProjects/` parent; its own `package.json`, electron-vite root with `renderer/` at the repo root). The two repos are **bound and co-evolve**; either side may be edited to match the other. Chat streams over the SSE API (`POST /api/v1/chat`); the frontend may pass `tools` (e.g. `live2d_expression`) that the backend wraps as **passthrough** tools — schema exposed to the LLM, execution client-side on `tool_start` SSE events (backend tool body returns a stub).
+`apps/desktop` (package `lucky-live2d`) is the bound frontend — electron-vite, `src/main` (main process), `src/preload`, `src/shared`, and `renderer/` (MPA: `index.html` pet+settings+agents, `ask.html`, `approval.html` as lightweight dedicated entries). It talks to the backend over `http://localhost:14521`. Chat streams over the SSE API (`POST /api/v1/chat`); the frontend may pass `tools` (e.g. `live2d_expression`) that the backend wraps as **passthrough** tools — schema exposed to the LLM, execution client-side on `tool_start` SSE events (backend tool body returns a stub).
 
 ## On-disk layout (`~/.lucky/`)
 
 ```
 config.json (+ .bak)            characters/<id>/persona.json
 live2d/lucky/                   knowledge/<charId>/{catalog.json,*.md,*.jsonl,facts.json}
-workspaces/{memory,skills/}     sessions/<id>/{session.json,history.jsonl,checkpoints.db}
+skills/<name>/SKILL.md          memory/{MEMORY.md,USER.md}
+sessions/<id>/{session.json,history.jsonl,checkpoints.db}
 cron/<id>.json   tasks/<sid>/<id>.json   usage.db
 ```
 
-`sessionId` is simultaneously the checkpoint thread id, the session dir name, and the mem0 `agentId`. Default session is `"main"`. Default model `minimax/MiniMax-M2.7`, default persona `lucky`.
+`sessionId` is simultaneously the checkpoint thread id, the session dir name, and the mem0 `agentId`. Default session is `"main"`. Default model is unset (`config.defaults.model.primary` empty = "not chosen yet"; pick per session/config), default persona `lucky`.
 
 ## Conventions
 

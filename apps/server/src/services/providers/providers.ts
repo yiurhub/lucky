@@ -1,0 +1,674 @@
+/**
+ * Provider store + models.dev catalog — dsh-owned.
+ *
+ * The durable fact source is the dsh settings section the stock Models page
+ * edits (`llm-pi-ai` provider profiles; keys live in the dsh credential
+ * store under conventional refs). This module keeps the lucky-shaped store
+ * in memory: booted once from the section (or from a first-boot
+ * providers.json import, which is then deleted), written through to the
+ * section + credential store on every mutation, and bridged back when the
+ * Models page edits the section directly.
+ *
+ * `loadConfig().models.providers` remains a read-only seed merged at access
+ * time. Catalog (models.dev) is fetched fresh per request — no cache.
+ */
+import { existsSync, readFileSync, rmSync } from 'fs';
+import { join } from 'path';
+import { getLuckyDir, loadConfig } from '@/config/index.js';
+import { ProvidersRecordSchema, type Model, type Provider } from '@/config/schemas.js';
+import { getPreset } from './presets.js';
+import { credentialRef } from '@deepseek-ai/dsh-credentials';
+import { settingsNamespace } from '@deepseek-ai/dsh-settings';
+import type { Context } from '@deepseek-ai/cordis';
+import logger from '@/utils/logger.js';
+
+const log = logger('providers');
+const STORE_FILE = join(getLuckyDir(), 'providers.json');
+const FETCH_TIMEOUT_MS = 30_000;
+
+/** dsh default-value parity — llm-deepseek `DEFAULT_CONTEXT_WINDOW` /
+ *  `DEFAULT_MAX_TOKENS`: what a chat model without an explicit capacity
+ *  resolves to (1M context / 256k output cap). One value set for every
+ *  consumer; no caller invents its own fallback. */
+export const DEFAULT_CONTEXT_WINDOW = 1_000_000;
+export const DEFAULT_MAX_TOKENS = 256_000;
+
+/** Capacity for a chat-capable model row missing it (dsh resolves
+ *  uncatalogued models the same way). Rows with no text input (tts /
+ *  embedding / generators) carry no LLM capacity. */
+function fillCapacity(m: Model): Model {
+  if (!m.input.includes('text')) return m;
+  return {
+    ...m,
+    contextWindow: m.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
+    maxTokens: m.maxTokens ?? DEFAULT_MAX_TOKENS,
+  };
+}
+
+// ── Local store (memory; durable state = the dsh settings section) ────
+interface StoreShape {
+  providers: Record<string, Provider>;
+}
+
+let store: StoreShape = { providers: {} };
+let version = 0;
+let bridgeReady = false;
+type StoreListener = () => void;
+const storeListeners = new Set<StoreListener>();
+
+/** Monotonic mutation counter — cache keys fold it in instead of a file
+ *  mtime (providers.json no longer exists). */
+export function providersVersion(): number {
+  return version;
+}
+
+/** Subscribe to store mutations (programmatic writes and Models-page
+ * bridges). The callback fires after the store changed. */
+export function onStoreChange(cb: StoreListener): () => void {
+  storeListeners.add(cb);
+  return () => storeListeners.delete(cb);
+}
+
+function notifyStoreChange(): void {
+  version += 1;
+  for (const cb of [...storeListeners]) {
+    try {
+      cb();
+    } catch (e: any) {
+      log.warn({ err: e?.message ?? String(e) }, 'providers store listener failed');
+    }
+  }
+}
+
+/** Read the in-memory store. Populated by {@link initProvidersBridge}; an
+ *  uninitialized read sees an empty store. */
+export function loadLocalStore(): StoreShape {
+  return store;
+}
+
+// ── dsh settings bridge (the durable store) ──────────────────────────
+
+/** The shared section whose provider profiles the stock Models page renders. */
+const EDITOR_NS = settingsNamespace('llm-pi-ai');
+
+/** Lucky wire protocol (cc-switch vocabulary) → pi-ai protocol id. */
+const PI_AI_API: Record<string, string> = {
+  openai_chat: 'openai-completions',
+  openai_responses: 'openai-responses',
+  anthropic: 'anthropic-messages',
+};
+/** pi-ai protocol id → lucky wire protocol, for adopting page-created routes. */
+const LUCKY_API: Record<string, string> = {
+  'openai-completions': 'openai_chat',
+  'openai-responses': 'openai_responses',
+  'anthropic-messages': 'anthropic',
+};
+
+/** ui-settings-models `deriveKeyRef` verbatim — the conventional credential
+ *  reference a Models-page row resolves its key through. */
+function deriveKeyRef(provider: string): string {
+  return provider.toUpperCase().replace(/[^A-Z0-9]+/g, '_') + '_API_KEY';
+}
+
+/** One pi-ai profile model row (a structural subset of the section's schema). */
+interface PiAiModelRow {
+  id: string;
+  name?: string;
+  contextWindow?: number;
+  maxTokens?: number;
+  input: string[];
+}
+
+/** One pi-ai provider profile (what the section stores per route key). */
+interface PiAiProfile {
+  apiKeyEnv?: string;
+  api?: string;
+  baseURL?: string;
+  displayName?: string;
+  models?: PiAiModelRow[];
+}
+
+type SectionOp = { op: 'set'; path: string[]; value: unknown } | { op: 'unset'; path: string[] };
+
+function profileDict(section: unknown): Record<string, PiAiProfile> {
+  return ((section as { providers?: Record<string, unknown> } | undefined)?.providers ?? {}) as Record<
+    string,
+    PiAiProfile
+  >;
+}
+
+/** pi-ai accepts `text`/`image` only. */
+function modalityOf(model: { input?: readonly string[] }): ('text' | 'image')[] {
+  return (model.input ?? []).includes('image') ? ['text', 'image'] : ['text'];
+}
+
+/** Chat-capable store models → pi-ai rows. */
+function chatRows(provider: Provider): PiAiModelRow[] {
+  const out: PiAiModelRow[] = [];
+  for (const m of provider.models ?? []) {
+    if (!(m.input ?? ['text']).includes('text')) continue;
+    if ((m.output ?? ['text'])[0] !== 'text') continue;
+    const row: PiAiModelRow = { id: m.id, input: modalityOf(m) };
+    if (m.name) row.name = m.name;
+    if (typeof m.contextWindow === 'number') row.contextWindow = m.contextWindow;
+    if (typeof m.maxTokens === 'number') row.maxTokens = m.maxTokens;
+    out.push(row);
+  }
+  return out;
+}
+
+/** The pi-ai profile for one provider, or undefined when the section cannot
+ *  serve it (no chat models, or a protocol this build has no id for). */
+function desiredProfile(key: string, provider: Provider): PiAiProfile | undefined {
+  const rows = chatRows(provider);
+  if (rows.length === 0) return undefined;
+  const api = PI_AI_API[provider.api];
+  if (!api) return undefined;
+  return {
+    api,
+    ...(provider.apiKey ? { apiKeyEnv: deriveKeyRef(key) } : {}),
+    ...(provider.baseUrl ? { baseURL: provider.baseUrl } : {}),
+    ...(provider.displayName && provider.displayName !== key ? { displayName: provider.displayName } : {}),
+    models: rows,
+  };
+}
+
+interface DshSettings {
+  describe(): Array<{ ns: string; user?: unknown }>;
+  mutate(ns: string, ops: SectionOp[]): Promise<void>;
+}
+interface DshCredentials {
+  set(ref: unknown, value: string): Promise<void>;
+  resolve(ref: unknown): Promise<{ value?: string } | undefined>;
+}
+
+let dshCtx: Context | null = null;
+function settingsOf(ctx: Context): DshSettings {
+  return (ctx as { settings: DshSettings }).settings;
+}
+function credentialsOf(ctx: Context): DshCredentials {
+  return (ctx as { credentials: DshCredentials }).credentials;
+}
+
+/** Store one provider key in the host credential store. A Windows rename
+ *  race (AV scan on the freshly written temp) fails the atomic write with
+ *  EPERM/EACCES — bounded retry rides those out. */
+async function mirrorCredential(ctx: Context, ref: string, value: string): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await credentialsOf(ctx).set(credentialRef(ref), value);
+      return;
+    } catch (e: any) {
+      const code = (e as NodeJS.ErrnoException | null)?.code ?? '';
+      if (attempt >= 3 || (code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY')) {
+        log.warn({ err: e?.message ?? String(e), ref }, 'credential write failed');
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 150 * attempt));
+    }
+  }
+}
+
+/** Project one provider's profile + key into the section/credential store. */
+async function persistProvider(ctx: Context, key: string, provider: Provider): Promise<void> {
+  const desired = desiredProfile(key, provider);
+  const ops: SectionOp[] = [
+    desired ? { op: 'set', path: ['providers', key], value: desired } : { op: 'unset', path: ['providers', key] },
+  ];
+  try {
+    await settingsOf(ctx).mutate(EDITOR_NS, ops as never[]);
+  } catch (e: any) {
+    log.warn({ err: e?.message ?? String(e), key }, 'section write rejected');
+  }
+  await mirrorCredential(ctx, deriveKeyRef(key), provider.apiKey || 'unused');
+}
+
+/** Adopt one section profile into memory (Models-page edit or boot load). */
+async function adoptProfile(ctx: Context, key: string, profile: PiAiProfile): Promise<void> {
+  const ref = deriveKeyRef(key);
+  let apiKey = '';
+  if (profile.apiKeyEnv) {
+    try {
+      apiKey = (await credentialsOf(ctx).resolve(credentialRef(profile.apiKeyEnv)))?.value ?? '';
+    } catch {
+      /* unreadable ref — keyless until the page stores one */
+    }
+  }
+  const models: Model[] = (profile.models ?? []).map((row) => ({
+    id: row.id,
+    name: row.name ?? row.id,
+    input: modalityOf(row),
+    ...(typeof row.contextWindow === 'number' ? { contextWindow: row.contextWindow } : {}),
+    ...(typeof row.maxTokens === 'number' ? { maxTokens: row.maxTokens } : {}),
+  }));
+  store.providers[key] = {
+    baseUrl: profile.baseURL ?? '',
+    apiKey,
+    api: LUCKY_API[profile.api ?? ''] ?? 'openai_chat',
+    ...(profile.displayName ? { displayName: profile.displayName } : {}),
+    models,
+  } as Provider;
+  // Keyless local providers (ollama / LM Studio): the pi-ai adapter requires
+  // a NON-EMPTY key at call time — seed the placeholder under the same ref.
+  if (!apiKey) await mirrorCredential(ctx, ref, 'unused');
+}
+
+/** Boot the bridge: one-time providers.json import (file deleted after), or
+ *  load the section into memory, then follow Models-page edits. Throws when
+ *  the dsh host is unavailable — the host is the only runtime form. */
+export async function initProvidersBridge(getCtx: () => Promise<Context>): Promise<void> {
+  const ctx = await getCtx();
+  dshCtx = ctx;
+  bridgeReady = true;
+  const settings = settingsOf(ctx);
+  const current = profileDict(settings.describe().find((d) => d.ns === EDITOR_NS)?.user);
+  if (existsSync(STORE_FILE)) {
+    // One-time migration: import, project, then remove the file — no
+    // fallback read path remains after this.
+    try {
+      const raw = JSON.parse(readFileSync(STORE_FILE, 'utf-8'));
+      store = { providers: raw?.providers ?? {} };
+    } catch (e: any) {
+      log.warn({ err: e?.message ?? String(e) }, 'providers.json unreadable — importing nothing');
+    }
+    for (const [key, provider] of Object.entries(store.providers)) {
+      await persistProvider(ctx, key, provider);
+    }
+    try {
+      rmSync(STORE_FILE, { force: true });
+      rmSync(STORE_FILE + '.bak', { force: true });
+    } catch {
+      /* best-effort removal */
+    }
+    log.info(
+      { imported: Object.keys(store.providers).length },
+      'providers.json imported into dsh settings and deleted'
+    );
+  } else {
+    for (const [key, profile] of Object.entries(current)) {
+      await adoptProfile(ctx, key, profile);
+    }
+  }
+  ctx.on('settings/updated', (ns: unknown, next: unknown) => {
+    if (ns !== EDITOR_NS) return;
+    void (async () => {
+      const now = profileDict(next);
+      for (const key of Object.keys(store.providers)) {
+        if (key in now) continue;
+        delete store.providers[key];
+        notifyStoreChange();
+      }
+      for (const [key, profile] of Object.entries(now)) {
+        const existing = store.providers[key];
+        const desired = existing ? desiredProfile(key, existing) : undefined;
+        if (existing && desired && JSON.stringify(desired) === JSON.stringify(profile)) continue;
+        await adoptProfile(ctx, key, profile);
+        notifyStoreChange();
+      }
+    })().catch((e) => log.warn({ err: e?.message ?? String(e) }, 'models-page bridge failed'));
+  });
+}
+void bridgeReady;
+
+// ── Effective (merged) accessors ─────────────────────────────────────
+
+/** Legacy wire-protocol spellings → the cc-switch `ClaudeApiFormat` vocabulary
+ *  (anthropic / openai_chat / openai_responses / gemini_native) the store now
+ *  speaks. Normalized at the merged-view choke point so every consumer (LLM
+ *  factory, probes, pi-ai projection, API routes) sees one vocabulary while
+ *  pre-migration data on disk keeps working. */
+const API_ALIASES: Record<string, string> = {
+  'anthropic-messages': 'anthropic',
+  openai: 'openai_chat',
+  ollama: 'openai_chat',
+};
+
+export type ProviderSource = 'seed' | 'local';
+
+export interface EffectiveProvider extends Provider {
+  /** "seed" = sourced from config.json, read-only; "local" = from the in-memory
+   *  provider store (dsh settings bridge), editable */
+  source: ProviderSource;
+}
+
+/** Merged view: config.json seeds + in-memory store overrides (latter wins).
+ *  Per-provider source flag tells the UI which rows are editable. */
+export function getEffectiveProviders(): Record<string, EffectiveProvider> {
+  const cfg = loadConfig();
+  const seed = cfg.models?.providers ?? {};
+  const local = store.providers;
+  const out: Record<string, EffectiveProvider> = {};
+  for (const [name, p] of Object.entries(seed)) out[name] = { ...p, source: 'seed' };
+  for (const [name, localP] of Object.entries(local)) {
+    const seedP = out[name];
+    if (!seedP) {
+      out[name] = { ...localP, source: 'local' };
+    } else {
+      const seedModelsById = new Map(seedP.models.map((m) => [m.id, m]));
+      const mergedModels: Model[] =
+        localP.models.length > 0
+          ? localP.models.map((m) => (seedModelsById.get(m.id) ? { ...seedModelsById.get(m.id), ...m } : m))
+          : seedP.models;
+      out[name] = { ...seedP, ...localP, models: mergedModels, source: 'seed' };
+    }
+  }
+  for (const name of Object.keys(out)) {
+    // Brand fallback: rows that reach the merged view without art (the dsh
+    // settings bridge carries no icon fields) still render with the curated
+    // provider preset art.
+    const preset = out[name].icon ? undefined : getPreset(name);
+    out[name] = {
+      ...out[name],
+      ...(preset ? { icon: preset.icon, iconColor: preset.iconColor } : {}),
+      models: out[name].models.map(fillCapacity),
+      api: API_ALIASES[out[name].api] ?? out[name].api,
+    };
+  }
+  return out;
+}
+
+export function getEffectiveProvider(name: string): EffectiveProvider | undefined {
+  return getEffectiveProviders()[name];
+}
+
+export function getEffectiveModelConfig(
+  modelId: string
+): { provider: string; model: Model; source: ProviderSource } | undefined {
+  const parts = modelId.split('/');
+  const providerKey = parts.length === 2 ? parts[0] : null;
+  const modelKey = parts.length === 2 ? parts[1] : modelId;
+  const providers = providerKey ? { [providerKey]: getEffectiveProviders()[providerKey] } : getEffectiveProviders();
+  for (const [name, p] of Object.entries(providers)) {
+    if (!p) continue;
+    const m = p.models.find((x) => x.id === modelKey);
+    if (m) return { provider: name, model: m, source: p.source };
+  }
+  return undefined;
+}
+
+// ── CRUD (memory write-through; the section is the durable store) ────
+/** Validate a Provider payload against the schema. Returns the parsed
+ *  value (with defaults filled) or throws ZodError. */
+function parseProvider(name: string, payload: unknown): Provider {
+  const wrapped = { [name]: payload };
+  const parsed = ProvidersRecordSchema.parse(wrapped);
+  return parsed[name];
+}
+
+function commitProvider(name: string, provider: Provider): Provider {
+  store.providers[name] = provider;
+  notifyStoreChange();
+  if (dshCtx) void persistProvider(dshCtx, name, provider);
+  return provider;
+}
+
+export function addProvider(name: string, payload: unknown): Provider {
+  const provider = parseProvider(name, payload);
+  if (store.providers[name]) throw new Error(`Provider "${name}" already exists`);
+  return commitProvider(name, provider);
+}
+
+export function updateProvider(name: string, payload: unknown): Provider {
+  const provider = parseProvider(name, payload);
+  return commitProvider(name, provider);
+}
+
+export function deleteProvider(name: string): void {
+  if (!store.providers[name]) throw new Error(`Provider "${name}" not found`);
+  delete store.providers[name];
+  notifyStoreChange();
+  if (dshCtx) void persistProvider(dshCtx, name, { baseUrl: '', apiKey: '', api: 'openai_chat', models: [] });
+}
+
+// ── Authenticated model probe (lucky init) ───────────────────────────
+export type FetchProviderModelsResult =
+  { ok: true; models: string[]; resolvedBaseUrl: string } | { ok: false; error: string };
+
+/** Build the auth headers for a provider's `/models` probe. OpenAI-compatible
+ *  uses `Authorization: Bearer`; Anthropic Messages uses the slot its
+ *  `apiKeyField` names — `Authorization: Bearer` (cc-switch ANTHROPIC_AUTH_TOKEN,
+ *  what most relays validate) or `x-api-key` — plus the required
+ *  `anthropic-version`; Gemini native uses `x-goog-api-key`. The auth header is
+ *  omitted entirely when there's no key — some servers reject a bare value. */
+function probeHeaders(
+  api: Provider['api'],
+  apiKey: string,
+  apiKeyField?: Provider['apiKeyField']
+): Record<string, string> {
+  if (api === 'anthropic') {
+    return apiKeyField === 'ANTHROPIC_AUTH_TOKEN' && apiKey
+      ? { Authorization: `Bearer ${apiKey}`, 'anthropic-version': '2023-06-01' }
+      : { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' };
+  }
+  if (api === 'gemini_native') {
+    return apiKey ? { 'x-goog-api-key': apiKey } : {};
+  }
+  const h: Record<string, string> = {};
+  if (apiKey) h['Authorization'] = `Bearer ${apiKey}`;
+  return h;
+}
+
+/** Authenticated `/models` probe — hermes `probe_api_models` (`models.py:3552`)
+ *  port. Doubles as the wizard's connectivity test. Tries `<base>/models`, and
+ *  if the base isn't already a `/v1` path, retries `<base>/v1/models` (hermes
+ *  `/v1`-toggle: some servers expose the list only under `/v1`). Parses
+ *  `data[].id`. 30s timeout, never throws — returns `{ok:false,error}` so the
+ *  wizard can warn + fall back to manual entry instead of hard-failing. */
+export async function fetchProviderModels(
+  baseUrl: string,
+  apiKey: string,
+  api: Provider['api'],
+  apiKeyField?: Provider['apiKeyField']
+): Promise<FetchProviderModelsResult> {
+  const base = baseUrl.replace(/\/+$/, '');
+  const candidates = [`${base}/models`];
+  if (!/\/v1$/i.test(base)) candidates.push(`${base}/v1/models`);
+  const headers = probeHeaders(api, apiKey, apiKeyField);
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
+  try {
+    let lastErr = 'no endpoint tried';
+    for (const url of candidates) {
+      try {
+        const res = await fetch(url, { signal: ctrl.signal, headers });
+        if (!res.ok) {
+          lastErr = `${url} → HTTP ${res.status} ${res.statusText}`;
+          continue;
+        }
+        const body = (await res.json()) as any;
+        const ids: string[] = Array.isArray(body?.data)
+          ? body.data.map((m: any) => m?.id).filter((x: any): x is string => typeof x === 'string')
+          : Array.isArray(body?.models)
+            ? body.models
+                .map((m: any) => (typeof m === 'string' ? m : m?.id))
+                .filter((x: any): x is string => typeof x === 'string')
+            : [];
+        if (ids.length === 0) {
+          lastErr = `${url} → empty model list`;
+          continue;
+        }
+        return { ok: true, models: ids, resolvedBaseUrl: url.replace(/\/models$/, '') };
+      } catch (e: any) {
+        lastErr = `${url} → ${e?.name === 'AbortError' ? 'timed out' : (e?.message ?? String(e))}`;
+      }
+    }
+    return { ok: false, error: lastErr };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// ── Catalog (models.dev) ─────────────────────────────────────────────
+/** Per-model cost shape from models.dev (USD per 1M tokens). */
+interface CatalogCost {
+  input?: number;
+  output?: number;
+  cache_read?: number;
+  cache_write?: number;
+}
+interface CatalogLimit {
+  context?: number;
+  output?: number;
+}
+interface CatalogModalities {
+  input?: string[];
+  output?: string[];
+}
+interface CatalogModel {
+  id: string;
+  name?: string;
+  cost?: CatalogCost;
+  limit?: CatalogLimit;
+  modalities?: CatalogModalities;
+  tool_call?: boolean;
+}
+interface CatalogProvider {
+  id: string;
+  name?: string;
+  api?: string;
+  env?: string[];
+  npm?: string;
+  models: Record<string, CatalogModel>;
+}
+type Catalog = Record<string, CatalogProvider>;
+
+const PROTOCOL_INFER: Record<string, Provider['api']> = {
+  anthropic: 'anthropic',
+  ollama: 'openai_chat',
+  openai: 'openai_chat',
+  google: 'gemini_native',
+};
+
+function inferProtocol(providerId: string): Provider['api'] {
+  return PROTOCOL_INFER[providerId] ?? 'openai_chat';
+}
+
+async function fetchOnce(url: string, signal: AbortSignal): Promise<unknown> {
+  const res = await fetch(url, { signal });
+  if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
+  return res.json();
+}
+
+/** Per-adapter fetcher. Returns a normalized `Catalog` regardless of the
+ *  source's native shape. The /v1/models endpoints only return model IDs —
+ *  no cost or context-window info — so the resulting Catalog entries have
+ *  empty pricing/window fields; the user fills those in via the add modal. */
+export async function fetchCatalog(
+  baseUrl: string,
+  adapter: 'modelsdev' | 'openai' | 'anthropic' = 'modelsdev'
+): Promise<Catalog> {
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(), FETCH_TIMEOUT_MS);
+  try {
+    if (adapter === 'modelsdev') return (await fetchOnce(baseUrl, c.signal)) as Catalog;
+    const r = (await fetchOnce(baseUrl, c.signal)) as { data?: Array<{ id: string; display_name?: string }> };
+    const rows = (r.data ?? []).filter((m) => m.id);
+    const models: Record<string, CatalogModel> = {};
+    for (const m of rows) models[m.id] = { id: m.id, name: m.display_name ?? m.id };
+    const providerId = adapter;
+    return { [providerId]: { id: providerId, name: providerId, models } };
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+export interface CatalogEntry {
+  providerId: string;
+  providerName: string;
+  model: {
+    id: string;
+    name: string;
+    cost?: Provider['models'][number]['cost'];
+    contextWindow?: number;
+    maxTokens?: number;
+    /** Input + output modalities, mirrored from models.dev verbatim.
+     *  Frontend's catalog-search renders these as pills so the user
+     *  can see which modalities a hit supports before adding it. */
+    input: string[];
+    output?: string[];
+    toolCall: boolean;
+  };
+  baseUrl: string;
+  api: Provider['api'];
+}
+
+/** Convert one (provider, model) catalog entry to a "preview payload"
+ *  the add form can pre-fill. Pulls modalities through to the schema
+ *  (image/audio/video/etc.) — the universal schema accepts whatever
+ *  models.dev reports. */
+export function catalogToProvider(
+  providerId: string,
+  p: CatalogProvider,
+  modelId: string
+): { providerPayload: Record<string, unknown>; model: Model } | null {
+  const m = p.models[modelId];
+  if (!m) return null;
+  const rawInput = (m.modalities?.input ?? []).filter(
+    (s): s is 'text' | 'tts' | 'image' | 'audio' | 'video' | 'embedding' =>
+      s === 'text' || s === 'tts' || s === 'image' || s === 'audio' || s === 'video' || s === 'embedding'
+  );
+  const input = rawInput.length > 0 ? rawInput : ['text'];
+  const rawOutput = (m.modalities?.output ?? []).filter(
+    (s): s is 'text' | 'tts' | 'image' | 'audio' | 'video' | 'embedding' =>
+      s === 'text' || s === 'tts' || s === 'image' || s === 'audio' || s === 'video' || s === 'embedding'
+  );
+  const model: Model = {
+    id: m.id,
+    name: m.name ?? m.id,
+    input: input as Model['input'],
+    effort: true,
+    ...(rawOutput.length > 0 ? { output: rawOutput as Model['output'] } : {}),
+    ...(m.cost
+      ? {
+          cost: {
+            input: m.cost.input ?? 0,
+            output: m.cost.output ?? 0,
+            cacheRead: m.cost.cache_read ?? 0,
+            cacheWrite: m.cost.cache_write ?? 0,
+          },
+        }
+      : {}),
+    ...(m.limit?.context ? { contextWindow: m.limit.context } : {}),
+    ...(m.limit?.output ? { maxTokens: m.limit.output } : {}),
+  };
+  const providerPayload: Record<string, unknown> = {
+    baseUrl: p.api ?? '',
+    apiKey: '',
+    api: inferProtocol(providerId),
+    models: [model],
+  };
+  return { providerPayload, model };
+}
+
+/** Local filter over an already-fetched catalog. */
+export function searchCatalog(catalog: Catalog, query: string): CatalogEntry[] {
+  const q = query.trim().toLowerCase();
+  const out: CatalogEntry[] = [];
+  for (const [pid, p] of Object.entries(catalog)) {
+    for (const [mid, m] of Object.entries(p.models ?? {})) {
+      if (q && !`${pid}/${mid}`.toLowerCase().includes(q) && !(m.name ?? '').toLowerCase().includes(q)) continue;
+      const conv = catalogToProvider(pid, p, mid);
+      if (!conv) continue;
+      out.push({
+        providerId: pid,
+        providerName: p.name ?? pid,
+        baseUrl: conv.providerPayload.baseUrl as string,
+        api: conv.providerPayload.api as Provider['api'],
+        model: {
+          id: conv.model.id,
+          name: conv.model.name,
+          input: conv.model.input as string[],
+          ...(conv.model.output ? { output: conv.model.output as string[] } : {}),
+          cost: conv.model.cost,
+          contextWindow: conv.model.contextWindow,
+          maxTokens: conv.model.maxTokens,
+          toolCall: !!m.tool_call,
+        },
+      });
+    }
+  }
+  return out;
+}
+
+// ── Helpers re-exported for callers ──────────────────────────────────

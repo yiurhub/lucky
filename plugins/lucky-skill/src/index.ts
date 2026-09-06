@@ -1,6 +1,6 @@
 /**
  * Lucky-skill plugin — registers each installed skill under
- * (~/.lucky/workspaces/skills/<name>/SKILL.md) as its own `ctx.skills`
+ * (~/.lucky/skills/<name>/SKILL.md) as its own `ctx.skills`
  * entry, so the dsh web UI and the `tool-skill` catalog/loader see exactly
  * the same per-skill catalog lucky's hub manages — one store, per-skill
  * registry granularity (D3: dynamic registration covers hub-installed
@@ -42,9 +42,9 @@ export interface ResolvedConfig extends Record<string, unknown> {}
 /** dsh skill-name grammar — entries outside it can never be addressed. */
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-/** Disabled-state sidecar — sibling of the workspaces root
+/** Disabled-state sidecar — sibling of the skills root
  *  (~/.lucky/skills.json); written by the hub service's toggle. */
-const SKILL_STATE_FILE = join(USER_SKILLS_DIR, '..', '..', 'skills.json');
+const SKILL_STATE_FILE = join(USER_SKILLS_DIR, '..', 'skills.json');
 
 const INVOCATION_ALL = { modelInvocable: true, userInvocable: true };
 const INVOCATION_DISABLED = { modelInvocable: false, userInvocable: false };
@@ -101,7 +101,9 @@ function firstMarkdownLine(md: string): string {
 async function readDisabled(): Promise<Set<string>> {
   try {
     const parsed = JSON.parse(await readFile(SKILL_STATE_FILE, 'utf-8')) as { disabled?: unknown };
-    return new Set(Array.isArray(parsed.disabled) ? parsed.disabled.filter((n): n is string => typeof n === 'string') : []);
+    return new Set(
+      Array.isArray(parsed.disabled) ? parsed.disabled.filter((n): n is string => typeof n === 'string') : []
+    );
   } catch {
     return new Set();
   }
@@ -110,7 +112,10 @@ async function readDisabled(): Promise<Set<string>> {
 /** Bridge service the hub service pokes after programmatic writes — the
  *  deterministic sync path; the filesystem watcher is the safety net. */
 class LuckySkillBridge extends Service {
-  constructor(ctx: Context, private readonly schedule: () => void) {
+  constructor(
+    ctx: Context,
+    private readonly schedule: () => void
+  ) {
     super(ctx, 'luckySkillBridge');
   }
 
@@ -125,7 +130,7 @@ class LuckySkillBridge extends Service {
  * sync through the watcher + bridge refresh.
  */
 export function apply(ctx: Context, _config: ResolvedConfig): void {
-  let disposers = new Map<string, () => void>();
+  const disposers = new Map<string, () => void>();
   let watcher: FSWatcher | undefined;
   let watcherTimer: ReturnType<typeof setTimeout> | null = null;
   let closed = false;
@@ -156,7 +161,10 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
       try {
         watcher = watch(USER_SKILLS_DIR, onChange);
       } catch (e) {
-        log.warn({ err: (e as Error)?.message ?? String(e) }, 'skills root watch failed — bridge refresh covers programmatic writes');
+        log.warn(
+          { err: (e as Error)?.message ?? String(e) },
+          'skills root watch failed — bridge refresh covers programmatic writes'
+        );
       }
     }
     watcher?.on('error', (e) => {

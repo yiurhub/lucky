@@ -16,7 +16,6 @@ import logger from '../logger.js';
 
 const log = logger('gateway:weixin');
 const ILINK_BASE_URL = 'https://ilinkai.weixin.qq.com';
-const LONG_POLL_TIMEOUT_MS = 35_000;
 const MSG_TYPE_BOT = 2;
 const MSG_STATE_FINISH = 2;
 const ITEM_TEXT = 1;
@@ -117,8 +116,9 @@ export class WeixinAdapter implements BasePlatformAdapter {
         body: JSON.stringify({ msg: message }),
       });
       const json = (await res.json()) as { errcode?: number; errmsg?: string };
-      if (json.errcode && json.errcode !== 0)
-        {return { success: false, error: `WeChat ${json.errcode}: ${json.errmsg}` };}
+      if (json.errcode && json.errcode !== 0) {
+        return { success: false, error: `WeChat ${json.errcode}: ${json.errmsg}` };
+      }
       return { success: true };
     } catch (e: any) {
       return { success: false, error: e.message };
@@ -126,14 +126,14 @@ export class WeixinAdapter implements BasePlatformAdapter {
   };
 
   /** iLink auth headers (AuthorizationType: ilink_bot_token + Bearer). */
-  private headers(body: string): Record<string, string> {
+  private headers(_body: string): Record<string, string> {
     const h: Record<string, string> = { 'Content-Type': 'application/json', AuthorizationType: 'ilink_bot_token' };
     if (this.token) h['Authorization'] = `Bearer ${this.token}`;
     return h;
   }
 
   private sleep(ms: number): Promise<void> {
-    return new Promise((r) => setTimeout(r, ms));
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   disconnect = async (): Promise<void> => {

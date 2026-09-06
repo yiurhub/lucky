@@ -265,7 +265,12 @@ export class LuckyGatewayService extends Service {
       type?: string;
       challenge?: string;
       event?: {
-        message?: { message_type?: string; chat_id?: string; message_id?: string; content?: string | { text?: string } };
+        message?: {
+          message_type?: string;
+          chat_id?: string;
+          message_id?: string;
+          content?: string | { text?: string };
+        };
         sender?: { sender_id?: { open_id?: string } };
       };
     };

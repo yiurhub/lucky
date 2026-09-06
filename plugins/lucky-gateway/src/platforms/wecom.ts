@@ -78,7 +78,7 @@ export class WeComAdapter implements BasePlatformAdapter {
           done(false);
         });
         setTimeout(() => done(this.connected), 15_000);
-      } catch (e: any) {
+      } catch {
         done(false);
       }
     });
@@ -156,8 +156,9 @@ export class WeComAdapter implements BasePlatformAdapter {
   /** Send aibot_send_msg via the WS (adapter.py:1422 send parity). Reply
    *  correlation: if replyTo is a req_id, use aibot_respond_msg instead. */
   send = async (chatId: string, content: string, replyTo?: string, _metadata?: SendMetadata): Promise<SendResult> => {
-    if (!content?.trim() || this.ws?.readyState !== WebSocket.OPEN)
-      {return { success: !content?.trim(), error: this.ws?.readyState !== WebSocket.OPEN ? 'not connected' : undefined };}
+    if (!content?.trim() || this.ws?.readyState !== WebSocket.OPEN) {
+      return { success: !content?.trim(), error: this.ws?.readyState !== WebSocket.OPEN ? 'not connected' : undefined };
+    }
     try {
       const cmd = replyTo ? 'aibot_respond_msg' : 'aibot_send_msg';
       const body: Record<string, unknown> = {

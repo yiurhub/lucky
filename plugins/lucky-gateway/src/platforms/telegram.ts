@@ -107,7 +107,7 @@ export class TelegramAdapter implements BasePlatformAdapter {
       } catch (e: any) {
         if (!this.polling) break;
         log.warn({ err: e.message }, 'getUpdates failed — retrying');
-        await new Promise((r) => setTimeout(r, 3000));
+        await new Promise((resolve) => setTimeout(resolve, 3000));
       }
     }
   }
@@ -131,12 +131,13 @@ export class TelegramAdapter implements BasePlatformAdapter {
     try {
       await this.sendTyping(String(msg.chat.id));
       const reply = await dispatchInbound(inbound);
-      if (reply)
-        {await this.send(
+      if (reply) {
+        await this.send(
           String(msg.chat.id),
           reply,
           msg.reply_to_message ? String(msg.reply_to_message.message_id) : undefined
-        );}
+        );
+      }
     } catch (e: any) {
       log.error({ err: e.message, chatId: msg.chat.id }, 'inbound handling failed');
       await this.send(String(msg.chat.id), `[error: ${e.message}]`).catch(() => {});
