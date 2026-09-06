@@ -169,11 +169,7 @@ export function Settings(): React.JSX.Element {
             <button
               type="button"
               className="settings-id"
-              onClick={() => {
-                setExpandHint(false);
-                if (collapsed) setCollapsed(false);
-                else setPage(HOME_PAGE);
-              }}
+              onClick={() => setPage(HOME_PAGE)}
               onMouseEnter={() => prefetchPanel(HOME_PAGE)}
               aria-label={collapsed ? '展开侧边栏' : '通用'}
               title={collapsed ? '展开侧边栏' : homeTitle}
@@ -187,7 +183,14 @@ export function Settings(): React.JSX.Element {
                 )}
                 <HeartbeatDot className="settings-id-dot" showTitle={false} />
               </span>
-              <span className="settings-id-expand" aria-hidden>
+              <span
+                className="settings-id-expand"
+                onClick={() => {
+                  setExpandHint(false);
+                  if (collapsed) setCollapsed(false);
+                }}
+                aria-hidden
+              >
                 <IconPanelLeftOutline16 size={16} />
               </span>
               <span className="settings-id-meta">
