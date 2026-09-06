@@ -49,22 +49,21 @@ export async function migrateEffortDomain(): Promise<void> {
     const facility = (ctx as unknown as { storageDomain?: DomainFacilityFace }).storageDomain;
     if (!facility) return;
     const domain = await facility.open(effortDomainSpec);
-    let failed = 0;
     try {
       const { getSession, setSessionEffort } = await import('./config.js');
       for (const [sid, row] of domain.table('sessions').entries()) {
-        // A session the store no longer knows is dead data — dropped, not a
-        // failure (it would otherwise block the unit's removal forever).
+        // A session the store no longer knows, or a legacy level the bound
+        // model does not support (the old vocabulary was lucky-invented), is
+        // dead data — dropped, not a failure (it would otherwise block the
+        // unit's removal forever).
         if (!(await getSession(sid))) continue;
         if (!(await setSessionEffort(sid, row.level))) {
-          failed++;
-          log.warn({ sid, level: row.level }, 'effort migration row failed');
+          log.info({ sid, level: row.level }, 'effort migration row dropped');
         }
       }
     } finally {
       await domain.close();
     }
-    if (failed > 0) return; // keep the medium for the next boot's retry
     await rm(LEGACY_UNIT, { force: true });
     log.info('lucky_effort domain migrated to request/header bindings and removed');
   } catch (e) {

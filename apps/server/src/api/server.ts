@@ -39,10 +39,10 @@ export async function serve(): Promise<void> {
   app.use('*', slowLogMiddleware);
   app.use('*', withSlotMiddleware);
 
-  // Brand icon — one copy at the workspace root (resources/), shared by the
-  // docs page and the Electron windows. Read once at boot so favicon
-  // requests never touch disk.
-  const iconBuf = await readFile(fileURLToPath(new URL('../../../../resources/favicon.ico', import.meta.url))).catch(
+  // Brand icon — this app's own public/ copy (the packaged backend sits one
+  // level deeper, so the same relative climb lands on backend/public). Read
+  // once at boot so favicon requests never touch disk.
+  const iconBuf = await readFile(fileURLToPath(new URL('../../../public/favicon.ico', import.meta.url))).catch(
     () => null
   );
   if (iconBuf) {

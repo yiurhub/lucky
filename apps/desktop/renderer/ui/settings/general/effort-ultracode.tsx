@@ -26,26 +26,29 @@ export interface EffortStop {
 const THUMB_W = 22;
 const ROWS = 5;
 const CELL = 5; // 4px pixel + 1px gap -> one column per 5px of track width
-const MAX_COLS = 120; // DOM ceiling — breath is pure CSS, keep the node count bounded
+const MAX_COLS = 400; // DOM ceiling (~2000px track) — the field must span the
+// whole thumb travel so the fill/animation reach the last node
 
 export const EffortUltracode = memo(function EffortUltracode({
   value,
   onChange,
   levels,
+  defaultId,
 }: {
   value: string;
   onChange: (v: string) => void;
   /** dsh per-model stops (reasoning.efforts + provider-default). Empty =
    *  nothing to render. */
   levels?: EffortStop[];
+  /** dsh's model-default effort id — the node the stored "auto" choice
+   *  lights up (no synthetic node when dsh reports a default). */
+  defaultId?: string;
 }): React.JSX.Element {
   const stops = levels ?? [];
   const maxIdx = stops.length - 1;
   const denom = Math.max(1, maxIdx);
-  const idx = Math.max(
-    0,
-    stops.findIndex((s) => s.value === value)
-  );
+  const found = stops.findIndex((s) => s.value === value);
+  const idx = Math.max(0, found >= 0 ? found : stops.findIndex((s) => s.value === defaultId));
   const active = stops[idx] ?? stops[0]!;
   const isMax = stops.length > 1 && idx === maxIdx;
 
@@ -314,7 +317,7 @@ export const EffortUltracode = memo(function EffortUltracode({
               <span
                 key={lv.value}
                 className={m('effort-uc-dot')}
-                style={{ left: `${(i / denom) * 100}%` }}
+                style={{ left: `calc((100% - ${THUMB_W}px) * ${i / denom} + ${THUMB_W / 2}px)` }}
                 aria-hidden="true"
               />
             )

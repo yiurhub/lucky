@@ -369,19 +369,10 @@ export async function setSessionModel(sessionId: string, modelId: string): Promi
   return storeConfig(sessionId, { ...s.config, model: modelId });
 }
 
-/** Candidate effort ids per lucky level, most-preferred first — `max` clamps
- *  down to `high` when the model has no `max` id (lucky's CC-vocabulary mapping). */
-const EFFORT_CANDIDATES: Record<string, string[]> = {
-  low: ['low'],
-  medium: ['medium'],
-  high: ['high'],
-  max: ['max', 'high'],
-};
-
-/** Resolve the adapter-supported effort id for a level against the session's
- *  bound route — dsh's own selectModel validation (resolveCallConfig, no
- *  clamping server-side). Undefined = the level is unsupported; keep the
- *  model default rather than break turns. */
+/** Resolve the adapter-supported effort id against the session's bound route
+ *  — dsh's own validation (resolveCallConfig, the same seam selectModel uses).
+ *  The id must be one of the model's dsh effort ids; undefined = unsupported
+ *  (keep the model default rather than break turns). */
 async function resolveEffortId(route: { provider: string; model: string }, level: string): Promise<string | undefined> {
   const { isDshHostReady, getDshContext } = await import('@/dsh/host.js');
   if (!isDshHostReady()) return undefined;
@@ -399,15 +390,12 @@ async function resolveEffortId(route: { provider: string; model: string }, level
     }
   ).llm;
   if (!llm) return undefined;
-  for (const id of EFFORT_CANDIDATES[level] ?? [level]) {
-    try {
-      const resolved = await llm.resolveCallConfig({ ...route, reasoningEffort: ReasoningEffortId(id) });
-      return resolved.reasoningEffort ?? id;
-    } catch {
-      continue; // unsupported id — try the next candidate (max→high), else drop
-    }
+  try {
+    const resolved = await llm.resolveCallConfig({ ...route, reasoningEffort: ReasoningEffortId(level) });
+    return resolved.reasoningEffort ?? level;
+  } catch {
+    return undefined;
   }
-  return undefined;
 }
 
 /** Set the per-session reasoning effort. The choice lands as a request/header

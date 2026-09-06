@@ -135,18 +135,24 @@
 .effort-uc-px {
   width: 4px;
   height: 4px;
-  background-color: var(--dsw-alias-state-business-primary);
-  /* Hidden until Max; at Max each pixel settles at its column alpha
-     (`--px-alpha`, deep at the Smarter end) after its right->left stagger
-     (`--px-reveal-delay`). The breath is a brightness keyframe — decoupled
-     from the opacity transition so reveal and breath never fight. */
+  /* Base = the track's own fill; the accent is a column-alpha mix toward the
+     business blue (`--px-alpha`, deepest at the Smarter end) so the lit field
+     reads as the track glowing, never as a dark bar. */
+  background-color: color-mix(
+    in srgb,
+    var(--dsw-alias-state-business-primary) calc(var(--px-alpha, 1) * 100%),
+    var(--dsw-alias-border-l1)
+  );
+  /* Hidden until Max; at Max each pixel settles after its right->left
+     stagger (`--px-reveal-delay`). The breath is a brightness keyframe —
+     decoupled from the opacity transition so reveal and breath never fight. */
   opacity: 0;
   transition: opacity 150ms var(--ds-ease-in-out);
   transition-delay: var(--px-reveal-delay, 0ms);
   pointer-events: none;
 }
 .effort-uc-panel.is-max .effort-uc-px {
-  opacity: var(--px-alpha, 1);
+  opacity: 1;
   animation: effort-uc-breath 2.8s ease-in-out infinite;
   animation-delay: var(--px-delay, 0s);
 }
@@ -165,7 +171,7 @@
   .effort-uc-px { transition: none; transition-delay: 0ms; }
   .effort-uc-panel.is-max .effort-uc-px {
     animation: none;
-    opacity: var(--px-alpha, 1);
+    opacity: 1;
   }
 }
 .effort-uc-dot {

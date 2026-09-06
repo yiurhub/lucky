@@ -97,8 +97,8 @@ export async function getSessionMessages(
 export interface SessionStats {
   id: string;
   modelId: string;
-  /** Stored reasoning-effort choice ("auto" or a level); default "max". The
-   *  general panel's effort bar reads this to mark the active pill. */
+  /** Stored reasoning-effort choice — "auto" (model default) or one of the
+   *  dsh effort ids. The general panel's effort slider reads this. */
   effort: string;
   /** dsh per-model reasoning metadata for the bound model — the effort
    *  slider's stop list (null when the model resolves no metadata). */
@@ -186,9 +186,9 @@ export async function setSessionModel(sessionId: string, modelId: string): Promi
   return res.ok;
 }
 
-/** Set the per-session reasoning effort ("low"|"medium"|"high"|"max"|"auto").
- *  "auto" clears the override so the default (max) applies. Takes effect on the
- *  next invoke. */
+/** Set the per-session reasoning effort — a dsh effort id from the bound
+ *  model's reasoning metadata, or "auto" to clear the override so the model
+ *  default applies. Takes effect on the next invoke. */
 export async function setSessionEffort(sessionId: string, effort: string): Promise<boolean> {
   const base = await getApiBaseUrl();
   const res = await fetch(`${base}/api/v1/sessions/${encodeURIComponent(sessionId)}/effort`, {

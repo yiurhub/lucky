@@ -2,6 +2,10 @@ packages:
   - apps/*
   - plugins/*
 nodeLinker: hoisted
+# Deliberate cycle: the server composes @lucky/* plugins, the plugins' built
+# libs import lucky/dist/* (one shared runtime identity, healed in packaged
+# builds). Task ordering may pick either end first.
+ignoreWorkspaceCycles: true
 
 allowBuilds:
   '@deepseek-ai/dsh-subprocess-local': true

@@ -22,7 +22,9 @@
  * override.  Static palette tokens are never bridged (themes operate at the
  * alias layer per dsh's documented extension model).
  */
-import { BrowserWindow, webContents } from 'electron';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { BrowserWindow, app, webContents } from 'electron';
 import log from './log.js';
 
 // Poll configuration
@@ -95,7 +97,70 @@ export async function setupAgentsWindow(
     log.info(`[agents-dsh] dsh host ready at port ${port}; shell iframe will load it`);
   }
 
+  await injectDshThemeSheets(win, port);
   startTokenBridge(win);
+}
+
+// ── dsh token sheets injection ─────────────────────────────────────
+//
+// The dsh web frontend only USES the --dsw-alias-*/--dsw-static-* token
+// sheets; it never ships them — the official desktop shell injects them into
+// its web surface. Embedded here, nothing else provides them, so every var()
+// falls back to the UA default and the UI renders unstyled. Load the official
+// @deepseek-ai/dsh-client-ui-theme sheets once and push them into the dsh
+// iframe (idempotent style tag) whenever a frame finishes loading.
+const THEME_SHEET_FILES = [
+  'base.css',
+  'design-platform.css',
+  'gradient-shadow-text.css',
+  'scrollbar.css',
+  'shiki.css',
+];
+
+/** Read the token sheets once (dev: workspace root node_modules; packaged:
+ *  the backend runtime closure under resources/). Null when unavailable. */
+async function loadThemeSheets(): Promise<string | null> {
+  const roots = [
+    join(app.getAppPath(), '..', '..', 'node_modules', '@deepseek-ai', 'dsh-client-ui-theme', 'lib', 'styles'),
+    join(process.resourcesPath, 'backend', 'node_modules', '@deepseek-ai', 'dsh-client-ui-theme', 'lib', 'styles'),
+  ];
+  for (const dir of roots) {
+    const sheets = await Promise.all(THEME_SHEET_FILES.map((f) => readFile(join(dir, f), 'utf8').catch(() => '')));
+    const css = sheets.join('\n');
+    if (css.includes('--dsw-alias')) return css;
+  }
+  return null;
+}
+
+async function injectDshThemeSheets(win: BrowserWindow, port: number | null): Promise<void> {
+  if (port === null) return;
+  const css = await loadThemeSheets();
+  if (!css) {
+    log.warn('[agents-dsh] dsh theme sheets not found; the web UI keeps UA fallbacks');
+    return;
+  }
+  const js = `(() => {
+    const existing = document.getElementById('lucky-dsh-theme-sheets');
+    if (existing) return;
+    const tag = document.createElement('style');
+    tag.id = 'lucky-dsh-theme-sheets';
+    tag.textContent = ${JSON.stringify(css)};
+    document.head.appendChild(tag);
+  })()`;
+  const inject = async (): Promise<void> => {
+    for (const frame of collectFrames(win.webContents.mainFrame)) {
+      if (!frame.url.includes(`:${port}`)) continue;
+      try {
+        await frame.executeJavaScript(js, false);
+      } catch {
+        // Frame not ready yet — the did-frame-finish-load hook retries.
+      }
+    }
+  };
+  win.webContents.on('did-frame-finish-load', () => {
+    void inject();
+  });
+  await inject();
 }
 
 // ── Theme token bridge ─────────────────────────────────────────────

@@ -10,10 +10,20 @@ import { getEffectiveModelConfig } from '@/services/providers/providers.js';
 import { loadConfig } from '@/config/index.js';
 import { cachedByMtimes } from '@/services/bootstrap/cache.js';
 
+/** Structural face of the host's llm facility (dsh types it generically). */
+interface LlmFace {
+  resolveModelInfo(p: string, m: string): Promise<{ reasoning?: LlmModelReasoningInfo }>;
+  resolveCallConfig(c: { provider: string; model: string; reasoningEffort?: unknown }): Promise<{
+    reasoningEffort?: string;
+  }>;
+}
+
 /** The bound model's dsh-native effort vocabulary (`ctx.llm.resolveModelInfo`
- *  reasoning block) — the levels the console effort slider offers. An empty
- *  modelId follows the global default. Null when the host is down, the route
- *  doesn't resolve, or the model exposes no reasoning metadata. */
+ *  reasoning block) — the levels the console effort slider offers. An absent
+ *  `defaultEffort` is materialized through the same call-config resolution the
+ *  request path uses, so the UI can show the model-default node's dsh name.
+ *  An empty modelId follows the global default. Null when the host is down,
+ *  the route doesn't resolve, or the model exposes no reasoning metadata. */
 export async function sessionReasoning(modelId?: string): Promise<LlmModelReasoningInfo | null> {
   try {
     const { isDshHostReady, getDshContext } = await import('@/dsh/host.js');
@@ -22,12 +32,19 @@ export async function sessionReasoning(modelId?: string): Promise<LlmModelReason
     const route = await splitModelId(modelId || loadConfig().defaults?.model?.primary || '');
     if (!route.model) return null;
     const ctx = await getDshContext();
-    const info = await (
-      ctx as unknown as {
-        llm: { resolveModelInfo(p: string, m: string): Promise<{ reasoning?: LlmModelReasoningInfo }> };
+    const llm = (ctx as unknown as { llm?: LlmFace }).llm;
+    if (!llm) return null;
+    const info = await llm.resolveModelInfo(route.provider, route.model);
+    if (!info?.reasoning?.efforts.length) return null;
+    const reasoning = { ...info.reasoning };
+    if (!reasoning.defaultEffort) {
+      const { ReasoningEffortId } = await import('@deepseek-ai/dsh-llm');
+      const resolved = await llm.resolveCallConfig(route);
+      if (resolved.reasoningEffort && reasoning.efforts.some((e) => e.id === resolved.reasoningEffort)) {
+        reasoning.defaultEffort = ReasoningEffortId(resolved.reasoningEffort);
       }
-    ).llm.resolveModelInfo(route.provider, route.model);
-    return info?.reasoning?.efforts.length ? info.reasoning : null;
+    }
+    return reasoning;
   } catch {
     return null;
   }
@@ -111,7 +128,7 @@ export async function computeSessionStats(id: string, historical = true): Promis
     return {
       id,
       modelId,
-      effort: session.config.effort || 'max',
+      effort: session.config.effort || 'auto',
       contextWindow,
       maxTokens,
       currentTokens,

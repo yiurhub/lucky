@@ -79,7 +79,8 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
   }, [activeSid]);
   // Slider stops come from dsh's per-model reasoning metadata. No metadata
   // (host down / model without adapter efforts) -> no slider, no invented
-  // stops — the panel renders a disabled empty state instead.
+  // stops — the panel renders a disabled empty state instead. The synthetic
+  // "Provider default" node appears only when dsh reports no defaultEffort.
   const effortStops = useMemo<EffortStop[] | undefined>(() => {
     if (!reasoning?.efforts?.length) return undefined;
     return [
@@ -179,7 +180,12 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
           />
         </GroupRow>
         {effortStops ? (
-          <EffortUltracode value={effort} onChange={onEffortChange} levels={effortStops} />
+          <EffortUltracode
+            value={effort}
+            onChange={onEffortChange}
+            levels={effortStops}
+            defaultId={reasoning?.defaultEffort}
+          />
         ) : (
           <div className={m('effort-empty')}>当前模型未上报 effort 档位</div>
         )}

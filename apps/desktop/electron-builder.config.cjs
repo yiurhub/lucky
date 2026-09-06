@@ -11,7 +11,8 @@ module.exports = {
   extraResources: [
     {
       // Shared app icon (window chrome) — doubles as win.icon below. The
-      // backend's console-icon helper also probes resources/favicon.ico.
+      // backend's console-icon helper reads its own public/favicon.ico copy
+      // (packaged at backend/public).
       from: 'renderer/public/favicon.ico',
       to: 'favicon.ico',
     },

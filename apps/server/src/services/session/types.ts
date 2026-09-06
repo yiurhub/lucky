@@ -6,10 +6,10 @@ export const SessionConfigSchema = z.object({
   id: z.string(),
   persona: z.string().default('lucky'),
   model: z.string(),
-  /** Reasoning effort: "low"|"medium"|"high"|"max"|"auto". "auto" follows the
-   *  default (max). Defaults to "max" so a fresh session thinks hardest; the
-   *  Zod default retro-fills rows parsed from older stores. */
-  effort: z.string().default('max'),
+  /** Reasoning effort — dsh's per-model effort id ("auto" follows the model's
+   *  provider default). No local vocabulary: the valid ids are whatever the
+   *  bound model's dsh reasoning metadata reports. */
+  effort: z.string().default('auto'),
   /** Session working directory (Hermes `session_cwd` / CC `cwd` parity). Anchors
    *  every file/shell tool this session runs and surfaces as the system-prompt
    *  `Working directory:` line. Absent → tools fall back to `process.cwd()`. */
@@ -119,8 +119,8 @@ export interface SessionMessage {
 export interface SessionStats {
   id: string;
   modelId: string;
-  /** Stored effort choice ("auto" or a level); default "max". The renderer's
-   *  effort bar reads this to mark the active pill. */
+  /** Stored effort choice — "auto" or a dsh effort id. The renderer's effort
+   *  slider reads this to place the thumb. */
   effort: string;
   contextWindow: number;
   maxTokens: number;

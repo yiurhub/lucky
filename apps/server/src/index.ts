@@ -1,5 +1,4 @@
 import { execSync, spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import type { AgentMode } from './agents/core/state.js';
@@ -29,13 +28,9 @@ if (process.platform === 'win32') {
 function setConsoleIcon(): void {
   try {
     const ps1 = fileURLToPath(new URL('../scripts/set-console-icon.ps1', import.meta.url));
-    // Shared copy at the workspace root; the packaged backend bundle sits one
-    // level deeper, so the climb is one shorter there.
-    const icoCandidates = [
-      fileURLToPath(new URL('../../../resources/favicon.ico', import.meta.url)),
-      fileURLToPath(new URL('../../favicon.ico', import.meta.url)),
-    ];
-    const ico = icoCandidates.find((p) => existsSync(p)) ?? icoCandidates[0];
+    // This app's own public/ copy; the packaged backend bundle sits one level
+    // deeper, so the same relative climb lands on backend/public.
+    const ico = fileURLToPath(new URL('../public/favicon.ico', import.meta.url));
     const child = spawn(
       'powershell.exe',
       ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ps1, '-Path', ico],
