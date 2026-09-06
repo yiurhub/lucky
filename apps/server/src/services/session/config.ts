@@ -15,6 +15,7 @@ import type SessionPersistence from '@deepseek-ai/dsh-session-persistence';
 import type { SessionConfig } from './types.js';
 import { SessionConfigSchema } from './types.js';
 import { invalidate } from '@/services/bootstrap/cache.js';
+import { dispatch, EVENTS } from '@/services/bootstrap/events.js';
 import { loadConfig, writeConfig, reloadConfig } from '@/config/index.js';
 import { dshSessionLog, dshLogVersion, invalidateDshReads } from '@/dsh/read.js';
 import logger from '@/utils/logger.js';
@@ -362,11 +363,16 @@ export async function setSessionTitle(sessionId: string, title: string | null): 
  *  false if the session id is unknown or nothing could be persisted. The new
  *  model takes effect on the NEXT invoke (the in-flight LLM call, if any,
  *  finishes with the old model); the request/header EpochHeader records it,
- *  so the session keeps the model across restarts (dsh-native). */
+ *  so the session keeps the model across restarts (dsh-native). An empty
+ *  modelId re-binds the current global default — the log is append-only, so
+ *  "no binding" isn't representable once one exists. */
 export async function setSessionModel(sessionId: string, modelId: string): Promise<boolean> {
   const s = await getSession(sessionId);
   if (!s) return false;
-  return storeConfig(sessionId, { ...s.config, model: modelId });
+  const target = modelId || loadConfig().defaults?.model?.primary || '';
+  const ok = await storeConfig(sessionId, { ...s.config, model: target });
+  if (ok) dispatch(EVENTS.SESSION_META_CHANGED, { sessionId });
+  return ok;
 }
 
 /** Resolve the adapter-supported effort id against the session's bound route
@@ -421,6 +427,7 @@ export async function setSessionEffort(sessionId: string, effort: string): Promi
   appendBinding(twin, binding, fold.header !== undefined);
   invalidateCacheFor(sessionId);
   await flushTwin(sessionId, twin);
+  dispatch(EVENTS.SESSION_META_CHANGED, { sessionId });
   return true;
 }
 

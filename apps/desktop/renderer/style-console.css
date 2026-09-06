@@ -307,15 +307,16 @@
 }
 /* Rail expand affordance — floats over the avatar at avatar size while
    collapsed (the capsule click expands); the heartbeat dot stays. */
-.settings-id-expand { display: none; }
 .settings-side.is-collapsed .settings-side-head {
   justify-content: center;
   padding: 4px;
 }
-/* Hover-only (dsh rail hover-flow): the avatar hides and the open icon
-   takes its place — same size as the collapse icon, no overlay chrome. */
-.settings-side.is-collapsed .settings-side-head:hover .settings-id-avatar { display: none; }
-.settings-side.is-collapsed .settings-side-head:hover .settings-id-expand {
+/* Rail expand affordance — hovering the collapsed head swaps the avatar for
+   the expand icon (same size, no overlay chrome); clicking then expands the
+   sidebar persistently. */
+.settings-id-expand { display: none; }
+.settings-side.is-collapsed .settings-side-head.show-expand .settings-id-avatar { display: none; }
+.settings-side.is-collapsed .settings-side-head.show-expand .settings-id-expand {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2278,6 +2279,7 @@ button.ui-btn.icon-only {
   height: 0;
 }
 .ui-toggle-track {
+  position: relative;
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -2289,7 +2291,12 @@ button.ui-btn.icon-only {
   background: var(--dsw-static-neutral-bluish-300);
   transition: background var(--ds-transition-duration-fast) var(--ds-ease-in-out);
 }
+/* Own the box: style.css's absolute knob (15px @ 1.5px, macOS track) leaks
+   into this window and sits the knob high — re-pin it to this 20px track. */
 .ui-toggle-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
   width: 16px;
   height: 16px;
   border-radius: 50%;

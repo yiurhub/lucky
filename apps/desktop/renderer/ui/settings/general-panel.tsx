@@ -61,7 +61,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
   // stats endpoint — the effort slider's stop list.
   const [reasoning, setReasoning] = useState<SessionStats['reasoning']>(null);
   const activeSid = s?.sessionId;
-  useEffect(() => {
+  const refreshStats = useCallback(() => {
     if (!activeSid) return;
     let cancelled = false;
     void getSessionStats(activeSid)
@@ -77,10 +77,41 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
       cancelled = true;
     };
   }, [activeSid]);
+  useEffect(() => refreshStats(), [refreshStats]);
+  // Model switches (providers page / session binding) re-resolve the effort
+  // slider's stop list — dsh renders the control iff the model reports efforts.
+  // Sources: desktop settings writes (IPC), the backend bus via the WS bridge
+  // (config default change, session binding change). The WS branch silently
+  // degrades — the refetch is cheap and cached backend-side.
+  useEffect(
+    () => window.lucky.events.on('settings:updated', () => refreshStats()),
+    [refreshStats]
+  );
+  useEffect(() => {
+    let ws: WebSocket | null = null;
+    try {
+      ws = new WebSocket('ws://127.0.0.1:14521/api/v1/chat/events');
+      ws.onmessage = (e) => {
+        try {
+          const msg = JSON.parse(e.data as string) as { payload?: { type?: string } };
+          const type = msg?.payload?.type;
+          if (type === 'session.meta-changed' || type === 'config.changed') refreshStats();
+        } catch {
+          /* malformed frame — ignore */
+        }
+      };
+      ws.onerror = () => {
+        /* WS unavailable — nothing to degrade to, the fetch is cheap */
+      };
+    } catch {
+      /* WS unavailable */
+    }
+    return () => ws?.close();
+  }, [refreshStats]);
   // Slider stops come from dsh's per-model reasoning metadata. No metadata
-  // (host down / model without adapter efforts) -> no slider, no invented
-  // stops — the panel renders a disabled empty state instead. The synthetic
-  // "Provider default" node appears only when dsh reports no defaultEffort.
+  // (host down / model without adapter efforts) -> no slider at all — dsh
+  // renders no effort control either. The synthetic "Provider default" node
+  // appears only when dsh reports no defaultEffort.
   const effortStops = useMemo<EffortStop[] | undefined>(() => {
     if (!reasoning?.efforts?.length) return undefined;
     return [
@@ -186,9 +217,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
             levels={effortStops}
             defaultId={reasoning?.defaultEffort}
           />
-        ) : (
-          <div className={m('effort-empty')}>当前模型未上报 effort 档位</div>
-        )}
+        ) : null}
       </GroupCard>
 
       {/* Nav layout — kept from the retired appearance page (user directive):
@@ -211,7 +240,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
           />
         </GroupRow>
         {navMode === 'side' ? (
-          <GroupRow label="收起侧边栏" hint="折叠为图标条，悬停展开。">
+          <GroupRow label="收起侧边栏" hint="折叠为图标条，右键头像展开。">
             <Toggle checked={collapsed} onChange={setCollapsed} label="收起侧边栏" />
           </GroupRow>
         ) : null}

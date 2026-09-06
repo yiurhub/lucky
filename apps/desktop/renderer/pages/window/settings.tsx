@@ -98,6 +98,8 @@ export function Settings(): React.JSX.Element {
     return () => clearTimeout(t);
   }, [page]);
   const { navMode, collapsed, setCollapsed } = useAppearance();
+  /** Collapsed rail: right-click the avatar to flash the expand icon. */
+  const [expandHint, setExpandHint] = useState(false);
 
   // Each OS window is its own renderer process with its own `bus`, so a
   // settings panel's `bus.emit('ui:toast', ...)` would vanish without a
@@ -152,12 +154,26 @@ export function Settings(): React.JSX.Element {
       {navMode === 'side' ? (
         <aside className={`settings-side${collapsed ? ' is-collapsed' : ''}`}>
           {/* Rail head — one capsule: the Home banner and the circular
-              collapse toggle (dsh logoRow look). */}
-          <div className={`settings-side-head${page === HOME_PAGE ? ' is-active' : ''}`}>
+              collapse toggle (dsh logoRow look). Collapsed, a right-click
+              swaps the avatar for the expand icon; clicking it then expands
+              the rail persistently (plain clicks keep the normal switch). */}
+          <div
+            className={`settings-side-head${page === HOME_PAGE ? ' is-active' : ''}${expandHint ? ' show-expand' : ''}`}
+            onContextMenu={(e) => {
+              if (!collapsed) return;
+              e.preventDefault();
+              setExpandHint((v) => !v);
+            }}
+            onMouseLeave={() => setExpandHint(false)}
+          >
             <button
               type="button"
               className="settings-id"
-              onClick={() => (collapsed ? setCollapsed(false) : setPage(HOME_PAGE))}
+              onClick={() => {
+                setExpandHint(false);
+                if (collapsed) setCollapsed(false);
+                else setPage(HOME_PAGE);
+              }}
               onMouseEnter={() => prefetchPanel(HOME_PAGE)}
               aria-label={collapsed ? '展开侧边栏' : '通用'}
               title={collapsed ? '展开侧边栏' : homeTitle}

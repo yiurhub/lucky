@@ -53,14 +53,16 @@ export async function sessionReasoning(modelId?: string): Promise<LlmModelReason
 export async function computeSessionStats(id: string, historical = true): Promise<SessionStats | null> {
   const session = await getSession(id);
   if (!session) return null;
-  // The transcript advances with the dsh log — its version is the cache key.
+  // The transcript advances with the dsh log — its version is the cache key,
+  // along with the effective model: a default-model switch (providers page)
+  // must re-resolve reasoning metadata even when the log version stands still.
   const { dshLogVersion } = await import('@/dsh/read.js');
   const version = await dshLogVersion(id).catch(() => null);
-  const key = `stats:${id}:${historical ? 'h' : 'n'}${version != null ? `:dsh${version}` : ''}`;
+  const modelId = session.config.model || loadConfig().defaults?.model?.primary || '';
+  const key = `stats:${id}:${historical ? 'h' : 'n'}${version != null ? `:dsh${version}` : ''}:${modelId}`;
   return cachedByMtimes(key, [], async () => {
     // Effective model: a session with an empty model follows the global
     // default, so resolve it the same way resolveModelId does for the LLM.
-    const modelId = session.config.model || loadConfig().defaults?.model?.primary || '';
     const cfg = getEffectiveModelConfig(modelId);
     const contextWindow = cfg?.model.contextWindow ?? 0;
     const maxTokens = cfg?.model.maxTokens ?? 0;

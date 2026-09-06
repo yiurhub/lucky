@@ -26,6 +26,7 @@ import {
 } from './engine.js';
 import { runMigrations } from './migrations.js';
 import { loadDotenv, getEnvPath } from './env.js';
+import { dispatch, EVENTS } from '@/services/bootstrap/events.js';
 
 export type { Persona, LuckyConfig, Provider, Model };
 export { CONFIG_VERSION, getLuckyDir, getEnvPath, loadDotenv, cfgGet };
@@ -77,6 +78,7 @@ function startConfigWatcher() {
     try {
       const c = loadConfig();
       notifyConfigListeners(c);
+      dispatch(EVENTS.CONFIG_CHANGED);
     } catch {}
   });
 }

@@ -91,6 +91,13 @@ export const EVENTS = {
   TOOL_ENABLED_CHANGED: 'tool:enabled-changed',
   SKILL_ENABLED_CHANGED: 'skill:enabled-changed',
   MCP_ENABLED_CHANGED: 'mcp:enabled-changed',
+  /** The session's model/effort binding changed. Payload: { sessionId }. The
+   *  WS bridge relays it so open panels re-resolve derived controls (effort
+   *  slider) against the new route. */
+  SESSION_META_CHANGED: 'session:meta-changed',
+  /** config.json changed on disk (default-model switch, etc.) — system-wide,
+   *  no sessionId. The WS bridge relays it; panels re-read derived state. */
+  CONFIG_CHANGED: 'config:changed',
   /** A usage_log row was written (cc-switch `usage-log-recorded` parity). The
    *  WS bridge forwards it so the renderer invalidates usage queries. */
   USAGE_RECORDED: 'usage:recorded',

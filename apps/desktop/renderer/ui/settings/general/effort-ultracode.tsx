@@ -5,11 +5,11 @@
 // glides freely and snaps on release, clicking the track jumps to the
 // nearest stop. At the last stop the pixel field lights up per pixel: a
 // column alpha gradient (deep at the Smarter end) revealed right->left via
-// per-pixel transition-delay. Rendering is pure CSS: the breath is one
-// brightness keyframe (staggered via `animation-delay`), the reveal is an
-// opacity transition — no JS animation handles. The
-// IntersectionObserver toggles `.is-paused` so hidden panels don't animate;
-// reduced-motion skips both animations and shows the gradient statically.
+// per-pixel transition-delay — and snaps off instantly on any other node.
+// Rendering is pure CSS: the breath animates the mix ratio down to the
+// track's own fill (a registered custom property), the reveal is an opacity
+// transition — no JS animation handles. The IntersectionObserver toggles
+// `.is-paused` so hidden panels don't animate; reduced-motion skips both.
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import css from '../general-panel.module.css';
@@ -303,7 +303,7 @@ export const EffortUltracode = memo(function EffortUltracode({
                       style={
                         {
                           animationDelay: `${(breathDelays[i] ?? 0).toFixed(2)}s`,
-                          '--px-alpha': (0.05 + 0.95 * k).toFixed(3),
+                          '--px-alpha-base': (0.05 + 0.95 * k).toFixed(3),
                           '--px-reveal-delay': `${Math.round((colMax - col) * 6)}ms`,
                         } as React.CSSProperties
                       }

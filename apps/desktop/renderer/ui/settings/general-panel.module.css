@@ -1,11 +1,3 @@
-/* reasoning-effort empty state — the model reported no adapter efforts;
-   a muted line where the slider would sit, never invented stops. */
-.effort-empty {
-  padding: 10px 2px 2px;
-  font-size: 12px;
-  color: var(--dsw-alias-label-tertiary);
-}
-
 .effort-uc-panel {
   position: relative;
   width: 100%;
@@ -132,27 +124,34 @@
   justify-content: start;
   pointer-events: none;
 }
+/* Registered so the breath keyframes can interpolate the mix ratio itself —
+   the breath bottom lands on the track's own fill, never on a dimmed color. */
+@property --px-alpha {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 1;
+}
 .effort-uc-px {
   width: 4px;
   height: 4px;
   /* Base = the track's own fill; the accent is a column-alpha mix toward the
      business blue (`--px-alpha`, deepest at the Smarter end) so the lit field
      reads as the track glowing, never as a dark bar. */
+  --px-alpha: var(--px-alpha-base, 1);
   background-color: color-mix(
     in srgb,
-    var(--dsw-alias-state-business-primary) calc(var(--px-alpha, 1) * 100%),
+    var(--dsw-alias-state-business-primary) calc(var(--px-alpha) * 100%),
     var(--dsw-alias-border-l1)
   );
-  /* Hidden until Max; at Max each pixel settles after its right->left
-     stagger (`--px-reveal-delay`). The breath is a brightness keyframe —
-     decoupled from the opacity transition so reveal and breath never fight. */
+  /* Hidden, and no transition off-Max: the appear stagger runs only at the
+     last stop; any other node snaps the field off instantly. */
   opacity: 0;
-  transition: opacity 150ms var(--ds-ease-in-out);
-  transition-delay: var(--px-reveal-delay, 0ms);
   pointer-events: none;
 }
 .effort-uc-panel.is-max .effort-uc-px {
   opacity: 1;
+  transition: opacity 150ms var(--ds-ease-in-out);
+  transition-delay: var(--px-reveal-delay, 0ms);
   animation: effort-uc-breath 2.8s ease-in-out infinite;
   animation-delay: var(--px-delay, 0s);
 }
@@ -160,10 +159,10 @@
 @keyframes effort-uc-breath {
   0%,
   100% {
-    filter: brightness(1);
+    --px-alpha: var(--px-alpha-base, 1);
   }
   50% {
-    filter: brightness(0.45);
+    --px-alpha: 0;
   }
 }
 
