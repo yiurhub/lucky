@@ -1,0 +1,21 @@
+.tce-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px 10px 12px;
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 32%, transparent);
+  border-radius: var(--r-sm);
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 12px;
+  font-family: var(--dsw-font-family);
+  font-style: italic;
+  position: relative;
+}
+.tce-error-bar {
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 3px;
+  background: var(--dsw-alias-state-error-primary);
+  border-radius: 2px 0 0 2px;
+}

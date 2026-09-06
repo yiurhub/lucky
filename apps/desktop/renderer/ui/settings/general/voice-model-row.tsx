@@ -1,0 +1,374 @@
+// Voice-model row — a plain DataRow child of a `.ui-group`, exactly like
+// the TTS panel lists (TTS 预设 / TTS Engines). No wrapper div, no per-row
+// CSS: the shared `.ui-group > .ui-data-row` styles (hairline dividers,
+// hover, active accent) apply automatically. The 默认 badge + progress bar
+// are the only model-specific bits.
+//
+// VoiceModelList owns the cached rows + download state so `voice:status`
+// progress ticks re-render only this subtree — the home page used to rebuild
+// the whole panel on every tick.
+import { useCallback, useEffect, useState } from 'react';
+import { DataRow, Badge, Button } from '@renderer/ui/primitives';
+import { Icon } from '@renderer/ui/components/icon';
+import css from '../general-panel.module.css';
+import { makeScoped } from '../scoped';
+
+const sc = makeScoped(css);
+
+export interface VoiceModel {
+  id: string;
+  label: string;
+  displayLabel: string;
+  sizeBytes: number;
+  downloaded: boolean;
+}
+
+interface VoiceModelRowProps {
+  model: VoiceModel;
+  isActive: boolean;
+  isDownloading: boolean;
+  phase: string | null;
+  progress: number | null;
+  onSwitch: () => void | Promise<void>;
+  onRemove: () => void | Promise<void>;
+  onPause: () => void;
+  onCancel: () => void | Promise<void>;
+  onResume: () => void | Promise<void>;
+  onDownload: () => void | Promise<void>;
+}
+
+export function VoiceModelRow({
+  model,
+  isActive,
+  isDownloading,
+  phase,
+  progress,
+  onSwitch,
+  onRemove,
+  onPause,
+  onCancel,
+  onResume,
+  onDownload,
+}: VoiceModelRowProps): React.JSX.Element {
+  const isPaused = !isDownloading && progress !== null && progress < 1;
+  const sizeMb = Math.round(model.sizeBytes / 1_000_000);
+  const pct = Math.round((progress ?? 0) * 100);
+  const phaseText = phase === 'loading' ? '加载中' : '下载中';
+
+  // Trailing icon-only buttons — same pattern as TTS panel rows.
+  const trailing = (
+    <>
+      {model.downloaded && !isActive ? (
+        <Button
+          variant="ghost"
+          iconOnly
+          aria-label="设为默认"
+          title={`设为 ${model.label} 默认`}
+          onClick={(ev) => {
+            ev.stopPropagation();
+            void onSwitch();
+          }}
+        >
+          <Icon name="arrow-up-right" size={14} />
+        </Button>
+      ) : null}
+      {!model.downloaded && !isDownloading && !isPaused ? (
+        <Button
+          variant="ghost"
+          iconOnly
+          aria-label="下载"
+          title="下载模型"
+          onClick={(ev) => {
+            ev.stopPropagation();
+            void onDownload();
+          }}
+        >
+          <Icon name="download" size={14} />
+        </Button>
+      ) : null}
+      {isDownloading ? (
+        <>
+          <Button
+            variant="ghost"
+            iconOnly
+            aria-label="暂停"
+            title="暂停"
+            onClick={(ev) => {
+              ev.stopPropagation();
+              onPause();
+            }}
+          >
+            <Icon name="stop" size={14} />
+          </Button>
+          <Button
+            variant="ghost"
+            iconOnly
+            aria-label="取消"
+            title="取消"
+            onClick={(ev) => {
+              ev.stopPropagation();
+              void onCancel();
+            }}
+          >
+            <Icon name="close" size={14} />
+          </Button>
+        </>
+      ) : null}
+      {isPaused ? (
+        <>
+          <Button
+            variant="ghost"
+            iconOnly
+            aria-label="继续"
+            title="继续下载"
+            onClick={(ev) => {
+              ev.stopPropagation();
+              void onResume();
+            }}
+          >
+            <Icon name="play" size={14} />
+          </Button>
+          <Button
+            variant="ghost"
+            iconOnly
+            aria-label="取消"
+            title="取消"
+            onClick={(ev) => {
+              ev.stopPropagation();
+              void onCancel();
+            }}
+          >
+            <Icon name="close" size={14} />
+          </Button>
+        </>
+      ) : null}
+      {model.downloaded && !isDownloading ? (
+        <Button
+          variant="ghost"
+          iconOnly
+          aria-label="删除"
+          title="删除"
+          onClick={(ev) => {
+            ev.stopPropagation();
+            void onRemove();
+          }}
+        >
+          <Icon name="trash" size={14} />
+        </Button>
+      ) : null}
+    </>
+  );
+
+  const statusText = isDownloading ? `${phaseText} · ${pct}%` : isPaused ? `已暂停 · ${pct}%` : `${sizeMb} MB`;
+
+  return (
+    <DataRow
+      label={
+        <>
+          <strong>{model.displayLabel}</strong>
+          <DataRow.Secondary>· {model.label}</DataRow.Secondary>
+          <DataRow.Secondary> · {statusText}</DataRow.Secondary>
+        </>
+      }
+      trailing={
+        <>
+          {isActive ? <Badge variant="success">默认</Badge> : null}
+          {trailing}
+        </>
+      }
+      active={false}
+      onClick={model.downloaded && !isActive && !isDownloading ? () => void onSwitch() : undefined}
+      hint={
+        isDownloading ? (
+          <div
+            className={sc('voice-model-progress')}
+            role="progressbar"
+            aria-valuenow={pct}
+            aria-valuemin={0}
+            aria-valuemax={100}
+          >
+            <span style={{ width: `${pct}%` }} />
+          </div>
+        ) : null
+      }
+    />
+  );
+}
+
+/** Offline-model list — caches the rows and per-row download state, re-fetched
+ *  on mount and after each download/remove so the UI reflects what's on disk
+ *  rather than guessing from the lang dropdown alone. */
+export function VoiceModelList({
+  activeId,
+  onActivate,
+  onToast,
+}: {
+  activeId: string;
+  onActivate: (id: string) => void;
+  onToast: (msg: string) => void;
+}): React.JSX.Element {
+  const [models, setModels] = useState<VoiceModel[]>([]);
+  const [downloading, setDownloading] = useState<Record<string, boolean>>({});
+  // Per-row download progress (0..1) — pulled from main's `voice:status`
+  // stream which carries the lang + size label so the matching row gets
+  // the bar. Cleared once the row transitions to "downloaded" so the
+  // bar disappears on success.
+  const [downloadProgress, setDownloadProgress] = useState<Record<string, number>>({});
+  const [downloadPhase, setDownloadPhase] = useState<Record<string, string>>({});
+
+  const refresh = useCallback(async (): Promise<void> => {
+    try {
+      const rows = await window.lucky.voice.models.list();
+      setModels(Array.isArray(rows) ? rows : []);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    const offDone = window.lucky.events.on('voice:download-done', () => {
+      void refresh();
+      setDownloadProgress({});
+      setDownloadPhase({});
+      setDownloading({});
+    });
+    const offStatus = window.lucky.events.on('voice:status', (raw) => {
+      const p = raw as { phase?: string; progress?: number; modelId?: string; message?: string } | null;
+      if (!p || !p.modelId) return;
+      const key = p.modelId;
+      if (p.phase === 'downloading' && typeof p.progress === 'number') {
+        setDownloadProgress((m) => ({ ...m, [key]: p.progress! }));
+        setDownloadPhase((m) => ({ ...m, [key]: 'downloading' }));
+      } else if (p.phase === 'loading') {
+        setDownloadPhase((m) => ({ ...m, [key]: 'loading' }));
+      } else if (p.phase === 'error') {
+        setDownloading((m) => {
+          const n = { ...m };
+          delete n[key];
+          return n;
+        });
+        setDownloadProgress((m) => {
+          const n = { ...m };
+          delete n[key];
+          return n;
+        });
+      }
+    });
+    return () => {
+      offDone();
+      offStatus();
+    };
+  }, [refresh]);
+
+  const handleRemove = useCallback(
+    async (id: string): Promise<void> => {
+      await window.lucky.voice.models.remove(id);
+      await refresh();
+    },
+    [refresh]
+  );
+  const handlePause = useCallback((id: string): void => {
+    void window.lucky.voice.models.pause(id);
+    // Pause is not an error — downloadVoiceModel returns normally. Clear
+    // downloading so the row flips to the paused state (resume + cancel).
+    setDownloading((d) => {
+      const n = { ...d };
+      delete n[id];
+      return n;
+    });
+  }, []);
+  const handleCancel = useCallback(async (id: string): Promise<void> => {
+    await window.lucky.voice.models.cancel(id);
+    setDownloading((d) => {
+      const n = { ...d };
+      delete n[id];
+      return n;
+    });
+    setDownloadProgress((p) => {
+      const n = { ...p };
+      delete n[id];
+      return n;
+    });
+    setDownloadPhase((p) => {
+      const n = { ...p };
+      delete n[id];
+      return n;
+    });
+  }, []);
+  const handleResume = useCallback(async (id: string): Promise<void> => {
+    setDownloading((d) => ({ ...d, [id]: true }));
+    try {
+      await window.lucky.voice.models.resume(id);
+    } catch {
+      setDownloading((d) => {
+        const n = { ...d };
+        delete n[id];
+        return n;
+      });
+    }
+  }, []);
+  const handleDownload = useCallback(
+    async (id: string): Promise<void> => {
+      setDownloading((d) => ({ ...d, [id]: true }));
+      setDownloadProgress((p) => ({ ...p, [id]: 0 }));
+      try {
+        await window.lucky.voice.models.download(id);
+      } catch (e) {
+        // The rejected promise carries main's friendly message — surface it
+        // instead of silently dropping the failure.
+        const msg = e instanceof Error ? e.message : String(e);
+        onToast(msg);
+        setDownloading((d) => {
+          const n = { ...d };
+          delete n[id];
+          return n;
+        });
+        setDownloadProgress((p) => {
+          const n = { ...p };
+          delete n[id];
+          return n;
+        });
+        setDownloadPhase((p) => {
+          const n = { ...p };
+          delete n[id];
+          return n;
+        });
+      }
+    },
+    [onToast]
+  );
+
+  return (
+    <div className={sc('voice-models')}>
+      <div className={sc('voice-models-head')}>
+        <span className={sc('voice-models-title')}>离线模型</span>
+        <span className={sc('voice-models-hint')}>
+          流式中英默认边说边出字；Whisper 多语种批量解码支持 90+ 语言。点已下载的模型设为默认。
+        </span>
+      </div>
+      {/* Same component as the TTS panel lists: plain ui-group with DataRow
+          direct children (no wrapper divs). */}
+      <div className="ui-group">
+        {models.length === 0
+          ? null
+          : models.map((m) => (
+              <VoiceModelRow
+                key={m.id}
+                model={m}
+                isActive={activeId === m.id}
+                onSwitch={() => onActivate(m.id)}
+                isDownloading={!!downloading[m.id]}
+                phase={downloadPhase[m.id] ?? null}
+                progress={downloadProgress[m.id] ?? null}
+                onRemove={() => void handleRemove(m.id)}
+                onPause={() => handlePause(m.id)}
+                onCancel={() => void handleCancel(m.id)}
+                onResume={() => void handleResume(m.id)}
+                onDownload={() => void handleDownload(m.id)}
+              />
+            ))}
+      </div>
+    </div>
+  );
+}

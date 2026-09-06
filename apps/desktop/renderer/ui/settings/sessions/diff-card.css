@@ -1,0 +1,66 @@
+/* DiffCard - session transcript diff body, rendered by the same diff2html
+   tool upstream's DiffViewer/Diff2Html use. diff2html.min.css (imported in
+   diff-viewer.tsx) owns ALL color theming - light via --d2h-* vars on :root,
+   dark via the .d2h-dark-color-scheme class (added on the body when theme is
+   dark). This file overrides ONLY layout: what's hidden, the column
+   structure. No color rules - don't fight diff2html's palette.
+
+   Session-detail overrides (per spec):
+   - `.d2h-file-header` is hidden: the timeline tool-card head already shows
+     file + stats + copy, so the diff's own header is redundant.
+   - `.d2h-info` (the @@ -1,30 +1,26 @@ hunk rows) is hidden.
+   - One line-number column; deleted rows re-show their OLD line number
+     (`.d2h-del .line-num1`) so no line is left blank ("补齐"). */
+
+.diff-card {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.diff-card-scroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* diff2html layout overrides - upstream's UnoCSS utilities on the render
+   container, verbatim: hide the old line-number span (one effective
+   column), pin the new line-number span width, size the line-num td, pad
+   the code cell, round the wrapper. */
+.diff-card-body {
+  min-width: 0;
+  max-width: 100%;
+}
+.diff-card-body .line-num1 {
+  display: none !important;
+}
+.diff-card-body .line-num2 {
+  width: 30px;
+}
+.diff-card-body td:first-child {
+  width: 40px;
+}
+.diff-card-body td:nth-child(2) > div {
+  padding-left: 45px;
+}
+.diff-card-body .d2h-file-wrapper {
+  border-radius: 0.3rem 0.3rem 0 0;
+}
+/* Deleted rows carry only an old number (their new side is empty) - re-show
+   line-num1 for them so every row in the one column has a number. */
+.diff-card-body .d2h-del .line-num1 {
+  display: block !important;
+}
+.diff-card-body .d2h-del .line-num2 {
+  display: none !important;
+}
+/* Hide the redundant file header (parent head shows file + stats) and the
+   @@ hunk-info rows. */
+.diff-card-body .d2h-file-header {
+  display: none !important;
+}
+.diff-card-body .d2h-info {
+  display: none !important;
+}

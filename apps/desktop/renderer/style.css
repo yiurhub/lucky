@@ -1,0 +1,2122 @@
+/* ============================================================================
+   lucky-live2d renderer — component styles
+   ----------------------------------------------------------------------------
+   DESIGN SYSTEM: all visual tokens (colours, typography, shadows, motion)
+   come from the dsh design system via `./dsh-theme.css`, which imports
+   @deepseek-ai/dsh-client-ui-theme and maps --c-* / --ink-* / --letterpress-*
+   legacy tokens to --dsw-alias-* semantic aliases on `body`.
+
+   This file contains component rules and layout/sizing tokens.
+   Visual token definitions live in dsh-theme.css — never add colour /
+   shadow / font-family literals here; always reference --dsw-alias-*
+   tokens or the --c-* indirection variables (which resolve to dsh).
+
+   Community theme plugins: theme overrides from dsh community plugins
+   propagate to all Lucky windows via the token bridge in agents-dsh.ts
+   (main process) → dsh:theme-tokens IPC → applyDshTokenOverrides().
+
+   Layout structure (sizes, positioning, pet-specific geometry) stays
+   here — only visual tokens are delegated to the dsh system.
+============================================================================ */
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+/* ---- Global cursor contract ----
+   Every interactive surface wears `cursor: pointer`. Disabled
+   controls flip to `not-allowed`. Defined once at the root so
+   per-component CSS doesn't have to repeat it. */
+button,
+[role="button"],
+a[href],
+summary,
+label[for],
+.clickable,
+.ui-btn,
+.shell-chip,
+.shell-chip-icon-btn,
+.session-card,
+.session-card-switch,
+.session-card-delete,
+.list-row,
+.task-row,
+.cron-row,
+.status-tile,
+.voice-card,
+.persona-card,
+.ui-card,
+.manifest-stamp,
+.psn-portrait-glyph,
+[data-clickable] { cursor: pointer; }
+button:disabled,
+[role="button"][aria-disabled="true"],
+.ui-btn:disabled,
+.shell-chip[aria-disabled="true"] { cursor: not-allowed; }
+button { font: inherit; color: inherit; background: none; border: none; padding: 0; }
+
+:root {
+  /* ── LEGACY FALLBACK TOKENS ──────────────────────────────────────
+     All visual tokens (colour, typography, shadow) are OVERRIDDEN on
+     `body` by dsh-theme.css, which imports @deepseek-ai/dsh-client-ui-theme
+     and re-binds these --c-* / --ink-* / --letterpress-* variables to
+     --dsw-alias-* semantic aliases.
+
+     The definitions below are kept as fallback defaults for surfaces
+     that don't inherit from body (e.g. detached shadow DOM), but the
+     active visual theme always comes from the dsh design system.
+
+     LAYOUT tokens (sizing, spacing, radius values, pet-specific
+     geometry) stay here — dsh provides colour/typography/shadow only,
+     not component geometry.
+     ──────────────────────────────────────────────────────────────── */
+
+  /* ---- Color tokens (fallback defaults — overridden by dsh on body) ---- */
+  --c-bg: transparent;
+
+  /* Surface — near-opaque white with a faint cool tint. macOS cards
+     and shells read as solid paper, not candy glass. */
+  --c-surface: rgba(255, 255, 255, 0.92);
+  --c-surface-blur: blur(16px) saturate(150%);
+  --c-surface-text: #1d1d1f;
+  --c-surface-text-muted: #6e6e73;
+  --c-surface-hover: rgba(0, 0, 0, 0.04);
+
+  /* Chart sizing — single source of truth so role-bars / usage-ring /
+     future cards stay consistent. Bump here when the metric needs to
+     grow, not per-component. */
+  --c-chart-bar-height: 72px;
+  --c-chart-bar-min-width: 120px;
+  --c-chart-bar-track-height: 56px;
+  --c-chart-bar-label-height: 16px;
+
+  /* Dropdown panel — solid (non-frosted) so the list reads as a real
+     surface over the settings shell. The trigger itself keeps the
+     frosted surface tokens above; only the floating panel is opaque. */
+  --c-dropdown-panel-bg: #ffffff;
+  --c-chart-ring-size: 56px;
+  --c-chart-ring-radius: 22;
+
+  /* The hairline edge of every surface — a faint dark rule, the macOS
+     separator language (replaces the old white-glass highlight). */
+  --c-edge: rgba(0, 0, 0, 0.10);
+  --c-edge-soft: rgba(0, 0, 0, 0.06);
+  --c-usage-warn: #c08030;
+
+  /* Skeleton placeholder — soft gray block + moving white sheen.
+     Tokenised so every loading state matches its surface. */
+  --c-skeleton: rgba(46, 52, 64, 0.07);
+  --c-skeleton-sheen: rgba(255, 255, 255, 0.55);
+
+  /* macOS-calmer shadow: a tight 1px contact + one soft lift. No inner
+     top-highlight — mac cards are flat paper, not glass. */
+  --c-surface-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.04),
+    0 8px 24px rgba(0, 0, 0, 0.08);
+  --c-surface-inset: none;
+
+  /* Accent — macOS system blue. Reserved for active/selected indicators
+     and focus. Body chrome does NOT use this. */
+  --c-accent: #0071e3;
+  --c-accent-soft: rgba(0, 113, 227, 0.14);
+  --c-accent-glow: 0 0 0 3px rgba(0, 113, 227, 0.22);
+
+  /* AI bubble fill — gradient cool grey → very pale blue. No border;
+     depth via shadow + inset top-highlight. */
+  --c-bubble-fill: linear-gradient(135deg, #ffffff 0%, #eef3f9 100%);
+  --c-bubble-text: var(--c-text);
+  --c-bubble-shadow:
+    0 6px 20px rgba(0, 0, 0, 0.18),
+    0 1px 0 rgba(255, 255, 255, 0.7) inset;
+
+  /* Glyph color for action-panel icons — white with a soft dark drop
+     shadow so they read on any desktop background. */
+  --c-icon: #ffffff;
+
+  --c-text: #1d1d1f;
+  --c-text-muted: #6e6e73;
+  --c-text-dim: #86868b;
+
+  /* Scrollbar thumb — Element Plus spec for light surfaces (the
+     white `surface-canvas` panels). Dark frosted-glass surfaces
+     keep using `--c-edge-soft` for the same role. */
+  --c-scrollbar-thumb: rgba(144, 147, 153, .3);
+  --c-scrollbar-thumb-hover: rgba(144, 147, 153, .5);
+
+  /* Scrollbar thickness — intended width/height for every
+     `::-webkit-scrollbar`. The thumb corner radius is set
+     separately on `::-webkit-scrollbar-thumb`, not here. */
+  --w-scrollbar: 6px;
+
+  /* Danger / destructive — macOS system red. */
+  --c-danger: #d70015;
+  --c-danger-soft: rgba(215, 0, 21, 0.12);
+  /* Success / positive — macOS system green. */
+  --c-ok: #34c759;
+  --c-ok-soft: rgba(52, 199, 89, 0.14);
+  /* Warning / partial — macOS system amber. */
+  --c-warning: #ff9f0a;
+  --c-warning-soft: rgba(255, 159, 10, 0.16);
+
+  /* ---- Role accent (§10.1.2) ----
+     Each role gets a muted hue from the same cool palette, picked
+     so they read distinctly in a stack without any single one
+     shouting. Used for the session-message left border + avatar
+     + tool-tag chip. Single source of truth — no hex literals
+     in the SessionDetail styles. */
+  --c-role-user:      #6a8fc7;
+  --c-role-assistant: #9a7fc7;
+  --c-role-tool:      #6a9f7a;
+  --c-role-system:    #9aa3b3;
+  --c-role-soft:      rgba(0, 0, 0, 0.04);
+
+
+
+  /* ---- Bubble sizing ----
+     Single source of truth for the chat bubble's max height. The
+     overlay (a separate OS window) can override this from its own
+     root to re-tune without touching the .bubble rule. */
+  --bubble-max-h: 60vh;
+  --bubble-bloom-duration: 480ms;
+  --bubble-bloom-delay: 360ms;
+
+  /* ---- Toast sizing ----
+     Single source of truth for the error/notice toast. The pet window is
+     280×360 (WINDOW_DEFAULTS), so max-w leaves ~12px each side; the 4-line
+     clamp caps height so a long error never overflows the window. */
+  --toast-max-w: 256px;
+  --toast-radius: var(--r-md);
+
+  /* ---- Motion ---- */
+  --t-instant: 0.08s;
+  --t-fast: 0.18s;
+  --t-base: 0.28s;
+  --t-slow: 0.42s;
+
+  /* ---- Skeleton ----
+     Shimmer loop duration. Faster than the previous hardcoded 1.5s
+     so a list of N rows doesn't read as "still loading" after the
+     data has already resolved. Single source of truth. */
+  --dur-skeleton: 1.2s;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-bounce: cubic-bezier(0.68, -0.55, 0.27, 1.55);
+
+  /* ---- Radius ---- */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 20px;
+  --r-pill: 9999px;
+
+  --font-base: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue',
+    'Hiragino Sans', 'Microsoft YaHei', sans-serif;
+
+  /* ---- Display fonts (§0.2) ----
+     macOS unification: every decorative face aliases to the system
+     sans/mono so the whole renderer reads as one family. The original
+     Fraunces/IM Fell/JetBrains stacks are gone — no serif or stylistic
+     mono survives app-wide. */
+  --font-display: var(--font-base);
+  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Code', Consolas, monospace;
+
+  /* ---- Cargo-manifest display fonts (used by MCP add modal) ----
+     IM Fell DW Pica SC: small-caps oldstyle for titles / labels —
+     reads as a 1920s airway bill. IM Fell DW Pica italic for the
+     manuscript hints. JetBrains Mono for the LIVE telemetry pane
+     and the inspector seal. Falls back to local fonts when the
+     network is unavailable so the modal still renders coherently. */
+  --font-manuscript: var(--font-base);
+  --font-telegraph: var(--font-mono);
+
+  /* ---- Letterpress / editorial display (Ask window + future) ----
+     Fraunces: a variable modern serif with an optical-size axis that
+     lets a single family serve both small body text and large
+     ornaments without losing contrast. Used for question body, option
+     text, Roman-numeral indices, type ornaments (§ ¶ ❦ ※), and the
+     italic dividing rule. Italic axis is also variable. */
+  --font-letterpress: 'Fraunces', Georgia, 'Times New Roman', 'Songti SC', 'Source Han Serif SC', serif;
+
+  /* ---- Letterpress palette (Ask window only) ----
+     Warm cream paper + deep ink + aged gilt + crimson stamp. Replaces
+     the candy-cyan accent for the Ask window specifically; the rest
+     of the renderer keeps --c-accent untouched. Scoped names so a
+     future swap is single-file. WCAG checks (against #faf5ed paper):
+       #1c1d22 ink          → 14.5:1  ✓ AAA body
+       #6e6e78 ink-mute     →  4.5:1  ✓ AA  body
+       #a07d3a gold         →  3.4:1  ✓ AA  large/UI only (ornaments, hover)
+       #1c1d22 on #a07d3a   →  4.6:1  ✓ AA  normal text (send button) */
+  --letterpress-paper:    #faf5ed;     /* warm cream — base of letter card */
+  --letterpress-paper-2:  #f3ecdb;     /* darker cream for inset / hover */
+  --letterpress-ink:      #1c1d22;     /* deep ink — primary text */
+  --letterpress-ink-mid:  #3a3d48;     /* secondary ink */
+  --letterpress-ink-mute: #6e6e78;     /* muted ink — meta, separators */
+  --letterpress-rule:     rgba(28, 29, 34, 0.18);
+  --letterpress-gold:     #a07d3a;     /* aged gilt — hover/active accent */
+  --letterpress-gold-hi:  #b08a44;     /* gilt highlight (hover) */
+  --letterpress-gold-soft:rgba(160, 125, 58, 0.22);
+  --letterpress-gold-glow:0 0 0 3px rgba(160, 125, 58, 0.18);
+  --letterpress-crimson:  #8b3a30;     /* deep crimson — FROM stamp, ornaments */
+  --letterpress-crimson-soft: rgba(139, 58, 48, 0.08);
+
+  /* ---- Ink palette (cargo manifest, scanner, wax seal) ----
+     Used by the MCP add modal and (later) any "shipping" surfaces.
+     --ink-* are grayscale inks; --port-* are the four stamp inks.
+     Paper is warm off-white to match a real airway bill. */
+  --ink-deep:    var(--c-text);          /* deep ink — aliases to macOS primary text */
+  --ink-mid:     var(--c-text-muted);
+  --ink-paper:   #f5f5f5;          /* warm-neutral paper backing */
+  --ink-paper-2: #ebebeb;          /* paper edge / fold */
+  --ink-paper-3: #d8d8d8;
+  --ink-rule:    var(--c-edge);
+  --ink-faded:   var(--c-text-dim);
+  --ink-mute:    var(--c-text-dim);
+  --port-red:    #a83a2b;          /* invalid / declined */
+  --port-green:  #3a8c5f;          /* ready / cleared */
+  --port-cyan:   #2a8db3;          /* live telemetry dot */
+  --seal-red:    #8b1e1e;          /* wax seal stamp */
+  --seal-edge:   rgba(139, 30, 30, 0.55);
+  --seal-bg:     rgba(139, 30, 30, 0.08);
+
+  /* ---- Inspector shell — shared across session detail / MCP add
+       / cron editor / settings. Every "inspector" surface in the
+       app wears the same five pieces of chrome so the user learns
+       the layout once:
+         1. `.shell-header` — mono eyebrow + id + persona/model +
+            live stats, slotted into the Modal title
+         2. `.shell-chips`  — role filter chips, left-aligned
+         3. `.shell-aside`  — dark right-side panel (telemetry,
+            departures, session insights)
+         4. `.shell-paper`  — left-side content panel (shape only —
+            the BACKGROUND is supplied by the caller via a
+            surface-modifier class: .surface-canvas / .surface-paper
+            / .surface-system. Each window picks its own
+            personality; the chrome stays uniform)
+         5. `.shell-footer` — muted meta strip (token totals,
+            timestamps, last activity)
+
+       Tokens here are the single source of truth — don't hex-pick
+       shades inside per-component CSS. ---- */
+  --shell-paper-edge:  var(--ink-rule);
+  --shell-aside-bg:    var(--ink-deep);
+  --shell-aside-tint:  #232938;
+  --shell-row-gap:     14px;
+  --shell-bubble-r:    16px;          /* assistant / user bubble */
+  --shell-card-r:      10px;          /* tool / system card */
+  --shell-bubble-me:   var(--port-cyan);
+  --shell-bubble-you:  #2a8db3;
+
+  /* ---- Surface tokens — the BACKGROUND of `.shell-paper`. Each
+       inspector window picks one of these three surfaces to give
+       itself a personality; the rest of the shell (chrome, fonts,
+       chips, aside) stays uniform.
+         surface-canvas   white / very-pale glass — session detail
+                          (chat transcript, iMessage feel)
+         surface-paper    warm off-white — MCP add (airway bill
+                          shipping form)
+         surface-system   cool blue-grey — cron editor (technical
+                          scheduling / GitHub Actions feel) ---- */
+  --surface-canvas-bg:    #ffffff;
+  --surface-canvas-edge:  #e1e4e8;
+  --surface-canvas-line:  rgba(15, 23, 42, 0.04);   /* faint ledger for context rules */
+
+  --surface-paper-bg:     var(--ink-paper);
+  --surface-paper-edge:   var(--ink-paper-3);
+  --surface-paper-line:   rgba(26, 31, 41, 0.04);
+
+  --surface-system-bg:    #eef2f6;                /* cool blue-grey */
+  --surface-system-edge:  #d4dbe2;
+  --surface-system-line:  rgba(15, 23, 42, 0.05);
+
+  /* ---- Diff viewer palette — GitHub-inspired (NOT the ink/port
+       tokens; those are status stamps for the MCP / cron editors).
+       White surface + soft green / soft red is the standard for
+       inline diffs; tokens here drive both the .diff-card chrome
+       and the inline styles passed to @codemirror/merge (via
+       CSS variables resolved inside CodeMirror's own DOM).
+       The single source of truth is :root — no hex literals in
+       diff-viewer.tsx or its CSS. ---- */
+  --diff-bg:           #ffffff;
+  --diff-fg:           #1a1f29;
+  --diff-border:       #d0d7de;
+  --diff-gutter-bg:    #f6f8fa;
+  --diff-gutter-fg:    #8c959f;
+  --diff-add-bg:       #e6ffec;
+  --diff-add-fg:       #0f5132;
+  --diff-add-strong:   #abf2bc;
+  --diff-del-bg:       #ffebe9;
+  --diff-del-fg:       #82071e;
+  --diff-del-strong:   #ffaba8;
+  --diff-highlight:    #fff8c5;
+  --diff-syntax-comment:    #6e7781;
+  --diff-syntax-string:     #0a3069;
+  --diff-syntax-number:     #0550ae;
+  --diff-syntax-keyword:    #cf222e;
+  --diff-syntax-function:   #8250df;
+  --diff-syntax-class:      #953800;
+  --diff-syntax-tag:        #116329;
+  --diff-syntax-punctuation: #1a1f29;
+
+  /* ---- Spacing scale (§0.3.2 — 7 values only) ---- */
+  --sp-1:  4px;
+  --sp-2:  8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-12: 48px;
+
+  /* ---- Size tokens (§0.3.4) ---- */
+  --s-control:        32px;
+  --s-toggle-w:       28px;
+  --s-toggle-h:       16px;
+  --s-toggle-knob:    12px;
+  --s-slider-track:    4px;
+  --s-slider-thumb:   14px;
+  --s-checkbox:       16px;
+  --s-avatar-lg:      96px;
+  --s-avatar-sm:      24px;       /* timeline-row seal plate — holds a single mono glyph */
+  --s-spinner-sm:     14px;
+  --s-spinner:        22px;
+  --s-empty-icon:     56px;
+  --s-icon:           16px;
+  --s-icon-row:       28px;
+  --s-flyout-w:      168px;
+  --s-flyout-w-max:  220px;
+  --s-card-modal-max-h: 400px;
+  --s-titlebar:       44px;
+  --s-navtabs:        40px;
+  --w-settings:      760px;
+  --h-settings:      580px;
+
+  /* ---- Border widths (§0.3.5) ---- */
+  --bw-focus-ring: 2px;
+  --bw-control: 1px;
+  --bw-card: 1px;
+  --bw-row-active: 2px;
+
+  /* ---- Disabled / press / link ---- */
+  --press-scale: 0.97;
+  --disabled-opacity: 0.45;
+  --opacity-link-hover: 0.7;
+
+  /* ---- Avatar swatches (used by persona hero / cards / new-persona
+       modal). Eight muted hues — warm + cool mix — so any stack of
+       personas reads distinctly without any one shouting. The new-
+       persona modal exposes the same eight to the picker so what the
+       user picks on create is what they see on the card. ---- */
+  --avatar-0: linear-gradient(135deg, #e8b3b3, #d99393);
+  --avatar-1: linear-gradient(135deg, #e9c994, #d2a86c);
+  --avatar-2: linear-gradient(135deg, #a8c8a4, #87ab83);
+  --avatar-3: linear-gradient(135deg, #93c9c5, #6da6a2);
+  --avatar-4: linear-gradient(135deg, #a8c5e8, #82a8d2);
+  --avatar-5: linear-gradient(135deg, #c5b3e0, #a48dc5);
+  --avatar-6: linear-gradient(135deg, #b8bcc4, #959aa3);
+  --avatar-7: linear-gradient(135deg, #ddc9a8, #c2ab85);
+
+  /* ---- Console rail (settings) ---- */
+  --rail-w:           72px;
+  --rail-pad-y:       16px;
+  --rail-item-h:      52px;
+  --rail-item-w:      52px;
+  --rail-radius:      12px;
+  --rail-accent-w:    3px;
+  --rail-bg:          rgba(255, 255, 255, 0.42);
+  --rail-bg-active:   rgba(0, 113, 227, 0.18);
+  --rail-bg-hover:    rgba(0, 113, 227, 0.10);
+  --rail-tip-bg:      rgba(28, 36, 50, 0.92);
+
+  /* ---- Settings stage (the right pane of the settings shell) ---- */
+  --stage-pad-x:      28px;
+  --stage-pad-y:      22px;
+  --stage-head-h:     56px;
+  --stage-head-eyebrow: rgba(46, 52, 64, 0.45);
+  --opacity-disabled-row: 0.5;
+
+  /* ---- macOS System Settings design tokens ----
+     Reproduces the macOS Sonoma/Sequoia System Settings look:
+     - Light grey canvas (#f5f5f7) with white card surfaces
+     - SF-style system blue accent (#007AFF)
+     - Quiet separators, generous whitespace
+     - 10px card radius, subtle shadows */
+  --macos-canvas:       #f5f5f7;
+  --macos-card-bg:      #ffffff;
+  --macos-card-border:  rgba(0, 0, 0, 0.10);
+  --macos-card-radius:  10px;
+  --macos-card-shadow:  0 0 0 1px rgba(0,0,0,.06), 0 1px 3px rgba(0,0,0,.04);
+  --macos-card-shadow-hover: 0 0 0 1px rgba(0,0,0,.08), 0 2px 8px rgba(0,0,0,.08);
+  --macos-separator:    rgba(0, 0, 0, 0.09);
+  --macos-row-hover:    rgba(0, 0, 0, 0.03);
+  --macos-section-text: #86868b;
+  --macos-section-size: 11px;
+  --macos-accent:       #007AFF;
+  --macos-accent-soft:  rgba(0, 122, 255, 0.10);
+  --macos-toggle-on:    #34c759;
+  --macos-toggle-off:   #e9e9ea;
+  --macos-row-py:       12px;
+  --macos-card-px:      20px;
+  --macos-card-py:      8px;
+
+  font-family: var(--font-base);
+  overflow: hidden;
+}
+
+/* Scrollbar — visual recipe mirrors what Element Plus does for
+   its custom scrollbar (rounded thumb, no native up/down buttons,
+   invisible rail):
+     - bar width / height:      6px (no fat grey rail)
+     - thumb:                   project-token colour, 4px radius
+                                (visibly rounded ends on a 6px
+                                 track — not the useless `999px`
+                                 pill that past versions used)
+     - up / down arrow buttons: hidden via `display: none` on
+                                `::-webkit-scrollbar-button` (both
+                                axis directions, both halves)
+     - rail + corner:           transparent + `display: none`
+                                so nothing surrounds the thumb
+
+   We use the BARE pseudo-element form (`::-webkit-scrollbar-thumb`,
+   no leading `*`). The `*::-webkit-scrollbar-thumb` form is valid
+   CSS but Chromium silently ignores it on some builds, which is
+   why earlier versions of this file kept leaking the default grey
+   square-cornered thumb + the native up/down arrows. */
+
+/* WebKit / Chromium path — Electron's renderer is pure Chromium
+   (no Firefox / WebKitGTK), so the legacy `::-webkit-scrollbar-*`
+   pseudo-elements are the only path. Do NOT reintroduce the
+   standard `scrollbar-width` / `scrollbar-color` on top of these:
+   modern Chromium treats their presence as an opt-in to the
+   standard scrollbar model and silently suppresses these rules,
+   leaking the default square thumb + native arrow buttons back in. */
+::-webkit-scrollbar {
+  width: var(--w-scrollbar);
+  height: var(--w-scrollbar);
+}
+::-webkit-scrollbar-thumb {
+  background-color: var(--c-scrollbar-thumb);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--c-scrollbar-thumb-hover);
+}
+/* Kill native chrome — no up / down / left / right triangle
+   buttons, no track, no corner. The axis-filtered + universal
+   combo covers every Chromium rendering mode. */
+::-webkit-scrollbar-button,
+::-webkit-scrollbar-button:vertical:start:decrement,
+::-webkit-scrollbar-button:vertical:end:increment,
+::-webkit-scrollbar-button:horizontal:start:decrement,
+::-webkit-scrollbar-button:horizontal:end:increment {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-track-piece,
+::-webkit-scrollbar-corner {
+  background: transparent !important;
+  display: none !important;
+}
+
+/* Cursor fallback — every clickable surface gets a pointer cursor by
+   default. Existing class-scoped `cursor: pointer` rules keep their
+   higher specificity and remain valid overrides. Disabled controls
+   fall through to not-allowed so the affordance stays honest. */
+:where(button, [role="button"], a[href], summary, label[for], .clickable) { cursor: pointer; }
+:where(button, [role="button"])[disabled], :where(button, [role="button"])[aria-disabled="true"] { cursor: not-allowed; }
+
+/* Modal / window entrance — fade + 4px slide-up. Reuses --t-base +
+   --ease-out so timing stays in sync with the existing animation
+   vocabulary. Apply via [data-rise] on the shell root. */
+@keyframes shell-rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.ui-modal[data-rise] > .shell, .window-shell[data-rise] { animation: shell-rise var(--t-base) var(--ease-out) both; }
+
+/* Voice card hover lift — reuse reg-card transform pattern with 1px
+   lift. Transition reuses --t-fast / --ease-out. */
+.is-voice:hover { transform: translateY(-1px); transition: transform var(--t-fast) var(--ease-out); }
+
+/* List stagger entrance — parent [data-stagger], children read --i for
+   per-item delay in 40ms steps. Pure CSS, zero JS animation. */
+[data-stagger] > * { animation: shell-rise var(--t-base) var(--ease-out) both; animation-delay: calc(var(--i, 0) * 40ms); }
+
+html, body, #app {
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  /* Interactive by default — every secondary window (settings, flyout, ask,
+     approval, and any added later) is a normal card that catches clicks
+     without a per-window CSS entry. Only the pet window needs document-level
+     passthrough (handled below). */
+  user-select: text;
+  overflow: hidden;
+  -webkit-app-region: no-drag;
+  pointer-events: auto;
+}
+
+/* The pet window is the lone exception: data-window is blank (the main and
+   per-agent pet windows load with no ?window=). It stacks its controls over a
+   transparent document so clicks on empty areas fall through to the Live2D
+   canvas behind them (the click-reaction feature), and the chrome is not
+   selectable. The bubble and voice overlays are click-through at the OS
+   level (setIgnoreMouseEvents), so their CSS pointer-events state is moot. */
+html[data-window=''],
+html[data-window=''] body,
+html[data-window=''] #app {
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Ask-window runtime-injected CSS custom properties.
+   The renderer (`bindAskCssVars` in renderer/ui/window/ask-window.tsx)
+   sets these on the ask window's root element at mount via
+   `element.style.setProperty`. We declare them statically here so the
+   IDE treats the references in style-console.css as resolved AND so a
+   flash of unstyled content (before React mounts the bindings) still
+   lands on the right numbers. Runtime values win — these are just
+   fallback declarations matching AskConfig defaults in
+   src/shared/ask-config.ts. */
+html[data-window='ask'] {
+  --ask-press-in:        550ms;
+  --ask-option-in:       380ms;
+  --ask-option-stagger:  70ms;
+  --ask-waiting-breath:  2600ms;
+  --ask-font-letterpress: var(--font-letterpress);
+  --ask-font-telegraph:   var(--font-telegraph);
+  --ask-msg-px:          14.5px;
+  --ask-option-px:       13.5px;
+  --ask-numeral-px:      13px;
+  --ask-ornament-px:     30px;
+  --ask-msg-line-clamp:  4;
+  --ask-option-line-clamp: 2;
+  /* Per-row entrance stagger; the renderer sets this inline on each
+     <li class="ask-option-row"> as `--row-delay: ${i*70}ms`. */
+  --row-delay:           0ms;
+}
+
+.root {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Interactive opt-back-in. The pet canvas + UI affordances catch events;
+   the empty space around the model stays passthrough. Bubble + input
+   opt back in from their own CSS modules. */
+.stage,
+.action-panel,
+.menu,
+.toast {
+  pointer-events: auto;
+}
+
+/* ============================================================================
+   Stage
+============================================================================ */
+.stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  overflow: hidden;
+}
+.stage-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  position: relative;
+}
+.stage-canvas canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+.stage-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--c-text-muted);
+  font-size: 12px;
+  text-align: center;
+  padding: 16px;
+  pointer-events: none;
+  background: transparent;
+}
+.stage-placeholder .spinner {
+  /* Legacy fallback — kept for any code that still emits the class
+     name. The renderer itself renders ✶ instead, but a stray third-
+     party consumer (or older code path) would otherwise show a broken
+     spinner. Render nothing when the class survives. */
+  display: none;
+}
+
+
+/* ============================================================================
+   Right-click menu (legacy, kept for fallback)
+============================================================================ */
+.menu {
+  position: absolute;
+  background: var(--c-surface);
+  color: var(--c-surface-text);
+  border-radius: var(--r-lg);
+  padding: 8px 0;
+  min-width: 180px;
+  backdrop-filter: var(--c-surface-blur);
+  -webkit-backdrop-filter: var(--c-surface-blur);
+  border: 1px solid var(--c-edge);
+  box-shadow: var(--c-surface-shadow), var(--c-surface-inset);
+  font-size: 14px;
+  pointer-events: auto;
+  animation: menu-in var(--t-fast) var(--ease-spring);
+  transform-origin: bottom right;
+  z-index: 100;
+}
+@keyframes menu-in {
+  from { opacity: 0; transform: scale(0.85) translateY(6px); }
+  to   { opacity: 1; transform: scale(1) translateY(0); }
+}
+.menu-item {
+  padding: 9px 16px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  transition: background var(--t-instant) var(--ease-out);
+}
+.menu-item:hover { background: var(--c-surface-hover); }
+.menu-divider {
+  height: 1px;
+  background: var(--c-edge-soft);
+  margin: 4px 0;
+}
+.menu-indicator { margin-left: auto; opacity: 0.7; }
+
+/* ============================================================================
+   Action panel (vertical icon column)
+   ----------------------------------------------------------------------------
+   Each icon slot hosts a single <Icon /> — SVG sprite, currentColor, no
+   emoji. Hover lifts the icon 1px and reveals a soft glass pill behind it.
+============================================================================ */
+.action-panel {
+  position: fixed;
+  right: 14px;
+  bottom: 14px;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  width: 44px;
+  background: transparent;
+  pointer-events: auto;
+  overflow: visible;
+  animation: action-in var(--t-row) ease-out;
+}
+@keyframes action-in {
+  from { opacity: 0; transform: scale(0.9); }
+  to   { opacity: 1; transform: scale(1); }
+}
+.action-slot { position: relative; display: flex; }
+.action-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 36px;
+  border: 0;
+  background: transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  color: var(--c-icon);
+  padding: 0;
+  margin: 0;
+  flex-shrink: 0;
+  /* White icon with dark drop shadow reads on any desktop wallpaper. */
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.65));
+  transition:
+    background var(--t-fast) var(--ease-out),
+    transform var(--t-fast) var(--ease-spring);
+}
+.action-icon:hover {
+  background: rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  transform: translateY(-1px);
+}
+.action-icon:active { transform: translateY(0) scale(0.94); }
+.action-icon.active { background: var(--c-accent-soft); }
+.action-icon.open { background: rgba(255, 255, 255, 0.22); }
+
+/* Hover label — frosted bubble to the LEFT of the icon, appears
+   after a 200ms hover delay so accidental mouse-overs don't
+   flash tooltips. Pure CSS — no JS timer. */
+.action-label {
+  position: absolute;
+  right: calc(100% + 8px);
+  top: 50%;
+  transform: translateY(-50%) translateX(4px);
+  background: var(--c-surface);
+  color: var(--c-text);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 6px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow: var(--c-surface-shadow);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--c-edge);
+  transition: opacity var(--t-fast) var(--ease-out), transform var(--t-fast) var(--ease-out);
+  transition-delay: 0s, 0s;
+}
+.action-slot:hover .action-label {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
+  transition-delay: 0.2s, 0.2s;
+}
+/* Small arrow on the right side of the bubble, pointing at the icon.
+   Pure CSS triangle (border trick): a zero-size box with two transparent
+   borders and one filled border renders a single clean right-pointing
+   triangle. A filled rotated square reads as a diamond plus nested border
+   lines — don't use that here. Same fill as the bubble, so it joins the
+   edge seamlessly (the bubble has no border line, only a shadow). */
+.action-label::after {
+  content: '';
+  position: absolute;
+  right: -6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 0;
+  height: 0;
+  border-top: 6px solid transparent;
+  border-bottom: 6px solid transparent;
+  border-left: 6px solid var(--c-surface);
+}
+.action-icon svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+  /* `currentColor` lets the parent `color` token win. */
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ============================================================================
+   Flyout window (transient OS panels — persona picker + TTS)
+   ----------------------------------------------------------------------------
+   INTENTIONALLY COMPACT — no Section/Field scaffolding, no numbered
+   markers, no hint copy. The card is a single frosted surface; TTS
+   rows are horizontal: [label] [value-chip] [control-flex]. Slider
+   capped at 100px so the panel stays ~180px wide.
+============================================================================ */
+/* fit-content: the root must size to the card, not to the viewport -
+   the window resize loop measures this box, and a viewport-filling
+   block feeds its own width back and spirals the window narrower. */
+.flyout-root { padding: 10px; box-sizing: border-box; width: fit-content; }
+.flyout-card {
+  min-width: 168px;
+  max-width: 220px;
+  background: var(--c-surface);
+  color: var(--c-surface-text);
+  border-radius: var(--r-md);
+  padding: 6px;
+  backdrop-filter: var(--c-surface-blur);
+  -webkit-backdrop-filter: var(--c-surface-blur);
+  border: 1px solid var(--c-edge);
+  box-shadow: var(--c-surface-shadow), var(--c-surface-inset);
+  pointer-events: auto;
+  font-size: 11.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: menu-in var(--t-fast) var(--ease-spring);
+  transform-origin: bottom right;
+}
+
+/* Persona items — same dot + name pattern. Subtler row background
+   on hover for click discoverability. */
+.flyout-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--c-surface-text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--t-instant) var(--ease-out), color var(--t-instant) var(--ease-out);
+}
+.flyout-item:hover { background: var(--c-surface-hover); }
+.flyout-item.current { color: var(--c-accent); }
+.flyout-item-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--c-surface-text-muted);
+  opacity: 0.5;
+  flex-shrink: 0;
+}
+.flyout-item.current .flyout-item-dot { background: var(--c-accent); opacity: 1; }
+
+.flyout-empty {
+  color: var(--c-surface-text-muted);
+  padding: 10px 8px;
+  text-align: center;
+  font-size: 11.5px;
+}
+
+/* Models flyout — split into 动作 / 表情 sections. Wider than the
+   persona list to fit long group names; vertically scrollable when a
+   model ships dozens of expressions. */
+.models-flyout-card {
+  min-width: 200px;
+  max-width: 260px;
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 6px 4px;
+}
+.models-flyout-section + .models-flyout-section {
+  margin-top: 6px;
+  border-top: 1px solid var(--c-line, rgba(255, 255, 255, 0.08));
+  padding-top: 6px;
+}
+.models-flyout-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 12px;
+  font-family: var(--font-telegraph);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--c-text-dim);
+}
+.models-flyout-count {
+  font-size: 9px;
+  color: var(--c-text-mute);
+}
+.models-flyout-item {
+  width: 100%;
+  text-align: left;
+}
+.models-flyout-exp-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.models-flyout-exp-row .models-flyout-item {
+  flex: 1;
+}
+.models-flyout-stack {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  border: 1px solid var(--c-line);
+  background: transparent;
+  color: var(--c-text-mute);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color .15s ease, border-color .15s ease;
+}
+.models-flyout-stack:hover {
+  color: var(--c-accent);
+  border-color: var(--c-accent);
+}
+
+/* TTS row: label | value-chip | control (slider/toggle) all on one
+   line. The control slot flexes so the slider fills remaining
+   space. */
+.flyout-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--r-sm);
+  transition: background var(--t-instant) var(--ease-out);
+}
+.flyout-row:hover { background: var(--c-surface-hover); }
+.flyout-row-label {
+  font-size: 11px;
+  color: var(--c-text-muted);
+  flex-shrink: 0;
+  min-width: 36px;
+}
+.flyout-row-val {
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
+  color: var(--c-text-dim);
+  min-width: 32px;
+  text-align: right;
+  flex-shrink: 0;
+}
+.flyout-row-control {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  justify-content: flex-end;
+}
+.flyout-row-control .ui-slider { width: 100px; gap: 0; }
+.flyout-row-control .ui-slider-val { display: none; }
+
+/* ============================================================================
+   Window shell (shared chrome for every secondary OS window)
+   ----------------------------------------------------------------------------
+   The settings, ask, and any future secondary window share ONE shell.
+   The shell wraps a single frosted-glass card. Inside the card sits an
+   optional titlebar (drag handle) and a body. There is NO visual divider
+   between titlebar and body — the card is one piece, the titlebar is
+   just a padded hit target for dragging.
+
+   The previous design split the card into two stacked surfaces with a
+   1px inset highlight at the seam; users reported that line as a
+   "分裂" (jarring divider). The new design has one border, one shadow,
+   one inset highlight — the whole card reads as one object.
+============================================================================ */
+.window-shell {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--c-surface);
+  border-radius: var(--r-xl);
+  user-select: text;
+  -webkit-app-region: no-drag;
+  animation: menu-in var(--t-base) var(--ease-spring);
+}
+
+/* Approval + ask windows are opaque (the BrowserWindow sets
+   `transparent: false`); force a solid surface so the rgba `--c-surface`
+   shared with settings doesn't bleed the OS background through. The
+   approval window swaps this for its own macOS material + radius (see the
+   approval section below). */
+html[data-window='ask'] .window-shell {
+  background: #f8fafd;
+}
+
+/* The shell has its own internal titlebar (`Titlebar` + `useDragWindow`)
+   so the inner card lives flush with the OS window. The original
+   `inset: 4px` left a hairline white margin around the content; that
+   only made sense when the OS drew the title bar (so the card didn't
+   clip under the OS chrome). With `frame: false` the entire window
+   IS the shell, so we go edge-to-edge. A 1px outer ring (instead of
+   a 4px gap) keeps the editorial "single object" feel.
+   When the shell is rendered WITHOUT its titlebar (because the OS
+   draws one), drop the inner titlebar slot + tighten the body padding
+   so content doesn't double-pad under the OS chrome. */
+.window-shell.no-titlebar .window-body { padding-top: 0; }
+
+.window-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--c-text);
+  display: flex;
+  flex-direction: column;
+  -webkit-app-region: no-drag;
+}
+
+/* Form controls inside the body explicitly opt OUT of drag (just for
+   defense in depth). Focus styling is per-component; no global ring. */
+.window-body input,
+.window-body select,
+.window-body textarea,
+.window-body button {
+  -webkit-app-region: no-drag;
+  pointer-events: auto;
+}
+.window-body input,
+.window-body textarea {
+  cursor: text;
+}
+
+/* ============================================================================
+   Ask window (independent OS window)
+   ----------------------------------------------------------------------------
+   Layout-level concerns live here; visual styling of letter / options /
+   custom answer / waiting lives in style-console.css.
+   ----------------------------------------------------------------------------
+   The window is 360×380; the body is ~340px after the titlebar. The
+   .ask-body is a flex column that fills the body height, then
+   .ask-stack inside it stacks three regions:
+     - letter card (fixed height, top)
+     - options-wrap (flex:1, scrolls, middle)
+     - custom row (fixed height, bottom)
+   This stops the option area from pushing the custom-answer input
+   off-screen when many options arrive.
+============================================================================ */
+.ask-body {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  font-size: 12.5px;
+  padding: 6px 0 0;
+  overflow: hidden;
+}
+
+/* ============================================================================
+   Approval window (independent OS window, sibling of ask)
+   ----------------------------------------------------------------------------
+   The tool-call interrupt surface, styled as a macOS alert: light frosted
+   material, aqua primary action. The window owns a small macOS palette
+   (`--mac-*`) instead of riding the shared `--c-*` tokens so the surface
+   reads as one designed object.
+   The window auto-sizes to its content (the renderer measures and asks
+   main via `approval:resize`). The body is a flex column that fills the
+   window: `.approval-scroll` scrolls the content and `.approval-footer`
+   is a pinned sibling below it, so the verdict buttons never scroll out
+   of view on a tall diff.
+============================================================================ */
+html[data-window='approval'] {
+  --mac-ink: #1d1d1f;
+  --mac-ink-dim: #6e6e73;
+  --mac-accent: #007aff;
+  --mac-accent-soft: rgba(0, 122, 255, 0.1);
+  --mac-ok: #34c759;
+  --mac-ok-soft: rgba(52, 199, 89, 0.13);
+  --mac-ok-ink: #1a7f37;
+  --mac-danger-soft: rgba(255, 59, 48, 0.1);
+  --mac-danger-ink: #c41f1e;
+  --mac-warn: #ff9500;
+  --mac-warn-soft: rgba(255, 150, 0, 0.13);
+  --mac-hairline: rgba(0, 0, 0, 0.08);
+  --mac-card: rgba(255, 255, 255, 0.75);
+  --font-base: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Segoe UI', sans-serif;
+}
+html[data-window='approval'] .window-shell {
+  background: linear-gradient(180deg, #fbfbfd 0%, #f4f4f7 100%);
+  border: 1px solid var(--mac-hairline);
+  /* macOS Big Sur alert radius — pronounced rounding reads as the
+     platform, not a generic corner. */
+  border-radius: 16px;
+}
+/* Entrance: main shows the window at open (ask geometry), then the root
+   pops in — scale + fade from the center (the window sits dead-centre,
+   so a centered scale reads as a modal appearing). Plays once per fresh
+   popup; reduced-motion users get a plain instant appearance. */
+@keyframes approval-pop {
+  from { opacity: 0; transform: scale(0.96); }
+}
+html[data-window='approval'] .approval-root.is-open {
+  animation: approval-pop 220ms var(--ease-spring);
+}
+/* Exit: the verdict buttons add .is-closing before the reply ships; main
+   destroys the window once the reply lands, so this mirrors the entrance
+   exactly (scale + fade, same duration family). */
+@keyframes approval-pop-out {
+  to { opacity: 0; transform: scale(0.96); }
+}
+html[data-window='approval'] .approval-root.is-closing {
+  animation: approval-pop-out 170ms var(--ease-out) forwards;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-window='approval'] .approval-root.is-open,
+  html[data-window='approval'] .approval-root.is-closing { animation: none; }
+}
+.approval-body {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  gap: 12px;
+  font-size: 13px;
+  padding: 0 16px 14px;
+  overflow: hidden;
+}
+/* Scrollable content region — the footer below it is flex-pinned, so
+   tall diffs scroll here and the buttons stay put. */
+.approval-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.approval-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 0 4px;
+  cursor: grab;
+}
+.approval-head:active { cursor: grabbing; }
+.approval-head-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--mac-warn-soft);
+  color: var(--mac-warn);
+  flex-shrink: 0;
+}
+.approval-tool {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--mac-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* dsh context chips (sandbox × preset) — pushed right in the head row,
+   reusing .approval-chip for the pill itself. */
+.approval-ctx {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.approval-reason {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--mac-ink);
+  background: var(--mac-card);
+  border: 1px solid var(--mac-hairline);
+  border-radius: 8px;
+  padding: 8px 12px;
+  word-break: break-word;
+}
+.approval-args-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  /* Fixed 540px column (ask geometry) — the card scrolls internally
+     and the window never re-fits around the args. */
+  height: 540px;
+}
+.approval-args-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--mac-ink-dim);
+}
+/* Diff — the session detail's DiffCard renders the body only; the head
+   is rebuilt here in the window's own macOS style: group caption, mono
+   file path with a disk glyph, +/- stat pills. The body grows/shrinks
+   with the diff and the window auto-sizes to fit it (see .approval-scroll). */
+.approval-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.approval-diff-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.approval-diff-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.approval-diff-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--mac-ink-dim);
+  flex-shrink: 0;
+}
+.approval-diff-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--mac-ink-dim);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.approval-diff-file svg {
+  color: var(--mac-accent);
+  flex-shrink: 0;
+}
+.approval-diff-file-name {
+  font-weight: 600;
+  color: var(--mac-ink);
+  flex-shrink: 0;
+}
+.approval-diff-file-dir {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.approval-diff-stats {
+  display: inline-flex;
+  gap: 4px;
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.approval-diff-stats span {
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+.approval-diff-stats .is-add { background: var(--mac-ok-soft); color: var(--mac-ok-ink); }
+.approval-diff-stats .is-del { background: var(--mac-danger-soft); color: var(--mac-danger-ink); }
+/* Adaptive height: the body never clamps itself here — the window's
+   auto-size fits the diff; collapse/scroll are owned by DiffCard's wrapper. */
+/* Inspector-style args card: one hairline-separated table; nested
+   object/array groups indent under a rail. */
+.approval-args-ui {
+  display: flex;
+  flex-direction: column;
+  background: var(--mac-card);
+  border: 1px solid var(--mac-hairline);
+  border-radius: 8px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.approval-args-ui > .approval-row + .approval-row {
+  border-top: 1px solid rgba(0, 0, 0, 0.05);
+}
+.approval-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 10px;
+}
+.approval-row.is-inline {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+.approval-row-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--mac-ink-dim);
+}
+.approval-row-value {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--mac-ink);
+  word-break: break-word;
+}
+.approval-row-more {
+  font-size: 11px;
+  color: var(--mac-ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+.approval-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.approval-group .approval-row {
+  padding: 3px 0 3px 14px;
+  border-left: 2px solid var(--mac-hairline);
+}
+.approval-path {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--mac-accent);
+  word-break: break-all;
+}
+.approval-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+/* Read-only macOS switch for boolean args. */
+.approval-switch {
+  position: relative;
+  display: inline-block;
+  width: 34px;
+  height: 21px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.16);
+  transition: background var(--t-base) var(--ease-out);
+  flex-shrink: 0;
+}
+.approval-switch.is-on { background: var(--mac-ok); }
+.approval-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: transform var(--t-base) var(--ease-spring);
+}
+.approval-switch.is-on .approval-switch-knob { transform: translateX(13px); }
+/* Code payload (content/command/...): mono block with a fade-out mask and
+   a show-all toggle while clamped. */
+.approval-code pre {
+  margin: 0;
+  padding: 8px 10px;
+  background: rgba(0, 0, 0, 0.045);
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--mac-ink);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 220px;
+  overflow: auto;
+}
+.approval-code.is-clamped pre {
+  max-height: 168px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(180deg, #000 0, #000 62%, transparent 100%);
+}
+.approval-expand {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 0 2px 6px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--mac-accent);
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease-out);
+}
+.approval-expand:hover { background: var(--mac-accent-soft); }
+.approval-json {
+  margin: 0;
+  padding: 8px 10px;
+  background: rgba(0, 0, 0, 0.045);
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--mac-ink);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 180px;
+  overflow: auto;
+}
+.approval-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.approval-chip {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--mac-ink);
+  background: rgba(0, 0, 0, 0.055);
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  border-radius: 5px;
+  padding: 1px 7px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Actions — macOS alert convention: destructive left, primary right,
+   right-aligned row. The footer is a flex-pinned sibling of the scroll
+   region (see .approval-body), so the buttons never scroll away. */
+.approval-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 0 2px;
+  flex-shrink: 0;
+}
+.approval-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.approval-btn {
+  padding: 6px 14px;
+  border-radius: 7px;
+  border: 1px solid var(--mac-hairline);
+  background: #fff;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--mac-ink);
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease-out),
+              border-color var(--t-fast) var(--ease-out),
+              color var(--t-fast) var(--ease-out),
+              filter var(--t-fast) var(--ease-out),
+              transform var(--t-fast) var(--ease-out);
+  -webkit-app-region: no-drag;
+}
+.approval-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+/* Press feedback + keyboard focus — the macOS alert affordances. */
+.approval-btn:active:not(:disabled) { transform: scale(0.97); }
+.approval-btn:focus-visible { outline: 2px solid var(--mac-accent); outline-offset: 2px; }
+.approval-btn:hover:not(:disabled) { background: rgba(0, 0, 0, 0.035); }
+.approval-btn.is-reject:hover:not(:disabled) {
+  background: var(--mac-danger-soft);
+  border-color: rgba(255, 59, 48, 0.3);
+  color: var(--mac-danger-ink);
+}
+.approval-btn.is-ghost:hover:not(:disabled) {
+  border-color: var(--mac-accent);
+  color: var(--mac-accent);
+  background: var(--mac-accent-soft);
+}
+.approval-btn.is-approve {
+  background: var(--mac-accent);
+  border-color: var(--mac-accent);
+  color: #fff;
+  font-weight: 600;
+}
+.approval-btn.is-approve:hover:not(:disabled) {
+  background: var(--mac-accent);
+  filter: brightness(1.08);
+}
+.approval-waiting {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-height: 120px;
+  color: var(--mac-ink-dim);
+}
+.approval-waiting-glyph {
+  font-family: var(--font-base);
+  font-size: 34px;
+  color: var(--mac-ink-dim);
+  opacity: 0.6;
+}
+
+/* Diff preview — rendered by the session detail's own DiffCard
+   (diff-viewer.tsx, its `.diff-card-body` owns the scroll); nothing
+   diff-specific lives here. */
+
+/* ============================================================================
+   Toast / error
+   ----------------------------------------------------------------------------
+   Frosted danger-card. Lives in the small pet window (280×360), so it is
+   hard-bounded: a 4-line clamp caps height and overflow-wrap keeps long /
+   unbreakable tokens inside the width. A column stack flows multiple
+   toasts instead of piling them on one shared absolute top. Enter/exit
+   motion is driven from JS (renderer/ui/animations animateIn/animateOut),
+   so there is no entrance keyframe here — only the resting material.
+============================================================================ */
+.toast-stack {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  /* The stack never eats clicks — only the toasts (and their retry buttons)
+     opt back in, so gaps between toasts pass through to the pet beneath. */
+  pointer-events: none;
+}
+.toast-stack > * { pointer-events: auto; }
+/* Settings/secondary windows pin the stack to the viewport (no positioned
+   pet container to anchor `absolute` against) and lift it above the inline
+   modals (z 200 > .ui-modal-backdrop 100). */
+.toast-stack--window { position: fixed; }
+
+.toast {
+  width: 100%;
+  max-width: var(--toast-max-w);
+  /* Frosted surface card — same glass language as the input / menu / panels
+     (surface + hairline edge + shared depth). No danger wash, no accent bar:
+     an error reads as a calm notice in the system theme instead of a jarring
+     red block. */
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--toast-radius);
+  background: var(--c-surface);
+  backdrop-filter: var(--c-surface-blur);
+  -webkit-backdrop-filter: var(--c-surface-blur);
+  border: 1px solid var(--c-edge);
+  box-shadow: var(--c-surface-shadow), var(--c-surface-inset);
+  color: var(--c-text);
+  font-size: 12.5px;
+  line-height: 1.45;
+  overflow: hidden;
+}
+/* Glyph + text on one row; the text flexes and clamps, the glyph holds. */
+.toast-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.toast-icon {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--c-accent);
+}
+/* Success variant — green check with a quick springy pop so a completed
+   install reads as a win, not a notice. */
+.toast--success .toast-icon {
+  color: #34c759;
+  animation: toast-check-pop 0.45s var(--ease-spring);
+}
+@keyframes toast-check-pop {
+  0%   { transform: scale(0.3) rotate(-14deg); }
+  55%  { transform: scale(1.3) rotate(5deg); }
+  100% { transform: scale(1) rotate(0); }
+}
+.toast-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  text-wrap: pretty;
+  /* Hard cap: never grow past four lines. min-width:0 + overflow-wrap keep
+     unbreakable tokens wrapping inside the width; the clamp keeps height
+     bounded, so a long error stays within the pet window instead of
+     spilling over the model / input. Full text remains available via title. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+}
+.toast-retry {
+  align-self: flex-end;
+  border: 1px solid var(--c-accent);
+  background: var(--c-accent-soft);
+  color: var(--c-surface-text);
+  padding: 3px 12px;
+  border-radius: var(--r-pill);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: filter var(--t-fast) var(--ease-out);
+}
+.toast-retry:hover { filter: brightness(0.97); }
+.toast-retry:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 2px;
+}
+/* Progress bar — thin hairline track, gradient fill that shimmers left →
+   right to read as "still downloading" even when progress is stalled on
+   a partial tick. Width transitions so each progress patch animates to
+   its new value instead of jumping. */
+.toast-progress {
+  height: 4px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--c-accent) 12%, transparent);
+  overflow: hidden;
+}
+.toast-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--c-accent), var(--port-cyan), var(--c-accent));
+  background-size: 200% 100%;
+  animation: toast-progress-shimmer 1.4s linear infinite;
+  transition: width var(--t-base) var(--ease-out);
+}
+@keyframes toast-progress-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+/* Compaction toast variant — distinct card with cyan accent, taller
+   progress bar, and expandable summary area. Shares the frosted-glass
+   surface with regular toasts but adds a dashed accent border so the
+   user reads it as a system-level event, not an error. */
+.toast--compaction {
+  border: 1px dashed color-mix(in srgb, var(--port-cyan) 55%, var(--c-edge));
+  background: color-mix(in srgb, var(--port-cyan) 4%, var(--c-surface));
+}
+.toast--compaction .toast-icon { color: var(--port-cyan); }
+.toast-progress--compaction {
+  height: 6px;
+  border-radius: 3px;
+  position: relative;
+  overflow: hidden;
+}
+.toast-progress-fill--compaction {
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--port-cyan), color-mix(in srgb, var(--port-cyan) 60%, white), var(--port-cyan));
+  background-size: 200% 100%;
+  animation: toast-progress-shimmer 1.4s linear infinite;
+}
+.toast-progress-shimmer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 30%;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.45), transparent);
+  animation: toast-shimmer-sweep 1.4s ease-in-out infinite;
+}
+@keyframes toast-shimmer-sweep {
+  from { transform: translateX(-40%); opacity: 0; }
+  20% { opacity: 1; }
+  80% { opacity: 1; }
+  to { transform: translateX(340%); opacity: 0; }
+}
+.toast-compaction-summary {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ink-base);
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  padding: 6px 8px;
+  background: color-mix(in srgb, var(--port-cyan) 4%, transparent);
+  border-radius: 4px;
+  margin-top: 4px;
+}
+.toast-expand {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  margin-top: 1px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-mute);
+  font-size: 12px;
+  cursor: pointer;
+  border-radius: 3px;
+}
+.toast-expand:hover { background: var(--c-edge); }
+
+/* ============================================================================
+   Shared UI primitives — frosted-editorial language
+   ----------------------------------------------------------------------------
+   The primitives in renderer/ui/primitives/* compose into the settings,
+   ask, and flyout windows. The visual contract:
+     - Display moments use the system serif stack (Georgia) for editorial
+       weight. Body text and form fields stay on the system sans stack.
+     - Section markers (01/02/03) are the only color moment on an
+       otherwise quiet card: a 10px cyan numeral, tabular-nums so two
+       digits align.
+     - Form labels are 10px uppercase letter-spaced muted text — the
+       "small caps" treatment you see in editorial print.
+     - Focus state is a 2px cyan ring (no border swap) so the input
+       surface stays visually flat; the ring is the only thing that
+       changes on focus.
+     - Toggles are pills; sliders have a tabular-numeral value display
+       on the right that uses the system mono stack.
+============================================================================ */
+
+/* ---- Titlebar (shared: WindowShell dialog variant + console standard) ----
+   All visuals ride dsh tokens; layout (flex/padding/drag region) only. */
+.ui-titlebar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px 10px;
+  cursor: grab;
+  user-select: none;
+}
+.ui-titlebar:active { cursor: grabbing; }
+.ui-titlebar-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-business-primary);
+  box-shadow: 0 0 0 3px var(--dsw-alias-state-business-tertiary);
+  flex-shrink: 0;
+}
+.ui-titlebar-icon {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.ui-titlebar-icon img {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  pointer-events: none;
+}
+.ui-titlebar-title {
+  font-family: var(--font-base);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+}
+.ui-titlebar-aside {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--dsw-alias-label-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-variant-numeric: tabular-nums;
+}
+.ui-titlebar-close {
+  margin-left: auto;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background var(--t-fast) var(--ease-out), color var(--t-fast) var(--ease-out);
+}
+.ui-titlebar-close:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+/* Standard variant — frameless main shells (console). Native drag region
+   so Windows snap works on the resizable window; buttons opt out. */
+.ui-titlebar--standard {
+  gap: 8px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 8px;
+  cursor: default;
+  background: var(--dsw-alias-bg-base);
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  -webkit-app-region: drag;
+}
+.ui-titlebar--standard:active { cursor: default; }
+.ui-titlebar--standard .ui-titlebar-title {
+  font-size: 13px;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+}
+.ui-titlebar--standard .ui-titlebar-icon img {
+  width: 18px;
+  height: 18px;
+}
+
+/* Window controls (min/max/close) — standard variant only. Pinned to the
+   titlebar's right edge regardless of how short the title/aside are. */
+.app-window-controls {
+  margin-left: auto;
+  display: flex;
+  align-items: stretch;
+  align-self: stretch;
+  -webkit-app-region: no-drag;
+}
+.app-window-controls__button {
+  width: 40px;
+  height: 100%;
+  align-self: stretch;
+  border: none;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease-out), color var(--t-fast) var(--ease-out);
+}
+.app-window-controls__button:hover {
+  background-color: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+.app-window-controls__button:active {
+  background-color: var(--dsw-alias-interactive-bg-active);
+}
+.app-window-controls__button--close:hover,
+.app-window-controls__button--close:active {
+  background-color: var(--dsw-alias-interactive-bg-hover-danger);
+  color: var(--dsw-alias-state-error-primary);
+}
+
+/* ---- Section (numbered group with hairline divider) ---- */
+.ui-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  /* Horizontal padding so 100%-width children (input, dropdown,
+     editor-frame) don't butt up against the section's hairline
+     divider or the modal's inner edge. */
+  padding: 14px 4px 12px;
+  border-bottom: 1px solid var(--c-edge-soft);
+  animation: ui-section-in var(--t-base) var(--ease-out) both;
+}
+.ui-section:last-child {
+  border-bottom: 0;
+  padding-bottom: 4px;
+}
+@keyframes ui-section-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.ui-section:nth-child(1) { animation-delay: 0; }
+.ui-section:nth-child(2) { animation-delay: 30ms; }
+.ui-section:nth-child(3) { animation-delay: 60ms; }
+.ui-section:nth-child(4) { animation-delay: 90ms; }
+.ui-section:nth-child(5) { animation-delay: 120ms; }
+.ui-section:nth-child(6) { animation-delay: 150ms; }
+
+.ui-section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.ui-section-marker {
+  font-family: var(--font-base);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--c-text-dim);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+.ui-section-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--c-text);
+  letter-spacing: 0;
+  flex: 1;
+  margin: 0;
+}
+.ui-section-trailing { font-size: 10.5px; color: var(--c-text-dim); }
+.ui-section-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ui-section-hint {
+  font-size: 10.5px;
+  color: var(--c-text-dim);
+  line-height: 1.4;
+  margin: 0;
+}
+
+/* ---- Field (label + control + hint) ---- */
+.ui-field { display: flex; flex-direction: column; gap: 6px; }
+.ui-field-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--c-text);
+  letter-spacing: 0;
+  pointer-events: none;
+}
+.ui-field-control { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.ui-field-control > .ui-code-editor { flex: 1 1 320px; align-self: stretch; }
+.ui-field-hint { font-size: 10.5px; color: var(--c-text-dim); line-height: 1.4; margin: 0; }
+
+/* ---- Inputs (shared focus ring) ----
+   Single-line controls share `--s-control` so `.ui-input` and
+   `.ui-chip-input` (multi-value inline form) line up vertically
+   inside the same form — they're interchangeable in any column
+   flex parent, no per-instance padding overrides. */
+.ui-input,
+.ui-textarea,
+.ui-select {
+  flex: 1;
+  width: 100%;
+  background: #ffffff;
+  border: 1px solid var(--c-edge-soft);
+  color: var(--c-text);
+  border-radius: var(--r-sm);
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 12px;
+  outline: 0;
+  min-width: 0;
+  min-height: var(--s-control);
+  accent-color: var(--c-accent);
+  -webkit-appearance: none;
+  appearance: none;
+  transition: border-color var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out);
+}
+.ui-textarea {
+  font-family: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.55;
+  resize: vertical;
+  min-height: 96px;
+}
+.ui-input:hover, .ui-textarea:hover, .ui-select:hover { border-color: var(--c-edge); }
+.ui-input:focus, .ui-textarea:focus, .ui-select:focus {
+  border-color: var(--c-accent);
+}
+.ui-select {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path d='M1 1l4 4 4-4' stroke='%23666' stroke-width='1.2' fill='none' stroke-linecap='round'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  padding-right: 24px;
+}
+
+/* ---- Toggle (pill-shaped checkbox) ---- */
+.ui-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  user-select: none;
+}
+.ui-toggle input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.ui-toggle-track {
+  position: relative;
+  width: 31px;
+  height: 18px;
+  border-radius: 9px;
+  background: var(--macos-toggle-off, #e9e9ea);
+  transition: background 0.18s ease-out;
+  flex-shrink: 0;
+}
+.ui-toggle-knob {
+  position: absolute;
+  top: 1.5px;
+  left: 1.5px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), 0 0 1px rgba(0, 0, 0, 0.06);
+  transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.ui-toggle.on .ui-toggle-track { background: var(--macos-toggle-on, #34c759); }
+.ui-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--c-text);
+  cursor: pointer;
+}
+.ui-toggle-row input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--c-accent);
+  cursor: pointer;
+}
+.ui-toggle.on .ui-toggle-knob { transform: translateX(12px); }
+.ui-toggle.disabled { opacity: 0.45; cursor: default; }
+.ui-toggle-label {
+  font-size: 11px;
+  color: var(--c-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Slider (range + tabular value) ---- */
+.ui-slider { display: flex; align-items: center; gap: 8px; width: 100%; }
+.ui-slider input[type="range"] {
+  flex: 1;
+  accent-color: var(--c-accent);
+  height: 4px;
+  cursor: pointer;
+  min-width: 0;
+}
+.ui-slider-val {
+  min-width: 38px;
+  text-align: right;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
+  color: var(--c-text-muted);
+}
+
+/* ---- Button + Link ---- */
+.ui-btn {
+  font: inherit;
+  font-size: 12px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: transform var(--t-instant) var(--ease-out), background var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out);
+}
+.ui-btn:active { transform: translateY(0) scale(0.97); }
+.ui-btn:disabled { opacity: 0.45; cursor: default; transform: none; }
+.ui-btn.primary {
+  background: var(--c-accent);
+  color: #fff;
+  box-shadow: 0 1px 3px rgba(0, 113, 227, 0.25);
+}
+.ui-btn.primary:hover:not(:disabled) { filter: brightness(1.05); }
+.ui-btn.secondary {
+  background: #ffffff;
+  color: var(--c-text);
+  border-color: var(--c-edge);
+}
+.ui-btn.secondary:hover:not(:disabled) { background: rgba(0, 0, 0, 0.03); }
+.ui-btn.secondary:active:not(:disabled) { background: var(--c-accent-soft); }
+.ui-btn.danger { background: var(--c-danger); color: #fff; }
+.ui-btn.ghost { background: transparent; color: var(--c-text-muted); }
+.ui-btn.ghost:hover:not(:disabled) { background: var(--c-surface-hover); }
+/* Compact — fixed 28px height (macOS header-button size) so buttons
+   align flush with the 28px search/field controls they sit beside. */
+.ui-btn.compact {
+  height: 28px;
+  padding: 0 12px;
+  font-size: 11.5px;
+  border-radius: 7px;
+}
+
+/* Icon-only trailing buttons (used in list rows, toolbars, flyout).
+   Square padding so the row stays compact; the rendered icon size is
+   controlled by the child <Icon size=...>. The hit area stays big
+   enough for click + keyboard focus ring. */
+.ui-btn.icon-only {
+  padding: 6px;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+
+.ui-link {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: var(--c-accent);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition: opacity var(--t-fast) var(--ease-out);
+}
+.ui-link:hover { opacity: 0.7; }
+
+/* ---- Ask window (full visual definition in style-console.css) ---- */
+.ask-option { width: 100%; }
+

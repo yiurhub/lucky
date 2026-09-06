@@ -1,0 +1,52 @@
+// Barrel — re-exports the per-domain API client modules under ../apis/.
+// The real home is `renderer/apis/`; this file stays so existing
+// `from '@renderer/core/api-client'` imports keep working unchanged
+// during the open-webui directory-convention migration. New code should
+// import directly from '@renderer/apis'.
+export { probeHealth, type HealthState, type HealthProbeResult } from '../apis/health';
+export { getApiBaseUrl, getSessionId, invalidateSettingsCache } from '../apis/base';
+export { streamChat, type ChatRequest } from '../apis/chat';
+export { tts, readTTSStream, substitute, type TTSStream } from '../apis/tts';
+export {
+  listAgents,
+  createAgent,
+  deleteAgent,
+  clearAgentContext,
+  streamAgentMessage,
+  invalidateAgentsCache,
+  type AgentStatus,
+  type AgentRecord,
+  type CreateAgentInput,
+  type AgentStreamHandlers,
+} from '../apis/agents';
+export {
+  listPermissionRules,
+  addPermissionRule,
+  deletePermissionRule,
+  matchPermission,
+  getPermissionMode,
+  setPermissionMode,
+  type PermissionLayer,
+  type PermissionBehavior,
+  type DshPreset,
+  type PermissionRule,
+  type PermissionRulesByLayer,
+  type PermissionMatch,
+  type PermissionModeState,
+} from '../apis/permissions';
+export {
+  getSessionHistory,
+  getSessionStats,
+  listSessions,
+  deleteSessionMessage,
+  setSessionModel,
+  setSessionEffort,
+  truncateSession,
+  replaceSessionMessage,
+  type SessionHistoryAttachment,
+  type SessionHistoryMessage,
+  type SessionStats,
+  type SessionListItem,
+} from '../apis/sessions';
+export { listLive2dModels } from '../apis/live2d';
+export { connectEvents } from '../apis/events';

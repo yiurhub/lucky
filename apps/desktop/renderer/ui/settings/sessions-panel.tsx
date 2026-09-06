@@ -1,0 +1,415 @@
+// Sessions — top-level nav tab. Lists every session from
+// `sessions:list`, opens the dsh agents window on row click.
+// Sub-components live in `./sessions/`; this file is the orchestrator.
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AsyncContent, Button, Dropdown, Modal, Skeleton, TextInput } from '@renderer/ui/primitives';
+import { Icon } from '@renderer/ui/components/icon';
+import { useStores } from '@renderer/core/stores';
+import { invalidateSettingsCache } from '@renderer/core/api-client';
+import type { Persona } from '@shared/types';
+import { SessionCard } from './sessions/session-card';
+import type { Session } from './sessions/shared';
+import css from './sessions-panel.module.css';
+import { makeScoped } from './scoped';
+
+const m = makeScoped(css);
+
+export function SessionsPanel(): React.JSX.Element {
+  const { ui, personas: personasStore } = useStores();
+  const [uiState] = ui;
+  const [personasState] = personasStore;
+  // Backend's `s.active` is always false here (live2d never calls
+  // /bind), so derive the active row from the renderer's settings
+  // store instead.
+  const activeSessionId = uiState.settings?.sessionId ?? null;
+  const [sessions, setSessions] = useState<Session[] | null>(null);
+  const [showNew, setShowNew] = useState(false);
+  const [newId, setNewId] = useState('');
+  const [newPersona, setNewPersona] = useState('');
+  // Personas dropdown reads the shared store so saves from the persona
+  // panel show up immediately on the next modal open — the store
+  // already subscribes to `personas:list-changed`.
+  const personas = Array.isArray(personasState.list) ? personasState.list : [];
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // Pending delete — when set, the confirmation modal is open. The
+  // actual delete fires only when the user clicks the danger confirm button.
+  const [pendingDelete, setPendingDelete] = useState<Session | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  // Refs for auto-scrolling the active card into view on first paint.
+  const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  // Default the bound persona to the first available whenever the list
+  // loads — but only if the user hasn't picked anything yet, so we don't
+  // overwrite an in-progress selection when the list re-fetches.
+  useEffect(() => {
+    if (personas.length > 0 && !newPersona) setNewPersona(personas[0].id);
+  }, [personas, newPersona]);
+
+  async function refresh(): Promise<void> {
+    try {
+      setLoadError(null);
+      const list = await window.lucky.sessions.list();
+      const valid = Array.isArray(list) ? list.filter((s): s is Session => !!s && typeof s.id === 'string') : [];
+      setSessions(valid);
+    } catch (e) {
+      setLoadError(e instanceof Error ? e.message : String(e));
+      setSessions([]);
+    }
+  }
+  useEffect(() => {
+    void refresh();
+  }, []);
+
+  // After the active session first appears in the loaded list, scroll
+  // its card into view. Re-fires when the active id changes or when
+  // the active id enters the list — never on a single-row stats
+  // refresh of the same list.
+  const activeInList = sessions?.some((s) => s.id === activeSessionId) ?? false;
+  useEffect(() => {
+    if (!activeSessionId || !activeInList) return;
+    requestAnimationFrame(() => {
+      const el = cardRefs.current[activeSessionId!];
+      el?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  }, [activeSessionId, activeInList]);
+
+  async function createSession(): Promise<void> {
+    const id = newId.trim();
+    if (!id) return;
+    await window.lucky.sessions.create({ id, persona: newPersona });
+    setShowNew(false);
+    setNewId('');
+    await refresh();
+  }
+
+  async function bind(id: string): Promise<void> {
+    // Two writes — sessions.bind (backend `_activeId` for IPC consumers)
+    // and settings.update (what the renderer reads on next render). Both
+    // so either consumer stays in sync.
+    await window.lucky.sessions.bind(id);
+    await window.lucky.settings.update({ sessionId: id });
+    invalidateSettingsCache();
+    await refresh();
+  }
+
+  async function remove(id: string): Promise<void> {
+    // Look up the full Session so the confirmation modal can show
+    // id + persona + model in a recognisable preview (and warn when
+    // the user is about to delete the currently-active session).
+    const target = sessions?.find((s) => s.id === id) ?? null;
+    setPendingDelete(target);
+  }
+
+  async function confirmDelete(): Promise<void> {
+    if (!pendingDelete || deleting) return;
+    setDeleting(true);
+    try {
+      await window.lucky.sessions.delete(pendingDelete.id);
+      setPendingDelete(null);
+      await refresh();
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  // Active session leads the list, then by updatedAt desc — the most
+  // recently used session stays at the top even when it isn't the
+  // active one. `active` is recomputed from `activeSessionId` because
+  // the backend's `s.active` is always false in this code path.
+  const ordered = useMemo(() => {
+    if (!sessions) return null;
+    const enriched = sessions.map((s) => ({
+      ...s,
+      active: s.id === activeSessionId,
+    }));
+    return [...enriched].sort((a, b) => {
+      if (a.active && !b.active) return -1;
+      if (b.active && !a.active) return 1;
+      return b.updatedAt - a.updatedAt;
+    });
+  }, [sessions, activeSessionId]);
+
+  return (
+    <>
+      {/* No wrapping Card — flat page: header row + list on canvas. */}
+      <section className="panel-page">
+        <header className="panel-page-head">
+          <div className="panel-page-title">
+            <h3>会话</h3>
+            <span className="panel-page-sub">
+              {ordered ? `${ordered.length} 个会话 · 点击卡片在 dsh 中打开` : undefined}
+            </span>
+          </div>
+          <div className="panel-page-actions">
+            <Button variant="primary" onClick={() => setShowNew(true)}>
+              + 新建会话
+            </Button>
+          </div>
+        </header>
+        <AsyncContent
+          data={ordered}
+          error={loadError}
+          isEmpty={(l) => l.length === 0}
+          emptyTitle="还没有会话"
+          emptyHint="点击右上角「+ 新建会话」"
+          loading={<SessionsLoading />}
+          onRetry={() => void refresh()}
+        >
+          {(list) => (
+            <div className={m('sessions-grid')}>
+              {list.map((s) => (
+                <div
+                  key={s.id}
+                  ref={(el) => {
+                    cardRefs.current[s.id] = el;
+                  }}
+                >
+                  <SessionCard
+                    session={s}
+                    stats={s.stats ?? null}
+                    onOpen={() => {
+                      void window.lucky.window.open('agents');
+                    }}
+                    onBind={() => void bind(s.id)}
+                    onRemove={() => void remove(s.id)}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+        </AsyncContent>
+      </section>
+
+      <Modal
+        open={showNew}
+        title=""
+        confirmLabel="创建会话"
+        confirmVariant="primary"
+        onConfirm={() => void createSession()}
+        onClose={() => setShowNew(false)}
+      >
+        <NewSessionForm
+          newId={newId}
+          setNewId={setNewId}
+          newPersona={newPersona}
+          setNewPersona={setNewPersona}
+          personas={personas}
+        />
+      </Modal>
+
+      <Modal
+        open={pendingDelete !== null}
+        title={
+          <span className="shell-header">
+            <span className="shell-header-eyebrow">DELETE</span>
+            <span className="shell-header-id">删除会话？</span>
+          </span>
+        }
+        confirmLabel={deleting ? '删除中…' : '确认删除'}
+        confirmVariant="danger"
+        onConfirm={() => void confirmDelete()}
+        onClose={() => {
+          if (!deleting) setPendingDelete(null);
+        }}
+      >
+        {pendingDelete ? <DeleteSessionBody session={pendingDelete} /> : null}
+      </Modal>
+    </>
+  );
+}
+
+/** "新建会话" modal — header + two stacked fields + a live preview
+ *  line. The Modal primitive provides the confirm / cancel pair. */
+function NewSessionForm({
+  newId,
+  setNewId,
+  newPersona,
+  setNewPersona,
+  personas,
+}: {
+  newId: string;
+  setNewId: (v: string) => void;
+  newPersona: string;
+  setNewPersona: (v: string) => void;
+  personas: Persona[];
+}): React.JSX.Element {
+  const trimmed = newId.trim();
+  const selectedPersona = personas.find((p) => p.id === newPersona);
+
+  return (
+    <div className={m('new-session-form')}>
+      <header className={m('new-session-head')}>
+        <h2 className={m('new-session-title')}>新建会话</h2>
+        <p className={m('new-session-desc')}>给 LLM 一个独立的对话线程。可以绑定 persona,也可以不绑。</p>
+      </header>
+
+      <div className={m('new-session-fields')}>
+        <label className={m('new-session-field')} htmlFor="new-session-id">
+          <span className={m('new-session-field-label')}>ID</span>
+          <TextInput
+            id="new-session-id"
+            value={newId}
+            placeholder="例如 work / journal / research"
+            onChange={setNewId}
+          />
+        </label>
+
+        <label className={m('new-session-field')} htmlFor="new-session-persona">
+          <span className={m('new-session-field-label')}>Persona</span>
+          <Dropdown
+            block
+            value={newPersona}
+            onChange={setNewPersona}
+            disabled={personas.length === 0}
+            placeholder={personas.length === 0 ? '（后端暂无 persona）' : '不绑定 persona'}
+            items={personas.map((p) => ({ value: p.id, label: p.name, sub: p.id }))}
+          />
+          {selectedPersona ? (
+            <div className={m('new-session-persona-note')}>
+              <span className={m('new-session-persona-label')}>{selectedPersona.name}</span>
+              {selectedPersona.voice ? (
+                <span className={m('new-session-persona-voice')}>声音 · {selectedPersona.voice}</span>
+              ) : null}
+            </div>
+          ) : null}
+        </label>
+      </div>
+
+      <div className={m('new-session-preview')}>
+        <span className={m('new-session-preview-label')}>将创建会话</span>
+        <code className={m('new-session-preview-id')}>{trimmed || '—'}</code>
+      </div>
+    </div>
+  );
+}
+
+/** Delete-session confirmation body. Layout (top to bottom):
+ *    1. Hero band — alert-triangle + eyebrow + heading
+ *    2. Subject card — replica of the SessionCard shape so the user
+ *       sees exactly which session is being deleted
+ *    3. Active-session banner (only when target is active)
+ *    4. Consequences list — directory / checkpoint / history
+ *    5. Footer note — "此操作无法撤销" */
+function DeleteSessionBody({ session: s }: { session: Session }): React.JSX.Element {
+  return (
+    <div className={m('delete-session-body')}>
+      <div className={m('delete-session-hero')}>
+        <div className={m('delete-session-hero-icon')} aria-hidden>
+          <Icon name="alert-triangle" size={24} />
+        </div>
+        <div className={m('delete-session-hero-text')}>
+          <span className={m('delete-session-hero-eyebrow')}>DESTRUCTIVE ACTION</span>
+          <strong className={m('delete-session-hero-title')}>
+            删除会话 <code className={m('delete-session-hero-id')}>{s.id}</code> ？
+          </strong>
+        </div>
+      </div>
+
+      <div className={m(`delete-session-subject${s.active ? ' is-active-target' : ''}`)}>
+        <div className={m('delete-session-subject-row')}>
+          <span className={m('delete-session-subject-dot')} aria-hidden />
+          <div className={m('delete-session-subject-id-block')}>
+            <div className={m('delete-session-subject-id-row')}>
+              <strong>{s.id}</strong>
+              {s.active ? <span className={m('delete-session-live-tag')}>当前活跃</span> : null}
+            </div>
+            <div className={m('delete-session-subject-sub')}>
+              <span>{(s.boundPersona ?? s.persona) || '未绑定 persona'}</span>
+              <span className={m('delete-session-subject-sep')}>·</span>
+              <span>{s.model || '默认模型'}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {s.active ? (
+        <div className={m('delete-session-active-banner')}>
+          <span className={m('delete-session-active-banner-icon')} aria-hidden>
+            ⚡
+          </span>
+          <div className={m('delete-session-active-banner-body')}>
+            <strong>这是当前活跃会话</strong>
+            <span>删除后，桌面宠物会暂时没有绑定的 session，需要重新创建或绑定一个。</span>
+          </div>
+        </div>
+      ) : null}
+
+      <ul className={m('delete-session-consequences')}>
+        <li>
+          <span className={m('delete-session-consequences-icon')} aria-hidden>
+            <Icon name="folder" size={14} />
+          </span>
+          <div className={m('delete-session-consequences-text')}>
+            <strong>会话目录</strong>
+            <span>~/.lucky/sessions/{s.id}/ 整个目录树</span>
+          </div>
+        </li>
+        <li>
+          <span className={m('delete-session-consequences-icon')} aria-hidden>
+            <Icon name="database" size={14} />
+          </span>
+          <div className={m('delete-session-consequences-text')}>
+            <strong>LangGraph checkpoint</strong>
+            <span>SQLite 状态库中的所有节点 + 边</span>
+          </div>
+        </li>
+        <li>
+          <span className={m('delete-session-consequences-icon')} aria-hidden>
+            <Icon name="message-square" size={14} />
+          </span>
+          <div className={m('delete-session-consequences-text')}>
+            <strong>所有历史对话</strong>
+            <span>每一轮 user / assistant / tool 消息</span>
+          </div>
+        </li>
+      </ul>
+
+      <div className={m('delete-session-finale')}>此操作无法撤销 · please make sure this is what you want</div>
+    </div>
+  );
+}
+
+/** Session-card skeleton — matches the real .session-card layout
+ *  (id block + bars + foot + actions) with staggered shimmer. */
+function SessionCardSkeleton({ delay }: { delay: number }): React.JSX.Element {
+  return (
+    <div
+      className={m('session-card-sk')}
+      role="presentation"
+      style={{ '--skel-delay': `${delay}ms` } as React.CSSProperties}
+    >
+      <div className={m('session-card-id')}>
+        <Skeleton variant="circle" height={10} delay={delay} />
+        <div className={m('session-card-id-block')}>
+          <Skeleton height={13} width={100} delay={delay + 40} />
+          <Skeleton height={10} width={140} delay={delay + 80} style={{ marginTop: 5 }} />
+        </div>
+      </div>
+      <div className={m('session-card-sk-bars')}>
+        <Skeleton height={6} width={22} radius={3} delay={delay + 50} />
+        <Skeleton height={6} width={22} radius={3} delay={delay + 80} />
+        <Skeleton height={6} width={22} radius={3} delay={delay + 110} />
+      </div>
+      <div className={m('session-card-foot')}>
+        <Skeleton variant="circle" height={26} delay={delay + 60} />
+        <Skeleton height={9} width={30} delay={delay + 90} />
+      </div>
+      <div className={m('session-card-actions')}>
+        <Skeleton height={24} width={44} radius={6} delay={delay + 70} />
+        <Skeleton height={24} width={44} radius={6} delay={delay + 100} />
+      </div>
+    </div>
+  );
+}
+
+/** Loading placeholder — 5 skeleton cards with40ms cascade. */
+function SessionsLoading(): React.JSX.Element {
+  return (
+    <div className={m('sessions-grid')} role="status" aria-label="加载会话中">
+      {[0, 1, 2, 3, 4].map((i) => (
+        <SessionCardSkeleton key={i} delay={i * 40} />
+      ))}
+    </div>
+  );
+}

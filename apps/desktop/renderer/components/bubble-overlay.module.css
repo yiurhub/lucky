@@ -1,0 +1,38 @@
+/* Bubble overlay window chrome — moved from renderer/style.css. The
+   overlay is click-through at the OS level; the stack positions itself
+   inline (left/right/bottom/width computed from the model anchor). */
+
+.overlayRoot {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Fullscreen transparent WebGL surface (see bubble-overlay.tsx) — owns the
+   window's GPU context so the DWM keeps compositing this transparent window
+   under WGL. Sits below the bubble stack. */
+.overlayCanvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.stack {
+  position: fixed;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 8px;
+  z-index: 50;
+  pointer-events: none;
+  max-height: calc(100% - 16px);
+}
+
+/* Default alignment is right (bubble hugs stack's right edge). The
+   right-of-model modifier flips to left-align when the model sits
+   on the left half of the screen, so the bubble hugs the stack's
+   left edge near the model. */
+.stackLeft { align-items: flex-end; }
+.stackRight { align-items: flex-start; }

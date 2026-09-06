@@ -1,0 +1,312 @@
+// Settings window root.
+//
+// Two switchable navigation layouts (Appearance → 导航布局):
+//   'side' — macOS-style left sidebar: an Apple-ID-style profile banner
+//            (the Home anchor) above a plain-icon page list. Collapsible
+//            to an icon-only rail via the foot button / Appearance pref.
+//   'top'  — the classic top capsule bar: a home chip on the left and a
+//            row of icon tabs on the right.
+// The OS draws the native title bar (`chrome: 'native'`), so the custom
+// Titlebar stays suppressed via `showTitlebar={false}`.
+//
+// Panels + nav items are registry-driven (../settings/panels); adding a
+// panel is one entry there, not an edit here.
+
+import { Component, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useInit, usePersonas, useUI } from '@renderer/core/stores';
+import { useHealthProbe } from '@renderer/core/health/use-health-probe';
+import { WindowShell } from '@renderer/ui/window/window-shell';
+import { HeartbeatDot } from '@renderer/ui/primitives';
+import { Icon } from '@renderer/ui/components/icon';
+import { IconPanelLeftOutline16 } from '@deepseek-ai/dsh-client-ui-primitives';
+import { ToastItem } from '@renderer/ui/components/toast';
+import { bus } from '@renderer/runtime/event-bus';
+import { PANELS, HOME_PAGE, prefetchPanel, type Page } from '../../ui/settings/panels';
+import { prefetchConsoleVendors } from '../../ui/settings/prefetch-vendors';
+import { useAppearance } from '../../ui/settings/appearance';
+
+// Per-panel error boundary — one panel's runtime error renders an inline
+// retry card instead of unmounting the whole settings window (previously any
+// panel crash, e.g. the theme page's missing-provider throw, white-screened
+// the entire window).
+class PanelBoundary extends Component<{ children: ReactNode; label: string }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+  render(): ReactNode {
+    if (this.state.failed) {
+      return (
+        <div className="settings-panel-error">
+          <span>面板「{this.props.label}」加载失败</span>
+          <button type="button" onClick={() => this.setState({ failed: false })}>
+            重试
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+export function Settings(): React.JSX.Element {
+  useInit();
+  useHealthProbe();
+  const [personasState] = usePersonas();
+  const [uiState, dispatchUI] = useUI();
+  const [page, setPage] = useState<Page>(HOME_PAGE);
+  // Pre-fetch the home panel's chunk on mount so the very first paint is
+  // instant (the home tab renders immediately on console open).
+  useEffect(() => {
+    prefetchPanel(HOME_PAGE);
+    // Then background-warm the SHARED vendor chunks (CodeMirror / recharts /
+    // highlight / diff2html) on idle. These are global shared deps (loaded
+    // once, reused by every panel); warming them after first paint makes any
+    // panel's first open instant without blocking the home render or hitting
+    // the pet window (separate entry). This is the root fix for "first panel
+    // open white-screens" given modulePreload is off.
+    const run = (): void => prefetchConsoleVendors();
+    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number })
+      .requestIdleCallback;
+    if (ric) ric(run, { timeout: 2000 });
+    else window.setTimeout(run, 800);
+  }, []);
+  // Stable navigator — the memoized panels skip re-rendering when the shell
+  // re-renders for unrelated reasons (toasts, settings echoes).
+  const navigate = useCallback((p: Page) => setPage(p), []);
+  // Keep-alive: every visited panel stays mounted (hidden) so switching back
+  // doesn't remount it (replaying animations, refetching, losing state).
+  const [visited, setVisited] = useState<Set<Page>>(() => new Set([page]));
+  useEffect(() => {
+    setVisited((prev) => {
+      if (prev.has(page)) return prev;
+      const next = new Set(prev);
+      next.add(page);
+      return next;
+    });
+  }, [page]);
+  // Track which panels have finished their first paint. CSS entrance
+  // animations (reg-card-in, ui-section-in, shell-rise) replay when an
+  // element returns from display:none; marking the panel .is-cached after
+  // its first show lets CSS disable them on redisplay so switching back is
+  // instant with no re-animation.
+  const [shown, setShown] = useState<Set<Page>>(() => new Set([page]));
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setShown((prev) => (prev.has(page) ? prev : new Set(prev).add(page)));
+    }, 800);
+    return () => clearTimeout(t);
+  }, [page]);
+  const { navMode, collapsed, setCollapsed } = useAppearance();
+
+  // Each OS window is its own renderer process with its own `bus`, so a
+  // settings panel's `bus.emit('ui:toast', ...)` would vanish without a
+  // listener here. Mirrors the pet window's host in app.tsx - routes bus
+  // toasts into this window's UI store, rendered by the stack below.
+  useEffect(() => {
+    const off = bus.on('ui:toast', (t) => {
+      if (typeof t === 'string') {
+        dispatchUI({ type: 'toast', text: t, durationMs: 3000 });
+      } else if (t && typeof t === 'object') {
+        const obj = t as {
+          text?: string;
+          durationMs?: number;
+          onRetry?: () => void;
+          id?: string;
+          kind?: string;
+          summary?: string;
+        };
+        dispatchUI({
+          type: 'toast',
+          text: obj.text ?? '',
+          durationMs: obj.durationMs ?? 5000,
+          onRetry: obj.onRetry,
+          ...(obj.id ? { id: obj.id } : {}),
+          ...(obj.kind ? { kind: obj.kind as any } : {}),
+          ...(obj.summary ? { summary: obj.summary } : {}),
+        });
+      }
+    });
+    return off;
+  }, [dispatchUI]);
+
+  // Profile banner reads straight from the persona + settings stores —
+  // no IPC, always live. It doubles as the Home anchor (click → 通用).
+  const personaName = personasState.current?.name ?? '—';
+  const personaAvatar = personasState.current?.avatar;
+  const personaInitial = personaName.charAt(0).toUpperCase();
+  const sessionId = uiState.settings?.sessionId ?? '—';
+  const hasModel = personasState.hasModel;
+  const isLive = personaName !== '—' && sessionId !== '—';
+  const homeTitle = `通用 · 角色: ${personaName} · 会话: ${sessionId}`;
+  const navItems = PANELS.filter((p) => !p.home);
+
+  return (
+    <WindowShell
+      title="设置"
+      onClose={() => window.close()}
+      showTitlebar={false}
+      className="settings-shell"
+      bodyClassName={`settings-frame is-${navMode}`}
+    >
+      {navMode === 'side' ? (
+        <aside className={`settings-side${collapsed ? ' is-collapsed' : ''}`}>
+          {/* Rail head — one capsule: the Home banner and the circular
+              collapse toggle (dsh logoRow look). */}
+          <div className={`settings-side-head${page === HOME_PAGE ? ' is-active' : ''}`}>
+            <button
+              type="button"
+              className="settings-id"
+              onClick={() => (collapsed ? setCollapsed(false) : setPage(HOME_PAGE))}
+              onMouseEnter={() => prefetchPanel(HOME_PAGE)}
+              aria-label={collapsed ? '展开侧边栏' : '通用'}
+              title={collapsed ? '展开侧边栏' : homeTitle}
+              aria-pressed={page === HOME_PAGE}
+            >
+              <span className="settings-id-avatar" aria-hidden>
+                {personaAvatar ? (
+                  <img className="persona-avatar-img" src={personaAvatar} alt="" />
+                ) : (
+                  <span>{personaInitial}</span>
+                )}
+                <HeartbeatDot className="settings-id-dot" showTitle={false} />
+              </span>
+              <span className="settings-id-expand" aria-hidden>
+                <IconPanelLeftOutline16 size={16} />
+              </span>
+              <span className="settings-id-meta">
+                <span className="settings-id-name">
+                  {personaName}
+                  {!hasModel && isLive ? (
+                    <span className="settings-id-warn" title="该角色未找到 Live2D 模型">
+                      !
+                    </span>
+                  ) : null}
+                </span>
+                <span className="settings-id-sub">会话 {sessionId}</span>
+              </span>
+            </button>
+
+            {!collapsed ? (
+              <button
+                type="button"
+                className="settings-side-toggle"
+                onClick={() => setCollapsed(!collapsed)}
+                title="收起侧边栏"
+                aria-label="收起侧边栏"
+                aria-pressed={false}
+              >
+                <IconPanelLeftOutline16 size={16} />
+              </button>
+            ) : null}
+          </div>
+
+          {/* Page list — plain icon + label, aceternity-style. */}
+          <nav className="settings-menu" role="tablist" aria-label="设置">
+            {navItems.map((p) => {
+              const active = page === p.value;
+              return (
+                <button
+                  key={p.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  title={p.label}
+                  className={`settings-item${active ? ' is-active' : ''}`}
+                  onClick={() => setPage(p.value)}
+                  onMouseEnter={() => prefetchPanel(p.value)}
+                  data-no-drag
+                >
+                  <span className="settings-item-icon" aria-hidden>
+                    <Icon name={p.icon} size={16} />
+                  </span>
+                  <span className="settings-item-label">{p.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </aside>
+      ) : (
+        <header className="settings-top">
+          {/* Home chip — compact persona anchor on the left. */}
+          <button
+            type="button"
+            className={`settings-id settings-id--chip${page === HOME_PAGE ? ' is-active' : ''}`}
+            onClick={() => setPage(HOME_PAGE)}
+            onMouseEnter={() => prefetchPanel(HOME_PAGE)}
+            aria-label="通用"
+            title={homeTitle}
+            aria-pressed={page === HOME_PAGE}
+          >
+            <span className="settings-id-avatar" aria-hidden>
+              {personaAvatar ? (
+                <img className="persona-avatar-img" src={personaAvatar} alt="" />
+              ) : (
+                <span>{personaInitial}</span>
+              )}
+              <HeartbeatDot className="settings-id-dot" showTitle={false} />
+            </span>
+            <span className="settings-id-name">{personaName}</span>
+          </button>
+
+          {/* Top capsule — row of icon tabs. */}
+          <nav className="settings-tabs" role="tablist" aria-label="设置">
+            {navItems.map((p) => {
+              const active = page === p.value;
+              return (
+                <button
+                  key={p.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  title={p.label}
+                  aria-label={p.label}
+                  className={`settings-tab${active ? ' is-active' : ''}`}
+                  onClick={() => setPage(p.value)}
+                  onMouseEnter={() => prefetchPanel(p.value)}
+                  data-no-drag
+                >
+                  <Icon name={p.icon} size={15} />
+                </button>
+              );
+            })}
+          </nav>
+        </header>
+      )}
+
+      <div className="settings-main">
+        {PANELS.map((p) => {
+          if (!visited.has(p.value)) return null;
+          const active = page === p.value;
+          // Each panel gets its own Suspense so a first-visit lazy load
+          // doesn't unmount the others; inactive ones are hidden, not
+          // unmounted, so their state + animations survive a switch.
+          return (
+            <div
+              key={p.value}
+              className={`settings-panel-scroll${shown.has(p.value) ? ' is-cached' : ''}`}
+              style={active ? undefined : { display: 'none' }}
+            >
+              <PanelBoundary label={p.label}>
+                <Suspense fallback={null}>{p.render(navigate)}</Suspense>
+              </PanelBoundary>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Toasts - fixed overlay above the inline modals (z 200 > backdrop 100). */}
+      <div className="toast-stack toast-stack--window">
+        {uiState.toasts.map((t) => (
+          <ToastItem
+            key={t.id}
+            toast={t}
+            fading={uiState.toastFading.has(t.id)}
+            onFadeOut={(id) => dispatchUI({ type: 'mark-toast-fading', id })}
+            onRemove={(id) => dispatchUI({ type: 'dismiss-toast', id })}
+          />
+        ))}
+      </div>
+    </WindowShell>
+  );
+}

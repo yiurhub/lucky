@@ -1,0 +1,358 @@
+/* Pet bubble card (bubble-overlay window) — moved from renderer/style.css.
+   Visual tokens ride the --c-* indirection layer (pet surfaces keep the
+   legacy light fallbacks; dsh-theme.css gates its dsh alias remap to
+   console/ask/approval bodies). Layout + keyframes are component-local. */
+
+.bubble {
+  position: relative;
+  max-width: 280px;
+  min-height: 22px;
+  padding: 9px 14px;
+  border-radius: 18px;
+  font-size: 13px;
+  line-height: 1.5;
+  /* Glass material: gradient fill + layered shadow + 1px white inset
+     highlight. No solid border — the edge reads as a translucent edge. */
+  background: var(--c-bubble-fill);
+  color: var(--c-bubble-text);
+  box-shadow: var(--c-bubble-shadow);
+  word-wrap: break-word;
+  overflow-wrap: anywhere;
+  transition: opacity var(--t-base) var(--ease-out);
+  /* Spring-bloom entrance: small, blurred, drifted; overshoots; settles.
+     Driven by --bubble-bloom-duration / --bubble-bloom-delay tokens so
+     the spec lives in one place — the overlay (bubble-overlay.tsx)
+     overrides the delay to 0 because the streaming flow already pays
+     its own latency tax; the pet placeholder uses the default. */
+  animation: bubble-in var(--bubble-bloom-duration, 480ms) var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1)) var(--bubble-bloom-delay, 360ms) backwards;
+  pointer-events: auto;
+  /* Cap the bubble to the viewport; the inner .bubble-text scroll
+     container (see .bubble-body below) absorbs anything longer. Flex
+     column lets the .bubble-body shrink with min-height:0 so the cap
+     actually constrains descendants, instead of just clipping the
+     outer box while children overflow past it. */
+  display: flex;
+  flex-direction: column;
+  max-height: var(--bubble-max-h, 60vh);
+}
+
+.fading {
+  /* Exit motion is driven by anime.js in BubbleImpl - the element is
+     unmounted on completion, so no CSS fill/forwards opacity ghost. Only
+     pointer-events die immediately here. */
+  pointer-events: none;
+}
+
+/* Trail: two fading dots descending from the bubble's near edge
+   (the edge closest to the model). Same material as the bubble
+   (gradient + inset highlight), no border. The anchor side is a
+   root modifier the overlay passes down (`trailSide`): the side
+   toward the model. The dots taper toward the model: the
+   closer-to-model dot is larger, the further one is smaller and
+   offset further from the model. */
+.trail {
+  position: absolute;
+  top: calc(100% + 8px);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  pointer-events: none;
+}
+.trailR .trail {
+  right: 8px;
+  align-items: flex-end;
+}
+.trailR .trailDotSm {
+  margin-right: -8px; /* taper toward the model (right) */
+}
+.trailL .trail {
+  left: 8px;
+  align-items: flex-start;
+}
+.trailL .trailDotSm {
+  margin-left: -8px; /* taper toward the model (left) */
+}
+.trailDot {
+  display: block;
+  background: var(--c-bubble-fill);
+  border-radius: 50%;
+  flex-shrink: 0;
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  opacity: 0;
+  transform: scale(0);
+  animation-duration: var(--t-fast);
+  animation-timing-function: var(--ease-spring);
+  animation-fill-mode: forwards;
+}
+.trailDotLg {
+  width: 9px; height: 9px;
+  animation-name: trail-dot-lg-in;
+}
+.trailDotSm {
+  width: 5px; height: 5px;
+  animation-name: trail-dot-sm-in;
+  animation-delay: var(--t-fast);
+}
+@keyframes trail-dot-lg-in {
+  from { opacity: 0; transform: scale(0); }
+  to   { opacity: 0.7; transform: scale(1); }
+}
+@keyframes trail-dot-sm-in {
+  from { opacity: 0; transform: scale(0); }
+  to   { opacity: 0.4; transform: scale(1); }
+}
+
+/* The body holds the thinking-dots and the text side by side, and is
+   the row flex that fills the parent .bubble (column flex). min-height:0
+   lets it shrink below its intrinsic content height so the bubble's
+   max-height actually constrains the bubble-text inside. */
+.body {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex: 1;
+  min-height: 0;
+}
+.text {
+  flex: 1;
+  min-width: 0;
+  max-width: 100%;
+  /* Stop any descendant from forcing the bubble wider than its
+     max-width: 280px. min-width:0 lets flex shrink below content's
+     intrinsic width; the descendants below then wrap or scroll
+     instead of spilling out. */
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  animation: text-fade-in 0.22s var(--ease-out) backwards;
+  /* Long replies scroll INSIDE the bubble, latest content visible by
+     default. The chain: .bubble (column flex, max-height capped) →
+     .bubble-body (row flex, flex:1, min-height:0) → this element
+     (align-self:stretch, min-height:0, overflow-y:auto). Every link
+     is set so the cap actually constrains the scroll container; just
+     adding overflow:auto on a regular block child of a max-height
+     block doesn't work — the parent max-height clips its own box but
+     doesn't propagate to its children's height. align-self:stretch
+     overrides .bubble-body's align-items:baseline so this element
+     fills the body vertically; min-height:0 lets it shrink below its
+     intrinsic content height so the scroll can actually kick in.
+     Scrollbar is hidden in all three engines — wheel/touch still
+     scroll. */
+  align-self: stretch;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.text::-webkit-scrollbar { display: none; }
+/* Markdown descendants self-adapt to the bubble. Every child must
+   shrink to fit `max-width: 280px` — overflow scrolls INSIDE the
+   element (pre/code), never expands the bubble. Without these rules
+   a long unbreakable token (URL, hex string) or a wide table would
+   push the bubble wider than its cap. */
+.text > * { max-width: 100%; }
+.text p { margin: 0; }
+.text p + p { margin-top: 0.4em; }
+.text h1, .text h2, .text h3,
+.text h4, .text h5, .text h6 {
+  margin: 0.4em 0 0.2em;
+  font-size: 1em;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.text ul, .text ol {
+  margin: 0.3em 0;
+  padding-left: 1.2em;
+}
+.text li + li { margin-top: 0.15em; }
+.text blockquote {
+  margin: 0.3em 0;
+  padding-left: 0.7em;
+  border-left: 2px solid var(--dsw-alias-border-l3);
+  opacity: 0.85;
+}
+.text a {
+  color: var(--c-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  word-break: break-all;
+}
+.text code {
+  font-family: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+  font-size: 0.92em;
+  padding: 0.05em 0.3em;
+  border-radius: 4px;
+  background: var(--dsw-alias-markdown-inline-code);
+  overflow-wrap: anywhere;
+}
+.text pre {
+  margin: 0.4em 0;
+  padding: 0.6em 0.7em;
+  border-radius: 8px;
+  background: var(--dsw-alias-markdown-code-block);
+  font-family: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+  font-size: 0.88em;
+  line-height: 1.45;
+  /* Scrollbar inside the pre — never expand the bubble. white-space:
+     pre-wrap keeps indentation while letting long lines wrap. */
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.text pre code {
+  padding: 0;
+  background: transparent;
+  border-radius: 0;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.text table {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92em;
+  /* Horizontal scroll for tables wider than the bubble; the table
+     itself becomes its own scroll container. */
+  overflow-x: auto;
+}
+.text img,
+.text video {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+.text hr {
+  border: 0;
+  border-top: 1px solid var(--dsw-alias-border-l2);
+  margin: 0.5em 0;
+}
+@keyframes text-fade-in {
+  from { opacity: 0; transform: translateY(2px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* Loading state — a soft, breathing wave. The three dots flow with a
+   gentle scale + opacity ripple (not a hard bounce), so the "thinking"
+   beat reads as the model catching its breath, not a metronome. */
+.dots {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 18px;
+  line-height: 0;
+  flex-shrink: 0;
+}
+.dots i {
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--c-text-muted);
+  /* Soft halo behind each dot — the same ink, half-spread, so the dot
+     reads as a glowing seed rather than a hard pixel. */
+  box-shadow: 0 0 6px color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, transparent);
+  animation: dot-wave 1.4s infinite ease-in-out;
+}
+.dots i:nth-child(2) { animation-delay: 0.18s; }
+.dots i:nth-child(3) { animation-delay: 0.36s; }
+@keyframes dot-wave {
+  /* Soft, breathing ripple. The dot never quite disappears — it dips
+     to 0.32 opacity and 0.78 scale, then exhales back to full. The
+     0.6s pause-at-zenith between waves gives the eye a rest. */
+  0%, 60%, 100% { opacity: 0.32; transform: scale(0.78) translateY(0); }
+  30%           { opacity: 1;    transform: scale(1.12) translateY(-1.5px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dots i { animation: none; opacity: 0.6; }
+}
+
+/* Animated-HTML bubble content (tool status: spinner / checkmark).
+   The `.ta-*` class names are injected as a self-contained HTML string
+   by chat/tool-anime.ts and queried by its JS selectors, so they stay
+   global (:global) — never hash them. */
+.anime {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  gap: 6px;
+}
+:global(.ta-name) {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--c-text-muted);
+  line-height: 1.2;
+  opacity: 0;
+}
+/* 12-tick radial spinner (macOS wait indicator). Each tick is rotated to
+   its angle by --i; anime.js staggers the opacity pulse into a sweep. */
+:global(.ta-spin) {
+  position: relative;
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+:global(.ta-spin) i {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 1.5px;
+  height: 4px;
+  margin-left: -0.75px;
+  border-radius: 1px;
+  background: var(--c-text-muted);
+  opacity: 0.25;
+  transform-origin: 50% 8px;
+  transform: rotate(calc(30deg * var(--i, 0)));
+}
+/* Done: ring + checkmark draw-in + sparkle. pathLength="1" normalises the
+   stroke so dasharray:1 / dashoffset:1 hides it; anime.js draws to 0. */
+:global(.ta-done) {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+:global(.ta-done-svg) {
+  width: 16px;
+  height: 16px;
+  overflow: visible;
+}
+:global(.ta-ring),
+:global(.ta-check) {
+  fill: none;
+  stroke: var(--c-ok);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+:global(.ta-sparkle) {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  font-size: 8px;
+  color: var(--dsw-static-amber-400);
+  opacity: 0;
+  transform: scale(0);
+  transform-origin: 50% 50%;
+  pointer-events: none;
+}
+
+@keyframes bubble-in {
+  /* Spring-bloom: start small + drifted + slightly blurred, breathe
+     past the resting scale (overshoot) at 60% of the curve, then
+     settle. The blur clears as the bubble resolves so the entrance
+     reads as materialising out of soft focus, not popping in. */
+  0%   { opacity: 0; transform: translateY(14px) scale(0.82); filter: blur(2px); }
+  55%  { opacity: 1; transform: translateY(-3px) scale(1.04); filter: blur(0); }
+  100% { opacity: 1; transform: translateY(0)   scale(1);    filter: blur(0); }
+}
