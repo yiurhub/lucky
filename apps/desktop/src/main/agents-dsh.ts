@@ -22,7 +22,7 @@
  * override.  Static palette tokens are never bridged (themes operate at the
  * alias layer per dsh's documented extension model).
  */
-import { BrowserWindow, webContents } from 'electron';
+import { BrowserWindow, session, webContents } from 'electron';
 // Consolidated dsh token sheet, extracted at build time from the theme
 // package's client bundle by scripts/extract-dsh-tokens.mjs (same generator
 // the renderer's dsh-theme.css imports) and inlined here via `?raw`.
@@ -87,6 +87,25 @@ export async function setupAgentsWindow(
     win.setTitle('Lucky Agents');
   });
   win.setTitle('Lucky Agents');
+
+  // dsh web's browser-session cookie carries no SameSite attribute (defaults
+  // to Lax), so it never rides the shell iframe's post-token-exchange
+  // navigation — the frame would land back on 401 forever. Rewrite the
+  // dsh-auth cookie to None+Secure on the wire (127.0.0.1 is a trustworthy
+  // origin, Secure cookies are accepted there); third-party-cookie blocking
+  // stays off by default in Electron, so the embedded frame keeps its
+  // session. Session-scoped, idempotent (re-registering replaces the filter).
+  session.defaultSession.webRequest.onHeadersReceived({ urls: ['http://127.0.0.1/*'] }, (details, cb) => {
+    const headers = details.responseHeaders ?? {};
+    const key = Object.keys(headers).find((k) => k.toLowerCase() === 'set-cookie');
+    const cookies = key ? (headers[key] as string[]) : undefined;
+    if (cookies?.some((c) => c.startsWith('dsh-auth-'))) {
+      headers[key as string] = cookies.map((c) =>
+        c.startsWith('dsh-auth-') ? `${c}; SameSite=None; Secure` : c
+      );
+    }
+    cb({ responseHeaders: headers });
+  });
 
   // Wait for readiness (the shell polls the same endpoint for the iframe URL).
   const port = await waitForDshReady(apiBaseUrl);
