@@ -631,7 +631,7 @@ export function ProviderAddModal({
               }
               status={apiKeyStatus}
             >
-              <TextInput value={apiKey} placeholder="sk-..." onChange={setApiKey} className="is-mono" />
+              <TextInput type="password" value={apiKey} placeholder="sk-..." onChange={setApiKey} className="is-mono" />
             </ChannelStrip>
 
             {api === 'anthropic' ? (

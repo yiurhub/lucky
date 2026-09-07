@@ -57,7 +57,7 @@ export async function runHead(argv: readonly string[]): Promise<void> {
       // Heal lucky's own closure into the shared profile fallback so booted
       // rows that resolve @lucky/* packages find them (the profile-boot chunk
       // heals the dsh side itself).
-      healProfilesModuleFallback(anchorPackageJson());
+      await healProfilesModuleFallback({ installAnchor: anchorPackageJson() });
       await runProfile({
         environment: loadLayeredEnv('dsh'),
         profile: invocation.profile,

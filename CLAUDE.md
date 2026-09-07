@@ -108,6 +108,7 @@ cron/<id>.json   tasks/<sid>/<id>.json   usage.db
 
 ## Conventions
 
+- **dsh-first** — dsh is the primary engine; lucky is additive extension support only. Anything touching dsh goes through its official seams (ctx.skills/ctx.tools registries, approval/user-questions waterfalls, settings namespaces, the `--patch` overlay with insert rows). Never invent parallel mechanisms or guess dsh APIs — verify against the installed `node_modules/@deepseek-ai/*` source (ground truth); if a needed seam doesn't exist, report it, don't fabricate a lucky-side replacement. Lucky adapts to dsh, never the reverse.
 - **No hardcoding, no over-config** — pull from config/env only what's truly runtime-variable (model, api keys, ports, user-overridable paths). Implementation-internal values (format strings, algorithm constants, derived ids) stay in code; don't move them to config just to look "configurable".
 - **Don't reinvent** — reuse existing services/utils/tools; if a helper exists, use it; check before adding new abstractions.
 - **Minimal code** — if one line solves it, write one line. No verbose comments, no scaffolding for hypothetical futures.

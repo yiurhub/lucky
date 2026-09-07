@@ -236,7 +236,7 @@ export async function dshLogVersion(sid: string): Promise<number | string | null
   try {
     const { getDshSession } = await import('./loop.js');
     const live = getDshSession(sid);
-    if (live) return (live as unknown as { events: unknown[] }).events.length;
+    if (live) return live.snapshotEvents().length;
     const memo = versionMemo.get(sid);
     if (memo && memo.until > Date.now()) return memo.value;
     if (!isDshHostReady()) return null;

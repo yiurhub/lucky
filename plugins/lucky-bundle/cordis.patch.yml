@@ -8,12 +8,17 @@
 # support plugins on top.
 
 # Lucky embeds the host in-process; the Electron frontend is the surface.
-# No default-browser handoff, no console URL line (web-runtime row comes
-# from the dsh-web-app bundle with openBrowser: true by default).
+# No default-browser handoff, no console URL line. A row-addressing patch
+# REPLACES the whole config object (no key merge), so dsh-web-app's own
+# web-runtime keys are restated here verbatim — only openBrowser/printUrl
+# change; surfaceContext keeps its upstream value and the webStartup trust
+# list keeps flowing through the same !!js binding dsh's row uses.
 - id: web-runtime
   config:
     openBrowser: false
     printUrl: false
+    surfaceContext: true
+    trustedHosts: !!js ctx.webStartup.trustedHosts
 
 - insert:
     # Lucky builtin tools registered into ctx.tools (web UI catalog + dsh

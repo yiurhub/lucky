@@ -479,11 +479,12 @@ const api = {
       }>('tts:delete-engine', providerId, modelId),
   },
   providers: {
-    /** Effective providers (config.json seed + ~/.lucky/providers.json merged)
-     *  + the live `defaultModel` ("provider/modelId", or "" when none set). The
-     *  default is carried here so the list can badge the card that currently
-     *  holds it without a second round-trip. Each row's `source` flag tells
-     *  the UI whether edit/delete is enabled ("local") or locked ("seed"). */
+    /** Effective providers (config.json seed + the dsh settings bridge merged,
+     *  plus dsh adapter-shipped routes) + the live `defaultModel`
+     *  ("provider/modelId", or "" when none set). The default is carried here
+     *  so the list can badge the card that currently holds it without a second
+     *  round-trip. Each row's `source` flag tells the UI whether edit/delete is
+     *  enabled ("local") or locked ("seed" / "default"). */
     list: (): Promise<{
       providers: {
         id: string;
@@ -497,7 +498,7 @@ const api = {
         apiKeyField?: string;
         providerType?: string;
         websiteUrl?: string;
-        source: 'seed' | 'local';
+        source: 'seed' | 'local' | 'default';
         models: {
           id: string;
           name: string;
@@ -524,7 +525,7 @@ const api = {
           apiKeyField?: string;
           providerType?: string;
           websiteUrl?: string;
-          source: 'seed' | 'local';
+          source: 'seed' | 'local' | 'default';
           models: {
             id: string;
             name: string;

@@ -101,6 +101,10 @@ export async function sendMessage(req: SendMessageRequest): Promise<void> {
   // tool bubble and the all-done snapshot closes it.
   const toolStatuses = new Map<string, string>();
   const activeToolIds = new Set<string>();
+  // Client-side passthrough tools already dispatched this turn — one
+  // `client-tool:<name>` emit per call id, so a repeated running frame
+  // never re-runs the tool.
+  const clientToolsRan = new Set<string>();
   // CC `SystemAPIErrorMessage` parity: live retry countdown timer — the
   // `useInterval` analogue (1s tick) that drives the visible countdown.
   let retryTimer: number | null = null;
@@ -211,23 +215,39 @@ export async function sendMessage(req: SendMessageRequest): Promise<void> {
             name?: string;
             status?: string;
             input?: unknown;
+            args?: unknown;
             output?: unknown;
             error?: unknown;
           };
           const callId = it?.call_id ?? '';
           if (!callId) return;
-          const name = it.name ?? 'tool';
+          // Result frames can carry `name: ''` — an empty string must not
+          // shadow the name the running frame stored, so it reads as
+          // absent and the chat store keeps the bubble's last label.
+          const name = it.name || undefined;
           const status = it.status ?? '';
           if (!toolStatuses.has(callId)) {
             toolStatuses.set(callId, status);
             closeBubble();
-            bus.emit('chat:tool-start', { toolName: name, toolCallId: callId });
+            bus.emit('chat:tool-start', { toolName: name ?? 'tool', toolCallId: callId });
           } else if (toolStatuses.get(callId) !== status) {
             toolStatuses.set(callId, status);
           }
           const done = status === 'completed' || status === 'error';
-          if (done) bus.emit('chat:tool-end', { toolName: name, toolCallId: callId });
-          else activeToolIds.add(callId);
+          if (done) {
+            activeToolIds.delete(callId);
+            bus.emit('chat:tool-end', { toolName: name, toolCallId: callId });
+            if (name) bus.emit(`client-tool-end:${name}`, { toolCallId: callId });
+          } else {
+            activeToolIds.add(callId);
+            // Passthrough tools (live2d_expression & co) execute HERE —
+            // the backend's tool body only returns a stub. The running
+            // frame is the one carrying input, so dispatch once per call.
+            if (name && !clientToolsRan.has(callId)) {
+              clientToolsRan.add(callId);
+              bus.emit(`client-tool:${name}`, { input: it.input ?? it.args });
+            }
+          }
           return;
         }
 
@@ -439,8 +459,14 @@ export function feedMirrorEvent(event: { userMessage?: string; chunk?: unknown; 
     if (frame.type === 'tool_call') {
       const it = frame.data as { call_id?: string; name?: string; status?: string };
       if (!it?.call_id) return;
+      // Result frames carry `name: ''` — read as absent so the store keeps
+      // the label the start frame stored.
+      const name = it.name || undefined;
       const done = it.status === 'completed' || it.status === 'error';
-      bus.emit(done ? 'chat:tool-end' : 'chat:tool-start', { toolName: it.name ?? 'tool', toolCallId: it.call_id });
+      bus.emit(done ? 'chat:tool-end' : 'chat:tool-start', {
+        toolName: name ?? (done ? undefined : 'tool'),
+        toolCallId: it.call_id,
+      });
       return;
     }
     if (frame.type === 'tool_group') {

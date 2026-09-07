@@ -217,8 +217,8 @@ async function flushTwin(sid: string, session: unknown): Promise<void> {
  *  of the same binding is a no-op success. */
 export async function storeConfig(sessionId: string, config: SessionConfig): Promise<boolean> {
   const twin = await ensureTwin(sessionId, config.cwd);
-  const events = ((twin as { events?: readonly SessionEvent[] } | null | undefined)?.events ??
-    []) as readonly SessionEvent[];
+  const events =
+    (twin as { snapshotEvents?: () => readonly SessionEvent[] } | null | undefined)?.snapshotEvents?.() ?? [];
   const fold = twin ? foldDshMeta(events) : undefined;
   let appended = false;
   if (twin) {
@@ -414,7 +414,7 @@ export async function setSessionEffort(sessionId: string, effort: string): Promi
   if (!s) return false;
   const twin = await ensureTwin(sessionId, s.config.cwd);
   if (!twin) return false;
-  const events = ((twin as { events?: readonly SessionEvent[] } | null)?.events ?? []) as readonly SessionEvent[];
+  const events = (twin as { snapshotEvents?: () => readonly SessionEvent[] } | null)?.snapshotEvents?.() ?? [];
   const fold = foldDshMeta(events);
   const route = fold.header ?? (s.config.model ? await splitModelId(s.config.model) : undefined);
   if (!route) return false;

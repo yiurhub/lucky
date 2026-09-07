@@ -371,7 +371,7 @@ interface LuckyAPI {
         iconColor?: string;
         category?: string;
         websiteUrl?: string;
-        source: 'seed' | 'local';
+        source: 'seed' | 'local' | 'default';
         models: {
           id: string;
           name: string;

@@ -22,9 +22,11 @@
  * override.  Static palette tokens are never bridged (themes operate at the
  * alias layer per dsh's documented extension model).
  */
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { BrowserWindow, app, webContents } from 'electron';
+import { BrowserWindow, webContents } from 'electron';
+// Consolidated dsh token sheet, extracted at build time from the theme
+// package's client bundle by scripts/extract-dsh-tokens.mjs (same generator
+// the renderer's dsh-theme.css imports) and inlined here via `?raw`.
+import dshTokenSheet from '../../renderer/generated/dsh-tokens.css?raw';
 import log from './log.js';
 
 // Poll configuration
@@ -106,39 +108,16 @@ export async function setupAgentsWindow(
 // The dsh web frontend only USES the --dsw-alias-*/--dsw-static-* token
 // sheets; it never ships them — the official desktop shell injects them into
 // its web surface. Embedded here, nothing else provides them, so every var()
-// falls back to the UA default and the UI renders unstyled. Load the official
-// @deepseek-ai/dsh-client-ui-theme sheets once and push them into the dsh
-// iframe (idempotent style tag) whenever a frame finishes loading.
-const THEME_SHEET_FILES = [
-  'base.css',
-  'design-platform.css',
-  'gradient-shadow-text.css',
-  'scrollbar.css',
-  'shiki.css',
-];
-
-/** Read the token sheets once (dev: workspace root node_modules; packaged:
- *  the backend runtime closure under resources/). Null when unavailable. */
-async function loadThemeSheets(): Promise<string | null> {
-  const roots = [
-    join(app.getAppPath(), '..', '..', 'node_modules', '@deepseek-ai', 'dsh-client-ui-theme', 'lib', 'styles'),
-    join(process.resourcesPath, 'backend', 'node_modules', '@deepseek-ai', 'dsh-client-ui-theme', 'lib', 'styles'),
-  ];
-  for (const dir of roots) {
-    const sheets = await Promise.all(THEME_SHEET_FILES.map((f) => readFile(join(dir, f), 'utf8').catch(() => '')));
-    const css = sheets.join('\n');
-    if (css.includes('--dsw-alias')) return css;
-  }
-  return null;
-}
+// falls back to the UA default and the UI renders unstyled. Since 0.1.2 the
+// theme package ships the consolidated sheet only as a runtime-injected JS
+// string, so the build extracts it into renderer/generated/dsh-tokens.css
+// (scripts/extract-dsh-tokens.mjs — same generator the renderer imports) and
+// it is inlined via `?raw`; dev and packaged share one source. Pushed into
+// the dsh iframe as an idempotent style tag whenever a frame finishes loading.
 
 async function injectDshThemeSheets(win: BrowserWindow, port: number | null): Promise<void> {
   if (port === null) return;
-  const css = await loadThemeSheets();
-  if (!css) {
-    log.warn('[agents-dsh] dsh theme sheets not found; the web UI keeps UA fallbacks');
-    return;
-  }
+  const css = dshTokenSheet;
   const js = `(() => {
     const existing = document.getElementById('lucky-dsh-theme-sheets');
     if (existing) return;

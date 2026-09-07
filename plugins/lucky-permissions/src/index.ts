@@ -17,9 +17,9 @@ export const name = '@lucky/dsh-permissions';
 /** Recover the raw tool arguments for a call from the session log — the
  *  approval request carries only toolName/callId, but content rules (e.g. a
  *  bash command prefix) need the arguments to match. */
-function argsFor(agent: { session: { events: readonly unknown[] } }, callId: string): Record<string, unknown> {
+function argsFor(agent: { session: { snapshotEvents: () => readonly unknown[] } }, callId: string): Record<string, unknown> {
   try {
-    const events = agent.session.events as Array<{
+    const events = agent.session.snapshotEvents() as Array<{
       type: string;
       data?: { callId?: string; arguments?: string };
     }>;

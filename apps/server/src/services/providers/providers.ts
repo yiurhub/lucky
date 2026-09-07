@@ -16,9 +16,9 @@ import { existsSync, readFileSync, rmSync } from 'fs';
 import { join } from 'path';
 import { getLuckyDir, loadConfig } from '@/config/index.js';
 import { ProvidersRecordSchema, type Model, type Provider } from '@/config/schemas.js';
-import { getPreset } from './presets.js';
+import { getPreset, ROUTE_PRESET_ALIAS } from './presets.js';
 import { credentialRef } from '@deepseek-ai/dsh-credentials';
-import { settingsNamespace } from '@deepseek-ai/dsh-settings';
+import type { SettingsNamespace } from '@deepseek-ai/dsh-settings';
 import type { Context } from '@deepseek-ai/cordis';
 import logger from '@/utils/logger.js';
 
@@ -89,7 +89,7 @@ export function loadLocalStore(): StoreShape {
 // ── dsh settings bridge (the durable store) ──────────────────────────
 
 /** The shared section whose provider profiles the stock Models page renders. */
-const EDITOR_NS = settingsNamespace('llm-pi-ai');
+const EDITOR_NS = 'llm-pi-ai' as SettingsNamespace;
 
 /** Lucky wire protocol (cc-switch vocabulary) → pi-ai protocol id. */
 const PI_AI_API: Record<string, string> = {
@@ -117,7 +117,17 @@ interface PiAiModelRow {
   contextWindow?: number;
   maxTokens?: number;
   input: string[];
+  /** pi-ai `reasoningEfforts`: the offered thinking levels and their wire
+   *  spellings, `false` pinning a non-reasoning model. */
+  reasoningEfforts?: false | Record<string, string | null>;
 }
+
+/** Effort declaration projected for a chat model whose schema row doesn't opt
+ *  out (`effort: false` is the only opt-out). A hand-declared route inherits
+ *  no catalog capability, so without this the adapter reports the model as
+ *  non-reasoning and no effort control resolves for it. `off` carries no wire
+ *  value — pi-ai reads the absent entry as "supported, send nothing". */
+const EFFORT_LEVELS: Record<string, string | null> = { off: null, low: 'low', medium: 'medium', high: 'high' };
 
 /** One pi-ai provider profile (what the section stores per route key). */
 interface PiAiProfile {
@@ -152,6 +162,7 @@ function chatRows(provider: Provider): PiAiModelRow[] {
     if (m.name) row.name = m.name;
     if (typeof m.contextWindow === 'number') row.contextWindow = m.contextWindow;
     if (typeof m.maxTokens === 'number') row.maxTokens = m.maxTokens;
+    row.reasoningEfforts = m.effort === false ? false : EFFORT_LEVELS;
     out.push(row);
   }
   return out;
@@ -240,6 +251,9 @@ async function adoptProfile(ctx: Context, key: string, profile: PiAiProfile): Pr
     input: modalityOf(row),
     ...(typeof row.contextWindow === 'number' ? { contextWindow: row.contextWindow } : {}),
     ...(typeof row.maxTokens === 'number' ? { maxTokens: row.maxTokens } : {}),
+    // Round-trip the effort declaration: a declared dict (or `false`) maps
+    // back onto the schema's `effort` flag so re-projection is stable.
+    ...(row.reasoningEfforts === undefined ? {} : { effort: row.reasoningEfforts !== false }),
   }));
   store.providers[key] = {
     baseUrl: profile.baseURL ?? '',
@@ -288,6 +302,19 @@ export async function initProvidersBridge(getCtx: () => Promise<Context>): Promi
     for (const [key, profile] of Object.entries(current)) {
       await adoptProfile(ctx, key, profile);
     }
+    // One-time projection heal: section rows written before per-model effort
+    // declaration shipped lack `reasoningEfforts` — rewrite just those
+    // providers so the effort control resolves for already-configured routes.
+    // Hand-added section fields on untouched providers are left alone.
+    for (const [key, provider] of Object.entries(store.providers)) {
+      const desired = desiredProfile(key, provider);
+      if (!desired) continue;
+      const existingRows = new Map((current[key]?.models ?? []).map((m) => [m.id, m]));
+      const needsEffort = desired.models?.some(
+        (m) => m.reasoningEfforts !== undefined && existingRows.get(m.id)?.reasoningEfforts === undefined
+      );
+      if (needsEffort) await persistProvider(ctx, key, provider);
+    }
   }
   ctx.on('settings/updated', (ns: unknown, next: unknown) => {
     if (ns !== EDITOR_NS) return;
@@ -307,8 +334,102 @@ export async function initProvidersBridge(getCtx: () => Promise<Context>): Promi
       }
     })().catch((e) => log.warn({ err: e?.message ?? String(e) }, 'models-page bridge failed'));
   });
+  // Adapter-shipped routes ride along as read-only rows — refreshed at boot,
+  // when the provider registry moves, and when a non-editor settings section
+  // (e.g. the direct adapter's own) changes a route's facts.
+  void refreshDshDefaults(ctx);
+  ctx.on('llm/adapters-updated', () => void refreshDshDefaults(ctx));
+  ctx.on('settings/updated', (ns: unknown) => {
+    if (ns !== EDITOR_NS) void refreshDshDefaults(ctx);
+  });
 }
 void bridgeReady;
+
+// ── dsh adapter-shipped routes (read-only rows in the merged view) ───
+
+/** Registered host routes the store doesn't own (llm-deepseek's
+ *  `deepseek-official`, for one), projected as read-only provider rows so the
+ *  list surfaces the default provider the embedded dsh host serves. A
+ *  snapshot, not a live read: the merged view is synchronous for every
+ *  consumer, so the registry is read at bridge init and on registry/settings
+ *  events only. */
+let dshDefaults: Record<string, EffectiveProvider> = {};
+
+/** Rebuild the shipped-route snapshot. Everything stateful is a read-through
+ *  of the host's own seams — registered routes + advisory catalog from the llm
+ *  registry, the route's profile (endpoint / display-name override) from the
+ *  settings section its configurable-provider entry addresses (the same join
+ *  the dsh Models page makes), and the key from the credential store. Only
+ *  presentation (art, homepage, category) falls back to the curated preset,
+ *  which no dsh seam carries. A changed snapshot bumps the store version so
+ *  API caches re-render. */
+async function refreshDshDefaults(ctx: Context): Promise<void> {
+  try {
+    const llm = (
+      ctx as unknown as {
+        llm?: {
+          listProviders(): Array<{ id: string; name: string }>;
+          listConfigurableProviders(): Array<{
+            provider: string;
+            displayName?: string;
+            settingsNs: string;
+            settingsPath?: readonly string[];
+          }>;
+          listModels(provider: string): Promise<Array<{ id: string; name?: string; inputModalities?: string[] }>>;
+        };
+      }
+    ).llm;
+    if (!llm) return;
+    const sections = new Map(settingsOf(ctx).describe().map((d) => [d.ns, d.user]));
+    const dir = new Map(llm.listConfigurableProviders().map((e) => [e.provider, e]));
+    const rows: Record<string, EffectiveProvider> = {};
+    for (const route of llm.listProviders()) {
+      if (store.providers[route.id]) continue;
+      const entry = dir.get(route.id);
+      // The section profile this route's directory entry addresses (path walk
+      // per the entry's settingsPath; whole section when empty).
+      let profile: unknown = sections.get(entry?.settingsNs ?? '');
+      for (const seg of entry?.settingsPath ?? []) {
+        profile = (profile as Record<string, unknown> | undefined)?.[seg];
+      }
+      const p = (profile ?? {}) as { baseURL?: unknown; displayName?: unknown };
+      const preset = getPreset(ROUTE_PRESET_ALIAS[route.id] ?? route.id);
+      let apiKey = '';
+      if (preset?.keyEnvVar) {
+        try {
+          apiKey = (await credentialsOf(ctx).resolve(credentialRef(preset.keyEnvVar)))?.value ?? '';
+        } catch {
+          /* unreadable ref — keyless row until the host stores one */
+        }
+      }
+      const models: Model[] = (await llm.listModels(route.id)).map((m) => ({
+        id: m.id,
+        name: m.name ?? m.id,
+        input: modalityOf({ input: m.inputModalities }),
+      }));
+      rows[route.id] = {
+        baseUrl: typeof p.baseURL === 'string' && p.baseURL ? p.baseURL : (preset?.baseUrl ?? ''),
+        apiKey,
+        api: preset?.api ?? 'openai_chat',
+        displayName:
+          typeof p.displayName === 'string' && p.displayName
+            ? p.displayName
+            : (entry?.displayName ?? route.name),
+        ...(preset ? { icon: preset.icon, iconColor: preset.iconColor } : {}),
+        ...(preset?.category ? { category: preset.category } : {}),
+        ...(preset?.websiteUrl ? { websiteUrl: preset.websiteUrl } : {}),
+        models,
+        source: 'default',
+      } as EffectiveProvider;
+    }
+    const next = JSON.stringify(rows);
+    if (next === JSON.stringify(dshDefaults)) return;
+    dshDefaults = rows;
+    notifyStoreChange();
+  } catch (e: any) {
+    log.debug({ err: e?.message ?? String(e) }, 'dsh default providers unavailable');
+  }
+}
 
 // ── Effective (merged) accessors ─────────────────────────────────────
 
@@ -323,16 +444,18 @@ const API_ALIASES: Record<string, string> = {
   ollama: 'openai_chat',
 };
 
-export type ProviderSource = 'seed' | 'local';
+export type ProviderSource = 'seed' | 'local' | 'default';
 
 export interface EffectiveProvider extends Provider {
   /** "seed" = sourced from config.json, read-only; "local" = from the in-memory
-   *  provider store (dsh settings bridge), editable */
+   *  provider store (dsh settings bridge), editable; "default" = a dsh
+   *  adapter-shipped route, read-only and backed by no store row */
   source: ProviderSource;
 }
 
-/** Merged view: config.json seeds + in-memory store overrides (latter wins).
- *  Per-provider source flag tells the UI which rows are editable. */
+/** Merged view: config.json seeds + in-memory store overrides (latter wins),
+ *  plus the host's adapter-shipped routes as read-only rows. Per-provider
+ *  source flag tells the UI which rows are editable. */
 export function getEffectiveProviders(): Record<string, EffectiveProvider> {
   const cfg = loadConfig();
   const seed = cfg.models?.providers ?? {};
@@ -351,6 +474,12 @@ export function getEffectiveProviders(): Record<string, EffectiveProvider> {
           : seedP.models;
       out[name] = { ...seedP, ...localP, models: mergedModels, source: 'seed' };
     }
+  }
+  // Adapter-shipped host routes ride along as read-only rows. They exist in
+  // no store, so a seed/local row of the same id shadows them and nothing
+  // can write them back out.
+  for (const [id, d] of Object.entries(dshDefaults)) {
+    if (!out[id]) out[id] = d;
   }
   for (const name of Object.keys(out)) {
     // Brand fallback: rows that reach the merged view without art (the dsh

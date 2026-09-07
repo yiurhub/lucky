@@ -1,55 +1,150 @@
-// Usage — aggregate per-day / per-session token usage.
-//
-// The legacy global usage store (~/.lucky/usage.db) was removed with the
-// checkpoint tree it lived in. The dsh-native replacement — folding
-// `assistant/message` TokenUsage off the session logs — is tracked
-// separately; every endpoint answers shape-compatible empty data and flags
-// `available: false` so dashboards render an honest zero state instead of
-// stale numbers.
+// Usage — aggregate per-day / per-session token usage over the global usage
+// store (`~/.lucky/usage.db`, one row per LLM call written by the dsh
+// firehose tap). All read handlers are mtime-cached off the db file and
+// serialised once per miss (the dashboard polls every 30s).
 
 import { Hono } from 'hono';
+import { cachedJsonString } from '@/services/bootstrap/cache.js';
+import { usageDbFile } from '@/services/usage/store.js';
+import { readUsagePage, readUsageRows, type UsageRec } from '@/services/usage/read.js';
 
 const app = new Hono();
 
-function zeroUsage(id: string, buckets: { date: string }[]): Record<string, unknown> {
+interface Bucket {
+  date: string;
+  messages: number;
+  tokens: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheRead: number;
+  cacheWrite: number;
+  reasoningTokens: number;
+  cacheHitRate: number;
+  cost: number;
+}
+
+interface Block {
+  id: string;
+  daily: Bucket[];
+  heatmap: { day: number; hour: number; count: number }[];
+  totalMessages: number;
+  totalTokens: number;
+  totalInputTokens: number;
+  totalOutputTokens: number;
+  totalCacheRead: number;
+  totalCacheWrite: number;
+  totalReasoningTokens: number;
+  totalCost: number;
+}
+
+const localDate = (ts: number): string => {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+function emptyBucket(date: string): Bucket {
   return {
-    id,
-    daily: buckets.map((b) => ({
-      date: b.date,
-      messages: 0,
-      tokens: 0,
-      inputTokens: 0,
-      outputTokens: 0,
-      cacheRead: 0,
-      cacheWrite: 0,
-      reasoningTokens: 0,
-      cacheHitRate: 0,
-      cost: 0,
-    })),
-    heatmap: [],
-    totalMessages: 0,
-    totalTokens: 0,
-    totalInputTokens: 0,
-    totalOutputTokens: 0,
-    totalCacheRead: 0,
-    totalCacheWrite: 0,
-    totalReasoningTokens: 0,
-    totalCost: 0,
-    byModel: [],
+    date,
+    messages: 0,
+    tokens: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    reasoningTokens: 0,
+    cacheHitRate: 0,
+    cost: 0,
   };
 }
 
-function buildDailyBuckets(days: number): { date: string }[] {
-  const buckets: { date: string }[] = [];
+/** Day buckets covering the trailing `days` local days, oldest first. */
+function buildDailyBuckets(days: number): Bucket[] {
   const now = new Date();
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(todayStart - i * 86_400_000);
-    buckets.push({
-      date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`,
-    });
+  const out: Bucket[] = [];
+  for (let i = days - 1; i >= 0; i--) out.push(emptyBucket(localDate(todayStart - i * 86_400_000)));
+  return out;
+}
+
+const num = (v: number | null | undefined): number => (typeof v === 'number' ? v : 0);
+const cost = (r: UsageRec): number => {
+  const n = Number(r.total_cost_usd);
+  return Number.isFinite(n) ? n : 0;
+};
+
+/** Fold rows into one usage block. `input_tokens` is stored TOTAL
+ *  (semantics=1) — the wire's per-bucket split re-derives fresh input and the
+ *  hit rate from the cache fields. */
+function foldBlock(id: string, rows: UsageRec[], days: number): Block {
+  const daily = buildDailyBuckets(days);
+  const byDate = new Map(daily.map((b) => [b.date, b]));
+  const heat = new Map<string, { day: number; hour: number; count: number }>();
+  const totals = {
+    messages: 0,
+    tokens: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    reasoningTokens: 0,
+    cost: 0,
+  };
+  for (const r of rows) {
+    const b = byDate.get(localDate(r.created_at));
+    const cr = num(r.cache_read);
+    const cw = num(r.cache_write);
+    const inTotal = num(r.input_tokens);
+    const fresh = Math.max(0, inTotal - cr - cw);
+    const tok = num(r.total_tokens) || inTotal + num(r.output_tokens);
+    const c = cost(r);
+    if (b) {
+      b.messages += 1;
+      b.tokens += tok;
+      b.inputTokens += fresh;
+      b.outputTokens += num(r.output_tokens);
+      b.cacheRead += cr;
+      b.cacheWrite += cw;
+      b.reasoningTokens += num(r.reasoning_tokens);
+      b.cost += c;
+    }
+    totals.messages += 1;
+    totals.tokens += tok;
+    totals.inputTokens += fresh;
+    totals.outputTokens += num(r.output_tokens);
+    totals.cacheRead += cr;
+    totals.cacheWrite += cw;
+    totals.reasoningTokens += num(r.reasoning_tokens);
+    totals.cost += c;
+    const t = new Date(r.created_at);
+    const key = `${(t.getDay() + 6) % 7}:${t.getHours()}`;
+    const cell = heat.get(key) ?? { day: (t.getDay() + 6) % 7, hour: t.getHours(), count: 0 };
+    cell.count += 1;
+    heat.set(key, cell);
   }
-  return buckets;
+  for (const b of daily) {
+    const denom = b.inputTokens + b.cacheRead + b.cacheWrite;
+    b.cacheHitRate = denom > 0 ? b.cacheRead / denom : 0;
+  }
+  return {
+    id,
+    daily,
+    heatmap: [...heat.values()],
+    totalMessages: totals.messages,
+    totalTokens: totals.tokens,
+    totalInputTokens: totals.inputTokens,
+    totalOutputTokens: totals.outputTokens,
+    totalCacheRead: totals.cacheRead,
+    totalCacheWrite: totals.cacheWrite,
+    totalReasoningTokens: totals.reasoningTokens,
+    totalCost: totals.cost,
+  };
+}
+
+/** Window start (local midnight, `days` back) — matches the bucket grid. */
+function windowStart(days: number): number {
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  return todayStart - (days - 1) * 86_400_000;
 }
 
 app.get('/aggregate', async (c) => {
@@ -58,49 +153,175 @@ app.get('/aggregate', async (c) => {
   if (!raw || !Number.isFinite(days) || days < 1) {
     return c.json({ error: 'Query parameter `days` is required (positive integer).' }, 400);
   }
+  const d = Math.floor(days);
   const sessionFilter = c.req.query('session');
-  const parts = (sessionFilter ? [sessionFilter] : []).map((id) => zeroUsage(id, buildDailyBuckets(Math.floor(days))));
-  return c.json({
-    available: false,
-    days: Math.floor(days),
-    rangeStart: buckets0Date(Math.floor(days)),
-    rangeEnd: todayDate(),
-    all: zeroUsage('__all__', buildDailyBuckets(Math.floor(days))),
-    bySession: parts,
+  const body = await cachedJsonString(`usage:aggregate:${d}:${sessionFilter ?? ''}`, [usageDbFile()], () => {
+    const rows = readUsageRows({ from: windowStart(d), to: Date.now(), ...(sessionFilter ? { thread: sessionFilter } : {}) });
+    const byThread = new Map<string, UsageRec[]>();
+    for (const r of rows) {
+      const list = byThread.get(r.thread_id) ?? [];
+      list.push(r);
+      byThread.set(r.thread_id, list);
+    }
+    return {
+      available: true,
+      days: d,
+      rangeStart: localDate(windowStart(d)),
+      rangeEnd: localDate(Date.now()),
+      all: foldBlock('__all__', rows, d),
+      bySession: [...byThread.entries()].map(([id, list]) => foldBlock(id, list, d)),
+    };
   });
+  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
 });
-
-function todayDate(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-function buckets0Date(days: number): string {
-  return buildDailyBuckets(days)[0]?.date ?? todayDate();
-}
 
 app.get('/session/:id', async (c) => {
   const id = c.req.param('id');
   const raw = c.req.query('days');
-  const days = raw && Number.isFinite(Number(raw)) && Number(raw) >= 1 ? Math.floor(Number(raw)) : 30;
-  return c.json({ available: false, ...zeroUsage(id, buildDailyBuckets(days)) });
+  const d = raw && Number.isFinite(Number(raw)) && Number(raw) >= 1 ? Math.floor(Number(raw)) : 30;
+  const body = await cachedJsonString(`usage:session:${id}:${d}`, [usageDbFile()], () => {
+    const rows = readUsageRows({ from: windowStart(d), to: Date.now(), thread: id });
+    return { available: true, ...foldBlock(id, rows, d) };
+  });
+  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
 });
 
 app.get('/request-logs', async (c) => {
   const page = Math.max(0, Math.floor(Number(c.req.query('page') ?? 0) || 0));
   const pageSize = Math.min(100, Math.max(1, Math.floor(Number(c.req.query('pageSize') ?? 20) || 20)));
-  return c.json({ available: false, data: [], total: 0, page, pageSize });
+  const startDate = Number(c.req.query('startDate'));
+  const endDate = Number(c.req.query('endDate'));
+  const statusCode = Number(c.req.query('statusCode'));
+  const session = c.req.query('session');
+  const { rows, total } = readUsagePage(
+    {
+      from: Number.isFinite(startDate) ? startDate : windowStart(30),
+      to: Number.isFinite(endDate) ? endDate : Date.now(),
+      ...(session ? { thread: session } : {}),
+      ...(Number.isFinite(statusCode) ? { statusCode: Math.floor(statusCode) } : {}),
+    },
+    page,
+    pageSize
+  );
+  return c.json({
+    available: true,
+    data: rows.map((r) => ({
+      requestId: r.message_id,
+      createdAt: r.created_at,
+      provider: r.provider ?? '',
+      model: r.model ?? '',
+      inputTokens: Math.max(0, num(r.input_tokens) - num(r.cache_read) - num(r.cache_write)),
+      outputTokens: num(r.output_tokens),
+      cacheRead: num(r.cache_read),
+      cacheWrite: num(r.cache_write),
+      totalCostUsd: r.total_cost_usd,
+      latencyMs: r.latency_ms,
+      statusCode: r.status_code ?? 0,
+      dataSource: r.task ?? 'main',
+    })),
+    total,
+    page,
+    pageSize,
+  });
 });
 
 app.get('/provider-stats', async (c) => {
-  return c.json([]);
+  const body = await cachedJsonString(`usage:pstats:${statsKey(c)}`, [usageDbFile()], () =>
+    groupStats(c, (r) => r.provider ?? '').map((s) => ({
+      provider: s.key,
+      requests: s.requests,
+      tokens: s.tokens,
+      cost: s.cost.toFixed(6),
+      successRate: s.requests > 0 ? ((s.ok / s.requests) * 100) : 0,
+      avgLatencyMs: s.latencyN > 0 ? Math.round(s.latencySum / s.latencyN) : 0,
+    }))
+  );
+  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
 });
 
 app.get('/model-stats', async (c) => {
-  return c.json([]);
+  const body = await cachedJsonString(`usage:mstats:${statsKey(c)}`, [usageDbFile()], () =>
+    groupStats(c, (r) => r.model ?? '').map((s) => ({
+      model: s.key,
+      requests: s.requests,
+      tokens: s.tokens,
+      cost: s.cost.toFixed(6),
+      avgCostPerRequest: (s.cost / Math.max(1, s.requests)).toFixed(6),
+    }))
+  );
+  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
 });
 
 app.get('/trends', async (c) => {
-  return c.json([]);
+  const body = await cachedJsonString(`usage:trends:${statsKey(c)}`, [usageDbFile()], () => {
+    const rows = statsRows(c);
+    const byDate = new Map<string, { date: string; input: number; output: number; cacheRead: number; cacheWrite: number; cost: number }>();
+    for (const r of rows) {
+      const date = localDate(r.created_at);
+      const p =
+        byDate.get(date) ??
+        { date, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
+      p.input += Math.max(0, num(r.input_tokens) - num(r.cache_read) - num(r.cache_write));
+      p.output += num(r.output_tokens);
+      p.cacheRead += num(r.cache_read);
+      p.cacheWrite += num(r.cache_write);
+      p.cost += cost(r);
+      byDate.set(date, p);
+    }
+    return [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+  });
+  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
 });
+
+/** Filter rows for the stats endpoints (startDate/endDate/session queries). */
+function statsRows(c: { req: { query: (k: string) => string | undefined } }): UsageRec[] {
+  const startDate = Number(c.req.query('startDate'));
+  const endDate = Number(c.req.query('endDate'));
+  const session = c.req.query('session');
+  return readUsageRows({
+    from: Number.isFinite(startDate) ? startDate : windowStart(30),
+    to: Number.isFinite(endDate) ? endDate : Date.now(),
+    ...(session ? { thread: session } : {}),
+  });
+}
+
+interface GroupStat {
+  key: string;
+  requests: number;
+  tokens: number;
+  cost: number;
+  ok: number;
+  latencySum: number;
+  latencyN: number;
+}
+
+function groupStats(
+  c: { req: { query: (k: string) => string | undefined } },
+  keyOf: (r: UsageRec) => string
+): GroupStat[] {
+  const groups = new Map<string, GroupStat>();
+  for (const r of statsRows(c)) {
+    const key = keyOf(r);
+    if (!key) continue;
+    const g =
+      groups.get(key) ??
+      { key, requests: 0, tokens: 0, cost: 0, ok: 0, latencySum: 0, latencyN: 0 };
+    g.requests += 1;
+    g.tokens += num(r.total_tokens) || num(r.input_tokens) + num(r.output_tokens);
+    g.cost += cost(r);
+    if ((r.status_code ?? 0) >= 200 && (r.status_code ?? 0) < 300) g.ok += 1;
+    if (typeof r.latency_ms === 'number') {
+      g.latencySum += r.latency_ms;
+      g.latencyN += 1;
+    }
+    groups.set(key, g);
+  }
+  return [...groups.values()].sort((a, b) => b.tokens - a.tokens);
+}
+
+/** Cache-key fragment carrying the stats window/filter queries. */
+function statsKey(c: { req: { query: (k: string) => string | undefined } }): string {
+  return `${c.req.query('startDate') ?? ''}:${c.req.query('endDate') ?? ''}:${c.req.query('session') ?? ''}`;
+}
 
 export default app;

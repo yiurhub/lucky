@@ -10,6 +10,10 @@ export const CHAT_LIMITS = {
   /** Hard cap on bubbles visually shown at once — the overlay caps again
    *  defensively in case a future push exceeds it. */
   maxVisible: 3,
+  /** Cap on tool-status bubbles specifically — a chatty tool round keeps
+   *  only its newest rows on the mascot stack. Independent of maxVisible,
+   *  which still caps ALL bubbles in the overlay. */
+  maxToolBubbles: 3,
 };
 
 /** Default toast duration. */

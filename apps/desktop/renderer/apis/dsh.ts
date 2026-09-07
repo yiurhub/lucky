@@ -19,6 +19,9 @@ export interface DshInfo {
   ready: boolean;
   port?: number;
   version?: string;
+  /** Tokened root URL for the browser-session auth exchange (null on hosts
+   *  without the auth bridge). */
+  authUrl?: string | null;
 }
 
 /** ServerResponse wrapper from dsh RPC - errors appear in body, not HTTP status */

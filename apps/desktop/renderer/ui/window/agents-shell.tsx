@@ -26,6 +26,10 @@ const STALE_MS = 5 * 60_000;
 interface DshInfo {
   ready?: boolean;
   port?: number | null;
+  /** Tokened root URL — dsh web requires browser-session auth, so the frame
+   *  must load this (token exchange mints the 30-day cookie), not the bare
+   *  origin. Absent on hosts before the auth bridge existed. */
+  authUrl?: string | null;
 }
 
 /** Agents shell — titlebar + launching placeholder → dsh iframe. */
@@ -35,10 +39,12 @@ export function AgentsShell(): React.JSX.Element {
   const [frameKey, setFrameKey] = useState(0);
   const loadedRef = useRef<{ port: number | null; at: number }>({ port: null, at: 0 });
 
-  /** Point the iframe at `port`; `remount` recreates the frame element. */
-  const load = useCallback((port: number, remount: boolean): void => {
+  /** Point the iframe at the host; `remount` recreates the frame element.
+   *  Always re-carries the token — every fresh navigation needs it (the
+   *  exchange redirects to a clean `/`, the cookie carries the session). */
+  const load = useCallback((port: number, remount: boolean, authUrl?: string | null): void => {
     loadedRef.current = { port, at: Date.now() };
-    setDshUrl(`http://127.0.0.1:${port}`);
+    setDshUrl(authUrl || `http://127.0.0.1:${port}`);
     if (remount) setFrameKey((k) => k + 1);
   }, []);
 
@@ -53,9 +59,9 @@ export function AgentsShell(): React.JSX.Element {
           const data = (await res.json()) as DshInfo;
           const port = data.port ?? null;
           if (data.ready && typeof port === 'number' && port > 0 && !disposed) {
-            if (dshUrl === null) load(port, false);
+            if (dshUrl === null) load(port, false, data.authUrl);
             else if (port !== loadedRef.current.port || Date.now() - loadedRef.current.at > STALE_MS) {
-              load(port, true);
+              load(port, true, data.authUrl);
             }
             return;
           }
@@ -83,7 +89,7 @@ export function AgentsShell(): React.JSX.Element {
           const res = await fetch(`${getApiBaseUrl()}/api/v1/dsh/info`);
           const data = res.ok ? ((await res.json()) as DshInfo) : null;
           const port = data?.port ?? null;
-          if (typeof port === 'number' && port > 0) load(port, true);
+          if (typeof port === 'number' && port > 0) load(port, true, data?.authUrl);
         } catch {
           /* host down — keep the current frame; next focus retries */
         }

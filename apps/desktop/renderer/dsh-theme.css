@@ -17,11 +17,11 @@
      retuned to the dsh system.
    ================================================================ */
 
-@import '@deepseek-ai/dsh-client-ui-theme/styles/base.css';
-@import '@deepseek-ai/dsh-client-ui-theme/styles/design-platform.css';
-@import '@deepseek-ai/dsh-client-ui-theme/styles/scrollbar.css';
-@import '@deepseek-ai/dsh-client-ui-theme/styles/gradient-shadow-text.css';
-@import '@deepseek-ai/dsh-client-ui-theme/styles/shiki.css';
+/* Since dsh-client-ui-theme 0.1.2 the token sheets are no longer shipped as
+   ./styles/*.css — the consolidated sheet is extracted at build time from the
+   package's client bundle into renderer/generated/dsh-tokens.css (script:
+   apps/desktop/scripts/extract-dsh-tokens.mjs, wired into dev/build). */
+@import './generated/dsh-tokens.css';
 
 /* ── Compatibility layer: Lucky → dsh token map ────────────────
    The console/ask/approval sheets consume `--dsw-*` tokens

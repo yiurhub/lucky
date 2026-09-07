@@ -21,11 +21,11 @@ const log = logger('dsh');
  *  no-op the twin projection for dsh-native sessions. */
 const HOST_GLOBAL = Symbol.for('lucky.dshHost');
 interface DshHostGlobal {
-  cachedHost?: Promise<{ port: number; version: string; ctx: Context }>;
-  state: { ready: boolean; port: number | null; version: string | null };
+  cachedHost?: Promise<{ port: number; version: string; ctx: Context; authUrl: string | null }>;
+  state: { ready: boolean; port: number | null; version: string | null; authUrl: string | null };
 }
 const hostGlobal = ((globalThis as Record<symbol, DshHostGlobal>)[HOST_GLOBAL] ??= {
-  state: { ready: false, port: null, version: null },
+  state: { ready: false, port: null, version: null, authUrl: null },
 });
 
 /** Lucky's package.json — the heal anchor. In the pnpm workspace this is
@@ -104,7 +104,7 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
       // Heal lucky's own closure into the shared profile fallback: the
       // overlay rows resolve @lucky/* from it, while runProfile heals the
       // dsh side. Both are additive symlink closures.
-      healProfilesModuleFallback(getPackageJsonPath());
+      await healProfilesModuleFallback({ installAnchor: getPackageJsonPath() });
       const { ctx } = await runProfile({
         environment: loadLayeredEnv('dsh'),
         profile: 'web',
@@ -117,9 +117,26 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
         throw new Error('dsh webServer did not allocate a port');
       }
 
+      // Process-wide taps install once, from the boot path — before any turn
+      // can run, so the wire frames and the interactive answerers exist ahead
+      // of the first session (and of any dsh web client).
+      const { installFirehose, installAnswerers } = await import('./loop.js');
+      installFirehose(ctx);
+      installAnswerers(ctx);
+
       const version = readDshVersion();
+      // dsh web enforces browser-session auth: an embedder must load the
+      // tokened root URL (exchange mints the 30-day authority cookie). The
+      // launch token is process-stable, so resolve it once at boot.
+      let authUrl: string | null = null;
+      try {
+        const connection = ctx.get('connection') as { authenticatedUrl?: (base: string) => string } | undefined;
+        authUrl = connection?.authenticatedUrl?.(`http://127.0.0.1:${port}`) ?? null;
+      } catch {
+        authUrl = null;
+      }
       log.info({ port, profile: 'web' }, 'dsh host ready');
-      return { port, version, ctx };
+      return { port, version, ctx, authUrl };
     } catch (e: any) {
       log.error({ err: e?.message ?? String(e) }, 'dsh host boot failed');
       hostGlobal.cachedHost = undefined;
@@ -128,8 +145,8 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
   })();
 
   hostGlobal.cachedHost = bootPromise;
-  const { port, version } = await bootPromise;
-  hostGlobal.state = { ready: true, port, version };
+  const { port, version, authUrl } = await bootPromise;
+  hostGlobal.state = { ready: true, port, version, authUrl };
   return { port, version };
 }
 
@@ -145,11 +162,16 @@ export async function stopDshHost(): Promise<void> {
     log.warn({ err: e?.message ?? String(e) }, 'dsh host stop failed');
   }
   hostGlobal.cachedHost = undefined;
-  hostGlobal.state = { ready: false, port: null, version: null };
+  hostGlobal.state = { ready: false, port: null, version: null, authUrl: null };
 }
 
 /** Get the current host state without booting (for /api/v1/dsh/info). */
-export function getDshHostState(): { ready: boolean; port: number | null; version: string | null } {
+export function getDshHostState(): {
+  ready: boolean;
+  port: number | null;
+  version: string | null;
+  authUrl: string | null;
+} {
   return hostGlobal.state;
 }
 

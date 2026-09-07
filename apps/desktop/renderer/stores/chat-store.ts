@@ -36,10 +36,12 @@ export interface ChatState {
    *  The pet window reads this to render one in-flight bubble per
    *  peer above the home bubble. Committed on `peer-bubble-end`. */
   peerStreaming: Record<string, string>;
-  /** Maps tool name → message ID of the bubble that tool_start opened.
-   *  tool_end looks up the ID so the result appends to the right message
-   *  — each tool owns its own bubble, not just "the last ai message". */
-  toolBubbleIds: Record<string, string>;
+  /** Tool call key (toolCallId ?? toolName) → the bubble tool_start opened
+   *  (message id + the display name it carried). tool_end looks the entry up
+   *  so the result updates THIS message's anime in place — and an end frame
+   *  arriving with an empty name still has the start-time label to fall
+   *  back to. */
+  toolBubbles: Record<string, { id: string; name: string }>;
   /** Thinking-phase state for the LIVE reasoning stream. `active` flips on
    *  the wire's `thought`/`thinking` frames; `label` is whatever native
    *  status text the wire carries (ThoughtData.subject today); `text`
@@ -100,7 +102,7 @@ export type ChatAction =
   | { type: 'thinking-end' }
   | { type: 'thinking-label'; label: string }
   | { type: 'tool-start'; toolName: string; toolCallId?: string }
-  | { type: 'tool-end'; toolName: string; toolCallId?: string }
+  | { type: 'tool-end'; toolName?: string; toolCallId?: string }
   | { type: 'peer-start'; agent: string }
   | { type: 'peer-token'; agent: string; token: string }
   | { type: 'peer-bubble-end'; agent: string }
@@ -308,20 +310,24 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         messages: nextMessages.slice(-MAX_MESSAGES),
         streaming,
         thinkingPhase: retired.thinkingPhase,
-        toolBubbleIds: { ...state.toolBubbleIds, [key]: msg.id },
+        toolBubbles: { ...state.toolBubbles, [key]: { id: msg.id, name: action.toolName } },
       };
     }
     case 'tool-end': {
       // Update the tool's OWN bubble (looked up by toolCallId) in place —
-      // name stays, status anime swaps running spinner -> done checkmark. No result text; no new bubble.
-      const key = action.toolCallId ?? action.toolName;
-      const targetId = state.toolBubbleIds[key];
-      if (!targetId) return state;
-      const { [key]: _drop, ...rest } = state.toolBubbleIds;
+      // status anime swaps running spinner -> done checkmark. No result
+      // text; no new bubble. The end frame's name can be empty (upstream
+      // result frames omit it) — fall back to the name tool-start stored
+      // so the label never regresses to a generic "tool".
+      const key = action.toolCallId ?? action.toolName ?? '';
+      const entry = state.toolBubbles[key];
+      if (!entry) return state;
+      const name = action.toolName || entry.name;
+      const { [key]: _drop, ...rest } = state.toolBubbles;
       const messages = state.messages.map((m) =>
-        m.id === targetId ? { ...m, text: '', anime: toolBubbleAnime(action.toolName, 'done') } : m
+        m.id === entry.id ? { ...m, text: '', anime: toolBubbleAnime(name, 'done') } : m
       );
-      return { ...state, messages, toolBubbleIds: rest };
+      return { ...state, messages, toolBubbles: rest };
     }
     case 'push-anime': {
       const msg: ChatMessage = {
@@ -403,7 +409,7 @@ export const initialChat: ChatState = {
   // settings.tsx for the agent panel) overwrites this on mount.
   surface: 'pet',
   peerStreaming: {},
-  toolBubbleIds: {},
+  toolBubbles: {},
   thinkingPhase: EMPTY_THINKING,
 };
 

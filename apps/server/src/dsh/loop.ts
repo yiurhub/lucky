@@ -11,12 +11,15 @@ import { SessionId, type Session as SessionType, type SessionEvent } from '@deep
 import { createMessage, type UserMessage } from '@deepseek-ai/dsh-llm';
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools';
 import { setApprovalPolicy } from '@deepseek-ai/dsh-user-approval';
+import type {} from '@deepseek-ai/dsh-user-questions';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import logger from '../utils/logger.js';
 import { getDshContext, isDshHostReady } from './host.js';
 import { loadConfig } from '../config/index.js';
 import { getEffectiveModelConfig } from '../services/providers/providers.js';
 import { extractToolMeta } from '../tools/meta.js';
+import { writeUsageRow } from '../services/usage/store.js';
+import { computeCallCost } from '../services/usage/cost.js';
 import type { IResponseMessage, FinishUsage, ThinkingData } from '../agents/wire.js';
 
 const log = logger('dsh-loop');
@@ -169,17 +172,22 @@ function parkFrame(sid: string, kind: 'approval' | 'ask', payload: unknown): IRe
   return { type: kind === 'ask' ? 'ask' : 'permission', data: payload, ...base };
 }
 
-/** Look up a tool call's logged arguments for the permission card render. */
-function callArgsFromLog(session: SessionType, callId?: string): unknown {
+/** Look up a tool call's logged name + arguments — the result event carries
+ *  only the message (whose source/block restate the callId), so identity and
+ *  tool name are recovered from the paired `tool/call` log entry. */
+function callFromLog(session: SessionType, callId?: string): { name: string; args: unknown } | undefined {
   if (!callId) return undefined;
-  for (let i = session.events.length - 1; i >= 0; i--) {
-    const e = session.events[i] as { type: string; data?: { callId?: string; arguments?: string } };
+  const events = session.snapshotEvents();
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i] as { type: string; data?: { callId?: string; name?: string; arguments?: string } };
     if (e.type === 'tool/call' && e.data?.callId === callId) {
+      let args: unknown;
       try {
-        return JSON.parse(e.data.arguments ?? '{}');
+        args = JSON.parse(e.data.arguments ?? '{}');
       } catch {
-        return undefined;
+        args = undefined;
       }
+      return { name: e.data.name ?? '', args };
     }
   }
   return undefined;
@@ -265,8 +273,6 @@ export async function ensureDshAgent(
     // Headless runs never prompt: deterministic rejections, no waterfall.
     if (opts.unattended) setApprovalPolicy(handle.agent.session, 'never');
     chatDriven.add(sid);
-    installFirehose(ctx);
-    installAnswerers(ctx);
     return handle.agent;
   } catch (e) {
     log.warn({ err: (e as Error)?.message, sid }, 'ensure dsh agent failed');
@@ -322,9 +328,43 @@ function hubPush(sid: string, frame: IResponseMessage): void {
   }
 }
 
+/** Fire-and-forget per-LLM-call usage row (hermes-parity global store). dsh's
+ *  TokenUsage is DISJOINT — `inputTokens` is uncached input, cache rides the
+ *  sibling fields — while the store wants TOTAL input with per-call costs, so
+ *  the buckets re-add here. Best-effort: a failure never reaches the firehose. */
+function recordCallUsage(sid: string, message: unknown, u: Record<string, number>): void {
+  try {
+    const src = (message as { source?: { provider?: string; model?: string }; id?: string })?.source ?? {};
+    const model = typeof src.model === 'string' && src.model ? src.model : null;
+    const fresh = u.inputTokens ?? 0;
+    const output = u.outputTokens ?? 0;
+    const cacheRead = u.cacheReadTokens ?? 0;
+    const cacheWrite = u.cacheWriteTokens ?? 0;
+    writeUsageRow(sid, {
+      messageId: String((message as { id?: string })?.id ?? ''),
+      createdAt: Date.now(),
+      totalTokens: u.totalTokens ?? fresh + output + cacheRead + cacheWrite,
+      inputTokens: fresh + cacheRead + cacheWrite,
+      outputTokens: output,
+      cacheRead,
+      cacheWrite,
+      reasoningTokens: u.reasoningTokens ?? null,
+      model,
+      provider: model ? (getEffectiveModelConfig(model)?.provider ?? src.provider ?? null) : null,
+      latencyMs: null,
+      statusCode: 200,
+      inputTokenSemantics: 1,
+      ...computeCallCost(model, fresh, output, cacheRead, cacheWrite),
+      task: 'main',
+    });
+  } catch {
+    /* audit-only — a usage write never blocks a turn */
+  }
+}
+
 let firehoseInstalled = false;
 /** Install the session/event → wire-frame transformer (once per process). */
-function installFirehose(ctx: Context): void {
+export function installFirehose(ctx: Context): void {
   if (firehoseInstalled) return;
   firehoseInstalled = true;
   ctx.on('session/event', (session: SessionType, event: SessionEvent) => {
@@ -374,14 +414,29 @@ function installFirehose(ctx: Context): void {
       }
       case 'tool/result': {
         const err = d.error as { name?: string; code?: string } | undefined;
-        const msg = d.message as { content?: Array<{ type?: string; text?: string; isError?: boolean }> };
-        const text = (msg?.content ?? []).map((b) => (typeof b?.text === 'string' ? b.text : '')).join('');
+        const msg = d.message as
+          | {
+              source?: { callId?: string };
+              content?: Array<{
+                toolCallId?: string;
+                isError?: boolean;
+                content?: Array<{ type?: string; text?: string }>;
+              }>;
+            }
+          | undefined;
+        // The result event has no callId of its own — the paired ToolResultMessage
+        // carries it (source.callId, restated on the tool-result block); the tool
+        // name comes from the logged `tool/call`.
+        const callId = (msg?.source?.callId ?? msg?.content?.[0]?.toolCallId) as string | undefined;
+        const text = (msg?.content?.[0]?.content ?? [])
+          .map((b) => (typeof b?.text === 'string' ? b.text : ''))
+          .join('');
         const failed = !!err || msg?.content?.[0]?.isError === true;
         hubPush(sid, {
           type: 'tool_call',
           data: {
-            call_id: d.callId,
-            name: '',
+            call_id: callId,
+            name: callFromLog(session, callId)?.name ?? '',
             status: failed ? 'error' : 'completed',
             ...(failed ? { error: err ? `${err.name}: ${err.code}` : text } : { output: text }),
           },
@@ -399,6 +454,9 @@ function installFirehose(ctx: Context): void {
           if (u.cacheReadTokens) h.usage.cache_read_tokens = (h.usage.cache_read_tokens ?? 0) + u.cacheReadTokens;
           if (u.cacheWriteTokens) h.usage.cache_write_tokens = (h.usage.cache_write_tokens ?? 0) + u.cacheWriteTokens;
           if (u.reasoningTokens) h.usage.reasoning_tokens = (h.usage.reasoning_tokens ?? 0) + u.reasoningTokens;
+          // One `assistant/message` = one model call (dsh keeps no separate usage
+          // record) — the per-call usage row rides the same tap.
+          recordCallUsage(sid, d.message, u);
         }
         return;
       }
@@ -433,63 +491,74 @@ function installFirehose(ctx: Context): void {
 }
 
 let answerersInstalled = false;
-/** Install the approval answerer that parks chat-driven sessions on the
- *  frontend's verdict (window surface) or delegates to the composed inline
- *  chain (dsh card). Once per process. */
-function installAnswerers(ctx: Context): void {
+/** Install lucky's interactive answerers on the dsh answerer waterfalls.
+ *  Both events dispatch as agent-scoped cordis waterfalls — listeners answer
+ *  by returning the outcome, or `next()` to delegate to the composed chain
+ *  (lucky rule answerer, dsh web card). Chat-driven sessions park on the
+ *  frontend's verdict (Live2D windows); every other session falls through.
+ *  Installed once per process, from the host boot path (see startDshHost) so
+ *  the listeners predate any turn; `prepend` puts them ahead of the
+ *  api-remotes forwarder that claims every scoped dispatch otherwise. */
+export function installAnswerers(ctx: Context): void {
   if (answerersInstalled) return;
   answerersInstalled = true;
-  // Approval parks: chat-driven sessions surface ONLY the OS popup (R2's
-  // hardcoded split) — the frame carries the dsh ApprovalRequest facts, the
-  // resume POST verdict maps onto the dsh outcome vocabulary. Every other
-  // session falls through to the composed inline-card answerer chain.
-  ctx.on('approval/request', async (req, next) => {
-    const sid = String(req.agent.id);
-    if (!chatDriven.has(sid)) return next();
-    const session = liveSessions.get(sid);
-    if (!session) return next();
-    const callId = (req.callId as string | undefined) ?? '';
-    const verdict = (await holdPark(
-      sid,
-      'approval',
-      { toolName: req.toolName, arguments: callArgsFromLog(session, callId), callId, reason: req.reason },
-      req.signal
-    )) as { behavior?: string; option?: string };
-    if (verdict?.behavior !== 'allow') return 'rejected';
-    if (verdict.option === 'accept-session') {
-      // dsh 0.1.1 has no allowed-session outcome: persist a session-layer
-      // allow rule so THIS call passes now and the tool passes for the rest
-      // of the session (the lucky rule engine answerser claims it first).
-      const { applyPermissionUpdates } = await import('../utils/permissions/index.js');
-      applyPermissionUpdates([
-        { type: 'addRules', destination: 'session', behavior: 'allow', rules: [{ toolName: req.toolName }] },
-      ]);
-    }
-    return 'allowed-once';
-  });
-  // Ask parks: dsh's ask_user_question routes through ctx.userQuestions and
-  // the dsh host-apiproxy owns the single provider slot (its inline card).
-  // When the slot is free (headless composition) this provider answers
-  // chat-driven sessions — frame + resume verdict, the dsh answer shape
-  // verbatim — and errors for everyone else; when the apiproxy owns it, asks
-  // surface as dsh cards in the agents window and this stays out of the way.
-  const uq = (ctx as { userQuestions?: { registerProvider(p: unknown): () => void } }).userQuestions;
-  try {
-    uq?.registerProvider({
-      ask: async (request: { questions: unknown; agent?: { id: SessionId }; signal?: AbortSignal }) => {
-        const sid = String(request.agent?.id ?? '');
-        if (!chatDriven.has(sid)) {
-          throw new Error('NO_PROVIDER: no UI attached for this session');
-        }
-        const verdict = (await holdPark(sid, 'ask', { questions: request.questions }, request.signal)) as {
-          answers?: unknown;
-        };
-        return { answers: (verdict?.answers ?? []) as never };
-      },
-    });
-  } catch (e) {
-    log.warn({ err: (e as Error)?.message }, 'ask provider slot taken — asks follow the dsh inline card');
-  }
+  // Approval: the frame carries the dsh ApprovalRequest facts, the resume POST
+  // verdict maps onto the dsh outcome vocabulary. Rules outrank the window
+  // even though LIFO prepending seats this listener ABOVE the rule answerer:
+  // the same pure matcher the lucky-permissions answerer runs decides first,
+  // so an allow/deny rule settles the request exactly as it would have
+  // claimed the waterfall — the window only parks rule-unmatched calls.
+  ctx.on(
+    'approval/request',
+    async (req, next) => {
+      const sid = String(req.agent.id);
+      if (!chatDriven.has(sid)) return next();
+      const session = liveSessions.get(sid);
+      if (!session) return next();
+      const callId = (req.callId as string | undefined) ?? '';
+      const args = (callFromLog(session, callId)?.args as Record<string, unknown>) ?? {};
+      const { matchPermissionPattern } = await import('../utils/permissions/index.js');
+      const rule = matchPermissionPattern(req.toolName, args);
+      if (rule?.behavior === 'deny') return 'rejected';
+      if (rule?.behavior === 'allow') return 'allowed-once';
+      const verdict = (await holdPark(
+        sid,
+        'approval',
+        { toolName: req.toolName, arguments: args, callId, reason: req.reason },
+        req.signal
+      )) as { behavior?: string; option?: string };
+      if (verdict?.behavior !== 'allow') return 'rejected';
+      if (verdict.option === 'accept-session') {
+        // dsh has no allowed-session outcome: persist a session-layer allow
+        // rule so THIS call passes now and the tool passes for the rest of
+        // the session (the lucky rule answerer claims it first next time).
+        const { applyPermissionUpdates } = await import('../utils/permissions/index.js');
+        applyPermissionUpdates([
+          { type: 'addRules', destination: 'session', behavior: 'allow', rules: [{ toolName: req.toolName }] },
+        ]);
+      }
+      return 'allowed-once';
+    },
+    { prepend: true }
+  );
+  // Ask: ask_user_question routes through UserQuestionService.ask onto this
+  // waterfall; the answer shape is AskUserQuestionAnswer verbatim.
+  ctx.on(
+    'user-questions/request',
+    async (request, next) => {
+      const sid = String(request.agent?.id ?? '');
+      if (!chatDriven.has(sid)) return next();
+      const verdict = (await holdPark(sid, 'ask', { questions: request.questions }, request.signal)) as {
+        answers?: unknown;
+      };
+      // A park only resolves undefined when its signal aborted — throw so
+      // ask() maps the outcome to its ASK_ABORTED taxonomy error instead of
+      // reporting an empty answer to the model.
+      if (!verdict) throw new Error('ask_user_question was aborted before the user answered');
+      return { answers: (verdict.answers ?? []) as never };
+    },
+    { prepend: true }
+  );
 }
 
 // ── invoke (the wire surface the routes consume) ──

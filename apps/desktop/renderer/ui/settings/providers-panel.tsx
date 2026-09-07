@@ -1,8 +1,9 @@
 // Providers panel — manage LLM providers + TTS engines in one surface.
 //
-// `source: 'seed'` entries are read-only install defaults (edit/delete hidden);
-// `source: 'local'` entries are full CRUD. Data comes from /api/v1/providers
-// (config.json seed + ~/.lucky/providers.json merged).
+// `source: 'seed'` / `source: 'default'` entries are read-only (edit/delete
+// hidden); `source: 'local'` entries are full CRUD. Data comes from
+// /api/v1/providers (config.json seed + the dsh settings bridge merged, plus
+// dsh adapter-shipped routes like deepseek-official).
 //
 // Card follows cc-switch's horizontal row layout: brand icon tile on the left,
 // name + URL line in the middle, hover-revealed delete on the right (clicking
@@ -44,7 +45,7 @@ interface ProviderRow {
   apiKeyField?: string;
   providerType?: string;
   websiteUrl?: string;
-  source: 'seed' | 'local';
+  source: 'seed' | 'local' | 'default';
   models: ProviderModel[];
 }
 
@@ -171,7 +172,7 @@ export function ProvidersPanel(): React.JSX.Element {
           <span className="skills-zone-meta">{rows === null ? '加载中…' : `${rows.length} 个`}</span>
           <span className="skills-zone-meta">
             {rows
-              ? `${rows.filter((r) => r.source === 'local').length} 本地 · ${rows.filter((r) => r.source === 'seed').length} 内置`
+              ? `${rows.filter((r) => r.source === 'local').length} 本地 · ${rows.filter((r) => r.source === 'seed').length} 内置 · ${rows.filter((r) => r.source === 'default').length} DSH`
               : null}
           </span>
         </div>
@@ -354,7 +355,7 @@ function ProviderCard({
       <div className="hit-card-info">
         <div className="hit-card-name-line">
           <span className="hit-card-name">{provider.displayName}</span>
-          {!isLocal ? <Badge variant="neutral">LOCKED</Badge> : null}
+          {!isLocal ? <Badge variant="neutral">{provider.source === 'default' ? 'DSH 默认' : 'LOCKED'}</Badge> : null}
         </div>
         <div className="hit-card-byline" title={provider.baseUrl}>
           <Icon name="globe" size={10} /> {provider.baseUrl}

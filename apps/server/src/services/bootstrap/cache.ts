@@ -35,7 +35,7 @@ async function mtimesOf(files: readonly string[]): Promise<number[]> {
   );
 }
 
-export async function cachedByMtimes<T>(key: string, files: readonly string[], loader: () => Promise<T>): Promise<T> {
+export async function cachedByMtimes<T>(key: string, files: readonly string[], loader: () => T | Promise<T>): Promise<T> {
   const mtimes = await mtimesOf(files);
   const existing = cache.get(key) as Entry<T> | undefined;
   // Treat all-zero as "no files yet exist" — always reload so the first
@@ -48,7 +48,7 @@ export async function cachedByMtimes<T>(key: string, files: readonly string[], l
 }
 
 /** Single-file shorthand. */
-export function cachedJson<T>(key: string, file: string, loader: () => Promise<T>): Promise<T> {
+export function cachedJson<T>(key: string, file: string, loader: () => T | Promise<T>): Promise<T> {
   return cachedByMtimes(key, [file], loader);
 }
 
@@ -57,7 +57,7 @@ export function cachedJson<T>(key: string, file: string, loader: () => Promise<T
 export async function cachedJsonString(
   key: string,
   files: readonly string[],
-  loader: () => Promise<unknown>
+  loader: () => unknown | Promise<unknown>
 ): Promise<string> {
   return cachedByMtimes(key, files, async () => JSON.stringify(await loader()));
 }

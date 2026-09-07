@@ -16,6 +16,7 @@ import { resumeParkedTurn } from '@renderer/apis/chat';
 import { dispatchServerEvent, takePendingApprovalSession } from '@renderer/runtime/event-handlers';
 import { LIVE2D_TOOLS } from '@renderer/live2d/tools';
 import { parseHotkey, matchesParsedHotkey } from '@renderer/core/hotkey';
+import { CHAT_LIMITS } from '@renderer/core/config';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import type { StructuredToolInterface } from '@langchain/core/tools';
 import type { ZodType } from 'zod';
@@ -515,7 +516,18 @@ export default function App(): React.JSX.Element {
           running: true,
         });
       }
-      void window.lucky.bubble.pushMessages(allBubbles);
+      // Tool-row cap: at most CHAT_LIMITS.maxToolBubbles tool bubbles stay
+      // visible — a long tool round keeps only its newest rows on the stack.
+      // Prose / thinking / peer bubbles are unaffected, and the store keeps
+      // every row (only the overlay view is capped), so tool-end still finds
+      // its bubble and flips it to done.
+      const toolIdx: number[] = [];
+      allBubbles.forEach((b, i) => {
+        if (b.kind === 'tool') toolIdx.push(i);
+      });
+      const hiddenTools = new Set(toolIdx.slice(0, Math.max(0, toolIdx.length - CHAT_LIMITS.maxToolBubbles)));
+      const visibleBubbles = hiddenTools.size > 0 ? allBubbles.filter((_, i) => !hiddenTools.has(i)) : allBubbles;
+      void window.lucky.bubble.pushMessages(visibleBubbles);
     });
     return () => cancelAnimationFrame(raf);
   }, [chatState.messages, chatState.streaming, chatState.peerStreaming, chatState.thinkingPhase, chatState.surface]);
@@ -742,11 +754,11 @@ export default function App(): React.JSX.Element {
         // LangChain StructuredTool — invoke handles zod parsing + error wrapping.
         void tool.invoke(p?.input);
       }),
-      // Paired completion signal from sse-client's tool_end handler. No
-      // consumer behaviour today (renderer ran the effect locally on
+      // Paired completion signal from sse-client's tool_call done branch.
+      // No consumer behaviour today (the renderer ran the effect locally on
       // client-tool:<name>, so the backend's stub output isn't actionable
-      // here), but subscribing keeps the event from being a dead signal
-      // and gives future per-tool-call state tracking a hook to attach to.
+      // here), but the pairing keeps the lifecycle symmetric and gives
+      // future per-tool-call state tracking a hook to attach to.
       bus.on(`client-tool-end:${tool.name}`, () => {
         /* hook point */
       }),
@@ -840,13 +852,16 @@ export default function App(): React.JSX.Element {
     });
     const offResult = bus.on('chat:tool-end', (p) => {
       const obj = p as { toolName?: unknown; toolCallId?: unknown } | undefined;
-      if (typeof obj?.toolName === 'string' && obj.toolName) {
-        dispatchChat({
-          type: 'tool-end',
-          toolName: obj.toolName,
-          ...(typeof obj.toolCallId === 'string' ? { toolCallId: obj.toolCallId } : {}),
-        });
-      }
+      // Result frames can carry an empty name — dispatch on toolCallId alone
+      // and let the store keep the bubble's last known label.
+      const hasName = typeof obj?.toolName === 'string' && !!obj.toolName;
+      const hasId = typeof obj?.toolCallId === 'string' && !!obj.toolCallId;
+      if (!hasName && !hasId) return;
+      dispatchChat({
+        type: 'tool-end',
+        ...(hasName ? { toolName: obj.toolName as string } : {}),
+        ...(hasId ? { toolCallId: obj.toolCallId as string } : {}),
+      });
     });
     return () => {
       offTrack();

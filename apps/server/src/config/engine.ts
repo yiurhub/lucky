@@ -13,6 +13,7 @@ import {
   existsSync,
   statSync,
   copyFileSync,
+  rmSync,
   readdirSync,
 } from 'fs';
 import { dirname, join, basename } from 'path';
@@ -200,9 +201,22 @@ export function coerceConfigVersion(v: unknown): number {
   return Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : 0;
 }
 
+/** Sync sleep — blocks the thread via `Atomics.wait` (no busy spin); a spinning
+ *  `Date.now` loop stands in where waiting is disallowed. */
+function sleepSync(ms: number): void {
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  } catch {
+    const end = Date.now() + ms;
+    while (Date.now() < end) Date.now();
+  }
+}
+
 /** Atomic JSON write: write a temp file, fsync, rename over the target
- *  (config.py:6736). A crash leaves either the old or the new file, never a
- *  half-written one — strictly safer than the old rename→.bak→write. */
+ *  (config.py:6736). Windows intermittently EPERMs the rename while the dest is
+ *  transiently held open (watcher/AV/indexer), so the rename retries with
+ *  backoff on transient codes and falls back to copy-over, which never unlinks
+ *  a locked dest. */
 export function atomicWriteJson(path: string, data: unknown): void {
   const tmp = `${path}.tmp.${process.pid}`;
   writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf-8');
@@ -218,7 +232,29 @@ export function atomicWriteJson(path: string, data: unknown): void {
       } catch {}
     }
   }
-  renameSync(tmp, path);
+  const transient = new Set(['EPERM', 'EBUSY', 'EACCES', 'EAGAIN']);
+  let err: unknown;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      renameSync(tmp, path);
+      return;
+    } catch (e) {
+      err = e;
+      if (attempt === 4 || !transient.has((e as NodeJS.ErrnoException)?.code ?? '')) break;
+      sleepSync(25 << attempt);
+    }
+  }
+  try {
+    copyFileSync(tmp, path);
+  } catch {
+    try {
+      rmSync(tmp, { force: true });
+    } catch {}
+    throw err;
+  }
+  try {
+    rmSync(tmp, { force: true });
+  } catch {}
 }
 
 /** Snapshot a corrupt config file to `<path>.corrupt.<YYYYMMDDHHMMSS>.bak`

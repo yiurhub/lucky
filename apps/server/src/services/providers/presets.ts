@@ -1003,3 +1003,9 @@ export const CURATED_MODELS: Readonly<Record<string, readonly string[]>> = {
 export function getPreset(id: string): ProviderPreset | undefined {
   return PROVIDER_PRESETS.find((p) => p.id === id);
 }
+
+/** dsh adapter route key → the curated preset carrying that route's brand
+ *  art + endpoint facts (the host's provider registry exposes none). */
+export const ROUTE_PRESET_ALIAS: Readonly<Record<string, string>> = {
+  'deepseek-official': 'deepseek',
+};

@@ -41,3 +41,6 @@ plugins/*/index.js
 
 # electron-builder output
 release/
+
+# dsh token sheet extracted at build time from @deepseek-ai/dsh-client-ui-theme
+apps/desktop/renderer/generated/

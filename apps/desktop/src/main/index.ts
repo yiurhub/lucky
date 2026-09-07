@@ -1055,7 +1055,7 @@ function registerIpc(): void {
         api: string;
         apiKey: string;
         icon?: string;
-        source: 'seed' | 'local';
+        source: 'seed' | 'local' | 'default';
         models: {
           id: string;
           name: string;

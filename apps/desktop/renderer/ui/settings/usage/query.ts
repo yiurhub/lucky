@@ -105,7 +105,9 @@ export function useUsageEventBridge() {
       ws.onmessage = (e) => {
         try {
           const msg = JSON.parse(e.data as string);
-          if (msg?.event === 'usage:recorded') {
+          // The gateway envelopes bus events as { method:"event", payload:{ type } };
+          // accept both that and a bare { event } frame.
+          if (msg?.event === 'usage:recorded' || msg?.payload?.type === 'usage.recorded') {
             queryClient.invalidateQueries({ queryKey: usageKeys.all });
           }
         } catch {
