@@ -1006,11 +1006,13 @@ html[data-window='ask'] {
 
 /* Approval + ask windows are opaque (the BrowserWindow sets
    `transparent: false`); force a solid surface so the rgba `--c-surface`
-   shared with settings doesn't bleed the OS background through. The
-   approval window swaps this for its own macOS material + radius (see the
-   approval section below). */
+   shared with settings doesn't bleed the OS background through. Both
+   ride the dsh composer-card fill (`--dsw-specific-input-major`), which
+   the dark-mode sheet re-tunes automatically. */
 html[data-window='ask'] .window-shell {
-  background: #f8fafd;
+  background: var(--dsw-specific-input-major);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 20px;
 }
 
 /* The shell has its own internal titlebar (`Titlebar` + `useDragWindow`)
@@ -1079,38 +1081,25 @@ html[data-window='ask'] .window-shell {
 /* ============================================================================
    Approval window (independent OS window, sibling of ask)
    ----------------------------------------------------------------------------
-   The tool-call interrupt surface, styled as a macOS alert: light frosted
-   material, aqua primary action. The window owns a small macOS palette
-   (`--mac-*`) instead of riding the shared `--c-*` tokens so the surface
-   reads as one designed object.
+   The tool-call interrupt surface, restyled on the dsh approval-card
+   language (mirrors @deepseek-ai/dsh-client-ui-approval's client.js
+   card/strip/body/action-row): the window shell is the card
+   (`--dsw-specific-input-major`, r20, border-l2 hairline), the head row
+   is the warn strip (warn-tertiary fill, warn ink + dot glyph), rows
+   ride the label-primary/secondary/tertiary scale, and the verdict row
+   is the dsh action row (right-aligned capsules, primary = brand fill).
+   All colour comes from the generated dsh token sheet — no local palette.
    The window auto-sizes to its content (the renderer measures and asks
    main via `approval:resize`). The body is a flex column that fills the
    window: `.approval-scroll` scrolls the content and `.approval-footer`
    is a pinned sibling below it, so the verdict buttons never scroll out
    of view on a tall diff.
 ============================================================================ */
-html[data-window='approval'] {
-  --mac-ink: #1d1d1f;
-  --mac-ink-dim: #6e6e73;
-  --mac-accent: #007aff;
-  --mac-accent-soft: rgba(0, 122, 255, 0.1);
-  --mac-ok: #34c759;
-  --mac-ok-soft: rgba(52, 199, 89, 0.13);
-  --mac-ok-ink: #1a7f37;
-  --mac-danger-soft: rgba(255, 59, 48, 0.1);
-  --mac-danger-ink: #c41f1e;
-  --mac-warn: #ff9500;
-  --mac-warn-soft: rgba(255, 150, 0, 0.13);
-  --mac-hairline: rgba(0, 0, 0, 0.08);
-  --mac-card: rgba(255, 255, 255, 0.75);
-  --font-base: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Segoe UI', sans-serif;
-}
 html[data-window='approval'] .window-shell {
-  background: linear-gradient(180deg, #fbfbfd 0%, #f4f4f7 100%);
-  border: 1px solid var(--mac-hairline);
-  /* macOS Big Sur alert radius — pronounced rounding reads as the
-     platform, not a generic corner. */
-  border-radius: 16px;
+  background: var(--dsw-specific-input-major);
+  border: 1px solid var(--dsw-alias-border-l2);
+  /* dsh card radius — the approval card's 20px rounding. */
+  border-radius: 20px;
 }
 /* Entrance: main shows the window at open (ask geometry), then the root
    pops in — scale + fade from the center (the window sits dead-centre,
@@ -1129,7 +1118,9 @@ html[data-window='approval'] .approval-root.is-open {
   to { opacity: 0; transform: scale(0.96); }
 }
 html[data-window='approval'] .approval-root.is-closing {
-  animation: approval-pop-out 170ms var(--ease-out) forwards;
+  /* Literal ease-out curve — `--ease-out` is re-bound to an undefined
+     token on body by the dsh map, which would kill the animation. */
+  animation: approval-pop-out 170ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
   pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1143,7 +1134,9 @@ html[data-window='approval'] .approval-root.is-closing {
   min-height: 0;
   gap: 12px;
   font-size: 13px;
-  padding: 0 16px 14px;
+  /* Horizontal padding moved into the scroll region so the warn strip
+     can bleed edge-to-edge via negative margins (dsh card strip). */
+  padding: 0 0 14px;
   overflow: hidden;
 }
 /* Scrollable content region — the footer below it is flex-pinned, so
@@ -1155,12 +1148,18 @@ html[data-window='approval'] .approval-root.is-closing {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  padding: 0 16px;
 }
+/* Warn strip — dsh approval-card strip: warn-tertiary fill, warn ink,
+   13px/18px, 10px 16px padding, bleeding to the card's side edges. */
 .approval-head {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 2px 0 4px;
+  gap: 8px;
+  margin: 0 -16px;
+  padding: 10px 16px;
+  background: var(--dsw-alias-state-warn-tertiary);
+  color: var(--dsw-alias-state-warn-label);
   cursor: grab;
 }
 .approval-head:active { cursor: grabbing; }
@@ -1168,38 +1167,41 @@ html[data-window='approval'] .approval-root.is-closing {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: var(--mac-warn-soft);
-  color: var(--mac-warn);
+  background: var(--dsw-alias-state-warn-primary);
+  color: transparent;
   flex-shrink: 0;
+  overflow: hidden;
 }
 .approval-tool {
-  font-family: var(--font-mono);
   font-size: 13px;
-  font-weight: 600;
-  color: var(--mac-ink);
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--dsw-alias-state-warn-label);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* dsh context chips (sandbox × preset) — pushed right in the head row,
-   reusing .approval-chip for the pill itself. */
+/* dsh context chips (sandbox × preset) — pushed right in the strip,
+   hairline outline in the warn ink so they read as strip metadata. */
 .approval-ctx {
   margin-left: auto;
   display: inline-flex;
   gap: 6px;
   flex-shrink: 0;
 }
+.approval-ctx .approval-chip {
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 45%, transparent);
+  color: var(--dsw-alias-state-warn-label);
+}
 .approval-reason {
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--mac-ink);
-  background: var(--mac-card);
-  border: 1px solid var(--mac-hairline);
-  border-radius: 8px;
-  padding: 8px 12px;
+  font-size: 15px;
+  line-height: 24px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
   word-break: break-word;
 }
 .approval-args-wrap {
@@ -1212,10 +1214,9 @@ html[data-window='approval'] .approval-root.is-closing {
 }
 .approval-args-label {
   font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
-  color: var(--mac-ink-dim);
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-tertiary);
 }
 /* Diff — the session detail's DiffCard renders the body only; the head
    is rebuilt here in the window's own macOS style: group caption, mono
@@ -1238,10 +1239,9 @@ html[data-window='approval'] .approval-root.is-closing {
 }
 .approval-diff-label {
   font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
-  color: var(--mac-ink-dim);
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-tertiary);
   flex-shrink: 0;
 }
 .approval-diff-file {
@@ -1250,19 +1250,20 @@ html[data-window='approval'] .approval-root.is-closing {
   gap: 5px;
   flex: 1 1 auto;
   min-width: 0;
-  font-family: var(--font-mono);
+  font-family: ui-monospace, 'SF Mono', 'Cascadia Code', Consolas, monospace;
   font-size: 11px;
-  color: var(--mac-ink-dim);
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
   overflow: hidden;
   white-space: nowrap;
 }
 .approval-diff-file svg {
-  color: var(--mac-accent);
+  color: var(--dsw-alias-label-tertiary);
   flex-shrink: 0;
 }
 .approval-diff-file-name {
-  font-weight: 600;
-  color: var(--mac-ink);
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
   flex-shrink: 0;
 }
 .approval-diff-file-dir {
@@ -1273,38 +1274,45 @@ html[data-window='approval'] .approval-root.is-closing {
   display: inline-flex;
   gap: 4px;
   flex-shrink: 0;
-  font-size: 10.5px;
+  font-size: 11px;
+  line-height: 16px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .approval-diff-stats span {
-  padding: 1px 7px;
-  border-radius: 999px;
+  padding: 0 6px;
+  border-radius: 6px;
 }
-.approval-diff-stats .is-add { background: var(--mac-ok-soft); color: var(--mac-ok-ink); }
-.approval-diff-stats .is-del { background: var(--mac-danger-soft); color: var(--mac-danger-ink); }
+.approval-diff-stats .is-add {
+  background: var(--dsw-alias-state-success-tertiary);
+  color: var(--dsw-alias-state-success-primary);
+}
+.approval-diff-stats .is-del {
+  background: var(--dsw-alias-interactive-bg-hover-danger);
+  color: var(--dsw-alias-state-error-primary);
+}
 /* Adaptive height: the body never clamps itself here — the window's
    auto-size fits the diff; collapse/scroll are owned by DiffCard's wrapper. */
-/* Inspector-style args card: one hairline-separated table; nested
-   object/array groups indent under a rail. */
+/* Inspector-style args card: one hairline-separated table on the dsh
+   code-block fill; nested object/array groups indent under a rail. */
 .approval-args-ui {
   display: flex;
   flex-direction: column;
-  background: var(--mac-card);
-  border: 1px solid var(--mac-hairline);
-  border-radius: 8px;
+  background: var(--dsw-alias-markdown-code-block);
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 10px;
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
 }
 .approval-args-ui > .approval-row + .approval-row {
-  border-top: 1px solid rgba(0, 0, 0, 0.05);
+  border-top: 1px solid var(--dsw-alias-border-l1);
 }
 .approval-row {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 7px 10px;
+  padding: 8px 10px;
 }
 .approval-row.is-inline {
   flex-direction: row;
@@ -1312,21 +1320,21 @@ html[data-window='approval'] .approval-root.is-closing {
   justify-content: space-between;
 }
 .approval-row-label {
-  font-size: 10.5px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--mac-ink-dim);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-tertiary);
 }
 .approval-row-value {
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--mac-ink);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
   word-break: break-word;
 }
 .approval-row-more {
   font-size: 11px;
-  color: var(--mac-ink-dim);
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
   font-variant-numeric: tabular-nums;
 }
 .approval-group {
@@ -1336,33 +1344,33 @@ html[data-window='approval'] .approval-root.is-closing {
 }
 .approval-group .approval-row {
   padding: 3px 0 3px 14px;
-  border-left: 2px solid var(--mac-hairline);
+  border-left: 2px solid var(--dsw-alias-border-l2);
 }
 .approval-path {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-family: var(--font-mono);
+  font-family: ui-monospace, 'SF Mono', 'Cascadia Code', Consolas, monospace;
   font-size: 11.5px;
-  color: var(--mac-accent);
+  color: var(--dsw-alias-state-business-primary);
   word-break: break-all;
 }
 .approval-num {
-  font-family: var(--font-mono);
+  font-family: ui-monospace, 'SF Mono', 'Cascadia Code', Consolas, monospace;
   font-variant-numeric: tabular-nums;
 }
-/* Read-only macOS switch for boolean args. */
+/* Read-only switch for boolean args — dsh toggle colours. */
 .approval-switch {
   position: relative;
   display: inline-block;
   width: 34px;
   height: 21px;
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.16);
-  transition: background var(--t-base) var(--ease-out);
+  background: var(--dsw-alias-bg-overlay);
+  transition: background 120ms ease;
   flex-shrink: 0;
 }
-.approval-switch.is-on { background: var(--mac-ok); }
+.approval-switch.is-on { background: var(--dsw-alias-state-success-primary); }
 .approval-switch-knob {
   position: absolute;
   top: 2px;
@@ -1370,22 +1378,22 @@ html[data-window='approval'] .approval-root.is-closing {
   width: 17px;
   height: 17px;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
-  transition: transform var(--t-base) var(--ease-spring);
+  background: var(--dsw-static-neutral-00);
+  box-shadow: 0 1px 2px var(--dsw-alias-bg-mask-2);
+  transition: transform 120ms var(--ease-spring);
 }
 .approval-switch.is-on .approval-switch-knob { transform: translateX(13px); }
-/* Code payload (content/command/...): mono block with a fade-out mask and
-   a show-all toggle while clamped. */
+/* Code payload (content/command/...): mono block on the dsh code-block
+   fill with a fade-out mask and a show-all toggle while clamped. */
 .approval-code pre {
   margin: 0;
   padding: 8px 10px;
-  background: rgba(0, 0, 0, 0.045);
-  border-radius: 6px;
-  font-family: var(--font-mono);
+  background: var(--dsw-alias-markdown-code-block);
+  border-radius: 10px;
+  font-family: ui-monospace, 'SF Mono', 'Cascadia Code', Consolas, monospace;
   font-size: 11px;
   line-height: 1.5;
-  color: var(--mac-ink);
+  color: var(--dsw-alias-label-primary);
   white-space: pre-wrap;
   word-break: break-word;
   max-height: 220px;
@@ -1403,24 +1411,25 @@ html[data-window='approval'] .approval-root.is-closing {
   margin: 4px 0 2px 6px;
   padding: 2px 6px;
   border: 0;
-  border-radius: 5px;
+  border-radius: 6px;
   background: transparent;
   font-size: 11px;
+  line-height: 16px;
   font-weight: 500;
-  color: var(--mac-accent);
+  color: var(--dsw-alias-state-business-primary);
   cursor: pointer;
-  transition: background var(--t-fast) var(--ease-out);
+  transition: background 120ms ease;
 }
-.approval-expand:hover { background: var(--mac-accent-soft); }
+.approval-expand:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .approval-json {
   margin: 0;
   padding: 8px 10px;
-  background: rgba(0, 0, 0, 0.045);
-  border-radius: 6px;
-  font-family: var(--font-mono);
+  background: var(--dsw-alias-markdown-code-block);
+  border-radius: 10px;
+  font-family: ui-monospace, 'SF Mono', 'Cascadia Code', Consolas, monospace;
   font-size: 11px;
   line-height: 1.5;
-  color: var(--mac-ink);
+  color: var(--dsw-alias-label-primary);
   white-space: pre-wrap;
   word-break: break-word;
   max-height: 180px;
@@ -1432,26 +1441,27 @@ html[data-window='approval'] .approval-root.is-closing {
   gap: 4px;
 }
 .approval-chip {
-  font-family: var(--font-mono);
+  font-family: ui-monospace, 'SF Mono', 'Cascadia Code', Consolas, monospace;
   font-size: 11px;
-  color: var(--mac-ink);
-  background: rgba(0, 0, 0, 0.055);
-  border: 1px solid rgba(0, 0, 0, 0.06);
-  border-radius: 5px;
-  padding: 1px 7px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-markdown-inline-code);
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 6px;
+  padding: 0 7px;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Actions — macOS alert convention: destructive left, primary right,
-   right-aligned row. The footer is a flex-pinned sibling of the scroll
-   region (see .approval-body), so the buttons never scroll away. */
+/* Actions — dsh approval-card action row: right-aligned capsule row.
+   The footer is a flex-pinned sibling of the scroll region (see
+   .approval-body), so the buttons never scroll away. */
 .approval-footer {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 0 2px;
+  padding: 0 16px;
   flex-shrink: 0;
 }
 .approval-actions {
@@ -1460,48 +1470,61 @@ html[data-window='approval'] .approval-root.is-closing {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
-  margin-top: 2px;
 }
+/* dsh Button capsules (sm): 28px high, r14, 12px/18px medium. */
 .approval-btn {
-  padding: 6px 14px;
-  border-radius: 7px;
-  border: 1px solid var(--mac-hairline);
-  background: #fff;
-  font-size: 12.5px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 14px;
+  border: none;
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
   font-weight: 500;
-  color: var(--mac-ink);
   cursor: pointer;
-  transition: background var(--t-fast) var(--ease-out),
-              border-color var(--t-fast) var(--ease-out),
-              color var(--t-fast) var(--ease-out),
-              filter var(--t-fast) var(--ease-out),
-              transform var(--t-fast) var(--ease-out);
+  transition: background 120ms ease,
+              border-color 120ms ease,
+              color 120ms ease,
+              transform 120ms ease;
   -webkit-app-region: no-drag;
 }
-.approval-btn:disabled { opacity: 0.55; cursor: not-allowed; }
-/* Press feedback + keyboard focus — the macOS alert affordances. */
+.approval-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+/* Press feedback + keyboard focus — the dsh capsule affordances. */
 .approval-btn:active:not(:disabled) { transform: scale(0.97); }
-.approval-btn:focus-visible { outline: 2px solid var(--mac-accent); outline-offset: 2px; }
-.approval-btn:hover:not(:disabled) { background: rgba(0, 0, 0, 0.035); }
+.approval-btn:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+/* Reject — danger text capsule, danger tint on hover. */
+.approval-btn.is-reject {
+  background: transparent;
+  color: var(--dsw-alias-state-error-primary);
+}
 .approval-btn.is-reject:hover:not(:disabled) {
-  background: var(--mac-danger-soft);
-  border-color: rgba(255, 59, 48, 0.3);
-  color: var(--mac-danger-ink);
+  background: var(--dsw-alias-interactive-bg-hover-danger);
+}
+/* Approve-once — ghost capsule with the l2 hairline. */
+.approval-btn.is-ghost {
+  background: transparent;
+  border: 1px solid var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-primary);
 }
 .approval-btn.is-ghost:hover:not(:disabled) {
-  border-color: var(--mac-accent);
-  color: var(--mac-accent);
-  background: var(--mac-accent-soft);
+  background: var(--dsw-alias-interactive-bg-hover);
 }
+/* Approve-and-remember — dsh primary capsule (brand fill flips
+   black→white across modes; foreground token follows). */
 .approval-btn.is-approve {
-  background: var(--mac-accent);
-  border-color: var(--mac-accent);
-  color: #fff;
-  font-weight: 600;
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+  font-weight: 500;
 }
 .approval-btn.is-approve:hover:not(:disabled) {
-  background: var(--mac-accent);
-  filter: brightness(1.08);
+  background: var(--dsw-alias-button-primary-hover);
 }
 .approval-waiting {
   display: flex;
@@ -1511,13 +1534,12 @@ html[data-window='approval'] .approval-root.is-closing {
   gap: 10px;
   flex: 1 1 auto;
   min-height: 120px;
-  color: var(--mac-ink-dim);
+  color: var(--dsw-alias-label-tertiary);
 }
 .approval-waiting-glyph {
-  font-family: var(--font-base);
-  font-size: 34px;
-  color: var(--mac-ink-dim);
-  opacity: 0.6;
+  font-size: 30px;
+  color: var(--dsw-alias-label-dimmed);
+  opacity: 0.7;
 }
 
 /* Diff preview — rendered by the session detail's own DiffCard

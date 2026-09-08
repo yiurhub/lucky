@@ -292,6 +292,12 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         streaming = '';
       }
       const key = action.toolCallId ?? action.toolName;
+      // A park (permission/ask) ends the pre-park stream before the tool's
+      // result frame; the verdict resume streams the result alone. That
+      // re-sighted start must not append a second row for a call that
+      // still owns its bubble — keep the original message so the paired
+      // tool_end flips THIS bubble in place (one call = one bubble).
+      if (state.toolBubbles[key]) return state;
       const msg: ChatMessage = {
         id: crypto.randomUUID(),
         role: 'ai',

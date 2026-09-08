@@ -21,7 +21,7 @@ export const DEFAULT_PERSONA: Persona = {
     lipSyncParam: 'ParamMouthOpenY',
   },
 };
-import { getSession, patchSession } from '../session/sessions.js';
+import { getSession } from '../session/sessions.js';
 import createLogger from '@/utils/logger.js';
 
 const log = createLogger('persona');
@@ -64,32 +64,38 @@ export async function writePersona(persona: Persona): Promise<void> {
   invalidatePersonaCache();
 }
 
-// Mtime-keyed cache of every persona.json in CHARS_DIR. `listPersonas` is
-// called on every LLM turn (via getPersona → buildPersonaPrompt) and was
-// walking the directory + re-parsing each file every time. Cache invalidates
-// on directory mtime change OR on writePersona. Bounded by the number of
-// personas on disk (typically 1-3).
-let personasCache: { mtimeMs: number; entries: Persona[] } | null = null;
+// Cache of every persona.json in CHARS_DIR, keyed on each file's mtime.
+// `listPersonas` feeds every LLM turn (getPersona → buildPersonaPrompt and
+// the lucky-persona prompt section), so the key must move on an in-place
+// edit too — a directory-mtime key misses it (editing a file inside a
+// directory does not touch the directory's mtime on Windows). Bounded by
+// the number of personas on disk (typically 1-3).
+let personasCache: { key: string; entries: Persona[] } | null = null;
 
 export async function listPersonas(): Promise<Persona[]> {
   await ensureDir();
   try {
-    const dirStat = await stat(CHARS_DIR);
-    if (personasCache && personasCache.mtimeMs === dirStat.mtimeMs) {
-      return personasCache.entries;
-    }
-    const dirs = await readdir(CHARS_DIR, { withFileTypes: true });
-    const out: Persona[] = [];
-    for (const d of dirs) {
-      if (!d.isDirectory()) continue;
-      const p = join(CHARS_DIR, d.name, 'persona.json');
-      if (!(await pathExists(p))) continue;
-      try {
-        out.push({ ...JSON.parse(await readFile(p, 'utf-8')), id: d.name });
-      } catch {}
-    }
-    personasCache = { mtimeMs: dirStat.mtimeMs, entries: out };
-    return out;
+    const dirs = (await readdir(CHARS_DIR, { withFileTypes: true })).filter((d) => d.isDirectory());
+    const stats = await Promise.all(
+      dirs.map((d) => stat(join(CHARS_DIR, d.name, 'persona.json')).catch(() => null))
+    );
+    const present = dirs
+      .map((d, i) => ({ id: d.name, path: join(CHARS_DIR, d.name, 'persona.json'), mtimeMs: stats[i]?.mtimeMs }))
+      .flatMap((f) => (f.mtimeMs === undefined ? [] : [f]));
+    const key = present.map((f) => `${f.id}:${f.mtimeMs}`).join('|');
+    if (personasCache && personasCache.key === key) return personasCache.entries;
+    const parsed = await Promise.all(
+      present.map(async (f): Promise<Persona | null> => {
+        try {
+          return { ...(JSON.parse(await readFile(f.path, 'utf-8')) as Persona), id: f.id };
+        } catch {
+          return null;
+        }
+      })
+    );
+    const entries = parsed.filter((p): p is Persona => p !== null);
+    personasCache = { key, entries };
+    return entries;
   } catch {
     return [];
   }
@@ -138,21 +144,32 @@ async function pathExists(p: string): Promise<boolean> {
 
 export async function setSessionPersona(sid: string, pid: string): Promise<boolean> {
   if (!(await getPersona(pid))) return false;
-  // config.json's personas map is the binding's single source of truth (new
-  // dsh-native sessions have no legacy session.json row); the session facade
-  // patch keeps the legacy row mirrored while one exists.
+  // config.json's personas map is the binding's single source of truth (the
+  // dsh log cannot carry it, and no twin needs to exist for the binding to
+  // apply on the session's next turn). The write alone is the success
+  // signal — callers gate the session id themselves.
   const cfg = loadConfig();
   writeConfig({ ...cfg, personas: { ...(cfg.personas ?? {}), [sid]: pid } });
   reloadConfig();
-  return patchSession(sid, { persona: pid });
+  return true;
+}
+
+/** Every session → persona-id binding (config.json's personas map). The
+ *  lucky-persona prompt section prewarms from this so a session's own card
+ *  is rendered on its first assembly after a restart. */
+export async function listPersonaBindings(): Promise<Record<string, string>> {
+  return { ...(loadConfig().personas ?? {}) };
 }
 
 export async function getSessionPersona(sid: string): Promise<Persona> {
   const bound = loadConfig().personas?.[sid];
   if (bound) return (await getPersona(bound)) || DEFAULT_PERSONA;
   const s = await getSession(sid);
-  const id = s?.config?.persona || activeCharId;
-  return id ? (await getPersona(id)) || DEFAULT_PERSONA : DEFAULT_PERSONA;
+  // Unbound sessions (dsh-native, or lucky sessions never switched) resolve
+  // to the on-disk default persona — the same card a session explicitly
+  // bound to `lucky` gets, so restarts and new agents stay consistent.
+  const id = s?.config?.persona || activeCharId || 'lucky';
+  return (await getPersona(id)) || DEFAULT_PERSONA;
 }
 
 /** Render one persona as the `<persona>` system-prompt block. */

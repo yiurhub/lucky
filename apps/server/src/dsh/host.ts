@@ -2,12 +2,13 @@
  *  the official launcher path (`runProfile`, the same module the dsh CLI
  *  boots), on a dynamic port. Lucky's composition rows ride along as a
  *  `--patch` overlay; there is no lucky profile layer on disk. */
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import type { Context } from '@deepseek-ai/cordis';
 import { healProfilesModuleFallback, loadLayeredEnv } from '@deepseek-ai/dsh-app-boot';
+import { dshHomePath } from '@deepseek-ai/dsh-home-paths';
 import logger from '../utils/logger.js';
 
 const log = logger('dsh');
@@ -46,6 +47,30 @@ function luckyBundlePatch(): string {
     if (existsSync(p)) return p;
   }
   throw new Error('lucky-bundle cordis.patch.yml not found above the app package');
+}
+
+/** dsh's heal guards its module-fallback write with a pid lock; a killed
+ *  holder orphans it and every later boot times out ("atomic-write: timed
+ *  out waiting for the writer lock" — dsh treats orphan recovery as an
+ *  operator action). Automate exactly that operator step: when the lock
+ *  names a dead pid, remove it before healing. A live pid (or an unreadable
+ *  lock) is left alone — another boot owns it. */
+function recoverOrphanHealLock(): void {
+  try {
+    const lock = dshHomePath('profiles', 'node_modules.lock');
+    const pid = Number(readFileSync(lock, 'utf-8').trim());
+    if (!Number.isInteger(pid) || pid <= 0) return;
+    try {
+      process.kill(pid, 0);
+      return; // holder alive — legitimate lock
+    } catch (e: unknown) {
+      if ((e as NodeJS.ErrnoException)?.code !== 'ESRCH') return; // EPERM etc. — treat as alive
+    }
+    rmSync(lock, { force: true });
+    log.warn({ pid }, 'removed orphaned dsh heal lock (holder dead)');
+  } catch {
+    /* no lock / unreadable — the heal creates its own */
+  }
 }
 
 /** Read the dsh version from the boot core's own manifest (dsh CLI parity:
@@ -104,6 +129,7 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
       // Heal lucky's own closure into the shared profile fallback: the
       // overlay rows resolve @lucky/* from it, while runProfile heals the
       // dsh side. Both are additive symlink closures.
+      recoverOrphanHealLock();
       await healProfilesModuleFallback({ installAnchor: getPackageJsonPath() });
       const { ctx } = await runProfile({
         environment: loadLayeredEnv('dsh'),

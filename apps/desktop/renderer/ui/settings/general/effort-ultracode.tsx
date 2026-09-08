@@ -4,12 +4,11 @@
 // efforts, and the panel renders nothing rather than inventing stops); dragging
 // glides freely and snaps on release, clicking the track jumps to the
 // nearest stop. At the last stop the pixel field lights up per pixel: a
-// column alpha gradient (deep at the Smarter end) revealed right->left via
-// per-pixel transition-delay — and snaps off instantly on any other node.
-// Rendering is pure CSS: the breath animates the mix ratio down to the
-// track's own fill (a registered custom property), the reveal is an opacity
-// transition — no JS animation handles. The IntersectionObserver toggles
-// `.is-paused` so hidden panels don't animate; reduced-motion skips both.
+// column alpha gradient (deep at the Smarter end) revealed right->left —
+// and snaps off instantly on any other node. Rendering is pure CSS: each
+// pixel's color is static and the breath/reveal run as opacity animations
+// (compositor-friendly — no per-pixel style recalc per frame), the drag
+// writes the thumb at frame rate off a rect cached at pointer-down.
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import css from '../general-panel.module.css';
@@ -55,11 +54,14 @@ export const EffortUltracode = memo(function EffortUltracode({
   const trackRef = useRef<HTMLDivElement | null>(null);
   const thumbRef = useRef<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
-  const dragRef = useRef<{ on: boolean; moved: boolean; downX: number; pointerId: number }>({
+  const rectRef = useRef<DOMRect | null>(null);
+  const dragRef = useRef<{ on: boolean; moved: boolean; downX: number; pointerId: number; x: number; frame: number }>({
     on: false,
     moved: false,
     downX: 0,
     pointerId: -1,
+    x: 0,
+    frame: 0,
   });
   const idxRef = useRef(idx);
   idxRef.current = idx;
@@ -77,6 +79,35 @@ export const EffortUltracode = memo(function EffortUltracode({
     return out;
   }, [cols]);
 
+  // The field only rebuilds on resize — the memo'd element array lets every
+  // other re-render (value commit, help toggle, pause flip) skip diffing the
+  // ~2000 spans (React bails out on identical element references).
+  const pixels = useMemo<React.JSX.Element[] | null>(() => {
+    if (cols <= 0) return null;
+    const colMax = Math.max(1, cols - 1);
+    const out: React.JSX.Element[] = new Array(cols * ROWS);
+    for (let i = 0; i < out.length; i++) {
+      // Column gradient + right->left reveal stagger, computed once per
+      // resize; the CSS animations read them.
+      const col = i % cols;
+      const k = col / colMax;
+      out[i] = (
+        <span
+          key={i}
+          className={m('effort-uc-px')}
+          style={
+            {
+              '--px-breath-delay': `${(breathDelays[i] ?? 0).toFixed(2)}s`,
+              '--px-alpha-base': (0.05 + 0.95 * k).toFixed(3),
+              '--px-reveal-delay': `${Math.round((colMax - col) * 6)}ms`,
+            } as React.CSSProperties
+          }
+        />
+      );
+    }
+    return out;
+  }, [cols, breathDelays]);
+
   const maxLeft = useCallback((): number => {
     const track = trackRef.current;
     return track ? Math.max(0, track.clientWidth - THUMB_W) : 0;
@@ -93,18 +124,27 @@ export const EffortUltracode = memo(function EffortUltracode({
     [denom, maxLeft]
   );
 
+  /** Track rect, cached mid-drag — a live read per pointermove would force a
+   *  sync layout between the thumb's `left` writes (read/write thrash over a
+   *  multi-thousand-cell grid). */
+  const measureTrack = useCallback((): DOMRect | null => {
+    const track = trackRef.current;
+    if (!track) return null;
+    if (!dragRef.current.on || !rectRef.current) rectRef.current = track.getBoundingClientRect();
+    return rectRef.current;
+  }, []);
+
   const indexFromX = useCallback(
     (clientX: number): number => {
-      const track = trackRef.current;
-      if (!track) return 0;
-      const rect = track.getBoundingClientRect();
+      const rect = measureTrack();
+      if (!rect) return 0;
       const ml = Math.max(0, rect.width - THUMB_W);
       const step = ml / denom;
       if (step <= 0) return 0;
       const x = clientX - rect.left - THUMB_W / 2;
       return Math.min(maxIdx, Math.max(0, Math.round(x / step)));
     },
-    [denom, maxIdx]
+    [denom, maxIdx, measureTrack]
   );
 
   // Mount + resize: recompute columns and re-seat the thumb without animating.
@@ -156,25 +196,34 @@ export const EffortUltracode = memo(function EffortUltracode({
     } catch {
       /* ignore */
     }
-    dragRef.current = { on: true, moved: false, downX: e.clientX, pointerId: e.pointerId };
+    dragRef.current = { on: true, moved: false, downX: e.clientX, pointerId: e.pointerId, x: e.clientX, frame: 0 };
+    rectRef.current = trackRef.current?.getBoundingClientRect() ?? null;
     thumb.style.transition = 'none';
   }, []);
 
+  // Drag follows the pointer at frame rate: events only record the x and
+  // schedule one rAF write, so a high-frequency mouse coalesces instead of
+  // paying a style+layout pass per event.
   const onThumbPointerMove = useCallback(
     (e: React.PointerEvent<HTMLDivElement>): void => {
-      if (!dragRef.current.on) return;
-      if (!dragRef.current.moved && Math.abs(e.clientX - dragRef.current.downX) < 3) return;
-      dragRef.current.moved = true;
-      const track = trackRef.current;
-      const thumb = thumbRef.current;
-      if (!track || !thumb) return;
-      const rect = track.getBoundingClientRect();
-      const ml = Math.max(0, rect.width - THUMB_W);
-      const x = Math.min(ml, Math.max(0, e.clientX - rect.left - THUMB_W / 2));
-      thumb.style.transition = 'none';
-      thumb.style.left = `${x}px`;
+      const drag = dragRef.current;
+      if (!drag.on) return;
+      if (!drag.moved && Math.abs(e.clientX - drag.downX) < 3) return;
+      drag.moved = true;
+      drag.x = e.clientX;
+      if (drag.frame) return;
+      drag.frame = requestAnimationFrame(() => {
+        drag.frame = 0;
+        const thumb = thumbRef.current;
+        const rect = measureTrack();
+        if (!thumb || !rect) return;
+        const ml = Math.max(0, rect.width - THUMB_W);
+        const x = Math.min(ml, Math.max(0, drag.x - rect.left - THUMB_W / 2));
+        thumb.style.transition = 'none';
+        thumb.style.left = `${x}px`;
+      });
     },
-    [indexFromX]
+    [measureTrack]
   );
 
   const commitStop = useCallback(
@@ -188,10 +237,15 @@ export const EffortUltracode = memo(function EffortUltracode({
 
   const onThumbPointerUp = useCallback(
     (e: React.PointerEvent<HTMLDivElement>): void => {
-      if (!dragRef.current.on) return;
-      dragRef.current.on = false;
+      const drag = dragRef.current;
+      if (!drag.on) return;
+      drag.on = false;
+      if (drag.frame) {
+        cancelAnimationFrame(drag.frame);
+        drag.frame = 0;
+      }
       try {
-        thumbRef.current?.releasePointerCapture(dragRef.current.pointerId);
+        thumbRef.current?.releasePointerCapture(drag.pointerId);
       } catch {
         /* ignore */
       }
@@ -286,31 +340,10 @@ export const EffortUltracode = memo(function EffortUltracode({
         <div ref={trackRef} className={m('effort-uc-track')} onPointerDown={onTrackPointerDown}>
           <div
             className={m('effort-uc-pixels')}
-            style={cols > 0 ? { gridTemplateColumns: `repeat(${cols}, 4px)` } : undefined}
+            style={pixels ? { gridTemplateColumns: `repeat(${cols}, 4px)` } : undefined}
             aria-hidden="true"
           >
-            {cols > 0
-              ? Array.from({ length: cols * ROWS }, (_, i) => {
-                  // Column gradient + right->left reveal stagger, computed
-                  // once per resize; the CSS transitions/keyframes read them.
-                  const col = i % cols;
-                  const colMax = Math.max(1, cols - 1);
-                  const k = col / colMax;
-                  return (
-                    <span
-                      key={i}
-                      className={m('effort-uc-px')}
-                      style={
-                        {
-                          animationDelay: `${(breathDelays[i] ?? 0).toFixed(2)}s`,
-                          '--px-alpha-base': (0.05 + 0.95 * k).toFixed(3),
-                          '--px-reveal-delay': `${Math.round((colMax - col) * 6)}ms`,
-                        } as React.CSSProperties
-                      }
-                    />
-                  );
-                })
-              : null}
+            {pixels}
           </div>
           {stops.map((lv, i) =>
             i === 0 || i === maxIdx || isMax ? null : (

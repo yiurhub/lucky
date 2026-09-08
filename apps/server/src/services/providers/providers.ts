@@ -122,12 +122,54 @@ interface PiAiModelRow {
   reasoningEfforts?: false | Record<string, string | null>;
 }
 
-/** Effort declaration projected for a chat model whose schema row doesn't opt
- *  out (`effort: false` is the only opt-out). A hand-declared route inherits
- *  no catalog capability, so without this the adapter reports the model as
- *  non-reasoning and no effort control resolves for it. `off` carries no wire
- *  value — pi-ai reads the absent entry as "supported, send nothing". */
+/** The offered thinking levels and their wire spellings, declared only where
+ *  the bridged protocol's effort parameter is a protocol-level vocabulary
+ *  these spellings are drawn from. `off` carries no wire value — pi-ai reads
+ *  the absent entry as "supported, send nothing". */
 const EFFORT_LEVELS: Record<string, string | null> = { off: null, low: 'low', medium: 'medium', high: 'high' };
+
+/** Loopback endpoint — the local OpenAI-compatible server class (ollama /
+ *  LM Studio defaults). pi-ai's dispatch recognizes no gateway family for
+ *  these, so the effort value is per-model server truth (a boolean think for
+ *  qwen3-class models, an effort enum only for gpt-oss-class ones) and no
+ *  dict can be attested. */
+function isLocalEndpoint(baseUrl: string): boolean {
+  try {
+    const host = new URL(baseUrl).hostname.toLowerCase();
+    return host === 'localhost' || host === '::1' || /^127(?:\.\d+){3}$/.test(host);
+  } catch {
+    return false;
+  }
+}
+
+/** The declaration one chat model row projects: the shared dict where the
+ *  protocol's effort vocabulary is protocol-level (Responses
+ *  `reasoning.effort` and Anthropic adaptive `effort` both enumerate
+ *  low/medium/high, and Anthropic's non-adaptive path sends a token budget
+ *  instead of the string); nothing on a local openai-completions endpoint —
+ *  omitting inherits the installed catalog's capability when pi-ai ships one
+ *  (it ships none for these gateways), the contract's "no claim"; `false` on
+ *  the schema opt-out. */
+function effortDeclaration(
+  api: string | undefined,
+  baseUrl: string,
+  m: Model
+): PiAiModelRow['reasoningEfforts'] {
+  if (m.effort === false) return false;
+  if (api === 'openai-completions' && isLocalEndpoint(baseUrl)) return undefined;
+  return EFFORT_LEVELS;
+}
+
+/** Order-proof equality form of a stored declaration (dict key order in the
+ *  section carries no meaning). */
+function effortsKey(efforts: PiAiModelRow['reasoningEfforts']): string {
+  if (efforts === undefined) return 'none';
+  if (efforts === false) return 'false';
+  return Object.keys(efforts)
+    .sort()
+    .map((l) => `${l}=${efforts[l] ?? ''}`)
+    .join('&');
+}
 
 /** One pi-ai provider profile (what the section stores per route key). */
 interface PiAiProfile {
@@ -154,6 +196,7 @@ function modalityOf(model: { input?: readonly string[] }): ('text' | 'image')[] 
 
 /** Chat-capable store models → pi-ai rows. */
 function chatRows(provider: Provider): PiAiModelRow[] {
+  const api = PI_AI_API[provider.api];
   const out: PiAiModelRow[] = [];
   for (const m of provider.models ?? []) {
     if (!(m.input ?? ['text']).includes('text')) continue;
@@ -162,7 +205,8 @@ function chatRows(provider: Provider): PiAiModelRow[] {
     if (m.name) row.name = m.name;
     if (typeof m.contextWindow === 'number') row.contextWindow = m.contextWindow;
     if (typeof m.maxTokens === 'number') row.maxTokens = m.maxTokens;
-    row.reasoningEfforts = m.effort === false ? false : EFFORT_LEVELS;
+    const efforts = effortDeclaration(api, provider.baseUrl, m);
+    if (efforts !== undefined) row.reasoningEfforts = efforts;
     out.push(row);
   }
   return out;
@@ -302,18 +346,20 @@ export async function initProvidersBridge(getCtx: () => Promise<Context>): Promi
     for (const [key, profile] of Object.entries(current)) {
       await adoptProfile(ctx, key, profile);
     }
-    // One-time projection heal: section rows written before per-model effort
-    // declaration shipped lack `reasoningEfforts` — rewrite just those
-    // providers so the effort control resolves for already-configured routes.
-    // Hand-added section fields on untouched providers are left alone.
+    // One-time projection heal: section rows whose effort declaration no
+    // longer matches the projection — missing (written before the declaration
+    // shipped) or stale (written when every chat model claimed the dict,
+    // e.g. a local ollama endpoint) — are rewritten so the declared
+    // vocabulary names only what dispatch may send. Correct rows are left
+    // untouched.
     for (const [key, provider] of Object.entries(store.providers)) {
       const desired = desiredProfile(key, provider);
       if (!desired) continue;
       const existingRows = new Map((current[key]?.models ?? []).map((m) => [m.id, m]));
-      const needsEffort = desired.models?.some(
-        (m) => m.reasoningEfforts !== undefined && existingRows.get(m.id)?.reasoningEfforts === undefined
+      const stale = desired.models?.some(
+        (m) => effortsKey(m.reasoningEfforts) !== effortsKey(existingRows.get(m.id)?.reasoningEfforts)
       );
-      if (needsEffort) await persistProvider(ctx, key, provider);
+      if (stale) await persistProvider(ctx, key, provider);
     }
   }
   ctx.on('settings/updated', (ns: unknown, next: unknown) => {

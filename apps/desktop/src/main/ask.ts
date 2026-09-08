@@ -5,8 +5,8 @@
 // `WINDOW_PRESETS.ask` + `LIVE2D_CHROME`); this module owns only what's
 // ask-specific:
 //
-//   - Position anchored above the model's head (refreshed on every
-//     ask:open so a pet move between questions is honoured).
+//   - Position centred in the primary work area (popups are modal — a
+//     stable centred target beats chasing the pet around the screen).
 //   - Closed handler: tell the pet the question was cancelled so the
 //     agent doesn't hang and the input lock releases.
 //   - pendingReq buffer + `ask:getPending` IPC so the renderer recovers
@@ -21,11 +21,11 @@
 //     with `{ answers: { [questionText]: 'label' } }`
 //   - main forwards the reply to the pet, closes the window
 //
-// All configuration (window geometry, anchor offsets, IPC payload shapes,
-// behaviour policy) lives in `@shared/ask-config`; this module imports
-// `ASK_DEFAULTS` for position math and the Zod schemas for IPC validation.
+// All configuration (window geometry, IPC payload shapes, behaviour policy)
+// lives in `@shared/ask-config`; this module imports the Zod schemas for IPC
+// validation.
 import { BrowserWindow, ipcMain, screen } from 'electron';
-import { ASK_DEFAULTS, AskAnyRequestSchema, AskReplySchema, type AskAnyRequest } from '@shared/ask-config.js';
+import { AskAnyRequestSchema, AskReplySchema, type AskAnyRequest } from '@shared/ask-config.js';
 import { buildStandardWindow, getWindow, openWindow, registerWindow, type WindowFactory } from './window-registry.js';
 import { WINDOW_PRESETS } from './window-options.js';
 import log from './log.js';
@@ -50,12 +50,6 @@ let replied = false;
 // Captured in `ask:open` from the IPC sender; defaulted to the pet window
 // if the opener is gone (e.g. a renderer reload during a pending ask).
 let currentOpener: BrowserWindow | null = null;
-// Anchor: the pet renderer reports the model's head position in PET-WINDOW
-// client coords (same convention as the bubble overlay). We translate to
-// screen coords at compute time using the pet window's current screen
-// position — never caching, so a pet move between requests is honoured on
-// the next ask:open.
-let lastHeadClient: { x: number; y: number } | null = null;
 
 function askWindow(): BrowserWindow | null {
   return getWindow('ask');
@@ -72,48 +66,13 @@ function closeAsk(): void {
   askWindow()?.hide();
 }
 
+/** Centre the popup in the primary work area. setPosition only accepts
+ *  integers — the values are rounded (a fractional coordinate throws a
+ *  native conversion error inside the factory, which would skip the
+ *  window-registry insert and orphan the shown window). */
 function computePosition(): { x: number; y: number } {
   const preset = WINDOW_PRESETS.ask;
   const wa = screen.getPrimaryDisplay().workArea;
-  const { gapPx, edgeMarginPx, vertical, fallbackCenter } = ASK_DEFAULTS.anchor;
-  if (lastHeadClient && petWindowGetter) {
-    const pet = petWindowGetter();
-    if (pet && !pet.isDestroyed()) {
-      const [px, py] = pet.getPosition();
-      const screenX = px + lastHeadClient.x;
-      const screenY = py + lastHeadClient.y;
-      // Centre horizontally over the head, clamped to the work area.
-      const ax = Math.round(screenX - preset.width / 2);
-      // Vertical: try above first (matches AskAnchorPolicy.vertical =
-      // 'above' / 'auto'); 'below' is the explicit opposite. If the
-      // requested side would clip the work area, flip — the LLM is
-      // asking for input, dropping below is better than truncating.
-      const aboveY = screenY - preset.height - gapPx;
-      const belowY = screenY + gapPx;
-      const fitsAbove = aboveY >= wa.y + edgeMarginPx;
-      const fitsBelow = belowY <= wa.y + wa.height - preset.height - edgeMarginPx;
-      let y: number;
-      if (vertical === 'above') {
-        y = fitsAbove ? aboveY : fitsBelow ? belowY : aboveY;
-      } else if (vertical === 'below') {
-        y = fitsBelow ? belowY : fitsAbove ? aboveY : belowY;
-      } else {
-        // auto: prefer above, fall back to below, fall back to clamped above.
-        y = fitsAbove ? aboveY : fitsBelow ? belowY : aboveY;
-      }
-      // Re-clamp the chosen y to the work area (the fallback path may
-      // overshoot when neither side fits).
-      y = Math.max(wa.y + edgeMarginPx, Math.min(y, wa.y + wa.height - preset.height - edgeMarginPx));
-      const x = Math.max(wa.x + edgeMarginPx, Math.min(ax, wa.x + wa.width - preset.width - edgeMarginPx));
-      return { x, y };
-    }
-  }
-  // Head anchor not reported yet — centre in the work area so the user has
-  // a stable target while waiting. When fallbackCenter is false, skip the
-  // centre and let the OS place it.
-  if (!fallbackCenter) {
-    return { x: Math.round(wa.x + edgeMarginPx), y: Math.round(wa.y + edgeMarginPx) };
-  }
   return {
     x: Math.round(wa.x + (wa.width - preset.width) / 2),
     y: Math.round(wa.y + (wa.height - preset.height) / 2),
@@ -267,20 +226,6 @@ export function registerAskIpc(getPetWindow: () => BrowserWindow | null): void {
     const req = pendingReq;
     pendingReq = null;
     return req;
-  });
-
-  h('ask:setHeadAnchor', (payload: unknown) => {
-    if (payload && typeof payload === 'object') {
-      const p = payload as { x?: unknown; y?: unknown };
-      if (typeof p.x === 'number' && typeof p.y === 'number') {
-        lastHeadClient = { x: p.x, y: p.y };
-      } else {
-        lastHeadClient = null;
-      }
-    } else {
-      lastHeadClient = null;
-    }
-    return true;
   });
 }
 

@@ -19,10 +19,15 @@ import { OverviewHero } from './general/overview';
 import { VoiceModelList } from './general/voice-model-row';
 import { EffortUltracode, type EffortStop } from './general/effort-ultracode';
 import { useAppearance, type NavMode } from './appearance';
+import { usePolling } from '@renderer/core/use-polling';
 import css from './general-panel.module.css';
 import { makeScoped } from './scoped';
 
 const m = makeScoped(css);
+/** Home-panel session poll — the backend fires no event on session creation. */
+const SESSIONS_POLL_MS = 5000;
+/** WS bridge reconnect delay (backend down / restarted). */
+const WS_RETRY_MS = 5000;
 
 export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) => void }): React.JSX.Element {
   const [uiState, dispatchUI] = useUI();
@@ -41,8 +46,13 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
     };
   }, []);
 
+  // Session list — the home panel stays mounted for the whole console
+  // lifetime (keep-alive tabs + hideOnClose window), so a mount-time fetch
+  // alone goes stale as the backend registers sessions out-of-band (no bus
+  // event fires on creation). Poll while visible; usePolling pauses hidden
+  // and does one catch-up tick when the window re-shows.
   const [sessionIds, setSessionIds] = useState<string[]>([]);
-  useEffect(() => {
+  const refreshSessions = useCallback(() => {
     let cancelled = false;
     void window.lucky.sessions.list().then((list) => {
       if (cancelled || !Array.isArray(list)) return;
@@ -52,6 +62,8 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
       cancelled = true;
     };
   }, []);
+  useEffect(() => refreshSessions(), [refreshSessions]);
+  usePolling(refreshSessions, SESSIONS_POLL_MS);
 
   // Reasoning effort for the active session (per-session, like model).
   // Fetched from session stats and re-fetched on session change; the TUI's
@@ -88,9 +100,18 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
     [refreshStats]
   );
   useEffect(() => {
+    let disposed = false;
     let ws: WebSocket | null = null;
-    try {
-      ws = new WebSocket('ws://127.0.0.1:14521/api/v1/chat/events');
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const connect = (): void => {
+      try {
+        ws = new WebSocket('ws://127.0.0.1:14521/api/v1/chat/events');
+      } catch {
+        return;
+      }
+      // Resync once on (re)connect — effort may have moved elsewhere while
+      // the socket was down (backend restart, TUI /effort).
+      ws.onopen = () => refreshStats();
       ws.onmessage = (e) => {
         try {
           const msg = JSON.parse(e.data as string) as { payload?: { type?: string } };
@@ -100,13 +121,17 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
           /* malformed frame — ignore */
         }
       };
-      ws.onerror = () => {
-        /* WS unavailable — nothing to degrade to, the fetch is cheap */
+      ws.onclose = () => {
+        if (disposed) return;
+        retry = setTimeout(connect, WS_RETRY_MS);
       };
-    } catch {
-      /* WS unavailable */
-    }
-    return () => ws?.close();
+    };
+    connect();
+    return () => {
+      disposed = true;
+      if (retry) clearTimeout(retry);
+      ws?.close();
+    };
   }, [refreshStats]);
   // Slider stops come from dsh's per-model reasoning metadata. No metadata
   // (host down / model without adapter efforts) -> no slider at all — dsh

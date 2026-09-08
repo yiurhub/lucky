@@ -687,7 +687,6 @@ interface LuckyAPI {
     open(req: AskAnyRequest): Promise<boolean>;
     reply(choice: AskReply): Promise<boolean>;
     getPending(): Promise<AskAnyRequest | null>;
-    setHeadAnchor(pos: { x: number; y: number } | null): Promise<boolean>;
   };
   events: {
     on(channel: string, cb: (payload: unknown) => void): () => void;

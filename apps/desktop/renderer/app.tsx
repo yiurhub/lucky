@@ -25,7 +25,6 @@ import type { ApprovalReply } from '@shared/approval-config';
 import { useVoiceDictation } from '@renderer/voice/use-voice-dictation';
 import { warmVoiceAudio } from '@renderer/voice/audio-engine';
 import { resolvePreset } from '@renderer/tts/preset';
-import { mergeSystemPrompt } from '@renderer/core/persona-runtime-prompt';
 
 export default function App(): React.JSX.Element {
   const { ui, chat, personas } = useStores();
@@ -388,16 +387,17 @@ export default function App(): React.JSX.Element {
       // consumer gets a stale-resume error and the session goes dead.
       if (!wasLastStreamInterrupted()) return;
       // A stream-surfaced approval (the pet's own turn) resumes the active
-      // session with a streaming continuation as before.
-      const systemPrompt = mergeSystemPrompt(uiState.settings?.systemPrompt ?? '', personasState.current);
-      await sendMessage({ message: '', tools: serialisedTools(), system: systemPrompt, resume });
+      // session with a streaming continuation as before. No `system` here —
+      // the persona + pet directive ride the backend's dsh systemPrompt
+      // section (lucky-persona), never the user message.
+      await sendMessage({ message: '', tools: serialisedTools(), resume });
     });
     return () => {
       offOpened();
       offClosed();
       offVerdict();
     };
-  }, [chatActions, tools, toolEnabled, uiState.settings?.systemPrompt, personasState.current]);
+  }, [chatActions, tools, toolEnabled]);
 
   // Push the current round's "active" AI messages to the overlay whenever
   // chat changes. Pet is the single source of truth; overlay owns no state.
@@ -538,18 +538,6 @@ export default function App(): React.JSX.Element {
     if (characterAnchor) void window.lucky.bubble.pushAnchor(characterAnchor);
   }, [characterAnchor]);
 
-  // Ask window parks itself above the head; screen anchor is what the OS
-  // uses for positioning. We don't keep a screen anchor cached because the
-  // pet can move at any time — every push includes a fresh getPosition on
-  // the main side (see ask.ts).
-  useEffect(() => {
-    if (!characterAnchor) return;
-    void window.lucky.ask.setHeadAnchor({
-      x: characterAnchor.x,
-      y: characterAnchor.y,
-    });
-  }, [characterAnchor]);
-
   // Subscribe to the backend's /api/v1/chat/events SSE stream for the lifetime
   // of this window. The stream emits cron:result / task:result (whatever the
   // backend bus fires); the default handler in core/event-handlers pushes
@@ -624,17 +612,14 @@ export default function App(): React.JSX.Element {
       // Await the reset so the old source is fully silenced before sendMessage
       // emits chat:ai-start (would otherwise race with the new TTS).
       await ttsQueue.reset();
-      // The project-shaped prompt is config-driven. The Zod schema supplies
-      // the default on first load — the renderer never holds a copy. Empty
-      // string here means the user cleared it via the settings window; in
-      // that case api-client omits `system` and the backend applies its own
-      // default. Resolved here (not at call site) so the latest value is
-      // read every turn.
-      const systemPrompt = mergeSystemPrompt(uiState.settings?.systemPrompt ?? '', personasState.current);
-      await sendMessage({ message: text, tools: serialisedTools(), system: systemPrompt });
+      // No `system` is sent per turn — the persona card + pet behavioural
+      // directive are injected server-side through dsh's systemPrompt
+      // section (lucky-persona plugin), so the user message stays exactly
+      // what the user typed.
+      await sendMessage({ message: text, tools: serialisedTools() });
     });
     return off;
-  }, [tools, toolEnabled, uiState.settings?.systemPrompt, personasState.current]);
+  }, [tools, toolEnabled]);
 
   // `/clear` slash command — emits chat:clear-history from the input box
   // and lands here. Mirrors claude-code's behaviour: drop every in-flight
@@ -714,11 +699,10 @@ export default function App(): React.JSX.Element {
       // every window; without this the pet window would race the
       // agents-panel for the parked turn.
       if (!wasLastStreamInterrupted()) return;
-      const systemPrompt = mergeSystemPrompt(uiState.settings?.systemPrompt ?? '', personasState.current);
-      void sendMessage({ message: '', tools: serialisedTools(), system: systemPrompt, resume });
+      void sendMessage({ message: '', tools: serialisedTools(), resume });
     });
     return off;
-  }, [tools, toolEnabled, uiState.settings?.systemPrompt, personasState.current]);
+  }, [tools, toolEnabled]);
 
   // Wire shape: { name, description, input_schema } — the standard function-
   // calling format that strict-typed chat endpoints accept (no OpenAI

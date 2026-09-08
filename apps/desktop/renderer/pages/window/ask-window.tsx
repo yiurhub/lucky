@@ -92,9 +92,13 @@ function MultiQuestionView({
       return;
     }
     // Radio: single label, then advance.
-    setDraft(question, { selected: [label], custom: '' });
+    const next: Draft = { selected: [label], custom: '' };
+    setDraft(question, next);
     if (isSingleNonMulti) {
-      submit();
+      // Auto-submit rides the just-built draft: setDraft is async, so a
+      // plain submit() would read the pre-pick state and ship an empty
+      // answer (dsh then records the question as unanswered).
+      submit({ id: qid(question), draft: next });
       return;
     }
     setIdx(nextUnanswered(idx) ?? questions.length);
@@ -112,11 +116,13 @@ function MultiQuestionView({
   }
 
   /** dsh answer encoding: a single-select custom answer clears
-   *  `selected` and ships `custom`; multi-select may carry both. */
-  function submit(): void {
+   *  `selected` and ships `custom`; multi-select may carry both.
+   *  `picked` supplies the draft for a just-made selection — the
+   *  auto-submit path runs before that setDraft state commit. */
+  function submit(picked?: { id: string; draft: Draft }): void {
     onSubmit(
       questions.map((q) => {
-        const d = draftOf(q);
+        const d = picked && picked.id === qid(q) ? picked.draft : draftOf(q);
         const custom = d.custom.trim();
         return {
           id: qid(q),
@@ -172,24 +178,12 @@ function MultiQuestionView({
                       {romanize(i + 1, cfg_behavior().maxRomanOptions)}.
                     </span>
                     <span className="ask-option-text">
-                      <span>
-                        {display.label}
+                      <span className="ask-option-line">
+                        <span className="ask-option-label">{display.label}</span>
                         {display.recommended && <span className="ask-option-badge">推荐</span>}
-                        {opt.description && (
-                          <span
-                            style={{
-                              color: 'var(--dsw-alias-label-secondary)',
-                              marginLeft: 8,
-                              fontStyle: 'normal',
-                              fontSize: 11,
-                            }}
-                          >
-                            — {opt.description}
-                          </span>
-                        )}
+                        {opt.description && <span className="ask-option-desc">{opt.description}</span>}
                         {checked && currentQuestion.multiSelect && (
-                          <span style={{ color: 'var(--dsw-alias-state-business-primary)', marginLeft: 6 }} aria-hidden>
-                            {' '}
+                          <span className="ask-option-check" aria-hidden>
                             ✓
                           </span>
                         )}
@@ -238,15 +232,7 @@ function MultiQuestionView({
       ) : (
         <div className="ask-mq-submit">
           <div className="ask-letter">
-            <div className="ask-letter-ornament" aria-hidden>
-              ❦
-            </div>
             <p className="ask-msg">回顾您的答复</p>
-            <div className="ask-letter-rule" aria-hidden>
-              <span />
-              <span className="ask-letter-rule-glyph">§</span>
-              <span />
-            </div>
           </div>
           <ul className="ask-options">
             {questions.map((q) => {

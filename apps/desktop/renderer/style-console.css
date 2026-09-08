@@ -1223,261 +1223,171 @@
 }
 
 /* ============================================================================
-   Ask window — "Editorial on Glass"
+   Ask window — dsh question-composer surface
    ----------------------------------------------------------------------------
-   A 460×540 floating OS window sits above the pet's head, asking the user
-   a single question. Reuses the renderer's shared color card (the same
-   `--c-*` tokens the pet, settings, flyout, and bubble windows all read)
-   — no ask-local palette. The "letter" is a frosted-glass card on the
-   desktop, not a piece of paper.
+   A 460×540 floating OS window above the pet's head, restyled on the dsh
+   multi-question composer card (mirrors the QuestionComposer CSS in
+   @deepseek-ai/dsh-client-ui-user-questions lib/client.js): the window
+   shell is the card (`--dsw-specific-input-major`, r20, border-l2 — set
+   in style.css), options are 40px hairline-bordered rows with a number
+   chip + 14px/500 label, the free-text row is the composer's custom
+   answer row, and the footer is a dsh primary capsule. Every colour
+   reads the generated dsh token sheet — light/dark both come from the
+   sheet's `body[data-ds-dark-theme]` overrides.
 
-   Aesthetic direction (replaces the previous "Letterpress / gilt"):
-   - Typography: Fraunces (variable serif, opsz 9..144) for question /
-     option body / numerals / ornaments. JetBrains Mono for meta strips.
-   - Palette: read directly from `--c-surface` / `--c-text` /
-     `--c-text-muted` / `--c-accent` — no hex literals here. The
-     accent is the same soft cyan as the rest of the renderer, so the
-     ask window sits inside the same visual family.
-   - Three regions:
-       (1) Letter card — frosted-glass surface + meta subhead +
-           drop-cap ❦ + question in italic serif + § footer rule.
-       (2) Options list — Roman-numeral index + serif body + cyan
-           underline that grows from center on hover + arrow that
-           slides in.
-       (3) Custom answer (only when LLM sets allowCustom) — italic
-           input on a SINGLE hairline underline (NO box, NO outline,
-           NO focus ring around a box — the line itself reddens on
-           focus) + flat cyan "递交" send chip with ink-press.
-   - Motion: page-load "press" settle (1.04→1.0), options stagger 70ms
-     cascade, hover cyan underline + arrow, send ink-press.
+   Motion: the config-driven `--ask-*` timings stay (option stagger,
+   press-in settle, waiting breath); curves are literal eases so the
+   animation shorthand never depends on an undefined token.
    ============================================================================ */
 
-/* ask-stack — flex column container that fills the window body.
-   Horizontal padding is generous (20px) so the underline-only input
-   doesn't crowd the window edge. Vertical padding at the bottom
-   keeps the send row off the titlebar's bottom edge. */
+/* ask-stack — flex column that fills the window body. The window shell
+   is the dsh card; the stack owns the card's inner rhythm (content
+   padding, footer strip). */
 .ask-stack {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  height: 100%;
+  flex: 1 1 auto;
   min-height: 0;
-  padding: 4px 20px 14px;
-  animation: ask-press-in var(--ask-press-in, 550ms) var(--ds-ease-in-out) both;
+  gap: 0;
+  padding: 0 0 10px;
+  animation: ask-press-in var(--ask-press-in, 550ms) ease-out both;
 }
 @keyframes ask-press-in {
-  from { opacity: 0; transform: scale(1.04); filter: blur(0.6px); }
-  to   { opacity: 1; transform: scale(1); filter: blur(0); }
+  from { opacity: 0; transform: scale(1.02); }
+  to   { opacity: 1; transform: scale(1); }
 }
 
-/* ─────────────────────────────────────────────────────────────────────────
-   Letter card — the cream paper surface carrying meta + ornament +
-   question + rule. No solid border; the inner hairline + ornament + rule
-   carry the structure.
-   ───────────────────────────────────────────────────────────────────────── */
-.ask-letter {
-  position: relative;
+/* Question-tab strip — the shared Tabs primitive is unstyled in this
+   window (style-console-panels.css isn't loaded here), so give it the
+   dsh underline-tab treatment, scoped to this window only. */
+html[data-window='ask'] .ui-tabs {
+  display: flex;
+  gap: 2px;
   flex-shrink: 0;
-  padding: 16px 18px 14px;
-  /* Frosted-glass card surface — the same `--c-surface` the rest of
-     the renderer uses. Backdrop blur is inherited from the OS-level
-     transparent window chrome; we just paint the translucent fill. */
-  background: var(--dsw-alias-bg-layer-1);
-  backdrop-filter: var(--c-surface-blur);
-  -webkit-backdrop-filter: var(--c-surface-blur);
-  border-radius: 10px;
-  border: 1px solid var(--dsw-alias-border-l2);
-  box-shadow:
-    var(--dsw-shadow-lv2),
-    none;
-  overflow: hidden;
+  margin: 10px 16px 0;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
 }
-/* Soft top-highlight — same trick the rest of the renderer uses to
-   make the glass read as a surface that catches overhead light. */
-.ask-letter::before {
+html[data-window='ask'] .ui-tab {
+  position: relative;
+  font: inherit;
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
+  padding: 5px 10px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  border-radius: 8px 8px 0 0;
+  -webkit-app-region: no-drag;
+  transition: color 120ms ease, background-color 120ms ease;
+}
+html[data-window='ask'] .ui-tab:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+html[data-window='ask'] .ui-tab.active { color: var(--dsw-alias-state-business-primary); }
+html[data-window='ask'] .ui-tab.active::after {
   content: '';
   position: absolute;
-  inset: 0;
-  border-radius: 10px;
-  pointer-events: none;
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--dsw-static-neutral-00) 55%, transparent) 0%, transparent 14%),
-    linear-gradient(90deg, color-mix(in srgb, var(--dsw-static-neutral-00) 35%, transparent) 0%, transparent 8%);
-  mix-blend-mode: screen;
-}
-
-/* Meta subhead — "FROM · LUCKY · 2026.06.28 · 13:42" in mono small caps
-   above the question. The cyan "FROM" tag is the editorial signal:
-   this is a piece of correspondence, not a UI prompt. */
-.ask-letter-meta {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  font-family: var(--ask-font-telegraph, var(--font-telegraph));
-  font-size: 9px;
-  font-weight: 500;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-  color: var(--dsw-alias-label-secondary);
-  margin-bottom: 12px;
-  flex-wrap: wrap;
-}
-.ask-letter-meta-tag {
-  color: var(--dsw-alias-state-business-primary);
-  font-weight: 700;
-  letter-spacing: 0.26em;
-}
-.ask-letter-meta-sep {
-  color: var(--dsw-alias-state-business-primary);
-  font-weight: 700;
-  opacity: 0.65;
-  margin: 0 1px;
-}
-.ask-letter-meta-author {
-  color: var(--dsw-alias-label-primary);
-  font-weight: 700;
-  letter-spacing: 0.18em;
-}
-.ask-letter-meta-time {
-  margin-left: auto;
-  font-variant-numeric: tabular-nums;
-  color: var(--dsw-alias-label-secondary);
-  font-weight: 400;
-  letter-spacing: 0.16em;
-}
-
-/* Drop-cap ornament — large ❦ glyph centered above the question. Set in
-   display italic, soft cyan, with a faint glow that matches the rest
-   of the renderer's accent glow. The single typographic centerpiece
-   that signals "editorial, not UI". Size bound to AskConfig.style. */
-.ask-letter-ornament {
-  font-family: var(--ask-font-letterpress, var(--font-letterpress));
-  font-size: var(--ask-ornament-px, 30px);
-  font-style: italic;
-  font-weight: 500;
-  color: var(--dsw-alias-state-business-primary);
-  line-height: 0.9;
-  text-align: center;
-  margin: 0 0 10px;
-  user-select: none;
-  text-shadow: 0 0 14px var(--dsw-alias-state-business-tertiary);
-}
-
-/* Question — display serif italic with smart-quote openers. The
-   leading curly quote is enlarged and accent-coloured, giving the
-   question an editorial opener. Line-clamp + font-size bound to
-   AskConfig.style. */
-.ask-msg {
-  position: relative;
-  font-family: var(--ask-font-letterpress, var(--font-letterpress));
-  font-size: var(--ask-msg-px, 14.5px);
-  font-style: italic;
-  font-weight: 400;
-  line-height: 1.55;
-  color: var(--dsw-alias-label-primary);
-  margin: 0;
-  padding: 0;
-  letter-spacing: 0.005em;
-  display: -webkit-box;
-  -webkit-line-clamp: var(--ask-msg-line-clamp, 4);
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.ask-msg::before {
-  content: '\201C';
-  font-family: var(--ask-font-letterpress, var(--font-letterpress));
-  font-style: italic;
-  font-weight: 500;
-  color: var(--dsw-alias-state-business-primary);
-  font-size: 1.2em;
-  margin-right: 0.04em;
-  line-height: 0;
-  vertical-align: -0.18em;
-}
-.ask-msg::after {
-  content: '\201D';
-  font-family: var(--ask-font-letterpress, var(--font-letterpress));
-  font-style: italic;
-  font-weight: 500;
-  color: var(--dsw-alias-state-business-primary);
-  font-size: 1.2em;
-  margin-left: 0.04em;
-  line-height: 0;
-  vertical-align: -0.18em;
-}
-
-/* Footer rule on the letter — short gradient rule / § glyph / short
-   rule. The § is the editorial "section sign" used in legal/printed
-   documents; sets the tone for what follows. */
-.ask-letter-rule {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 12px;
-  opacity: 0.85;
-}
-.ask-letter-rule > span:not(.ask-letter-rule-glyph) {
-  flex: 1;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, var(--dsw-alias-border-l2), transparent);
-}
-.ask-letter-rule-glyph {
-  font-family: var(--ask-font-letterpress, var(--font-letterpress));
-  font-style: italic;
-  font-size: 12px;
-  color: var(--dsw-alias-state-business-primary);
-  line-height: 1;
-  user-select: none;
+  left: 8px;
+  right: 8px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--dsw-alias-state-business-primary);
 }
 
 /* ─────────────────────────────────────────────────────────────────────────
-   Options list — typographic entries, no card backgrounds. Each row is
-   a flex line: [Roman.] [body serif] [arrow on hover]. A persistent
-   hairline separates rows; on hover the cyan underline grows from
-   center.
+   Question pane — title + detail + option list, dsh composer rhythm:
+   header block inside 16px gutters, option column with 12px gutters.
    ───────────────────────────────────────────────────────────────────────── */
-.ask-options-wrap {
-  flex: 1 1 0;
+.ask-mq {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.ask-mq-question {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  margin-right: -8px;
-  padding: 4px 8px 4px 0;
+  overscroll-behavior: contain;
+  padding: 10px 16px 4px;
 }
-.ask-options-wrap::-webkit-scrollbar { display: none; }
+/* Question — dsh composer title: 16px/22px, weight 500, plain ink. */
+.ask-msg {
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+  margin: 0 2px;
+  padding: 0;
+}
+/* dsh question `detail` — supporting copy under the title, quieter
+   than the question itself, unclamped (it is the context the decision
+   is read against). */
+.ask-detail {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-tertiary);
+  margin: 0 2px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
 
+/* Review pane — dsh sub-header: title over a hairline, no ornaments. */
+.ask-mq-submit {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px 16px 4px;
+}
+.ask-letter {
+  padding: 2px 2px 8px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  margin-bottom: 4px;
+}
+
+/* Option list — dsh composer options column: 1px row gap inside 12px
+   gutters, rows carry their own border on selection. */
 .ask-options {
   display: flex;
   flex-direction: column;
-  margin: 0;
+  gap: 1px;
+  margin: 8px -4px 0;
   padding: 0;
   list-style: none;
 }
 .ask-option-row {
-  position: relative;
-  /* Per-row entrance duration + cascade stagger. The stagger is set
-     inline by the renderer as `--row-delay` (i * optionStaggerMs). */
-  animation: ask-option-in var(--ask-option-in, 380ms) var(--ds-ease-in-out) both;
+  /* Per-row entrance cascade; the stagger is set inline by the
+     renderer as `--row-delay` (i * optionStaggerMs). */
+  animation: ask-option-in var(--ask-option-in, 380ms) ease-out both;
   animation-delay: var(--row-delay, 0ms);
 }
 @keyframes ask-option-in {
-  from { opacity: 0; transform: translateY(6px); }
+  from { opacity: 0; transform: translateY(4px); }
   to   { opacity: 1; transform: translateY(0); }
 }
-/* Persistent hairline between rows — reads as a quiet divider
-   against the glass. */
-.ask-option-row + .ask-option-row {
-  border-top: 1px solid var(--dsw-alias-border-l1);
-}
 
-/* Option button — flex line, transparent background, no card chrome. */
+/* Option button — dsh composer option row: 40px min height, transparent
+   1px border that turns l2 + tinted fill when selected, 12px radius. */
 .ask-option {
-  position: relative;
   display: flex;
-  align-items: baseline;
-  gap: 12px;
+  align-items: flex-start;
+  gap: 8px;
   width: 100%;
-  padding: 11px 4px 12px;
-  border: 0;
+  min-height: 40px;
+  padding: 8px 12px 8px 8px;
+  border: 1px solid transparent;
+  border-radius: 12px;
   background: transparent;
   text-align: left;
   font: inherit;
@@ -1486,377 +1396,274 @@
   outline: 0;
   -webkit-app-region: no-drag;
   pointer-events: auto;
-  transition: color var(--ds-transition-duration) var(--ds-ease-in-out);
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
-/* Cyan underline — invisible by default, grows from center to full
-   width on hover/focus. Uses a gradient that fades at both edges so
-   the line "drips" rather than ending abruptly. */
-.ask-option::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  bottom: 0;
-  height: 1px;
-  width: 0;
-  background: linear-gradient(90deg,
-    transparent 0%,
-    var(--dsw-alias-state-business-primary) 18%,
-    var(--dsw-alias-state-business-primary) 82%,
-    transparent 100%);
-  opacity: 0.9;
-  transform: translateX(-50%);
-  transition: width var(--ds-transition-duration) var(--ds-ease-in-out);
-  pointer-events: none;
-}
-.ask-option:hover::after,
-.ask-option:focus-visible::after,
-.ask-option.is-focused::after {
-  width: 100%;
+.ask-option:hover,
+.ask-option:focus-visible {
+  background: var(--dsw-alias-interactive-bg-hover);
 }
 .ask-option:active { transform: translateY(0.5px); }
-.ask-option:disabled { opacity: 0.5; cursor: default; transform: none; }
+.ask-option:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+/* Selected — dsh optionSelected: tinted fill + l2 border. */
+.ask-option.is-checked {
+  background: var(--dsw-alias-interactive-bg-hover);
+  border-color: var(--dsw-alias-border-l2);
+}
 
-/* Roman numeral — display italic, dim ink by default, cyan on hover.
-   Reads as a chapter index, not a UI bullet. Font-size bound to
-   AskConfig.style.numeralPx. */
+/* Number chip — dsh composer number: 20px r6 tile on the overlay fill,
+   secondary ink, 12px/500. Auto width so multi-glyph numerals fit. */
 .ask-option-numeral {
-  display: inline-block;
-  font-family: var(--ask-font-letterpress, var(--font-letterpress));
-  font-style: italic;
-  font-weight: 500;
-  font-size: var(--ask-numeral-px, 13px);
-  color: var(--dsw-alias-label-secondary);
-  min-width: 28px;
-  flex-shrink: 0;
-  letter-spacing: 0.02em;
-  transition: color var(--ds-transition-duration) var(--ds-ease-in-out);
-}
-.ask-option:hover .ask-option-numeral,
-.ask-option:focus-visible .ask-option-numeral,
-.ask-option.is-focused .ask-option-numeral {
-  color: var(--dsw-alias-state-business-primary);
-}
-
-.ask-option-text {
-  flex: 1;
-  min-width: 0;
-  font-family: var(--ask-font-letterpress, var(--font-letterpress));
-  font-size: var(--ask-option-px, 13.5px);
-  font-weight: 400;
-  font-style: italic;
-  line-height: 1.45;
-  letter-spacing: 0.005em;
-  color: var(--dsw-alias-label-primary);
-  /* Line-clamp bound to AskConfig.style.optionLineClamp. Chinese
-     options default to 2 lines before clipping. */
-  display: -webkit-box;
-  -webkit-line-clamp: var(--ask-option-line-clamp, 2);
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  word-break: break-word;
-}
-
-.ask-option-arrow {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 14px;
-  height: 14px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-overlay);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  flex: 0 0 auto;
+  margin-top: 2px;
+  font-style: normal;
+  user-select: none;
+}
+.ask-option.is-checked .ask-option-numeral {
+  background: var(--dsw-alias-state-business-tertiary);
   color: var(--dsw-alias-state-business-primary);
-  opacity: 0;
-  transform: translateX(-6px);
-  transition:
-    opacity var(--ds-transition-duration) var(--ds-ease-in-out),
-    transform var(--ds-transition-duration) var(--ease-spring);
+}
+
+/* Label row — dsh optionCopy/optionLine: baseline wrap so the label,
+   badge, description and check share one flowing line set. */
+.ask-option-text {
+  flex: 1;
+  min-width: 0;
+  margin-top: 1px;
+}
+.ask-option-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+}
+.ask-option-label {
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+  word-break: break-word;
+}
+/* dsh "(推荐)" recommendation badge — split off the option label at
+   render so the answer value stays the raw label; badge = dsh's own
+   accent-tile pairing. */
+.ask-option-badge {
+  padding: 0 4px;
+  border-radius: 6px;
+  background: var(--dsw-specific-sidebar-nav-item-active-accent);
+  color: var(--dsw-alias-button-info-fill);
+  font-size: 11px;
+  line-height: 18px;
+  font-weight: 600;
+}
+/* Option description — dsh description: quiet tertiary copy. */
+.ask-option-desc {
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 400;
+  color: var(--dsw-alias-label-tertiary);
+}
+/* Multi-select check — inline confirmation next to the label. */
+.ask-option-check {
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--dsw-alias-state-business-primary);
+}
+/* dsh options carry no trailing glyph — the tinted row + chip carry
+   the state. Keep the node (harmless) out of the paint. */
+.ask-option-arrow { display: none; }
+
+/* Free-text row — dsh composer custom row: the same row chrome as an
+   option (permanent transparent border, so focus-within only recolours
+   it — no layout shift); focus-within tints it like a selection. */
+.ask-other-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px 8px 8px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.ask-other-row .ask-option-numeral { padding: 0; margin-top: 2px; }
+.ask-other-input {
+  flex: 1;
+  min-width: 0;
+}
+.ask-other-field {
+  width: 100%;
+  min-height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--dsw-alias-label-primary);
+  caret-color: var(--dsw-alias-state-business-primary);
+  outline: 0;
+  -webkit-app-region: no-drag;
+}
+.ask-other-field::placeholder { color: var(--dsw-alias-label-tertiary); }
+.ask-other-field.is-checked { font-weight: 500; }
+.ask-other-field:disabled { opacity: 0.4; cursor: not-allowed; }
+/* Beat the global `.window-body input:focus` halo so focus reads as
+   the row tint, not a glowing rectangle. */
+.window-body .ask-other-field:focus,
+.window-body .ask-other-field:focus-visible {
+  outline: 0;
+  box-shadow: none;
+}
+.ask-other-row:focus-within {
+  background: var(--dsw-alias-interactive-bg-hover);
+  border-color: var(--dsw-alias-border-l2);
+}
+
+/* Multi-select hint — dsh feedback/progress slot under the options. */
+.ask-mq-multi-hint {
   flex-shrink: 0;
-  align-self: center;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-secondary);
+  text-align: right;
+  padding: 4px 2px 8px;
 }
-.ask-option:hover .ask-option-arrow,
-.ask-option:focus-visible .ask-option-arrow,
-.ask-option.is-focused .ask-option-arrow {
-  opacity: 1;
-  transform: translateX(0);
+
+/* Review rows — quiet summary lines under the sub-header. */
+.ask-mq-submit .ask-options { margin: 4px -4px 0; }
+.ask-mq-submit .ask-option-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: 8px;
+}
+.ask-mq-submit .ask-option-row:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.ask-mq-submit .ask-option-row .ask-option-numeral {
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+}
+.ask-mq-submit .ask-option-row strong {
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
+}
+.ask-mq-submit .ask-option-row em { font-style: normal; color: var(--dsw-alias-label-tertiary); }
+
+/* Sticky footer — dsh composer footer: right-aligned action row pinned
+   under the scrolling panes. Single-question non-multi auto-submits on
+   pick, so MultiQuestionView hides the footer there. */
+.ask-mq-footer {
+  flex-shrink: 0;
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 8px 16px 0;
+}
+/* dsh primary capsule (Button sm): 28px, r14, brand fill + foreground
+   ink — flips black↔white with the theme sheet. */
+.ask-mq-submit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+  -webkit-app-region: no-drag;
+  transition:
+    background-color 120ms ease,
+    transform 120ms ease;
+}
+.ask-mq-submit-stamp {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+.ask-mq-submit-label { line-height: 1; }
+.ask-mq-submit-btn:hover:not(:disabled) {
+  background: var(--dsw-alias-button-primary-hover);
+}
+.ask-mq-submit-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.ask-mq-submit-btn:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+.ask-mq-submit-btn:disabled {
+  background: var(--dsw-alias-button-primary-dimmed);
+  color: var(--dsw-alias-label-tertiary);
+  cursor: not-allowed;
+  transform: none;
 }
 
 /* ─────────────────────────────────────────────────────────────────────────
-   Custom-answer region — divider with "或" + writing-line input +
-   cyan "递交" send chip. Only rendered when the LLM sets allowCustom
-   (see ask-window.tsx).
-
-   Layout contract:
-   - The input has NO border, NO outline, NO box-shadow, NO background.
-     It reads as ONE ruled line (a bottom hairline) against the
-     glass. The line cyan-ens on focus; that's the only focus signal.
-   - The send chip is a flat cyan pill — same height as the input
-     wrap so the two share a single baseline. No more 32px vs 40px
-     mismatch.
-   - The row sits inside `.ask-stack`'s 20px horizontal padding
-     (set above) so the underline doesn't crowd the window edge.
-   ───────────────────────────────────────────────────────────────────────── */
-
-/* Row — align-items:center + matching heights so the input wrap and
-   send chip share a single visual baseline. */
-
-/* Input wrap — transparent, NO border, NO background, only a bottom
-   hairline. The hairline cyan-ens on focus so the focus state is the
-   line itself, not a ring around a box. */
-
-/* Input — fully reset. No border, no outline, no background, no
-   shadow, no native look. Browser default <input> styling would
-   re-introduce a border on focus; -webkit-appearance:none plus
-   box-shadow:none + the explicit border:0 above guarantee nothing
-   paints around the text. */
-/* Specificity must beat the global `.window-body input:focus` focus
-   ring, hence the `.window-body` prefix — without it the cyan
-   box-shadow ring leaks back in over this reset. */
-.window-body .ask-custom-field:focus,
-.window-body .ask-custom-field:focus-visible { outline: 0; box-shadow: none; }
-/* Legacy "field-rule" element kept on the markup but hidden — the
-   wrap now owns the hairline. */
-
-/* Send chip — flat cyan pill (matches .ui-btn.primary). White text
-   for contrast against the soft cyan background. Matches the input
-   wrap's 38px height so the row baseline aligns. */
-
-/* ─────────────────────────────────────────────────────────────────────────
-   Waiting state — when no pending ask yet. A breathing § glyph in
-   the renderer's accent color, with mono small-caps text below.
-   Breathing period bound to AskConfig.behavior.waitingBreathMs.
+   Waiting state — no pending ask yet. A dimmed glyph breathing on the
+   config-driven period, with a quiet tertiary caption.
    ───────────────────────────────────────────────────────────────────────── */
 .ask-waiting {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 14px;
+  gap: 12px;
   padding: 60px 16px;
   height: 100%;
 }
 .ask-waiting-glyph {
-  font-family: var(--ask-font-letterpress, var(--font-letterpress));
-  font-style: italic;
-  font-size: var(--ask-ornament-px, 30px);
-  color: var(--dsw-alias-state-business-primary);
-  opacity: 0.4;
+  font-size: 28px;
+  line-height: 1;
+  color: var(--dsw-alias-label-dimmed);
+  opacity: 0.5;
   animation: ask-waiting-breath var(--ask-waiting-breath, 2600ms) ease-in-out infinite;
   user-select: none;
-  text-shadow: 0 0 14px var(--dsw-alias-state-business-tertiary);
 }
 @keyframes ask-waiting-breath {
-  0%, 100% { opacity: 0.3; transform: scale(1); }
+  0%, 100% { opacity: 0.35; transform: scale(1); }
   50%      { opacity: 0.7; transform: scale(1.04); }
 }
 .ask-waiting-text {
   margin: 0;
-  font-family: var(--ask-font-telegraph, var(--font-telegraph));
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-  color: var(--dsw-alias-label-secondary);
-}
-
-/* ─────────────────────────────────────────────────────────────────────────
-   Multi-question view — Tabs + question/submit panes + sticky footer.
-   Replaces the prior flat single-question view when an AskUserQuestion
-   arrives with more than one prompt. The single-question path still
-   uses the original letter + custom-input layout above; this block only
-   fires for the multi-question surface.
-
-   Layout contract:
-   - .ask-mq is a flex column filling the stack height; the sticky
-     footer pins to the bottom via margin-top:auto so the question/
-     review pane scrolls independently without ever pushing the submit
-     button out of view.
-   - .ask-mq-footer is hidden by MultiQuestionView for the
-     single-question non-multiSelect case (auto-submits on pick), so
-     only the multi-question path needs the sticky behaviour.
-   - .ask-other-input nests a hairline-only text input under the
-     "Other" option row, reusing the same look as .ask-custom-field.
-   ───────────────────────────────────────────────────────────────────────── */
-.ask-mq {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 auto;
-  min-height: 0;
-  gap: 10px;
-}
-.ask-mq-question {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-  /* Match the hairline rhythm of the single-question options list so
-     the multi-question view reads as the same letterpress surface. */
-  padding-right: 2px;
-}
-.ask-mq-submit {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-  padding-right: 2px;
-}
-.ask-mq-multi-hint {
-  flex-shrink: 0;
-  font-family: var(--ask-font-telegraph, var(--font-telegraph));
-  font-size: 9.5px;
-  font-weight: 600;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: var(--dsw-alias-label-secondary);
-  text-align: right;
-  padding-top: 2px;
-}
-/* dsh question `detail` — supporting copy under the question line,
-   quieter than the question itself, unclamped (it is the context the
-   decision is read against). */
-.ask-detail {
-  font-family: var(--ask-font-letterpress, var(--font-letterpress));
   font-size: 12px;
-  line-height: 1.6;
-  color: var(--dsw-alias-label-secondary);
-  margin: 0;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-/* dsh "(推荐)" recommendation badge — split off the option label at
-   render so the answer value stays the raw label. */
-.ask-option-badge {
-  margin-left: 6px;
-  padding: 1px 6px;
-  border-radius: var(--r-pill);
-  background: var(--dsw-alias-state-business-secondary);
-  color: var(--dsw-alias-state-business-primary);
-  font-size: 10px;
-  font-weight: 600;
-  vertical-align: 1px;
-}
-/* Checked state for the multi-select option row — the ✓ glyph is
-   painted inline next to the label, but the row also gets a soft
-   accent tint so the user sees which option they have selected at a
-   glance, even before the inline check reads. */
-.ask-option.is-checked {
-  color: var(--dsw-alias-state-business-primary);
-}
-.ask-option.is-checked::after {
-  width: 100%;
-  background: linear-gradient(90deg,
-    transparent 0%,
-    var(--dsw-alias-state-business-primary) 6%,
-    var(--dsw-alias-state-business-primary) 94%,
-    transparent 100%);
-  opacity: 1;
-}
-.ask-option.is-checked .ask-option-numeral { color: var(--dsw-alias-state-business-primary); }
-
-/* "Other" free-text input — renders as a flat option-row entry.
-   Width fills the row; the italic placeholder matches the
-   letterpress option text. Selected state ("__other__" is in
-   the answer set) is mirrored visually via .is-checked on the
-   field so the user sees which row they've picked. */
-.ask-other-row {
-  align-items: baseline;
-}
-.ask-other-row .ask-option-numeral {
-  padding-top: 2px;
-}
-.ask-other-input {
-  flex: 1;
-  min-width: 0;
-  padding: 8px 4px 10px 0;
-}
-.ask-other-field {
-  width: 100%;
-  height: 28px;
-  padding: 0 8px;
-  border: 0;
-  border-bottom: 1px solid var(--dsw-alias-border-l2);
-  background: transparent;
-  font-family: var(--ask-font-letterpress, var(--font-letterpress));
-  font-style: italic;
-  font-size: 13.5px;
-  color: var(--dsw-alias-state-business-primary);
-  outline: 0;
-  transition: border-color var(--ds-transition-duration) var(--ds-ease-in-out);
-  -webkit-app-region: no-drag;
-}
-.ask-other-field::placeholder { color: var(--dsw-alias-label-tertiary); font-style: italic; }
-.ask-other-field:focus { border-bottom-color: var(--dsw-alias-state-business-primary); }
-.ask-other-field.is-checked { color: var(--dsw-alias-state-business-primary); border-bottom-color: var(--dsw-alias-state-business-primary); }
-.ask-other-field:disabled { opacity: 0.55; cursor: default; }
-/* Beat the global `.window-body input:focus` halo (cyan 2px box-shadow)
-   so the focus state reads as a single hairline turning accent, not a
-   glowing rectangle. Mirrors CC's custom-input convention: zero box on
-   focus, only the underline changes colour. */
-.window-body .ask-other-field:focus,
-.window-body .ask-other-field:focus-visible {
-  outline: 0;
-  box-shadow: none;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
 }
 
-/* Sticky footer — Submit chip + label, mirror of .ask-custom-send so
-   the multi-question submit reads as a continuation of the editorial
-   letterpress surface, not a separate UI button. */
-.ask-mq-footer {
-  flex-shrink: 0;
-  margin-top: auto;
-  display: flex;
-  justify-content: flex-end;
-  padding-top: 4px;
-}
-.ask-mq-submit-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 6px;
-  background: var(--dsw-alias-state-business-primary);
-  color: var(--dsw-static-neutral-00);
-  font: inherit;
-  font-family: var(--ask-font-telegraph, var(--font-telegraph));
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-  cursor: pointer;
-  flex-shrink: 0;
-  box-shadow: var(--dsw-shadow-lv2);
-  -webkit-app-region: no-drag;
-  transition:
-    filter var(--ds-transition-duration) var(--ds-ease-in-out),
-    transform var(--ds-transition-duration) var(--ease-spring),
-    background var(--ds-transition-duration) var(--ds-ease-in-out);
-}
-.ask-mq-submit-stamp {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-}
-.ask-mq-submit-label { line-height: 1; }
-.ask-mq-submit-btn:hover:not(:disabled) {
-  filter: brightness(1.06);
-  transform: translateY(-1px);
-}
-.ask-mq-submit-btn:active:not(:disabled) {
-  transform: translateY(0) scale(0.96);
-}
-.ask-mq-submit-btn:disabled {
-  background: var(--dsw-alias-state-business-tertiary);
-  color: var(--dsw-alias-label-secondary);
-  cursor: default;
-  box-shadow: none;
-  transform: none;
+@media (prefers-reduced-motion: reduce) {
+  .ask-stack,
+  .ask-option-row,
+  .ask-waiting-glyph { animation: none; }
 }
 
 /* ============================================================================

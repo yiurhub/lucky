@@ -16,7 +16,7 @@ import type { SessionConfig } from './types.js';
 import { SessionConfigSchema } from './types.js';
 import { invalidate } from '@/services/bootstrap/cache.js';
 import { dispatch, EVENTS } from '@/services/bootstrap/events.js';
-import { loadConfig, writeConfig, reloadConfig } from '@/config/index.js';
+import { loadConfig, writeConfig, reloadConfig, getLuckyDir } from '@/config/index.js';
 import { dshSessionLog, dshLogVersion, invalidateDshReads } from '@/dsh/read.js';
 import logger from '@/utils/logger.js';
 
@@ -284,6 +284,20 @@ export async function createSession(
   // store is written for new sessions) — the engine still turns, and the
   // twin + log form on the first host-up entry.
   await storeConfig(sid, config);
+  // An explicit create-time persona binds through config.json's personas map
+  // (the log cannot carry it — without this the binding would evaporate with
+  // the in-memory row above). Unknown ids stay unbound (default persona)
+  // rather than being persisted.
+  if (persona) {
+    try {
+      await access(join(getLuckyDir(), 'characters', persona, 'persona.json'));
+      const cfg = loadConfig();
+      writeConfig({ ...cfg, personas: { ...(cfg.personas ?? {}), [sid]: persona } });
+      reloadConfig();
+    } catch {
+      /* unknown persona id — leave the session unbound */
+    }
+  }
   return config;
 }
 

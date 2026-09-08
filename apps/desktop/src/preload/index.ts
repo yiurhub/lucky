@@ -930,11 +930,6 @@ const api = {
     // first event on a fresh window is lost without this). Clears the
     // pending slot on read so a stale question can't survive a reply.
     getPending: (): Promise<AskAnyRequest | null> => invoke<AskAnyRequest | null>('ask:getPending'),
-    // Pet window → main: tell the ask window where the model head is in
-    // SCREEN coords. The ask window uses this to position itself just
-    // above the head. Send `null` to clear the anchor.
-    setHeadAnchor: (pos: { x: number; y: number } | null): Promise<boolean> =>
-      invoke<boolean>('ask:setHeadAnchor', pos),
   },
   /** Native dialogs — ipcBridge.dialog parity (folder/workspace
    *  pick + multi-file attach). Returns null/[] when the user cancels. */

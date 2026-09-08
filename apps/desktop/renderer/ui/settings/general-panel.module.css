@@ -124,23 +124,18 @@
   justify-content: start;
   pointer-events: none;
 }
-/* Registered so the breath keyframes can interpolate the mix ratio itself —
-   the breath bottom lands on the track's own fill, never on a dimmed color. */
-@property --px-alpha {
-  syntax: '<number>';
-  inherits: false;
-  initial-value: 1;
-}
 .effort-uc-px {
   width: 4px;
   height: 4px;
-  /* Base = the track's own fill; the accent is a column-alpha mix toward the
-     business blue (`--px-alpha`, deepest at the Smarter end) so the lit field
-     reads as the track glowing, never as a dark bar. */
-  --px-alpha: var(--px-alpha-base, 1);
+  /* Base = the track's own fill; the accent is a static column mix toward the
+     business blue (`--px-alpha-base`, deepest at the Smarter end) so the lit
+     field reads as the track glowing, never as a dark bar. The breath fades
+     the pixel to transparent — over the track's own fill that renders exactly
+     as the old animated mix ratio, but as a plain opacity animation it stays
+     off the per-pixel style-recalc/paint path (~2000 pixels × every frame). */
   background-color: color-mix(
     in srgb,
-    var(--dsw-alias-state-business-primary) calc(var(--px-alpha) * 100%),
+    var(--dsw-alias-state-business-primary) calc(var(--px-alpha-base, 1) * 100%),
     var(--dsw-alias-border-l1)
   );
   /* Hidden, and no transition off-Max: the appear stagger runs only at the
@@ -149,25 +144,34 @@
   pointer-events: none;
 }
 .effort-uc-panel.is-max .effort-uc-px {
-  opacity: 1;
-  transition: opacity 150ms var(--ds-ease-in-out);
-  transition-delay: var(--px-reveal-delay, 0ms);
-  animation: effort-uc-breath 2.8s ease-in-out infinite;
-  animation-delay: var(--px-delay, 0s);
+  /* Breath first, reveal last — while both are active the last animation
+     wins, so the reveal holds each pixel hidden (fill: backwards) until its
+     right->left slot, then hands over to the per-pixel breath phase. */
+  animation:
+    effort-uc-breath 2.8s ease-in-out infinite backwards,
+    effort-uc-reveal 150ms var(--ds-ease-in-out) backwards;
+  animation-delay: var(--px-breath-delay, 0s), var(--px-reveal-delay, 0ms);
 }
 .effort-uc-panel.is-paused .effort-uc-px { animation-play-state: paused; }
 @keyframes effort-uc-breath {
   0%,
   100% {
-    --px-alpha: var(--px-alpha-base, 1);
+    opacity: 1;
   }
   50% {
-    --px-alpha: 0;
+    opacity: 0;
+  }
+}
+@keyframes effort-uc-reveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .effort-uc-px { transition: none; transition-delay: 0ms; }
   .effort-uc-panel.is-max .effort-uc-px {
     animation: none;
     opacity: 1;
