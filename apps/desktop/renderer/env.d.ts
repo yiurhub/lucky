@@ -16,6 +16,11 @@ import type {
   RegistrySource,
   ManageableSource,
   RegistryHit,
+  BackendEnvelope,
+  AdapterMeta,
+  SkillPreview,
+  McpPreview,
+  ProviderPreview,
 } from '@shared/types';
 import type { ApprovalRequest, ApprovalReply } from '@shared/approval-config';
 import type { AskAnyRequest, AskReply } from '@shared/ask-config';
@@ -93,6 +98,13 @@ interface UsageTrendPoint {
   cacheWrite: number;
   cost: number;
 }
+
+/** Write-path responses arrive as the main process's BackendResult envelope:
+ *  HTTP failure → `{ ok: false, status, error }`, success → the route body
+ *  (whose own `status: 'error'` means "saved but the connect probe failed"). */
+type McpWriteEnvelope =
+  | { ok: true; data: { ok: boolean; id: string; status?: string; toolCount?: number; error?: string } }
+  | { ok: false; status: number; error?: string };
 
 interface LuckyAPI {
   settings: {
@@ -186,7 +198,9 @@ interface LuckyAPI {
     active(): Promise<string | null>;
   };
   config: {
-    export(): Promise<unknown>;
+    /** Raw ~/.lucky/config.json — read-only view for the Backend panel.
+     *  Envelope carries the failure status (0 = backend unreachable). */
+    export(): Promise<BackendEnvelope<unknown>>;
   };
   tools: {
     list(): Promise<{
@@ -227,6 +241,9 @@ interface LuckyAPI {
     } | null>;
     /** Effective skill install sources — enabled built-ins + custom. */
     sources(): Promise<RegistrySource[]>;
+    /** Pre-install preview of a hub skill — files + parsed SKILL.md fetched
+     *  through the source adapter, nothing written to disk. */
+    preview(id: string, registryId?: string): Promise<BackendEnvelope<SkillPreview>>;
   };
   /** Native dialogs — ipcBridge.dialog parity (folder/workspace
    *  pick + multi-file attach). null/[] on cancel. */
@@ -262,6 +279,8 @@ interface LuckyAPI {
         env?: Record<string, string>;
         url?: string;
         type?: 'http' | 'sse';
+        headers?: Record<string, string>;
+        auth?: string;
         source: 'ipc' | 'config';
         status: string;
         toolCount: number;
@@ -278,6 +297,8 @@ interface LuckyAPI {
         env?: Record<string, string>;
         url?: string;
         type?: 'http' | 'sse';
+        headers?: Record<string, string>;
+        auth?: string;
         source: 'ipc' | 'config';
         status: string;
         toolCount: number;
@@ -291,8 +312,8 @@ interface LuckyAPI {
     add(
       body:
         | { name: string; command: string; args: string[]; env?: Record<string, string> }
-        | { name: string; url: string; type?: 'http' | 'sse' }
-    ): Promise<{ ok: boolean; id: string; status?: string; toolCount?: number; error?: string } | null>;
+        | { name: string; url: string; type?: 'http' | 'sse'; headers?: Record<string, string>; auth?: 'oauth' }
+    ): Promise<McpWriteEnvelope | null>;
     /** Edit an existing IPC-managed server. Implemented as a remove+add on
      *  the backend; a renamed server's old connection is torn down and the
      *  new spec wired up under the new name. */
@@ -300,19 +321,33 @@ interface LuckyAPI {
       id: string,
       body:
         | { name: string; command: string; args: string[]; env?: Record<string, string> }
-        | { name: string; url: string; type?: 'http' | 'sse' }
-    ): Promise<{ ok: boolean; id: string; status?: string; toolCount?: number; error?: string } | null>;
+        | { name: string; url: string; type?: 'http' | 'sse'; headers?: Record<string, string>; auth?: 'oauth' }
+    ): Promise<McpWriteEnvelope | null>;
     remove(id: string): Promise<{ ok: boolean } | null>;
-    test(id: string): Promise<{ ok: boolean; error?: string; latencyMs?: number } | null>;
+    test(id: string): Promise<{ ok: boolean; error?: string; latencyMs?: number; needsAuth?: boolean } | null>;
+    /** Probe a remote endpoint before it is saved (standalone pre-flight). */
+    testUrl(body: { url: string; headers?: Record<string, string> }): Promise<{
+      ok: boolean;
+      latencyMs?: number;
+      serverInfo?: { name?: string; version?: string };
+      needsAuth?: boolean;
+      error?: string;
+    } | null>;
     /** Aggregated search across every enabled MCP registry. Each hit carries a
      *  resolved `spec` for one-tap install via mcp.add. */
     search(q: string): Promise<{ results: RegistryHit[]; error?: string } | null>;
     /** Effective MCP install sources — enabled built-ins + custom. */
     sources(): Promise<RegistrySource[]>;
+    /** Pre-install preview of one MCP server — registry entry detail (or
+     *  built-in catalog row) with the resolved spec. */
+    preview(id: string, registryId?: string): Promise<BackendEnvelope<McpPreview>>;
   };
   registries: {
     /** Every install source (both skill + mcp kinds) with its enabled flag. */
     get(): Promise<ManageableSource[]>;
+    /** Sources + the backend's adapter catalog in one read — the adapter
+     *  dropdown's single source of truth. */
+    catalog(): Promise<BackendEnvelope<{ sources: ManageableSource[]; adapters: AdapterMeta[] }>>;
     /** Replace the user overrides; returns the refreshed list. */
     set(sources: ManageableSource[]): Promise<ManageableSource[] | null>;
   };
@@ -414,6 +449,9 @@ interface LuckyAPI {
       error?: string;
       source?: string;
     } | null>;
+    /** Deep preview of one catalog provider (+ optional pinned model) —
+     *  detail metadata, model row, sibling models. */
+    catalogDetail(providerId: string, modelId?: string, sourceId?: string): Promise<BackendEnvelope<ProviderPreview>>;
     sources(): Promise<RegistrySource[]>;
     /** Unified search across all enabled provider sources (presets + modelsdev). */
     search(q: string): Promise<RegistryHit[]>;

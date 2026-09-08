@@ -1011,8 +1011,6 @@ html[data-window='ask'] {
    the dark-mode sheet re-tunes automatically. */
 html[data-window='ask'] .window-shell {
   background: var(--dsw-specific-input-major);
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 20px;
 }
 
 /* The shell has its own internal titlebar (`Titlebar` + `useDragWindow`)
@@ -1097,9 +1095,6 @@ html[data-window='ask'] .window-shell {
 ============================================================================ */
 html[data-window='approval'] .window-shell {
   background: var(--dsw-specific-input-major);
-  border: 1px solid var(--dsw-alias-border-l2);
-  /* dsh card radius — the approval card's 20px rounding. */
-  border-radius: 20px;
 }
 /* Entrance: main shows the window at open (ask geometry), then the root
    pops in — scale + fade from the center (the window sits dead-centre,
@@ -1572,9 +1567,9 @@ html[data-window='approval'] .approval-root.is-closing {
 }
 .toast-stack > * { pointer-events: auto; }
 /* Settings/secondary windows pin the stack to the viewport (no positioned
-   pet container to anchor `absolute` against) and lift it above the inline
-   modals (z 200 > .ui-modal-backdrop 100). */
-.toast-stack--window { position: fixed; }
+   pet container to anchor `absolute` against) and lift it above the
+   portaled modals (z 1100 > .ui-modal-backdrop 1000). */
+.toast-stack--window { position: fixed; z-index: 1100; }
 
 .toast {
   width: 100%;

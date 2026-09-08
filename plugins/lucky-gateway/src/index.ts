@@ -47,14 +47,26 @@ const bumpMetric = (platform: string, key: 'inbound' | 'outbound' | 'failed'): v
   m[key] += 1;
 };
 
-/** Inbound-message dispatcher — set by bootstrap (like setCronCallback). When
- *  a platform adapter receives a message, it calls this with an InboundMessage
- *  and the gateway routes it to the agent as a turn, then delivers the reply
- *  back to the source platform. */
+/** Inbound-message dispatcher — apply() registers the real callback below:
+ *  an inbound platform message drives an agent turn through the lucky
+ *  backend's `luckyAgentBridge` (the same turn seam the chat route uses),
+ *  and the reply text goes back to the source platform via the delivery
+ *  router. */
 type GatewayCallback = (msg: InboundMessage) => Promise<string>;
 let onInbound: GatewayCallback | null = null;
 export function setGatewayCallback(fn: GatewayCallback): void {
   onInbound = fn;
+}
+
+/** Stable session id per platform chat — one session per channel
+ *  conversation (the SessionResetPolicy daily/idle window operates within
+ *  it); sanitized for the lucky session store's on-disk layout. */
+function sessionIdOf(source: SessionSource): string {
+  const safe = (s: string): string =>
+    String(s)
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, 64);
+  return `gw-${safe(source.platform)}-${safe(source.chatId)}`;
 }
 
 /** Dispatch an inbound message to the agent (called by platform adapters). */
@@ -307,6 +319,20 @@ export class LuckyGatewayService extends Service {
 export function apply(ctx: Context, _config: ResolvedConfig): void {
   ctx.effect(() => {
     new LuckyGatewayService(ctx);
+    // Inbound → agent turn. dsh-first: the turn rides the SAME seam the chat
+    // route uses — the lucky backend provides `luckyAgentBridge` on the host
+    // ctx and its turn() drives dsh/loop's invoke with unattended semantics
+    // (no one is on a platform chat to answer approvals). Resolved per
+    // message: plugin apply runs before the backend registers the bridge.
+    // channelOverrides have no per-turn seam on the native driver, so they
+    // are not carried here.
+    setGatewayCallback((msg) => {
+      const bridge = ctx.get('luckyAgentBridge') as
+        | { turn(sessionId: string, text: string): Promise<string> }
+        | undefined;
+      if (!bridge) throw new Error('agent bridge unavailable — lucky backend not ready');
+      return bridge.turn(sessionIdOf(msg.source), msg.text);
+    });
     void (async () => {
       try {
         if (await gatewayConfigExists()) await initGateway();

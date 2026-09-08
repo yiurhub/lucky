@@ -12,6 +12,11 @@ import type {
   RegistryHit,
   ModelInfo,
   MessageCursorPage,
+  BackendEnvelope,
+  AdapterMeta,
+  SkillPreview,
+  McpPreview,
+  ProviderPreview,
 } from '@shared/types.js';
 import { WINDOW_DEFAULTS } from './window-options.js';
 import { PATHS } from './lucky-paths.js';
@@ -815,7 +820,7 @@ function registerIpc(): void {
   // catches it). Write paths return a discriminated BackendResult so the
   // caller can surface the backend's actual error field (a generic
   // "后端不可达" used to fire for valid 400s too).
-  type BackendResult<T> = { ok: true; data: T } | { ok: false; status: number; error?: string; details?: unknown };
+  type BackendResult<T> = BackendEnvelope<T>;
 
   async function backendGet<T>(path: string): Promise<T | null> {
     try {
@@ -826,6 +831,39 @@ function registerIpc(): void {
       log.error(`backend GET ${path} failed: ${(e as Error).message}`);
       return null;
     }
+  }
+  // Envelope read path — non-2xx and transport failures come back as
+  // `{ ok:false, status, error }` (status 0 = unreachable) instead of null,
+  // so the renderer can tell "backend down" from "HTTP 404".
+  async function backendGetOk<T>(path: string): Promise<BackendEnvelope<T>> {
+    try {
+      const res = await fetch(`${settings.apiBaseUrl}${path}`);
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: unknown };
+        return {
+          ok: false,
+          status: res.status,
+          error: typeof body.error === 'string' ? body.error : `HTTP ${res.status}`,
+        };
+      }
+      return { ok: true, data: (await res.json()) as T };
+    } catch (e) {
+      const msg = (e as Error).message;
+      log.error(`backend GET ${path} failed: ${msg}`);
+      return { ok: false, status: 0, error: msg };
+    }
+  }
+  // Preview routes wrap their payload in `{ preview }` — unwrap it into the
+  // envelope the IPC contract promises.
+  async function backendPreview<P>(path: string): Promise<BackendEnvelope<P>> {
+    const r = await backendGetOk<{ preview: P }>(path);
+    return r.ok ? { ok: true, data: r.data.preview } : r;
+  }
+  /** Query string from non-empty values only. */
+  function qs(params: Record<string, string | undefined>): string {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v) q.set(k, v);
+    return q.toString();
   }
   async function backendPost<T>(path: string, body: unknown): Promise<BackendResult<T>> {
     let res: Response;
@@ -841,12 +879,14 @@ function registerIpc(): void {
       return { ok: false, status: 0, error: msg };
     }
     if (!res.ok) {
-      const errBody = (await res.json().catch(() => ({}))) as { error?: unknown; details?: unknown };
+      const errBody = (await res.json().catch(() => ({}))) as { error?: unknown; needsAuth?: unknown };
       return {
         ok: false,
         status: res.status,
         error: typeof errBody.error === 'string' ? errBody.error : `HTTP ${res.status}`,
-        details: errBody.details,
+        // Probe verdicts ride the error body (401/403 = alive but unauthenticated)
+        // — surfaced so callers can distinguish them from real failures.
+        needsAuth: typeof errBody.needsAuth === 'boolean' ? errBody.needsAuth : undefined,
       };
     }
     return { ok: true, data: (await res.json()) as T };
@@ -865,12 +905,14 @@ function registerIpc(): void {
       return { ok: false, status: 0, error: msg };
     }
     if (!res.ok) {
-      const errBody = (await res.json().catch(() => ({}))) as { error?: unknown; details?: unknown };
+      const errBody = (await res.json().catch(() => ({}))) as { error?: unknown; needsAuth?: unknown };
       return {
         ok: false,
         status: res.status,
         error: typeof errBody.error === 'string' ? errBody.error : `HTTP ${res.status}`,
-        details: errBody.details,
+        // Probe verdicts ride the error body (401/403 = alive but unauthenticated)
+        // — surfaced so callers can distinguish them from real failures.
+        needsAuth: typeof errBody.needsAuth === 'boolean' ? errBody.needsAuth : undefined,
       };
     }
     return { ok: true, data: (await res.json()) as T };
@@ -885,12 +927,14 @@ function registerIpc(): void {
       return { ok: false, status: 0, error: msg };
     }
     if (!res.ok) {
-      const errBody = (await res.json().catch(() => ({}))) as { error?: unknown; details?: unknown };
+      const errBody = (await res.json().catch(() => ({}))) as { error?: unknown; needsAuth?: unknown };
       return {
         ok: false,
         status: res.status,
         error: typeof errBody.error === 'string' ? errBody.error : `HTTP ${res.status}`,
-        details: errBody.details,
+        // Probe verdicts ride the error body (401/403 = alive but unauthenticated)
+        // — surfaced so callers can distinguish them from real failures.
+        needsAuth: typeof errBody.needsAuth === 'boolean' ? errBody.needsAuth : undefined,
       };
     }
     return { ok: true, data: (await res.json()) as T };
@@ -991,7 +1035,7 @@ function registerIpc(): void {
     return r?.models ?? [];
   });
 
-  h('config:export', () => backendGet<unknown>('/api/v1/config/export'));
+  h('config:export', () => backendGetOk<unknown>('/api/v1/config/export'));
 
   // TTS engine registry — the renderer reads the wired-up engines + active
   // defaults.tts.primary. Backend derives from loadConfig(); we proxy.
@@ -1124,6 +1168,12 @@ function registerIpc(): void {
     const r = await backendGet<{ sources: RegistrySource[] }>('/api/v1/providers/sources');
     return r?.sources ?? [];
   });
+  // Deep preview of one catalog provider (+ optional pinned model) — the
+  // hub detail view's data. `source` picks the catalog source (defaults to
+  // models.dev on the backend).
+  h('providers:catalog-detail', (providerId: string, modelId?: string, sourceId?: string) =>
+    backendPreview<ProviderPreview>(`/api/v1/providers/catalog/detail?${qs({ provider: providerId, model: modelId, source: sourceId })}`)
+  );
   h(
     'providers:add',
     (
@@ -1244,6 +1294,11 @@ function registerIpc(): void {
     const r = await backendGet<{ sources: RegistrySource[] }>('/api/v1/skills/sources');
     return r?.sources ?? [];
   });
+  // Pre-install preview — the hub skill's files + parsed SKILL.md, no disk
+  // writes. Passes the hit's registryId so the right source adapter resolves.
+  h('skills:preview', (id: string, registryId?: string) =>
+    backendPreview<SkillPreview>(`/api/v1/skills/preview?${qs({ id, registryId })}`)
+  );
 
   h('mcp:list', async () => {
     const r = await backendGet<{
@@ -1343,19 +1398,77 @@ function registerIpc(): void {
     const qs = params.toString();
     return backendGet<unknown>(`/api/v1/usage/trends${qs ? `?${qs}` : ''}`);
   });
-  h('mcp:add', (body: { name: string; command: string; args: string[]; env?: Record<string, string> }) =>
-    backendPost<{ ok: boolean; id: string; status?: string; toolCount?: number; error?: string }>('/api/v1/mcp', body)
+  h(
+    'mcp:add',
+    (
+      body:
+        | { name: string; command: string; args: string[]; env?: Record<string, string> }
+        | { name: string; url: string; type?: 'http' | 'sse'; headers?: Record<string, string>; auth?: 'oauth' }
+    ) =>
+      backendPost<{ ok: boolean; id: string; status?: string; toolCount?: number; error?: string }>(
+        '/api/v1/mcp',
+        body
+      )
   );
-  h('mcp:update', (id: string, body: { name: string; command: string; args: string[]; env?: Record<string, string> }) =>
-    backendPut<{ ok: boolean; id: string; status?: string; toolCount?: number; error?: string }>(
-      `/api/v1/mcp/${id}`,
-      body
-    )
+  h(
+    'mcp:update',
+    (
+      id: string,
+      body:
+        | { name: string; command: string; args: string[]; env?: Record<string, string> }
+        | { name: string; url: string; type?: 'http' | 'sse'; headers?: Record<string, string>; auth?: 'oauth' }
+    ) =>
+      backendPut<{ ok: boolean; id: string; status?: string; toolCount?: number; error?: string }>(
+        `/api/v1/mcp/${id}`,
+        body
+      )
   );
   h('mcp:remove', (id: string) => backendDelete<{ ok: boolean }>(`/api/v1/mcp/${id}`));
-  h('mcp:test', (id: string) =>
-    backendPost<{ ok: boolean; error?: string; latencyMs?: number }>(`/api/v1/mcp/${id}/test`, {})
-  );
+  h('mcp:test', async (id: string) => {
+    const r = await backendPost<{ ok: boolean; error?: string; latencyMs?: number; needsAuth?: boolean }>(
+      `/api/v1/mcp/${id}/test`,
+      {}
+    );
+    // Fetch-layer failure (status 0) = this app can't reach its own backend —
+    // a different story from the probe's verdict about the MCP endpoint.
+    if (!r.ok) {
+      return {
+        ok: false,
+        backendDown: r.status === 0,
+        needsAuth: r.needsAuth,
+        error: r.error ?? (r.status === 0 ? '后端不可达' : '连接失败'),
+      };
+    }
+    return r.data;
+  });
+  // Reachability probe for an unsaved remote endpoint (standalone
+  // pre-flight; the add modal verifies inside the save handshake).
+  // Reachability probe for an unsaved remote endpoint. Own fetch instead of
+  // backendPost: the probe verdict (ok/error/needsAuth) IS the payload — the
+  // BackendResult envelope would flatten it and drop the needsAuth class,
+  // and the route answers 502 exactly when the verdict is interesting.
+  h('mcp:test-url', async (body: { url: string; headers?: Record<string, string> }) => {
+    try {
+      const res = await fetch(`${settings.apiBaseUrl}/api/v1/mcp/test`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        ok: boolean;
+        latencyMs?: number;
+        serverInfo?: { name?: string; version?: string };
+        needsAuth?: boolean;
+        error?: string;
+      } | null;
+      if (!data) return { ok: false, error: `HTTP ${res.status}` };
+      return data;
+    } catch (e) {
+      const msg = (e as Error).message;
+      log.error(`backend POST /api/v1/mcp/test failed: ${msg}`);
+      return { ok: false, error: msg };
+    }
+  });
   // Registry search for MCP — aggregates the official MCP registry (plus any
   // custom mcp sources). Each hit carries a resolved `spec` so the frontend
   // installs it with one tap by calling mcp:add. The first search warms a
@@ -1368,6 +1481,11 @@ function registerIpc(): void {
     const r = await backendGet<{ sources: RegistrySource[] }>('/api/v1/mcp/sources');
     return r?.sources ?? [];
   });
+  // Pre-install preview — registry entry detail (or built-in catalog row)
+  // with the resolved spec, no writes. Install still goes through mcp:add.
+  h('mcp:preview', (id: string, registryId?: string) =>
+    backendPreview<McpPreview>(`/api/v1/mcp/preview?${qs({ id, registryId })}`)
+  );
 
   // Unified source management — reads/writes user overrides in
   // ~/.lucky/registries.json. One surface lists + toggles built-ins and
@@ -1377,6 +1495,11 @@ function registerIpc(): void {
     const r = await backendGet<{ sources: ManageableSource[] }>('/api/v1/registries');
     return r?.sources ?? [];
   });
+  // Adapter-catalog-aware read — returns the raw envelope (sources + adapters)
+  // so the caller can tell "backend down" from "no sources".
+  h('registries:catalog', () =>
+    backendGetOk<{ sources: ManageableSource[]; adapters: AdapterMeta[] }>('/api/v1/registries')
+  );
   h('registries:set', async (sources: ManageableSource[]) => {
     const r = await backendPut<{ sources: ManageableSource[] }>('/api/v1/registries', { sources });
     return r?.ok ? (r.data?.sources ?? []) : [];

@@ -2,8 +2,8 @@
 //
 // `useModalPresence` + `ModalShell` own what every modal shares:
 // mount/unmount with a CSS exit transition, backdrop click, focus on
-// open, ESC to close, Enter to confirm. `Modal` is the confirm/cancel
-// sheet built on `ModalShell`; `SaveFx` wraps `Modal`, and `FormModal`
+// open, ESC to close, Enter to confirm, and the failure vignette.
+// `Modal` is the confirm/cancel sheet built on `ModalShell`; `FormModal`
 // renders `ModalShell` directly so it inherits the same open/keys/
 // presence instead of re-implementing them.
 
@@ -37,16 +37,20 @@ interface ModalShellProps {
   /** Enter handler. Omit for read-only shells that must not auto-submit. */
   onConfirm?: () => void;
   noEnterSubmit?: boolean;
-  /** Extra class on the dialog element (FormModal adds `fm-shell`). */
+  /** Extra class on the dialog element. */
   shellClassName?: string;
-  /** Extra class on the backdrop (FormModal adds `fm-backdrop`). */
+  /** Extra class on the backdrop. */
   backdropClassName?: string;
-  /** `data-phase` mirrored onto the backdrop for phase-keyed CSS. */
+  /** `data-phase` on the backdrop — lets caller CSS key transitions off the
+   *  save lifecycle (saving/success/error) without a shell variant. */
   backdropDataPhase?: string;
   /** Whether clicking the backdrop closes the modal. Default `true`
    *  (confirm dialogs). Wizards pass `false` so an outside click never
    *  discards in-progress input; ESC still closes either way. */
   closeOnBackdrop?: boolean;
+  /** Failure state — flashes the inset red edge glow on the dialog card
+   *  (`.ui-modal-vignette`) while mounted. */
+  error?: boolean;
   children: ReactNode;
 }
 
@@ -62,6 +66,7 @@ export function ModalShell({
   backdropClassName,
   backdropDataPhase,
   closeOnBackdrop = true,
+  error = false,
   children,
 }: ModalShellProps): React.JSX.Element | null {
   const { mounted, visible } = useModalPresence(open);
@@ -111,6 +116,7 @@ export function ModalShell({
         data-visible={visible}
         onClick={(e) => e.stopPropagation()}
       >
+        {error ? <span className="ui-modal-vignette" aria-hidden /> : null}
         {children}
       </div>
     </div>,
@@ -139,6 +145,12 @@ interface ModalProps {
   /** Disable Enter-to-confirm when the body has a textarea / CodeMirror
    *  where Enter must produce a newline, not submit. */
   noEnterSubmit?: boolean;
+  /** Failure state — flashes the dialog vignette (see ModalShell). */
+  error?: boolean;
+  /** `data-phase` on the backdrop for phase-keyed choreography CSS.
+   *  Lands on the portaled backdrop — a JSX wrapper around <Modal> is
+   *  NOT an ancestor of the portaled overlay and can't key styles. */
+  dataPhase?: string;
   onConfirm: () => void;
   onClose: () => void;
 }
@@ -155,11 +167,21 @@ export function Modal({
   hideFooter = false,
   hideConfirm = false,
   noEnterSubmit = false,
+  error,
+  dataPhase,
   onConfirm,
   onClose,
 }: ModalProps): React.JSX.Element | null {
   return (
-    <ModalShell open={open} size={size} onClose={onClose} onConfirm={onConfirm} noEnterSubmit={noEnterSubmit}>
+    <ModalShell
+      open={open}
+      size={size}
+      onClose={onClose}
+      onConfirm={onConfirm}
+      noEnterSubmit={noEnterSubmit}
+      error={error}
+      backdropDataPhase={dataPhase}
+    >
       <h2 className="ui-modal-title">{title}</h2>
       <div className="ui-modal-body">{children}</div>
       {hideFooter ? null : (

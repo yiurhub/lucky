@@ -1,0 +1,151 @@
+// Memory graph panel — the dsh-side curated notes layer (lucky_memory),
+// knowledge (lucky_knowledge) and personas as one force-directed map. The
+// backend serves raw material only (entries + char budgets + knowledge +
+// persona cards); nodes/edges are derived here (see memory/graph.ts). The
+// page is read-only — edits stay on the lucky_memory tool's existing flow.
+import { useMemo, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { getApiBaseUrl } from '@renderer/apis/base';
+import { buildGraph, KIND_LABEL, type GraphNodeDetail, type MemoryGraphPayload } from './memory/graph';
+import { BrainGraph } from './memory/brain-graph';
+import css from './memory-panel.module.css';
+import { makeScoped } from './scoped';
+
+const m = makeScoped(css);
+
+const FALLBACK_BASE = 'http://127.0.0.1:14521';
+
+async function fetchGraph(): Promise<MemoryGraphPayload> {
+  // Cached settings copy (apis/base) — no bare IPC per poll.
+  const base = await getApiBaseUrl().catch(() => FALLBACK_BASE);
+  const res = await fetch(`${base || FALLBACK_BASE}/api/v1/memory/graph`);
+  if (!res.ok) throw new Error(`memory/graph ${res.status}`);
+  return (await res.json()) as MemoryGraphPayload;
+}
+
+const KIND_CLASS: Record<string, string> = {
+  hub: 'is-hub',
+  memory: 'is-memory',
+  user: 'is-user',
+  doc: 'is-doc',
+  fact: 'is-fact',
+  persona: 'is-persona',
+};
+
+function DetailSidebar({ detail, onClose }: { detail: GraphNodeDetail; onClose: () => void }): React.JSX.Element {
+  return (
+    <aside className={m('memory-side')}>
+      <div className={m('memory-side-head')}>
+        <span className={m(`memory-side-badge ${KIND_CLASS[detail.kind] ?? ''}`)}>{KIND_LABEL[detail.kind]}</span>
+        <button type="button" className={m('memory-side-close')} onClick={onClose} aria-label="关闭详情">
+          ✕
+        </button>
+      </div>
+      <h3 className={m('memory-side-title')}>{detail.title}</h3>
+      {detail.meta && <p className={m('memory-side-meta')}>{detail.meta}</p>}
+      {typeof detail.charCount === 'number' && (detail.charLimit ?? 0) > 0 && (
+        <div className={m('memory-bar')}>
+          <div className={m('memory-bar-track')}>
+            <div
+              className={m('memory-bar-fill')}
+              style={{ width: `${Math.min(100, Math.round((detail.charCount / (detail.charLimit || 1)) * 100))}%` }}
+            />
+          </div>
+          <span className={m('memory-bar-label')}>
+            {detail.charCount}/{detail.charLimit} 字符
+          </span>
+        </div>
+      )}
+      {detail.text ? (
+        <div className={m('memory-side-text')}>{detail.text}</div>
+      ) : (
+        <div className={m('memory-side-text is-empty')}>（无正文 — 关系锚点节点）</div>
+      )}
+    </aside>
+  );
+}
+
+export function MemoryPanel(): React.JSX.Element {
+  const [selected, setSelected] = useState<string | null>(null);
+  const { data, error } = useQuery({
+    queryKey: ['memory', 'graph'],
+    queryFn: fetchGraph,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+  });
+
+  // Poll stabilizer: react-query hands back a fresh object every refetch even
+  // when nothing changed; the last payload is only swapped when the serialized
+  // content differs, so graph derivation + the chart's option never rebuild
+  // on a no-op poll.
+  const lastKeyRef = useRef('');
+  const lastPayloadRef = useRef<MemoryGraphPayload | null>(null);
+  const payload = useMemo(() => {
+    const key = data ? JSON.stringify(data) : '';
+    if (key !== lastKeyRef.current) {
+      lastKeyRef.current = key;
+      lastPayloadRef.current = data ?? null;
+    }
+    return lastPayloadRef.current;
+  }, [data]);
+  const graph = useMemo(() => (payload ? buildGraph(payload) : null), [payload]);
+  const selectedNode = graph?.nodes.find((n) => n.id === selected) ?? null;
+
+  const loadError = error instanceof Error ? error.message : error ? String(error) : null;
+  const memoryEmpty = !payload?.memory.entries.length && !payload?.user.entries.length;
+  const allEmpty =
+    memoryEmpty && !payload?.knowledge.docs.length && !payload?.knowledge.facts.length && !payload?.personas.length;
+
+  return (
+    <div className={m('memory-panel')}>
+      <div className={m('memory-page-head')}>
+        <div className={m('memory-page-titleblock')}>
+          <h2 className={m('memory-page-title')}>记忆图谱</h2>
+          <p className={m('memory-page-sub')}>memory · user · knowledge · persona 关系图</p>
+        </div>
+      </div>
+
+      {loadError && <div className={m('memory-note')}>后端连接失败（{loadError}）— 请确认 lucky 服务已启动。</div>}
+      {payload && !payload.available && (
+        <div className={m('memory-note')}>dsh 引擎尚未就绪 — 记忆数据在引擎启动后自动加载。</div>
+      )}
+      {payload && payload.available && memoryEmpty && (
+        <div className={m('memory-note')}>
+          暂无记忆条目 — 助手在对话中通过 memory 工具保存的长期笔记（MEMORY / USER）会出现在这里。
+        </div>
+      )}
+
+      {payload && graph && !allEmpty && (
+        <div className={m('memory-body')}>
+          <div className={m('memory-graph-card')}>
+            <div className={m('memory-graph-plot')}>
+              <BrainGraph graph={graph} selected={selected} onSelect={setSelected} />
+            </div>
+          </div>
+          {selectedNode ? (
+            <DetailSidebar detail={selectedNode.detail} onClose={() => setSelected(null)} />
+          ) : (
+            <aside className={m('memory-side is-placeholder')}>
+              <p className={m('memory-side-hint')}>点击节点查看全文；滚动缩放，拖拽整理布局。</p>
+              <ul className={m('memory-side-legend')}>
+                {(['memory', 'user', 'doc', 'fact', 'persona'] as const).map((k) => (
+                  <li key={k}>
+                    <i className={m(`memory-side-dot ${KIND_CLASS[k]}`)} />
+                    {KIND_LABEL[k]}
+                  </li>
+                ))}
+              </ul>
+            </aside>
+          )}
+        </div>
+      )}
+
+      {payload && graph && allEmpty && (
+        <div className={m('memory-empty')}>
+          <p className={m('memory-empty-title')}>暂无记忆数据</p>
+          <p className={m('memory-empty-sub')}>记忆条目、知识与角色数据都会汇聚成这张关系图。</p>
+        </div>
+      )}
+    </div>
+  );
+}

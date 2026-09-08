@@ -19,9 +19,17 @@ import { loadConfig, getLuckyDir } from '@/config/index.js';
 import { invalidate as invalidateCache } from '@/services/bootstrap/cache.js';
 import type { McpServerSpec } from '@/config/schemas.js';
 import { pushMcpMount, getLuckyMcp, type LuckyMcpFace } from '@/services/mcp/dsh-bridge.js';
+import { probeRemoteMcp } from '@/services/mcp/probe.js';
 import logger from '@/utils/logger.js';
 
 const log = logger('mcp-client');
+
+/** Legacy entries from pre-remote-support writers put the endpoint into the
+ *  stdio slot — a `command` that IS an http(s) URL is a remote spec, never a
+ *  spawnable program. Loaders normalise it before anything spawns. */
+export function isHttpUrlCommand(command: string | undefined): boolean {
+  return !!command && /^https?:\/\//i.test(command.trim());
+}
 
 /** On Windows a bare command like `npx` is a `.cmd` shim that child_process
  *  cannot resolve with `shell:false` (the MCP SDK spawns stdio servers that
@@ -72,6 +80,25 @@ interface ManagedServer {
  *  drives it via the `mcp_auth` tool). No TTL — nothing re-probes a parked
  *  server, so the park is stable until auth or config change clears it. */
 const needsAuth = new Map<string, string>(); // id → display name
+
+/** Last lucky-side probe verdict per entry id. The dsh streamable-http row
+ *  reports "connected" eagerly (failOnStartupError:false keeps connection
+ *  failures inside its internal retry loop — they never reach the snapshot),
+ *  so the read model folds this verdict in: a mount that claims connected
+ *  while an initialize handshake fails surfaces as an error instead. */
+const probeVerdicts = new Map<string, { ok: boolean; error?: string }>();
+
+/** Probe one remote entry (one initialize round-trip with its headers) and
+ *  cache the verdict. stdio and needs-auth (oauth park) entries have no
+ *  meaningful probe — a stale verdict is cleared instead. */
+async function probeEntry(m: ManagedServer): Promise<void> {
+  if ('command' in m.spec || m.auth === 'oauth' || m.spec.auth === 'oauth') {
+    probeVerdicts.delete(m.id);
+    return;
+  }
+  const r = await probeRemoteMcp(m.spec.url, m.headers ?? m.spec.headers ?? {});
+  probeVerdicts.set(m.id, r.ok ? { ok: true } : { ok: false, error: r.error });
+}
 
 // mtime cache — the settings window paints GET /mcp on every tick; explicit
 // invalidate after the route writes (Windows mtime can miss rapid
@@ -147,9 +174,13 @@ function loadManagedServers(): Map<string, ManagedServer> {
     if (!s.name) continue;
     if (s.id && disabled.has(s.id)) continue;
     const id = s.id ?? s.name;
-    const spec: McpServerSpec = s.command
-      ? { command: s.command, args: s.args ?? [], ...(s.env ? { env: s.env } : {}) }
-      : { url: s.url!, ...(s.type ? { type: s.type } : {}) };
+    // Legacy normalisation: `command` holding an http(s) URL is a remote
+    // endpoint (adjacent headers/auth fields keep applying).
+    const spec: McpServerSpec = isHttpUrlCommand(s.command)
+      ? { url: s.command!.trim(), ...(s.type ? { type: s.type } : {}) }
+      : s.command
+        ? { command: s.command, args: s.args ?? [], ...(s.env ? { env: s.env } : {}) }
+        : { url: s.url!, ...(s.type ? { type: s.type } : {}) };
     byName.set(s.name, {
       id,
       name: s.name,
@@ -200,7 +231,10 @@ async function toMountSpec(m: ManagedServer): Promise<Record<string, unknown> | 
     const { command, args } = winResolveCommand(m.spec.command, m.spec.args ?? []);
     return { ...base, transport: 'stdio', command, args, env: m.spec.env ?? {} };
   }
-  if (m.auth === 'oauth') {
+  // Headers come from either store: mcp.json entries keep them beside the
+  // spec (legacy extras), config.json entries carry them inside the spec.
+  const headers = m.headers ?? m.spec.headers;
+  if (m.auth === 'oauth' || m.spec.auth === 'oauth') {
     const { readAccessToken } = await import('@/services/mcp/oauth.js');
     const token = await readAccessToken(m.name);
     if (!token) {
@@ -212,10 +246,10 @@ async function toMountSpec(m: ManagedServer): Promise<Record<string, unknown> | 
       ...base,
       transport: 'streamable-http',
       url: m.spec.url,
-      headers: { ...(m.headers ?? {}), Authorization: `Bearer ${token}` },
+      headers: { ...headers, Authorization: `Bearer ${token}` },
     };
   }
-  return { ...base, transport: 'streamable-http', url: m.spec.url, headers: m.headers ?? {} };
+  return { ...base, transport: 'streamable-http', url: m.spec.url, headers: headers ?? {} };
 }
 
 /** All mountable servers, translated. Never throws — a broken entry is
@@ -261,17 +295,28 @@ export async function loadExternalMcpTools(): Promise<number> {
 }
 
 /** Reconnect every server from the current config (used by the route's
- *  refresh endpoint and after an OAuth re-auth). */
+ *  refresh endpoint and after an OAuth re-auth). Remote entries are
+ *  re-probed afterwards so the read model stays truthful (the panel's
+ *  first-mount refresh is what turns eager "connected" rows honest). */
 export async function refreshMcpServers(): Promise<void> {
   const specs = await resolveMountSpecs();
   const svc = await pushMcpMount(specs, true);
   if (svc) await svc.waitIdle().catch(() => {});
+  for (const m of loadManagedServers().values()) {
+    if ('command' in m.spec) continue;
+    await probeEntry(m);
+  }
 }
 
 /** Mount one server (post add/edit — the file already holds the entry) and
- *  wait for its initial settle. Returns the registered tool count. */
+ *  wait for its initial settle. Remote entries get a real initialize probe:
+ *  the dsh row alone reads connected even for dead endpoints, and the add/
+ *  amend flow needs a truthful verdict to save vs roll back on. Returns the
+ *  registered tool count. */
 export async function connectServer(id: string): Promise<number> {
   const svc = await syncAndSettle(30_000);
+  const m = loadManagedServers().get(id);
+  if (m) await probeEntry(m);
   invalidateCache('tools:list');
   const count = toolCount(svc);
   log.info({ server: nameOf(id), tools: count }, 'server connected');
@@ -285,6 +330,7 @@ export async function disconnectServer(id: string): Promise<void> {
   const svc = await pushMcpMount(specs);
   if (svc) await svc.waitIdle().catch(() => {});
   needsAuth.delete(id);
+  probeVerdicts.delete(id);
   invalidateCache('tools:list');
   log.info({ server: nameOf(id) }, 'server disconnected');
 }
@@ -315,12 +361,18 @@ export async function snapshotExternalServers(): Promise<Array<McpServerInfo & {
       };
     }
     const cached = live.get(m.id);
+    // Fold the probe verdict over the dsh row's own error — but a row that
+    // demonstrably registered tools is alive, so a stale FAIL verdict from
+    // an earlier config must not mask it.
+    const verdict = probeVerdicts.get(m.id);
+    const probeError = verdict && !verdict.ok && !cached?.toolNames.length ? verdict.error : undefined;
+    const error = cached?.error ?? probeError;
     return {
       id: m.id,
       name: m.name,
       transport: cached?.transport ?? transportOf(m.spec),
       toolNames: cached?.toolNames ?? [],
-      ...(cached?.error ? { error: cached.error } : {}),
+      ...(error ? { error } : {}),
       neverProbed: !cached,
     };
   });
@@ -389,6 +441,13 @@ export async function triggerMcpAuth(serverName: string): Promise<{ ok: boolean;
  *  not-found hint). */
 export function needsAuthServers(): string[] {
   return [...needsAuth.values()];
+}
+
+/** Whether a server id is parked in needs-auth — the designed park state
+ *  (OAuth pending), which surfaces as a snapshot error but is NOT a
+ *  handshake failure. */
+export function isNeedsAuth(id: string): boolean {
+  return needsAuth.has(id);
 }
 
 /** Graceful async close — the dsh host's own teardown disposes the plugin

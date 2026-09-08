@@ -14,28 +14,32 @@ import type { NavItem } from '@renderer/ui/primitives';
 // whole subtree every time).
 const GeneralPanel = memo(lazy(() => import('./general-panel').then((m) => ({ default: m.GeneralPanel }))));
 const PersonasPanel = memo(lazy(() => import('./personas-panel').then((m) => ({ default: m.PersonasPanel }))));
+const MemoryPanel = memo(lazy(() => import('./memory-panel').then((m) => ({ default: m.MemoryPanel }))));
 const SessionsPanel = memo(lazy(() => import('./sessions-panel').then((m) => ({ default: m.SessionsPanel }))));
 const UsagePanel = memo(lazy(() => import('./usage-panel').then((m) => ({ default: m.UsagePanel }))));
 const ToolsPanel = memo(lazy(() => import('./tools-panel').then((m) => ({ default: m.ToolsPanel }))));
 const ProvidersPanel = memo(lazy(() => import('./providers-panel').then((m) => ({ default: m.ProvidersPanel }))));
 const TtsPanel = memo(lazy(() => import('./tts-panel').then((m) => ({ default: m.TtsPanel }))));
+const GatewayPanel = memo(lazy(() => import('./gateway-panel').then((m) => ({ default: m.GatewayPanel }))));
 const BackendPanel = memo(lazy(() => import('./backend-panel').then((m) => ({ default: m.BackendPanel }))));
 const PermissionsPanel = memo(lazy(() => import('./permissions-panel').then((m) => ({ default: m.PermissionsPanel }))));
 const AboutPanel = memo(lazy(() => import('./about-panel').then((m) => ({ default: m.AboutPanel }))));
 
 export type Page =
-  'general' | 'personas' | 'sessions' | 'usage' | 'tools' | 'providers' | 'tts' | 'backend' | 'permissions' | 'about';
+  'general' | 'personas' | 'memory' | 'sessions' | 'usage' | 'tools' | 'providers' | 'tts' | 'gateway' | 'backend' | 'permissions' | 'about';
 
 /** Raw chunk loaders per page (share the module cache with the lazy() imports
  *  above, so triggering one pre-fetches the chunk React.lazy will reuse). */
 const PANEL_PREFETCH: Record<Page, () => Promise<unknown>> = {
   general: () => import('./general-panel'),
   personas: () => import('./personas-panel'),
+  memory: () => import('./memory-panel'),
   sessions: () => import('./sessions-panel'),
   usage: () => import('./usage-panel'),
   tools: () => import('./tools-panel'),
   providers: () => import('./providers-panel'),
   tts: () => import('./tts-panel'),
+  gateway: () => import('./gateway-panel'),
   backend: () => import('./backend-panel'),
   permissions: () => import('./permissions-panel'),
   about: () => import('./about-panel'),
@@ -71,11 +75,13 @@ export const PANELS: readonly PanelDef[] = [
     render: (nav) => <GeneralPanel navigate={nav} />,
   },
   { value: 'personas', label: '角色', icon: 'nav-personas', render: () => <PersonasPanel /> },
+  { value: 'memory', label: '记忆', icon: 'nav-memory', render: () => <MemoryPanel /> },
   { value: 'sessions', label: '会话', icon: 'nav-sessions', render: () => <SessionsPanel /> },
   { value: 'usage', label: '用量', icon: 'nav-usage', render: () => <UsagePanel /> },
   { value: 'tools', label: '工具', icon: 'nav-tools', render: () => <ToolsPanel /> },
   { value: 'providers', label: '模型', icon: 'nav-models', render: () => <ProvidersPanel /> },
   { value: 'tts', label: '语音', icon: 'nav-tts', render: () => <TtsPanel /> },
+  { value: 'gateway', label: '网关', icon: 'nav-gateway', render: () => <GatewayPanel /> },
   { value: 'backend', label: '配置', icon: 'nav-backend', render: () => <BackendPanel /> },
   { value: 'permissions', label: '权限', icon: 'nav-permissions', render: () => <PermissionsPanel /> },
   { value: 'about', label: '关于', icon: 'nav-about', render: () => <AboutPanel /> },

@@ -7,7 +7,10 @@ import { getApiBaseUrl } from './base';
 
 export type PermissionLayer = 'session' | 'project' | 'local' | 'user' | 'policy';
 export type PermissionBehavior = 'allow' | 'deny' | 'ask';
-export type DshPreset = 'read-only' | 'workspace-write' | 'danger-full-access';
+/** A dsh permission-preset id. The preset table is dsh-owned and dynamic —
+ *  the panel renders whatever /permissions/mode advertises
+ *  (PermissionModeState.presets); this alias only names the wire value. */
+export type DshPreset = string;
 export interface PermissionRule {
   toolName: string;
   ruleContent?: string;
@@ -16,10 +19,23 @@ export interface PermissionRule {
 }
 export type PermissionRulesByLayer = Record<PermissionLayer, PermissionRule[]>;
 
+/** One advertised dsh preset — the registry's PresetSpec projected through
+ *  /permissions/mode. */
+export interface DshPresetSpec {
+  id: string;
+  name?: string;
+  description?: string;
+  sandbox: string;
+  approval: string;
+}
+
 /** Live preset state — `preset` is the dsh preset in force (null when the
- *  backend has not reported one yet). */
+ *  backend has not reported one yet); `presets` is the advertised table,
+ *  the only switch targets that exist. */
 export interface PermissionModeState {
-  preset: DshPreset | string | null;
+  dshAvailable: boolean;
+  preset: string | null;
+  presets: DshPresetSpec[];
 }
 
 export async function listPermissionRules(): Promise<PermissionRulesByLayer> {
@@ -102,8 +118,12 @@ export async function getPermissionMode(): Promise<PermissionModeState> {
   const base = await getApiBaseUrl();
   const res = await fetch(`${base}/api/v1/permissions/mode`);
   if (!res.ok) throw new Error(`permission mode ${res.status}`);
-  const body = (await res.json()) as { preset?: string | null };
-  return { preset: body.preset ?? null };
+  const body = (await res.json()) as Partial<PermissionModeState>;
+  return {
+    dshAvailable: body.dshAvailable ?? false,
+    preset: body.preset ?? null,
+    presets: Array.isArray(body.presets) ? body.presets : [],
+  };
 }
 
 /** Switch the dsh permission preset; returns the refreshed live state. */

@@ -13,7 +13,7 @@
  * content at first read.
  */
 
-import type { Context } from '@deepseek-ai/cordis';
+import { Service, type Context } from '@deepseek-ai/cordis';
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools';
 import { defineDomain, domainTable, type Domain } from '@deepseek-ai/dsh-storage-domain';
 import { LRUCache } from 'lru-cache';
@@ -404,6 +404,56 @@ const MEMORY_TOOL_PARAMETERS = {
   },
 };
 
+// ── Visualization service (backend API access point) ───────────
+/** One target's snapshot for the memory graph. */
+export interface MemoryTargetSnapshot {
+  entries: string[];
+  charCount: number;
+  charLimit: number;
+}
+/** Raw material for the memory graph — the renderer derives nodes/edges. */
+export interface MemoryGraphSnapshot {
+  memory: MemoryTargetSnapshot;
+  user: MemoryTargetSnapshot;
+  knowledge: {
+    facts: Array<{ key: string; content: string }>;
+    docs: Array<{ key: string; id: string; name: string; docType: string; content: string }>;
+  };
+}
+
+/**
+ * Memory ctx service — the backend API routes' read point. Serves the two
+ * notes targets from the in-memory mirror and the knowledge tables from the
+ * already-open `lucky_knowledge` domain (single-open per domain name, so it
+ * is looked up per request rather than opened here).
+ */
+export class LuckyMemoryService extends Service {
+  constructor(ctx: Context) {
+    super(ctx, 'luckyMemory');
+  }
+
+  graph(): MemoryGraphSnapshot {
+    const target = (t: Target): MemoryTargetSnapshot => {
+      const entries = parseEntries(contents[t]);
+      return { entries, charCount: totalChars(entries), charLimit: CHAR_LIMITS[t] };
+    };
+    const facts: MemoryGraphSnapshot['knowledge']['facts'] = [];
+    const docs: MemoryGraphSnapshot['knowledge']['docs'] = [];
+    try {
+      const kb = this.ctx.storageDomain.get('lucky_knowledge');
+      for (const [key, v] of kb?.table('facts').entries() ?? []) {
+        facts.push({ key, content: (v as { content: string }).content });
+      }
+      for (const [key, v] of kb?.table('docs').entries() ?? []) {
+        docs.push({ key, ...(v as { id: string; name: string; docType: string; content: string }) });
+      }
+    } catch {
+      /* knowledge domain closed mid-read — serve an empty knowledge section */
+    }
+    return { memory: target('memory'), user: target('user'), knowledge: { facts, docs } };
+  }
+}
+
 /**
  * Plugin apply function — opens the domain, registers the notes context
  * section and the management tool.
@@ -411,6 +461,7 @@ const MEMORY_TOOL_PARAMETERS = {
 export function apply(ctx: Context, _config: ResolvedConfig): void {
   ctx.effect(() => {
     let disposed = false;
+    new LuckyMemoryService(ctx);
     domainOpen = (async () => {
       try {
         const domain = await ctx.storageDomain.open(memoryDomainSpec);

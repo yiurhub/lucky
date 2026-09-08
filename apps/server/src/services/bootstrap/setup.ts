@@ -87,6 +87,55 @@ export async function setup(): Promise<void> {
           // into the sessions' request/header bindings, then drop its unit.
           const { migrateEffortDomain } = await import('@/services/session/effort-migration.js');
           await migrateEffortDomain();
+          // Inbound gateway bridge — @lucky/dsh-gateway resolves
+          // `luckyAgentBridge` per platform message and drives the SAME turn
+          // seam the chat route uses (dsh/loop invoke, unattended: nobody is
+          // on a platform chat to answer approvals). channelOverrides have
+          // no per-turn seam on the native driver and are not carried.
+          // The dsh phase runs on both serve entries — provide only once.
+          const { invoke } = await import('@/dsh/loop.js');
+          const bridgeCtx = await getDshContext();
+          if (!bridgeCtx.get('luckyAgentBridge')) {
+            bridgeCtx.provide('luckyAgentBridge', {
+              turn: async (sessionId: string, text: string): Promise<string> => {
+                // Streaming consumption (same seam as the non-streaming chat
+                // branch) so a failed turn's error tips-frame surfaces as the
+                // reply instead of collapsing to an empty string.
+                // `permissionPreset` rides the native preset write path: the
+                // gateway turn runs headless with full tool access
+                // (danger-full-access = the stock sandbox+never bundle), and
+                // the dsh permission projection shows that preset instead of
+                // `custom` (bare approval=never matches no table entry).
+                try {
+                  const gen = (await invoke(text, {
+                    sessionId,
+                    streaming: true,
+                    unattended: true,
+                    permissionPreset: 'danger-full-access',
+                  })) as AsyncGenerator<{ type: string; data: unknown }>;
+                  let out = '';
+                  let error = '';
+                  for await (const f of gen) {
+                    if (f.type === 'content') {
+                      const d = f.data as string | { content?: string };
+                      out += typeof d === 'string' ? d : (d.content ?? '');
+                    } else if (f.type === 'tips') {
+                      const d = f.data as { content?: string; type?: string };
+                      if (d?.type === 'error' && !error) error = d.content ?? 'turn failed';
+                    }
+                  }
+                  if (!out && error) {
+                    log.warn({ err: error, sessionId }, 'gateway agent turn failed');
+                    return error;
+                  }
+                  return out;
+                } catch (e: unknown) {
+                  log.warn({ err: (e as Error)?.message, sessionId }, 'gateway agent turn failed');
+                  throw e;
+                }
+              },
+            });
+          }
         } catch (e: any) {
           markBootFailed(`dsh host boot failed: ${e?.message ?? e}`);
           log.error({ err: e?.message }, 'dsh host boot failed — exiting (no degraded mode)');

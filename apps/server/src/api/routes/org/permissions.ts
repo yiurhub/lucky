@@ -107,7 +107,7 @@ app.delete('/', async (c) => {
 interface PresetRegistry {
   defaultPreset: string;
   names: string[];
-  resolve(id: string): { name?: string; sandbox: string; approval: string };
+  resolve(id: string): { name?: string; description?: string; sandbox: string; approval: string };
 }
 
 async function presetRegistry(): Promise<PresetRegistry | null> {
@@ -133,34 +133,43 @@ interface DshSettings {
 /** The permission namespace dsh-permission-presets registers. */
 const PRESET_NS = 'permission' as SettingsNs;
 
-/** The live mode snapshot: the dsh default preset id plus the preset table. */
+/** The live mode snapshot: the dsh default preset id plus the advertised
+ *  preset table (whatever the deployed dsh registry carries — never a
+ *  lucky-side copy of the ids). */
 async function modeSnapshot(): Promise<{
   dshAvailable: boolean;
   preset: string | null;
-  presets: Array<{ id: string; name?: string; sandbox: string; approval: string }>;
+  presets: Array<{ id: string; name?: string; description?: string; sandbox: string; approval: string }>;
 }> {
   const pp = await presetRegistry();
   if (!pp) return { dshAvailable: false, preset: null, presets: [] };
   const presets = pp.names.map((id) => {
     try {
       const spec = pp.resolve(id);
-      return { id, name: spec.name, sandbox: spec.sandbox, approval: spec.approval };
+      return {
+        id,
+        name: spec.name,
+        description: spec.description,
+        sandbox: spec.sandbox,
+        approval: spec.approval,
+      };
     } catch {
-      return { id, name: undefined, sandbox: '', approval: '' };
+      return { id, name: undefined, description: undefined, sandbox: '', approval: '' };
     }
   });
   return { dshAvailable: true, preset: pp.defaultPreset, presets };
 }
 
 // GET /api/v1/permissions/mode — the dsh permission state: the default preset
-// id plus the preset table (dsh's three native presets).
+// id plus the advertised preset table.
 app.get('/mode', async (c) => c.json(await modeSnapshot()));
 
 const PresetBody = z.object({
-  /** A dsh native preset id; null/absent removes the user override so the
-   *  composition default applies again. Affects new sessions only — live
-   *  sessions keep their pinned preset. */
-  preset: z.enum(['read-only', 'workspace-write', 'danger-full-access']).nullable().optional(),
+  /** A dsh-advertised preset id (checked against the live registry below —
+   *  the same choices dsh's own settings schema offers); null/absent removes
+   *  the user override so the composition default applies again. Affects new
+   *  sessions only — live sessions keep their pinned preset. */
+  preset: z.string().min(1).max(64).nullable().optional(),
 });
 
 // PUT /api/v1/permissions/mode — write dsh settings permission.defaultPreset
@@ -171,11 +180,18 @@ app.put('/mode', async (c) => {
   const parsed = PresetBody.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: 'invalid body', details: parsed.error.flatten() }, 400);
   if (!isDshHostReady()) return c.json({ error: 'dsh host not ready' }, 503);
+  const preset = parsed.data.preset;
+  if (preset) {
+    const pp = await presetRegistry();
+    // 'custom' is dsh's derived not-a-preset state — never a switch target.
+    if (!pp || !pp.names.includes(preset)) {
+      return c.json({ error: `unknown preset "${preset}"`, choices: pp?.names ?? [] }, 400);
+    }
+  }
   try {
     const ctx = await getDshContext();
     const settings = (ctx as { settings?: DshSettings }).settings;
     if (!settings) return c.json({ error: 'settings service unavailable' }, 503);
-    const preset = parsed.data.preset;
     const ops = preset
       ? [{ op: 'set' as const, path: ['defaultPreset'], value: preset }]
       : [{ op: 'unset' as const, path: ['defaultPreset'] }];

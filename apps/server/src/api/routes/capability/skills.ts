@@ -10,6 +10,8 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import * as skill from '@/services/skills/skill.js';
 import * as registry from '@/services/registries.js';
+import { parseSkillContent } from '@mcp-b/agent-skills';
+import type { SkillBundle } from '@/services/skills/sources/types.js';
 import { cachedByMtimes } from '@/services/bootstrap/cache.js';
 import { getLuckyDir } from '@/config/index.js';
 import logger from '@/utils/logger.js';
@@ -78,6 +80,79 @@ app.get('/search', async (c) => {
 /** Effective skill sources (built-ins + custom), for the manage-sources UI. */
 app.get('/sources', async (c) => {
   return c.json({ sources: await registry.effectiveSources('skill') });
+});
+
+// ── Pre-install preview ────────────────────────────────────────────
+// Registered ahead of GET /:name — Hono matches routes in registration
+// order, so this must come first or "preview" would resolve as a name.
+const PREVIEW_MAX_BYTES = 64 * 1024;
+const BINARY_EXT = /\.(png|jpe?g|gif|webp|avif|ico|bmp|pdf|zip|gz|tar|7z|exe|dll|so|dylib|bin|woff2?|ttf|otf|eot|mp3|mp4|wav|ogg|webm)$/i;
+
+// Binary sniff — a NUL byte in the contents means non-text.
+const NUL = String.fromCharCode(0);
+
+/** Text files ride their contents up to the size cap; oversized or binary
+ *  entries carry the path alone so the payload stays renderable. */
+function previewFile(f: { path: string; contents: string }): { path: string; contents?: string } {
+  if (BINARY_EXT.test(f.path) || f.contents.includes(NUL) || f.contents.length > PREVIEW_MAX_BYTES) {
+    return { path: f.path };
+  }
+  return f;
+}
+
+/** Pre-install preview of a hub skill — the source adapter resolves the id
+ *  without writing to disk; SKILL.md is split into frontmatter + body the
+ *  same way the installed-detail view does. */
+const PreviewSchema = z.object({
+  id: z.string().min(1),
+  registryId: z.string().optional(),
+});
+
+app.get('/preview', async (c) => {
+  const parsed = PreviewSchema.safeParse({
+    id: c.req.query('id') ?? '',
+    registryId: c.req.query('registryId') || undefined,
+  });
+  if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400);
+  const { id, registryId } = parsed.data;
+  const sources = await registry.effectiveSources('skill');
+  const src =
+    (registryId ? sources.find((s) => s.id === registryId) : undefined) ??
+    sources.find((s) => s.id === 'skills.sh') ??
+    sources[0];
+  if (!src) return c.json({ error: 'No skill source available' }, 404);
+  let bundle: SkillBundle;
+  try {
+    const adapter = await registry.resolveSkillAdapter(src);
+    bundle = await adapter.fetch(id, src);
+  } catch (e: any) {
+    return c.json({ error: e?.message ?? String(e) }, 502);
+  }
+  if (bundle.files.length === 0) return c.json({ error: `No files found for "${id}"` }, 404);
+
+  const skillMd = bundle.files.find((f) => /(^|\/)skill\.md$/i.test(f.path));
+  let frontmatter: Record<string, unknown> = {};
+  let body = '';
+  if (skillMd) {
+    try {
+      const parsed2 = parseSkillContent(skillMd.contents);
+      frontmatter = { ...parsed2.properties };
+      body = parsed2.body;
+    } catch {
+      body = skillMd.contents; // strict parse failure → hand back the raw file
+    }
+  }
+  return c.json({
+    preview: {
+      kind: 'skill',
+      id,
+      registryId: src.id,
+      source: bundle.source,
+      files: bundle.files.map(previewFile),
+      frontmatter,
+      body,
+    },
+  });
 });
 
 const InstallSchema = z.object({

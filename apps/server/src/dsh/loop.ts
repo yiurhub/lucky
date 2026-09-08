@@ -210,6 +210,15 @@ interface PresetService {
   mount(agentCtx: Context, id: string): Promise<void>;
 }
 
+/** Structural face of the dsh permission-preset service: the native write
+ *  path for a session's permission knobs (records the `permission/preset`
+ *  event, then persists each knob through its canonical setter). Used over
+ *  the bare approval setter so the permission projection folds to a stock
+ *  preset instead of `custom`. */
+interface PermissionPresets {
+  set(session: SessionType, name: string): void;
+}
+
 /** Compose the session's agent world the same way the dsh web app does: the
  *  default agent preset's composition carries the tool catalog and prompt
  *  sections — without this mount a factory-created session sees only
@@ -242,7 +251,7 @@ async function composePreset(
  *  failed — headless callers degrade, the chat path throws. */
 export async function ensureDshAgent(
   sid: string,
-  opts: { cwd?: string; tools?: unknown[]; unattended?: boolean } = {}
+  opts: { cwd?: string; tools?: unknown[]; unattended?: boolean; permissionPreset?: string } = {}
 ): Promise<Agent | null> {
   if (!isDshHostReady()) return null;
   const ctx = await getDshContext();
@@ -271,7 +280,29 @@ export async function ensureDshAgent(
     handles.set(sid, handle);
     liveSessions.set(sid, handle.agent.session);
     // Headless runs never prompt: deterministic rejections, no waterfall.
-    if (opts.unattended) setApprovalPolicy(handle.agent.session, 'never');
+    // A requested preset rides the native permission-preset write path —
+    // it records `permission/preset` and persists BOTH knobs, so the
+    // permission projection folds to a stock preset instead of `custom`
+    // (bare setApprovalPolicy leaves sandbox at its default and no table
+    // entry matches). Falls back to the bare setter when the service is
+    // absent or the name is not in the table — the headless guarantee
+    // (approval never) must hold either way.
+    if (opts.unattended) {
+      const presets = ctx.get('permissionPresets') as PermissionPresets | undefined;
+      if (opts.permissionPreset && presets) {
+        try {
+          presets.set(handle.agent.session, opts.permissionPreset);
+        } catch (e) {
+          log.warn(
+            { err: (e as Error)?.message, sid, preset: opts.permissionPreset },
+            'permission preset set failed — bare approval fallback'
+          );
+          setApprovalPolicy(handle.agent.session, 'never');
+        }
+      } else {
+        setApprovalPolicy(handle.agent.session, 'never');
+      }
+    }
     chatDriven.add(sid);
     return handle.agent;
   } catch (e) {
@@ -568,6 +599,10 @@ export interface InvokeOptions {
   sessionId: string;
   streaming?: boolean;
   unattended?: boolean;
+  /** With `unattended`, switch the session via the native permission-preset
+   *  write path (e.g. 'danger-full-access') instead of the bare approval
+   *  setter — keeps the dsh permission projection on a stock preset. */
+  permissionPreset?: string;
   signal?: AbortSignal;
   /** Request passthrough tools (client-executed; e.g. live2d_expression). */
   tools?: unknown[];
@@ -618,7 +653,12 @@ export async function invoke(prompt: string, opts: InvokeOptions): Promise<strin
     return out;
   }
 
-  const agent = await ensureDshAgent(sid, { cwd: opts.cwd, tools: opts.tools, unattended: opts.unattended });
+  const agent = await ensureDshAgent(sid, {
+    cwd: opts.cwd,
+    tools: opts.tools,
+    unattended: opts.unattended,
+    permissionPreset: opts.permissionPreset,
+  });
   if (!agent) throw new Error('dsh agent unavailable');
 
   const text = opts.system ? `${opts.system}\n\n${prompt}` : prompt;

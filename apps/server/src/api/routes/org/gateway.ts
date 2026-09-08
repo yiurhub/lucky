@@ -35,26 +35,28 @@ async function gatewayService(): Promise<GatewaySvc | null> {
   }
 }
 
-// ── Visualization + management endpoints (mounted at /api/v1/gateway) ──
-app.get('/status', async (c) => {
+// ── Visualization + management endpoints (mounted at /api/v1/gateway/*;
+//    the /gateway segment lives on the routes — the sub-app is mounted at
+//    /api/v1 so webhook paths below stay unprefixed) ──
+app.get('/gateway/status', async (c) => {
   const svc = await gatewayService();
   if (!svc) return c.json({ available: false, platforms: [], connected: [], metrics: {}, logs: [] }, 503);
   return c.json(svc.status());
 });
 
-app.get('/logs', async (c) => {
+app.get('/gateway/logs', async (c) => {
   const svc = await gatewayService();
   if (!svc) return c.json({ available: false, logs: [] }, 503);
   return c.json({ logs: svc.logs() });
 });
 
-app.get('/config', async (c) => {
+app.get('/gateway/config', async (c) => {
   const svc = await gatewayService();
   if (!svc) return c.json({ available: false }, 503);
   return c.json(await svc.config());
 });
 
-app.put('/config', async (c) => {
+app.put('/gateway/config', async (c) => {
   const svc = await gatewayService();
   if (!svc) return c.json({ available: false }, 503);
   const body = await c.req.json().catch(() => null);
@@ -63,7 +65,7 @@ app.put('/config', async (c) => {
   return c.json({ ok: true, status: svc.status() });
 });
 
-app.post('/platforms/:name/reconnect', async (c) => {
+app.post('/gateway/platforms/:name/reconnect', async (c) => {
   const svc = await gatewayService();
   if (!svc) return c.json({ available: false }, 503);
   const result = await svc.reconnect(c.req.param('name'));

@@ -2,14 +2,15 @@
 // and add/remove custom ones, scoped to ONE kind (skill | mcp | provider).
 //
 // The backend stores all kinds together in ~/.lucky/registries.json
-// behind a single registries.get/set pair. This modal reads the full
-// list, edits only its own kind's entries, and writes the union back —
-// the other kinds pass through untouched.
+// behind a single registries pair. This modal reads the catalog envelope
+// (sources + adapter meta), edits only its own kind's entries, and writes
+// the union back — the other kinds pass through untouched. The adapter
+// dropdown renders the backend's catalog so the two can't drift.
 
 import { useEffect, useState } from 'react';
 import { Modal, TextInput, Button, Toggle, Dropdown } from '@renderer/ui/primitives';
 import { Icon } from '@renderer/ui/components/icon';
-import type { ManageableSource } from '@shared/types.js';
+import type { AdapterMeta, ManageableSource } from '@shared/types.js';
 import css from '../tools-panel.module.css';
 import { makeScoped } from '../scoped';
 
@@ -23,50 +24,53 @@ interface Props {
 
 const KIND_LABEL: Record<'skill' | 'mcp' | 'provider', string> = { skill: 'Skill', mcp: 'MCP', provider: 'Provider' };
 
-const ADAPTER_OPTIONS: Record<
-  'skill' | 'mcp' | 'provider',
-  ReadonlyArray<{ value: string; label: string; sub: string }>
-> = {
-  skill: [
-    { value: 'skillsh', label: 'skills.sh', sub: 'skills.sh 兼容 hub' },
-    { value: 'github', label: 'GitHub', sub: 'GitHub Contents API（Anthropic/OpenAI/HF/NVIDIA taps）' },
-    { value: 'clawhub', label: 'ClawHub', sub: 'clawhub.ai API' },
-    { value: 'lobehub', label: 'LobeHub', sub: 'LobeHub agent marketplace' },
-    { value: 'well-known', label: '.well-known', sub: '/.well-known/skills/index.json' },
-    { value: 'url', label: 'Direct URL', sub: '直接 SKILL.md URL' },
-  ],
-  mcp: [
-    { value: 'official', label: 'Official Registry', sub: 'registry.modelcontextprotocol.io' },
-    { value: 'catalog', label: 'Built-in Catalog', sub: '内置精选 MCP 目录' },
-  ],
-  provider: [
-    { value: 'presets', label: 'Provider presets', sub: '内置 provider 预设（29 个）' },
-    { value: 'modelsdev', label: 'models.dev', sub: 'models.dev JSON dump' },
-    { value: 'openai', label: 'OpenAI /v1/models', sub: 'OpenAI-compatible 列表' },
-    { value: 'anthropic', label: 'Anthropic /v1/models', sub: 'Anthropic-style 列表' },
-  ],
-};
+const EMPTY_DRAFT = { id: '', name: '', baseUrl: '', adapter: '' };
 
 function msg(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+/** http/https only — the adapters fetch, so file:/ftp: forms are junk. */
+function httpUrl(v: string): boolean {
+  try {
+    const u = new URL(v);
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element {
   const [all, setAll] = useState<ManageableSource[] | null>(null);
+  const [adapters, setAdapters] = useState<AdapterMeta[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [draft, setDraft] = useState({ id: '', name: '', baseUrl: '', adapter: '' });
+  const [formOpen, setFormOpen] = useState(false);
+  const [draft, setDraft] = useState(EMPTY_DRAFT);
 
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
     setError(null);
+    setFormOpen(false);
+    setDraft(EMPTY_DRAFT);
     void window.lucky.registries
-      .get()
-      .then((s) => {
-        if (!cancelled) setAll(s);
+      .catalog()
+      .then((env) => {
+        if (cancelled) return;
+        if (env.ok) {
+          setAll(env.data.sources);
+          setAdapters(env.data.adapters);
+        } else {
+          // Backend reachable but the read failed — list renders its
+          // empty states instead of stale rows from a previous open.
+          setAll([]);
+          setError(env.error ?? `读取来源目录失败（HTTP ${env.status}）`);
+        }
       })
       .catch((e) => {
-        if (!cancelled) setError(msg(e));
+        if (cancelled) return;
+        setAll([]);
+        setError(msg(e));
       });
     return () => {
       cancelled = true;
@@ -76,6 +80,9 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
   // This kind's entries only — built-ins first (so the toggle list is
   // stable), then customs in insertion order.
   const mine = (all ?? []).filter((s) => s.kind === kind);
+  const kindAdapters = adapters.filter((a) => a.kind === kind);
+  const adapterValue = draft.adapter || kindAdapters[0]?.id || '';
+  const selected = kindAdapters.find((a) => a.id === adapterValue);
 
   async function persist(nextMine: ManageableSource[]): Promise<void> {
     if (!all) return;
@@ -84,7 +91,11 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
     setAll(merged);
     try {
       const refreshed = await window.lucky.registries.set(merged);
-      if (refreshed) setAll(refreshed);
+      // The write IPC resolves failures as [] — never a real state (built-ins
+      // always exist), so an empty read-back means the persist failed: keep
+      // the optimistic merge and surface it.
+      if (refreshed && refreshed.length > 0) setAll(refreshed);
+      else setError('保存失败 — 无法连接后端或写入被拒绝');
     } catch (e) {
       setError(msg(e));
     }
@@ -100,9 +111,21 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
     const id = draft.id.trim();
     const name = draft.name.trim();
     const baseUrl = draft.baseUrl.trim();
-    if (!id || !name) return;
-    if (mine.some((s) => s.id === id)) {
+    if (!id) {
+      setError('ID 必填');
+      return;
+    }
+    // registries.json is one namespace across every kind + built-ins.
+    if ((all ?? []).some((s) => s.id === id)) {
       setError(`id “${id}” 已存在`);
+      return;
+    }
+    if (!name) {
+      setError('显示名必填');
+      return;
+    }
+    if (selected?.baseUrlRequired && !httpUrl(baseUrl)) {
+      setError('Base URL 必须是可解析的 http(s) 地址');
       return;
     }
     const next: ManageableSource = {
@@ -112,10 +135,15 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
       baseUrl,
       builtin: false,
       enabled: true,
-      adapter: draft.adapter || undefined,
+      adapter: adapterValue || undefined,
     };
     void persist([...mine, next]);
-    setDraft({ id: '', name: '', baseUrl: '', adapter: '' });
+    setDraft(EMPTY_DRAFT);
+    setFormOpen(false);
+  }
+  function cancelForm(): void {
+    setFormOpen(false);
+    setDraft(EMPTY_DRAFT);
   }
 
   return (
@@ -166,6 +194,16 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
           <header className={m('sources-section-head')}>
             <span>自定义来源</span>
             <span className={m('sources-section-sub')}>CUSTOM</span>
+            {formOpen ? null : (
+              <button
+                type="button"
+                className={m('sources-section-add')}
+                onClick={() => setFormOpen(true)}
+                title="签发新来源"
+              >
+                <Icon name="plus" size={11} /> 签发新来源
+              </button>
+            )}
           </header>
           {mine
             .filter((s) => !s.builtin)
@@ -175,60 +213,69 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
           {mine.filter((s) => !s.builtin).length === 0 ? (
             <p className={m('sources-empty')}>— 尚未添加自定义来源 —</p>
           ) : null}
-        </section>
 
-        <section className={m('sources-issue')}>
-          <header className={m('sources-issue-head')}>
-            <Icon name="plus" size={13} /> 签发新来源
-          </header>
-          <div className={m('sources-issue-fields')}>
-            <label className={m('sources-field')}>
-              <span className={m('sources-field-label')}>ID</span>
-              <TextInput
-                className={m('sources-field-input')}
-                placeholder="如 my-mirror"
-                value={draft.id}
-                onChange={(v) => setDraft({ ...draft, id: v })}
-              />
-            </label>
-            <label className={m('sources-field')}>
-              <span className={m('sources-field-label')}>显示名</span>
-              <TextInput
-                className={m('sources-field-input')}
-                placeholder="如 我的镜像"
-                value={draft.name}
-                onChange={(v) => setDraft({ ...draft, name: v })}
-              />
-            </label>
-            <label className={m('sources-field')}>
-              <span className={m('sources-field-label')}>Base URL</span>
-              <TextInput
-                className={m('sources-field-input')}
-                placeholder="https://…"
-                value={draft.baseUrl}
-                onChange={(v) => setDraft({ ...draft, baseUrl: v })}
-              />
-            </label>
-            <label className={m('sources-field')}>
-              <span className={m('sources-field-label')}>适配器</span>
-              <Dropdown
-                block
-                value={draft.adapter || ADAPTER_OPTIONS[kind][0]?.value || ''}
-                onChange={(v: string) => setDraft({ ...draft, adapter: v })}
-                items={ADAPTER_OPTIONS[kind].map((a) => ({ value: a.value, label: a.label, sub: a.sub }))}
-              />
-            </label>
-          </div>
-          <Button variant="primary" className={m('sources-issue-add')} onClick={addCustom}>
-            <Icon name="plus" size={12} /> 签发并添加
-          </Button>
-          <p className={m('sources-issue-hint')}>
-            {kind === 'skill'
-              ? '选择适配器以接入不同的 skill 来源（GitHub / skills.sh / ClawHub 等）'
-              : kind === 'mcp'
-                ? '选择适配器以接入不同的 MCP 来源（官方 registry / 内置目录）'
-                : '按适配器解析模型列表 · models.dev 是默认内置'}
-          </p>
+          {formOpen ? (
+            <div className={m('sources-issue')}>
+              <div className={m('sources-issue-head')}>
+                <Icon name="plus" size={13} /> 签发新来源
+                <div className={m('sources-issue-actions')}>
+                  <Button variant="secondary" onClick={cancelForm}>
+                    取消
+                  </Button>
+                  <Button variant="primary" disabled={!selected} onClick={addCustom}>
+                    签发并新增
+                  </Button>
+                </div>
+              </div>
+              <form
+                className={m('sources-issue-fields')}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  addCustom();
+                }}
+              >
+                <label className={m('sources-field')}>
+                  <span className={m('sources-field-label')}>ID</span>
+                  <TextInput
+                    className={m('sources-field-input')}
+                    placeholder="如 my-mirror"
+                    value={draft.id}
+                    onChange={(v) => setDraft({ ...draft, id: v })}
+                  />
+                </label>
+                <label className={m('sources-field')}>
+                  <span className={m('sources-field-label')}>显示名</span>
+                  <TextInput
+                    className={m('sources-field-input')}
+                    placeholder="如 我的镜像"
+                    value={draft.name}
+                    onChange={(v) => setDraft({ ...draft, name: v })}
+                  />
+                </label>
+                <label className={m('sources-field')}>
+                  <span className={m('sources-field-label')}>Base URL</span>
+                  <TextInput
+                    className={m('sources-field-input')}
+                    placeholder={selected?.baseUrlPlaceholder ?? 'https://…'}
+                    value={draft.baseUrl}
+                    onChange={(v) => setDraft({ ...draft, baseUrl: v })}
+                  />
+                </label>
+                <label className={m('sources-field')}>
+                  <span className={m('sources-field-label')}>适配器</span>
+                  <Dropdown
+                    block
+                    value={adapterValue}
+                    onChange={(v: string) => setDraft({ ...draft, adapter: v })}
+                    items={kindAdapters.map((a) => ({ value: a.id, label: a.label, sub: a.sub }))}
+                  />
+                </label>
+              </form>
+              {selected && !selected.searchable ? (
+                <p className={m('sources-issue-hint')}>该适配器不支持关键词搜索，仅用于解析/直装</p>
+              ) : null}
+            </div>
+          ) : null}
         </section>
 
         {error ? <p className={m('sources-error')}>{error}</p> : null}

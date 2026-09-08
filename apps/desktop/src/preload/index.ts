@@ -10,6 +10,11 @@ import type {
   RegistrySource,
   ManageableSource,
   RegistryHit,
+  BackendEnvelope,
+  AdapterMeta,
+  SkillPreview,
+  McpPreview,
+  ProviderPreview,
 } from '@shared/types.js';
 import type { AskAnyRequest, AskReply } from '@shared/ask-config.js';
 import type { ApprovalRequest, ApprovalReply } from '@shared/approval-config.js';
@@ -46,6 +51,13 @@ export interface Tool {
   /** Originating MCP server name (only meaningful when source === 'mcp'). */
   mcpServer?: string;
 }
+
+/** Write-path responses arrive as the main process's BackendResult envelope:
+ *  HTTP failure → `{ ok: false, status, error }`, success → the route body
+ *  (whose own `status: 'error'` means "saved but the connect probe failed"). */
+export type McpWriteEnvelope =
+  | { ok: true; data: { ok: boolean; id: string; status?: string; toolCount?: number; error?: string } }
+  | { ok: false; status: number; error?: string };
 
 const invoke = <T>(ch: string, ...args: unknown[]): Promise<T> => ipcRenderer.invoke(ch, ...args) as Promise<T>;
 
@@ -269,8 +281,9 @@ const api = {
       >,
   },
   config: {
-    /** Raw ~/.lucky/config.json — read-only view for the Backend panel. */
-    export: (): Promise<unknown> => invoke<unknown>('config:export'),
+    /** Raw ~/.lucky/config.json — read-only view for the Backend panel.
+     *  Envelope carries the failure status (0 = backend unreachable). */
+    export: (): Promise<BackendEnvelope<unknown>> => invoke('config:export'),
   },
   tools: {
     list: (): Promise<{ tools: Tool[]; enabled: Record<string, boolean> }> =>
@@ -316,6 +329,10 @@ const api = {
     } | null> => invoke('skills:read', name),
     /** Effective skill install sources — enabled built-ins + custom. */
     sources: (): Promise<RegistrySource[]> => list<RegistrySource>('skills:sources'),
+    /** Pre-install preview of a hub skill — files + parsed SKILL.md fetched
+     *  through the source adapter, nothing written to disk. */
+    preview: (id: string, registryId?: string): Promise<BackendEnvelope<SkillPreview>> =>
+      invoke('skills:preview', id, registryId),
   },
   mcp: {
     list: (): Promise<
@@ -387,9 +404,8 @@ const api = {
     add: (
       body:
         | { name: string; command: string; args: string[]; env?: Record<string, string> }
-        | { name: string; url: string; type?: 'http' | 'sse' }
-    ): Promise<{ ok: boolean; id: string; status?: string; toolCount?: number; error?: string } | null> =>
-      invoke('mcp:add', body),
+        | { name: string; url: string; type?: 'http' | 'sse'; headers?: Record<string, string>; auth?: 'oauth' }
+    ): Promise<McpWriteEnvelope | null> => invoke('mcp:add', body),
     /** Edit an existing IPC-managed server. Implemented as a remove+add on
      *  the backend, so a renamed server's old connection is torn down under
      *  its old name and the new one is wired up immediately. */
@@ -397,22 +413,48 @@ const api = {
       id: string,
       body:
         | { name: string; command: string; args: string[]; env?: Record<string, string> }
-        | { name: string; url: string; type?: 'http' | 'sse' }
-    ): Promise<{ ok: boolean; id: string; status?: string; toolCount?: number; error?: string } | null> =>
-      invoke('mcp:update', id, body),
+        | { name: string; url: string; type?: 'http' | 'sse'; headers?: Record<string, string>; auth?: 'oauth' }
+    ): Promise<McpWriteEnvelope | null> => invoke('mcp:update', id, body),
     remove: (id: string): Promise<{ ok: boolean } | null> => invoke('mcp:remove', id),
-    test: (id: string): Promise<{ ok: boolean; error?: string; latencyMs?: number } | null> => invoke('mcp:test', id),
+    test: (
+      id: string
+    ): Promise<{
+      ok: boolean;
+      /** Fetch-layer failure — this app can't reach its own backend. */
+      backendDown?: boolean;
+      needsAuth?: boolean;
+      error?: string;
+      latencyMs?: number;
+    } | null> => invoke('mcp:test', id),
+    /** Probe a remote endpoint without saving it — standalone pre-flight;
+     *  the add modal verifies inside the save handshake instead. Bare probe
+     *  verdict (main unwraps the HTTP envelope; needsAuth rides through). */
+    testUrl: (body: { url: string; headers?: Record<string, string> }): Promise<{
+      ok: boolean;
+      latencyMs?: number;
+      serverInfo?: { name?: string; version?: string };
+      needsAuth?: boolean;
+      error?: string;
+    } | null> => invoke('mcp:test-url', body),
     /** Aggregated search across every enabled MCP registry. Each hit carries
      *  a resolved `spec` so the caller installs it with one tap via mcp.add
      *  (the spec maps directly to the add payload's command/url fields). */
     search: (q: string): Promise<{ results: RegistryHit[]; error?: string } | null> => invoke('mcp:search', q),
     /** Effective MCP install sources — enabled built-ins + custom. */
     sources: (): Promise<RegistrySource[]> => list<RegistrySource>('mcp:sources'),
+    /** Pre-install preview of one MCP server — registry entry detail (or
+     *  built-in catalog row) with the resolved spec. */
+    preview: (id: string, registryId?: string): Promise<BackendEnvelope<McpPreview>> =>
+      invoke('mcp:preview', id, registryId),
   },
   registries: {
     /** Every install source (both skill + mcp kinds) with its enabled flag.
      *  Powers the unified manage-sources modal. */
     get: (): Promise<ManageableSource[]> => list<ManageableSource>('registries:get'),
+    /** Sources + the backend's adapter catalog in one read — the adapter
+     *  dropdown's single source of truth. */
+    catalog: (): Promise<BackendEnvelope<{ sources: ManageableSource[]; adapters: AdapterMeta[] }>> =>
+      invoke('registries:catalog'),
     /** Replace the user overrides. Built-ins are reconciled from `enabled`
      *  (off → joins the disabled set); custom entries persist verbatim.
      *  Returns the refreshed list. */
@@ -572,6 +614,10 @@ const api = {
       error?: string;
       source?: string;
     } | null> => invoke('providers:catalog', q, sourceId ?? '', opts ?? {}),
+    /** Deep preview of one catalog provider (+ optional pinned model) —
+     *  detail metadata, model row, sibling models. */
+    catalogDetail: (providerId: string, modelId?: string, sourceId?: string): Promise<BackendEnvelope<ProviderPreview>> =>
+      invoke('providers:catalog-detail', providerId, modelId, sourceId),
     /** Effective provider catalog sources — enabled built-ins (models.dev) +
      *  custom user-added ones. Same shape as skills/mcp registry sources. */
     sources: (): Promise<RegistrySource[]> => list<RegistrySource>('providers:sources'),

@@ -84,8 +84,8 @@ export async function serve(): Promise<void> {
   // spawn to discover the port — plus one human URL line. No boot
   // animation, no "ready in Xs" card, no endpoint panel; background phases
   // (MCP/skills/memory) keep settling after this, exactly like Hermes.
-  process.stdout.write(`LUCKY_BACKEND_READY port=${port}\n`);
-  process.stdout.write(`  Lucky backend listening on http://localhost:${port}\n`);
+  process.stdout.write(`[Lucky:prot] ${port}\n`);
+  process.stdout.write(`[Lucky:listening] http://localhost:${port}\n`);
 
   void prewarmHotCaches(sessions.map((s) => s.id));
 

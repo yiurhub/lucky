@@ -1,0 +1,232 @@
+/* HubPreview — full pre-install preview modal for hub-search hits
+   (skill / mcp / provider). Layout only: the section cards, frontmatter
+   grid and markdown sheet reuse the skill-detail-* classes from
+   tools-panel.module.css so both detail surfaces read as one system. */
+
+.pv-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pv {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: min(64vh, 660px);
+  overflow-y: auto;
+  padding: 4px 2px;
+}
+
+/* Header band — the hit's own fields, rendered while the rich fetch is
+   loading or failing so the entry's identity never blanks out. */
+.pv-head {
+  display: flex;
+  align-items: flex-start;
+  padding: 16px 20px;
+  background: var(--dsw-alias-bg-layer-1);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--dsw-alias-border-l1);
+  box-shadow: var(--dsw-shadow-lv2), none;
+  backdrop-filter: var(--c-surface-blur);
+  -webkit-backdrop-filter: var(--c-surface-blur);
+}
+.pv-head-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pv-head-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+}
+.pv-head-name {
+  font-family: var(--dsw-font-family);
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: -0.005em;
+  color: var(--dsw-alias-label-primary);
+  word-break: break-word;
+}
+.pv-model-name {
+  font-family: var(--dsw-font-family);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+  word-break: break-word;
+}
+.pv-head-byline {
+  font-family: var(--ds-font-family-code);
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+  word-break: break-all;
+}
+.pv-head-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--dsw-alias-label-secondary);
+}
+.pv-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+/* Raster tile inside the shared hit-card icon chip. */
+.pv-tile-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: inherit;
+}
+
+/* Skill file list — paths only, contents never render. */
+.pv-files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.pv-files li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.pv-files code {
+  font-family: var(--ds-font-family-code);
+  font-size: 11.5px;
+  color: var(--dsw-alias-label-primary);
+  background: color-mix(in srgb, var(--dsw-static-neutral-bluish-900) 6%, transparent);
+  padding: 1px 6px;
+  border-radius: 4px;
+  word-break: break-all;
+}
+.pv-file-skip {
+  font-family: var(--ds-font-family-code);
+  font-size: 10.5px;
+  color: var(--dsw-alias-label-tertiary);
+  white-space: nowrap;
+}
+
+/* MCP readme — the shared markdown sheet, height-capped. */
+.pv-readme {
+  max-height: 320px;
+  overflow-y: auto;
+  padding-right: 6px;
+}
+
+/* External link labels (repository / docs / website). */
+.pv-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--ds-font-family-code);
+  font-size: 11px;
+  color: var(--dsw-alias-state-business-primary);
+  text-decoration: none;
+  word-break: break-all;
+}
+.pv-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Install command — mono block + copy affordance. */
+.pv-cmd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pv-cmd code {
+  flex: 1 1 auto;
+  font-family: var(--ds-font-family-code);
+  font-size: 11.5px;
+  line-height: 1.5;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--dsw-static-neutral-bluish-900) 6%, transparent);
+  word-break: break-all;
+  white-space: pre-wrap;
+}
+.pv-copy {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  transition:
+    color var(--ds-transition-duration) var(--ds-ease-in-out),
+    border-color var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+.pv-copy:hover {
+  color: var(--dsw-alias-state-business-primary);
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 40%, transparent);
+}
+
+/* Provider sibling models — capped scrollable id list. */
+.pv-sibs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.pv-sibs li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.pv-sibs code {
+  font-family: var(--ds-font-family-code);
+  font-size: 11px;
+  color: var(--dsw-alias-label-primary);
+  word-break: break-all;
+}
+.pv-sib-name {
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Bottom action bar — pinned under the scroll area, not inside it. */
+.pv-footer {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  padding: 0 2px 2px;
+}
+.pv-installed {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--dsw-alias-state-success-primary);
+}
+.pv-manual {
+  font-family: var(--ds-font-family-code);
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+}

@@ -1,12 +1,11 @@
 // Shared phase machine for modal save flows (idle → saving → success
-// | error). The host wires `phase` to a `data-phase` attribute on the
-// modal wrapper; CSS targets the confirm button via
-// `[data-phase="…"] .ui-btn.primary`. Min hold times: localhost saves
-// complete in ~50ms which is below the eye's registration threshold,
-// so the `saving` phase stretches to keep the morph visible.
+// | error). The modal chrome (FormModal) renders the phase: busy
+// confirm button, status line, inline error. Min hold times: localhost
+// saves complete in ~50ms which is below the eye's registration
+// threshold, so the `saving` phase stretches to stay perceptible.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { InspectorSealState } from '@renderer/ui/components/inspector-seal';
+import type { InspectorSealState } from '@renderer/components/inspector-seal';
 
 export type { InspectorSealState };
 
@@ -173,6 +172,7 @@ export function useSaveAction<T>(opts: UseSaveActionOptions<T>): UseSaveActionRe
   return { phase, error, submit, reset: stableReset };
 }
 
+/** Map a save phase onto the wax-seal states (manifest modal). */
 export function phaseToSealState(phase: SavePhase, validated: boolean): InspectorSealState {
   if (phase === 'saving') return 'saving';
   if (phase === 'success') return 'dispatched';

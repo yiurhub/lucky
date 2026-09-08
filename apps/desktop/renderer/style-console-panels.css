@@ -408,46 +408,69 @@
 .ui-badge-neutral { background: rgba(150, 160, 175, 0.15); color: var(--dsw-alias-label-secondary); border-color: rgba(150, 160, 175, 0.3); }
 
 /* ---- Modal (dsh Modal primitive) ----
-   Mask = the dsh tokens (--dsw-alias-bg-mask-1 + --dsw-mask-blur).
-   `--shell-titlebar-h` is declared at html level (style-console.css) so
-   this portaled backdrop offsets BELOW the titlebar — the window chrome
-   (drag region + min/max/close) stays interactive while a modal is open. */
+   Copy of the dsh primitives' Modal.module.css: full-viewport mask
+   (--dsw-alias-bg-mask-1 + --dsw-mask-blur), r24 layer-2 dialog with
+   elevation-prominent; sections carry their own paddings. */
 .ui-modal-backdrop {
   position: fixed;
-  top: var(--shell-titlebar-h, 0px);
-  left: 0;
-  right: 0;
-  bottom: 0;
+  inset: 0;
+  padding: 24px;
   background: var(--dsw-alias-bg-mask-1);
   backdrop-filter: var(--dsw-mask-blur);
   -webkit-backdrop-filter: var(--dsw-mask-blur);
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 100;
+  z-index: 1000;
   opacity: 1;
   transition: opacity var(--ds-transition-duration) var(--ds-ease-in-out);
   -webkit-app-region: no-drag;
 }
 .ui-modal-backdrop[data-visible="false"] { opacity: 0; }
-/* Dialog card: r24, layer-2 fill, inverted hairline, lv3 shadow — the
-   dsh Modal primitive vocabulary. */
+/* Dialog card: r24, layer-2 fill, inverted hairline, prominent
+   elevation — the dsh Modal primitive vocabulary. */
 .ui-modal {
+  position: relative;
+  display: flex;
+  flex-direction: column;
   background: var(--dsw-alias-bg-layer-2);
   border: 1px solid var(--dsw-alias-border-inverted);
   border-radius: 24px;
-  box-shadow: var(--dsw-shadow-lv3);
-  padding: 22px 24px;
+  box-shadow: var(--dsw-elevation-prominent);
+  padding: 0 0 24px;
   min-width: 320px;
   max-width: 420px;
+  overflow: hidden;
   outline: 0;
   transition: transform var(--ds-transition-duration) var(--ds-ease-in-out), opacity var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+/* Failure vignette — inset edge glow on the dialog card. Edge-weighted
+   box-shadow, no center transparent core; flashes once and fills
+   forward to opacity 0 so the wash never lingers at full strength. */
+.ui-modal-vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  border-radius: 24px;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, transparent),
+    inset 0 0 28px color-mix(in srgb, var(--dsw-alias-state-error-primary) 20%, transparent);
+  animation: ui-vignette-flash 0.7s var(--ds-ease-in-out) forwards;
+}
+@keyframes ui-vignette-flash {
+  0%   { opacity: 0; }
+  25%  { opacity: 1; }
+  60%  { opacity: 0.45; }
+  100% { opacity: 0; }
 }
 .ui-modal[data-visible="false"] { opacity: 0; transform: scale(0.97) translateY(8px); }
 .ui-modal--lg {
   max-width: 720px;
   width: 90vw;
-  max-height: 86vh;
+  /* Wizard/editor sheets run taller than the small confirm — the hero +
+     rail + pane in the persona flow need the extra headroom. */
+  max-height: 92vh;
   display: flex;
   flex-direction: column;
 }
@@ -527,23 +550,27 @@
 }
 .ui-modal-title {
   font-family: var(--dsw-font-family);
-  /* dsh dialog title: 16/24 wt500. */
+  /* dsh dialog title: 16/24 wt500, header pad t22/l24. */
   font-size: 16px;
   line-height: 24px;
   font-weight: 500;
   color: var(--dsw-alias-label-primary);
-  margin: 0 0 8px;
+  margin: 0;
+  padding: 22px 24px 0;
 }
 .ui-modal-body {
   font-size: 12px;
   line-height: 1.6;
   color: var(--dsw-alias-label-secondary);
-  margin-bottom: 16px;
+  margin-top: 16px;
+  padding: 0 24px;
 }
 .ui-modal-actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+  margin-top: 20px;
+  padding: 0 24px;
 }
 /* Dialog footers are strong-CTA surfaces — the delegated Button defaults
    to the sm capsule; restore the dsh md geometry (figma Button h36 r18,
@@ -2523,382 +2550,6 @@ input[type="range"]::-moz-range-thumb {
 }
 
 /* ============================================================================
-   CronEditor — "TIMETABLE" schedule builder
-   ----------------------------------------------------------------------------
-   Two-pane modal:
-     .cron-timetable      grid container, paper left + dark right
-       .cron-paper        cream form surface (matches the MCP airway
-                          bill so all "shipping" surfaces share one
-                          visual family)
-         .manifest-row      logbook row (shared with the MCP manifest
-                            modal): tick + ordinal + label + hint + well
-         .schedule-editor text input paired with token grid below
-         .runmode         two-card segmented control
-         .cron-templates  template chips anchored to the prompt field
-       .cron-departures  dark "live departures board" — same
-                          ink/telegraph family as the MCP telemetry
-                          pane, so the right column of any "shipping"
-                          surface reads as a single dark slab
-
-   No raw hex / px colors below except the cron +/- diff accents
-   (already in the project palette) — everything else reads from
-   existing tokens (--ink-*, --port-*, --font-telegraph,
-   --r-*, --sp-*).
-============================================================================ */
-
-.cron-timetable {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr);
-  gap: var(--sp-3);
-  align-items: stretch;
-}
-.cron-timetable > * { min-width: 0; }
-
-/* ── Left: paper form ─────────────────────────────────────────── */
-.cron-paper {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 6px 0 0;
-  background:
-    repeating-linear-gradient(
-      to bottom,
-      transparent 0 26px,
-      color-mix(in srgb, var(--dsw-static-neutral-bluish-1000) 3.5%, transparent) 26px 27px
-    ),
-    var(--dsw-alias-bg-layer-1);
-  border: 1px solid var(--dsw-alias-bg-layer-3);
-  border-radius: var(--r-md);
-  padding: 10px 14px 14px;
-  font-family: var(--dsw-font-family);
-  color: var(--dsw-alias-label-primary);
-  position: relative;
-}
-
-.cron-paper {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 6px 0 0;
-  background:
-    repeating-linear-gradient(
-      to bottom,
-      transparent 0 26px,
-      color-mix(in srgb, var(--dsw-static-neutral-bluish-1000) 3.5%, transparent) 26px 27px
-    ),
-    var(--dsw-alias-bg-layer-1);
-  border: 1px solid var(--dsw-alias-bg-layer-3);
-  border-radius: var(--r-md);
-  padding: 10px 14px 14px;
-  font-family: var(--dsw-font-family);
-  color: var(--dsw-alias-label-primary);
-  position: relative;
-}
-
-/* Field rows now reuse the MCP manifest-row anatomy (.manifest-*).
-   Only the trailing slot (template chips) is cron-specific. */
-
-
-/* ── Schedule editor: text input + visual token grid ─────────── */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-/* ── Run-mode cards ──────────────────────────────────────────── */
-
-
-
-
-
-
-
-
-
-
-
-/* ── Template chips ───────────────────────────────────────────── */
-
-
-
-
-
-/* ── Right: departures board (dark live readout) ─────────────── */
-.cron-departures { display: flex; }
-
-.departures {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  /* Fill the parent `.shell-aside` so the departures board
-     measures the same as the cron form on the left. */
-  height: 100%;
-  background: linear-gradient(180deg, var(--dsw-alias-bg-layer-3) 0%, var(--dsw-alias-bg-layer-2) 100%);
-  color: var(--dsw-static-neutral-bluish-200);
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: var(--r-md);
-  padding: 12px 14px;
-  font-family: var(--ds-font-family-code);
-  font-size: 11px;
-  position: relative;
-  overflow: hidden;
-}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-/* ============================================================================
-   Cron editor · save phase choreography
-   ----------------------------------------------------------------------------
-   Single `.cron-modal-host[data-phase]` selector drives the same beats as
-   the persona modal:
-     - saving:  form desaturates, seal slowly spins, status line + confirm
-                button morph to a saving dot pattern
-     - success: modal card flashes scale, seal gets a green glow + burst
-                ring + sparkles, button morphs to "已归档"
-     - error:   card shakes, fullscreen red vignette flashes, seal turns
-                red, button morphs to "再试一次"
-   Reuses spin / psn-stamp-flash / psn-seal-shake / text-fade-in /
-   skeleton-shimmer already in this stylesheet. The
-   inspector-seal (盖章) is preserved as the right-pane centerpiece.
-   ============================================================================ */
-
-.cron-modal-host { display: contents; }
-
-/* ---- Modal title + status line ----------------------------------------- */
-
-
-
-.cron-status-line {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 2px;
-  font-family: var(--dsw-font-family);
-  font-size: 10px;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-  color: var(--dsw-alias-label-tertiary);
-  min-height: 14px;
-  transition: color 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-.cron-status-line > * { animation: text-fade-in 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-.cron-modal-host[data-phase="saving"]  .cron-status-line { color: var(--dsw-alias-state-business-primary); }
-.cron-modal-host[data-phase="success"] .cron-status-line { color: var(--dsw-alias-state-success-primary); }
-.cron-modal-host[data-phase="error"]   .cron-status-line { color: var(--dsw-alias-state-error-primary); }
-
-/* Loading dots replaced with the canonical ✶ glyph + breath animation.
-   Same vocabulary as CompactionProgress, empty-state, and any future
-   loading indicator. */
-.cron-status-dots {
-  display: inline-flex;
-  align-items: center;
-  vertical-align: middle;
-  font-style: normal;
-  font-family: var(--ds-font-family-code);
-  color: var(--dsw-alias-state-business-primary);
-  animation: compaction-glyph-breath 1.6s ease-in-out infinite;
-}
-.cron-status-dots::before {
-  content: '✶';
-  font-style: normal;
-}
-
-.cron-status-line--hint {
-  color: var(--dsw-alias-label-tertiary);
-  font-style: italic;
-  letter-spacing: 0.16em;
-  text-transform: none;
-}
-
-/* ---- Confirm button morph --------------------------------------------- */
-.cron-modal-host[data-phase="saving"]  .ui-modal-actions .ui-btn.primary {
-  background: var(--dsw-alias-state-business-primary);
-  border-color: var(--dsw-alias-state-business-primary);
-  opacity: 0.92;
-  pointer-events: none;
-}
-.cron-modal-host[data-phase="success"] .ui-modal-actions .ui-btn.primary {
-  background: var(--dsw-alias-state-success-primary);
-  border-color: var(--dsw-alias-state-success-primary);
-}
-.cron-modal-host[data-phase="error"]   .ui-modal-actions .ui-btn.primary {
-  background: var(--dsw-alias-state-error-primary);
-  border-color: var(--dsw-alias-state-error-primary);
-}
-
-.cron-confirm-content { display: inline-flex; align-items: center; gap: 6px; }
-/* ✶ glyph loading indicator — see .cron-status-dots for the canonical
-   pattern. */
-.cron-confirm-dots {
-  display: inline-flex;
-  align-items: center;
-  font-style: normal;
-  font-family: var(--ds-font-family-code);
-  animation: compaction-glyph-breath 1.6s ease-in-out infinite;
-}
-.cron-confirm-dots::before {
-  content: '✶';
-  font-style: normal;
-}
-.cron-confirm-dots > i:nth-child(2) { animation-delay: 0.15s; }
-.cron-confirm-dots > i:nth-child(3) { animation-delay: 0.3s;  }
-
-/* ---- Modal card scale + shake ----------------------------------------- */
-.cron-modal-host[data-phase="success"] .ui-modal {
-  animation: psn-stamp-flash 0.7s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-.cron-modal-host[data-phase="error"] .ui-modal {
-  animation: psn-seal-shake 0.55s cubic-bezier(0.36, 0.07, 0.19, 0.97);
-}
-
-/* ---- Saving · focus shift on the form + seal spin ---------------------- */
-.cron-modal-host[data-phase="saving"] .shell-paper {
-  opacity: 0.42;
-  transform: scale(0.985);
-  filter: saturate(0.65);
-  /* Cyan glow on the right pane — mirrors persona's portrait
-     box-shadow so the seal area feels alive while saving. */
-  box-shadow:
-    0 0 0 1px var(--dsw-alias-state-business-primary),
-    0 0 36px -6px color-mix(in srgb, var(--dsw-static-deepseek-400) 45%, transparent),
-    0 12px 40px color-mix(in srgb, var(--dsw-static-neutral-1000) 14%, transparent);
-  transition:
-    opacity 0.32s cubic-bezier(0.4, 0, 0.2, 1),
-    transform 0.32s cubic-bezier(0.4, 0, 0.2, 1),
-    filter 0.32s cubic-bezier(0.4, 0, 0.2, 1),
-    box-shadow 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-  pointer-events: none;
-}
-.cron-modal-host[data-phase="success"] .shell-paper {
-  opacity: 1; transform: scale(1); filter: none;
-  transition: opacity 0.32s, transform 0.32s, filter 0.32s;
-}
-.cron-modal-host[data-phase="error"] .shell-paper {
-  opacity: 1; transform: scale(1); filter: none;
-  transition: opacity 0.3s;
-}
-
-/* Seal stage wraps the wax stamp so the burst ring + sparkles can
-   radiate outward from the stamp's center. */
-.cron-modal-host[data-phase="saving"] .inspector-seal-svg {
-  /* One full rotation, holds the final state. `animationend` fires once
-     it completes so the host can transition to the success phase.
-     Uses a local keyframe (inspector-seal-rotate) instead of the
-     legacy shared `spin` so the global spinner vocabulary stays
-     claude-code's ✶ glyph + breath animation. */
-  animation: inspector-seal-rotate 1.4s linear 1 forwards;
-  transform-origin: center;
-}
-@keyframes inspector-seal-rotate {
-  from { transform: rotate(0deg); }
-  to   { transform: rotate(360deg); }
-}
-.cron-modal-host[data-phase="success"] .inspector-seal {
-  filter:
-    drop-shadow(0 0 6px color-mix(in srgb, var(--dsw-alias-state-success-primary) 55%, transparent))
-    drop-shadow(0 0 14px color-mix(in srgb, var(--dsw-alias-state-success-primary) 35%, transparent));
-  transition: filter 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-}
-.cron-modal-host[data-phase="error"] .inspector-seal-svg {
-  animation: psn-seal-shake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97);
-}
-
-/* Burst ring — expanding glow from the seal center on success.
-   Anchored to the seal's bottom-left position + 48px (half of the
-   96×96 stamp) so the ring radiates from the wax stamp's center
-   without wrapping the seal itself. */
-.cron-burst-ring {
-  position: absolute;
-  width: 4px; height: 4px;
-  bottom: calc(var(--sp-4) + 48px);
-  left: calc(var(--sp-4) + 48px);
-  margin: -2px 0 0 -2px;
-  border-radius: 50%;
-  pointer-events: none;
-  background: var(--dsw-alias-state-success-primary);
-  animation: psn-burst 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-  z-index: 1;
-}
-
-/* Sparkles — 6 dots fly outward from the seal center. Positioned
-   at the same anchor as the burst ring; the keyframe interpolates
-   each dot's translate(x, y) via inline `--tx`/`--ty` custom props. */
-.cron-sparkles {
-  position: absolute;
-  width: 4px; height: 4px;
-  bottom: calc(var(--sp-4) + 48px);
-  left: calc(var(--sp-4) + 48px);
-  pointer-events: none;
-  display: block;
-}
-.cron-sparkles > i {
-  position: absolute;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--dsw-alias-state-success-primary);
-  box-shadow: 0 0 6px color-mix(in srgb, var(--dsw-alias-state-success-primary) 70%, transparent);
-  animation: psn-sparkle 0.78s cubic-bezier(0.2, 0.8, 0.2, 1) var(--d, 0s) both;
-}
-
-/* ---- Error · fullscreen red vignette ---------------------------------- */
-.cron-vignette {
-  position: fixed;
-  top: var(--shell-titlebar-h, 0px);
-  left: 0;
-  right: 0;
-  bottom: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(circle at 50% 50%, transparent 30%, color-mix(in srgb, var(--dsw-alias-state-error-primary) 42%, transparent) 100%);
-  animation: psn-vignette-flash 0.7s ease-out 1;
-  z-index: 5;
-}
-
-/* The CodeMirror surface inside .cron-paper needs to drop its
-   opaque frame so it blends with the cream paper. */
-.cron-paper .editor-frame {
-  background: color-mix(in srgb, var(--dsw-static-neutral-00) 50%, transparent);
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: var(--r-sm);
-}
-.cron-paper .editor-frame-head {
-  border-bottom: 1px dashed var(--dsw-alias-border-l2);
-  color: var(--dsw-alias-label-tertiary);
-}
-.cron-paper .editor-frame-meta {
-  font-family: var(--ds-font-family-code);
-}
-/* ============================================================================
    Usage panel — control row, summary pills, trend chart, heatmap.
    ----------------------------------------------------------------------------
    - usage-controls:    range + scope dropdowns in a flex row.
@@ -3534,346 +3185,30 @@ input[type="range"]::-moz-range-thumb {
 .ui-code-editor .cm-cursor { border-left-color: var(--dsw-alias-state-business-primary); }
 
 /* ============================================================================
-   McpAddModal — "DISPATCH DAEMON" airway-bill manifest
-   ----------------------------------------------------------------------------
-   A 1920s shipping-manifest aesthetic for the MCP server add flow. The
-   user isn't filling a settings form — they're drafting an airway bill
-   for a tiny daemon about to be dispatched onto their machine.
-
-   Layout (top → bottom):
-     .manifest-eyebrow    tiny caps caption above the modal title
-     .manifest-header     the cream "paper" band with three stamp cards
-     .manifest-body       two-column spread
-       left:  .manifest-form   5 logbook rows (marker + ordinal + label
-                              + hint + input); staggered slide-in
-       right: .manifest-aside
-                .telemetry      dark LIVE readout with scanlines
-                .inspector-seal circular wax stamp (DRAFT/READY/INVALID)
-                .score-line     condensed ✓/✕/○ tally
-     .manifest-error      rejection banner from the backend
-
-   Fonts (loaded once at the top of this file via Google Fonts):
-     --font-manuscript  IM Fell DW Pica italic — hints
-     --font-telegraph   JetBrains Mono — ordinals / telemetry / seal
-
-   Sizing: the modal shell is `.ui-modal--lg` (shared primitive,
-   max-width 720px). Everything below sits inside the modal body and
-   inherits its width — no hardcoded px widths here.
-============================================================================ */
-
-.manifest-eyebrow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-family: var(--dsw-font-family);
-  font-size: 11px;
-  letter-spacing: 0.32em;
-  color: var(--dsw-alias-label-tertiary);
-  margin-bottom: 2px;
-}
-.manifest-eyebrow-cap { color: var(--dsw-alias-state-business-primary); }
-.manifest-eyebrow-sep { color: var(--dsw-alias-label-tertiary); }
-.manifest-eyebrow-doc { color: var(--dsw-alias-label-secondary); }
-
-/* ─── Manifest header band (plain strip + stamp cards) ───────────── */
-
-
-
-
-
-
-/* ─── Two-column spread ─────────────────────────────────────────── */
-.manifest-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  gap: var(--sp-4);
-  align-items: stretch;
-}
-.manifest-body > * { min-width: 0; }
-
-.manifest-form {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding-left: 14px;
-  border-left: 1px solid var(--dsw-alias-border-l2);
-  margin-left: 2px;
-  position: relative;
-}
-
-
-
-/* ─── Logbook field row ─────────────────────────────────────────── */
-.manifest-row {
-  display: grid;
-  grid-template-columns: 22px 1fr;
-  grid-template-areas:
-    "marker label"
-    "marker input"
-    "marker hint";
-  column-gap: 10px;
-  row-gap: 4px;
-  padding: 6px 8px 8px;
-  position: relative;
-  background: transparent;
-  opacity: 0;
-  transform: translateX(-10px);
-  animation: manifest-row-in 0.42s var(--ds-ease-in-out) forwards;
-  animation-delay: var(--row-delay, 0ms);
-  transition: background var(--ds-transition-duration) var(--ds-ease-in-out);
-}
-.manifest-row:hover {
-  background: color-mix(in srgb, var(--dsw-static-neutral-bluish-1000) 2.5%, transparent);
-}
-.manifest-row-marker { grid-area: marker; display: flex; align-items: flex-start; padding-top: 6px; }
-.manifest-row-tick {
-  font-family: var(--ds-font-family-code);
-  font-size: 13px;
-  color: var(--dsw-alias-label-tertiary);
-  transition: color var(--ds-transition-duration) var(--ds-ease-in-out), transform var(--ds-transition-duration) var(--ease-spring);
-  display: inline-block;
-}
-.manifest-row.is-complete .manifest-row-tick {
-  color: var(--dsw-alias-state-success-primary);
-  transform: scale(1.12);
-}
-.manifest-row.is-invalid .manifest-row-tick {
-  color: var(--dsw-alias-state-error-primary);
-  animation: manifest-row-shake 0.36s var(--ds-ease-in-out);
-}
-
-.manifest-row-label {
-  grid-area: label;
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-}
-.manifest-row-ordinal {
-  font-family: var(--ds-font-family-code);
-  font-size: 10.5px;
-  letter-spacing: 0.18em;
-  color: var(--dsw-alias-label-tertiary);
-  font-variant-numeric: tabular-nums;
-  text-transform: uppercase;
-}
-.manifest-row-label strong {
-  font-family: var(--dsw-font-family);
-  font-weight: 400;
-  font-size: 13px;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-  color: var(--dsw-alias-label-primary);
-  transition: color var(--ds-transition-duration) var(--ds-ease-in-out);
-}
-.manifest-row.is-invalid .manifest-row-label strong { color: var(--dsw-alias-state-error-primary); }
-.manifest-row.is-complete .manifest-row-label strong { color: var(--dsw-alias-state-success-primary); }
-
-.manifest-row-hint {
-  grid-area: hint;
-  font-family: var(--dsw-font-family);
-  font-style: italic;
-  font-size: 11.5px;
-  letter-spacing: 0.01em;
-  color: var(--dsw-alias-label-tertiary);
-  line-height: 1.35;
-  /* Defensive wrap — a long hint string in the 5-col manifest row
-     shouldn't push the input column off-screen. */
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.manifest-row-input {
-  grid-area: input;
-  position: relative;
-}
-/* ledger line that slides in on focus — the column rule that
-   separates a logbook entry from the previous one */
-.manifest-row-input::before {
-  content: '';
-  position: absolute;
-  left: -10px; top: 4px; bottom: 4px;
-  width: 2px;
-  background: var(--dsw-alias-state-business-primary);
-  transform: scaleY(0);
-  transform-origin: center;
-  transition: transform var(--ds-transition-duration) var(--ds-ease-in-out);
-}
-.manifest-row-input:focus-within::before { transform: scaleY(1); }
-..manifest-row-input .ui-input{
-  background: var(--dsw-specific-input-major);
-  border-color: var(--dsw-alias-border-l2);
-  font-family: var(--ds-font-family-code);
-  font-size: 12.5px;
-}
-..manifest-row-input .ui-input:focus{
-  background: var(--dsw-specific-input-major);
-  border-color: var(--dsw-alias-state-business-primary);
-  box-shadow: 0 0 0 3px var(--dsw-alias-state-business-tertiary);
-}
-
-@keyframes manifest-row-in {
-  from { opacity: 0; transform: translateX(-10px); }
-  to   { opacity: 1; transform: translateX(0); }
-}
-@keyframes manifest-row-shake {
-  0%, 100% { transform: translateX(0); }
-  20%      { transform: translateX(-2px); }
-  40%      { transform: translateX(2px); }
-  60%      { transform: translateX(-1px); }
-  80%      { transform: translateX(1px); }
-}
-
-/* ─── Telemetry pane (dark LIVE readout) ────────────────────────── */
-
-
-
-
-
-
-
-
-
-
-
-
-/* ─── Inspector seal (wax stamp) ───────────────────────────────── */
-.inspector-seal {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  /* Absolute so the wax stamp floats over its column without
-     pushing the bursts / departures / score layout around. The
-     parent `.shell-aside` is `position: relative`, so the seal
-     anchors at the bottom-left corner of that aside. */
-  position: absolute;
-  bottom: var(--sp-4);
-  left: var(--sp-4);
-}
-.inspector-seal-svg {
-  width: 96px;
-  height: 96px;
-  flex-shrink: 0;
-  filter: drop-shadow(0 1px 0 color-mix(in srgb, var(--dsw-static-neutral-1000) 5%, transparent));
-  transition: transform var(--ds-transition-duration-slow) var(--ease-spring), filter var(--ds-transition-duration-slow) var(--ds-ease-in-out);
-}
-.inspector-seal.is-draft .inspector-seal-svg {
-  transform: rotate(-12deg);
-  opacity: 0.65;
-}
-.inspector-seal.is-ready .inspector-seal-svg {
-  transform: rotate(-2deg);
-  filter:
-    drop-shadow(0 1px 0 color-mix(in srgb, var(--dsw-static-neutral-1000) 5%, transparent))
-    drop-shadow(0 0 4px color-mix(in srgb, var(--dsw-alias-state-success-primary) 25%, transparent));
-  animation: seal-stamp-in 0.6s var(--ease-spring);
-}
-.inspector-seal.is-invalid .inspector-seal-svg {
-  animation: seal-shake 0.42s var(--ds-ease-in-out);
-}
-.inspector-seal.is-invalid .seal-outer,
-.inspector-seal.is-invalid .seal-mid,
-.inspector-seal.is-invalid .seal-inner { stroke: var(--dsw-alias-state-error-primary); }
-.inspector-seal.is-draft .seal-outer,
-.inspector-seal.is-draft .seal-mid,
-.inspector-seal.is-draft .seal-inner { stroke: var(--dsw-alias-label-secondary); }
-.inspector-seal.is-ready .seal-outer,
-.inspector-seal.is-ready .seal-mid,
-.inspector-seal.is-ready .seal-inner { stroke: var(--dsw-alias-state-success-primary); }
-
-.seal-outer { stroke: var(--dsw-alias-state-error-primary); stroke-width: 2.2; fill: none; }
-.seal-mid   { stroke: var(--dsw-alias-state-error-primary); stroke-width: 0.8; fill: none; }
-.seal-inner { stroke: var(--dsw-alias-state-error-primary); stroke-width: 1.4; fill: var(--dsw-alias-state-error-secondary); }
-
-.seal-arc {
-  font-family: var(--ds-font-family-code);
-  font-size: 6.8px;
-  font-weight: 500;
-  letter-spacing: 0.32em;
-  fill: currentColor;
-  text-transform: uppercase;
-}
-.seal-stamp {
-  font-family: var(--dsw-font-family);
-  font-size: 16px;
-  letter-spacing: 0.2em;
-  fill: currentColor;
-  font-weight: 400;
-}
-.seal-note {
-  font-family: var(--ds-font-family-code);
-  font-size: 5.4px;
-  letter-spacing: 0.18em;
-  fill: currentColor;
-  text-transform: uppercase;
-}
-.inspector-seal.is-draft  { color: var(--dsw-alias-label-secondary); }
-.inspector-seal.is-ready  { color: var(--dsw-alias-state-success-primary); }
-.inspector-seal.is-invalid{ color: var(--dsw-alias-state-error-primary); }
-
-.inspector-seal-note {
-  font-family: var(--dsw-font-family);
-  font-style: italic;
-  font-size: 12px;
-  color: var(--dsw-alias-label-tertiary);
-  line-height: 1.35;
-  max-width: 130px;
-}
-
-@keyframes seal-stamp-in {
-  0%   { transform: rotate(-32deg) scale(1.18); opacity: 0; }
-  60%  { transform: rotate(2deg)   scale(0.94); opacity: 1; }
-  100% { transform: rotate(-2deg)  scale(1); }
-}
-@keyframes seal-shake {
-  0%, 100% { transform: rotate(-2deg); }
-  20%      { transform: rotate(-3deg) translateX(-3px); }
-  40%      { transform: rotate(-1deg) translateX(3px); }
-  60%      { transform: rotate(-3deg) translateX(-2px); }
-  80%      { transform: rotate(-2deg) translateX(2px); }
-}
-/* Subtle pulse while the save is in flight — reuses the ready wax's
-   green stroke; the gentle scale loop reads as "active, waiting". */
-@keyframes seal-pulse {
-  0%, 100% { transform: rotate(-2deg) scale(1); }
-  50%      { transform: rotate(-2deg) scale(1.06); }
-}
-.inspector-seal.is-saving .inspector-seal-svg {
-  animation: seal-pulse 1.4s var(--ds-ease-in-out) infinite;
-}
-
-/* ─── Score line (compact tally) ────────────────────────────────── */
-
-
-
-
-
-
-/* ─── Error banner ──────────────────────────────────────────────── */
-
-/* ============================================================================
    ChipInput — multi-value inline input. Used for MCP args + env vars.
 ============================================================================ */
+/* Chip input — same field spec as .dsh-field (32px border-box, 1px
+   border-l2, r8, layer-1 fill) so text inputs and chip wells read as one
+   control family in every form. */
 .ui-chip-input {
+  box-sizing: border-box;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  min-height: var(--s-control);
-  padding: 4px 8px;
+  min-height: 32px;
+  padding: 3px 8px;
   background: var(--dsw-alias-bg-layer-1);
-  border: var(--bw-control) solid transparent;
-  border-radius: var(--r-sm);
-  box-shadow: inset 0 1px 0 var(--c-edge-strong);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
   cursor: text;
   transition:
     background var(--ds-transition-duration) var(--ds-ease-in-out),
-    border-color var(--ds-transition-duration) var(--ds-ease-in-out),
-    box-shadow var(--ds-transition-duration) var(--ds-ease-in-out);
+    border-color var(--ds-transition-duration) var(--ds-ease-in-out);
 }
-.ui-chip-input:hover { background: var(--dsw-alias-interactive-bg-hover); border-color: var(--dsw-alias-border-l1); }
+.ui-chip-input:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .ui-chip-input:focus-within {
-  background: var(--c-surface-active);
-  box-shadow: 0 0 0 var(--bw-focus-ring) var(--dsw-alias-state-business-primary);
+  border-color: var(--dsw-alias-brand-primary);
 }
 .ui-chip {
   display: inline-flex;
@@ -3914,9 +3249,10 @@ input[type="range"]::-moz-range-thumb {
   background: transparent;
   font: inherit;
   font-family: var(--ds-font-family-code);
-  font-size: 12px;
+  font-size: 13px;
+  line-height: 22px;
   color: var(--dsw-alias-label-primary);
-  padding: 2px 0;
+  padding: 0;
   box-shadow: none !important;
 }
 .ui-chip-input-field::placeholder {
@@ -5489,700 +4825,96 @@ input[type='number'] { -moz-appearance: textfield; }
 }
 
 /* ============================================================================
-   Persona Create / Edit Modal  —  "Digital Doujinshi Card"
-   ----------------------------------------------------------------------------
-   Aesthetic: anime character profile card + glass modal shell. Cool blue-grey
-   glass base, cyan as the only accent reserved for live/valid/hover, serif
-   italic for display labels paired with mono ids. The modal is split into
-   two columns: the LEFT column holds the editable form (Identity / 设定 /
-   Voice chapters), the RIGHT column is a sticky psn-portrait that updates
-   live as the user types — the final character card they will see in the
-   registry, rendered in miniature.
+   FormModal — unified save/create modal chrome (components/form-modal/).
+   dsh Modal skeleton (header 22/14/12/24 · body 0 24 · footer flex-end
+   gap-8 0 24, md capsule buttons) + the shared save behaviours: status
+   line under the title, busy confirm (label swap + disabled), inline
+   error line, failure vignette (see .ui-modal-vignette).
 ============================================================================ */
 
-
-
-
-
-/* ---- Two-column layout ----
-   LEFT  — form chapters
-   RIGHT — psn-portrait preview
-   Both columns stretch to the same height via grid's default
-   align-items: stretch — the preview fills the full height of
-   the row so left and right edges line up visually. */
-
-/* ───────────────────────────────────────────────────────────────────
-   Stepper-wizard layout — replaces the old two-column psn-layout.
-   Hero at top, stepper rail below, single active pane in the middle,
-   nav footer at the bottom. Generous vertical rhythm; each pane
-   uses CSS grid (is-cols-2 / is-cols-1) for internal layout. No
-   more right-side portrait sidebar — the hero's avatar replaces it.
-   ─────────────────────────────────────────────────────────────────── */
-.psn-wizard {
+.fm-head {
   display: flex;
-  flex-direction: column;
-  gap: 24px;
-  padding: 20px 28px 18px;
-  min-height: 0;
-}
-.psn-wizard-hero {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 16px 18px;
-  background:
-    linear-gradient(135deg, color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.10%, transparent) 0%, color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.02%, transparent) 100%),
-    linear-gradient(180deg, color-mix(in srgb, var(--dsw-static-neutral-00) 60%, transparent), color-mix(in srgb, var(--dsw-static-neutral-bluish-50) 40%, transparent));
-  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.25%, transparent);
-  border-radius: 10px;
-  box-shadow: 0 1px 0 color-mix(in srgb, var(--dsw-static-neutral-00) 60%, transparent) inset, 0 4px 18px color-mix(in srgb, var(--dsw-static-neutral-1000) 4%, transparent);
-}
-.psn-wizard-avatar {
-  position: relative;
-  width: 56px;
-  height: 56px;
-  flex: 0 0 56px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background:
-    radial-gradient(circle at 30% 30%, color-mix(in srgb, var(--dsw-static-neutral-00) 95%, transparent), rgba(220, 230, 240, 0.55));
-  box-shadow: 0 4px 14px color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.25%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--dsw-static-neutral-00) 70%, transparent);
-}
-.psn-wizard-avatar-ring {
-  position: absolute;
-  inset: -3px;
-  border-radius: 50%;
-  background:
-    radial-gradient(circle at 30% 30%, color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.35%, transparent), transparent 70%),
-    conic-gradient(from 0deg, var(--dsw-alias-state-business-primary), color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.2%, transparent), var(--dsw-alias-state-business-primary));
-  z-index: -1;
-  filter: blur(0.5px);
-}
-.psn-wizard-avatar-glyph {
-  font-family: var(--dsw-font-family);
-  font-size: 22px;
-  font-style: italic;
-  font-weight: 500;
-  color: var(--dsw-alias-label-primary);
-  letter-spacing: -0.02em;
-}
-.psn-wizard-meta {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.psn-wizard-eyebrow {
-  font-family: var(--dsw-font-family);
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 0.32em;
-  color: var(--dsw-alias-state-business-primary);
-  text-transform: uppercase;
-}
-.psn-wizard-name {
-  margin: 0;
-  font-family: var(--dsw-font-family);
-  font-size: 22px;
-  font-style: italic;
-  font-weight: 500;
-  color: var(--dsw-alias-label-primary);
-  line-height: 1.1;
-  letter-spacing: -0.01em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.psn-wizard-name-empty {
-  color: var(--dsw-alias-label-tertiary);
-  font-style: italic;
-}
-.psn-wizard-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 2px;
-}
-.psn-wizard-tag {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.10%, transparent);
-  color: var(--dsw-alias-state-business-primary);
-  font-family: var(--ds-font-family-code);
-  font-size: 10.5px;
-  letter-spacing: 0;
-  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.25%, transparent);
-}
-
-/* Stepper rail — 3 horizontally-stacked step cards, the active one
-   highlighted with cyan. Connector line between steps shows progress. */
-.psn-wizard-rail {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  position: relative;
-}
-.psn-wizard-step {
-  position: relative;
-  display: flex;
-  flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
-  padding: 12px 14px 14px;
-  border: 1px solid var(--c-line);
-  border-radius: 8px;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--dsw-static-neutral-00) 85%, transparent), rgba(248, 250, 252, 0.65));
-  text-align: left;
-  cursor: pointer;
-  transition: border-color .2s ease, background .2s ease, transform .15s ease, box-shadow .2s ease;
-}
-.psn-wizard-step:hover {
-  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.5%, transparent);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px color-mix(in srgb, var(--dsw-static-neutral-1000) 6%, transparent);
-}
-.psn-wizard-step.is-active {
-  border-color: var(--dsw-alias-state-business-primary);
-  background:
-    linear-gradient(135deg, color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.16%, transparent) 0%, color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.04%, transparent) 100%);
-  box-shadow: 0 4px 16px color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.18%, transparent);
-}
-.psn-wizard-step.is-past {
-  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.35%, transparent);
-}
-.psn-wizard-step-num {
-  font-family: var(--ds-font-family-code);
-  font-size: 9.5px;
-  font-weight: 600;
-  letter-spacing: 0.18em;
-  color: var(--dsw-alias-label-tertiary);
-}
-.psn-wizard-step.is-active .psn-wizard-step-num {
-  color: var(--dsw-alias-state-business-primary);
-}
-.psn-wizard-step-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.10%, transparent);
-  color: var(--dsw-alias-state-business-primary);
-  margin-bottom: 2px;
-}
-.psn-wizard-step.is-active .psn-wizard-step-icon {
-  background: var(--dsw-alias-state-business-primary);
-  color: var(--dsw-static-neutral-00);
-  box-shadow: 0 0 12px color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.4%, transparent);
-}
-.psn-wizard-step-label {
-  font-family: var(--dsw-font-family);
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--dsw-alias-label-primary);
-  letter-spacing: 0.01em;
-}
-.psn-wizard-step-hint {
-  font-size: 10.5px;
-  color: var(--dsw-alias-label-tertiary);
-  letter-spacing: 0;
-  font-weight: 400;
-  line-height: 1.4;
-}
-
-/* Pane — only the active step's fields live here. Two-column grid
-   inside; rows use 12px gap. Scrollable if content overflows. */
-.psn-wizard-pane {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 4px 2px 8px;
-}
-.psn-pane-grid {
-  display: grid;
-  gap: 14px;
-}
-.psn-pane-grid.is-cols-1 { grid-template-columns: 1fr; }
-.psn-pane-grid.is-cols-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.psn-pane-preview {
-  border: 1px solid var(--c-line);
-  border-radius: 8px;
-  padding: 12px 14px;
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--dsw-static-neutral-00) 70%, transparent), rgba(248, 250, 252, 0.45));
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-height: 240px;
-  margin-bottom: 14px;
-}
-.psn-pane-preview-eyebrow {
-  font-family: var(--dsw-font-family);
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 0.28em;
-  color: var(--dsw-alias-state-business-primary);
-  text-transform: uppercase;
-}
-.psn-pane-preview-md {
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--dsw-alias-label-primary);
-  flex: 1 1 auto;
-  overflow-y: auto;
-  max-height: 220px;
-}
-.psn-pane-preview-md > * { max-width: 100%; }
-.psn-pane-preview-md > *:first-child { margin-top: 0; }
-.psn-pane-preview-md > *:last-child { margin-bottom: 0; }
-.psn-pane-preview-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.psn-pane-preview-tag {
-  font-size: 10px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.10%, transparent);
-  color: var(--dsw-alias-state-business-primary);
-}
-
-/* Footer — Back / Next on the left, step counter on the right. */
-.psn-wizard-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 12px 0 0;
-  border-top: 1px solid var(--c-line);
-  margin-top: 4px;
-}
-.psn-wizard-footer-left {
-  display: flex;
-  gap: 8px;
-}
-.psn-wizard-nav {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 12px;
-  border: 1px solid var(--c-line);
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--dsw-static-neutral-00) 60%, transparent);
-  color: var(--dsw-alias-label-primary);
-  font-size: 12px;
-  cursor: pointer;
-  transition: border-color .2s ease, color .2s ease, transform .2s ease;
-}
-.psn-wizard-nav:hover:not(:disabled) {
-  border-color: var(--dsw-alias-state-business-primary);
-  color: var(--dsw-alias-state-business-primary);
-  transform: translateY(-1px);
-}
-.psn-wizard-nav:active:not(:disabled) {
-  transform: translateY(0) scale(0.97);
-}
-.psn-wizard-nav:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-.psn-wizard-step-indicator {
-  font-family: var(--ds-font-family-code);
-  font-size: 10.5px;
-  letter-spacing: 0.1em;
-  color: var(--dsw-alias-label-tertiary);
-  font-weight: 600;
-}
-
-/* Field — used inside each pane. Single row, label above input. */
-.psn-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-.psn-field.is-disabled { opacity: 0.55; }
-.psn-field-head {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding: 22px 14px 12px 24px;
 }
-.psn-field-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11.5px;
+.fm-head-main { min-width: 0; }
+.fm-title {
+  margin: 0;
+  font-family: var(--dsw-font-family);
+  font-size: 16px;
+  line-height: 24px;
   font-weight: 500;
   color: var(--dsw-alias-label-primary);
-  letter-spacing: 0.005em;
 }
-.psn-field-required {
-  color: var(--dsw-alias-state-business-primary);
-  font-size: 7px;
-}
-.psn-field-tail {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.psn-field-counter {
-  font-family: var(--ds-font-family-code);
-  font-size: 10px;
-  color: var(--dsw-alias-label-tertiary);
-}
-.psn-field-counter.is-over { color: var(--dsw-alias-state-error-primary); }
-.psn-field-mark { color: var(--dsw-alias-state-business-primary); display: inline-flex; }
-.psn-field-control {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-.psn-field-hint {
-  font-size: 10.5px;
-  color: var(--dsw-alias-label-tertiary);
-  line-height: 1.4;
-  margin: 0;
-}
-.psn-field.is-invalid .psn-field-hint { color: var(--dsw-alias-state-error-primary); font-style: italic; }
-
-/* Voice input framing — 「 」 marks the field as quoted speech. */
-
-
-
-/* Expression editor — category rows + add button. */
-.psn-expr-editor {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.psn-expr-row {
-  display: grid;
-  grid-template-columns: 140px 1fr 32px;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border: 1px solid var(--c-line);
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--dsw-static-neutral-00) 50%, transparent);
-}
-.psn-expr-del {
+/* dsh dialog close: 28×28 r8, interactive-bg hover. */
+.fm-close {
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 28px;
   height: 28px;
-  border: 1px solid var(--c-line);
-  border-radius: 5px;
-  background: transparent;
-  color: var(--dsw-alias-label-tertiary);
-  cursor: pointer;
-  transition: color .15s ease, border-color .15s ease;
-}
-.psn-expr-del:hover {
-  color: var(--dsw-alias-state-error-primary);
-  border-color: var(--dsw-alias-state-error-primary);
-}
-.psn-expr-add {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  align-self: flex-start;
-  padding: 6px 10px;
-  border: 1px dashed var(--c-line);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 11.5px;
-  cursor: pointer;
-  transition: color .15s ease, border-color .15s ease;
-}
-.psn-expr-add:hover {
-  color: var(--dsw-alias-state-business-primary);
-  border-color: var(--dsw-alias-state-business-primary);
-}
-
-/* Click action editor — part id row + dual lanes. */
-
-
-
-
-
-
-.psn-click-part {
-  display: grid;
-  grid-template-columns: 50px 1fr 32px;
-  align-items: center;
-  gap: 8px;
-}
-.psn-click-part-label {
-  font-family: var(--dsw-font-family);
-  font-size: 9.5px;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--dsw-alias-label-tertiary);
-}
-.psn-click-lanes {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-.psn-click-lane {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px;
-  border: 1px solid var(--c-line);
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--dsw-static-neutral-00) 40%, transparent);
-}
-.psn-click-lane-label {
-  font-family: var(--dsw-font-family);
-  font-size: 9.5px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--dsw-alias-state-business-primary);
-}
-/* psn-click-blip — consolidated below */
-.psn-click-add-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px;
-  border: 1px solid var(--dsw-alias-state-business-primary);
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.04%, transparent);
-}
-.psn-click-add-input { flex: 1 1 auto; min-width: 0; }
-.psn-click-picker {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px 0 0;
-}
-.psn-click-picker-eyebrow {
-  font-family: var(--dsw-font-family);
-  font-size: 9.5px;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--dsw-alias-label-tertiary);
-}
-.psn-click-picker-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.psn-click-picker-chip {
-  padding: 3px 8px;
-  border: 1px solid var(--c-line);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--dsw-static-neutral-00) 70%, transparent);
-  color: var(--dsw-alias-label-primary);
-  font-family: var(--ds-font-family-code);
-  font-size: 10.5px;
-  cursor: pointer;
-  transition: border-color .15s ease, background .15s ease, color .15s ease;
-}
-.psn-click-picker-chip:hover:not(:disabled) {
-  border-color: var(--dsw-alias-state-business-primary);
-  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.10%, transparent);
-  color: var(--dsw-alias-state-business-primary);
-}
-.psn-click-picker-chip.is-used,
-.psn-click-picker-chip:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-
-
-
-
-.psn-edit {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  min-width: 0;
-}
-
-/* ============================================================================
-   FormModal — public component (renderer/ui/components/form-modal/).
-   Generic settings-form modal with stepper, lock-while-saving, success
-   burst. Used by persona editor; designed to be reused by other
-   settings forms (tools, providers, …).
-============================================================================ */
-.fm-backdrop {
-  position: fixed;
-  top: var(--shell-titlebar-h, 0px);
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 1000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: var(--dsw-alias-bg-mask-1);
-}
-.fm-backdrop.is-locking { cursor: progress; }
-.fm-shell {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  max-width: 820px;
-  max-height: calc(100vh - 48px);
-  background: var(--dsw-alias-bg-layer-2);
-  border: 1px solid var(--dsw-alias-border-inverted);
-  border-radius: 24px;
-  box-shadow: var(--dsw-shadow-lv3);
-  overflow: hidden;
-  transform-origin: center;
-}
-.fm-shell--md { max-width: 640px; }
-.fm-shell--lg { max-width: 820px; }
-
-.fm-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px 20px;
-  border-bottom: 1px solid var(--dsw-alias-border-l1);
-}
-.fm-head-title {
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--dsw-alias-label-primary);
-  letter-spacing: -0.005em;
-}
-.fm-head-close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--dsw-alias-label-tertiary);
-  cursor: pointer;
-  transition: color .2s ease, border-color .2s ease;
-}
-.fm-head-close:hover:not(:disabled) {
-  color: var(--dsw-alias-state-error-primary);
-  border-color: var(--dsw-alias-state-error-primary);
-}
-.fm-head-close:disabled { opacity: 0.4; cursor: not-allowed; }
-
-/* Stepper rail. */
-.fm-rail {
-  display: grid;
-  gap: 6px;
-  padding: 10px 18px;
-  background: color-mix(in srgb, var(--dsw-static-neutral-bluish-50) 40%, transparent);
-  border-bottom: 1px solid var(--c-line);
-}
-.fm-rail { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
-.fm-step {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  padding: 10px 12px 12px;
-  border: 1px solid var(--c-line);
+  border: none;
   border-radius: 8px;
-  background: color-mix(in srgb, var(--dsw-static-neutral-00) 85%, transparent);
-  text-align: left;
+  background: transparent;
   cursor: pointer;
-  transition: border-color .2s ease, background .2s ease, transform .15s ease, box-shadow .2s ease;
+  color: var(--dsw-alias-label-secondary);
+  transition: background var(--ds-transition-duration) var(--ds-ease-in-out);
 }
-.fm-step:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.5%, transparent);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px color-mix(in srgb, var(--dsw-static-neutral-1000) 6%, transparent);
-}
-.fm-step.is-active {
-  border-color: var(--dsw-alias-state-business-primary);
-  background: linear-gradient(135deg, color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.18%, transparent) 0%, color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.04%, transparent) 100%);
-  box-shadow: 0 4px 16px color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.18%, transparent);
-}
-.fm-step.is-past { border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.35%, transparent); }
-.fm-step:disabled { opacity: 0.5; cursor: not-allowed; }
-.fm-step-num {
-  font-family: var(--ds-font-family-code);
-  font-size: 9.5px;
-  font-weight: 600;
-  letter-spacing: 0.18em;
-  color: var(--dsw-alias-label-tertiary);
-}
-.fm-step.is-active .fm-step-num { color: var(--dsw-alias-state-business-primary); }
-.fm-step-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.10%, transparent);
-  color: var(--dsw-alias-state-business-primary);
-}
-.fm-step.is-active .fm-step-icon {
-  background: var(--dsw-alias-state-business-primary);
-  color: var(--dsw-static-neutral-00);
-  box-shadow: 0 0 10px color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.4%, transparent);
-}
-.fm-step-label {
-  font-family: var(--dsw-font-family);
+.fm-close:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+.fm-close:disabled { opacity: 0.4; cursor: not-allowed; }
+.fm-close:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--dsw-alias-border-l3); }
+
+/* Phase status line under the title. */
+.fm-status {
+  display: block;
+  min-height: 18px;
+  margin-top: 2px;
   font-size: 12px;
-  font-weight: 600;
-  color: var(--dsw-alias-label-primary);
-}
-.fm-step-hint {
-  font-size: 10.5px;
+  line-height: 18px;
   color: var(--dsw-alias-label-tertiary);
-  line-height: 1.4;
+  transition: color 0.3s var(--ds-ease-in-out);
+  animation: fm-status-in 0.4s var(--ds-ease-in-out) both;
+}
+.fm-status.is-saving  { color: var(--dsw-alias-state-business-primary); }
+.fm-status.is-success { color: var(--dsw-alias-state-success-primary); }
+.fm-status.is-error    { color: var(--dsw-alias-state-error-primary); }
+@keyframes fm-status-in {
+  from { opacity: 0; transform: translateY(-2px); }
+  to   { opacity: 1; transform: none; }
 }
 
-/* Body — single scrolling pane. The form fills the available space
-   without overflow. */
 .fm-body {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 4px 0 0;
+  padding: 4px 24px 0;
 }
-.fm-body-inner {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 12px 18px 16px;
+/* Wide patch-bay layouts manage their own overflow + shadows. */
+.fm-body > .tce-layout { overflow: visible; }
+
+/* Inline failure line — dsh form .error vocabulary. */
+.fm-error {
+  margin: 12px 24px 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-state-error-primary);
 }
 
-/* Footer — Back/Cancel on the left, save (or Next) on the right.
-   `rightAlignFooter` mode: all actions right-aligned in a single row. */
+/* Footer — dsh dialog footer: right-aligned, gap-8, 0 24 gutters; the
+   confirm/cancel pair rides the md capsule (h36 r18, 14/22). */
 .fm-foot {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-  padding: 10px 18px;
-  border-top: 1px solid var(--c-line);
-  background: linear-gradient(180deg, rgba(248, 250, 252, 0.2), color-mix(in srgb, var(--dsw-static-neutral-00) 50%, transparent));
+  margin-top: 20px;
+  padding: 0 24px;
 }
-.fm-foot-left { display: inline-flex; gap: 8px; align-items: center; }
-.fm-foot-right { display: inline-flex; gap: 8px; align-items: center; margin-left: auto; }
-/* Form-modal footer buttons are dialog CTAs — restore the dsh md capsule
-   (the delegated Button's default is the settings sm). */
+.fm-foot-side { display: inline-flex; align-items: center; gap: 8px; margin-right: auto; }
+.fm-foot.is-right .fm-foot-side { margin-right: 0; margin-left: auto; }
 .fm-foot .ui-btn {
   height: 36px;
   padding: 0 14px;
@@ -6190,290 +4922,9 @@ input[type='number'] { -moz-appearance: textfield; }
   font-size: 14px;
   line-height: 22px;
 }
-/* fm-save — the form-modal save button. Carries the dsh primary-capsule
-   vocabulary (the delegated dsh Button covers the other footer buttons);
-   these rules only add the .fm-* bits (button morph on phase change). */
-.fm-save {
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  height: 36px;
-  padding: 0 14px;
-  border: none;
-  border-radius: 18px;
-  font: inherit;
-  font-size: 14px;
-  line-height: 22px;
-  cursor: pointer;
-  background: var(--dsw-alias-button-primary-fill);
-  color: var(--dsw-alias-label-primary-foreground);
-}
-.fm-save:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }
-.fm-save:disabled { cursor: not-allowed; opacity: 0.4; }
-
-/* ── Phase-scoped animations (same as psn-modal-host but scoped to
-     .fm-backdrop so the public FormModal doesn't depend on persona-
-     specific selectors). */
-.fm-backdrop[data-phase="success"] .ui-modal {
-  animation: psn-stamp-flash 0.7s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-.fm-backdrop[data-phase="error"] .ui-modal {
-  animation: psn-seal-shake 0.55s cubic-bezier(0.36, 0.07, 0.19, 0.97);
-}
-.fm-backdrop[data-phase="saving"]  .fm-status-line { color: var(--dsw-alias-state-business-primary); }
-.fm-backdrop[data-phase="success"] .fm-status-line { color: var(--dsw-alias-state-success-primary); }
-.fm-backdrop[data-phase="error"]   .fm-status-line { color: var(--dsw-alias-state-error-primary); }
-/* Saving phase — dim body + disable interaction, same as SaveFx. */
-.fm-backdrop[data-phase="saving"] .fm-body {
-  opacity: 0.42;
-  pointer-events: none;
-  user-select: none;
-  transform: scale(0.985);
-  filter: saturate(0.65);
-  transition: opacity 0.32s cubic-bezier(0.4, 0, 0.2, 1),
-              transform 0.32s cubic-bezier(0.4, 0, 0.2, 1),
-              filter 0.32s cubic-bezier(0.4, 0, 0.2, 1);
-}
-.fm-backdrop[data-phase="saving"] .fm-head-close {
-  pointer-events: none;
-  opacity: 0.3;
-}
-/* Success — brief body flash. */
-.fm-backdrop[data-phase="success"] .fm-body {
-  transition: filter 0.4s ease;
-  filter: saturate(1.1) brightness(1.02);
-}
-/* Error — body tints red briefly. */
-.fm-backdrop[data-phase="error"] .fm-body {
-  transition: filter 0.3s ease;
-  filter: saturate(0.8) brightness(0.97);
-}
-.fm-status-line {
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  transition: color 0.2s ease;
-}
-.fm-status-dots {
-  display: inline-flex;
-  gap: 3px;
-  margin-left: 4px;
-  vertical-align: middle;
-}
-.fm-status-dots > i {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.4;
-  animation: fm-dot-pulse 1.2s ease-in-out infinite;
-}
-.fm-status-dots > i:nth-child(2) { animation-delay: 0.2s; }
-.fm-status-dots > i:nth-child(3) { animation-delay: 0.4s; }
-.fm-vignette {
-  position: fixed;
-  inset: 0;
-  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 4%, transparent);
-  pointer-events: none;
-  z-index: 1;
-  animation: fm-vignette-pulse 0.4s ease-out;
-}
-@keyframes fm-vignette-pulse {
-  from { opacity: 0; } to { opacity: 1; }
-}
-
-/* ── Saving — button morphs into a busy state. */
-.fm-save--saving {
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.92%, transparent) 0%,
-    color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.7%, transparent) 30%,
-    color-mix(in srgb, var(--dsw-static-blue-500) 95%, transparent) 50%,
-    color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.7%, transparent) 70%,
-    color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.92%, transparent) 100%
-  );
-  background-size: 220% 100%;
-  animation: fm-save-shimmer 1.6s linear infinite;
-  cursor: progress;
-  border-color: transparent;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.18%, transparent);
-  color: var(--dsw-static-neutral-00);
-}
-@keyframes fm-save-shimmer {
-  from { background-position: 100% 0; }
-  to   { background-position: -120% 0; }
-}
-
-/* ── Success — green + bright glow + checkmark. Burst ring is
-     layered on top via the .fm-save-burst pseudo. */
-.fm-save--success {
-  background: linear-gradient(180deg, var(--dsw-alias-state-success-primary), color-mix(in srgb, var(--dsw-alias-state-success-primary) 75%, var(--dsw-static-neutral-1000)));
-  border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 60%, transparent);
-  box-shadow: 0 4px 18px rgba(74, 168, 136, 0.45), inset 0 1px 0 color-mix(in srgb, var(--dsw-static-neutral-00) 35%, transparent);
-  animation: fm-save-pulse 0.5s ease-out;
-}
-@keyframes fm-save-pulse {
-  0%   { transform: scale(1); }
-  35%  { transform: scale(1.04); }
-  100% { transform: scale(1); }
-}
-
-/* ── Error — red + shake. The border flashes red briefly to draw
-     the eye. Color reverts to idle on next save. */
-.fm-save--error {
-  background: linear-gradient(180deg, var(--dsw-alias-state-error-primary), color-mix(in srgb, var(--dsw-alias-state-error-primary) 60%, var(--dsw-alias-state-warn-primary)));
-  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 60%, transparent);
-  box-shadow: 0 4px 18px color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, transparent), inset 0 1px 0 color-mix(in srgb, var(--dsw-static-neutral-00) 35%, transparent);
-  animation: fm-save-shake 0.4s ease-out;
-}
-@keyframes fm-save-shake {
-  0%, 100% { transform: translateX(0); }
-  20%      { transform: translateX(-6px); }
-  40%      { transform: translateX(5px); }
-  60%      { transform: translateX(-3px); }
-  80%      { transform: translateX(2px); }
-}
-
-/* SaveFx-style interaction — dots animation for the saving state
-   (NOT a spinner; the user wants SaveFx's exact pattern). Three
-   dots that fade in sequence give a "thinking" feel that reads
-   better than a spinning circle. */
-.fm-confirm-content {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  position: relative;
-  z-index: 1;
-}
-.fm-confirm-dots {
-  display: inline-flex;
-  gap: 3px;
-  margin-right: 4px;
-}
-.fm-confirm-dots > i {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.35;
-  animation: fm-confirm-dot 1s ease-in-out infinite;
-}
-.fm-confirm-dots > i:nth-child(2) { animation-delay: 0.15s; }
-.fm-confirm-dots > i:nth-child(3) { animation-delay: 0.30s; }
-@keyframes fm-confirm-dot {
-  0%, 80%, 100% { opacity: 0.35; transform: scale(0.85); }
-  40%           { opacity: 1;    transform: scale(1.1); }
-}
-
-/* Burst + sparkles on success. Mounted always; opacity gated by
-   data-phase="success" so it can be triggered without a re-mount. */
-.fm-confirm-fx {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity .2s ease;
-}
-[data-phase="success"] .fm-confirm-fx { opacity: 1; }
-.fm-burst-ring {
-  position: absolute;
-  inset: 0;
-  border-radius: 8px;
-  background: radial-gradient(circle, color-mix(in srgb, var(--dsw-static-neutral-00) 55%, transparent) 0%, transparent 70%);
-  animation: fm-burst-grow 0.9s cubic-bezier(.22, .61, .36, 1) forwards;
-}
-@keyframes fm-burst-grow {
-  0%   { transform: scale(0.6); opacity: 0.9; }
-  100% { transform: scale(1.4); opacity: 0; }
-}
-.fm-sparkles {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-.fm-sparkles > i {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #fff, color-mix(in srgb, var(--dsw-static-neutral-00) 50%, transparent));
-  box-shadow: 0 0 8px color-mix(in srgb, var(--dsw-static-neutral-00) 80%, transparent);
-  transform: translate(-50%, -50%);
-  animation: fm-sparkle-fly 0.9s cubic-bezier(.22, .61, .36, 1) forwards;
-  animation-delay: var(--d, 0s);
-  opacity: 0;
-}
-@keyframes fm-sparkle-fly {
-  0%   { transform: translate(-50%, -50%) scale(0.3); opacity: 0; }
-  20%  { transform: translate(calc(-50% + var(--tx) * 0.4), calc(-50% + var(--ty) * 0.4)) scale(1); opacity: 1; }
-  100% { transform: translate(calc(-50% + var(--tx)), calc(-50% + var(--ty))) scale(0.4); opacity: 0; }
-}
-
-/* Error vignette — red inner glow around the shell, matches the
-   SaveFx "something went wrong" cue without changing the button
-   shape. */
-.fm-vignette {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  border-radius: 12px;
-  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-error-primary) 70%, transparent),
-              inset 0 0 24px color-mix(in srgb, var(--dsw-alias-state-error-primary) 25%, transparent);
-  animation: fm-vignette-pulse 0.4s ease-out;
-  z-index: 4;
-}
-@keyframes fm-vignette-pulse {
-  0%   { opacity: 0; }
-  100% { opacity: 1; }
-}
-
-/* Lock overlay — covers the body while saving. Animates in/out
-   with animejs (managed in the component). */
-.fm-lock {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  pointer-events: none;
-  opacity: 0;
-  background: color-mix(in srgb, var(--dsw-static-neutral-00) 50%, transparent);
-  backdrop-filter: blur(0px);
-  z-index: 5;
-  border-radius: 12px;
-  transition: backdrop-filter 0.2s ease;
-}
-.fm-lock.is-active { pointer-events: auto; }
-.fm-lock-dots {
-  display: inline-flex;
-  gap: 5px;
-  align-items: center;
-}
-.fm-lock-dots > i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--dsw-alias-state-business-primary);
-  opacity: 0.35;
-  animation: fm-dot-pulse 1.2s ease-in-out infinite;
-}
-.fm-lock-dots > i:nth-child(2) { animation-delay: 0.2s; }
-.fm-lock-dots > i:nth-child(3) { animation-delay: 0.4s; }
-@keyframes fm-dot-pulse {
-  0%, 100% { opacity: 0.35; transform: scale(0.85); }
-  50% { opacity: 1; transform: scale(1.15); }
-}
-.fm-lock-label {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--dsw-alias-state-business-primary);
-  letter-spacing: 0.01em;
-}
+/* Busy keeps the primary family readable while locked — dsh busy is a
+   label swap + disabled, no spinner and no recolor morph. */
+.fm-foot .ui-btn.primary:disabled { cursor: progress; opacity: 0.92; }
 
 /* Field — used inside fm-body-inner. */
 .fm-field {
@@ -7176,27 +5627,6 @@ input[type='number'] { -moz-appearance: textfield; }
 /* mono variant — for model id + url (technical identifiers) */
 .ui-input.is-mono { font-family: var(--ds-font-family-code); letter-spacing: 0.005em; }
 
-.tce-head {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.tce-head-eyebrow {
-  font-family: var(--dsw-font-family);
-  font-size: 9.5px;
-  letter-spacing: 0.24em;
-  color: var(--dsw-alias-label-tertiary);
-  text-transform: uppercase;
-}
-.tce-head-title {
-  font-family: var(--dsw-font-family);
-  font-size: 18px;
-  font-weight: 500;
-  font-style: italic;
-  color: var(--dsw-alias-label-primary);
-  letter-spacing: 0.005em;
-}
-
 /* ---- Two-column layout ----
    LEFT  — channel strips + activate toggle
    RIGHT — live preview card
@@ -7511,343 +5941,6 @@ input[type='number'] { -moz-appearance: textfield; }
 
 
 
-
-/* === Persona modal · save feedback (full-card cinema choreography) ======
-   Single .psn-modal-host[data-phase] selector drives the whole event:
-   - saving: form column dims (focus shift), portrait card glows,
-     outer avatar ring starts a slow spin, archive № digit shimmers
-   - success: portrait card flashes ok color, a burst ring expands from
-     the avatar, 6 sparkle dots fly outward, modal scales 1.02× briefly
-   - error:   modal card shakes, fullscreen red vignette flashes twice,
-     avatar ring turns red, button shakes
-   Only 3 small new keyframes (psn-burst, psn-sparkle, psn-vignette-flash);
-   everything else reuses spin / psn-stamp-flash / psn-seal-shake /
-   text-fade-in / skeleton-shimmer already in this stylesheet.
-   ===================================================================== */
-
-.psn-modal-host { display: contents; }
-
-/* SaveFx pads every modal's body content by default so focus rings and
-   card shadows never clip against the modal edge. The wrapper owns the
-   scroll; the shared patch-bay (.tce-layout) defers to it (overflow off)
-   so its preview shadow / inputs render into the padding, not past it. */
-.save-fx-body {
-  padding: 8px;
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-}
-.save-fx-body > .tce-layout {
-  overflow: visible;
-}
-
-/* Phase-scoped modal card scale on success */
-.psn-modal-host[data-phase="success"] .ui-modal {
-  animation: psn-stamp-flash 0.7s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-.psn-modal-host[data-phase="error"] .ui-modal {
-  animation: psn-seal-shake 0.55s cubic-bezier(0.36, 0.07, 0.19, 0.97);
-}
-
-/* ---- SaveFx shared chrome ------------------------------------------------
-   SaveFx (renderer/ui/components/save-fx.tsx) wraps <Modal> with the persona
-   save chrome. It mounts `phase`-driven status line / button morph / error
-   vignette / success burst+sparkles. The host wrapper carries
-   `data-phase` so the existing `.psn-modal-host[data-phase]` rules in
-   this stylesheet fire without SaveFx re-implementing them.
-
-   The success particles anchor here at modal center (= viewport center,
-   since `.ui-modal-backdrop` centers the modal via flex and the modal
-   has backdrop-filter that creates the containing block). */
-.save-fx-success-anchor {
-  position: fixed;
-  top: 50%; left: 50%;
-  width: 0; height: 0;
-  pointer-events: none;
-  z-index: 2;
-}
-
-/* Cron editor + MCP keep minSavingMs/minSuccessMs=1500 — their burst is
-   viewport-centered, so the longer hold gives the sparkles time to read.
-   Provider + TTS Engine anchor their burst inside the right-hand
-   `.tce-preview` (same trick persona uses on `.psn-portrait-frame`), so
-   the burst is prominent enough to run at the default 800ms beat and stay
-   in lock-step with the persona modal. */
-
-
-/* ---- Status line under title ----------------------------------------- */
-.save-fx-success-anchor {
-  position: fixed;
-  top: 50%; left: 50%;
-  width: 0; height: 0;
-  pointer-events: none;
-  z-index: 2;
-}
-.psn-status-line {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 4px;
-  font-family: var(--dsw-font-family);
-  font-size: 10px;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-  color: var(--dsw-alias-label-tertiary);
-  min-height: 14px;
-  transition: color 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-.psn-status-line > * { animation: text-fade-in 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-.psn-modal-host[data-phase="saving"]  .psn-status-line { color: var(--dsw-alias-state-business-primary); }
-.psn-modal-host[data-phase="success"] .psn-status-line { color: var(--dsw-alias-state-success-primary); }
-.psn-modal-host[data-phase="error"]   .psn-status-line { color: var(--dsw-alias-state-error-primary); }
-
-/* ✶ glyph loading indicator — replaces the legacy three-dot spinner. */
-.psn-status-dots {
-  display: inline-flex;
-  align-items: center;
-  vertical-align: middle;
-  font-style: normal;
-  font-family: var(--ds-font-family-code);
-  animation: compaction-glyph-breath 1.6s ease-in-out infinite;
-}
-.psn-status-dots::before {
-  content: '✶';
-  font-style: normal;
-}
-
-.psn-status-line--hint {
-  color: var(--dsw-alias-label-tertiary);
-  font-style: italic;
-  letter-spacing: 0.16em;
-  text-transform: none;
-}
-
-/* ---- Confirm button morph ------------------------------------------- */
-.psn-modal-host[data-phase="saving"]  .ui-modal-actions .ui-btn.primary {
-  background: var(--dsw-alias-state-business-primary);
-  border-color: var(--dsw-alias-state-business-primary);
-  opacity: 0.92;
-  pointer-events: none;
-}
-.psn-modal-host[data-phase="success"] .ui-modal-actions .ui-btn.primary {
-  background: var(--dsw-alias-state-success-primary);
-  border-color: var(--dsw-alias-state-success-primary);
-}
-.psn-modal-host[data-phase="error"]   .ui-modal-actions .ui-btn.primary {
-  background: var(--dsw-alias-state-error-primary);
-  border-color: var(--dsw-alias-state-error-primary);
-}
-
-.psn-confirm-content { display: inline-flex; align-items: center; gap: 6px; }
-.psn-confirm-dots {
-  display: inline-flex;
-  align-items: center;
-  font-style: normal;
-  font-family: var(--ds-font-family-code);
-  animation: compaction-glyph-breath 1.6s ease-in-out infinite;
-}
-.psn-confirm-dots::before {
-  content: '✶';
-  font-style: normal;
-}
-
-/* ---- Saving phase · focus shift ------------------------------------- */
-.psn-modal-host[data-phase="saving"] .psn-edit {
-  opacity: 0.42;
-  transform: scale(0.985);
-  filter: saturate(0.65);
-  transition: opacity 0.32s cubic-bezier(0.4, 0, 0.2, 1),
-              transform 0.32s cubic-bezier(0.4, 0, 0.2, 1),
-              filter 0.32s cubic-bezier(0.4, 0, 0.2, 1);
-}
-.psn-modal-host[data-phase="saving"] .psn-chapter-glyph { opacity: 0.32; transition: opacity 0.3s; }
-
-.psn-modal-host[data-phase="saving"] .psn-portrait {
-  box-shadow:
-    0 0 0 1px var(--dsw-alias-state-business-primary),
-    0 0 36px -6px color-mix(in srgb, var(--dsw-static-deepseek-400) 45%, transparent),
-    0 12px 40px color-mix(in srgb, var(--dsw-static-neutral-1000) 14%, transparent);
-  transition: box-shadow 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-}
-.psn-modal-host[data-phase="saving"] .psn-portrait-ring.outer {
-  /* Local keyframe (psn-portrait-rotate) replaces the legacy shared
-     `spin` so the global spinner vocabulary stays claude-code's ✶
-     glyph + breath animation. The portrait-ring itself is decorative
-     chrome around the avatar, not a loader — its rotation is the
-     "stamping" beat, kept distinct from any spinner. */
-  animation: psn-portrait-rotate 2.6s linear infinite;
-  border: 1px dashed var(--dsw-alias-state-business-primary);
-  background: transparent;
-}
-@keyframes psn-portrait-rotate {
-  from { transform: rotate(0deg); }
-  to   { transform: rotate(360deg); }
-}
-/* Archive № digit subtly shimmers during saving — feels like data being
-   written. The shimmer keyframe already exists in this stylesheet. */
-.psn-modal-host[data-phase="saving"] .psn-portrait-stat:nth-child(4) dd code {
-  background-image: linear-gradient(90deg, transparent, color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.4%, transparent), transparent);
-  background-size: 200% 100%;
-  background-repeat: no-repeat;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: skeleton-shimmer 1.4s linear infinite;
-}
-
-/* ---- Success phase · card flash + burst + sparkles ------------------ */
-.psn-modal-host[data-phase="success"] .psn-edit {
-  opacity: 1; transform: scale(1); filter: none;
-  transition: opacity 0.32s, transform 0.32s, filter 0.32s;
-}
-.psn-modal-host[data-phase="success"] .psn-chapter-glyph { opacity: 1; transition: opacity 0.3s; }
-
-.psn-modal-host[data-phase="success"] .psn-portrait {
-  box-shadow:
-    0 0 0 1px var(--dsw-alias-state-success-primary),
-    0 0 50px -4px color-mix(in srgb, var(--dsw-alias-state-success-primary) 45%, transparent),
-    0 12px 40px color-mix(in srgb, var(--dsw-static-neutral-1000) 14%, transparent);
-  transition: box-shadow 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-}
-.psn-modal-host[data-phase="success"] .psn-portrait-ring.outer {
-  border-color: var(--dsw-alias-state-success-primary);
-  background: radial-gradient(circle at 30% 30%, color-mix(in srgb, var(--dsw-alias-state-success-primary) 15%, transparent), transparent 70%);
-}
-
-/* Burst ring — expanding glow from the avatar center. Rendered as
-   a sibling inside psn-portrait-frame on success. */
-.psn-burst-ring {
-  position: absolute;
-  inset: 50%;
-  width: 4px; height: 4px;
-  margin: -2px 0 0 -2px;
-  border-radius: 50%;
-  pointer-events: none;
-  background: var(--dsw-alias-state-success-primary);
-  animation: psn-burst 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-  z-index: 1;
-}
-@keyframes psn-burst {
-  0%   { box-shadow: 0 0 0 0 color-mix(in srgb, var(--dsw-alias-state-success-primary) 65%, transparent); opacity: 1; }
-  60%  { opacity: 1; }
-  100% { box-shadow: 0 0 0 70px transparent; opacity: 0; }
-}
-
-/* Sparkles — 6 dots fly outward from the avatar. CSS custom props
-   carry each dot's target X/Y and stagger delay (set inline). */
-.psn-sparkles {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.psn-sparkles > i {
-  position: absolute;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--dsw-alias-state-success-primary);
-  box-shadow: 0 0 6px color-mix(in srgb, var(--dsw-alias-state-success-primary) 70%, transparent);
-  animation: psn-sparkle 0.78s cubic-bezier(0.2, 0.8, 0.2, 1) var(--d, 0s) both;
-}
-@keyframes psn-sparkle {
-  0%   { transform: translate(-50%, -50%) translate(0, 0) scale(0.2); opacity: 0; }
-  18%  { opacity: 1; }
-  100% { transform: translate(-50%, -50%) translate(var(--tx, 0), var(--ty, 0)) scale(0.6); opacity: 0; }
-}
-
-/* ---- Error phase · shake + red vignette + red ring ------------------ */
-.psn-modal-host[data-phase="error"] .psn-edit {
-  opacity: 1; transform: scale(1); filter: none;
-  transition: opacity 0.3s;
-}
-.psn-modal-host[data-phase="error"] .psn-portrait-ring.outer {
-  border-color: var(--dsw-alias-state-error-primary) !important;
-  background: transparent !important;
-  animation: none !important;
-}
-.psn-modal-host[data-phase="error"] .psn-portrait {
-  box-shadow:
-    0 0 0 1px var(--dsw-alias-state-error-primary),
-    0 0 32px -8px color-mix(in srgb, var(--dsw-alias-state-error-primary) 40%, transparent),
-    0 12px 40px color-mix(in srgb, var(--dsw-static-neutral-1000) 14%, transparent);
-  transition: box-shadow 0.4s;
-}
-
-/* ---- Provider / TTS Engine modals · panel parity with persona -------
-   These modals share persona's left/right panel beat: the left form
-   (.tce-edit) dims while saving; the right preview (.tce-preview)
-   glows per phase. Mirrors .psn-edit / .psn-portrait above, minus the
-   portrait-frame avatar pieces (rings / glyph / burst) — those have no
-   equivalent here. The centered SaveFx burst still fires at success. */
-.psn-modal-host[data-phase="saving"] .tce-edit {
-  opacity: 0.42;
-  transform: scale(0.985);
-  filter: saturate(0.65);
-  transition: opacity 0.32s cubic-bezier(0.4, 0, 0.2, 1),
-              transform 0.32s cubic-bezier(0.4, 0, 0.2, 1),
-              filter 0.32s cubic-bezier(0.4, 0, 0.2, 1);
-}
-.psn-modal-host[data-phase="success"] .tce-edit,
-.psn-modal-host[data-phase="error"] .tce-edit {
-  opacity: 1; transform: scale(1); filter: none;
-  transition: opacity 0.32s, transform 0.32s, filter 0.32s;
-}
-.psn-modal-host[data-phase="saving"] .tce-preview {
-  box-shadow:
-    0 0 0 1px var(--dsw-alias-state-business-primary),
-    0 0 36px -6px color-mix(in srgb, var(--dsw-static-deepseek-400) 45%, transparent),
-    0 12px 40px color-mix(in srgb, var(--dsw-static-neutral-1000) 14%, transparent);
-  transition: box-shadow 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-}
-.psn-modal-host[data-phase="success"] .tce-preview {
-  box-shadow:
-    0 0 0 1px var(--dsw-alias-state-success-primary),
-    0 0 50px -4px color-mix(in srgb, var(--dsw-alias-state-success-primary) 45%, transparent),
-    0 12px 40px color-mix(in srgb, var(--dsw-static-neutral-1000) 14%, transparent);
-  transition: box-shadow 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-}
-.psn-modal-host[data-phase="error"] .tce-preview {
-  box-shadow:
-    0 0 0 1px var(--dsw-alias-state-error-primary),
-    0 0 32px -8px color-mix(in srgb, var(--dsw-alias-state-error-primary) 40%, transparent),
-    0 12px 40px color-mix(in srgb, var(--dsw-static-neutral-1000) 14%, transparent);
-  transition: box-shadow 0.4s;
-}
-
-/* Fullscreen red vignette — sibling of the modal, sits on top of the
-   backdrop but below the modal card. Flashes twice on phase enter. */
-.psn-vignette {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(circle at 50% 50%, transparent 30%, color-mix(in srgb, var(--dsw-alias-state-error-primary) 42%, transparent) 100%);
-  animation: psn-vignette-flash 0.7s ease-out 1;
-  z-index: 5;
-}
-@keyframes psn-vignette-flash {
-  0%   { opacity: 0; }
-  20%  { opacity: 0.55; }
-  40%  { opacity: 0.18; }
-  60%  { opacity: 0.45; }
-  100% { opacity: 0; }
-}
-
-/* Reused by the button morph: success scale + error shake. Defined
-   here because no other modal needs them — kept tiny on purpose. */
-@keyframes psn-stamp-flash {
-  0%   { transform: scale(1); }
-  40%  { transform: scale(1.04); }
-  100% { transform: scale(1); }
-}
-@keyframes psn-seal-shake {
-  0%, 100% { transform: translateX(0); }
-  25%      { transform: translateX(-4px); }
-  75%      { transform: translateX(4px); }
-}
 
 /* ============================================================================
    Status tile (homepage header)
@@ -8237,12 +6330,6 @@ input[type='number'] { -moz-appearance: textfield; }
 
 /* Modal body — single scrolling column. */
 
-/* Persona wizard — taller than the default sheet so the hero + rail +
-   pane fit without cramping. */
-.fm-backdrop .ui-modal--lg {
-  max-height: 92vh;
-}
-
 /* Hero strip — avatar + name + tags. */
 
 
@@ -8304,134 +6391,6 @@ input[type='number'] { -moz-appearance: textfield; }
 
 
 /* Personality split: editor left, preview right. */
-.psn-split {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 12px;
-}
-.psn-split-edit {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-}
-.psn-split-preview {
-  border: 1px solid var(--c-line);
-  border-radius: 8px;
-  padding: 10px 12px;
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--dsw-static-neutral-00) 70%, transparent), rgba(248, 250, 252, 0.45));
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-height: 220px;
-}
-.psn-split-preview-eyebrow {
-  font-family: var(--dsw-font-family);
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 0.28em;
-  color: var(--dsw-alias-state-business-primary);
-  text-transform: uppercase;
-}
-.psn-split-preview-md {
-  font-size: 12px;
-  line-height: 1.55;
-  color: var(--dsw-alias-label-primary);
-  flex: 1 1 auto;
-  overflow-y: auto;
-  max-height: 200px;
-}
-.psn-split-preview-md > * { max-width: 100%; }
-.psn-split-preview-md > *:first-child { margin-top: 0; }
-.psn-split-preview-md > *:last-child { margin-bottom: 0; }
-.psn-split-preview-md p { margin: 0 0 0.5em; }
-.psn-split-preview-md h1, .psn-split-preview-md h2, .psn-split-preview-md h3 {
-  margin: 0.5em 0 0.25em;
-  font-style: italic;
-  font-weight: 600;
-  font-size: 1.05em;
-  line-height: 1.2;
-}
-.psn-split-preview-md code {
-  font-family: var(--ds-font-family-code);
-  font-size: 0.9em;
-  padding: 0.05em 0.3em;
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--dsw-static-neutral-bluish-900) 8%, transparent);
-  word-break: break-word;
-}
-.psn-split-preview-md pre {
-  margin: 0.5em 0;
-  padding: 0.5em 0.6em;
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--dsw-static-neutral-bluish-900) 6%, transparent);
-  font-family: var(--ds-font-family-code);
-  font-size: 0.88em;
-  line-height: 1.5;
-  overflow-x: auto;
-}
-.psn-split-preview-md blockquote {
-  margin: 0.4em 0;
-  padding: 0.3em 0.7em;
-  border-left: 2px solid color-mix(in srgb, var(--dsw-static-neutral-bluish-900) 18%, transparent);
-  color: var(--dsw-alias-label-secondary);
-}
-.psn-split-preview-md ul, .psn-split-preview-md ol { margin: 0.4em 0; padding-left: 1.3em; }
-.psn-split-preview-md li + li { margin-top: 0.15em; }
-.psn-split-preview-md em { font-style: italic; }
-.psn-split-preview-md strong { font-weight: 600; }
-.psn-split-preview-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  border-top: 1px dashed color-mix(in srgb, var(--dsw-static-neutral-bluish-1000) 15%, transparent);
-  padding-top: 8px;
-}
-.psn-split-preview-tag {
-  font-size: 10px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.10%, transparent);
-  color: var(--dsw-alias-state-business-primary);
-}
-
-/* Inline preview card — rendered below the markdown editor. */
-.psn-preview-card {
-  margin-top: 8px;
-  padding: 12px 14px;
-  border: 1px solid var(--c-line);
-  border-radius: var(--r-md);
-  background: color-mix(in srgb, var(--dsw-static-neutral-00) 40%, transparent);
-}
-.psn-preview-card-eyebrow {
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--dsw-alias-state-business-primary);
-  margin-bottom: 6px;
-}
-.psn-preview-card-md {
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--dsw-alias-label-primary);
-}
-.psn-preview-card-md > * { max-width: 100%; }
-.psn-preview-card-md > *:first-child { margin-top: 0; }
-.psn-preview-card-md > *:last-child { margin-bottom: 0; }
-.psn-preview-card-md p { margin: 0 0 0.5em; }
-.psn-preview-card-md h1, .psn-preview-card-md h2, .psn-preview-card-md h3 {
-  margin: 0.6em 0 0.3em; font-weight: 600; line-height: 1.3;
-}
-.psn-preview-card-md code {
-  font-family: var(--ds-font-family-code); font-size: 11.5px;
-  padding: 1px 4px; border-radius: 3px;
-  background: color-mix(in srgb, var(--dsw-static-neutral-1000) 6%, transparent);
-}
-.psn-preview-card-md ul, .psn-preview-card-md ol { margin: 0.4em 0; padding-left: 1.3em; }
-.psn-preview-card-md li + li { margin-top: 0.15em; }
-
 /* Idle motion groups picker — now a single multi-select Dropdown,
    so no idle-specific styles are needed. */
 
@@ -8637,3 +6596,359 @@ input[type='number'] { -moz-appearance: textfield; }
 
 
 
+
+/* ============================================================================
+   McpAddModal — "DISPATCH DAEMON" airway-bill manifest
+   ----------------------------------------------------------------------------
+   The 1920s shipping-manifest aesthetic for the MCP server flow, re-based
+   on the dsh token sheet (--dsw-alias-* / --dsw-static-* / --ds-* motion):
+     .manifest-status-line   telegraph status strip under the eyebrow
+     .manifest-row           logbook row: tick + ordinal + label + hint + well
+     .manifest-confirm-*     ✶ busy glyph inside the confirm capsule
+     .inspector-seal         circular wax stamp (DRAFT/READY/INVALID)
+   Phase choreography keys off the PORTALED BACKDROP — a JSX wrapper
+   around <Modal> is not an ancestor of the overlay, so the historic
+   cron-modal-host wrapper rules never matched; [data-phase] now rides
+   the backdrop itself.
+============================================================================ */
+
+.manifest-status-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  font-family: var(--dsw-font-family);
+  font-size: 10px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--dsw-alias-label-tertiary);
+  min-height: 14px;
+  transition: color 0.3s var(--ds-ease-in-out);
+}
+.manifest-status-line > * { animation: text-fade-in 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.ui-modal-backdrop[data-phase="saving"]  .manifest-status-line { color: var(--dsw-alias-state-business-primary); }
+.ui-modal-backdrop[data-phase="success"] .manifest-status-line { color: var(--dsw-alias-state-success-primary); }
+.ui-modal-backdrop[data-phase="error"]   .manifest-status-line { color: var(--dsw-alias-state-error-primary); }
+
+/* ✶ glyph + breath — the manifest's loading vocabulary. */
+.manifest-status-dots {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  font-style: normal;
+  font-family: var(--ds-font-family-code);
+  color: var(--dsw-alias-state-business-primary);
+  animation: compaction-glyph-breath 1.6s ease-in-out infinite;
+}
+.manifest-status-dots::before { content: '✶'; font-style: normal; }
+
+.manifest-status-hint {
+  color: var(--dsw-alias-label-tertiary);
+  font-style: italic;
+  letter-spacing: 0.16em;
+  text-transform: none;
+}
+
+/* ---- Confirm capsule phase morph ----------------------------------- */
+.ui-modal-backdrop[data-phase="saving"]  .ui-modal-actions .ui-btn.primary {
+  background: var(--dsw-alias-state-business-primary);
+  border-color: var(--dsw-alias-state-business-primary);
+  opacity: 0.92;
+  pointer-events: none;
+}
+.ui-modal-backdrop[data-phase="success"] .ui-modal-actions .ui-btn.primary {
+  background: var(--dsw-alias-state-success-primary);
+  border-color: var(--dsw-alias-state-success-primary);
+}
+.ui-modal-backdrop[data-phase="error"]   .ui-modal-actions .ui-btn.primary {
+  background: var(--dsw-alias-state-error-primary);
+  border-color: var(--dsw-alias-state-error-primary);
+}
+
+.manifest-confirm-content { display: inline-flex; align-items: center; gap: 6px; }
+.manifest-confirm-dots {
+  display: inline-flex;
+  align-items: center;
+  font-style: normal;
+  font-family: var(--ds-font-family-code);
+  animation: compaction-glyph-breath 1.6s ease-in-out infinite;
+}
+.manifest-confirm-dots::before { content: '✶'; font-style: normal; }
+
+/* ---- Card beats: stamp flash on success, seal shake on error -------- */
+.ui-modal-backdrop[data-phase="success"] .ui-modal {
+  animation: manifest-stamp-flash 0.7s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.ui-modal-backdrop[data-phase="error"] .ui-modal {
+  animation: manifest-card-shake 0.55s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+@keyframes manifest-stamp-flash {
+  0%   { transform: scale(1); }
+  40%  { transform: scale(1.04); }
+  100% { transform: scale(1); }
+}
+@keyframes manifest-card-shake {
+  0%, 100% { transform: translateX(0); }
+  25%      { transform: translateX(-4px); }
+  75%      { transform: translateX(4px); }
+}
+
+/* ---- Saving · focus shift on the paper + seal spin ------------------ */
+.ui-modal-backdrop[data-phase="saving"] .shell-paper {
+  opacity: 0.42;
+  transform: scale(0.985);
+  filter: saturate(0.65);
+  box-shadow:
+    0 0 0 1px var(--dsw-alias-state-business-primary),
+    0 0 36px -6px color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, transparent),
+    0 12px 40px color-mix(in srgb, var(--dsw-static-neutral-1000) 14%, transparent);
+  transition:
+    opacity 0.32s var(--ds-ease-in-out),
+    transform 0.32s var(--ds-ease-in-out),
+    filter 0.32s var(--ds-ease-in-out),
+    box-shadow 0.4s var(--ds-ease-in-out);
+  pointer-events: none;
+}
+.ui-modal-backdrop[data-phase="success"] .shell-paper {
+  opacity: 1; transform: scale(1); filter: none;
+  transition: opacity 0.32s, transform 0.32s, filter 0.32s;
+}
+.ui-modal-backdrop[data-phase="error"] .shell-paper {
+  opacity: 1; transform: scale(1); filter: none;
+  transition: opacity 0.3s;
+}
+
+/* ---- Logbook field row ---------------------------------------------- */
+.manifest-row {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  grid-template-areas:
+    "marker label"
+    "marker input"
+    "marker hint";
+  column-gap: 10px;
+  row-gap: 4px;
+  padding: 6px 8px 8px;
+  position: relative;
+  background: transparent;
+  opacity: 0;
+  transform: translateX(-10px);
+  animation: manifest-row-in 0.42s var(--ds-ease-in-out) forwards;
+  animation-delay: var(--row-delay, 0ms);
+  transition: background var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+.manifest-row:hover {
+  background: color-mix(in srgb, var(--dsw-static-neutral-bluish-1000) 2.5%, transparent);
+}
+.manifest-row-marker { grid-area: marker; display: flex; align-items: flex-start; padding-top: 6px; }
+.manifest-row-tick {
+  font-family: var(--ds-font-family-code);
+  font-size: 13px;
+  color: var(--dsw-alias-label-tertiary);
+  transition: color var(--ds-transition-duration) var(--ds-ease-in-out), transform var(--ds-transition-duration) var(--ds-ease-in-out);
+  display: inline-block;
+}
+.manifest-row.is-complete .manifest-row-tick {
+  color: var(--dsw-alias-state-success-primary);
+  transform: scale(1.12);
+}
+.manifest-row.is-invalid .manifest-row-tick {
+  color: var(--dsw-alias-state-error-primary);
+  animation: manifest-row-shake 0.36s var(--ds-ease-in-out);
+}
+
+.manifest-row-label {
+  grid-area: label;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.manifest-row-ordinal {
+  font-family: var(--ds-font-family-code);
+  font-size: 10.5px;
+  letter-spacing: 0.18em;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+  text-transform: uppercase;
+}
+.manifest-row-label strong {
+  font-family: var(--dsw-font-family);
+  font-weight: 400;
+  font-size: 13px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--dsw-alias-label-primary);
+  transition: color var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+.manifest-row.is-invalid .manifest-row-label strong { color: var(--dsw-alias-state-error-primary); }
+.manifest-row.is-complete .manifest-row-label strong { color: var(--dsw-alias-state-success-primary); }
+
+.manifest-row-hint {
+  grid-area: hint;
+  font-family: var(--dsw-font-family);
+  font-style: italic;
+  font-size: 11.5px;
+  letter-spacing: 0.01em;
+  color: var(--dsw-alias-label-tertiary);
+  line-height: 1.35;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.manifest-row-input {
+  grid-area: input;
+  position: relative;
+}
+/* Ledger line that slides in on focus — the column rule separating a
+   logbook entry from the previous one. */
+.manifest-row-input::before {
+  content: '';
+  position: absolute;
+  left: -10px; top: 4px; bottom: 4px;
+  width: 2px;
+  background: var(--dsw-alias-state-business-primary);
+  transform: scaleY(0);
+  transform-origin: center;
+  transition: transform var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+.manifest-row-input:focus-within::before { transform: scaleY(1); }
+
+/* Field wells fill their logbook row — one input spec across the form
+   (the system .dsh-field is inline by default and would leave the row
+   half-empty). */
+.manifest-row-input .dsh-field {
+  width: 100%;
+}
+
+
+@keyframes manifest-row-in {
+  from { opacity: 0; transform: translateX(-10px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+@keyframes manifest-row-shake {
+  0%, 100% { transform: translateX(0); }
+  20%      { transform: translateX(-2px); }
+  40%      { transform: translateX(2px); }
+  60%      { transform: translateX(-1px); }
+  80%      { transform: translateX(1px); }
+}
+
+/* ---- Inspector seal (wax stamp) -------------------------------------- */
+.inspector-seal {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.inspector-seal-svg {
+  width: 96px;
+  height: 96px;
+  flex-shrink: 0;
+  filter: drop-shadow(0 1px 0 color-mix(in srgb, var(--dsw-static-neutral-1000) 5%, transparent));
+  transition: transform var(--ds-transition-duration-slow) var(--ds-ease-in-out), filter var(--ds-transition-duration-slow) var(--ds-ease-in-out);
+}
+.inspector-seal.is-draft .inspector-seal-svg {
+  transform: rotate(-12deg);
+  opacity: 0.65;
+}
+.inspector-seal.is-ready .inspector-seal-svg {
+  transform: rotate(-2deg);
+  filter:
+    drop-shadow(0 1px 0 color-mix(in srgb, var(--dsw-static-neutral-1000) 5%, transparent))
+    drop-shadow(0 0 4px color-mix(in srgb, var(--dsw-alias-state-success-primary) 25%, transparent));
+  animation: seal-stamp-in 0.6s var(--ds-ease-in-out);
+}
+.inspector-seal.is-invalid .inspector-seal-svg {
+  animation: seal-shake 0.42s var(--ds-ease-in-out);
+}
+.inspector-seal.is-invalid .seal-outer,
+.inspector-seal.is-invalid .seal-mid,
+.inspector-seal.is-invalid .seal-inner { stroke: var(--dsw-alias-state-error-primary); }
+.inspector-seal.is-draft .seal-outer,
+.inspector-seal.is-draft .seal-mid,
+.inspector-seal.is-draft .seal-inner { stroke: var(--dsw-static-neutral-bluish-300); }
+.inspector-seal.is-ready .seal-outer,
+.inspector-seal.is-ready .seal-mid,
+.inspector-seal.is-ready .seal-inner { stroke: var(--dsw-alias-state-success-primary); }
+
+.seal-outer { stroke: var(--dsw-alias-state-error-primary); stroke-width: 2.2; fill: none; }
+.seal-mid   { stroke: var(--dsw-alias-state-error-primary); stroke-width: 0.8; fill: none; }
+.seal-inner { stroke: var(--dsw-alias-state-error-primary); stroke-width: 1.4; fill: color-mix(in srgb, var(--dsw-alias-state-error-primary) 16%, transparent); }
+
+.seal-arc {
+  font-family: var(--ds-font-family-code);
+  font-size: 6.8px;
+  font-weight: 500;
+  letter-spacing: 0.32em;
+  fill: currentColor;
+  text-transform: uppercase;
+}
+.seal-stamp {
+  font-family: var(--dsw-font-family);
+  font-size: 16px;
+  letter-spacing: 0.2em;
+  fill: currentColor;
+  font-weight: 400;
+}
+.seal-note {
+  font-family: var(--ds-font-family-code);
+  font-size: 5.4px;
+  letter-spacing: 0.18em;
+  fill: currentColor;
+  text-transform: uppercase;
+}
+.inspector-seal.is-draft  { color: var(--dsw-static-neutral-bluish-300); }
+.inspector-seal.is-ready  { color: var(--dsw-alias-state-success-primary); }
+.inspector-seal.is-invalid{ color: var(--dsw-alias-state-error-primary); }
+
+.inspector-seal-note {
+  font-family: var(--dsw-font-family);
+  font-style: italic;
+  font-size: 12px;
+  color: color-mix(in srgb, var(--dsw-static-neutral-bluish-200) 65%, transparent);
+  line-height: 1.35;
+  max-width: 130px;
+  text-align: center;
+}
+
+@keyframes seal-stamp-in {
+  0%   { transform: rotate(-32deg) scale(1.18); opacity: 0; }
+  60%  { transform: rotate(2deg)   scale(0.94); opacity: 1; }
+  100% { transform: rotate(-2deg)  scale(1); }
+}
+@keyframes seal-shake {
+  0%, 100% { transform: rotate(-2deg); }
+  20%      { transform: rotate(-3deg) translateX(-3px); }
+  40%      { transform: rotate(-1deg) translateX(3px); }
+  60%      { transform: rotate(-3deg) translateX(-2px); }
+  80%      { transform: rotate(-2deg) translateX(2px); }
+}
+/* Slow spin while the save is in flight; one rotation, holds final state. */
+.ui-modal-backdrop[data-phase="saving"] .inspector-seal-svg {
+  animation: manifest-seal-rotate 1.4s linear 1 forwards;
+  transform-origin: center;
+}
+@keyframes manifest-seal-rotate {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+.ui-modal-backdrop[data-phase="success"] .inspector-seal {
+  filter:
+    drop-shadow(0 0 6px color-mix(in srgb, var(--dsw-alias-state-success-primary) 55%, transparent))
+    drop-shadow(0 0 14px color-mix(in srgb, var(--dsw-alias-state-success-primary) 35%, transparent));
+  transition: filter 0.4s var(--ds-ease-in-out);
+}
+.ui-modal-backdrop[data-phase="error"] .inspector-seal-svg {
+  animation: seal-shake 0.42s var(--ds-ease-in-out);
+}
+
+/* Manifest form column — the logbook paper inside .shell-body. */
+.manifest-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-left: 14px;
+  border-left: 1px solid var(--dsw-alias-border-l2);
+  margin-left: 2px;
+  position: relative;
+}

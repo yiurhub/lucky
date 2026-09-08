@@ -244,17 +244,10 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
     setId(asciiKebab(name));
   }, [name, idDirty, isEdit]);
 
-  const archiveNo = useMemo(() => {
-    const seed = id || name || 'pending';
-    let h = 0;
-    for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) | 0;
-    return String(Math.abs(h) % 9999).padStart(4, '0');
-  }, [id, name]);
-
   if (!open) return null;
   const initial = (name.trim() || id || '?').charAt(0).toUpperCase();
   const live2dLabel = live2d ? (live2dModels.find((m) => m.id === live2d)?.name ?? live2d) : '默认（按 ID 查找）';
-  const verb = isEdit ? '保存' : '落章';
+  const verb = isEdit ? '保存' : '创建';
   const currentStepIdx = STEPS.findIndex((s) => s.id === step);
   const isLast = currentStepIdx === STEPS.length - 1;
 
@@ -275,43 +268,15 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
       phase={phase}
       error={error}
       submit={() => void submit()}
-      steps={false}
-      step={step}
-      onStepChange={(id) => setStep(id as StepId)}
       onPrev={currentStepIdx > 0 ? goPrev : undefined}
       onNext={!isLast ? goNext : undefined}
       isLastStep={isLast}
       onCancel={onClose}
       idleLabel={verb}
-      savingLabel={`${verb}中`}
-      successLabel={
-        <>
-          <Icon name="check" size={14} /> 已保存
-        </>
-      }
-      errorLabel={
-        <>
-          <Icon name="alert-triangle" size={14} /> 再试一次
-        </>
-      }
+      savingLabel={`${verb}中…`}
+      hint={verb}
       rightAlignFooter
-      title={
-        <div className={sc('psn-modal-title')}>
-          <span className={sc('psn-modal-title-eyebrow')}>{isEdit ? 'REVISION' : 'NEW ENTRY'}</span>
-          <span className={sc('psn-modal-title-id')}>
-            № {archiveNo} · {isEdit ? '编辑角色' : '新增角色'}
-          </span>
-        </div>
-      }
-      footerExtras={
-        error && phase === 'error' ? (
-          <div className={sc('psn-error')} role="alert">
-            <span className={sc('psn-error-bar')} aria-hidden />
-            <Icon name="alert-triangle" size={13} />
-            <span className={sc('psn-error-text')}>{error}</span>
-          </div>
-        ) : null
-      }
+      title={isEdit ? '编辑角色' : '新增角色'}
     >
       <div className={sc('psn-body')}>
         {/* Hero strip — avatar + name + tags, pinned to the top of the

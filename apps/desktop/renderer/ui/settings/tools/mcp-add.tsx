@@ -3,37 +3,59 @@
 //   - amend    (edit): pre-seeded → mcp.update
 //   - inspect  (read-only): config-sourced entries the UI can't mutate;
 //                          backend's POST /:id/toggle refuses them with 403
-// Validation is pure; row state is derived, never set by hand. Backend
-// errors surface inline — we never toast; this modal owns the UX.
+// Two transports share the chrome: stdio (command/args/env) and remote
+// (url/headers). The save does ONE initialize handshake server-side: a
+// remote entry that fails to answer is rolled back before it lands, so
+// ok:false here means nothing was persisted; stdio keeps its historic
+// "saved only" behavior. Failures surface inline — we never toast; this
+// modal owns the UX.
+//
+// Chrome is the original airway-bill manifest (eyebrow header, stamp
+// band, logbook rows, telemetry board, wax seal, score line) keyed by
+// `data-phase` on the portaled backdrop; failure rides the shared
+// dialog vignette + inline banner, never a viewport wash.
 
 import { useEffect, useMemo, useState } from 'react';
-import { Modal, TextInput, ChipInput } from '@renderer/ui/primitives';
+import { Modal, Tabs, TextInput, ChipInput } from '@renderer/ui/primitives';
 import { useSaveAction, phaseToSealState } from '@renderer/ui/hooks/use-save-action';
-import { InspectorSeal } from '@renderer/ui/components/inspector-seal';
+import { InspectorSeal } from '@renderer/components/inspector-seal';
 import css from '../tools-panel.module.css';
 import { makeScoped } from '../scoped';
 
 const sc = makeScoped(css);
 
-export interface McpAddPayload {
-  name: string;
-  command: string;
-  args: string[];
-  env?: Record<string, string>;
+/** One install payload — the shape mirrors the backend's add/update union.
+ *  `command` present = stdio, `url` present = remote. `auth` rides along on
+ *  edits: PUT replaces the whole spec, so dropping it here would silently
+ *  strip a hub-installed `auth: 'oauth'` marker and break the needs-auth
+ *  flow. */
+export type McpAddPayload =
+  | { name: string; command: string; args: string[]; env?: Record<string, string> }
+  | { name: string; url: string; type?: 'http' | 'sse'; headers?: Record<string, string>; auth?: 'oauth' };
+
+interface HeaderRow {
+  key: string;
+  value: string;
 }
 
 interface FormState {
+  transport: 'stdio' | 'url';
   name: string;
   command: string;
   args: string[];
   env: string[];
+  url: string;
+  headers: HeaderRow[];
 }
 
 const EMPTY: FormState = {
+  transport: 'stdio',
   name: '',
   command: '',
   args: [],
   env: [],
+  url: '',
+  headers: [],
 };
 
 /** env[] (["KEY=val", ...]) → Record the backend expects. Lines
@@ -47,30 +69,61 @@ function envToRecord(env: string[]): Record<string, string> {
   return r;
 }
 
+/** Fully-empty rows are ignored; anything else must be well-formed. */
+function headersToRecord(rows: HeaderRow[]): { record?: Record<string, string>; valid: boolean } {
+  const record: Record<string, string> = {};
+  for (const { key, value } of rows) {
+    const k = key.trim();
+    const v = value.trim();
+    if (!k && !v) continue;
+    // Header names are RFC token chars; "Key: Value" colons belong in the
+    // key field only as a typo — the value field carries the payload.
+    if (!k || !v || !/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(k)) return { valid: false };
+    if (k in record) return { valid: false };
+    record[k] = v;
+  }
+  return { record: Object.keys(record).length ? record : undefined, valid: true };
+}
+
 interface Validation {
   ok: boolean;
   nameValid: boolean;
   nameAvailable: boolean;
   commandValid: boolean;
   envValid: boolean;
+  urlValid: boolean;
+  headersValid: boolean;
 }
 
 function validate(state: FormState, existing: readonly string[]): Validation {
   const name = state.name.trim();
-  const command = state.command.trim();
   const nameValid = /^[a-zA-Z0-9._-]+$/.test(name);
   // In edit mode the original name is allowed to stay (so the user
   // can change command/args without renaming); any OTHER existing
   // name still collides. Caller passes `existing` already filtered.
   const nameAvailable = nameValid && !existing.includes(name);
-  const commandValid = command.length > 0;
   const envValid = state.env.length === 0 || state.env.every((line) => /^[A-Z_][A-Z0-9_]*=/.test(line));
+  let urlValid = true;
+  if (state.transport === 'url') {
+    try {
+      urlValid = state.url.trim().length > 0 && new URL(state.url.trim()).protocol.startsWith('http');
+    } catch {
+      urlValid = false;
+    }
+  }
+  const headersValid = state.transport !== 'url' || headersToRecord(state.headers).valid;
+  const commandValid = state.transport === 'stdio' && state.command.trim().length > 0;
   return {
     nameValid,
     nameAvailable,
     commandValid,
     envValid,
-    ok: nameValid && nameAvailable && commandValid && envValid,
+    urlValid,
+    headersValid,
+    ok:
+      nameValid &&
+      nameAvailable &&
+      (state.transport === 'url' ? urlValid && headersValid : commandValid && envValid),
   };
 }
 
@@ -78,15 +131,16 @@ interface Props {
   open: boolean;
   existingNames: readonly string[];
   onClose: () => void;
-  /** `ok: false` → backend saved the manifest but the connect probe
-   *  failed; the modal stamps DECLINED and surfaces the backend error
-   *  inline. Throwing = hard failure the modal can't recover from
-   *  (network down, duplicate name). */
+  /** `ok: false` → the save failed: a remote entry answered no handshake
+   *  and was rolled back (nothing on disk), or stdio saved but couldn't
+   *  connect. Either way the backend message surfaces inline. Throwing =
+   *  hard failure the modal can't recover from (network down, duplicate
+   *  name). */
   onSubmit: (payload: McpAddPayload) => Promise<{ ok: boolean; error?: string }>;
   /** `null` = add (default). When set, the form is pre-seeded for
    *  editing and the parent routes the payload to mcp.update. */
   editing?: McpAddPayload | null;
-  /** Inspect mode — fields disabled, footer hidden. Used for
+  /** Inspect mode — fields disabled, footer confirm hidden. Used for
    *  config-sourced entries the UI can't mutate. */
   readOnly?: boolean;
 }
@@ -100,12 +154,64 @@ function todayStamp(): string {
   return new Date().toISOString().slice(0, 10).replace(/-/g, '.');
 }
 
-/** Live telemetry command preview lines. */
-function buildTerminalLines(state: FormState): string[] {
+/** Live spawn preview — the exact command line the daemon would run. */
+function buildSpawnLine(state: FormState): string {
   const head = state.command.trim();
   const tail = state.args.map((a) => a.trim()).filter(Boolean);
-  if (!head && tail.length === 0) return [];
-  return [head, ...tail];
+  if (!head && tail.length === 0) return '';
+  return [head, ...tail].join(' ');
+}
+
+/** Key/value editor for static request headers — two inputs per row so a
+ *  pasted `Authorization: Bearer <key>` payload never gets split (the
+ *  chip input would cut it on the space). */
+function HeaderRows({
+  rows,
+  onChange,
+  disabled,
+}: {
+  rows: HeaderRow[];
+  onChange: (next: HeaderRow[]) => void;
+  disabled?: boolean;
+}): React.JSX.Element {
+  function patchAt(i: number, patch: Partial<HeaderRow>): void {
+    onChange(rows.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
+  }
+  return (
+    <div className={sc('header-rows')}>
+      {rows.map((row, i) => (
+        <div key={i} className={sc('header-rows-line')}>
+          <TextInput
+            value={row.key}
+            placeholder="Authorization"
+            disabled={disabled}
+            onChange={(v) => patchAt(i, { key: v })}
+          />
+          <TextInput
+            value={row.value}
+            placeholder="Bearer <api_key>"
+            disabled={disabled}
+            onChange={(v) => patchAt(i, { value: v })}
+          />
+          {!disabled ? (
+            <button
+              type="button"
+              className={sc('header-rows-del')}
+              aria-label="移除 header"
+              onClick={() => onChange(rows.filter((_, idx) => idx !== i))}
+            >
+              ×
+            </button>
+          ) : null}
+        </div>
+      ))}
+      {!disabled ? (
+        <button type="button" className={sc('header-rows-add')} onClick={() => onChange([...rows, { key: '', value: '' }])}>
+          + 添加 header
+        </button>
+      ) : null}
+    </div>
+  );
 }
 
 export function McpAddModal({
@@ -123,23 +229,34 @@ export function McpAddModal({
   // phase drives the seal + status line: success = dispatched (auto-close),
   // error = declined (stays open), saving = submitting.
   const { phase, error, submit, reset } = useSaveAction({
-    // Matches cron-editor's timing so the burst + sparkles play out
-    // fully before the modal auto-closes.
     minSavingMs: 1500,
     minSuccessMs: 1500,
     action: async () => {
       if (!validation.ok) throw new Error('校验未通过');
-      const result = await onSubmit({
-        name: state.name.trim(),
-        command: state.command.trim(),
-        args: state.args.map((a) => a.trim()).filter(Boolean),
-        env: state.env.length ? envToRecord(state.env) : undefined,
-      });
-      // Only stamp DISPATCHED when the backend reports a live
-      // connection. A `status: 'error'` save returns ok:true from the
-      // IPC (manifest landed on disk) but the connect probe failed —
-      // throw so the hook lands in 'error' and the modal stays open.
-      if (!result.ok) throw new Error(result.error ?? 'manifest 已保存，但连接失败');
+      const headerRecord = state.transport === 'url' ? headersToRecord(state.headers).record : undefined;
+      const payload: McpAddPayload =
+        state.transport === 'url'
+          ? {
+              name: state.name.trim(),
+              url: state.url.trim(),
+              ...(editing && 'type' in editing && editing.type ? { type: editing.type } : {}),
+              ...(editing && 'url' in editing && editing.auth ? { auth: editing.auth } : {}),
+              ...(headerRecord ? { headers: headerRecord } : {}),
+            }
+          : {
+              name: state.name.trim(),
+              command: state.command.trim(),
+              args: state.args.map((a) => a.trim()).filter(Boolean),
+              env: state.env.length ? envToRecord(state.env) : undefined,
+            };
+      // ONE handshake total: the save route mounts the row and its
+      // initialize IS the verification. A remote entry that fails to
+      // answer is rolled back server-side, so ok:false here means nothing
+      // landed on disk; a stdio entry saves either way ("saved only").
+      const result = await onSubmit(payload);
+      if (!result.ok) {
+        throw new Error(result.error ?? (state.transport === 'url' ? '连接失败' : 'manifest 已保存，但连接失败'));
+      }
       return result;
     },
     onComplete: onClose,
@@ -156,12 +273,22 @@ export function McpAddModal({
   }
 
   const formFromProps: FormState = editing
-    ? {
-        name: editing.name,
-        command: editing.command ?? '',
-        args: editing.args ?? [],
-        env: editing.env ? Object.entries(editing.env).map(([k, v]) => `${k}=${v}`) : [],
-      }
+    ? 'command' in editing
+      ? {
+          ...EMPTY,
+          transport: 'stdio',
+          name: editing.name,
+          command: editing.command,
+          args: editing.args ?? [],
+          env: editing.env ? Object.entries(editing.env).map(([k, v]) => `${k}=${v}`) : [],
+        }
+      : {
+          ...EMPTY,
+          transport: 'url',
+          name: editing.name,
+          url: editing.url,
+          headers: Object.entries(editing.headers ?? {}).map(([key, value]) => ({ key, value })),
+        }
     : EMPTY;
   // editing?.name + readOnly re-key this effect on any (re)open —
   // including amend→inspect transitions for the same server (name
@@ -179,178 +306,213 @@ export function McpAddModal({
     () => validate(state, editing ? existingNames.filter((n) => n !== editing.name) : existingNames),
     [state, existingNames, editing]
   );
-  const terminalLines = useMemo(() => buildTerminalLines(state), [state]);
 
   // Empty form → DRAFT. Anything else with errors → INVALID. All green → READY.
   // After a successful dispatch the seal locks to DISPATCHED, after a
-  // connect failure it locks to DECLINED (stays open). Mapped through
-  // the shared `phaseToSealState` helper so cron-editor can reuse the
-  // same logic.
-  const sealState = phaseToSealState(
-    phase,
-    validation.ok ||
-      (validation.nameValid && validation.nameAvailable && validation.commandValid && validation.envValid)
-  );
+  // connect failure it locks to DECLINED (stays open).
+  const sealState = phaseToSealState(phase, validation.ok);
 
-  // `inspect` locks the chrome to read-only; `amend` keeps the same
-  // airway-bill layout but routes to mcp.update instead of mcp.add.
+  // `inspect` locks the chrome to read-only; `amend` keeps the manifest
+  // layout but routes to mcp.update instead of mcp.add.
   const mode = readOnly ? 'inspect' : editing ? 'amend' : 'dispatch';
+  const remote = state.transport === 'url';
+  // OAuth marker kept verbatim through the edit (no UI to change it —
+  // clearing it means re-adding the server via the hub or config.json).
+  const keptAuth = editing && 'url' in editing && editing.auth ? editing.auth : undefined;
+
+  const idleLabel = mode === 'amend' ? 'AMEND MANIFEST' : remote ? 'CONNECT REMOTE' : 'DISPATCH DAEMON';
+  const savingLabel = mode === 'amend' ? 'AMENDING…' : remote ? 'HANDSHAKING…' : 'DISPATCHING…';
 
   return (
-    <div className="cron-modal-host" data-phase={phase}>
-      {phase === 'error' && <div className="cron-vignette" aria-hidden />}
-      <Modal
-        open={open}
-        size="inspector"
-        title={
-          <div className={sc('shell-header-wrap')}>
-            <span className="shell-header">
-              <span className="shell-header-eyebrow">
-                {mode === 'inspect'
-                  ? 'INSPECT · MCP MANIFEST'
-                  : mode === 'amend'
-                    ? 'AMEND · MCP MANIFEST'
-                    : 'DISPATCH · MCP DAEMON'}
-              </span>
-              <span className="shell-header-id">{manifestNo}</span>
-              <span className="shell-header-dot">·</span>
-              <span className="shell-header-meta is-mono">{stampDate}</span>
-              <span className="shell-header-spacer" />
-              <span className="shell-header-stat">
-                <strong>
-                  {readOnly
-                    ? 'INSPECTED'
-                    : dispatched
-                      ? mode === 'amend'
-                        ? 'AMENDED'
-                        : 'DISPATCHED'
-                      : declined
-                        ? 'DECLINED'
-                        : validation.ok
-                          ? 'READY'
-                          : state.name.trim() === ''
-                            ? 'DRAFT'
-                            : 'INVALID'}
-                </strong>
-              </span>
+    <Modal
+      open={open}
+      size="inspector"
+      noEnterSubmit
+      hideConfirm={readOnly}
+      dataPhase={phase}
+      error={phase === 'error'}
+      onConfirm={() => {
+        void submit();
+      }}
+      onClose={onClose}
+      title={
+        <div className={sc('shell-header-wrap')}>
+          <span className="shell-header">
+            <span className="shell-header-eyebrow">
+              {mode === 'inspect' ? 'INSPECT · MCP MANIFEST' : mode === 'amend' ? 'AMEND · MCP MANIFEST' : 'DISPATCH · MCP DAEMON'}
             </span>
-            <span className="cron-status-line" key={phase}>
-              {readOnly ? (
-                <span className="cron-status-line--hint">来源 config.json · 只读查看 · 编辑请改 config.json</span>
-              ) : (
-                <>
-                  {phase === 'saving' && (
-                    <>
-                      {mode === 'amend' ? 'AMEND' : 'DISPATCH'}中
-                      {/* ✶ glyph — replaces the legacy three-dot spinner. */}
-                      <span className="cron-status-dots" aria-hidden />
-                    </>
-                  )}
-                  {phase === 'success' && (mode === 'amend' ? '已归档至 manifest 库' : '已归档')}
-                  {phase === 'error' && (error ? `未成：${error}` : '未成，请修正 manifest')}
-                  {phase === 'idle' && (
-                    <span className="cron-status-line--hint">
-                      点击右下「{mode === 'amend' ? 'AMEND MANIFEST' : 'DISPATCH DAEMON'}」以提交
-                    </span>
-                  )}
-                </>
-              )}
+            <span className="shell-header-id">{manifestNo}</span>
+            <span className="shell-header-dot">·</span>
+            <span className="shell-header-meta is-mono">{stampDate}</span>
+            <span className="shell-header-spacer" />
+            <span className="shell-header-stat">
+              <strong>
+                {readOnly
+                  ? 'INSPECTED'
+                  : dispatched
+                    ? mode === 'amend'
+                      ? 'AMENDED'
+                      : 'DISPATCHED'
+                    : declined
+                      ? 'DECLINED'
+                      : validation.ok
+                        ? 'READY'
+                        : state.name.trim() === ''
+                          ? 'DRAFT'
+                          : 'INVALID'}
+              </strong>
             </span>
-          </div>
-        }
-        confirmLabel={
-          phase === 'saving' ? (
-            <span className="cron-confirm-content">
-              {/* ✶ glyph + breath animation. */}
-              <span className="cron-confirm-dots" aria-hidden />
-              {mode === 'amend' ? 'AMENDING…' : 'DISPATCHING…'}
-            </span>
-          ) : phase === 'success' ? (
-            <span className="cron-confirm-content">{mode === 'amend' ? 'AMENDED ✓' : 'DISPATCHED ✓'}</span>
-          ) : phase === 'error' ? (
-            'FIX MANIFEST'
-          ) : mode === 'amend' ? (
-            'AMEND MANIFEST'
+          </span>
+          <span className="manifest-status-line" key={phase}>
+            {readOnly ? (
+              <span className="manifest-status-hint">来源 config.json · 只读查看 · 编辑请改 config.json</span>
+            ) : (
+              <>
+                {phase === 'saving' && (
+                  <>
+                    {mode === 'amend' ? 'AMEND' : 'DISPATCH'}中
+                    <span className="manifest-status-dots" aria-hidden />
+                  </>
+                )}
+                {phase === 'success' && (mode === 'amend' ? '已归档至 manifest 库' : '已归档')}
+                {phase === 'error' && (error ? `未成：${error}` : '未成，请修正 manifest')}
+                {phase === 'idle' && <span className="manifest-status-hint">点击右下「{idleLabel}」以提交</span>}
+              </>
+            )}
+          </span>
+        </div>
+      }
+      confirmLabel={
+        phase === 'saving' ? (
+          <span className="manifest-confirm-content">
+            <span className="manifest-confirm-dots" aria-hidden />
+            {savingLabel}
+          </span>
+        ) : phase === 'success' ? (
+          <span className="manifest-confirm-content">{mode === 'amend' ? 'AMENDED ✓' : 'DISPATCHED ✓'}</span>
+        ) : phase === 'error' ? (
+          'FIX MANIFEST'
+        ) : (
+          idleLabel
+        )
+      }
+      confirmVariant="primary"
+    >
+      <ManifestHeader manifestNo={manifestNo} date={stampDate} />
+
+      <div className="shell-body">
+        <div className="shell-paper surface-canvas manifest-form">
+          {readOnly ? null : (
+            <div className={sc('manifest-transport')}>
+              <Tabs
+                items={[
+                  { value: 'stdio', label: '本地进程 (stdio)' },
+                  { value: 'url', label: '远程服务 (HTTP)' },
+                ]}
+                active={state.transport}
+                onChange={(transport) => patch({ transport })}
+              />
+            </div>
+          )}
+          <Row
+            index={1}
+            label="Name"
+            hint="unique slug · letters / digits / . _ - only"
+            complete={!!state.name.trim() && validation.nameAvailable}
+            invalid={!!state.name.trim() && !validation.nameAvailable}
+          >
+            <TextInput
+              id="m-name"
+              value={state.name}
+              placeholder={remote ? 'linear' : 'github-mcp'}
+              disabled={readOnly}
+              onChange={(v) => patch({ name: v })}
+            />
+          </Row>
+          {remote ? (
+            <>
+              <Row
+                index={2}
+                label="URL"
+                hint={
+                  keptAuth
+                    ? 'Streamable HTTP 端点 · OAuth 授权条目（auth 标记保留）'
+                    : 'Streamable HTTP 端点（如 https://mcp.linear.app/mcp）'
+                }
+                complete={validation.urlValid}
+                invalid={!!state.url.trim() && !validation.urlValid}
+              >
+                <TextInput
+                  id="m-url"
+                  value={state.url}
+                  placeholder="https://mcp.example.com/mcp"
+                  disabled={readOnly}
+                  onChange={(v) => patch({ url: v })}
+                />
+              </Row>
+              <Row
+                index={3}
+                label="Headers"
+                hint="静态请求头 · 认证走 Authorization: Bearer <api_key>"
+                complete={state.headers.length > 0 && validation.headersValid}
+                invalid={state.headers.length > 0 && !validation.headersValid}
+              >
+                <HeaderRows rows={state.headers} disabled={readOnly} onChange={(headers) => patch({ headers })} />
+              </Row>
+            </>
           ) : (
-            'DISPATCH DAEMON'
-          )
-        }
-        confirmVariant="primary"
-        noEnterSubmit
-        hideConfirm={readOnly}
-        onConfirm={() => {
-          void submit();
-        }}
-        onClose={onClose}
-      >
-        <ManifestHeader manifestNo={manifestNo} date={stampDate} />
+            <>
+              <Row
+                index={2}
+                label="Command"
+                hint="absolute path or resolvable on $PATH"
+                complete={!!state.command.trim() && validation.commandValid}
+                invalid={!!state.command.trim() && !validation.commandValid}
+              >
+                <TextInput
+                  id="m-cmd"
+                  value={state.command}
+                  placeholder="/usr/local/bin/github-mcp"
+                  disabled={readOnly}
+                  onChange={(v) => patch({ command: v })}
+                />
+              </Row>
+              <Row index={3} label="Arguments" hint="one per line · enter / comma / space" complete={state.args.length > 0}>
+                <ChipInput
+                  readOnly={readOnly}
+                  values={state.args}
+                  onChange={(v) => patch({ args: v })}
+                  placeholder="-y @modelcontextprotocol/server-github"
+                  hint="add another"
+                />
+              </Row>
+              <Row
+                index={4}
+                label="Environment"
+                hint="KEY=VALUE · KEY must be UPPERCASE_SNAKE"
+                complete={state.env.length > 0 && validation.envValid}
+                invalid={state.env.length > 0 && !validation.envValid}
+              >
+                <ChipInput
+                  readOnly={readOnly}
+                  values={state.env}
+                  onChange={(v) => patch({ env: v })}
+                  placeholder="GITHUB_TOKEN=ghp_xxx"
+                  hint="add another"
+                />
+              </Row>
+            </>
+          )}
+          {error && !readOnly ? (
+            <p className={sc('manifest-error')} role="alert">
+              {error}
+            </p>
+          ) : null}
+        </div>
 
-        <div className="shell-body">
-          <div className="shell-paper surface-canvas manifest-form">
-            <Row
-              index={1}
-              label="Name"
-              hint="unique slug · letters / digits / . _ - only"
-              complete={!!state.name.trim() && validation.nameAvailable}
-              invalid={!!state.name.trim() && !validation.nameAvailable}
-            >
-              <TextInput
-                id="m-name"
-                value={state.name}
-                placeholder="github-mcp"
-                disabled={readOnly}
-                onChange={(v) => patch({ name: v })}
-              />
-            </Row>
-            <Row
-              index={2}
-              label="Command"
-              hint="absolute path or resolvable on $PATH"
-              complete={!!state.command.trim() && validation.commandValid}
-              invalid={!!state.command.trim() && !validation.commandValid}
-            >
-              <TextInput
-                id="m-cmd"
-                value={state.command}
-                placeholder="/usr/local/bin/github-mcp"
-                disabled={readOnly}
-                onChange={(v) => patch({ command: v })}
-              />
-            </Row>
-            <Row
-              index={3}
-              label="Arguments"
-              hint="one per line · enter / comma / space"
-              complete={state.args.length > 0}
-            >
-              <ChipInput
-                readOnly={readOnly}
-                values={state.args}
-                onChange={(v) => patch({ args: v })}
-                placeholder="-y @modelcontextprotocol/server-github"
-                hint="add another"
-              />
-            </Row>
-            <Row
-              index={4}
-              label="Environment"
-              hint="KEY=VALUE · KEY must be UPPERCASE_SNAKE"
-              complete={state.env.length > 0 && validation.envValid}
-              invalid={state.env.length > 0 && !validation.envValid}
-            >
-              <ChipInput
-                readOnly={readOnly}
-                values={state.env}
-                onChange={(v) => patch({ env: v })}
-                placeholder="GITHUB_TOKEN=ghp_xxx"
-                hint="add another"
-              />
-            </Row>
-            {error && !readOnly ? <p className={sc('manifest-error')}>{error}</p> : null}
-          </div>
-
-          <aside className={sc('shell-aside manifest-aside')}>
-            <TelemetryPane lines={terminalLines} envCount={state.env.length} envValid={validation.envValid} />
+        <aside className={sc('shell-aside manifest-aside')}>
+          <TelemetryPane state={state} remote={remote} envValid={validation.envValid} headersValid={validation.headersValid} />
+          <div className={sc('manifest-stamp-stage')}>
             <InspectorSeal
               state={readOnly ? 'dispatched' : sealState}
               topArc="★ PORT AUTHORITY · LUCKY ★"
@@ -384,9 +546,11 @@ export function McpAddModal({
                           : 'awaiting declaration'
               }
             />
-            {phase === 'success' && <span className="cron-burst-ring" aria-hidden />}
             {phase === 'success' && (
-              <span className="cron-sparkles" aria-hidden>
+              <span className={sc('manifest-burst')} aria-hidden />
+            )}
+            {phase === 'success' && (
+              <span className={sc('manifest-sparkles')} aria-hidden>
                 <i style={{ ['--tx' as string]: '52px', ['--ty' as string]: '-20px', ['--d' as string]: '0s' }} />
                 <i style={{ ['--tx' as string]: '26px', ['--ty' as string]: '-46px', ['--d' as string]: '0.06s' }} />
                 <i style={{ ['--tx' as string]: '-26px', ['--ty' as string]: '-46px', ['--d' as string]: '0.12s' }} />
@@ -395,15 +559,15 @@ export function McpAddModal({
                 <i style={{ ['--tx' as string]: '40px', ['--ty' as string]: '24px', ['--d' as string]: '0.30s' }} />
               </span>
             )}
-            <ScoreLine state={state} validation={validation} />
-          </aside>
-        </div>
-      </Modal>
-    </div>
+          </div>
+          <ScoreLine state={state} validation={validation} remote={remote} />
+        </aside>
+      </div>
+    </Modal>
   );
 }
 
-// ─── Manifest header (cream paper strip with stamp cards) ────────
+// ─── Manifest header (stamp band) ────────────────────────────────
 function ManifestHeader({ manifestNo, date }: { manifestNo: string; date: string }): React.JSX.Element {
   return (
     <div className={sc('manifest-header')}>
@@ -461,40 +625,66 @@ function Row({
   );
 }
 
-// ─── Live telemetry pane ─────────────────────────────────────────
+// ─── Live telemetry board ────────────────────────────────────────
 function TelemetryPane({
-  lines,
-  envCount,
+  state,
+  remote,
   envValid,
+  headersValid,
 }: {
-  lines: string[];
-  envCount: number;
+  state: FormState;
+  remote: boolean;
   envValid: boolean;
+  headersValid: boolean;
 }): React.JSX.Element {
   return (
     <div className={sc('telemetry')}>
       <div className={sc('telemetry-head')}>
         <span className={sc('telemetry-live')} aria-hidden />
-        LIVE TELEMETRY · SPAWN
+        {remote ? 'LIVE TELEMETRY · HANDSHAKE' : 'LIVE TELEMETRY · SPAWN'}
       </div>
       <div className={sc('telemetry-body')}>
-        {lines.length === 0 ? (
-          <div className={sc('telemetry-empty')}>awaiting telemetry stream…</div>
-        ) : (
+        {remote ? (
+          state.url.trim() ? (
+            <>
+              <div className={sc('telemetry-line telemetry-line--prompt')}>POST · initialize handshake</div>
+              <div className={sc('telemetry-line')}>
+                <span className={sc('telemetry-prompt')}>↗ </span>
+                <span>{state.url.trim()}</span>
+              </div>
+              {state.headers
+                .filter((h) => h.key.trim())
+                .map((h, i) => (
+                  <div className={sc('telemetry-line')} key={i}>
+                    <span className={sc('telemetry-prompt')}>  </span>
+                    <span>{h.key.trim()}: ★★★</span>
+                  </div>
+                ))}
+            </>
+          ) : (
+            <div className={sc('telemetry-empty')}>awaiting endpoint…</div>
+          )
+        ) : buildSpawnLine(state) ? (
           <>
             <div className={sc('telemetry-line telemetry-line--prompt')}>$ spawn daemon --live</div>
-            {lines.map((line, i) => (
-              <div className={sc('telemetry-line')} key={i}>
-                <span className={sc('telemetry-prompt')}>{i === 0 ? '$ ' : '  '}</span>
-                <span>{line}</span>
-              </div>
-            ))}
+            <div className={sc('telemetry-line')}>
+              <span className={sc('telemetry-prompt')}>$ </span>
+              <span>{buildSpawnLine(state)}</span>
+            </div>
           </>
+        ) : (
+          <div className={sc('telemetry-empty')}>awaiting telemetry stream…</div>
         )}
-        {envCount > 0 ? (
+        {!remote && state.env.length > 0 ? (
           <div className={sc('telemetry-env')}>
-            env: <strong>{envCount}</strong> var{envCount === 1 ? '' : 's'}
+            env: <strong>{state.env.length}</strong> var{state.env.length === 1 ? '' : 's'}
             {envValid ? '' : ' · KEY 格式错误'}
+          </div>
+        ) : null}
+        {remote && state.headers.length > 0 ? (
+          <div className={sc('telemetry-env')}>
+            headers: <strong>{state.headers.filter((h) => h.key.trim()).length}</strong>
+            {headersValid ? '' : ' · 格式错误'}
           </div>
         ) : null}
       </div>
@@ -502,14 +692,27 @@ function TelemetryPane({
   );
 }
 
-// Local `todayStamp` kept here — the seal still needs today's date.
-
-function ScoreLine({ state, validation }: { state: FormState; validation: Validation }): React.JSX.Element {
-  const nameState =
-    state.name.trim() === '' ? 'pending' : validation.nameValid && validation.nameAvailable ? 'ok' : 'fail';
-  const commandState = state.command.trim() === '' ? 'pending' : validation.commandValid ? 'ok' : 'fail';
-  const argsState = state.args.length === 0 ? 'pending' : 'ok';
-  const envState = state.env.length === 0 ? 'pending' : validation.envValid ? 'ok' : 'fail';
+function ScoreLine({
+  state,
+  validation,
+  remote,
+}: {
+  state: FormState;
+  validation: Validation;
+  remote: boolean;
+}): React.JSX.Element {
+  const nameState = state.name.trim() === '' ? 'pending' : validation.nameValid && validation.nameAvailable ? 'ok' : 'fail';
+  const cmdState = remote
+    ? state.url.trim() === ''
+      ? 'pending'
+      : validation.urlValid
+        ? 'ok'
+        : 'fail'
+    : state.command.trim() === ''
+      ? 'pending'
+      : validation.commandValid
+        ? 'ok'
+        : 'fail';
 
   return (
     <div className={sc('score-line')} aria-label="校验结果">
@@ -519,9 +722,27 @@ function ScoreLine({ state, validation }: { state: FormState; validation: Valida
         state={nameState === 'ok' ? 'ok' : nameState === 'fail' ? 'fail' : 'pending'}
         extra={!validation.nameAvailable && validation.nameValid ? ' · taken' : undefined}
       />
-      <ScoreItem label="cmd" state={commandState} />
-      <ScoreItem label="args" state={argsState} extra={state.args.length > 0 ? ` · ${state.args.length}` : undefined} />
-      <ScoreItem label="env" state={envState} extra={state.env.length > 0 ? ` · ${state.env.length}` : undefined} />
+      <ScoreItem label={remote ? 'url' : 'cmd'} state={cmdState} />
+      {remote ? (
+        <ScoreItem
+          label="headers"
+          state={state.headers.length === 0 ? 'pending' : validation.headersValid ? 'ok' : 'fail'}
+          extra={state.headers.length > 0 ? ` · ${state.headers.length}` : undefined}
+        />
+      ) : (
+        <>
+          <ScoreItem
+            label="args"
+            state={state.args.length === 0 ? 'pending' : 'ok'}
+            extra={state.args.length > 0 ? ` · ${state.args.length}` : undefined}
+          />
+          <ScoreItem
+            label="env"
+            state={state.env.length === 0 ? 'pending' : validation.envValid ? 'ok' : 'fail'}
+            extra={state.env.length > 0 ? ` · ${state.env.length}` : undefined}
+          />
+        </>
+      )}
     </div>
   );
 }

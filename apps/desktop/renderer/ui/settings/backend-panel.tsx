@@ -7,17 +7,29 @@
 // Both are read-only here; editing happens by hand-editing the files
 // (the mtime watcher reloads the frontend; the backend reloads on save).
 // A segmented switch at the top flips between the two sources so both
-// live in one panel without doubling the chrome.
+// live in one panel without doubling the chrome. Each source runs its
+// own load state machine — the backend binds its port after init, so a
+// status-0 read backs off and re-probes before surfacing as an error.
 
 import { useEffect, useState } from 'react';
+import type { BackendEnvelope } from '@shared/types';
 import { Button, EmptyState } from '@renderer/ui/primitives';
+import { Icon } from '@renderer/ui/components/icon';
 import { ConfigViewer } from '@renderer/components/primitives/config-viewer';
+import { useUIActions } from '@renderer/core/stores';
 import css from './backend-panel.module.css';
 import { makeScoped } from './scoped';
 
 const m = makeScoped(css);
 
 type Source = 'frontend' | 'backend';
+
+/** Per-source load state; error keeps the envelope status so the copy can
+ *  tell "backend not reachable yet" (0) apart from an HTTP failure. */
+type SourceState =
+  | { phase: 'loading' }
+  | { phase: 'ok'; data: unknown }
+  | { phase: 'error'; status: number; error: string; retriesLeft: number };
 
 const FILES: Record<Source, { path: string; title: string; hint: string }> = {
   frontend: {
@@ -32,40 +44,85 @@ const FILES: Record<Source, { path: string; title: string; hint: string }> = {
   },
 };
 
+/** Connectivity failures re-probe on this backoff before handing retry to the user. */
+const BACKOFF_MS = [2000, 4000, 8000];
+
 export function BackendPanel(): React.JSX.Element {
   const [source, setSource] = useState<Source>('frontend');
-  const [frontend, setFrontend] = useState<unknown | null>(null);
-  const [backend, setBackend] = useState<unknown | null>(null);
+  const [frontend, setFrontend] = useState<SourceState>({ phase: 'loading' });
+  const [backend, setBackend] = useState<SourceState>({ phase: 'loading' });
+  const [frontendTick, setFrontendTick] = useState(0);
+  const [backendTick, setBackendTick] = useState(0);
+  const { toast } = useUIActions();
 
-  // Frontend config — the renderer's own Settings (live2d-config.json).
+  // Frontend config — the renderer's own Settings (live2d-config.json);
+  // a rejected IPC lands in the error state like any other failure.
   useEffect(() => {
     let cancelled = false;
-    void window.lucky.settings.get().then((c) => {
-      if (!cancelled) setFrontend(c ?? null);
-    });
+    window.lucky.settings
+      .get()
+      .then((c) => {
+        if (!cancelled) setFrontend({ phase: 'ok', data: c });
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setFrontend({ phase: 'error', status: 0, error: String(e), retriesLeft: 0 });
+      });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [frontendTick]);
 
-  // Backend config — the agent's config.json (read-only export).
+  // Backend config — the agent's config.json (read-only export). Status 0
+  // usually means the panel mounted before serve bound its port, so re-probe
+  // on the backoff timer (error stays visible) and only then require a manual
+  // retry; any other status fails straight through.
   useEffect(() => {
     let cancelled = false;
-    void window.lucky.config.export().then((c) => {
-      if (!cancelled) setBackend(c ?? null);
-    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let attempt = 0;
+
+    const apply = (r: BackendEnvelope<unknown>): void => {
+      if (cancelled) return;
+      if (r.ok) {
+        setBackend({ phase: 'ok', data: r.data });
+        return;
+      }
+      const retrying = r.status === 0 && attempt < BACKOFF_MS.length;
+      setBackend({
+        phase: 'error',
+        status: r.status,
+        error: r.error ?? '',
+        retriesLeft: retrying ? BACKOFF_MS.length - attempt : 0,
+      });
+      if (retrying) {
+        timer = setTimeout(() => {
+          attempt += 1;
+          probe();
+        }, BACKOFF_MS[attempt]);
+      }
+    };
+
+    const probe = (): void => {
+      window.lucky.config
+        .export()
+        .then(apply)
+        .catch((e: unknown): void => apply({ ok: false, status: 0, error: String(e) }));
+    };
+
+    probe();
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
-  }, []);
+  }, [backendTick]);
 
-  const config = source === 'frontend' ? frontend : backend;
+  const state = source === 'frontend' ? frontend : backend;
   const meta = FILES[source];
   const fileForDownload = `lucky-${source === 'frontend' ? 'live2d' : 'backend'}-config.json`;
 
   function downloadJson(): void {
-    if (!config) return;
-    const blob = new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' });
+    if (state.phase !== 'ok') return;
+    const blob = new Blob([JSON.stringify(state.data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -74,7 +131,21 @@ export function BackendPanel(): React.JSX.Element {
     URL.revokeObjectURL(url);
   }
 
-  const hasBackendSummary = source === 'backend' && backend != null;
+  function copyPath(): void {
+    void navigator.clipboard.writeText(meta.path);
+    toast('已复制路径');
+  }
+
+  /** Manual retry — re-runs the active source's load from scratch. */
+  function refetch(): void {
+    if (source === 'frontend') {
+      setFrontend({ phase: 'loading' });
+      setFrontendTick((n) => n + 1);
+    } else {
+      setBackend({ phase: 'loading' });
+      setBackendTick((n) => n + 1);
+    }
+  }
 
   return (
     // No wrapping Card — flat page: header row + viewer on canvas.
@@ -116,7 +187,7 @@ export function BackendPanel(): React.JSX.Element {
           </span>
         </div>
         <div className="panel-page-actions">
-          <Button variant="ghost" onClick={downloadJson} disabled={!config}>
+          <Button variant="ghost" onClick={downloadJson} disabled={state.phase !== 'ok'}>
             ↗ 导出 JSON
           </Button>
         </div>
@@ -126,19 +197,45 @@ export function BackendPanel(): React.JSX.Element {
           <span className={m('backend-file-path-icon')} aria-hidden />
           <span className={m('backend-file-path-text')}>{meta.path}</span>
           <span className={m('backend-file-path-tag')}>live</span>
+          <button
+            type="button"
+            className={m('backend-file-copy')}
+            aria-label="复制路径"
+            title="复制路径"
+            onClick={copyPath}
+          >
+            <Icon name="copy" size={12} />
+          </button>
         </div>
-        {config === null ? (
+        {state.phase === 'loading' ? (
           <EmptyState variant="loading" title="加载中…" />
-        ) : hasBackendSummary ? (
-          <SummaryCard config={backend as BackendConfig} />
-        ) : null}
-        <div className={m('backend-source-head')}>
-          <span className={m('backend-source-eyebrow')}>{meta.title}</span>
-          <span className={m('backend-source-hint')}>{meta.hint}</span>
-        </div>
-        <div className={m('backend-source-body')}>
-          <ConfigViewer value={config} collapsed={1} />
-        </div>
+        ) : state.phase === 'error' ? (
+          <EmptyState
+            variant="error"
+            title={state.status === 0 ? (source === 'backend' ? '无法连接后端' : '加载失败') : `加载失败 · HTTP ${state.status}`}
+            hint={
+              <span className={m('config-error-hint')}>
+                {state.error ? <span>{state.error}</span> : null}
+                {state.status === 0 && source === 'backend' ? (
+                  <span>检查 lucky serve（端口 14521）是否正在运行</span>
+                ) : null}
+                {state.retriesLeft > 0 ? <span>正在自动重试…</span> : null}
+              </span>
+            }
+            action={{ label: '重试', onClick: refetch }}
+          />
+        ) : (
+          <>
+            {source === 'backend' ? <SummaryCard config={state.data as BackendConfig} /> : null}
+            <div className={m('backend-source-head')}>
+              <span className={m('backend-source-eyebrow')}>{meta.title}</span>
+              <span className={m('backend-source-hint')}>{meta.hint}</span>
+            </div>
+            <div className={m('backend-source-body')}>
+              <ConfigViewer value={state.data} collapsed={1} />
+            </div>
+          </>
+        )}
       </div>
     </section>
   );
@@ -149,17 +246,17 @@ interface BackendConfig {
   defaults?: { model?: { primary?: string }; tts?: { primary?: string } };
   api?: { port?: number };
   mcpServers?: Record<string, unknown>;
-  personas?: Array<{ sessionId: string; name: string }>;
+  /** Session → persona-id bindings (config schema: z.record(string, string)). */
+  personas?: Record<string, string>;
 }
 
 function SummaryCard({ config }: { config: BackendConfig }): React.JSX.Element {
   const providers = Object.keys(config.models?.providers ?? {});
   const mcpIds = Object.keys(config.mcpServers ?? {});
-  const personaRows = config.personas ?? [];
+  const personaRows = Object.entries(config.personas ?? {});
 
   return (
     <div className={m('config-summary')}>
-      <div className={m('config-summary-rail')} aria-hidden />
       <div className={m('config-summary-grid')}>
         <SummaryRow label="Primary Model" value={config.defaults?.model?.primary ?? '—'} mono />
         <SummaryRow label="TTS Engine" value={config.defaults?.tts?.primary ?? '—'} mono />
@@ -188,13 +285,13 @@ function SummaryCard({ config }: { config: BackendConfig }): React.JSX.Element {
               '—'
             ) : (
               <span className={m('summary-pills')}>
-                {personaRows.map((p) => (
-                  <span key={p.sessionId} className={m('summary-pill')}>
-                    <span className={m('summary-pill-key')}>{p.sessionId}</span>
+                {personaRows.map(([sessionId, personaId]) => (
+                  <span key={sessionId} className={m('summary-pill')}>
+                    <span className={m('summary-pill-key')}>{sessionId}</span>
                     <span className={m('summary-pill-arrow')} aria-hidden>
                       →
                     </span>
-                    <span className={m('summary-pill-name')}>{p.name}</span>
+                    <span className={m('summary-pill-name')}>{personaId}</span>
                   </span>
                 ))}
               </span>

@@ -16,7 +16,8 @@ import { existsSync, readFileSync, rmSync } from 'fs';
 import { join } from 'path';
 import { getLuckyDir, loadConfig } from '@/config/index.js';
 import { ProvidersRecordSchema, type Model, type Provider } from '@/config/schemas.js';
-import { getPreset, ROUTE_PRESET_ALIAS } from './presets.js';
+import { getPreset, ROUTE_PRESET_ALIAS, CURATED_MODELS } from './presets.js';
+import type { RegistrySource } from '@/services/registries.js';
 import { credentialRef } from '@deepseek-ai/dsh-credentials';
 import type { SettingsNamespace } from '@deepseek-ai/dsh-settings';
 import type { Context } from '@deepseek-ai/cordis';
@@ -704,6 +705,13 @@ interface CatalogProvider {
   api?: string;
   env?: string[];
   npm?: string;
+  /** Vendor docs / homepage / brand links, when the source carries them. */
+  doc?: string;
+  docs?: string;
+  website_url?: string;
+  website?: string;
+  icon?: string;
+  logo_url?: string;
   models: Record<string, CatalogModel>;
 }
 type Catalog = Record<string, CatalogProvider>;
@@ -728,24 +736,54 @@ async function fetchOnce(url: string, signal: AbortSignal): Promise<unknown> {
 /** Per-adapter fetcher. Returns a normalized `Catalog` regardless of the
  *  source's native shape. The /v1/models endpoints only return model IDs —
  *  no cost or context-window info — so the resulting Catalog entries have
- *  empty pricing/window fields; the user fills those in via the add modal. */
+ *  empty pricing/window fields; the user fills those in via the add modal.
+ *  The internal timeout abort merges with an optional caller signal. */
 export async function fetchCatalog(
   baseUrl: string,
-  adapter: 'modelsdev' | 'openai' | 'anthropic' = 'modelsdev'
+  adapter: 'modelsdev' | 'openai' | 'anthropic' = 'modelsdev',
+  signal?: AbortSignal
 ): Promise<Catalog> {
-  const c = new AbortController();
-  const t = setTimeout(() => c.abort(), FETCH_TIMEOUT_MS);
-  try {
-    if (adapter === 'modelsdev') return (await fetchOnce(baseUrl, c.signal)) as Catalog;
-    const r = (await fetchOnce(baseUrl, c.signal)) as { data?: Array<{ id: string; display_name?: string }> };
-    const rows = (r.data ?? []).filter((m) => m.id);
-    const models: Record<string, CatalogModel> = {};
-    for (const m of rows) models[m.id] = { id: m.id, name: m.display_name ?? m.id };
-    const providerId = adapter;
-    return { [providerId]: { id: providerId, name: providerId, models } };
-  } finally {
-    clearTimeout(t);
-  }
+  const timeout = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+  const c = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  if (adapter === 'modelsdev') return (await fetchOnce(baseUrl, c)) as Catalog;
+  const r = (await fetchOnce(baseUrl, c)) as { data?: Array<{ id: string; display_name?: string }> };
+  const rows = (r.data ?? []).filter((m) => m.id);
+  const models: Record<string, CatalogModel> = {};
+  for (const m of rows) models[m.id] = { id: m.id, name: m.display_name ?? m.id };
+  const providerId = adapter;
+  return { [providerId]: { id: providerId, name: providerId, models } };
+}
+
+// ── Catalog cache ────────────────────────────────────────────────────
+// models.dev's dump is ~5MB; /catalog and the detail route share one entry
+// per adapter:baseUrl instead of re-downloading per request. In-memory TTL +
+// single-flight (the remote has no mtime, so file-mtime caching doesn't
+// apply) — same pattern as the github skill adapter's index cache.
+const CATALOG_TTL_MS = 3600_000;
+const catalogCache = new Map<string, { ts: number; catalog: Catalog }>();
+const catalogInflight = new Map<string, Promise<Catalog>>();
+
+/** TTL-cached + single-flight {@link fetchCatalog}. Concurrent callers await
+ *  the same in-flight request; a failure is never cached, so the next caller
+ *  refetches. */
+export async function fetchCatalogCached(
+  baseUrl: string,
+  adapter: 'modelsdev' | 'openai' | 'anthropic' = 'modelsdev',
+  signal?: AbortSignal
+): Promise<Catalog> {
+  const key = `${adapter}:${baseUrl}`;
+  const hit = catalogCache.get(key);
+  if (hit && Date.now() - hit.ts < CATALOG_TTL_MS) return hit.catalog;
+  const inflight = catalogInflight.get(key);
+  if (inflight) return inflight;
+  const job = fetchCatalog(baseUrl, adapter, signal)
+    .then((catalog) => {
+      catalogCache.set(key, { ts: Date.now(), catalog });
+      return catalog;
+    })
+    .finally(() => catalogInflight.delete(key));
+  catalogInflight.set(key, job);
+  return job;
 }
 
 export interface CatalogEntry {
@@ -844,6 +882,112 @@ export function searchCatalog(catalog: Catalog, query: string): CatalogEntry[] {
     }
   }
   return out;
+}
+
+// ── Provider preview (hub detail view) ──────────────────────────────
+
+/** Provider preview payload — the route wraps it with kind/providerId into
+ *  the desktop contract. */
+export interface ProviderDetail {
+  providerName: string;
+  baseUrl?: string;
+  api?: string;
+  docsUrl?: string;
+  websiteUrl?: string;
+  icon?: string;
+  iconColor?: string;
+  model?: {
+    id: string;
+    name: string;
+    contextWindow?: number;
+    maxTokens?: number;
+    input?: string[];
+    output?: string[];
+    toolCall?: boolean;
+    cost?: { input: number; output: number; cacheRead?: number; cacheWrite?: number };
+  };
+  siblingModels: Array<{ id: string; name?: string; contextWindow?: number; maxTokens?: number }>;
+}
+
+// Sibling rows are navigation, not data — the list is capped.
+const SIBLING_MODEL_CAP = 50;
+
+/** One provider's deep preview row for a catalog source. Presets assemble
+ *  from the curated table (no network); catalog adapters pull the provider
+ *  node out of the cached dump. Null when the source doesn't know the id. */
+export async function catalogDetail(
+  src: RegistrySource,
+  providerId: string,
+  modelId?: string
+): Promise<ProviderDetail | null> {
+  if (src.adapter === 'presets') {
+    const preset = getPreset(providerId);
+    if (!preset) return null;
+    return {
+      providerName: preset.name,
+      baseUrl: preset.baseUrl,
+      api: preset.api,
+      ...(preset.docUrl ? { docsUrl: preset.docUrl } : {}),
+      ...(preset.websiteUrl ? { websiteUrl: preset.websiteUrl } : {}),
+      ...(preset.icon ? { icon: preset.icon } : {}),
+      ...(preset.iconColor ? { iconColor: preset.iconColor } : {}),
+      ...(modelId ? { model: { id: modelId, name: modelId } } : {}),
+      siblingModels: (CURATED_MODELS[preset.id] ?? [])
+        .slice(0, SIBLING_MODEL_CAP)
+        .map((id) => ({ id, name: id })),
+    };
+  }
+  const catalog = await fetchCatalogCached(
+    src.baseUrl,
+    (src.adapter ?? 'modelsdev') as 'modelsdev' | 'openai' | 'anthropic'
+  );
+  const p = catalog[providerId];
+  if (!p) return null;
+  const absUrl = (u: string | undefined): u is string => !!u && /^https?:\/\//i.test(u);
+  const docsUrl = [p.doc, p.docs].find(absUrl);
+  const websiteUrl = [p.website_url, p.website].find(absUrl);
+  const iconUrl = [p.icon, p.logo_url].find(absUrl);
+  const m = modelId ? p.models[modelId] : undefined;
+  const input = m?.modalities?.input;
+  const output = m?.modalities?.output;
+  return {
+    providerName: p.name ?? providerId,
+    api: inferProtocol(providerId),
+    ...(docsUrl ? { docsUrl } : {}),
+    ...(websiteUrl ? { websiteUrl } : {}),
+    ...(iconUrl ? { icon: iconUrl } : {}),
+    ...(m
+      ? {
+          model: {
+            id: m.id,
+            name: m.name ?? m.id,
+            ...(m.limit?.context ? { contextWindow: m.limit.context } : {}),
+            ...(m.limit?.output ? { maxTokens: m.limit.output } : {}),
+            ...(input?.length ? { input } : {}),
+            ...(output?.length ? { output } : {}),
+            toolCall: !!m.tool_call,
+            ...(m.cost
+              ? {
+                  cost: {
+                    input: m.cost.input ?? 0,
+                    output: m.cost.output ?? 0,
+                    ...(m.cost.cache_read !== undefined ? { cacheRead: m.cost.cache_read } : {}),
+                    ...(m.cost.cache_write !== undefined ? { cacheWrite: m.cost.cache_write } : {}),
+                  },
+                }
+              : {}),
+          },
+        }
+      : {}),
+    siblingModels: Object.values(p.models ?? {})
+      .slice(0, SIBLING_MODEL_CAP)
+      .map((s) => ({
+        id: s.id,
+        ...(s.name ? { name: s.name } : {}),
+        ...(s.limit?.context ? { contextWindow: s.limit.context } : {}),
+        ...(s.limit?.output ? { maxTokens: s.limit.output } : {}),
+      })),
+  };
 }
 
 // ── Helpers re-exported for callers ──────────────────────────────────

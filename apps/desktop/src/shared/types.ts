@@ -166,7 +166,7 @@ export interface RegistrySource {
   /** true = code-defined built-in; false = user-added via the manage modal. */
   builtin: boolean;
   /** Selects which adapter parses search results / install fetches.
-   *  Skill: 'skillsh' | 'github' | 'clawhub' | 'lobehub' | 'well-known' | 'url'
+   *  Skill: 'skillsh' | 'github' | 'claude-marketplace' | 'clawhub' | 'lobehub' | 'well-known' | 'url'
    *  MCP:   'official' | 'catalog'
    *  Provider: 'presets' | 'modelsdev' | 'openai' | 'anthropic' */
   adapter?: string;
@@ -176,10 +176,100 @@ export interface RegistrySource {
  *  modal reads and writes back. */
 export type ManageableSource = RegistrySource & { enabled: boolean };
 
+/** One row of the backend's adapter catalog — the single source the
+ *  manage-sources UI renders its adapter dropdown from, so the frontend
+ *  list can't drift from what the adapters actually support. */
+export interface AdapterMeta {
+  id: string;
+  kind: 'skill' | 'mcp' | 'provider';
+  label: string;
+  sub: string;
+  /** Creating a source with this adapter requires a non-empty baseUrl. */
+  baseUrlRequired: boolean;
+  baseUrlPlaceholder?: string;
+  /** Adapter answers keyword search; false = resolve / direct-install only. */
+  searchable: boolean;
+}
+
+/** Read-path result envelope (the write-path BackendResult counterpart):
+ *  success carries the body, failure carries the HTTP status — `status: 0`
+ *  means the fetch itself failed (backend unreachable). */
+export type BackendEnvelope<T> =
+  | { ok: true; data: T }
+  | { ok: false; status: number; error?: string; needsAuth?: boolean };
+
+/** Pre-install preview of a registry skill — files fetched through the
+ *  source adapter without touching disk. `contents` rides only for text
+ *  files ≤64KB; oversized or binary entries carry the path alone. */
+export interface SkillPreview {
+  kind: 'skill';
+  id: string;
+  registryId: string;
+  source: string;
+  files: Array<{ path: string; contents?: string }>;
+  frontmatter: Record<string, unknown>;
+  body: string;
+}
+
+/** Pre-install preview of an MCP server — official-registry entry detail or
+ *  a built-in catalog row, plus the resolved install spec when one exists.
+ *  `icon` is an absolute http(s) image URL when a source carries one — the
+ *  official registry's server schema has no icon field today, so it's
+ *  usually absent and the frontend falls back to a letter tile. */
+export interface McpPreview {
+  kind: 'mcp';
+  id: string;
+  registryId: string;
+  name: string;
+  icon?: string;
+  title?: string;
+  description?: string;
+  version?: string;
+  readme?: string;
+  repositoryUrl?: string;
+  remotes?: Array<{ type?: string; url: string }>;
+  packages?: Array<{ registryType?: string; identifier?: string; runtimeHint?: string }>;
+  installCommand?: string;
+  spec?: McpInstallSpec;
+  transport?: string;
+  auth?: string;
+}
+
+/** Deep preview of one provider (+ optional pinned model) from a catalog
+ *  source. `siblingModels` is capped at 50 rows. */
+export interface ProviderPreview {
+  kind: 'provider';
+  providerId: string;
+  providerName: string;
+  baseUrl?: string;
+  api?: string;
+  docsUrl?: string;
+  websiteUrl?: string;
+  /** Preset icon-registry name or absolute http(s) URL; the frontend falls
+   *  back to a letter tile when it can't resolve the value. */
+  icon?: string;
+  iconColor?: string;
+  model?: {
+    id: string;
+    name: string;
+    contextWindow?: number;
+    maxTokens?: number;
+    input?: string[];
+    output?: string[];
+    toolCall?: boolean;
+    cost?: { input: number; output: number; cacheRead?: number; cacheWrite?: number };
+  };
+  siblingModels: Array<{ id: string; name?: string; contextWindow?: number; maxTokens?: number }>;
+}
+
+export type RegistryPreview = SkillPreview | McpPreview | ProviderPreview;
+
 /** MCP connection spec written verbatim on install (mirrors the backend's
- *  McpServerSpec union: stdio carries command/args/env, http carries url/type). */
+ *  McpServerSpec union: stdio carries command/args/env, http carries
+ *  url/type/headers — Bearer API keys ride the headers map). */
 export type McpInstallSpec =
-  { command: string; args?: string[]; env?: Record<string, string> } | { url: string; type?: 'http' | 'sse' };
+  | { command: string; args?: string[]; env?: Record<string, string> }
+  | { url: string; type?: 'http' | 'sse'; headers?: Record<string, string>; auth?: 'oauth' };
 
 /** One search hit from a registry. Skill hits carry a hub install id +
  *  install count; MCP hits carry a resolved `spec` for one-tap install via

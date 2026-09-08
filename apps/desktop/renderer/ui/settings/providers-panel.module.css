@@ -232,17 +232,6 @@
 }
 .tce-model-remove:hover { color: var(--dsw-alias-state-error-primary); background: rgba(220, 110, 110, .12); }
 .tce-model-add-group { display: inline-flex; align-items: center; gap: 8px; }
-.tce-model-add {
-  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  border: 1px dashed var(--dsw-alias-border-l2);
-  color: var(--dsw-alias-label-secondary);
-  font: 500 11px/1 inherit;
-  background: transparent;
-  transition: border-color .15s ease, color .15s ease;
-}
-.tce-model-add:hover { border-color: var(--dsw-alias-state-business-primary); color: var(--dsw-alias-state-business-primary); }
 .tce-icon-picker { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .tce-icon-trigger {
   width: 56px;

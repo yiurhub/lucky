@@ -1869,10 +1869,8 @@ html[data-window='ask'] .ui-tab.active::after {
    Console window shell
    ============================================================================ */
 
-/* Standard Titlebar height, declared at html level so portaled overlays
-   (.ui-modal-backdrop / .cron-vignette / .fm-backdrop — all portal to
-   document.body, outside the .console-lucky subtree) can resolve it and
-   offset their top edge below the window chrome. */
+/* Standard Titlebar height (html level so any overlay scope resolves it;
+   the modal mask itself now covers the full viewport, dsh .root parity). */
 html[data-window='console'] {
   --shell-titlebar-h: 36px;
 }

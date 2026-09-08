@@ -137,6 +137,41 @@ export const BUILTIN_SOURCES: readonly RegistrySource[] = [
   },
 ];
 
+/** One row of the adapter catalog served to the manage-sources UI (mirrors
+ *  the desktop's shared AdapterMeta contract). Adding an adapter = a row
+ *  here + the adapter module + the SKILL_ADAPTERS map entry. */
+export interface AdapterMeta {
+  id: string;
+  kind: RegistryKind;
+  label: string;
+  sub: string;
+  baseUrlRequired: boolean;
+  baseUrlPlaceholder?: string;
+  searchable: boolean;
+}
+
+/** Static adapter directory — the source of truth the settings UI renders
+ *  its adapter picker from, so the frontend list can't drift from what the
+ *  adapters actually support. */
+export const ADAPTER_CATALOG: readonly AdapterMeta[] = [
+  // ── Skill adapters ─────────────────────────────────────────────────
+  { id: 'skillsh', kind: 'skill', label: 'skills.sh', sub: 'skills.sh 兼容 hub', baseUrlRequired: true, baseUrlPlaceholder: 'https://skills.sh', searchable: true },
+  { id: 'github', kind: 'skill', label: 'GitHub', sub: 'GitHub Contents API（Anthropic/OpenAI/HF/NVIDIA taps）', baseUrlRequired: true, baseUrlPlaceholder: 'https://api.github.com', searchable: true },
+  { id: 'claude-marketplace', kind: 'skill', label: 'Claude marketplace', sub: 'GitHub marketplace taps', baseUrlRequired: true, baseUrlPlaceholder: 'https://api.github.com', searchable: true },
+  { id: 'clawhub', kind: 'skill', label: 'ClawHub', sub: 'clawhub.ai API', baseUrlRequired: true, baseUrlPlaceholder: 'https://clawhub.ai/api/v1', searchable: true },
+  { id: 'lobehub', kind: 'skill', label: 'LobeHub', sub: 'LobeHub agent marketplace', baseUrlRequired: true, baseUrlPlaceholder: 'https://chat-agents.lobehub.com', searchable: true },
+  { id: 'well-known', kind: 'skill', label: '.well-known', sub: '/.well-known/skills/index.json', baseUrlRequired: true, baseUrlPlaceholder: 'https://example.com', searchable: true },
+  { id: 'url', kind: 'skill', label: 'Direct URL', sub: '直接 SKILL.md URL', baseUrlRequired: false, searchable: false },
+  // ── MCP adapters ───────────────────────────────────────────────────
+  { id: 'official', kind: 'mcp', label: 'Official Registry', sub: 'registry.modelcontextprotocol.io', baseUrlRequired: true, baseUrlPlaceholder: 'https://registry.modelcontextprotocol.io', searchable: true },
+  { id: 'catalog', kind: 'mcp', label: 'Built-in Catalog', sub: '内置精选 MCP 目录', baseUrlRequired: false, searchable: false },
+  // ── Provider adapters ──────────────────────────────────────────────
+  { id: 'presets', kind: 'provider', label: 'Provider presets', sub: '内置 provider 预设', baseUrlRequired: false, searchable: false },
+  { id: 'modelsdev', kind: 'provider', label: 'models.dev', sub: 'models.dev JSON dump', baseUrlRequired: true, baseUrlPlaceholder: 'https://models.dev/api.json', searchable: true },
+  { id: 'openai', kind: 'provider', label: 'OpenAI /v1/models', sub: 'OpenAI-compatible 列表', baseUrlRequired: true, baseUrlPlaceholder: 'https://api.openai.com/v1', searchable: false },
+  { id: 'anthropic', kind: 'provider', label: 'Anthropic /v1/models', sub: 'Anthropic-style 列表', baseUrlRequired: true, baseUrlPlaceholder: 'https://api.anthropic.com/v1', searchable: false },
+];
+
 /** Built-in MCP catalog entries — curated servers shipped with lucky.
  *  These are individual servers (not searchable sources); returned directly
  *  by the "catalog" MCP adapter in {@link search}. Each carries its
@@ -188,6 +223,41 @@ export async function installMcpCatalogEntry(name: string): Promise<RegistryHit>
   (cfg.mcpServers as Record<string, McpServerSpec>)[name] = hit.spec;
   writeConfig(cfg);
   return hit;
+}
+
+/** Preview face of one MCP server (official-registry entry or catalog row) —
+ *  the route wraps it with kind/id/registryId into the desktop contract. */
+export interface McpServerDetail {
+  name: string;
+  /** Absolute http(s) image URL when the source carries one. */
+  icon?: string;
+  title?: string;
+  description?: string;
+  version?: string;
+  readme?: string;
+  repositoryUrl?: string;
+  remotes?: Array<{ type?: string; url: string }>;
+  packages?: Array<{ registryType?: string; identifier?: string; runtimeHint?: string }>;
+  installCommand?: string;
+  spec?: McpServerSpec;
+  transport?: string;
+  auth?: string;
+}
+
+/** Built-in catalog row → preview detail. No network; `source` (a docs /
+ *  repo link) rides as repositoryUrl, the spec's auth flag is lifted. */
+export function mcpCatalogDetail(id: string): McpServerDetail | undefined {
+  const hit = BUILTIN_MCP_ENTRIES.find((e) => e.id === id);
+  if (!hit) return undefined;
+  const auth = hit.spec && 'auth' in hit.spec ? hit.spec.auth : undefined;
+  return {
+    name: hit.name,
+    ...(hit.description ? { description: hit.description } : {}),
+    ...(hit.source ? { repositoryUrl: hit.source } : {}),
+    ...(hit.spec ? { spec: hit.spec } : {}),
+    ...(hit.transport ? { transport: hit.transport } : {}),
+    ...(auth ? { auth } : {}),
+  };
 }
 
 interface RegistriesDisk {
@@ -294,6 +364,10 @@ interface OfficialServer {
     title?: string;
     description?: string;
     version?: string;
+    readme?: string;
+    /** Not in the official schema today — mapped defensively for a future bump. */
+    icon?: string;
+    repository?: { url?: string };
     remotes?: OfficialRemote[];
     packages?: OfficialPackage[];
   };
@@ -341,6 +415,47 @@ function specFromOfficial(s: OfficialServer['server']): { spec: McpServerSpec; t
     }
   }
   return null;
+}
+
+/** Preview detail for one official-registry server — GET {base}/v0/servers/{id}
+ *  mapped onto the preview face, with the install command derived from the
+ *  resolved spec (stdio runner + args, or the remote url). Throws on
+ *  network / HTTP failure so the caller decides the status. */
+export async function mcpOfficialDetail(src: RegistrySource, id: string): Promise<McpServerDetail> {
+  const j = await httpGet<OfficialServer>(`${src.baseUrl}/v0/servers/${encodeURIComponent(id)}`);
+  const s = j.server;
+  const resolved = specFromOfficial(s);
+  let installCommand: string | undefined;
+  if (resolved) {
+    installCommand =
+      'command' in resolved.spec
+        ? [resolved.spec.command, ...(resolved.spec.args ?? [])].join(' ')
+        : resolved.spec.url;
+  }
+  const repositoryUrl = typeof s.repository?.url === 'string' && s.repository.url ? s.repository.url : undefined;
+  // Same posture as ProviderPreview.icon — only absolute http(s) URLs ride.
+  const icon = typeof s.icon === 'string' && /^https?:\/\//i.test(s.icon) ? s.icon : undefined;
+  return {
+    name: s.name,
+    ...(icon ? { icon } : {}),
+    ...(s.title ? { title: s.title } : {}),
+    ...(s.description ? { description: s.description } : {}),
+    ...(s.version ? { version: s.version } : {}),
+    ...(s.readme ? { readme: s.readme } : {}),
+    ...(repositoryUrl ? { repositoryUrl } : {}),
+    ...(s.remotes?.length ? { remotes: s.remotes.map((r) => ({ ...(r.type ? { type: r.type } : {}), url: r.url })) } : {}),
+    ...(s.packages?.length
+      ? {
+          packages: s.packages.map((p) => ({
+            ...(p.registryType ? { registryType: p.registryType } : {}),
+            ...(p.identifier ? { identifier: p.identifier } : {}),
+            ...(p.runtimeHint ? { runtimeHint: p.runtimeHint } : {}),
+          })),
+        }
+      : {}),
+    ...(installCommand ? { installCommand } : {}),
+    ...(resolved ? { spec: resolved.spec, transport: resolved.transport } : {}),
+  };
 }
 
 async function mcpOfficialSearch(src: RegistrySource, q: string): Promise<RegistryHit[]> {
@@ -507,11 +622,12 @@ export async function search(kind: RegistryKind, q: string): Promise<SearchOutco
   return { results: [...seen.values()], errors };
 }
 
-/** Resolve the skill adapter for a given registry id (for use by skill.ts install). */
+/** Resolve the skill adapter a source selected (install/preview dispatch).
+ *  Custom sources keep their chosen adapter — unknown values fall back to
+ *  skillsh instead of being silently swapped. */
 export async function resolveSkillAdapter(
-  registryId: string
+  src: Pick<RegistrySource, 'adapter' | 'id'>
 ): Promise<import('@/services/skills/sources/types.js').SkillSourceAdapter> {
-  const src = BUILTIN_SOURCES.find((s) => s.id === registryId) ?? ({ adapter: 'skillsh' } as RegistrySource);
   const adapter = (src.adapter ?? 'skillsh') as SkillAdapter;
   const { SKILL_ADAPTERS } = await import('@/services/skills/sources/index.js');
   return SKILL_ADAPTERS[adapter] ?? SKILL_ADAPTERS.skillsh;

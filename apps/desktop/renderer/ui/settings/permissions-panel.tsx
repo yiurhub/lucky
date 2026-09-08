@@ -1,5 +1,5 @@
 // Permission-rules panel — graphical CRUD over /api/v1/permissions plus
-// the dsh preset picker (read-only / workspace-write / danger-full-access).
+// the dsh preset picker (the registry's advertised table, rendered as-is).
 //
 // Claude Code exposes permission rules as two lists (allow / deny) in
 // settings.json; lucky keeps the same allow/deny semantics but layers
@@ -9,7 +9,8 @@
 //
 // Single-mode: the loop is dsh-only and the approval surface is fixed
 // (dsh session = inline card), so the only mode control left is the
-// three-preset dropdown — no loop follower, no manual-override toggle.
+// preset dropdown — dsh-owned ids/copy, no lucky-side list — no loop
+// follower, no manual-override toggle.
 
 import { useEffect, useState, type CSSProperties } from 'react';
 import {
@@ -26,7 +27,6 @@ import {
   deletePermissionRule,
   getPermissionMode,
   setPermissionMode,
-  type DshPreset,
   type PermissionModeState,
   type PermissionRulesByLayer,
   type PermissionLayer,
@@ -55,16 +55,25 @@ const BEHAVIOR_ITEMS = [
   { value: 'deny' as PermissionBehavior, label: 'Deny' },
 ];
 
-/** The three dsh-native presets — the only permission modes that exist.
- *  No icons: dsh's own preset glyphs are private to its PermissionSelect
- *  (not exported from the @deepseek-ai packages), so none are shown here either. */
-const PRESET_ITEMS: Array<{ value: DshPreset; label: string; sub: string }> = [
-  { value: 'read-only', label: 'read-only', sub: '只读沙箱 · 全部写操作需审批' },
-  { value: 'workspace-write', label: 'workspace-write', sub: '工作区内可写 · 区外需审批' },
-  { value: 'danger-full-access', label: 'danger-full-access', sub: '⚠ 无沙箱 · 跳过全部审批' },
-];
-
-const PRESET_IDS = new Set<string>(PRESET_ITEMS.map((p) => p.value));
+/** The preset dropdown items — rendered straight from the dsh registry's
+ *  advertised table (names + descriptions are dsh's own copy). No icons:
+ *  dsh's preset glyphs are private to its PermissionSelect (not exported
+ *  from the @deepseek-ai packages), so none are shown here either. */
+function presetItemsOf(pm: PermissionModeState | null): Array<{ value: string; label: string; sub: string }> {
+  const items = (pm?.presets ?? []).map((p) => ({
+    value: p.id,
+    label: p.name ?? p.id,
+    sub: p.description ?? `${p.sandbox} × ${p.approval}`,
+  }));
+  const current = pm?.preset ?? '';
+  // The in-force combination may match no table entry (dsh calls it
+  // "custom" — never a switch target); surface it as a display-only row so
+  // the dropdown still shows what is actually running.
+  if (current && !items.some((i) => i.value === current)) {
+    items.push({ value: current, label: current, sub: '当前沙箱 × 审批组合（非表内 preset）' });
+  }
+  return items;
+}
 
 /** A rule tagged with the layer + index it lives at, so the delete call
  *  can address the right slot after flattening the layer map. */
@@ -97,10 +106,11 @@ export function PermissionsPanel(): React.JSX.Element {
   const [removing, setRemoving] = useState<string | null>(null);
   const [pm, setPm] = useState<PermissionModeState | null>(null);
   const [modeBusy, setModeBusy] = useState(false);
-  // Display fallback while the backend hasn't reported a preset yet —
-  // read-only is the safe dsh default.
-  const presetValue = pm?.preset && PRESET_IDS.has(pm.preset) ? pm.preset : 'read-only';
-  const bypass = presetValue === 'danger-full-access';
+  // Everything here is dsh-owned: the advertised preset table, the display
+  // copy, and the in-force id. No lucky-side list to drift out of sync.
+  const presetItems = presetItemsOf(pm);
+  const presetValue = pm?.preset ?? '';
+  const bypass = pm?.presets.find((p) => p.id === presetValue)?.sandbox === 'danger-full-access';
 
   async function reload(): Promise<void> {
     try {
@@ -174,7 +184,7 @@ export function PermissionsPanel(): React.JSX.Element {
     }
   }
 
-  async function pinPreset(next: DshPreset): Promise<void> {
+  async function pinPreset(next: string): Promise<void> {
     if (modeBusy || next === presetValue) return;
     setModeBusy(true);
     try {
@@ -218,10 +228,10 @@ export function PermissionsPanel(): React.JSX.Element {
         <span className="perm-mode-label">审批 preset</span>
         <Dropdown
           value={presetValue}
-          items={PRESET_ITEMS}
-          onChange={(v) => void pinPreset(v as DshPreset)}
+          items={presetItems}
+          onChange={(v) => void pinPreset(v)}
           compact
-          disabled={modeBusy}
+          disabled={modeBusy || presetItems.length === 0}
         />
         {bypass ? (
           <Badge variant="error">⚠ 全部审批已跳过</Badge>

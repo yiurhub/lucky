@@ -291,6 +291,24 @@
 .sources-row-remove:hover {
   border-color: var(--dsw-alias-state-error-primary); color: var(--dsw-alias-state-error-primary); background: var(--dsw-alias-state-error-secondary);
 }
+.sources-section-add {
+  margin-left: auto; align-self: center;
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 10px;
+  font-family: var(--ds-font-family-code); font-size: 10px; letter-spacing: 0.06em;
+  color: var(--dsw-alias-state-business-primary);
+  background: transparent;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--r-pill);
+  cursor: pointer;
+  transition:
+    border-color var(--ds-transition-duration) var(--ds-ease-in-out),
+    background var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+.sources-section-add:hover {
+  border-color: var(--dsw-alias-state-business-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
 .sources-empty {
   margin: 4px 2px; font-family: var(--dsw-font-family); font-size: 12px;
   color: var(--dsw-alias-label-secondary);
@@ -307,13 +325,13 @@
   display: flex; align-items: center; gap: 6px;
 }
 .sources-issue-fields { display: flex; flex-direction: column; gap: 10px; }
+.sources-issue-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .sources-field { display: flex; flex-direction: column; gap: 5px; }
 .sources-field-label {
   font-family: var(--ds-font-family-code); font-size: 9.5px; letter-spacing: 0.12em;
   color: var(--dsw-alias-label-secondary);
 }
 .sources-field-input { width: 100%; }
-.sources-issue-add { align-self: flex-start; }
 .sources-issue-hint {
   margin: 0; font-family: var(--dsw-font-family); font-size: 11px; color: var(--dsw-alias-label-secondary);
 }
@@ -333,6 +351,13 @@
   animation: compaction-glyph-breath 1.6s ease-in-out infinite;
 }
 .reg-card-spinner::before { content: '✶'; }
+/* Inside the mini test button the spinner rides the .is-testing fill —
+   the button's own color (white) must win, or the ✶ renders business-
+   primary on business-primary and vanishes. */
+:global(.reg-card-mini-btn) .reg-card-spinner,
+:global(.reg-card-mini-btn.is-testing) .reg-card-spinner {
+  color: inherit;
+}
 @media (prefers-reduced-motion: reduce) {
   .reg-card-spinner { animation: none; opacity: 1; }
 }
@@ -430,11 +455,28 @@
   border-color: var(--dsw-alias-label-dimmed);
 }
 .hit-tag--danger { color: var(--dsw-alias-state-error-primary); border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 40%, transparent); }
+/* ── MCP manifest chrome (module-scoped) ────────────────────────────
+   Restored airway-bill pieces that only the MCP modal renders; every
+   color/shadow/motion reads a dsh token so dark theme cascades. */
+
+.shell-header-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* Transport switch rides above the logbook rows. */
+.manifest-transport {
+  padding: 2px 0 0;
+}
+
+/* ── Stamp band ── */
 .manifest-header {
   position: relative;
-  margin: 0 0 14px;
-  padding: 12px 14px;
-  background: var(--dsw-alias-bg-module-platform);
+  margin: 0 0 2px;
+  padding: 10px 12px;
+  background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: var(--r-md);
@@ -452,7 +494,7 @@
   padding: 6px 8px;
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: var(--r-sm);
-  background: var(--dsw-alias-bg-layer-1);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 55%, transparent);
 }
 .manifest-stamp-label {
   font-family: var(--ds-font-family-code);
@@ -468,26 +510,35 @@
   color: var(--dsw-alias-label-primary);
   text-transform: uppercase;
 }
+
+/* ── Right column (the inspector drawer) ──
+   ONE continuous dark slab: telemetry readout up top, wax seal centered
+   in its own stage mid-column, score line as the footer. Static bluish
+   neutrals on purpose — alias tokens are untrusted while the dsh theme
+   bridge pins inline overrides on body, and the board must stay ink-dark
+   in BOTH themes (the shipping-surface identity) with no color seams. */
 .manifest-aside {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
+  gap: 10px;
+  padding: 12px 14px;
+  background: linear-gradient(180deg, var(--dsw-static-neutral-bluish-900) 0%, var(--dsw-static-neutral-bluish-950) 100%);
+  border: 1px solid color-mix(in srgb, var(--dsw-static-neutral-bluish-200) 16%, transparent);
+  border-radius: var(--r-md);
+  min-height: 0;
 }
 .telemetry {
-  background: linear-gradient(180deg, var(--dsw-alias-bg-layer-3) 0%, var(--dsw-alias-bg-layer-2) 100%);
-  color: var(--dsw-static-neutral-bluish-200);
-  border-radius: var(--r-md);
-  border: 1px solid var(--dsw-alias-border-l2);
-  padding: 10px 14px 12px;
+  color: var(--dsw-static-neutral-bluish-300);
   font-family: var(--ds-font-family-code);
   font-size: 11.5px;
   line-height: 1.6;
-  flex: 1;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 4px;
   position: relative;
-  overflow: hidden;
 }
 .telemetry-head {
   display: flex;
@@ -497,22 +548,21 @@
   font-size: 10.5px;
   letter-spacing: 0.24em;
   text-transform: uppercase;
-  color: color-mix(in srgb, var(--dsw-static-neutral-bluish-200) 55%, transparent);
+  color: color-mix(in srgb, var(--dsw-static-neutral-bluish-200) 60%, transparent);
   padding-bottom: 6px;
   margin-bottom: 4px;
-  border-bottom: 1px dashed color-mix(in srgb, var(--dsw-static-neutral-00) 12%, transparent);
-  position: relative;
+  border-bottom: 1px dashed color-mix(in srgb, var(--dsw-static-neutral-bluish-200) 22%, transparent);
 }
 .telemetry-live {
-  width: 7px; height: 7px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--dsw-alias-state-business-primary);
-  box-shadow: 0 0 0 0 color-mix(in srgb, var(--dsw-alias-state-business-primary) 55%, transparent);
   animation: telemetry-blink 1.4s ease-in-out infinite;
 }
 @keyframes telemetry-blink {
-  0%, 100% { opacity: 1; box-shadow: 0 0 0 0 color-mix(in srgb, var(--dsw-alias-state-business-primary) 60%, transparent); }
-  50%      { opacity: 0.35; box-shadow: 0 0 0 5px transparent; }
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.35; }
 }
 .telemetry-body {
   display: flex;
@@ -523,10 +573,10 @@
 .telemetry-line {
   white-space: pre-wrap;
   word-break: break-all;
-  color: color-mix(in srgb, var(--dsw-static-neutral-bluish-300) 80%, var(--dsw-static-neutral-00));
+  color: var(--dsw-static-neutral-bluish-300);
 }
 .telemetry-line--prompt {
-  color: color-mix(in srgb, var(--dsw-static-neutral-bluish-200) 45%, transparent);
+  color: var(--dsw-static-neutral-bluish-200);
   font-style: italic;
   font-family: var(--dsw-font-family);
   font-size: 11px;
@@ -537,7 +587,7 @@
   font-weight: 700;
 }
 .telemetry-empty {
-  color: color-mix(in srgb, var(--dsw-static-neutral-bluish-200) 35%, transparent);
+  color: color-mix(in srgb, var(--dsw-static-neutral-bluish-200) 45%, transparent);
   font-style: italic;
   font-family: var(--dsw-font-family);
   font-size: 12px;
@@ -545,7 +595,7 @@
 .telemetry-env {
   margin-top: 6px;
   padding-top: 6px;
-  border-top: 1px dashed color-mix(in srgb, var(--dsw-static-neutral-00) 12%, transparent);
+  border-top: 1px dashed color-mix(in srgb, var(--dsw-static-neutral-bluish-200) 22%, transparent);
   color: color-mix(in srgb, var(--dsw-static-neutral-bluish-200) 65%, transparent);
   font-size: 10.5px;
 }
@@ -553,24 +603,69 @@
   color: var(--dsw-alias-state-business-primary);
   font-weight: 500;
 }
-.score-line {
-  /* Pinned to the bottom of the parent `.shell-aside` (which is
-     `position: relative`) — clears the InspectorSeal column of any
-     flow interaction so the seal can absolutely-position itself
-     without colliding with the tally. */
+
+/* ── Seal stage — centered wax stamp; burst + sparkles radiate from
+   the stamp's center via the stage's own 50% anchor. The stage owns the
+   layout (no absolute collisions with the board or the score line). */
+.manifest-stamp-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 0 4px;
+  flex: none;
+}
+.manifest-burst {
   position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin: -2px 0 0 -2px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: var(--dsw-alias-state-success-primary);
+  animation: manifest-burst 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  z-index: 1;
+}
+@keyframes manifest-burst {
+  0%   { box-shadow: 0 0 0 0 color-mix(in srgb, var(--dsw-alias-state-success-primary) 65%, transparent); opacity: 1; }
+  60%  { opacity: 1; }
+  100% { box-shadow: 0 0 0 70px transparent; opacity: 0; }
+}
+.manifest-sparkles {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.manifest-sparkles > i {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-success-primary);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--dsw-alias-state-success-primary) 70%, transparent);
+  animation: manifest-sparkle 0.78s cubic-bezier(0.2, 0.8, 0.2, 1) var(--d, 0s) both;
+}
+@keyframes manifest-sparkle {
+  0%   { transform: translate(-50%, -50%) translate(0, 0) scale(0.2); opacity: 0; }
+  18%  { opacity: 1; }
+  100% { transform: translate(-50%, -50%) translate(var(--tx, 0), var(--ty, 0)) scale(0.6); opacity: 0; }
+}
+
+.score-line {
   font-family: var(--ds-font-family-code);
   font-size: 10.5px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-static-neutral-bluish-200);
   display: flex;
   flex-wrap: wrap;
-  gap: 0 14px;
-  padding: 6px 8px;
-  background: color-mix(in srgb, var(--dsw-static-neutral-bluish-1000) 2.5%, transparent);
-  border: 1px solid var(--dsw-alias-border-l2);
+  gap: 2px 14px;
+  padding: 8px 2px 0;
+  border-top: 1px dashed color-mix(in srgb, var(--dsw-static-neutral-bluish-200) 22%, transparent);
+  font-variant-numeric: tabular-nums;
 }
 .score-line span {
   display: inline-flex;
@@ -580,23 +675,70 @@
 }
 .score-line :global(.ok)      { color: var(--dsw-alias-state-success-primary); }
 .score-line :global(.fail)    { color: var(--dsw-alias-state-error-primary); }
-.score-line :global(.pending) { color: var(--dsw-alias-label-tertiary); }
+.score-line :global(.pending) { color: color-mix(in srgb, var(--dsw-static-neutral-bluish-200) 55%, transparent); }
+
+/* ── Rejection banner from the backend (inline, never a toast). */
 .manifest-error {
   margin: 6px 0 0;
   padding: 8px 12px;
   background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
   border-left: 3px solid var(--dsw-alias-state-error-primary);
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
   font-family: var(--dsw-font-family);
   font-style: italic;
   font-size: 12px;
   color: var(--dsw-alias-state-error-primary);
 }
-.shell-header-wrap {
+
+/* ── Remote transport: header pair editor ── */
+.header-rows {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+.header-rows-line {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.header-rows-line > :first-child {
+  flex: 0 0 34%;
   min-width: 0;
 }
+.header-rows-line > :nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+.header-rows-del {
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  border: 0;
+  padding: 0 4px;
+  cursor: pointer;
+  border-radius: 3px;
+  transition: color var(--ds-transition-duration) var(--ds-ease-in-out), background var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+.header-rows-del:hover {
+  color: var(--dsw-alias-state-error-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, transparent);
+}
+.header-rows-add {
+  align-self: flex-start;
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
+  cursor: pointer;
+  font-family: var(--dsw-font-family);
+  font-size: 11.5px;
+  color: var(--dsw-alias-state-business-primary);
+}
+.header-rows-add:hover {
+  color: var(--dsw-alias-label-primary);
+}
+
 .skill-detail {
   display: flex;
   flex-direction: column;

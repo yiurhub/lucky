@@ -23,6 +23,8 @@ interface McpServer {
   env?: Record<string, string>;
   url?: string;
   type?: 'http' | 'sse';
+  headers?: Record<string, string>;
+  auth?: string;
   status: string;
   toolCount: number;
   lastError?: string;
@@ -31,6 +33,12 @@ interface McpServer {
 }
 interface McpTestFlash {
   ok: boolean;
+  /** The endpoint answered 401/403 — alive but unauthenticated. Rendered
+   *  as NEEDS AUTH instead of the blanket UNREACHABLE. */
+  needsAuth?: boolean;
+  /** Fetch-layer failure — lucky's backend itself was unreachable, which
+   *  says nothing about the MCP endpoint. Rendered as 后端不可达. */
+  backendDown?: boolean;
   at: number;
 }
 // Single discriminated union covers all three modal states — closed / add /
@@ -123,9 +131,9 @@ export function McpTab(): React.JSX.Element {
         try {
           const r = await window.lucky.mcp.test(id);
           probeOk = !!(r && 'ok' in r && r.ok);
-          setFlash((prev) => ({ ...prev, [id]: { ok: probeOk, at: Date.now() } }));
+          setFlash((prev) => ({ ...prev, [id]: { ok: probeOk, needsAuth: !!r?.needsAuth, backendDown: !r || !!r.backendDown, at: Date.now() } }));
         } catch {
-          setFlash((prev) => ({ ...prev, [id]: { ok: false, at: Date.now() } }));
+          setFlash((prev) => ({ ...prev, [id]: { ok: false, backendDown: true, at: Date.now() } }));
         }
         window.setTimeout(() => {
           setFlash((prev) => {
@@ -163,37 +171,55 @@ export function McpTab(): React.JSX.Element {
       }, 220);
     }
   }
-  async function add(payload: McpAddPayload): Promise<{ ok: boolean; error?: string }> {
-    // The backend connects before returning. A connect failure isn't
-    // thrown — the server is saved with status='error', surfaced as
-    // an inline error in the modal. A null return means the IPC layer
-    // rejected the request (network down, 409 duplicate, etc.).
-    const r = await window.lucky.mcp.add({
-      name: payload.name,
-      command: payload.command,
-      args: payload.args,
-      env: payload.env,
-    });
-    void fetchFast();
-    if (!r) return { ok: false, error: '后端不可达 — 检查 lucky 是否在运行' };
-    if (r.status === 'error') return { ok: false, error: r.error ?? 'manifest 已保存，但连接到 server 失败' };
+  /** Payload union → the add/update request body (transport-tagged). auth
+   *  rides along: PUT replaces the whole spec, so dropping it would strip
+   *  a hub-installed `auth: 'oauth'` marker from the entry. */
+  function toBody(payload: McpAddPayload):
+    | { name: string; command: string; args: string[]; env?: Record<string, string> }
+    | { name: string; url: string; type?: 'http' | 'sse'; headers?: Record<string, string>; auth?: 'oauth' } {
+    return 'command' in payload
+      ? { name: payload.name, command: payload.command, args: payload.args, env: payload.env }
+      : {
+          name: payload.name,
+          url: payload.url,
+          ...(payload.type ? { type: payload.type } : {}),
+          ...(payload.auth ? { auth: payload.auth } : {}),
+          ...(payload.headers ? { headers: payload.headers } : {}),
+        };
+  }
+  /** Write paths arrive as the main process's BackendResult envelope —
+   *  unwrap it so both the HTTP failure (`{ok:false,status,error}` — a
+   *  rolled-back remote add/amend surfaces here) and the "saved but
+   *  connect probe failed" route body (`data.status === 'error'`, stdio)
+   *  reach the modal's inline error. */
+  function unwrap(
+    r: NonNullable<Awaited<ReturnType<typeof window.lucky.mcp.add>>>,
+    savedMsg: string
+  ): { ok: boolean; error?: string } {
+    if (!r.ok) return { ok: false, error: r.error ?? `HTTP ${r.status}` };
+    if (r.data?.status === 'error') return { ok: false, error: r.data.error ?? savedMsg };
     return { ok: true };
   }
-  async function amend(id: string, payload: McpAddPayload): Promise<{ ok: boolean; error?: string }> {
-    // Same outcome contract as `add`. The backend tears down the old
-    // connection under the OLD id and wires the new spec — if the new
-    // spec can't spawn, status='error' returns ok:true from the IPC
-    // and we forward that to the modal so the user can edit again.
-    const r = await window.lucky.mcp.update(id, {
-      name: payload.name,
-      command: payload.command,
-      args: payload.args,
-      env: payload.env,
-    });
+  async function add(payload: McpAddPayload): Promise<{ ok: boolean; error?: string }> {
+    // The backend connects before returning — that handshake is the only
+    // one. A remote entry whose handshake fails is rolled back server-side
+    // (nothing lands on disk) and arrives as an HTTP error; stdio saves
+    // either way and surfaces as data.status='error'. A null return means
+    // the IPC layer rejected the request (network down, 409 duplicate).
+    const r = await window.lucky.mcp.add(toBody(payload));
     void fetchFast();
     if (!r) return { ok: false, error: '后端不可达 — 检查 lucky 是否在运行' };
-    if (r.status === 'error') return { ok: false, error: r.error ?? 'manifest 已更新，但重新连接失败' };
-    return { ok: true };
+    return unwrap(r, 'manifest 已保存，但连接到 server 失败');
+  }
+  async function amend(id: string, payload: McpAddPayload): Promise<{ ok: boolean; error?: string }> {
+    // Same single-handshake contract as `add`; a failed remote amend
+    // restores the previous manifest server-side and arrives as an HTTP
+    // error. A stdio spec that can't connect saves with status='error'
+    // and we forward that to the modal so the user can edit again.
+    const r = await window.lucky.mcp.update(id, toBody(payload));
+    void fetchFast();
+    if (!r) return { ok: false, error: '后端不可达 — 检查 lucky 是否在运行' };
+    return unwrap(r, 'manifest 已更新，但重新连接失败');
   }
   function remove(id: string): void {
     if (removing.has(id)) return;
@@ -217,7 +243,10 @@ export function McpTab(): React.JSX.Element {
     try {
       const r = await window.lucky.mcp.test(id);
       const ok = !!(r && 'ok' in r && r.ok);
-      setFlash((prev) => ({ ...prev, [id]: { ok, at: Date.now() } }));
+      setFlash((prev) => ({
+        ...prev,
+        [id]: { ok, needsAuth: !!r?.needsAuth, backendDown: !r || !!r.backendDown, at: Date.now() },
+      }));
       window.setTimeout(() => {
         setFlash((prev) => {
           const cur = prev[id];
@@ -232,7 +261,7 @@ export function McpTab(): React.JSX.Element {
       }, 1600);
       await fetchFast();
     } catch {
-      setFlash((prev) => ({ ...prev, [id]: { ok: false, at: Date.now() } }));
+      setFlash((prev) => ({ ...prev, [id]: { ok: false, backendDown: true, at: Date.now() } }));
     } finally {
       setTestingId(null);
     }
@@ -242,6 +271,20 @@ export function McpTab(): React.JSX.Element {
   // installed server's name is the key HubSearch badges as INSTALLED.
   // Lowercased: the match in HubSearch is case-insensitive.
   const installedKeys = new Set((servers ?? []).map((s) => s.name.toLowerCase()));
+
+  /** Server row → the modal payload matching its transport. auth rides
+   *  along so an edit of a hub-installed OAuth entry keeps its marker. */
+  function payloadOf(s: McpServer): McpAddPayload {
+    return s.url
+      ? {
+          name: s.name,
+          url: s.url,
+          ...(s.type ? { type: s.type } : {}),
+          ...(s.auth === 'oauth' ? { auth: s.auth } : {}),
+          ...(s.headers ? { headers: s.headers } : {}),
+        }
+      : { name: s.name, command: s.command, args: s.args, env: s.env };
+  }
 
   return (
     // No wrapping Card — flat page: header row + search + list on canvas.
@@ -316,23 +359,13 @@ export function McpTab(): React.JSX.Element {
                 onEdit={() =>
                   setMode({
                     kind: 'amend',
-                    payload: {
-                      name: s.name,
-                      command: s.command,
-                      args: s.args,
-                      env: s.env,
-                    },
+                    payload: payloadOf(s),
                   })
                 }
                 onView={() =>
                   setMode({
                     kind: 'inspect',
-                    payload: {
-                      name: s.name,
-                      command: s.command,
-                      args: s.args,
-                      env: s.env,
-                    },
+                    payload: payloadOf(s),
                   })
                 }
                 onToggle={() => void toggle(s.id, !s.enabled)}
@@ -488,13 +521,13 @@ function McpCard({
       </div>
       <div className="hit-card-actions">
         <span className="hit-card-source">{server.url ? (server.type ?? 'remote') : 'stdio'}</span>
-        {/* Test button — backend /test accepts BOTH sources, so
-            read-only cards keep the affordance. Remove + toggle stay
-            locked to IPC-managed entries. Hidden when there's no stdio
-            command (http/sse transport isn't supported by /test). */}
-        {server.command || !readOnly ? (
+        {/* Test button — backend /test accepts BOTH sources and BOTH
+            transports (stdio spawn / remote initialize probe), so every
+            card keeps the affordance. Remove + toggle stay locked to
+            IPC-managed entries. */}
+        {server.command || server.url || !readOnly ? (
           <span className="hit-card-mini-actions">
-            {server.command ? (
+            {server.command || server.url ? (
               <button
                 type="button"
                 className={`reg-card-mini-btn${testing ? ' is-testing' : ''}`}
@@ -531,7 +564,9 @@ function McpCard({
         <div className={m('reg-card-flash')} aria-live="polite">
           <span className={m('reg-card-flash-pill')}>
             <Icon name={flash.ok ? 'check' : 'alert-triangle'} size={16} />
-            <span>{flash.ok ? 'REACHABLE' : 'UNREACHABLE'}</span>
+            <span>
+              {flash.ok ? 'REACHABLE' : flash.needsAuth ? 'NEEDS AUTH' : flash.backendDown ? '后端不可达' : 'UNREACHABLE'}
+            </span>
           </span>
         </div>
       ) : null}

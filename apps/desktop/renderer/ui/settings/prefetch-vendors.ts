@@ -17,6 +17,7 @@ export function prefetchConsoleVendors(): void {
     () => import('@codemirror/lang-css'),
     () => import('@codemirror/lang-json'),
     () => import('recharts'),
+    () => import('echarts/core'),
     () => import('highlight.js'),
     () => import('diff2html'),
   ];

@@ -168,11 +168,24 @@ export interface SendResult {
   error?: string;
 }
 
+/** One media attachment riding an inbound platform message. `data` is the
+ *  canonical base64 of the bytes when the adapter could pull them in-band
+ *  (image kind only — the durable attachment store admits raster images);
+ *  entries without `data` degrade to a text description in the prompt. */
+export interface InboundAttachment {
+  kind: 'image' | 'voice' | 'video' | 'file';
+  mediaType?: string;
+  name?: string;
+  data?: string;
+  url?: string;
+}
+
 /** An incoming message from a platform (the gateway's universal inbound
  *  shape every adapter produces for the agent loop). */
 export interface InboundMessage {
   source: SessionSource;
   text: string;
   replyToMessageId?: string;
+  attachments?: InboundAttachment[];
   raw?: unknown;
 }

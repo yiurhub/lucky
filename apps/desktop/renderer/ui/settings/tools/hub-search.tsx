@@ -10,6 +10,10 @@
 // While a query is live the hit rows REPLACE the host tab's installed
 // list (`onActiveChange(true)` — the parent hides its list section);
 // clearing the query fires onActiveChange(false) and the list returns.
+//
+// Clicking a hit row (or Enter on it) opens the full pre-install
+// PreviewModal; the inline install/pick pills keep their direct action
+// via stopPropagation.
 
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { EmptyState, AdaptiveGridSkeleton } from '@renderer/ui/primitives';
@@ -18,6 +22,7 @@ import { ProviderIcon } from '@renderer/ui/components/provider-icon';
 import { useUIActions } from '@renderer/stores/ui-store';
 import type { RegistryHit, RegistrySource, McpInstallSpec } from '@shared/types.js';
 import { SourcesModal } from './sources-modal';
+import { PreviewModal, formatCtx, type PreviewHit } from './hub-preview';
 import { tileInitial } from './shared';
 import css from '../tools-panel.module.css';
 import { makeScoped } from '../scoped';
@@ -91,16 +96,19 @@ function specToAdd(
   spec: McpInstallSpec
 ):
   | { name: string; command: string; args: string[]; env?: Record<string, string> }
-  | { name: string; url: string; type?: 'http' | 'sse' } {
+  | { name: string; url: string; type?: 'http' | 'sse'; headers?: Record<string, string>; auth?: 'oauth' } {
   if ('command' in spec) return { name, command: spec.command, args: spec.args ?? [], env: spec.env };
-  return { name, url: spec.url, type: spec.type };
+  return {
+    name,
+    url: spec.url,
+    type: spec.type,
+    ...(spec.headers ? { headers: spec.headers } : {}),
+    ...(spec.auth ? { auth: spec.auth } : {}),
+  };
 }
 
-function formatCtx(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n % 1_000_000 ? 1 : 0)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(0)}k`;
-  return String(n);
-}
+// formatCtx (token-count shorthand) moved to ./hub-preview — the preview
+// modal's model rows reuse it.
 
 // Icon-chip initial lookup (tileInitial) lives in ./shared — the
 // installed lists render the same row anatomy and must color-match the
@@ -143,6 +151,12 @@ export function HubSearch({
   const [installError, setInstallError] = useState<{ id: string; msg: string } | null>(null);
   const [installedLocal, setInstalledLocal] = useState<Set<string>>(new Set());
   const [justInstalled, setJustInstalled] = useState<string | null>(null);
+
+  // Row-click preview — one full-detail modal for whichever hit row was
+  // opened. Provider rows flip from pick-on-click to preview-then-pick:
+  // the preview's 添加 hands the same CatalogHit to the existing onPick.
+  const [previewHit, setPreviewHit] = useState<PreviewHit | null>(null);
+  const openPreview = useCallback((hit: PreviewHit) => setPreviewHit(hit), []);
 
   // Shared
   const [manageOpen, setManageOpen] = useState(false);
@@ -329,9 +343,16 @@ export function HubSearch({
             setInstallError({ id: hit.id, msg: '安装失败 — 名称可能已存在或后端不可达' });
             return;
           }
-          if (r.status === 'error') {
+          // BackendResult envelope: `!r.ok` is an HTTP-level failure (409
+          // duplicate, validation); `data.status === 'error'` is saved-but-
+          // failed-mount (e.g. a remote server wanting credentials).
+          if (!r.ok) {
+            setInstallError({ id: hit.id, msg: r.error ?? `HTTP ${r.status}` });
+            return;
+          }
+          if (r.data?.status === 'error') {
             connected = false;
-            setInstallError({ id: hit.id, msg: r.error ?? '已保存，但连接失败' });
+            setInstallError({ id: hit.id, msg: r.data.error ?? '已保存，但连接失败' });
           }
         } else return;
         setInstalledLocal((prev) => new Set(prev).add(hit.id));
@@ -386,6 +407,15 @@ export function HubSearch({
   const registryName = (id: string): string => sources.find((s) => s.id === id)?.name ?? id;
   const hasQuery = !!query.trim();
   const sourceName = sources.find((s) => s.id === sourceId)?.name ?? '';
+
+  // Preview install state mirrors the hit card's computation, so the
+  // modal's button flips to 已安装 in step with the card behind it.
+  const previewReg = previewHit && 'registryId' in previewHit ? previewHit : null;
+  const previewInstalled = previewReg
+    ? (isSkill(kind)
+        ? installedKeys?.has(previewReg.id) ?? false
+        : mcpInstalled(previewReg, installedKeys ?? new Set())) || installedLocal.has(previewReg.id)
+    : false;
 
   // Report section ownership — hosts hide their installed list while the
   // search view (hit rows or the direct-install card) is showing.
@@ -562,10 +592,11 @@ export function HubSearch({
             </span>
           </div>
 
-          {/* Provider: error detail line */}
-          {provider && searchError && !searching ? (
+          {/* Error detail line — the envelope's per-source message, all kinds */}
+          {searchError && !searching ? (
             <div className={m('skills-search-error')}>
-              <Icon name="alert-triangle" size={13} /> {searchError}（仍可手动添加）
+              <Icon name="alert-triangle" size={13} /> {searchError}
+              {provider ? '（仍可手动添加）' : null}
             </div>
           ) : null}
 
@@ -594,6 +625,7 @@ export function HubSearch({
                     <ProviderHitCard
                       key={`${hit.providerId}/${hit.model.id}`}
                       hit={hit}
+                      onOpen={openPreview}
                       onPick={onPick}
                       delay={i % REVEAL_CHUNK}
                     />
@@ -612,6 +644,7 @@ export function HubSearch({
                       justInstalled={justInstalled === h.id}
                       error={installError?.id === h.id ? installError.msg : undefined}
                       onInstall={installHit}
+                      onOpen={openPreview}
                       delay={i % REVEAL_CHUNK}
                     />
                   ))}
@@ -647,6 +680,21 @@ export function HubSearch({
           ).then((s) => setSources(Array.isArray(s) ? s : []));
         }}
       />
+
+      {/* Full pre-install preview for the opened hit row. Install reuses
+          installHit so the card behind the modal flips in step. */}
+      {previewHit ? (
+        <PreviewModal
+          kind={provider ? 'provider' : kind}
+          hit={previewHit}
+          sourceId={provider ? sourceId : undefined}
+          installed={previewInstalled}
+          installing={previewReg !== null && installing === previewReg.id}
+          onInstall={provider ? undefined : installHit}
+          onPick={onPick}
+          onClose={() => setPreviewHit(null)}
+        />
+      ) : null}
     </div>
   );
 }
@@ -656,13 +704,16 @@ export function HubSearch({
 // HubSearch; card props are stable except hit/delay which only change
 // when the result set changes). Row anatomy mirrors the market listing:
 // gradient tile (brand icon) | model name + provider/model byline +
-// capability pills | baseUrl + 添加 pill on the right rail.
+// capability pills | baseUrl + 添加 pill on the right rail. The row
+// opens the full preview; the pill keeps the direct pick.
 const ProviderHitCard = memo(function ProviderHitCard({
   hit,
+  onOpen,
   onPick,
   delay,
 }: {
   hit: CatalogHit;
+  onOpen: (hit: CatalogHit) => void;
   onPick?: (hit: CatalogHit) => void;
   delay: number;
 }): React.JSX.Element {
@@ -717,16 +768,16 @@ const ProviderHitCard = memo(function ProviderHitCard({
     <div
       className={m('hit-card hit-card--provider')}
       style={{ '--row-delay': `${Math.min(delay, 8) * 35}ms` } as React.CSSProperties}
-      onClick={() => onPick?.(hit)}
+      onClick={() => onOpen(hit)}
       role="button"
       tabIndex={0}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          onPick?.(hit);
+          onOpen(hit);
         }
       }}
-      aria-label={`添加 ${hit.providerId}/${hit.model.id}`}
+      aria-label={`预览 ${hit.providerId}/${hit.model.id}`}
     >
       {/* Brand icon rides bare (no chip); the generic fallback glyph keeps
           the neutral chip behind it so it stays visible on the row. */}
@@ -752,8 +803,8 @@ const ProviderHitCard = memo(function ProviderHitCard({
         <span className="hit-card-source" title={hit.baseUrl}>
           {hit.baseUrl}
         </span>
-        {/* The whole row already picks; the pill is the visible affordance
-            for that same action (stopPropagation keeps it single-fire). */}
+        {/* The row opens the preview; this pill is the direct pick
+            affordance (stopPropagation keeps it single-fire). */}
         <button
           type="button"
           className={m('hit-card-install-btn')}
@@ -774,7 +825,8 @@ const ProviderHitCard = memo(function ProviderHitCard({
 // re-render mounted hit cards. Market-listing row: gradient tile with
 // the entry's initial | name + "author · ★ installs" byline + clamped
 // description + trust/transport pills | source + install pill (or the
-// green ✓ Installed state) on the right rail.
+// green ✓ Installed state) on the right rail. The row opens the full
+// preview; the install pill keeps its direct action.
 const HubHitCard = memo(function HubHitCard({
   hit,
   kind,
@@ -784,6 +836,7 @@ const HubHitCard = memo(function HubHitCard({
   justInstalled,
   error,
   onInstall,
+  onOpen,
   delay,
 }: {
   hit: RegistryHit;
@@ -794,6 +847,7 @@ const HubHitCard = memo(function HubHitCard({
   justInstalled: boolean;
   error?: string;
   onInstall: (hit: RegistryHit) => Promise<void>;
+  onOpen: (hit: RegistryHit) => void;
   delay: number;
 }): React.JSX.Element {
   const skill = isSkill(kind);
@@ -806,6 +860,16 @@ const HubHitCard = memo(function HubHitCard({
     <div
       className={`hit-card${installed ? ' is-installed' : ''}${installing ? ' is-connecting' : ''}${justInstalled ? ' is-just-installed' : ''}`}
       style={{ '--row-delay': `${Math.min(delay, 8) * 50}ms` } as React.CSSProperties}
+      onClick={() => onOpen(hit)}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onOpen(hit);
+        }
+      }}
+      aria-label={`预览 ${hit.name}`}
     >
       <span className="hit-card-icon" aria-hidden>
         {tileInitial(hit.name)}
@@ -853,7 +917,10 @@ const HubHitCard = memo(function HubHitCard({
           <button
             type="button"
             className={m('hit-card-install-btn')}
-            onClick={() => void onInstall(hit)}
+            onClick={(e) => {
+              e.stopPropagation();
+              void onInstall(hit);
+            }}
             disabled={installing}
           >
             {installing ? '…' : '安装'}

@@ -5,8 +5,9 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import {
   addProvider,
+  catalogDetail,
   deleteProvider,
-  fetchCatalog,
+  fetchCatalogCached,
   getEffectiveProviders,
   providersVersion,
   searchCatalog,
@@ -58,9 +59,8 @@ app.get('/', async (c) => {
   return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
 });
 
-// ponytail: every request re-downloads the full models.dev JSON (~5MB) and
-// re-runs the local filter. Pagination on the wire is fixed here; the upstream
-// fetch should move to a TTL cache when traffic warrants.
+// ponytail: every page re-runs the local filter over the cached dump; the
+// ~5MB models.dev download itself now rides fetchCatalogCached's TTL.
 const CATALOG_PAGE = 60;
 app.get('/catalog', async (c) => {
   const q = c.req.query('q') ?? '';
@@ -113,8 +113,9 @@ app.get('/catalog', async (c) => {
           }
         }
       } else {
-        // External catalog (models.dev, openai, anthropic)
-        const catalog = await fetchCatalog(src.baseUrl, adapter as 'modelsdev' | 'openai' | 'anthropic');
+        // External catalog (models.dev, openai, anthropic) — TTL-cached
+        // single-flight fetch, so page 2+ never re-downloads the dump.
+        const catalog = await fetchCatalogCached(src.baseUrl, adapter as 'modelsdev' | 'openai' | 'anthropic');
         const filtered = searchCatalog(catalog, q);
         for (const e of filtered) {
           allResults.push({ ...e, source: src.id });
@@ -128,6 +129,29 @@ app.get('/catalog', async (c) => {
   // Filter by specific source if requested
   const filtered = sourceId ? allResults.filter((r) => r.source === sourceId) : allResults;
   return c.json({ results: filtered.slice(offset, offset + limit), total: filtered.length });
+});
+
+/** One provider (+ optional pinned model) deep preview — the hub detail
+ *  view's data. `source` resolves through the provider sources; missing
+ *  falls back to the models.dev built-in. */
+app.get('/catalog/detail', async (c) => {
+  const providerId = c.req.query('provider') ?? '';
+  if (!providerId) return c.json({ error: 'Missing ?provider= query param' }, 400);
+  const modelId = c.req.query('model') || undefined;
+  const sourceId = c.req.query('source') || undefined;
+  const sources = await effectiveSources('provider');
+  const src =
+    (sourceId ? sources.find((s) => s.id === sourceId) : undefined) ??
+    sources.find((s) => s.id === 'models.dev') ??
+    sources[0];
+  if (!src) return c.json({ error: 'No provider source available' }, 404);
+  try {
+    const detail = await catalogDetail(src, providerId, modelId);
+    if (!detail) return c.json({ error: 'Not found' }, 404);
+    return c.json({ preview: { kind: 'provider', providerId, ...detail } });
+  } catch (e: any) {
+    return c.json({ error: e?.message ?? String(e) }, 502);
+  }
 });
 
 app.get('/sources', async (c) => {

@@ -15,7 +15,7 @@ import {
   AdaptiveGridSkeleton,
 } from '@renderer/ui/primitives';
 import { Icon } from '@renderer/ui/components/icon';
-import { SaveFx } from '@renderer/ui/components/save-fx';
+import { FormModal } from '@renderer/components/form-modal';
 import { getVoiceId, type TtsPreset } from '@shared/types';
 import { voicesFor, type StaticVoice, type CustomVoices } from '@shared/voices';
 import { PresetEditor } from './tts/preset-editor';
@@ -24,10 +24,6 @@ import { defaultPreset, newPreset, type EnginesInfo, type TtsProviderInfo } from
 import { useSaveAction } from '@renderer/ui/hooks/use-save-action';
 import { ChannelStrip } from '@renderer/ui/primitives';
 import { bus } from '@renderer/core/event-bus';
-import css from './tts-panel.module.css';
-import { makeScoped } from './scoped';
-
-const m = makeScoped(css);
 
 export function TtsPanel(): React.JSX.Element {
   const { ui } = useStores();
@@ -452,7 +448,7 @@ function EngineModal({
   if (!open) return null;
   const idleLabel = isEdit ? '保存' : '创建';
   return (
-    <SaveFx
+    <FormModal
       open
       size="lg"
       noEnterSubmit
@@ -463,26 +459,7 @@ function EngineModal({
       idleLabel={idleLabel}
       hint={idleLabel}
       idleHint={`点击右下「${idleLabel}」以提交`}
-      savingLabel={isEdit ? '保存中' : '创建中'}
-      successLabel={
-        <>
-          <Icon name="check" size={14} /> 已{isEdit ? '保存' : '创建'}
-        </>
-      }
-      errorLabel={
-        <>
-          <Icon name="alert-triangle" size={14} /> 再试一次
-        </>
-      }
-      renderSuccessFx={false}
-      title={
-        <div className="tce-head">
-          <span className="tce-head-eyebrow">{isEdit ? 'PATCH BAY · EDIT ENGINE' : 'PATCH BAY · NEW ENGINE'}</span>
-          <span className="tce-head-title">
-            {isEdit ? `编辑 ${editing?.providerId}/${editing?.modelId}` : '创建 TTS Engine'}
-          </span>
-        </div>
-      }
+      title={isEdit ? `编辑 ${editing?.providerId}/${editing?.modelId}` : '创建 TTS Engine'}
     >
       <div className="tce-layout">
         <div className="tce-edit">
@@ -548,14 +525,6 @@ function EngineModal({
               />
             </ChannelStrip>
           </div>
-
-          {phase === 'error' && error ? (
-            <div className={m('tce-error')} role="alert">
-              <span className={m('tce-error-bar')} aria-hidden />
-              <Icon name="alert-triangle" size={13} />
-              <span>{error}</span>
-            </div>
-          ) : null}
         </div>
 
         <aside className="tce-preview">
@@ -598,6 +567,6 @@ function EngineModal({
           </div>
         </aside>
       </div>
-    </SaveFx>
+    </FormModal>
   );
 }

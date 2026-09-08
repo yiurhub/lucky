@@ -15,6 +15,7 @@ import { spawn } from 'child_process';
 import { mkdir, writeFile } from 'fs/promises';
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { probeRemoteMcp } from '@/services/mcp/probe.js';
 import {
   refreshMcpServers,
   snapshotExternalServers,
@@ -24,6 +25,8 @@ import {
   winResolveCommand,
   readMcpFile,
   invalidateMcpFileCache,
+  isNeedsAuth,
+  isHttpUrlCommand,
 } from '@/services/mcp/index.js';
 import * as registry from '@/services/registries.js';
 import { loadConfig, getLuckyDir } from '@/config/index.js';
@@ -41,6 +44,10 @@ interface McpEntry {
   url?: string;
   /** HTTP/SSE transport tag (only meaningful when `url` is set). */
   type?: 'http' | 'sse';
+  /** Static request headers for remote entries (Bearer tokens etc.). */
+  headers?: Record<string, string>;
+  /** `oauth` parks the server until the mcp_auth flow completes. */
+  auth?: string;
   /** Source — `ipc` = mcp.json (managed by this route),
    *  `config` = config.json's mcpServers block (agent runtime). */
   source: 'ipc' | 'config';
@@ -81,8 +88,12 @@ function mergedServers(): McpEntry[] {
   const ipc = loadIpcConfig();
   const fromConfig: McpEntry[] = Object.entries(cfg.mcpServers ?? {}).map(([name, spec]) => {
     // Stdio vs http union — pick the fields that exist on the
-    // concrete variant so the IPC payload stays uniform.
-    if ('command' in spec) {
+    // concrete variant so the IPC payload stays uniform. Remote
+    // entries keep their url/headers shape (no fake stdio command).
+    // A `command` that is an http(s) URL is a legacy remote entry —
+    // normalise it so /test never tries to spawn a URL.
+    const legacyUrl = 'command' in spec && isHttpUrlCommand(spec.command) ? spec.command.trim() : undefined;
+    if ('command' in spec && !legacyUrl) {
       return {
         id: name,
         name,
@@ -95,14 +106,22 @@ function mergedServers(): McpEntry[] {
     return {
       id: name,
       name,
-      command: spec.url,
-      args: [],
+      url: legacyUrl ?? ('url' in spec ? spec.url : undefined),
+      ...('type' in spec && spec.type ? { type: spec.type } : {}),
+      ...('headers' in spec && spec.headers ? { headers: spec.headers } : {}),
+      ...('auth' in spec && spec.auth ? { auth: spec.auth } : {}),
       source: 'config' as const,
     };
   });
   const byName = new Map<string, McpEntry>();
   for (const s of fromConfig) byName.set(s.name, s);
-  for (const s of ipc.servers) byName.set(s.name, s); // IPC wins on conflict
+  for (const raw of ipc.servers) {
+    // Same legacy normalisation for mcp.json rows (command slot holding a URL).
+    const s: McpEntry = isHttpUrlCommand(raw.command)
+      ? { ...raw, url: raw.command!.trim(), command: undefined }
+      : raw;
+    byName.set(s.name, s); // IPC wins on conflict
+  }
   return [...byName.values()];
 }
 
@@ -150,6 +169,42 @@ app.get('/sources', async (c) => {
   return c.json({ sources: await registry.effectiveSources('mcp') });
 });
 
+/** Pre-install preview of one MCP server — built-in catalog rows resolve
+ *  locally, everything else fetches the official-registry entry through the
+ *  resolved source. No disk writes; install still goes through POST /. */
+const McpPreviewSchema = z.object({
+  id: z.string().min(1),
+  registryId: z.string().optional(),
+});
+
+app.get('/preview', async (c) => {
+  const parsed = McpPreviewSchema.safeParse({
+    id: c.req.query('id') ?? '',
+    registryId: c.req.query('registryId') || undefined,
+  });
+  if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400);
+  const { id, registryId } = parsed.data;
+  const catalogHit = registry.mcpCatalogDetail(id);
+  // Explicit mcp-catalog registryId pins the catalog path; without one, a
+  // catalog id match wins so built-in entries work source-less.
+  if (registryId ? registryId === 'mcp-catalog' : !!catalogHit) {
+    if (!catalogHit) return c.json({ error: 'Not found' }, 404);
+    return c.json({ preview: { kind: 'mcp', id, registryId: 'mcp-catalog', ...catalogHit } });
+  }
+  const sources = await registry.effectiveSources('mcp');
+  const src =
+    (registryId ? sources.find((s) => s.id === registryId) : undefined) ??
+    sources.find((s) => s.id === 'mcp-official') ??
+    sources[0];
+  if (!src) return c.json({ error: 'No MCP source available' }, 404);
+  try {
+    const detail = await registry.mcpOfficialDetail(src, id);
+    return c.json({ preview: { kind: 'mcp', id, registryId: src.id, ...detail } });
+  } catch (e: any) {
+    return c.json({ error: e?.message ?? String(e) }, 502);
+  }
+});
+
 async function buildServerList(): Promise<unknown[]> {
   const servers = mergedServers();
   const live = await snapshotExternalServers();
@@ -166,6 +221,9 @@ async function buildServerList(): Promise<unknown[]> {
       args: s.args ?? [],
       env: s.env,
       url: s.url,
+      type: s.type,
+      headers: s.headers,
+      auth: s.auth,
       source: s.source,
       transport: cached?.transport ?? 'stdio',
       status: cached ? (cached.neverProbed ? 'idle' : cached.error ? 'error' : 'connected') : 'idle',
@@ -194,6 +252,9 @@ const HttpAddSchema = z.object({
   name: z.string().min(1),
   url: z.string().url(),
   type: z.enum(['http', 'sse']).optional(),
+  /** Static request headers — Bearer API keys ride here. */
+  headers: z.record(z.string(), z.string()).optional(),
+  auth: z.enum(['oauth']).optional(),
 });
 const AddSchema = z.union([StdioAddSchema, HttpAddSchema]);
 
@@ -212,13 +273,21 @@ app.post('/', async (c) => {
   await saveIpcConfig(cfg);
   log.info({ name: id }, 'mcp added');
 
-  // Connect immediately so the new server is callable on the next turn (no
-  // restart): mount its dsh row and read the outcome back for the UI. The
-  // server is saved either way so the user can fix the manifest and retry.
-  // The await is what lets the frontend show a real "connecting →
-  // connected" instead of an instant phantom success.
+  // ONE handshake: the mount's initialize is the verification. A remote
+  // entry whose handshake fails is rolled back — a dead endpoint never
+  // lands on disk ("add" = verify first, commit only on success). The
+  // needs-auth park (OAuth pending) is a designed error, not a handshake
+  // failure, so parked entries stay. Stdio keeps the save-either-way
+  // contract so the user can fix the manifest and retry.
   const count = await connectServer(id);
   const live = (await snapshotExternalServers()).find((s) => s.id === id);
+  if (live?.error && 'url' in parsed.data && !isNeedsAuth(id)) {
+    cfg.servers = cfg.servers.filter((s) => s.id !== id);
+    await saveIpcConfig(cfg);
+    await disconnectServer(id);
+    log.info({ name: id }, 'mcp add rolled back — endpoint unreachable');
+    return c.json({ error: live.error }, 502);
+  }
   const status = !live || live.neverProbed ? 'connecting' : live.error ? 'error' : 'connected';
   return c.json({
     ok: true,
@@ -254,15 +323,27 @@ app.put('/:id', async (c) => {
   const raw = await c.req.json().catch(() => ({}));
   const parsed = UpdateSchema.safeParse(raw);
   if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400);
+  const prev = cfg.servers[idx];
   cfg.servers.splice(idx, 1, { id, ...parsed.data, source: 'ipc' as const });
   // AMEND lifts the id out of `disabled` — editing a manifest implies
   // the user wants this server live; toggle stays the explicit disable.
   if (cfg.disabled?.includes(id)) cfg.disabled = cfg.disabled.filter((n) => n !== id);
   await saveIpcConfig(cfg);
   // connectServer reconciles the dsh rows — the changed spec forces a
-  // disconnect + reconnect under the same id.
+  // disconnect + reconnect under the same id. ONE handshake for the whole
+  // amend: when a remote spec fails its initialize, the previous manifest
+  // is restored (the add modal's historic pre-probe used to guarantee a
+  // dead URL never replaced a working entry). Needs-auth park is designed,
+  // not a handshake failure — it never triggers the restore.
   const count = await connectServer(id);
   const live = (await snapshotExternalServers()).find((s) => s.id === id);
+  if (live?.error && 'url' in parsed.data && !isNeedsAuth(id)) {
+    cfg.servers.splice(idx, 1, prev);
+    await saveIpcConfig(cfg);
+    await connectServer(id);
+    log.info({ name: id }, 'mcp amend rolled back — endpoint unreachable');
+    return c.json({ error: live.error }, 502);
+  }
   const status = !live || live.neverProbed ? 'connecting' : live.error ? 'error' : 'connected';
   log.info({ name: id }, 'mcp updated');
   return c.json({
@@ -274,14 +355,36 @@ app.put('/:id', async (c) => {
   });
 });
 
-// Test connection: spawn the process briefly, see if it stays alive
-// past a 3-second window. We don't try to speak MCP protocol — just
-// "does the command exist + can it start". Searches BOTH sources so
-// config.json mcpServers entries are testable too.
-app.post('/:id/test', (c) => {
+// Probe a remote endpoint that isn't saved yet (standalone pre-flight for
+// callers that want a verdict without persisting; the add modal verifies
+// inside the save handshake instead).
+const ProbeSchema = z.object({
+  url: z.string().url(),
+  headers: z.record(z.string(), z.string()).optional(),
+});
+app.post('/test', async (c) => {
+  const parsed = ProbeSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400);
+  const r = await probeRemoteMcp(parsed.data.url, parsed.data.headers ?? {});
+  return c.json(r, r.ok ? 200 : 502);
+});
+
+// Test connection. Remote entries: one initialize round-trip over
+// Streamable HTTP carrying the entry's static headers (401/403 surface
+// as needsAuth). Stdio entries: spawn the process briefly, see if it
+// stays alive past a 3-second window — "does the command exist + can it
+// start". Searches BOTH sources so config.json mcpServers entries are
+// testable too.
+app.post('/:id/test', async (c) => {
   const id = c.req.param('id');
   const entry = mergedServers().find((s) => s.id === id);
   if (!entry) return c.json({ error: 'Not found' }, 404);
+  // Remote entries — including legacy rows whose endpoint sits in the
+  // `command` slot: probing a URL beats ENOENT-spawning it.
+  if (entry.url || isHttpUrlCommand(entry.command)) {
+    const r = await probeRemoteMcp((entry.url ?? entry.command)!.trim(), entry.headers ?? {});
+    return c.json(r, r.ok ? 200 : 502);
+  }
   if (!entry.command) return c.json({ error: 'Not a stdio server (no command)' }, 400);
   const start = Date.now();
   try {

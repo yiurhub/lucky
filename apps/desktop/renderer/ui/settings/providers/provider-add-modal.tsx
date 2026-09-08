@@ -10,11 +10,11 @@
 // single Provider can mix kinds.
 
 import { useEffect, useRef, useState } from 'react';
-import { Field, TextInput, Dropdown, ChannelStrip } from '@renderer/ui/primitives';
+import { Button, Field, TextInput, Dropdown, ChannelStrip } from '@renderer/ui/primitives';
 import { Icon } from '@renderer/ui/components/icon';
 import { ProviderIcon } from '@renderer/ui/components/provider-icon';
 import { IconPicker } from '@renderer/ui/components/icon-picker';
-import { SaveFx } from '@renderer/ui/components/save-fx';
+import { FormModal } from '@renderer/components/form-modal';
 import { useSaveAction } from '@renderer/ui/hooks/use-save-action';
 import { bus } from '@renderer/runtime/event-bus';
 import type { CatalogHit } from '../tools/hub-search';
@@ -482,17 +482,10 @@ export function ProviderAddModal({
   if (!open) return null;
   const idleLabel = entryMode === 'edit' ? '保存' : '添加';
 
-  const title = (
-    <div className="tce-head">
-      <span className="tce-head-eyebrow">
-        {entryMode === 'catalog' ? 'CATALOG · FILL' : entryMode === 'edit' ? 'EDIT PROVIDER' : 'NEW PROVIDER'}
-      </span>
-      <span className="tce-head-title">{entryMode === 'edit' ? `编辑 ${editing?.id}` : '添加 Provider'}</span>
-    </div>
-  );
+  const title = entryMode === 'edit' ? `编辑 ${editing?.id}` : entryMode === 'catalog' ? '从目录添加 Provider' : '添加 Provider';
 
   return (
-    <SaveFx
+    <FormModal
       open
       size="inspector"
       noEnterSubmit
@@ -504,12 +497,6 @@ export function ProviderAddModal({
       idleLabel={idleLabel}
       hint={idleLabel}
       idleHint={`点击右下「${idleLabel}」以提交`}
-      successLabel={
-        <>
-          <Icon name="check" size={14} /> 已保存
-        </>
-      }
-      renderSuccessFx={false}
     >
       <div className="tce-layout">
         <div className="tce-edit">
@@ -653,13 +640,9 @@ export function ProviderAddModal({
                 <div className="tce-strip-head">
                   <span className="tce-strip-label">Models</span>
                   <span className={sc('tce-model-add-group')}>
-                    <button
-                      type="button"
-                      className={sc('tce-model-add')}
-                      onClick={() => setModels([...models, { ...EMPTY_MODEL }])}
-                    >
-                      <Icon name="plus" size={11} /> 添加 model
-                    </button>
+                    <Button variant="secondary" onClick={() => setModels([...models, { ...EMPTY_MODEL }])}>
+                      <Icon name="plus" size={12} /> 添加 model
+                    </Button>
                     <span className={`tce-strip-pill is-${modelsStatus}`}>
                       <span className="tce-strip-pill-dot" aria-hidden />
                       {modelsStatus === 'ok' ? 'READY' : modelsStatus === 'err' ? 'INVALID' : 'PENDING'}
@@ -758,7 +741,7 @@ export function ProviderAddModal({
           </div>
         </aside>
       </div>
-    </SaveFx>
+    </FormModal>
   );
 }
 

@@ -213,6 +213,16 @@ const paths = {
       <path d="M5.5 19.5c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6" />
     </>
   ),
+  'nav-memory': (
+    <>
+      <circle cx="6.5" cy="6.5" r="2" />
+      <circle cx="17.5" cy="8" r="2" />
+      <circle cx="11.5" cy="17.5" r="2" />
+      <path d="M8.5 6.9l7-.1" />
+      <path d="M16.6 9.8l-3.9 5.9" />
+      <path d="M9.7 16.4l-2.4-8" />
+    </>
+  ),
   'nav-sessions': (
     <>
       <path d="M4 6.5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-5l-3 3v-3H6a2 2 0 0 1-2-2z" />
@@ -301,6 +311,22 @@ const paths = {
       <path d="M14.5 4.5l5 3v9l-5 3" />
       <path d="M9 8l3 4-3 4" />
       <path d="M15 8l-3 4 3 4" />
+    </>
+  ),
+  // Gateway — central hub relay to four satellite nodes. The symmetric
+  // hub-and-spoke reads as "message fan-out" (nav-memory's graph is the
+  // asymmetric triangle; this is the routing counterpart).
+  'nav-gateway': (
+    <>
+      <circle cx="12" cy="12" r="2.6" />
+      <circle cx="5" cy="5" r="1.8" />
+      <circle cx="19" cy="5" r="1.8" />
+      <circle cx="5" cy="19" r="1.8" />
+      <circle cx="19" cy="19" r="1.8" />
+      <path d="M6.6 6.6l3.1 3.1" />
+      <path d="M17.4 6.6l-3.1 3.1" />
+      <path d="M6.6 17.4l3.1-3.1" />
+      <path d="M17.4 17.4l-3.1-3.1" />
     </>
   ),
   'nav-permissions': (
@@ -457,6 +483,82 @@ const paths = {
       <path d="M5 4.5h11l3 3V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1z" />
       <path d="M8 4.5v4h7v-4" />
       <rect x="8" y="13" width="8" height="6" rx="0.8" />
+    </>
+  ),
+  /* ── Gateway platform marks ────────────────────────────────
+     Brand silhouettes redrawn on the shared 24×24 / 1.6px grid —
+     hand-simplified outlines, not traced logos, so the family
+     reads as one set next to nav-*. Small filled dots stand in
+     for brand "eyes" (same recipe as the nav-* dots). */
+  'plat-qqbot': (
+    <>
+      {/* QQ — penguin: round body, curled hands, splayed feet. */}
+      <path d="M12 3.5c-2.9 0-4.8 2.2-4.8 5.3 0 1.1.2 2.2.5 3.1-.7 1-1.4 2.4-1.4 3.5 0 .9.5 1.4 1.1 1.4.4 0 .8-.2 1.1-.7.5 1.3 1.8 2.4 3.5 2.4s3-1.1 3.5-2.4c.3.5.7.7 1.1.7.6 0 1.1-.5 1.1-1.4 0-1.1-.7-2.5-1.4-3.5.3-.9.5-2 .5-3.1 0-3.1-1.9-5.3-4.8-5.3z" />
+      <path d="M9.7 19.2c-.2.9-.9 1.5-1.8 1.6" />
+      <path d="M14.3 19.2c.2.9.9 1.5 1.8 1.6" />
+      <circle cx="10.2" cy="7.6" r="0.9" fill="currentColor" stroke="none" />
+      <circle cx="13.8" cy="7.6" r="0.9" fill="currentColor" stroke="none" />
+    </>
+  ),
+  'plat-weixin': (
+    <>
+      {/* WeChat — big bubble + overlapping small bubble, four eye dots. */}
+      <path d="M9.8 4.5C6 4.5 3 7 3 10.1c0 1.8 1 3.3 2.5 4.3L4.9 17.2l2.9-1.6c.6.2 1.3.3 2 .3 3.8 0 6.8-2.6 6.8-5.7C16.6 7 13.6 4.5 9.8 4.5z" />
+      <path d="M14.6 9.7c3.3 0 6.4 2.3 6.4 5 0 1.4-.8 2.7-2.2 3.6l.6 2.5-2.5-1.3c-.7.2-1.5.3-2.3.3-3.3 0-6-2.3-6-5s2.7-5.1 6-5.1z" />
+      <circle cx="7.4" cy="9.2" r="0.85" fill="currentColor" stroke="none" />
+      <circle cx="11.6" cy="9.2" r="0.85" fill="currentColor" stroke="none" />
+      <circle cx="12.9" cy="13.6" r="0.85" fill="currentColor" stroke="none" />
+      <circle cx="16.3" cy="13.6" r="0.85" fill="currentColor" stroke="none" />
+    </>
+  ),
+  'plat-wecom': (
+    <>
+      {/* WeCom — square chat bubble with a "W" pulse inside. */}
+      <path d="M4.5 7C4.5 5.6 5.6 4.5 7 4.5h10c1.4 0 2.5 1.1 2.5 2.5v7c0 1.4-1.1 2.5-2.5 2.5h-4.6L8 19.5v-3H7c-1.4 0-2.5-1.1-2.5-2.5z" />
+      <path d="M8.2 10.4l1.6 2.6 1.6-2.6 1.6 2.6 1.6-2.6" />
+    </>
+  ),
+  'plat-feishu': (
+    <>
+      {/* Lark — origami bird: wing triangle sweeping into the body. */}
+      <path d="M3.5 9.2h6.3L20.5 4.5l-3.6 8.2" />
+      <path d="M16.9 12.7c1.6 3.1-.9 6.8-5 6.8-3.6 0-6.7-2.6-7.7-6.2" />
+    </>
+  ),
+  'plat-dingtalk': (
+    // DingTalk — scalloped wing, tip down-right, belly closing to the root.
+    <path d="M4 6c4.5-1.6 9.6-1.1 15 2-1.8 1.2-3.7 1.8-5.8 1.9 2.6 1.4 4.2 3.3 4.8 5.6-1.7-.8-3.4-1.3-5.2-1.4 1.6 1.5 2.4 3.2 2.4 5.4C8.4 18.7 4 14.6 4 6z" />
+  ),
+  'plat-discord': (
+    <>
+      {/* Discord — rounded face, side feet, two eye dots. */}
+      <path d="M7.1 6.7C8.6 5.6 10.3 5 12 5s3.4.6 4.9 1.7c1.5 2.9 2 5.9 1.6 9.1-1.4 1.1-3 1.9-4.6 2.2l-.8-1.6c-.4.1-.7.1-1.1.1s-.7 0-1.1-.1l-.8 1.6c-1.6-.3-3.2-1.1-4.6-2.2-.4-3.2.1-6.2 1.6-9.1z" />
+      <circle cx="9.7" cy="11.8" r="1.1" fill="currentColor" stroke="none" />
+      <circle cx="14.3" cy="11.8" r="1.1" fill="currentColor" stroke="none" />
+    </>
+  ),
+  'plat-telegram': (
+    <>
+      {/* Telegram — paper plane with the underside fold. */}
+      <path d="M20.5 4.6 3.9 10.9c-.7.3-.6 1.2.1 1.4l4.2 1.3 1.6 5.1c.2.6.9.8 1.3.3l2.3-2.5 4.3 3.2c.5.4 1.3.1 1.4-.5l2.6-13.3c.2-.8-.5-1.5-1.2-1.3z" />
+      <path d="m8.2 13.6 9.8-6-6.6 7.3" />
+    </>
+  ),
+  // Webhook — the chain-of-hooks mark (lucide "webhook" outline, ISC).
+  'plat-webhook': (
+    <>
+      <path d="M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2" />
+      <path d="m6 17 3.13-5.78c.53-.97.1-2.18-.5-2.9a4 4 0 0 1 2.68-6.86 4.1 4.1 0 0 1 3.85 3.04" />
+      <path d="m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 3.4 6.11" />
+    </>
+  ),
+  // Unknown / runtime-registered platform — a plug.
+  'plat-generic': (
+    <>
+      <path d="M9 7V3.5" />
+      <path d="M15 7V3.5" />
+      <path d="M6.5 7h11v3a5.5 5.5 0 0 1-11 0z" />
+      <path d="M12 15.5v5" />
     </>
   ),
 };

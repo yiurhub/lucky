@@ -526,7 +526,7 @@ export async function install(hubId: string, registryId?: string): Promise<Insta
     baseUrl: '',
     builtin: true,
   };
-  const adapter = await resolveSkillAdapter(src.id);
+  const adapter = await resolveSkillAdapter(src);
   let files: Array<{ path: string; contents: string }>;
   let source: string;
   try {
