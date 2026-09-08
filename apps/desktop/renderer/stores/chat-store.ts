@@ -2,8 +2,8 @@ import { useMemo } from 'react';
 import { defaultTtsBody, type TtsPreset } from '@shared/types';
 import { CHAT_LIMITS, TTS_DEFAULTS } from '@renderer/core/config';
 import type { ChatMessage } from '@renderer/core/types';
-import { useChat } from './context';
 import { toolBubbleAnime } from '@renderer/chat/tool-anime';
+import { useChat } from './context';
 
 const DEFAULT_TTS_PRESET: TtsPreset = {
   id: 'default',

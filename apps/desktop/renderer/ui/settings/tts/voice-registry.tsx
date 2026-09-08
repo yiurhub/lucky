@@ -11,9 +11,9 @@ import { Button, Modal, EmptyState, Field, TextInput } from '@renderer/ui/primit
 import { voicesFor, providerFromEngine, type StaticVoice, type CustomVoices } from '@shared/voices';
 import { Icon } from '@renderer/ui/components/icon';
 import { useSaveAction } from '@renderer/ui/hooks/use-save-action';
-import type { TtsProviderInfo } from './shared';
 import css from '../tts-panel.module.css';
 import { makeScoped } from '../scoped';
+import type { TtsProviderInfo } from './shared';
 
 const m = makeScoped(css);
 

@@ -21,11 +21,11 @@ import { Icon } from '@renderer/ui/components/icon';
 import { ProviderIcon } from '@renderer/ui/components/provider-icon';
 import { useUIActions } from '@renderer/stores/ui-store';
 import type { RegistryHit, RegistrySource, McpInstallSpec } from '@shared/types.js';
+import css from '../tools-panel.module.css';
+import { makeScoped } from '../scoped';
 import { SourcesModal } from './sources-modal';
 import { PreviewModal, formatCtx, type PreviewHit } from './hub-preview';
 import { tileInitial } from './shared';
-import css from '../tools-panel.module.css';
-import { makeScoped } from '../scoped';
 
 const m = makeScoped(css);
 

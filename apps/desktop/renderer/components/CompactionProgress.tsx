@@ -89,12 +89,11 @@ export function CompactionProgress(): React.JSX.Element | null {
   const dismissTimer = useRef<number | null>(null);
 
   useEffect(() => {
-    const off = bus.on('compaction:progress', (raw) => {
+    return bus.on('compaction:progress', (raw) => {
       const p = raw as Partial<CompactionProgress>;
       if (!p || typeof p !== 'object' || !p.sessionId) return;
       setCurrent(p as CompactionProgress);
     });
-    return off;
   }, []);
 
   // Auto-dismiss on done.

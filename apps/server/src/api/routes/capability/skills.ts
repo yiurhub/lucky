@@ -8,9 +8,9 @@
 import { join } from 'path';
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { parseSkillContent } from '@mcp-b/agent-skills';
 import * as skill from '@/services/skills/skill.js';
 import * as registry from '@/services/registries.js';
-import { parseSkillContent } from '@mcp-b/agent-skills';
 import type { SkillBundle } from '@/services/skills/sources/types.js';
 import { cachedByMtimes } from '@/services/bootstrap/cache.js';
 import { getLuckyDir } from '@/config/index.js';

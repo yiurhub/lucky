@@ -5,10 +5,10 @@
 // read/write shown as a sub-line under the fresh-input cell.
 import { useMemo, useState } from 'react';
 import { Skeleton } from '@renderer/ui/primitives';
-import { useRequestLogs } from './query';
-import { fmtUsd, parseFiniteNumber, type TrendRange } from './shared';
 import css from '../usage-panel.module.css';
 import { makeScoped } from '../scoped';
+import { useRequestLogs } from './query';
+import { fmtUsd, parseFiniteNumber, type TrendRange } from './shared';
 
 const m = makeScoped(css);
 

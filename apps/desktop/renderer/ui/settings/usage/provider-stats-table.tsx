@@ -1,10 +1,10 @@
 // Provider stats table — cc-switch ProviderStatsTable parity: per-provider
 // requests / tokens / cost / success rate / avg latency, cost DESC.
 import { Skeleton } from '@renderer/ui/primitives';
-import { useProviderStats } from './query';
-import { fmtInt, fmtUsd, parseFiniteNumber, type TrendRange } from './shared';
 import css from '../usage-panel.module.css';
 import { makeScoped } from '../scoped';
+import { useProviderStats } from './query';
+import { fmtInt, fmtUsd, parseFiniteNumber, type TrendRange } from './shared';
 
 const m = makeScoped(css);
 

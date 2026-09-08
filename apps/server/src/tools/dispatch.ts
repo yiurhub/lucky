@@ -8,9 +8,9 @@
  *  child session (no shared parent history), and fork seeding copies no
  *  transcript — the child starts empty with the parent's cwd. */
 import { spawn } from 'child_process';
-import { createMessage } from '@deepseek-ai/dsh-llm';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { createMessage } from '@deepseek-ai/dsh-llm';
 import { getAgent } from '../agents/core/registry.js';
 import { DEFAULT_SESSION } from '../agents/core/state.js';
 import { invoke } from '@/dsh/loop.js';

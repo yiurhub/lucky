@@ -16,9 +16,9 @@
  *  so the vocabulary is mirrored as structural faces and every service access
  *  goes through a cast. Reads return raw bytes or raw text; decoding, binary
  *  rejection and presentation stay lucky-side. */
-import type { Context } from '@deepseek-ai/cordis';
 import { mkdir, readFile as nodeReadFile, writeFile as nodeWriteFile, stat } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
+import type { Context } from '@deepseek-ai/cordis';
 import { formatPatch, structuredPatch } from 'diff';
 import { isBinaryFile } from 'isbinaryfile';
 import { getDshContext, isDshHostReady } from './host.js';

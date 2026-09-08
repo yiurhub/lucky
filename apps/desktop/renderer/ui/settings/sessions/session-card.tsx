@@ -9,11 +9,11 @@ import type { KeyboardEvent } from 'react';
 import type { SessionStats } from '@shared/types';
 import { Badge, Button } from '@renderer/ui/primitives';
 import { Icon } from '@renderer/ui/components/icon';
+import css from '../sessions-panel.module.css';
+import { makeScoped } from '../scoped';
 import type { Session } from './shared';
 import { fmtTimeShort, totalMessages } from './shared';
 import { RoleBars, UsageRing } from './charts';
-import css from '../sessions-panel.module.css';
-import { makeScoped } from '../scoped';
 
 const sc = makeScoped(css);
 

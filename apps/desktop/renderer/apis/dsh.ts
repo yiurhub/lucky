@@ -159,8 +159,7 @@ async function rpcCall<T>(method: string, payload: unknown, port?: number): Prom
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ rpcId, method, payload }),
     });
-    const body = (await res.json()) as ServerResponse<T>;
-    return body;
+    return (await res.json()) as ServerResponse<T>;
   } catch (e) {
     return { error: { message: e instanceof Error ? e.message : String(e) } };
   }

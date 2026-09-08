@@ -1,10 +1,10 @@
 // Model stats table — cc-switch ModelStatsTable parity: per-model requests /
 // tokens / total cost / avg cost per request, cost DESC.
 import { Skeleton } from '@renderer/ui/primitives';
-import { useModelStats } from './query';
-import { fmtInt, fmtUsd, parseFiniteNumber, type TrendRange } from './shared';
 import css from '../usage-panel.module.css';
 import { makeScoped } from '../scoped';
+import { useModelStats } from './query';
+import { fmtInt, fmtUsd, parseFiniteNumber, type TrendRange } from './shared';
 
 const m = makeScoped(css);
 

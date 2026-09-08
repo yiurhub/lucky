@@ -16,10 +16,10 @@ import { GraphChart } from 'echarts/charts';
 import { LegendComponent, TooltipComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 import type { EChartsType } from 'echarts/core';
-import { KIND_LABEL, type GraphNode, type MemoryGraph, type NodeKind } from './graph';
 import { hexToRgba } from '../usage/shared';
 import css from '../memory-panel.module.css';
 import { makeScoped } from '../scoped';
+import { KIND_LABEL, type GraphNode, type MemoryGraph, type NodeKind } from './graph';
 
 const m = makeScoped(css);
 

@@ -1,7 +1,7 @@
 import { fetchEventSource } from '@microsoft/fetch-event-source';
+import type { AskUserQuestionAnswerItem } from '@shared/ask-config';
 import { classifyErrorMessage, type ErrorCode } from '../utils/error-codes';
 import { friendlyErrorMessage, getApiBaseUrl, getSessionId } from './base';
-import type { AskUserQuestionAnswerItem } from '@shared/ask-config';
 
 /**
  * One chat turn over SSE. `resume` continues a paused turn after the

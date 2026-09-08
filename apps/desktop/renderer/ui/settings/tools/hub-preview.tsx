@@ -22,11 +22,11 @@ import type {
   RegistryPreview,
   SkillPreview,
 } from '@shared/types.js';
+import toolsCss from '../tools-panel.module.css';
+import { makeScoped } from '../scoped';
 import type { CatalogHit } from './hub-search';
 import { tileInitial } from './shared';
-import toolsCss from '../tools-panel.module.css';
 import css from './hub-preview.module.css';
-import { makeScoped } from '../scoped';
 
 const m = makeScoped(css);
 const t = makeScoped(toolsCss);

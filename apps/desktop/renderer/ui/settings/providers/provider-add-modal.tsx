@@ -18,9 +18,9 @@ import { FormModal } from '@renderer/components/form-modal';
 import { useSaveAction } from '@renderer/ui/hooks/use-save-action';
 import { bus } from '@renderer/runtime/event-bus';
 import type { CatalogHit } from '../tools/hub-search';
-import { ProviderPresetSelector, type ProviderPreset } from './provider-preset-selector';
 import css from '../providers-panel.module.css';
 import { makeScoped } from '../scoped';
+import { ProviderPresetSelector, type ProviderPreset } from './provider-preset-selector';
 
 const sc = makeScoped(css);
 

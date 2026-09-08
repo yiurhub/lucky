@@ -14,13 +14,13 @@
  */
 import { existsSync, readFileSync, rmSync } from 'fs';
 import { join } from 'path';
-import { getLuckyDir, loadConfig } from '@/config/index.js';
-import { ProvidersRecordSchema, type Model, type Provider } from '@/config/schemas.js';
-import { getPreset, ROUTE_PRESET_ALIAS, CURATED_MODELS } from './presets.js';
-import type { RegistrySource } from '@/services/registries.js';
 import { credentialRef } from '@deepseek-ai/dsh-credentials';
 import type { SettingsNamespace } from '@deepseek-ai/dsh-settings';
 import type { Context } from '@deepseek-ai/cordis';
+import { getPreset, ROUTE_PRESET_ALIAS, CURATED_MODELS } from './presets.js';
+import { getLuckyDir, loadConfig } from '@/config/index.js';
+import { ProvidersRecordSchema, type Model, type Provider } from '@/config/schemas.js';
+import type { RegistrySource } from '@/services/registries.js';
 import logger from '@/utils/logger.js';
 
 const log = logger('providers');
@@ -108,7 +108,7 @@ const LUCKY_API: Record<string, string> = {
 /** ui-settings-models `deriveKeyRef` verbatim — the conventional credential
  *  reference a Models-page row resolves its key through. */
 function deriveKeyRef(provider: string): string {
-  return provider.toUpperCase().replace(/[^A-Z0-9]+/g, '_') + '_API_KEY';
+  return `${provider.toUpperCase().replace(/[^A-Z0-9]+/g, '_')  }_API_KEY`;
 }
 
 /** One pi-ai profile model row (a structural subset of the section's schema). */
@@ -335,7 +335,7 @@ export async function initProvidersBridge(getCtx: () => Promise<Context>): Promi
     }
     try {
       rmSync(STORE_FILE, { force: true });
-      rmSync(STORE_FILE + '.bak', { force: true });
+      rmSync(`${STORE_FILE  }.bak`, { force: true });
     } catch {
       /* best-effort removal */
     }

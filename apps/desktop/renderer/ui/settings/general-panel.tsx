@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePersonas, useUI } from '@renderer/core/stores';
-import type { Page } from './panels';
 import {
   invalidateSettingsCache,
   getSessionStats,
@@ -14,12 +13,13 @@ import { Icon } from '@renderer/ui/components/icon';
 import { CHAT_INPUT_DEFAULTS, VOICE_INPUT_DEFAULTS } from '@shared/app-config';
 import type { Settings as SettingsT } from '@shared/types';
 import { formatHotkey, previewFromEvent, serializeFromEvent } from '@renderer/core/hotkey';
+import { usePolling } from '@renderer/core/use-polling';
 import { GroupCard, GroupRow } from './general/layout';
 import { OverviewHero } from './general/overview';
 import { VoiceModelList } from './general/voice-model-row';
 import { EffortUltracode, type EffortStop } from './general/effort-ultracode';
 import { useAppearance, type NavMode } from './appearance';
-import { usePolling } from '@renderer/core/use-polling';
+import type { Page } from './panels';
 import css from './general-panel.module.css';
 import { makeScoped } from './scoped';
 

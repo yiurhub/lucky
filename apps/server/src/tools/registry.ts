@@ -4,8 +4,8 @@ import { tool as lcTool } from 'langchain';
 import type { StructuredTool } from '@langchain/core/tools';
 import { z } from 'zod';
 import fg from 'fast-glob';
-import { extractToolMeta } from './meta.js';
 import { DEFAULT_SESSION } from '../agents/core/state.js';
+import { extractToolMeta } from './meta.js';
 import { isDshHostReady, getDshContext } from '@/dsh/host.js';
 import logger from '@/utils/logger.js';
 

@@ -4,8 +4,8 @@
  *  single home for the shape contract. */
 import type { SessionAttachment, SessionMessage } from './types.js';
 import { estimateTokens } from './types.js';
-import { isMediaBlock, pickData } from '@/services/session/blobs.js';
 import { messageArchiveId } from './ids.js';
+import { isMediaBlock, pickData } from '@/services/session/blobs.js';
 
 /** LangChain message type classifier (the graph module's helper, inlined
  *  with its last consumer): live messages report _getType(); serialised

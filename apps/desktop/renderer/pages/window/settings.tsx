@@ -106,7 +106,7 @@ export function Settings(): React.JSX.Element {
   // listener here. Mirrors the pet window's host in app.tsx - routes bus
   // toasts into this window's UI store, rendered by the stack below.
   useEffect(() => {
-    const off = bus.on('ui:toast', (t) => {
+    return bus.on('ui:toast', (t) => {
       if (typeof t === 'string') {
         dispatchUI({ type: 'toast', text: t, durationMs: 3000 });
       } else if (t && typeof t === 'object') {
@@ -129,7 +129,6 @@ export function Settings(): React.JSX.Element {
         });
       }
     });
-    return off;
   }, [dispatchUI]);
 
   // Profile banner reads straight from the persona + settings stores —

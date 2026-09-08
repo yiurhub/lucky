@@ -9,6 +9,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { EmptyState, Skeleton } from '@renderer/ui/primitives';
+import css from '../usage-panel.module.css';
+import { makeScoped } from '../scoped';
 import {
   fmtTokens,
   hexToRgba,
@@ -18,8 +20,6 @@ import {
   type UsageAggregate,
 } from './shared';
 import { useChartTheme } from './chart-theme';
-import css from '../usage-panel.module.css';
-import { makeScoped } from '../scoped';
 
 const sc = makeScoped(css);
 

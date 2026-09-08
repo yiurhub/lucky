@@ -12,18 +12,18 @@ import {
   Field,
   TextInput,
   Dropdown,
-  AdaptiveGridSkeleton,
+  AdaptiveGridSkeleton, ChannelStrip 
 } from '@renderer/ui/primitives';
 import { Icon } from '@renderer/ui/components/icon';
 import { FormModal } from '@renderer/components/form-modal';
 import { getVoiceId, type TtsPreset } from '@shared/types';
 import { voicesFor, type StaticVoice, type CustomVoices } from '@shared/voices';
+import { useSaveAction } from '@renderer/ui/hooks/use-save-action';
+import { bus } from '@renderer/core/event-bus';
 import { PresetEditor } from './tts/preset-editor';
 import { VoiceRegistryCard } from './tts/voice-registry';
 import { defaultPreset, newPreset, type EnginesInfo, type TtsProviderInfo } from './tts/shared';
-import { useSaveAction } from '@renderer/ui/hooks/use-save-action';
-import { ChannelStrip } from '@renderer/ui/primitives';
-import { bus } from '@renderer/core/event-bus';
+
 
 export function TtsPanel(): React.JSX.Element {
   const { ui } = useStores();

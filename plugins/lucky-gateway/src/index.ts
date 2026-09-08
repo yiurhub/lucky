@@ -328,8 +328,7 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
     // are not carried here.
     setGatewayCallback((msg) => {
       const bridge = ctx.get('luckyAgentBridge') as
-        | { turn(sessionId: string, text: string): Promise<string> }
-        | undefined;
+        { turn(sessionId: string, text: string): Promise<string> } | undefined;
       if (!bridge) throw new Error('agent bridge unavailable — lucky backend not ready');
       return bridge.turn(sessionIdOf(msg.source), msg.text);
     });

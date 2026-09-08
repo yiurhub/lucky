@@ -3,9 +3,9 @@
 // card and the timeline can reference the same visualisations.
 
 import type { SessionMessage, SessionStats } from '@shared/types';
-import { ROLE_COLOR, ROLE_INITIAL, ROLE_LABEL } from './shared';
 import css from '../sessions-panel.module.css';
 import { makeScoped } from '../scoped';
+import { ROLE_COLOR, ROLE_INITIAL, ROLE_LABEL } from './shared';
 
 const m = makeScoped(css);
 

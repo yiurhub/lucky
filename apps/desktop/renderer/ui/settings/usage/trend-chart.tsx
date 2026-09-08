@@ -8,11 +8,11 @@
 import { useMemo } from 'react';
 import { Area, AreaChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Skeleton } from '@renderer/ui/primitives';
+import css from '../usage-panel.module.css';
+import { makeScoped } from '../scoped';
 import { useUsageTrends } from './query';
 import { fmtCost, fmtInt, type TrendRange } from './shared';
 import { useChartTheme } from './chart-theme';
-import css from '../usage-panel.module.css';
-import { makeScoped } from '../scoped';
 
 const sc = makeScoped(css);
 

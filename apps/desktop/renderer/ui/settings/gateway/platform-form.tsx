@@ -7,9 +7,9 @@ import { useState } from 'react';
 import { IconPlusOutline16, IconRefreshOutline16, IconTrashOutline16 } from '@deepseek-ai/dsh-client-ui-primitives';
 import { Badge, Button, Dropdown, TextArea, TextInput, Toggle } from '@renderer/ui/primitives';
 import type { GatewayConfig, GatewayPlatformStatus, PlatformConfig } from '@renderer/apis/gateway';
-import { defaultPlatformConfig } from './defaults';
 import css from '../gateway-panel.module.css';
 import { makeScoped } from '../scoped';
+import { defaultPlatformConfig } from './defaults';
 
 const m = makeScoped(css);
 

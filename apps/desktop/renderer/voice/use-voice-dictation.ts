@@ -118,7 +118,7 @@ export function useVoiceDictation(opts: UseVoiceDictationOptions): {
   const errorShownRef = useRef(false);
   useEffect(() => {
     if (!supported) return;
-    const off = window.lucky.events.on('voice:status', (payload) => {
+    return window.lucky.events.on('voice:status', (payload) => {
       const s = payload as VoiceStatus | undefined;
       if (!s) return;
       setStatus(s);
@@ -128,7 +128,6 @@ export function useVoiceDictation(opts: UseVoiceDictationOptions): {
         setListening(false);
       }
     });
-    return off;
   }, [supported, teardown]);
 
   // Tear down any live capture AND close the warm context on unmount —

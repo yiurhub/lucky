@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Button, EmptyState, AdaptiveGridSkeleton } from '@renderer/ui/primitives';
 import { Icon } from '@renderer/ui/components/icon';
+import css from '../tools-panel.module.css';
+import { makeScoped } from '../scoped';
 import { HubSearch } from './hub-search';
 import { SkillDetailModal } from './skill-detail-modal';
 import { CARD_ROW_PX, tileInitial } from './shared';
-import css from '../tools-panel.module.css';
-import { makeScoped } from '../scoped';
 
 const m = makeScoped(css);
 

@@ -4,8 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { useStores } from '@renderer/core/stores';
 import { EmptyState, Badge, AdaptiveGridSkeleton } from '@renderer/ui/primitives';
 import { Icon } from '@renderer/ui/components/icon';
-import { PersonaCreateModal } from './persona-create-modal';
 import type { Persona } from '@shared/types';
+import { PersonaCreateModal } from './persona-create-modal';
 import css from './personas-panel.module.css';
 import { makeScoped } from './scoped';
 

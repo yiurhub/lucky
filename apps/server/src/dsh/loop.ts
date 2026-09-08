@@ -14,13 +14,13 @@ import { setApprovalPolicy } from '@deepseek-ai/dsh-user-approval';
 import type {} from '@deepseek-ai/dsh-user-questions';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import logger from '../utils/logger.js';
-import { getDshContext, isDshHostReady } from './host.js';
 import { loadConfig } from '../config/index.js';
 import { getEffectiveModelConfig } from '../services/providers/providers.js';
 import { extractToolMeta } from '../tools/meta.js';
 import { writeUsageRow } from '../services/usage/store.js';
 import { computeCallCost } from '../services/usage/cost.js';
 import type { IResponseMessage, FinishUsage, ThinkingData } from '../agents/wire.js';
+import { getDshContext, isDshHostReady } from './host.js';
 
 const log = logger('dsh-loop');
 

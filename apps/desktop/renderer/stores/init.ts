@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-import type { Settings } from '@shared/types';
-import { defaultTtsBody, type TtsPreset } from '@shared/types';
+import type { Settings, defaultTtsBody, type TtsPreset  } from '@shared/types';
 import { useStores } from './context';
 import type { ChatAction } from './chat-store';
 

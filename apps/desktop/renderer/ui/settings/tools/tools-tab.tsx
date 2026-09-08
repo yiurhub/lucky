@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { EmptyState, AdaptiveGridSkeleton } from '@renderer/ui/primitives';
 import { Icon, type IconName } from '@renderer/ui/components/icon';
 import { LIVE2D_TOOLS } from '@renderer/live2d/tools';
-import { CARD_ROW_PX } from './shared';
 import css from '../tools-panel.module.css';
 import { makeScoped } from '../scoped';
+import { CARD_ROW_PX } from './shared';
 
 const m = makeScoped(css);
 

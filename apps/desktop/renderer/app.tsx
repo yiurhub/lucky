@@ -8,10 +8,9 @@ import { useStores, useChatActions, useInit } from '@renderer/stores';
 import { sendMessage, cancelActive, wasLastStreamInterrupted, feedMirrorEvent } from '@renderer/chat/sse-client';
 import type { BubbleMessage } from '@renderer/chat/bubble';
 import { getSessionId } from '@renderer/apis/base';
-import { invalidateSettingsCache } from '@renderer/apis';
+import { invalidateSettingsCache, connectEvents  } from '@renderer/apis';
 import { ttsQueue } from '@renderer/tts/queue';
 import { bus } from '@renderer/runtime/event-bus';
-import { connectEvents } from '@renderer/apis';
 import { resumeParkedTurn } from '@renderer/apis/chat';
 import { dispatchServerEvent, takePendingApprovalSession } from '@renderer/runtime/event-handlers';
 import { LIVE2D_TOOLS } from '@renderer/live2d/tools';
@@ -544,11 +543,10 @@ export default function App(): React.JSX.Element {
   // them into the chat as AI bubbles via the same bus events the agent's
   // streamed reply uses. Override per-event via `registerHandler`.
   useEffect(() => {
-    const close = connectEvents(
+    return connectEvents(
       (event, payload) => dispatchServerEvent(event, payload),
       (err) => console.warn('[events] stream error:', err.message)
     );
-    return close;
   }, []);
 
   // Active-session changed — user picked a different session in the Sessions
@@ -560,7 +558,7 @@ export default function App(): React.JSX.Element {
   // internal paths (cron rebind, IPC rebind from flyout) that don't emit
   // settings:updated, so we can't rely on that broadcast alone.
   useEffect(() => {
-    const off = window.lucky.events.on('session:active-changed', async (payload) => {
+    return window.lucky.events.on('session:active-changed', async (payload) => {
       const p = payload as { sessionId?: string } | null;
       if (!p?.sessionId) return;
       invalidateSettingsCache();
@@ -580,7 +578,6 @@ export default function App(): React.JSX.Element {
         console.warn('[session:active-changed] reload failed', e);
       }
     });
-    return off;
   }, [dispatchChat]);
 
   function onStageReady(ctrl: StageController): void {
@@ -605,7 +602,7 @@ export default function App(): React.JSX.Element {
 
   // Listen for "submit" events from the input box.
   useEffect(() => {
-    const off = bus.on('chat:user-sent', async (payload) => {
+    return bus.on('chat:user-sent', async (payload) => {
       const text = typeof payload === 'string' ? payload : '';
       if (!text) return;
       cancelActive();
@@ -618,7 +615,6 @@ export default function App(): React.JSX.Element {
       // what the user typed.
       await sendMessage({ message: text, tools: serialisedTools() });
     });
-    return off;
   }, [tools, toolEnabled]);
 
   // `/clear` slash command — emits chat:clear-history from the input box
@@ -628,7 +624,7 @@ export default function App(): React.JSX.Element {
   // The reload path is the same one `session:active-changed` uses — keeps
   // the session bookkeeping single-source-of-truth on the backend.
   useEffect(() => {
-    const off = bus.on('chat:clear-history', async () => {
+    return bus.on('chat:clear-history', async () => {
       cancelActive();
       await ttsQueue.reset();
       dispatchChat({ type: 'reset', messages: [] });
@@ -658,7 +654,6 @@ export default function App(): React.JSX.Element {
         console.warn('[chat:clear-history] reload failed', e);
       }
     });
-    return off;
   }, [dispatchChat]);
 
   // Main forwards the user's ask choice as 'ask:reply'. Resume the agent
@@ -669,7 +664,7 @@ export default function App(): React.JSX.Element {
   // (e.g. hot reload mid-payload) is logged and dropped instead of
   // silently resuming with `selected: undefined`.
   useEffect(() => {
-    const off = window.lucky.events.on('ask:reply', async (payload) => {
+    return window.lucky.events.on('ask:reply', async (payload) => {
       const parsed = AskAnyReplySchema.safeParse(payload);
       if (!parsed.success) {
         console.warn('[ask] reply invalid:', parsed.error.issues[0]?.message);
@@ -701,7 +696,6 @@ export default function App(): React.JSX.Element {
       if (!wasLastStreamInterrupted()) return;
       void sendMessage({ message: '', tools: serialisedTools(), resume });
     });
-    return off;
   }, [tools, toolEnabled]);
 
   // Wire shape: { name, description, input_schema } — the standard function-
@@ -753,10 +747,9 @@ export default function App(): React.JSX.Element {
   }, [tools]);
 
   useEffect(() => {
-    const off = bus.on('chat:ai-start', () => {
+    return bus.on('chat:ai-start', () => {
       dispatchChat({ type: 'ai-start' });
     });
-    return off;
   }, [dispatchChat]);
 
   // Thinking-phase bubble (Enhancement 1): the sse-client routes the
@@ -856,30 +849,28 @@ export default function App(): React.JSX.Element {
   // Facade `bubble.show({ anime })` / `open({ anime })` route raw animated
   // HTML through here as a standalone AI bubble on the anime render path.
   useEffect(() => {
-    const off = bus.on('chat:anime-bubble', (p) => {
+    return bus.on('chat:anime-bubble', (p) => {
       const obj = p as { anime?: unknown } | undefined;
       if (typeof obj?.anime === 'string' && obj.anime) {
         dispatchChat({ type: 'push-anime', anime: obj.anime });
       }
     });
-    return off;
   }, [dispatchChat]);
 
   useEffect(() => {
     // Surface tag from sse-client's sendMessage: which renderer surface is
     // driving the bus right now. The pet-overlay push effect keys off this
     // so settings / agent-panel turns never leak into the mascot's bubbles.
-    const off = bus.on('chat:set-surface', (p) => {
+    return bus.on('chat:set-surface', (p) => {
       const obj = p as { surface?: unknown } | undefined;
       const s = obj?.surface;
       if (s !== 'pet' && s !== 'console') return;
       dispatchChat({ type: 'set-surface', surface: s });
     });
-    return off;
   }, [dispatchChat]);
 
   useEffect(() => {
-    const off = bus.on('chat:ai-token', (t) => {
+    return bus.on('chat:ai-token', (t) => {
       if (typeof t !== 'string') return;
       dispatchChat({ type: 'ai-token', token: t });
       // Stream the token into the TTS queue. The queue slices on
@@ -891,7 +882,6 @@ export default function App(): React.JSX.Element {
       if (!preset) return;
       ttsQueue.pushText(t, preset);
     });
-    return off;
   }, [dispatchChat, chatState.ttsEnabled, chatState.autoPlayTTS, chatState.ttsPreset, personasState.current?.voice]);
 
   useEffect(() => {
@@ -944,38 +934,35 @@ export default function App(): React.JSX.Element {
   // backend's tool_result and rendered as a subagent card on the home
   // thread, so the overlay's job is done.
   useEffect(() => {
-    const off = bus.on('chat:delegate-start', (p) => {
+    return bus.on('chat:delegate-start', (p) => {
       const obj = p as { agent?: unknown } | undefined;
       const agent = typeof obj?.agent === 'string' ? obj.agent : null;
       if (!agent) return;
       dispatchChat({ type: 'peer-start', agent });
     });
-    return off;
   }, [dispatchChat]);
 
   useEffect(() => {
-    const off = bus.on('chat:delegate-token', (p) => {
+    return bus.on('chat:delegate-token', (p) => {
       const obj = p as { agent?: unknown; text?: unknown } | undefined;
       const agent = typeof obj?.agent === 'string' ? obj.agent : null;
       const text = typeof obj?.text === 'string' ? obj.text : '';
       if (!agent || !text) return;
       dispatchChat({ type: 'peer-token', agent, token: text });
     });
-    return off;
   }, [dispatchChat]);
 
   useEffect(() => {
-    const off = bus.on('chat:delegate-bubble-end', (p) => {
+    return bus.on('chat:delegate-bubble-end', (p) => {
       const obj = p as { agent?: unknown } | undefined;
       const agent = typeof obj?.agent === 'string' ? obj.agent : null;
       if (!agent) return;
       dispatchChat({ type: 'peer-bubble-end', agent });
     });
-    return off;
   }, [dispatchChat]);
 
   useEffect(() => {
-    const off = bus.on('ui:toast', (t) => {
+    return bus.on('ui:toast', (t) => {
       if (typeof t === 'string') {
         dispatchUI({ type: 'toast', text: t, durationMs: 3000 });
       } else if (t && typeof t === 'object') {
@@ -998,7 +985,6 @@ export default function App(): React.JSX.Element {
         });
       }
     });
-    return off;
   }, [dispatchUI]);
 
   // Right-click → open the vertical action panel anchored to the character.

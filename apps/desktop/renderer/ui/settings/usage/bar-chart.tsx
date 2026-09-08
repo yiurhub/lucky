@@ -15,10 +15,10 @@ import {
   YAxis,
 } from 'recharts';
 import { EmptyState, Skeleton } from '@renderer/ui/primitives';
-import { fmtTokens, hexToRgba, type UsageFetchHandle } from './shared';
-import { useChartTheme } from './chart-theme';
 import css from '../usage-panel.module.css';
 import { makeScoped } from '../scoped';
+import { fmtTokens, hexToRgba, type UsageFetchHandle } from './shared';
+import { useChartTheme } from './chart-theme';
 
 const sc = makeScoped(css);
 
