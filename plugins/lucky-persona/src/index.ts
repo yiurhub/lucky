@@ -79,13 +79,13 @@ function renderCard(p: PersonaCard): string {
  *  user message — so every turn's user text stays exactly what the user
  *  typed. Modal-particle wording per persona lives in persona.json, not
  *  here. */
-const PET_DIRECTIVE = `# Strictly adhere to the top-level standard: the replies must include the emotional vector, and be concatenated for tts as needed
+const PET_DIRECTIVE = `Strictly adhere to the top-level standard: the replies must include the emotional vector, and be concatenated for tts as needed
 
-# The reply must be summarized in 1-3 sentences, simple and clear
+The reply must be summarized in 1-3 sentences, simple and clear
 
-# Using expressions and gestures in expressions can make interactions more vivid
+Using expressions and gestures in expressions can make interactions more vivid
 
-# Don't piece together fabricated emotional vectors in your reply`;
+Don't piece together fabricated emotional vectors in your reply`;
 
 /** Re-resolve one session's card into the cache (failures keep the default). */
 async function refresh(sid: string): Promise<void> {

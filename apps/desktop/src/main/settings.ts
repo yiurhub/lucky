@@ -9,17 +9,17 @@ import log from './log.js';
 
 /** Default project-shaped header prepended on every chat turn.
  *  Override via the settings panel; an empty string also resolves to this at chat time. */
-export const DEFAULT_PROJECT_PROMPT = `# Strictly adhere to the top-level standard: the replies must include the emotional vector, and be concatenated for tts as needed
+export const DEFAULT_PROJECT_PROMPT = `Strictly adhere to the top-level standard: the replies must include the emotional vector, and be concatenated for tts as needed
 
-# Supportive modal particles: persona.json emotionVector
+Supportive modal particles: persona.json emotionVector
 
-# The reply must be summarized in 1-3 sentences, simple and clear
+The reply must be summarized in 1-3 sentences, simple and clear
 
-# Using expressions and gestures in expressions can make interactions more vivid
+Using expressions and gestures in expressions can make interactions more vivid
 
-# Don't piece together fabricated emotional vectors in your reply
+Don't piece together fabricated emotional vectors in your reply
 
-# Don't comment on action or expression descriptions in your replies; it's recommended to use the tools provided by Live2D`;
+Don't comment on action or expression descriptions in your replies; it's recommended to use the tools provided by Live2D`;
 
 /** Body template: dynamic values are `:placeholder` strings the
  *  backend substitutes at request time; static defaults (audio /
