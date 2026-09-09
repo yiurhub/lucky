@@ -1,6 +1,6 @@
 /** deepseek-harness web host — boots the user's own dsh web profile through
  *  the official launcher path (`runProfile`, the same module the dsh CLI
- *  boots), on a dynamic port. Lucky's composition rows ride along as a
+ *  boots), on dsh web's default port. Lucky's composition rows ride along as a
  *  `--patch` overlay; there is no lucky profile layer on disk. */
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -135,7 +135,10 @@ export async function startDshHost(): Promise<{ port: number; version: string }>
         environment: loadLayeredEnv('dsh'),
         profile: 'web',
         patchFiles: [luckyBundlePatch()],
-        args: ['--port', '0'],
+        // No --port: dsh web's own default (the webStartup ?? 3080 bundle
+        // expression) applies — a stable port across restarts, so surfaces
+        // pointing at the host (agents iframe) never chase a moving target.
+        args: [],
       });
       const webServer = (ctx as { webServer?: { port?: number } }).webServer ?? ctx.get('webServer');
       const port = webServer?.port ?? 0;

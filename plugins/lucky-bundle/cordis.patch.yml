@@ -8,15 +8,18 @@
 # support plugins on top.
 
 # Lucky embeds the host in-process; the Electron frontend is the surface.
-# No default-browser handoff, no console URL line. A row-addressing patch
-# REPLACES the whole config object (no key merge), so dsh-web-app's own
-# web-runtime keys are restated here verbatim — only openBrowser/printUrl
-# change; surfaceContext keeps its upstream value and the webStartup trust
-# list keeps flowing through the same !!js binding dsh's row uses.
+# No default-browser handoff (openBrowser stays false), but dsh's URL line
+# keeps its upstream default: serve prints the tokened URL so a browser
+# session can do the official token exchange (browser auth has no disable
+# seam — the token fences loopback against DNS-rebinding pages). A
+# row-addressing patch REPLACES the whole config object (no key merge), so
+# dsh-web-app's own web-runtime keys are restated here verbatim;
+# surfaceContext keeps its upstream value and the webStartup trust list
+# keeps flowing through the same !!js binding dsh's row uses.
 - id: web-runtime
   config:
     openBrowser: false
-    printUrl: false
+    printUrl: true
     surfaceContext: true
     trustedHosts: !!js ctx.webStartup.trustedHosts
 

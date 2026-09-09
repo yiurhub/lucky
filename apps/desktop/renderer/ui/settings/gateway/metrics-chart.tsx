@@ -8,6 +8,7 @@ import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/compon
 import { CanvasRenderer } from 'echarts/renderers';
 import type { EChartsType } from 'echarts/core';
 import type { GatewayPlatformMetrics } from '@renderer/apis/gateway';
+import { platformMeta } from './platform';
 
 echarts.use([BarChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer]);
 
@@ -92,7 +93,12 @@ export function GatewayMetricsChart({ metrics }: Props): React.JSX.Element {
           data: platforms,
           axisLine: { lineStyle: { color: colors.split } },
           axisTick: { show: false },
-          axisLabel: { color: colors.label, fontSize: 11 },
+          axisLabel: {
+            color: colors.label,
+            fontSize: 11,
+            interval: 0,
+            formatter: (v: string) => platformMeta(v).label,
+          },
         },
         yAxis: {
           type: 'value',

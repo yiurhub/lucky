@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { EmptyState, AdaptiveGridSkeleton } from '@renderer/ui/primitives';
 import { Icon, type IconName } from '@renderer/ui/components/icon';
+import { connectEvents } from '@renderer/core/api-client';
 import { LIVE2D_TOOLS } from '@renderer/live2d/tools';
 import css from '../tools-panel.module.css';
 import { makeScoped } from '../scoped';
@@ -58,21 +59,16 @@ export function ToolsTab(): React.JSX.Element {
   useEffect(() => {
     void reload();
   }, []);
-  // Remote toggle (another window) → refetch the tools list. MCP
-  // server enable/disable drops or re-adds tools to the live pool, so
-  // it reconciles on the same event the McpTab does.
-  useEffect(() => {
-    const off = window.lucky.events.on('tool:enabled-changed', () => {
-      void reload();
-    });
-    const offMcp = window.lucky.events.on('mcp:enabled-changed', () => {
-      void reload();
-    });
-    return () => {
-      off();
-      offMcp();
-    };
-  }, []);
+  // Remote toggle (another window) → refetch the tools list. Both a plain
+  // tool flip and an MCP server enable/disable (drops or re-adds tools in
+  // the live pool) arrive over the events WS with dotted types.
+  useEffect(
+    () =>
+      connectEvents((event) => {
+        if (event === 'tool.enabled-changed' || event === 'mcp.enabled-changed') void reload();
+      }, () => {}),
+    []
+  );
   async function reload(): Promise<void> {
     try {
       const env = await window.lucky.tools.list();

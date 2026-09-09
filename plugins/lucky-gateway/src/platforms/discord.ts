@@ -16,8 +16,8 @@
  *  recovery store, allowed-mentions, embeds) are documented follow-ups. */
 import WebSocket from 'ws';
 import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js';
-import type { PlatformConfig, SendResult, InboundMessage, SessionSource } from '../types.js';
-import { dispatchInbound } from '../index.js';
+import type { PlatformConfig, SendResult, InboundAttachment, InboundMessage, SessionSource } from '../types.js';
+import { deliverReply, dispatchInbound, streamSink } from '../index.js';
 import logger from '../logger.js';
 
 const log = logger('gateway:discord');
@@ -35,6 +35,7 @@ interface DiscordMessage {
   content: string;
   guild_id?: string;
   referenced_message?: { id: string };
+  attachments?: Array<{ id: string; filename: string; content_type?: string; url: string }>;
 }
 
 export class DiscordAdapter implements BasePlatformAdapter {
@@ -136,10 +137,19 @@ export class DiscordAdapter implements BasePlatformAdapter {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(payload));
   }
 
-  /** MESSAGE_CREATE → InboundMessage → agent. Hermes _on_message parity. */
+  /** MESSAGE_CREATE → InboundMessage → agent. Hermes _on_message parity.
+   *  Discord attachments ride as URL-only descriptors (the gateway degrades
+   *  them to prompt text links — the CDN url needs no token to read). */
   private async handleInbound(msg: DiscordMessage): Promise<void> {
     if (msg.author.bot) return; // ignore bot messages (self-loop prevention)
-    if (!msg.content?.trim()) return;
+    const attachments: InboundAttachment[] = (msg.attachments ?? []).map((a) => ({
+      kind: a.content_type?.startsWith('image/') ? ('image' as const) : ('file' as const),
+      mediaType: a.content_type,
+      name: a.filename,
+      url: a.url,
+    }));
+    const text = msg.content.trim();
+    if (!text && !attachments.length) return;
     const source: SessionSource = {
       platform: 'discord',
       chatId: msg.channel_id,
@@ -147,11 +157,17 @@ export class DiscordAdapter implements BasePlatformAdapter {
       name: msg.author.username,
       threadId: msg.referenced_message?.id,
     };
-    const inbound: InboundMessage = { source, text: msg.content, replyToMessageId: msg.referenced_message?.id };
+    const inbound: InboundMessage = {
+      source,
+      text,
+      replyToMessageId: msg.referenced_message?.id,
+      ...(attachments.length ? { attachments } : {}),
+    };
     try {
       await this.sendTyping(msg.channel_id);
-      const reply = await dispatchInbound(inbound);
-      if (reply) await this.send(msg.channel_id, reply);
+      const sink = streamSink(inbound);
+      const reply = await dispatchInbound(inbound, sink.onDelta);
+      if (reply) await deliverReply(inbound, reply, sink);
     } catch (e: any) {
       log.error({ err: e.message, channelId: msg.channel_id }, 'inbound handling failed');
       await this.send(msg.channel_id, `[error: ${e.message}]`).catch(() => {});
@@ -193,6 +209,52 @@ export class DiscordAdapter implements BasePlatformAdapter {
       });
     } catch {
       /* non-fatal */
+    }
+  };
+
+  /** Multipart media upload: raster images and documents alike ride
+   *  files[0] with payload_json carrying an (optional) caption. */
+  sendImage = async (
+    chatId: string,
+    image: Buffer | string,
+    caption?: string,
+    metadata?: SendMetadata
+  ): Promise<SendResult> => {
+    try {
+      const bytes =
+        typeof image === 'string' ? new Uint8Array(await (await fetch(image)).arrayBuffer()) : new Uint8Array(image);
+      const name = (metadata?.fileName as string | undefined) ?? (metadata?.document === true ? 'file' : 'image.png');
+      const form = new FormData();
+      form.append(
+        'payload_json',
+        JSON.stringify({ content: (caption ?? '').slice(0, MAX_CONTENT_LENGTH), attachments: [{ id: 0, filename: name }] })
+      );
+      form.append('files[0]', new Blob([bytes]), name);
+      const res = await fetch(`${REST_BASE}/channels/${chatId}/messages`, {
+        method: 'POST',
+        headers: { Authorization: `Bot ${this.token}` },
+        body: form,
+      });
+      if (!res.ok) return { success: false, error: `Discord ${res.status}: ${(await res.text()).slice(0, 200)}` };
+      const json = (await res.json()) as { id: string };
+      return { success: true, messageId: json.id };
+    } catch (e: any) {
+      return { success: false, error: e.message };
+    }
+  };
+
+  /** PATCH /channels/{id}/messages/{mid} (streaming progressive edit). */
+  editMessage = async (chatId: string, messageId: string, content: string): Promise<SendResult> => {
+    try {
+      const res = await fetch(`${REST_BASE}/channels/${chatId}/messages/${messageId}`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bot ${this.token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: content.slice(0, MAX_CONTENT_LENGTH) }),
+      });
+      if (!res.ok) return { success: false, error: `Discord ${res.status}: ${(await res.text()).slice(0, 200)}` };
+      return { success: true, messageId };
+    } catch (e: any) {
+      return { success: false, error: e.message };
     }
   };
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button, EmptyState, AdaptiveGridSkeleton } from '@renderer/ui/primitives';
 import { Icon } from '@renderer/ui/components/icon';
+import { connectEvents } from '@renderer/core/api-client';
 import css from '../tools-panel.module.css';
 import { makeScoped } from '../scoped';
 import { HubSearch } from './hub-search';
@@ -54,18 +55,18 @@ export function SkillsTab(): React.JSX.Element {
     };
   }, []);
 
-  // Subscribe to remote toggle events (another window toggled a skill
-  // via the WS bridge). Refetch the list — the bus carries just the
+  // Subscribe to remote toggle events (another window toggled a skill).
+  // The backend relays toggles over the events WS as
+  // `skill.enabled-changed`. Refetch the list — the bus carries just the
   // name + boolean; the full row is cheap to re-read and avoids
   // client-side merging drift across panels.
-  useEffect(() => {
-    const off = window.lucky.events.on('skill:enabled-changed', () => {
-      void reload();
-    });
-    return () => {
-      off();
-    };
-  }, []);
+  useEffect(
+    () =>
+      connectEvents((event) => {
+        if (event === 'skill.enabled-changed') void reload();
+      }, () => {}),
+    []
+  );
 
   async function reload(): Promise<InstalledSkill[]> {
     try {

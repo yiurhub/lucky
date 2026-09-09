@@ -6,6 +6,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { loadPermissions, writePermissions, matchPermissionPattern } from '@/utils/permissions/index.js';
 import { getDshContext, isDshHostReady } from '@/dsh/host.js';
+import { dispatch, EVENTS } from '@/services/bootstrap/events.js';
 import logger from '@/utils/logger.js';
 
 const log = logger('permissions-route');
@@ -108,6 +109,9 @@ interface PresetRegistry {
   defaultPreset: string;
   names: string[];
   resolve(id: string): { name?: string; description?: string; sandbox: string; approval: string };
+  /** The client-option builder dsh's own UI renders (label = configured name,
+   *  falling back to the table key). */
+  optionOf(id: string): { value: string; name: string; description?: string };
 }
 
 async function presetRegistry(): Promise<PresetRegistry | null> {
@@ -133,23 +137,47 @@ interface DshSettings {
 /** The permission namespace dsh-permission-presets registers. */
 const PRESET_NS = 'permission' as SettingsNs;
 
+/** One-shot: relay dsh permission-namespace settings commits onto the lucky
+ *  bus, so a preset flip from ANY writer (this route or the dsh composer's
+ *  /permissions — same host process) reaches the open panel by subscription
+ *  instead of it polling. Attached on the first successful dsh read; retried
+ *  on later reads while the host is still booting. */
+let modeWatchAttached = false;
+async function attachModeWatch(): Promise<void> {
+  if (modeWatchAttached || !isDshHostReady()) return;
+  modeWatchAttached = true;
+  try {
+    const ctx = await getDshContext();
+    ctx.on('settings/updated', (ns: unknown) => {
+      if (ns !== PRESET_NS) return;
+      dispatch(EVENTS.PERMISSION_MODE_CHANGED);
+    });
+  } catch (e: any) {
+    modeWatchAttached = false;
+    log.debug({ err: e?.message }, 'permission mode watch not attached yet');
+  }
+}
+
 /** The live mode snapshot: the dsh default preset id plus the advertised
  *  preset table (whatever the deployed dsh registry carries — never a
- *  lucky-side copy of the ids). */
+ *  lucky-side copy of the ids). Options pass through the registry's own
+ *  client-option builder so labels follow dsh verbatim. */
 async function modeSnapshot(): Promise<{
   dshAvailable: boolean;
   preset: string | null;
   presets: Array<{ id: string; name?: string; description?: string; sandbox: string; approval: string }>;
 }> {
+  void attachModeWatch();
   const pp = await presetRegistry();
   if (!pp) return { dshAvailable: false, preset: null, presets: [] };
   const presets = pp.names.map((id) => {
     try {
+      const opt = pp.optionOf(id);
       const spec = pp.resolve(id);
       return {
         id,
-        name: spec.name,
-        description: spec.description,
+        name: opt.name,
+        description: opt.description,
         sandbox: spec.sandbox,
         approval: spec.approval,
       };
@@ -197,6 +225,7 @@ app.put('/mode', async (c) => {
       : [{ op: 'unset' as const, path: ['defaultPreset'] }];
     await settings.mutate(PRESET_NS, ops);
     log.info({ preset: preset ?? null }, 'Permission preset set');
+    dispatch(EVENTS.PERMISSION_MODE_CHANGED);
     return c.json(await modeSnapshot());
   } catch (e: any) {
     log.error({ err: e?.message }, 'Failed to set permission preset');
@@ -207,7 +236,7 @@ app.put('/mode', async (c) => {
 // POST /api/v1/permissions/match — test a tool call against current rules
 const MatchSchema = z.object({
   toolName: z.string(),
-  args: z.record(z.unknown()).optional(),
+  args: z.record(z.string(), z.unknown()).optional(),
 });
 
 app.post('/match', async (c) => {

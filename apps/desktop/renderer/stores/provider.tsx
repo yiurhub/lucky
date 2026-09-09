@@ -3,6 +3,7 @@ import { chatReducer, initialChat } from './chat-store';
 import { personasReducer, initialPersonas } from './personas-store';
 import { uiReducer, initialUI } from './ui-store';
 import { healthReducer, initialHealth } from './health-store';
+import { publishChatState } from './chat-selector';
 import { ChatCtx, PersonasCtx, UICtx, HealthCtx } from './context';
 
 export function StoresProvider({ children }: { children: ReactNode }): ReactNode {
@@ -10,6 +11,12 @@ export function StoresProvider({ children }: { children: ReactNode }): ReactNode
   const personas = useReducer(personasReducer, initialPersonas);
   const ui = useReducer(uiReducer, initialUI);
   const health = useReducer(healthReducer, initialHealth);
+
+  // Feed the selector mirror after every commit — post-effect, so selector
+  // subscribers re-render outside the provider's own render pass.
+  useEffect(() => {
+    publishChatState(chat[0]);
+  });
 
   // Auto-dismiss toasts — one timer per toast. On expiry we only mark the
   // toast fading; the ToastItem plays its exit animation and dispatches the

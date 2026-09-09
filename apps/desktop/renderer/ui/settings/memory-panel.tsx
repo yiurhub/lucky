@@ -6,6 +6,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getApiBaseUrl } from '@renderer/apis/base';
+import { Icon, type IconName } from '@renderer/ui/components/icon';
 import { buildGraph, KIND_LABEL, type GraphNodeDetail, type MemoryGraphPayload } from './memory/graph';
 import { BrainGraph } from './memory/brain-graph';
 import css from './memory-panel.module.css';
@@ -32,17 +33,77 @@ const KIND_CLASS: Record<string, string> = {
   persona: 'is-persona',
 };
 
+/** Sidebar badge glyph per node kind — the hub-and-spoke mark for cluster
+ *  anchors, chat bubbles for saved notes, the person for portraits. */
+const KIND_ICON: Record<string, IconName> = {
+  hub: 'nav-gateway',
+  memory: 'message-square',
+  user: 'nav-personas',
+  doc: 'file',
+  fact: 'tag',
+  persona: 'persona',
+};
+
+/** Cluster overview tiles — counts straight off the payload, plus the two
+ *  real char budgets (MEMORY/USER) as usage meters. No invented series. */
+function MemoryKpis({ payload }: { payload: MemoryGraphPayload }): React.JSX.Element {
+  const pct = (used: number, limit: number): number => Math.min(100, Math.round((used / Math.max(1, limit)) * 100));
+  const tiles: Array<{ label: string; value: number; unit: string; meter?: { used: number; limit: number } }> = [
+    { label: '记忆 MEMORY', value: payload.memory.entries.length, unit: '条', meter: { used: payload.memory.charCount, limit: payload.memory.charLimit } },
+    { label: '画像 USER', value: payload.user.entries.length, unit: '条', meter: { used: payload.user.charCount, limit: payload.user.charLimit } },
+    { label: '知识文档', value: payload.knowledge.docs.length, unit: '篇' },
+    { label: '知识要点', value: payload.knowledge.facts.length, unit: '组' },
+    { label: '角色', value: payload.personas.length, unit: '位' },
+  ];
+  return (
+    <div className={m('memory-kpis')}>
+      {tiles.map((t) => (
+        <div key={t.label} className={m('memory-kpi')}>
+          <span className={m('memory-kpi-label')}>{t.label}</span>
+          <span className={m('memory-kpi-value')}>
+            {t.value}
+            <small>{t.unit}</small>
+          </span>
+          {t.meter && (
+            <div className={m('memory-meter')}>
+              <div className={m('memory-meter-track')}>
+                <div className={m('memory-meter-fill')} style={{ width: `${pct(t.meter.used, t.meter.limit)}%` }} />
+              </div>
+              <span className={m('memory-meter-label')}>
+                {t.meter.used}/{t.meter.limit} 字符
+              </span>
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function DetailSidebar({ detail, onClose }: { detail: GraphNodeDetail; onClose: () => void }): React.JSX.Element {
   return (
     <aside className={m('memory-side')}>
       <div className={m('memory-side-head')}>
-        <span className={m(`memory-side-badge ${KIND_CLASS[detail.kind] ?? ''}`)}>{KIND_LABEL[detail.kind]}</span>
+        <span className={m(`memory-side-badge ${KIND_CLASS[detail.kind] ?? ''}`)}>
+          <i className={m('memory-side-badge-dot')} aria-hidden />
+          <Icon name={KIND_ICON[detail.kind] ?? 'info'} size={11} />
+          {KIND_LABEL[detail.kind]}
+        </span>
         <button type="button" className={m('memory-side-close')} onClick={onClose} aria-label="关闭详情">
           ✕
         </button>
       </div>
       <h3 className={m('memory-side-title')}>{detail.title}</h3>
       {detail.meta && <p className={m('memory-side-meta')}>{detail.meta}</p>}
+      {detail.traits && detail.traits.length > 0 && (
+        <div className={m('memory-traits')}>
+          {detail.traits.map((t) => (
+            <span key={t} className={m('memory-trait')}>
+              {t}
+            </span>
+          ))}
+        </div>
+      )}
       {typeof detail.charCount === 'number' && (detail.charLimit ?? 0) > 0 && (
         <div className={m('memory-bar')}>
           <div className={m('memory-bar-track')}>
@@ -56,6 +117,7 @@ function DetailSidebar({ detail, onClose }: { detail: GraphNodeDetail; onClose: 
           </span>
         </div>
       )}
+      <div className={m('memory-side-divider')} aria-hidden />
       {detail.text ? (
         <div className={m('memory-side-text')}>{detail.text}</div>
       ) : (
@@ -97,13 +159,13 @@ export function MemoryPanel(): React.JSX.Element {
     memoryEmpty && !payload?.knowledge.docs.length && !payload?.knowledge.facts.length && !payload?.personas.length;
 
   return (
-    <div className={m('memory-panel')}>
-      <div className={m('memory-page-head')}>
-        <div className={m('memory-page-titleblock')}>
-          <h2 className={m('memory-page-title')}>记忆图谱</h2>
-          <p className={m('memory-page-sub')}>memory · user · knowledge · persona 关系图</p>
+    <section className={m('memory-panel')}>
+      <header className="panel-page-head">
+        <div className="panel-page-title">
+          <h3>记忆图谱</h3>
+          <span className="panel-page-sub">memory · user · knowledge · persona 关系图</span>
         </div>
-      </div>
+      </header>
 
       {loadError && <div className={m('memory-note')}>后端连接失败（{loadError}）— 请确认 lucky 服务已启动。</div>}
       {payload && !payload.available && (
@@ -116,28 +178,31 @@ export function MemoryPanel(): React.JSX.Element {
       )}
 
       {payload && graph && !allEmpty && (
-        <div className={m('memory-body')}>
-          <div className={m('memory-graph-card')}>
-            <div className={m('memory-graph-plot')}>
-              <BrainGraph graph={graph} selected={selected} onSelect={setSelected} />
+        <>
+          <MemoryKpis payload={payload} />
+          <div className={m('memory-body')}>
+            <div className={m('memory-graph-card')}>
+              <div className={m('memory-graph-plot')}>
+                <BrainGraph graph={graph} selected={selected} onSelect={setSelected} />
+              </div>
             </div>
+            {selectedNode ? (
+              <DetailSidebar detail={selectedNode.detail} onClose={() => setSelected(null)} />
+            ) : (
+              <aside className={m('memory-side is-placeholder')}>
+                <p className={m('memory-side-hint')}>点击节点查看全文；滚动缩放，拖拽整理布局。</p>
+                <ul className={m('memory-side-legend')}>
+                  {(['memory', 'user', 'doc', 'fact', 'persona'] as const).map((k) => (
+                    <li key={k}>
+                      <i className={m(`memory-side-dot ${KIND_CLASS[k]}`)} />
+                      {KIND_LABEL[k]}
+                    </li>
+                  ))}
+                </ul>
+              </aside>
+            )}
           </div>
-          {selectedNode ? (
-            <DetailSidebar detail={selectedNode.detail} onClose={() => setSelected(null)} />
-          ) : (
-            <aside className={m('memory-side is-placeholder')}>
-              <p className={m('memory-side-hint')}>点击节点查看全文；滚动缩放，拖拽整理布局。</p>
-              <ul className={m('memory-side-legend')}>
-                {(['memory', 'user', 'doc', 'fact', 'persona'] as const).map((k) => (
-                  <li key={k}>
-                    <i className={m(`memory-side-dot ${KIND_CLASS[k]}`)} />
-                    {KIND_LABEL[k]}
-                  </li>
-                ))}
-              </ul>
-            </aside>
-          )}
-        </div>
+        </>
       )}
 
       {payload && graph && allEmpty && (
@@ -146,6 +211,6 @@ export function MemoryPanel(): React.JSX.Element {
           <p className={m('memory-empty-sub')}>记忆条目、知识与角色数据都会汇聚成这张关系图。</p>
         </div>
       )}
-    </div>
+    </section>
   );
 }

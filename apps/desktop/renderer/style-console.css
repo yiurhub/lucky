@@ -666,7 +666,7 @@
    the beat reads as "the window is alive"); every per-card dot
    below would pulse in sync, which on a 7-dot dashboard reads as
    visual noise rather than a heartbeat. */
-..overview-tile-rail-dot[data-health]{
+.overview-tile-rail-dot[data-health]{
   animation: none;
 }
 
@@ -696,7 +696,7 @@
    restart when an element re-enters the render tree from display:none.
    .is-cached is applied after the first show; killing the animations here
    makes the switch back instant. */
-..settings-panel-scroll.is-cached .reg-card{
+.settings-panel-scroll.is-cached .reg-card{
   animation: none;
 }
 
@@ -1870,7 +1870,7 @@ html[data-window='ask'] .ui-tab.active::after {
    ============================================================================ */
 
 /* Standard Titlebar height (html level so any overlay scope resolves it;
-   the modal mask itself now covers the full viewport, dsh .root parity). */
+   the portaled modal mask offsets its top edge below the window chrome). */
 html[data-window='console'] {
   --shell-titlebar-h: 36px;
 }

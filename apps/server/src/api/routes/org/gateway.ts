@@ -17,6 +17,7 @@ interface GatewaySvc {
   config(): Promise<unknown>;
   updateConfig(cfg: unknown): Promise<void>;
   reconnect(name: string): Promise<{ ok: boolean; error?: string }>;
+  resetSession(platform: string, chatId?: string): Promise<{ ok: boolean; error?: string }>;
   handleWebhook(c: HonoContext): Promise<Response>;
   handleFeishu(c: HonoContext): Promise<Response>;
 }
@@ -70,6 +71,18 @@ app.post('/gateway/platforms/:name/reconnect', async (c) => {
   if (!svc) return c.json({ available: false }, 503);
   const result = await svc.reconnect(c.req.param('name'));
   return result.ok ? c.json({ ok: true }) : c.json({ error: result.error ?? 'reconnect failed' }, 502);
+});
+
+// Body: { platform, chatId? } — chatId falls back to the platform's home
+// channel. Disposes the session's live twin; the next inbound message
+// rebuilds it (see the plugin's resetSession for the seam scope).
+app.post('/gateway/sessions/reset', async (c) => {
+  const svc = await gatewayService();
+  if (!svc) return c.json({ available: false }, 503);
+  const body = (await c.req.json().catch(() => ({}))) as { platform?: string; chatId?: string };
+  if (!body.platform) return c.json({ error: 'platform required' }, 400);
+  const result = await svc.resetSession(body.platform, body.chatId);
+  return result.ok ? c.json({ ok: true }) : c.json({ error: result.error ?? 'reset failed' }, 502);
 });
 
 // ── Inbound endpoints (mounted at /api/v1/webhook/* + /api/v1/feishu/webhook) ──

@@ -88,8 +88,8 @@ app.commandLine.appendSwitch('ignore-gpu-blocklist');
 // touch the userData path (unlike app.setName).
 app.setAppUserModelId('Lucky Live2D');
 
-const __dirname = fileURLToPath(new URL('.', import.meta.url));
-const live2dDir = join(__dirname, '..', 'renderer');
+const mainDir = fileURLToPath(new URL('.', import.meta.url));
+const live2dDir = join(mainDir, '..', 'renderer');
 
 // Read once at startup; the renderer queries this through `system:info`.
 // `app.getAppPath()` is the canonical root (works in both dev and the bundled `out/` build).
@@ -177,19 +177,26 @@ const BUBBLE_HIDE_AFTER_AI_END_MS = 4_000;
 const bubbleVis = makeOverlayVisibility(() => bubbleOverlayWin);
 
 function createWindow(): void {
+  const preloadPath = findPreloadScript();
+  log.info(`[boot] createWindow: begin, preload=${preloadPath}`);
   const display = screen.getPrimaryDisplay();
   const { width: sw, height: sh } = display.workAreaSize;
   const x = Math.max(0, sw - WINDOW_DEFAULTS.width - WINDOW_LIMITS.edgeOffset);
   const y = Math.max(0, sh - WINDOW_DEFAULTS.height - WINDOW_LIMITS.edgeOffset);
 
+  // Diagnostic mode: LUCKY_FORCE_OPAQUE=1 renders the pet as a plain
+  // opaque rectangle, so "renderer paints nothing" and "transparent
+  // compositing failed on this machine" can be told apart with one env var.
+  const forceOpaque = process.env.LUCKY_FORCE_OPAQUE === '1';
   mainWindow = new BrowserWindow({
     ...WINDOW_DEFAULTS,
+    ...(forceOpaque ? { transparent: false, skipTaskbar: false, backgroundColor: '#101418' } : {}),
     title: 'Lucky Live2D',
     x,
     y,
     webPreferences: {
       ...WINDOW_DEFAULTS.webPreferences,
-      preload: findPreloadScript(),
+      preload: preloadPath,
     },
   });
 
@@ -201,6 +208,23 @@ function createWindow(): void {
     void mainWindow.loadFile(join(live2dDir, 'index.html'));
     log.info(`renderer: file at ${join(live2dDir, 'index.html')}`);
   }
+  // A failed renderer load never reaches ready-to-show, so the window stays
+  // hidden with zero signal — this listener is the only trace it happened.
+  mainWindow.webContents.on('did-fail-load', (_e, errorCode, description, url) => {
+    if (errorCode === -3) return; // ABORTED — routine navigation cancel
+    log.warn(`renderer load failed (${errorCode}): ${description} ${url}`);
+  });
+  mainWindow.webContents.on('did-finish-load', () => log.info('[boot] did-finish-load'));
+  // Preload parse/throw — the exact failure class that silently kills the
+  // first paint. Without this hook it only surfaces as a missing show().
+  mainWindow.webContents.on('preload-error', (_e, path, err) => {
+    log.warn(`preload failed: ${path} ${err}`);
+  });
+  // The one death that dodges both did-fail-load and ready-to-show: the
+  // renderer (or GPU helper) crashing before the first paint.
+  mainWindow.webContents.on('render-process-gone', (_e, details) => {
+    log.warn(`[boot] render-process-gone: ${details.reason} exitCode=${details.exitCode}`);
+  });
   // Explicit DevTools shortcut — frameless / no-app-menu setups (and
   // windows where a modal has eaten focus) don't route Chromium's built-in
   // Ctrl+Shift+I / F12 to the focused webContents. Hooking before-input-event
@@ -208,7 +232,14 @@ function createWindow(): void {
   // of focus state, and preventDefault stops it before the React app sees it.
   hookDevtoolsShortcut(mainWindow.webContents);
   mainWindow.on('ready-to-show', () => {
+    log.info('[boot] ready-to-show → show()');
     mainWindow?.show();
+    // visible=true + sane bounds while the user sees nothing = the window
+    // IS on screen but paints nothing (transparent/empty) — the split
+    // between "never shown" and "shown but physically invisible".
+    log.info(
+      `[boot] pet window shown, visible=${mainWindow?.isVisible()}, bounds=${JSON.stringify(mainWindow?.getBounds())}`
+    );
     // Pet window keeps the default click semantics so every click within
     // the pet rect is delivered to the renderer. setIgnoreMouseEvents here
     // would prevent model-area clicks from reaching PIXI (breaks the
@@ -1891,6 +1922,7 @@ function registerIpc(): void {
 app
   .whenReady()
   .then(() => {
+    log.info('[boot] whenReady entered');
     // Packaged builds bring their own backend up first (dev runs `pnpm serve`).
     startBundledBackend();
     // Hide the OS-drawn application menu — Electron's default on Windows puts
@@ -1900,6 +1932,7 @@ app
     // registerLive2DProtocol must run after app is ready (protocol.handle
     // reads defaultSession which requires ready state).
     registerLive2DProtocol();
+    log.info('[boot] live2d protocol registered');
     // Register every named OS window. Adding a new window = one entry in
     // WINDOW_PRESETS + one registerWindow call here. Factories pass through
     // to buildStandardWindow (chrome, preload, loadURL, alwaysOnTop layering).
@@ -1946,6 +1979,12 @@ app.on('before-quit', () => {
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
+});
+
+// Any helper process dying (GPU, utility, renderer without a window hook)
+// — paired with render-process-gone for the invisible-window forensics.
+app.on('child-process-gone', (_e, details) => {
+  log.warn(`[boot] child-process-gone (${details.type}): ${details.reason} exitCode=${details.exitCode}`);
 });
 
 app.on('activate', () => {

@@ -80,7 +80,10 @@ export class WeixinAdapter implements BasePlatformAdapter {
     }
   }
 
-  /** Parse an inbound iLink message -> InboundMessage -> agent -> reply (Hermes parity). */
+  /** Parse an inbound iLink message -> InboundMessage -> agent -> reply (Hermes parity).
+   *  Non-text items have nothing admissible (the media fields are unverified
+   *  for this API) and dsh rejects content-less prompts, so they stay
+   *  undispatched. */
   private async handleInbound(msg: any): Promise<void> {
     const fromUserId = msg.from_user_id ?? msg.user_id;
     const text = msg.item_list?.[0]?.text_item?.text ?? msg.text ?? '';

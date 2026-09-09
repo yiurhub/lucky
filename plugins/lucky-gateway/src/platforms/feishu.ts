@@ -89,11 +89,17 @@ export class FeishuAdapter implements BasePlatformAdapter {
     if (!content?.trim() || !this.token) {
       return { success: !content?.trim(), error: !this.token ? 'no token' : undefined };
     }
+    return this.sendStructured(chatId, 'text', { text: content });
+  };
+
+  /** POST one structured (non-text) message — same endpoint, content is the
+   *  platform's JSON payload object. */
+  private async sendStructured(chatId: string, msgType: string, content: unknown): Promise<SendResult> {
     try {
       const res = await fetch(`${this.domain}/open-apis/im/v1/messages?receive_id_type=chat_id`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ receive_id: chatId, msg_type: 'text', content: JSON.stringify({ text: content }) }),
+        headers: { Authorization: `Bearer ${this.token ?? ''}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ receive_id: chatId, msg_type: msgType, content: JSON.stringify(content) }),
       });
       const json = (await res.json()) as { code?: number; msg?: string; data?: { message_id?: string } };
       if (json.code !== 0) return { success: false, error: `Feishu ${json.code}: ${json.msg}` };
@@ -101,7 +107,83 @@ export class FeishuAdapter implements BasePlatformAdapter {
     } catch (e: any) {
       return { success: false, error: e.message };
     }
+  }
+
+  /** Upload-then-send: images via /im/v1/images (image_type=message ->
+   *  image_key -> msg_type image), other files via /im/v1/files (file_type
+   *  stream -> file_key -> msg_type file). The loader's 8MB item cap keeps
+   *  uploads inside both endpoints' limits. */
+  sendImage = async (
+    chatId: string,
+    image: Buffer | string,
+    _caption?: string,
+    metadata?: SendMetadata
+  ): Promise<SendResult> => {
+    if (!this.token) return { success: false, error: 'no token' };
+    const bytes = typeof image === 'string' ? Buffer.from(image, 'utf-8') : image;
+    const name = typeof metadata?.fileName === 'string' && metadata.fileName ? metadata.fileName : undefined;
+    try {
+      if (!metadata?.document) {
+        const form = new FormData();
+        form.append('image_type', 'message');
+        form.append('image', new Blob([new Uint8Array(bytes)]), name ?? 'image.png');
+        const res = await fetch(`${this.domain}/open-apis/im/v1/images`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${this.token}` },
+          body: form,
+        });
+        const json = (await res.json()) as { code?: number; msg?: string; data?: { image_key?: string } };
+        if (json.code !== 0 || !json.data?.image_key) {
+          return { success: false, error: `Feishu image upload ${json.code}: ${json.msg}` };
+        }
+        return this.sendStructured(chatId, 'image', { image_key: json.data.image_key });
+      }
+      const form = new FormData();
+      form.append('file_type', 'stream');
+      form.append('file_name', name ?? 'file');
+      form.append('file', new Blob([new Uint8Array(bytes)]), name ?? 'file');
+      const res = await fetch(`${this.domain}/open-apis/im/v1/files`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${this.token}` },
+        body: form,
+      });
+      const json = (await res.json()) as { code?: number; msg?: string; data?: { file_key?: string } };
+      if (json.code !== 0 || !json.data?.file_key) {
+        return { success: false, error: `Feishu file upload ${json.code}: ${json.msg}` };
+      }
+      return this.sendStructured(chatId, 'file', { file_key: json.data.file_key });
+    } catch (e: any) {
+      return { success: false, error: e.message };
+    }
   };
+
+  /** Download one user-sent message resource (获取消息中的资源文件). The
+   *  /im/v1/images download endpoint only serves bot-uploaded images, so
+   *  inbound media always goes through the message-resource API. */
+  async pullResource(
+    messageId: string,
+    fileKey: string,
+    image: boolean
+  ): Promise<{ data: Buffer; mediaType?: string } | undefined> {
+    if (!this.token) return undefined;
+    try {
+      const res = await fetch(
+        `${this.domain}/open-apis/im/v1/messages/${encodeURIComponent(messageId)}/resources/${encodeURIComponent(fileKey)}?type=${image ? 'image' : 'file'}`,
+        { headers: { Authorization: `Bearer ${this.token}` } }
+      );
+      if (!res.ok) {
+        log.warn({ status: res.status, fileKey }, 'resource download failed');
+        return undefined;
+      }
+      const data = Buffer.from(await res.arrayBuffer());
+      if (!data.length) return undefined;
+      const mediaType = res.headers.get('content-type')?.split(';')[0]?.trim() ?? undefined;
+      return { data, ...(mediaType ? { mediaType } : {}) };
+    } catch (e: any) {
+      log.warn({ err: e.message, fileKey }, 'resource download error');
+      return undefined;
+    }
+  }
 
   disconnect = async (): Promise<void> => {
     if (this.tokenTimer) {

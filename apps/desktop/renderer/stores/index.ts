@@ -3,6 +3,7 @@
 export { StoresProvider } from './provider';
 export { useStores, useChat, usePersonas, useUI, useHealth, type StoresContext } from './context';
 export { chatReducer, initialChat, useChatActions, type ChatState, type ChatAction } from './chat-store';
+export { publishChatState, getChatSnapshot, useChatSelector } from './chat-selector';
 export {
   personasReducer,
   initialPersonas,

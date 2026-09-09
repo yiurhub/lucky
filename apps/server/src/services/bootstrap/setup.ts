@@ -5,6 +5,8 @@
  *  Both TUI entry (`src/index.ts`) and HTTP entry (`src/api/server.ts`)
  *  call `setup()` so neither has to know the order of phases. */
 import { initOnce } from './init.js';
+import { SessionId } from '@deepseek-ai/dsh-session';
+import { formatSessionReferenceMention } from '@deepseek-ai/dsh-session-reference';
 import { initDefaultLive2DModel } from '@/services/live2d/live2d.js';
 import { initKnowledge } from '@/services/memory/knowledge.js';
 import { initDefaultSkills } from '@/services/skills/skill.js';
@@ -25,6 +27,124 @@ import {
 } from '@/services/bootstrap/state.js';
 
 const log = logger('scheduler');
+
+/** Per-turn extras the gateway bridge carries. `onDelta` receives the turn's
+ *  streaming content deltas (platform progressive edit); `images` rides the
+ *  dsh attachment admission as native image blocks. */
+interface BridgeTurnOptions {
+  onDelta?: (delta: string) => void;
+  images?: Array<{ data: Uint8Array; mediaType: string; name?: string }>;
+}
+
+/** Drive one gateway turn (streaming consumption, same seam as the
+ *  non-streaming chat branch) so a failed turn's error tips-frame surfaces as
+ *  the reply instead of collapsing to an empty string. `permissionPreset`
+ *  rides the native preset write path: the gateway turn runs headless with
+ *  full tool access (danger-full-access = the stock sandbox+never bundle). */
+async function gatewayTurn(sessionId: string, text: string, opts: BridgeTurnOptions): Promise<string> {
+  const { invoke } = await import('@/dsh/loop.js');
+  try {
+    const prompt = await rewriteSessionMentions(sessionId, text);
+    const gen = (await invoke(prompt, {
+      sessionId,
+      streaming: true,
+      unattended: true,
+      permissionPreset: 'danger-full-access',
+      images: opts.images,
+    })) as AsyncGenerator<{ type: string; data: unknown }>;
+    let out = '';
+    let error = '';
+    for await (const f of gen) {
+      if (f.type === 'content') {
+        const d = f.data as string | { content?: string };
+        const delta = typeof d === 'string' ? d : (d.content ?? '');
+        out += delta;
+        if (delta) opts.onDelta?.(delta);
+      } else if (f.type === 'tips') {
+        const d = f.data as { content?: string; type?: string };
+        if (d?.type === 'error' && !error) error = d.content ?? 'turn failed';
+      }
+    }
+    if (!out && error) {
+      log.warn({ err: error, sessionId }, 'gateway agent turn failed');
+      return error;
+    }
+    return out;
+  } catch (e: unknown) {
+    log.warn({ err: (e as Error)?.message, sessionId }, 'gateway agent turn failed');
+    throw e;
+  }
+}
+
+/** Successor id for an archived gateway session. Lucky's delete is the dsh
+ *  native archive (one-way, hides the id from every surface), so reusing the
+ *  base id would resurrect an invisible session that keeps answering; the
+ *  successor (`…-2`, `…-3`, …) starts a fresh, visible conversation while
+ *  the archived originals stay put. */
+async function resolveGwSessionId(sessionId: string): Promise<string> {
+  if (!sessionId.startsWith('gw-')) return sessionId;
+  try {
+    const { isArchived } = await import('@/services/session/config.js');
+    let candidate = sessionId;
+    for (let n = 2; await isArchived(candidate); n++) candidate = `${sessionId}-${n}`;
+    return candidate;
+  } catch {
+    return sessionId;
+  }
+}
+
+/** dsh session-reference face — discovery rides the official resolver; the
+ *  canonical mention comes from the official formatter, and the host's
+ *  session-reference pre-step consumes mentions out of the prompt. */
+interface SessionReferenceResolverFace {
+  listCandidates(
+    agent: unknown,
+    query?: string,
+    limit?: number,
+    signal?: AbortSignal
+  ): Promise<Array<{ sessionId: string; label: string }>>;
+}
+
+const BARE_MENTION = /(^|\s)@([^\s@\[]+)/g;
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Deterministic bare-`@label` rewrite for gateway prompts: only a resolver
+ *  discovery returning exactly one candidate matching the label (title or
+ *  session id) becomes the canonical `@[label](dsh-session:…)` mention the
+ *  pre-step consumes; ambiguous, unmatched, or unavailable cases leave the
+ *  text untouched. A not-yet-established gateway session (first message)
+ *  has no agent to rank by and passes through the same way. */
+async function rewriteSessionMentions(sid: string, text: string): Promise<string> {
+  if (!text.includes('@')) return text;
+  try {
+    const { getDshContext } = await import('@/dsh/host.js');
+    const ctx = (await getDshContext()) as {
+      sessionReferenceResolver?: SessionReferenceResolverFace;
+      agents?: { get(id: unknown): unknown };
+    };
+    const resolver = ctx.sessionReferenceResolver;
+    const agent = ctx.agents?.get(SessionId(sid));
+    if (!resolver || !agent) return text;
+    const labels = new Set([...text.matchAll(BARE_MENTION)].map((m) => m[2]!));
+    let out = text;
+    for (const label of labels) {
+      const candidates = await resolver.listCandidates(agent, label).catch(() => []);
+      const exact = candidates.filter((c) => c.label === label || c.sessionId === label);
+      if (exact.length !== 1) continue;
+      const mention = formatSessionReferenceMention({
+        sessionId: exact[0]!.sessionId as SessionId,
+        label: exact[0]!.label,
+      });
+      out = out.replace(new RegExp(`(^|\\s)@${escapeRegExp(label)}(?=$|\\s)`, 'g'), `$1${mention}`);
+    }
+    return out;
+  } catch {
+    return text;
+  }
+}
 
 /** Async hot-load phase. Each phase runs fire-and-forget after registration
  *  so the HTTP listener can bind before any of them settle — Hermes loads
@@ -93,47 +213,17 @@ export async function setup(): Promise<void> {
           // on a platform chat to answer approvals). channelOverrides have
           // no per-turn seam on the native driver and are not carried.
           // The dsh phase runs on both serve entries — provide only once.
-          const { invoke } = await import('@/dsh/loop.js');
           const bridgeCtx = await getDshContext();
           if (!bridgeCtx.get('luckyAgentBridge')) {
             bridgeCtx.provide('luckyAgentBridge', {
-              turn: async (sessionId: string, text: string): Promise<string> => {
-                // Streaming consumption (same seam as the non-streaming chat
-                // branch) so a failed turn's error tips-frame surfaces as the
-                // reply instead of collapsing to an empty string.
-                // `permissionPreset` rides the native preset write path: the
-                // gateway turn runs headless with full tool access
-                // (danger-full-access = the stock sandbox+never bundle), and
-                // the dsh permission projection shows that preset instead of
-                // `custom` (bare approval=never matches no table entry).
-                try {
-                  const gen = (await invoke(text, {
-                    sessionId,
-                    streaming: true,
-                    unattended: true,
-                    permissionPreset: 'danger-full-access',
-                  })) as AsyncGenerator<{ type: string; data: unknown }>;
-                  let out = '';
-                  let error = '';
-                  for await (const f of gen) {
-                    if (f.type === 'content') {
-                      const d = f.data as string | { content?: string };
-                      out += typeof d === 'string' ? d : (d.content ?? '');
-                    } else if (f.type === 'tips') {
-                      const d = f.data as { content?: string; type?: string };
-                      if (d?.type === 'error' && !error) error = d.content ?? 'turn failed';
-                    }
-                  }
-                  if (!out && error) {
-                    log.warn({ err: error, sessionId }, 'gateway agent turn failed');
-                    return error;
-                  }
-                  return out;
-                } catch (e: unknown) {
-                  log.warn({ err: (e as Error)?.message, sessionId }, 'gateway agent turn failed');
-                  throw e;
-                }
-              },
+              turn: async (
+                sessionId: string,
+                text: string,
+                opts: {
+                  onDelta?: (delta: string) => void;
+                  images?: Array<{ data: Uint8Array; mediaType: string; name?: string }>;
+                } = {}
+              ): Promise<string> => gatewayTurn(await resolveGwSessionId(sessionId), text, opts),
             });
           }
         } catch (e: any) {

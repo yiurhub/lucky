@@ -10,9 +10,10 @@
 // a write with a long diff renders a taller one. The diff itself is the
 // session detail's own DiffCard (Shiki + jsdiff), not a local copy.
 //
-// Verdict surface mirrors CC's FallbackPermissionRequest: "批准并不再询问"
-// (accept-session, destination=localSettings) / "仅本次批准" (accept-once)
-// / "拒绝". Close discipline: the window NEVER calls window.close() itself.
+// Verdict surface: "仅本次批准" (accept-once) / "拒绝". The CC-style
+// "don't ask again" option is gone — the window answerer no longer
+// consumes session-allow rules, so the option would only write a dead
+// rule. Close discipline: the window NEVER calls window.close() itself.
 // `decide` sends the verdict via IPC; main closes the window after the
 // reply lands, so the closed-handler reject fallback can't race a genuine
 // approve.
@@ -33,7 +34,6 @@ import {
   ApprovalRequestSchema,
   type ApprovalRequest,
   type ApprovalOption,
-  type ApprovalDestination,
 } from '@shared/approval-config';
 
 // ─── Structured args rendering ─────────────────────────────────────────
@@ -311,11 +311,7 @@ export function ApprovalWindow(): React.JSX.Element {
   }, [req]);
 
   /** Send a verdict exactly once. Main closes the window after the reply —
-   *  the window never self-closes (see file header). The accept-session
-   *  verdict always carries destination=localSettings to match CC's inline
-   *  approval default (FallbackPermissionRequest.tsx:70-89 in CC; lucky's
-   *  TUI: FallbackPermissionRequest.tsx:87, adapter.ts:47-49). The picker
-   *  for user/project/local lives in CC's `/permissions` command, not here.
+   *  the window never self-closes (see file header).
    *
    *  The reply ships after the exit animation plays (EXIT_MS) — main
    *  destroys the window the moment the reply lands, so this is the only
@@ -325,11 +321,8 @@ export function ApprovalWindow(): React.JSX.Element {
     if (settled.current) return;
     settled.current = true;
     setBusy(true);
-    const reply: { behavior: 'allow' | 'deny'; option?: ApprovalOption; destination?: ApprovalDestination } = {
-      behavior,
-    };
+    const reply: { behavior: 'allow' | 'deny'; option?: ApprovalOption } = { behavior };
     if (option) reply.option = option;
-    if (behavior === 'allow' && option === 'accept-session') reply.destination = 'localSettings';
     shellRef.current?.classList.add('is-closing');
     window.setTimeout(() => {
       void window.lucky.approval.reply(reply).catch((e: unknown) => console.warn('[approval] reply IPC failed:', e));
@@ -400,19 +393,11 @@ export function ApprovalWindow(): React.JSX.Element {
                 </button>
                 <button
                   type="button"
-                  className="approval-btn is-ghost"
+                  className="approval-btn is-approve"
                   disabled={busy}
                   onClick={() => decide('allow', 'accept-once')}
                 >
-                  仅本次批准
-                </button>
-                <button
-                  type="button"
-                  className="approval-btn is-approve"
-                  disabled={busy}
-                  onClick={() => decide('allow', 'accept-session')}
-                >
-                  {busy ? '…' : '批准并不再询问'}
+                  {busy ? '…' : '仅本次批准'}
                 </button>
               </div>
             </div>

@@ -101,6 +101,11 @@ export const EVENTS = {
   /** A usage_log row was written (cc-switch `usage-log-recorded` parity). The
    *  WS bridge forwards it so the renderer invalidates usage queries. */
   USAGE_RECORDED: 'usage:recorded',
+  /** The dsh permission default-preset changed — from the settings route or
+   *  the dsh composer's /permissions. No payload. The WS bridge relays it so
+   *  the open permissions panel refetches the mode snapshot by subscription
+   *  instead of polling. */
+  PERMISSION_MODE_CHANGED: 'permission:mode-changed',
 } as const;
 export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
 

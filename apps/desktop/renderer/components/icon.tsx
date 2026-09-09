@@ -486,64 +486,11 @@ const paths = {
     </>
   ),
   /* ── Gateway platform marks ────────────────────────────────
-     Brand silhouettes redrawn on the shared 24×24 / 1.6px grid —
-     hand-simplified outlines, not traced logos, so the family
-     reads as one set next to nav-*. Small filled dots stand in
-     for brand "eyes" (same recipe as the nav-* dots). */
-  'plat-qqbot': (
-    <>
-      {/* QQ — penguin: round body, curled hands, splayed feet. */}
-      <path d="M12 3.5c-2.9 0-4.8 2.2-4.8 5.3 0 1.1.2 2.2.5 3.1-.7 1-1.4 2.4-1.4 3.5 0 .9.5 1.4 1.1 1.4.4 0 .8-.2 1.1-.7.5 1.3 1.8 2.4 3.5 2.4s3-1.1 3.5-2.4c.3.5.7.7 1.1.7.6 0 1.1-.5 1.1-1.4 0-1.1-.7-2.5-1.4-3.5.3-.9.5-2 .5-3.1 0-3.1-1.9-5.3-4.8-5.3z" />
-      <path d="M9.7 19.2c-.2.9-.9 1.5-1.8 1.6" />
-      <path d="M14.3 19.2c.2.9.9 1.5 1.8 1.6" />
-      <circle cx="10.2" cy="7.6" r="0.9" fill="currentColor" stroke="none" />
-      <circle cx="13.8" cy="7.6" r="0.9" fill="currentColor" stroke="none" />
-    </>
-  ),
-  'plat-weixin': (
-    <>
-      {/* WeChat — big bubble + overlapping small bubble, four eye dots. */}
-      <path d="M9.8 4.5C6 4.5 3 7 3 10.1c0 1.8 1 3.3 2.5 4.3L4.9 17.2l2.9-1.6c.6.2 1.3.3 2 .3 3.8 0 6.8-2.6 6.8-5.7C16.6 7 13.6 4.5 9.8 4.5z" />
-      <path d="M14.6 9.7c3.3 0 6.4 2.3 6.4 5 0 1.4-.8 2.7-2.2 3.6l.6 2.5-2.5-1.3c-.7.2-1.5.3-2.3.3-3.3 0-6-2.3-6-5s2.7-5.1 6-5.1z" />
-      <circle cx="7.4" cy="9.2" r="0.85" fill="currentColor" stroke="none" />
-      <circle cx="11.6" cy="9.2" r="0.85" fill="currentColor" stroke="none" />
-      <circle cx="12.9" cy="13.6" r="0.85" fill="currentColor" stroke="none" />
-      <circle cx="16.3" cy="13.6" r="0.85" fill="currentColor" stroke="none" />
-    </>
-  ),
-  'plat-wecom': (
-    <>
-      {/* WeCom — square chat bubble with a "W" pulse inside. */}
-      <path d="M4.5 7C4.5 5.6 5.6 4.5 7 4.5h10c1.4 0 2.5 1.1 2.5 2.5v7c0 1.4-1.1 2.5-2.5 2.5h-4.6L8 19.5v-3H7c-1.4 0-2.5-1.1-2.5-2.5z" />
-      <path d="M8.2 10.4l1.6 2.6 1.6-2.6 1.6 2.6 1.6-2.6" />
-    </>
-  ),
-  'plat-feishu': (
-    <>
-      {/* Lark — origami bird: wing triangle sweeping into the body. */}
-      <path d="M3.5 9.2h6.3L20.5 4.5l-3.6 8.2" />
-      <path d="M16.9 12.7c1.6 3.1-.9 6.8-5 6.8-3.6 0-6.7-2.6-7.7-6.2" />
-    </>
-  ),
-  'plat-dingtalk': (
-    // DingTalk — scalloped wing, tip down-right, belly closing to the root.
-    <path d="M4 6c4.5-1.6 9.6-1.1 15 2-1.8 1.2-3.7 1.8-5.8 1.9 2.6 1.4 4.2 3.3 4.8 5.6-1.7-.8-3.4-1.3-5.2-1.4 1.6 1.5 2.4 3.2 2.4 5.4C8.4 18.7 4 14.6 4 6z" />
-  ),
-  'plat-discord': (
-    <>
-      {/* Discord — rounded face, side feet, two eye dots. */}
-      <path d="M7.1 6.7C8.6 5.6 10.3 5 12 5s3.4.6 4.9 1.7c1.5 2.9 2 5.9 1.6 9.1-1.4 1.1-3 1.9-4.6 2.2l-.8-1.6c-.4.1-.7.1-1.1.1s-.7 0-1.1-.1l-.8 1.6c-1.6-.3-3.2-1.1-4.6-2.2-.4-3.2.1-6.2 1.6-9.1z" />
-      <circle cx="9.7" cy="11.8" r="1.1" fill="currentColor" stroke="none" />
-      <circle cx="14.3" cy="11.8" r="1.1" fill="currentColor" stroke="none" />
-    </>
-  ),
-  'plat-telegram': (
-    <>
-      {/* Telegram — paper plane with the underside fold. */}
-      <path d="M20.5 4.6 3.9 10.9c-.7.3-.6 1.2.1 1.4l4.2 1.3 1.6 5.1c.2.6.9.8 1.3.3l2.3-2.5 4.3 3.2c.5.4 1.3.1 1.4-.5l2.6-13.3c.2-.8-.5-1.5-1.2-1.3z" />
-      <path d="m8.2 13.6 9.8-6-6.6 7.3" />
-    </>
-  ),
+     Brand platforms render OFFICIAL mark files (simple-icons /
+     TDesign / Ant Design vectors + the feishu .ico) through
+     gateway/platform-mark.tsx via current-color mask — they are
+     NOT drawn here. Only the non-brand fallbacks live in this
+     map, keeping the neutral stroke family. */
   // Webhook — the chain-of-hooks mark (lucide "webhook" outline, ISC).
   'plat-webhook': (
     <>

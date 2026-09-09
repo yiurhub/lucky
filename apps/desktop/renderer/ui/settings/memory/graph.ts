@@ -31,6 +31,8 @@ export interface GraphNodeDetail {
   meta?: string;
   charCount?: number;
   charLimit?: number;
+  /** Persona cards only — rendered as chips above the body text. */
+  traits?: string[];
 }
 
 export interface GraphNode {
@@ -57,10 +59,9 @@ export interface MemoryGraph {
 }
 
 /** Compose a persona node's preview text from the parsed persona.json card
- *  (traits line + character + backstory) — no shell nodes. */
+ *  (character + backstory) — traits ride the detail's own field as chips. */
 function personaText(p: MemoryGraphPayload['personas'][number]): string {
   const parts: string[] = [];
-  if (p.traits?.length) parts.push(`特质：${p.traits.join(' · ')}`);
   if (p.character) parts.push(p.character);
   if (p.backstory) parts.push(p.backstory);
   return parts.join('\n\n');
@@ -210,7 +211,7 @@ export function buildGraph(payload: MemoryGraphPayload): MemoryGraph {
       name: p.name,
       kind: 'persona',
       size: 22,
-      detail: { kind: 'persona', title: p.name, text: personaText(p), meta: `id ${p.id}` },
+      detail: { kind: 'persona', title: p.name, text: personaText(p), meta: `id ${p.id}`, traits: p.traits },
     });
     for (const n of nodes) {
       if (n.id.startsWith(`fact:${p.id}:`)) link(id, n.id, 1);

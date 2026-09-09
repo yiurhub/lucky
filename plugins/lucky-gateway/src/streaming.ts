@@ -6,15 +6,24 @@
  *  is never lost. Platforms without editMessage (qqbot/weixin/wecom/dingtalk,
  *  feishu's card-only patch API) simply never stream — finalize no-ops and the
  *  caller returns the full reply for the normal send path. */
-import type { getAdapter } from './index.js';
+import type { BasePlatformAdapter } from './base-adapter.js';
 
 /** Min interval between two edits, and min accumulated delta since the last
  *  edit (~32 tokens) — whichever hits first triggers a flush. */
 const EDIT_MIN_INTERVAL_MS = 1500;
 const EDIT_MIN_DELTA_CHARS = 128;
 
-/** Platform reply-length caps (same limits the adapters chunk at). */
-const CAPS: Record<string, number> = { telegram: 4096, discord: 2000 };
+/** Platform reply-length caps (same limits the adapters chunk at). Only
+ *  progressive-edit platforms reach a slice — the rest degrade to a single
+ *  send before any cap applies; entries without an edit seam today mirror
+ *  the adapters' own send-side limits for when one appears. */
+const CAPS: Record<string, number> = {
+  telegram: 4096,
+  discord: 2000,
+  qqbot: 2000,
+  wecom: 4096,
+  dingtalk: 5000,
+};
 
 export interface StreamedReply {
   onDelta: (delta: string) => void;
@@ -25,13 +34,19 @@ export interface StreamedReply {
 }
 
 /** Progressive-edit sink for one reply in one chat. */
-export function createStreamedReply(platform: string, chatId: string, getAdapter: typeof getAdapter): StreamedReply {
+export function createStreamedReply(
+  platform: string,
+  chatId: string,
+  getAdapter: (name: string) => BasePlatformAdapter | undefined
+): StreamedReply {
   const cap = CAPS[platform] ?? 4096;
   let buffer = '';
   let messageId: string | undefined;
   let lastEditAt = 0;
   let lastEditLen = 0;
+  let lastText = ''; // text currently shown by the live message
   let collapsed = false; // an edit failed → stay on the single-send path
+  let tail: Promise<unknown> = Promise.resolve(); // flushes chain here, in order
 
   const edit = async (text: string): Promise<boolean> => {
     const adapter = getAdapter(platform);
@@ -42,6 +57,7 @@ export function createStreamedReply(platform: string, chatId: string, getAdapter
       messageId = sent.messageId;
       return true;
     }
+    if (text === lastText) return true; // an identical edit is an API error, not a change
     try {
       const res = await adapter.editMessage(chatId, messageId, text.slice(0, cap));
       if (!res.success) return false;
@@ -63,6 +79,7 @@ export function createStreamedReply(platform: string, chatId: string, getAdapter
     }
     lastEditAt = Date.now();
     lastEditLen = buffer.length;
+    lastText = buffer.slice(0, cap);
   };
 
   return {
@@ -70,20 +87,20 @@ export function createStreamedReply(platform: string, chatId: string, getAdapter
       if (collapsed) return;
       buffer += delta;
       const due = Date.now() - lastEditAt >= EDIT_MIN_INTERVAL_MS || buffer.length - lastEditLen >= EDIT_MIN_DELTA_CHARS;
-      if (due) void flush();
+      if (due) tail = tail.then(flush).catch(() => undefined);
     },
     finalize: async (fullText) => {
       // Await the pending flush first so edits land in order.
+      await tail;
       if (!collapsed && messageId) await flush();
       if (collapsed || !messageId || !fullText.trim()) return false;
-      if (fullText.length <= cap) {
-        return edit(fullText);
-      }
+      if (fullText === lastText) return true; // the preview already shows the whole reply
       // Over the cap: close the preview with its slice and chunk the rest as
-      // ordinary messages (lossless).
-      await edit(fullText.slice(0, cap));
-      const adapter = getAdapter(platform);
-      await adapter?.send(chatId, fullText.slice(cap));
+      // ordinary messages (lossless); within the cap one closing edit ends it.
+      const closing = fullText.slice(0, cap);
+      if (!(await edit(closing))) return false;
+      lastText = closing;
+      if (fullText.length > cap) await getAdapter(platform)?.send(chatId, fullText.slice(cap));
       return true;
     },
   };

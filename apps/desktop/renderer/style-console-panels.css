@@ -410,10 +410,17 @@
 /* ---- Modal (dsh Modal primitive) ----
    Copy of the dsh primitives' Modal.module.css: full-viewport mask
    (--dsw-alias-bg-mask-1 + --dsw-mask-blur), r24 layer-2 dialog with
-   elevation-prominent; sections carry their own paddings. */
+   elevation-prominent; sections carry their own paddings.
+   The mask's top edge offsets below the window chrome — the titlebar
+   (drag region + min/max/close) stays interactive while a modal is
+   open. `--shell-titlebar-h` is declared at html[data-window] level
+   (style-console.css); windows without chrome resolve it to 0. */
 .ui-modal-backdrop {
   position: fixed;
-  inset: 0;
+  top: var(--shell-titlebar-h, 0px);
+  left: 0;
+  right: 0;
+  bottom: 0;
   padding: 24px;
   background: var(--dsw-alias-bg-mask-1);
   backdrop-filter: var(--dsw-mask-blur);
@@ -469,8 +476,10 @@
   max-width: 720px;
   width: 90vw;
   /* Wizard/editor sheets run taller than the small confirm — the hero +
-     rail + pane in the persona flow need the extra headroom. */
-  max-height: 92vh;
+     rail + pane in the persona flow need the extra headroom. The 100%
+     arm caps against the backdrop's padded content box so a tall dialog
+     can never poke above the mask into the titlebar on short windows. */
+  max-height: min(92vh, 100%);
   display: flex;
   flex-direction: column;
 }
@@ -484,8 +493,11 @@
 .ui-modal--inspector {
   width: min(1040px, 94vw);
   max-width: 1040px;
-  max-height: 90vh;
-  min-height: 540px;
+  /* 100% arms = backdrop padded content box (see .ui-modal--lg); the
+     min shrinks with it so a short console window never pushes the
+     dialog up over the titlebar. */
+  max-height: min(90vh, 100%);
+  min-height: min(540px, 100%);
   display: flex;
   flex-direction: column;
 }
@@ -538,9 +550,10 @@
 }
 /* The aside matches the paper's row height so the two panels are
    visually aligned — its inner content flows naturally, and the
-   wax seal / departures board sit at the foot of the column. */
+   wax seal / departures board sit at the foot of the column. No
+   padding here: the MCP manifest aside paints its own inset slab
+   (aside.manifest-aside) and a global reset would out-rank it. */
 .shell-body .shell-aside {
-  padding: 0;
   height: 100%;
   min-height: 0;
   display: flex;
@@ -1473,7 +1486,7 @@
    The console window re-tints the controls to the dsh input tokens:
    solid well fill + l1 edge (l2 on hover) so fields read as recessed
    inputs on any surface. */
-..ui-input{
+.ui-input{
   /* Reset native appearance for cross-browser consistency */
   -webkit-appearance: none;
   -moz-appearance: none;
@@ -1491,7 +1504,7 @@
   min-height: 96px;
   line-height: 1.55;
 }
-..ui-input::placeholder{
+.ui-input::placeholder{
   color: var(--dsw-alias-label-tertiary);
   font-style: italic;
 }
@@ -3376,7 +3389,7 @@ input[type="range"]::-moz-range-thumb {
 .shell-paper.surface-paper {
   background: var(--dsw-alias-bg-module-platform);
 }
-..surface-canvas .ui-input{
+.surface-canvas .ui-input{
   background: var(--dsw-specific-input-major);
   border-color: var(--dsw-alias-border-l2);
 }
@@ -5484,7 +5497,7 @@ input[type='number'] { -moz-appearance: textfield; }
 /* Runtime vocabulary chapter — expressions editor + click-actions
    advanced editor. Both stack rows of `category → chip list` /
    `part-id → dual lanes (expressions, params)`. */
-..psn-expr-editor{
+.psn-expr-editor{
   display: flex;
   flex-direction: column;
   gap: 10px;

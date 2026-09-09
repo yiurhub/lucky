@@ -132,7 +132,9 @@ export class WeComAdapter implements BasePlatformAdapter {
     }
   }
 
-  /** aibot_msg_callback -> InboundMessage -> agent -> reply (adapter.py:524). */
+  /** aibot_msg_callback -> InboundMessage -> agent -> reply (adapter.py:524).
+   *  Media callbacks carry no text field this adapter can verify and nothing
+   *  admissible — dsh rejects content-less prompts, so they stay undispatched. */
   private async handleInbound(body: any): Promise<void> {
     const chatId = body?.chatid ?? body?.chat_id;
     const text = body?.text ?? body?.content ?? (typeof body?.message === 'string' ? body.message : '');

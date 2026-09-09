@@ -8,7 +8,7 @@ import { randomUUID } from 'crypto';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent, AgentHandle, AgentOptions } from '@deepseek-ai/dsh-agent';
 import { SessionId, type Session as SessionType, type SessionEvent } from '@deepseek-ai/dsh-session';
-import { createMessage, type UserMessage } from '@deepseek-ai/dsh-llm';
+import { createMessage, type ContentBlock, type ContentBlockMap, type UserMessage } from '@deepseek-ai/dsh-llm';
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools';
 import { setApprovalPolicy } from '@deepseek-ai/dsh-user-approval';
 import type {} from '@deepseek-ai/dsh-user-questions';
@@ -246,35 +246,93 @@ async function composePreset(
   }
 }
 
+/** Short memo for the persisted-presence probe — listSnapshots walks the
+ *  whole store per call (the dshLogVersion memo precedent); 1s staleness at
+ *  most delays a self-heal to the next message. */
+const presenceMemo = new Map<string, { until: number; present: boolean }>();
+const PRESENCE_MEMO_MS = 1000;
+
+/** Whether the session's durable log still exists — the guard for the
+ *  registry fast path, which otherwise blindly drives a live agent onto a
+ *  log deleted out of band (the append-ENOENT loop). Probed straight against
+ *  sessionPersistence: dshLogVersion short-circuits on the live twin and can
+ *  never see this deletion. A probe fault fails open to the plain fast path. */
+async function persistedLogPresent(ctx: Context, sid: string): Promise<boolean> {
+  const memo = presenceMemo.get(sid);
+  if (memo && memo.until > Date.now()) return memo.present;
+  try {
+    const ps = (
+      ctx as {
+        sessionPersistence?: { listSnapshots?: () => Promise<Array<{ header: { id: string } }>> };
+      }
+    ).sessionPersistence;
+    const present = ps?.listSnapshots ? (await ps.listSnapshots()).some((s) => s.header.id === sid) : true;
+    presenceMemo.set(sid, { until: Date.now() + PRESENCE_MEMO_MS, present });
+    return present;
+  } catch {
+    return true;
+  }
+}
+
 /** Ensure the session's native agent exists (resume the persisted log, else
  *  create) and return it. Null when the host is down or establishment
- *  failed — headless callers degrade, the chat path throws. */
+ *  failed — headless callers degrade, the chat path throws. `chat` marks the
+ *  session as driven by lucky's interactive chat surface (the only sessions
+ *  whose approval/ask park on the Live2D window); config-layer twins,
+ *  background drivers and unattended turns leave the native waterfall alone. */
 export async function ensureDshAgent(
   sid: string,
-  opts: { cwd?: string; tools?: unknown[]; unattended?: boolean; permissionPreset?: string } = {}
+  opts: { cwd?: string; tools?: unknown[]; unattended?: boolean; permissionPreset?: string; chat?: boolean } = {}
 ): Promise<Agent | null> {
   if (!isDshHostReady()) return null;
   const ctx = await getDshContext();
   const existing = ctx.agents.get(SessionId(sid));
-  if (existing) {
+  if (existing && (await persistedLogPresent(ctx, sid))) {
     liveSessions.set(sid, existing.session);
-    chatDriven.add(sid);
+    if (opts.chat) chatDriven.add(sid);
     return existing;
+  }
+  if (existing) {
+    // The durable log vanished under a live agent (nothing in dsh or lucky
+    // deletes logs, but a manual store clean does — every followup then dies
+    // on append-ENOENT forever). Rebuild on the same id: the teardown must be
+    // awaited or the create transaction below trips over the still-live
+    // session. An externally-owned agent (driven from the dsh web) grants
+    // dispose to its owner only — no lucky handle, no heal; warn and keep it.
+    if (!handles.has(sid)) {
+      log.warn({ sid }, 'persisted log missing under an externally-owned agent — heal skipped');
+      liveSessions.set(sid, existing.session);
+      if (opts.chat) chatDriven.add(sid);
+      return existing;
+    }
+    log.warn({ sid }, 'persisted log missing under a live agent — rebuilding');
+    await disposeDshTwinAwaited(sid);
   }
   const agentOptions = await agentOptionsFor(sid);
   const cwd = opts.cwd ?? process.cwd();
   const { presetId, setup } = await composePreset(ctx, sid, opts.tools ?? []);
   try {
-    let handle: AgentHandle;
-    try {
-      handle = await ctx.agents.resume({ resumeSessionId: SessionId(sid), agentOptions, setup });
-    } catch {
-      handle = await ctx.agents.create({
+    const create = (): Promise<AgentHandle> =>
+      ctx.agents.create({
         sessionId: SessionId(sid),
         meta: { cwd, ...(presetId ? { agentPreset: presetId } : {}) },
         agentOptions,
         setup,
       });
+    let handle: AgentHandle;
+    try {
+      handle = await ctx.agents.resume({ resumeSessionId: SessionId(sid), agentOptions, setup });
+    } catch {
+      try {
+        handle = await create();
+      } catch (e) {
+        // The just-disposed twin's persistence state/preparation can release a
+        // beat after the awaited teardown (createCore's first gate re-reads
+        // them) — one short wait, one retry, then the caller's error path.
+        if (!/already exists in this backend/.test(String((e as Error)?.message))) throw e;
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        handle = await create();
+      }
     }
     log.info({ sid, tools: ctx.tools.schemas().map((t: { name: string }) => t.name) }, 'DEBUG native agent tools');
     handles.set(sid, handle);
@@ -303,7 +361,13 @@ export async function ensureDshAgent(
         setApprovalPolicy(handle.agent.session, 'never');
       }
     }
-    chatDriven.add(sid);
+    if (opts.chat) chatDriven.add(sid);
+    // Explicit default-persona binding at creation (config.json's personas
+    // map — the store the persona card reads): gateway sessions assembled
+    // without one show no card at all. Unknown persona ids no-op safely.
+    void import('../services/persona/persona.js')
+      .then((m) => m.setSessionPersona(sid, 'lucky'))
+      .catch(() => undefined);
     return handle.agent;
   } catch (e) {
     log.warn({ err: (e as Error)?.message, sid }, 'ensure dsh agent failed');
@@ -314,6 +378,14 @@ export async function ensureDshAgent(
 /** Tear down ONE session's live agent (registry entry + store entry) — the
  *  lucky delete path calls this so a removed session does not linger in dsh. */
 export function disposeDshTwin(sid: string): void {
+  void disposeDshTwinAwaited(sid);
+}
+
+/** Awaitable teardown — the self-heal's same-id rebuild must see the
+ *  registry/store entries actually gone before ensureDshAgent falls through
+ *  to create, or the create transaction trips over the still-live session
+ *  ("cannot prepare session X while it is live"). */
+export async function disposeDshTwinAwaited(sid: string): Promise<void> {
   chatDriven.delete(sid);
   pendingParks.delete(sid);
   hubs.delete(sid);
@@ -321,7 +393,11 @@ export function disposeDshTwin(sid: string): void {
   const handle = handles.get(sid);
   handles.delete(sid);
   if (!handle) return;
-  handle.dispose().catch((e: unknown) => log.warn({ err: (e as Error)?.message, sid }, 'dispose dsh agent failed'));
+  try {
+    await handle.dispose();
+  } catch (e: unknown) {
+    log.warn({ err: (e as Error)?.message, sid }, 'dispose dsh agent failed');
+  }
 }
 
 // ── wire-frame derivation (session events → lucky SSE contract) ──
@@ -534,11 +610,11 @@ export function installAnswerers(ctx: Context): void {
   if (answerersInstalled) return;
   answerersInstalled = true;
   // Approval: the frame carries the dsh ApprovalRequest facts, the resume POST
-  // verdict maps onto the dsh outcome vocabulary. Rules outrank the window
-  // even though LIFO prepending seats this listener ABOVE the rule answerer:
-  // the same pure matcher the lucky-permissions answerer runs decides first,
-  // so an allow/deny rule settles the request exactly as it would have
-  // claimed the waterfall — the window only parks rule-unmatched calls.
+  // verdict maps onto the dsh outcome vocabulary. Lucky RULES may only
+  // tighten: a deny rule settles the request without showing the window;
+  // every other call — allow-rule hits included — parks on the window, so the
+  // grant always comes from an explicit human verdict, never from a stored
+  // rule (stored allow rules have no approval consumer by design).
   ctx.on(
     'approval/request',
     async (req, next) => {
@@ -549,25 +625,14 @@ export function installAnswerers(ctx: Context): void {
       const callId = (req.callId as string | undefined) ?? '';
       const args = (callFromLog(session, callId)?.args as Record<string, unknown>) ?? {};
       const { matchPermissionPattern } = await import('../utils/permissions/index.js');
-      const rule = matchPermissionPattern(req.toolName, args);
-      if (rule?.behavior === 'deny') return 'rejected';
-      if (rule?.behavior === 'allow') return 'allowed-once';
+      if (matchPermissionPattern(req.toolName, args)?.behavior === 'deny') return 'rejected';
       const verdict = (await holdPark(
         sid,
         'approval',
         { toolName: req.toolName, arguments: args, callId, reason: req.reason },
         req.signal
-      )) as { behavior?: string; option?: string };
+      )) as { behavior?: string };
       if (verdict?.behavior !== 'allow') return 'rejected';
-      if (verdict.option === 'accept-session') {
-        // dsh has no allowed-session outcome: persist a session-layer allow
-        // rule so THIS call passes now and the tool passes for the rest of
-        // the session (the lucky rule answerer claims it first next time).
-        const { applyPermissionUpdates } = await import('../utils/permissions/index.js');
-        applyPermissionUpdates([
-          { type: 'addRules', destination: 'session', behavior: 'allow', rules: [{ toolName: req.toolName }] },
-        ]);
-      }
       return 'allowed-once';
     },
     { prepend: true }
@@ -608,6 +673,10 @@ export interface InvokeOptions {
   tools?: unknown[];
   /** Prepended to the prompt (headless helpers have no system channel). */
   system?: string;
+  /** Raster images riding this turn (gateway multimedia). Admitted through
+   *  the dsh attachment store and appended to the user message as native
+   *  image blocks; admission failure degrades to the text-only message. */
+  images?: Array<{ data: Uint8Array; mediaType: string; name?: string }>;
   /** Accepted for wire compat — passthrough attachments are not model-visible
    *  on the native path yet. */
   content?: unknown;
@@ -622,10 +691,51 @@ export interface InvokeOptions {
   continue?: boolean;
 }
 
-function userMessageOf(text: string): UserMessage {
+/** Structural face of the dsh attachment store (`ctx.attachments`) — the
+ *  image-admission seam. Kept local so the loop has no package edge into
+ *  @deepseek-ai/dsh-attachment. */
+type ImageRef = ContentBlockMap['image']['attachment'];
+type ImageMediaType = ImageRef['mediaType'];
+const IMAGE_MEDIA_TYPES: readonly ImageMediaType[] = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+interface ImageStore {
+  saveImages(
+    inputs: ReadonlyArray<{ data: Uint8Array; mediaType: ImageMediaType; name?: string }>
+  ): Promise<readonly ImageRef[]>;
+}
+
+/** Admit the turn's images through the attachment store; unknown media types
+ *  are skipped here, admission failures degrade to a text-only message. */
+async function admitImages(images: NonNullable<InvokeOptions['images']>): Promise<ContentBlock[]> {
+  const picks = images.flatMap((i) => {
+    const mediaType = IMAGE_MEDIA_TYPES.find((t) => t === i.mediaType);
+    return mediaType ? [{ data: i.data, mediaType, ...(i.name ? { name: i.name } : {}) }] : [];
+  });
+  if (!picks.length) return [];
+  try {
+    const ctx = await getDshContext();
+    const store = (ctx as unknown as { attachments?: ImageStore }).attachments;
+    if (!store) return [];
+    return await Promise.all(
+      (await store.saveImages(picks)).map(async (attachment) => ({ type: 'image', attachment }) as ContentBlock)
+    );
+  } catch (e) {
+    log.warn({ err: (e as Error)?.message }, 'image admission failed — text-only turn');
+    return [];
+  }
+}
+
+async function userMessageOf(text: string, images?: InvokeOptions['images']): Promise<UserMessage> {
+  // dsh-native prompt shape (dsh-acp admitAcpPrompt): an empty text chunk
+  // never becomes a text block — a media-only message is image blocks only,
+  // and content with neither a block nor text is rejected outright.
+  const content: ContentBlock[] = text.length ? [{ type: 'text', text }] : [];
+  if (images?.length) content.push(...(await admitImages(images)));
+  if (!content.some((b) => b.type === 'image' || (b.type === 'text' && b.text.trim()))) {
+    throw new Error('empty prompt');
+  }
   return createMessage({
     role: 'user',
-    content: [{ type: 'text', text }],
+    content,
     source: { kind: 'user' },
   }) as UserMessage;
 }
@@ -658,14 +768,24 @@ export async function invoke(prompt: string, opts: InvokeOptions): Promise<strin
     tools: opts.tools,
     unattended: opts.unattended,
     permissionPreset: opts.permissionPreset,
+    // Interactive lucky-chat turns own the window surface; unattended drivers
+    // (gateway/cron) and config-layer twins stay on the native waterfall.
+    chat: !opts.unattended,
   });
   if (!agent) throw new Error('dsh agent unavailable');
+
+  // Slash-command gate (the chat/gateway shared throat): a line the dsh
+  // command registry resolves executes off-model and never opens a turn.
+  const commandReply = await executeCommandGate(sid, agent, prompt, opts.images, opts.signal);
+  if (commandReply !== undefined) {
+    return opts.streaming ? commandStream(sid, commandReply) : commandReply;
+  }
 
   const text = opts.system ? `${opts.system}\n\n${prompt}` : prompt;
   // Subscribe BEFORE the followup so no early frame is lost; a running agent
   // steers (nearest step boundary) instead of queueing a second turn.
   const pump = framePump(sid, opts);
-  const message = userMessageOf(text);
+  const message = await userMessageOf(text, opts.images);
   if (agent.status === 'running' && text.trim()) agent.steer(message);
   else agent.followup(message);
 
@@ -683,6 +803,78 @@ export async function invoke(prompt: string, opts: InvokeOptions): Promise<strin
 function emptyStream(): AsyncGenerator<IResponseMessage> {
   return (async function* () {
     /* stale resume — nothing to attach to */
+  })();
+}
+
+/** Structural face of the dsh command registry (@deepseek-ai/dsh-commands).
+ *  execute parses the line, resolves it against the registry, runs the
+ *  handler off-model, and appends the command/run + command/done lifecycle
+ *  itself; undefined means the line is not a resolvable command. */
+interface CommandsFace {
+  execute(
+    agent: Agent,
+    line: string,
+    images: ReadonlyArray<{ mediaType: ImageMediaType; data: string; name?: string }>,
+    signal: AbortSignal
+  ): Promise<{ result: { kind: 'success' | 'error'; text?: string } } | undefined>;
+}
+
+/** Composer images for the command registry — the base64 wire form of the
+ *  turn's raster inputs; kinds the attachment store would reject drop here,
+ *  matching the prompt path. */
+function commandImagesOf(
+  images: NonNullable<InvokeOptions['images']>
+): Array<{ mediaType: ImageMediaType; data: string; name?: string }> {
+  return images.flatMap((i) => {
+    const mediaType = IMAGE_MEDIA_TYPES.find((t) => t === i.mediaType);
+    return mediaType
+      ? [{ mediaType, data: Buffer.from(i.data).toString('base64'), ...(i.name ? { name: i.name } : {}) }]
+      : [];
+  });
+}
+
+/** Resolve + run one command line against the live agent. Undefined hands the
+ *  line back to the prompt path — the registry missing from the host
+ *  composition degrades the same way, and a registry fault must never swallow
+ *  the user's message. */
+async function executeCommandGate(
+  sid: string,
+  agent: Agent,
+  prompt: string,
+  images: InvokeOptions['images'],
+  signal?: AbortSignal
+): Promise<string | undefined> {
+  if (!prompt.startsWith('/')) return undefined;
+  let commands: CommandsFace | undefined;
+  try {
+    commands = (await getDshContext() as { commands?: CommandsFace }).commands;
+  } catch {
+    return undefined;
+  }
+  if (!commands) return undefined;
+  try {
+    const execution = await commands.execute(
+      agent,
+      prompt,
+      images?.length ? commandImagesOf(images) : [],
+      signal ?? new AbortController().signal
+    );
+    if (!execution) return undefined;
+    return execution.result.text ?? '';
+  } catch (e) {
+    log.warn({ err: (e as Error)?.message, sid }, 'command gate failed — prompt path');
+    return undefined;
+  }
+}
+
+/** Off-model command reply as a stream: one content frame + finish — a
+ *  command never opens a model turn, so no start/turn frames exist. */
+function commandStream(sid: string, text: string): AsyncGenerator<IResponseMessage> {
+  return (async function* () {
+    const msgId = randomUUID();
+    const turnId = randomUUID();
+    yield { type: 'content', data: text, msg_id: msgId, turn_id: turnId, conversation_id: sid };
+    yield { type: 'finish', data: {}, msg_id: msgId, turn_id: turnId, conversation_id: sid };
   })();
 }
 

@@ -1,6 +1,19 @@
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
 import react from '@vitejs/plugin-react';
+
+// Runtime dependencies → the main/preload external list. externalizeDepsPlugin's
+// config() hook merge is fully shadowed under vite 8 (the environment-level
+// config overrides the top-level build.rollupOptions it writes), so its list
+// is rebuilt here from package.json — bare keys + one subpath regex, the same
+// shape the plugin builds — instead of being hand-copied.
+const pkgDeps = Object.keys(
+  (JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf-8')) as { dependencies?: Record<string, string> })
+    .dependencies ?? {}
+);
+const depExternals: Array<string | RegExp> =
+  pkgDeps.length > 0 ? [...pkgDeps, new RegExp(`^(${pkgDeps.join('|')})(/.+)?$`)] : [];
 
 export default defineConfig(({ mode }) => ({
   main: {
@@ -14,6 +27,16 @@ export default defineConfig(({ mode }) => ({
     build: {
       rollupOptions: {
         input: { index: resolve(__dirname, 'src/main/index.ts') },
+        // vite 8 (rolldown) drops electron-vite's default external list when
+        // building the ssr environment — without this the electron npm
+        // package (a path-string shim) gets bundled instead of the runtime.
+        // And vite 8 equally shadows externalizeDepsPlugin's own merge (see
+        // depExternals above): everything it should have externalized
+        // (pino's thread-stream worker, pino-pretty, zod, native addons, …)
+        // got inlined and main crashed at boot on a missing lib/worker.js.
+        // So the full list is self-managed here — electron + every runtime
+        // dependency, bare and subpath.
+        external: ['electron', /^electron\/.+/, ...depExternals],
       },
     },
   },
@@ -22,6 +45,17 @@ export default defineConfig(({ mode }) => ({
     build: {
       rollupOptions: {
         input: { index: resolve(__dirname, 'src/preload/index.ts') },
+        output: {
+          // Electron loads a non-.mjs preload through require() — and
+          // require() refuses a .js file inside the app's "type":"module"
+          // package (ERR_REQUIRE_ESM) even when its content is CJS. Emit
+          // .cjs: same CJS payload, extension exempt from the type field.
+          // findPreloadScript's PRELOAD_GLOB ('index.*') matches as-is.
+          format: 'cjs',
+          entryFileNames: '[name].cjs',
+        },
+        // Same vite 8 shadowing — self-managed, mirrors main.
+        external: ['electron', /^electron\/.+/, ...depExternals],
       },
     },
   },

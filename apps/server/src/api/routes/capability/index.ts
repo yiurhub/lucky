@@ -8,6 +8,7 @@ import skillsRoute from './skills.js';
 import mcpRoute from './mcp.js';
 import ttsRoute from './tts.js';
 import live2dRoute from './live2d.js';
+import referencesRoute from './references.js';
 
 export const capabilityRouter = new Hono();
 capabilityRouter.route('/api/v1/tools', toolsRoute);
@@ -15,3 +16,4 @@ capabilityRouter.route('/api/v1/skills', skillsRoute);
 capabilityRouter.route('/api/v1/mcp', mcpRoute);
 capabilityRouter.route('/api/v1/tts', ttsRoute);
 capabilityRouter.route('/api/v1/live2d', live2dRoute);
+capabilityRouter.route('/api/v1', referencesRoute);

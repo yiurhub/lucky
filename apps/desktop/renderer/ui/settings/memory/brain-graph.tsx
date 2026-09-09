@@ -82,6 +82,12 @@ function edgeStyle(weight: number): { width: number; opacity: number } {
   return { width: 1, opacity: 0.22 };
 }
 
+/** Tooltip formatter renders HTML — node titles/bodies are raw content, so
+ *  they escape before interpolation; long bodies clamp to keep the card
+ *  inside the canvas even on unbroken CJK/URL runs. */
+const escHtml = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const clampText = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
 /** Anchor nodes get a gradient core + glow ring; content nodes a flat core. */
 function nodeVisual(n: GraphNode, color: string, surface: string): Record<string, unknown> {
   const anchor = n.kind === 'hub' || n.kind === 'persona';
@@ -122,11 +128,14 @@ function buildOption(graph: MemoryGraph, c: GraphColors): echarts.EChartsCoreOpt
       borderWidth: 1,
       borderColor: c.edge,
       textStyle: { color: c.label, fontSize: 12 },
+      extraCssText:
+        'max-width: 280px; white-space: normal; overflow-wrap: anywhere; line-height: 1.5; border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,0.18);',
       formatter: (p: { dataType?: string; data?: { detail?: { title?: string; text?: string } } }) => {
         const d = p.data?.detail;
         if (!d) return '';
-        const text = d.text ? `\n${d.text.slice(0, 160)}${d.text.length > 160 ? '…' : ''}` : '';
-        return `${d.title}${text}`;
+        const title = `<div style="font-weight:600;color:${c.labelStrong}">${escHtml(clampText(d.title ?? '', 64))}</div>`;
+        const body = d.text ? `<div style="margin-top:4px">${escHtml(clampText(d.text, 200))}</div>` : '';
+        return title + body;
       },
     },
     series: [

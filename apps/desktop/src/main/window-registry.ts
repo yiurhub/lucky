@@ -11,8 +11,8 @@ import { PRELOAD_GLOB } from '@shared/app-config.js';
 import { WINDOW_PRESETS, chromeFor, type WindowPreset } from './window-options.js';
 import log from './log.js';
 
-const __dirname = fileURLToPath(new URL('.', import.meta.url));
-const live2dDir = join(__dirname, '..', 'renderer');
+const mainDir = fileURLToPath(new URL('.', import.meta.url));
+const live2dDir = join(mainDir, '..', 'renderer');
 
 // Scan the preload output dir for the PRELOAD_GLOB entry; falls back to
 // index.mjs if the build emitted something unexpected. Resolved once
@@ -22,7 +22,7 @@ const live2dDir = join(__dirname, '..', 'renderer');
 let _cachedPreload: string | null = null;
 export function findPreloadScript(): string {
   if (_cachedPreload !== null) return _cachedPreload;
-  const dir = join(__dirname, '..', 'preload');
+  const dir = join(mainDir, '..', 'preload');
   if (!existsSync(dir)) {
     log.warn(`[window-registry] preload dir missing: ${dir}`);
     _cachedPreload = dir;

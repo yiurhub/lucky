@@ -1,53 +1,104 @@
+/* Memory panel — dsh console design language, same recipe as the gateway
+   panel: alias surfaces/labels that follow the theme, --dsw-static-* hues
+   for the constant kind accents (graph nodes, badges, chips), semantic
+   state colours from the alias layer only. The node preview is a flat
+   block behind a hairline divider — no tinted boxes, no left rules. */
+
 .memory-panel {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 20px;
   padding-bottom: 32px;
   /* Fill the scroll container's content box (.settings-panel-scroll) so the
      graph consumes the leftover viewport height; scroll still works when
      the window is shorter than the content. */
   min-height: 100%;
 }
-.memory-page-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 8px;
-}
-.memory-page-titleblock { display: flex; flex-direction: column; gap: 4px; }
-.memory-page-title {
-  font-family: var(--dsw-font-family);
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 500;
-  color: var(--c-text);
-  letter-spacing: 0;
-  margin: 0;
-}
-.memory-page-sub {
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--c-text-dim);
-  margin: 0;
-}
 .memory-note {
   padding: 10px 14px;
-  border: 1px solid var(--c-edge-soft);
+  border: 1px solid var(--dsw-alias-border-l1);
   border-radius: var(--r-md);
-  background: color-mix(in srgb, var(--c-accent) 5%, transparent);
-  color: var(--c-text-muted);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
   line-height: 20px;
 }
+
+/* ── Cluster overview tiles ───────────────────────────────── */
+.memory-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--sp-3);
+}
+.memory-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--r-md);
+  box-shadow: none, var(--dsw-shadow-lv2);
+}
+.memory-kpi-label {
+  font-size: 10px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  font-weight: 600;
+  color: var(--dsw-alias-label-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.memory-kpi-value {
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-primary);
+  line-height: 24px;
+}
+.memory-kpi-value small {
+  margin-left: 3px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-tertiary);
+}
+.memory-meter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+.memory-meter-track {
+  flex: 1;
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--dsw-static-neutral-1000) 8%, transparent);
+  overflow: hidden;
+}
+.memory-meter-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--dsw-static-deepseek-500);
+}
+.memory-meter-label {
+  font-family: var(--ds-font-family-code);
+  font-size: 10px;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ── Body grid ────────────────────────────────────────────── */
 .memory-body {
   display: grid;
   grid-template-columns: 1fr 320px;
   gap: var(--sp-3);
   align-items: stretch;
   /* The graph row is the panel's flexible body — it absorbs every pixel the
-     page head and notes leave over; min-height: 0 lets the grid shrink. */
+     page head, tiles and notes leave over; min-height: 0 lets the grid
+     shrink. */
   flex: 1;
   min-height: 0;
 }
@@ -62,8 +113,8 @@
      ultra-short windows so the canvas can't collapse to zero. */
   min-height: 300px;
   padding: 16px;
-  background: var(--c-surface);
-  border: 1px solid var(--c-edge-soft);
+  background: var(--dsw-alias-bg-layer-1);
+  border: 1px solid var(--dsw-alias-border-l1);
   border-radius: var(--r-md);
   box-shadow: none, var(--dsw-shadow-lv2);
   backdrop-filter: blur(12px);
@@ -108,12 +159,12 @@
   height: 24px;
   padding: 0 10px;
   border-radius: 999px;
-  border: 1px solid var(--c-edge-soft);
+  border: 1px solid var(--dsw-alias-border-l1);
   background: transparent;
   font: inherit;
   font-size: 11px;
   font-weight: 500;
-  color: var(--c-text-muted);
+  color: var(--dsw-alias-label-secondary);
   cursor: pointer;
   transition: color var(--ds-transition-duration) var(--ds-ease-in-out), border-color var(--ds-transition-duration) var(--ds-ease-in-out), opacity var(--ds-transition-duration) var(--ds-ease-in-out);
 }
@@ -121,12 +172,12 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--chip-hue, var(--c-accent));
+  background: var(--chip-hue, var(--dsw-static-deepseek-500));
   flex-shrink: 0;
 }
-.memory-graph-chip:hover { color: var(--c-text); border-color: var(--c-edge); }
+.memory-graph-chip:hover { color: var(--dsw-alias-label-primary); border-color: var(--dsw-alias-border-l2); }
 .memory-graph-chip.is-off { opacity: 0.4; }
-.memory-graph-chip.is-off i { background: var(--c-edge); }
+.memory-graph-chip.is-off i { background: var(--dsw-static-neutral-400); }
 .memory-graph-search {
   display: inline-flex;
   align-items: center;
@@ -138,21 +189,21 @@
   height: 24px;
   width: 150px;
   padding: 0 8px;
-  border: 1px solid var(--c-edge-soft);
+  border: 1px solid var(--dsw-alias-border-l1);
   border-radius: 6px;
   background: transparent;
   font: inherit;
   font-size: 11px;
-  color: var(--c-text);
+  color: var(--dsw-alias-label-primary);
   outline: none;
   transition: border-color var(--ds-transition-duration) var(--ds-ease-in-out);
 }
-.memory-graph-search input:focus { border-color: var(--c-accent); }
-.memory-graph-search input::placeholder { color: var(--c-text-dim); }
+.memory-graph-search input:focus { border-color: var(--dsw-alias-state-business-primary); }
+.memory-graph-search input::placeholder { color: var(--dsw-alias-label-tertiary); }
 .memory-graph-search-count {
   font-size: 10px;
   font-variant-numeric: tabular-nums;
-  color: var(--c-text-dim);
+  color: var(--dsw-alias-label-tertiary);
   white-space: nowrap;
 }
 .memory-graph-search-jump {
@@ -160,8 +211,8 @@
   padding: 0 8px;
   border: 0;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--c-accent) 10%, transparent);
-  color: var(--c-accent);
+  background: color-mix(in srgb, var(--dsw-static-deepseek-500) 10%, transparent);
+  color: var(--dsw-alias-state-business-primary);
   font: inherit;
   font-size: 11px;
   font-weight: 500;
@@ -176,7 +227,7 @@
   gap: 3px;
   padding: 3px;
   border-radius: 8px;
-  border: 1px solid var(--c-edge-soft);
+  border: 1px solid var(--dsw-alias-border-l1);
 }
 .memory-graph-zoom button {
   width: 24px;
@@ -187,23 +238,25 @@
   border: 0;
   border-radius: 5px;
   background: transparent;
-  color: var(--c-text-muted);
+  color: var(--dsw-alias-label-secondary);
   font-size: 13px;
   line-height: 1;
   cursor: pointer;
   transition: background var(--ds-transition-duration) var(--ds-ease-in-out), color var(--ds-transition-duration) var(--ds-ease-in-out);
 }
 .memory-graph-zoom button:hover {
-  background: color-mix(in srgb, var(--c-accent) 8%, transparent);
-  color: var(--c-text);
+  background: color-mix(in srgb, var(--dsw-static-deepseek-500) 8%, transparent);
+  color: var(--dsw-alias-label-primary);
 }
+
+/* ── Detail sidebar — dsh card, flat preview ──────────────── */
 .memory-side {
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 16px;
-  background: var(--c-surface);
-  border: 1px solid var(--c-edge-soft);
+  background: var(--dsw-alias-bg-layer-1);
+  border: 1px solid var(--dsw-alias-border-l1);
   border-radius: var(--r-md);
   box-shadow: none, var(--dsw-shadow-lv2);
   min-width: 0;
@@ -216,53 +269,85 @@
   justify-content: space-between;
   gap: 8px;
 }
+/* Kind badge — soft hue pill; hues mirror the graph node colours. */
 .memory-side-badge {
   display: inline-flex;
   align-items: center;
+  gap: 5px;
   height: 20px;
   padding: 0 8px;
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.4px;
-  color: var(--dsw-static-neutral-00);
-  background: var(--c-accent);
+  color: var(--dsw-alias-label-secondary);
+  background: color-mix(in srgb, var(--dsw-static-neutral-1000) 4%, transparent);
 }
-.memory-side-badge.is-hub { background: var(--c-role-system); }
-.memory-side-badge.is-user { background: var(--c-role-user); }
-.memory-side-badge.is-doc { background: var(--c-role-assistant); }
-.memory-side-badge.is-fact { background: var(--c-role-tool); }
-.memory-side-badge.is-persona { background: var(--dsw-static-amber-500); }
+.memory-side-badge-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dsw-static-deepseek-500);
+  flex-shrink: 0;
+}
+.memory-side-badge.is-hub { color: var(--dsw-static-neutral-500); }
+.memory-side-badge.is-hub .memory-side-badge-dot { background: var(--dsw-static-neutral-500); }
+.memory-side-badge.is-memory { color: var(--dsw-alias-state-business-primary); }
+.memory-side-badge.is-memory .memory-side-badge-dot { background: var(--dsw-alias-state-business-primary); }
+.memory-side-badge.is-user { color: var(--dsw-static-blue-500); }
+.memory-side-badge.is-user .memory-side-badge-dot { background: var(--dsw-static-blue-500); }
+.memory-side-badge.is-doc { color: var(--dsw-static-deepseek-500); }
+.memory-side-badge.is-doc .memory-side-badge-dot { background: var(--dsw-static-deepseek-500); }
+.memory-side-badge.is-fact { color: var(--dsw-static-green-500); }
+.memory-side-badge.is-fact .memory-side-badge-dot { background: var(--dsw-static-green-500); }
+.memory-side-badge.is-persona { color: var(--dsw-static-amber-600); }
+.memory-side-badge.is-persona .memory-side-badge-dot { background: var(--dsw-static-amber-500); }
 .memory-side-close {
   width: 24px;
   height: 24px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--c-edge-soft);
+  border: 1px solid var(--dsw-alias-border-l1);
   border-radius: 6px;
   background: transparent;
-  color: var(--c-text-dim);
+  color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
   cursor: pointer;
   transition: color var(--ds-transition-duration) var(--ds-ease-in-out), border-color var(--ds-transition-duration) var(--ds-ease-in-out);
 }
-.memory-side-close:hover { color: var(--c-text); border-color: var(--c-edge); }
+.memory-side-close:hover { color: var(--dsw-alias-label-primary); border-color: var(--dsw-alias-border-l2); }
 .memory-side-title {
   font-family: var(--dsw-font-family);
   font-size: 14px;
   font-weight: 600;
   line-height: 20px;
-  color: var(--c-text);
+  color: var(--dsw-alias-label-primary);
   margin: 0;
   word-break: break-word;
 }
 .memory-side-meta {
   font-family: var(--ds-font-family-code);
   font-size: 11px;
-  color: var(--c-text-dim);
+  color: var(--dsw-alias-label-tertiary);
   margin: 0;
   word-break: break-all;
+}
+/* Persona trait chips — neutral surface, no hue ring. */
+.memory-traits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.memory-trait {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+  border: 1px solid var(--dsw-alias-border-l1);
+  background: color-mix(in srgb, var(--dsw-static-neutral-1000) 3%, transparent);
 }
 .memory-bar {
   display: flex;
@@ -271,15 +356,15 @@
 }
 .memory-bar-track {
   flex: 1;
-  height: 6px;
+  height: 4px;
   border-radius: 999px;
-  background: var(--c-edge-soft);
+  background: color-mix(in srgb, var(--dsw-static-neutral-1000) 8%, transparent);
   overflow: hidden;
 }
 .memory-bar-fill {
   height: 100%;
   border-radius: 999px;
-  background: var(--c-accent);
+  background: var(--dsw-static-deepseek-500);
   transition: width 0.6s var(--ds-ease-in-out);
 }
 @media (prefers-reduced-motion: reduce) {
@@ -288,21 +373,26 @@
 .memory-bar-label {
   font-family: var(--ds-font-family-code);
   font-size: 10px;
-  color: var(--c-text-dim);
+  color: var(--dsw-alias-label-tertiary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+/* Hairline divider between meta and the body text — the preview itself is a
+   flat block (no tinted box, no left rule). */
+.memory-side-divider {
+  height: 1px;
+  margin: 2px 0;
+  background: var(--dsw-alias-border-l1);
+  flex-shrink: 0;
 }
 .memory-side-text {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 10px 12px;
-  border: 1px solid var(--c-edge-soft);
-  border-radius: var(--r-sm);
-  background: color-mix(in srgb, var(--c-accent) 3%, transparent);
+  padding: 2px 2px 8px;
   font-size: 12px;
   line-height: 20px;
-  color: var(--c-text-muted);
+  color: var(--dsw-alias-label-secondary);
   white-space: pre-wrap;
   /* CJK wraps naturally; long latin tokens/URLs break without clipping. */
   overflow-wrap: anywhere;
@@ -320,11 +410,11 @@
 .memory-side-text::-webkit-scrollbar-track {
   background: transparent;
 }
-.memory-side-text.is-empty { color: var(--c-text-dim); font-style: italic; }
+.memory-side-text.is-empty { color: var(--dsw-alias-label-tertiary); font-style: italic; }
 .memory-side-hint {
   font-size: 12px;
   line-height: 20px;
-  color: var(--c-text-dim);
+  color: var(--dsw-alias-label-tertiary);
   margin: 0;
 }
 .memory-side-legend {
@@ -335,7 +425,7 @@
   margin: 0;
   padding: 0;
   font-size: 12px;
-  color: var(--c-text-muted);
+  color: var(--dsw-alias-label-secondary);
 }
 .memory-side-legend li { display: flex; align-items: center; gap: 8px; }
 .memory-side-dot {
@@ -344,10 +434,10 @@
   border-radius: 50%;
   flex-shrink: 0;
 }
-.memory-side-dot.is-memory { background: var(--c-accent); }
-.memory-side-dot.is-user { background: var(--c-role-user); }
-.memory-side-dot.is-doc { background: var(--c-role-assistant); }
-.memory-side-dot.is-fact { background: var(--c-role-tool); }
+.memory-side-dot.is-memory { background: var(--dsw-alias-state-business-primary); }
+.memory-side-dot.is-user { background: var(--dsw-static-blue-500); }
+.memory-side-dot.is-doc { background: var(--dsw-static-deepseek-500); }
+.memory-side-dot.is-fact { background: var(--dsw-static-green-500); }
 .memory-side-dot.is-persona { background: var(--dsw-static-amber-500); }
 .memory-empty {
   display: flex;
@@ -356,7 +446,7 @@
   justify-content: center;
   gap: 6px;
   padding: 72px 16px;
-  border: 1px dashed var(--c-edge-soft);
+  border: 1px dashed var(--dsw-alias-border-l2);
   border-radius: var(--r-md);
   /* Empty state fills the same body area the graph would. */
   flex: 1;
@@ -365,11 +455,11 @@
   font-family: var(--dsw-font-family);
   font-size: 14px;
   font-weight: 600;
-  color: var(--c-text-muted);
+  color: var(--dsw-alias-label-secondary);
   margin: 0;
 }
 .memory-empty-sub {
   font-size: 12px;
-  color: var(--c-text-dim);
+  color: var(--dsw-alias-label-tertiary);
   margin: 0;
 }

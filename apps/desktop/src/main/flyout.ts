@@ -15,8 +15,8 @@ import { BrowserWindow, ipcMain } from 'electron';
 import { findPreloadScript } from './window-registry.js';
 import log from './log.js';
 
-const __dirname = fileURLToPath(new URL('.', import.meta.url));
-const live2dDir = join(__dirname, '..', 'renderer');
+const mainDir = fileURLToPath(new URL('.', import.meta.url));
+const live2dDir = join(mainDir, '..', 'renderer');
 
 // Estimated creation size per kind. The renderer reports its real measured
 // size on mount (flyout:resize) so the window then fits exactly.

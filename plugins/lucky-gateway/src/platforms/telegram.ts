@@ -6,29 +6,37 @@
  *
  *  Core behaviors ported (Hermes adapter.py):
  *    - connect: getUpdates long-polling loop (drop_pending_updates on cold boot)
- *    - inbound: message:text → InboundMessage → gateway dispatchInbound
+ *    - inbound: message:text/photo → InboundMessage → gateway dispatchInbound
  *    - send: sendMessage with reply_to threading + 4096-char chunking
+ *    - sendImage: sendPhoto / sendDocument (multipart upload)
+ *    - editMessage: editMessageText (streaming progressive edit)
  *    - sendTyping: sendChatAction typing
  *    - disconnect: stop the polling loop
  *
  *  Advanced Hermes features (rich MarkdownV2, inline keyboards, forum topics,
- *  user authorization, text batching, media) are documented follow-ups — each
+ *  user authorization, text batching) are documented follow-ups — each
  *  is a substantial port from the 8800-line Hermes adapter. */
 import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js';
-import type { PlatformConfig, SendResult, InboundMessage, SessionSource } from '../types.js';
-import { dispatchInbound } from '../index.js';
+import type { PlatformConfig, SendResult, InboundAttachment, InboundMessage, SessionSource } from '../types.js';
+import { deliverReply, dispatchInbound, streamSink } from '../index.js';
 import logger from '../logger.js';
 
 const log = logger('gateway:telegram');
 const BOT_API_BASE = 'https://api.telegram.org';
 const MAX_MESSAGE_LENGTH = 4096;
 const POLL_TIMEOUT_SECONDS = 30;
+/** Upper bound for one inbound file pulled through getFile (Bot API cap 20MB;
+ *  the conversation only wants comfortably-sized media). */
+const MAX_INBOUND_BYTES = 8 * 1024 * 1024;
 
 interface TelegramMessage {
   message_id: number;
   chat: { id: number; type: string; title?: string; username?: string };
   from?: { id: number; first_name?: string; username?: string };
   text?: string;
+  caption?: string;
+  photo?: Array<{ file_id: string; file_size?: number }>;
+  document?: { file_id: string; file_name?: string; mime_type?: string; file_size?: number };
   reply_to_message?: { message_id: number };
 }
 
@@ -112,10 +120,48 @@ export class TelegramAdapter implements BasePlatformAdapter {
     }
   }
 
+  /** Pull the message's photo / document into base64 attachments (largest
+   *  photo wins; oversized or failed pulls are skipped — text still rides). */
+  private async pullAttachments(msg: TelegramMessage): Promise<InboundAttachment[]> {
+    const photo = msg.photo?.filter((p) => (p.file_size ?? 0) <= MAX_INBOUND_BYTES).at(-1);
+    const doc = msg.document && (msg.document.file_size ?? 0) <= MAX_INBOUND_BYTES ? msg.document : undefined;
+    const picks = [
+      photo && { fileId: photo.file_id, kind: 'image' as const, mediaType: 'image/jpeg', name: 'photo.jpg' },
+      doc && {
+        fileId: doc.file_id,
+        kind: (doc.mime_type?.startsWith('image/') ? 'image' : 'file') as 'image' | 'file',
+        mediaType: doc.mime_type ?? 'application/octet-stream',
+        name: doc.file_name ?? 'document',
+      },
+    ].filter((p) => !!p);
+    const out: InboundAttachment[] = [];
+    for (const pick of picks) {
+      try {
+        const file = (await botApi(this.token, 'getFile', { file_id: pick.fileId }, this.baseUrl)) as {
+          file_path?: string;
+        };
+        if (!file.file_path) continue;
+        const res = await fetch(`${this.baseUrl || BOT_API_BASE}/file/bot${this.token}/${file.file_path}`);
+        if (!res.ok) continue;
+        out.push({
+          kind: pick.kind,
+          mediaType: pick.mediaType,
+          name: pick.name,
+          data: Buffer.from(await res.arrayBuffer()).toString('base64'),
+        });
+      } catch (e: any) {
+        log.warn({ err: e.message }, 'attachment pull failed — text still rides');
+      }
+    }
+    return out;
+  }
+
   /** Build a SessionSource + InboundMessage from a Telegram message, dispatch
    *  to the agent, deliver the reply back. Hermes _handle_text_message parity. */
   private async handleInbound(msg: TelegramMessage): Promise<void> {
-    if (!msg.text) return;
+    const attachments = await this.pullAttachments(msg);
+    const text = (msg.text ?? msg.caption ?? '').trim();
+    if (!text && !attachments.length) return;
     const source: SessionSource = {
       platform: 'telegram',
       chatId: String(msg.chat.id),
@@ -125,19 +171,15 @@ export class TelegramAdapter implements BasePlatformAdapter {
     };
     const inbound: InboundMessage = {
       source,
-      text: msg.text!,
+      text,
       replyToMessageId: msg.reply_to_message ? String(msg.reply_to_message.message_id) : undefined,
+      ...(attachments.length ? { attachments } : {}),
     };
     try {
       await this.sendTyping(String(msg.chat.id));
-      const reply = await dispatchInbound(inbound);
-      if (reply) {
-        await this.send(
-          String(msg.chat.id),
-          reply,
-          msg.reply_to_message ? String(msg.reply_to_message.message_id) : undefined
-        );
-      }
+      const sink = streamSink(inbound);
+      const reply = await dispatchInbound(inbound, sink.onDelta);
+      if (reply) await deliverReply(inbound, reply, sink);
     } catch (e: any) {
       log.error({ err: e.message, chatId: msg.chat.id }, 'inbound handling failed');
       await this.send(String(msg.chat.id), `[error: ${e.message}]`).catch(() => {});
@@ -177,6 +219,53 @@ export class TelegramAdapter implements BasePlatformAdapter {
       await botApi(this.token, 'sendChatAction', { chat_id: chatId, action: 'typing' }, this.baseUrl);
     } catch {
       /* non-fatal */
+    }
+  };
+
+  /** sendPhoto for raster media, sendDocument for other files — both as a
+   *  multipart upload (Bot API files cap ~50MB; the delivery wrapper caps
+   *  well below that). */
+  sendImage = async (
+    chatId: string,
+    image: Buffer | string,
+    caption?: string,
+    metadata?: SendMetadata
+  ): Promise<SendResult> => {
+    try {
+      const bytes =
+        typeof image === 'string' ? new Uint8Array(await (await fetch(image)).arrayBuffer()) : new Uint8Array(image);
+      const document = metadata?.document === true;
+      const method = document ? 'sendDocument' : 'sendPhoto';
+      const name = (metadata?.fileName as string | undefined) ?? (document ? 'file' : 'image.png');
+      const form = new FormData();
+      form.append('chat_id', chatId);
+      if (caption) form.append('caption', caption.slice(0, 1024));
+      form.append(document ? 'document' : 'photo', new Blob([bytes]), name);
+      const res = await fetch(`${this.baseUrl || BOT_API_BASE}/bot${this.token}/${method}`, {
+        method: 'POST',
+        body: form,
+      });
+      const json = (await res.json()) as { ok: boolean; result?: { message_id: number }; description?: string };
+      if (!json.ok) return { success: false, error: json.description ?? 'unknown error' };
+      return { success: true, messageId: String(json.result?.message_id) };
+    } catch (e: any) {
+      return { success: false, error: e.message };
+    }
+  };
+
+  /** editMessageText (streaming progressive edit; Telegram allows ~a few
+   *  edits/min per chat — the sink's throttle keeps below it). */
+  editMessage = async (chatId: string, messageId: string, content: string): Promise<SendResult> => {
+    try {
+      await botApi(
+        this.token,
+        'editMessageText',
+        { chat_id: chatId, message_id: parseInt(messageId, 10), text: content.slice(0, MAX_MESSAGE_LENGTH) },
+        this.baseUrl
+      );
+      return { success: true, messageId };
+    } catch (e: any) {
+      return { success: false, error: e.message };
     }
   };
 

@@ -17,6 +17,8 @@ import {
   type GatewayConfig,
   type GatewayPlatformStatus,
 } from '@renderer/apis/gateway';
+import { platformMeta } from './gateway/platform';
+import { PlatformMark } from './gateway/platform-mark';
 import { GatewayMetricsChart } from './gateway/metrics-chart';
 import { PlatformForm } from './gateway/platform-form';
 import { GatewayLogs } from './gateway/logs';
@@ -174,13 +176,19 @@ export function GatewayPanel(): React.JSX.Element {
           )}
         </div>
         <div className={m('gw-card')}>
-          <span className={m('gw-card-title')}>平台连接</span>
+          <span className={m('gw-card-title')}>
+            平台连接
+            <span className={m('gw-card-count')}>{status?.platforms.length ?? 0}</span>
+          </span>
           {(status?.platforms.length ?? 0) > 0 ? (
             <ul className={m('gw-conn-list')}>
               {(status?.platforms ?? []).map((p) => (
                 <li key={p.platform} className={m('gw-conn-row')}>
-                  <i className={m(`gw-state-dot is-${p.state}`)} aria-hidden />
-                  <span className={m('gw-conn-name')}>{p.platform}</span>
+                  <span className={m(`gw-conn-ico is-${p.state}`)} aria-hidden>
+                    <PlatformMark platform={p.platform} size={15} />
+                  </span>
+                  <span className={m('gw-conn-name')}>{platformMeta(p.platform).label}</span>
+                  <span className={m('gw-conn-key')}>{p.platform}</span>
                   {p.error && <span className={m('gw-conn-error')}>{p.error}</span>}
                 </li>
               ))}

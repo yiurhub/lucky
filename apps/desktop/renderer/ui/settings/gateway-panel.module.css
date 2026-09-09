@@ -4,8 +4,8 @@
 .gw-panel {
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  padding-bottom: 32px;
+  gap: var(--sp-6);
+  padding-bottom: var(--sp-8);
 }
 
 /* ── Hero ─────────────────────────────────────────────────── */
@@ -14,8 +14,8 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 16px;
+  gap: var(--sp-4);
+  padding: var(--sp-4);
   background: var(--dsw-alias-bg-layer-1);
   border: 1px solid var(--dsw-alias-border-l1);
   border-radius: var(--r-md);
@@ -26,7 +26,7 @@
 .gw-hero-state {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--sp-3);
   min-width: 0;
 }
 .gw-hero-title {
@@ -46,7 +46,7 @@
 .gw-hero-stats {
   display: flex;
   align-items: stretch;
-  gap: 20px;
+  gap: var(--sp-6);
 }
 .gw-stat {
   display: flex;
@@ -69,7 +69,7 @@
 }
 .gw-stat-value.is-bad { color: var(--dsw-alias-state-error-primary); }
 
-/* State dots (hero + connection rows + config list). */
+/* State dots (hero + config list). */
 .gw-state-dot {
   width: 9px;
   height: 9px;
@@ -85,6 +85,53 @@
 .gw-state-dot.is-disabled { background: var(--dsw-static-neutral-400); }
 .gw-state-dot.is-off { background: var(--dsw-static-neutral-400); }
 
+/* Connection rows — the brand mark rides in a state-tinted tile, so status
+   reads off the icon itself instead of a bare 9px dot. */
+.gw-conn-ico {
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 7px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  background: color-mix(in srgb, var(--dsw-static-neutral-1000) 3%, transparent);
+  color: var(--dsw-alias-label-secondary);
+}
+.gw-conn-ico.is-connected {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 40%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 8%, transparent);
+  color: var(--dsw-alias-state-success-primary);
+}
+.gw-conn-ico.is-error {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 40%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
+  color: var(--dsw-alias-state-error-primary);
+}
+.gw-conn-ico.is-disabled,
+.gw-conn-ico.is-off { opacity: 0.5; }
+
+/* Official brand marks — vectors render monochrome through a current-color
+   mask so the state tint keeps working; the .ico raster (feishu) keeps its
+   own brand colour. */
+.gw-plat-mark {
+  display: inline-block;
+  flex-shrink: 0;
+  background: currentColor;
+  mask-size: contain;
+  mask-repeat: no-repeat;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+}
+.gw-plat-img {
+  display: inline-block;
+  flex-shrink: 0;
+  object-fit: contain;
+}
+
 /* ── Cards row ────────────────────────────────────────────── */
 .gw-charts-row {
   display: grid;
@@ -98,8 +145,8 @@
 .gw-card {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 16px;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
   background: var(--dsw-alias-bg-layer-1);
   border: 1px solid var(--dsw-alias-border-l1);
   border-radius: var(--r-md);
@@ -109,10 +156,27 @@
   min-width: 0;
 }
 .gw-card-title {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
   font-family: var(--dsw-font-family);
   font-size: 13px;
   font-weight: 600;
   color: var(--dsw-alias-label-primary);
+}
+.gw-card-count {
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-secondary);
+  background: color-mix(in srgb, var(--dsw-static-neutral-1000) 5%, transparent);
 }
 .gw-card-empty {
   display: flex;
@@ -120,7 +184,7 @@
   justify-content: center;
   flex: 1;
   min-height: 120px;
-  padding: 20px 12px;
+  padding: var(--sp-6) var(--sp-3);
   text-align: center;
   font-size: 12px;
   line-height: 20px;
@@ -143,16 +207,23 @@
 .gw-conn-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 2px;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-1);
   border-bottom: 1px solid var(--dsw-alias-border-l1);
   min-width: 0;
 }
 .gw-conn-row:last-child { border-bottom: 0; }
 .gw-conn-name {
-  font-family: var(--ds-font-family-code);
-  font-size: 12px;
+  font-family: var(--dsw-font-family);
+  font-size: 13px;
+  font-weight: 500;
   color: var(--dsw-alias-label-primary);
+  flex-shrink: 0;
+}
+.gw-conn-key {
+  font-family: var(--ds-font-family-code);
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
 }
 .gw-conn-error {
   font-size: 11px;
@@ -160,6 +231,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  margin-left: auto;
 }
 
 /* ── Tabs (usage-panel capsule parity) ────────────────────── */
@@ -171,14 +243,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 16px;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-4);
 }
 .gw-tabs-capsule {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px;
+  gap: var(--sp-1);
+  padding: var(--sp-1);
   border-radius: 8px;
   background: color-mix(in srgb, var(--dsw-static-neutral-1000) 4%, transparent);
 }
@@ -220,12 +292,13 @@
 .gw-config-side {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--sp-3);
 }
 .gw-config-list {
   display: flex;
   flex-direction: column;
-  padding: 6px;
+  gap: 2px;
+  padding: var(--sp-2);
   border: 1px solid var(--dsw-alias-border-l1);
   border-radius: var(--r-md);
   background: var(--dsw-alias-bg-layer-1);
@@ -234,8 +307,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -251,10 +324,16 @@
   background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);
   color: var(--dsw-alias-label-primary);
 }
+.gw-config-item-ico {
+  display: inline-flex;
+  color: var(--dsw-alias-label-tertiary);
+  flex-shrink: 0;
+}
+.gw-config-item.is-active .gw-config-item-ico { color: var(--dsw-alias-state-business-primary); }
 .gw-config-item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gw-config-none {
   margin: 0;
-  padding: 10px;
+  padding: var(--sp-2);
   font-size: 12px;
   color: var(--dsw-alias-label-tertiary);
 }
@@ -266,8 +345,8 @@
 .gw-session-reset {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
   border: 1px solid var(--dsw-alias-border-l1);
   border-radius: var(--r-md);
   background: var(--dsw-alias-bg-layer-1);
@@ -276,8 +355,8 @@
 .gw-config-editor {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 16px;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
   border: 1px solid var(--dsw-alias-border-l1);
   border-radius: var(--r-md);
   background: var(--dsw-alias-bg-layer-1);
@@ -294,19 +373,23 @@
 .gw-editor-head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--sp-3);
   flex-wrap: wrap;
 }
 .gw-editor-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-family: var(--dsw-font-family);
   font-size: 14px;
   font-weight: 600;
   color: var(--dsw-alias-label-primary);
 }
+.gw-editor-title svg { color: var(--dsw-alias-state-business-primary); }
 .gw-editor-actions {
   margin-left: auto;
   display: flex;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 .gw-editor-error {
   margin: 0;
@@ -345,14 +428,14 @@
   flex-direction: column;
   max-height: 420px;
   overflow: auto;
-  padding: 10px 12px;
+  padding: var(--sp-2) var(--sp-3);
   border: 1px solid var(--dsw-alias-border-l1);
   border-radius: var(--r-md);
   background: var(--dsw-alias-bg-layer-1);
 }
 .gw-logs-empty {
   margin: 0;
-  padding: 24px 12px;
+  padding: var(--sp-6) var(--sp-3);
   text-align: center;
   font-size: 12px;
   color: var(--dsw-alias-label-tertiary);
@@ -362,8 +445,8 @@
 .gw-log-row {
   display: flex;
   align-items: baseline;
-  gap: 8px;
-  padding: 4px 0;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-1);
   border-bottom: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 60%, transparent);
   min-width: 0;
 }
@@ -392,6 +475,11 @@
   font-size: 11px;
   color: var(--dsw-alias-label-secondary);
   flex-shrink: 0;
+}
+.gw-log-plat {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--dsw-alias-label-tertiary);
 }
 .gw-log-text {
   font-family: var(--ds-font-family-code);

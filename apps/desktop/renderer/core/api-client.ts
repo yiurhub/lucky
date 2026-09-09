@@ -8,6 +8,14 @@ export { getApiBaseUrl, getSessionId, invalidateSettingsCache } from '../apis/ba
 export { streamChat, type ChatRequest } from '../apis/chat';
 export { tts, readTTSStream, substitute, type TTSStream } from '../apis/tts';
 export {
+  getFileReferences,
+  getSessionReferences,
+  getCommandList,
+  type FileReferenceCandidate,
+  type SessionReferenceCandidate,
+  type CommandDescriptor,
+} from '../apis/input-trigger';
+export {
   listAgents,
   createAgent,
   deleteAgent,
@@ -29,6 +37,7 @@ export {
   type PermissionLayer,
   type PermissionBehavior,
   type DshPreset,
+  type DshPresetSpec,
   type PermissionRule,
   type PermissionRulesByLayer,
   type PermissionMatch,

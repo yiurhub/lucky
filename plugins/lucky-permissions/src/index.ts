@@ -1,10 +1,12 @@
 /**
- * Lucky-permissions plugin — the lucky rule engine (the allow/deny layers of
+ * Lucky-permissions plugin — the lucky rule engine (the deny layer of
  * ~/.lucky/permissions.json) composed as an extra answerer at the FRONT of
- * the dsh approval waterfall (risk gate): a deny rule rejects the request, an
- * allow rule grants it, anything else falls through to the dsh-native
- * answerers (web approval card / OS provider). Permission modes are dsh's
- * native presets — this plugin carries no preset vocabulary of its own.
+ * the dsh approval waterfall. Rules may only TIGHTEN: a deny rule rejects the
+ * request before any interactive answerer; everything else — allow-rule hits
+ * included — falls through via next() to the dsh-native answerers (web
+ * approval card / escalation prompt / OS provider), so the grant authority
+ * stays with dsh's preset and policy layer. Permission modes are dsh's native
+ * presets — this plugin carries no preset vocabulary of its own.
  */
 
 import type { Context } from '@deepseek-ai/cordis';
@@ -36,17 +38,17 @@ function argsFor(agent: { session: { snapshotEvents: () => readonly unknown[] } 
 }
 
 /**
- * Plugin apply — registers the rule answerer PREPENDED to the waterfall so a
- * rule hit claims the request before any interactive answerer can.
+ * Plugin apply — registers the rule answerer PREPENDED to the waterfall as a
+ * pure risk gate: a deny rule claims the request (fail-closed), every other
+ * outcome delegates to the native waterfall. Allow rules never claim —
+ * granting is dsh's decision alone.
  */
 export function apply(ctx: Context): void {
   ctx.on(
     'approval/request',
     async (req, next) => {
       const args = req.callId ? argsFor(req.agent, req.callId) : {};
-      const m = matchPermissionPattern(req.toolName, args);
-      if (m?.behavior === 'deny') return 'rejected';
-      if (m?.behavior === 'allow') return 'allowed-once';
+      if (matchPermissionPattern(req.toolName, args)?.behavior === 'deny') return 'rejected';
       return next();
     },
     { prepend: true }

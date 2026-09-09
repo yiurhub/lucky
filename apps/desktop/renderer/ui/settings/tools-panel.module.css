@@ -516,8 +516,11 @@
    in its own stage mid-column, score line as the footer. Static bluish
    neutrals on purpose — alias tokens are untrusted while the dsh theme
    bridge pins inline overrides on body, and the board must stay ink-dark
-   in BOTH themes (the shipping-surface identity) with no color seams. */
-.manifest-aside {
+   in BOTH themes (the shipping-surface identity) with no color seams.
+   `aside.` lifts specificity over the global `.shell-aside` chrome so
+   the static slab + its border win the cascade regardless of which
+   stylesheet the bundler injects last. */
+aside.manifest-aside {
   display: flex;
   flex-direction: column;
   gap: 10px;

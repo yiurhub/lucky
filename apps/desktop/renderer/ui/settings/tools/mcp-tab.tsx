@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { EmptyState, Button, AdaptiveGridSkeleton } from '@renderer/ui/primitives';
 import { Icon } from '@renderer/ui/components/icon';
+import { connectEvents } from '@renderer/core/api-client';
 import css from '../tools-panel.module.css';
 import { makeScoped } from '../scoped';
 import { McpAddModal, type McpAddPayload } from './mcp-add';
@@ -107,15 +108,16 @@ export function McpTab(): React.JSX.Element {
     void fetchFresh();
   }, []);
   // Remote toggle (another window) → refetch so the status pill + the
-  // Tools tab reconcile.
-  useEffect(() => {
-    const off = window.lucky.events.on('mcp:enabled-changed', () => {
-      void fetchFast();
-    });
-    return () => {
-      off();
-    };
-  }, []);
+  // Tools tab reconcile. The backend relays toggles over the events WS as
+  // `mcp.enabled-changed`; the panel only mounts while its page is active,
+  // so the socket lives exactly as long as the list does.
+  useEffect(
+    () =>
+      connectEvents((event) => {
+        if (event === 'mcp.enabled-changed') void fetchFast();
+      }, () => {}),
+    []
+  );
   async function toggle(id: string, enabled: boolean): Promise<void> {
     if (toggling.has(id)) return;
     setToggling((prev) => new Set(prev).add(id));

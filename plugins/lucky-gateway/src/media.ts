@@ -10,8 +10,8 @@ const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp)$/i;
 const FILE_EXT =
   /\.(png|jpe?g|gif|webp|bmp|pdf|txt|md|csv|json|ya?ml|zip|xlsx?|docx?|pptx?|log)$/i;
 const IMAGE_URL = /^https?:\/\/\S+$/i;
-/** Upper bound for one outbound media byte payload (platform API comfort). */
-const MAX_MEDIA_BYTES = 8 * 1024 * 1024;
+/** Upper bound for one media byte payload (platform API comfort). */
+export const MAX_MEDIA_BYTES = 8 * 1024 * 1024;
 
 /** One media item extracted from reply text. */
 export interface OutboundMedia {
@@ -65,4 +65,19 @@ export function describeAttachments(attachments: InboundAttachment[] | undefined
         : `[${a.kind}: ${label}${a.data ? '' : ' — 未接入对话，仅此占位'}]`;
     });
   return lines.length ? `\n\n${lines.join('\n')}` : '';
+}
+
+/** The bridge's image inputs for one inbound message: the in-band raster
+ *  attachments (the dsh attachment store admits these as native image
+ *  blocks). Undefined when none qualify — the turn stays text-only. */
+export function imageTurnInputs(
+  attachments: InboundAttachment[] | undefined
+): Array<{ data: Uint8Array; mediaType: string; name?: string }> | undefined {
+  const images = (attachments ?? []).filter((a) => a.kind === 'image' && a.data);
+  if (!images.length) return undefined;
+  return images.map((a) => ({
+    data: Buffer.from(a.data!, 'base64'),
+    mediaType: a.mediaType ?? 'image/png',
+    name: a.name,
+  }));
 }

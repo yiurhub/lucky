@@ -324,7 +324,14 @@ interface LuckyAPI {
         | { name: string; url: string; type?: 'http' | 'sse'; headers?: Record<string, string>; auth?: 'oauth' }
     ): Promise<McpWriteEnvelope | null>;
     remove(id: string): Promise<{ ok: boolean } | null>;
-    test(id: string): Promise<{ ok: boolean; error?: string; latencyMs?: number; needsAuth?: boolean } | null>;
+    test(id: string): Promise<{
+      ok: boolean;
+      /** Fetch-layer failure — this app can't reach its own backend. */
+      backendDown?: boolean;
+      needsAuth?: boolean;
+      error?: string;
+      latencyMs?: number;
+    } | null>;
     /** Probe a remote endpoint before it is saved (standalone pre-flight). */
     testUrl(body: { url: string; headers?: Record<string, string> }): Promise<{
       ok: boolean;

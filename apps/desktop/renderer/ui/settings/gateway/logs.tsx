@@ -1,10 +1,13 @@
 // Gateway log viewer — the plugin's in-memory ring (last 200) rendered
-// newest-first. Level-tinted glyph, mono text; ring resets on backend
-// restart, so the empty state says exactly that.
+// newest-first. Level-tinted glyph, platform mark when the scope carries one,
+// mono text; ring resets on backend restart, so the empty state says exactly
+// that.
 import { useMemo } from 'react';
 import type { GatewayLogEntry } from '@renderer/apis/gateway';
 import css from '../gateway-panel.module.css';
 import { makeScoped } from '../scoped';
+import { platformOfScope } from './platform';
+import { PlatformMark } from './platform-mark';
 
 const m = makeScoped(css);
 
@@ -22,14 +25,22 @@ export function GatewayLogs({ logs }: { logs: GatewayLogEntry[] }): React.JSX.El
   }
   return (
     <div className={m('gw-logs')} role="log" aria-label="网关日志">
-      {rows.map((l, i) => (
-        <div key={`${l.ts}-${i}`} className={m('gw-log-row')}>
-          <i className={m(`gw-log-level is-${l.level}`)} aria-hidden />
-          <span className={m('gw-log-time')}>{timeOf(l.ts)}</span>
-          <span className={m('gw-log-scope')}>{l.scope}</span>
-          <span className={m('gw-log-text')}>{l.text}</span>
-        </div>
-      ))}
+      {rows.map((l, i) => {
+        const platform = platformOfScope(l.scope);
+        return (
+          <div key={`${l.ts}-${i}`} className={m('gw-log-row')}>
+            <i className={m(`gw-log-level is-${l.level}`)} aria-hidden />
+            <span className={m('gw-log-time')}>{timeOf(l.ts)}</span>
+            {platform && (
+              <span className={m('gw-log-plat')} aria-hidden>
+                <PlatformMark platform={platform} size={12} />
+              </span>
+            )}
+            <span className={m('gw-log-scope')}>{l.scope}</span>
+            <span className={m('gw-log-text')}>{l.text}</span>
+          </div>
+        );
+      })}
     </div>
   );
 }

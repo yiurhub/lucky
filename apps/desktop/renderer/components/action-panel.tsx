@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react';
-import { useStores, useUIActions } from '@renderer/core/stores';
+import { memo, useEffect, useRef } from 'react';
+import { useChatSelector, usePersonas, useUI } from '@renderer/stores';
+import { getChatSnapshot } from '@renderer/stores/chat-selector';
 import { activeStage } from '@renderer/live2d/stage';
 import { Icon, type IconName } from '@renderer/ui/components/icon';
 import { getSpeed, getVolume } from '@shared/types';
@@ -22,13 +23,18 @@ interface IconItem {
  * voice) open a FLYOUT WINDOW beside them — a separate OS window so
  * its content is never clipped. The rest (pin / settings / exit)
  * fire immediately.
+ *
+ * Render isolation: subscribes to ui + personas and a single chat flag —
+ * never the chat context itself, whose value changes on every streamed
+ * token. Anything else chat-shaped is read at event time via
+ * getChatSnapshot(). memo()'d with an always-equal comparator because the
+ * component ignores its props (anchor is decorative), so the streaming
+ * parent's re-renders can't cascade in.
  */
-export function ActionPanel(_props: Props): React.JSX.Element | null {
-  const { ui, chat, personas } = useStores();
-  const [uiState] = ui;
-  const [chatState] = chat;
-  const [personasState] = personas;
-  const uiActions = useUIActions();
+function ActionPanelInner(_props: Props): React.JSX.Element | null {
+  const [uiState, dispatchUI] = useUI();
+  const [personasState] = usePersonas();
+  const ttsEnabled = useChatSelector((s) => s.ttsEnabled);
   const panelRef = useRef<HTMLDivElement | null>(null);
 
   const alwaysOnTop = uiState.settings?.alwaysOnTop ?? true;
@@ -39,11 +45,11 @@ export function ActionPanel(_props: Props): React.JSX.Element | null {
     // the user has prefers-reduced-motion on (animateIn is a no-op then).
     animateIn(panelRef.current, { fromY: 6, durationMs: 180 });
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') uiActions.setShowMenu(false, null);
+      if (e.key === 'Escape') dispatchUI({ type: 'set-show-menu', show: false, pos: null });
     };
     const onClick = (e: MouseEvent): void => {
       if (panelRef.current && panelRef.current.contains(e.target as Node)) return;
-      uiActions.setShowMenu(false, null);
+      dispatchUI({ type: 'set-show-menu', show: false, pos: null });
     };
     window.addEventListener('keydown', onKey);
     const t = setTimeout(() => window.addEventListener('mousedown', onClick), 0);
@@ -52,12 +58,12 @@ export function ActionPanel(_props: Props): React.JSX.Element | null {
       clearTimeout(t);
       window.removeEventListener('mousedown', onClick);
     };
-  }, [uiState.showMenu, uiActions]);
+  }, [uiState.showMenu, dispatchUI]);
 
   if (!uiState.showMenu) return null;
 
   function close(): void {
-    uiActions.setShowMenu(false, null);
+    dispatchUI({ type: 'set-show-menu', show: false, pos: null });
   }
 
   // Open a flyout window. Positioning is owned by the main process,
@@ -82,15 +88,18 @@ export function ActionPanel(_props: Props): React.JSX.Element | null {
   });
   items.push({
     kind: 'tts',
-    icon: chatState.ttsEnabled ? 'voice-on' : 'voice-off',
+    icon: ttsEnabled ? 'voice-on' : 'voice-off',
     title: '语音',
     onClick: () => {
+      // Event-time read — the flyout payload needs more chat fields than the
+      // render does, and none of them justify a stream subscription.
+      const chat = getChatSnapshot();
       openFlyout('tts', {
-        ttsEnabled: chatState.ttsEnabled,
-        autoPlayTTS: chatState.autoPlayTTS,
-        voiceVolume: getVolume(chatState.ttsPreset.body),
-        voiceSpeed: getSpeed(chatState.ttsPreset.body),
-        activePresetId: chatState.ttsPreset.id,
+        ttsEnabled: chat.ttsEnabled,
+        autoPlayTTS: chat.autoPlayTTS,
+        voiceVolume: getVolume(chat.ttsPreset.body),
+        voiceSpeed: getSpeed(chat.ttsPreset.body),
+        activePresetId: chat.ttsPreset.id,
       });
       close();
     },
@@ -191,3 +200,5 @@ export function ActionPanel(_props: Props): React.JSX.Element | null {
     </div>
   );
 }
+
+export const ActionPanel = memo(ActionPanelInner, () => true);

@@ -138,7 +138,7 @@ const metaMemo = new Map<string, { ver: number | string; config: SessionConfig }
 /** Whether the dsh workspace registry archived `id` (dsh-deleted — hidden
  *  from every lucky read, matching the deleted-session semantics of the
  *  legacy dir removal). False when the host is down. */
-async function isArchived(id: string): Promise<boolean> {
+export async function isArchived(id: string): Promise<boolean> {
   try {
     const { isDshHostReady, getDshContext } = await import('@/dsh/host.js');
     if (!isDshHostReady()) return false;

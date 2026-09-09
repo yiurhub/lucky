@@ -10,12 +10,13 @@
  *  Config: extra.app_id (or QQ_APP_ID env) + extra.client_secret (or
  *  QQ_CLIENT_SECRET env).
  *
- *  Advanced Hermes features (keyboards, chunked media upload, onboard flow,
- *  crypto, guild management, rich embeds) are follow-ups. */
+ *  Advanced Hermes features (onboard flow, crypto, guild management, rich
+ *  embeds, chunked large-file upload) are follow-ups. */
 import WebSocket from 'ws';
 import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js';
-import type { PlatformConfig, SendResult, InboundMessage, SessionSource } from '../types.js';
-import { dispatchInbound } from '../index.js';
+import type { PlatformConfig, SendResult, InboundMessage, InboundAttachment, SessionSource } from '../types.js';
+import { deliverReply, dispatchInbound, streamSink } from '../index.js';
+import { MAX_MEDIA_BYTES } from '../media.js';
 import logger from '../logger.js';
 
 const log = logger('gateway:qqbot');
@@ -23,10 +24,23 @@ const REST_BASE = 'https://api.sgroup.qq.com';
 const TOKEN_URL = 'https://bots.qq.com/app/getAppAccessToken';
 const INTENTS = (1 << 25) | (1 << 30) | (1 << 12) | (1 << 26);
 const MAX_CONTENT_LENGTH = 2000;
+/** Error codes meaning the passive msg_id is no longer usable (expired /
+ *  invalid / reply budget exhausted) — the send falls back to an active
+ *  message without msg_id. */
+const PASSIVE_EXPIRED = /304103|40034005|40034024|40034128/;
+const IMAGE_MEDIA: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+};
 
-/** Per-chat routing: c2c (DM) -> /v2/users/{openid}/messages; group -> /channels/{id}/messages. */
+/** Per-chat routing: c2c (DM) -> /v2/users/{openid}/messages; group
+ *  (GROUP_AT_MESSAGE_CREATE) -> /v2/groups/{group_openid}/messages; guild
+ *  channel (AT_MESSAGE_CREATE) -> the legacy /channels/{id}/messages. */
 interface ChatRoute {
-  type: 'c2c' | 'group';
+  type: 'c2c' | 'group' | 'guild';
   id: string;
 }
 
@@ -42,6 +56,9 @@ export class QQBotAdapter implements BasePlatformAdapter {
   private seq: number | null = null;
   private connected = false;
   private chatRoutes = new Map<string, ChatRoute>();
+  /** Latest inbound message id per chat — the passive-reply msg_id (5-min
+   *  window; each reply bumps msg_seq so identical ids never dedupe-collide). */
+  private passive = new Map<string, { msgId: string; seq: number }>();
 
   connect = async (opts: { config: PlatformConfig; isReconnect?: boolean }): Promise<boolean> => {
     this.appId = (opts.config.extra.app_id as string) || process.env.QQ_APP_ID || '';
@@ -170,44 +187,163 @@ export class QQBotAdapter implements BasePlatformAdapter {
     }
   }
 
-  /** Parse an inbound QQ event -> InboundMessage (adapter.py:961 _on_message parity). */
+  /** Parse an inbound QQ event -> InboundMessage (adapter.py:961 _on_message
+   *  parity). Rich media rides d.attachments (content_type-discriminated); a
+   *  media-only message carries no synthetic text — admitted images become
+   *  the turn's content blocks, exactly like a dsh-native image prompt. */
   private async handleInbound(eventType: string, d: any): Promise<void> {
+    const isGuild = eventType === 'AT_MESSAGE_CREATE';
     const isC2C = eventType === 'C2C_MESSAGE_CREATE' || eventType === 'DIRECT_MESSAGE_CREATE';
     const chatId = isC2C ? (d.author?.id ?? d.user_openid) : (d.channel_id ?? d.group_openid);
-    const text = d.content ?? '';
-    if (!chatId || !text?.trim()) return;
-    // Cache the route (c2c vs group) so send() knows the endpoint.
-    this.chatRoutes.set(String(chatId), { type: isC2C ? 'c2c' : 'group', id: String(chatId) });
+    const attachments = await this.toAttachments(d);
+    const text = String(d.content ?? '').trim();
+    if (!chatId || (!text && !attachments.length)) return;
+    // Cache the route so send()/sendImage() know the endpoint family.
+    const route: ChatRoute = { type: isGuild ? 'guild' : isC2C ? 'c2c' : 'group', id: String(chatId) };
+    this.chatRoutes.set(route.id, route);
+    if (d.id) this.passive.set(route.id, { msgId: String(d.id), seq: 0 });
     const source: SessionSource = {
       platform: 'qqbot',
-      chatId: String(chatId),
+      chatId: route.id,
       userId: d.author?.id ?? d.user_openid,
-      name: d.author?.username ?? String(chatId),
+      name: d.author?.username ?? route.id,
     };
-    const inbound: InboundMessage = { source, text };
+    const inbound: InboundMessage = {
+      source,
+      text,
+      replyToMessageId: d.id ? String(d.id) : undefined,
+      ...(attachments.length ? { attachments } : {}),
+    };
     try {
-      const reply = await dispatchInbound(inbound);
-      if (reply) await this.send(String(chatId), reply);
+      const sink = streamSink(inbound);
+      const reply = await dispatchInbound(inbound, sink.onDelta);
+      if (reply) await deliverReply(inbound, reply, sink);
     } catch (e: any) {
-      log.error({ err: e.message, chatId }, 'inbound handling failed');
+      log.error({ err: e.message, chatId: route.id }, 'inbound handling failed');
     }
   }
 
-  /** REST send: c2c -> POST /v2/users/{id}/messages; group -> POST /channels/{id}/messages (adapter.py:2472). */
+  /** Map the event's attachments array to the gateway shape. Raster images
+   *  with a fetchable URL are pulled in-band (8MB cap); everything else keeps
+   *  its URL for the prompt placeholder. */
+  private async toAttachments(d: any): Promise<InboundAttachment[]> {
+    const raw: any[] = Array.isArray(d?.attachments) ? d.attachments : [];
+    const out: InboundAttachment[] = [];
+    for (const a of raw) {
+      const url = typeof a?.url === 'string' && /^https?:\/\//i.test(a.url) ? a.url : undefined;
+      const name = typeof a?.filename === 'string' && a.filename ? a.filename : undefined;
+      const ct = String(a?.content_type ?? '').toLowerCase();
+      const ext = name?.includes('.') ? name.split('.').pop()!.toLowerCase() : '';
+      const mediaType = IMAGE_MEDIA[ext] ?? (ct.startsWith('image/') ? ct : undefined);
+      const kind: InboundAttachment['kind'] =
+        mediaType || ct.startsWith('image')
+          ? 'image'
+          : /audio|voice|silk/.test(ct) || ext === 'silk' || ext === 'amr'
+            ? 'voice'
+            : ct.startsWith('video') || ext === 'mp4'
+              ? 'video'
+              : 'file';
+      const att: InboundAttachment = {
+        kind,
+        ...(mediaType ? { mediaType } : {}),
+        ...(name ? { name } : {}),
+        ...(url ? { url } : {}),
+      };
+      if (kind === 'image' && mediaType && url) {
+        try {
+          const buf = Buffer.from(await (await fetch(url)).arrayBuffer());
+          if (buf.length && buf.length <= MAX_MEDIA_BYTES) att.data = buf.toString('base64');
+        } catch {
+          log.debug({ url }, 'attachment download failed — placeholder stays');
+        }
+      }
+      out.push(att);
+    }
+    return out;
+  }
+
+  /** REST send: c2c -> POST /v2/users/{id}/messages; group ->
+   *  POST /v2/groups/{group_openid}/messages (the official v2 group endpoint);
+   *  guild channel -> legacy /channels/{id}/messages. Replies prefer the
+   *  passive msg_id and fall back to an active message once it lapses
+   *  (adapter.py:2472). */
   send = async (chatId: string, content: string, _replyTo?: string, _metadata?: SendMetadata): Promise<SendResult> => {
     if (!content?.trim() || !this.accessToken) {
       return { success: !content?.trim(), error: !this.accessToken ? 'no token' : undefined };
     }
     const route = this.chatRoutes.get(chatId) ?? { type: 'group' as const, id: chatId };
+    if (route.type === 'guild') {
+      return this.postJson(`/channels/${route.id}/messages`, { content: content.slice(0, MAX_CONTENT_LENGTH) });
+    }
+    return this.sendRouted(route, { content: content.slice(0, MAX_CONTENT_LENGTH), msg_type: 0 });
+  };
+
+  /** Rich media: official v2 URL upload (the platform downloads and re-hosts
+   *  the source; local bytes have no upload endpoint and fail here — the
+   *  delivery wrapper keeps the reference as text), then a msg_type=7 send
+   *  carrying the returned file_info. */
+  sendImage = async (
+    chatId: string,
+    _image: Buffer | string,
+    _caption?: string,
+    metadata?: SendMetadata
+  ): Promise<SendResult> => {
+    if (!this.accessToken) return { success: false, error: 'no token' };
+    const source = typeof metadata?.source === 'string' ? metadata.source : '';
+    if (!/^https?:\/\//i.test(source)) {
+      return { success: false, error: 'qqbot rich media upload accepts a public URL source only' };
+    }
+    const route = this.chatRoutes.get(chatId) ?? { type: 'group' as const, id: chatId };
+    if (route.type === 'guild') {
+      return { success: false, error: 'guild channel media upload is not supported by this adapter' };
+    }
+    const uploadPath = route.type === 'c2c' ? `/v2/users/${route.id}/files` : `/v2/groups/${route.id}/files`;
     try {
-      const path = route.type === 'c2c' ? `/v2/users/${route.id}/messages` : `/channels/${route.id}/messages`;
-      const body =
-        route.type === 'c2c'
-          ? { content: content.slice(0, MAX_CONTENT_LENGTH), msg_type: 0 }
-          : { content: content.slice(0, MAX_CONTENT_LENGTH) };
-      const res = await fetch(`${REST_BASE}${path}`, {
+      const res = await fetch(`${REST_BASE}${uploadPath}`, {
         method: 'POST',
         headers: { Authorization: `QQBot ${this.accessToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          file_type: metadata?.document ? 4 : 1,
+          url: source,
+          srv_send_msg: false,
+          ...(typeof metadata?.fileName === 'string' && metadata.fileName ? { file_name: metadata.fileName } : {}),
+        }),
+      });
+      if (!res.ok) return { success: false, error: `QQ upload ${res.status}: ${(await res.text()).slice(0, 200)}` };
+      const json = (await res.json()) as { file_info?: string };
+      if (!json.file_info) return { success: false, error: 'upload returned no file_info' };
+      return await this.sendRouted(route, { msg_type: 7, media: { file_info: json.file_info } });
+    } catch (e: any) {
+      return { success: false, error: e.message };
+    }
+  };
+
+  /** POST to the route's v2 messages endpoint, preferring the passive reply
+   *  (msg_id + per-reply msg_seq) and degrading to an active message when the
+   *  passive window has lapsed. */
+  private async sendRouted(route: ChatRoute, body: Record<string, unknown>): Promise<SendResult> {
+    const path = route.type === 'c2c' ? `/v2/users/${route.id}/messages` : `/v2/groups/${route.id}/messages`;
+    const passive = this.passive.get(route.id);
+    const payload: Record<string, unknown> = { ...body };
+    if (passive) {
+      payload.msg_id = passive.msgId;
+      payload.msg_seq = ++passive.seq;
+    }
+    const res = await this.postJson(path, payload);
+    if (!res.success && passive && PASSIVE_EXPIRED.test(res.error ?? '')) {
+      const active = { ...payload };
+      delete active.msg_id;
+      delete active.msg_seq;
+      return this.postJson(path, active);
+    }
+    return res;
+  }
+
+  private async postJson(path: string, body: Record<string, unknown>): Promise<SendResult> {
+    try {
+      const res = await fetch(`${REST_BASE}${path}`, {
+        method: 'POST',
+        headers: { Authorization: `QQBot ${this.accessToken ?? ''}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
       if (!res.ok) {
@@ -219,7 +355,7 @@ export class QQBotAdapter implements BasePlatformAdapter {
     } catch (e: any) {
       return { success: false, error: e.message };
     }
-  };
+  }
 
   private sendGateway(payload: Record<string, unknown>): void {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(payload));

@@ -10,6 +10,8 @@ import type { GatewayConfig, GatewayPlatformStatus, PlatformConfig } from '@rend
 import css from '../gateway-panel.module.css';
 import { makeScoped } from '../scoped';
 import { defaultPlatformConfig } from './defaults';
+import { platformMeta } from './platform';
+import { PlatformMark } from './platform-mark';
 
 const m = makeScoped(css);
 
@@ -22,46 +24,42 @@ interface FieldSpec {
 }
 
 /** Only platforms with a shipped adapter are offered (the Platform union is
- *  wider, but those entries have no connector). */
-const PLATFORM_SPECS: Record<string, { label: string; fields: FieldSpec[] }> = {
-  telegram: { label: 'Telegram', fields: [{ key: 'token', label: 'Bot Token', secret: true }] },
-  discord: { label: 'Discord', fields: [{ key: 'token', label: 'Bot Token', secret: true }] },
+ *  wider, but those entries have no connector). Labels + icons live in
+ *  PLATFORM_META. */
+const PLATFORM_SPECS: Record<string, { fields: FieldSpec[] }> = {
+  telegram: { fields: [{ key: 'token', label: 'Bot Token', secret: true }] },
+  discord: { fields: [{ key: 'token', label: 'Bot Token', secret: true }] },
   feishu: {
-    label: '飞书',
     fields: [
       { key: 'app_id', label: 'App ID' },
       { key: 'app_secret', label: 'App Secret', secret: true },
     ],
   },
   wecom: {
-    label: '企业微信',
     fields: [
       { key: 'bot_id', label: 'Bot ID' },
       { key: 'secret', label: 'Secret', secret: true },
     ],
   },
   dingtalk: {
-    label: '钉钉',
     fields: [
       { key: 'client_id', label: 'Client ID' },
       { key: 'client_secret', label: 'Client Secret', secret: true },
     ],
   },
   weixin: {
-    label: '微信',
     fields: [
       { key: 'token', label: 'Token', secret: true },
       { key: 'base_url', label: 'API Base URL（可选）' },
     ],
   },
   qqbot: {
-    label: 'QQ 机器人',
     fields: [
       { key: 'app_id', label: 'App ID' },
       { key: 'client_secret', label: 'Client Secret', secret: true },
     ],
   },
-  webhook: { label: 'Webhook', fields: [{ key: 'routes', label: 'Routes（JSON：[{path, secret, prompt}]）', json: true }] },
+  webhook: { fields: [{ key: 'routes', label: 'Routes（JSON：[{path, secret, prompt}]）', json: true }] },
 };
 
 const REPLY_TO_ITEMS = [
@@ -176,7 +174,10 @@ export function PlatformForm({ draft, onChange, statusByPlatform, onReconnect, r
                 className={m(`gw-config-item${name === selected ? ' is-active' : ''}`)}
                 onClick={() => setSelected(name)}
               >
-                <span className={m('gw-config-item-name')}>{PLATFORM_SPECS[name]?.label ?? name}</span>
+                <span className={m('gw-config-item-ico')}>
+                  <PlatformMark platform={name} size={14} />
+                </span>
+                <span className={m('gw-config-item-name')}>{platformMeta(name).label}</span>
                 <i className={m(`gw-state-dot is-${s?.state ?? 'off'}`)} aria-hidden />
               </button>
             );
@@ -188,7 +189,7 @@ export function PlatformForm({ draft, onChange, statusByPlatform, onReconnect, r
             <Dropdown
               value=""
               compact
-              items={[...addable.map((p) => ({ value: p, label: PLATFORM_SPECS[p].label }))]}
+              items={[...addable.map((p) => ({ value: p, label: platformMeta(p).label }))]}
               onChange={addPlatform}
               placeholder="＋ 添加平台"
             />
@@ -231,7 +232,10 @@ export function PlatformForm({ draft, onChange, statusByPlatform, onReconnect, r
       {current && spec ? (
         <div className={m('gw-config-editor')}>
           <div className={m('gw-editor-head')}>
-            <span className={m('gw-editor-title')}>{spec.label}</span>
+            <span className={m('gw-editor-title')}>
+              <PlatformMark platform={selected} size={16} />
+              {platformMeta(selected).label}
+            </span>
             <StateBadge state={st?.state} />
             <div className={m('gw-editor-actions')}>
               <Button

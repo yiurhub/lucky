@@ -1,11 +1,11 @@
-import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { bus } from '@renderer/core/event-bus';
 import { useStores, useChatActions } from '@renderer/core/stores';
 import { Icon } from '@renderer/ui/components/icon';
 import { CHAT_INPUT_DEFAULTS } from '@shared/app-config';
-import { listAgents, type AgentRecord } from '@renderer/core/api-client';
 import { VOICE_PULSE_BARS, readVoiceLevels } from '@renderer/voice/audio-engine';
 import { cancelActive } from './sse-client';
+import { useInputTrigger, TriggerMenu } from './input-trigger';
 import inputCss from './input.module.css';
 
 /**
@@ -22,10 +22,10 @@ import inputCss from './input.module.css';
  *     while invisible.
  *   - Bubble appearance does NOT close the input. Draft text persists
  *     across close/open — only sending (Enter) clears it.
- *   - `@` mid-message opens a mention popover; ↑↓ select, Tab inserts
- *     `@agentName ` at the cursor. The renderer's picker hits the
- *     backend's agent registry through the cached api-client, so the
- *     suggestion list stays in sync with the Agents panel.
+ *   - Trigger menu (dsh input-trigger mirror): '/' opens the command list,
+ *     '@' completes workspace files (@"…" quoted form) and sessions
+ *     (canonical mention). Combobox discipline — ↑↓ move, Enter picks,
+ *     Esc dismisses; focus never leaves the textarea.
  */
 export function Input(): React.JSX.Element {
   const { chat, ui } = useStores();
@@ -39,71 +39,27 @@ export function Input(): React.JSX.Element {
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const wrapRef = useRef<HTMLFormElement | null>(null);
 
-  // ── @ mention popover state ─────────────────────────────────────
-  const [mentionOpen, setMentionOpen] = useState(false);
-  const [mentionIdx, setMentionIdx] = useState(0);
-  const [mentionPartial, setMentionPartial] = useState('');
-  const [mentionStart, setMentionStart] = useState(0);
-  const [agents, setAgents] = useState<AgentRecord[]>([]);
+  // ── dsh input-trigger menu ('/' commands, '@' files/sessions) ───
+  const trigger = useInputTrigger(value);
+  const menuOpen = trigger.state.hit !== null;
 
-  // Fetch agents once at mount. Toggling inputOpen via double-click must
-  // not re-fetch — the api-client cache TTL is for the polling use case,
-  // not for the toggle path. Create/delete hooks invalidate the cache.
-  useEffect(() => {
-    void listAgents()
-      .then(setAgents)
-      .catch(() => setAgents([]));
-  }, []);
-
-  const mentionMatches = useMemo(() => {
-    if (!mentionOpen) return [];
-    const q = mentionPartial.toLowerCase();
-    return q ? agents.filter((a) => a.name.toLowerCase().startsWith(q)) : agents;
-  }, [mentionOpen, mentionPartial, agents]);
-
-  // Detect @ at the caret position. Must be at start OR preceded by
-  // whitespace to avoid email false positives.
-  const detectMention = useCallback((text: string, caret: number): void => {
-    const before = text.slice(0, caret);
-    const atIdx = before.lastIndexOf('@');
-    if (atIdx < 0) {
-      setMentionOpen(false);
-      return;
-    }
-    if (atIdx > 0 && !/\s/.test(before[atIdx - 1])) {
-      setMentionOpen(false);
-      return;
-    }
-    const partial = before.slice(atIdx + 1);
-    if (/\s/.test(partial)) {
-      setMentionOpen(false);
-      return;
-    }
-    setMentionOpen(true);
-    setMentionPartial(partial);
-    setMentionStart(atIdx);
-    setMentionIdx(0);
-  }, []);
-
-  const insertMention = useCallback(
-    (name: string): void => {
-      const el = inputRef.current;
+  const applyPick = useCallback((): void => {
+    const picked = trigger.pick();
+    if (!picked) return;
+    setValue(picked.next);
+    const el = inputRef.current;
+    requestAnimationFrame(() => {
       if (!el) return;
-      const caret = el.selectionStart ?? value.length;
-      const after = value.slice(caret);
-      const before = value.slice(0, mentionStart);
-      const next = `${before}@${name} ${after}`;
-      setValue(next);
-      setMentionOpen(false);
-      // Restore caret just after the inserted mention.
-      requestAnimationFrame(() => {
-        const pos = mentionStart + 1 + name.length + 1;
-        el.setSelectionRange(pos, pos);
-        el.focus();
-      });
-    },
-    [mentionStart, value]
-  );
+      el.setSelectionRange(picked.caret, picked.caret);
+      el.focus();
+    });
+    if (picked.reopen) {
+      // Directory picks keep completion open — re-detect on the new token.
+      trigger.detect(picked.next, picked.caret);
+    } else {
+      trigger.dismiss();
+    }
+  }, [trigger]);
 
   // ── Standard input behaviour ────────────────────────────────────
 
@@ -149,12 +105,13 @@ export function Input(): React.JSX.Element {
       const t = text.trim();
       if (!t) return;
       setValue('');
-      setMentionOpen(false);
+      trigger.dismiss();
       actions.pushUser(t);
       actions.setSending(true);
       bus.emit('chat:user-sent', t);
       actions.setInputOpen(false);
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [actions]
   );
 
@@ -163,28 +120,30 @@ export function Input(): React.JSX.Element {
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>): void {
-    // Mention popover intercepts ↑↓ + Tab when active. Enter still
-    // submits — picking the highlighted mention on Enter would surprise
-    // users who'd already learned "Enter sends".
-    if (mentionOpen && mentionMatches.length > 0) {
+    // Combobox discipline (dsh input-trigger): while the menu is open the
+    // navigation keys belong to it. Enter picks the highlight; with the
+    // menu closed Enter sends as before. No Tab pick — Tab is dsh's drill
+    // key, and live2d has no drill sources.
+    if (menuOpen) {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
-        setMentionIdx((i) => Math.min(i + 1, mentionMatches.length - 1));
+        trigger.move(1);
         return;
       }
       if (e.key === 'ArrowUp') {
         e.preventDefault();
-        setMentionIdx((i) => Math.max(i - 1, 0));
+        trigger.move(-1);
         return;
       }
-      if (e.key === 'Tab') {
+      if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
-        insertMention(mentionMatches[mentionIdx].name);
+        applyPick();
         return;
       }
       if (e.key === 'Escape') {
         e.preventDefault();
-        setMentionOpen(false);
+        e.stopPropagation();
+        trigger.dismiss();
         return;
       }
     }
@@ -306,7 +265,7 @@ export function Input(): React.JSX.Element {
           const v = e.currentTarget.value;
           const caret = e.currentTarget.selectionStart ?? v.length;
           setValue(v);
-          detectMention(v, caret);
+          trigger.detect(v, caret);
         }}
         onKeyDown={handleKeyDown}
         placeholder={listening ? '正在聆听…' : chatState.sending ? '继续输入…' : '输入消息…'}
@@ -315,27 +274,7 @@ export function Input(): React.JSX.Element {
         autoComplete="off"
         spellCheck={false}
       />
-      {mentionOpen && mentionMatches.length > 0 && (
-        <div className={inputCss.popover} role="listbox">
-          {mentionMatches.map((a, i) => (
-            <button
-              key={a.name}
-              type="button"
-              className={`${inputCss.item}${i === mentionIdx ? ` ${inputCss.isSelected}` : ''}`}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                insertMention(a.name);
-              }}
-              onMouseEnter={() => setMentionIdx(i)}
-              role="option"
-              aria-selected={i === mentionIdx}
-            >
-              <span className={inputCss.name}>@{a.name}</span>
-              <span className={inputCss.status}>{a.status}</span>
-            </button>
-          ))}
-        </div>
-      )}
+      <TriggerMenu state={trigger.state} hover={trigger.hover} pick={applyPick} dismiss={trigger.dismiss} />
       {/* Stop the in-flight reply. Only rendered while a turn is running
           (sending flips true at send, false on ai-end / abort); aborting is
           the backend's only interrupt — the partial text stays committed. */}

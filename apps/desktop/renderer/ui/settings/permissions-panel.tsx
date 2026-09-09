@@ -27,6 +27,8 @@ import {
   deletePermissionRule,
   getPermissionMode,
   setPermissionMode,
+  connectEvents,
+  type DshPresetSpec,
   type PermissionModeState,
   type PermissionRulesByLayer,
   type PermissionLayer,
@@ -55,6 +57,30 @@ const BEHAVIOR_ITEMS = [
   { value: 'deny' as PermissionBehavior, label: 'Deny' },
 ];
 
+/** dsh's own zh presentation for its built-in presets. The host preset table
+ *  carries no display labels, and dsh's web client localizes exactly these
+ *  three ids client-side (dsh-client-ui-permission-presets zh dictionary) —
+ *  under the same condition: only while the host label is still the raw id
+ *  or that client's default English one. Deployment-configured presets keep
+ *  their configured names, so the copy follows dsh rather than duplicating a
+ *  lucky-side list. */
+const PRESET_ZH: Record<string, string> = {
+  'read-only': '仅可查看',
+  'workspace-write': '工作区内修改',
+  'danger-full-access': '完全权限',
+};
+const PRESET_LABEL_EN: Record<string, string> = {
+  'read-only': 'Read Only',
+  'workspace-write': 'Workspace Write',
+  'danger-full-access': 'Full access',
+};
+
+function presetLabel(p: DshPresetSpec): string {
+  const zh = PRESET_ZH[p.id];
+  if (zh && (p.name === undefined || p.name === p.id || p.name === PRESET_LABEL_EN[p.id])) return zh;
+  return p.name ?? p.id;
+}
+
 /** The preset dropdown items — rendered straight from the dsh registry's
  *  advertised table (names + descriptions are dsh's own copy). No icons:
  *  dsh's preset glyphs are private to its PermissionSelect (not exported
@@ -62,7 +88,7 @@ const BEHAVIOR_ITEMS = [
 function presetItemsOf(pm: PermissionModeState | null): Array<{ value: string; label: string; sub: string }> {
   const items = (pm?.presets ?? []).map((p) => ({
     value: p.id,
-    label: p.name ?? p.id,
+    label: presetLabel(p),
     sub: p.description ?? `${p.sandbox} × ${p.approval}`,
   }));
   const current = pm?.preset ?? '';
@@ -127,19 +153,23 @@ export function PermissionsPanel(): React.JSX.Element {
     void reload();
   }, []);
 
-  /** The preset can also flip from the dsh composer (`/permissions`); poll
-   *  once a second so a flip after the panel opened reaches the UI (no SSE
-   *  bridge on this window). */
-  useEffect(() => {
-    const id = setInterval(() => {
-      void getPermissionMode()
-        .then(setPm)
-        .catch(() => {
-          /* keep last good */
-        });
-    }, 1000);
-    return () => clearInterval(id);
-  }, []);
+  /** The preset can also flip from the dsh composer (`/permissions`); the
+   *  backend relays those commits as `permission:mode-changed` (dotted on the
+   *  WS bridge), so the open panel refreshes by subscription. The panel only
+   *  mounts while its page is active, so the socket lives exactly as long as
+   *  the fetch-on-switch does. */
+  useEffect(
+    () =>
+      connectEvents((event) => {
+        if (event !== 'permission.mode-changed') return;
+        void getPermissionMode()
+          .then(setPm)
+          .catch(() => {
+            /* keep last good */
+          });
+      }, () => {}),
+    []
+  );
 
   /** Split `toolName` / `toolName:ruleContent` on the first colon. */
   function parseSpec(input: string): { toolName: string; ruleContent?: string } {
