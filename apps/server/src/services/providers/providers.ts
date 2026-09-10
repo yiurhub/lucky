@@ -108,7 +108,7 @@ const LUCKY_API: Record<string, string> = {
 /** ui-settings-models `deriveKeyRef` verbatim — the conventional credential
  *  reference a Models-page row resolves its key through. */
 function deriveKeyRef(provider: string): string {
-  return `${provider.toUpperCase().replace(/[^A-Z0-9]+/g, '_')  }_API_KEY`;
+  return `${provider.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_API_KEY`;
 }
 
 /** One pi-ai profile model row (a structural subset of the section's schema). */
@@ -151,11 +151,7 @@ function isLocalEndpoint(baseUrl: string): boolean {
  *  omitting inherits the installed catalog's capability when pi-ai ships one
  *  (it ships none for these gateways), the contract's "no claim"; `false` on
  *  the schema opt-out. */
-function effortDeclaration(
-  api: string | undefined,
-  baseUrl: string,
-  m: Model
-): PiAiModelRow['reasoningEfforts'] {
+function effortDeclaration(api: string | undefined, baseUrl: string, m: Model): PiAiModelRow['reasoningEfforts'] {
   if (m.effort === false) return false;
   if (api === 'openai-completions' && isLocalEndpoint(baseUrl)) return undefined;
   return EFFORT_LEVELS;
@@ -335,7 +331,7 @@ export async function initProvidersBridge(getCtx: () => Promise<Context>): Promi
     }
     try {
       rmSync(STORE_FILE, { force: true });
-      rmSync(`${STORE_FILE  }.bak`, { force: true });
+      rmSync(`${STORE_FILE}.bak`, { force: true });
     } catch {
       /* best-effort removal */
     }
@@ -427,7 +423,11 @@ async function refreshDshDefaults(ctx: Context): Promise<void> {
       }
     ).llm;
     if (!llm) return;
-    const sections = new Map(settingsOf(ctx).describe().map((d) => [d.ns, d.user]));
+    const sections = new Map(
+      settingsOf(ctx)
+        .describe()
+        .map((d) => [d.ns, d.user])
+    );
     const dir = new Map(llm.listConfigurableProviders().map((e) => [e.provider, e]));
     const rows: Record<string, EffectiveProvider> = {};
     for (const route of llm.listProviders()) {
@@ -459,9 +459,7 @@ async function refreshDshDefaults(ctx: Context): Promise<void> {
         apiKey,
         api: preset?.api ?? 'openai_chat',
         displayName:
-          typeof p.displayName === 'string' && p.displayName
-            ? p.displayName
-            : (entry?.displayName ?? route.name),
+          typeof p.displayName === 'string' && p.displayName ? p.displayName : (entry?.displayName ?? route.name),
         ...(preset ? { icon: preset.icon, iconColor: preset.iconColor } : {}),
         ...(preset?.category ? { category: preset.category } : {}),
         ...(preset?.websiteUrl ? { websiteUrl: preset.websiteUrl } : {}),
@@ -932,9 +930,7 @@ export async function catalogDetail(
       ...(preset.icon ? { icon: preset.icon } : {}),
       ...(preset.iconColor ? { iconColor: preset.iconColor } : {}),
       ...(modelId ? { model: { id: modelId, name: modelId } } : {}),
-      siblingModels: (CURATED_MODELS[preset.id] ?? [])
-        .slice(0, SIBLING_MODEL_CAP)
-        .map((id) => ({ id, name: id })),
+      siblingModels: (CURATED_MODELS[preset.id] ?? []).slice(0, SIBLING_MODEL_CAP).map((id) => ({ id, name: id })),
     };
   }
   const catalog = await fetchCatalogCached(

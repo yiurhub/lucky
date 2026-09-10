@@ -365,9 +365,7 @@ export async function ensureDshAgent(
     // Explicit default-persona binding at creation (config.json's personas
     // map — the store the persona card reads): gateway sessions assembled
     // without one show no card at all. Unknown persona ids no-op safely.
-    void import('../services/persona/persona.js')
-      .then((m) => m.setSessionPersona(sid, 'lucky'))
-      .catch(() => undefined);
+    void import('../services/persona/persona.js').then((m) => m.setSessionPersona(sid, 'lucky')).catch(() => undefined);
     return handle.agent;
   } catch (e) {
     log.warn({ err: (e as Error)?.message, sid }, 'ensure dsh agent failed');
@@ -847,7 +845,7 @@ async function executeCommandGate(
   if (!prompt.startsWith('/')) return undefined;
   let commands: CommandsFace | undefined;
   try {
-    commands = (await getDshContext() as { commands?: CommandsFace }).commands;
+    commands = ((await getDshContext()) as { commands?: CommandsFace }).commands;
   } catch {
     return undefined;
   }

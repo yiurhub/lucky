@@ -168,7 +168,11 @@ export function PreviewModal({
       );
     }
     if (data?.kind === 'mcp' && data.version) {
-      badges.push(<span key="v" className="hit-tag">v{data.version}</span>);
+      badges.push(
+        <span key="v" className="hit-tag">
+          v{data.version}
+        </span>
+      );
     }
     if (reg.installs) {
       badges.push(
@@ -177,9 +181,17 @@ export function PreviewModal({
         </span>
       );
     }
-    badges.push(<span key="rg" className="hit-tag">{reg.registryId}</span>);
+    badges.push(
+      <span key="rg" className="hit-tag">
+        {reg.registryId}
+      </span>
+    );
   } else if (cat?.category) {
-    badges.push(<span key="ct" className="hit-tag">{cat.category}</span>);
+    badges.push(
+      <span key="ct" className="hit-tag">
+        {cat.category}
+      </span>
+    );
   }
 
   const mcpImg = reg && data?.kind === 'mcp' ? mcpIcon(data) : null;
@@ -450,10 +462,18 @@ function ProviderBody({ p }: { p: ProviderPreview }): React.JSX.Element {
   const pills: React.JSX.Element[] = [];
   if (model) {
     if (model.contextWindow) {
-      pills.push(<span key="ctx" className="hit-tag">{formatCtx(model.contextWindow)} ctx</span>);
+      pills.push(
+        <span key="ctx" className="hit-tag">
+          {formatCtx(model.contextWindow)} ctx
+        </span>
+      );
     }
     if (model.maxTokens) {
-      pills.push(<span key="out" className="hit-tag">{formatCtx(model.maxTokens)} out</span>);
+      pills.push(
+        <span key="out" className="hit-tag">
+          {formatCtx(model.maxTokens)} out
+        </span>
+      );
     }
     if (model.toolCall) {
       pills.push(
@@ -463,10 +483,18 @@ function ProviderBody({ p }: { p: ProviderPreview }): React.JSX.Element {
       );
     }
     if (model.input?.includes('image')) {
-      pills.push(<span key="vision" className="hit-tag">vision</span>);
+      pills.push(
+        <span key="vision" className="hit-tag">
+          vision
+        </span>
+      );
     }
     if (model.input?.includes('audio') && !model.input.includes('tts')) {
-      pills.push(<span key="aud-in" className="hit-tag">audio in</span>);
+      pills.push(
+        <span key="aud-in" className="hit-tag">
+          audio in
+        </span>
+      );
     }
     for (const out of model.output ?? []) {
       if (out === 'text' || out === 'embedding') continue;
@@ -531,9 +559,7 @@ function ProviderBody({ p }: { p: ProviderPreview }): React.JSX.Element {
               <li key={s.id}>
                 <code>{s.id}</code>
                 {s.name && s.name !== s.id ? <span className={m('pv-sib-name')}>{s.name}</span> : null}
-                {s.contextWindow ? (
-                  <span className="hit-tag">{formatCtx(s.contextWindow)} ctx</span>
-                ) : null}
+                {s.contextWindow ? <span className="hit-tag">{formatCtx(s.contextWindow)} ctx</span> : null}
               </li>
             ))}
           </ul>

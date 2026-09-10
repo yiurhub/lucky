@@ -86,7 +86,8 @@ export function createStreamedReply(
     onDelta: (delta) => {
       if (collapsed) return;
       buffer += delta;
-      const due = Date.now() - lastEditAt >= EDIT_MIN_INTERVAL_MS || buffer.length - lastEditLen >= EDIT_MIN_DELTA_CHARS;
+      const due =
+        Date.now() - lastEditAt >= EDIT_MIN_INTERVAL_MS || buffer.length - lastEditLen >= EDIT_MIN_DELTA_CHARS;
       if (due) tail = tail.then(flush).catch(() => undefined);
     },
     finalize: async (fullText) => {

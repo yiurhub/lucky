@@ -1203,7 +1203,9 @@ function registerIpc(): void {
   // hub detail view's data. `source` picks the catalog source (defaults to
   // models.dev on the backend).
   h('providers:catalog-detail', (providerId: string, modelId?: string, sourceId?: string) =>
-    backendPreview<ProviderPreview>(`/api/v1/providers/catalog/detail?${qs({ provider: providerId, model: modelId, source: sourceId })}`)
+    backendPreview<ProviderPreview>(
+      `/api/v1/providers/catalog/detail?${qs({ provider: providerId, model: modelId, source: sourceId })}`
+    )
   );
   h(
     'providers:add',
@@ -1436,10 +1438,7 @@ function registerIpc(): void {
         | { name: string; command: string; args: string[]; env?: Record<string, string> }
         | { name: string; url: string; type?: 'http' | 'sse'; headers?: Record<string, string>; auth?: 'oauth' }
     ) =>
-      backendPost<{ ok: boolean; id: string; status?: string; toolCount?: number; error?: string }>(
-        '/api/v1/mcp',
-        body
-      )
+      backendPost<{ ok: boolean; id: string; status?: string; toolCount?: number; error?: string }>('/api/v1/mcp', body)
   );
   h(
     'mcp:update',

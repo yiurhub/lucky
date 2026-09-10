@@ -429,7 +429,10 @@ const api = {
     /** Probe a remote endpoint without saving it — standalone pre-flight;
      *  the add modal verifies inside the save handshake instead. Bare probe
      *  verdict (main unwraps the HTTP envelope; needsAuth rides through). */
-    testUrl: (body: { url: string; headers?: Record<string, string> }): Promise<{
+    testUrl: (body: {
+      url: string;
+      headers?: Record<string, string>;
+    }): Promise<{
       ok: boolean;
       latencyMs?: number;
       serverInfo?: { name?: string; version?: string };
@@ -616,8 +619,11 @@ const api = {
     } | null> => invoke('providers:catalog', q, sourceId ?? '', opts ?? {}),
     /** Deep preview of one catalog provider (+ optional pinned model) —
      *  detail metadata, model row, sibling models. */
-    catalogDetail: (providerId: string, modelId?: string, sourceId?: string): Promise<BackendEnvelope<ProviderPreview>> =>
-      invoke('providers:catalog-detail', providerId, modelId, sourceId),
+    catalogDetail: (
+      providerId: string,
+      modelId?: string,
+      sourceId?: string
+    ): Promise<BackendEnvelope<ProviderPreview>> => invoke('providers:catalog-detail', providerId, modelId, sourceId),
     /** Effective provider catalog sources — enabled built-ins (models.dev) +
      *  custom user-added ones. Same shape as skills/mcp registry sources. */
     sources: (): Promise<RegistrySource[]> => list<RegistrySource>('providers:sources'),

@@ -78,9 +78,44 @@ export const KIND_LABEL: Record<NodeKind, string> = {
 
 /** Connective English tokens too common to link on. */
 const STOP = new Set([
-  'the', 'and', 'for', 'with', 'that', 'this', 'from', 'are', 'was', 'you', 'your', 'our', 'their',
-  'its', 'not', 'but', 'has', 'have', 'had', 'will', 'can', 'all', 'use', 'used', 'using', 'when',
-  'what', 'which', 'into', 'onto', 'per', 'via', 'any', 'each', 'them', 'they', 'than', 'then',
+  'the',
+  'and',
+  'for',
+  'with',
+  'that',
+  'this',
+  'from',
+  'are',
+  'was',
+  'you',
+  'your',
+  'our',
+  'their',
+  'its',
+  'not',
+  'but',
+  'has',
+  'have',
+  'had',
+  'will',
+  'can',
+  'all',
+  'use',
+  'used',
+  'using',
+  'when',
+  'what',
+  'which',
+  'into',
+  'onto',
+  'per',
+  'via',
+  'any',
+  'each',
+  'them',
+  'they',
+  'than',
+  'then',
 ]);
 
 /** Mixed CJK/Latin tokenizer — Latin/digit word chunks plus Chinese 2-grams
@@ -172,7 +207,12 @@ export function buildGraph(payload: MemoryGraphPayload): MemoryGraph {
       name: truncate(doc.name || doc.key, 24),
       kind: 'doc',
       size: 17,
-      detail: { kind: 'doc', title: doc.name || doc.key, text: doc.content, meta: `${doc.docType || 'doc'} · ${doc.key}` },
+      detail: {
+        kind: 'doc',
+        title: doc.name || doc.key,
+        text: doc.content,
+        meta: `${doc.docType || 'doc'} · ${doc.key}`,
+      },
     });
     link(id, 'hub:knowledge', 2);
     contentNodes.push({ id, tokens: tokenize(`${doc.name} ${doc.content}`) });

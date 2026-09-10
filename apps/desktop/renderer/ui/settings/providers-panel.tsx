@@ -11,7 +11,7 @@
 // currently holds the default model gets a blue highlight.
 
 import { useEffect, useMemo, useState } from 'react';
-import { EmptyState, Button, AdaptiveGridSkeleton, Badge  } from '@renderer/ui/primitives';
+import { EmptyState, Button, AdaptiveGridSkeleton, Badge } from '@renderer/ui/primitives';
 import { Icon } from '@renderer/ui/components/icon';
 import { ProviderIcon } from '@renderer/ui/components/provider-icon';
 import { HubSearch, type CatalogHit } from './tools/hub-search';

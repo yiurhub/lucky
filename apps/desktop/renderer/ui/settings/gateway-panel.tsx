@@ -32,7 +32,9 @@ const TAB_ITEMS = [
   { value: 'logs', label: '运行日志' },
 ];
 
-const sumMetrics = (status: { metrics: Record<string, { inbound: number; outbound: number; failed: number }> }): {
+const sumMetrics = (status: {
+  metrics: Record<string, { inbound: number; outbound: number; failed: number }>;
+}): {
   inbound: number;
   outbound: number;
   failed: number;
@@ -236,7 +238,9 @@ export function GatewayPanel(): React.JSX.Element {
           ) : draft ? (
             <>
               {save.isError && (
-                <p className={m('gw-editor-error')}>保存失败：{save.error instanceof Error ? save.error.message : String(save.error)}</p>
+                <p className={m('gw-editor-error')}>
+                  保存失败：{save.error instanceof Error ? save.error.message : String(save.error)}
+                </p>
               )}
               {save.isSuccess && save.data?.ok && <p className={m('gw-saved-hint')}>已保存并按新配置重连全部平台。</p>}
               <PlatformForm

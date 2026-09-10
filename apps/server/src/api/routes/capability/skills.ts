@@ -86,7 +86,8 @@ app.get('/sources', async (c) => {
 // Registered ahead of GET /:name — Hono matches routes in registration
 // order, so this must come first or "preview" would resolve as a name.
 const PREVIEW_MAX_BYTES = 64 * 1024;
-const BINARY_EXT = /\.(png|jpe?g|gif|webp|avif|ico|bmp|pdf|zip|gz|tar|7z|exe|dll|so|dylib|bin|woff2?|ttf|otf|eot|mp3|mp4|wav|ogg|webm)$/i;
+const BINARY_EXT =
+  /\.(png|jpe?g|gif|webp|avif|ico|bmp|pdf|zip|gz|tar|7z|exe|dll|so|dylib|bin|woff2?|ttf|otf|eot|mp3|mp4|wav|ogg|webm)$/i;
 
 // Binary sniff — a NUL byte in the contents means non-text.
 const NUL = String.fromCharCode(0);

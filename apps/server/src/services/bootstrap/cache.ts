@@ -35,7 +35,11 @@ async function mtimesOf(files: readonly string[]): Promise<number[]> {
   );
 }
 
-export async function cachedByMtimes<T>(key: string, files: readonly string[], loader: () => T | Promise<T>): Promise<T> {
+export async function cachedByMtimes<T>(
+  key: string,
+  files: readonly string[],
+  loader: () => T | Promise<T>
+): Promise<T> {
   const mtimes = await mtimesOf(files);
   const existing = cache.get(key) as Entry<T> | undefined;
   // Treat all-zero as "no files yet exist" — always reload so the first

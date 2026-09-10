@@ -117,9 +117,7 @@ function mergedServers(): McpEntry[] {
   for (const s of fromConfig) byName.set(s.name, s);
   for (const raw of ipc.servers) {
     // Same legacy normalisation for mcp.json rows (command slot holding a URL).
-    const s: McpEntry = isHttpUrlCommand(raw.command)
-      ? { ...raw, url: raw.command!.trim(), command: undefined }
-      : raw;
+    const s: McpEntry = isHttpUrlCommand(raw.command) ? { ...raw, url: raw.command!.trim(), command: undefined } : raw;
     byName.set(s.name, s); // IPC wins on conflict
   }
   return [...byName.values()];

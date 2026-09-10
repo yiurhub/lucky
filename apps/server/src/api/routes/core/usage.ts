@@ -156,7 +156,11 @@ app.get('/aggregate', async (c) => {
   const d = Math.floor(days);
   const sessionFilter = c.req.query('session');
   const body = await cachedJsonString(`usage:aggregate:${d}:${sessionFilter ?? ''}`, [usageDbFile()], () => {
-    const rows = readUsageRows({ from: windowStart(d), to: Date.now(), ...(sessionFilter ? { thread: sessionFilter } : {}) });
+    const rows = readUsageRows({
+      from: windowStart(d),
+      to: Date.now(),
+      ...(sessionFilter ? { thread: sessionFilter } : {}),
+    });
     const byThread = new Map<string, UsageRec[]>();
     for (const r of rows) {
       const list = byThread.get(r.thread_id) ?? [];
@@ -232,7 +236,7 @@ app.get('/provider-stats', async (c) => {
       requests: s.requests,
       tokens: s.tokens,
       cost: s.cost.toFixed(6),
-      successRate: s.requests > 0 ? ((s.ok / s.requests) * 100) : 0,
+      successRate: s.requests > 0 ? (s.ok / s.requests) * 100 : 0,
       avgLatencyMs: s.latencyN > 0 ? Math.round(s.latencySum / s.latencyN) : 0,
     }))
   );
@@ -255,12 +259,13 @@ app.get('/model-stats', async (c) => {
 app.get('/trends', async (c) => {
   const body = await cachedJsonString(`usage:trends:${statsKey(c)}`, [usageDbFile()], () => {
     const rows = statsRows(c);
-    const byDate = new Map<string, { date: string; input: number; output: number; cacheRead: number; cacheWrite: number; cost: number }>();
+    const byDate = new Map<
+      string,
+      { date: string; input: number; output: number; cacheRead: number; cacheWrite: number; cost: number }
+    >();
     for (const r of rows) {
       const date = localDate(r.created_at);
-      const p =
-        byDate.get(date) ??
-        { date, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
+      const p = byDate.get(date) ?? { date, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
       p.input += Math.max(0, num(r.input_tokens) - num(r.cache_read) - num(r.cache_write));
       p.output += num(r.output_tokens);
       p.cacheRead += num(r.cache_read);
@@ -303,9 +308,7 @@ function groupStats(
   for (const r of statsRows(c)) {
     const key = keyOf(r);
     if (!key) continue;
-    const g =
-      groups.get(key) ??
-      { key, requests: 0, tokens: 0, cost: 0, ok: 0, latencySum: 0, latencyN: 0 };
+    const g = groups.get(key) ?? { key, requests: 0, tokens: 0, cost: 0, ok: 0, latencySum: 0, latencyN: 0 };
     g.requests += 1;
     g.tokens += num(r.total_tokens) || num(r.input_tokens) + num(r.output_tokens);
     g.cost += cost(r);

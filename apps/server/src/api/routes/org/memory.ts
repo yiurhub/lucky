@@ -54,7 +54,9 @@ async function memoryService(): Promise<MemorySvc | null> {
 /** Persona cards for the graph anchors — persona.json parsed so the node
  *  preview shows the real persona (character / traits / backstory), not an
  *  id+name shell. Directories without a readable persona.json are skipped. */
-async function listPersonas(): Promise<Array<{ id: string; name: string; character?: string; traits?: string[]; backstory?: string }>> {
+async function listPersonas(): Promise<
+  Array<{ id: string; name: string; character?: string; traits?: string[]; backstory?: string }>
+> {
   let dirs;
   try {
     dirs = await readdir(CHARACTERS_DIR, { withFileTypes: true });
@@ -75,7 +77,9 @@ async function listPersonas(): Promise<Array<{ id: string; name: string; charact
         id: d.name,
         name: typeof p.name === 'string' ? p.name : d.name,
         ...(typeof p.character === 'string' && p.character ? { character: p.character } : {}),
-        ...(Array.isArray(p.traits) ? { traits: p.traits.filter((t): t is string => typeof t === 'string' && t !== '') } : {}),
+        ...(Array.isArray(p.traits)
+          ? { traits: p.traits.filter((t): t is string => typeof t === 'string' && t !== '') }
+          : {}),
         ...(typeof p.backstory === 'string' && p.backstory ? { backstory: p.backstory } : {}),
       });
     } catch {

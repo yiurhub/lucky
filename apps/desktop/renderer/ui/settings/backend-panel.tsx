@@ -212,7 +212,13 @@ export function BackendPanel(): React.JSX.Element {
         ) : state.phase === 'error' ? (
           <EmptyState
             variant="error"
-            title={state.status === 0 ? (source === 'backend' ? '无法连接后端' : '加载失败') : `加载失败 · HTTP ${state.status}`}
+            title={
+              state.status === 0
+                ? source === 'backend'
+                  ? '无法连接后端'
+                  : '加载失败'
+                : `加载失败 · HTTP ${state.status}`
+            }
             hint={
               <span className={m('config-error-hint')}>
                 {state.error ? <span>{state.error}</span> : null}

@@ -99,7 +99,10 @@ function JsonField({
   const invalid = text !== null;
   return (
     <label className={m('gw-field')}>
-      <span className={m('gw-field-label')}>{label}{invalid && ' （JSON 无效，未应用）'}</span>
+      <span className={m('gw-field-label')}>
+        {label}
+        {invalid && ' （JSON 无效，未应用）'}
+      </span>
       <TextArea
         value={current}
         rows={5}
@@ -127,7 +130,13 @@ interface Props {
   reconnecting: string | null;
 }
 
-export function PlatformForm({ draft, onChange, statusByPlatform, onReconnect, reconnecting }: Props): React.JSX.Element {
+export function PlatformForm({
+  draft,
+  onChange,
+  statusByPlatform,
+  onReconnect,
+  reconnecting,
+}: Props): React.JSX.Element {
   const names = Object.keys(draft.platforms);
   const [selected, setSelected] = useState<string>(names[0] ?? '');
   const current = selected ? draft.platforms[selected] : undefined;
@@ -197,7 +206,12 @@ export function PlatformForm({ draft, onChange, statusByPlatform, onReconnect, r
         )}
         <div className={m('gw-session-reset')}>
           <span className={m('gw-card-title')}>会话重置</span>
-          <Dropdown value={draft.sessionReset.mode} items={RESET_MODE_ITEMS} onChange={(v) => patchReset({ mode: v as GatewayConfig['sessionReset']['mode'] })} compact />
+          <Dropdown
+            value={draft.sessionReset.mode}
+            items={RESET_MODE_ITEMS}
+            onChange={(v) => patchReset({ mode: v as GatewayConfig['sessionReset']['mode'] })}
+            compact
+          />
           {draft.sessionReset.mode !== 'none' && (
             <>
               {(draft.sessionReset.mode === 'daily' || draft.sessionReset.mode === 'both') && (
@@ -223,7 +237,11 @@ export function PlatformForm({ draft, onChange, statusByPlatform, onReconnect, r
                   />
                 </label>
               )}
-              <Toggle checked={draft.sessionReset.notify} onChange={(v) => patchReset({ notify: v })} label="重置后通知" />
+              <Toggle
+                checked={draft.sessionReset.notify}
+                onChange={(v) => patchReset({ notify: v })}
+                label="重置后通知"
+              />
             </>
           )}
         </div>
@@ -258,7 +276,12 @@ export function PlatformForm({ draft, onChange, statusByPlatform, onReconnect, r
 
           {spec.fields.map((f) =>
             f.json ? (
-              <JsonField key={f.key} label={f.label} value={current.extra[f.key]} onChange={(v) => patchExtra(f.key, v)} />
+              <JsonField
+                key={f.key}
+                label={f.label}
+                value={current.extra[f.key]}
+                onChange={(v) => patchExtra(f.key, v)}
+              />
             ) : (
               <label key={f.key} className={m('gw-field')}>
                 <span className={m('gw-field-label')}>{f.label}</span>
@@ -267,7 +290,9 @@ export function PlatformForm({ draft, onChange, statusByPlatform, onReconnect, r
                   autoComplete="off"
                   value={String((f.key === 'token' ? current.token : current.extra[f.key]) ?? '')}
                   placeholder={f.secret ? '••••••••' : ''}
-                  onChange={(v) => (f.key === 'token' ? patchCurrent({ token: v || undefined }) : patchExtra(f.key, v || undefined))}
+                  onChange={(v) =>
+                    f.key === 'token' ? patchCurrent({ token: v || undefined }) : patchExtra(f.key, v || undefined)
+                  }
                 />
               </label>
             )
@@ -275,25 +300,43 @@ export function PlatformForm({ draft, onChange, statusByPlatform, onReconnect, r
 
           <label className={m('gw-field')}>
             <span className={m('gw-field-label')}>回复范围（replyTo）</span>
-            <Dropdown value={current.replyToMode} items={REPLY_TO_ITEMS} onChange={(v) => patchCurrent({ replyToMode: v as PlatformConfig['replyToMode'] })} compact />
+            <Dropdown
+              value={current.replyToMode}
+              items={REPLY_TO_ITEMS}
+              onChange={(v) => patchCurrent({ replyToMode: v as PlatformConfig['replyToMode'] })}
+              compact
+            />
           </label>
 
           <div className={m('gw-field-row')}>
             <label className={m('gw-field')}>
               <span className={m('gw-field-label')}>主频道 chatId（可选）</span>
-              <TextInput value={current.homeChannel?.chatId ?? ''} onChange={(v) => patchCurrent({ homeChannel: { ...current.homeChannel, chatId: v || undefined } })} />
+              <TextInput
+                value={current.homeChannel?.chatId ?? ''}
+                onChange={(v) => patchCurrent({ homeChannel: { ...current.homeChannel, chatId: v || undefined } })}
+              />
             </label>
             <label className={m('gw-field')}>
               <span className={m('gw-field-label')}>主频道名称（可选）</span>
-              <TextInput value={current.homeChannel?.name ?? ''} onChange={(v) => patchCurrent({ homeChannel: { ...current.homeChannel, name: v || undefined } })} />
+              <TextInput
+                value={current.homeChannel?.name ?? ''}
+                onChange={(v) => patchCurrent({ homeChannel: { ...current.homeChannel, name: v || undefined } })}
+              />
             </label>
           </div>
 
-          <Toggle checked={current.typingIndicator} onChange={(v) => patchCurrent({ typingIndicator: v })} label="输入中指示器" />
+          <Toggle
+            checked={current.typingIndicator}
+            onChange={(v) => patchCurrent({ typingIndicator: v })}
+            label="输入中指示器"
+          />
           {current.typingIndicator && (
             <label className={m('gw-field')}>
               <span className={m('gw-field-label')}>输入中状态文案（可选）</span>
-              <TextInput value={current.typingStatusText ?? ''} onChange={(v) => patchCurrent({ typingStatusText: v || undefined })} />
+              <TextInput
+                value={current.typingStatusText ?? ''}
+                onChange={(v) => patchCurrent({ typingStatusText: v || undefined })}
+              />
             </label>
           )}
           <Toggle

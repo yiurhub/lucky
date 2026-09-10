@@ -120,10 +120,7 @@ function validate(state: FormState, existing: readonly string[]): Validation {
     envValid,
     urlValid,
     headersValid,
-    ok:
-      nameValid &&
-      nameAvailable &&
-      (state.transport === 'url' ? urlValid && headersValid : commandValid && envValid),
+    ok: nameValid && nameAvailable && (state.transport === 'url' ? urlValid && headersValid : commandValid && envValid),
   };
 }
 
@@ -206,7 +203,11 @@ function HeaderRows({
         </div>
       ))}
       {!disabled ? (
-        <button type="button" className={sc('header-rows-add')} onClick={() => onChange([...rows, { key: '', value: '' }])}>
+        <button
+          type="button"
+          className={sc('header-rows-add')}
+          onClick={() => onChange([...rows, { key: '', value: '' }])}
+        >
           + 添加 header
         </button>
       ) : null}
@@ -339,7 +340,11 @@ export function McpAddModal({
         <div className={sc('shell-header-wrap')}>
           <span className="shell-header">
             <span className="shell-header-eyebrow">
-              {mode === 'inspect' ? 'INSPECT · MCP MANIFEST' : mode === 'amend' ? 'AMEND · MCP MANIFEST' : 'DISPATCH · MCP DAEMON'}
+              {mode === 'inspect'
+                ? 'INSPECT · MCP MANIFEST'
+                : mode === 'amend'
+                  ? 'AMEND · MCP MANIFEST'
+                  : 'DISPATCH · MCP DAEMON'}
             </span>
             <span className="shell-header-id">{manifestNo}</span>
             <span className="shell-header-dot">·</span>
@@ -477,7 +482,12 @@ export function McpAddModal({
                   onChange={(v) => patch({ command: v })}
                 />
               </Row>
-              <Row index={3} label="Arguments" hint="one per line · enter / comma / space" complete={state.args.length > 0}>
+              <Row
+                index={3}
+                label="Arguments"
+                hint="one per line · enter / comma / space"
+                complete={state.args.length > 0}
+              >
                 <ChipInput
                   readOnly={readOnly}
                   values={state.args}
@@ -511,7 +521,12 @@ export function McpAddModal({
         </div>
 
         <aside className={sc('shell-aside manifest-aside')}>
-          <TelemetryPane state={state} remote={remote} envValid={validation.envValid} headersValid={validation.headersValid} />
+          <TelemetryPane
+            state={state}
+            remote={remote}
+            envValid={validation.envValid}
+            headersValid={validation.headersValid}
+          />
           <div className={sc('manifest-stamp-stage')}>
             <InspectorSeal
               state={readOnly ? 'dispatched' : sealState}
@@ -546,9 +561,7 @@ export function McpAddModal({
                           : 'awaiting declaration'
               }
             />
-            {phase === 'success' && (
-              <span className={sc('manifest-burst')} aria-hidden />
-            )}
+            {phase === 'success' && <span className={sc('manifest-burst')} aria-hidden />}
             {phase === 'success' && (
               <span className={sc('manifest-sparkles')} aria-hidden>
                 <i style={{ ['--tx' as string]: '52px', ['--ty' as string]: '-20px', ['--d' as string]: '0s' }} />
@@ -656,7 +669,7 @@ function TelemetryPane({
                 .filter((h) => h.key.trim())
                 .map((h, i) => (
                   <div className={sc('telemetry-line')} key={i}>
-                    <span className={sc('telemetry-prompt')}>  </span>
+                    <span className={sc('telemetry-prompt')}> </span>
                     <span>{h.key.trim()}: ★★★</span>
                   </div>
                 ))}
@@ -701,7 +714,8 @@ function ScoreLine({
   validation: Validation;
   remote: boolean;
 }): React.JSX.Element {
-  const nameState = state.name.trim() === '' ? 'pending' : validation.nameValid && validation.nameAvailable ? 'ok' : 'fail';
+  const nameState =
+    state.name.trim() === '' ? 'pending' : validation.nameValid && validation.nameAvailable ? 'ok' : 'fail';
   const cmdState = remote
     ? state.url.trim() === ''
       ? 'pending'

@@ -113,9 +113,12 @@ export function McpTab(): React.JSX.Element {
   // so the socket lives exactly as long as the list does.
   useEffect(
     () =>
-      connectEvents((event) => {
-        if (event === 'mcp.enabled-changed') void fetchFast();
-      }, () => {}),
+      connectEvents(
+        (event) => {
+          if (event === 'mcp.enabled-changed') void fetchFast();
+        },
+        () => {}
+      ),
     []
   );
   async function toggle(id: string, enabled: boolean): Promise<void> {
@@ -133,7 +136,10 @@ export function McpTab(): React.JSX.Element {
         try {
           const r = await window.lucky.mcp.test(id);
           probeOk = !!(r && 'ok' in r && r.ok);
-          setFlash((prev) => ({ ...prev, [id]: { ok: probeOk, needsAuth: !!r?.needsAuth, backendDown: !r || !!r.backendDown, at: Date.now() } }));
+          setFlash((prev) => ({
+            ...prev,
+            [id]: { ok: probeOk, needsAuth: !!r?.needsAuth, backendDown: !r || !!r.backendDown, at: Date.now() },
+          }));
         } catch {
           setFlash((prev) => ({ ...prev, [id]: { ok: false, backendDown: true, at: Date.now() } }));
         }
@@ -176,7 +182,9 @@ export function McpTab(): React.JSX.Element {
   /** Payload union → the add/update request body (transport-tagged). auth
    *  rides along: PUT replaces the whole spec, so dropping it would strip
    *  a hub-installed `auth: 'oauth'` marker from the entry. */
-  function toBody(payload: McpAddPayload):
+  function toBody(
+    payload: McpAddPayload
+  ):
     | { name: string; command: string; args: string[]; env?: Record<string, string> }
     | { name: string; url: string; type?: 'http' | 'sse'; headers?: Record<string, string>; auth?: 'oauth' } {
     return 'command' in payload
@@ -567,7 +575,13 @@ function McpCard({
           <span className={m('reg-card-flash-pill')}>
             <Icon name={flash.ok ? 'check' : 'alert-triangle'} size={16} />
             <span>
-              {flash.ok ? 'REACHABLE' : flash.needsAuth ? 'NEEDS AUTH' : flash.backendDown ? '后端不可达' : 'UNREACHABLE'}
+              {flash.ok
+                ? 'REACHABLE'
+                : flash.needsAuth
+                  ? 'NEEDS AUTH'
+                  : flash.backendDown
+                    ? '后端不可达'
+                    : 'UNREACHABLE'}
             </span>
           </span>
         </div>

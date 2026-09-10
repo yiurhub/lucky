@@ -129,10 +129,12 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
   ctx.effect(() => {
     // One facade import feeds the card loader, the binding enumeration, and
     // the default-card resolution.
-    const facade = (import('lucky/dist/services/persona/persona.js') as Promise<{
-      getSessionPersona: (sid: string) => Promise<unknown>;
-      listPersonaBindings: () => Promise<Record<string, string>>;
-    }>).then((m) => {
+    const facade = (
+      import('lucky/dist/services/persona/persona.js') as Promise<{
+        getSessionPersona: (sid: string) => Promise<unknown>;
+        listPersonaBindings: () => Promise<Record<string, string>>;
+      }>
+    ).then((m) => {
       loadCard = async (sid: string): Promise<PersonaCard> =>
         toCard((await m.getSessionPersona(sid)) as Partial<PersonaCard> | undefined);
       listBoundSessions = async () => Object.keys(await m.listPersonaBindings());

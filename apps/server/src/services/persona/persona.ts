@@ -76,9 +76,7 @@ export async function listPersonas(): Promise<Persona[]> {
   await ensureDir();
   try {
     const dirs = (await readdir(CHARS_DIR, { withFileTypes: true })).filter((d) => d.isDirectory());
-    const stats = await Promise.all(
-      dirs.map((d) => stat(join(CHARS_DIR, d.name, 'persona.json')).catch(() => null))
-    );
+    const stats = await Promise.all(dirs.map((d) => stat(join(CHARS_DIR, d.name, 'persona.json')).catch(() => null)));
     const present = dirs
       .map((d, i) => ({ id: d.name, path: join(CHARS_DIR, d.name, 'persona.json'), mtimeMs: stats[i]?.mtimeMs }))
       .flatMap((f) => (f.mtimeMs === undefined ? [] : [f]));

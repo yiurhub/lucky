@@ -30,9 +30,7 @@ const INITIALIZE_BODY = JSON.stringify({
  *  SSE stream whose `data:` line carries it (both legal under Streamable
  *  HTTP). Returns null when neither shape parses. */
 function parseReply(text: string, contentType: string): Record<string, unknown> | null {
-  const raw = /text\/event-stream/i.test(contentType)
-    ? (/^data:(.*)$/m.exec(text)?.[1] ?? '').trim()
-    : text.trim();
+  const raw = /text\/event-stream/i.test(contentType) ? (/^data:(.*)$/m.exec(text)?.[1] ?? '').trim() : text.trim();
   if (!raw) return null;
   try {
     return JSON.parse(raw) as Record<string, unknown>;

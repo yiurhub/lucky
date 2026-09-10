@@ -155,21 +155,122 @@ export interface AdapterMeta {
  *  adapters actually support. */
 export const ADAPTER_CATALOG: readonly AdapterMeta[] = [
   // ── Skill adapters ─────────────────────────────────────────────────
-  { id: 'skillsh', kind: 'skill', label: 'skills.sh', sub: 'skills.sh 兼容 hub', baseUrlRequired: true, baseUrlPlaceholder: 'https://skills.sh', searchable: true },
-  { id: 'github', kind: 'skill', label: 'GitHub', sub: 'GitHub Contents API（Anthropic/OpenAI/HF/NVIDIA taps）', baseUrlRequired: true, baseUrlPlaceholder: 'https://api.github.com', searchable: true },
-  { id: 'claude-marketplace', kind: 'skill', label: 'Claude marketplace', sub: 'GitHub marketplace taps', baseUrlRequired: true, baseUrlPlaceholder: 'https://api.github.com', searchable: true },
-  { id: 'clawhub', kind: 'skill', label: 'ClawHub', sub: 'clawhub.ai API', baseUrlRequired: true, baseUrlPlaceholder: 'https://clawhub.ai/api/v1', searchable: true },
-  { id: 'lobehub', kind: 'skill', label: 'LobeHub', sub: 'LobeHub agent marketplace', baseUrlRequired: true, baseUrlPlaceholder: 'https://chat-agents.lobehub.com', searchable: true },
-  { id: 'well-known', kind: 'skill', label: '.well-known', sub: '/.well-known/skills/index.json', baseUrlRequired: true, baseUrlPlaceholder: 'https://example.com', searchable: true },
-  { id: 'url', kind: 'skill', label: 'Direct URL', sub: '直接 SKILL.md URL', baseUrlRequired: false, searchable: false },
+  {
+    id: 'skillsh',
+    kind: 'skill',
+    label: 'skills.sh',
+    sub: 'skills.sh 兼容 hub',
+    baseUrlRequired: true,
+    baseUrlPlaceholder: 'https://skills.sh',
+    searchable: true,
+  },
+  {
+    id: 'github',
+    kind: 'skill',
+    label: 'GitHub',
+    sub: 'GitHub Contents API（Anthropic/OpenAI/HF/NVIDIA taps）',
+    baseUrlRequired: true,
+    baseUrlPlaceholder: 'https://api.github.com',
+    searchable: true,
+  },
+  {
+    id: 'claude-marketplace',
+    kind: 'skill',
+    label: 'Claude marketplace',
+    sub: 'GitHub marketplace taps',
+    baseUrlRequired: true,
+    baseUrlPlaceholder: 'https://api.github.com',
+    searchable: true,
+  },
+  {
+    id: 'clawhub',
+    kind: 'skill',
+    label: 'ClawHub',
+    sub: 'clawhub.ai API',
+    baseUrlRequired: true,
+    baseUrlPlaceholder: 'https://clawhub.ai/api/v1',
+    searchable: true,
+  },
+  {
+    id: 'lobehub',
+    kind: 'skill',
+    label: 'LobeHub',
+    sub: 'LobeHub agent marketplace',
+    baseUrlRequired: true,
+    baseUrlPlaceholder: 'https://chat-agents.lobehub.com',
+    searchable: true,
+  },
+  {
+    id: 'well-known',
+    kind: 'skill',
+    label: '.well-known',
+    sub: '/.well-known/skills/index.json',
+    baseUrlRequired: true,
+    baseUrlPlaceholder: 'https://example.com',
+    searchable: true,
+  },
+  {
+    id: 'url',
+    kind: 'skill',
+    label: 'Direct URL',
+    sub: '直接 SKILL.md URL',
+    baseUrlRequired: false,
+    searchable: false,
+  },
   // ── MCP adapters ───────────────────────────────────────────────────
-  { id: 'official', kind: 'mcp', label: 'Official Registry', sub: 'registry.modelcontextprotocol.io', baseUrlRequired: true, baseUrlPlaceholder: 'https://registry.modelcontextprotocol.io', searchable: true },
-  { id: 'catalog', kind: 'mcp', label: 'Built-in Catalog', sub: '内置精选 MCP 目录', baseUrlRequired: false, searchable: false },
+  {
+    id: 'official',
+    kind: 'mcp',
+    label: 'Official Registry',
+    sub: 'registry.modelcontextprotocol.io',
+    baseUrlRequired: true,
+    baseUrlPlaceholder: 'https://registry.modelcontextprotocol.io',
+    searchable: true,
+  },
+  {
+    id: 'catalog',
+    kind: 'mcp',
+    label: 'Built-in Catalog',
+    sub: '内置精选 MCP 目录',
+    baseUrlRequired: false,
+    searchable: false,
+  },
   // ── Provider adapters ──────────────────────────────────────────────
-  { id: 'presets', kind: 'provider', label: 'Provider presets', sub: '内置 provider 预设', baseUrlRequired: false, searchable: false },
-  { id: 'modelsdev', kind: 'provider', label: 'models.dev', sub: 'models.dev JSON dump', baseUrlRequired: true, baseUrlPlaceholder: 'https://models.dev/api.json', searchable: true },
-  { id: 'openai', kind: 'provider', label: 'OpenAI /v1/models', sub: 'OpenAI-compatible 列表', baseUrlRequired: true, baseUrlPlaceholder: 'https://api.openai.com/v1', searchable: false },
-  { id: 'anthropic', kind: 'provider', label: 'Anthropic /v1/models', sub: 'Anthropic-style 列表', baseUrlRequired: true, baseUrlPlaceholder: 'https://api.anthropic.com/v1', searchable: false },
+  {
+    id: 'presets',
+    kind: 'provider',
+    label: 'Provider presets',
+    sub: '内置 provider 预设',
+    baseUrlRequired: false,
+    searchable: false,
+  },
+  {
+    id: 'modelsdev',
+    kind: 'provider',
+    label: 'models.dev',
+    sub: 'models.dev JSON dump',
+    baseUrlRequired: true,
+    baseUrlPlaceholder: 'https://models.dev/api.json',
+    searchable: true,
+  },
+  {
+    id: 'openai',
+    kind: 'provider',
+    label: 'OpenAI /v1/models',
+    sub: 'OpenAI-compatible 列表',
+    baseUrlRequired: true,
+    baseUrlPlaceholder: 'https://api.openai.com/v1',
+    searchable: false,
+  },
+  {
+    id: 'anthropic',
+    kind: 'provider',
+    label: 'Anthropic /v1/models',
+    sub: 'Anthropic-style 列表',
+    baseUrlRequired: true,
+    baseUrlPlaceholder: 'https://api.anthropic.com/v1',
+    searchable: false,
+  },
 ];
 
 /** Built-in MCP catalog entries — curated servers shipped with lucky.
@@ -428,9 +529,7 @@ export async function mcpOfficialDetail(src: RegistrySource, id: string): Promis
   let installCommand: string | undefined;
   if (resolved) {
     installCommand =
-      'command' in resolved.spec
-        ? [resolved.spec.command, ...(resolved.spec.args ?? [])].join(' ')
-        : resolved.spec.url;
+      'command' in resolved.spec ? [resolved.spec.command, ...(resolved.spec.args ?? [])].join(' ') : resolved.spec.url;
   }
   const repositoryUrl = typeof s.repository?.url === 'string' && s.repository.url ? s.repository.url : undefined;
   // Same posture as ProviderPreview.icon — only absolute http(s) URLs ride.
@@ -443,7 +542,9 @@ export async function mcpOfficialDetail(src: RegistrySource, id: string): Promis
     ...(s.version ? { version: s.version } : {}),
     ...(s.readme ? { readme: s.readme } : {}),
     ...(repositoryUrl ? { repositoryUrl } : {}),
-    ...(s.remotes?.length ? { remotes: s.remotes.map((r) => ({ ...(r.type ? { type: r.type } : {}), url: r.url })) } : {}),
+    ...(s.remotes?.length
+      ? { remotes: s.remotes.map((r) => ({ ...(r.type ? { type: r.type } : {}), url: r.url })) }
+      : {}),
     ...(s.packages?.length
       ? {
           packages: s.packages.map((p) => ({

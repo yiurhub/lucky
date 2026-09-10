@@ -413,7 +413,7 @@ export function HubSearch({
   const previewReg = previewHit && 'registryId' in previewHit ? previewHit : null;
   const previewInstalled = previewReg
     ? (isSkill(kind)
-        ? installedKeys?.has(previewReg.id) ?? false
+        ? (installedKeys?.has(previewReg.id) ?? false)
         : mcpInstalled(previewReg, installedKeys ?? new Set())) || installedLocal.has(previewReg.id)
     : false;
 

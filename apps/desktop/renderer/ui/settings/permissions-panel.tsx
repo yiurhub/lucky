@@ -160,14 +160,17 @@ export function PermissionsPanel(): React.JSX.Element {
    *  the fetch-on-switch does. */
   useEffect(
     () =>
-      connectEvents((event) => {
-        if (event !== 'permission.mode-changed') return;
-        void getPermissionMode()
-          .then(setPm)
-          .catch(() => {
-            /* keep last good */
-          });
-      }, () => {}),
+      connectEvents(
+        (event) => {
+          if (event !== 'permission.mode-changed') return;
+          void getPermissionMode()
+            .then(setPm)
+            .catch(() => {
+              /* keep last good */
+            });
+        },
+        () => {}
+      ),
     []
   );
 

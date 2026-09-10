@@ -227,7 +227,10 @@ export class DiscordAdapter implements BasePlatformAdapter {
       const form = new FormData();
       form.append(
         'payload_json',
-        JSON.stringify({ content: (caption ?? '').slice(0, MAX_CONTENT_LENGTH), attachments: [{ id: 0, filename: name }] })
+        JSON.stringify({
+          content: (caption ?? '').slice(0, MAX_CONTENT_LENGTH),
+          attachments: [{ id: 0, filename: name }],
+        })
       );
       form.append('files[0]', new Blob([bytes]), name);
       const res = await fetch(`${REST_BASE}/channels/${chatId}/messages`, {

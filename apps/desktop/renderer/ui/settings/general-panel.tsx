@@ -95,10 +95,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
   // Sources: desktop settings writes (IPC), the backend bus via the WS bridge
   // (config default change, session binding change). The WS branch silently
   // degrades — the refetch is cheap and cached backend-side.
-  useEffect(
-    () => window.lucky.events.on('settings:updated', () => refreshStats()),
-    [refreshStats]
-  );
+  useEffect(() => window.lucky.events.on('settings:updated', () => refreshStats()), [refreshStats]);
   useEffect(() => {
     let disposed = false;
     let ws: WebSocket | null = null;

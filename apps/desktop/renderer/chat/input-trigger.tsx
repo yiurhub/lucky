@@ -36,10 +36,14 @@ interface Hit {
   end: number;
 }
 
-function activeAtToken(line: string, cursorCol: number): { prefix: string; query: string; quoted: boolean } | undefined {
+function activeAtToken(
+  line: string,
+  cursorCol: number
+): { prefix: string; query: string; quoted: boolean } | undefined {
   const before = line.slice(0, cursorCol);
   const quoted = /(?:^|\s)(@"([^"]*))$/u.exec(before);
-  if (quoted?.[1] !== undefined && quoted[2] !== undefined) return { prefix: quoted[1], query: quoted[2], quoted: true };
+  if (quoted?.[1] !== undefined && quoted[2] !== undefined)
+    return { prefix: quoted[1], query: quoted[2], quoted: true };
   const plain = /(?:^|\s)(@([^\s]*))$/u.exec(before);
   if (plain?.[1] === undefined || plain[2] === undefined) return undefined;
   return { prefix: plain[1], query: plain[2], quoted: false };
@@ -76,10 +80,7 @@ function detectTrigger(draft: string, caret: number): Hit | null {
 
 /** dsh formatFileMention: directories trail a slash; the quoted form is
  *  preserved when the user typed it (or the path needs quoting). */
-function formatFileMention(
-  candidate: FileReferenceCandidate,
-  preserveQuote: boolean
-): string | undefined {
+function formatFileMention(candidate: FileReferenceCandidate, preserveQuote: boolean): string | undefined {
   const path = candidate.kind === 'directory' ? `${candidate.path}/` : candidate.path;
   if (/[\u0000-\u001f\u007f-\u009f"]/u.test(path)) return undefined;
   if (!(preserveQuote || /\s/u.test(path))) return `@${path}`;
@@ -125,10 +126,7 @@ type MenuAction =
 const flat = (groups: Group[]): Array<{ source: Source; index: number }> =>
   groups.flatMap((g) => g.items.map((_, index) => ({ source: g.source, index })));
 
-const validHighlight = (
-  hl: MenuState['highlight'],
-  groups: Group[]
-): MenuState['highlight'] => {
+const validHighlight = (hl: MenuState['highlight'], groups: Group[]): MenuState['highlight'] => {
   if (!hl) return null;
   const g = groups.find((x) => x.source === hl.source);
   return g && hl.index < g.items.length ? hl : null;
@@ -150,20 +148,25 @@ function reducer(state: MenuState, action: MenuAction): MenuState {
       const groups = state.groups.map((g) =>
         g.source === action.source ? { ...g, status: 'ready' as const, items: action.items } : g
       );
-      if (groups.every((g) => g.status === 'ready' && g.items.length === 0)) return { hit: null, groups: [], highlight: null };
+      if (groups.every((g) => g.status === 'ready' && g.items.length === 0))
+        return { hit: null, groups: [], highlight: null };
       return { ...state, groups, highlight: validHighlight(state.highlight, groups) ?? firstHighlight(groups) };
     }
     case 'drop': {
       const groups = state.groups.filter((g) => g.source !== action.source);
-      if (groups.length === 0 || groups.every((g) => g.items.length === 0)) return { hit: null, groups: [], highlight: null };
+      if (groups.length === 0 || groups.every((g) => g.items.length === 0))
+        return { hit: null, groups: [], highlight: null };
       return { ...state, groups, highlight: validHighlight(state.highlight, groups) ?? firstHighlight(groups) };
     }
     case 'move': {
       const pos = flat(state.groups);
       if (pos.length === 0) return state;
-      const at = state.highlight ? pos.findIndex((p) => p.source === state.highlight!.source && p.index === state.highlight!.index) : -1;
+      const at = state.highlight
+        ? pos.findIndex((p) => p.source === state.highlight!.source && p.index === state.highlight!.index)
+        : -1;
       const next = pos[at < 0 ? (action.dir === 1 ? 0 : pos.length - 1) : (at + action.dir + pos.length) % pos.length];
-      if (!next || (state.highlight && next.source === state.highlight.source && next.index === state.highlight.index)) return state;
+      if (!next || (state.highlight && next.source === state.highlight.source && next.index === state.highlight.index))
+        return state;
       return { ...state, highlight: next };
     }
     case 'hover': {
@@ -280,22 +283,27 @@ export function useInputTrigger(value: string): InputTrigger {
   const stateRef = useRef(state);
   stateRef.current = state;
 
-  const detect = useCallback(
-    (draft: string, caret: number) => {
-      const hit = detectTrigger(draft, caret);
-      const cur = stateRef.current.hit;
-      // Same live token (same span + query) → keep the settled groups; only
-      // a new token re-opens with pending groups (dsh's generation CAS).
-      if (hit && cur && cur.trigger === hit.trigger && cur.query === hit.query && cur.start === hit.start && cur.end === hit.end) return;
-      if (!hit) {
-        fetchRef.current?.abort();
-        dispatch({ type: 'close' });
-        return;
-      }
-      dispatch({ type: 'open', hit });
-    },
-    []
-  );
+  const detect = useCallback((draft: string, caret: number) => {
+    const hit = detectTrigger(draft, caret);
+    const cur = stateRef.current.hit;
+    // Same live token (same span + query) → keep the settled groups; only
+    // a new token re-opens with pending groups (dsh's generation CAS).
+    if (
+      hit &&
+      cur &&
+      cur.trigger === hit.trigger &&
+      cur.query === hit.query &&
+      cur.start === hit.start &&
+      cur.end === hit.end
+    )
+      return;
+    if (!hit) {
+      fetchRef.current?.abort();
+      dispatch({ type: 'close' });
+      return;
+    }
+    dispatch({ type: 'open', hit });
+  }, []);
 
   // Feed the pending group(s) for the live hit — debounced per keystroke,
   // aborted on supersede (dsh polls sources under every keystroke; the
@@ -310,7 +318,8 @@ export function useInputTrigger(value: string): InputTrigger {
       if (hit.trigger === '/') {
         void getCommandList(ctrl.signal)
           .then((commands) => {
-            if (!ctrl.signal.aborted) dispatch({ type: 'settle', source: 'command', items: commandItems(commands, hit.query) });
+            if (!ctrl.signal.aborted)
+              dispatch({ type: 'settle', source: 'command', items: commandItems(commands, hit.query) });
           })
           .catch(() => dispatch({ type: 'drop', source: 'command' }));
         return;
@@ -320,10 +329,7 @@ export function useInputTrigger(value: string): InputTrigger {
         getSessionReferences(hit.query, ctrl.signal).catch(() => null),
       ]).then(([files, sessions]) => {
         if (ctrl.signal.aborted) return;
-        const items = [
-          ...(files ? fileItems(files, hit.quoted) : []),
-          ...(sessions ? sessionItems(sessions) : []),
-        ];
+        const items = [...(files ? fileItems(files, hit.quoted) : []), ...(sessions ? sessionItems(sessions) : [])];
         dispatch({ type: 'settle', source: 'reference', items });
       });
     }, 120);

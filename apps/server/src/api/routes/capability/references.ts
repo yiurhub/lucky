@@ -59,7 +59,11 @@ app.get('/session-references', async (c) => {
   if (!hit?.ctx.sessionReferenceResolver) return c.json([]);
   try {
     return c.json(
-      await hit.ctx.sessionReferenceResolver.remoteExportCandidates(hit.agent, c.req.query('query') ?? '', c.req.raw.signal)
+      await hit.ctx.sessionReferenceResolver.remoteExportCandidates(
+        hit.agent,
+        c.req.query('query') ?? '',
+        c.req.raw.signal
+      )
     );
   } catch (e: unknown) {
     if ((e as Error)?.name !== 'AbortError') log.warn({ err: (e as Error)?.message }, 'session-references failed');

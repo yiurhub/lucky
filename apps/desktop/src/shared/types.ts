@@ -195,8 +195,7 @@ export interface AdapterMeta {
  *  success carries the body, failure carries the HTTP status — `status: 0`
  *  means the fetch itself failed (backend unreachable). */
 export type BackendEnvelope<T> =
-  | { ok: true; data: T }
-  | { ok: false; status: number; error?: string; needsAuth?: boolean };
+  { ok: true; data: T } | { ok: false; status: number; error?: string; needsAuth?: boolean };
 
 /** Pre-install preview of a registry skill — files fetched through the
  *  source adapter without touching disk. `contents` rides only for text

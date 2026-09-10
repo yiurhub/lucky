@@ -12,7 +12,8 @@ import {
   Field,
   TextInput,
   Dropdown,
-  AdaptiveGridSkeleton, ChannelStrip 
+  AdaptiveGridSkeleton,
+  ChannelStrip,
 } from '@renderer/ui/primitives';
 import { Icon } from '@renderer/ui/components/icon';
 import { FormModal } from '@renderer/components/form-modal';
@@ -23,7 +24,6 @@ import { bus } from '@renderer/core/event-bus';
 import { PresetEditor } from './tts/preset-editor';
 import { VoiceRegistryCard } from './tts/voice-registry';
 import { defaultPreset, newPreset, type EnginesInfo, type TtsProviderInfo } from './tts/shared';
-
 
 export function TtsPanel(): React.JSX.Element {
   const { ui } = useStores();

@@ -64,9 +64,12 @@ export function ToolsTab(): React.JSX.Element {
   // the live pool) arrive over the events WS with dotted types.
   useEffect(
     () =>
-      connectEvents((event) => {
-        if (event === 'tool.enabled-changed' || event === 'mcp.enabled-changed') void reload();
-      }, () => {}),
+      connectEvents(
+        (event) => {
+          if (event === 'tool.enabled-changed' || event === 'mcp.enabled-changed') void reload();
+        },
+        () => {}
+      ),
     []
   );
   async function reload(): Promise<void> {

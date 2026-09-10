@@ -100,9 +100,7 @@ export async function setupAgentsWindow(
     const key = Object.keys(headers).find((k) => k.toLowerCase() === 'set-cookie');
     const cookies = key ? (headers[key] as string[]) : undefined;
     if (cookies?.some((c) => c.startsWith('dsh-auth-'))) {
-      headers[key as string] = cookies.map((c) =>
-        c.startsWith('dsh-auth-') ? `${c}; SameSite=None; Secure` : c
-      );
+      headers[key as string] = cookies.map((c) => (c.startsWith('dsh-auth-') ? `${c}; SameSite=None; Secure` : c));
     }
     cb({ responseHeaders: headers });
   });

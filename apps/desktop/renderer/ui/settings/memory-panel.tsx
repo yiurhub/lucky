@@ -49,8 +49,18 @@ const KIND_ICON: Record<string, IconName> = {
 function MemoryKpis({ payload }: { payload: MemoryGraphPayload }): React.JSX.Element {
   const pct = (used: number, limit: number): number => Math.min(100, Math.round((used / Math.max(1, limit)) * 100));
   const tiles: Array<{ label: string; value: number; unit: string; meter?: { used: number; limit: number } }> = [
-    { label: '记忆 MEMORY', value: payload.memory.entries.length, unit: '条', meter: { used: payload.memory.charCount, limit: payload.memory.charLimit } },
-    { label: '画像 USER', value: payload.user.entries.length, unit: '条', meter: { used: payload.user.charCount, limit: payload.user.charLimit } },
+    {
+      label: '记忆 MEMORY',
+      value: payload.memory.entries.length,
+      unit: '条',
+      meter: { used: payload.memory.charCount, limit: payload.memory.charLimit },
+    },
+    {
+      label: '画像 USER',
+      value: payload.user.entries.length,
+      unit: '条',
+      meter: { used: payload.user.charCount, limit: payload.user.charLimit },
+    },
     { label: '知识文档', value: payload.knowledge.docs.length, unit: '篇' },
     { label: '知识要点', value: payload.knowledge.facts.length, unit: '组' },
     { label: '角色', value: payload.personas.length, unit: '位' },

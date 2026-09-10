@@ -7,8 +7,7 @@ import type { InboundAttachment } from './types.js';
 /** Image extensions delivered as raster media; other file extensions ride
  *  document upload where the platform supports it. */
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp)$/i;
-const FILE_EXT =
-  /\.(png|jpe?g|gif|webp|bmp|pdf|txt|md|csv|json|ya?ml|zip|xlsx?|docx?|pptx?|log)$/i;
+const FILE_EXT = /\.(png|jpe?g|gif|webp|bmp|pdf|txt|md|csv|json|ya?ml|zip|xlsx?|docx?|pptx?|log)$/i;
 const IMAGE_URL = /^https?:\/\/\S+$/i;
 /** Upper bound for one media byte payload (platform API comfort). */
 export const MAX_MEDIA_BYTES = 8 * 1024 * 1024;

@@ -482,7 +482,8 @@ export function ProviderAddModal({
   if (!open) return null;
   const idleLabel = entryMode === 'edit' ? '保存' : '添加';
 
-  const title = entryMode === 'edit' ? `编辑 ${editing?.id}` : entryMode === 'catalog' ? '从目录添加 Provider' : '添加 Provider';
+  const title =
+    entryMode === 'edit' ? `编辑 ${editing?.id}` : entryMode === 'catalog' ? '从目录添加 Provider' : '添加 Provider';
 
   return (
     <FormModal

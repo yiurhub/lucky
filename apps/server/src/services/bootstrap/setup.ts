@@ -4,9 +4,9 @@
  *  plugin rows — cron engine lifecycle + gateway engine live there now.
  *  Both TUI entry (`src/index.ts`) and HTTP entry (`src/api/server.ts`)
  *  call `setup()` so neither has to know the order of phases. */
-import { initOnce } from './init.js';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { formatSessionReferenceMention } from '@deepseek-ai/dsh-session-reference';
+import { initOnce } from './init.js';
 import { initDefaultLive2DModel } from '@/services/live2d/live2d.js';
 import { initKnowledge } from '@/services/memory/knowledge.js';
 import { initDefaultSkills } from '@/services/skills/skill.js';

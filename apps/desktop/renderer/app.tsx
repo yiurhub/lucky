@@ -8,7 +8,7 @@ import { useStores, useChatActions, useInit } from '@renderer/stores';
 import { sendMessage, cancelActive, wasLastStreamInterrupted, feedMirrorEvent } from '@renderer/chat/sse-client';
 import type { BubbleMessage } from '@renderer/chat/bubble';
 import { getSessionId } from '@renderer/apis/base';
-import { invalidateSettingsCache, connectEvents  } from '@renderer/apis';
+import { invalidateSettingsCache, connectEvents } from '@renderer/apis';
 import { ttsQueue } from '@renderer/tts/queue';
 import { bus } from '@renderer/runtime/event-bus';
 import { resumeParkedTurn } from '@renderer/apis/chat';

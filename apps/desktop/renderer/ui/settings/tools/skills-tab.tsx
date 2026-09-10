@@ -62,9 +62,12 @@ export function SkillsTab(): React.JSX.Element {
   // client-side merging drift across panels.
   useEffect(
     () =>
-      connectEvents((event) => {
-        if (event === 'skill.enabled-changed') void reload();
-      }, () => {}),
+      connectEvents(
+        (event) => {
+          if (event === 'skill.enabled-changed') void reload();
+        },
+        () => {}
+      ),
     []
   );
 

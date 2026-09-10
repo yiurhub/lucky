@@ -78,7 +78,14 @@ export function GatewayMetricsChart({ metrics }: Props): React.JSX.Element {
     lastSignatureRef.current = signature;
     chart.setOption(
       {
-        legend: { top: 0, right: 0, icon: 'circle', itemWidth: 8, itemHeight: 8, textStyle: { color: colors.label, fontSize: 11 } },
+        legend: {
+          top: 0,
+          right: 0,
+          icon: 'circle',
+          itemWidth: 8,
+          itemHeight: 8,
+          textStyle: { color: colors.label, fontSize: 11 },
+        },
         grid: { left: 8, right: 8, top: 28, bottom: 0, containLabel: true },
         tooltip: {
           confine: true,
@@ -107,9 +114,27 @@ export function GatewayMetricsChart({ metrics }: Props): React.JSX.Element {
           splitLine: { lineStyle: { color: colors.split } },
         },
         series: [
-          { name: '入站', type: 'bar', data: platforms.map((p) => metrics[p]?.inbound ?? 0), itemStyle: { color: colors.accent, borderRadius: [3, 3, 0, 0] }, barMaxWidth: 18 },
-          { name: '出站', type: 'bar', data: platforms.map((p) => metrics[p]?.outbound ?? 0), itemStyle: { color: colors.ok, borderRadius: [3, 3, 0, 0] }, barMaxWidth: 18 },
-          { name: '失败', type: 'bar', data: platforms.map((p) => metrics[p]?.failed ?? 0), itemStyle: { color: colors.danger, borderRadius: [3, 3, 0, 0] }, barMaxWidth: 18 },
+          {
+            name: '入站',
+            type: 'bar',
+            data: platforms.map((p) => metrics[p]?.inbound ?? 0),
+            itemStyle: { color: colors.accent, borderRadius: [3, 3, 0, 0] },
+            barMaxWidth: 18,
+          },
+          {
+            name: '出站',
+            type: 'bar',
+            data: platforms.map((p) => metrics[p]?.outbound ?? 0),
+            itemStyle: { color: colors.ok, borderRadius: [3, 3, 0, 0] },
+            barMaxWidth: 18,
+          },
+          {
+            name: '失败',
+            type: 'bar',
+            data: platforms.map((p) => metrics[p]?.failed ?? 0),
+            itemStyle: { color: colors.danger, borderRadius: [3, 3, 0, 0] },
+            barMaxWidth: 18,
+          },
         ],
       },
       { notMerge: true }

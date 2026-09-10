@@ -30,11 +30,7 @@ import { useDragWindow } from '@renderer/ui/primitives';
 // The diff preview (and its heavy deps: diff2html + jsdiff) loads only when
 // a request carries a diff — most approvals don't, so they skip the chunk.
 const ApprovalDiff = lazy(() => import('./approval-diff'));
-import {
-  ApprovalRequestSchema,
-  type ApprovalRequest,
-  type ApprovalOption,
-} from '@shared/approval-config';
+import { ApprovalRequestSchema, type ApprovalRequest, type ApprovalOption } from '@shared/approval-config';
 
 // ─── Structured args rendering ─────────────────────────────────────────
 // Tool args arrive as an opaque object. Render them as typed rows instead

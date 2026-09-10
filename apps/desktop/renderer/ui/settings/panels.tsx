@@ -26,7 +26,18 @@ const PermissionsPanel = memo(lazy(() => import('./permissions-panel').then((m) 
 const AboutPanel = memo(lazy(() => import('./about-panel').then((m) => ({ default: m.AboutPanel }))));
 
 export type Page =
-  'general' | 'personas' | 'memory' | 'sessions' | 'usage' | 'tools' | 'providers' | 'tts' | 'gateway' | 'backend' | 'permissions' | 'about';
+  | 'general'
+  | 'personas'
+  | 'memory'
+  | 'sessions'
+  | 'usage'
+  | 'tools'
+  | 'providers'
+  | 'tts'
+  | 'gateway'
+  | 'backend'
+  | 'permissions'
+  | 'about';
 
 /** Raw chunk loaders per page (share the module cache with the lazy() imports
  *  above, so triggering one pre-fetches the chunk React.lazy will reuse). */

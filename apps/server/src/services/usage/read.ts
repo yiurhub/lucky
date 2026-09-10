@@ -65,11 +65,7 @@ export function readUsageRows(f: ReadFilter): UsageRec[] {
 }
 
 /** Paged request-log slice — newest first, total before the window. */
-export function readUsagePage(
-  f: ReadFilter,
-  page: number,
-  pageSize: number
-): { rows: UsageRec[]; total: number } {
+export function readUsagePage(f: ReadFilter, page: number, pageSize: number): { rows: UsageRec[]; total: number } {
   let db: Database.Database | undefined;
   try {
     db = new Database(usageDbFile(), { readonly: true });

@@ -357,11 +357,7 @@ export class LuckyGatewayService extends Service {
 
   /** Full inbound round-trip: dispatch to the agent, deliver the reply to
    *  the origin chat (webhook/feishu adapter handleInbound parity). */
-  async inbound(
-    source: SessionSource,
-    text: string,
-    attachments?: InboundAttachment[]
-  ): Promise<string | null> {
+  async inbound(source: SessionSource, text: string, attachments?: InboundAttachment[]): Promise<string | null> {
     const msg: InboundMessage = { source, text, ...(attachments?.length ? { attachments } : {}) };
     const reply = await dispatchInbound(msg);
     if (!reply) return null;
@@ -396,10 +392,7 @@ export class LuckyGatewayService extends Service {
     if (body.type === 'url_verification' && body.challenge) return c.json({ challenge: body.challenge });
     const event = body.event;
     const msg = event?.message;
-    if (
-      msg?.chat_id &&
-      (msg.message_type === 'text' || msg.message_type === 'image' || msg.message_type === 'file')
-    ) {
+    if (msg?.chat_id && (msg.message_type === 'text' || msg.message_type === 'image' || msg.message_type === 'file')) {
       const content =
         typeof msg.content === 'string'
           ? (JSON.parse(msg.content) as { text?: string; image_key?: string; file_key?: string })

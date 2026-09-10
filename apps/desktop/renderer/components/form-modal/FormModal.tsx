@@ -148,7 +148,13 @@ export function FormModal({
           </Button>
         ) : readOnly ? null : (
           <Button variant="primary" onClick={submit} disabled={busy}>
-            {phase === 'saving' ? saving : phase === 'success' ? successLabel : phase === 'error' ? errorLabel : idleLabel}
+            {phase === 'saving'
+              ? saving
+              : phase === 'success'
+                ? successLabel
+                : phase === 'error'
+                  ? errorLabel
+                  : idleLabel}
           </Button>
         )}
       </footer>
