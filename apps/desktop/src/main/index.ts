@@ -2,7 +2,7 @@ import { join, basename, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { copyFile, mkdir, readFile, readdir, rename, stat, unlink } from 'node:fs/promises';
-import { app, BrowserWindow, ipcMain, protocol, screen, Menu, globalShortcut, dialog } from 'electron';
+import { app, BrowserWindow, ipcMain, protocol, screen, Menu, globalShortcut, dialog, session } from 'electron';
 import { WINDOW_LIMITS } from '@shared/app-config.js';
 import type {
   Settings,
@@ -1918,10 +1918,45 @@ function registerIpc(): void {
   });
 }
 
+if (process.env.ELECTRON_RENDERER_URL) {
+  process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = 'true';
+}
+
 app
   .whenReady()
   .then(() => {
     log.info('[boot] whenReady entered');
+
+    // ── Content-Security-Policy ─────────────────────────────────────
+    // Applied to every response on the default session (all windows share
+    // it unless they call session.fromPartition). Must run before any
+    // window is created so the first load already carries the header.
+    const isDev = Boolean(process.env.ELECTRON_RENDERER_URL);
+    const csp = [
+      "default-src 'self'",
+      isDev
+        ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'" // Vite HMR needs eval
+        : "script-src 'self'",
+      "style-src 'self' 'unsafe-inline'", // React inline styles + PIXI
+      "img-src 'self' data: blob:",
+      "font-src 'self' data:",
+      "media-src 'self' data: blob:",
+      "connect-src 'self' data: blob: ws: http://localhost:* " + (settings.apiBaseUrl ?? ''),
+      "worker-src 'self' blob:",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "frame-src 'self'",
+    ].join('; ');
+
+    session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+      callback({
+        responseHeaders: {
+          ...details.responseHeaders,
+          'Content-Security-Policy': [csp],
+        },
+      });
+    });
+
     // Packaged builds bring their own backend up first (dev runs `pnpm serve`).
     startBundledBackend();
     // Hide the OS-drawn application menu — Electron's default on Windows puts

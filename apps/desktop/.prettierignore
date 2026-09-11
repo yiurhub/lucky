@@ -1,7 +1,0 @@
-node_modules/
-dist/
-out/
-release/
-*.db
-*.log
-pnpm-lock.yaml
