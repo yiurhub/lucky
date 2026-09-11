@@ -43,7 +43,7 @@ function activeAtToken(
   const before = line.slice(0, cursorCol);
   const quoted = /(?:^|\s)(@"([^"]*))$/u.exec(before);
   if (quoted?.[1] !== undefined && quoted[2] !== undefined)
-    return { prefix: quoted[1], query: quoted[2], quoted: true };
+    {return { prefix: quoted[1], query: quoted[2], quoted: true };}
   const plain = /(?:^|\s)(@([^\s]*))$/u.exec(before);
   if (plain?.[1] === undefined || plain[2] === undefined) return undefined;
   return { prefix: plain[1], query: plain[2], quoted: false };
@@ -149,13 +149,13 @@ function reducer(state: MenuState, action: MenuAction): MenuState {
         g.source === action.source ? { ...g, status: 'ready' as const, items: action.items } : g
       );
       if (groups.every((g) => g.status === 'ready' && g.items.length === 0))
-        return { hit: null, groups: [], highlight: null };
+        {return { hit: null, groups: [], highlight: null };}
       return { ...state, groups, highlight: validHighlight(state.highlight, groups) ?? firstHighlight(groups) };
     }
     case 'drop': {
       const groups = state.groups.filter((g) => g.source !== action.source);
       if (groups.length === 0 || groups.every((g) => g.items.length === 0))
-        return { hit: null, groups: [], highlight: null };
+        {return { hit: null, groups: [], highlight: null };}
       return { ...state, groups, highlight: validHighlight(state.highlight, groups) ?? firstHighlight(groups) };
     }
     case 'move': {
@@ -166,7 +166,7 @@ function reducer(state: MenuState, action: MenuAction): MenuState {
         : -1;
       const next = pos[at < 0 ? (action.dir === 1 ? 0 : pos.length - 1) : (at + action.dir + pos.length) % pos.length];
       if (!next || (state.highlight && next.source === state.highlight.source && next.index === state.highlight.index))
-        return state;
+        {return state;}
       return { ...state, highlight: next };
     }
     case 'hover': {
@@ -296,7 +296,7 @@ export function useInputTrigger(value: string): InputTrigger {
       cur.start === hit.start &&
       cur.end === hit.end
     )
-      return;
+      {return;}
     if (!hit) {
       fetchRef.current?.abort();
       dispatch({ type: 'close' });
@@ -319,7 +319,7 @@ export function useInputTrigger(value: string): InputTrigger {
         void getCommandList(ctrl.signal)
           .then((commands) => {
             if (!ctrl.signal.aborted)
-              dispatch({ type: 'settle', source: 'command', items: commandItems(commands, hit.query) });
+              {dispatch({ type: 'settle', source: 'command', items: commandItems(commands, hit.query) });}
           })
           .catch(() => dispatch({ type: 'drop', source: 'command' }));
         return;
