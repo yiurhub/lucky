@@ -26,6 +26,11 @@ interface GatewaySvc {
   setSessionBinding(instanceId: string, sessionId: string | null): Promise<{ ok: boolean; error?: string }>;
   credentialRef(instanceId: string, slot: string): Promise<string | null>;
   resetSession(instanceId: string): Promise<{ ok: boolean; error?: string }>;
+  send(
+    instanceId: string,
+    content: string,
+    chatId?: string
+  ): Promise<{ success: boolean; error?: string; messageId?: string }>;
   handleWebhook(c: HonoContext): Promise<Response>;
   handleFeishu(c: HonoContext, instanceId?: string): Promise<Response>;
 }
@@ -146,6 +151,23 @@ app.put('/gateway/platforms/:id/credentials/:slot', async (c) => {
     return c.json({ error: (e as Error)?.message ?? String(e) }, 502);
   }
   return c.json({ ok: true });
+});
+
+/** Body: `{text, chatId?}` — push one message into the instance's
+ *  conversation, with no inbound message to answer. Defaults to the chat the
+ *  instance last talked to, else its configured home channel; media
+ *  references in `text` ride the platform's media API where the adapter
+ *  carries files. 200 `{ok:true}` / 400 / 502 `{error}` / 503. */
+app.post('/gateway/platforms/:id/send', async (c) => {
+  const svc = await gatewayService();
+  if (!svc) return c.json({ available: false }, 503);
+  const body = (await c.req.json().catch(() => ({}))) as { text?: unknown; chatId?: unknown };
+  if (typeof body.text !== 'string' || !body.text.trim()) return c.json({ error: 'text required' }, 400);
+  const chatId = typeof body.chatId === 'string' && body.chatId ? body.chatId : undefined;
+  const result = await svc.send(c.req.param('id'), body.text, chatId);
+  return result.success
+    ? c.json({ ok: true, ...(result.messageId ? { messageId: result.messageId } : {}) })
+    : c.json({ error: result.error ?? 'send failed' }, 502);
 });
 
 /** Body: `{platform}` — names the instance. Clears the instance's session

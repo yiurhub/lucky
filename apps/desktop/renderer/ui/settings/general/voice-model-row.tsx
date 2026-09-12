@@ -363,6 +363,9 @@ export function VoiceModelList({
                 <div className="ui-data-row-main">
                   <Skeleton height={14} width="38%" delay={i * 60} />
                   <Skeleton height={12} width="22%" delay={i * 60 + 40} style={{ marginLeft: 'auto' }} />
+                  {/* Stand-in for the trailing controls — a real row's line is
+                      as tall as those, so without it the placeholder lands short. */}
+                  <Skeleton height={28} width={28} delay={i * 60 + 80} />
                 </div>
               </div>
             ))

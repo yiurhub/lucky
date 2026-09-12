@@ -36,7 +36,11 @@ export const initialPersonas: PersonasState = {
   current: null,
   hasModel: false,
   models: [],
-  loading: false,
+  // `loading` reads as "the first read has not settled", not "a read is in
+  // flight" — starting at false made an unread store render as an empty
+  // library. Consumers must run the non-silent boot load, whose `finally`
+  // clears it; a silent recovery refetch deliberately leaves it alone.
+  loading: true,
 };
 
 /** Action bundle for the personas store. */

@@ -1,4 +1,4 @@
-// Memory graph panel — the dsh-side curated notes layer (the lucky_memory domain),
+// Memory graph panel — the dsh-side curated notes layer (the memory domain),
 // knowledge (lucky_knowledge) and personas as one force-directed map. The
 // backend serves raw material only (entries + char budgets + knowledge +
 // persona cards); nodes/edges are derived here (see memory/graph.ts). The

@@ -7,6 +7,7 @@
 import { randomUUID } from 'crypto';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent, AgentHandle, AgentOptions } from '@deepseek-ai/dsh-agent';
+import type { WorkspaceRegistry } from '@deepseek-ai/dsh-workspace';
 import { SessionId, type Session as SessionType, type SessionEvent } from '@deepseek-ai/dsh-session';
 import { createMessage, type ContentBlock, type ContentBlockMap, type UserMessage } from '@deepseek-ai/dsh-llm';
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools';
@@ -16,6 +17,7 @@ import { zodToJsonSchema } from 'zod-to-json-schema';
 import logger from '../utils/logger.js';
 import { loadConfig, getDefaultCwd } from '../config/index.js';
 import { getEffectiveModelConfig } from '../services/providers/providers.js';
+import { dispatch, EVENTS } from '../services/bootstrap/events.js';
 import { extractToolMeta } from '../tools/meta.js';
 import { writeUsageRow } from '../services/usage/store.js';
 import { computeCallCost } from '../services/usage/cost.js';
@@ -24,11 +26,11 @@ import { getDshContext, isDshHostReady } from './host.js';
 
 const log = logger('dsh-loop');
 
-/** Sessions driven through this module (chat / openai routes). The approval
- *  answerer parks THESE sessions on the frontend's verdict (window surface);
- *  every other session's parks fall through to the composed answerer chain
- *  (dsh inline card). Unattended drivers set the session approval policy to
- *  `never` and never park at all. */
+/** Sessions driven through lucky's interactive chat surface (chat / openai
+ *  routes). The approval answerer parks THESE sessions on the frontend's
+ *  verdict (window surface); every other session — the platform bridge, cron —
+ *  falls through to the composed answerer chain (dsh inline card). Unattended
+ *  drivers set the session approval policy to `never` and never park at all. */
 const chatDriven = new Set<string>();
 
 /** Live sessions established by this module, by lucky session id — the sync
@@ -210,15 +212,6 @@ interface PresetService {
   mount(agentCtx: Context, id: string): Promise<void>;
 }
 
-/** Structural face of the dsh permission-preset service: the native write
- *  path for a session's permission knobs (records the `permission/preset`
- *  event, then persists each knob through its canonical setter). Used over
- *  the bare approval setter so the permission projection folds to a stock
- *  preset instead of `custom`. */
-interface PermissionPresets {
-  set(session: SessionType, name: string): void;
-}
-
 /** Compose the session's agent world the same way the dsh web app does: the
  *  default agent preset's composition carries the tool catalog and prompt
  *  sections — without this mount a factory-created session sees only
@@ -248,33 +241,12 @@ async function composePreset(
 
 /** Per-session writes every twin lucky drives needs, and no dsh-side create
  *  performs: the headless admission (nobody on a platform chat can answer a
- *  park, so a requested preset — else the bare approval policy — is written)
- *  and the default persona binding the character card's prompt section reads.
- *  Both are idempotent: dsh's preset write records a change only, and the
- *  persona bind skips a session that already carries one. A twin created
- *  through dsh's own session seam therefore gets established here. */
-function establish(
-  ctx: Context,
-  sid: string,
-  session: SessionType,
-  opts: { unattended?: boolean; permissionPreset?: string }
-): void {
-  if (opts.unattended) {
-    const presets = ctx.get('permissionPresets') as PermissionPresets | undefined;
-    if (opts.permissionPreset && presets) {
-      try {
-        presets.set(session, opts.permissionPreset);
-      } catch (e) {
-        log.warn(
-          { err: (e as Error)?.message, sid, preset: opts.permissionPreset },
-          'permission preset set failed — bare approval fallback'
-        );
-        setApprovalPolicy(session, 'never');
-      }
-    } else {
-      setApprovalPolicy(session, 'never');
-    }
-  }
+ *  park, so the bare approval policy is written) and the default persona
+ *  binding the character card's prompt section reads. The persona bind skips a
+ *  session that already carries one. A twin created through dsh's own session
+ *  seam therefore gets established here. */
+function establish(sid: string, session: SessionType, opts: { unattended?: boolean }): void {
+  if (opts.unattended) setApprovalPolicy(session, 'never');
   void import('../services/persona/persona.js')
     .then(async (m) => {
       const bound = (await m.listPersonaBindings())[sid];
@@ -307,6 +279,24 @@ async function persistedLogPresent(ctx: Context, sid: string): Promise<boolean> 
   }
 }
 
+/** Register the session in the workspace owning `cwd` — membership is a second
+ *  write a dsh agent create does not perform (the workspace `attachSession`
+ *  its session controller runs after `ensureSession`), so a session lucky
+ *  establishes on its own id shows ungrouped. `create` is idempotent and
+ *  adopts an unowned directory the way dsh's own picker does. Best-effort:
+ *  grouping is a display concern, never a reason to fail an establishment. */
+export async function attachWorkspace(ctx: Context, sid: string, cwd: string | undefined): Promise<void> {
+  if (cwd === undefined) return;
+  try {
+    const registry = ctx.get('workspaceRegistry') as WorkspaceRegistry | undefined;
+    if (registry === undefined) return;
+    const workspace = await registry.create(cwd);
+    await workspace.attachSession(SessionId(sid));
+  } catch (e) {
+    log.warn({ err: (e as Error)?.message, sid }, 'dsh workspace membership not registered');
+  }
+}
+
 /** Ensure the session's native agent exists (resume the persisted log, else
  *  create) and return it. Null when the host is down or establishment
  *  failed — headless callers degrade, the chat path throws. `chat` marks the
@@ -315,7 +305,7 @@ async function persistedLogPresent(ctx: Context, sid: string): Promise<boolean> 
  *  background drivers and unattended turns leave the native waterfall alone. */
 export async function ensureDshAgent(
   sid: string,
-  opts: { cwd?: string; tools?: unknown[]; unattended?: boolean; permissionPreset?: string; chat?: boolean } = {}
+  opts: { cwd?: string; tools?: unknown[]; unattended?: boolean; chat?: boolean } = {}
 ): Promise<Agent | null> {
   if (!isDshHostReady()) return null;
   const ctx = await getDshContext();
@@ -325,7 +315,7 @@ export async function ensureDshAgent(
     if (opts.chat) chatDriven.add(sid);
     // A twin this module never created (dsh's own session seam, the web UI)
     // never passed the establishment writes below — apply them here.
-    if (!handles.has(sid)) establish(ctx, sid, existing.session, opts);
+    if (!handles.has(sid)) establish(sid, existing.session, opts);
     return existing;
   }
   if (existing) {
@@ -344,7 +334,7 @@ export async function ensureDshAgent(
       }
       liveSessions.set(sid, existing.session);
       if (opts.chat) chatDriven.add(sid);
-      establish(ctx, sid, existing.session, opts);
+      establish(sid, existing.session, opts);
       return existing;
     }
     log.warn({ sid }, 'persisted log missing under a live agent — rebuilding');
@@ -352,8 +342,10 @@ export async function ensureDshAgent(
   }
   const agentOptions = await agentOptionsFor(sid);
   // Session cwd: the caller's pin (Explorer binding / fork inheritance), else
-  // the configured default workspace, else the backend process cwd.
-  const cwd = opts.cwd ?? getDefaultCwd() ?? process.cwd();
+  // the configured default workspace, else the backend process cwd. Only a
+  // deliberately chosen cwd names a workspace to join (below).
+  const workspaceCwd = opts.cwd ?? getDefaultCwd();
+  const cwd = workspaceCwd ?? process.cwd();
   const { presetId, setup } = await composePreset(ctx, sid, opts.tools ?? []);
   try {
     const create = (): Promise<AgentHandle> =>
@@ -384,7 +376,10 @@ export async function ensureDshAgent(
     handles.set(sid, handle);
     liveSessions.set(sid, handle.agent.session);
     if (opts.chat) chatDriven.add(sid);
-    establish(ctx, sid, handle.agent.session, opts);
+    establish(sid, handle.agent.session, opts);
+    // A resumed log keeps the cwd it was created with — that, not this call's,
+    // is the path membership is validated against.
+    if (workspaceCwd !== undefined) await attachWorkspace(ctx, sid, handle.agent.session.header.cwd);
     return handle.agent;
   } catch (e) {
     log.warn({ err: (e as Error)?.message, sid }, 'ensure dsh agent failed');
@@ -487,10 +482,18 @@ function recordCallUsage(sid: string, message: unknown, u: Record<string, number
 }
 
 let firehoseInstalled = false;
-/** Install the session/event → wire-frame transformer (once per process). */
+/** Install the dsh session taps (once per process): the `session/event` →
+ *  wire-frame transformer, plus the lifecycle relay below. */
 export function installFirehose(ctx: Context): void {
   if (firehoseInstalled) return;
   firehoseInstalled = true;
+  // dsh's own two lifecycle facts, relayed onto lucky's bus under the same
+  // names dsh's session controller uses for its list-consumer pair
+  // (`api-session/added` / `api-session/removed`) — the console panels re-read
+  // the session list on them. No sessionId rides the frame: the WS bridge
+  // filters per client on that field, and a list belongs to no single session.
+  ctx.on('session/created', () => dispatch(EVENTS.SESSION_ADDED));
+  ctx.on('session/disposed', () => dispatch(EVENTS.SESSION_REMOVED));
   ctx.on('session/event', (session: SessionType, event: SessionEvent) => {
     const sid = String(session.header.id);
     const h = hubFor(sid);
@@ -686,10 +689,11 @@ export interface InvokeOptions {
   sessionId: string;
   streaming?: boolean;
   unattended?: boolean;
-  /** With `unattended`, switch the session via the native permission-preset
-   *  write path (e.g. 'danger-full-access') instead of the bare approval
-   *  setter — keeps the dsh permission projection on a stock preset. */
-  permissionPreset?: string;
+  /** Whether this turn came from lucky's interactive chat surface, which owns
+   *  the session's parks. Defaults to `!unattended`; a caller driving the turn
+   *  from somewhere else (a platform bridge) passes false so the session stays
+   *  on dsh's own answerer chain. */
+  chat?: boolean;
   signal?: AbortSignal;
   /** Request passthrough tools (client-executed; e.g. live2d_expression). */
   tools?: unknown[];
@@ -789,10 +793,9 @@ export async function invoke(prompt: string, opts: InvokeOptions): Promise<strin
     cwd: opts.cwd,
     tools: opts.tools,
     unattended: opts.unattended,
-    permissionPreset: opts.permissionPreset,
     // Interactive lucky-chat turns own the window surface; unattended drivers
-    // (gateway/cron) and config-layer twins stay on the native waterfall.
-    chat: !opts.unattended,
+    // (cron) and config-layer twins stay on the native waterfall.
+    chat: opts.chat ?? !opts.unattended,
   });
   if (!agent) throw new Error('dsh agent unavailable');
 

@@ -7,7 +7,7 @@ import { AsyncContent, Button, Dropdown, Modal, Skeleton, TextInput, useAdaptive
 import { Icon } from '@renderer/ui/components/icon';
 import { openSessionInDsh, visibleSessions } from '@renderer/apis/sessions';
 import { useStores } from '@renderer/core/stores';
-import { invalidateSettingsCache } from '@renderer/core/api-client';
+import { connectEvents, invalidateSettingsCache } from '@renderer/core/api-client';
 import type { Persona } from '@shared/types';
 import { SessionCard } from './sessions/session-card';
 import type { Session } from './sessions/shared';
@@ -65,6 +65,18 @@ export function SessionsPanel(): React.JSX.Element {
   useEffect(() => {
     void refresh();
   }, []);
+  // A session created or deleted anywhere else — a turn in the pet window, the
+  // gateway's own create, dsh itself — re-reads this list without a reload. dsh
+  // announces both facts (`session/created` / `session/disposed`), relayed onto
+  // the bus and out through the event socket; nothing here polls.
+  useEffect(
+    () =>
+      connectEvents((event) => {
+        if (event !== 'session.added' && event !== 'session.removed') return;
+        void refresh();
+      }, () => {}),
+    []
+  );
 
   // After the active session first appears in the loaded list, scroll
   // its card into view. Re-fires when the active id changes or when

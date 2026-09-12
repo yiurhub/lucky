@@ -29,6 +29,9 @@ const POLL_TIMEOUT_SECONDS = 30;
 /** Upper bound for one inbound file pulled through getFile (Bot API cap 20MB;
  *  the conversation only wants comfortably-sized media). */
 const MAX_INBOUND_BYTES = 8 * 1024 * 1024;
+/** A rejection the poll cannot come back from — the token no longer works, so
+ *  retrying it forever keeps a dead instance reported as connected. */
+const AUTH_FAILURE = /unauthorized|forbidden/i;
 
 interface TelegramMessage {
   message_id: number;
@@ -59,11 +62,16 @@ export class TelegramAdapter implements BasePlatformAdapter {
   readonly kind = 'telegram';
   readonly displayName = 'Telegram';
   readonly platform: string;
+  onTransportLost?: (reason: string) => void;
+
   private token!: string;
   private baseUrl?: string;
   private polling = false;
   private offset = 0;
   private pollAbort?: AbortController;
+  /** Run id of the live poll loop: a request already in flight when the loop
+   *  is replaced returns into a loop that is no longer the current one. */
+  private pollToken = 0;
   private replyToMode: 'off' | 'first' | 'all' = 'first';
 
   constructor(instanceId: string) {
@@ -97,14 +105,16 @@ export class TelegramAdapter implements BasePlatformAdapter {
       }
     }
     this.polling = true;
-    void this.pollLoop();
+    void this.pollLoop(++this.pollToken);
     return true;
   };
 
   /** getUpdates long-polling loop (Hermes start_polling parity). Each update
-   *  with a text or media message → InboundMessage → dispatchInbound. */
-  private async pollLoop(): Promise<void> {
-    while (this.polling) {
+   *  with a text or media message → InboundMessage → dispatchInbound. A failed
+   *  poll is the transport's own death check: a rejection the token cannot
+   *  recover from is reported, a transient one is retried here. */
+  private async pollLoop(run: number): Promise<void> {
+    while (this.polling && run === this.pollToken) {
       this.pollAbort = new AbortController();
       try {
         const updates = await botApi(
@@ -122,7 +132,13 @@ export class TelegramAdapter implements BasePlatformAdapter {
           if (msg && (msg.text || msg.caption || msg.photo?.length || msg.document)) void this.handleInbound(msg);
         }
       } catch (e: any) {
-        if (!this.polling) break;
+        if (!this.polling || run !== this.pollToken) break;
+        if (AUTH_FAILURE.test(e.message)) {
+          this.polling = false;
+          log.error({ err: e.message }, 'getUpdates rejected — reconnecting');
+          this.onTransportLost?.(e.message);
+          break;
+        }
         log.warn({ err: e.message }, 'getUpdates failed — retrying');
         await new Promise((resolve) => setTimeout(resolve, 3000));
       }
@@ -198,6 +214,7 @@ export class TelegramAdapter implements BasePlatformAdapter {
 
   disconnect = async (): Promise<void> => {
     this.polling = false;
+    this.pollToken++;
     this.pollAbort?.abort();
   };
 

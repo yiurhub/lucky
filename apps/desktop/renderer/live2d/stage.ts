@@ -197,6 +197,13 @@ export interface StageController {
 export async function createStage(container: HTMLElement): Promise<StageController> {
   await ensureCubismCore();
 
+  // Installs a `new Function`-free shader path on pixi's ShaderSystem prototype
+  // (the package self-installs on import since 7.1.0) — without it the renderer
+  // below throws under a `script-src 'self'` CSP. Deliberately a dynamic import
+  // rather than a top-of-file one: a static import would make vendor-pixi load
+  // ahead of this chunk's body, where pixi-live2d-display evaluates before the
+  // live2d.min.js import above has set `window.Live2D`.
+  await import('@pixi/unsafe-eval');
   const PIXI = await import('pixi.js');
   const { Live2DModel, MotionPreloadStrategy, Cubism4ExpressionManager } = await import('pixi-live2d-display');
 

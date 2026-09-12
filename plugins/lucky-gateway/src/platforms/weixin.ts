@@ -26,11 +26,16 @@ export class WeixinAdapter implements BasePlatformAdapter {
   readonly kind = 'weixin';
   readonly displayName = '微信 (WeChat)';
   readonly platform: string;
+  onTransportLost?: (reason: string) => void;
+
   private token!: string;
   private baseUrl!: string;
   private clientId!: string;
   private polling = false;
   private pollAbort?: AbortController;
+  /** Run id of the live poll loop: a request already in flight when the loop
+   *  is replaced returns into a loop that is no longer the current one. */
+  private pollToken = 0;
   /** Per-peer context_token (every reply must echo the latest one). */
   private contextTokens = new Map<string, string>();
 
@@ -48,14 +53,17 @@ export class WeixinAdapter implements BasePlatformAdapter {
       return false;
     }
     this.polling = true;
-    void this.pollLoop();
+    void this.pollLoop(++this.pollToken);
     log.info('connected (long-polling started)');
     return true;
   };
 
-  /** Long-poll getupdates (Hermes _poll_task parity). Each update -> InboundMessage. */
-  private async pollLoop(): Promise<void> {
-    while (this.polling) {
+  /** Long-poll getupdates (Hermes _poll_task parity). Each update -> InboundMessage.
+   *  A rejected poll is the transport's own death check: an auth refusal is
+   *  reported (a stale token never recovers by retrying), a transient one is
+   *  retried here. */
+  private async pollLoop(run: number): Promise<void> {
+    while (this.polling && run === this.pollToken) {
       this.pollAbort = new AbortController();
       try {
         const res = await fetch(`${this.baseUrl}/ilink/bot/getupdates`, {
@@ -66,6 +74,12 @@ export class WeixinAdapter implements BasePlatformAdapter {
         });
         // Long-poll returns 200 with updates (or a timeout body when idle).
         if (!res.ok) {
+          if (res.status === 401 || res.status === 403) {
+            this.polling = false;
+            log.error({ status: res.status }, 'getupdates refused — reconnecting');
+            this.onTransportLost?.(`WeChat getupdates ${res.status}`);
+            break;
+          }
           log.warn({ status: res.status }, 'getupdates non-200');
           await this.sleep(3000);
           continue;
@@ -78,7 +92,7 @@ export class WeixinAdapter implements BasePlatformAdapter {
         }
         for (const msg of data.messages ?? []) void this.handleInbound(msg);
       } catch (e: any) {
-        if (!this.polling) break;
+        if (!this.polling || run !== this.pollToken) break;
         if (e.name !== 'AbortError') {
           log.warn({ err: e.message }, 'getupdates failed');
           await this.sleep(3000);
@@ -163,6 +177,7 @@ export class WeixinAdapter implements BasePlatformAdapter {
 
   disconnect = async (): Promise<void> => {
     this.polling = false;
+    this.pollToken++;
     this.pollAbort?.abort();
   };
 }

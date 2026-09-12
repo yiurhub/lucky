@@ -11,6 +11,12 @@
 // An AnalyserNode taps the same source that feeds the recognizer and powers
 // the listening pulse bars via `readVoiceLevels`.
 
+// `?worker&url` is the only suffix that compiles the TS and emits it as a
+// standalone chunk: the plain `new URL(..., import.meta.url)` form treats it
+// as an opaque asset, so the build inlined the raw TS as a `data:` URL that
+// both `script-src 'self'` refuses and the audio thread cannot parse.
+import pcmWorkletUrl from './pcm-worklet.ts?worker&url';
+
 /** Bar count of the listening spectrum pulse (rendered by the chat input). */
 export const VOICE_PULSE_BARS = 5;
 
@@ -24,7 +30,7 @@ function ensureContext(): Promise<AudioContext> {
   ctxReady ??= (async () => {
     const c = new AudioContext({ sampleRate: 16_000 });
     try {
-      await c.audioWorklet.addModule(new URL('./pcm-worklet.ts', import.meta.url));
+      await c.audioWorklet.addModule(pcmWorkletUrl);
     } catch (e) {
       void c.close().catch(() => {
         /* noop */

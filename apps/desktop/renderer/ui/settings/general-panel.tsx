@@ -1,21 +1,20 @@
 // 通用设置 — 会话路由、后端连接。
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { usePersonas, useUI } from '@renderer/core/stores';
 import {
   invalidateSettingsCache,
   getSessionStats,
   setSessionEffort,
-  getDefaultCwd,
+  getCwdConfig,
   setDefaultCwd,
   type SessionStats,
+  type WorkspaceOption,
 } from '@renderer/core/api-client';
-import { TextInput, Dropdown, Toggle, Skeleton, Button, DataRow } from '@renderer/ui/primitives';
-import { Icon } from '@renderer/ui/components/icon';
+import { TextInput, Dropdown, Toggle, Skeleton, Button } from '@renderer/ui/primitives';
 import { CHAT_INPUT_DEFAULTS, VOICE_INPUT_DEFAULTS } from '@shared/app-config';
 import type { Settings as SettingsT } from '@shared/types';
 import { formatHotkey, previewFromEvent, serializeFromEvent } from '@renderer/core/hotkey';
-import { usePolling } from '@renderer/core/use-polling';
 import { GroupCard, GroupRow } from './general/layout';
 import { OverviewHero } from './general/overview';
 import { VoiceModelList } from './general/voice-model-row';
@@ -26,10 +25,22 @@ import css from './general-panel.module.css';
 import { makeScoped } from './scoped';
 
 const m = makeScoped(css);
-/** Home-panel session poll — the backend fires no event on session creation. */
-const SESSIONS_POLL_MS = 5000;
 /** WS bridge reconnect delay (backend down / restarted). */
 const WS_RETRY_MS = 5000;
+
+/** Status pill for the working-directory row: its copy and tone. A null
+ *  `workspaces` means the list is unknown — the dsh host that owns it is not
+ *  up yet — which is a different answer from a host that genuinely has none. */
+function cwdRowStatus(
+  loaded: boolean,
+  error: string | null,
+  workspaces: WorkspaceOption[] | null
+): { text: string; tone: 'live' | 'muted' } {
+  if (!loaded) return { text: '加载中…', tone: 'muted' };
+  if (error) return { text: '读取失败', tone: 'muted' };
+  if (workspaces === null) return { text: 'dsh 未就绪', tone: 'muted' };
+  return { text: `${workspaces.length} 个工作区`, tone: workspaces.length > 0 ? 'live' : 'muted' };
+}
 
 export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) => void }): React.JSX.Element {
   const [uiState, dispatchUI] = useUI();
@@ -39,9 +50,10 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
 
   // Session list — the home panel stays mounted for the whole console
   // lifetime (keep-alive tabs + hideOnClose window), so a mount-time fetch
-  // alone goes stale as the backend registers sessions out-of-band (no bus
-  // event fires on creation). Poll while visible; usePolling pauses hidden
-  // and does one catch-up tick when the window re-shows.
+  // alone goes stale. The backend announces every creation and deletion on the
+  // bus (`session:added` / `session:removed`), and the WS branch below refetches
+  // on it; the reconnect resync and the one tick on window re-show cover what
+  // the socket missed while it was down or the window was hidden.
   const [sessionIds, setSessionIds] = useState<string[]>([]);
   // Distinct from `sessionIds.length === 0`, which is also the state of a
   // backend that genuinely has no session — the status must not read 暂无
@@ -68,7 +80,15 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
     };
   }, []);
   useEffect(() => refreshSessions(), [refreshSessions]);
-  usePolling(refreshSessions, SESSIONS_POLL_MS);
+  // One catch-up tick when the window re-shows — not a poll: an event that
+  // landed while this document was hidden is re-read once, on demand.
+  useEffect(() => {
+    const onVisible = (): void => {
+      if (!document.hidden) refreshSessions();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [refreshSessions]);
 
   // Reasoning effort for the active session (per-session, like model).
   // Fetched from session stats and re-fetched on session change; the TUI's
@@ -122,13 +142,18 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
         return;
       }
       // Resync once on (re)connect — effort may have moved elsewhere while
-      // the socket was down (backend restart, TUI /effort).
-      ws.onopen = () => refreshStats();
+      // the socket was down (backend restart, TUI /effort), and a session
+      // created or deleted in that window was announced to nobody.
+      ws.onopen = () => {
+        refreshStats();
+        refreshSessions();
+      };
       ws.onmessage = (e) => {
         try {
           const msg = JSON.parse(e.data as string) as { payload?: { type?: string } };
           const type = msg?.payload?.type;
           if (type === 'session.meta-changed' || type === 'config.changed') refreshStats();
+          if (type === 'session.added' || type === 'session.removed') refreshSessions();
         } catch {
           /* malformed frame — ignore */
         }
@@ -144,7 +169,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
       if (retry) clearTimeout(retry);
       ws?.close();
     };
-  }, [refreshStats]);
+  }, [refreshStats, refreshSessions]);
   // Slider stops come from dsh's per-model reasoning metadata. No metadata
   // (host down / model without adapter efforts) -> no slider at all — dsh
   // renders no effort control either. The synthetic "Provider default" node
@@ -199,23 +224,23 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
   // patch above. Loaded once on mount; a session's cwd is fixed at creation,
   // so only conversations started later mount here.
   const [defaultCwd, setDefaultCwdValue] = useState('');
+  // The dropdown's options ARE dsh's workspace registry (read server-side).
+  // `null` is "not known", never `[]`: a dsh host with no workspace yet and a
+  // host that is still booting must not render the same control.
+  const [workspaces, setWorkspaces] = useState<WorkspaceOption[] | null>(null);
   const [cwdLoaded, setCwdLoaded] = useState(false);
-  useEffect(() => {
-    let cancelled = false;
-    void getDefaultCwd()
-      .then((v) => {
-        if (!cancelled) setDefaultCwdValue(v);
+  const [cwdError, setCwdError] = useState<string | null>(null);
+  const loadCwd = useCallback((): void => {
+    void getCwdConfig()
+      .then((r) => {
+        setDefaultCwdValue(r.cwd);
+        setWorkspaces(r.workspaces);
+        setCwdError(null);
       })
-      .catch(() => {
-        /* backend unreachable — the field reads as unset */
-      })
-      .finally(() => {
-        if (!cancelled) setCwdLoaded(true);
-      });
-    return () => {
-      cancelled = true;
-    };
+      .catch((e: Error) => setCwdError(e.message))
+      .finally(() => setCwdLoaded(true));
   }, []);
+  useEffect(loadCwd, [loadCwd]);
   const saveDefaultCwd = useCallback(
     (value: string): void => {
       void setDefaultCwd(value)
@@ -235,18 +260,39 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
     },
     [dispatchUI]
   );
-  // The value is a directory on this machine, so it is picked, never typed.
-  // A cancelled dialog resolves null — nothing to change, nothing to report.
-  const pickDefaultCwd = useCallback((): void => {
-    void window.lucky.dialog
-      .pickFolder()
-      .then((picked) => {
-        if (picked) saveDefaultCwd(picked);
-      })
-      .catch((e: Error) => {
-        dispatchUI({ type: 'toast', text: `打开目录选择器失败：${e.message}`, durationMs: 8_000 });
-      });
-  }, [saveDefaultCwd, dispatchUI]);
+  // Dropdown option value is the path — that is what `defaults.cwd` stores and
+  // what the backend resolves; the label is dsh's own title. No `sub`: the
+  // trigger renders one, and its extra line made this control wider than the
+  // sibling dropdowns in the same card column.
+  const cwdItems = useMemo(
+    () => [
+      { value: '', label: '未设置' },
+      ...(workspaces ?? []).map((w) => ({
+        value: w.path,
+        // dsh titles a workspace after its final path segment, so the path
+        // only stands in for a record someone renamed to an empty string.
+        label: w.title || w.path,
+      })),
+    ],
+    [workspaces]
+  );
+  // Three distinct "no list to offer" answers — still reading, the read
+  // failed, and the host that owns the list is not up yet.
+  const cwdPill = cwdRowStatus(cwdLoaded, cwdError, workspaces);
+  let cwdControl: ReactNode = (
+    <Dropdown block value={defaultCwd} onChange={saveDefaultCwd} items={cwdItems} placeholder="未设置" />
+  );
+  if (!cwdLoaded) {
+    cwdControl = <Skeleton height={36} width="100%" />;
+  } else if (workspaces === null || cwdError) {
+    // Nothing to offer. An empty dropdown here would read as "there are no
+    // directories", which is the one thing we do not know.
+    cwdControl = (
+      <Button variant="secondary" onClick={loadCwd}>
+        重试
+      </Button>
+    );
+  }
   // Stable handlers for the memoized VoiceModelList.
   const handleVoiceActivate = useCallback((id: string) => patchVoice({ modelId: id }), [patchVoice]);
   const handleVoiceToast = useCallback(
@@ -321,32 +367,13 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
         title="工作目录"
         hint="宠物聊天与网关对话新建时挂载的工作目录。目录在对话创建时固定，已在进行的对话不受影响。"
       >
-        <DataRow
-          label="默认工作目录"
-          value={
-            // Full path on hover — the row value ellipsises a long one.
-            <span title={defaultCwd || undefined}>{cwdLoaded ? defaultCwd || '未设置' : '读取中…'}</span>
-          }
-          hint="留空则使用后端进程所在目录；由系统对话框选择，后端只接受已存在的目录。"
-          trailing={
-            <>
-              <Button variant="secondary" onClick={pickDefaultCwd}>
-                <Icon name="folder" size={14} /> 选择目录…
-              </Button>
-              {defaultCwd ? (
-                <Button
-                  variant="ghost"
-                  iconOnly
-                  aria-label="清除默认工作目录"
-                  title="清除默认工作目录"
-                  onClick={() => saveDefaultCwd('')}
-                >
-                  <Icon name="trash" size={14} />
-                </Button>
-              ) : null}
-            </>
-          }
-        />
+        <GroupRow
+          hint="留空则使用后端进程所在目录；列表来自 dsh 的工作区，后端只接受已存在的目录。"
+          status={cwdPill.text}
+          statusTone={cwdPill.tone}
+        >
+          {cwdControl}
+        </GroupRow>
       </GroupCard>
 
       {/* Nav layout — kept from the retired appearance page (user directive):
@@ -356,7 +383,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
           label="导航布局"
           hint="顶部胶囊或侧边栏，即时生效。"
           status={navMode === 'side' ? '侧边栏' : '顶部胶囊'}
-          statusTone="tech"
+          statusTone="live"
         >
           <Dropdown
             block

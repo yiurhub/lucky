@@ -8,6 +8,7 @@
  *    - connect: get tenant_access_token + validate via /bot/v3/info
  *    - receive: POST callback -> URL verification (challenge) + im.message.receive_v1 -> InboundMessage
  *    - send: POST /im/v1/messages with tenant_access_token
+ *    - editMessage: PUT /im/v1/messages/{message_id} (streaming progressive edit)
  *    - token refresh: re-fetch every ~1h45m (2h TTL margin)
  *
  *  Advanced Hermes features (encryption, WebSocket mode, cards, reactions,
@@ -75,6 +76,8 @@ export class FeishuAdapter implements BasePlatformAdapter {
   readonly kind = 'feishu';
   readonly displayName = '飞书 (Feishu)';
   readonly platform: string;
+  onTransportLost?: (reason: string) => void;
+
   private cfg!: FeishuConfig;
   private domain!: string;
   private token: string | null = null;
@@ -110,11 +113,20 @@ export class FeishuAdapter implements BasePlatformAdapter {
     const ok = await this.refreshToken();
     if (!ok) return false;
     // Periodic refresh (2h TTL, refresh at 1h45m).
-    this.tokenTimer = setInterval(() => void this.refreshToken(), TOKEN_REFRESH_MS);
+    this.tokenTimer = setInterval(() => void this.refreshOnSchedule(), TOKEN_REFRESH_MS);
     this.tokenTimer.unref?.();
     log.info('connected');
     return true;
   };
+
+  /** Scheduled refresh: a token the platform refuses is this transport's death
+   *  signal — every send from here on fails, and the next refresh is an hour
+   *  away. */
+  private async refreshOnSchedule(): Promise<void> {
+    if (await this.refreshToken()) return;
+    log.error('token refresh failed — reconnecting');
+    this.onTransportLost?.('Feishu token refresh failed');
+  }
 
   /** Fetch tenant_access_token from /auth/v3/tenant_access_token/internal (adapter.py:5476). */
   private async refreshToken(): Promise<boolean> {
@@ -163,14 +175,22 @@ export class FeishuAdapter implements BasePlatformAdapter {
   }
 
   /** POST /im/v1/messages with tenant_access_token (adapter.py:1928 send parity).
-   *  A reply longer than the cap is split, not cut. */
-  send = async (chatId: string, content: string, _replyTo?: string, _metadata?: SendMetadata): Promise<SendResult> => {
+   *  A reply longer than the cap is split, not cut. A streaming preview stays
+   *  plain text: the message type is fixed when the message is created, so an
+   *  edit cannot change it. */
+  send = async (
+    chatId: string,
+    content: string,
+    _replyTo?: string,
+    metadata?: SendMetadata
+  ): Promise<SendResult> => {
     if (!content?.trim() || !this.token) {
       return { success: !content?.trim(), error: !this.token ? 'no token' : undefined };
     }
     let last: SendResult = { success: false, error: 'empty reply' };
     for (const chunk of chunkMarkdown(content, MAX_MESSAGE_LENGTH)) {
-      const [msgType, payload] = outboundPayload(chunk);
+      const [msgType, payload] =
+        metadata?.preview === true ? ['text', { text: chunk }] : outboundPayload(chunk);
       last = await this.sendStructured(chatId, msgType, payload);
       // A post body the platform refuses still delivers as plain text.
       if (!last.success && msgType === 'post') last = await this.sendStructured(chatId, 'text', { text: chunk });
@@ -195,6 +215,41 @@ export class FeishuAdapter implements BasePlatformAdapter {
       return { success: false, error: e.message };
     }
   }
+
+  /** PUT one structured message — the same body shape `send` posts, onto an
+   *  existing message (更新消息). The type a message was created with cannot be
+   *  changed, so a refused body is retried as plain text. */
+  private async updateStructured(messageId: string, msgType: string, content: unknown): Promise<SendResult> {
+    try {
+      const res = await fetch(`${this.domain}/open-apis/im/v1/messages/${encodeURIComponent(messageId)}`, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${this.token ?? ''}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ msg_type: msgType, content: JSON.stringify(content) }),
+      });
+      const json = (await res.json()) as { code?: number; msg?: string; data?: { message_id?: string } };
+      if (json.code !== 0) return { success: false, error: `Feishu ${json.code}: ${json.msg}` };
+      return { success: true, messageId: json.data?.message_id ?? messageId };
+    } catch (e: any) {
+      return { success: false, error: e.message };
+    }
+  }
+
+  /** 更新消息 (streaming progressive edit): the closing edit of a streamed
+   *  reply goes out rendered like the ordinary send would, and degrades to
+   *  plain text when the platform refuses the post body. */
+  editMessage = async (
+    _chatId: string,
+    messageId: string,
+    content: string,
+    metadata?: SendMetadata
+  ): Promise<SendResult> => {
+    if (!this.token) return { success: false, error: 'no token' };
+    const text = content.slice(0, MAX_MESSAGE_LENGTH);
+    const [msgType, payload] = metadata?.finalize === true ? outboundPayload(text) : ['text', { text }];
+    const result = await this.updateStructured(messageId, msgType, payload);
+    if (result.success || msgType === 'text') return result;
+    return this.updateStructured(messageId, 'text', { text });
+  };
 
   /** Upload-then-send: images via /im/v1/images (image_type=message ->
    *  image_key -> msg_type image), other files via /im/v1/files (file_type

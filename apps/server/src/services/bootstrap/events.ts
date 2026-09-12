@@ -95,6 +95,15 @@ export const EVENTS = {
    *  WS bridge relays it so open panels re-resolve derived controls (effort
    *  slider) against the new route. */
   SESSION_META_CHANGED: 'session:meta-changed',
+  /** A session joined the list / left it. Sourced from dsh's own lifecycle
+   *  events (`session/created` / `session/disposed`, tapped at the host ctx in
+   *  dsh/loop.ts) and named after the pair dsh's session controller derives
+   *  from them for its list consumers (`api-session/added` /
+   *  `api-session/removed`). Both carry NO sessionId: the WS bridge's
+   *  per-client filter would drop another session's id, and every list consumer
+   *  needs to re-read regardless. */
+  SESSION_ADDED: 'session:added',
+  SESSION_REMOVED: 'session:removed',
   /** config.json changed on disk (default-model switch, etc.) — system-wide,
    *  no sessionId. The WS bridge relays it; panels re-read derived state. */
   CONFIG_CHANGED: 'config:changed',

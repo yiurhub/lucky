@@ -2,7 +2,18 @@ import { join, basename, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { copyFile, mkdir, readFile, readdir, rename, stat, unlink } from 'node:fs/promises';
-import { app, BrowserWindow, ipcMain, protocol, screen, Menu, globalShortcut, dialog, session } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  ipcMain,
+  protocol,
+  screen,
+  Menu,
+  globalShortcut,
+  dialog,
+  session,
+  shell,
+} from 'electron';
 import { WINDOW_LIMITS } from '@shared/app-config.js';
 import type {
   Settings,
@@ -1303,7 +1314,14 @@ function registerIpc(): void {
 
   h('skills:list', async () => {
     const r = await backendGet<{
-      skills: { name: string; description: string; source: string; installedAt: number; enabled: boolean }[];
+      skills: {
+        name: string;
+        description: string;
+        source: string;
+        installedAt: number;
+        enabled: boolean;
+        invocation?: { modelInvocable: boolean; userInvocable: boolean };
+      }[];
     }>('/api/v1/skills');
     return r?.skills ?? [];
   });
@@ -2038,6 +2056,17 @@ app.on('before-quit', () => {
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
+});
+
+// Links render as target="_blank", which Electron's default turns into a
+// popup BrowserWindow. Route every webContents' window.open (including the
+// agents shell's dsh iframe) to the OS browser instead; anything not http(s)
+// is dropped rather than handed to the shell.
+app.on('web-contents-created', (_e, wc) => {
+  wc.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('http://') || url.startsWith('https://')) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
 });
 
 // Any helper process dying (GPU, utility, renderer without a window hook)

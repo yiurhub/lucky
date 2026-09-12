@@ -28,7 +28,19 @@ app.get('/', async (c) => {
   const lucky = await cachedByMtimes('skills:list', [skill.USER_SKILLS_DIR, SKILL_STATE_FILE], async () => {
     const skills = await skill.list();
     const disabled = await skill.getDisabled();
-    return skills.map((s) => ({ ...s, enabled: !disabled.has(s.name), provider: 'lucky', managed: true as const }));
+    return skills.map((s) => {
+      // Lucky's own registration into dsh flips both invocation flags together
+      // off this same flag — no mixed state exists — so both policy fields
+      // mirror it, and must keep mirroring it if that registration ever splits.
+      const on = !disabled.has(s.name);
+      return {
+        ...s,
+        enabled: on,
+        invocation: { modelInvocable: on, userInvocable: on },
+        provider: 'lucky',
+        managed: true as const,
+      };
+    });
   });
   const native = await skill.registrySkills();
   return c.json({ skills: [...lucky, ...native] });

@@ -35,7 +35,7 @@ interface MemorySvc {
 }
 
 const CHARACTERS_DIR = join(getLuckyDir(), 'characters');
-const memoryStorageFile = (): string => dshHomePath('storages', 'lucky_memory.json');
+const memoryStorageFile = (): string => dshHomePath('storages', 'memory.json');
 const knowledgeStorageFile = (): string => dshHomePath('storages', 'lucky_knowledge.json');
 
 const emptyTarget = (): MemoryTarget => ({ entries: [], charCount: 0, charLimit: 0 });

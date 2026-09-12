@@ -10,6 +10,7 @@ import { formatSessionReferenceMention } from '@deepseek-ai/dsh-session-referenc
 // this module's cordis merge.
 import type { SessionController } from '@deepseek-ai/dsh-api-session-controller';
 import { initOnce } from './init.js';
+import { attachWorkspace } from '@/dsh/loop.js';
 import { getDefaultCwd } from '@/config/index.js';
 import { initDefaultLive2DModel } from '@/services/live2d/live2d.js';
 import { initKnowledge } from '@/services/memory/knowledge.js';
@@ -42,9 +43,11 @@ interface BridgeTurnOptions {
 
 /** Drive one gateway turn (streaming consumption, same seam as the
  *  non-streaming chat branch) so a failed turn's error tips-frame surfaces as
- *  the reply instead of collapsing to an empty string. `permissionPreset`
- *  rides the native preset write path: the gateway turn runs headless with
- *  full tool access (danger-full-access = the stock sandbox+never bundle). */
+ *  the reply instead of collapsing to an empty string. Permissions are dsh's
+ *  own: the session runs under the preset dsh pinned at creation. `chat:
+ *  false` keeps the session off lucky's chat surface — a platform chat has no
+ *  window to answer a park, so approval requests stay on dsh's answerer
+ *  chain, which fails closed. */
 async function gatewayTurn(sessionId: string, text: string, opts: BridgeTurnOptions): Promise<string> {
   const { invoke } = await import('@/dsh/loop.js');
   try {
@@ -52,8 +55,7 @@ async function gatewayTurn(sessionId: string, text: string, opts: BridgeTurnOpti
     const gen = (await invoke(prompt, {
       sessionId,
       streaming: true,
-      unattended: true,
-      permissionPreset: 'danger-full-access',
+      chat: false,
       images: opts.images,
     })) as AsyncGenerator<{ type: string; data: unknown }>;
     let out = '';
@@ -89,7 +91,11 @@ async function createGwSession(): Promise<string> {
   const { getDshContext } = await import('@/dsh/host.js');
   const ctx = await getDshContext();
   const controller: SessionController = ctx.sessionController;
-  const { sessionId } = await controller.create({ cwd: getDefaultCwd() ?? process.cwd() });
+  const cwd = getDefaultCwd();
+  const { sessionId } = await controller.create({ cwd: cwd ?? process.cwd() });
+  // The controller's cwd route records the header only; membership is what
+  // dsh's own workspaceId route adds.
+  await attachWorkspace(ctx, String(sessionId), cwd);
   return String(sessionId);
 }
 
@@ -210,8 +216,8 @@ export async function setup(): Promise<void> {
           await migrateEffortDomain();
           // Inbound gateway bridge — @lucky/dsh-gateway resolves
           // `luckyAgentBridge` per platform message and drives the SAME turn
-          // seam the chat route uses (dsh/loop invoke, unattended: nobody is
-          // on a platform chat to answer approvals).
+          // seam the chat route uses (dsh/loop invoke). Permissions are dsh's:
+          // the session keeps the preset dsh pinned at creation.
           // The dsh phase runs on both serve entries — provide only once.
           const bridgeCtx = await getDshContext();
           if (!bridgeCtx.get('luckyAgentBridge')) {

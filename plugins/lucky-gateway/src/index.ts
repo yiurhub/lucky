@@ -12,6 +12,8 @@
 
 import type { Context } from '@deepseek-ai/cordis';
 import { Service } from '@deepseek-ai/cordis';
+import { SessionId } from '@deepseek-ai/dsh-session';
+import type { SessionQueryEngine } from '@deepseek-ai/dsh-session-query';
 import type { Context as HonoContext } from 'hono';
 import z from '@deepseek-ai/schemastery';
 import type { BasePlatformAdapter, PlatformAdapterFactory } from './base-adapter.js';
@@ -35,17 +37,21 @@ import type {
   SendResult,
   InboundMessage,
   InboundAttachment,
+  SessionResetPolicy,
   SessionSource,
 } from './types.js';
 import logger, { gatewayLogs, type GatewayLogEntry } from './logger.js';
 import { buildWebhookRouter } from './platforms/webhook.js';
 import { createStreamedReply, type StreamedReply } from './streaming.js';
+import { installParkRelay, noteTurn, takeVerdict } from './parks.js';
+import { registerSendTool } from './send-tool.js';
 import {
   describeAttachments,
   extractOutboundMedia,
   imageTurnInputs,
   loadOutboundMedia,
   MAX_MEDIA_BYTES,
+  type OutboundMedia,
 } from './media.js';
 
 const log = logger('gateway');
@@ -165,16 +171,22 @@ function refuseSender(source: SessionSource): string {
 
 /** Dispatch an inbound message to the agent (called by platform adapters). */
 export async function dispatchInbound(msg: InboundMessage, onDelta?: (delta: string) => void): Promise<string> {
-  bumpMetric(String(msg.source.platform), 'inbound');
-  const config = (await loadGatewayConfig()).platforms[String(msg.source.platform)];
-  if (!senderAdmitted(config, msg.source)) {
+  const instanceId = String(msg.source.platform);
+  bumpMetric(instanceId, 'inbound');
+  const cfg = await loadGatewayConfig();
+  if (!senderAdmitted(cfg.platforms[instanceId], msg.source)) {
     log.warn(
       { platform: msg.source.platform, userId: msg.source.userId, chatId: msg.source.chatId },
       'unauthorized sender refused'
     );
     return refuseSender(msg.source);
   }
-  log.info({ chatId: msg.source.chatId }, `inbound ${String(msg.source.platform)}: ${msg.text.slice(0, 120)}`);
+  noteActivity(instanceId, msg.source.chatId, cfg.sessionReset);
+  log.info({ chatId: msg.source.chatId }, `inbound ${instanceId}: ${msg.text.slice(0, 120)}`);
+  // A park waiting on this instance takes the message as its verdict instead
+  // of letting it start a turn; the resumed turn's reply streams into the
+  // message the question was asked in. Only the park's own chat can answer it.
+  if (await takeVerdict(instanceId, msg.source.chatId, msg.text)) return '';
   if (!onInbound) return '(gateway not wired — no callback)';
   return onInbound(msg, onDelta);
 }
@@ -238,10 +250,76 @@ function instrumentOutbound(adapter: BasePlatformAdapter): void {
   }
 }
 
+/** Auto-reconnect for a transport an adapter reported dead. The retry chain
+ *  starts at the death report and ends when a connect succeeds — nothing
+ *  probes a live instance. Delay is exponential with full jitter and a cap,
+ *  so instances that dropped together do not come back in lockstep. */
+const RECONNECT_BASE_MS = 1000;
+const RECONNECT_MAX_MS = 60_000;
+const reconnectTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const reconnectAttempts = new Map<string, number>();
+/** Set while the gateway is being torn down: the close event of an intentional
+ *  disconnect is not a transport death and must not arm a reconnect. */
+let stopping = false;
+
+function backoffMs(attempt: number): number {
+  const ceiling = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * 2 ** attempt);
+  return ceiling / 2 + Math.random() * (ceiling / 2);
+}
+
+/** Drop an instance's pending auto-reconnect (manual reconnect / shutdown). */
+function cancelReconnect(instanceId: string): void {
+  const timer = reconnectTimers.get(instanceId);
+  if (timer) clearTimeout(timer);
+  reconnectTimers.delete(instanceId);
+  reconnectAttempts.delete(instanceId);
+}
+
+/** Arm the next attempt for one instance, if none is armed. */
+function scheduleReconnect(instanceId: string): void {
+  if (stopping || reconnectTimers.has(instanceId)) return;
+  const attempt = reconnectAttempts.get(instanceId) ?? 0;
+  reconnectAttempts.set(instanceId, attempt + 1);
+  const delay = backoffMs(attempt);
+  const timer = setTimeout(() => {
+    reconnectTimers.delete(instanceId);
+    void reestablish(instanceId);
+  }, delay);
+  timer.unref?.();
+  reconnectTimers.set(instanceId, timer);
+  log.info({ instance: instanceId, attempt: attempt + 1, delayMs: Math.round(delay) }, 'reconnect scheduled');
+}
+
+/** One re-establish attempt — a failure arms the next one, unless the instance
+ *  is gone from the config or was disabled while it was down. */
+async function reestablish(instanceId: string): Promise<void> {
+  const pcfg = (await loadGatewayConfig()).platforms[instanceId];
+  if (!pcfg?.enabled) {
+    cancelReconnect(instanceId);
+    return;
+  }
+  await connectPlatform(instanceId, pcfg, true);
+  if (status.get(instanceId)?.state === 'connected') reconnectAttempts.delete(instanceId);
+  else scheduleReconnect(instanceId);
+}
+
+/** An adapter's transport died: the instance stops reporting as connected, so
+ *  a send fails loud instead of landing nowhere, and a reconnect is armed. A
+ *  report from an adapter the registry no longer holds — a death that arrived
+ *  after the instance was replaced or shut down — is dropped. */
+function handleTransportLost(instanceId: string, adapter: BasePlatformAdapter, reason: string): void {
+  if (stopping || adapters.get(instanceId) !== adapter) return;
+  adapters.delete(instanceId);
+  status.set(instanceId, { platform: adapter.kind, state: 'error', error: reason });
+  log.warn({ instance: instanceId, err: reason }, 'transport lost');
+  void adapter.disconnect().catch(() => undefined);
+  scheduleReconnect(instanceId);
+}
+
 /** Connect one instance by config; never throws. The declared credential
  *  references resolve first, so a bot whose secret is missing reports that
  *  instead of connecting secretless. */
-async function connectPlatform(instanceId: string, config: PlatformConfig): Promise<void> {
+async function connectPlatform(instanceId: string, config: PlatformConfig, isReconnect = false): Promise<void> {
   if (!config.enabled) {
     status.set(instanceId, { platform: config.platform, state: 'disabled' });
     return;
@@ -268,8 +346,9 @@ async function connectPlatform(instanceId: string, config: PlatformConfig): Prom
   }
   const adapter = factory(resolved, instanceId);
   instrumentOutbound(adapter);
+  adapter.onTransportLost = (reason) => handleTransportLost(instanceId, adapter, reason);
   try {
-    const ok = await adapter.connect({ config: resolved, isReconnect: false });
+    const ok = await adapter.connect({ config: resolved, isReconnect });
     if (ok) {
       adapters.set(instanceId, adapter);
       status.set(instanceId, { platform: config.platform, state: 'connected' });
@@ -286,11 +365,13 @@ async function connectPlatform(instanceId: string, config: PlatformConfig): Prom
 /** Load the gateway config and connect every instance (plugin hook). No-op
  *  when no config exists or no instance is enabled. */
 export async function initGateway(): Promise<void> {
+  stopping = false;
   await registerBundledPlatforms();
   const cfg = await loadGatewayConfig();
   for (const [id, pcfg] of Object.entries(cfg.platforms)) {
     await connectPlatform(id, pcfg);
   }
+  await startSessionReset();
 }
 
 /** Register every bundled platform adapter (telegram, discord, …). Lazy-imported
@@ -317,6 +398,9 @@ async function registerBundledPlatforms(): Promise<void> {
 
 /** Disconnect every live adapter (shutdown / config reload). */
 export async function shutdownGateway(): Promise<void> {
+  stopping = true;
+  for (const instanceId of [...reconnectTimers.keys()]) cancelReconnect(instanceId);
+  stopSessionReset();
   await Promise.allSettled([...adapters.values()].map((a) => a.disconnect()));
   adapters.clear();
   status.clear();
@@ -345,20 +429,26 @@ export function streamSink(msg: InboundMessage): StreamedReply {
   return createStreamedReply(adapters.get(instanceId)?.kind ?? '', instanceId, String(msg.source.chatId), getAdapter);
 }
 
-/** The reply leg of an inbound exchange: force-close the streaming preview,
- *  deliver extracted media through the platform's media API, then send the
- *  text remainder. Media extraction runs only when the adapter can actually
- *  carry files (sendImage) so references are never stripped from the text of
- *  a platform that would drop them; an unloadable item keeps its source as
- *  text. An edit failure inside the sink degrades to the ordinary send. */
-export async function deliverReply(msg: InboundMessage, reply: string, sink?: StreamedReply): Promise<void> {
-  const adapter = adapters.get(String(msg.source.platform));
-  if (!adapter) return;
-  const chatId = String(msg.source.chatId);
-  const extracted = adapter.sendImage ? extractOutboundMedia(reply) : { media: [], remainder: reply };
-  const live = (await sink?.finalize(extracted.remainder)) ?? false;
-  if (!live && extracted.remainder.trim()) await adapter.send(chatId, extracted.remainder, msg.replyToMessageId);
-  for (const item of extracted.media) {
+/** One outbound message's media references, split from its text. Only an
+ *  adapter that can carry files extracts them: a reference left in the text of
+ *  a platform that would drop it is worse than one that arrives as-is. */
+function extractMedia(
+  adapter: BasePlatformAdapter,
+  content: string
+): { media: OutboundMedia[]; remainder: string } {
+  return adapter.sendImage ? extractOutboundMedia(content) : { media: [], remainder: content };
+}
+
+/** The media leg of one outbound message: each item through the platform's
+ *  media API, an unloadable or platform-rejected one keeping its reference as
+ *  text so a media failure never silently drops content. */
+async function deliverMedia(
+  adapter: BasePlatformAdapter,
+  chatId: string,
+  media: OutboundMedia[],
+  replyTo?: string
+): Promise<void> {
+  for (const item of media) {
     const bytes = await loadOutboundMedia(item);
     const result = bytes
       ? await adapter
@@ -369,10 +459,22 @@ export async function deliverReply(msg: InboundMessage, reply: string, sink?: St
           })
           .catch(() => undefined)
       : undefined;
-    // An unloadable or platform-rejected item keeps its reference as text so
-    // a media failure never silently drops content.
-    if (!result?.success) await adapter.send(chatId, item.source, msg.replyToMessageId).catch(() => undefined);
+    if (!result?.success) await adapter.send(chatId, item.source, replyTo).catch(() => undefined);
   }
+}
+
+/** The reply leg of an inbound exchange: force-close the streaming preview,
+ *  deliver extracted media through the platform's media API, then send the
+ *  text remainder. An edit failure inside the sink degrades to the ordinary
+ *  send. */
+export async function deliverReply(msg: InboundMessage, reply: string, sink?: StreamedReply): Promise<void> {
+  const adapter = adapters.get(String(msg.source.platform));
+  if (!adapter) return;
+  const chatId = String(msg.source.chatId);
+  const { media, remainder } = extractMedia(adapter, reply);
+  const live = (await sink?.finalize(remainder)) ?? false;
+  if (!live && remainder.trim()) await adapter.send(chatId, remainder, msg.replyToMessageId);
+  await deliverMedia(adapter, chatId, media, msg.replyToMessageId);
 }
 
 /** Connected instance ids (for SessionContext.connectedPlatforms). */
@@ -415,6 +517,162 @@ function statusSnapshot(): GatewayStatusSnapshot {
   };
 }
 
+/** Configured session-reset policy (Hermes `session_reset` parity). One
+ *  instance drives one dsh session, and the policy says when that conversation
+ *  starts over: at a fixed hour, after an idle stretch, or either.
+ *
+ *  The idle clock is dsh's own — the bound session's log stamps every event, so
+ *  its last event time IS the last activity, and a restart reads it back rather
+ *  than trusting a lucky-side clock that a reload would lose. Nothing polls: an
+ *  instance's next due instant is computed once and one timer is aimed at it.
+ *  The reset itself is the binding drop the manual path uses — dsh's log is
+ *  append-only, so starting over IS a new session. */
+const resetTimers = new Map<string, ReturnType<typeof setTimeout>>();
+/** A longer delay than this overflows the timer and fires at once, so an
+ *  over-long idle window is re-armed in steps. */
+const TIMER_MAX_MS = 2 ** 31 - 1;
+const IDLE_MODES = new Set(['idle', 'both']);
+/** Chat each instance last talked to — where a reset notice goes. dsh knows
+ *  sessions, not platform chats, so the origin chat is lucky's own fact. */
+const lastChat = new Map<string, string>();
+let dailyTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Last activity of the session an instance drives: the final event of the
+ *  bound session's dsh log. Null when the instance is unbound, the session is
+ *  gone, or no query engine answers — an unreadable log leaves the idle clock
+ *  unarmed, so it warns rather than going quiet. */
+async function lastActivityOf(instanceId: string): Promise<number | null> {
+  const sessionId = await boundSessionIdOf(instanceId);
+  if (!sessionId) return null;
+  const query = hostCtx?.get('sessionQuery') as SessionQueryEngine | undefined;
+  if (!query) {
+    log.warn({ instance: instanceId }, 'no session query engine — idle reset cannot be armed');
+    return null;
+  }
+  try {
+    const snapshot = await query.readSession(SessionId(sessionId));
+    return snapshot.events.at(-1)?.time ?? snapshot.session.createdAt;
+  } catch (e: any) {
+    log.warn(
+      { instance: instanceId, session: sessionId, err: e?.message ?? String(e) },
+      'session log unreadable — idle reset not armed'
+    );
+    return null;
+  }
+}
+
+/** Aim one instance's timer at an absolute due instant. */
+function armResetTimer(instanceId: string, due: number, fire: () => void): void {
+  const armed = resetTimers.get(instanceId);
+  if (armed) clearTimeout(armed);
+  const timer = setTimeout(fire, Math.min(Math.max(due - Date.now(), 0), TIMER_MAX_MS));
+  timer.unref?.();
+  resetTimers.set(instanceId, timer);
+}
+
+/** A conversation happened: the instance's idle deadline moves to the
+ *  configured window from now. Called on every admitted inbound message, so
+ *  the clock is never older than the last thing said. */
+function noteActivity(instanceId: string, chatId: string, policy: SessionResetPolicy): void {
+  lastChat.set(instanceId, chatId);
+  if (!IDLE_MODES.has(policy.mode)) return;
+  armResetTimer(instanceId, Date.now() + policy.idleMinutes * 60_000, () => void fireIdle(instanceId));
+}
+
+/** Idle deadline reached: re-read the log, since a turn under way may have
+ *  moved the clock past a timer armed from a stale read or capped by
+ *  {@link TIMER_MAX_MS}. */
+async function fireIdle(instanceId: string): Promise<void> {
+  resetTimers.delete(instanceId);
+  const policy = (await loadGatewayConfig()).sessionReset;
+  if (!IDLE_MODES.has(policy.mode)) return;
+  const last = await lastActivityOf(instanceId);
+  if (last === null) return;
+  const due = last + policy.idleMinutes * 60_000;
+  if (Date.now() < due) {
+    armResetTimer(instanceId, due, () => void fireIdle(instanceId));
+    return;
+  }
+  await resetInstance(instanceId, policy, `闲置超过 ${durationText(policy.idleMinutes)}`);
+}
+
+/** Arm the daily timer at the next occurrence of the configured hour. */
+function armDaily(policy: SessionResetPolicy): void {
+  if (dailyTimer) clearTimeout(dailyTimer);
+  dailyTimer = null;
+  if (policy.mode !== 'daily' && policy.mode !== 'both') return;
+  const next = new Date();
+  next.setHours(policy.atHour, 0, 0, 0);
+  if (next.getTime() <= Date.now()) next.setDate(next.getDate() + 1);
+  dailyTimer = setTimeout(() => void fireDaily(), Math.min(next.getTime() - Date.now(), TIMER_MAX_MS));
+  dailyTimer.unref?.();
+}
+
+/** Daily tick: every bound instance starts over, then the next day is armed. */
+async function fireDaily(): Promise<void> {
+  dailyTimer = null;
+  const { platforms, sessionReset } = await loadGatewayConfig();
+  if (sessionReset.mode !== 'daily' && sessionReset.mode !== 'both') return;
+  for (const instanceId of Object.keys(platforms)) {
+    await resetInstance(instanceId, sessionReset, `每日 ${sessionReset.atHour}:00 定时`);
+  }
+  armDaily(sessionReset);
+}
+
+/** Start one instance's conversation over: drop the binding so the next
+ *  inbound message creates a fresh session through dsh's own seam, then tell
+ *  the chat it talks to when the policy asks and its platform is not
+ *  excluded. An instance with no conversation yet has nothing to reset. */
+async function resetInstance(instanceId: string, policy: SessionResetPolicy, reason: string): Promise<void> {
+  const pcfg = (await loadGatewayConfig()).platforms[instanceId];
+  if (!pcfg?.sessionId) return;
+  if (!(await writeSessionBinding(instanceId, null).catch(() => false))) return;
+  const armed = resetTimers.get(instanceId);
+  if (armed) clearTimeout(armed);
+  resetTimers.delete(instanceId);
+  log.info({ instance: instanceId, reason }, 'session reset');
+  const chatId = lastChat.get(instanceId);
+  const adapter = adapters.get(instanceId);
+  if (!policy.notify || !chatId || !adapter) return;
+  if (policy.notifyExcludePlatforms.includes(pcfg.platform)) return;
+  await adapter.send(chatId, `◐ 会话已自动重置（${reason}），本次对话重新开始。`).catch(() => undefined);
+}
+
+/** Human-readable length for the reset notice. */
+function durationText(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours && rest) return `${hours}h ${rest}m`;
+  return hours ? `${hours}h` : `${rest}m`;
+}
+
+/** Arm the reset policy for the configured instances (boot / config reload).
+ *  An unbound instance has no conversation yet — its clock starts with its
+ *  first message, and one already past its deadline resets now. */
+export async function startSessionReset(): Promise<void> {
+  stopSessionReset();
+  const { platforms, sessionReset } = await loadGatewayConfig();
+  if (IDLE_MODES.has(sessionReset.mode)) {
+    for (const [instanceId, pcfg] of Object.entries(platforms)) {
+      if (!pcfg.enabled) continue;
+      const last = await lastActivityOf(instanceId);
+      if (last === null) continue;
+      const due = last + sessionReset.idleMinutes * 60_000;
+      if (due > Date.now()) armResetTimer(instanceId, due, () => void fireIdle(instanceId));
+      else await fireIdle(instanceId);
+    }
+  }
+  armDaily(sessionReset);
+}
+
+/** Drop every reset timer (shutdown / config reload). */
+export function stopSessionReset(): void {
+  for (const timer of resetTimers.values()) clearTimeout(timer);
+  resetTimers.clear();
+  if (dailyTimer) clearTimeout(dailyTimer);
+  dailyTimer = null;
+}
+
 /** Gateway ctx service — the backend API routes' access point. */
 export class LuckyGatewayService extends Service {
   constructor(ctx: Context) {
@@ -440,8 +698,10 @@ export class LuckyGatewayService extends Service {
     await initGateway();
   }
 
-  /** Reconnect one instance (load config → connect just that entry). */
+  /** Reconnect one instance (load config → connect just that entry). A manual
+   *  reconnect replaces any auto-reconnect chain already armed for it. */
   async reconnect(instanceId: string): Promise<{ ok: boolean; error?: string }> {
+    cancelReconnect(instanceId);
     const adapter = adapters.get(instanceId);
     if (adapter) {
       await adapter.disconnect().catch(() => undefined);
@@ -497,6 +757,34 @@ export class LuckyGatewayService extends Service {
     return (await writeSessionBinding(instanceId, null))
       ? { ok: true }
       : { ok: false, error: `instance "${instanceId}" not configured` };
+  }
+
+  /** Push a message into an instance's conversation, without an inbound
+   *  message to answer — the same delivery path (and retry policy) every
+   *  reply takes, media references included where the adapter carries files.
+   *  Defaults to the chat the instance last talked to, else its configured
+   *  home channel; `chatId` names another chat of the instance. */
+  async send(instanceId: string, content: string, chatId?: string): Promise<SendResult> {
+    const adapter = adapters.get(instanceId);
+    if (!adapter) {
+      bumpMetric(instanceId, 'failed');
+      return { success: false, error: `instance "${instanceId}" not connected` };
+    }
+    const chat =
+      chatId ??
+      lastChat.get(instanceId) ??
+      (await loadGatewayConfig()).platforms[instanceId]?.homeChannel?.chatId;
+    if (!chat) {
+      bumpMetric(instanceId, 'failed');
+      return { success: false, error: `no chat id + no home channel for "${instanceId}"` };
+    }
+    const { media, remainder } = extractMedia(adapter, content);
+    if (remainder.trim()) {
+      const sent = await adapter.send(chat, remainder);
+      if (!sent.success) return sent;
+    }
+    await deliverMedia(adapter, chat, media);
+    return { success: true };
   }
 
   /** Full inbound round-trip: dispatch to the agent, deliver the reply to
@@ -628,11 +916,21 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
   ctx.effect(() => {
     new LuckyGatewayService(ctx);
     hostCtx = ctx;
+    // Park relay: dsh's approval and user-question waterfalls reach the chat
+    // the bound session talks to (parks.ts) — a chat platform has no card.
+    installParkRelay(ctx);
+    // The gateway's model-facing send tool, on dsh's own tool seam — the
+    // injection defers it until the tools service is composed, so the engine's
+    // own boot order is untouched.
+    ctx.inject(['tools'], (toolCtx: Context) => registerSendTool(toolCtx));
     // Inbound → agent turn. dsh-first: the turn rides the SAME seam the chat
     // route uses — the lucky backend provides `luckyAgentBridge` on the host
-    // ctx and its turn() drives dsh/loop's invoke with unattended semantics
-    // (no one is on a platform chat to answer approvals). Resolved per
-    // message: plugin apply runs before the backend registers the bridge.
+    // ctx and its turn() drives dsh/loop's invoke. Permissions are the
+    // session's dsh-pinned preset; the session stays off lucky's chat surface
+    // (`chat: false`), so a park is claimed by the gateway's own answerer,
+    // which asks the chat it came from instead of a window that is not there.
+    // Resolved per message: plugin apply runs before the backend registers the
+    // bridge.
     setGatewayCallback(async (msg, onDelta) => {
       const bridge = ctx.get('luckyAgentBridge') as
         | {
@@ -669,13 +967,19 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
         id = await bridge.createSession();
         await bind(id, true);
       }
+      // Where the park relay asks when a tool call in this turn needs a human
+      // decision (see parks.ts).
+      noteTurn(instanceId, id, msg.source.chatId);
       const result = await bridge.turn(id, `${msg.text}${describeAttachments(msg.attachments)}`, {
         ...(onDelta ? { onDelta } : {}),
         ...(images ? { images } : {}),
       });
       // The bound session was deleted while the turn was being prepared and the
       // bridge answered from a fresh one — that id is the instance's now.
-      if (result.sessionId !== id) await bind(result.sessionId);
+      if (result.sessionId !== id) {
+        await bind(result.sessionId);
+        noteTurn(instanceId, result.sessionId, msg.source.chatId);
+      }
       return result.reply;
     });
     void (async () => {

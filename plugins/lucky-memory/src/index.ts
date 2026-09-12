@@ -1,6 +1,6 @@
 /**
  * Lucky-memory plugin — owns the curated notes layer on the dsh side.
- * Durable content lives in the `lucky_memory` storage domain (dsh storage
+ * Durable content lives in the `memory` storage domain (dsh storage
  * backend under $DSH_HOME/storages), injected into dsh-native agents as a
  * `ctx.systemPrompt` context plus a `memory` tool on `ctx.tools` with
  * add/replace/remove/batch semantics.
@@ -34,7 +34,7 @@ export interface ResolvedConfig extends Record<string, unknown> {}
 // ── Durable layout ─────────────────────────────────────────────
 const noteSchema = zz.object({ content: zz.string() });
 export const memoryDomainSpec = defineDomain({
-  name: 'lucky_memory',
+  name: 'memory',
   version: 1,
   // valueSchema is metadata only — validation happens at the durable read
   // boundary, never against this instance; the cast bridges the zod 4.x

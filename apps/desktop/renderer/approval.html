@@ -8,23 +8,7 @@
       html, body, #app { width: 100%; height: 100%; margin: 0; padding: 0; overflow: hidden; }
       body { background: var(--bg-1, #f8fafd); }
     </style>
-    <script>
-      // Anti-FOUC — restore the active theme's palette
-      // + custom CSS before the module loads so the first paint is already themed.
-      // Mirrors applyActiveThemeCss() in apply.ts (same key + tag id); the entry's
-      // own later apply is idempotent.
-      (function () {
-        try {
-          var mirror = localStorage.getItem('lucky:theme-active-css');
-          if (mirror) {
-            var t = document.createElement('style');
-            t.id = 'lucky-css-theme';
-            t.textContent = mirror;
-            document.head.appendChild(t);
-          }
-        } catch (e) {}
-      })();
-    </script>
+    <script src="/anti-fouc-theme.js"></script>
   </head>
   <body>
     <div id="app"></div>

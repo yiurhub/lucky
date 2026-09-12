@@ -34,6 +34,8 @@ export class WeComAdapter implements BasePlatformAdapter {
   readonly kind = 'wecom';
   readonly displayName = '企业微信 (WeCom)';
   readonly platform: string;
+  onTransportLost?: (reason: string) => void;
+
   private botId!: string;
   private secret!: string;
   private wsUrl!: string;
@@ -41,6 +43,12 @@ export class WeComAdapter implements BasePlatformAdapter {
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private reqCounter = 0;
   private pending = new Map<string, PendingRequest>();
+  /** Set while an intentional disconnect runs, or once a death is reported:
+   *  neither is a second transport death. */
+  private stopped = false;
+  /** Whether the last heartbeat is still unanswered — a socket that died
+   *  without a close event answers nothing. */
+  private awaitingPong = false;
 
   constructor(instanceId: string) {
     this.platform = instanceId;
@@ -55,6 +63,7 @@ export class WeComAdapter implements BasePlatformAdapter {
       log.error('bot_id/secret not configured');
       return false;
     }
+    this.stopped = false;
     return new Promise<boolean>((resolve) => {
       let resolved = false;
       const done = (ok: boolean) => {
@@ -78,6 +87,7 @@ export class WeComAdapter implements BasePlatformAdapter {
         this.ws.on('close', (code: number) => {
           log.info({ code }, 'ws closed');
           this.cleanup();
+          this.reportLost(`ws closed (${code})`);
         });
         this.ws.on('error', (err: Error) => {
           log.error({ err: err.message }, 'ws error');
@@ -109,15 +119,30 @@ export class WeComAdapter implements BasePlatformAdapter {
     }
   }
 
+  /** Protocol-level liveness: the WebSocket layer answers a ping with a pong,
+   *  so an unanswered one is a socket that died without a close event. */
   private startHeartbeat(): void {
     this.heartbeatTimer = setInterval(() => {
-      try {
-        this.ws?.ping();
-      } catch {
-        /* ignore */
+      const ws = this.ws;
+      if (this.awaitingPong) {
+        this.reportLost('heartbeat unanswered');
+        return;
       }
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      this.awaitingPong = true;
+      ws.ping(() => {
+        this.awaitingPong = false;
+      });
     }, HEARTBEAT_INTERVAL_MS);
     this.heartbeatTimer.unref?.();
+  }
+
+  /** Surface a transport death to the gateway, once per connection; a no-op
+   *  once the connection is being torn down on purpose. */
+  private reportLost(reason: string): void {
+    if (this.stopped) return;
+    this.stopped = true;
+    this.onTransportLost?.(reason);
   }
 
   /** Process one WS message: route by cmd (adapter.py _listen_loop parity). */
@@ -217,6 +242,7 @@ export class WeComAdapter implements BasePlatformAdapter {
   }
 
   disconnect = async (): Promise<void> => {
+    this.stopped = true;
     this.cleanup();
   };
 

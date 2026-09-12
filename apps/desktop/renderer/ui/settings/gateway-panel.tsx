@@ -18,6 +18,7 @@ import {
   type GatewayPlatformStatus,
 } from '@renderer/apis/gateway';
 import { listSessions, visibleSessions } from '@renderer/apis/sessions';
+import { connectEvents } from '@renderer/core/api-client';
 import { useUI } from '@renderer/stores';
 import { platformMeta } from './gateway/platform';
 import { PlatformMark } from './gateway/platform-mark';
@@ -69,9 +70,11 @@ export function GatewayPanel(): React.JSX.Element {
   const [uiState] = useUI();
   const [tab, setTab] = useState('config');
   const [draft, setDraft] = useState<GatewayConfig | null>(null);
-  /** Re-pull the gateway data — the session picker's list is not part of it. */
+  /** Re-pull the gateway data — the session picker's rows read the backend's
+   *  session list, so they go with it (the only remedy while the event socket
+   *  is down). */
   const refresh = (): void => {
-    for (const key of ['status', 'config', 'logs']) {
+    for (const key of ['status', 'config', 'logs', 'sessions']) {
       void queryClient.invalidateQueries({ queryKey: ['gateway', key] });
     }
   };
@@ -100,6 +103,18 @@ export function GatewayPanel(): React.JSX.Element {
   });
   // Instance session pickers read the same session list the agents panel does.
   const { data: sessions } = useQuery({ queryKey: ['gateway', 'sessions'], queryFn: listSessions, staleTime: 60_000 });
+  // A session created or deleted anywhere (this window, the sessions panel, an
+  // agent turn) re-reads both: the picker's rows, and the config — the server
+  // drops a binding whose session is gone, so an instance that pointed at it
+  // comes back unbound here without the operator touching anything.
+  useEffect(
+    () =>
+      connectEvents((event) => {
+        if (event !== 'session.added' && event !== 'session.removed') return;
+        for (const key of ['sessions', 'config']) void queryClient.invalidateQueries({ queryKey: ['gateway', key] });
+      }, () => {}),
+    [queryClient]
+  );
   // The picker offers conversations, so it carries dsh's visibility rule — a
   // blank session is only a row while it is the one the user is in. A session
   // an instance is already bound to is listed regardless of that rule, and one

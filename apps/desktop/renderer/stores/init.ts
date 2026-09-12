@@ -85,6 +85,10 @@ export function useInit() {
         : 'preload 未加载：window.lucky 不存在';
       console.error('[init] timeout:', msg);
       dispatchUI({ type: 'set-init-error', error: msg });
+      // A boot that timed out never starts the persona read, so nothing else
+      // will settle it — clear the pending flag rather than leave the panel
+      // on a skeleton forever.
+      dispatchPersonas({ type: 'set-loading', loading: false });
     }, INIT_TIMEOUT_MS);
 
     (async () => {
@@ -112,6 +116,9 @@ export function useInit() {
         const msg = (e as Error).message || String(e);
         console.error('[init] failed:', e);
         dispatchUI({ type: 'set-init-error', error: msg });
+        // Boot died before (or inside) the persona read — see the timeout
+        // path above.
+        dispatchPersonas({ type: 'set-loading', loading: false });
       }
     })();
 

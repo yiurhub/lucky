@@ -59,7 +59,9 @@ export function GroupRow({
   full,
   children,
 }: {
-  label: string;
+  /** Omitted by a card whose header already names the setting, so the row
+   *  does not restate it as a second heading. */
+  label?: string;
   hint?: string;
   status?: string;
   statusTone?: STATUS_DOTS;
@@ -70,7 +72,7 @@ export function GroupRow({
   return (
     <div className={m(`command-row${full ? ' is-full' : ''}`)}>
       <div className={m('command-row-main')}>
-        <span className={m('command-row-label')}>{label}</span>
+        {label ? <span className={m('command-row-label')}>{label}</span> : null}
         {hint ? <span className={m('command-row-hint')}>{hint}</span> : null}
       </div>
       <div className={m('command-row-right')}>

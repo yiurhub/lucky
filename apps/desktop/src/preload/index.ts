@@ -296,9 +296,25 @@ const api = {
       invoke<{ ok: boolean } | null>('tools:toggle', body),
   },
   skills: {
-    list: (): Promise<{ name: string; description: string; source: string; installedAt: number; enabled: boolean }[]> =>
+    list: (): Promise<
+      {
+        name: string;
+        description: string;
+        source: string;
+        installedAt: number;
+        enabled: boolean;
+        invocation?: { modelInvocable: boolean; userInvocable: boolean };
+      }[]
+    > =>
       list('skills:list') as Promise<
-        { name: string; description: string; source: string; installedAt: number; enabled: boolean }[]
+        {
+          name: string;
+          description: string;
+          source: string;
+          installedAt: number;
+          enabled: boolean;
+          invocation?: { modelInvocable: boolean; userInvocable: boolean };
+        }[]
       >,
     /** Aggregated search across every enabled skills.sh-compatible source.
      *  Returns the raw envelope so the caller can read both `results`

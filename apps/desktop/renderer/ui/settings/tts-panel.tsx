@@ -37,7 +37,10 @@ export function TtsPanel(): React.JSX.Element {
   const [editing, setEditing] = useState<TtsPreset | null>(null);
   const [newName, setNewName] = useState('');
   const [activeEngine, setActiveEngine] = useState<string>('edge');
-  const [allEngines, setAllEngines] = useState<EnginesInfo['engines']>([]);
+  // Engine list doubles as the load flag — null until the first read lands,
+  // so the skeleton branch below is reachable (an empty list means "none
+  // configured", which is a different, later state).
+  const [allEngines, setAllEngines] = useState<EnginesInfo['engines'] | null>(null);
   const [providers, setProviders] = useState<EnginesInfo['providers']>([]);
   // Engine-modal target — null = create, otherwise edit. Engine identity is
   // (providerId, modelId); the modal pre-fills displayName + url from it.
@@ -48,19 +51,19 @@ export function TtsPanel(): React.JSX.Element {
       .engines()
       .then((info: EnginesInfo) => {
         if (info?.active) setActiveEngine(info.active);
-        if (Array.isArray(info?.engines)) setAllEngines(info.engines);
-        if (Array.isArray(info?.providers)) setProviders(info.providers);
+        setAllEngines(Array.isArray(info?.engines) ? info.engines : []);
+        setProviders(Array.isArray(info?.providers) ? info.providers : []);
       })
       .catch(() => {
-        /* fall back to defaults */
+        setAllEngines([]);
       });
   }, []);
 
   async function refreshEngines(): Promise<void> {
     const info = await window.lucky.tts.engines();
     if (info?.active) setActiveEngine(info.active);
-    if (Array.isArray(info?.engines)) setAllEngines(info.engines);
-    if (Array.isArray(info?.providers)) setProviders(info.providers);
+    setAllEngines(Array.isArray(info?.engines) ? info.engines : []);
+    setProviders(Array.isArray(info?.providers) ? info.providers : []);
   }
 
   // Self-heal: if settings loaded with no presets, seed the default.
@@ -245,7 +248,7 @@ export function TtsPanel(): React.JSX.Element {
             + 新建 engine
           </Button>
         </div>
-        {!allEngines ? (
+        {allEngines === null ? (
           <AdaptiveGridSkeleton
             rowHeight={56}
             staggerMs={35}
@@ -350,7 +353,7 @@ export function TtsPanel(): React.JSX.Element {
         preset={editing}
         activeEngine={activeEngine}
         customVoices={customVoices}
-        allEngines={allEngines}
+        allEngines={allEngines ?? []}
         onClose={() => setEditing(null)}
         onSave={async (p) => {
           await savePreset(p);

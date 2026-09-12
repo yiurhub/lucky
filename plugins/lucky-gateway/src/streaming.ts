@@ -3,9 +3,9 @@
  *  The first delta creates the message (adapter send), later flushes edit it
  *  in place (adapter editMessage); the final frame forces a closing edit.
  *  Any edit failure silently collapses to the ordinary single send so a reply
- *  is never lost. Platforms without editMessage (qqbot/weixin/wecom/dingtalk,
- *  feishu's card-only patch API) simply never stream — finalize no-ops and the
- *  caller returns the full reply for the normal send path. */
+ *  is never lost. A platform whose send endpoint has no message-edit API
+ *  (qqbot, weixin, wecom, dingtalk, webhook) simply never streams — finalize
+ *  no-ops and the caller returns the full reply for the normal send path. */
 import type { BasePlatformAdapter } from './base-adapter.js';
 
 /** Min interval between two edits, and min accumulated delta since the last

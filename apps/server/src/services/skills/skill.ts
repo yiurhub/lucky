@@ -395,6 +395,9 @@ export interface RegistrySkillRow {
   properties: { name: string; description: string };
   body: string;
   enabled: boolean;
+  /** dsh's own invocation policy, passed through verbatim — absent on
+   *  lucky-owned rows, which carry no frontmatter policy. */
+  invocation?: { modelInvocable: boolean; userInvocable: boolean };
   managed: false;
 }
 
@@ -421,6 +424,7 @@ export async function registrySkills(): Promise<RegistrySkillRow[]> {
         properties: { name: s.name, description: s.description },
         body: '',
         enabled: s.invocation?.modelInvocable !== false && s.invocation?.userInvocable !== false,
+        invocation: s.invocation,
         managed: false as const,
       }));
   } catch (e: any) {
@@ -451,6 +455,7 @@ export async function registryGet(name: string): Promise<RegistrySkillRow | unde
       properties: { name: s.name, description },
       body: s.content,
       enabled: listed?.invocation?.modelInvocable !== false && listed?.invocation?.userInvocable !== false,
+      invocation: listed?.invocation,
       managed: false as const,
     };
   } catch (e: any) {

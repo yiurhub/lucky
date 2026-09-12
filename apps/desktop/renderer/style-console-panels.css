@@ -1481,10 +1481,11 @@
   .hit-card.is-skeleton .sk-tile::after { animation: none; }
 }
 
-/* Data-row skeleton — a `.ui-group` list of single-line rows. The stacked
-   card bones would make the placeholder twice the height of the list it
-   replaces, so keep one bone on the left and one on the right, mirroring a
-   real `.ui-data-row`'s label / value split. */
+/* Data-row skeleton — a `.ui-group` list. The stacked card bones would make
+   the placeholder twice the height of the list it replaces, so mirror a real
+   row instead: label / value bones on one line, plus a bone standing in for
+   the trailing controls — a real row's line is as tall as those controls, so
+   without it the placeholder lands short and the list jumps when it loads. */
 .ui-data-row.is-skeleton {
   flex-direction: row;
   align-items: center;
@@ -1493,8 +1494,27 @@
 }
 .ui-data-row.is-skeleton .sk-line--head { height: 12px; width: 34%; margin: 0; }
 .ui-data-row.is-skeleton .sk-line--id   { height: 12px; width: 20%; margin: 0 0 0 auto; }
-.ui-data-row.is-skeleton .sk-line--cmd,
+.ui-data-row.is-skeleton .sk-line--cmd  { height: 28px; width: 28px; flex: 0 0 auto; margin: 0; }
 .ui-data-row.is-skeleton .sk-line--foot { display: none; }
+
+/* Voice-card skeleton — same reasoning as the data row above: the real card
+   is a compact two-line pill, so the stacked card bones would make the
+   placeholder twice its height. One bone per text line, card-body leftovers
+   dropped, and the pill height pinned to the real card's so the swap does
+   not jump. */
+.voice-card.is-skeleton {
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+  gap: 10px;
+  height: 63px;
+  pointer-events: none;
+  background: var(--dsw-alias-bg-layer-1);
+}
+.voice-card.is-skeleton .sk-line--head { height: 12px; width: 55%; margin: 0; }
+.voice-card.is-skeleton .sk-line--id   { height: 9px; width: 75%; margin: 0; }
+.voice-card.is-skeleton .sk-line--cmd,
+.voice-card.is-skeleton .sk-line--foot { display: none; }
 
 /* ZONE 3 — manual install. Below the cards so it doesn't
    compete with the search affordance. */

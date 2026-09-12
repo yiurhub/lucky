@@ -3,7 +3,7 @@
 // sample rate; this processor only takes channel 0 (mono) and converts
 // Float32 [-1,1] → 16-bit PCM, posting each 128-frame quantum to the main
 // thread as a transferable ArrayBuffer (zero-copy across the thread boundary).
-// Loaded via `audioContext.audioWorklet.addModule(new URL('./pcm-worklet.ts', import.meta.url))`.
+// Loaded via `audioContext.audioWorklet.addModule(pcmWorkletUrl)`.
 
 // The TS DOM lib doesn't ship the AudioWorklet-global types (registerProcessor
 // / AudioWorkletProcessor base), so declare the minimal surface we use.

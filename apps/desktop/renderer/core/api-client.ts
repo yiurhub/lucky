@@ -5,7 +5,7 @@
 // import directly from '@renderer/apis'.
 export { probeHealth, type HealthState, type HealthProbeResult } from '../apis/health';
 export { getApiBaseUrl, getSessionId, invalidateSettingsCache } from '../apis/base';
-export { getDefaultCwd, setDefaultCwd } from '../apis/config';
+export { getCwdConfig, setDefaultCwd, type CwdConfig, type WorkspaceOption } from '../apis/config';
 export { streamChat, type ChatRequest } from '../apis/chat';
 export { tts, readTTSStream, substitute, type TTSStream } from '../apis/tts';
 export {

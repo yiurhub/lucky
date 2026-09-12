@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
+import { defineConfig } from 'electron-vite';
 import react from '@vitejs/plugin-react';
 
-// Runtime dependencies → the main/preload external list. externalizeDepsPlugin's
-// config() hook merge is fully shadowed under vite 8 (the environment-level
-// config overrides the top-level build.rollupOptions it writes), so its list
-// is rebuilt here from package.json — bare keys + one subpath regex, the same
-// shape the plugin builds — instead of being hand-copied.
+// Runtime dependencies → the main/preload external list. electron-vite's own
+// externalizeDeps pass (on by default) writes build.rollupOptions.external from
+// package.json's dependencies, but under vite 8 that merge is shadowed by the
+// environment-level config, so the list is rebuilt here — bare keys + one
+// subpath regex, the same shape upstream builds — instead of being hand-copied.
 const pkgDeps = Object.keys(
   (JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf-8')) as { dependencies?: Record<string, string> })
     .dependencies ?? {}
@@ -17,7 +17,6 @@ const depExternals: Array<string | RegExp> =
 
 export default defineConfig(({ mode }) => ({
   main: {
-    plugins: [externalizeDepsPlugin()],
     resolve: {
       alias: {
         '@main': resolve(__dirname, 'src/main'),
@@ -30,7 +29,7 @@ export default defineConfig(({ mode }) => ({
         // vite 8 (rolldown) drops electron-vite's default external list when
         // building the ssr environment — without this the electron npm
         // package (a path-string shim) gets bundled instead of the runtime.
-        // And vite 8 equally shadows externalizeDepsPlugin's own merge (see
+        // And vite 8 equally shadows electron-vite's externalizeDeps merge (see
         // depExternals above): everything it should have externalized
         // (pino's thread-stream worker, pino-pretty, zod, native addons, …)
         // got inlined and main crashed at boot on a missing lib/worker.js.
@@ -41,7 +40,6 @@ export default defineConfig(({ mode }) => ({
     },
   },
   preload: {
-    plugins: [externalizeDepsPlugin()],
     build: {
       rollupOptions: {
         input: { index: resolve(__dirname, 'src/preload/index.ts') },

@@ -20,12 +20,19 @@ export interface BasePlatformAdapter {
   readonly displayName: string;
 
   /** Connect to the platform and start receiving messages (base.py:3471).
-   *  `isReconnect=false` on cold boot; `true` when the reconnect watcher
-   *  re-establishes a dropped connection (adapters with a server-side update
-   *  queue should preserve it so outage-period messages still deliver).
+   *  `isReconnect=false` on cold boot; `true` when the gateway re-establishes
+   *  a dropped connection (adapters with a server-side update queue should
+   *  preserve it so outage-period messages still deliver).
    *  Returns true on success. Never throws — failures land in the registry
    *  status so one broken platform never blocks the others. */
   connect(opts: { config: PlatformConfig; isReconnect?: boolean }): Promise<boolean>;
+
+  /** Transport-death report, assigned by the gateway before connect. The
+   *  adapter calls it the moment receiving dies on its own — socket close or
+   *  error, a rejected long-poll, an expired credential — so the gateway can
+   *  re-establish the connection instead of reporting an instance as
+   *  connected while its sends fail. Never called from `disconnect()`. */
+  onTransportLost?: (reason: string) => void;
 
   /** Disconnect + stop receiving (base.py:3491). */
   disconnect(): Promise<void>;

@@ -523,6 +523,35 @@ export async function getOrCreateSession(id: string): Promise<SessionConfig> {
  *  stranded archive can only be attributed by the tag its caller passes. */
 type SessionDeleteCaller = 'api:sessions' | 'api:agent' | 'gateway:reset';
 
+/** Unbind every gateway instance pointed at this session — a binding that
+ *  outlives its session would drive a log that no longer exists (the next
+ *  inbound message would resurrect it). The document is the gateway plugin's,
+ *  so the clear rides its own service face — the same one the console route
+ *  uses. Best-effort: the delete already happened. */
+async function clearGatewayBindings(sessionId: string): Promise<void> {
+  try {
+    const { isDshHostReady, getDshContext } = await import('@/dsh/host.js');
+    if (!isDshHostReady()) return;
+    const ctx = await getDshContext();
+    const gw = ctx.get('luckyGateway') as
+      | {
+          config(): Promise<{ platforms?: Record<string, { sessionId?: string }> }>;
+          setSessionBinding(instanceId: string, sessionId: string | null): Promise<unknown>;
+        }
+      | undefined;
+    if (!gw) return;
+    const platforms = (await gw.config())?.platforms ?? {};
+    for (const [instanceId, p] of Object.entries(platforms)) {
+      if (p?.sessionId === sessionId) {
+        await gw.setSessionBinding(instanceId, null);
+        log.info({ sessionId, instanceId }, 'gateway binding cleared — its session was deleted');
+      }
+    }
+  } catch (e) {
+    log.warn({ sessionId, err: (e as Error)?.message }, 'gateway binding clear failed');
+  }
+}
+
 /** Delete one session. The archive is the load-bearing step (dsh's delete is a
  *  one-way workspace archive no surface reports), so it logs its outcome with
  *  the caller tag; the teardown below stays best-effort and silent. */
@@ -575,6 +604,13 @@ export async function deleteSession(id: string, caller: SessionDeleteCaller): Pr
       /* config write is best-effort — the row is going away anyway */
     }
     invalidateCacheFor(id);
+    await clearGatewayBindings(id);
+    // The one delete no dsh event covers: dsh announces `session/disposed` only
+    // for a session leaving its LIVE store, and a persisted conversation with no
+    // live twin (the ordinary case for an old one) is archived silently. A
+    // delete that DID dispose a twin announces twice — consumers re-read a
+    // cached list, so the repeat is idempotent.
+    dispatch(EVENTS.SESSION_REMOVED);
     return true;
   } catch {
     return false;

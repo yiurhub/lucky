@@ -20,6 +20,7 @@
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { activeAtToken, formatFileMention } from '@deepseek-ai/dsh-file-reference/grammar';
 import type { FileReferenceCandidate } from '@deepseek-ai/dsh-file-reference/types';
+import { rankByName } from '@deepseek-ai/dsh-client-ui-primitives';
 import {
   getFileReferences,
   getSessionReferences,
@@ -261,11 +262,13 @@ function createStore<T>(initial: T): { store: SnapshotStore<T>; set: (next: T) =
   };
 }
 
-/** The registered sources per trigger, in menu order (dsh's roster: one source
- *  each; the reference source drops its title row because its candidate
- *  sections own the labeling — ui-reference's own `showGroupTitle: false`). */
+/** The registered sources per trigger, in menu order. dsh registers `/` twice
+ *  — ui-commands' `command` (no order, so 0) then ui-skill's `skill`
+ *  (`order: 2`) — and the array is this composer's roster order. The reference
+ *  source drops its title row because its candidate sections own the labeling
+ *  — ui-reference's own `showGroupTitle: false`. */
 const SOURCES: Record<TriggerChar, readonly InputTriggerSource[]> = {
-  '/': [{ name: 'command' }],
+  '/': [{ name: 'command' }, { name: 'skill' }],
   '@': [{ name: 'reference', showGroupTitle: false }],
 };
 
@@ -285,6 +288,9 @@ const NO_HEADERS: SnapshotStore<ReadonlyMap<string, readonly InputTriggerCrumb[]
 // ── Candidate builders (dsh ui-reference source rows) ──────────────────
 
 const SECTION_TITLES = { files: '文件与文件夹', sessions: '对话' };
+
+/** dsh ui-skill's `menu.userOnly` copy, from its `skill` locale dictionary. */
+const USER_ONLY = '仅用户';
 
 function fileItems(candidates: FileReferenceCandidate[], preserveQuote: boolean): InputTriggerCandidate[] {
   return candidates.flatMap((candidate) => {
@@ -343,12 +349,27 @@ function sessionItems(candidates: SessionReferenceCandidate[]): InputTriggerCand
 }
 
 /** dsh ui-commands rows: the catalog name is the row identity, the
- *  description rides the catalog; the insertion text is the `/name ` line. */
-function commandItems(commands: CommandDescriptor[], query: string): InputTriggerCandidate[] {
-  const q = query.toLowerCase();
-  return commands
-    .filter((c) => c.name.toLowerCase().startsWith(q))
-    .map((c) => ({ name: c.name, description: c.description, value: `/${c.name} ` }));
+ *  description rides the catalog; the insertion text is the `/name ` line.
+ *  dsh hides a leading-input command (`input.hint`) unless the token opens the
+ *  draft. */
+function commandItems(commands: CommandDescriptor[], hit: TriggerHit): InputTriggerCandidate[] {
+  const rows = commands.filter((c) => hit.position === 'leading' || c.input?.hint === undefined);
+  return rankByName(rows, hit.query).map((c) => ({ name: c.name, description: c.description, value: `/${c.name} ` }));
+}
+
+/** dsh ui-skill rows: the same name ranking ui-commands applies, and the same
+ *  `/name ` insertion text. A skill the model may not invoke renders with
+ *  dsh's `menu.userOnly` prefix; rows carrying no policy at all — lucky's own
+ *  store, which has no frontmatter invocation — are described plainly. */
+function skillItems(
+  skills: readonly { name: string; description: string; invocation?: { modelInvocable: boolean } }[],
+  query: string
+): InputTriggerCandidate[] {
+  return rankByName(skills, query).map((s) => ({
+    name: s.name,
+    description: s.invocation?.modelInvocable === false ? `${USER_ONLY} · ${s.description}` : s.description,
+    value: `/${s.name} `,
+  }));
 }
 
 // ── The shell ──────────────────────────────────────────────────────────
@@ -445,11 +466,24 @@ export function useInputTrigger(value: string): InputTrigger {
                 type: 'source-settled',
                 generation,
                 source: 'command',
-                items: commandItems(commands, hit.query),
+                items: commandItems(commands, hit),
               });
             }
           })
           .catch(() => reduce({ type: 'source-failed', generation, source: 'command' }));
+        void window.lucky.skills
+          .list()
+          .then((skills) => {
+            if (!ctrl.signal.aborted) {
+              reduce({
+                type: 'source-settled',
+                generation,
+                source: 'skill',
+                items: skillItems(skills, hit.query),
+              });
+            }
+          })
+          .catch(() => reduce({ type: 'source-failed', generation, source: 'skill' }));
         return;
       }
       void Promise.all([

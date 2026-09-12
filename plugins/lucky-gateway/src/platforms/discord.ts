@@ -43,11 +43,20 @@ export class DiscordAdapter implements BasePlatformAdapter {
   readonly kind = 'discord';
   readonly displayName = 'Discord';
   readonly platform: string;
+  onTransportLost?: (reason: string) => void;
+
   private token!: string;
   private ws: WebSocket | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private seq: number | null = null;
   private connected = false;
+  /** Set while an intentional disconnect runs: its own close event is not a
+   *  transport death. */
+  private stopped = false;
+  /** Whether the last heartbeat is still unacknowledged — Discord closes a
+   *  connection whose heartbeats go unacked, and a half-open socket never
+   *  reports the close itself. */
+  private awaitingAck = false;
 
   constructor(instanceId: string) {
     this.platform = instanceId;
@@ -60,6 +69,7 @@ export class DiscordAdapter implements BasePlatformAdapter {
       return false;
     }
     this.token = token;
+    this.stopped = false;
     return new Promise<boolean>((resolve) => {
       let resolved = false;
       const done = (ok: boolean): void => {
@@ -81,6 +91,7 @@ export class DiscordAdapter implements BasePlatformAdapter {
         this.ws.on('close', (code: number) => {
           log.info({ code }, 'gateway ws closed');
           this.cleanup();
+          this.reportLost(`gateway ws closed (${code})`);
         });
         this.ws.on('error', (err: Error) => {
           log.error({ err: err.message }, 'gateway ws error');
@@ -127,15 +138,37 @@ export class DiscordAdapter implements BasePlatformAdapter {
         }
         break;
       case 11:
+        this.awaitingAck = false;
         break; // HEARTBEAT_ACK — heartbeat is alive
       case 1:
         this.sendGateway({ op: 1, d: this.seq });
         break; // server-requested heartbeat
+      case 7:
+      case 9:
+        // The gateway asking us to reconnect / invalidating the session: the
+        // transport says this connection is over.
+        this.reportLost(payload.op === 7 ? 'gateway requested a reconnect' : 'gateway invalidated the session');
+        break;
     }
   }
 
+  /** Surface a transport death to the gateway, once per connection; a no-op
+   *  once the connection is being torn down on purpose. */
+  private reportLost(reason: string): void {
+    if (this.stopped) return;
+    this.stopped = true;
+    this.onTransportLost?.(reason);
+  }
+
   private startHeartbeat(intervalMs: number): void {
-    this.heartbeatTimer = setInterval(() => this.sendGateway({ op: 1, d: this.seq }), intervalMs);
+    this.heartbeatTimer = setInterval(() => {
+      if (this.awaitingAck) {
+        this.reportLost('heartbeat not acknowledged');
+        return;
+      }
+      this.awaitingAck = true;
+      this.sendGateway({ op: 1, d: this.seq });
+    }, intervalMs);
     this.heartbeatTimer.unref?.();
   }
 
@@ -267,6 +300,7 @@ export class DiscordAdapter implements BasePlatformAdapter {
   };
 
   disconnect = async (): Promise<void> => {
+    this.stopped = true;
     this.cleanup();
   };
 

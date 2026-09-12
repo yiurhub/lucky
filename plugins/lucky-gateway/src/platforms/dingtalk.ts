@@ -35,12 +35,20 @@ export class DingTalkAdapter implements BasePlatformAdapter {
   readonly kind = 'dingtalk';
   readonly displayName = '钉钉 (DingTalk)';
   readonly platform: string;
+  onTransportLost?: (reason: string) => void;
+
   private clientId!: string;
   private clientSecret!: string;
   private ws: WebSocket | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private webhooks = new Map<string, SessionWebhook>();
   private connected = false;
+  /** Set while an intentional disconnect runs, or once a death is reported:
+   *  neither is a second transport death. */
+  private stopped = false;
+  /** Whether the last heartbeat is still unanswered — a socket that died
+   *  without a close event answers nothing. */
+  private awaitingPong = false;
 
   constructor(instanceId: string) {
     this.platform = instanceId;
@@ -73,6 +81,7 @@ export class DingTalkAdapter implements BasePlatformAdapter {
       return false;
     }
     // Step 2: connect the WebSocket.
+    this.stopped = false;
     return new Promise<boolean>((resolve) => {
       let resolved = false;
       const done = (ok: boolean) => {
@@ -99,6 +108,7 @@ export class DingTalkAdapter implements BasePlatformAdapter {
         this.ws.on('close', (code: number) => {
           log.info({ code }, 'ws closed');
           this.cleanup();
+          this.reportLost(`stream ws closed (${code})`);
         });
         this.ws.on('error', (err: Error) => {
           log.error({ err: err.message }, 'ws error');
@@ -168,18 +178,34 @@ export class DingTalkAdapter implements BasePlatformAdapter {
   };
 
   disconnect = async (): Promise<void> => {
+    this.stopped = true;
     this.cleanup();
   };
 
+  /** Protocol-level liveness: the WebSocket layer answers a ping with a pong,
+   *  so an unanswered one is a socket that died without a close event. */
   private startHeartbeat(): void {
     this.heartbeatTimer = setInterval(() => {
-      try {
-        this.ws?.ping();
-      } catch {
-        /* ignore */
+      const ws = this.ws;
+      if (this.awaitingPong) {
+        this.reportLost('heartbeat unanswered');
+        return;
       }
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      this.awaitingPong = true;
+      ws.ping(() => {
+        this.awaitingPong = false;
+      });
     }, HEARTBEAT_MS);
     this.heartbeatTimer.unref?.();
+  }
+
+  /** Surface a transport death to the gateway, once per connection; a no-op
+   *  once the connection is being torn down on purpose. */
+  private reportLost(reason: string): void {
+    if (this.stopped) return;
+    this.stopped = true;
+    this.onTransportLost?.(reason);
   }
 
   private cleanup(): void {

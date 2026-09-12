@@ -7,7 +7,7 @@
 // provider the user is currently looking at.
 
 import { useEffect, useMemo, useState } from 'react';
-import { Button, Modal, EmptyState, Field, TextInput } from '@renderer/ui/primitives';
+import { Button, Modal, EmptyState, Field, TextInput, AdaptiveGridSkeleton } from '@renderer/ui/primitives';
 import { voicesFor, providerFromEngine, type StaticVoice, type CustomVoices } from '@shared/voices';
 import { Icon } from '@renderer/ui/components/icon';
 import { useSaveAction } from '@renderer/ui/hooks/use-save-action';
@@ -17,9 +17,17 @@ import type { TtsProviderInfo } from './shared';
 
 const m = makeScoped(css);
 
+// Voice-card skeleton row pitch — the `.voice-card.is-skeleton` pill height
+// plus the grid gap, so the placeholder reserves the rows the real pills will
+// occupy.
+const VOICE_ROW_PX = 73;
+
 interface Props {
   activeEngine: string;
-  allEngines: { id: string; displayName: string; providerId: string; modelId: string; url?: string }[];
+  /** null until the first engines read lands — the voice library has no
+   *  provider to scope itself to before that, so it must not claim to be
+   *  empty while it is still loading. */
+  allEngines: { id: string; displayName: string; providerId: string; modelId: string; url?: string }[] | null;
   providers: TtsProviderInfo[];
   customVoices: CustomVoices;
   onAdd: (providerId: string, voice: StaticVoice) => Promise<void>;
@@ -47,7 +55,7 @@ export function VoiceRegistryCard({
   const ttsProviders = useMemo(() => {
     const seen = new Set<string>();
     const out: string[] = [];
-    for (const e of allEngines) {
+    for (const e of allEngines ?? []) {
       if (!seen.has(e.providerId)) {
         seen.add(e.providerId);
         out.push(e.providerId);
@@ -79,74 +87,84 @@ export function VoiceRegistryCard({
           + 添加音色
         </Button>
       </div>
-      <div className="engine-filter">
-        <span className="engine-filter-label">按服务商筛选</span>
-        <div className="engine-filter-chips">
-          {ttsProviders.map((pid) => {
-            const active = pid === activeProvider;
-            const count = voicesFor(pid, customVoices).length;
-            return (
-              <button
-                key={pid}
-                type="button"
-                className={`engine-chip${active ? ' active' : ''}`}
-                onClick={() => setProviderFilter(pid)}
-                title={pid}
-              >
-                <span className="engine-chip-name">{pid}</span>
-                <span className="engine-chip-count">{count}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {voices.length === 0 ? (
-        <EmptyState variant="empty" title="该服务商还没有音色" hint="点击音色库区头右侧「+ 添加音色」新增一条" />
+      {allEngines === null ? (
+        <AdaptiveGridSkeleton
+          rowHeight={VOICE_ROW_PX}
+          className="voice-grid"
+          itemClassName="voice-card is-skeleton"
+        />
       ) : (
-        <div className="voice-grid" data-stagger>
-          {voices.map((v, i) => (
-            <div
-              key={v.id}
-              className="voice-card is-voice"
-              style={{ '--i': i } as React.CSSProperties}
-              role="button"
-              tabIndex={0}
-              onClick={() => setEditing({ providerId: activeProvider, voice: v })}
-              onKeyDown={(e) => {
-                if (e.target !== e.currentTarget) return;
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  setEditing({ providerId: activeProvider, voice: v });
-                }
-              }}
-            >
-              <div className="voice-card-body">
-                <div className="voice-card-name">{v.name}</div>
-                <div className="voice-card-id">
-                  <code>{v.id}</code>
-                </div>
-              </div>
-              <Button
-                variant="ghost"
-                aria-label="删除"
-                title="删除"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void onRemove(activeProvider, v.id);
-                }}
-              >
-                <Icon name="trash" size={12} />
-              </Button>
+        <>
+          <div className="engine-filter">
+            <span className="engine-filter-label">按服务商筛选</span>
+            <div className="engine-filter-chips">
+              {ttsProviders.map((pid) => {
+                const active = pid === activeProvider;
+                const count = voicesFor(pid, customVoices).length;
+                return (
+                  <button
+                    key={pid}
+                    type="button"
+                    className={`engine-chip${active ? ' active' : ''}`}
+                    onClick={() => setProviderFilter(pid)}
+                    title={pid}
+                  >
+                    <span className="engine-chip-name">{pid}</span>
+                    <span className="engine-chip-count">{count}</span>
+                  </button>
+                );
+              })}
             </div>
-          ))}
-        </div>
+          </div>
+
+          {voices.length === 0 ? (
+            <EmptyState variant="empty" title="该服务商还没有音色" hint="点击音色库区头右侧「+ 添加音色」新增一条" />
+          ) : (
+            <div className="voice-grid" data-stagger>
+              {voices.map((v, i) => (
+                <div
+                  key={v.id}
+                  className="voice-card is-voice"
+                  style={{ '--i': i } as React.CSSProperties}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setEditing({ providerId: activeProvider, voice: v })}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setEditing({ providerId: activeProvider, voice: v });
+                    }
+                  }}
+                >
+                  <div className="voice-card-body">
+                    <div className="voice-card-name">{v.name}</div>
+                    <div className="voice-card-id">
+                      <code>{v.id}</code>
+                    </div>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    aria-label="删除"
+                    title="删除"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void onRemove(activeProvider, v.id);
+                    }}
+                  >
+                    <Icon name="trash" size={12} />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
       )}
 
       <AddVoiceModal
         open={showAdd}
         providers={providers}
-        allEngines={allEngines}
+        allEngines={allEngines ?? []}
         defaultProvider={activeProvider}
         onClose={() => setShowAdd(false)}
         onSubmit={async (providerId, voice) => {

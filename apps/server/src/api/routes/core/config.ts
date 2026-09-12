@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { loadConfig, writeConfig, reloadConfig, getLuckyDir, getDefaultCwd } from '@/config/index.js';
 import { resolveSessionCwd } from '@/services/session/config.js';
 import { cachedJsonString } from '@/services/bootstrap/cache.js';
+import { getDshContext, isDshHostReady } from '@/dsh/host.js';
 
 const app = new Hono();
 const CONFIG_FILE = join(getLuckyDir(), 'config.json');
@@ -21,12 +22,28 @@ app.get('/export', async (c) => {
 
 const DefaultCwd = z.object({ cwd: z.string() });
 
-/** Returns `{cwd}` — the default working directory in absolute form, empty
- *  when unset. Only consulted when a session is created, so running
- *  conversations keep their own directory. */
+/** dsh's own workspace projection (`ctx.workspaceRegistry.list()`), which is
+ *  the same durable registry dsh's sidebar renders — the working-directory
+ *  option list is that projection, never a lucky-side directory scan. `null`
+ *  while the host is down (or its workspace plugin is not mounted): an
+ *  unavailable registry must not read as an empty one. */
+async function listWorkspaces(): Promise<{ id: string; path: string; title: string }[] | null> {
+  if (!isDshHostReady()) return null;
+  try {
+    const registry = (await getDshContext()).get('workspaceRegistry');
+    return registry?.list().map((w) => ({ id: w.id, path: w.path, title: w.title })) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Returns `{cwd, workspaces}` — the default working directory in absolute
+ *  form (empty when unset) plus the dsh workspace option list. Only consulted
+ *  when a session is created, so running conversations keep their own
+ *  directory. Uncached: the workspace half is the live registry, which no
+ *  config.json mtime represents. */
 app.get('/cwd', async (c) => {
-  const body = await cachedJsonString('config:cwd', [CONFIG_FILE], async () => ({ cwd: getDefaultCwd() ?? '' }));
-  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
+  return c.json({ cwd: getDefaultCwd() ?? '', workspaces: await listWorkspaces() });
 });
 
 /** Body: `{cwd}` — empty string clears the setting (the process-cwd default).

@@ -218,7 +218,15 @@ interface LuckyAPI {
     toggle(body: { name: string; enabled: boolean }): Promise<{ ok: boolean } | null>;
   };
   skills: {
-    list(): Promise<{ name: string; description: string; source: string; installedAt: number }[]>;
+    list(): Promise<
+      {
+        name: string;
+        description: string;
+        source: string;
+        installedAt: number;
+        invocation?: { modelInvocable: boolean; userInvocable: boolean };
+      }[]
+    >;
     /** Aggregated search across every enabled skills.sh-compatible source.
      *  Each hit carries `registryId` so install resolves from the right hub. */
     search(q: string): Promise<{ results: RegistryHit[]; error?: string } | null>;
