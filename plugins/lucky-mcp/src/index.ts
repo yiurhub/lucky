@@ -5,8 +5,8 @@
  * plugin row per server — an `@deepseek-ai/dsh-mcp-client` instance that owns
  * the connection, reconnect loop, tool registration and teardown for exactly
  * that server. Tools land on ctx.tools under the dsh-native
- * `mcp__<serverName>__<rawName>` names, so dsh loops and the lucky loop's
- * ctx.tools union (syncDshTools) both consume them with no mirror.
+ * `mcp__<serverName>__<rawName>` names, so dsh loops consume them with no
+ * mirror.
  *
  * The bridge stays one-way from lucky (which owns the config files) to dsh;
  * snapshot queries return the live per-server state for lucky's read model.
@@ -54,6 +54,7 @@ export interface ServerState {
   transport: string;
   status: 'connected' | 'error' | 'mounting';
   error?: string;
+  /** Filled by the snapshot read (never cached — see {@link LuckyMcp.snapshot}). */
   toolNames: string[];
 }
 
@@ -98,19 +99,6 @@ class LuckyMcp extends Service {
 
   constructor(ctx: Context) {
     super(ctx, 'luckyMcp');
-    // Tool registrations settle after a connection sync (initial, reconnect,
-    // tool-list change) — refresh every mounted server's names on the event.
-    ctx.on('tools/change', () => {
-      for (const [id, mount] of this.mounts) {
-        const state = this.states.get(id);
-        if (!state) continue;
-        state.toolNames = this.collect(mount.spec.serverName);
-        // A reconnect that finally synced tools clears a prior load error.
-        if (state.status === 'mounting' || (state.status === 'error' && state.toolNames.length > 0)) {
-          state.status = 'connected';
-        }
-      }
-    });
   }
 
   /** Replace the mounted set with the given specs (diffed per server).
@@ -131,9 +119,16 @@ class LuckyMcp extends Service {
     return this.chain.then(() => undefined);
   }
 
-  /** Snapshot of every mounted server's last-known state. */
+  /** Snapshot of every mounted server's last-known state. Tool names are read
+   *  live off ctx.tools — they are the registration's own truth and change on
+   *  reconnect and on the server's tool-list notifications, so the snapshot
+   *  never carries a cached count. A row with registered tools is connected
+   *  regardless of what a previous attempt left on the state. */
   snapshot(): ServerState[] {
-    return [...this.states.entries()].map(([id, s]) => ({ ...s, id, toolNames: [...s.toolNames] }));
+    return [...this.states.entries()].map(([id, s]) => {
+      const toolNames = this.collect(s.serverName);
+      return { ...s, id, toolNames, status: toolNames.length > 0 ? 'connected' : s.status };
+    });
   }
 
   private async reconcile(specs: MountSpec[], force: boolean): Promise<void> {
@@ -175,8 +170,11 @@ class LuckyMcp extends Service {
         mcpClientConfig(spec)
       );
       mount.fiber = fiber;
+      // dsh's apply resolves after the connection AND the initial tool
+      // discovery settle (`connection.ready`); a failed first attempt still
+      // resolves under failOnStartupError:false, so the row reads connected
+      // and lucky's own initialize probe is what trims it.
       await fiber.await();
-      state.toolNames = this.collect(spec.serverName);
       state.status = 'connected';
     } catch (e: any) {
       // A rejected row keeps its namespace reservation until disposed —

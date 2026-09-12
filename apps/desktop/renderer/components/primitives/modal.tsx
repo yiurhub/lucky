@@ -3,13 +3,18 @@
 // `useModalPresence` + `ModalShell` own what every modal shares:
 // mount/unmount with a CSS exit transition, backdrop click, focus on
 // open, ESC to close, Enter to confirm, and the failure vignette.
-// `Modal` is the confirm/cancel sheet built on `ModalShell`; `FormModal`
+// Backdrop click and ESC are one dismissal — both wired straight to
+// onClose, with no per-site opt-out, so the pair can never disagree.
+// `Modal` is the title/body/confirm sheet built on `ModalShell`; `FormModal`
 // renders `ModalShell` directly so it inherits the same open/keys/
-// presence instead of re-implementing them.
+// presence instead of re-implementing them. Dismissal is the header close
+// button in every case — a footer 取消 that only called onClose was a
+// mislabelled close.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from './controls';
+import { Icon } from '../icon';
 
 /** Mount an overlay one frame before revealing it and keep it mounted
  *  briefly after `open` drops so a CSS exit transition can play before
@@ -44,10 +49,6 @@ interface ModalShellProps {
   /** `data-phase` on the backdrop — lets caller CSS key transitions off the
    *  save lifecycle (saving/success/error) without a shell variant. */
   backdropDataPhase?: string;
-  /** Whether clicking the backdrop closes the modal. Default `true`
-   *  (confirm dialogs). Wizards pass `false` so an outside click never
-   *  discards in-progress input; ESC still closes either way. */
-  closeOnBackdrop?: boolean;
   /** Failure state — flashes the inset red edge glow on the dialog card
    *  (`.ui-modal-vignette`) while mounted. */
   error?: boolean;
@@ -65,7 +66,6 @@ export function ModalShell({
   shellClassName,
   backdropClassName,
   backdropDataPhase,
-  closeOnBackdrop = true,
   error = false,
   children,
 }: ModalShellProps): React.JSX.Element | null {
@@ -85,6 +85,10 @@ export function ModalShell({
       if (e.key === 'Escape') onCloseRef.current();
       // Skip auto-repeat (held Enter) so one intent fires confirm once.
       if (e.repeat) return;
+      // A focused button owns its own Enter — without this the window
+      // handler confirms on the same keystroke the button's click
+      // dismisses or advances a step, firing both.
+      if (e.target instanceof HTMLElement && e.target.closest('button')) return;
       if (e.key === 'Enter' && !noEnterSubmit && onConfirmRef.current) onConfirmRef.current();
     };
     // Focus once on mount so Enter lands on confirm; the refs above keep
@@ -105,7 +109,7 @@ export function ModalShell({
       className={`ui-modal-backdrop${backdropClassName ? ` ${backdropClassName}` : ''}`}
       data-visible={visible}
       data-phase={backdropDataPhase}
-      onClick={closeOnBackdrop ? onClose : undefined}
+      onClick={onClose}
     >
       <div
         ref={dialogRef}
@@ -136,11 +140,8 @@ interface ModalProps {
    *  need a real CodeMirror surface, `inspector` for the wider
    *  shell-header / shell-paper / shell-aside layouts. */
   size?: 'sm' | 'md' | 'lg' | 'inspector';
-  /** Hide the footer (cancel/confirm). For editor modals that drive
-   *  actions through inline buttons. */
-  hideFooter?: boolean;
-  /** Hide just the confirm when the footer still renders — e.g.
-   *  read-only inspectors where 取消 is the only affordance. */
+  /** Render no footer at all — read-only inspectors whose only
+   *  affordance is the header close button. */
   hideConfirm?: boolean;
   /** Disable Enter-to-confirm when the body has a textarea / CodeMirror
    *  where Enter must produce a newline, not submit. */
@@ -155,7 +156,7 @@ interface ModalProps {
   onClose: () => void;
 }
 
-/** Confirm/cancel sheet. Thin layer over `ModalShell` + a title/body/
+/** Confirmation sheet. Thin layer over `ModalShell` + a title/body/
  *  footer; the open/keys/presence logic lives in the shell. */
 export function Modal({
   open,
@@ -164,7 +165,6 @@ export function Modal({
   confirmLabel = '确认',
   confirmVariant = 'primary',
   size = 'md',
-  hideFooter = false,
   hideConfirm = false,
   noEnterSubmit = false,
   error,
@@ -182,18 +182,18 @@ export function Modal({
       error={error}
       backdropDataPhase={dataPhase}
     >
-      <h2 className="ui-modal-title">{title}</h2>
+      <header className="ui-modal-head">
+        <h2 className="ui-modal-title">{title}</h2>
+        <button type="button" className="ui-modal-close" onClick={onClose} aria-label="关闭">
+          <Icon name="close" size={14} />
+        </button>
+      </header>
       <div className="ui-modal-body">{children}</div>
-      {hideFooter ? null : (
+      {hideConfirm ? null : (
         <div className="ui-modal-actions">
-          <Button variant="ghost" onClick={onClose}>
-            取消
+          <Button variant={confirmVariant} onClick={onConfirm}>
+            {confirmLabel}
           </Button>
-          {hideConfirm ? null : (
-            <Button variant={confirmVariant} onClick={onConfirm}>
-              {confirmLabel}
-            </Button>
-          )}
         </div>
       )}
     </ModalShell>

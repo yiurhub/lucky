@@ -1,7 +1,7 @@
 /** Canonical usage normalization — 1:1 port of Hermes `normalize_usage`
  *  (`hermes-agent/agent/usage_pricing.py:1205`). Reads the RAW provider usage
- *  object (Anthropic `message.usage` / OpenAI `token_usage`), NOT LangChain's
- *  lossy streaming `usage_metadata` (which zeroes `input_tokens` and drops the
+ *  object (Anthropic `message.usage` / OpenAI `token_usage`), NOT the streamed
+ *  `usage_metadata` projection (which zeroes `input_tokens` and drops the
  *  cache fields for Anthropic-compatible providers).
  *
  *  Bucket semantics (Hermes `CanonicalUsage`):

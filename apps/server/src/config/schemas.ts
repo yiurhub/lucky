@@ -191,8 +191,7 @@ const Live2DConfigSchema = z.object({
    *  Accepts either a flat array (legacy) or a map keyed by category name
    *  (recommended). The renderer unions all values regardless of key, so
    *  every name playable by click actions or the LLM tool must appear
-   *  somewhere. Categories give the model grouping context in the system
-   *  prompt (see persona.buildPersonaPrompt). */
+   *  somewhere. */
   expressions: z.union([z.array(z.string()), z.record(z.string(), z.array(z.string()))]).default({}),
 
   // ── INTERACTION (runtime-driven) ───────────────
@@ -274,8 +273,6 @@ const McpServerStdioSchema = z.object({
 });
 const McpServerHttpSchema = z.object({
   url: z.string(),
-  /** Defaults to "http" (streamable HTTP). "sse" forces the SSE transport. */
-  type: z.enum(['http', 'sse']).optional(),
   headers: z.record(z.string(), z.string()).optional(),
   /** Set to "oauth" for servers requiring OAuth 2.1 authorization. */
   auth: z.enum(['oauth']).optional(),
@@ -310,6 +307,10 @@ export const LuckyConfigSchema = z.object({
     model: z.object({ primary: z.string(), fallback: z.array(z.string()).optional() }),
     /** TTS selection in "provider/model" format */
     tts: z.object({ primary: z.string() }),
+    /** Working directory a conversation with no cwd of its own mounts into
+     *  (`~` accepted). Empty = the backend process cwd. Only consulted when a
+     *  session is created — a dsh header's cwd is immutable. */
+    cwd: z.string(),
   }),
   /** One-time EffortCallout dismissal (CC `effortCalloutV2Dismissed` in its
    *  global config). Set when the callout is shown and completed either way,

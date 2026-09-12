@@ -12,15 +12,56 @@
  *
  *  Advanced Hermes features (encryption, WebSocket mode, cards, reactions,
  *  comments, group @mention policy, text batching) are documented follow-ups. */
-import { Hono } from 'hono';
+import { createHash } from 'node:crypto';
 import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js';
-import type { PlatformConfig, SendResult, InboundMessage, SessionSource } from '../types.js';
-import { dispatchInbound } from '../index.js';
+import { secretEquals } from '../crypto.js';
+import { chunkMarkdown } from '../markdown.js';
+import type { PlatformConfig, SendResult } from '../types.js';
 import logger from '../logger.js';
 
 const log = logger('gateway:feishu');
 const DEFAULT_DOMAIN = 'https://open.feishu.cn';
 const TOKEN_REFRESH_MS = 105 * 60 * 1000; // 1h45m (2h token TTL margin)
+const MAX_MESSAGE_LENGTH = 8000;
+/** A reply that looks like markdown goes out as a `post` message, whose `md`
+ *  element the client renders (feishu `_MARKDOWN_HINT_RE`). */
+const MARKDOWN_HINT = /(^#{1,6}\s)|(^\s*[-*]\s)|(^\s*\d+\.\s)|(^\s*---+\s*$)|(```)|(`[^`\n]+`)|(\*\*[^*\n].+?\*\*)|(~~[^~\n].+?~~)|(\*[^*\n]+\*)|(\[[^\]]+\]\([^)]+\))|(^>\s)/m;
+/** `md` elements do not render tables at all — such a reply stays plain text
+ *  rather than arriving blank (feishu `_MARKDOWN_TABLE_RE`). */
+const MARKDOWN_TABLE = /^\|.*\|\n\|[-|: ]+\|/m;
+const FENCE_OPEN = /^```[^\n`]*\s*$/;
+const FENCE_CLOSE = /^```\s*$/;
+
+/** The message type + payload one chunk goes out as (feishu
+ *  `_build_outbound_payload`). */
+function outboundPayload(content: string): [string, unknown] {
+  if (!MARKDOWN_HINT.test(content) || MARKDOWN_TABLE.test(content)) return ['text', { text: content }];
+  return ['post', postPayload(content)];
+}
+
+/** Feishu post body: one `md` row per fence-delimited segment, because a code
+ *  block inside one large `md` element makes the client swallow what follows
+ *  it (feishu `_build_markdown_post_rows`). */
+function postPayload(content: string): unknown {
+  const rows: Array<Array<{ tag: string; text: string }>> = [];
+  let lines: string[] = [];
+  let inCode = false;
+  const flush = (): void => {
+    const text = lines.join('\n');
+    if (text.trim()) rows.push([{ tag: 'md', text }]);
+    lines = [];
+  };
+  for (const line of content.split('\n')) {
+    const stripped = line.trim();
+    if (inCode ? FENCE_CLOSE.test(stripped) : FENCE_OPEN.test(stripped)) {
+      if (!inCode) flush();
+      inCode = !inCode;
+    }
+    lines.push(line);
+  }
+  flush();
+  return { zh_cn: { content: rows.length ? rows : [[{ tag: 'md', text: '' }]] } };
+}
 
 interface FeishuConfig {
   appId: string;
@@ -31,12 +72,17 @@ interface FeishuConfig {
 }
 
 export class FeishuAdapter implements BasePlatformAdapter {
-  readonly platform = 'feishu';
+  readonly kind = 'feishu';
   readonly displayName = '飞书 (Feishu)';
+  readonly platform: string;
   private cfg!: FeishuConfig;
   private domain!: string;
   private token: string | null = null;
   private tokenTimer: ReturnType<typeof setInterval> | null = null;
+
+  constructor(instanceId: string) {
+    this.platform = instanceId;
+  }
 
   connect = async (opts: { config: PlatformConfig; isReconnect?: boolean }): Promise<boolean> => {
     const appId = opts.config.extra.app_id as string | undefined;
@@ -53,6 +99,13 @@ export class FeishuAdapter implements BasePlatformAdapter {
       verificationToken: opts.config.extra.verification_token as string,
     };
     this.domain = this.cfg.domainName || DEFAULT_DOMAIN;
+    // The callback endpoint is public, so an instance that can present neither
+    // a signature key nor a verification token cannot tell Feishu's callbacks
+    // from anyone else's — it refuses to serve them at all (adapter.py:1730).
+    if (!this.cfg.encryptKey && !this.cfg.verificationToken) {
+      log.error('webhook mode requires encrypt_key or verification_token — refusing unsigned callbacks');
+      return false;
+    }
     // Fetch + validate the tenant access token.
     const ok = await this.refreshToken();
     if (!ok) return false;
@@ -84,12 +137,46 @@ export class FeishuAdapter implements BasePlatformAdapter {
     }
   }
 
-  /** POST /im/v1/messages with tenant_access_token (adapter.py:1928 send parity). */
+  /** Whether one inbound callback really came from Feishu (adapter.py:3511
+   *  token check + :3566 signature check). The payload's token must match, and
+   *  `x-lark-signature` must equal SHA256(timestamp + nonce + encrypt_key +
+   *  raw body) — the raw body, so the check runs before any re-serialisation.
+   *  Either check failing refuses the request; connect() guarantees at least
+   *  one of the two is configured. */
+  verifyCallback(headers: Headers, rawBody: string, payload: unknown): boolean {
+    if (this.cfg.verificationToken) {
+      const body = payload as { header?: { token?: unknown }; token?: unknown };
+      const token = String(body?.header?.token ?? body?.token ?? '');
+      if (!secretEquals(token, this.cfg.verificationToken)) return false;
+    }
+    if (this.cfg.encryptKey) {
+      const timestamp = headers.get('x-lark-request-timestamp') ?? '';
+      const nonce = headers.get('x-lark-request-nonce') ?? '';
+      const signature = headers.get('x-lark-signature') ?? '';
+      if (!timestamp || !nonce || !signature) return false;
+      const expected = createHash('sha256')
+        .update(`${timestamp}${nonce}${this.cfg.encryptKey}${rawBody}`)
+        .digest('hex');
+      if (!secretEquals(expected, signature)) return false;
+    }
+    return true;
+  }
+
+  /** POST /im/v1/messages with tenant_access_token (adapter.py:1928 send parity).
+   *  A reply longer than the cap is split, not cut. */
   send = async (chatId: string, content: string, _replyTo?: string, _metadata?: SendMetadata): Promise<SendResult> => {
     if (!content?.trim() || !this.token) {
       return { success: !content?.trim(), error: !this.token ? 'no token' : undefined };
     }
-    return this.sendStructured(chatId, 'text', { text: content });
+    let last: SendResult = { success: false, error: 'empty reply' };
+    for (const chunk of chunkMarkdown(content, MAX_MESSAGE_LENGTH)) {
+      const [msgType, payload] = outboundPayload(chunk);
+      last = await this.sendStructured(chatId, msgType, payload);
+      // A post body the platform refuses still delivers as plain text.
+      if (!last.success && msgType === 'post') last = await this.sendStructured(chatId, 'text', { text: chunk });
+      if (!last.success) return last;
+    }
+    return last;
   };
 
   /** POST one structured (non-text) message — same endpoint, content is the
@@ -192,47 +279,4 @@ export class FeishuAdapter implements BasePlatformAdapter {
     }
     this.token = null;
   };
-
-  /** Build the Hono router for Feishu webhook callbacks (adapter.py webhook mode).
-   *  Handles URL verification (challenge) + im.message.receive_v1 events. */
-  buildRouter(path = '/api/v1/feishu/webhook'): Hono {
-    const app = new Hono();
-    app.post(path, async (c) => {
-      const body = (await c.req.json().catch(() => ({}))) as any;
-      // URL verification challenge (Feishu sends this to verify the endpoint).
-      if (body.type === 'url_verification' && body.challenge) {
-        return c.json({ challenge: body.challenge });
-      }
-      // Event callback: im.message.receive_v1.
-      const event = body.event;
-      if (event?.message?.message_type === 'text' && event.message.chat_id) {
-        const content =
-          typeof event.message.content === 'string' ? JSON.parse(event.message.content) : event.message.content;
-        const text = content?.text ?? '';
-        if (text.trim()) {
-          const source: SessionSource = {
-            platform: 'feishu',
-            chatId: event.message.chat_id,
-            userId: event.sender?.sender_id?.open_id,
-            name: event.sender?.sender_id?.open_id ?? event.message.chat_id,
-            threadId: event.message.message_id,
-          };
-          void this.handleInbound(source, text);
-        }
-      }
-      return c.json({ ok: true }); // immediate ack - Feishu expects a quick 200
-    });
-    return app;
-  }
-
-  /** Dispatch an inbound message to the agent + deliver the reply (async, after 200 ack). */
-  private async handleInbound(source: SessionSource, text: string): Promise<void> {
-    try {
-      const inbound: InboundMessage = { source, text };
-      const reply = await dispatchInbound(inbound);
-      if (reply) await this.send(source.chatId, reply);
-    } catch (e: any) {
-      log.error({ err: e.message, chatId: source.chatId }, 'inbound handling failed');
-    }
-  }
 }

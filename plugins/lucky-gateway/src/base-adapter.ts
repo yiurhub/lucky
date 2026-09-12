@@ -11,8 +11,11 @@ import type { PlatformConfig, SendResult } from './types.js';
 export type SendMetadata = Record<string, unknown>;
 
 export interface BasePlatformAdapter {
-  /** Platform identifier (matches a `Platform` value). */
+  /** Instance id this adapter serves — the identity every registry, message
+   *  source and delivery target addresses. */
   readonly platform: string;
+  /** Adapter type (a `Platform` value), shared by every instance of it. */
+  readonly kind: string;
   /** Human-readable name for logs / the system-prompt connected-platforms list. */
   readonly displayName: string;
 
@@ -44,11 +47,17 @@ export interface BasePlatformAdapter {
    *  that don't support editing re-send as a new message. */
   editMessage?(chatId: string, messageId: string, content: string, metadata?: SendMetadata): Promise<SendResult>;
 
+  /** Whether a request that arrived over the adapter's HTTP mount really came
+   *  from the platform (signature / verification token over the raw body).
+   *  Adapters mounted on a public path implement it; the gateway refuses a
+   *  callback no adapter vouches for. */
+  verifyCallback?(headers: Headers, rawBody: string, payload: unknown): boolean;
+
   /** Whether this adapter requires an explicit finalize edit to close a
    *  streamed message (base.py:3523 REQUIRES_EDIT_FINALIZE). Default false. */
   readonly requiresEditFinalize?: boolean;
 }
 
-/** Factory that constructs an adapter from a PlatformConfig. Registered by each
- *  platform module; the registry looks one up by platform name at boot. */
-export type PlatformAdapterFactory = (config: PlatformConfig) => BasePlatformAdapter;
+/** Factory that constructs an adapter for one instance. Registered once per
+ *  adapter type; the registry calls it with the instance's own config and id. */
+export type PlatformAdapterFactory = (config: PlatformConfig, instanceId: string) => BasePlatformAdapter;

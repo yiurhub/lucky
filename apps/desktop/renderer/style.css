@@ -655,6 +655,31 @@ html[data-window='ask'] {
 }
 
 
+/* Loader glyph — the one place the breath keyframe is declared. The
+   console sheets only reference the name, and the pet loaders (boot
+   placeholder, model load) render the class from a window that never
+   loads those sheets, so the declaration belongs to the shared file. */
+@keyframes compaction-glyph-breath {
+  0%, 100% { opacity: 0.45; }
+  50%      { opacity: 1; }
+}
+.compaction-progress-glyph {
+  font-size: 13px;
+  color: var(--dsw-alias-state-business-primary);
+  animation: compaction-glyph-breath 1.6s ease-in-out infinite;
+  flex-shrink: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Every consumer of the shared keyframe, guarded at the declaration so
+     a future sheet can't revive it unguarded. Host-prefixed because the
+     console sheets declare the same classes at equal specificity and
+     load AFTER this one — a plain class here would lose the cascade. */
+  html .compaction-progress-glyph,
+  html .ui-loading-glyph,
+  html .manifest-status-dots,
+  html .manifest-confirm-dots { animation: none; }
+}
+
 /* ============================================================================
    Right-click menu (legacy, kept for fallback)
 ============================================================================ */
@@ -716,11 +741,9 @@ html[data-window='ask'] {
   background: transparent;
   pointer-events: auto;
   overflow: visible;
-  animation: action-in var(--t-row) ease-out;
-}
-@keyframes action-in {
-  from { opacity: 0; transform: scale(0.9); }
-  to   { opacity: 1; transform: scale(1); }
+  /* Entrance motion is owned by action-panel.tsx (animateIn). A keyframe
+     here would outrank its inline transform/opacity and swallow half the
+     motion, so the panel animates from exactly one place. */
 }
 .action-slot { position: relative; display: flex; }
 .action-icon {
@@ -810,6 +833,15 @@ html[data-window='ask'] {
   stroke-width: 1.6;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Hover lift, press scale and the label's slide are movement; the
+     colour + visibility changes stay so the states are still readable. */
+  .action-icon { transition: background var(--t-fast) var(--ease-out); }
+  .action-icon:hover,
+  .action-icon:active { transform: none; }
+  .action-label { transition: opacity var(--t-fast) var(--ease-out); }
+  .action-slot:hover .action-label { transform: translateY(-50%); }
 }
 
 /* ============================================================================
@@ -1734,6 +1766,16 @@ html[data-window='approval'] .approval-root.is-closing {
   border-radius: 3px;
 }
 .toast-expand:hover { background: var(--c-edge); }
+@media (prefers-reduced-motion: reduce) {
+  /* The two shimmer loops and the success pop are pure movement. The
+     fill also drops its width transition: the compaction bar's
+     reduced-motion path snaps the width from JS, and a CSS transition
+     would animate that snap back in. */
+  .toast--success .toast-icon { animation: none; }
+  .toast-progress-fill,
+  .toast-progress-shimmer { animation: none; }
+  .toast-progress-fill { transition: none; }
+}
 
 /* ============================================================================
    Shared UI primitives — frosted-editorial language

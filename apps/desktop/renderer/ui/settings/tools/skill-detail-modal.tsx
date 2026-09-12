@@ -5,7 +5,9 @@
 
 import { useEffect, useState } from 'react';
 import { Modal, AsyncContent } from '@renderer/ui/primitives';
+import { Icon } from '@renderer/ui/components/icon';
 import { md } from '@renderer/ui/markdown';
+import { PreviewSkeleton } from './hub-preview';
 import css from '../tools-panel.module.css';
 import { makeScoped } from '../scoped';
 
@@ -75,7 +77,7 @@ export function SkillDetailModal({ name, onClose }: Props): React.JSX.Element | 
           {data ? <span className="shell-header-meta is-mono">{data.source}</span> : null}
         </span>
       }
-      hideFooter
+      hideConfirm
       onConfirm={onClose}
       onClose={onClose}
     >
@@ -85,7 +87,7 @@ export function SkillDetailModal({ name, onClose }: Props): React.JSX.Element | 
         isEmpty={(d) => !d.body}
         emptyTitle="SKILL.md is empty"
         emptyHint="This skill ships no body — only the frontmatter metadata."
-        loadingTitle="Loading SKILL.md…"
+        loading={<PreviewSkeleton />}
         onRetry={() => {
           setData(null);
           setError(null);
@@ -112,7 +114,10 @@ export function SkillDetailModal({ name, onClose }: Props): React.JSX.Element | 
             </header>
             {frontmatter.length > 0 ? (
               <section className={m('skill-detail-fm')}>
-                <div className={m('skill-detail-section-eyebrow')}>FRONTMATTER</div>
+                <div className={m('skill-detail-section-eyebrow')}>
+                  <Icon name="tag" size={11} />
+                  FRONTMATTER
+                </div>
                 <dl>
                   {frontmatter.map(([k, v]) => (
                     <div key={k} className={m('skill-detail-fm-row')}>
@@ -124,7 +129,10 @@ export function SkillDetailModal({ name, onClose }: Props): React.JSX.Element | 
               </section>
             ) : null}
             <section className={m('skill-detail-body')}>
-              <div className={m('skill-detail-section-eyebrow')}>SKILL.md</div>
+              <div className={m('skill-detail-section-eyebrow')}>
+                <Icon name="file" size={11} />
+                SKILL.md
+              </div>
               <div
                 className={m('skill-detail-md')}
                 // text source: the user's own on-disk SKILL.md, fetched

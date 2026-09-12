@@ -6,6 +6,7 @@ import { CHAT_INPUT_DEFAULTS } from '@shared/app-config';
 import { VOICE_PULSE_BARS, readVoiceLevels } from '@renderer/voice/audio-engine';
 import { cancelActive } from './sse-client';
 import { useInputTrigger, TriggerMenu } from './input-trigger';
+import type { PickAction } from './menu-view';
 import inputCss from './input.module.css';
 
 /**
@@ -22,10 +23,10 @@ import inputCss from './input.module.css';
  *     while invisible.
  *   - Bubble appearance does NOT close the input. Draft text persists
  *     across close/open — only sending (Enter) clears it.
- *   - Trigger menu (dsh input-trigger mirror): '/' opens the command list,
- *     '@' completes workspace files (@"…" quoted form) and sessions
- *     (canonical mention). Combobox discipline — ↑↓ move, Enter picks,
- *     Esc dismisses; focus never leaves the textarea.
+ *   - Trigger menu (dsh MenuView, menu-view.tsx): '/' opens the command list,
+ *     '@' completes workspace files (@"…" quoted form, folders drill on Tab)
+ *     and sessions (canonical mention). Combobox discipline — ↑↓ move, Enter
+ *     picks, Tab drills, Esc dismisses; focus never leaves the textarea.
  */
 export function Input(): React.JSX.Element {
   const { chat, ui } = useStores();
@@ -41,25 +42,28 @@ export function Input(): React.JSX.Element {
 
   // ── dsh input-trigger menu ('/' commands, '@' files/sessions) ───
   const trigger = useInputTrigger(value);
-  const menuOpen = trigger.state.hit !== null;
+  const menuOpen = trigger.state.open;
 
-  const applyPick = useCallback((): void => {
-    const picked = trigger.pick();
-    if (!picked) return;
-    setValue(picked.next);
-    const el = inputRef.current;
-    requestAnimationFrame(() => {
-      if (!el) return;
-      el.setSelectionRange(picked.caret, picked.caret);
-      el.focus();
-    });
-    if (picked.reopen) {
-      // Directory picks keep completion open — re-detect on the new token.
-      trigger.detect(picked.next, picked.caret);
-    } else {
-      trigger.dismiss();
-    }
-  }, [trigger]);
+  const applyPick = useCallback(
+    (source: string, index: number, action?: PickAction): void => {
+      const picked = trigger.pickAt(source, index, action);
+      if (!picked) return;
+      setValue(picked.next);
+      const el = inputRef.current;
+      requestAnimationFrame(() => {
+        if (!el) return;
+        el.setSelectionRange(picked.caret, picked.caret);
+        el.focus();
+      });
+      if (picked.reopen) {
+        // Drill picks keep completion open — re-detect on the rewritten token.
+        trigger.detect(picked.next, picked.caret);
+      } else {
+        trigger.dismiss();
+      }
+    },
+    [trigger]
+  );
 
   // ── Standard input behaviour ────────────────────────────────────
 
@@ -98,10 +102,20 @@ export function Input(): React.JSX.Element {
     [chatState.inputOpen, listening, actions]
   );
 
+  // Live mirror of the parked-turn flag. `sendNow` is memoised on
+  // `actions` alone, so it reads the current value from a ref rather than
+  // the closure captured when the callback was created.
+  const parkedRef = useRef(false);
+  parkedRef.current = chatState.askPending;
+
   // Shared send path for Enter and voice auto-send: clears the field, pushes
-  // the user bubble, fires the SSE send, and closes the input.
+  // the user bubble, fires the SSE send, and closes the input. Refuses while
+  // a turn is parked on an ask/approval: main flips that flag before the
+  // question window shows so a new message can't race the answer, and the
+  // draft survives the pause instead of being sent (or cleared).
   const sendNow = useCallback(
     (text: string): void => {
+      if (parkedRef.current) return;
       const t = text.trim();
       if (!t) return;
       setValue('');
@@ -120,10 +134,11 @@ export function Input(): React.JSX.Element {
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>): void {
-    // Combobox discipline (dsh input-trigger): while the menu is open the
-    // navigation keys belong to it. Enter picks the highlight; with the
-    // menu closed Enter sends as before. No Tab pick — Tab is dsh's drill
-    // key, and live2d has no drill sources.
+    // Combobox discipline (dsh input-trigger arbitrate): while the menu is
+    // open the navigation keys belong to it. Enter picks the highlight, Tab
+    // is the drill key — a directory row descends instead of settling, every
+    // other row accepts like Enter. With the menu closed Enter sends as
+    // before and Tab keeps its focus move.
     if (menuOpen) {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -137,8 +152,18 @@ export function Input(): React.JSX.Element {
       }
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
-        applyPick();
+        const highlight = trigger.state.highlight;
+        if (highlight) applyPick(highlight.source, highlight.index);
         return;
+      }
+      if (e.key === 'Tab' && !e.shiftKey) {
+        const highlight = trigger.state.highlight;
+        const item = trigger.highlightedItem;
+        if (highlight && item) {
+          e.preventDefault();
+          applyPick(highlight.source, highlight.index, item.drill === true ? 'drill' : undefined);
+          return;
+        }
       }
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -231,6 +256,9 @@ export function Input(): React.JSX.Element {
   return (
     <form
       ref={wrapRef}
+      // dsh's menu resolves the composer by this attribute when deciding
+      // whether an outside pointerdown dismisses it.
+      data-composer-card=""
       className={`${inputCss.wrap}${chatState.inputOpen ? '' : ` ${inputCss.closed}`}${chatState.askPending ? ' blocked' : ''}${listening ? ` ${inputCss.isListening}` : ''}`}
       onSubmit={(e) => {
         e.preventDefault();
@@ -268,13 +296,27 @@ export function Input(): React.JSX.Element {
           trigger.detect(v, caret);
         }}
         onKeyDown={handleKeyDown}
-        placeholder={listening ? '正在聆听…' : chatState.sending ? '继续输入…' : '输入消息…'}
-        disabled={!chatState.inputOpen}
+        placeholder={
+          listening
+            ? '正在聆听…'
+            : chatState.askPending
+              ? '请先回答提问…'
+              : chatState.sending
+                ? '继续输入…'
+                : '输入消息…'
+        }
+        // A parked turn disables the field outright. The answer surface is
+        // the dedicated ask/approval window, and the pill is aria-hidden
+        // while parked — an aria-hidden subtree must not hold focus, which
+        // readOnly alone would still allow. Entry is impossible rather than
+        // rejected, so Enter is never a silent no-op; the sendNow guard
+        // stays as the backstop for the voice path.
+        disabled={!chatState.inputOpen || chatState.askPending}
         tabIndex={chatState.inputOpen ? 0 : -1}
         autoComplete="off"
         spellCheck={false}
       />
-      <TriggerMenu state={trigger.state} hover={trigger.hover} pick={applyPick} dismiss={trigger.dismiss} />
+      <TriggerMenu menu={trigger.menu} hover={trigger.hover} pick={applyPick} dismiss={trigger.dismiss} />
       {/* Stop the in-flight reply. Only rendered while a turn is running
           (sending flips true at send, false on ai-end / abort); aborting is
           the backend's only interrupt — the partial text stays committed. */}
@@ -287,7 +329,7 @@ export function Input(): React.JSX.Element {
             cancelActive();
           }}
           aria-label="停止生成"
-          tabIndex={chatState.inputOpen ? 0 : -1}
+          tabIndex={chatState.inputOpen && !chatState.askPending ? 0 : -1}
         >
           <Icon name="stop" size={12} />
         </button>
@@ -300,7 +342,7 @@ export function Input(): React.JSX.Element {
           actions.setInputOpen(false);
         }}
         aria-label="关闭输入"
-        tabIndex={chatState.inputOpen ? 0 : -1}
+        tabIndex={chatState.inputOpen && !chatState.askPending ? 0 : -1}
       >
         <Icon name="close" size={12} />
       </button>

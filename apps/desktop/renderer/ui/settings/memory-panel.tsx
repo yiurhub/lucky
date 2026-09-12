@@ -1,12 +1,13 @@
-// Memory graph panel — the dsh-side curated notes layer (lucky_memory),
+// Memory graph panel — the dsh-side curated notes layer (the lucky_memory domain),
 // knowledge (lucky_knowledge) and personas as one force-directed map. The
 // backend serves raw material only (entries + char budgets + knowledge +
 // persona cards); nodes/edges are derived here (see memory/graph.ts). The
-// page is read-only — edits stay on the lucky_memory tool's existing flow.
+// page is read-only — edits stay on the memory tool's existing flow.
 import { useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getApiBaseUrl } from '@renderer/apis/base';
 import { Icon, type IconName } from '@renderer/ui/components/icon';
+import { Skeleton } from '@renderer/ui/primitives';
 import { buildGraph, KIND_LABEL, type GraphNodeDetail, type MemoryGraphPayload } from './memory/graph';
 import { BrainGraph } from './memory/brain-graph';
 import css from './memory-panel.module.css';
@@ -177,7 +178,13 @@ export function MemoryPanel(): React.JSX.Element {
         </div>
       </header>
 
-      {loadError && <div className={m('memory-note')}>后端连接失败（{loadError}）— 请确认 lucky 服务已启动。</div>}
+      {!payload && !loadError ? <MemoryLoading /> : null}
+
+      {loadError && (
+        <div className={m('memory-note')} role="alert">
+          后端连接失败（{loadError}）— 请确认 lucky 服务已启动。
+        </div>
+      )}
       {payload && !payload.available && (
         <div className={m('memory-note')}>dsh 引擎尚未就绪 — 记忆数据在引擎启动后自动加载。</div>
       )}
@@ -199,17 +206,7 @@ export function MemoryPanel(): React.JSX.Element {
             {selectedNode ? (
               <DetailSidebar detail={selectedNode.detail} onClose={() => setSelected(null)} />
             ) : (
-              <aside className={m('memory-side is-placeholder')}>
-                <p className={m('memory-side-hint')}>点击节点查看全文；滚动缩放，拖拽整理布局。</p>
-                <ul className={m('memory-side-legend')}>
-                  {(['memory', 'user', 'doc', 'fact', 'persona'] as const).map((k) => (
-                    <li key={k}>
-                      <i className={m(`memory-side-dot ${KIND_CLASS[k]}`)} />
-                      {KIND_LABEL[k]}
-                    </li>
-                  ))}
-                </ul>
-              </aside>
+              <SidePlaceholder />
             )}
           </div>
         </>
@@ -222,5 +219,49 @@ export function MemoryPanel(): React.JSX.Element {
         </div>
       )}
     </section>
+  );
+}
+
+/** Graph-row placeholder — the same KPI strip and graph card the loaded
+ *  panel uses, so the page fills the viewport from the first paint instead
+ *  of showing a header over empty space. `.memory-body`'s `flex: 1` is what
+ *  makes it absorb the leftover height, exactly like the real row. */
+function MemoryLoading(): React.JSX.Element {
+  return (
+    <>
+      <div className={m('memory-kpis')} role="status" aria-label="加载记忆图谱">
+        {[0, 1, 2, 3, 4].map((i) => (
+          <div key={i} className={m('memory-kpi')}>
+            <Skeleton height={10} width="46%" delay={i * 40} />
+            <Skeleton height={20} width="64%" delay={i * 40 + 30} />
+          </div>
+        ))}
+      </div>
+      <div className={m('memory-body')} aria-hidden>
+        <div className={m('memory-graph-card')}>
+          <div className={m('memory-graph-plot')}>
+            <Skeleton style={{ width: '100%', height: '100%' }} delay={80} />
+          </div>
+        </div>
+        <SidePlaceholder />
+      </div>
+    </>
+  );
+}
+
+/** Hint + legend column shown until a node is picked. */
+function SidePlaceholder(): React.JSX.Element {
+  return (
+    <aside className={m('memory-side is-placeholder')}>
+      <p className={m('memory-side-hint')}>点击节点，或用方向键浏览后查看全文；滚动缩放，拖拽整理布局。</p>
+      <ul className={m('memory-side-legend')}>
+        {(['memory', 'user', 'doc', 'fact', 'persona'] as const).map((k) => (
+          <li key={k}>
+            <i className={m(`memory-side-dot ${KIND_CLASS[k]}`)} />
+            {KIND_LABEL[k]}
+          </li>
+        ))}
+      </ul>
+    </aside>
   );
 }

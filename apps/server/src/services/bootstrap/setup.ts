@@ -6,13 +6,17 @@
  *  call `setup()` so neither has to know the order of phases. */
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { formatSessionReferenceMention } from '@deepseek-ai/dsh-session-reference';
+// Type-only, load-bearing: the ambient `ctx.sessionController` typing rides
+// this module's cordis merge.
+import type { SessionController } from '@deepseek-ai/dsh-api-session-controller';
 import { initOnce } from './init.js';
+import { getDefaultCwd } from '@/config/index.js';
 import { initDefaultLive2DModel } from '@/services/live2d/live2d.js';
 import { initKnowledge } from '@/services/memory/knowledge.js';
 import { initDefaultSkills } from '@/services/skills/skill.js';
 import { loadExternalMcpTools } from '@/services/mcp/index.js';
 import { registerAgent } from '@/agents/index.js';
-import { createSession } from '@/services/session/sessions.js';
+import { createSession, isArchived } from '@/services/session/sessions.js';
 import logger from '@/utils/logger.js';
 import {
   registerPhase,
@@ -76,21 +80,17 @@ async function gatewayTurn(sessionId: string, text: string, opts: BridgeTurnOpti
   }
 }
 
-/** Successor id for an archived gateway session. Lucky's delete is the dsh
- *  native archive (one-way, hides the id from every surface), so reusing the
- *  base id would resurrect an invisible session that keeps answering; the
- *  successor (`…-2`, `…-3`, …) starts a fresh, visible conversation while
- *  the archived originals stay put. */
-async function resolveGwSessionId(sessionId: string): Promise<string> {
-  if (!sessionId.startsWith('gw-')) return sessionId;
-  try {
-    const { isArchived } = await import('@/services/session/config.js');
-    let candidate = sessionId;
-    for (let n = 2; await isArchived(candidate); n++) candidate = `${sessionId}-${n}`;
-    return candidate;
-  } catch {
-    return sessionId;
-  }
+/** Create the session a gateway conversation runs in — the dsh-native way.
+ *  dsh's session controller is the seam its own client calls for a new
+ *  conversation: it mints the id and establishes the session, and the id it
+ *  returns is what the instance binds. Nothing lucky-side derives or reuses an
+ *  id, so a deleted conversation can never come back as a suffixed successor. */
+async function createGwSession(): Promise<string> {
+  const { getDshContext } = await import('@/dsh/host.js');
+  const ctx = await getDshContext();
+  const controller: SessionController = ctx.sessionController;
+  const { sessionId } = await controller.create({ cwd: getDefaultCwd() ?? process.cwd() });
+  return String(sessionId);
 }
 
 /** dsh session-reference face — discovery rides the official resolver; the
@@ -105,7 +105,7 @@ interface SessionReferenceResolverFace {
   ): Promise<Array<{ sessionId: string; label: string }>>;
 }
 
-const BARE_MENTION = /(^|\s)@([^\s@\[]+)/g;
+const BARE_MENTION = /(^|\s)@([^\s@[]+)/g;
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -194,10 +194,11 @@ export async function setup(): Promise<void> {
           await startDshHost();
           // Ensure the default "main" session exists in the dsh store so the
           // session list has one immediately (idempotent — a legacy row or an
-          // existing log is left alone). Anchored to the backend's cwd: the
-          // dsh sidebar groups sessions by workspace, and a cwd-less session
-          // never appears in any workspace list.
-          await createSession('main', undefined, undefined, process.cwd());
+          // existing log is left alone). Anchored to the configured default
+          // working directory, else the backend's cwd: the dsh sidebar groups
+          // sessions by workspace, and a cwd-less session never appears in any
+          // workspace list.
+          await createSession('main', undefined, undefined, getDefaultCwd() ?? process.cwd());
           // Provider store boot: the dsh settings section is the durable
           // fact source; a first-boot providers.json is imported once and
           // deleted. Throws through — no host, no providers.
@@ -210,20 +211,23 @@ export async function setup(): Promise<void> {
           // Inbound gateway bridge — @lucky/dsh-gateway resolves
           // `luckyAgentBridge` per platform message and drives the SAME turn
           // seam the chat route uses (dsh/loop invoke, unattended: nobody is
-          // on a platform chat to answer approvals). channelOverrides have
-          // no per-turn seam on the native driver and are not carried.
+          // on a platform chat to answer approvals).
           // The dsh phase runs on both serve entries — provide only once.
           const bridgeCtx = await getDshContext();
           if (!bridgeCtx.get('luckyAgentBridge')) {
             bridgeCtx.provide('luckyAgentBridge', {
+              createSession: (): Promise<string> => createGwSession(),
               turn: async (
                 sessionId: string,
                 text: string,
-                opts: {
-                  onDelta?: (delta: string) => void;
-                  images?: Array<{ data: Uint8Array; mediaType: string; name?: string }>;
-                } = {}
-              ): Promise<string> => gatewayTurn(await resolveGwSessionId(sessionId), text, opts),
+                opts: BridgeTurnOptions = {}
+              ): Promise<{ sessionId: string; reply: string }> => {
+                // The instance's session while it still exists — a bound
+                // conversation deleted mid-flight gets a fresh one instead of
+                // answering from a session no surface lists.
+                const sid = (await isArchived(sessionId)) ? await createGwSession() : sessionId;
+                return { sessionId: sid, reply: await gatewayTurn(sid, text, opts) };
+              },
             });
           }
         } catch (e: any) {
@@ -232,21 +236,13 @@ export async function setup(): Promise<void> {
           setTimeout(() => process.exit(1), 100); // let the log/state flush
           throw e;
         }
+        // External MCP pool — the mounts live on the host's ctx.tools, so this
+        // runs here (the host IS the dependency) and settles before the first
+        // turn can bind its tool catalog. Outside the host try: a broken MCP
+        // server fails this phase, never the boot. Never throws.
+        await loadExternalMcpTools();
       },
       'booting',
-    ],
-    [
-      'tools',
-      async () => {
-        // Builtin tools register before agent init so the tool pool is
-        // populated before the first turn binds them (CLAUDE.md invariant).
-        // MCP servers mount on the dsh host's ctx.tools (dsh-mcp-client
-        // rows); the pool unions that registry per turn via syncDshTools.
-        const { initBuiltinTools } = await import('@/tools/registry.js');
-        await initBuiltinTools();
-        return loadExternalMcpTools();
-      },
-      'loading',
     ],
     // No agent-compile phase: turns run on the dsh host's own loop
     // (src/dsh/loop.ts drives ctx.agents), and the cron engine lives in the

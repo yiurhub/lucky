@@ -9,7 +9,8 @@
  *  only validates. `config` stays a reassignable `let` singleton that plugins
  *  read live, and every public symbol keeps its existing signature.
  */
-import { join } from 'path';
+import { join, resolve } from 'path';
+import { homedir } from 'os';
 import { existsSync, readFileSync, statSync, mkdirSync, watchFile } from 'fs';
 import { LuckyConfigSchema, type LuckyConfig, type Provider, type Model, type Persona } from './schemas.js';
 import { createDefaultConfig, CONFIG_VERSION, getLuckyDir } from './defaults.js';
@@ -250,4 +251,12 @@ export function getSessionPersona(sessionId: string): string {
 
 export function getApiPort(): number {
   return loadConfig().api.port;
+}
+
+/** The configured default working directory in absolute form (`~` expanded),
+ *  or undefined when unset — the caller keeps its own fallback. Only read at
+ *  session creation: a dsh session header's cwd is immutable. */
+export function getDefaultCwd(): string | undefined {
+  const raw = loadConfig().defaults.cwd;
+  return raw ? resolve(raw.startsWith('~') ? join(homedir(), raw.slice(1)) : raw) : undefined;
 }

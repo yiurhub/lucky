@@ -3,6 +3,7 @@
 export {
   createSession,
   getSession,
+  isArchived,
   getSessionCwd,
   setSessionCwd,
   clearSessionCwd,
@@ -29,8 +30,6 @@ export {
   getFirstUserPrompt,
 } from './messages.js';
 export { computeSessionStats, sessionReasoning } from './stats.js';
-export { normalizeMessage, aggregateUsage, normalizeUsage, buildToolCallIndexPublic } from './normalize.js';
-export type { CanonicalUsage } from './normalize.js';
 export { setActiveSession, getActiveSession, getActiveSessionId } from './active.js';
 export { SessionConfigSchema } from './types.js';
 export type { SessionConfig, SessionAttachment, SessionMessage, SessionStats } from './types.js';

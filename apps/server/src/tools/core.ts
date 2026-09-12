@@ -1,14 +1,38 @@
 /** Single import surface for the tool contract. Ported from the head of the
  *  former monolithic `tools.ts` to mirror Claude-Code's `src/Tool.ts`: the
- *  decorator-side `ToolMeta` render-hint side-table + the `lcTool`/
- *  `StructuredTool` factory re-exports every builtin tool folder needs.
+ *  decorator-side `ToolMeta` render-hint side-table + the `defineTool`
+ *  factory every tool folder builds its implementation with.
  *
- *  Note: `runtime/tool-meta.ts` exports its OWN `ToolMeta` (a schema-
- *  normalization shape `{name,description,schema}`) + `extractToolMeta`;
- *  the two are unrelated and must not be conflated. */
+ *  Note: `tools/meta.ts` exports its OWN `ToolMeta` (a schema-normalization
+ *  shape `{name,description,schema}`) + `extractToolMeta`; the two are
+ *  unrelated and must not be conflated. */
+import type { z } from 'zod';
 
-export { tool as lcTool } from 'langchain';
-export type { StructuredTool } from '@langchain/core/tools';
+/** Call config a tool body receives: cancellation + the session it binds to.
+ *  The dsh-side registration always passes `signal`; `sessionId` is present
+ *  only when the caller has one bound. */
+export interface ToolRunConfig {
+  signal?: AbortSignal;
+  configurable?: { sessionId?: string };
+}
+
+/** The implementation object a dsh tool plugin projects into `ctx.tools`:
+ *  identity + the zod `schema` it converts to JSON Schema. */
+export interface LuckyTool<S = any> {
+  name: string;
+  description: string;
+  schema: S;
+  invoke(args: any, config?: ToolRunConfig): Promise<unknown>;
+}
+
+/** Build a tool from its body + identity. Args are inferred from the zod
+ *  schema, so a body reads typed fields without annotating them. */
+export function defineTool<S extends z.ZodTypeAny>(
+  fn: (args: z.infer<S>, config?: ToolRunConfig) => Promise<unknown>,
+  opts: { name: string; description: string; schema: S }
+): LuckyTool<S> {
+  return { ...opts, invoke: fn };
+}
 
 export enum InteractiveType {
   Ask = 'ask',
@@ -50,9 +74,9 @@ export interface ToolMeta {
  *  by the `ToolMeta` decorator as each builtin tool module evaluates. */
 export const toolMeta: Record<string, ToolMeta> = {};
 
-/** Register `ToolMeta` onto a LangChain tool, auto-inserting into the `toolMeta`
- *  map. Same name as the interface (value/type namespaces); call as
- *  `lcTool(fn, opts, ToolMeta({...}))`. */
+/** Register `ToolMeta` onto a tool, auto-inserting into the `toolMeta` map.
+ *  Same name as the interface (value/type namespaces); call as
+ *  `defineTool(fn, opts, ToolMeta({...}))`. */
 export const ToolMeta =
   (meta: ToolMeta) =>
   <T extends { name: string }>(tool: T): T => {

@@ -271,11 +271,9 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
       onPrev={currentStepIdx > 0 ? goPrev : undefined}
       onNext={!isLast ? goNext : undefined}
       isLastStep={isLast}
-      onCancel={onClose}
       idleLabel={verb}
       savingLabel={`${verb}中…`}
       hint={verb}
-      rightAlignFooter
       title={isEdit ? '编辑角色' : '新增角色'}
     >
       <div className={sc('psn-body')}>

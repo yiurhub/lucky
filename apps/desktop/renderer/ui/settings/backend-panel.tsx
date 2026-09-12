@@ -13,7 +13,7 @@
 
 import { useEffect, useState } from 'react';
 import type { BackendEnvelope } from '@shared/types';
-import { Button, EmptyState } from '@renderer/ui/primitives';
+import { Button, EmptyState, Skeleton } from '@renderer/ui/primitives';
 import { Icon } from '@renderer/ui/components/icon';
 import { ConfigViewer } from '@renderer/components/primitives/config-viewer';
 import { useUIActions } from '@renderer/core/stores';
@@ -208,7 +208,7 @@ export function BackendPanel(): React.JSX.Element {
           </button>
         </div>
         {state.phase === 'loading' ? (
-          <EmptyState variant="loading" title="加载中…" />
+          <ConfigSkeleton />
         ) : state.phase === 'error' ? (
           <EmptyState
             variant="error"
@@ -244,6 +244,34 @@ export function BackendPanel(): React.JSX.Element {
         )}
       </div>
     </section>
+  );
+}
+
+/** Placeholder for the config surface: the summary rows first, then a
+ *  code-block ghost where the ConfigViewer mounts, so the panel opens at
+ *  the height the loaded config occupies instead of a centred glyph in an
+ *  otherwise empty page. */
+function ConfigSkeleton(): React.JSX.Element {
+  return (
+    <div className={m('config-summary')} role="status" aria-label="加载配置">
+      <div className={m('config-summary-grid')}>
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className={m('config-summary-row')} aria-hidden>
+            <Skeleton height={13} width={96} delay={i * 50} />
+            <Skeleton height={13} width={128} delay={i * 50 + 30} style={{ marginLeft: 'auto' }} />
+          </div>
+        ))}
+      </div>
+      <div className={m('backend-source-head')} aria-hidden>
+        <Skeleton height={10} width={120} delay={200} />
+        <Skeleton height={10} width={180} delay={230} />
+      </div>
+      <div aria-hidden style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '16px 18px' }}>
+        {[92, 78, 86, 64, 90, 52].map((w, i) => (
+          <Skeleton key={w} height={11} width={`${w}%`} delay={260 + i * 40} />
+        ))}
+      </div>
+    </div>
   );
 }
 

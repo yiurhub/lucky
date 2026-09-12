@@ -22,7 +22,7 @@ export interface PendingApprovalWire {
 export interface AgentRecord {
   /** Globally unique, used as the registry key and the LLM's `@[name]` target. */
   name: string;
-  /** LangGraph thread_id; also the session dir name and the mem0 agentId. */
+  /** Session id; also the session dir name and the mem0 agentId. */
   sessionId: string;
   /** Spawning agent's name, or undefined for the top-level `main` agent.
    *  Recorded on spawn and surfaced in the agent list (wire shape); the

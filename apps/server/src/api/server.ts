@@ -5,7 +5,7 @@ import { serve as honoServe } from '@hono/node-server';
 import { Scalar } from '@scalar/hono-api-reference';
 import { Hono } from 'hono';
 import { getApiPort } from '@/config/index.js';
-import { initCoreServices } from '@/services/bootstrap/bootstrap.js';
+import { initCoreServices, isCoreInitialised } from '@/services/bootstrap/bootstrap.js';
 import { listSessions } from '@/services/session/sessions.js';
 import { openapiSpec } from '@/api/openapi.js';
 import { corsMiddleware, compressMiddleware, slowLogMiddleware, withSlotMiddleware } from '@/api/middleware/index.js';
@@ -26,7 +26,11 @@ export async function serve(): Promise<void> {
   // its OWN stdio (not inherited from us), so its logs cannot leak here.
   // Hermes parity: serve boots silently — no animation, no banner; the only
   // visible surface is the one ready line printed after the socket binds.
-  void initCoreServices();
+  // Boot is the entry point's job (src/index.ts awaits initCoreServices
+  // before serve()); this call is the fallback for a direct serve() entry and
+  // only runs when nothing has initialised yet — otherwise the whole phase
+  // list executes a second time in one process.
+  if (!isCoreInitialised()) void initCoreServices();
   await initTTS();
 
   const sessions = await listSessions();

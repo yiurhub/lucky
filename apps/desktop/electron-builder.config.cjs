@@ -24,14 +24,24 @@ module.exports = {
       to: 'backend/package.json',
     },
     { from: '../server/dist', to: 'backend/dist' },
-    { from: '../server/public', to: 'backend/public' },
+    {
+      // Backend public assets, minus the live2d model seed. The seed is the
+      // backend's only source for a default model, so a machine that has never
+      // installed one gets none from the bundle — it must be provided another
+      // way.
+      from: '../server/public',
+      to: 'backend/public',
+      filter: ['**/*', '!live2d', '!live2d/**'],
+    },
     {
       // Plugin closure — manifest + built lib per plugin (lib/ is a build
       // output, so gitignore does not apply to extraResources). lucky-bundle
       // is patch-manifest only (its extra file is picked up by the filter).
       from: '../../plugins',
       to: 'backend/plugins',
-      filter: ['*/package.json', '*/lib/**', 'lucky-bundle/cordis.patch.yml'],
+      // lucky-bridge's browser half is hand-written beside its manifest, not
+      // in lib/, so it carries its own row.
+      filter: ['*/package.json', '*/lib/**', '*/client.js', 'lucky-bundle/cordis.patch.yml'],
     },
   ],
   win: {

@@ -17,6 +17,7 @@
 import WebSocket from 'ws';
 import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js';
 import type { PlatformConfig, SendResult, InboundAttachment, InboundMessage, SessionSource } from '../types.js';
+import { chunkMarkdown } from '../markdown.js';
 import { deliverReply, dispatchInbound, streamSink } from '../index.js';
 import logger from '../logger.js';
 
@@ -39,13 +40,18 @@ interface DiscordMessage {
 }
 
 export class DiscordAdapter implements BasePlatformAdapter {
-  readonly platform = 'discord';
+  readonly kind = 'discord';
   readonly displayName = 'Discord';
+  readonly platform: string;
   private token!: string;
   private ws: WebSocket | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private seq: number | null = null;
   private connected = false;
+
+  constructor(instanceId: string) {
+    this.platform = instanceId;
+  }
 
   connect = async (opts: { config: PlatformConfig; isReconnect?: boolean }): Promise<boolean> => {
     const token = opts.config.token;
@@ -151,11 +157,10 @@ export class DiscordAdapter implements BasePlatformAdapter {
     const text = msg.content.trim();
     if (!text && !attachments.length) return;
     const source: SessionSource = {
-      platform: 'discord',
+      platform: this.platform,
       chatId: msg.channel_id,
       userId: msg.author.id,
       name: msg.author.username,
-      threadId: msg.referenced_message?.id,
     };
     const inbound: InboundMessage = {
       source,
@@ -179,7 +184,7 @@ export class DiscordAdapter implements BasePlatformAdapter {
   send = async (chatId: string, content: string, _replyTo?: string, _metadata?: SendMetadata): Promise<SendResult> => {
     if (!content?.trim()) return { success: true };
     try {
-      const chunks = content.length > MAX_CONTENT_LENGTH ? this.chunk(content, MAX_CONTENT_LENGTH) : [content];
+      const chunks = chunkMarkdown(content, MAX_CONTENT_LENGTH);
       let lastId: string | undefined;
       for (const chunk of chunks) {
         const res = await fetch(`${REST_BASE}/channels/${chatId}/messages`, {
@@ -277,12 +282,5 @@ export class DiscordAdapter implements BasePlatformAdapter {
       /* ignore */
     }
     this.ws = null;
-  }
-
-  /** Split text into ≤max chunks (Discord 2000-char cap). */
-  private chunk(text: string, max: number): string[] {
-    const chunks: string[] = [];
-    for (let i = 0; i < text.length; i += max) chunks.push(text.slice(i, i + max));
-    return chunks;
   }
 }

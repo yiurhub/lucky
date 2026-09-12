@@ -3,6 +3,7 @@ import { createStage, setActiveStage } from '@renderer/live2d/stage';
 import type { StageController } from '@renderer/live2d/stage';
 export type { StageController } from '@renderer/live2d/stage';
 import { ttsQueue } from '@renderer/tts/queue';
+import { prefersReducedMotion } from '@renderer/ui/animations';
 import type { Live2DConfig, Persona } from '@shared/types';
 
 interface Props {
@@ -142,11 +143,11 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
     function onMouseDown(e: MouseEvent): void {
       if (e.button !== 0) return;
       const target = e.target as HTMLElement;
-      if (
-        target.closest(
-          '.input-wrap, .menu, .settings, .toast, .bubble-anchor, .bubble, .action-panel, .action-icon, .action-list-item'
-        )
-      ) {
+      // Interactive chrome owns its own pointer gestures. The input pill is
+      // matched by its <form> rather than a class: its class comes from a CSS
+      // module, so a literal name here silently stops matching after a rename
+      // and dragging inside the field starts moving the window.
+      if (target.closest('form, .menu, .toast, .action-panel, .action-icon')) {
         return;
       }
       dragRef.current = {
@@ -210,7 +211,10 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
       idleTimerRef.current = window.setTimeout(() => {
         const ctrl = ctrlRef.current;
         const m = ctrl?.getCurrentModel();
-        if (ctrl && m && ctrl.isIdleEnabled()) {
+        // Auto-triggered idle motion is decorative, so a reduced-motion
+        // user keeps a still pet. User-driven reactions, hotkeys and
+        // lip-sync are direct responses and stay unaffected.
+        if (ctrl && m && ctrl.isIdleEnabled() && !prefersReducedMotion()) {
           // Only play what the persona explicitly configures (motionGroups).
           // No fallback to outfit/expression pools — those are user-triggered
           // and randomizing them was an unsolicited behaviour.

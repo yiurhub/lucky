@@ -4,7 +4,7 @@
 // the tool merges over the on-disk persona and writes the result back. `id`
 // is always preserved (the LLM cannot rename files by accident).
 import { z } from 'zod';
-import { lcTool, ToolMeta } from '../core.js';
+import { defineTool, ToolMeta } from '../core.js';
 import { getPersona, getSessionPersona, writePersona } from '@/services/persona/persona.js';
 import type { Persona } from '@/config/schemas.js';
 import { DEFAULT_SESSION } from '@/agents/core/state.js';
@@ -20,7 +20,7 @@ const editPersonaSchema = z
   .refine((p) => Object.values(p).some((v) => v !== undefined), { message: 'At least one field must be provided' });
 
 export const editPersonaTool = ToolMeta({ displayKeys: ['name'], mutates: true })(
-  lcTool(
+  defineTool(
     async (patch, config) => {
       const sid = (config?.configurable?.sessionId as string | undefined) ?? DEFAULT_SESSION;
       // Resolve the active persona's id from the session. If the session

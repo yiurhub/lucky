@@ -24,8 +24,8 @@ const plugins = [
   'lucky-memory',
   'lucky-skill',
   'lucky-gateway',
+  'lucky-bridge',
   'lucky-tool-mcp',
-  'lucky-tool-memory',
   'lucky-tool-persona',
 ];
 

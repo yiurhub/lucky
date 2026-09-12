@@ -15,25 +15,44 @@
 // barrel drags the whole markdown/KaTeX/shiki tree into every window,
 // including the lightweight ask/approval entries that only want a
 // button. Button therefore renders through a lazy dsh module with a
-// plain-button fallback for the first frames; settings panels (the
-// real consumers) preload the chunk on mount.
+// plain-button fallback for the first frames.
 
-import { Suspense, lazy } from 'react';
+import { Suspense, lazy, useState } from 'react';
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react';
+import { Icon } from '../icon';
 
 type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange'> & {
   onChange?: (v: string) => void;
 };
 
 /** Text input with the shared focus ring. `onChange` receives the
- *  current value as a string. */
-export function TextInput({ onChange, className, ...rest }: InputProps): React.JSX.Element {
-  return (
+ *  current value as a string. A `type="password"` field carries a
+ *  trailing eye toggle that flips it to plain text; no caller prop. */
+export function TextInput({ onChange, className, type, ...rest }: InputProps): React.JSX.Element {
+  const [revealed, setRevealed] = useState(false);
+  const field = (
     <input
       {...rest}
-      className={`dsh-field${className ? ` ${className}` : ''}`}
+      type={type === 'password' && revealed ? 'text' : type}
+      className={`dsh-field${type === 'password' ? ' dsh-field--reveal' : ''}${className ? ` ${className}` : ''}`}
       onChange={onChange ? (e) => onChange(e.currentTarget.value) : undefined}
     />
+  );
+  if (type !== 'password') return field;
+  return (
+    <span className="dsh-field-wrap">
+      {field}
+      <button
+        type="button"
+        className="dsh-field-eye"
+        aria-label={revealed ? '隐藏密码' : '显示密码'}
+        aria-pressed={revealed}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => setRevealed((v) => !v)}
+      >
+        <Icon name={revealed ? 'eye-off' : 'eye'} size={16} />
+      </button>
+    </span>
   );
 }
 

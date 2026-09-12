@@ -333,7 +333,7 @@ export async function clearSessionCwd(sessionId: string): Promise<boolean> {
 
 /** Resolve a user-supplied cwd to an absolute, existing directory — `~`
  *  expanded, invalid/missing dirs rejected. Returns undefined when unusable. */
-async function resolveSessionCwd(input: string): Promise<string | undefined> {
+export async function resolveSessionCwd(input: string): Promise<string | undefined> {
   const expanded = input.startsWith('~') ? join(homedir(), input.slice(1)) : input;
   const abs = resolve(expanded);
   try {
@@ -467,25 +467,24 @@ export async function patchSession(sessionId: string, patch: Partial<SessionConf
   return storeConfig(sessionId, next);
 }
 
-/** Every session the dsh store knows: persisted headers (archived ones are
- *  dsh-deleted — filtered out) with configs folded per session. */
+/** Every session a user can list: persisted headers minus the two kinds dsh's
+ *  own sidebar rule never shows — archived (dsh-deleted) sessions, and subagent
+ *  children, which live under their parent's catalog rather than as top-level
+ *  rows. Each config is folded from the session's log. */
 export async function listSessions(): Promise<SessionConfig[]> {
   const { isDshHostReady, getDshContext } = await import('@/dsh/host.js');
   const rows = new Map<string, SessionConfig>();
   if (isDshHostReady()) {
     try {
       const ctx = await getDshContext();
-      const persistence = ctx.sessionPersistence as {
-        list(): Promise<Array<{ id: string; createdAt: number; cwd?: string }>>;
-      };
       const archived = new Set(
         ((ctx.get('workspaceRegistry') as { archivedSessionIds?: readonly string[] } | undefined)?.archivedSessionIds ??
           []) as readonly string[]
       );
       const listed = new Set<string>();
-      for (const header of await persistence.list()) {
+      for (const { header } of await ctx.sessionPersistence.list()) {
         listed.add(header.id);
-        if (archived.has(header.id)) continue;
+        if (archived.has(header.id) || header.origin === 'subagent') continue;
         const cached = metaMemo.get(header.id);
         const version = await dshLogVersion(header.id);
         if (cached && version !== null && cached.ver === version) {
@@ -519,7 +518,15 @@ export async function getOrCreateSession(id: string): Promise<SessionConfig> {
   return (await getSession(id))?.config || (await createSession(id));
 }
 
-export async function deleteSession(id: string): Promise<boolean> {
+/** The call sites that reach {@link deleteSession} — the archive is not
+ *  otherwise observable (the registry write leaves no lucky-side trace), so a
+ *  stranded archive can only be attributed by the tag its caller passes. */
+type SessionDeleteCaller = 'api:sessions' | 'api:agent' | 'gateway:reset';
+
+/** Delete one session. The archive is the load-bearing step (dsh's delete is a
+ *  one-way workspace archive no surface reports), so it logs its outcome with
+ *  the caller tag; the teardown below stays best-effort and silent. */
+export async function deleteSession(id: string, caller: SessionDeleteCaller): Promise<boolean> {
   try {
     // dsh-native delete parity FIRST: the web sidebar's remove IS a workspace
     // archive — hide the twin from every dsh surface (durable in the
@@ -528,11 +535,21 @@ export async function deleteSession(id: string): Promise<boolean> {
     try {
       const { isDshHostReady, getDshContext } = await import('@/dsh/host.js');
       if (isDshHostReady()) {
-        const ctx = (await getDshContext()) as { workspaceRegistry?: { archiveSession(sid: string): Promise<void> } };
-        await ctx.workspaceRegistry?.archiveSession(id);
+        const ctx = (await getDshContext()) as {
+          workspaceRegistry?: {
+            archivedSessionIds?: readonly string[];
+            archiveSession(sid: string): Promise<void>;
+          };
+        };
+        const registry = ctx.workspaceRegistry;
+        const alreadyArchived = registry?.archivedSessionIds?.includes(id) ?? false;
+        await registry?.archiveSession(id);
+        log.info({ sessionId: id, caller, registryMounted: registry !== undefined, alreadyArchived }, 'session archived');
+      } else {
+        log.warn({ sessionId: id, caller }, 'session archive skipped: dsh host down');
       }
-    } catch {
-      /* host down or session unknown to the registry — teardown below still runs */
+    } catch (e) {
+      log.warn({ sessionId: id, caller, err: (e as Error)?.message }, 'session archive failed');
     }
     // Drop the dsh twin (agent registry + live session entry) so the
     // dsh UI stops listing a session whose lucky store is about to vanish.

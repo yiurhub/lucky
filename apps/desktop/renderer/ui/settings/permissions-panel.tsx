@@ -20,7 +20,7 @@ import {
   IconTrashOutline16,
   IconWarningOutline16,
 } from '@deepseek-ai/dsh-client-ui-primitives';
-import { EmptyState, Button, Dropdown, TextInput, Badge } from '@renderer/ui/primitives';
+import { EmptyState, Button, Dropdown, TextInput, Badge, useAdaptiveCount } from '@renderer/ui/primitives';
 import {
   listPermissionRules,
   addPermissionRule,
@@ -39,6 +39,10 @@ import css from './permissions-panel.module.css';
 import { makeScoped } from './scoped';
 
 const sc = makeScoped(css);
+
+// Row pitch of a rule row (its box + the hairline between rows), for the
+// adaptive count that keeps the loading list the height of the panel.
+const PERM_ROW_PX = 49;
 
 // Layers the user can write to. local is the default for "don't ask
 // again" (runtime-added allow rules land here); session is cleared on
@@ -349,27 +353,32 @@ export function PermissionsPanel(): React.JSX.Element {
 /** Loading placeholder that mirrors the real `perm-group` / `perm-row`
  *  structure (glyph circle · mono pattern · layer badge · delete) so the
  *  loading → loaded swap never reflows. Each bone is the shared
- *  `.ui-skeleton` (shimmer + rise); `--skel-delay` on the row staggers
- *  the cascade. Pattern-line widths vary so the list reads organic. */
+ *  `.ui-skeleton` (shimmer + rise); `--skel-delay` on the row staggers the
+ *  cascade, and the row count follows the visible panel height so a tall
+ *  panel never shows three bones above a block of empty space. */
 function PermSkeleton(): React.JSX.Element {
+  // Pattern-line widths vary so the list reads organic instead of as a
+  // stack of identical bars.
   const widths = ['44%', '61%', '36%'];
+  const [rows, ref] = useAdaptiveCount({ rowHeight: PERM_ROW_PX, min: 3, singleColumn: true });
   return (
-    <div className={sc('perm-groups')} aria-busy="true" aria-live="polite">
+    <div ref={ref} className={sc('perm-groups')} role="status" aria-label="加载权限规则">
       <div className={sc('perm-group')}>
         <div className={sc('perm-group-head')}>
           <span className="ui-skeleton" style={{ width: 46, height: 10 }} />
           <span className="ui-skeleton" style={{ width: 16, height: 10 }} />
         </div>
         <div className={sc('perm-list')}>
-          {widths.map((w, i) => (
+          {Array.from({ length: rows }, (_, i) => (
             <div
               key={i}
               className={sc('perm-row is-skeleton')}
+              aria-hidden
               style={{ '--skel-delay': `${i * 55}ms` } as CSSProperties}
             >
               <span className={sc('ui-skeleton perm-sk-glyph')} />
               <span className={sc('perm-sk-pattern')}>
-                <span className="ui-skeleton" style={{ width: w, height: 11 }} />
+                <span className="ui-skeleton" style={{ width: widths[i % widths.length], height: 11 }} />
               </span>
               <span className={sc('ui-skeleton perm-sk-badge')} />
               <span className={sc('ui-skeleton perm-sk-del')} />

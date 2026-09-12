@@ -1,7 +1,6 @@
 // Merge a new gu chunk into an existing `parts` array.
 //
-// LangSmith `UIMessage` server push shape (paraphrased from
-// @langchain/langgraph-sdk@1.9.25/types.d.ts):
+// LangSmith `UIMessage` server push shape:
 //   push(message, { merge?: boolean })
 //   merge:true  →  patches existing entry with the same `id`. PROPS
 //                 are shallow-merged so a `{title}`-only update does

@@ -1,7 +1,7 @@
 // Input-trigger completion proxies — '@' file/session + '/' command sources
 // for the pet chat input. Candidates pass through verbatim from the dsh
 // host (session candidates carry their canonical mention).
-import { getApiBaseUrl } from './base';
+import { getApiBaseUrl, getSessionId } from './base';
 
 export interface FileReferenceCandidate {
   path: string;
@@ -24,22 +24,26 @@ export interface CommandDescriptor {
   input?: { hint?: string };
 }
 
-async function listGet<T>(path: string, signal?: AbortSignal): Promise<T[]> {
+/** Completion sources address the session the composer will send to —
+ *  `getSessionId()` is the same fallback `streamChat` applies to a chat body
+ *  without an explicit `sessionId`. */
+async function listGet<T>(path: string, query: Record<string, string>, signal?: AbortSignal): Promise<T[]> {
   const base = await getApiBaseUrl();
-  const res = await fetch(`${base}${path}`, { signal });
+  const params = new URLSearchParams({ sessionId: await getSessionId(), ...query });
+  const res = await fetch(`${base}${path}?${params}`, { signal });
   if (!res.ok) throw new Error(`input-trigger ${path} ${res.status}`);
   const body = (await res.json()) as T[];
   return Array.isArray(body) ? body : [];
 }
 
 export function getFileReferences(query: string, signal?: AbortSignal): Promise<FileReferenceCandidate[]> {
-  return listGet<FileReferenceCandidate>(`/api/v1/file-references?query=${encodeURIComponent(query)}`, signal);
+  return listGet<FileReferenceCandidate>('/api/v1/file-references', { query }, signal);
 }
 
 export function getSessionReferences(query: string, signal?: AbortSignal): Promise<SessionReferenceCandidate[]> {
-  return listGet<SessionReferenceCandidate>(`/api/v1/session-references?query=${encodeURIComponent(query)}`, signal);
+  return listGet<SessionReferenceCandidate>('/api/v1/session-references', { query }, signal);
 }
 
 export function getCommandList(signal?: AbortSignal): Promise<CommandDescriptor[]> {
-  return listGet<CommandDescriptor>('/api/v1/commands', signal);
+  return listGet<CommandDescriptor>('/api/v1/commands', {}, signal);
 }

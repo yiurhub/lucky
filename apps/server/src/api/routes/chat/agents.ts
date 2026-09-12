@@ -365,7 +365,7 @@ app.delete('/:name', async (c) => {
   // is reset in place; an owned, inactive, non-main session is removed whole.
   const shared = registry.listAgents().some((x) => x.sessionId === sid);
   const removable = sid !== 'main' && !shared && getActiveSessionId() !== sid;
-  const wipe = removable ? deleteSession(sid) : resetSession(sid);
+  const wipe = removable ? deleteSession(sid, 'api:agent') : resetSession(sid);
   await wipe.catch((e) =>
     log.error({ err: e?.message, sid }, removable ? 'session delete failed' : 'session reset failed')
   );

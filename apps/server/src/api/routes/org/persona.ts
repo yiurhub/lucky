@@ -38,8 +38,8 @@ app.get('/current', async (c) => {
 // The persona schema has a strict live2d_config shape; the renderer only
 // sends mutable fields, so live2d_config isn't validated here — writePersona
 // merges onto the existing record and the strict shape is preserved by the
-// service layer. `character` is optional — buildPersonaPrompt already guards
-// on missing/empty values, and a required field caused misleading 400s on
+// service layer. `character` is optional — the character card renders it
+// only when non-empty, and a required field caused misleading 400s on
 // the renderer's "leave blank" path.
 const ClickActionSchema = z.object({
   expressions: z.array(z.string()).optional(),

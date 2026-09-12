@@ -15,6 +15,7 @@
 import WebSocket from 'ws';
 import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js';
 import type { PlatformConfig, SendResult, InboundMessage, InboundAttachment, SessionSource } from '../types.js';
+import { chunkMarkdown } from '../markdown.js';
 import { deliverReply, dispatchInbound, streamSink } from '../index.js';
 import { MAX_MEDIA_BYTES } from '../media.js';
 import logger from '../logger.js';
@@ -23,7 +24,11 @@ const log = logger('gateway:qqbot');
 const REST_BASE = 'https://api.sgroup.qq.com';
 const TOKEN_URL = 'https://bots.qq.com/app/getAppAccessToken';
 const INTENTS = (1 << 25) | (1 << 30) | (1 << 12) | (1 << 26);
-const MAX_CONTENT_LENGTH = 2000;
+const MAX_CONTENT_LENGTH = 4000;
+/** QQ's markdown message type — same endpoint as text, different payload key
+ *  (`markdown.content` instead of `content`). */
+const MSG_TYPE_MARKDOWN = 2;
+const MSG_TYPE_TEXT = 0;
 /** Error codes meaning the passive msg_id is no longer usable (expired /
  *  invalid / reply budget exhausted) — the send falls back to an active
  *  message without msg_id. */
@@ -45,16 +50,24 @@ interface ChatRoute {
 }
 
 export class QQBotAdapter implements BasePlatformAdapter {
-  readonly platform = 'qqbot';
+  readonly kind = 'qqbot';
   readonly displayName = 'QQ Bot';
+  readonly platform: string;
   private appId!: string;
   private clientSecret!: string;
+  /** Whether replies go out as QQ's markdown type (adapter.py:208,
+   *  `extra.markdown_support`, on unless turned off). */
+  private markdownSupport = true;
   private accessToken: string | null = null;
   private tokenExpiresAt = 0;
   private ws: WebSocket | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private seq: number | null = null;
   private connected = false;
+
+  constructor(instanceId: string) {
+    this.platform = instanceId;
+  }
   private chatRoutes = new Map<string, ChatRoute>();
   /** Latest inbound message id per chat — the passive-reply msg_id (5-min
    *  window; each reply bumps msg_seq so identical ids never dedupe-collide). */
@@ -67,6 +80,7 @@ export class QQBotAdapter implements BasePlatformAdapter {
       log.error('app_id/client_secret not configured');
       return false;
     }
+    this.markdownSupport = opts.config.extra.markdown_support !== false;
     // 1. Get access_token (OAuth).
     const ok = await this.refreshToken();
     if (!ok) return false;
@@ -203,7 +217,7 @@ export class QQBotAdapter implements BasePlatformAdapter {
     this.chatRoutes.set(route.id, route);
     if (d.id) this.passive.set(route.id, { msgId: String(d.id), seq: 0 });
     const source: SessionSource = {
-      platform: 'qqbot',
+      platform: this.platform,
       chatId: route.id,
       userId: d.author?.id ?? d.user_openid,
       name: d.author?.username ?? route.id,
@@ -266,17 +280,31 @@ export class QQBotAdapter implements BasePlatformAdapter {
    *  POST /v2/groups/{group_openid}/messages (the official v2 group endpoint);
    *  guild channel -> legacy /channels/{id}/messages. Replies prefer the
    *  passive msg_id and fall back to an active message once it lapses
-   *  (adapter.py:2472). */
+   *  (adapter.py:2472). A reply longer than the cap is split, not cut. */
   send = async (chatId: string, content: string, _replyTo?: string, _metadata?: SendMetadata): Promise<SendResult> => {
     if (!content?.trim() || !this.accessToken) {
       return { success: !content?.trim(), error: !this.accessToken ? 'no token' : undefined };
     }
     const route = this.chatRoutes.get(chatId) ?? { type: 'group' as const, id: chatId };
-    if (route.type === 'guild') {
-      return this.postJson(`/channels/${route.id}/messages`, { content: content.slice(0, MAX_CONTENT_LENGTH) });
+    let last: SendResult = { success: false, error: 'empty reply' };
+    for (const chunk of chunkMarkdown(content, MAX_CONTENT_LENGTH)) {
+      last =
+        route.type === 'guild'
+          ? await this.postJson(`/channels/${route.id}/messages`, { content: chunk })
+          : await this.sendRouted(route, this.textBody(chunk));
+      if (!last.success) return last;
     }
-    return this.sendRouted(route, { content: content.slice(0, MAX_CONTENT_LENGTH), msg_type: 0 });
+    return last;
   };
+
+  /** One chunk's body (adapter.py:2740 `_build_text_body`): QQ's markdown type
+   *  when the platform renders markdown, plain text otherwise. Guild channels
+   *  have no markdown variant. */
+  private textBody(content: string): Record<string, unknown> {
+    return this.markdownSupport
+      ? { markdown: { content }, msg_type: MSG_TYPE_MARKDOWN }
+      : { content, msg_type: MSG_TYPE_TEXT };
+  }
 
   /** Rich media: official v2 URL upload (the platform downloads and re-hosts
    *  the source; local bytes have no upload endpoint and fail here — the

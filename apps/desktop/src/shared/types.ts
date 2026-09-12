@@ -268,7 +268,7 @@ export type RegistryPreview = SkillPreview | McpPreview | ProviderPreview;
  *  url/type/headers — Bearer API keys ride the headers map). */
 export type McpInstallSpec =
   | { command: string; args?: string[]; env?: Record<string, string> }
-  | { url: string; type?: 'http' | 'sse'; headers?: Record<string, string>; auth?: 'oauth' };
+  | { url: string; headers?: Record<string, string>; auth?: 'oauth' };
 
 /** One search hit from a registry. Skill hits carry a hub install id +
  *  install count; MCP hits carry a resolved `spec` for one-tap install via
@@ -412,13 +412,6 @@ export interface Settings {
    *  VOICES_BY_ENGINE registry in src/shared/voices.ts). Keyed by
    *  engine id; the editor's voice picker unions both lists. */
   ttsVoices?: Record<string, Array<{ id: string; name: string }>>;
-  /**
-   * Project-shaped system prompt prepended to the persona's character
-   * prompt on every chat turn. Empty string = use the bundled default
-   * (DEFAULT_LIVE2D_SYSTEM_PROMPT in app.tsx). The user can edit it
-   * from the settings window without restarting the app.
-   */
-  systemPrompt: string;
   /** Voice input (offline Whisper STT): press the hotkey while the pet
    *  window is focused to dictate a chat message. Optional — absent =
    *  defaults. */

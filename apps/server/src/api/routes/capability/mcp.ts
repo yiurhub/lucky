@@ -27,6 +27,8 @@ import {
   invalidateMcpFileCache,
   isNeedsAuth,
   isHttpUrlCommand,
+  oauthAuthorization,
+  startMcpAuth,
 } from '@/services/mcp/index.js';
 import * as registry from '@/services/registries.js';
 import { loadConfig, getLuckyDir } from '@/config/index.js';
@@ -42,8 +44,6 @@ interface McpEntry {
   args?: string[];
   env?: Record<string, string>;
   url?: string;
-  /** HTTP/SSE transport tag (only meaningful when `url` is set). */
-  type?: 'http' | 'sse';
   /** Static request headers for remote entries (Bearer tokens etc.). */
   headers?: Record<string, string>;
   /** `oauth` parks the server until the mcp_auth flow completes. */
@@ -107,7 +107,6 @@ function mergedServers(): McpEntry[] {
       id: name,
       name,
       url: legacyUrl ?? ('url' in spec ? spec.url : undefined),
-      ...('type' in spec && spec.type ? { type: spec.type } : {}),
       ...('headers' in spec && spec.headers ? { headers: spec.headers } : {}),
       ...('auth' in spec && spec.auth ? { auth: spec.auth } : {}),
       source: 'config' as const,
@@ -219,14 +218,33 @@ async function buildServerList(): Promise<unknown[]> {
       args: s.args ?? [],
       env: s.env,
       url: s.url,
-      type: s.type,
       headers: s.headers,
       auth: s.auth,
       source: s.source,
-      transport: cached?.transport ?? 'stdio',
-      status: cached ? (cached.neverProbed ? 'idle' : cached.error ? 'error' : 'connected') : 'idle',
+      // No live row (disabled / parked / never mounted) — the entry's own
+      // shape answers, a remote one is never stdio by default.
+      transport: cached?.transport ?? (s.url ? 'streamable-http' : 'stdio'),
+      // Four distinct states read as one word otherwise. `disabled` is a
+      // deliberate config fact (the entry is in mcp.json's disabled list),
+      // `mounting` a mount in flight, `error` a verdict from the row or the
+      // probe; `idle` is kept for the genuinely unknown case — no live row
+      // and nothing in the config saying why.
+      status: disabled.has(s.id)
+        ? 'disabled'
+        : cached
+          ? cached.neverProbed
+            ? 'idle'
+            : cached.status === 'mounting'
+              ? 'mounting'
+              : cached.error
+                ? 'error'
+                : 'connected'
+          : 'idle',
       toolCount: cached?.toolNames?.length ?? 0,
       lastError: cached?.error,
+      // 401/403 (or an OAuth park) is a verdict of its own — the panel offers
+      // the authorization flow instead of a blanket failure.
+      needsAuth: cached?.needsAuth ?? false,
       // Disabled list is keyed by id (the stable unique key set by
       // the POST route and preserved by PUT), not by name. Default
       // true for entries not in the list (incl. config-sourced seeds
@@ -249,7 +267,6 @@ const StdioAddSchema = z.object({
 const HttpAddSchema = z.object({
   name: z.string().min(1),
   url: z.string().url(),
-  type: z.enum(['http', 'sse']).optional(),
   /** Static request headers — Bearer API keys ride here. */
   headers: z.record(z.string(), z.string()).optional(),
   auth: z.enum(['oauth']).optional(),
@@ -284,7 +301,7 @@ app.post('/', async (c) => {
     await saveIpcConfig(cfg);
     await disconnectServer(id);
     log.info({ name: id }, 'mcp add rolled back — endpoint unreachable');
-    return c.json({ error: live.error }, 502);
+    return c.json({ error: live.error, needsAuth: live.needsAuth === true }, 502);
   }
   const status = !live || live.neverProbed ? 'connecting' : live.error ? 'error' : 'connected';
   return c.json({
@@ -293,6 +310,9 @@ app.post('/', async (c) => {
     status,
     toolCount: live?.toolNames.length ?? count,
     ...(live?.error ? { error: live.error } : {}),
+    // A parked (auth: oauth) entry is saved and awaiting the flow — the
+    // renderer treats it as a success with an authorization affordance.
+    ...(live?.needsAuth ? { needsAuth: true } : {}),
   });
 });
 
@@ -340,7 +360,7 @@ app.put('/:id', async (c) => {
     await saveIpcConfig(cfg);
     await connectServer(id);
     log.info({ name: id }, 'mcp amend rolled back — endpoint unreachable');
-    return c.json({ error: live.error }, 502);
+    return c.json({ error: live.error, needsAuth: live.needsAuth === true }, 502);
   }
   const status = !live || live.neverProbed ? 'connecting' : live.error ? 'error' : 'connected';
   log.info({ name: id }, 'mcp updated');
@@ -350,6 +370,9 @@ app.put('/:id', async (c) => {
     status,
     toolCount: live?.toolNames.length ?? count,
     ...(live?.error ? { error: live.error } : {}),
+    // A parked (auth: oauth) entry is saved and awaiting the flow — the
+    // renderer treats it as a success with an authorization affordance.
+    ...(live?.needsAuth ? { needsAuth: true } : {}),
   });
 });
 
@@ -368,11 +391,12 @@ app.post('/test', async (c) => {
 });
 
 // Test connection. Remote entries: one initialize round-trip over
-// Streamable HTTP carrying the entry's static headers (401/403 surface
-// as needsAuth). Stdio entries: spawn the process briefly, see if it
-// stays alive past a 3-second window — "does the command exist + can it
-// start". Searches BOTH sources so config.json mcpServers entries are
-// testable too.
+// Streamable HTTP carrying the entry's static headers plus — for an
+// `auth: oauth` entry — the stored access token the live mount presents, so
+// an authorized server never answers 401 to a bare probe. Stdio entries:
+// spawn the process briefly, see if it stays alive past a 3-second window —
+// "does the command exist + can it start". Searches BOTH sources so
+// config.json mcpServers entries are testable too.
 app.post('/:id/test', async (c) => {
   const id = c.req.param('id');
   const entry = mergedServers().find((s) => s.id === id);
@@ -380,7 +404,17 @@ app.post('/:id/test', async (c) => {
   // Remote entries — including legacy rows whose endpoint sits in the
   // `command` slot: probing a URL beats ENOENT-spawning it.
   if (entry.url || isHttpUrlCommand(entry.command)) {
-    const r = await probeRemoteMcp((entry.url ?? entry.command)!.trim(), entry.headers ?? {});
+    const oauth = entry.auth === 'oauth';
+    const auth = oauth ? await oauthAuthorization(entry.name) : undefined;
+    const r = await probeRemoteMcp((entry.url ?? entry.command)!.trim(), {
+      ...(entry.headers ?? {}),
+      ...(auth ? { Authorization: auth } : {}),
+    });
+    // A 401 with a token in hand is a re-authorization verdict, not a
+    // missing-credential one — the panel labels both 需要认证, so the
+    // distinction only exists in the log (the card's own 授权 affordance
+    // covers the user's next step either way).
+    if (r.needsAuth && auth) log.warn({ id }, 'stored OAuth token rejected by the endpoint');
     return c.json(r, r.ok ? 200 : 502);
   }
   if (!entry.command) return c.json({ error: 'Not a stdio server (no command)' }, 400);
@@ -425,9 +459,27 @@ app.post('/:id/toggle', async (c) => {
   if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400);
   const r = await setServerEnabled(id, parsed.data.enabled);
   if (!r.ok) return c.json({ error: r.error ?? 'Toggle failed' }, 400);
-  log.info({ id, enabled: parsed.data.enabled }, 'mcp toggled');
+  // Disabling drops the server's tools from the model and is one stray click
+  // away on a card-sized target, so it logs at warn — info is filtered at the
+  // default level and would leave it silent. Enabling is deliberate and
+  // self-evident on the next paint.
+  if (parsed.data.enabled) log.info({ id }, 'mcp server enabled');
+  else log.warn({ id }, 'mcp server disabled');
   dispatch(EVENTS.MCP_ENABLED_CHANGED, { id, enabled: parsed.data.enabled });
   return c.json({ ok: true });
+});
+
+// Start the OAuth flow for a parked server. The flow opens a browser and
+// waits up to five minutes for the localhost callback, so it runs in the
+// background: 202 means "flow started" and nothing more — the panel's next
+// list paint shows the outcome (needsAuth clears, tools appear).
+app.post('/:id/auth', async (c) => {
+  const id = c.req.param('id');
+  if (!mergedServers().some((s) => s.id === id)) return c.json({ error: 'Not found' }, 404);
+  const r = startMcpAuth(id);
+  if (!r.ok) return c.json({ error: r.error }, 400);
+  log.info({ id }, 'mcp oauth flow started');
+  return c.json({ ok: true, status: 'authorizing' }, 202);
 });
 
 export default app;

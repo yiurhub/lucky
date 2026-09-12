@@ -9,7 +9,6 @@ export interface AsyncContentProps<T> {
   emptyHint?: string;
   emptyAction?: { label: string; onClick: () => void };
   errorTitle?: string;
-  loadingTitle?: string;
   /** Overrides the default loading placeholder. Pass a skeleton
    *  composition to show shaped placeholders instead of a spinner. */
   loading?: ReactNode;
@@ -25,7 +24,6 @@ export function AsyncContent<T>({
   emptyHint,
   emptyAction,
   errorTitle = '加载失败',
-  loadingTitle = '加载中…',
   loading,
   onRetry,
   children,
@@ -41,7 +39,7 @@ export function AsyncContent<T>({
     );
   }
   if (data === null) {
-    return <>{loading ?? <EmptyState variant="loading" title={loadingTitle} />}</>;
+    return <>{loading ?? <EmptyState variant="loading" title="加载中…" />}</>;
   }
   if (isEmpty?.(data)) {
     return <EmptyState variant="empty" title={emptyTitle} hint={emptyHint} action={emptyAction} />;

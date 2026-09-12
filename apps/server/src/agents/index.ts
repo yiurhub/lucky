@@ -13,19 +13,8 @@ export function agentReady(): boolean {
   return isDshHostReady();
 }
 
-// Core surface — tools, registry, mode.
+// Core surface — state, registry, mode.
 export { DEFAULT_SESSION, type AgentMode } from './core/state.js';
-export {
-  InteractiveType,
-  ToolMeta,
-  toolMeta,
-  toolDisplayLabel,
-  tools,
-  initBuiltinTools,
-  wrapAsPassthrough,
-  registerProviderTools,
-  syncExternalTools,
-} from '@/tools/registry.js';
 export { setMode, getModeSnapshot, hydrateMode } from './core/mode-store.js';
 export {
   listAgents,

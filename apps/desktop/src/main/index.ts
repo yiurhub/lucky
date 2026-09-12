@@ -853,13 +853,25 @@ function registerIpc(): void {
   // "后端不可达" used to fire for valid 400s too).
   type BackendResult<T> = BackendEnvelope<T>;
 
+  /** Backstop for every backend call — the backend's own bounds (MCP probe
+   *  15s, connect settle 30s) are the real limits; this guarantees a request
+   *  that never answers can't hold a renderer-side lock (or a panel spinner)
+   *  forever. */
+  const BACKEND_TIMEOUT_MS = 60_000;
+
+  /** Timeout-aware error text for the fetch-layer catch below. */
+  function fetchFailMsg(e: unknown): string {
+    const err = e as Error;
+    return err.name === 'TimeoutError' ? `后端超过 ${BACKEND_TIMEOUT_MS / 1000}s 未响应` : err.message;
+  }
+
   async function backendGet<T>(path: string): Promise<T | null> {
     try {
-      const res = await fetch(`${settings.apiBaseUrl}${path}`);
+      const res = await fetch(`${settings.apiBaseUrl}${path}`, { signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS) });
       if (!res.ok) return null;
       return (await res.json()) as T;
     } catch (e) {
-      log.error(`backend GET ${path} failed: ${(e as Error).message}`);
+      log.error(`backend GET ${path} failed: ${fetchFailMsg(e)}`);
       return null;
     }
   }
@@ -896,6 +908,7 @@ function registerIpc(): void {
     for (const [k, v] of Object.entries(params)) if (v) q.set(k, v);
     return q.toString();
   }
+
   async function backendPost<T>(path: string, body: unknown): Promise<BackendResult<T>> {
     let res: Response;
     try {
@@ -903,9 +916,10 @@ function registerIpc(): void {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
+        signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
       });
     } catch (e) {
-      const msg = (e as Error).message;
+      const msg = fetchFailMsg(e);
       log.error(`backend POST ${path} failed: ${msg}`);
       return { ok: false, status: 0, error: msg };
     }
@@ -929,9 +943,10 @@ function registerIpc(): void {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
+        signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
       });
     } catch (e) {
-      const msg = (e as Error).message;
+      const msg = fetchFailMsg(e);
       log.error(`backend PUT ${path} failed: ${msg}`);
       return { ok: false, status: 0, error: msg };
     }
@@ -951,9 +966,12 @@ function registerIpc(): void {
   async function backendDelete<T>(path: string): Promise<BackendResult<T>> {
     let res: Response;
     try {
-      res = await fetch(`${settings.apiBaseUrl}${path}`, { method: 'DELETE' });
+      res = await fetch(`${settings.apiBaseUrl}${path}`, {
+        method: 'DELETE',
+        signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
+      });
     } catch (e) {
-      const msg = (e as Error).message;
+      const msg = fetchFailMsg(e);
       log.error(`backend DELETE ${path} failed: ${msg}`);
       return { ok: false, status: 0, error: msg };
     }
@@ -1011,7 +1029,6 @@ function registerIpc(): void {
     backendGet<{
       id: string;
       count: number;
-      systemPrompt?: string;
       messages: Array<{
         id: string;
         role: string;
@@ -1040,7 +1057,7 @@ function registerIpc(): void {
       if (params.anchorMessageId) qs.set('anchor_message_id', params.anchorMessageId);
       if (params.contentMode) qs.set('content_mode', params.contentMode);
       const q = qs.toString();
-      return backendGet<MessageCursorPage & { system_prompt?: string }>(
+      return backendGet<MessageCursorPage>(
         `/api/v1/sessions/${params.id}/messages${q ? `?${q}` : ''}`
       );
     }
@@ -1344,6 +1361,7 @@ function registerIpc(): void {
         status: string;
         toolCount: number;
         lastError?: string;
+        needsAuth?: boolean;
         enabled: boolean;
       }[];
     }>('/api/v1/mcp');
@@ -1370,6 +1388,7 @@ function registerIpc(): void {
         status: string;
         toolCount: number;
         lastError?: string;
+        needsAuth?: boolean;
         enabled: boolean;
       }[];
     }>('/api/v1/mcp/refresh');
@@ -1471,6 +1490,12 @@ function registerIpc(): void {
     }
     return r.data;
   });
+  // Start the backend's OAuth flow for a parked server. The flow waits on a
+  // browser callback for minutes, so the backend answers 202 right away — the
+  // panel re-reads the list until the server stops reporting needsAuth.
+  h('mcp:auth', (id: string) =>
+    backendPost<{ ok: boolean; status?: string }>(`/api/v1/mcp/${encodeURIComponent(id)}/auth`, {})
+  );
   // Reachability probe for an unsaved remote endpoint (standalone
   // pre-flight; the add modal verifies inside the save handshake).
   // Reachability probe for an unsaved remote endpoint. Own fetch instead of

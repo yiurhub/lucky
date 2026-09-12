@@ -1,9 +1,7 @@
 // Skills — list / install / uninstall / search.
 //
 // Backed by `@/services/skill.ts` which reads from ~/.lucky/skills/
-// and the skill hub search. The renderer shows a read-only list
-// today; install/uninstall are wired to the same backend service
-// the TUI uses.
+// and the skill hub search.
 
 import { join } from 'path';
 import { Hono } from 'hono';

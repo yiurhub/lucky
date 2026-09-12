@@ -10,6 +10,11 @@
 // blurs to ~15%). The toolbar (search / category chips / zoom) is plain
 // HTML driving dispatchAction + option merges — data updates merge so the
 // force layout is never restarted by a poll.
+//
+// The simulation is the one piece of motion the CSS media query cannot reach,
+// so a reduced motion request walks it out inside the update instead of
+// ticking it frame by frame. The canvas is a single tab stop over a visually
+// hidden option list, so every node is reachable without a pointer.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as echarts from 'echarts/core';
 import { GraphChart } from 'echarts/charts';
@@ -46,28 +51,37 @@ interface GraphColors {
 
 const kindColor = (c: GraphColors, k: NodeKind): string => c[k];
 
-/** Theme colours read once per mount, alpha-tinted from the token hexes. */
+/** Theme colours, re-read whenever the theme mutates `body`: the dsh sheet
+ *  declares its colour tokens there rather than on `:root`, so a dark-mode
+ *  flip and a community theme's inline overrides both arrive as attribute
+ *  changes on that element. */
 function useGraphColors(): GraphColors {
+  const [rev, setRev] = useState(0);
+  useEffect(() => {
+    const mo = new MutationObserver(() => setRev((n) => n + 1));
+    mo.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme', 'style'] });
+    return () => mo.disconnect();
+  }, []);
   return useMemo(() => {
-    const s = getComputedStyle(document.documentElement);
+    const s = getComputedStyle(document.body);
     // hexToRgba only parses #rrggbb — non-hex token values fall back.
     const v = (name: string, fb: string): string => {
       const raw = s.getPropertyValue(name).trim();
       return /^#?[0-9a-fA-F]{6}$/.test(raw) ? `#${raw.replace('#', '')}` : fb;
     };
     return {
-      hub: v('--dsw-static-neutral-500', '#98989d'),
-      memory: v('--dsw-alias-state-business-primary', '#2f6bff'),
-      user: v('--dsw-static-blue-500', '#0a84ff'),
-      doc: v('--dsw-static-deepseek-500', '#4d6bfe'),
-      fact: v('--dsw-static-green-500', '#30d158'),
-      persona: v('--dsw-static-amber-500', '#ff9f0a'),
-      label: v('--dsw-alias-label-tertiary', '#86868b'),
-      labelStrong: v('--dsw-alias-label-primary', '#1d1d1f'),
-      edge: v('--dsw-alias-border-l2', 'rgba(0,0,0,0.10)'),
-      surface: v('--dsw-static-neutral-00', '#ffffff'),
+      hub: v('--dsw-static-neutral-500', '#7f8287'),
+      memory: v('--dsw-alias-state-business-primary', '#4176e6'),
+      user: v('--dsw-static-blue-500', '#3b82f6'),
+      doc: v('--dsw-static-deepseek-500', '#4176e6'),
+      fact: v('--dsw-static-green-500', '#22c55e'),
+      persona: v('--dsw-static-amber-500', '#f59e0b'),
+      label: v('--dsw-alias-label-tertiary', '#81858c'),
+      labelStrong: v('--dsw-alias-label-primary', '#0f1115'),
+      edge: v('--dsw-alias-label-tertiary', '#81858c'),
+      surface: v('--dsw-alias-bg-layer-1', '#ffffff'),
     };
-  }, []);
+  }, [rev]);
 }
 
 const CATEGORY_ORDER: NodeKind[] = ['hub', 'memory', 'user', 'doc', 'fact', 'persona'];
@@ -116,12 +130,21 @@ function nodeVisual(n: GraphNode, color: string, surface: string): Record<string
   };
 }
 
-function buildOption(graph: MemoryGraph, c: GraphColors): echarts.EChartsCoreOption {
+/** Hidden categories are written into the option so a rebuild always agrees
+ *  with the chip row; a chip press still applies instantly by action, since a
+ *  full setOption would re-run the simulation stages. */
+function legendSelected(offKinds: Set<NodeKind>): Record<string, boolean> {
+  return Object.fromEntries(CATEGORY_ORDER.map((k) => [KIND_LABEL[k], !offKinds.has(k)]));
+}
+
+function buildOption(
+  graph: MemoryGraph,
+  c: GraphColors,
+  animate: boolean,
+  offKinds: Set<NodeKind>
+): echarts.EChartsCoreOption {
   return {
-    legend: {
-      show: false, // category visibility is driven by the HTML chips below
-      data: CATEGORY_ORDER.map((k) => KIND_LABEL[k]),
-    },
+    legend: { show: false, data: CATEGORY_ORDER.map((k) => KIND_LABEL[k]), selected: legendSelected(offKinds) },
     tooltip: {
       confine: true,
       backgroundColor: c.surface,
@@ -129,7 +152,7 @@ function buildOption(graph: MemoryGraph, c: GraphColors): echarts.EChartsCoreOpt
       borderColor: c.edge,
       textStyle: { color: c.label, fontSize: 12 },
       extraCssText:
-        'max-width: 280px; white-space: normal; overflow-wrap: anywhere; line-height: 1.5; border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,0.18);',
+        'max-width: 280px; white-space: normal; overflow-wrap: anywhere; line-height: 1.5; border-radius: 8px; box-shadow: var(--dsw-elevation-prominent);',
       formatter: (p: { dataType?: string; data?: { detail?: { title?: string; text?: string } } }) => {
         const d = p.data?.detail;
         if (!d) return '';
@@ -143,11 +166,14 @@ function buildOption(graph: MemoryGraph, c: GraphColors): echarts.EChartsCoreOpt
         type: 'graph',
         layout: 'force',
         roam: true,
-        draggable: true,
-        zoom: 1,
-        force: { repulsion: 260, edgeLength: [50, 150], gravity: 0.08, layoutAnimation: true },
+        cursor: 'pointer',
+        force: { repulsion: 260, edgeLength: [50, 150], gravity: 0.08, layoutAnimation: animate },
         progressive: 400,
         categories: CATEGORY_ORDER.map((k) => ({ name: KIND_LABEL[k] })),
+        // Dragging follows the settle rather than standing apart from it: every
+        // drag event restarts the iteration, and an unanimated settle runs all
+        // ~483 steps inside the event.
+        draggable: animate,
         data: graph.nodes.map((n) => {
           const color = kindColor(c, n.kind);
           return {
@@ -197,12 +223,11 @@ export function BrainGraph({ graph, selected, onSelect }: Props): React.JSX.Elem
   const chartRef = useRef<EChartsType | null>(null);
   const selectRef = useRef(onSelect);
   selectRef.current = onSelect;
-  const selectedRef = useRef(selected);
-  selectedRef.current = selected;
-  const graphRef = useRef(graph);
-  const zoomRef = useRef(1);
-  graphRef.current = graph;
   const colors = useGraphColors();
+  // The force settle is motion the CSS media query cannot reach, so a reduced
+  // motion request walks the whole simulation out inside the update instead of
+  // ticking it frame by frame.
+  const [animate] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
   const [query, setQuery] = useState('');
   const [matchIdx, setMatchIdx] = useState(0);
@@ -256,19 +281,13 @@ export function BrainGraph({ graph, selected, onSelect }: Props): React.JSX.Elem
     };
   }, []);
 
-  // Data/theme changes: the first paint builds from scratch, later ones
-  // MERGE (nodes carry stable ids) so polls keep the settled force layout.
-  const firstPaintRef = useRef(true);
+  // Data/theme changes MERGE: node ids are stable, so the force layout resumes
+  // from its settled positions and the roam view stays where the user put it.
+  // The chip filter is out of the deps — a press applies by action (instant, no
+  // simulation restart) and the next rebuild reads the current set.
   useEffect(() => {
-    const chart = chartRef.current;
-    if (!chart) return;
-    chart.setOption(buildOption(graph, colors), { notMerge: firstPaintRef.current });
-    firstPaintRef.current = false;
-    // The rebuilt option carries zoom: 1 — keep the ± tracker in step.
-    zoomRef.current = 1;
-    // A rebuild resets the legend's select map — re-apply the chip filter.
-    for (const k of offKinds) chart.dispatchAction({ type: 'legendToggleSelect', name: KIND_LABEL[k as NodeKind] });
-  }, [graph, colors]); // offKinds intentionally excluded — applied via the toggle handler
+    chartRef.current?.setOption(buildOption(graph, colors, animate, offKinds));
+  }, [graph, colors, animate]);
 
   // Selection rides highlight/downplay actions — adjacency focus without a
   // force-layout restart.
@@ -291,28 +310,40 @@ export function BrainGraph({ graph, selected, onSelect }: Props): React.JSX.Elem
     chart?.dispatchAction({ type: 'legendToggleSelect', name: KIND_LABEL[k] });
   };
 
-  // Zoom tracked in a ref — getOption() deep-clones the whole option model,
-  // far too heavy for a ± button.
-  const setZoom = (factor: number): void => {
+  /** Zoom about the canvas centre through the same roam action the wheel
+   *  drives: no local zoom bookkeeping, so button and wheel compose, and the
+   *  series scaleLimit keeps both in range. */
+  const zoomBy = (factor: number): void => {
     const chart = chartRef.current;
-    if (!chart) return;
-    const next = Math.min(4, Math.max(0.4, zoomRef.current * factor));
-    zoomRef.current = next;
-    chart.setOption({ series: [{ zoom: next }] });
+    const host = hostRef.current;
+    if (!chart || !host) return;
+    chart.dispatchAction({
+      type: 'graphRoam',
+      seriesIndex: 0,
+      zoom: factor,
+      originX: host.clientWidth / 2,
+      originY: host.clientHeight / 2,
+    });
   };
 
-  // Fit = rebuild from scratch: re-runs the force layout at zoom 1 and
-  // resets pan; chip filter and the active selection are re-applied.
-  const fit = (): void => {
-    const chart = chartRef.current;
-    if (!chart) return;
-    zoomRef.current = 1;
-    chart.setOption(buildOption(graphRef.current, colors), { notMerge: true });
-    for (const k of offKinds) chart.dispatchAction({ type: 'legendToggleSelect', name: KIND_LABEL[k] });
-    if (selectedRef.current) {
-      const dataIndex = graphRef.current.nodes.findIndex((n) => n.id === selectedRef.current);
-      if (dataIndex >= 0) chart.dispatchAction({ type: 'highlight', seriesIndex: 0, dataIndex });
+  /** Re-frame the map: zoom and centre are view options, so merging them
+   *  leaves the settled layout (and the user's arrangement) untouched. */
+  const resetView = (): void => {
+    chartRef.current?.setOption({ series: [{ zoom: 1, center: null }] });
+  };
+
+  /** Move the selection by one node, wrapping — the pointer-free path through
+   *  the map. With nothing selected it starts at the top (or the bottom,
+   *  walking backwards). */
+  const step = (delta: number): void => {
+    const nodes = graph.nodes;
+    if (!nodes.length) return;
+    const i = nodes.findIndex((n) => n.id === selected);
+    if (i < 0) {
+      onSelect(nodes[delta > 0 ? 0 : nodes.length - 1].id);
+      return;
     }
+    onSelect(nodes[(i + delta + nodes.length) % nodes.length].id);
   };
 
   const stepMatch = (): void => {
@@ -321,6 +352,8 @@ export function BrainGraph({ graph, selected, onSelect }: Props): React.JSX.Elem
     setMatchIdx(next);
     selectRef.current(matches[next].id);
   };
+
+  const activeIndex = selected ? graph.nodes.findIndex((n) => n.id === selected) : -1;
 
   return (
     <div className={m('memory-graph-wrap')}>
@@ -373,19 +406,45 @@ export function BrainGraph({ graph, selected, onSelect }: Props): React.JSX.Elem
             )}
           </div>
           <div className={m('memory-graph-zoom')} role="group" aria-label="缩放">
-            <button type="button" aria-label="缩小" onClick={() => setZoom(1 / 1.25)}>
+            <button type="button" aria-label="缩小" onClick={() => zoomBy(1 / 1.25)}>
               −
             </button>
-            <button type="button" aria-label="重置视图" onClick={fit}>
+            <button type="button" aria-label="重置视图" onClick={resetView}>
               ⌂
             </button>
-            <button type="button" aria-label="放大" onClick={() => setZoom(1.25)}>
+            <button type="button" aria-label="放大" onClick={() => zoomBy(1.25)}>
               ＋
             </button>
           </div>
         </div>
       )}
-      <div ref={hostRef} className={m('memory-graph-canvas')} />
+      <div
+        ref={hostRef}
+        className={m('memory-graph-canvas')}
+        role="listbox"
+        tabIndex={0}
+        aria-label={`记忆图谱：${graph.nodes.length} 个节点，${graph.links.length} 条关系。方向键浏览。`}
+        aria-activedescendant={activeIndex >= 0 ? `memory-node-${activeIndex}` : undefined}
+        onKeyDown={(e) => {
+          const forward = e.key === 'ArrowRight' || e.key === 'ArrowDown';
+          const back = e.key === 'ArrowLeft' || e.key === 'ArrowUp';
+          if (!forward && !back && e.key !== 'Escape') return;
+          e.preventDefault();
+          if (e.key === 'Escape') onSelect(null);
+          else step(forward ? 1 : -1);
+        }}
+      >
+        {/* Addressed by the host's activedescendant: the canvas draws the map
+            but cannot expose its nodes, so the same items are listed here as
+            named options. */}
+        <div className={m('memory-graph-nodes')} role="presentation">
+          {graph.nodes.map((n, i) => (
+            <div key={n.id} id={`memory-node-${i}`} role="option" aria-selected={n.id === selected}>
+              {`${n.name} · ${KIND_LABEL[n.kind]}`}
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

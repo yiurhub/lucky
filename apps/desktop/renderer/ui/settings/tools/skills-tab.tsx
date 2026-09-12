@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react';
 import { Button, EmptyState, AdaptiveGridSkeleton } from '@renderer/ui/primitives';
 import { Icon } from '@renderer/ui/components/icon';
 import { connectEvents } from '@renderer/core/api-client';
+import { useUIActions } from '@renderer/stores/ui-store';
 import css from '../tools-panel.module.css';
 import { makeScoped } from '../scoped';
 import { HubSearch } from './hub-search';
 import { SkillDetailModal } from './skill-detail-modal';
-import { CARD_ROW_PX, tileInitial } from './shared';
+import { CARD_ROW_PX, ROW_STAGGER_MS, rowDelay, tileInitial } from './shared';
 
 const m = makeScoped(css);
 
@@ -16,11 +17,16 @@ interface InstalledSkill {
   source: string;
   installedAt: number;
   enabled: boolean;
+  /** dsh-native rows arrive with `managed: false` — the API owns them
+   *  outside the lucky skills dir, so uninstall and toggle both refuse. */
+  managed?: boolean;
+  provider?: string;
 }
 
 const SKILL_PROMPTS = ['pdf', 'github', 'code review', 'sql', 'image', 'aws', 'figma'];
 
 export function SkillsTab(): React.JSX.Element {
+  const { toast } = useUIActions();
   const [skills, setSkills] = useState<InstalledSkill[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   // Names currently animating out — the API call lands before the
@@ -137,10 +143,11 @@ export function SkillsTab(): React.JSX.Element {
     setRemoving((prev) => new Set(prev).add(name));
     window.setTimeout(async () => {
       try {
-        await window.lucky.skills.uninstall(name);
+        const r = await window.lucky.skills.uninstall(name);
+        if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`);
         await reload();
       } catch (e) {
-        setLoadError(e instanceof Error ? e.message : String(e));
+        toast(e instanceof Error ? e.message : String(e));
       } finally {
         setRemoving((prev) => {
           const next = new Set(prev);
@@ -203,6 +210,7 @@ export function SkillsTab(): React.JSX.Element {
           <AdaptiveGridSkeleton
             variant="row"
             rowHeight={CARD_ROW_PX}
+            staggerMs={ROW_STAGGER_MS}
             min={2}
             onSkip={() => setSkills([])}
             skipHint="点击跳过加载"
@@ -257,13 +265,15 @@ function InstalledCard({
   // sidecar) so the card never renders "NaN-NaN-NaN".
   const ts = typeof skill.installedAt === 'number' && Number.isFinite(skill.installedAt) ? skill.installedAt : null;
   const dateStr = ts ? new Date(ts).toISOString().slice(0, 10) : '—';
-  // The card itself is the click target — clicking the body flips
-  // enabled (is-on ↔ is-off drives the dim), right-click opens the
-  // detail modal. Same row anatomy as the hub search hits.
+  // The card body flips enabled (is-on ↔ is-off drives the dim) and
+  // right-click opens the detail modal. dsh-native rows are read-only —
+  // the API refuses uninstall and toggle for them — so they keep the
+  // right-click view alone.
+  const readOnly = skill.managed === false;
   const cardClass = [
     'hit-card',
-    'is-clickable',
-    skill.enabled ? 'is-on' : 'is-off',
+    readOnly ? '' : 'is-clickable',
+    skill.enabled ? '' : 'is-off',
     removing ? 'is-removing' : '',
     toggling ? 'is-toggling' : '',
   ]
@@ -271,22 +281,32 @@ function InstalledCard({
     .join(' ');
   return (
     <div
-      role="button"
-      tabIndex={0}
+      role={readOnly ? undefined : 'button'}
+      tabIndex={readOnly ? undefined : 0}
       className={cardClass}
-      style={{ '--row-delay': `${Math.min(delay, 8) * 50}ms` } as React.CSSProperties}
-      onClick={onToggle}
+      style={{ '--row-delay': rowDelay(delay) } as React.CSSProperties}
+      onClick={readOnly ? undefined : onToggle}
       onContextMenu={(e) => {
         e.preventDefault();
         onView();
       }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onToggle();
-        }
-      }}
-      aria-label={skill.enabled ? `关闭 ${skill.name}（右键查看详情）` : `开启 ${skill.name}（右键查看详情）`}
+      onKeyDown={
+        readOnly
+          ? undefined
+          : (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onToggle();
+              }
+            }
+      }
+      aria-label={
+        readOnly
+          ? `${skill.name}（只读，右键查看详情）`
+          : skill.enabled
+            ? `关闭 ${skill.name}（右键查看详情）`
+            : `开启 ${skill.name}（右键查看详情）`
+      }
     >
       <span className="hit-card-icon" aria-hidden>
         {tileInitial(skill.name)}
@@ -303,23 +323,32 @@ function InstalledCard({
         </div>
         <div className="hit-card-desc">{skill.description || '（无描述）'}</div>
         <div className="hit-card-tags">
-          <span className={`hit-tag${skill.enabled ? ' hit-tag--ok' : ''}`}>{skill.enabled ? '✓ 启用' : '已关闭'}</span>
+          <span className={`hit-tag hit-card-status${skill.enabled ? ' hit-tag--ok' : ''}`}>
+            {skill.enabled ? '✓ 启用' : '已关闭'}
+          </span>
+          {readOnly ? (
+            <span className="hit-tag" title={`来源：${skill.provider ?? skill.source}（只读）`}>
+              只读
+            </span>
+          ) : null}
         </div>
       </div>
       <div className="hit-card-actions">
         <span className="hit-card-source">installed {dateStr}</span>
-        <button
-          type="button"
-          className="reg-card-mini-btn is-danger"
-          onClick={(e) => {
-            e.stopPropagation();
-            onUninstall();
-          }}
-          title="卸载"
-          aria-label={`卸载 ${skill.name}`}
-        >
-          <Icon name="trash" size={11} />
-        </button>
+        {readOnly ? null : (
+          <button
+            type="button"
+            className="reg-card-mini-btn is-danger"
+            onClick={(e) => {
+              e.stopPropagation();
+              onUninstall();
+            }}
+            title="卸载"
+            aria-label={`卸载 ${skill.name}`}
+          >
+            <Icon name="trash" size={11} />
+          </button>
+        )}
       </div>
     </div>
   );

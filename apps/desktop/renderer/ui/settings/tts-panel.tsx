@@ -179,7 +179,12 @@ export function TtsPanel(): React.JSX.Element {
           </Button>
         </div>
         {!s ? (
-          <AdaptiveGridSkeleton rowHeight={56} staggerMs={35} />
+          <AdaptiveGridSkeleton
+            rowHeight={56}
+            staggerMs={35}
+            className="ui-group"
+            itemClassName="ui-data-row is-skeleton"
+          />
         ) : presets.length === 0 ? (
           <EmptyState variant="empty" title="还没有 TTS 预设" hint="点击右上角「+ 新建预设」添加一个" />
         ) : (
@@ -241,7 +246,12 @@ export function TtsPanel(): React.JSX.Element {
           </Button>
         </div>
         {!allEngines ? (
-          <AdaptiveGridSkeleton rowHeight={56} staggerMs={35} />
+          <AdaptiveGridSkeleton
+            rowHeight={56}
+            staggerMs={35}
+            className="ui-group"
+            itemClassName="ui-data-row is-skeleton"
+          />
         ) : allEngines.length === 0 ? (
           <EmptyState variant="empty" title="还没有 engine" hint="点击 TTS ENGINES 区头右侧「+」添加一个" />
         ) : (

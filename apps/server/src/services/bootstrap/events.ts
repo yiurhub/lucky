@@ -84,7 +84,7 @@ export const EVENTS = {
    *  dismisses itself instead of accepting a second, stale verdict. */
   APPROVAL_SETTLED: 'approval:settled',
   SKILL_INSTALL_PROGRESS: 'skill:install:progress',
-  /** LangGraph checkpoint was rewritten by the compactContext node.
+  /** The checkpoint was rewritten by a compaction pass.
    *  Payload: { sessionId, before, after, summary?, trigger: "auto"|"manual", focusTopic? }. */
   COMPACTION_DONE: 'compaction:done',
   /** A tool's enabled state toggled from the settings UI. */

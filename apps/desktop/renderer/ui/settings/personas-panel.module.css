@@ -558,7 +558,7 @@
 .psn-expr-add-cat-ok { border-color: var(--dsw-alias-state-business-primary); color: var(--dsw-alias-state-business-primary); }
 .psn-expr-add-cat-ok:hover { background: var(--dsw-alias-state-business-primary); color: var(--dsw-static-neutral-00); }
 .psn-expr-add-cat-ok:disabled { opacity: 0.4; cursor: default; }
-.psn-expr-add-cat-cancel:hover { background: color-mix(in srgb, var(--dsw-static-neutral-1000) 4%, transparent); }
+.psn-expr-add-cat-cancel:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .psn-expr-add-cat-btn {
   display: inline-flex;
   align-items: center;
@@ -951,7 +951,7 @@
   color: var(--dsw-alias-label-secondary);
   padding: 3px 9px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--dsw-static-neutral-1000) 3%, transparent);
+  background: var(--dsw-alias-bg-skeleton);
   border: 1px solid var(--dsw-alias-border-l1);
   letter-spacing: 0.02em;
   transition: background var(--ds-transition-duration) var(--ds-ease-in-out),
@@ -1100,28 +1100,13 @@
   border-color: var(--dsw-alias-state-business-primary);
   transform: rotate(90deg);
 }
+/* The skeleton wears the real `.persona-card` box (and the `.persona-grid`
+   tracks) so the loading → loaded swap keeps the footprint; it only drops
+   the interactivity. The shimmer comes from the shared `.is-skeleton`
+   rules in the global sheet. */
 .persona-card.is-skeleton {
   cursor: default;
   pointer-events: none;
-  background:
-    linear-gradient(90deg,
-      color-mix(in srgb, var(--dsw-static-neutral-1000) 3%, transparent) 0%,
-      color-mix(in srgb, var(--dsw-static-neutral-1000) 6%, transparent) 50%,
-      color-mix(in srgb, var(--dsw-static-neutral-1000) 3%, transparent) 100%);
-  background-size: 200% 100%;
-  animation: persona-skeleton 1.4s ease-in-out infinite, persona-card-in 0.36s var(--ds-ease-in-out) backwards;
-  border-style: dashed;
-  border-color: color-mix(in srgb, var(--dsw-static-neutral-1000) 12%, transparent);
-  animation-delay: var(--row-delay, 0ms), 0s;
-}
-.persona-card.is-skeleton:hover {
-  border-color: color-mix(in srgb, var(--dsw-static-neutral-1000) 12%, transparent);
-  transform: none;
-  box-shadow: var(--dsw-shadow-lv1);
-}
-@keyframes persona-skeleton {
-  0%   { background-position: 0% 0; }
-  100% { background-position: -200% 0; }
 }
 @keyframes command-row-blink {
   0%, 100% { opacity: 1; }

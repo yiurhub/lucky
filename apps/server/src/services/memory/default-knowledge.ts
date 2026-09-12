@@ -21,7 +21,7 @@ export const DEFAULT_FACTS: Record<string, string> = {
     'Workspace at ~/.lucky/. Model providers live in the dsh settings (managed via /api/v1/providers and the dsh Models page). Session schedules and jobs are dsh-native (schedule_* / job_* tools). Config at ~/.lucky/config.json.',
   docs: 'Knowledge docs: worldview.md (persona worldview), dialogues.jsonl (example dialogues), facts.json (core knowledge).',
   memory:
-    'Local semantic memory. Native notes at ~/.lucky/memory/ (MEMORY.md / USER.md); semantic recall via the dsh memory domain. Tools: memory_add (store), memory_search (semantic recall, topK default 5). Auto-injected into prompts as <memory_context>.',
+    'Curated long-term memory, stored in the dsh lucky_memory domain. Tool: memory (add / replace / remove, or one atomic batch via operations), with targets memory (agent notes) and user (user profile). Entries are injected into every future turn as a <notes> block, so keep them compact and high-signal.',
   skills:
-    "Reusable agent behaviors. User-installed skills live at ~/.lucky/skills/<name>/SKILL.md; plugin-contributed skills live in each plugin's own directory. Both merge into the same metadata-only <available_skills> index (name + description + location, ~50-100 tokens per skill). Format: YAML frontmatter + markdown body; full bodies are NOT pre-loaded. To follow a skill's workflow, call the `skill` tool with its name - it returns the SKILL.md markdown body as the tool result. Marketplace: skills.sh (https://skills.sh).",
+    "Reusable agent behaviors. User-installed skills live at ~/.lucky/skills/<name>/SKILL.md. All registered skills merge into one metadata-only <available_skills> index (name + description). Format: YAML frontmatter + markdown body; full bodies are NOT pre-loaded. To follow a skill's workflow, call the `skill` tool with its name - it returns the SKILL.md markdown body as the tool result. Marketplace: skills.sh (https://skills.sh).",
 };

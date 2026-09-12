@@ -11,6 +11,7 @@
  *  state machine, disk-backed context_token store) are follow-ups. */
 import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js';
 import type { PlatformConfig, SendResult, InboundMessage, SessionSource } from '../types.js';
+import { chunkMarkdown } from '../markdown.js';
 import { dispatchInbound } from '../index.js';
 import logger from '../logger.js';
 
@@ -19,10 +20,12 @@ const ILINK_BASE_URL = 'https://ilinkai.weixin.qq.com';
 const MSG_TYPE_BOT = 2;
 const MSG_STATE_FINISH = 2;
 const ITEM_TEXT = 1;
+const MAX_MESSAGE_LENGTH = 2000;
 
 export class WeixinAdapter implements BasePlatformAdapter {
-  readonly platform = 'weixin';
+  readonly kind = 'weixin';
   readonly displayName = '微信 (WeChat)';
+  readonly platform: string;
   private token!: string;
   private baseUrl!: string;
   private clientId!: string;
@@ -30,6 +33,10 @@ export class WeixinAdapter implements BasePlatformAdapter {
   private pollAbort?: AbortController;
   /** Per-peer context_token (every reply must echo the latest one). */
   private contextTokens = new Map<string, string>();
+
+  constructor(instanceId: string) {
+    this.platform = instanceId;
+  }
 
   connect = async (opts: { config: PlatformConfig; isReconnect?: boolean }): Promise<boolean> => {
     const extra = opts.config.extra;
@@ -90,7 +97,12 @@ export class WeixinAdapter implements BasePlatformAdapter {
     if (!fromUserId || !text?.trim()) return;
     // Cache the context_token for this peer (replies must echo it).
     if (msg.context_token) this.contextTokens.set(fromUserId, msg.context_token);
-    const source: SessionSource = { platform: 'weixin', chatId: fromUserId, userId: fromUserId, name: fromUserId };
+    const source: SessionSource = {
+      platform: this.platform,
+      chatId: fromUserId,
+      userId: fromUserId,
+      name: fromUserId,
+    };
     const inbound: InboundMessage = { source, text };
     try {
       const reply = await dispatchInbound(inbound);
@@ -103,6 +115,16 @@ export class WeixinAdapter implements BasePlatformAdapter {
   /** POST ilink/bot/sendmessage with iLink message format + context_token (Hermes _send_message parity). */
   send = async (chatId: string, content: string, _replyTo?: string, _metadata?: SendMetadata): Promise<SendResult> => {
     if (!content?.trim()) return { success: true };
+    for (const chunk of chunkMarkdown(content, MAX_MESSAGE_LENGTH)) {
+      const result = await this.sendOne(chatId, chunk);
+      if (!result.success) return result;
+    }
+    return { success: true };
+  };
+
+  /** One text message — Weixin carries no markdown type, so the reply arrives
+   *  as written and only the length splits it. */
+  private async sendOne(chatId: string, content: string): Promise<SendResult> {
     try {
       const message = {
         from_user_id: '',
@@ -126,7 +148,7 @@ export class WeixinAdapter implements BasePlatformAdapter {
     } catch (e: any) {
       return { success: false, error: e.message };
     }
-  };
+  }
 
   /** iLink auth headers (AuthorizationType: ilink_bot_token + Bearer). */
   private headers(_body: string): Record<string, string> {

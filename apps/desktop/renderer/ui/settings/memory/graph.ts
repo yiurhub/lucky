@@ -158,19 +158,32 @@ export function buildGraph(payload: MemoryGraphPayload): MemoryGraph {
     links.push({ source, target, weight });
   };
 
-  // Target-cluster hubs group the layout; a hub exists only when fed.
-  const hubs: Array<{ id: string; label: string; has: boolean }> = [
-    { id: 'hub:memory', label: '记忆 MEMORY', has: payload.memory.entries.length > 0 },
-    { id: 'hub:user', label: '画像 USER', has: payload.user.entries.length > 0 },
+  // Target-cluster hubs group the layout; a hub exists only when fed. Its
+  // preview carries the same derived counts the KPI strip shows, so selecting
+  // a cluster says what it holds instead of leaving the panel blank.
+  const hubs: Array<{ id: string; label: string; summary: string; has: boolean }> = [
+    {
+      id: 'hub:memory',
+      label: '记忆 MEMORY',
+      summary: `${payload.memory.entries.length} 条记忆条目`,
+      has: payload.memory.entries.length > 0,
+    },
+    {
+      id: 'hub:user',
+      label: '画像 USER',
+      summary: `${payload.user.entries.length} 条用户画像`,
+      has: payload.user.entries.length > 0,
+    },
     {
       id: 'hub:knowledge',
       label: '知识 KNOWLEDGE',
+      summary: `${payload.knowledge.docs.length} 篇知识文档 · ${payload.knowledge.facts.length} 组知识要点`,
       has: payload.knowledge.docs.length + payload.knowledge.facts.length > 0,
     },
   ];
   for (const h of hubs) {
     if (!h.has) continue;
-    node({ id: h.id, name: h.label, kind: 'hub', size: 30, detail: { kind: 'hub', title: h.label, text: '' } });
+    node({ id: h.id, name: h.label, kind: 'hub', size: 30, detail: { kind: 'hub', title: h.label, text: h.summary } });
   }
 
   // Content nodes — entries / docs / fact keys all join the co-occurrence pass.

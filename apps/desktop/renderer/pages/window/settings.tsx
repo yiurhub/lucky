@@ -16,7 +16,7 @@ import { Component, Suspense, useCallback, useEffect, useState, type ReactNode }
 import { useInit, usePersonas, useUI } from '@renderer/core/stores';
 import { useHealthProbe } from '@renderer/core/health/use-health-probe';
 import { WindowShell } from '@renderer/ui/window/window-shell';
-import { HeartbeatDot } from '@renderer/ui/primitives';
+import { EmptyState, HeartbeatDot } from '@renderer/ui/primitives';
 import { Icon } from '@renderer/ui/components/icon';
 import { IconPanelLeftOutline16 } from '@deepseek-ai/dsh-client-ui-primitives';
 import { ToastItem } from '@renderer/ui/components/toast';
@@ -29,6 +29,23 @@ import { useAppearance } from '../../ui/settings/appearance';
 // retry card instead of unmounting the whole settings window (previously any
 // panel crash, e.g. the theme page's missing-provider throw, white-screened
 // the entire window).
+/** Suspense placeholder for a panel's lazy chunk. The chunk fetch only
+ *  starts when the panel first renders, so a cold click (no hover prefetch)
+ *  would otherwise paint an empty panel area. The nav registry already knows
+ *  the page's label, so the frame shows the title it is about to fill. */
+function PanelChunkFallback({ label }: { label: string }): React.JSX.Element {
+  return (
+    <section className="panel-page" role="status" aria-label={`加载${label}面板`}>
+      <header className="panel-page-head">
+        <div className="panel-page-title">
+          <h3>{label}</h3>
+        </div>
+      </header>
+      <EmptyState variant="loading" title="加载中…" />
+    </section>
+  );
+}
+
 class PanelBoundary extends Component<{ children: ReactNode; label: string }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError(): { failed: boolean } {
@@ -306,7 +323,7 @@ export function Settings(): React.JSX.Element {
               style={active ? undefined : { display: 'none' }}
             >
               <PanelBoundary label={p.label}>
-                <Suspense fallback={null}>{p.render(navigate)}</Suspense>
+                <Suspense fallback={<PanelChunkFallback label={p.label} />}>{p.render(navigate)}</Suspense>
               </PanelBoundary>
             </div>
           );

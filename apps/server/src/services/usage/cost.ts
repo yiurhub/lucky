@@ -1,7 +1,7 @@
 /** Per-call cost from token counts — claude-code/hermes parity: each bucket
  *  is priced at its own per-1M-token rate from the model's catalog cost.
- *  Fresh input is the TOTAL input minus cacheRead+cacheWrite (LangChain
- *  `usage_metadata.input_tokens` is TOTAL for both Anthropic and OpenAI).
+ *  Fresh input is the TOTAL input minus cacheRead+cacheWrite (provider
+ *  `input_tokens` is TOTAL for both Anthropic and OpenAI).
  *  Rates come from `Model.cost` (input / output / cache_read / cache_write);
  *  0 for every bucket when the model has no pricing. All fields are TEXT
  *  USD with 6 decimals (cc-switch stores money as strings). */

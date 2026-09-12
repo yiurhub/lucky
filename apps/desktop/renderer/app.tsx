@@ -13,11 +13,10 @@ import { ttsQueue } from '@renderer/tts/queue';
 import { bus } from '@renderer/runtime/event-bus';
 import { resumeParkedTurn } from '@renderer/apis/chat';
 import { dispatchServerEvent, takePendingApprovalSession } from '@renderer/runtime/event-handlers';
-import { LIVE2D_TOOLS } from '@renderer/live2d/tools';
+import { LIVE2D_TOOLS, type ClientTool } from '@renderer/live2d/tools';
 import { parseHotkey, matchesParsedHotkey } from '@renderer/core/hotkey';
 import { CHAT_LIMITS } from '@renderer/core/config';
 import { zodToJsonSchema } from 'zod-to-json-schema';
-import type { StructuredToolInterface } from '@langchain/core/tools';
 import type { ZodType } from 'zod';
 import { AskAnyReplySchema, type AskAnyReply, type AskUserQuestionAnswerItem } from '@shared/ask-config';
 import type { ApprovalReply } from '@shared/approval-config';
@@ -103,7 +102,7 @@ export default function App(): React.JSX.Element {
   // Renderer-side tool registry — rebuilt when the stage is ready. Each tool
   // pairs an LLM-facing schema with a local execute body the SSE dispatcher
   // invokes on matching `client-tool:<name>` events.
-  const [tools, setTools] = useState<StructuredToolInterface[]>([]);
+  const [tools, setTools] = useState<ClientTool[]>([]);
   // Toggle map for renderer-side (live2d) tools, persisted in tools.json.
   // Backend array doesn't carry them, so state is read here and applied in
   // serialisedTools() — a disabled live2d tool is never sent to the agent.
@@ -729,8 +728,14 @@ export default function App(): React.JSX.Element {
     const offs = tools.flatMap((tool) => [
       bus.on(`client-tool:${tool.name}`, (payload) => {
         const p = payload as { input?: unknown } | undefined;
-        // LangChain StructuredTool — invoke handles zod parsing + error wrapping.
-        void tool.invoke(p?.input);
+        // invoke validates the model's arguments against the tool's schema and
+        // throws on a mismatch — contained here, or the SSE frame loop drops
+        // the rest of the turn.
+        try {
+          tool.invoke(p?.input);
+        } catch (error) {
+          console.warn(`[client-tool] ${tool.name} rejected its arguments`, error);
+        }
       }),
       // Paired completion signal from sse-client's tool_call done branch.
       // No consumer behaviour today (the renderer ran the effect locally on

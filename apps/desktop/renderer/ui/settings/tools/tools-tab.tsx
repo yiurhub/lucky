@@ -5,7 +5,7 @@ import { connectEvents } from '@renderer/core/api-client';
 import { LIVE2D_TOOLS } from '@renderer/live2d/tools';
 import css from '../tools-panel.module.css';
 import { makeScoped } from '../scoped';
-import { CARD_ROW_PX } from './shared';
+import { CARD_ROW_PX, ROW_STAGGER_MS, rowDelay } from './shared';
 
 const m = makeScoped(css);
 
@@ -159,6 +159,7 @@ export function ToolsTab(): React.JSX.Element {
         <AdaptiveGridSkeleton
           variant="row"
           rowHeight={CARD_ROW_PX}
+          staggerMs={ROW_STAGGER_MS}
           min={3}
           onSkip={() => setData({ tools: [], enabled: {} })}
           skipHint="点击跳过加载"
@@ -216,7 +217,7 @@ function ToolCard({
       role={readonly ? undefined : 'button'}
       tabIndex={readonly ? undefined : 0}
       className={`hit-card${readonly ? '' : ' is-clickable'}${tool.enabled ? '' : ' is-off'}${toggling ? ' is-toggling' : ''}`}
-      style={{ '--row-delay': `${Math.min(delay, 8) * 35}ms` } as React.CSSProperties}
+      style={{ '--row-delay': rowDelay(delay) } as React.CSSProperties}
       onClick={readonly ? undefined : onToggle}
       onKeyDown={
         readonly
@@ -246,11 +247,11 @@ function ToolCard({
       <div className="hit-card-actions">
         <span className="hit-card-source">{tool.source}</span>
         {tool.enabled ? (
-          <span className="hit-card-installed">
+          <span className="hit-card-installed hit-card-status">
             <Icon name="check" size={13} /> 启用
           </span>
         ) : (
-          <span className="hit-card-source">已关闭</span>
+          <span className="hit-card-source hit-card-status">已关闭</span>
         )}
       </div>
     </div>

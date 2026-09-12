@@ -37,9 +37,9 @@
   min-width: 0;
   padding: 12px 14px;
   background: var(--dsw-alias-bg-layer-1);
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 0;
   border-radius: var(--r-md);
-  box-shadow: none, var(--dsw-shadow-lv2);
+  box-shadow: var(--dsw-elevation-panel);
 }
 .memory-kpi-label {
   font-size: 10px;
@@ -74,17 +74,17 @@
   flex: 1;
   height: 4px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--dsw-static-neutral-1000) 8%, transparent);
+  background: var(--dsw-alias-bg-skeleton);
   overflow: hidden;
 }
 .memory-meter-fill {
   height: 100%;
   border-radius: 999px;
-  background: var(--dsw-static-deepseek-500);
+  background: var(--dsw-alias-state-business-primary);
 }
 .memory-meter-label {
   font-family: var(--ds-font-family-code);
-  font-size: 10px;
+  font-size: 11px;
   color: var(--dsw-alias-label-tertiary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -114,9 +114,9 @@
   min-height: 300px;
   padding: 16px;
   background: var(--dsw-alias-bg-layer-1);
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 0;
   border-radius: var(--r-md);
-  box-shadow: none, var(--dsw-shadow-lv2);
+  box-shadow: var(--dsw-elevation-panel);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   overflow: hidden;
@@ -136,6 +136,21 @@
   flex: 1;
   min-height: 0;
   width: 100%;
+}
+/* The whole map is one tab stop and the canvas paints its own surface, so the
+   focus ring comes from its box — inset, because the field clips. */
+.memory-graph-canvas:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: -2px;
+}
+/* The node list behind the canvas' activedescendant: announced, never seen. */
+.memory-graph-nodes {
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  width: 1px;
+  height: 1px;
+  position: absolute;
+  overflow: hidden;
 }
 
 /* Toolbar — quiet controls; the controllability is the polish. */
@@ -201,7 +216,7 @@
 .memory-graph-search input:focus { border-color: var(--dsw-alias-state-business-primary); }
 .memory-graph-search input::placeholder { color: var(--dsw-alias-label-tertiary); }
 .memory-graph-search-count {
-  font-size: 10px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   color: var(--dsw-alias-label-tertiary);
   white-space: nowrap;
@@ -211,7 +226,7 @@
   padding: 0 8px;
   border: 0;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--dsw-static-deepseek-500) 10%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, transparent);
   color: var(--dsw-alias-state-business-primary);
   font: inherit;
   font-size: 11px;
@@ -222,10 +237,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.memory-graph-search-jump:hover { background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 20%, transparent); }
 .memory-graph-zoom {
   display: inline-flex;
   gap: 3px;
-  padding: 3px;
+  padding: 0 3px;
   border-radius: 8px;
   border: 1px solid var(--dsw-alias-border-l1);
 }
@@ -245,9 +261,10 @@
   transition: background var(--ds-transition-duration) var(--ds-ease-in-out), color var(--ds-transition-duration) var(--ds-ease-in-out);
 }
 .memory-graph-zoom button:hover {
-  background: color-mix(in srgb, var(--dsw-static-deepseek-500) 8%, transparent);
+  background: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-primary);
 }
+.memory-graph-zoom button:active { background: var(--dsw-alias-interactive-bg-active); }
 
 /* ── Detail sidebar — dsh card, flat preview ──────────────── */
 .memory-side {
@@ -256,9 +273,9 @@
   gap: 10px;
   padding: 16px;
   background: var(--dsw-alias-bg-layer-1);
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 0;
   border-radius: var(--r-md);
-  box-shadow: none, var(--dsw-shadow-lv2);
+  box-shadow: var(--dsw-elevation-panel);
   min-width: 0;
   min-height: 0;
 }
@@ -280,7 +297,7 @@
   font-size: 11px;
   font-weight: 600;
   color: var(--dsw-alias-label-secondary);
-  background: color-mix(in srgb, var(--dsw-static-neutral-1000) 4%, transparent);
+  background: var(--dsw-alias-bg-skeleton);
 }
 .memory-side-badge-dot {
   width: 6px;
@@ -328,7 +345,7 @@
 .memory-side-meta {
   font-family: var(--ds-font-family-code);
   font-size: 11px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   margin: 0;
   word-break: break-all;
 }
@@ -347,7 +364,7 @@
   font-size: 11px;
   color: var(--dsw-alias-label-secondary);
   border: 1px solid var(--dsw-alias-border-l1);
-  background: color-mix(in srgb, var(--dsw-static-neutral-1000) 3%, transparent);
+  background: var(--dsw-alias-bg-skeleton);
 }
 .memory-bar {
   display: flex;
@@ -358,21 +375,27 @@
   flex: 1;
   height: 4px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--dsw-static-neutral-1000) 8%, transparent);
+  background: var(--dsw-alias-bg-skeleton);
   overflow: hidden;
 }
 .memory-bar-fill {
   height: 100%;
   border-radius: 999px;
-  background: var(--dsw-static-deepseek-500);
+  background: var(--dsw-alias-state-business-primary);
   transition: width 0.6s var(--ds-ease-in-out);
 }
 @media (prefers-reduced-motion: reduce) {
-  .memory-bar-fill { transition: none; }
+  .memory-bar-fill,
+  .memory-graph-chip,
+  .memory-graph-search input,
+  .memory-graph-zoom button,
+  .memory-side-close {
+    transition: none;
+  }
 }
 .memory-bar-label {
   font-family: var(--ds-font-family-code);
-  font-size: 10px;
+  font-size: 11px;
   color: var(--dsw-alias-label-tertiary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

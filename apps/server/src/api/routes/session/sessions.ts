@@ -7,6 +7,8 @@
 
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { getDshContext, isDshHostReady } from '@/dsh/host.js';
+import { dshSessionBlank } from '@/dsh/read.js';
 import {
   listSessions,
   getSession,
@@ -42,9 +44,12 @@ const app = new Hono();
 app.get('/', async (c) => {
   const active = getActiveSessionId();
   const sessions = await listSessions();
-  const [statsResults, promptResults] = await Promise.all([
+  const [statsResults, promptResults, blankResults] = await Promise.all([
     Promise.allSettled(sessions.map((s) => computeSessionStats(s.id, true))),
     Promise.allSettled(sessions.map((s) => loadArchivedMessages(s.id))),
+    // dsh's own blank bit, carried so the list UI can apply dsh's visibility
+    // rule (blank rows show only while current) instead of inventing one.
+    Promise.allSettled(sessions.map((s) => dshSessionBlank(s.id))),
   ]);
   const data = await Promise.all(
     sessions.map(async (s, i) => {
@@ -54,6 +59,9 @@ app.get('/', async (c) => {
         ...s,
         boundPersona: (await persona.getSessionPersona(s.id))?.id ?? null,
         active: s.id === active,
+        // Absent/unreadable blank reads stay visible (dsh's own
+        // `metadata?.blank ?? false`) — a missing bit must never hide a row.
+        blank: blankResults[i].status === 'fulfilled' ? (blankResults[i].value ?? false) : false,
         stats: statsResults[i].status === 'fulfilled' ? statsResults[i].value : null,
         firstPrompt,
         // Session title parity: the session's log title (user rename or the
@@ -88,7 +96,7 @@ app.get('/:id', async (c) => {
   });
 });
 
-// Full conversation from the LangGraph checkpoint. `totalTokens` is the
+// Full conversation from the session's dsh log. `totalTokens` is the
 // cumulative sum over every assistant turn (not bounded by `limit`, not
 // pruned by compaction) — must match `/stats`.tokensByRole.input so the
 // detail view agrees with the list ring.
@@ -139,17 +147,7 @@ app.get('/:id/history', async (c) => {
   const transcript = afterCompaction.filter((m) => m.role !== 'system');
   const limited = limit !== undefined ? transcript.slice(-limit) : transcript;
   const messages = limited;
-  // Assembled system prompt for the detail view's "system" tab — the
-  // verbatim string the model received on the last turn (read from the
-  // persisted prompt file; assembled once for a cold session). Carried as
-  // a sibling field, NOT injected into `messages`: the transcript array
-  // also feeds the main chat surface (app.tsx maps every row to a chat
-  // bubble), so embedding the prompt there would dump it into chat.
-  let systemPrompt = '';
-  try {
-    systemPrompt = await persona.buildPersonaPrompt((await persona.getSessionPersona(id))?.id ?? 'lucky', id);
-  } catch {}
-  return c.json({ id, count: messages.length, totalTokens, currentTokens, systemPrompt, messages });
+  return c.json({ id, count: messages.length, totalTokens, currentTokens, messages });
 });
 
 // Cursor-paged transcript window (MessageCursorPage parity) — the
@@ -174,11 +172,6 @@ app.get('/:id/messages', async (c) => {
   {
     page = await loadArchivedMessagePage(id, { limit, before, anchorMessageId: anchor, compact });
   }
-  // Assembled system prompt for the detail view's "system" tab (same as /history).
-  let systemPrompt = '';
-  try {
-    systemPrompt = await persona.buildPersonaPrompt((await persona.getSessionPersona(id))?.id ?? 'lucky', id);
-  } catch {}
   // MessageCursorPage wire shape — the service speaks camelCase, the
   // wire speaks snake_case; mapping here keeps both sides aligned.
   return c.json({
@@ -187,7 +180,6 @@ app.get('/:id/messages', async (c) => {
     newest_cursor: page.newestCursor,
     has_more_before: page.hasMoreBefore,
     has_more_after: page.hasMoreAfter,
-    system_prompt: systemPrompt,
   });
 });
 
@@ -255,6 +247,27 @@ app.post('/:id/bind', async (c) => {
   return c.json({ ok: true, activeId: id });
 });
 
+// Ask the dsh web UI to open one session — the navigating half of a row click
+// in the desktop's session list. The bridge plugin records the id on the host
+// and the web client's own poll takes it from there (take-and-clear), so this
+// never reaches into the page. `ok: false` is the caller's cue to fall back to
+// plain window-open; nothing here fails the click.
+app.post('/:id/dsh-open', async (c) => {
+  const id = c.req.param('id');
+  if (!(await getSession(id))) return c.json({ error: 'Session not found' }, 404);
+  if (!isDshHostReady()) return c.json({ ok: false, reason: 'host-down' });
+  try {
+    const ctx = await getDshContext();
+    const bridge = ctx.get('luckyBridge') as { setPending(sessionId: string): void } | undefined;
+    if (!bridge) return c.json({ ok: false, reason: 'bridge-absent' });
+    bridge.setPending(id);
+    return c.json({ ok: true });
+  } catch (e) {
+    log.warn({ err: (e as Error)?.message, sessionId: id }, 'dsh session-open request failed');
+    return c.json({ ok: false, reason: 'error' });
+  }
+});
+
 /** Read the persona currently bound to a session. Mirrors the live2d
  *  settings panel's `personas:current` IPC, so the renderer can drop
  *  its main-process disk reader and go through one HTTP path. Returns
@@ -287,7 +300,7 @@ app.post('/:id/persona', async (c) => {
 app.delete('/:id', async (c) => {
   const id = c.req.param('id');
   if (id === 'main') return c.json({ error: 'Cannot delete the default session' }, 400);
-  const ok = await deleteSession(id);
+  const ok = await deleteSession(id, 'api:sessions');
   if (!ok) return c.json({ error: 'Session not found' }, 404);
   return c.json({ ok: true });
 });
@@ -339,13 +352,13 @@ app.post('/:id/reset', async (c) => {
 // Permanently remove one message from the session — live checkpoint context
 // (RemoveMessage via the addMessages reducer) plus the permanent `messages`
 // archive + FTS sidecars, so the next /history load and a later turn both drop
-// it. The frontend's message id is the archive's message_id (LangChain id).
+// it. The frontend's message id is the archive's message_id (backend-assigned).
 app.delete('/:id/messages/:msgId', async (c) => {
   const id = c.req.param('id');
   const msgId = c.req.param('msgId');
   if (!(await getSession(id))) return c.json({ error: 'Session not found' }, 404);
-  await deleteSessionMessage(id, msgId);
-  return c.json({ ok: true });
+  const ok = await deleteSessionMessage(id, msgId);
+  return c.json({ ok });
 });
 
 // Truncate the session at a message (inclusive) - drops that message and

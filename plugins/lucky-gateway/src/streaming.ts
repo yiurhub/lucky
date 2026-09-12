@@ -20,9 +20,11 @@ const EDIT_MIN_DELTA_CHARS = 128;
 const CAPS: Record<string, number> = {
   telegram: 4096,
   discord: 2000,
-  qqbot: 2000,
-  wecom: 4096,
-  dingtalk: 5000,
+  feishu: 8000,
+  qqbot: 4000,
+  wecom: 4000,
+  dingtalk: 20000,
+  weixin: 2000,
 };
 
 export interface StreamedReply {
@@ -33,13 +35,16 @@ export interface StreamedReply {
   finalize: (fullText: string) => Promise<boolean>;
 }
 
-/** Progressive-edit sink for one reply in one chat. */
+/** Progressive-edit sink for one reply in one chat. `kind` is the adapter type
+ *  (reply caps are per type), `instanceId` is the instance the adapter
+ *  registry is keyed by. */
 export function createStreamedReply(
-  platform: string,
+  kind: string,
+  instanceId: string,
   chatId: string,
-  getAdapter: (name: string) => BasePlatformAdapter | undefined
+  getAdapter: (id: string) => BasePlatformAdapter | undefined
 ): StreamedReply {
-  const cap = CAPS[platform] ?? 4096;
+  const cap = CAPS[kind] ?? 4096;
   let buffer = '';
   let messageId: string | undefined;
   let lastEditAt = 0;
@@ -48,18 +53,28 @@ export function createStreamedReply(
   let collapsed = false; // an edit failed → stay on the single-send path
   let tail: Promise<unknown> = Promise.resolve(); // flushes chain here, in order
 
-  const edit = async (text: string): Promise<boolean> => {
-    const adapter = getAdapter(platform);
+  const edit = async (text: string, finalize = false): Promise<boolean> => {
+    const adapter = getAdapter(instanceId);
     if (!adapter?.editMessage) return false;
     if (!messageId) {
-      const sent = await adapter.send(chatId, text.slice(0, cap));
+      // A preview is one message the sink keeps editing, so it is flagged as
+      // such: an adapter that rewrites the text (markdown → native) must not
+      // split it, or the edits would land on the wrong message.
+      const sent = await adapter.send(chatId, text.slice(0, cap), undefined, { preview: true });
       if (!sent.success || !sent.messageId) return false;
       messageId = sent.messageId;
       return true;
     }
     if (text === lastText) return true; // an identical edit is an API error, not a change
     try {
-      const res = await adapter.editMessage(chatId, messageId, text.slice(0, cap));
+      // The closing edit is flagged so an adapter that formats its replies
+      // renders the finished text the same way its own send would.
+      const res = await adapter.editMessage(
+        chatId,
+        messageId,
+        text.slice(0, cap),
+        finalize ? { finalize: true } : undefined
+      );
       if (!res.success) return false;
       return true;
     } catch {
@@ -99,9 +114,9 @@ export function createStreamedReply(
       // Over the cap: close the preview with its slice and chunk the rest as
       // ordinary messages (lossless); within the cap one closing edit ends it.
       const closing = fullText.slice(0, cap);
-      if (!(await edit(closing))) return false;
+      if (!(await edit(closing, true))) return false;
       lastText = closing;
-      if (fullText.length > cap) await getAdapter(platform)?.send(chatId, fullText.slice(cap));
+      if (fullText.length > cap) await getAdapter(instanceId)?.send(chatId, fullText.slice(cap));
       return true;
     },
   };

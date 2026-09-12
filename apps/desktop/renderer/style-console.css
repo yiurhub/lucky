@@ -1958,7 +1958,14 @@ html[data-window='console'] {
    ============================================================================ */
 .dsh-field {
   box-sizing: border-box;
+  /* `flex` is axis-relative. Grow absorbs the inline remainder of a row parent
+     (dsh's own Input idiom); in a column parent the same grow would absorb
+     block space and inflate the field to whatever height a stretched grid row
+     offers, so max-height pins the block axis to the declared field height. */
+  flex: 1 1 auto;
+  min-width: 0;
   height: 32px;
+  max-height: 32px;
   padding: 0 10px;
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: 8px;
@@ -1974,8 +1981,44 @@ html[data-window='console'] {
 }
 .dsh-field::placeholder { color: var(--dsw-alias-label-dimmed); }
 .dsh-field:disabled { opacity: 0.6; cursor: default; }
+/* Mono value fields (ids, keys, urls) — same family as the multi-line form. */
+.dsh-field.is-mono { font-family: var(--ds-font-family-code); }
+/* Password reveal — the eye floats inside the field well; the input keeps
+   the .dsh-field chrome and only reserves the glyph's padding. */
+.dsh-field-wrap {
+  position: relative;
+  display: inline-flex;
+  /* Axis-relative like .dsh-field, and capped to the field it wraps so a
+     column parent cannot inflate the wrap and unseat the absolutely
+     positioned eye. */
+  flex: 1 1 auto;
+  min-width: 0;
+  max-height: 32px;
+}
+.dsh-field--reveal { padding-right: 32px; }
+.dsh-field-eye {
+  position: absolute;
+  top: 50%;
+  right: 5px;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+.dsh-field-eye:hover { color: var(--dsw-alias-label-primary); }
 .dsh-field--area {
   height: auto;
+  /* The multi-line variant sizes to its rows, so it opts out of the
+     single-line block-axis clamp. */
+  max-height: none;
   min-height: 96px;
   padding: 8px 10px;
   font-family: var(--ds-font-family-code);
@@ -1988,7 +2031,7 @@ html[data-window='console'] {
    geometry as the published Button so the swap is invisible. Base block
    is the sm size (the settings default); .lg restores the md capsule. */
 .ui-btn.primary,
-.ui-btn.secondary,
+.ui-btn.outline,
 .ui-btn.ghost {
   box-sizing: border-box;
   display: inline-flex;
@@ -2005,7 +2048,7 @@ html[data-window='console'] {
   cursor: pointer;
 }
 .ui-btn.primary.lg,
-.ui-btn.secondary.lg,
+.ui-btn.outline.lg,
 .ui-btn.ghost.lg {
   height: 36px;
   padding: 0 14px;
@@ -2015,8 +2058,8 @@ html[data-window='console'] {
 }
 .ui-btn.primary { background: var(--dsw-alias-button-primary-fill); color: var(--dsw-alias-label-primary-foreground); }
 .ui-btn.primary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }
-.ui-btn.secondary { border: 1px solid var(--dsw-alias-border-l2); background: transparent; color: var(--dsw-alias-label-primary); }
-.ui-btn.secondary:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+.ui-btn.outline { border: 0.5px solid var(--dsw-alias-border-l3); background: transparent; color: var(--dsw-alias-label-primary); }
+.ui-btn.outline:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
 .ui-btn.ghost { background: transparent; color: var(--dsw-alias-label-primary); }
 .ui-btn.ghost:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
 .ui-btn:disabled { cursor: not-allowed; opacity: 0.4; }

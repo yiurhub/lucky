@@ -62,41 +62,47 @@ export const DEFAULT_RESET_POLICY: SessionResetPolicy = {
   bgProcessMaxAgeHours: 24,
 };
 
-/** Per-channel model/provider/system_prompt override (config.py:544). */
-export interface ChannelOverride {
-  model?: string;
-  provider?: string;
-  systemPrompt?: string;
-}
-
-/** Configuration for a single messaging platform (config.py:594). */
+/** One configured gateway instance (config.py:594): the adapter type plus how
+ *  that one bot behaves. Instances are plural per type — nothing here is keyed
+ *  by platform, only by the instance id that carries it. */
 export interface PlatformConfig {
+  /** Adapter type this instance runs (a `Platform` value). */
+  platform: string;
   enabled: boolean;
-  token?: string;
-  apiKey?: string;
+  /** Session this instance drives — every chat of the instance talks in it.
+   *  Unset → the next conversation creates one through dsh's session seam and
+   *  binds that id here. */
+  sessionId?: string;
+  /** Secret config slot → credential reference, resolved per connect through
+   *  the dsh credential seam. A slot names `token` or an `extra` key. */
+  credentialRefs: Record<string, string>;
   homeChannel?: HomeChannel;
   replyToMode: 'off' | 'first' | 'all';
   gatewayRestartNotification: boolean;
   typingIndicator: boolean;
   typingStatusText?: string;
-  channelOverrides: Record<string, ChannelOverride>;
   extra: Record<string, unknown>;
+  /** Resolved from `credentialRefs` at connect — never on disk. */
+  token?: string;
 }
 
-export function defaultPlatformConfig(): PlatformConfig {
+export function defaultPlatformConfig(platform: string): PlatformConfig {
   return {
+    platform,
     enabled: false,
+    credentialRefs: {},
     replyToMode: 'first',
     gatewayRestartNotification: true,
     typingIndicator: true,
-    channelOverrides: {},
     extra: {},
   };
 }
 
-/** Top-level gateway configuration (config.py GatewayConfig). */
+/** Top-level gateway configuration (config.py GatewayConfig). `platforms` is
+ *  keyed by instance id — the id is what every registry, route and adapter
+ *  call addresses, so several instances of one type coexist. */
 export interface GatewayConfig {
-  platforms: Partial<Record<Platform | string, PlatformConfig>>;
+  platforms: Record<string, PlatformConfig>;
   sessionReset: SessionResetPolicy;
 }
 
@@ -104,11 +110,14 @@ export function defaultGatewayConfig(): GatewayConfig {
   return { platforms: {}, sessionReset: { ...DEFAULT_RESET_POLICY } };
 }
 
-/** Where a message came from (session.py:148 SessionSource). */
+/** Where a message came from (session.py:148 SessionSource). `platform` is the
+ *  instance id, so two instances of one adapter type stay distinguishable on
+ *  the way back out. Hermes carries a `thread_id` here for its thread-keyed
+ *  sessions; lucky has no per-chat identity to key (an instance's chats share
+ *  its session), so the field is not part of this port. */
 export interface SessionSource {
-  platform: Platform | string;
+  platform: string;
   chatId: string;
-  threadId?: string;
   userId?: string;
   name?: string;
 }
@@ -126,9 +135,10 @@ export interface SessionContext {
   updatedAt?: number;
 }
 
-/** A single delivery target (delivery.py:213). `platform:chat_id[:thread_id]`. */
+/** A single delivery target (delivery.py:213). `platform:chat_id[:thread_id]`,
+ *  where `platform` is an instance id or a bare adapter type. */
 export interface DeliveryTarget {
-  platform: Platform | string;
+  platform: string;
   chatId?: string;
   threadId?: string;
   isOrigin: boolean;
@@ -144,7 +154,6 @@ export function parseDeliveryTarget(target: string, origin?: SessionSource): Del
       return {
         platform: origin.platform,
         chatId: origin.chatId,
-        threadId: origin.threadId,
         isOrigin: true,
         isExplicit: false,
       };

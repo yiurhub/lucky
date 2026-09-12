@@ -258,11 +258,13 @@ app.get('/model-stats', async (c) => {
 
 app.get('/trends', async (c) => {
   const body = await cachedJsonString(`usage:trends:${statsKey(c)}`, [usageDbFile()], () => {
+    const { from, to } = statsWindow(c);
     const rows = statsRows(c);
-    const byDate = new Map<
-      string,
-      { date: string; input: number; output: number; cacheRead: number; cacheWrite: number; cost: number }
-    >();
+    // No call inside the window at all → keep the series empty (the chart reads
+    // that as 无数据). A window with any call is filled across the whole range:
+    // its blank days are true zero-usage days, not missing data.
+    if (rows.length === 0) return [];
+    const byDate = new Map<string, TrendPoint>();
     for (const r of rows) {
       const date = localDate(r.created_at);
       const p = byDate.get(date) ?? { date, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
@@ -273,21 +275,55 @@ app.get('/trends', async (c) => {
       p.cost += cost(r);
       byDate.set(date, p);
     }
-    return [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+    return fillDailyRange([...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1)), from, to);
   });
   return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
 });
 
-/** Filter rows for the stats endpoints (startDate/endDate/session queries). */
-function statsRows(c: { req: { query: (k: string) => string | undefined } }): UsageRec[] {
+/** Stats window (startDate/endDate queries, default trailing 30 days). */
+function statsWindow(c: { req: { query: (k: string) => string | undefined } }): { from: number; to: number } {
   const startDate = Number(c.req.query('startDate'));
   const endDate = Number(c.req.query('endDate'));
-  const session = c.req.query('session');
-  return readUsageRows({
+  return {
     from: Number.isFinite(startDate) ? startDate : windowStart(30),
     to: Number.isFinite(endDate) ? endDate : Date.now(),
-    ...(session ? { thread: session } : {}),
-  });
+  };
+}
+
+/** Filter rows for the stats endpoints (startDate/endDate/session queries). */
+function statsRows(c: { req: { query: (k: string) => string | undefined } }): UsageRec[] {
+  const session = c.req.query('session');
+  return readUsageRows({ ...statsWindow(c), ...(session ? { thread: session } : {}) });
+}
+
+/** One day of the trend series. */
+interface TrendPoint {
+  date: string;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  cost: number;
+}
+
+const MAX_FILL_DAYS = 366;
+
+/** Zero-fill the [from, to] local-day grid so the trend axis is a calendar,
+ *  not the set of active days — one active day in the range then reads as a
+ *  spike against a zero baseline instead of a lone dot. Ranges beyond a year
+ *  and windows holding no rows stay sparse (no emptiness is invented). */
+function fillDailyRange(series: TrendPoint[], from: number, to: number): TrendPoint[] {
+  const byDate = new Map(series.map((p) => [p.date, p]));
+  const cursor = new Date(from);
+  cursor.setHours(0, 0, 0, 0);
+  const out: TrendPoint[] = [];
+  while (cursor.getTime() <= to) {
+    if (out.length > MAX_FILL_DAYS) return series;
+    const date = localDate(cursor.getTime());
+    out.push(byDate.get(date) ?? { date, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 });
+    cursor.setDate(cursor.getDate() + 1);
+  }
+  return out;
 }
 
 interface GroupStat {

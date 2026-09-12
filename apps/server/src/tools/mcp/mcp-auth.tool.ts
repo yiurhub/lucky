@@ -3,10 +3,10 @@
 // this tool clears the TTL and runs the OAuth flow so the next turn sees the
 // server's tools. Interactive — it opens a browser and waits for the callback.
 import { z } from 'zod';
-import { lcTool, ToolMeta } from '../core.js';
+import { defineTool, ToolMeta } from '../core.js';
 
 export const mcpAuthTool = ToolMeta({ displayKeys: ['server'] })(
-  lcTool(
+  defineTool(
     async ({ server }: { server: string }) => {
       const { triggerMcpAuth, needsAuthServers } = await import('@/services/mcp/index.js');
       const r = await triggerMcpAuth(server);

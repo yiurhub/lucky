@@ -8,12 +8,9 @@ export const DEFAULT_PERSONA: Persona = {
   name: 'LUCKY',
   live2d_model: 'lucky/model',
   live2d_config: {
-    // idleMotionGroups + idleTriggerMs + lipSyncParam are runtime knobs;
-    // expressions / emotionVector / clickActions live on the frontend
-    // persona config and are appended by the renderer to the system
-    // message on every chat call (see buildPersonaPrompt — it deliberately
-    // doesn't render them; the system template's `{caller}` slot picks
-    // them up).
+    // expressions / emotionVector / clickActions belong to the frontend
+    // persona config — the renderer owns them at runtime and the
+    // lucky-persona prompt section carries the character card.
     expressions: {},
     idleMotionGroups: [],
     clickActions: {},
@@ -65,8 +62,8 @@ export async function writePersona(persona: Persona): Promise<void> {
 }
 
 // Cache of every persona.json in CHARS_DIR, keyed on each file's mtime.
-// `listPersonas` feeds every LLM turn (getPersona → buildPersonaPrompt and
-// the lucky-persona prompt section), so the key must move on an in-place
+// `listPersonas` feeds every LLM turn (the lucky-persona prompt section
+// resolves its card through it), so the key must move on an in-place
 // edit too — a directory-mtime key misses it (editing a file inside a
 // directory does not touch the directory's mtime on Windows). Bounded by
 // the number of personas on disk (typically 1-3).
@@ -168,25 +165,4 @@ export async function getSessionPersona(sid: string): Promise<Persona> {
   // bound to `lucky` gets, so restarts and new agents stay consistent.
   const id = s?.config?.persona || activeCharId || 'lucky';
   return (await getPersona(id)) || DEFAULT_PERSONA;
-}
-
-/** Render one persona as the `<persona>` system-prompt block. */
-export async function buildPersonaPrompt(personaId?: string, sessionId?: string): Promise<string> {
-  const persona = personaId
-    ? (await getPersona(personaId)) || DEFAULT_PERSONA
-    : sessionId
-      ? await getSessionPersona(sessionId)
-      : await getActivePersona();
-
-  if (!persona) return '';
-
-  const nl: string = String.fromCharCode(10);
-  const parts = [
-    `You are roleplaying as: ${persona.name}`,
-    persona.character ? `## Character${nl}${persona.character}` : '',
-    persona.traits?.length ? `## Personality Traits${nl}${persona.traits.map((t: string) => `- ${t}`).join(nl)}` : '',
-    persona.voice ? `## Voice${nl}${persona.voice}` : '',
-    'Always stay in character.',
-  ].filter(Boolean);
-  return `<persona>${nl}${parts.join(nl)}${nl}</persona>`;
 }

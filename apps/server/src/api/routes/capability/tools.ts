@@ -1,19 +1,18 @@
 // Tools — list / toggle.
 //
-// The agent runtime registers every builtin + skill + MCP tool
-// into a single `tools` array. This route exposes that list so
-// the live2d settings window's Tools tab can render it without
-// the renderer having to ship its own copy.
+// The list is the embedded dsh host's root tool registry — everything the
+// plugins register, including the mcp-client rows under
+// `mcp__<server>__<tool>`. The agent-preset catalog (bash / read / …) mounts
+// per session, so it is not enumerable from here.
 //
-// Toggle persists to ~/.lucky/tools.json. Builtin tools are
-// always re-enabled on next agent init (the registry re-creates
-// them); skill + MCP tools honour the persisted state.
+// Toggle persists to ~/.lucky/tools.json.
 
 import { mkdir, writeFile, readFile } from 'fs/promises';
 import { join } from 'path';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { tools } from '@/tools/registry.js';
+import { getDshContext, isDshHostReady } from '@/dsh/host.js';
+import { snapshotExternalServers } from '@/services/mcp/index.js';
 import { getLuckyDir } from '@/config/index.js';
 import { dispatch, EVENTS } from '@/services/bootstrap/events.js';
 import { cachedJson, cachedJsonString, invalidate } from '@/services/bootstrap/cache.js';
@@ -22,6 +21,25 @@ import logger from '@/utils/logger.js';
 const log = logger('tools-route');
 
 const TOOLS_FILE = join(getLuckyDir(), 'tools.json');
+
+/** Structural face of the dsh tools registry — the real type lives in
+ *  @deepseek-ai/dsh-tools (peer-only); lucky src stays decoupled from it. */
+interface DshToolsFace {
+  schemas(): Array<{ name: string; description?: string }>;
+}
+
+/** The model-facing tool set, read live off the dsh host. Empty until the host
+ *  is ready — awaiting an unbooting context would stall the route. */
+async function liveTools(): Promise<Array<{ name: string; description?: string }>> {
+  if (!isDshHostReady()) return [];
+  try {
+    const ctx = (await getDshContext()) as unknown as { tools?: DshToolsFace };
+    return ctx.tools?.schemas() ?? [];
+  } catch (e: any) {
+    log.warn({ err: e?.message }, 'dsh tool list unavailable');
+    return [];
+  }
+}
 
 interface ToolState {
   enabled: Record<string, boolean>;
@@ -58,14 +76,18 @@ app.get('/', async (c) => {
   // Pre-serialise so cache hits skip both the file read and JSON.stringify.
   const body = await cachedJsonString('tools:list', [TOOLS_FILE], async () => {
     const state = await loadState();
-    const list = tools.map((t) => {
-      const isMcp = (t as any)._source === 'mcp';
+    // Attribution: an mcp-client row reports its own namespaced tool names,
+    // so the prefix never has to be re-parsed here.
+    const mcpServers = new Map<string, string>();
+    for (const s of await snapshotExternalServers()) for (const n of s.toolNames) mcpServers.set(n, s.name);
+    const list = (await liveTools()).map((t) => {
+      const mcpServer = mcpServers.get(t.name);
       return {
         name: t.name,
-        description: t.description,
+        description: t.description ?? '',
         enabled: state.enabled[t.name] ?? true,
-        source: (isMcp ? 'mcp' : 'builtin') as 'builtin' | 'mcp',
-        mcpServer: isMcp ? ((t as any)._mcpServer as string | undefined) : undefined,
+        source: (mcpServer ? 'mcp' : 'builtin') as 'builtin' | 'mcp',
+        ...(mcpServer ? { mcpServer } : {}),
       };
     });
     return { tools: list, enabled: state.enabled };

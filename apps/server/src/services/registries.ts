@@ -466,8 +466,8 @@ interface OfficialServer {
     description?: string;
     version?: string;
     readme?: string;
-    /** Not in the official schema today — mapped defensively for a future bump. */
-    icon?: string;
+    /** Brand marks — the registry ships these as an array, not a scalar. */
+    icons?: Array<{ src?: string; mimeType?: string }>;
     repository?: { url?: string };
     remotes?: OfficialRemote[];
     packages?: OfficialPackage[];
@@ -497,12 +497,10 @@ const PACKAGE_RUNNERS: Record<string, string> = { npm: 'npx', pypi: 'uvx' };
  *  host's default runner). Servers with neither return null — the UI hides
  *  the install button rather than writing a name-only entry. */
 function specFromOfficial(s: OfficialServer['server']): { spec: McpServerSpec; transport: string } | null {
-  const remote = s.remotes?.find((r) => r.url);
-  if (remote) {
-    // "streamable-http" maps to http (the SDK falls back); sse stays sse.
-    const type = remote.type === 'sse' ? 'sse' : 'http';
-    return { spec: { url: remote.url, type }, transport: type };
-  }
+  // The dsh mcp-client speaks Streamable HTTP only — an SSE-only remote is
+  // not installable, so it is skipped rather than offered as a broken entry.
+  const remote = s.remotes?.find((r) => r.url && r.type !== 'sse');
+  if (remote) return { spec: { url: remote.url }, transport: 'http' };
   const pkg = s.packages?.find((p) => p.transport?.type === 'stdio');
   if (pkg) {
     const command =
@@ -518,12 +516,15 @@ function specFromOfficial(s: OfficialServer['server']): { spec: McpServerSpec; t
   return null;
 }
 
-/** Preview detail for one official-registry server — GET {base}/v0/servers/{id}
- *  mapped onto the preview face, with the install command derived from the
- *  resolved spec (stdio runner + args, or the remote url). Throws on
- *  network / HTTP failure so the caller decides the status. */
+/** Preview detail for one official-registry server — GET
+ *  {base}/v0/servers/{id}/versions/latest mapped onto the preview face, with
+ *  the install command derived from the resolved spec (stdio runner + args,
+ *  or the remote url). Throws on network / HTTP failure so the caller decides
+ *  the status. */
 export async function mcpOfficialDetail(src: RegistrySource, id: string): Promise<McpServerDetail> {
-  const j = await httpGet<OfficialServer>(`${src.baseUrl}/v0/servers/${encodeURIComponent(id)}`);
+  // The registry exposes detail under a version path only; the bare
+  // /v0/servers/{id} form 404s for every server.
+  const j = await httpGet<OfficialServer>(`${src.baseUrl}/v0/servers/${encodeURIComponent(id)}/versions/latest`);
   const s = j.server;
   const resolved = specFromOfficial(s);
   let installCommand: string | undefined;
@@ -533,7 +534,8 @@ export async function mcpOfficialDetail(src: RegistrySource, id: string): Promis
   }
   const repositoryUrl = typeof s.repository?.url === 'string' && s.repository.url ? s.repository.url : undefined;
   // Same posture as ProviderPreview.icon — only absolute http(s) URLs ride.
-  const icon = typeof s.icon === 'string' && /^https?:\/\//i.test(s.icon) ? s.icon : undefined;
+  const iconSrc = s.icons?.find((i) => i.src)?.src;
+  const icon = typeof iconSrc === 'string' && /^https?:\/\//i.test(iconSrc) ? iconSrc : undefined;
   return {
     name: s.name,
     ...(icon ? { icon } : {}),

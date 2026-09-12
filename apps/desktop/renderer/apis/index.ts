@@ -3,6 +3,7 @@
 // add new domains here as a sibling file under apis/.
 export { probeHealth, type HealthState, type HealthProbeResult } from './health';
 export { getApiBaseUrl, getSessionId, invalidateSettingsCache } from './base';
+export { getDefaultCwd, setDefaultCwd } from './config';
 export { streamChat, type ChatRequest } from './chat';
 export { tts, readTTSStream, substitute, type TTSStream } from './tts';
 export {

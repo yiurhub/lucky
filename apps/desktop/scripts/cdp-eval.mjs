@@ -4,7 +4,6 @@
 //   node cdp-eval.mjs eval <urlSubstr> <jsFile|js>  — evaluate JS, print result
 //   node cdp-eval.mjs shot <urlSubstr> <out.png>    — capture viewport PNG
 // Plain node: uses the built-in WebSocket + fetch, no new deps.
-/* global WebSocket */
 import { writeFileSync } from 'node:fs';
 
 const CDP = 'http://127.0.0.1:9222';

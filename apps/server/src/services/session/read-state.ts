@@ -14,14 +14,13 @@ export const POST_COMPACT_MAX_FILES_TO_RESTORE = 5;
 export const POST_COMPACT_MAX_TOKENS_PER_FILE = 5_000;
 export const POST_COMPACT_TOKEN_BUDGET = 50_000;
 
-/** Memory / skills / knowledge files that should NEVER be restored from
- *  fast-resume — they're either part of the system prompt (memory/knowledge)
+/** Knowledge / skills / persona files that should NEVER be restored from
+ *  fast-resume — they're either part of the system prompt (knowledge/persona)
  *  or already re-attached on every turn (skills). CC parity: `MEMORY_TYPE_VALUES`
  *  in utils/memory/types.ts. */
 const EXCLUDED_PREFIXES = [
   '~/.lucky/knowledge/', // knowledge/ — injected into system prompt each turn
   '~/.lucky/skills/', // re-attached on every invoke
-  '~/.lucky/memory/', // native notes + mem0 / Hermes MEMORY.md equivalent
   '~/.lucky/personas/', // persona files — in system prompt
 ];
 
@@ -61,7 +60,7 @@ export function shouldExcludeFromPostCompactRestore(path: string): boolean {
   return false;
 }
 
-/** Walk `messages` (LangChain BaseMessage[]) and collect every file path that
+/** Walk `messages` and collect every file path that
  *  appears as a read tool call's `file_path` argument. Used by the caller to
  *  dedupe vs preserved tail — already-visible reads are skipped. CC parity:
  *  `collectReadToolFilePaths` (compact.ts:1610). */

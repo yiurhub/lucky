@@ -3,8 +3,7 @@
  *  `schemas.ts` (the "hardcoded/low" state); they now live here as one explicit,
  *  documented object. Zod validates; this provides.
  *
- *  A factory (not a const) because `memory.dataDir` is path-dependent
- *  (`~/.lucky/memory`); each call returns a fresh object callers can
+ *  A factory (not a const): each call returns a fresh object callers can
  *  mutate freely (hermes deep-copies `DEFAULT_CONFIG` for the same reason). */
 import { join } from 'path';
 import { homedir } from 'os';
@@ -27,8 +26,9 @@ export function createDefaultConfig(): LuckyConfig {
     models: { providers: {} },
     api: { port: 14521 },
     /** Empty `primary` = "not chosen yet"; the agent layer treats this as
-     *  "no default, prompt the user". */
-    defaults: { model: { primary: '', fallback: [] }, tts: { primary: '' } },
+     *  "no default, prompt the user". Empty `cwd` = conversations without
+     *  their own working directory keep the backend process cwd. */
+    defaults: { model: { primary: '', fallback: [] }, tts: { primary: '' }, cwd: '' },
     compaction: {
       // Token budget for the kept-tail block — token-based (not message-count)
       // because one tool result can be 8K tokens and four messages can be 100.

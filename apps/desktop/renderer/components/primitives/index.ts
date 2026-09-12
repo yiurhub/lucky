@@ -28,6 +28,6 @@ export type { DropdownProps, DropdownItem } from './dropdown';
 export { SearchableSelect, type SearchableSelectOption } from './searchable-select';
 export { AsyncContent } from './async-content';
 export type { AsyncContentProps } from './async-content';
-export { AdaptiveGridSkeleton } from './adaptive-grid-skeleton';
+export { AdaptiveGridSkeleton, useAdaptiveCount } from './adaptive-grid-skeleton';
 export { ChannelStrip } from './channel-strip';
 export { HeartbeatDot } from './heartbeat-dot';

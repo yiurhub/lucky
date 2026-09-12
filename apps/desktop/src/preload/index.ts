@@ -54,10 +54,15 @@ export interface Tool {
 
 /** Write-path responses arrive as the main process's BackendResult envelope:
  *  HTTP failure → `{ ok: false, status, error }`, success → the route body
- *  (whose own `status: 'error'` means "saved but the connect probe failed"). */
+ *  (whose own `status: 'error'` means "saved but the connect probe failed").
+ *  `needsAuth` rides both branches: a 401/403 verdict on a failed write, or a
+ *  parked (auth: oauth) entry that saved and awaits the flow. */
 export type McpWriteEnvelope =
-  | { ok: true; data: { ok: boolean; id: string; status?: string; toolCount?: number; error?: string } }
-  | { ok: false; status: number; error?: string };
+  | {
+      ok: true;
+      data: { ok: boolean; id: string; status?: string; toolCount?: number; error?: string; needsAuth?: boolean };
+    }
+  | { ok: false; status: number; error?: string; needsAuth?: boolean };
 
 const invoke = <T>(ch: string, ...args: unknown[]): Promise<T> => ipcRenderer.invoke(ch, ...args) as Promise<T>;
 
@@ -196,7 +201,6 @@ const api = {
     ): Promise<{
       id: string;
       count: number;
-      systemPrompt?: string;
       messages: SessionMessage[];
       totalTokens: number;
       currentTokens: number;
@@ -207,7 +211,7 @@ const api = {
     messages: (
       id: string,
       opts?: { limit?: number; before?: string; anchorMessageId?: string; contentMode?: 'compact' | 'full' }
-    ): Promise<(MessageCursorPage & { system_prompt?: string }) | null> => invoke('sessions:messages', { id, ...opts }),
+    ): Promise<MessageCursorPage | null> => invoke('sessions:messages', { id, ...opts }),
     stats: (id: string): Promise<SessionStats | null> => invoke('sessions:stats', id),
     delete: (id: string): Promise<{ ok: boolean } | null> => invoke<{ ok: boolean } | null>('sessions:delete', id),
     reset: (id: string): Promise<{ ok: boolean } | null> => invoke<{ ok: boolean } | null>('sessions:reset', id),
@@ -306,7 +310,7 @@ const api = {
      *  from (defaults to skills.sh on the backend). */
     install: (body: { source: string; registryId?: string }): Promise<{ results: unknown[] } | null> =>
       invoke('skills:install', body),
-    uninstall: (name: string): Promise<{ ok: boolean } | null> => invoke('skills:uninstall', name),
+    uninstall: (name: string): Promise<BackendEnvelope<{ ok: boolean }>> => invoke('skills:uninstall', name),
     /** Toggle a skill's enabled state. Persisted server-side; the
      *  caller will also receive a skill:enabled-changed event so any
      *  other open settings window can refresh. */
@@ -347,6 +351,7 @@ const api = {
         status: string;
         toolCount: number;
         lastError?: string;
+        needsAuth?: boolean;
         enabled: boolean;
       }[]
     > =>
@@ -362,6 +367,7 @@ const api = {
           status: string;
           toolCount: number;
           lastError?: string;
+          needsAuth?: boolean;
           enabled: boolean;
         }[]
       >,
@@ -377,6 +383,7 @@ const api = {
         status: string;
         toolCount: number;
         lastError?: string;
+        needsAuth?: boolean;
         enabled: boolean;
       }[]
     > =>
@@ -392,6 +399,7 @@ const api = {
           status: string;
           toolCount: number;
           lastError?: string;
+          needsAuth?: boolean;
           enabled: boolean;
         }[]
       >,
@@ -404,7 +412,7 @@ const api = {
     add: (
       body:
         | { name: string; command: string; args: string[]; env?: Record<string, string> }
-        | { name: string; url: string; type?: 'http' | 'sse'; headers?: Record<string, string>; auth?: 'oauth' }
+        | { name: string; url: string; headers?: Record<string, string>; auth?: 'oauth' }
     ): Promise<McpWriteEnvelope | null> => invoke('mcp:add', body),
     /** Edit an existing IPC-managed server. Implemented as a remove+add on
      *  the backend, so a renamed server's old connection is torn down under
@@ -413,7 +421,7 @@ const api = {
       id: string,
       body:
         | { name: string; command: string; args: string[]; env?: Record<string, string> }
-        | { name: string; url: string; type?: 'http' | 'sse'; headers?: Record<string, string>; auth?: 'oauth' }
+        | { name: string; url: string; headers?: Record<string, string>; auth?: 'oauth' }
     ): Promise<McpWriteEnvelope | null> => invoke('mcp:update', id, body),
     remove: (id: string): Promise<{ ok: boolean } | null> => invoke('mcp:remove', id),
     test: (
@@ -426,6 +434,11 @@ const api = {
       error?: string;
       latencyMs?: number;
     } | null> => invoke('mcp:test', id),
+    /** Start the backend's OAuth flow for a parked server. Resolves as soon
+     *  as the flow is launched (the browser callback is minutes away); the
+     *  caller re-reads the list until needsAuth clears. */
+    authenticate: (id: string): Promise<BackendEnvelope<{ ok: boolean; status?: string }> | null> =>
+      invoke('mcp:auth', id),
     /** Probe a remote endpoint without saving it — standalone pre-flight;
      *  the add modal verifies inside the save handshake instead. Bare probe
      *  verdict (main unwraps the HTTP envelope; needsAuth rides through). */

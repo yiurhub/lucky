@@ -3,11 +3,11 @@
   "version": "0.1.0",
   "description": "Renders lucky's session-bound character card as a dsh system-prompt section",
   "type": "module",
-  "main": "./lib/index.mjs",
+  "main": "./lib/index.js",
   "exports": {
     ".": {
       "types": "./src/index.ts",
-      "default": "./lib/index.mjs"
+      "default": "./lib/index.js"
     }
   },
   "files": [

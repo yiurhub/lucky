@@ -7,20 +7,6 @@ import { CHAT_INPUT_DEFAULTS, TTS_DEFAULTS, VOICE_INPUT_DEFAULTS } from '@shared
 import { defaultVoices } from '@shared/voices.js';
 import log from './log.js';
 
-/** Default project-shaped header prepended on every chat turn.
- *  Override via the settings panel; an empty string also resolves to this at chat time. */
-export const DEFAULT_PROJECT_PROMPT = `Strictly adhere to the top-level standard: the replies must include the emotional vector, and be concatenated for tts as needed
-
-Supportive modal particles: persona.json emotionVector
-
-The reply must be summarized in 1-3 sentences, simple and clear
-
-Using expressions and gestures in expressions can make interactions more vivid
-
-Don't piece together fabricated emotional vectors in your reply
-
-Don't comment on action or expression descriptions in your replies; it's recommended to use the tools provided by Live2D`;
-
 /** Body template: dynamic values are `:placeholder` strings the
  *  backend substitutes at request time; static defaults (audio /
  *  pronunciation / subtitle / stream) are concrete values. Provider
@@ -55,12 +41,6 @@ export const SettingsSchema = z
     ttsActivePresetId: z.string().default(''),
     // Omitted when the user hasn't added any custom voice yet.
     ttsVoices: CustomVoicesSchema.optional(),
-    // systemPrompt is the project-shaped header prepended to the persona
-    // prompt on every chat turn. Default = the bundle DEFAULT_PROJECT_PROMPT
-    // above. The renderer treats the saved value verbatim; an empty string
-    // also resolves to the default at chat time (defence in depth — users
-    // may hand-edit live2d-config.json and set it to "").
-    systemPrompt: z.string().default(DEFAULT_PROJECT_PROMPT),
     // Voice input (offline Whisper). Nested defaults (seeded from
     // VOICE_INPUT_DEFAULTS) fill in any missing field, so a settings file
     // from before this feature existed upgrades cleanly.
@@ -85,10 +65,6 @@ export const SettingsPatchSchema = z.object({
   ttsPresets: z.array(TtsPresetSchema).optional(),
   ttsActivePresetId: z.string().optional(),
   ttsVoices: CustomVoicesSchema.optional(),
-  // systemPrompt is a free-form string. An empty string is meaningful
-  // (the renderer falls back to the default at chat time), so we do
-  // NOT min(1)-constrain it. Users may want to blank it to reset.
-  systemPrompt: z.string().optional(),
   // Voice input is replaced wholesale on patch (the General panel sends
   // a full {enabled,modelId,hotkey} object — no partial-field edits).
   voiceInput: z

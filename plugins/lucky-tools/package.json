@@ -1,7 +1,7 @@
-{"name":"@lucky/dsh-tools","version":"0.1.0","description":"Projects lucky's builtin tool pool into the dsh ctx.tools registry","type":"module","main":"./lib/index.mjs","exports":{
+{"name":"@lucky/dsh-tools","version":"0.1.0","description":"Projects lucky's builtin tool pool into the dsh ctx.tools registry","type":"module","main":"./lib/index.js","exports":{
   ".": {
     "types": "./src/index.ts",
-    "default": "./lib/index.mjs"
+    "default": "./lib/index.js"
   }
 },"files":[
   "src"

@@ -91,7 +91,7 @@
   padding: 0;
   transition: background var(--ds-transition-duration) var(--ds-ease-in-out), color var(--ds-transition-duration) var(--ds-ease-in-out), transform var(--ds-transition-duration) var(--ease-spring);
 }
-.skills-search-clear:hover { background: color-mix(in srgb, var(--dsw-static-neutral-1000) 6%, transparent); color: var(--dsw-alias-label-primary); transform: rotate(90deg); }
+.skills-search-clear:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); transform: rotate(90deg); }
 .skills-search-gear {
   display: inline-flex;
   align-items: center;
@@ -757,8 +757,8 @@ aside.manifest-aside {
   padding: 18px 20px;
   background: var(--dsw-alias-bg-layer-1);
   border-radius: var(--r-lg);
-  border: 1px solid var(--dsw-alias-border-l1);
-  box-shadow: var(--dsw-shadow-lv2), none;
+  border: 0;
+  box-shadow: var(--dsw-elevation-panel);
   backdrop-filter: var(--c-surface-blur);
   -webkit-backdrop-filter: var(--c-surface-blur);
 }
@@ -796,12 +796,15 @@ aside.manifest-aside {
 .skill-detail-meta code {
   font-family: var(--ds-font-family-code);
   font-size: 10.5px;
-  background: color-mix(in srgb, var(--dsw-static-neutral-bluish-900) 6%, transparent);
+  background: var(--dsw-alias-markdown-inline-code);
   padding: 1px 5px;
   border-radius: 3px;
   word-break: break-all;
 }
 .skill-detail-section-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-family: var(--ds-font-family-code);
   font-size: 10px;
   font-weight: 600;
@@ -809,12 +812,15 @@ aside.manifest-aside {
   color: var(--dsw-alias-label-secondary);
   margin-bottom: 8px;
 }
+/* The section's mark carries the accent — a long sheet then has visible
+   landmarks to scan for instead of one uniform column of text. */
+.skill-detail-section-eyebrow svg { color: var(--dsw-alias-state-business-primary); }
 .skill-detail-fm {
   padding: 14px 18px;
   background: var(--dsw-alias-bg-layer-1);
   border-radius: var(--r-md);
-  border: 1px solid var(--dsw-alias-border-l1);
-  box-shadow: var(--dsw-shadow-lv2), none;
+  border: 0;
+  box-shadow: var(--dsw-elevation-panel);
   backdrop-filter: var(--c-surface-blur);
   -webkit-backdrop-filter: var(--c-surface-blur);
 }
@@ -843,8 +849,8 @@ aside.manifest-aside {
   padding: 16px 20px;
   background: var(--dsw-alias-bg-layer-1);
   border-radius: var(--r-md);
-  border: 1px solid var(--dsw-alias-border-l1);
-  box-shadow: var(--dsw-shadow-lv2), none;
+  border: 0;
+  box-shadow: var(--dsw-elevation-panel);
   backdrop-filter: var(--c-surface-blur);
   -webkit-backdrop-filter: var(--c-surface-blur);
 }
@@ -876,7 +882,7 @@ aside.manifest-aside {
   padding: 0.4em 0.8em;
   border-left: 2px solid var(--dsw-alias-border-l2);
   color: var(--dsw-alias-label-secondary);
-  background: color-mix(in srgb, var(--dsw-static-neutral-bluish-900) 3%, transparent);
+  background: var(--dsw-alias-interactive-bg-hover);
   border-radius: 0 4px 4px 0;
 }
 .skill-detail-md code {
@@ -884,14 +890,14 @@ aside.manifest-aside {
   font-size: 0.9em;
   padding: 0.05em 0.35em;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--dsw-static-neutral-bluish-900) 8%, transparent);
+  background: var(--dsw-alias-markdown-inline-code);
   word-break: break-word;
 }
 .skill-detail-md pre {
   margin: 0.6em 0;
   padding: 0.7em 0.85em;
   border-radius: 8px;
-  background: color-mix(in srgb, var(--dsw-static-neutral-bluish-900) 6%, transparent);
+  background: var(--dsw-alias-markdown-code-block);
   font-family: var(--ds-font-family-code);
   font-size: 0.85em;
   line-height: 1.5;
@@ -901,10 +907,16 @@ aside.manifest-aside {
 }
 .skill-detail-md pre code { padding: 0; background: transparent; border-radius: 0; }
 .skill-detail-md a {
-  color: var(--dsw-alias-state-business-primary);
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  color: var(--dsw-alias-link);
+  font-weight: 500;
+  text-decoration: none;
   word-break: break-all;
+}
+.skill-detail-md a:hover,
+.skill-detail-md a:focus-visible {
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 3px;
 }
 .skill-detail-md hr {
   border: 0;

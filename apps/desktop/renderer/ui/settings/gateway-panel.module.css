@@ -88,15 +88,16 @@
 /* Connection rows — the brand mark rides in a state-tinted tile, so status
    reads off the icon itself instead of a bare 9px dot. */
 .gw-conn-ico {
+  grid-column: 1;
+  grid-row: 1;
   width: 26px;
   height: 26px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex-shrink: 0;
   border-radius: 7px;
   border: 1px solid var(--dsw-alias-border-l1);
-  background: color-mix(in srgb, var(--dsw-static-neutral-1000) 3%, transparent);
+  background: var(--dsw-alias-bg-skeleton);
   color: var(--dsw-alias-label-secondary);
 }
 .gw-conn-ico.is-connected {
@@ -112,20 +113,7 @@
 .gw-conn-ico.is-disabled,
 .gw-conn-ico.is-off { opacity: 0.5; }
 
-/* Official brand marks — vectors render monochrome through a current-color
-   mask so the state tint keeps working; the .ico raster (feishu) keeps its
-   own brand colour. */
-.gw-plat-mark {
-  display: inline-block;
-  flex-shrink: 0;
-  background: currentColor;
-  mask-size: contain;
-  mask-repeat: no-repeat;
-  mask-position: center;
-  -webkit-mask-size: contain;
-  -webkit-mask-repeat: no-repeat;
-  -webkit-mask-position: center;
-}
+/* Official brand marks — the asset keeps whatever colour it ships with. */
 .gw-plat-img {
   display: inline-block;
   flex-shrink: 0;
@@ -176,7 +164,7 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--dsw-alias-label-secondary);
-  background: color-mix(in srgb, var(--dsw-static-neutral-1000) 5%, transparent);
+  background: var(--dsw-alias-bg-skeleton);
 }
 .gw-card-empty {
   display: flex;
@@ -197,41 +185,64 @@
   min-height: 200px;
 }
 
+/* Connection list — the tracks are declared once and every row subgrids them,
+   so the mark, the instance id and the platform label sit in the same three
+   columns down the whole list: id length and label length no longer move
+   anything, they only use the space the column already has. */
 .gw-conn-list {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) minmax(0, max-content);
+  column-gap: var(--sp-3);
 }
 .gw-conn-row {
-  display: flex;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  row-gap: var(--sp-1);
   align-items: center;
-  gap: var(--sp-3);
   padding: var(--sp-3) var(--sp-1);
   border-bottom: 1px solid var(--dsw-alias-border-l1);
   min-width: 0;
 }
 .gw-conn-row:last-child { border-bottom: 0; }
 .gw-conn-name {
+  grid-column: 2;
+  grid-row: 1;
   font-family: var(--dsw-font-family);
   font-size: 13px;
   font-weight: 500;
   color: var(--dsw-alias-label-primary);
-  flex-shrink: 0;
-}
-.gw-conn-key {
-  font-family: var(--ds-font-family-code);
-  font-size: 11px;
-  color: var(--dsw-alias-label-tertiary);
-}
-.gw-conn-error {
-  font-size: 11px;
-  color: var(--dsw-alias-state-error-primary);
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  margin-left: auto;
+}
+.gw-conn-key {
+  grid-column: 3;
+  grid-row: 1;
+  font-family: var(--ds-font-family-code);
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The error is a diagnostic, not a status label: it takes a line of its own
+   under the id and wraps in full — ellipsising it would drop exactly the part
+   that names what to fix. A failing row is therefore two lines tall, and the
+   columns above are untouched by it, so mixed one- and two-line rows still
+   line up. */
+.gw-conn-error {
+  grid-column: 2 / -1;
+  grid-row: 2;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsw-alias-state-error-primary);
+  overflow-wrap: anywhere;
 }
 
 /* ── Tabs (usage-panel capsule parity) ────────────────────── */
@@ -252,7 +263,7 @@
   gap: var(--sp-1);
   padding: var(--sp-1);
   border-radius: 8px;
-  background: color-mix(in srgb, var(--dsw-static-neutral-1000) 4%, transparent);
+  background: var(--dsw-alias-bg-skeleton);
 }
 .gw-tabs-trigger {
   display: inline-flex;
@@ -271,7 +282,7 @@
   opacity: 0.6;
   transition: opacity var(--ds-transition-duration) var(--ds-ease-in-out), background var(--ds-transition-duration) var(--ds-ease-in-out), color var(--ds-transition-duration) var(--ds-ease-in-out);
 }
-.gw-tabs-trigger:hover { opacity: 1; background: color-mix(in srgb, var(--dsw-static-neutral-1000) 4%, transparent); }
+.gw-tabs-trigger:hover { opacity: 1; background: var(--dsw-alias-interactive-bg-hover); }
 .gw-tabs-trigger.is-active {
   background: var(--dsw-alias-state-business-primary);
   color: var(--dsw-static-neutral-00);
@@ -319,7 +330,7 @@
   text-align: left;
   transition: background var(--ds-transition-duration) var(--ds-ease-in-out), color var(--ds-transition-duration) var(--ds-ease-in-out);
 }
-.gw-config-item:hover { background: color-mix(in srgb, var(--dsw-static-neutral-1000) 4%, transparent); }
+.gw-config-item:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .gw-config-item.is-active {
   background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);
   color: var(--dsw-alias-label-primary);
@@ -409,14 +420,31 @@
   min-width: 0;
 }
 .gw-field-label {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 500;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-primary);
+}
+.gw-field-hint {
+  font-size: 12px;
+  line-height: 1.5;
   color: var(--dsw-alias-label-tertiary);
+}
+/* Write-only credential value + its save button, sitting under the reference
+   field of the same slot. */
+.gw-secret-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--sp-2);
+  align-items: center;
 }
 .gw-field-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--sp-3);
+  /* Cells size to their own content — neither track's height may be
+     forced by the taller sibling (a cell with a multi-line hint). */
+  align-items: start;
 }
 @media (max-width: 700px) {
   .gw-field-row { grid-template-columns: 1fr; }

@@ -6,7 +6,8 @@
 //
 // The caller owns the phase machine (`useSaveAction`) and the body;
 // add/edit dual mode is just different labels, step flows ride
-// onPrev/onNext/isLastStep.
+// onPrev/onNext/isLastStep. Dismissal is the header close button, not a
+// footer button — a 取消 that only called onClose was a mislabelled close.
 
 import type { ReactNode } from 'react';
 import { Icon } from '@renderer/ui/components/icon';
@@ -37,18 +38,10 @@ interface FormModalProps {
   readOnly?: boolean;
   /** Enter must not submit (textareas / editors in the body). */
   noEnterSubmit?: boolean;
-  /** Whether clicking the backdrop closes the modal. Default `false` —
-   *  these are editing forms, and a stray outside click must never
-   *  discard in-progress input (ESC still closes either way). */
-  closeOnBackdrop?: boolean;
-  /** Cancel handler — defaults to `onClose`. `null` hides the button. */
-  onCancel?: (() => void) | null;
   /** Step flow: renders 上一步 / 下一步 until `isLastStep`. */
   onPrev?: () => void;
   onNext?: () => void;
   isLastStep?: boolean;
-  /** Put prev/cancel on the right beside the confirm (guided flows). */
-  rightAlignFooter?: boolean;
   children: ReactNode;
 }
 
@@ -68,12 +61,9 @@ export function FormModal({
   idleHint,
   readOnly = false,
   noEnterSubmit = false,
-  closeOnBackdrop = false,
-  onCancel,
   onPrev,
   onNext,
   isLastStep = true,
-  rightAlignFooter = false,
   children,
 }: FormModalProps): React.JSX.Element | null {
   const busy = phase === 'saving';
@@ -98,7 +88,6 @@ export function FormModal({
       onClose={onClose}
       onConfirm={readOnly ? undefined : confirm}
       noEnterSubmit={noEnterSubmit}
-      closeOnBackdrop={closeOnBackdrop}
       error={phase === 'error'}
     >
       <header className="fm-head">
@@ -129,19 +118,12 @@ export function FormModal({
         </p>
       ) : null}
 
-      <footer className={`fm-foot${rightAlignFooter ? ' is-right' : ''}`}>
-        <div className="fm-foot-side">
-          {onPrev ? (
-            <Button variant="secondary" onClick={onPrev} disabled={busy}>
-              上一步
-            </Button>
-          ) : null}
-          {isLastStep && onCancel !== null ? (
-            <Button variant="secondary" onClick={onCancel ?? onClose} disabled={busy}>
-              取消
-            </Button>
-          ) : null}
-        </div>
+      <footer className="fm-foot">
+        {onPrev ? (
+          <Button variant="secondary" onClick={onPrev} disabled={busy}>
+            上一步
+          </Button>
+        ) : null}
         {!isLastStep && onNext ? (
           <Button variant="primary" onClick={onNext} disabled={busy}>
             下一步

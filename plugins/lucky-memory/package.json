@@ -3,11 +3,11 @@
   "version": "0.1.0",
   "description": "Bridges lucky's native notes layer (MEMORY.md/USER.md) onto dsh as a prompt context section plus a management tool",
   "type": "module",
-  "main": "./lib/index.mjs",
+  "main": "./lib/index.js",
   "exports": {
     ".": {
       "types": "./src/index.ts",
-      "default": "./lib/index.mjs"
+      "default": "./lib/index.js"
     }
   },
   "files": [
@@ -21,8 +21,7 @@
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "^3.18.1",
-    "zod": "^3.25.76",
-    "lru-cache": "^11.5.1"
+    "zod": "^3.25.76"
   },
   "isLuckyPlugin": true
 }

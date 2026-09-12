@@ -4,10 +4,17 @@
 // on-disk ~/.lucky/gateway.json. GET returns camelCase (the plugin's
 // PlatformConfig), but the config loader reads snake_case keys — so PUT
 // payloads are converted to the on-disk dialect here.
+//
+// Everything here is keyed by gateway *instance id* — the gateway.json key —
+// never by adapter type, so several instances of one platform are each
+// addressable.
 
 import { getApiBaseUrl } from './base';
 
+/** Live state of one instance: the id that addresses it plus the adapter type
+ *  running it. */
 export interface GatewayPlatformStatus {
+  id: string;
   platform: string;
   state: 'connected' | 'error' | 'disabled';
   error?: string;
@@ -44,15 +51,25 @@ export interface SessionResetPolicy {
 }
 
 export interface PlatformConfig {
+  /** Adapter type this instance runs. */
+  platform: string;
   enabled: boolean;
-  token?: string;
-  apiKey?: string;
+  /** Session this instance drives — every chat of the instance talks in it.
+   *  Unset → the next inbound message creates one through dsh's session seam
+   *  and binds it. */
+  sessionId?: string;
+  /** Secret slot → credential reference, resolved from the dsh credential
+   *  store at connect. Secret values never live in the config. */
+  credentialRefs: Record<string, string>;
+  /** Credential reference → whether a value currently resolves for it. Answered
+   *  by the config GET only: nothing sends it back, and the value itself never
+   *  crosses. */
+  credentialConfigured?: Record<string, boolean>;
   homeChannel?: { platform?: string; chatId?: string; name?: string; threadId?: string; userId?: string };
   replyToMode: 'off' | 'first' | 'all';
   gatewayRestartNotification: boolean;
   typingIndicator: boolean;
   typingStatusText?: string;
-  channelOverrides: Record<string, unknown>;
   extra: Record<string, unknown>;
 }
 
@@ -97,21 +114,23 @@ export async function gatewayConfig(): Promise<GatewayConfig> {
   return (await res.json()) as GatewayConfig;
 }
 
+/** One instance entry in the on-disk dialect. Every field the loader reads is
+ *  emitted, so a round-trip never drops an instance's platform type. */
 const snakePlatform = (p: PlatformConfig): Record<string, unknown> => ({
+  platform: p.platform,
   enabled: p.enabled,
-  token: p.token || undefined,
-  api_key: p.apiKey || undefined,
+  session_id: p.sessionId,
+  credential_refs: p.credentialRefs ?? {},
   home_channel: p.homeChannel,
   reply_to_mode: p.replyToMode,
   gateway_restart_notification: p.gatewayRestartNotification,
   typing_indicator: p.typingIndicator,
   typing_status_text: p.typingStatusText || undefined,
-  channel_overrides: p.channelOverrides ?? {},
   extra: p.extra ?? {},
 });
 
-/** Persist the config (plugin converts to the on-disk snake_case dialect) and
- *  reconnect every platform; the response carries the fresh status snapshot. */
+/** Persist the config (the plugin converts to the on-disk snake_case dialect) and
+ *  reconnect every instance; the response carries the fresh status snapshot. */
 export async function saveGatewayConfig(cfg: GatewayConfig): Promise<{ ok: boolean; status: GatewayStatusSnapshot }> {
   const base = await getApiBaseUrl();
   const body = {
@@ -127,11 +146,60 @@ export async function saveGatewayConfig(cfg: GatewayConfig): Promise<{ ok: boole
   return (await res.json()) as { ok: boolean; status: GatewayStatusSnapshot };
 }
 
-/** Reconnect one platform (load config → connect just that entry). */
-export async function reconnectPlatform(platform: string): Promise<{ ok: boolean; error?: string }> {
+/** Reconnect one instance (load config → connect just that entry). */
+export async function reconnectGatewayInstance(instanceId: string): Promise<{ ok: boolean; error?: string }> {
   const base = await getApiBaseUrl();
-  const res = await fetch(`${base}/api/v1/gateway/platforms/${encodeURIComponent(platform)}/reconnect`, {
+  const res = await fetch(`${base}/api/v1/gateway/platforms/${encodeURIComponent(instanceId)}/reconnect`, {
     method: 'POST',
+  });
+  return (await res.json()) as { ok: boolean; error?: string };
+}
+
+/** Point an instance at the session it drives, or clear the binding (null) so
+ *  the next conversation derives its own. Persisted on the instance — nothing
+ *  reconnects. */
+export async function setGatewaySession(
+  instanceId: string,
+  sessionId: string | null
+): Promise<{ ok: boolean; error?: string }> {
+  const base = await getApiBaseUrl();
+  const res = await fetch(`${base}/api/v1/gateway/platforms/${encodeURIComponent(instanceId)}/session`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sessionId }),
+  });
+  return (await res.json()) as { ok: boolean; error?: string };
+}
+
+/** Write the secret an instance's `slot` references into the host credential
+ *  store. Write-only: nothing hands a stored value back, so a caller keeps the
+ *  typed value in memory and drops it on success. */
+export async function setGatewayCredential(
+  instanceId: string,
+  slot: string,
+  value: string
+): Promise<{ ok: boolean; error?: string }> {
+  const base = await getApiBaseUrl();
+  const res = await fetch(
+    `${base}/api/v1/gateway/platforms/${encodeURIComponent(instanceId)}/credentials/${encodeURIComponent(slot)}`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ value }),
+    }
+  );
+  return (await res.json()) as { ok: boolean; error?: string };
+}
+
+/** Clear the instance's session binding, so its next inbound message creates a
+ *  session and binds that. Nothing is archived: dsh's log is append-only, so
+ *  the conversation started over from stays listed. */
+export async function resetGatewaySession(instanceId: string): Promise<{ ok: boolean; error?: string }> {
+  const base = await getApiBaseUrl();
+  const res = await fetch(`${base}/api/v1/gateway/sessions/reset`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ platform: instanceId }),
   });
   return (await res.json()) as { ok: boolean; error?: string };
 }

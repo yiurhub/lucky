@@ -30,7 +30,7 @@ export function EmptyState({ variant, title, hint, action }: EmptyStateProps): R
   );
 }
 
-/** ✶ glyph with the same breath animation CompactionProgress uses. */
+/** ✶ glyph sharing the breath keyframe declared in style.css. */
 function LoadingGlyph(): React.JSX.Element {
   return <span className="ui-loading-glyph">✶</span>;
 }

@@ -63,6 +63,23 @@
     0 0 0 1px color-mix(in srgb, var(--voice-accent) 55%, transparent),
     0 0 12px 0 color-mix(in srgb, var(--voice-accent) 45%, transparent);
 }
+/* Parked turn (ask/approval window owns the answer): the field is
+   disabled, so the pill carries the pause itself with a static neutral
+   ring — deliberately calmer than the listening accent so the two states
+   never read alike. No motion: the state is static. */
+.wrap:global(.blocked) {
+  border-color: color-mix(in srgb, var(--c-surface-text-muted) 30%, var(--c-edge));
+  box-shadow:
+    var(--c-surface-shadow),
+    var(--c-surface-inset),
+    0 0 0 1px color-mix(in srgb, var(--c-surface-text-muted) 28%, transparent);
+}
+/* Keep the paw's own muted token instead of the UA's GreyText, so the
+   paused text stays legible on the glass. `blocked` is applied as a
+   literal class from the JSX, so it needs :global — a plain .blocked
+   would be hashed here and match nothing. */
+.wrap:global(.blocked) textarea,
+.wrap:global(.blocked) textarea::placeholder { color: var(--c-surface-text-muted); }
 /* Spectrum pulse — one bar per voice-band bin, written per frame by the
    chat input's rAF driver. transform/opacity only: no layout, no paint. */
 .pulse {
@@ -217,4 +234,19 @@
 @keyframes pop-in {
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* The pill's open/close slide (a spring, so it also overshoots on the
+     way out), the popover's pop-in and the icon-button hover scales are
+     all movement. Visibility and colour changes stay, so both states
+     still read. */
+  .wrap {
+    transition:
+      opacity var(--t-base) var(--ease-out),
+      box-shadow var(--t-fast) var(--ease-out),
+      border-color var(--t-fast) var(--ease-out);
+  }
+  .close:hover,
+  .stop:hover { transform: none; }
+  .popover { animation: none; }
 }

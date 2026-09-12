@@ -17,6 +17,7 @@ import { join } from 'path';
 import { credentialRef } from '@deepseek-ai/dsh-credentials';
 import type { SettingsNamespace } from '@deepseek-ai/dsh-settings';
 import type { Context } from '@deepseek-ai/cordis';
+import { setStoredCredential } from '@/dsh/credentials.js';
 import { getPreset, ROUTE_PRESET_ALIAS, CURATED_MODELS } from './presets.js';
 import { getLuckyDir, loadConfig } from '@/config/index.js';
 import { ProvidersRecordSchema, type Model, type Provider } from '@/config/schemas.js';
@@ -229,8 +230,8 @@ interface DshSettings {
   describe(): Array<{ ns: string; user?: unknown }>;
   mutate(ns: string, ops: SectionOp[]): Promise<void>;
 }
+/** Read side of the credential seam — writes go through setStoredCredential. */
 interface DshCredentials {
-  set(ref: unknown, value: string): Promise<void>;
   resolve(ref: unknown): Promise<{ value?: string } | undefined>;
 }
 
@@ -242,22 +243,14 @@ function credentialsOf(ctx: Context): DshCredentials {
   return (ctx as { credentials: DshCredentials }).credentials;
 }
 
-/** Store one provider key in the host credential store. A Windows rename
- *  race (AV scan on the freshly written temp) fails the atomic write with
- *  EPERM/EACCES — bounded retry rides those out. */
+/** Store one provider key in the host credential store. A write that keeps
+ *  failing leaves the provider keyless — the Models page reports the key state
+ *  it can read, so nothing else here has to carry the failure. */
 async function mirrorCredential(ctx: Context, ref: string, value: string): Promise<void> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await credentialsOf(ctx).set(credentialRef(ref), value);
-      return;
-    } catch (e: any) {
-      const code = (e as NodeJS.ErrnoException | null)?.code ?? '';
-      if (attempt >= 3 || (code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY')) {
-        log.warn({ err: e?.message ?? String(e), ref }, 'credential write failed');
-        return;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 150 * attempt));
-    }
+  try {
+    await setStoredCredential(ctx, ref, value);
+  } catch (e: any) {
+    log.warn({ err: e?.message ?? String(e), ref }, 'credential write failed');
   }
 }
 

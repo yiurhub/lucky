@@ -4,6 +4,7 @@
 // that.
 import { useMemo } from 'react';
 import type { GatewayLogEntry } from '@renderer/apis/gateway';
+import { Skeleton } from '@renderer/ui/primitives';
 import css from '../gateway-panel.module.css';
 import { makeScoped } from '../scoped';
 import { platformOfScope } from './platform';
@@ -17,9 +18,27 @@ const timeOf = (ts: number): string => {
   return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 };
 
-export function GatewayLogs({ logs }: { logs: GatewayLogEntry[] }): React.JSX.Element {
+/** `logs: null` means the ring has not been read yet — distinct from an
+ *  empty ring, which is the ordinary state on a fresh boot. */
+export function GatewayLogs({ logs }: { logs: GatewayLogEntry[] | null }): React.JSX.Element {
   // Reversal memoized on the ring identity — not per render.
-  const rows = useMemo(() => [...logs].reverse(), [logs]);
+  const rows = useMemo(() => [...(logs ?? [])].reverse(), [logs]);
+  if (logs === null) {
+    return (
+      <div className={m('gw-logs')} role="status" aria-label="加载网关日志">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className={m('gw-log-row')} aria-hidden>
+            {/* `.gw-log-row` is baseline-aligned; the real level dot opts
+                into centring, so its placeholder must too. */}
+            <Skeleton variant="circle" height={7} delay={i * 60} style={{ alignSelf: 'center' }} />
+            <Skeleton height={11} width={54} delay={i * 60 + 20} />
+            <Skeleton height={11} width={84} delay={i * 60 + 40} />
+            <Skeleton height={11} width="46%" delay={i * 60 + 60} />
+          </div>
+        ))}
+      </div>
+    );
+  }
   if (logs.length === 0) {
     return <p className={m('gw-logs-empty')}>暂无日志 — 网关活动（连接、收发消息）会写进这里，重启后端后清零。</p>;
   }

@@ -8,7 +8,7 @@
 // dropdown renders the backend's catalog so the two can't drift.
 
 import { useEffect, useState } from 'react';
-import { Modal, TextInput, Button, Toggle, Dropdown } from '@renderer/ui/primitives';
+import { Modal, TextInput, Button, Toggle, Dropdown, Skeleton } from '@renderer/ui/primitives';
 import { Icon } from '@renderer/ui/components/icon';
 import type { AdapterMeta, ManageableSource } from '@shared/types.js';
 import css from '../tools-panel.module.css';
@@ -80,6 +80,10 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
   // This kind's entries only — built-ins first (so the toggle list is
   // stable), then customs in insertion order.
   const mine = (all ?? []).filter((s) => s.kind === kind);
+  // The catalog read is the only async step; until it lands, `mine` is
+  // empty, so the stats and both sections would otherwise claim there are
+  // no sources at all.
+  const loading = all === null && !error;
   const kindAdapters = adapters.filter((a) => a.kind === kind);
   const adapterValue = draft.adapter || kindAdapters[0]?.id || '';
   const selected = kindAdapters.find((a) => a.id === adapterValue);
@@ -169,11 +173,15 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
           </div>
           <div className={m('sources-stat-cell')}>
             <span className={m('sources-stat-k')}>已启用</span>
-            <span className={m('sources-stat-v')}>{mine.filter((s) => s.enabled).length}</span>
+            {loading ? (
+              <Skeleton width={26} height={18} />
+            ) : (
+              <span className={m('sources-stat-v')}>{mine.filter((s) => s.enabled).length}</span>
+            )}
           </div>
           <div className={m('sources-stat-cell')}>
             <span className={m('sources-stat-k')}>来源数</span>
-            <span className={m('sources-stat-v')}>{mine.length}</span>
+            {loading ? <Skeleton width={26} height={18} /> : <span className={m('sources-stat-v')}>{mine.length}</span>}
           </div>
         </div>
 
@@ -182,12 +190,15 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
             <span>内置来源</span>
             <span className={m('sources-section-sub')}>BUILTIN</span>
           </header>
+          {loading ? <SourceRowsSkeleton /> : null}
           {mine
             .filter((s) => s.builtin)
             .map((s) => (
               <SourceRow key={s.id} src={s} onToggle={() => toggle(s)} />
             ))}
-          {mine.filter((s) => s.builtin).length === 0 ? <p className={m('sources-empty')}>— 无内置来源 —</p> : null}
+          {!loading && mine.filter((s) => s.builtin).length === 0 ? (
+            <p className={m('sources-empty')}>— 无内置来源 —</p>
+          ) : null}
         </section>
 
         <section className={m('sources-section')}>
@@ -205,12 +216,13 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
               </button>
             )}
           </header>
+          {loading ? <SourceRowsSkeleton /> : null}
           {mine
             .filter((s) => !s.builtin)
             .map((s) => (
               <SourceRow key={s.id} src={s} onRemove={() => removeCustom(s)} />
             ))}
-          {mine.filter((s) => !s.builtin).length === 0 ? (
+          {!loading && mine.filter((s) => !s.builtin).length === 0 ? (
             <p className={m('sources-empty')}>— 尚未添加自定义来源 —</p>
           ) : null}
 
@@ -287,6 +299,29 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
 /** One source row — name + tag + url on the left, toggle (builtin) or
  *  remove button (custom) on the right. Unified so builtin + custom share
  *  one row style instead of two near-duplicate JSX blocks. */
+/** Two placeholder rows in the real `.sources-row` box, so the list keeps
+ *  its height and the row anatomy while the catalog read is in flight. */
+function SourceRowsSkeleton(): React.JSX.Element {
+  return (
+    <div
+      role="status"
+      aria-label="加载来源目录"
+      // Mirrors `.sources-section`'s own flex column so the placeholder rows
+      // keep the list's 8px rhythm.
+      style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+    >
+      {[0, 1].map((i) => (
+        <div key={i} className={m('sources-row')} aria-hidden>
+          <div className={m('sources-row-main')}>
+            <Skeleton height={13} width="42%" delay={i * 60} />
+            <Skeleton height={11} width="68%" delay={i * 60 + 40} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function SourceRow({
   src,
   onToggle,

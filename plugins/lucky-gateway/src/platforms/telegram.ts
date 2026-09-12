@@ -7,17 +7,18 @@
  *  Core behaviors ported (Hermes adapter.py):
  *    - connect: getUpdates long-polling loop (drop_pending_updates on cold boot)
  *    - inbound: message:text/photo → InboundMessage → gateway dispatchInbound
- *    - send: sendMessage with reply_to threading + 4096-char chunking
+ *    - send: sendMessage with reply_to threading + MarkdownV2 + 4096-char chunking
  *    - sendImage: sendPhoto / sendDocument (multipart upload)
  *    - editMessage: editMessageText (streaming progressive edit)
  *    - sendTyping: sendChatAction typing
  *    - disconnect: stop the polling loop
  *
- *  Advanced Hermes features (rich MarkdownV2, inline keyboards, forum topics,
- *  user authorization, text batching) are documented follow-ups — each
- *  is a substantial port from the 8800-line Hermes adapter. */
+ *  Advanced Hermes features (rich text finalize, inline keyboards, forum topics,
+ *  text batching) are documented follow-ups — each is a substantial port from
+ *  the 8800-line Hermes adapter. */
 import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js';
 import type { PlatformConfig, SendResult, InboundAttachment, InboundMessage, SessionSource } from '../types.js';
+import { chunkMarkdown, stripMarkdownV2, toMarkdownV2 } from '../markdown.js';
 import { deliverReply, dispatchInbound, streamSink } from '../index.js';
 import logger from '../logger.js';
 
@@ -55,14 +56,19 @@ async function botApi(token: string, method: string, body: Record<string, unknow
 }
 
 export class TelegramAdapter implements BasePlatformAdapter {
-  readonly platform = 'telegram';
+  readonly kind = 'telegram';
   readonly displayName = 'Telegram';
+  readonly platform: string;
   private token!: string;
   private baseUrl?: string;
   private polling = false;
   private offset = 0;
   private pollAbort?: AbortController;
   private replyToMode: 'off' | 'first' | 'all' = 'first';
+
+  constructor(instanceId: string) {
+    this.platform = instanceId;
+  }
 
   connect = async (opts: { config: PlatformConfig; isReconnect?: boolean }): Promise<boolean> => {
     const token = opts.config.token;
@@ -96,7 +102,7 @@ export class TelegramAdapter implements BasePlatformAdapter {
   };
 
   /** getUpdates long-polling loop (Hermes start_polling parity). Each update
-   *  with a text message → InboundMessage → dispatchInbound → agent turn. */
+   *  with a text or media message → InboundMessage → dispatchInbound. */
   private async pollLoop(): Promise<void> {
     while (this.polling) {
       this.pollAbort = new AbortController();
@@ -110,7 +116,10 @@ export class TelegramAdapter implements BasePlatformAdapter {
         for (const update of updates) {
           this.offset = update.update_id + 1;
           const msg = update.message as TelegramMessage | undefined;
-          if (msg?.text) void this.handleInbound(msg);
+          // A caption rides `caption`, not `text`, so media needs its own
+          // admission — a photo or document (with or without a caption) would
+          // otherwise be dropped here before the attachment pull ever ran.
+          if (msg && (msg.text || msg.caption || msg.photo?.length || msg.document)) void this.handleInbound(msg);
         }
       } catch (e: any) {
         if (!this.polling) break;
@@ -121,7 +130,8 @@ export class TelegramAdapter implements BasePlatformAdapter {
   }
 
   /** Pull the message's photo / document into base64 attachments (largest
-   *  photo wins; oversized or failed pulls are skipped — text still rides). */
+   *  photo wins). A pull that fails or overflows keeps a byte-less placeholder,
+   *  so the turn still runs and the attachment is noted rather than dropped. */
   private async pullAttachments(msg: TelegramMessage): Promise<InboundAttachment[]> {
     const photo = msg.photo?.filter((p) => (p.file_size ?? 0) <= MAX_INBOUND_BYTES).at(-1);
     const doc = msg.document && (msg.document.file_size ?? 0) <= MAX_INBOUND_BYTES ? msg.document : undefined;
@@ -136,21 +146,22 @@ export class TelegramAdapter implements BasePlatformAdapter {
     ].filter((p) => !!p);
     const out: InboundAttachment[] = [];
     for (const pick of picks) {
+      const placeholder: InboundAttachment = { kind: pick.kind, mediaType: pick.mediaType, name: pick.name };
       try {
         const file = (await botApi(this.token, 'getFile', { file_id: pick.fileId }, this.baseUrl)) as {
           file_path?: string;
         };
-        if (!file.file_path) continue;
-        const res = await fetch(`${this.baseUrl || BOT_API_BASE}/file/bot${this.token}/${file.file_path}`);
-        if (!res.ok) continue;
-        out.push({
-          kind: pick.kind,
-          mediaType: pick.mediaType,
-          name: pick.name,
-          data: Buffer.from(await res.arrayBuffer()).toString('base64'),
-        });
+        const res = file.file_path
+          ? await fetch(`${this.baseUrl || BOT_API_BASE}/file/bot${this.token}/${file.file_path}`)
+          : undefined;
+        if (!res?.ok) {
+          out.push(placeholder);
+          continue;
+        }
+        out.push({ ...placeholder, data: Buffer.from(await res.arrayBuffer()).toString('base64') });
       } catch (e: any) {
-        log.warn({ err: e.message }, 'attachment pull failed — text still rides');
+        log.warn({ err: e.message }, 'attachment pull failed — noted without bytes');
+        out.push(placeholder);
       }
     }
     return out;
@@ -163,11 +174,10 @@ export class TelegramAdapter implements BasePlatformAdapter {
     const text = (msg.text ?? msg.caption ?? '').trim();
     if (!text && !attachments.length) return;
     const source: SessionSource = {
-      platform: 'telegram',
+      platform: this.platform,
       chatId: String(msg.chat.id),
       userId: msg.from ? String(msg.from.id) : undefined,
       name: msg.chat.title ?? msg.chat.username ?? msg.from?.first_name ?? msg.chat.id.toString(),
-      threadId: msg.reply_to_message ? String(msg.reply_to_message.message_id) : undefined,
     };
     const inbound: InboundMessage = {
       source,
@@ -191,21 +201,42 @@ export class TelegramAdapter implements BasePlatformAdapter {
     this.pollAbort?.abort();
   };
 
-  /** sendMessage with reply threading + 4096-char chunking (Hermes send parity,
-   *  adapter.py:4432). Reply threading follows replyToMode: off/first/all. */
-  send = async (chatId: string, content: string, replyTo?: string, _metadata?: SendMetadata): Promise<SendResult> => {
+  /** sendMessage with reply threading + MarkdownV2 + 4096-char chunking
+   *  (Hermes send parity, adapter.py:4432). Reply threading follows
+   *  replyToMode: off/first/all. */
+  send = async (chatId: string, content: string, replyTo?: string, metadata?: SendMetadata): Promise<SendResult> => {
     if (!content?.trim()) return { success: true };
+    const formatted = toMarkdownV2(content);
+    // A streaming preview is one message its sink keeps editing, so it is never
+    // split — escaping can push the formatted text past the cap, and the
+    // closing edit replaces the whole preview anyway.
+    const chunks =
+      metadata?.preview === true
+        ? [formatted.slice(0, MAX_MESSAGE_LENGTH)]
+        : chunkMarkdown(formatted, MAX_MESSAGE_LENGTH);
+    return this.postChunks(chatId, chunks, replyTo);
+  };
+
+  /** Send already-formatted chunks in order, returning the last message id (the
+   *  one a streaming reply edits). A chunk Telegram refuses to parse falls back
+   *  to its unescaped text, so a formatting rejection never loses an answer. */
+  private async postChunks(chatId: string, chunks: string[], replyTo?: string): Promise<SendResult> {
+    let lastId: string | undefined;
     try {
-      const chunks = content.length > MAX_MESSAGE_LENGTH ? this.chunk(content, MAX_MESSAGE_LENGTH) : [content];
-      let lastId: string | undefined;
       for (let i = 0; i < chunks.length; i++) {
         const replyToId = this.resolveReplyTo(replyTo, i, chunks.length);
-        const result = await botApi(
-          this.token,
-          'sendMessage',
-          { chat_id: chatId, text: chunks[i], ...(replyToId ? { reply_to_message_id: parseInt(replyToId, 10) } : {}) },
-          this.baseUrl
-        );
+        const params = (text: string, parse: boolean): Record<string, unknown> => ({
+          chat_id: chatId,
+          text,
+          ...(parse ? { parse_mode: 'MarkdownV2' } : {}),
+          ...(replyToId ? { reply_to_message_id: parseInt(replyToId, 10) } : {}),
+        });
+        let result: { message_id: number };
+        try {
+          result = await botApi(this.token, 'sendMessage', params(chunks[i]!, true), this.baseUrl);
+        } catch {
+          result = await botApi(this.token, 'sendMessage', params(stripMarkdownV2(chunks[i]!), false), this.baseUrl);
+        }
         lastId = String(result.message_id);
       }
       return { success: true, messageId: lastId };
@@ -254,15 +285,32 @@ export class TelegramAdapter implements BasePlatformAdapter {
   };
 
   /** editMessageText (streaming progressive edit; Telegram allows ~a few
-   *  edits/min per chat — the sink's throttle keeps below it). */
-  editMessage = async (chatId: string, messageId: string, content: string): Promise<SendResult> => {
-    try {
-      await botApi(
+   *  edits/min per chat — the sink's throttle keeps below it). Mid-stream the
+   *  preview stays plain; the closing edit of a streamed reply is MarkdownV2,
+   *  like the ordinary send, and degrades to plain text if Telegram refuses
+   *  the formatting. */
+  editMessage = async (
+    chatId: string,
+    messageId: string,
+    content: string,
+    metadata?: SendMetadata
+  ): Promise<SendResult> => {
+    const formatted = metadata?.finalize === true;
+    const text = (formatted ? toMarkdownV2(content) : content).slice(0, MAX_MESSAGE_LENGTH);
+    const edit = (body: Record<string, unknown>) =>
+      botApi(
         this.token,
         'editMessageText',
-        { chat_id: chatId, message_id: parseInt(messageId, 10), text: content.slice(0, MAX_MESSAGE_LENGTH) },
+        { chat_id: chatId, message_id: parseInt(messageId, 10), ...body },
         this.baseUrl
       );
+    try {
+      try {
+        await edit({ text, ...(formatted ? { parse_mode: 'MarkdownV2' } : {}) });
+      } catch (e) {
+        if (!formatted) throw e;
+        await edit({ text: stripMarkdownV2(text) });
+      }
       return { success: true, messageId };
     } catch (e: any) {
       return { success: false, error: e.message };
@@ -277,12 +325,5 @@ export class TelegramAdapter implements BasePlatformAdapter {
     if (this.replyToMode === 'first' && chunkIndex > 0) return undefined;
     void totalChunks;
     return replyTo;
-  }
-
-  /** Split text into ≤max chunks with (N/M) indicators (Hermes truncate_message). */
-  private chunk(text: string, max: number): string[] {
-    const chunks: string[] = [];
-    for (let i = 0; i < text.length; i += max) chunks.push(text.slice(i, i + max));
-    return chunks.map((c, i) => (chunks.length > 1 ? `${c} (${i + 1}/${chunks.length})` : c));
   }
 }

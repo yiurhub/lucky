@@ -13,6 +13,9 @@ export interface Session {
   updatedAt: number;
   boundPersona?: string;
   active?: boolean;
+  /** dsh's blank bit for the session: it never started a turn, so it holds no
+   *  conversation. dsh's list shows such a row only while it is current. */
+  blank?: boolean;
   /** Current-snapshot stats inlined by the list endpoint. Powers the
    *  card's role bars + usage ring without a second round-trip. */
   stats?: SessionStats | null;

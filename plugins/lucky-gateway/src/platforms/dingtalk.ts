@@ -16,13 +16,14 @@
 import WebSocket from 'ws';
 import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js';
 import type { PlatformConfig, SendResult, InboundMessage, SessionSource } from '../types.js';
+import { chunkMarkdown } from '../markdown.js';
 import { dispatchInbound } from '../index.js';
 import logger from '../logger.js';
 
 const log = logger('gateway:dingtalk');
 const OPEN_API = 'https://api.dingtalk.com';
 const HEARTBEAT_MS = 30_000;
-const MAX_MESSAGE_LENGTH = 5000;
+const MAX_MESSAGE_LENGTH = 20000;
 
 /** Cached session_webhook per chat (with expiry) for reply routing. */
 interface SessionWebhook {
@@ -31,14 +32,19 @@ interface SessionWebhook {
 }
 
 export class DingTalkAdapter implements BasePlatformAdapter {
-  readonly platform = 'dingtalk';
+  readonly kind = 'dingtalk';
   readonly displayName = '钉钉 (DingTalk)';
+  readonly platform: string;
   private clientId!: string;
   private clientSecret!: string;
   private ws: WebSocket | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private webhooks = new Map<string, SessionWebhook>();
   private connected = false;
+
+  constructor(instanceId: string) {
+    this.platform = instanceId;
+  }
 
   connect = async (opts: { config: PlatformConfig; isReconnect?: boolean }): Promise<boolean> => {
     this.clientId = (opts.config.extra.client_id as string) || process.env.DINGTALK_CLIENT_ID || '';
@@ -118,11 +124,10 @@ export class DingTalkAdapter implements BasePlatformAdapter {
         });
       }
       const source: SessionSource = {
-        platform: 'dingtalk',
+        platform: this.platform,
         chatId,
         userId: msg.senderStaffId,
         name: msg.senderNick ?? chatId,
-        threadId: msg.msgId,
       };
       const inbound: InboundMessage = { source, text: msg.text, replyToMessageId: msg.msgId };
       try {
@@ -142,16 +147,20 @@ export class DingTalkAdapter implements BasePlatformAdapter {
     if (!hook || Date.now() >= hook.expiresAt) return { success: false, error: 'no valid session_webhook for chat' };
     try {
       // DingTalk session_webhook accepts markdown: {msgtype:"markdown", markdown:{title, text}}.
-      const res = await fetch(hook.url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          msgtype: 'markdown',
-          markdown: { title: 'Lucky', text: content.slice(0, MAX_MESSAGE_LENGTH) },
-        }),
-      });
-      const json = (await res.json()) as { errcode?: number; errmsg?: string };
-      if (json.errcode !== 0) return { success: false, error: `DingTalk ${json.errcode}: ${json.errmsg}` };
+      // The webhook stays valid for the whole session window, so a long reply
+      // goes out as several messages instead of being cut at the cap.
+      for (const chunk of chunkMarkdown(content, MAX_MESSAGE_LENGTH)) {
+        const res = await fetch(hook.url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            msgtype: 'markdown',
+            markdown: { title: 'Lucky', text: chunk },
+          }),
+        });
+        const json = (await res.json()) as { errcode?: number; errmsg?: string };
+        if (json.errcode !== 0) return { success: false, error: `DingTalk ${json.errcode}: ${json.errmsg}` };
+      }
       return { success: true };
     } catch (e: any) {
       return { success: false, error: e.message };

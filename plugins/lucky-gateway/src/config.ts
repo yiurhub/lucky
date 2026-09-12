@@ -2,7 +2,11 @@
  *  `load_gateway_config` / `save_config` parity. lucky stores the gateway
  *  config at `~/.lucky/gateway.json` (camelCase JSON, lucky convention; the
  *  field semantics + Platform values are verbatim from Hermes so a config is
- *  portable with a key-rename). Hot-reloaded on file mtime change. */
+ *  portable with a key-rename). Hot-reloaded on file mtime change.
+ *
+ *  Secrets never live here: an instance carries credential *references*, and
+ *  a pre-migration file that still holds plaintext has it moved into the dsh
+ *  credential store once (`migrate.ts`) rather than read back. */
 import { readFile, writeFile, mkdir, access } from 'fs/promises';
 import { join } from 'path';
 import { homedir } from 'node:os';
@@ -23,13 +27,41 @@ function coerceBool(v: unknown, def: boolean): boolean {
   return def;
 }
 
-/** Parse a raw JSON object into a PlatformConfig (config.py:660 from_dict). */
-export function platformConfigFromDict(data: Record<string, unknown>): PlatformConfig {
+/** Reference name for one instance's secret slot. The fixed prefix carries the
+ *  leading letter, so the result is in the seam's grammar by construction. */
+export function secretRef(instanceId: string, slot: string): string {
+  return `LUCKY_GATEWAY_${instanceId}_${slot}`.replace(/\W/g, '_').toUpperCase();
+}
+
+/** One instance's credential references. The keys of `credential_refs` say
+ *  which secret slots the instance takes; each slot's name is the derived one,
+ *  because a stored value is never a reference — an arbitrary name resolves
+ *  nowhere, and a secret typed into that field must not survive as one. The
+ *  seam's environment layer still answers to the same derived name. */
+export function credentialRefsOf(instanceId: string, raw: unknown): Record<string, string> {
+  const slots = Object.keys((raw as Record<string, unknown>) ?? {});
+  return Object.fromEntries(slots.map((slot) => [slot, secretRef(instanceId, slot)]));
+}
+
+/** Retired picker value (one session per chat): nothing mints it any more, and
+ *  a file still carrying it reads as unbound — which is per-chat itself. */
+const RETIRED_PER_CHAT = 'per-chat';
+
+/** Parse one instance entry (config.py:660 from_dict). `platform` is required:
+ *  an entry without it is a pre-instance file, which the migration converts
+ *  before this ever runs. */
+export function platformConfigFromDict(id: string, data: Record<string, unknown>): PlatformConfig {
   const extra = (data.extra as Record<string, unknown>) ?? {};
+  const platform = data.platform;
+  if (typeof platform !== 'string' || !platform) {
+    throw new Error(`gateway instance "${id}" has no platform — run the gateway config migration`);
+  }
+  const sessionId = data.session_id === RETIRED_PER_CHAT ? '' : data.session_id;
   return {
+    platform,
     enabled: coerceBool(data.enabled, false),
-    token: data.token as string | undefined,
-    apiKey: data.api_key as string | undefined,
+    ...(typeof sessionId === 'string' && sessionId ? { sessionId } : {}),
+    credentialRefs: credentialRefsOf(id, data.credential_refs),
     homeChannel: data.home_channel as PlatformConfig['homeChannel'],
     replyToMode: (data.reply_to_mode as PlatformConfig['replyToMode']) ?? 'first',
     gatewayRestartNotification: coerceBool(
@@ -38,36 +70,47 @@ export function platformConfigFromDict(data: Record<string, unknown>): PlatformC
     ),
     typingIndicator: coerceBool(data.typing_indicator ?? extra.typing_indicator, true),
     typingStatusText: (data.typing_status_text ?? extra.typing_status_text) as string | undefined,
-    channelOverrides: (data.channel_overrides as PlatformConfig['channelOverrides']) ?? {},
     extra,
   };
 }
 
-/** Load the gateway config (or defaults when absent/corrupt). */
+/** Load the gateway config (or defaults when absent). A malformed entry throws
+ *  — a gateway that would silently run with the wrong shape is worse than one
+ *  that refuses to start. */
 export async function loadGatewayConfig(): Promise<GatewayConfig> {
+  let raw: Record<string, unknown>;
   try {
-    const raw = JSON.parse(await readFile(GATEWAY_CONFIG_FILE, 'utf-8')) as Record<string, unknown>;
-    const platforms: GatewayConfig['platforms'] = {};
-    const rawPlatforms = (raw.platforms ?? {}) as Record<string, Record<string, unknown>>;
-    for (const [name, pcfg] of Object.entries(rawPlatforms)) {
-      if (pcfg && typeof pcfg === 'object') platforms[name] = platformConfigFromDict(pcfg);
-    }
-    return {
-      platforms,
-      sessionReset: { ...defaultGatewayConfig().sessionReset, ...((raw.session_reset ?? {}) as object) },
-    };
+    raw = JSON.parse(await readFile(GATEWAY_CONFIG_FILE, 'utf-8')) as Record<string, unknown>;
   } catch {
     return defaultGatewayConfig();
   }
+  const platforms: GatewayConfig['platforms'] = {};
+  const rawPlatforms = (raw.platforms ?? {}) as Record<string, Record<string, unknown>>;
+  for (const [id, pcfg] of Object.entries(rawPlatforms)) {
+    if (pcfg && typeof pcfg === 'object') platforms[id] = platformConfigFromDict(id, pcfg);
+  }
+  return {
+    platforms,
+    sessionReset: { ...defaultGatewayConfig().sessionReset, ...((raw.session_reset ?? {}) as object) },
+  };
 }
 
-/** Persist the gateway config (atomic write via rename). */
-export async function saveGatewayConfig(cfg: GatewayConfig): Promise<void> {
+/** Persist the on-disk document verbatim. The disk dialect is snake_case;
+ *  callers that hold a parsed `GatewayConfig` write its disk form instead. */
+export async function writeGatewayConfigDocument(doc: Record<string, unknown>): Promise<void> {
+  await mkdir(LUCKY_DIR, { recursive: true });
+  await writeFile(GATEWAY_CONFIG_FILE, JSON.stringify(doc, null, 2));
+}
+
+/** Raw on-disk document, or null when absent/unreadable. The migration path
+ *  reads this instead of the parsed config so it can see the pre-instance
+ *  shape the parser refuses. */
+export async function readGatewayConfigFile(): Promise<Record<string, unknown> | null> {
   try {
-    await mkdir(LUCKY_DIR, { recursive: true });
-    await writeFile(GATEWAY_CONFIG_FILE, JSON.stringify(cfg, null, 2));
+    const raw = JSON.parse(await readFile(GATEWAY_CONFIG_FILE, 'utf-8')) as unknown;
+    return raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
   } catch {
-    /* best-effort */
+    return null;
   }
 }
 

@@ -1,5 +1,3 @@
-import type { BaseMessage } from '@langchain/core/messages';
-
 export interface ToolApproval {
   toolCallId: string;
   toolName: string;
@@ -56,37 +54,3 @@ export type AgentPhase = 'init' | 'routing' | 'executing' | 'reviewing' | 'compa
  *                    not the approval gate, so they still pause —
  *                    bypass-immune, matching Claude Code. */
 export type AgentMode = 'default' | 'plan' | 'accept-edits' | 'bypass-permissions';
-
-/** Per-turn agent state. The loop owns one instance and mutates it directly:
- *  message accumulation (RemoveMessage drops / replace-by-id / append in
- *  `applyMessagesReducer`), error append, and metadata merge all happen at the
- *  call site. The LangGraph `Annotation.Root` reducer machinery was purged with
- *  the runtime swap, so these fields are plain data now — no per-field reducer. */
-export interface AgentStateType {
-  // ── conversation ──
-  messages: BaseMessage[];
-  // ── identity ──
-  sessionId: string;
-  personaId: string;
-  // ── flow control ──
-  /** Drives routing + external status display */
-  phase: AgentPhase;
-  taskContext: TaskContext | null;
-  /** Populated by callModel when a tool declares `interactive: ToolApproval`;
-   *  consumed by the loop's approveTool routing. */
-  pendingApprovals: ToolApproval[];
-  /** Current sub-agent nesting depth. 0 at the top-level invoke, +1 each
-   *  time a `subagent` tool spawns a nested sub-agent. Recursion is not
-   *  runtime-gated (CC parity); the nested-task loop itself is capped at
-   *  20 turns per spawn. Used to label messages with their depth so the
-   *  TUI can indent sub-agent output under the parent tool card. */
-  subagentDepth: number;
-  // ── diagnostics ──
-  /** Errors accumulated within the current turn. Reset to `[]` at the start of
-   *  each turn by the loop (runTurn seeds a fresh array) — a plain
-   *  accumulator, no reducer. */
-  errors: GraphError[];
-  // ── extensible context ──
-  /** Set by reviewOutput (compaction notes), read by finalize */
-  metadata: Record<string, unknown>;
-}

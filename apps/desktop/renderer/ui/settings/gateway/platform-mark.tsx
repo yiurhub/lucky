@@ -1,7 +1,5 @@
-// Brand mark renderer for gateway platforms. Official vectors render
-// monochrome through a current-color mask (tile state tinting keeps working);
-// the one official raster (feishu .ico — no obtainable vector) shows its own
-// brand colour; non-brand platforms fall back to the neutral stroke glyph.
+// Brand mark renderer for gateway platforms: the platform's own asset when
+// one ships, otherwise the neutral stroke glyph.
 import { Icon } from '@renderer/ui/components/icon';
 import css from '../gateway-panel.module.css';
 import { makeScoped } from '../scoped';

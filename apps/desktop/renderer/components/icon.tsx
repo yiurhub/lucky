@@ -365,6 +365,20 @@ const paths = {
       <path d="M13.5 6.5l3.5 3.5" />
     </>
   ),
+  eye: (
+    <>
+      <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" />
+      <circle cx="12" cy="12" r="2.8" />
+    </>
+  ),
+  'eye-off': (
+    <>
+      <path d="M6.3 6.6C3.7 8.2 2 12 2 12s3.6 6.5 10 6.5c2 0 3.6-.5 4.9-1.3" />
+      <path d="M9.6 5.7A9.8 9.8 0 0 1 12 5.5c6.4 0 10 6.5 10 6.5a17 17 0 0 1-3 3.9" />
+      <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
+      <path d="M3.5 3.5l17 17" />
+    </>
+  ),
   globe: (
     <>
       <circle cx="12" cy="12" r="9" />
@@ -488,9 +502,9 @@ const paths = {
   /* ── Gateway platform marks ────────────────────────────────
      Brand platforms render OFFICIAL mark files (simple-icons /
      TDesign / Ant Design vectors + the feishu .ico) through
-     gateway/platform-mark.tsx via current-color mask — they are
-     NOT drawn here. Only the non-brand fallbacks live in this
-     map, keeping the neutral stroke family. */
+     gateway/platform-mark.tsx — they are NOT drawn here. Only the
+     non-brand fallbacks live in this map, keeping the neutral stroke
+     family. */
   // Webhook — the chain-of-hooks mark (lucide "webhook" outline, ISC).
   'plat-webhook': (
     <>

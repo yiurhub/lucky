@@ -103,8 +103,11 @@ interface UsageTrendPoint {
  *  HTTP failure → `{ ok: false, status, error }`, success → the route body
  *  (whose own `status: 'error'` means "saved but the connect probe failed"). */
 type McpWriteEnvelope =
-  | { ok: true; data: { ok: boolean; id: string; status?: string; toolCount?: number; error?: string } }
-  | { ok: false; status: number; error?: string };
+  | {
+      ok: true;
+      data: { ok: boolean; id: string; status?: string; toolCount?: number; error?: string; needsAuth?: boolean };
+    }
+  | { ok: false; status: number; error?: string; needsAuth?: boolean };
 
 interface LuckyAPI {
   settings: {
@@ -183,7 +186,6 @@ interface LuckyAPI {
     ): Promise<{
       id: string;
       count: number;
-      systemPrompt?: string;
       totalTokens: number;
       currentTokens: number;
       messages: SessionMessage[];
@@ -191,7 +193,7 @@ interface LuckyAPI {
     messages(
       id: string,
       opts?: { limit?: number; before?: string; anchorMessageId?: string; contentMode?: 'compact' | 'full' }
-    ): Promise<(MessageCursorPage & { system_prompt?: string }) | null>;
+    ): Promise<MessageCursorPage | null>;
     stats(id: string): Promise<SessionStats | null>;
     delete(id: string): Promise<{ ok: boolean } | null>;
     reset(id: string): Promise<{ ok: boolean } | null>;
@@ -221,7 +223,7 @@ interface LuckyAPI {
      *  Each hit carries `registryId` so install resolves from the right hub. */
     search(q: string): Promise<{ results: RegistryHit[]; error?: string } | null>;
     install(body: { source: string; registryId?: string }): Promise<{ results: unknown[] } | null>;
-    uninstall(name: string): Promise<{ ok: boolean } | null>;
+    uninstall(name: string): Promise<BackendEnvelope<{ ok: boolean }>>;
     /** Toggle a skill's enabled state. The backend persists and emits
      *  a skill:enabled-changed event so any other open settings window
      *  can refresh. */
@@ -278,13 +280,14 @@ interface LuckyAPI {
         args: string[];
         env?: Record<string, string>;
         url?: string;
-        type?: 'http' | 'sse';
         headers?: Record<string, string>;
         auth?: string;
         source: 'ipc' | 'config';
         status: string;
         toolCount: number;
         lastError?: string;
+        /** 401/403 or an OAuth park — the panel offers the authorization flow. */
+        needsAuth?: boolean;
         enabled: boolean;
       }[]
     >;
@@ -296,13 +299,14 @@ interface LuckyAPI {
         args: string[];
         env?: Record<string, string>;
         url?: string;
-        type?: 'http' | 'sse';
         headers?: Record<string, string>;
         auth?: string;
         source: 'ipc' | 'config';
         status: string;
         toolCount: number;
         lastError?: string;
+        /** 401/403 or an OAuth park — the panel offers the authorization flow. */
+        needsAuth?: boolean;
         enabled: boolean;
       }[]
     >;
@@ -312,7 +316,7 @@ interface LuckyAPI {
     add(
       body:
         | { name: string; command: string; args: string[]; env?: Record<string, string> }
-        | { name: string; url: string; type?: 'http' | 'sse'; headers?: Record<string, string>; auth?: 'oauth' }
+        | { name: string; url: string; headers?: Record<string, string>; auth?: 'oauth' }
     ): Promise<McpWriteEnvelope | null>;
     /** Edit an existing IPC-managed server. Implemented as a remove+add on
      *  the backend; a renamed server's old connection is torn down and the
@@ -321,7 +325,7 @@ interface LuckyAPI {
       id: string,
       body:
         | { name: string; command: string; args: string[]; env?: Record<string, string> }
-        | { name: string; url: string; type?: 'http' | 'sse'; headers?: Record<string, string>; auth?: 'oauth' }
+        | { name: string; url: string; headers?: Record<string, string>; auth?: 'oauth' }
     ): Promise<McpWriteEnvelope | null>;
     remove(id: string): Promise<{ ok: boolean } | null>;
     test(id: string): Promise<{
@@ -332,6 +336,9 @@ interface LuckyAPI {
       error?: string;
       latencyMs?: number;
     } | null>;
+    /** Start the backend's OAuth flow for a parked server — resolves as soon
+     *  as the flow is launched, then the panel re-polls the list. */
+    authenticate(id: string): Promise<BackendEnvelope<{ ok: boolean; status?: string }> | null>;
     /** Probe a remote endpoint before it is saved (standalone pre-flight). */
     testUrl(body: { url: string; headers?: Record<string, string> }): Promise<{
       ok: boolean;

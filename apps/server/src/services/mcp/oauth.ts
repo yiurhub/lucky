@@ -1,15 +1,16 @@
 /** OAuth 2.1 support for MCP servers — port of hermes's
  *  `mcp_oauth_manager.py` + `mcp_oauth.py`.
  *
- *  Implements the `OAuthClientProvider` interface expected by
- *  `@modelcontextprotocol/sdk` (via `@langchain/mcp-adapters`).
+ *  Implements the `OAuthClientProvider` interface that
+ *  `@modelcontextprotocol/sdk`'s `auth()` drives.
  *  Handles the full OAuth flow: RFC 9728 metadata discovery →
  *  dynamic client registration → PKCE → browser authorization →
  *  local callback server → token exchange → disk persistence. */
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { getLuckyDir } from '@/config/index.js';
+import { atomicWriteJson } from '@/config/engine.js';
 import logger from '@/utils/logger.js';
 
 const log = logger('mcp-oauth');
@@ -71,12 +72,11 @@ async function readJson<T>(p: string): Promise<T | undefined> {
     return undefined;
   }
 }
+/** Ride the shared atomic writer: Windows intermittently EPERMs a rename while
+ *  the destination is held open (AV/indexer) and that helper retries it. */
 async function writeJson(p: string, d: unknown): Promise<void> {
   await ensureTokensDir();
-  const tmp = `${p}.tmp`;
-  await writeFile(tmp, JSON.stringify(d, null, 2));
-  const { rename } = await import('node:fs/promises');
-  await rename(tmp, p);
+  atomicWriteJson(p, d);
 }
 
 // ── RFC 9728 + 8414 metadata discovery ─────────────────────────────
@@ -110,22 +110,18 @@ async function discoverMetadata(serverUrl: string): Promise<OAuthMetadata> {
   return {};
 }
 
-// ── Token exchange ─────────────────────────────────────────────────
+// ── Token requests ─────────────────────────────────────────────────
 
-async function exchangeCode(
+/** POST one grant to the token endpoint — the shared request path for the
+ *  code exchange and the refresh grant, so both present the client the same
+ *  way. The endpoint's own description rides the error: a rejected grant is
+ *  the only signal that a stored credential is dead. */
+async function postToken(
   tokenEndpoint: string,
-  code: string,
-  codeVerifier: string,
-  redirectUri: string,
+  grant: Record<string, string>,
   clientId: string
 ): Promise<StoredTokens> {
-  const body = new URLSearchParams({
-    grant_type: 'authorization_code',
-    code,
-    code_verifier: codeVerifier,
-    redirect_uri: redirectUri,
-    client_id: clientId,
-  });
+  const body = new URLSearchParams({ ...grant, client_id: clientId });
   const res = await fetch(tokenEndpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -134,9 +130,20 @@ async function exchangeCode(
   });
   if (!res.ok) {
     const err = await res.text();
-    throw new Error(`Token exchange failed: ${res.status} ${err}`);
+    throw new Error(`Token request failed: ${res.status} ${err}`);
   }
   return (await res.json()) as StoredTokens;
+}
+
+/** Persist a token record, stamping the absolute expiry the readers compare
+ *  against. A reply carrying no `expires_in` leaves the expiry unset, so the
+ *  record reads as non-expiring rather than as instantly stale. */
+async function storeTokens(serverName: string, tokens: StoredTokens): Promise<void> {
+  const toStore: StoredTokens = { ...tokens };
+  if (toStore.expires_in) {
+    toStore.expires_at = Math.floor(Date.now() / 1000) + toStore.expires_in;
+  }
+  await writeJson(tokensPath(serverName), toStore);
 }
 
 // ── PKCE helpers ───────────────────────────────────────────────────
@@ -167,6 +174,8 @@ function generateState(): string {
 
 // ── Callback server ────────────────────────────────────────────────
 
+/** The listener is in-process, so restarting lucky voids any authorization
+ *  in flight — the browser's redirect then lands on a closed port. */
 function waitForCallback(port: number): Promise<{ code: string; state: string }> {
   return new Promise((resolve, reject) => {
     const server = createServer((req: IncomingMessage, res: ServerResponse) => {
@@ -216,6 +225,24 @@ async function openBrowser(url: string): Promise<void> {
 // ── Provider cache ─────────────────────────────────────────────────
 
 const providerCache = new Map<string, OAuthClientProvider>();
+
+/** Scope → stored files to drop. A token is single-use alongside the PKCE
+ *  verifier that minted it; discovery state is the metadata cache a re-auth
+ *  rewrites anyway. */
+async function dropCredentials(
+  serverName: string,
+  scope: 'all' | 'client' | 'tokens' | 'verifier' | 'discovery'
+): Promise<void> {
+  const files: Record<typeof scope, string[]> = {
+    all: [tokensPath(serverName), clientPath(serverName), verifierPath(serverName), metaPath(serverName)],
+    tokens: [tokensPath(serverName), verifierPath(serverName)],
+    verifier: [verifierPath(serverName)],
+    client: [clientPath(serverName)],
+    discovery: [metaPath(serverName)],
+  };
+  await Promise.all(files[scope].map((p) => rm(p, { force: true })));
+  log.info({ server: serverName, scope }, 'dropped stored OAuth credentials');
+}
 
 /** Build the OAuthClientProvider for a given MCP server. Cached per server. */
 export async function buildOAuthProvider(serverName: string, serverUrl: string): Promise<OAuthClientProvider> {
@@ -269,17 +296,22 @@ export async function buildOAuthProvider(serverName: string, serverUrl: string):
     },
 
     async saveTokens(tokens: any) {
-      const toStore: StoredTokens = { ...tokens };
-      if (toStore.expires_in) {
-        toStore.expires_at = Math.floor(Date.now() / 1000) + toStore.expires_in;
-      }
-      await writeJson(tokensPath(serverName), toStore);
+      await storeTokens(serverName, tokens);
       log.info({ server: serverName }, 'Saved OAuth tokens');
     },
 
+    /** The SDK calls this when the server has declared a credential dead —
+     *  `invalid_grant` on a refresh, `invalid_client` on a client. Without it
+     *  the dead refresh token stays on disk, every later `auth()` retries it,
+     *  and the fresh browser authorization it is meant to fall back to never
+     *  opens. */
+    async invalidateCredentials(scope: 'all' | 'client' | 'tokens' | 'verifier' | 'discovery') {
+      await dropCredentials(serverName, scope);
+    },
+
     /** Opens browser + starts callback server + exchanges code for tokens.
-     *  This runs the FULL OAuth flow inline because `@langchain/mcp-adapters`
-     *  doesn't support the SDK's `finishAuth` two-step pattern. */
+     *  The whole round-trip runs inline here instead of the SDK's `finishAuth`
+     *  two-step, so `auth()` returns with the tokens already saved. */
     async redirectToAuthorization(authorizationUrl: URL) {
       log.info({ server: serverName, url: authorizationUrl.toString() }, 'OAuth authorization starting');
       console.log(`\n  OAuth authorization required for "${serverName}":`);
@@ -312,12 +344,12 @@ export async function buildOAuthProvider(serverName: string, serverUrl: string):
       const { code } = await waitForCallback(callbackPort);
 
       // Exchange code for tokens
-      const tokens = await exchangeCode(metadata.token_endpoint, code, codeVerifier, redirectUri, clientInfo.client_id);
-      const toStore: StoredTokens = { ...tokens };
-      if (toStore.expires_in) {
-        toStore.expires_at = Math.floor(Date.now() / 1000) + toStore.expires_in;
-      }
-      await writeJson(tokensPath(serverName), toStore);
+      const tokens = await postToken(
+        metadata.token_endpoint,
+        { grant_type: 'authorization_code', code, code_verifier: codeVerifier, redirect_uri: redirectUri },
+        clientInfo.client_id
+      );
+      await storeTokens(serverName, tokens);
       // Save metadata for future refreshes
       await writeJson(metaPath(serverName), metadata);
       log.info({ server: serverName }, 'OAuth authorization complete — tokens saved');
@@ -339,21 +371,68 @@ export async function buildOAuthProvider(serverName: string, serverUrl: string):
   return provider;
 }
 
-/** Check if we have valid (non-expired) tokens for a server. */
-export async function hasValidTokens(serverName: string): Promise<boolean> {
-  const tokens = await readJson<StoredTokens>(tokensPath(serverName));
-  if (!tokens?.access_token) return false;
-  if (tokens.expires_at && tokens.expires_at < Date.now() / 1000) return !!tokens.refresh_token;
-  return true;
+/** Live access token for a server, when one can be presented — mount-time
+ *  Authorization header translation for streamable-http servers (the dsh
+ *  mcp-client carries auth as static headers, not an OAuth client). An
+ *  expired token is refreshed in place; `undefined` means the caller must
+ *  re-authorize, never a dead token handed over as a live one. */
+export async function readAccessToken(serverName: string): Promise<string | undefined> {
+  const stored = await readJson<StoredTokens>(tokensPath(serverName));
+  if (!stored?.access_token) return undefined;
+  if (!stored.expires_at || stored.expires_at > Date.now() / 1000) return stored.access_token;
+  if (!stored.refresh_token) return undefined;
+  return refreshOnce(serverName, stored.refresh_token);
 }
 
-/** Current access token for a server, when stored and unexpired — mount-time
- *  Authorization header translation for streamable-http servers (the dsh
- *  mcp-client carries auth as static headers, not an OAuth client). */
-export async function readAccessToken(serverName: string): Promise<string | undefined> {
-  if (!(await hasValidTokens(serverName))) return undefined;
-  const stored = await readJson<StoredTokens>(tokensPath(serverName));
-  return stored?.access_token;
+/** Single-flight per server, NOT `withSlot`: that caps request concurrency
+ *  process-wide, while the hazard here is one expired token refreshed N times
+ *  — providers rate-limit the grant and may invalidate the whole family when a
+ *  refresh token is presented twice. Concurrent callers share one request. */
+const refreshInFlight = new Map<string, Promise<string | undefined>>();
+
+function refreshOnce(serverName: string, refreshToken: string): Promise<string | undefined> {
+  let pending = refreshInFlight.get(serverName);
+  if (!pending) {
+    pending = refreshTokens(serverName, refreshToken).finally(() => refreshInFlight.delete(serverName));
+    refreshInFlight.set(serverName, pending);
+  }
+  return pending;
+}
+
+/** Refresh grant against the endpoint the interactive flow stored, then
+ *  persist the rotated record. Every failure — endpoint unknown, grant
+ *  rejected, network down — answers `undefined`, which the caller reads as a
+ *  real needs-auth. The stored record is deliberately left in place: a
+ *  provider hiccup must not cost the credential, and the SDK drops it through
+ *  {@link dropCredentials} once a re-authorization decides it is dead. */
+async function refreshTokens(serverName: string, refreshToken: string): Promise<string | undefined> {
+  try {
+    const [meta, client] = await Promise.all([
+      readJson<OAuthMetadata>(metaPath(serverName)),
+      readJson<StoredClientInfo>(clientPath(serverName)),
+    ]);
+    if (!meta?.token_endpoint || !client?.client_id) {
+      log.warn({ server: serverName }, 'no stored token endpoint — re-authorization required');
+      return undefined;
+    }
+    const tokens = await postToken(
+      meta.token_endpoint,
+      { grant_type: 'refresh_token', refresh_token: refreshToken },
+      client.client_id
+    );
+    // A provider that does not rotate the refresh token omits it from the
+    // reply — the stored one stays the live credential.
+    const toStore: StoredTokens = { ...tokens, refresh_token: tokens.refresh_token ?? refreshToken };
+    await storeTokens(serverName, toStore);
+    log.info({ server: serverName }, 'OAuth access token refreshed');
+    return toStore.access_token;
+  } catch (e: any) {
+    log.warn(
+      { server: serverName, err: e?.message ?? String(e) },
+      'OAuth token refresh failed — re-authorization required'
+    );
+    return undefined;
+  }
 }
 
 async function getFreePort(): Promise<number> {

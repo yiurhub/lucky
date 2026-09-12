@@ -3,7 +3,7 @@
 
 import { useEffect, useState } from 'react';
 import { useStores, useUIActions } from '@renderer/core/stores';
-import { DataRow, Button, Modal } from '@renderer/ui/primitives';
+import { DataRow, Button, Modal, Skeleton } from '@renderer/ui/primitives';
 import { Icon } from '@renderer/ui/components/icon';
 import { getVoiceId } from '@shared/types';
 import css from './about-panel.module.css';
@@ -65,11 +65,17 @@ export function AboutPanel(): React.JSX.Element {
                   lucky-live2d
                 </span>
               }
-              value={info ? `v${info.version}` : '加载中…'}
+              value={info ? `v${info.version}` : <Skeleton height={13} width={64} />}
             />
             <DataRow
               label="平台"
-              value={info ? `electron ${info.electron} · node ${info.node} · ${info.platform}` : '加载中…'}
+              value={
+                info ? (
+                  `electron ${info.electron} · node ${info.node} · ${info.platform}`
+                ) : (
+                  <Skeleton height={13} width={210} />
+                )
+              }
             />
           </div>
         </div>

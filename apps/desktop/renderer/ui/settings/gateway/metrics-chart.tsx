@@ -1,6 +1,7 @@
-// Per-platform traffic chart — echarts grouped bars (入站 / 出站 / 失败) on
-// echarts/core, same tree-shaken setup as the memory panel's graph. Renders
-// only when at least one platform has traffic; colours are --dsw-* tokens.
+// Per-instance traffic chart — echarts grouped bars (入站 / 出站 / 失败) on
+// echarts/core, same tree-shaken setup as the memory panel's graph. Bars are
+// keyed by gateway instance id. Renders only when at least one instance has
+// traffic; colours are --dsw-* tokens.
 import { useEffect, useMemo, useRef } from 'react';
 import * as echarts from 'echarts/core';
 import { BarChart } from 'echarts/charts';
@@ -8,7 +9,6 @@ import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/compon
 import { CanvasRenderer } from 'echarts/renderers';
 import type { EChartsType } from 'echarts/core';
 import type { GatewayPlatformMetrics } from '@renderer/apis/gateway';
-import { platformMeta } from './platform';
 
 echarts.use([BarChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer]);
 
@@ -100,12 +100,7 @@ export function GatewayMetricsChart({ metrics }: Props): React.JSX.Element {
           data: platforms,
           axisLine: { lineStyle: { color: colors.split } },
           axisTick: { show: false },
-          axisLabel: {
-            color: colors.label,
-            fontSize: 11,
-            interval: 0,
-            formatter: (v: string) => platformMeta(v).label,
-          },
+          axisLabel: { color: colors.label, fontSize: 11, interval: 0 },
         },
         yAxis: {
           type: 'value',

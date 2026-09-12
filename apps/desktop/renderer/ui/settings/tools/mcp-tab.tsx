@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { EmptyState, Button, AdaptiveGridSkeleton } from '@renderer/ui/primitives';
 import { Icon } from '@renderer/ui/components/icon';
 import { connectEvents } from '@renderer/core/api-client';
@@ -6,9 +6,15 @@ import css from '../tools-panel.module.css';
 import { makeScoped } from '../scoped';
 import { McpAddModal, type McpAddPayload } from './mcp-add';
 import { HubSearch } from './hub-search';
-import { CARD_ROW_PX, tileInitial } from './shared';
+import { CARD_ROW_PX, ROW_STAGGER_MS, rowDelay, tileInitial } from './shared';
 
 const m = makeScoped(css);
+
+/** Browser-callback window for the OAuth flow. The panel polls the server
+ *  list until the park clears — either it connected, or the flow gave up and
+ *  the card stays actionable for a retry. */
+const AUTH_POLL_MS = 2500;
+const AUTH_POLL_ATTEMPTS = 120;
 
 // `source` discriminates IPC-managed entries (added/edited via this tab,
 // toggleable, removable) from config-sourced seeds (the agent's runtime
@@ -23,19 +29,21 @@ interface McpServer {
   args: string[];
   env?: Record<string, string>;
   url?: string;
-  type?: 'http' | 'sse';
   headers?: Record<string, string>;
   auth?: string;
   status: string;
   toolCount: number;
   lastError?: string;
+  /** The endpoint answered 401/403, or the entry is parked on OAuth — the
+   *  card offers the authorization flow instead of a dead end. */
+  needsAuth?: boolean;
   enabled: boolean;
   source?: 'ipc' | 'config';
 }
 interface McpTestFlash {
   ok: boolean;
   /** The endpoint answered 401/403 — alive but unauthenticated. Rendered
-   *  as NEEDS AUTH instead of the blanket UNREACHABLE. */
+   *  as 需要认证 instead of the blanket 无法连接. */
   needsAuth?: boolean;
   /** Fetch-layer failure — lucky's backend itself was unreachable, which
    *  says nothing about the MCP endpoint. Rendered as 后端不可达. */
@@ -56,10 +64,22 @@ export function McpTab(): React.JSX.Element {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [mode, setMode] = useState<McpModalState>({ kind: 'closed' });
   const [refreshing, setRefreshing] = useState(false);
-  const [testingId, setTestingId] = useState<string | null>(null);
+  // Per-id locks, never one shared slot: a single hung row must not disable
+  // the same affordance on every other row. `authorizing` outlives the click
+  // (the OAuth flow waits on a browser round-trip).
+  const [testing, setTesting] = useState<Set<string>>(new Set());
+  const [authorizing, setAuthorizing] = useState<Set<string>>(new Set());
   const [flash, setFlash] = useState<Record<string, McpTestFlash>>({});
   const [removing, setRemoving] = useState<Set<string>>(new Set());
   const [toggling, setToggling] = useState<Set<string>>(new Set());
+  // Set on unmount so the authorization poll stops touching state.
+  const gone = useRef(false);
+  useEffect(
+    () => () => {
+      gone.current = true;
+    },
+    []
+  );
   // True while HubSearch is showing registry hit rows — the SERVERS list
   // below steps aside so the results replace it, and returns once the
   // query is cleared.
@@ -126,16 +146,18 @@ export function McpTab(): React.JSX.Element {
     setToggling((prev) => new Set(prev).add(id));
     try {
       // Re-enable: probe first via the test endpoint. If the probe fails
-      // (UNREACHABLE) or throws, abort the re-enable — the optimistic
+      // (无法连接) or throws, abort the re-enable — the optimistic
       // enabled flip hasn't happened yet, so no revert is needed. The
       // probe result lands in the shared `flash` state so the user sees
-      // the same REACHABLE / UNREACHABLE overlay they'd see from the test
-      // button.
+      // the same 可连接 / 无法连接 overlay they'd see from the test
+      // button. A 401/403 counts as reachable: the server answers, it
+      // just needs authorization — enabling it is what parks it so the
+      // 授权 affordance appears.
       if (enabled) {
         let probeOk = false;
         try {
           const r = await window.lucky.mcp.test(id);
-          probeOk = !!(r && 'ok' in r && r.ok);
+          probeOk = !!r?.ok || !!r?.needsAuth;
           setFlash((prev) => ({
             ...prev,
             [id]: { ok: probeOk, needsAuth: !!r?.needsAuth, backendDown: !r || !!r.backendDown, at: Date.now() },
@@ -186,13 +208,12 @@ export function McpTab(): React.JSX.Element {
     payload: McpAddPayload
   ):
     | { name: string; command: string; args: string[]; env?: Record<string, string> }
-    | { name: string; url: string; type?: 'http' | 'sse'; headers?: Record<string, string>; auth?: 'oauth' } {
+    | { name: string; url: string; headers?: Record<string, string>; auth?: 'oauth' } {
     return 'command' in payload
       ? { name: payload.name, command: payload.command, args: payload.args, env: payload.env }
       : {
           name: payload.name,
           url: payload.url,
-          ...(payload.type ? { type: payload.type } : {}),
           ...(payload.auth ? { auth: payload.auth } : {}),
           ...(payload.headers ? { headers: payload.headers } : {}),
         };
@@ -201,12 +222,15 @@ export function McpTab(): React.JSX.Element {
    *  unwrap it so both the HTTP failure (`{ok:false,status,error}` — a
    *  rolled-back remote add/amend surfaces here) and the "saved but
    *  connect probe failed" route body (`data.status === 'error'`, stdio)
-   *  reach the modal's inline error. */
+   *  reach the modal's inline error. A parked (auth: oauth) entry is
+   *  `data.status === 'error'` too but nothing failed: it saved and waits
+   *  for the authorization flow, so it closes the modal as a success. */
   function unwrap(
     r: NonNullable<Awaited<ReturnType<typeof window.lucky.mcp.add>>>,
     savedMsg: string
   ): { ok: boolean; error?: string } {
     if (!r.ok) return { ok: false, error: r.error ?? `HTTP ${r.status}` };
+    if (r.data?.needsAuth) return { ok: true };
     if (r.data?.status === 'error') return { ok: false, error: r.data.error ?? savedMsg };
     return { ok: true };
   }
@@ -248,11 +272,11 @@ export function McpTab(): React.JSX.Element {
     }, 280);
   }
   async function test(id: string): Promise<void> {
-    if (testingId) return;
-    setTestingId(id);
+    if (testing.has(id)) return;
+    setTesting((prev) => new Set(prev).add(id));
     try {
       const r = await window.lucky.mcp.test(id);
-      const ok = !!(r && 'ok' in r && r.ok);
+      const ok = !!r?.ok;
       setFlash((prev) => ({
         ...prev,
         [id]: { ok, needsAuth: !!r?.needsAuth, backendDown: !r || !!r.backendDown, at: Date.now() },
@@ -273,7 +297,41 @@ export function McpTab(): React.JSX.Element {
     } catch {
       setFlash((prev) => ({ ...prev, [id]: { ok: false, backendDown: true, at: Date.now() } }));
     } finally {
-      setTestingId(null);
+      setTesting((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+    }
+  }
+  /** Start the backend's OAuth flow for a parked server, then re-read the
+   *  list until the park clears. The backend answers as soon as the flow is
+   *  launched (the browser callback is minutes away), so this poll is what
+   *  reports the outcome. */
+  async function authorize(id: string): Promise<void> {
+    if (authorizing.has(id)) return;
+    setAuthorizing((prev) => new Set(prev).add(id));
+    try {
+      const r = await window.lucky.mcp.authenticate(id);
+      if (!r) {
+        setLoadError('后端不可达 — 检查 lucky 是否在运行');
+        return;
+      }
+      if (!r.ok) {
+        setLoadError(r.error ?? '授权未能启动');
+        return;
+      }
+      for (let i = 0; i < AUTH_POLL_ATTEMPTS && !gone.current; i++) {
+        await new Promise((resolve) => window.setTimeout(resolve, AUTH_POLL_MS));
+        const list = await fetchFast();
+        if (!list.some((s) => s.id === id && s.needsAuth)) break;
+      }
+    } finally {
+      setAuthorizing((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
     }
   }
 
@@ -289,7 +347,6 @@ export function McpTab(): React.JSX.Element {
       ? {
           name: s.name,
           url: s.url,
-          ...(s.type ? { type: s.type } : {}),
           ...(s.auth === 'oauth' ? { auth: s.auth } : {}),
           ...(s.headers ? { headers: s.headers } : {}),
         }
@@ -343,6 +400,7 @@ export function McpTab(): React.JSX.Element {
           <AdaptiveGridSkeleton
             variant="row"
             rowHeight={CARD_ROW_PX}
+            staggerMs={ROW_STAGGER_MS}
             min={2}
             onSkip={() => setServers([])}
             skipHint="点击跳过加载"
@@ -360,12 +418,14 @@ export function McpTab(): React.JSX.Element {
                 key={s.id}
                 server={s}
                 delay={i}
-                testing={testingId === s.id}
+                testing={testing.has(s.id)}
+                authorizing={authorizing.has(s.id)}
                 flash={flash[s.id] ?? null}
                 removing={removing.has(s.id)}
                 toggling={toggling.has(s.id)}
                 onRemove={() => remove(s.id)}
                 onTest={() => void test(s.id)}
+                onAuthorize={() => void authorize(s.id)}
                 onEdit={() =>
                   setMode({
                     kind: 'amend',
@@ -401,11 +461,16 @@ interface McpCardProps {
   server: McpServer;
   delay: number;
   testing: boolean;
+  /** The OAuth flow for this row is running — its start round-trip plus the
+   *  browser callback. */
+  authorizing: boolean;
   flash: McpTestFlash | null;
   removing: boolean;
   toggling: boolean;
   onRemove: () => void;
   onTest: () => void;
+  /** Starts the OAuth flow (rows reporting needsAuth only). */
+  onAuthorize: () => void;
   onEdit: () => void;
   /** Opens the inspect modal — only fires for read-only (config-sourced)
    *  cards; writable cards route right-click to onEdit instead. */
@@ -417,11 +482,13 @@ function McpCard({
   server,
   delay,
   testing,
+  authorizing,
   flash,
   removing,
   toggling,
   onRemove,
   onTest,
+  onAuthorize,
   onEdit,
   onView,
   onToggle,
@@ -463,7 +530,7 @@ function McpCard({
       role={readOnly ? undefined : 'button'}
       tabIndex={readOnly ? undefined : 0}
       className={cardClass}
-      style={{ '--row-delay': `${Math.min(delay, 8) * 50}ms` } as React.CSSProperties}
+      style={{ '--row-delay': rowDelay(delay) } as React.CSSProperties}
       onClick={readOnly ? undefined : onToggle}
       onContextMenu={
         readOnly
@@ -516,7 +583,7 @@ function McpCard({
           )}
         </div>
         <div className="hit-card-tags">
-          <span className={`hit-tag${statusTagClass}`}>{stateLabel}</span>
+          <span className={`hit-tag hit-card-status${statusTagClass}`}>{stateLabel}</span>
           {readOnly ? (
             <span className="hit-tag" title="来源：config.json（只读）">
               config.json
@@ -530,13 +597,33 @@ function McpCard({
         </div>
       </div>
       <div className="hit-card-actions">
-        <span className="hit-card-source">{server.url ? (server.type ?? 'remote') : 'stdio'}</span>
+        <span className="hit-card-source">{server.url ? 'remote' : 'stdio'}</span>
         {/* Test button — backend /test accepts BOTH sources and BOTH
             transports (stdio spawn / remote initialize probe), so every
             card keeps the affordance. Remove + toggle stay locked to
             IPC-managed entries. */}
         {server.command || server.url || !readOnly ? (
           <span className="hit-card-mini-actions">
+            {/* Authorization entry point — the flash pill is a transient
+                verdict (absolute, pointer-events:none), so the affordance
+                lives here, where the row's parking state is persistent. */}
+            {server.needsAuth ? (
+              <button
+                type="button"
+                className="reg-card-mini-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onAuthorize();
+                }}
+                disabled={authorizing}
+                title="在浏览器中完成 OAuth 授权"
+                aria-label={`授权 ${server.name}`}
+              >
+                <span className={authorizing ? m('reg-card-spinner') : ''} aria-hidden>
+                  {authorizing ? null : <Icon name="globe" size={11} />}
+                </span>
+              </button>
+            ) : null}
             {server.command || server.url ? (
               <button
                 type="button"
@@ -575,13 +662,7 @@ function McpCard({
           <span className={m('reg-card-flash-pill')}>
             <Icon name={flash.ok ? 'check' : 'alert-triangle'} size={16} />
             <span>
-              {flash.ok
-                ? 'REACHABLE'
-                : flash.needsAuth
-                  ? 'NEEDS AUTH'
-                  : flash.backendDown
-                    ? '后端不可达'
-                    : 'UNREACHABLE'}
+              {flash.ok ? '可连接' : flash.needsAuth ? '需要认证' : flash.backendDown ? '后端不可达' : '无法连接'}
             </span>
           </span>
         </div>

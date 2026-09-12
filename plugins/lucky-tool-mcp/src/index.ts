@@ -7,11 +7,10 @@
  */
 import type { Context } from '@deepseek-ai/cordis';
 import type { ToolCallKind, ToolCallView, ToolDefinition } from '@deepseek-ai/dsh-tools';
-import type { StructuredTool } from '@langchain/core/tools';
 import z from '@deepseek-ai/schemastery';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import { mcpAuthTool } from 'lucky/dist/tools/mcp/mcp-auth.tool.js';
-import { toolMeta, type ToolMeta } from 'lucky/dist/tools/core.js';
+import { toolMeta, type LuckyTool, type ToolMeta } from 'lucky/dist/tools/core.js';
 
 /** Plugin name — must match the package name for dsh plugin loading. */
 export const name = '@lucky/dsh-tool-mcp';
@@ -27,7 +26,7 @@ export interface ResolvedConfig extends Record<string, unknown> {}
 /** Convert a tool's zod schema to a plain JSON Schema object for dsh.
  *  Falls back to an empty open object — a tool whose schema fails to
  *  convert still registers (raw tools own their input validation). */
-function jsonSchemaOf(t: StructuredTool): Record<string, unknown> {
+function jsonSchemaOf(t: LuckyTool): Record<string, unknown> {
   try {
     const { $schema: _drop, ...rest } = zodToJsonSchema(t.schema as never, { target: 'openApi3' }) as Record<
       string,
@@ -55,10 +54,10 @@ function presentCallOf(toolName: string, meta: ToolMeta | undefined, args: unkno
   return { card: 'generic', title: label ? `${title} (${label})` : title, kind, ...(label ? { rawInput: label } : {}) };
 }
 
-/** Adapt one lucky StructuredTool to a dsh ToolDefinition. Execution reuses
+/** Adapt one lucky tool to a dsh ToolDefinition. Execution reuses
  *  the lucky implementation (`t.invoke`) — sessionId falls back to lucky's
  *  default session, cancellation forwards `exec.signal`. */
-function toDefinition(t: StructuredTool): ToolDefinition {
+function toDefinition(t: LuckyTool): ToolDefinition {
   const meta = toolMeta[t.name];
   return {
     name: t.name,

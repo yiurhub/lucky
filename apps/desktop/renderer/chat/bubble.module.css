@@ -38,9 +38,13 @@
 
 .fading {
   /* Exit motion is driven by anime.js in BubbleImpl - the element is
-     unmounted on completion, so no CSS fill/forwards opacity ghost. Only
-     pointer-events die immediately here. */
+     unmounted on completion, so no CSS fill/forwards opacity ghost. The
+     entrance keyframe and the opacity transition both outrank the
+     exit's inline writes, so both are cancelled while fading; only
+     pointer-events dies immediately here. */
   pointer-events: none;
+  animation: none;
+  transition: none;
 }
 
 /* Trail: two fading dots descending from the bubble's near edge
@@ -267,7 +271,16 @@
   30%           { opacity: 1;    transform: scale(1.12) translateY(-1.5px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .dots i { animation: none; opacity: 0.6; }
+  /* Bloom, text rise and the trail's scale-in are movement. The trail
+     dots carry their resting state IN the animation, so it is re-stated
+     here; without it cancelling the animation would hide them. */
+  .bubble,
+  .text,
+  .trailDot,
+  .dots i { animation: none; }
+  .dots i { opacity: 0.6; }
+  .trailDotLg { opacity: 0.7; transform: scale(1); }
+  .trailDotSm { opacity: 0.4; transform: scale(1); }
 }
 
 /* Animated-HTML bubble content (tool status: spinner / checkmark).

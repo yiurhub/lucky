@@ -1,7 +1,7 @@
-{"name":"@lucky/dsh-skill","version":"0.1.0","description":"Registers lucky's installed skills (~/.lucky/skills) as a dsh ctx.skills provider","type":"module","main":"./lib/index.mjs","exports":{
+{"name":"@lucky/dsh-skill","version":"0.1.0","description":"Registers lucky's installed skills (~/.lucky/skills) as a dsh ctx.skills provider","type":"module","main":"./lib/index.js","exports":{
   ".": {
     "types": "./src/index.ts",
-    "default": "./lib/index.mjs"
+    "default": "./lib/index.js"
   }
 },"files":[
   "src"

@@ -160,6 +160,23 @@ export interface SessionListItem {
   inFlightTurn?: { startedAt: number; reason?: string } | null;
   /** Bound persona (character) resolved server-side. */
   boundPersona?: { id: string; name: string } | null;
+  /** dsh's `sessionListMetadata.blank` projection: the log holds no
+   *  `turn/start`, so the session is only a container. Read as false when the
+   *  server could not resolve it, so a missing bit never hides a row. */
+  blank?: boolean;
+}
+
+/** dsh's own session-list visibility rule — `sessionVisible` in its workspace
+ *  browser: a session that never started a turn is listed only while it is the
+ *  current one. Every session picker filters through here, so a dsh "new
+ *  session" row (or any other blank session) cannot surface as a conversation.
+ *  Archived sessions are already gone — the server drops them against dsh's
+ *  workspace-registry archive set before the payload is built. */
+export function visibleSessions<T extends { id: string; blank?: boolean }>(
+  rows: readonly T[],
+  current: string | null | undefined
+): T[] {
+  return rows.filter((s) => !s.blank || s.id === current);
 }
 
 /** List existing sessions — used by the create-agent modal's "bind to an
@@ -251,4 +268,20 @@ export async function replaceSessionMessage(sessionId: string, msgId: string, co
   }
   const body = (await res.json()) as { ok?: boolean };
   return body.ok === true;
+}
+
+/** Ask the dsh web UI to open one session — the navigating half of a row
+ *  click. Best-effort by contract: a backend whose dsh host is still booting,
+ *  or a build without the bridge plugin, answers false and the caller keeps
+ *  its plain window-open behaviour. */
+export async function openSessionInDsh(sessionId: string): Promise<boolean> {
+  const base = await getApiBaseUrl();
+  try {
+    const res = await fetch(`${base}/api/v1/sessions/${encodeURIComponent(sessionId)}/dsh-open`, { method: 'POST' });
+    if (!res.ok) return false;
+    const body = (await res.json()) as { ok?: boolean };
+    return body.ok === true;
+  } catch {
+    return false;
+  }
 }

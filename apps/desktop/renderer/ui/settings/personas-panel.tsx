@@ -11,8 +11,9 @@ import { makeScoped } from './scoped';
 
 const m = makeScoped(css);
 
-// Grid row height for the AdaptiveGridSkeleton.
-const PERSONA_ROW_PX = 124;
+// Grid row pitch for the AdaptiveGridSkeleton — card height + grid gap,
+// so the skeleton reserves exactly the rows the real grid will occupy.
+const PERSONA_ROW_PX = 180;
 
 export function PersonasPanel(): React.JSX.Element {
   const { personas, ui } = useStores();
@@ -91,7 +92,12 @@ export function PersonasPanel(): React.JSX.Element {
         </header>
 
         {loading ? (
-          <AdaptiveGridSkeleton rowHeight={PERSONA_ROW_PX} min={2} />
+          <AdaptiveGridSkeleton
+            rowHeight={PERSONA_ROW_PX}
+            min={2}
+            className={m('persona-grid')}
+            itemClassName={m('persona-card is-skeleton')}
+          />
         ) : sorted.length === 0 ? (
           <div className={m('personas-empty-wrap')}>
             <EmptyState

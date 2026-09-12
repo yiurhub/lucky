@@ -6,7 +6,9 @@
   padding: 16px 0;
   border-bottom: 1px solid var(--dsw-alias-border-l2);
 }
-.perm-add-pattern { flex: 1 1 220px; min-width: 180px; }
+/* Anchored to .perm-add so the 220px basis outranks the base field rule
+   regardless of which sheet loads last. */
+.perm-add .perm-add-pattern { flex: 1 1 220px; min-width: 180px; }
 .perm-add-decision,
 .perm-add-layer { flex: 0 0 auto; }
 .perm-groups {

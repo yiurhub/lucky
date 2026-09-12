@@ -3,8 +3,9 @@
 // Sub-components live in `./sessions/`; this file is the orchestrator.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AsyncContent, Button, Dropdown, Modal, Skeleton, TextInput } from '@renderer/ui/primitives';
+import { AsyncContent, Button, Dropdown, Modal, Skeleton, TextInput, useAdaptiveCount } from '@renderer/ui/primitives';
 import { Icon } from '@renderer/ui/components/icon';
+import { openSessionInDsh, visibleSessions } from '@renderer/apis/sessions';
 import { useStores } from '@renderer/core/stores';
 import { invalidateSettingsCache } from '@renderer/core/api-client';
 import type { Persona } from '@shared/types';
@@ -14,6 +15,10 @@ import css from './sessions-panel.module.css';
 import { makeScoped } from './scoped';
 
 const m = makeScoped(css);
+
+// Row pitch of a skeleton card (its box + the grid gap), for the adaptive
+// count that keeps the loading list the height of the visible panel.
+const SESSION_ROW_PX = 74;
 
 export function SessionsPanel(): React.JSX.Element {
   const { ui, personas: personasStore } = useStores();
@@ -80,7 +85,9 @@ export function SessionsPanel(): React.JSX.Element {
     await window.lucky.sessions.create({ id, persona: newPersona });
     setShowNew(false);
     setNewId('');
-    await refresh();
+    // dsh's create flow opens what it created; a fresh session holds no turn,
+    // so without the same step dsh's visibility rule would hide it immediately.
+    await bind(id);
   }
 
   async function bind(id: string): Promise<void> {
@@ -119,7 +126,11 @@ export function SessionsPanel(): React.JSX.Element {
   // the backend's `s.active` is always false in this code path.
   const ordered = useMemo(() => {
     if (!sessions) return null;
-    const enriched = sessions.map((s) => ({
+    // dsh's own visibility rule — dsh opened a session that never started a
+    // turn as its "new session" row, so it does not surface here as a
+    // conversation that never happened.
+    const listed = visibleSessions(sessions, activeSessionId);
+    const enriched = listed.map((s) => ({
       ...s,
       active: s.id === activeSessionId,
     }));
@@ -169,6 +180,11 @@ export function SessionsPanel(): React.JSX.Element {
                     session={s}
                     stats={s.stats ?? null}
                     onOpen={() => {
+                      // The navigation request goes first so the dsh page's next
+                      // poll already carries it; the window opens either way. A
+                      // bridge that is absent or still booting leaves today's
+                      // behaviour — open the agents window — untouched.
+                      void openSessionInDsh(s.id);
                       void window.lucky.window.open('agents');
                     }}
                     onBind={() => void bind(s.id)}
@@ -371,13 +387,15 @@ function DeleteSessionBody({ session: s }: { session: Session }): React.JSX.Elem
 }
 
 /** Session-card skeleton — matches the real .session-card layout
- *  (id block + bars + foot + actions) with staggered shimmer. */
+ *  (id block + bars + foot + actions) with staggered shimmer. The bones
+ *  are shared <Skeleton> primitives, so its shimmer is the same language
+ *  as every other loading surface. */
 function SessionCardSkeleton({ delay }: { delay: number }): React.JSX.Element {
   return (
     <div
-      className={m('session-card-sk')}
+      className={m('session-card-sk is-skeleton')}
       role="presentation"
-      style={{ '--skel-delay': `${delay}ms` } as React.CSSProperties}
+      style={{ '--row-delay': `${delay}ms` } as React.CSSProperties}
     >
       <div className={m('session-card-id')}>
         <Skeleton variant="circle" height={10} delay={delay} />
@@ -403,11 +421,14 @@ function SessionCardSkeleton({ delay }: { delay: number }): React.JSX.Element {
   );
 }
 
-/** Loading placeholder — 5 skeleton cards with40ms cascade. */
+/** Loading placeholder — as many cards as fill the visible panel, so a
+ *  tall panel never shows a short list of bones on top of empty space.
+ *  40ms cascade so they arrive in sequence instead of as one block. */
 function SessionsLoading(): React.JSX.Element {
+  const [n, ref] = useAdaptiveCount({ rowHeight: SESSION_ROW_PX, min: 3, singleColumn: true });
   return (
-    <div className={m('sessions-grid')} role="status" aria-label="加载会话中">
-      {[0, 1, 2, 3, 4].map((i) => (
+    <div ref={ref} className={m('sessions-grid')} role="status" aria-label="加载会话中">
+      {Array.from({ length: n }, (_, i) => (
         <SessionCardSkeleton key={i} delay={i * 40} />
       ))}
     </div>

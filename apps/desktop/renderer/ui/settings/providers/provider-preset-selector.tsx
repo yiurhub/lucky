@@ -9,6 +9,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '@renderer/ui/components/icon';
 import { ProviderIcon } from '@renderer/ui/components/provider-icon';
+import { Skeleton } from '@renderer/ui/primitives';
 import css from '../providers-panel.module.css';
 import { makeScoped } from '../scoped';
 
@@ -167,7 +168,16 @@ export function ProviderPresetSelector({
         </button>
       </div>
 
-      {presets && presets.length > 0 ? (
+      {presets === null ? (
+        <div className={sc('provider-preset-grid')} role="status" aria-label="加载预设供应商">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className={sc('provider-preset-btn')} aria-hidden>
+              <Skeleton variant="circle" height={24} delay={i * 40} />
+              <Skeleton height={11} width="70%" delay={i * 40 + 30} />
+            </div>
+          ))}
+        </div>
+      ) : presets.length > 0 ? (
         <div className={sc('provider-preset-grid')}>
           <button
             type="button"

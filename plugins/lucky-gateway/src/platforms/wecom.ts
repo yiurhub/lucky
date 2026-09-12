@@ -13,13 +13,14 @@
 import WebSocket from 'ws';
 import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js';
 import type { PlatformConfig, SendResult, InboundMessage, SessionSource } from '../types.js';
+import { chunkMarkdown } from '../markdown.js';
 import { dispatchInbound } from '../index.js';
 import logger from '../logger.js';
 
 const log = logger('gateway:wecom');
 const DEFAULT_WS_URL = 'wss://openws.work.weixin.qq.com';
 const HEARTBEAT_INTERVAL_MS = 30_000;
-const MAX_MESSAGE_LENGTH = 4096;
+const MAX_MESSAGE_LENGTH = 4000;
 const REQUEST_TIMEOUT_MS = 15_000;
 
 /** One pending WebSocket request awaiting a correlated response. */
@@ -30,8 +31,9 @@ interface PendingRequest {
 }
 
 export class WeComAdapter implements BasePlatformAdapter {
-  readonly platform = 'wecom';
+  readonly kind = 'wecom';
   readonly displayName = '企业微信 (WeCom)';
+  readonly platform: string;
   private botId!: string;
   private secret!: string;
   private wsUrl!: string;
@@ -39,6 +41,10 @@ export class WeComAdapter implements BasePlatformAdapter {
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private reqCounter = 0;
   private pending = new Map<string, PendingRequest>();
+
+  constructor(instanceId: string) {
+    this.platform = instanceId;
+  }
   private connected = false;
 
   connect = async (opts: { config: PlatformConfig; isReconnect?: boolean }): Promise<boolean> => {
@@ -140,11 +146,10 @@ export class WeComAdapter implements BasePlatformAdapter {
     const text = body?.text ?? body?.content ?? (typeof body?.message === 'string' ? body.message : '');
     if (!chatId || !text?.trim()) return;
     const source: SessionSource = {
-      platform: 'wecom',
+      platform: this.platform,
       chatId: String(chatId),
       userId: body?.user_id,
       name: body?.user_name ?? String(chatId),
-      threadId: body?.req_id,
     };
     const inbound: InboundMessage = { source, text, replyToMessageId: body?.req_id };
     try {
@@ -156,26 +161,40 @@ export class WeComAdapter implements BasePlatformAdapter {
   }
 
   /** Send aibot_send_msg via the WS (adapter.py:1422 send parity). Reply
-   *  correlation: if replyTo is a req_id, use aibot_respond_msg instead. */
+   *  correlation: if replyTo is a req_id, use aibot_respond_msg instead. A
+   *  reply longer than the message cap is split — WeCom correlates a reply to
+   *  the request it answers, so only the first chunk carries the req_id and
+   *  the rest go out as proactive messages. */
   send = async (chatId: string, content: string, replyTo?: string, _metadata?: SendMetadata): Promise<SendResult> => {
     if (!content?.trim() || this.ws?.readyState !== WebSocket.OPEN) {
       return { success: !content?.trim(), error: this.ws?.readyState !== WebSocket.OPEN ? 'not connected' : undefined };
     }
+    const chunks = chunkMarkdown(content, MAX_MESSAGE_LENGTH);
+    let last: SendResult = { success: false, error: 'empty reply' };
+    for (let i = 0; i < chunks.length; i++) {
+      last = await this.sendOne(chatId, chunks[i]!, i === 0 ? replyTo : undefined);
+      if (!last.success) break;
+    }
+    return last;
+  };
+
+  /** One aibot frame: a correlated reply when answering an inbound request,
+   *  a proactive send otherwise. */
+  private async sendOne(chatId: string, content: string, replyTo?: string): Promise<SendResult> {
     try {
-      const cmd = replyTo ? 'aibot_respond_msg' : 'aibot_send_msg';
       const body: Record<string, unknown> = {
         chatid: chatId,
         msgtype: 'markdown',
-        markdown: { content: content.slice(0, MAX_MESSAGE_LENGTH) },
+        markdown: { content },
       };
       if (replyTo) body.req_id = replyTo;
-      const resp = await this.sendRequest(cmd, body);
+      const resp = await this.sendRequest(replyTo ? 'aibot_respond_msg' : 'aibot_send_msg', body);
       if (resp?.code === 0 || resp?.ok) return { success: true, messageId: resp?.headers?.req_id };
       return { success: false, error: `WeCom ${resp?.code}: ${resp?.msg ?? resp?.message}` };
     } catch (e: any) {
       return { success: false, error: e.message };
     }
-  };
+  }
 
   /** Send a {cmd, headers:{req_id}, body} frame + await the correlated
    *  response (adapter.py:458 _send_request parity). */

@@ -4,13 +4,17 @@
 // and failures — while the rich sections load through the preview IPC;
 // any missing piece is silently omitted, never an empty block.
 //
-// Section cards, the frontmatter grid and the markdown sheet reuse the
-// skill-detail-* classes from tools-panel.module.css so this modal and
-// SkillDetailModal read as one visual system.
+// The header reads as a spec sheet: name + id, description, the hit's tag
+// pills, then a label/value strip of the hard facts (source, installs,
+// registry, version). Section cards, the frontmatter grid and the markdown
+// sheet reuse the skill-detail-* classes from tools-panel.module.css so
+// this modal and SkillDetailModal read as one visual system. While the
+// fetch is in flight the body shows a section-shaped placeholder, so the
+// modal opens at its loaded height instead of growing out of a spinner.
 
-import { useCallback, useEffect, useState } from 'react';
-import { AsyncContent, Button, Modal } from '@renderer/ui/primitives';
-import { Icon } from '@renderer/ui/components/icon';
+import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { AsyncContent, Button, Modal, Skeleton } from '@renderer/ui/primitives';
+import { Icon, type IconName } from '@renderer/ui/components/icon';
 import { ProviderIcon } from '@renderer/ui/components/provider-icon';
 import { useUIActions } from '@renderer/stores/ui-store';
 import { md } from '@renderer/ui/markdown';
@@ -102,6 +106,11 @@ export function PreviewModal({
   const [data, setData] = useState<RegistryPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // A dead brand-icon URL must not leave a broken-image glyph in the
+  // identity chip — the letter tile is the universal fallback. The failed
+  // URL is tracked rather than a boolean so the next preview's icon, being
+  // a different value, is shown without an explicit reset.
+  const [iconFailed, setIconFailed] = useState<string | null>(null);
 
   // Envelope failures keep the status: 0 = the fetch itself failed
   // (backend unreachable), >=400 carries the route's error text.
@@ -141,10 +150,19 @@ export function PreviewModal({
   const cat = isReg ? null : hit;
   const titleText = cat ? cat.model.name : (reg?.name ?? '');
   const idText = cat ? `${cat.providerId}/${cat.model.id}` : (reg?.id ?? '');
-  const desc = reg?.description;
+  // The hit row carries only what the search response had room for; the
+  // preview carries the source's own prose. Skills author it in SKILL.md
+  // frontmatter, MCP in the registry entry — either fills the hero when the
+  // row brought none.
+  const fmDesc =
+    data?.kind === 'skill' && typeof data.frontmatter.description === 'string'
+      ? data.frontmatter.description
+      : undefined;
+  const pvDesc = data && 'description' in data && typeof data.description === 'string' ? data.description : undefined;
+  const desc = reg?.description ?? pvDesc ?? fmDesc;
 
-  // Hit-carried badges — trust/transport/installs/registry, plus the
-  // version once the preview lands. Absent fields just don't render.
+  // Tag pills — the qualitative labels only. The countable facts go in the
+  // spec strip below, where they read as a sheet instead of a pill wall.
   const badges: React.JSX.Element[] = [];
   if (reg) {
     if (reg.transport) {
@@ -167,25 +185,6 @@ export function PreviewModal({
         </span>
       );
     }
-    if (data?.kind === 'mcp' && data.version) {
-      badges.push(
-        <span key="v" className="hit-tag">
-          v{data.version}
-        </span>
-      );
-    }
-    if (reg.installs) {
-      badges.push(
-        <span key="in" className="hit-tag" title="installs">
-          ★ {reg.installs.toLocaleString()}
-        </span>
-      );
-    }
-    badges.push(
-      <span key="rg" className="hit-tag">
-        {reg.registryId}
-      </span>
-    );
   } else if (cat?.category) {
     badges.push(
       <span key="ct" className="hit-tag">
@@ -194,11 +193,42 @@ export function PreviewModal({
     );
   }
 
+  // Spec strip — every hard fact the hit already carries, plus the ones
+  // the preview adds once it lands. Absent fields simply don't render.
+  const facts: Array<[string, React.ReactNode]> = [];
+  if (reg) {
+    if (reg.source) facts.push(['SOURCE', reg.source]);
+    if (reg.installs) facts.push(['INSTALLS', reg.installs.toLocaleString()]);
+    facts.push(['REGISTRY', reg.registryId]);
+    if (data?.kind === 'mcp') {
+      if (data.version) facts.push(['VERSION', `v${data.version}`]);
+      if (data.packages?.length) facts.push(['PACKAGES', String(data.packages.length)]);
+      if (data.remotes?.length) facts.push(['REMOTES', String(data.remotes.length)]);
+    }
+    if (data?.kind === 'skill') {
+      if (data.files.length) facts.push(['FILES', String(data.files.length)]);
+      facts.push(['FRONTMATTER', String(Object.keys(data.frontmatter).length)]);
+    }
+  } else if (cat) {
+    facts.push(['PROVIDER', cat.providerId]);
+    facts.push(['API', cat.api]);
+  }
+
   const mcpImg = reg && data?.kind === 'mcp' ? mcpIcon(data) : null;
+  const brandImg = mcpImg && mcpImg !== iconFailed ? mcpImg : null;
   const tile = cat ? (
     <ProviderIcon icon={cat.icon} name={cat.providerName} color={cat.iconColor} size={40} />
-  ) : mcpImg ? (
-    <img className={m('pv-tile-img')} src={mcpImg} alt="" />
+  ) : brandImg ? (
+    // Decorative: the entry's name sits beside the chip, so an alt repeat
+    // would only make the screen reader say it twice.
+    <img
+      className={m('pv-tile-img')}
+      src={brandImg}
+      alt=""
+      decoding="async"
+      referrerPolicy="no-referrer"
+      onError={() => setIconFailed(brandImg)}
+    />
   ) : (
     tileInitial(titleText)
   );
@@ -207,7 +237,7 @@ export function PreviewModal({
     <Modal
       open
       size="lg"
-      hideFooter
+      hideConfirm
       onConfirm={onClose}
       onClose={onClose}
       title={
@@ -232,18 +262,43 @@ export function PreviewModal({
               </div>
               {desc ? <p className={m('pv-head-desc')}>{desc}</p> : null}
               {badges.length > 0 ? <div className={m('pv-badges')}>{badges}</div> : null}
+              {facts.length > 0 ? (
+                <div className={t('skill-detail-meta')}>
+                  {facts.map(([k, v]) => (
+                    <span key={k}>
+                      <span className={t('skill-detail-meta-k')}>{k}</span> {v}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
             </div>
           </div>
           <AsyncContent
             data={data}
             error={error}
+            // Nothing renderable for either registry kind means the body
+            // would be a bare column under the header — say so instead.
             isEmpty={(d) =>
-              d.kind === 'skill' && !d.body.trim() && d.files.length === 0 && Object.keys(d.frontmatter).length === 0
+              d.kind === 'skill'
+                ? !d.body.trim() && d.files.length === 0 && Object.keys(d.frontmatter).length === 0
+                : d.kind === 'mcp'
+                  ? !d.description &&
+                    !d.readme &&
+                    !d.repositoryUrl &&
+                    !d.installCommand &&
+                    !d.spec &&
+                    !d.remotes?.length &&
+                    !d.packages?.length
+                  : false
             }
             emptyTitle="预览为空"
-            emptyHint="该条目没有返回可预览的内容。"
+            emptyHint={
+              kind === 'mcp'
+                ? '该 server 在 registry 里没有登记描述、readme 或连接信息。'
+                : '该条目没有返回可预览的内容。'
+            }
             errorTitle="预览加载失败"
-            loadingTitle="加载预览…"
+            loading={<PreviewSkeleton />}
             onRetry={() => setAttempt((a) => a + 1)}
           >
             {(d) =>
@@ -287,6 +342,18 @@ export function PreviewModal({
   );
 }
 
+/** Section eyebrow with its mark. The icon gives each block a shape to
+ *  scan for, so a long preview reads as a stack of named sections rather
+ *  than one continuous column of text. */
+function Eyebrow({ icon, children }: { icon: IconName; children: string }): React.JSX.Element {
+  return (
+    <div className={t('skill-detail-section-eyebrow')}>
+      <Icon name={icon} size={11} />
+      {children}
+    </div>
+  );
+}
+
 /** Skill — file paths, parsed frontmatter, then the SKILL.md body
  *  rendered as markdown (html:false). Contents never render. */
 function SkillBody({ p }: { p: SkillPreview }): React.JSX.Element {
@@ -295,7 +362,7 @@ function SkillBody({ p }: { p: SkillPreview }): React.JSX.Element {
     <>
       {p.files.length > 0 ? (
         <section className={t('skill-detail-fm')}>
-          <div className={t('skill-detail-section-eyebrow')}>FILES</div>
+          <Eyebrow icon="folder">FILES</Eyebrow>
           <ul className={m('pv-files')}>
             {p.files.map((f) => (
               <li key={f.path}>
@@ -308,7 +375,7 @@ function SkillBody({ p }: { p: SkillPreview }): React.JSX.Element {
       ) : null}
       {rows.length > 0 ? (
         <section className={t('skill-detail-fm')}>
-          <div className={t('skill-detail-section-eyebrow')}>FRONTMATTER</div>
+          <Eyebrow icon="tag">FRONTMATTER</Eyebrow>
           <dl>
             {rows.map(([k, v]) => (
               <div key={k} className={t('skill-detail-fm-row')}>
@@ -321,7 +388,7 @@ function SkillBody({ p }: { p: SkillPreview }): React.JSX.Element {
       ) : null}
       {p.body.trim() ? (
         <section className={t('skill-detail-body')}>
-          <div className={t('skill-detail-section-eyebrow')}>SKILL.md</div>
+          <Eyebrow icon="file">SKILL.md</Eyebrow>
           <div
             className={t('skill-detail-md')}
             // text source: the source adapter's SKILL.md fetch; markdown-it
@@ -344,7 +411,7 @@ function McpBody({ p, copy }: { p: McpPreview; copy: (text: string) => void }): 
     <>
       {p.repositoryUrl ? (
         <section className={t('skill-detail-fm')}>
-          <div className={t('skill-detail-section-eyebrow')}>REPOSITORY</div>
+          <Eyebrow icon="globe">REPOSITORY</Eyebrow>
           <div className={t('skill-detail-meta')}>
             <a className={m('pv-link')} href={p.repositoryUrl} target="_blank" rel="noreferrer">
               <Icon name="arrow-up-right" size={11} /> {hostOf(p.repositoryUrl)}
@@ -354,7 +421,7 @@ function McpBody({ p, copy }: { p: McpPreview; copy: (text: string) => void }): 
       ) : null}
       {p.readme ? (
         <section className={t('skill-detail-body')}>
-          <div className={t('skill-detail-section-eyebrow')}>README</div>
+          <Eyebrow icon="file">README</Eyebrow>
           <div
             className={`${t('skill-detail-md')} ${m('pv-readme')}`}
             // Registry readme text; same html:false markdown instance.
@@ -364,7 +431,7 @@ function McpBody({ p, copy }: { p: McpPreview; copy: (text: string) => void }): 
       ) : null}
       {p.remotes && p.remotes.length > 0 ? (
         <section className={t('skill-detail-fm')}>
-          <div className={t('skill-detail-section-eyebrow')}>REMOTES</div>
+          <Eyebrow icon="globe">REMOTES</Eyebrow>
           <dl>
             {p.remotes.map((r, i) => (
               <div key={`${r.url}-${i}`} className={t('skill-detail-fm-row')}>
@@ -377,7 +444,7 @@ function McpBody({ p, copy }: { p: McpPreview; copy: (text: string) => void }): 
       ) : null}
       {p.packages && p.packages.length > 0 ? (
         <section className={t('skill-detail-fm')}>
-          <div className={t('skill-detail-section-eyebrow')}>PACKAGES</div>
+          <Eyebrow icon="download">PACKAGES</Eyebrow>
           <dl>
             {p.packages.map((pkg, i) => (
               <div key={`${pkg.identifier}-${i}`} className={t('skill-detail-fm-row')}>
@@ -390,7 +457,7 @@ function McpBody({ p, copy }: { p: McpPreview; copy: (text: string) => void }): 
       ) : null}
       {cmd ? (
         <section className={t('skill-detail-fm')}>
-          <div className={t('skill-detail-section-eyebrow')}>INSTALL</div>
+          <Eyebrow icon="command">INSTALL</Eyebrow>
           <div className={m('pv-cmd')}>
             <code>{cmd}</code>
             <button
@@ -407,7 +474,7 @@ function McpBody({ p, copy }: { p: McpPreview; copy: (text: string) => void }): 
       ) : null}
       {spec ? (
         <section className={t('skill-detail-fm')}>
-          <div className={t('skill-detail-section-eyebrow')}>CONNECTION SPEC</div>
+          <Eyebrow icon="database">CONNECTION SPEC</Eyebrow>
           <dl>
             {'command' in spec ? (
               <>
@@ -428,12 +495,6 @@ function McpBody({ p, copy }: { p: McpPreview; copy: (text: string) => void }): 
                   <dt>url</dt>
                   <dd>{spec.url}</dd>
                 </div>
-                {spec.type ? (
-                  <div className={t('skill-detail-fm-row')}>
-                    <dt>type</dt>
-                    <dd>{spec.type}</dd>
-                  </div>
-                ) : null}
               </>
             )}
             {p.transport ? (
@@ -516,7 +577,7 @@ function ProviderBody({ p }: { p: ProviderPreview }): React.JSX.Element {
     <>
       {p.baseUrl || p.api || p.docsUrl || p.websiteUrl ? (
         <section className={t('skill-detail-fm')}>
-          <div className={t('skill-detail-section-eyebrow')}>ENDPOINTS</div>
+          <Eyebrow icon="globe">ENDPOINTS</Eyebrow>
           <div className={t('skill-detail-meta')}>
             {p.baseUrl ? (
               <span>
@@ -543,7 +604,7 @@ function ProviderBody({ p }: { p: ProviderPreview }): React.JSX.Element {
       ) : null}
       {model ? (
         <section className={t('skill-detail-fm')}>
-          <div className={t('skill-detail-section-eyebrow')}>MODEL</div>
+          <Eyebrow icon="sparkles">MODEL</Eyebrow>
           <div className={m('pv-head-line')}>
             <span className={m('pv-model-name')}>{model.name}</span>
             <span className={m('pv-head-byline')}>{model.id}</span>
@@ -553,7 +614,7 @@ function ProviderBody({ p }: { p: ProviderPreview }): React.JSX.Element {
       ) : null}
       {p.siblingModels.length > 0 ? (
         <section className={t('skill-detail-fm')}>
-          <div className={t('skill-detail-section-eyebrow')}>MODELS · {p.siblingModels.length}</div>
+          <Eyebrow icon="database">{`MODELS · ${p.siblingModels.length}`}</Eyebrow>
           <ul className={m('pv-sibs')}>
             {p.siblingModels.map((s) => (
               <li key={s.id}>
@@ -566,5 +627,38 @@ function ProviderBody({ p }: { p: ProviderPreview }): React.JSX.Element {
         </section>
       ) : null}
     </>
+  );
+}
+
+/** Detail-body placeholder. The section cards are the real ones wearing the
+ *  shared skeleton shimmer, so the bones land exactly where the text will
+ *  and the modal opens at the height a loaded preview occupies instead of
+ *  growing out of a centred spinner. */
+export function PreviewSkeleton(): React.JSX.Element {
+  return (
+    <div className={m('pv-skel')} role="status" aria-label="加载预览" aria-busy="true">
+      {[0, 1].map((s) => (
+        <section
+          key={s}
+          className={t('skill-detail-fm is-skeleton')}
+          style={{ '--row-delay': `${s * 80}ms` } as CSSProperties}
+        >
+          <Skeleton width={96} height={9} delay={s * 80} />
+          <div className={m('pv-skel-rows')}>
+            {[72, 54, 63].map((w, i) => (
+              <Skeleton key={w} height={12} width={`${w}%`} delay={s * 80 + i * 40} />
+            ))}
+          </div>
+        </section>
+      ))}
+      <section className={t('skill-detail-body is-skeleton')} style={{ '--row-delay': '160ms' } as CSSProperties}>
+        <Skeleton width={110} height={9} delay={160} />
+        <div className={m('pv-skel-rows')}>
+          {[94, 88, 91, 62, 90, 47].map((w, i) => (
+            <Skeleton key={w} height={12} width={`${w}%`} delay={200 + i * 40} />
+          ))}
+        </div>
+      </section>
+    </div>
   );
 }

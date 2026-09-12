@@ -19,15 +19,17 @@
 }
 
 /* Header band — the hit's own fields, rendered while the rich fetch is
-   loading or failing so the entry's identity never blanks out. */
+   loading or failing so the entry's identity never blanks out. Elevated
+   surface: the hairline rides the elevation stroke layer, never a
+   border paired with the shadow. */
 .pv-head {
   display: flex;
   align-items: flex-start;
   padding: 16px 20px;
   background: var(--dsw-alias-bg-layer-1);
   border-radius: var(--r-lg);
-  border: 1px solid var(--dsw-alias-border-l1);
-  box-shadow: var(--dsw-shadow-lv2), none;
+  border: 0;
+  box-shadow: var(--dsw-elevation-panel);
   backdrop-filter: var(--c-surface-blur);
   -webkit-backdrop-filter: var(--c-surface-blur);
 }
@@ -46,30 +48,25 @@
   min-width: 0;
 }
 .pv-head-name {
-  font-family: var(--dsw-font-family);
-  font-size: 20px;
-  font-weight: 500;
+  font: var(--dsw-font-l-20);
   letter-spacing: -0.005em;
   color: var(--dsw-alias-label-primary);
   word-break: break-word;
 }
 .pv-model-name {
-  font-family: var(--dsw-font-family);
-  font-size: 14px;
-  font-weight: 500;
+  font: var(--dsw-font-s-strong-14);
   color: var(--dsw-alias-label-primary);
   word-break: break-word;
 }
 .pv-head-byline {
+  font: var(--dsw-font-xxxs-11);
   font-family: var(--ds-font-family-code);
-  font-size: 11px;
   color: var(--dsw-alias-label-tertiary);
   word-break: break-all;
 }
 .pv-head-desc {
   margin: 0;
-  font-size: 13px;
-  line-height: 1.55;
+  font: var(--dsw-font-xs-13);
   color: var(--dsw-alias-label-secondary);
 }
 .pv-badges {
@@ -77,10 +74,13 @@
   flex-wrap: wrap;
   gap: 6px;
 }
-/* Raster tile inside the shared hit-card icon chip. */
+/* Raster tile inside the shared hit-card icon chip. Inset so a mark that
+   bleeds to its own edge doesn't collide with the chip's corner radius;
+   the chip fill behind it stays as the backing plate. */
 .pv-tile-img {
   width: 100%;
   height: 100%;
+  padding: 3px;
   object-fit: contain;
   border-radius: inherit;
 }
@@ -105,7 +105,7 @@
   font-family: var(--ds-font-family-code);
   font-size: 11.5px;
   color: var(--dsw-alias-label-primary);
-  background: color-mix(in srgb, var(--dsw-static-neutral-bluish-900) 6%, transparent);
+  background: var(--dsw-alias-markdown-inline-code);
   padding: 1px 6px;
   border-radius: 4px;
   word-break: break-all;
@@ -124,20 +124,25 @@
   padding-right: 6px;
 }
 
-/* External link labels (repository / docs / website). */
+/* External link labels (repository / docs / website) — dsh link treatment:
+   link token at medium weight, no underline at rest, dotted underline on
+   hover + focus. The leading glyph rides currentColor. */
 .pv-link {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   font-family: var(--ds-font-family-code);
   font-size: 11px;
-  color: var(--dsw-alias-state-business-primary);
+  font-weight: 500;
+  color: var(--dsw-alias-link);
   text-decoration: none;
   word-break: break-all;
 }
-.pv-link:hover {
+.pv-link:hover,
+.pv-link:focus-visible {
   text-decoration: underline;
-  text-underline-offset: 2px;
+  text-decoration-style: dotted;
+  text-underline-offset: 3px;
 }
 
 /* Install command — mono block + copy affordance. */
@@ -153,7 +158,7 @@
   line-height: 1.5;
   padding: 6px 10px;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--dsw-static-neutral-bluish-900) 6%, transparent);
+  background: var(--dsw-alias-markdown-code-block);
   word-break: break-all;
   white-space: pre-wrap;
 }
@@ -164,7 +169,7 @@
   justify-content: center;
   width: 26px;
   height: 26px;
-  border: 1px solid var(--dsw-alias-border-l2);
+  border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: 6px;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
@@ -173,7 +178,8 @@
     color var(--ds-transition-duration) var(--ds-ease-in-out),
     border-color var(--ds-transition-duration) var(--ds-ease-in-out);
 }
-.pv-copy:hover {
+.pv-copy:hover,
+.pv-copy:focus-visible {
   color: var(--dsw-alias-state-business-primary);
   border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 40%, transparent);
 }
@@ -207,6 +213,22 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Body placeholder — the section cards are the real ones (wearing the
+   shared skeleton shimmer), so only the stacking of the bones inside them
+   is new here. */
+.pv-skel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: min(46vh, 420px);
+}
+.pv-skel-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-top: 11px;
 }
 
 /* Bottom action bar — pinned under the scroll area, not inside it. */

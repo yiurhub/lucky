@@ -3,11 +3,11 @@
   "version": "0.1.0",
   "description": "Owns lucky's external-MCP pool on the dsh tree: mounts one @deepseek-ai/dsh-mcp-client row per configured server (ctx.tools registration, reconnect, teardown)",
   "type": "module",
-  "main": "./lib/index.mjs",
+  "main": "./lib/index.js",
   "exports": {
     ".": {
       "types": "./src/index.ts",
-      "default": "./lib/index.mjs"
+      "default": "./lib/index.js"
     }
   },
   "files": [

@@ -14,7 +14,7 @@ import { setApprovalPolicy } from '@deepseek-ai/dsh-user-approval';
 import type {} from '@deepseek-ai/dsh-user-questions';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import logger from '../utils/logger.js';
-import { loadConfig } from '../config/index.js';
+import { loadConfig, getDefaultCwd } from '../config/index.js';
 import { getEffectiveModelConfig } from '../services/providers/providers.js';
 import { extractToolMeta } from '../tools/meta.js';
 import { writeUsageRow } from '../services/usage/store.js';
@@ -246,9 +246,47 @@ async function composePreset(
   }
 }
 
-/** Short memo for the persisted-presence probe — listSnapshots walks the
- *  whole store per call (the dshLogVersion memo precedent); 1s staleness at
- *  most delays a self-heal to the next message. */
+/** Per-session writes every twin lucky drives needs, and no dsh-side create
+ *  performs: the headless admission (nobody on a platform chat can answer a
+ *  park, so a requested preset — else the bare approval policy — is written)
+ *  and the default persona binding the character card's prompt section reads.
+ *  Both are idempotent: dsh's preset write records a change only, and the
+ *  persona bind skips a session that already carries one. A twin created
+ *  through dsh's own session seam therefore gets established here. */
+function establish(
+  ctx: Context,
+  sid: string,
+  session: SessionType,
+  opts: { unattended?: boolean; permissionPreset?: string }
+): void {
+  if (opts.unattended) {
+    const presets = ctx.get('permissionPresets') as PermissionPresets | undefined;
+    if (opts.permissionPreset && presets) {
+      try {
+        presets.set(session, opts.permissionPreset);
+      } catch (e) {
+        log.warn(
+          { err: (e as Error)?.message, sid, preset: opts.permissionPreset },
+          'permission preset set failed — bare approval fallback'
+        );
+        setApprovalPolicy(session, 'never');
+      }
+    } else {
+      setApprovalPolicy(session, 'never');
+    }
+  }
+  void import('../services/persona/persona.js')
+    .then(async (m) => {
+      const bound = (await m.listPersonaBindings())[sid];
+      if (!bound) await m.setSessionPersona(sid, 'lucky');
+      return bound;
+    })
+    .catch(() => undefined);
+}
+
+/** Short memo for the persisted-presence probe — list walks the whole store
+ *  per call (the dshLogVersion memo precedent); 1s staleness at most delays a
+ *  self-heal to the next message. */
 const presenceMemo = new Map<string, { until: number; present: boolean }>();
 const PRESENCE_MEMO_MS = 1000;
 
@@ -261,12 +299,7 @@ async function persistedLogPresent(ctx: Context, sid: string): Promise<boolean> 
   const memo = presenceMemo.get(sid);
   if (memo && memo.until > Date.now()) return memo.present;
   try {
-    const ps = (
-      ctx as {
-        sessionPersistence?: { listSnapshots?: () => Promise<Array<{ header: { id: string } }>> };
-      }
-    ).sessionPersistence;
-    const present = ps?.listSnapshots ? (await ps.listSnapshots()).some((s) => s.header.id === sid) : true;
+    const present = (await ctx.sessionPersistence.list()).some((s) => s.header.id === sid);
     presenceMemo.set(sid, { until: Date.now() + PRESENCE_MEMO_MS, present });
     return present;
   } catch {
@@ -290,6 +323,9 @@ export async function ensureDshAgent(
   if (existing && (await persistedLogPresent(ctx, sid))) {
     liveSessions.set(sid, existing.session);
     if (opts.chat) chatDriven.add(sid);
+    // A twin this module never created (dsh's own session seam, the web UI)
+    // never passed the establishment writes below — apply them here.
+    if (!handles.has(sid)) establish(ctx, sid, existing.session, opts);
     return existing;
   }
   if (existing) {
@@ -300,16 +336,24 @@ export async function ensureDshAgent(
     // session. An externally-owned agent (driven from the dsh web) grants
     // dispose to its owner only — no lucky handle, no heal; warn and keep it.
     if (!handles.has(sid)) {
-      log.warn({ sid }, 'persisted log missing under an externally-owned agent — heal skipped');
+      // A log-less twin is either a just-created one (nothing lost) or a live
+      // agent whose store vanished (nothing to heal — no handle to rebuild
+      // with). Only the second is worth a warning.
+      if (existing.session.snapshotEvents().length > 0) {
+        log.warn({ sid }, 'persisted log missing under an externally-owned agent — heal skipped');
+      }
       liveSessions.set(sid, existing.session);
       if (opts.chat) chatDriven.add(sid);
+      establish(ctx, sid, existing.session, opts);
       return existing;
     }
     log.warn({ sid }, 'persisted log missing under a live agent — rebuilding');
     await disposeDshTwinAwaited(sid);
   }
   const agentOptions = await agentOptionsFor(sid);
-  const cwd = opts.cwd ?? process.cwd();
+  // Session cwd: the caller's pin (Explorer binding / fork inheritance), else
+  // the configured default workspace, else the backend process cwd.
+  const cwd = opts.cwd ?? getDefaultCwd() ?? process.cwd();
   const { presetId, setup } = await composePreset(ctx, sid, opts.tools ?? []);
   try {
     const create = (): Promise<AgentHandle> =>
@@ -323,6 +367,9 @@ export async function ensureDshAgent(
     try {
       handle = await ctx.agents.resume({ resumeSessionId: SessionId(sid), agentOptions, setup });
     } catch {
+      // lucky's own addition rather than dsh behaviour: dsh's own resolver
+      // raises a not-found error for a session with no persisted log, and
+      // lucky creates the agent on the caller-supplied id instead.
       try {
         handle = await create();
       } catch (e) {
@@ -334,38 +381,10 @@ export async function ensureDshAgent(
         handle = await create();
       }
     }
-    log.info({ sid, tools: ctx.tools.schemas().map((t: { name: string }) => t.name) }, 'DEBUG native agent tools');
     handles.set(sid, handle);
     liveSessions.set(sid, handle.agent.session);
-    // Headless runs never prompt: deterministic rejections, no waterfall.
-    // A requested preset rides the native permission-preset write path —
-    // it records `permission/preset` and persists BOTH knobs, so the
-    // permission projection folds to a stock preset instead of `custom`
-    // (bare setApprovalPolicy leaves sandbox at its default and no table
-    // entry matches). Falls back to the bare setter when the service is
-    // absent or the name is not in the table — the headless guarantee
-    // (approval never) must hold either way.
-    if (opts.unattended) {
-      const presets = ctx.get('permissionPresets') as PermissionPresets | undefined;
-      if (opts.permissionPreset && presets) {
-        try {
-          presets.set(handle.agent.session, opts.permissionPreset);
-        } catch (e) {
-          log.warn(
-            { err: (e as Error)?.message, sid, preset: opts.permissionPreset },
-            'permission preset set failed — bare approval fallback'
-          );
-          setApprovalPolicy(handle.agent.session, 'never');
-        }
-      } else {
-        setApprovalPolicy(handle.agent.session, 'never');
-      }
-    }
     if (opts.chat) chatDriven.add(sid);
-    // Explicit default-persona binding at creation (config.json's personas
-    // map — the store the persona card reads): gateway sessions assembled
-    // without one show no card at all. Unknown persona ids no-op safely.
-    void import('../services/persona/persona.js').then((m) => m.setSessionPersona(sid, 'lucky')).catch(() => undefined);
+    establish(ctx, sid, handle.agent.session, opts);
     return handle.agent;
   } catch (e) {
     log.warn({ err: (e as Error)?.message, sid }, 'ensure dsh agent failed');
@@ -485,22 +504,6 @@ export function installFirehose(ctx: Context): void {
         hubPush(sid, { type: 'start', data: {}, msg_id: h.msgId, turn_id: h.turnId, conversation_id: sid });
         return;
       }
-      case 'assistant/chunk': {
-        const chunk = d.chunk as { type?: string; text?: string };
-        if (chunk?.type === 'reasoning-delta') {
-          const data: ThinkingData = { content: chunk.text ?? '', status: 'thinking' };
-          hubPush(sid, { type: 'thinking', data, msg_id: h.msgId, turn_id: h.turnId, conversation_id: sid });
-        } else if (chunk?.text) {
-          hubPush(sid, {
-            type: 'content',
-            data: chunk.text,
-            msg_id: h.msgId,
-            turn_id: h.turnId,
-            conversation_id: sid,
-          });
-        }
-        return;
-      }
       case 'tool/call': {
         let args: unknown;
         try {
@@ -593,6 +596,27 @@ export function installFirehose(ctx: Context): void {
         return;
     }
   });
+  // Live model deltas publish on an agent-scoped event, not on the session log
+  // (the durable `assistant/message` carries only the settled stream), so the
+  // streamed content/thinking frames ride this tap. Registered `global` to
+  // receive every agent's stream from this root context.
+  ctx.on(
+    'agent/assistant-stream',
+    ({ agent, frame }) => {
+      if (frame.type !== 'chunk') return;
+      const sid = String(agent.session.id);
+      const h = hubs.get(sid);
+      if (!h) return;
+      const { chunk } = frame;
+      if (chunk.type === 'reasoning-delta') {
+        const data: ThinkingData = { content: chunk.text, status: 'thinking' };
+        hubPush(sid, { type: 'thinking', data, msg_id: h.msgId, turn_id: h.turnId, conversation_id: sid });
+      } else if (chunk.type === 'text-delta' && chunk.text) {
+        hubPush(sid, { type: 'content', data: chunk.text, msg_id: h.msgId, turn_id: h.turnId, conversation_id: sid });
+      }
+    },
+    { global: true }
+  );
 }
 
 let answerersInstalled = false;

@@ -367,24 +367,10 @@
   from { opacity: 0; transform: translateY(5px); }
   to   { opacity: 1; transform: none; }
 }
-/* Search results skeleton — narrow text rows matching search-result
-   item height. Reuses .ui-skeleton primitive + 40ms stagger via
-   [data-stagger].
-   Note: not currently consumed (hub-search uses .reg-card is-seleton
-   cards for its loading state). Reserved for a future text-row search
-   UI; safe to delete if no consumer appears. */
-.search-results-skeleton > .ui-skeleton { display: block; width: 100%; height: 14px; margin-bottom: 6px; }
 @media (prefers-reduced-motion: reduce) {
   .ui-skeleton,
   .ui-skeleton::after { animation: none; }
 }
-
-/* Session-card skeleton — same grid + frosted surface as a real
-   .session-card, but non-interactive (no cursor, no hover lift) and
-   holding <Skeleton> pieces instead of content. Reuses the real
-   .session-card-id / -foot / -actions layout classes so the bones
-   line up exactly with the live card. */
-
 
 
 
@@ -401,11 +387,11 @@
   border: 1px solid transparent;
   flex-shrink: 0;
 }
-.ui-badge-success { background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.18%, transparent); color: var(--dsw-alias-state-business-primary); border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.3%, transparent); }
+.ui-badge-success { background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, transparent); color: var(--dsw-alias-state-business-primary); border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 30%, transparent); }
 .ui-badge-warn    { background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 18%, transparent); color: var(--dsw-alias-state-warn-label); border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 30%, transparent); }
-.ui-badge-error   { background: rgba(217, 115, 115, 0.18); color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 70%, var(--dsw-static-neutral-1000)); border-color: rgba(217, 115, 115, 0.3); }
+.ui-badge-error   { background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 18%, transparent); color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 70%, var(--dsw-static-neutral-1000)); border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 30%, transparent); }
 .ui-badge-info    { background: color-mix(in srgb, var(--dsw-static-neutral-bluish-400) 18%, transparent); color: var(--dsw-alias-label-secondary); border-color: color-mix(in srgb, var(--dsw-static-neutral-bluish-400) 30%, transparent); }
-.ui-badge-neutral { background: rgba(150, 160, 175, 0.15); color: var(--dsw-alias-label-secondary); border-color: rgba(150, 160, 175, 0.3); }
+.ui-badge-neutral { background: color-mix(in srgb, var(--dsw-static-neutral-bluish-500) 15%, transparent); color: var(--dsw-alias-label-secondary); border-color: color-mix(in srgb, var(--dsw-static-neutral-bluish-500) 30%, transparent); }
 
 /* ---- Modal (dsh Modal primitive) ----
    Copy of the dsh primitives' Modal.module.css: full-viewport mask
@@ -561,16 +547,42 @@
   gap: var(--sp-3);
   overflow-y: auto;
 }
+/* Header row (dsh Dialog title row): title left, close right, on the
+   t22/l24 gutter. The tighter right pad sits the 28px close button on the
+   same 24px optical gutter the body uses. */
+.ui-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 22px 14px 0 24px;
+}
 .ui-modal-title {
   font-family: var(--dsw-font-family);
-  /* dsh dialog title: 16/24 wt500, header pad t22/l24. */
+  /* dsh dialog title: 16/24 wt500. */
   font-size: 16px;
   line-height: 24px;
   font-weight: 500;
   color: var(--dsw-alias-label-primary);
   margin: 0;
-  padding: 22px 24px 0;
 }
+/* dsh dialog close: 28x28 r8, interactive-bg hover. */
+.ui-modal-close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+  color: var(--dsw-alias-label-secondary);
+  transition: background var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+.ui-modal-close:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.ui-modal-close:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--dsw-alias-border-l3); }
 .ui-modal-body {
   font-size: 12px;
   line-height: 1.6;
@@ -587,7 +599,7 @@
 }
 /* Dialog footers are strong-CTA surfaces — the delegated Button defaults
    to the sm capsule; restore the dsh md geometry (figma Button h36 r18,
-   EditorFooter parity) for the modal confirm/cancel pair only. */
+   EditorFooter parity) for the modal confirm button only. */
 .ui-modal-actions .ui-btn {
   height: 36px;
   padding: 0 14px;
@@ -807,19 +819,11 @@
 /* Issue form — stacked labelled fields (not a cramped single-row grid). */
 
 
-
-
-
-
-
-
-
-
 /* Card grid — 2-col on default, 1-col on narrow viewports. Same
    card shell hosts the 3 different content types with their own
-   body content; the grid rules are shared. The search-box container
-   (.skills-search) caps the height and scrolls internally — the grid
-   itself grows naturally inside it. */
+   body content; the grid rules are shared. The grid grows naturally
+   inside the panel's own scroller (.settings-panel-scroll), which is
+   also what the loading skeleton measures to fill the viewport. */
 .skills-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
@@ -878,16 +882,11 @@
   from { opacity: 1; transform: translateY(0)    scale(1);    max-height: 200px; margin-bottom: 0;     padding-top: var(--card-pad, 14px); padding-bottom: var(--card-pad, 14px); }
   to   { opacity: 0; transform: translateY(-2px) scale(0.98); max-height: 0;     margin-bottom: 0;     padding-top: 0;     padding-bottom: 0;     }
 }
-@keyframes reg-card-toggle-pop {
-  0%   { transform: scale(0.985); }
-  45%  { transform: scale(1.01); }
-  100% { transform: scale(1); }
-}
 
 @media (prefers-reduced-motion: reduce) {
 
   .reg-card { transition: none; }
-  
+
 
 }
 
@@ -981,9 +980,11 @@
   padding: 0;
   transition:
     background var(--ds-transition-duration) var(--ds-ease-in-out),
-    color var(--ds-transition-duration) var(--ds-ease-in-out);
+    color var(--ds-transition-duration) var(--ds-ease-in-out),
+    scale var(--ds-transition-duration) var(--ease-spring);
 }
 .reg-card-mini-btn:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.reg-card-mini-btn:active:not(:disabled) { scale: 0.9; }
 .reg-card-mini-btn.is-danger:hover { color: var(--dsw-alias-state-error-primary); background: var(--dsw-alias-interactive-bg-hover-danger); }
 
 /* Brand icon — inline SVG tinted via currentColor; fallback = initials chip. */
@@ -1123,9 +1124,15 @@
   contain-intrinsic-size: auto 116px;
   animation: reg-card-in 0.42s var(--ease-spring) backwards;
   animation-delay: var(--row-delay, 0ms);
+  /* The toggle pop rides the independent `scale` property, never the
+     `animation` slot: a transient state class that overrode `animation`
+     would, on removal, hand the slot back to the entrance keyframe and
+     replay the whole row entrance behind the pop. */
+  scale: 1;
   transition:
     border-color var(--ds-transition-duration) var(--ds-ease-in-out),
-    opacity 0.22s ease-out;
+    opacity 0.22s ease-out,
+    scale 0.22s var(--ease-spring);
 }
 /* Leading icon chip — neutral module-platform square with the item's
    initial (or brand icon, provider mode). No candy gradients; identity
@@ -1316,6 +1323,13 @@
   outline: none;
   border-color: var(--dsw-alias-label-dimmed);
 }
+/* Press — the row dips under the cursor, on the compositor only. The
+   short duration applies while held; the release rides back on the base
+   spring, so the click reads as a press + rebound. */
+.hit-card.is-clickable:active {
+  scale: 0.988;
+  transition-duration: var(--ds-transition-duration-fast);
+}
 .hit-card.is-off { opacity: 0.62; }
 .hit-card.is-error { background: var(--dsw-alias-interactive-bg-hover-danger); }
 .hit-card.is-default {
@@ -1324,7 +1338,29 @@
   background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 6%, transparent);
   border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 36%, transparent);
 }
-.hit-card.is-toggling { animation: reg-card-toggle-pop 0.45s var(--ease-spring); }
+/* The row whose detail is open — same accent tint as a default row plus a
+   left bar, so the list keeps answering "which entry is this modal about"
+   after the row has scrolled away from under the cursor. */
+.hit-card.is-previewing {
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 6%, transparent);
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 36%, transparent);
+}
+.hit-card.is-previewing::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 12px;
+  bottom: 12px;
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background: var(--dsw-alias-state-business-primary);
+}
+.hit-card.is-toggling { scale: 1.01; }
+/* The status annotation re-enters with the row's own entrance keyframe, so
+   the enable/disable text swap lands as part of the toggle instead of a
+   snap next to a moving card. Keyed off the ancestor's transient class —
+   no remount, and it replays on every flip. */
+.hit-card.is-toggling .hit-card-status { animation: reg-card-in 0.22s var(--ease-spring); }
 .hit-card.is-removing {
   animation: reg-card-out 0.28s var(--ds-ease-in-out) forwards;
   pointer-events: none;
@@ -1343,34 +1379,38 @@
 
 @media (prefers-reduced-motion: reduce) {
   .hit-card { animation: none; transition: none; }
+  /* A size change is motion too — the toggle still reads through the .is-off
+     dim and the status text, and the press still fires the click. */
+  .hit-card.is-toggling,
+  .hit-card.is-clickable:active,
+  .reg-card-mini-btn:active:not(:disabled) { scale: none; }
   .hit-card.is-connecting::after,
   .hit-card.is-just-installed,
   .hit-card.is-just-installed .hit-card-installed,
-  .hit-card.is-toggling,
+  .hit-card.is-toggling .hit-card-status,
   .hit-card.is-removing { animation: none; }
 }
 
-/* Skeleton state — same card footprint, just empty + shimmering. Pastel
-   candy-blob lines (cyan→pink sheen, no borders) so the loading read stays
-   soft and 二次元 instead of grey ledger bars. */
-.reg-card.is-skeleton {
-  height: 124px;
-  padding: 13px 14px;
-  background: var(--dsw-alias-bg-layer-1);
+/* Skeleton state — the one language every loading placeholder speaks.
+   An element carrying `.is-skeleton` rises in on its list's stagger, and
+   its `.sk-line` bones shimmer with a pastel candy sheen (cyan→pink, no
+   borders) so the loading read stays soft and 二次元 instead of grey
+   ledger bars. Variants below add their own footprint + bone sizes. */
+.is-skeleton {
   animation: reg-card-in 0.36s var(--ds-ease-in-out) backwards;
   animation-delay: var(--row-delay, 0ms);
 }
-.reg-card.is-skeleton .sk-line {
+.is-skeleton .sk-line {
   display: block;
   position: relative;
   overflow: hidden;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.07%, transparent);
+  background: color-mix(in srgb, var(--dsw-static-neutral-1000) 6%, transparent);
 }
 /* Sheen rides a pseudo-element with a transform-only sweep — GPU
    composited, zero repaint per frame (background-position animation
    repaints the whole line on Windows and janks under load). */
-.reg-card.is-skeleton .sk-line::after {
+.is-skeleton .sk-line::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -1382,25 +1422,29 @@
     transparent 80%);
   animation: sk-sheen 1.6s ease-in-out infinite;
 }
-.reg-card.is-skeleton .sk-line--head { height: 12px; width: 55%; margin-bottom: 10px; }
-.reg-card.is-skeleton .sk-line--id   { height: 9px; width: 75%; margin-bottom: 12px; opacity: 0.75; }
-.reg-card.is-skeleton .sk-line--cmd  { height: 20px; width: 100%; margin-bottom: 12px; opacity: 0.5; }
-.reg-card.is-skeleton .sk-line--foot { height: 9px; width: 38%; margin-top: auto; opacity: 0.7; }
+/* Bone sizes for the stacked card body. Block variants read these as-is;
+   the row variant re-sizes the same three bones below. */
+.is-skeleton .sk-line--head { height: 12px; width: 55%; margin-bottom: 10px; }
+.is-skeleton .sk-line--id   { height: 9px; width: 75%; margin-bottom: 12px; opacity: 0.75; }
+.is-skeleton .sk-line--cmd  { height: 20px; width: 100%; margin-bottom: 12px; opacity: 0.5; }
+.is-skeleton .sk-line--foot { height: 9px; width: 38%; margin-top: auto; opacity: 0.7; }
+.reg-card.is-skeleton {
+  height: 124px;
+  padding: 13px 14px;
+  background: var(--dsw-alias-bg-layer-1);
+}
 @keyframes sk-sheen {
   to { transform: translateX(100%); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .reg-card.is-skeleton .sk-line,
-  .reg-card.is-skeleton .sk-line::after { animation: none; }
+  .is-skeleton,
+  .is-skeleton .sk-line,
+  .is-skeleton .sk-line::after { animation: none; }
 }
 
 /* Row-list skeleton — same sheen language as the card skeleton, but the
    placeholder mirrors the hit-row anatomy: gray row + 48px tile ghost +
    three staggered lines, so skeleton → loaded rows keeps the footprint. */
-.hit-card.is-skeleton {
-  animation: reg-card-in 0.36s var(--ds-ease-in-out) backwards;
-  animation-delay: var(--row-delay, 0ms);
-}
 .hit-card.is-skeleton .sk-tile {
   position: relative;
   overflow: hidden;
@@ -1419,25 +1463,6 @@
   gap: 10px;
   padding-block: 4px;
 }
-.hit-card.is-skeleton .sk-line {
-  display: block;
-  position: relative;
-  overflow: hidden;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--dsw-static-neutral-1000) 6%, transparent);
-}
-.hit-card.is-skeleton .sk-line::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  transform: translateX(-100%);
-  background: linear-gradient(90deg,
-    transparent 20%,
-    color-mix(in srgb, var(--dsw-static-red-400) 35%, transparent) 50%,
-    color-mix(in srgb, var(--dsw-static-blue-300) 30%, transparent) 50%,
-    transparent 80%);
-  animation: sk-sheen 1.6s ease-in-out infinite;
-}
 .hit-card.is-skeleton .sk-tile::after {
   content: '';
   position: absolute;
@@ -1453,10 +1478,23 @@
 .hit-card.is-skeleton .sk-line--id   { height: 10px; width: 68%; opacity: 0.75; }
 .hit-card.is-skeleton .sk-line--foot { height: 10px; width: 28%; opacity: 0.7; }
 @media (prefers-reduced-motion: reduce) {
-  .hit-card.is-skeleton .sk-line,
-  .hit-card.is-skeleton .sk-line::after,
   .hit-card.is-skeleton .sk-tile::after { animation: none; }
 }
+
+/* Data-row skeleton — a `.ui-group` list of single-line rows. The stacked
+   card bones would make the placeholder twice the height of the list it
+   replaces, so keep one bone on the left and one on the right, mirroring a
+   real `.ui-data-row`'s label / value split. */
+.ui-data-row.is-skeleton {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+}
+.ui-data-row.is-skeleton .sk-line--head { height: 12px; width: 34%; margin: 0; }
+.ui-data-row.is-skeleton .sk-line--id   { height: 12px; width: 20%; margin: 0 0 0 auto; }
+.ui-data-row.is-skeleton .sk-line--cmd,
+.ui-data-row.is-skeleton .sk-line--foot { display: none; }
 
 /* ZONE 3 — manual install. Below the cards so it doesn't
    compete with the search affordance. */
@@ -4916,8 +4954,8 @@ input[type='number'] { -moz-appearance: textfield; }
   color: var(--dsw-alias-state-error-primary);
 }
 
-/* Footer — dsh dialog footer: right-aligned, gap-8, 0 24 gutters; the
-   confirm/cancel pair rides the md capsule (h36 r18, 14/22). */
+/* Footer — dsh dialog footer: right-aligned single row, gap-8, 0 24
+   gutters; the actions ride the md capsule (h36 r18, 14/22). */
 .fm-foot {
   display: flex;
   align-items: center;
@@ -4926,8 +4964,6 @@ input[type='number'] { -moz-appearance: textfield; }
   margin-top: 20px;
   padding: 0 24px;
 }
-.fm-foot-side { display: inline-flex; align-items: center; gap: 8px; margin-right: auto; }
-.fm-foot.is-right .fm-foot-side { margin-right: 0; margin-left: auto; }
 .fm-foot .ui-btn {
   height: 36px;
   padding: 0 14px;
@@ -4982,6 +5018,10 @@ input[type='number'] { -moz-appearance: textfield; }
   line-height: 1.4;
   margin: 0;
 }
+/* Success mirrors the error tint on the same channel (the hint), without
+   the error's italic voice. Declared before is-invalid so a field carrying
+   both flags still reads as an error. */
+.fm-field.is-valid .fm-field-hint { color: var(--dsw-alias-state-success-primary); }
 .fm-field.is-invalid .fm-field-hint { color: var(--dsw-alias-state-error-primary); font-style: italic; }
 
 /* ---- Portrait column ----
@@ -6172,164 +6212,6 @@ input[type='number'] { -moz-appearance: textfield; }
 
 
 
-/* ── Floating compaction progress overlay (Live2D) ─────────────── */
-/* 1:1 reproduction of claude-code's TUI compacting bar. The CLI renders
-   the same string in the same font stack, so the renderer overlays a
-   pixel-faithful copy of the bar instead of inventing a new visual:
-     ✶ Compacting conversation… (2m 3s · ↓ 4.6k tokens)
-       ▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱ 10%
-   Same JetBrains Mono, same glyph vocabulary (✶ / ▰ / ▱), same gap
-   rhythm between title and meta. No native progress bar / no system
-   spinner — the JSX renders the chars and CSS animates opacity. */
-.compaction-progress {
-  position: fixed;
-  top: 24px;
-  right: 24px;
-  width: 360px;
-  max-width: calc(100vw - 32px);
-  padding: 10px 14px 12px;
-  background: var(--dsw-alias-state-business-primary);  /* frosted glass — matches the
-                                          pet-bubble surface */
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 12px;
-  box-shadow: 0 10px 30px -8px color-mix(in srgb, var(--dsw-static-neutral-1000) 18%, transparent),
-              0 2px 8px -2px color-mix(in srgb, var(--dsw-static-neutral-1000) 8%, transparent);
-  /* Mono font — claude-code's bar uses JetBrains Mono so each ▰ cell is
-     exactly one column wide and the percentage always aligns. */
-  font-family: var(--ds-font-family-code);
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: var(--ink-base);
-  z-index: 60;
-  outline: none;
-}
-.compaction-progress-head {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  /* Title row mirrors CC's first line exactly: ✶ + title + inline meta.
-     No margin-bottom on the head — the bar row carries its own top gap
-     so the title sits flush against the bar (CC visually groups them). */
-  margin-bottom: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* ✶ glyph — claude-code's spinner replacement. We animate opacity so it
-   reads as "still alive" without introducing a CSS spinner / rotation.
-   1.6s breath matches the cadence of CC's spinner boxen tick. */
-.compaction-progress-glyph {
-  font-size: 13px;
-  color: var(--dsw-alias-state-business-primary);
-  animation: compaction-glyph-breath 1.6s ease-in-out infinite;
-  flex-shrink: 0;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .compaction-progress-glyph { animation: none; opacity: 1; }
-}
-.compaction-progress-title {
-  font-weight: 600;
-  font-size: 12.5px;
-  color: var(--dsw-alias-label-primary);
-  flex-shrink: 0;
-}
-.compaction-progress-meta {
-  font-size: 11.5px;
-  color: var(--dsw-alias-label-tertiary);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.01em;
-  /* Meta overflows ellipsis if the user-side pet window is narrow —
-     better to drop the trailing tokens than wrap the bar to a second
-     line (the bar is fixed at BAR_CELLS=40 cells). */
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.compaction-progress-bar-row {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  margin-top: 4px;
-}
-/* ▰▰▰▱▱▱ character bar. Each cell renders at the monospace's native
-   width — letter-spacing: 0 keeps the cells touching so the filled /
-   unfilled boundary reads as one continuous bar instead of dotted. */
-.compaction-progress-bar-glyphs {
-  font-size: 13px;
-  letter-spacing: 0;
-  white-space: pre;
-  /* Filled cells stay cyan-tinted; empty cells stay muted. CSS can't
-     colour individual chars inside a single text run reliably across
-     engines, so we render the bar as plain text and tint the whole
-     row — CC's TUI does the same with ANSI escapes. The accent vs
-     mute split on the parent state lives in the `done` modifier. */
-  color: var(--dsw-alias-state-business-primary);
-  font-variant-numeric: tabular-nums;
-  transition: color var(--ds-transition-duration) var(--ds-ease-in-out);
-}
-.compaction-progress[aria-busy="false"] .compaction-progress-bar-glyphs,
-.compaction-progress-done .compaction-progress-bar-glyphs {
-  color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 70%, var(--ink-base));
-}
-/* Percent tag — same tabular-nums / right-aligned chip as CC's trailing
-   ` 10%`. min-width locks the column so the digits don't shift the bar
-   as the count climbs. */
-.compaction-progress-pct {
-  font-family: var(--ds-font-family-code);
-  font-size: 11.5px;
-  color: var(--dsw-alias-state-business-primary);
-  font-variant-numeric: tabular-nums;
-  min-width: 44px;
-  text-align: right;
-  flex-shrink: 0;
-}
-.compaction-progress-summary {
-  position: relative;
-  margin-top: 10px;
-  padding: 8px 28px 8px 10px;
-  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 4%, transparent);
-  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, var(--dsw-alias-border-l2));
-  border-radius: 6px;
-  font-size: 11.5px;
-  line-height: 1.55;
-  color: var(--ink-base);
-  max-height: 180px;
-  overflow-y: auto;
-  white-space: pre-wrap;
-  word-wrap: break-word;
-}
-.compaction-progress-summary-body {
-  /* Reserved for future body chrome (anchor links, copy button, etc.).
-     Currently the summary is a plain block; keeping the wrapper means
-     we can extend without touching the parent layout. */
-}
-.compaction-progress-close {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 14px;
-  line-height: 1;
-  cursor: pointer;
-  border-radius: 4px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: background 150ms ease, color 150ms ease;
-}
-.compaction-progress-close:hover { background: var(--dsw-alias-border-l2); color: var(--dsw-alias-label-primary); }
-.compaction-progress-close:focus-visible {
-  outline: 2px solid var(--dsw-alias-state-business-primary);
-  outline-offset: 1px;
-}
-
 /* ============================================================================
    Persona editor — clean refactored styles. Hero + single active pane
    + stepper nav (driven by FormModal). Tight padding (8-12px), clear
@@ -6826,9 +6708,9 @@ input[type='number'] { -moz-appearance: textfield; }
 }
 .manifest-row-input:focus-within::before { transform: scaleY(1); }
 
-/* Field wells fill their logbook row — one input spec across the form
-   (the system .dsh-field is inline by default and would leave the row
-   half-empty). */
+/* Field wells fill their logbook row. This row is a grid item, not a flex
+   container, so the field's own `flex` is inert here and it would otherwise
+   keep the browser's intrinsic input width. */
 .manifest-row-input .dsh-field {
   width: 100%;
 }

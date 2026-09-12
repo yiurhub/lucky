@@ -25,13 +25,12 @@ import { makeScoped } from '../scoped';
 const sc = makeScoped(css);
 
 /** One install payload — the shape mirrors the backend's add/update union.
- *  `command` present = stdio, `url` present = remote. `auth` rides along on
- *  edits: PUT replaces the whole spec, so dropping it here would silently
- *  strip a hub-installed `auth: 'oauth'` marker and break the needs-auth
- *  flow. */
+ *  `command` present = stdio, `url` present = remote. `auth: 'oauth'` marks a
+ *  remote entry for the browser authorization flow (the panel's 授权 button);
+ *  PUT replaces the whole spec, so the marker has to ride every edit. */
 export type McpAddPayload =
   | { name: string; command: string; args: string[]; env?: Record<string, string> }
-  | { name: string; url: string; type?: 'http' | 'sse'; headers?: Record<string, string>; auth?: 'oauth' };
+  | { name: string; url: string; headers?: Record<string, string>; auth?: 'oauth' };
 
 interface HeaderRow {
   key: string;
@@ -46,6 +45,9 @@ interface FormState {
   env: string[];
   url: string;
   headers: HeaderRow[];
+  /** Remote auth mode — `auth: 'oauth'` parks the entry until the panel's
+   *  authorization flow completes; off means static request headers. */
+  oauth: boolean;
 }
 
 const EMPTY: FormState = {
@@ -56,6 +58,7 @@ const EMPTY: FormState = {
   env: [],
   url: '',
   headers: [],
+  oauth: false,
 };
 
 /** env[] (["KEY=val", ...]) → Record the backend expects. Lines
@@ -240,8 +243,7 @@ export function McpAddModal({
           ? {
               name: state.name.trim(),
               url: state.url.trim(),
-              ...(editing && 'type' in editing && editing.type ? { type: editing.type } : {}),
-              ...(editing && 'url' in editing && editing.auth ? { auth: editing.auth } : {}),
+              ...(state.oauth ? { auth: 'oauth' as const } : {}),
               ...(headerRecord ? { headers: headerRecord } : {}),
             }
           : {
@@ -289,6 +291,7 @@ export function McpAddModal({
           name: editing.name,
           url: editing.url,
           headers: Object.entries(editing.headers ?? {}).map(([key, value]) => ({ key, value })),
+          oauth: editing.auth === 'oauth',
         }
     : EMPTY;
   // editing?.name + readOnly re-key this effect on any (re)open —
@@ -317,9 +320,6 @@ export function McpAddModal({
   // layout but routes to mcp.update instead of mcp.add.
   const mode = readOnly ? 'inspect' : editing ? 'amend' : 'dispatch';
   const remote = state.transport === 'url';
-  // OAuth marker kept verbatim through the edit (no UI to change it —
-  // clearing it means re-adding the server via the hub or config.json).
-  const keptAuth = editing && 'url' in editing && editing.auth ? editing.auth : undefined;
 
   const idleLabel = mode === 'amend' ? 'AMEND MANIFEST' : remote ? 'CONNECT REMOTE' : 'DISPATCH DAEMON';
   const savingLabel = mode === 'amend' ? 'AMENDING…' : remote ? 'HANDSHAKING…' : 'DISPATCHING…';
@@ -439,11 +439,7 @@ export function McpAddModal({
               <Row
                 index={2}
                 label="URL"
-                hint={
-                  keptAuth
-                    ? 'Streamable HTTP 端点 · OAuth 授权条目（auth 标记保留）'
-                    : 'Streamable HTTP 端点（如 https://mcp.linear.app/mcp）'
-                }
+                hint="Streamable HTTP 端点（如 https://mcp.linear.app/mcp）"
                 complete={validation.urlValid}
                 invalid={!!state.url.trim() && !validation.urlValid}
               >
@@ -458,11 +454,32 @@ export function McpAddModal({
               <Row
                 index={3}
                 label="Headers"
-                hint="静态请求头 · 认证走 Authorization: Bearer <api_key>"
+                hint="静态请求头 · OAuth 授权条目留空，凭据由授权流程写入"
                 complete={state.headers.length > 0 && validation.headersValid}
                 invalid={state.headers.length > 0 && !validation.headersValid}
               >
                 <HeaderRows rows={state.headers} disabled={readOnly} onChange={(headers) => patch({ headers })} />
+              </Row>
+              <Row
+                index={4}
+                label="Auth"
+                hint={
+                  state.oauth
+                    ? '浏览器 OAuth 2.1 授权 · 保存后在本面板点「授权」完成流程'
+                    : '静态 header 认证 · 需要 OAuth 的 server 切到「OAuth 授权」'
+                }
+                complete={state.oauth}
+              >
+                {readOnly ? null : (
+                  <Tabs
+                    items={[
+                      { value: 'header', label: '静态 Header' },
+                      { value: 'oauth', label: 'OAuth 授权' },
+                    ]}
+                    active={state.oauth ? 'oauth' : 'header'}
+                    onChange={(v) => patch({ oauth: v === 'oauth' })}
+                  />
+                )}
               </Row>
             </>
           ) : (

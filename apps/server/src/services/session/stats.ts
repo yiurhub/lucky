@@ -2,10 +2,9 @@
  *  + walks messages to roll up tokens / cache / cost. Cached on the dsh log
  *  version so repeated polls are free. */
 import type { LlmModelReasoningInfo } from '@deepseek-ai/dsh-llm';
-import type { SessionStats } from './types.js';
+import type { SessionMessage, SessionStats } from './types.js';
 import { getSession } from './config.js';
 import { loadFullMessages, loadAllHistoricalMessages } from './messages.js';
-import { aggregateUsage } from './normalize.js';
 import { getEffectiveModelConfig } from '@/services/providers/providers.js';
 import { loadConfig } from '@/config/index.js';
 import { cachedByMtimes } from '@/services/bootstrap/cache.js';
@@ -143,4 +142,56 @@ export async function computeSessionStats(id: string, historical = true): Promis
       cost,
     };
   });
+}
+
+/** Sum every assistant message's usage fields. `total` = sum of
+ *  `usageTokens` (= provider total_tokens per turn); used by both
+ *  stats aggregation and the propagated message written back to the
+ *  user session after a delegated run. Returns undefined when no
+ *  assistant reported any usage. */
+export function aggregateUsage(msgs: SessionMessage[]):
+  | {
+      input: number;
+      output: number;
+      total: number;
+      cacheRead: number;
+      cacheWrite: number;
+      reasoning: number;
+    }
+  | undefined {
+  let input = 0,
+    output = 0,
+    total = 0,
+    cacheRead = 0,
+    cacheWrite = 0,
+    reasoning = 0;
+  let seen = false;
+  for (const m of msgs) {
+    if (m.role !== 'assistant') continue;
+    if (typeof m.usageTokens === 'number') {
+      total += m.usageTokens;
+      seen = true;
+    }
+    if (typeof m.inputTokens === 'number') {
+      input += m.inputTokens;
+      seen = true;
+    }
+    if (typeof m.outputTokens === 'number') {
+      output += m.outputTokens;
+      seen = true;
+    }
+    if (typeof m.cacheRead === 'number') {
+      cacheRead += m.cacheRead;
+      seen = true;
+    }
+    if (typeof m.cacheWrite === 'number') {
+      cacheWrite += m.cacheWrite;
+      seen = true;
+    }
+    if (typeof m.reasoningTokens === 'number') {
+      reasoning += m.reasoningTokens;
+      seen = true;
+    }
+  }
+  return seen ? { input, output, total, cacheRead, cacheWrite, reasoning } : undefined;
 }

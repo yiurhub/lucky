@@ -15,7 +15,7 @@ import { EmptyState, Button, AdaptiveGridSkeleton, Badge } from '@renderer/ui/pr
 import { Icon } from '@renderer/ui/components/icon';
 import { ProviderIcon } from '@renderer/ui/components/provider-icon';
 import { HubSearch, type CatalogHit } from './tools/hub-search';
-import { CARD_ROW_PX } from './tools/shared';
+import { CARD_ROW_PX, ROW_STAGGER_MS, rowDelay } from './tools/shared';
 import { ProviderAddModal } from './providers/provider-add-modal';
 import css from './providers-panel.module.css';
 import { makeScoped } from './scoped';
@@ -187,6 +187,7 @@ export function ProvidersPanel(): React.JSX.Element {
           <AdaptiveGridSkeleton
             variant="row"
             rowHeight={CARD_ROW_PX}
+            staggerMs={ROW_STAGGER_MS}
             min={2}
             onSkip={() => setRows([])}
             skipHint="点击跳过加载"
@@ -326,7 +327,7 @@ function ProviderCard({
       className={cardClass}
       style={
         {
-          '--row-delay': `${Math.min(delay, 8) * 35}ms`,
+          '--row-delay': rowDelay(delay),
           // Brand hue drives the resting pill dots — each provider keeps its
           // own color across cards (falls back to the accent when unset).
           '--provider-hue': provider.iconColor || 'var(--dsw-alias-state-business-primary)',

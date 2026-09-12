@@ -11,27 +11,11 @@
  *  in-memory registry on the first `GET /agents` list (the route scans the
  *  dir and registers any def not already live), so a fresh boot still shows
  *  the saved agents without a boot-time scan. */
-import { existsSync, renameSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
-import { getLuckyDir, loadConfig, loadDotenv } from '@/config/index.js';
+import { loadConfig, loadDotenv } from '@/config/index.js';
 import { initPermissionStore } from '@/utils/permissions/index.js';
 import { hydrateMode } from '@/agents/core/mode-store.js';
 import { markLoaded } from '@/services/bootstrap/agent-store.js';
 import { tryClaimCore } from '@/services/bootstrap/state.js';
-
-/** One-time layout migration: `~/.lucky/workspaces/` is gone — skills and
- *  the native memory notes each move up one level. Runs before anything
- *  reads those dirs; throws on a blocked move (target occupied) so a
- *  migration problem never boots half-migrated. */
-function migrateLegacyWorkspaces(): void {
-  const root = join(getLuckyDir(), 'workspaces');
-  if (!existsSync(root)) return;
-  for (const name of ['skills', 'memory']) {
-    const from = join(root, name);
-    if (existsSync(from)) renameSync(from, join(getLuckyDir(), name));
-  }
-  rmSync(root, { recursive: true, force: true });
-}
 
 /** Sync one-time warm-up. Idempotent via the state-machine latch; safe to
  *  call from CLI and HTTP entry paths alike. Returns true on the first run,
@@ -43,10 +27,8 @@ export async function initOnce(): Promise<boolean> {
   //    and seed default config.json.
   loadDotenv();
   loadConfig();
-  // 1b. Legacy layout — collapse ~/.lucky/workspaces/ into ~/.lucky/.
-  migrateLegacyWorkspaces();
-  // 1c. Permission store — separate ~/.lucky/permissions.json so runtime-added
-  //     "don't ask again" rules never pollute config.json.
+  // 2. Permission store — separate ~/.lucky/permissions.json so runtime-added
+  //    "don't ask again" rules never pollute config.json.
   initPermissionStore();
   hydrateMode();
   // Persisted agent defs are pre-registered at boot by `setup()`'s

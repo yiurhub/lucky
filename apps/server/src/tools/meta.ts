@@ -3,9 +3,8 @@
  *  Anthropic-compatible (top-level `name`, `description`, `input_schema`)
  *  — into one canonical `{ name, description, schema }` triple.
  *
- *  `function`-keyed fields win when both are present (matches both
- *  LangChain's ChatOpenAI tool-binding output and the live2d renderer's
- *  primary shape). Throws when neither shape supplies a name — silently
+ *  `function`-keyed fields win when both are present (the live2d renderer
+ *  keys that way, and so does the OpenAI-compatible form above). Throws when neither shape supplies a name — silently
  *  forwarding a tool without a name would surface as a confusing 400
  *  from the provider mid-conversation. */
 
@@ -22,9 +21,8 @@ export interface ToolMetaInput {
 export interface ToolMeta {
   name: string;
   description: string;
-  // `any` is required: LangChain's tool() factory accepts either a zod
-  // schema or a JSON schema (typescript can't pick the right one at the
-  // extraction seam — the dispatch happens inside lcTool).
+  // `any` is required: a tool's schema may be a zod schema or a raw JSON
+  // schema (typescript can't pick the right one at the extraction seam).
   schema: any;
 }
 

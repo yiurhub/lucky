@@ -1,14 +1,16 @@
-// 通用设置 — 会话路由、后端连接、系统提示词。
+// 通用设置 — 会话路由、后端连接。
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePersonas, useUI } from '@renderer/core/stores';
 import {
   invalidateSettingsCache,
   getSessionStats,
   setSessionEffort,
+  getDefaultCwd,
+  setDefaultCwd,
   type SessionStats,
 } from '@renderer/core/api-client';
-import { TextInput, TextArea, Dropdown, Toggle } from '@renderer/ui/primitives';
+import { TextInput, Dropdown, Toggle, Skeleton, Button, DataRow } from '@renderer/ui/primitives';
 import { Icon } from '@renderer/ui/components/icon';
 import { CHAT_INPUT_DEFAULTS, VOICE_INPUT_DEFAULTS } from '@shared/app-config';
 import type { Settings as SettingsT } from '@shared/types';
@@ -35,29 +37,32 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
   const { navMode, setNavMode, collapsed, setCollapsed } = useAppearance();
   const s = uiState.settings;
 
-  const [defaultPrompt, setDefaultPrompt] = useState<string>(() => s?.systemPrompt ?? '');
-  useEffect(() => {
-    let cancelled = false;
-    void window.lucky.settings.defaults().then((d) => {
-      if (!cancelled) setDefaultPrompt(d.systemPrompt);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
   // Session list — the home panel stays mounted for the whole console
   // lifetime (keep-alive tabs + hideOnClose window), so a mount-time fetch
   // alone goes stale as the backend registers sessions out-of-band (no bus
   // event fires on creation). Poll while visible; usePolling pauses hidden
   // and does one catch-up tick when the window re-shows.
   const [sessionIds, setSessionIds] = useState<string[]>([]);
+  // Distinct from `sessionIds.length === 0`, which is also the state of a
+  // backend that genuinely has no session — the status must not read 暂无
+  // while the list is still being read.
+  const [sessionsLoaded, setSessionsLoaded] = useState(false);
   const refreshSessions = useCallback(() => {
     let cancelled = false;
-    void window.lucky.sessions.list().then((list) => {
-      if (cancelled || !Array.isArray(list)) return;
-      setSessionIds(list.map((x) => x?.id).filter((id): id is string => typeof id === 'string'));
-    });
+    void window.lucky.sessions
+      .list()
+      .then((list) => {
+        if (cancelled) return;
+        setSessionIds(
+          Array.isArray(list) ? list.map((x) => x?.id).filter((id): id is string => typeof id === 'string') : []
+        );
+      })
+      .catch(() => {
+        /* unreachable backend — the empty list is the truthful state */
+      })
+      .finally(() => {
+        if (!cancelled) setSessionsLoaded(true);
+      });
     return () => {
       cancelled = true;
     };
@@ -72,9 +77,16 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
   // dsh per-model reasoning metadata (efforts + defaultEffort) from the
   // stats endpoint — the effort slider's stop list.
   const [reasoning, setReasoning] = useState<SessionStats['reasoning']>(null);
+  // No active session means "nothing to read", not "still reading" — the
+  // effort placeholder below keys off this rather than off `reasoning`.
+  const [statsLoaded, setStatsLoaded] = useState(false);
   const activeSid = s?.sessionId;
   const refreshStats = useCallback(() => {
-    if (!activeSid) return;
+    if (!activeSid) {
+      setStatsLoaded(true);
+      return;
+    }
+    setStatsLoaded(false);
     let cancelled = false;
     void getSessionStats(activeSid)
       .then((stats) => {
@@ -84,6 +96,9 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
       })
       .catch(() => {
         /* session cold / unreachable - keep the default */
+      })
+      .finally(() => {
+        if (!cancelled) setStatsLoaded(true);
       });
     return () => {
       cancelled = true;
@@ -177,6 +192,61 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
     patch('sessionId', id);
     invalidateSettingsCache();
   }
+
+  // Default working directory — a BACKEND setting (config.json `defaults.cwd`),
+  // not a desktop one: the backend reads it when it creates a session, so the
+  // field is stored and read through the config API rather than the settings
+  // patch above. Loaded once on mount; a session's cwd is fixed at creation,
+  // so only conversations started later mount here.
+  const [defaultCwd, setDefaultCwdValue] = useState('');
+  const [cwdLoaded, setCwdLoaded] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    void getDefaultCwd()
+      .then((v) => {
+        if (!cancelled) setDefaultCwdValue(v);
+      })
+      .catch(() => {
+        /* backend unreachable — the field reads as unset */
+      })
+      .finally(() => {
+        if (!cancelled) setCwdLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const saveDefaultCwd = useCallback(
+    (value: string): void => {
+      void setDefaultCwd(value)
+        .then((saved) => {
+          setDefaultCwdValue(saved);
+          dispatchUI({
+            type: 'toast',
+            text: saved ? `默认工作目录已设为 ${saved}` : '默认工作目录已清空',
+            durationMs: 8_000,
+          });
+        })
+        .catch((e: Error) => {
+          // The backend refuses a path that is not an existing directory and
+          // says which one — surface that verbatim instead of a generic failure.
+          dispatchUI({ type: 'toast', text: `保存失败：${e.message}`, durationMs: 8_000 });
+        });
+    },
+    [dispatchUI]
+  );
+  // The value is a directory on this machine, so it is picked, never typed.
+  // A cancelled dialog resolves null — nothing to change, nothing to report.
+  const pickDefaultCwd = useCallback((): void => {
+    void window.lucky.dialog
+      .pickFolder()
+      .then((picked) => {
+        if (picked) saveDefaultCwd(picked);
+      })
+      .catch((e: Error) => {
+        dispatchUI({ type: 'toast', text: `打开目录选择器失败：${e.message}`, durationMs: 8_000 });
+      });
+  }, [saveDefaultCwd, dispatchUI]);
   // Stable handlers for the memoized VoiceModelList.
   const handleVoiceActivate = useCallback((id: string) => patchVoice({ modelId: id }), [patchVoice]);
   const handleVoiceToast = useCallback(
@@ -220,7 +290,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
         <GroupRow
           label="选择 session"
           hint="从后端注册的 session 列表选一个。"
-          status={sessionIds.length > 0 ? `${sessionIds.length} 个可用` : '暂无'}
+          status={sessionsLoaded ? (sessionIds.length > 0 ? `${sessionIds.length} 个可用` : '暂无') : '加载中…'}
           statusTone={sessionIds.length > 0 ? 'live' : 'muted'}
         >
           <Dropdown
@@ -239,7 +309,44 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
             levels={effortStops}
             defaultId={reasoning?.defaultEffort}
           />
-        ) : null}
+        ) : statsLoaded ? null : (
+          <div className={m('effort-uc-panel')} role="status" aria-label="加载推理力度">
+            <Skeleton height={44} width="100%" />
+          </div>
+        )}
+      </GroupCard>
+
+      <GroupCard
+        icon="hard-drive"
+        title="工作目录"
+        hint="宠物聊天与网关对话新建时挂载的工作目录。目录在对话创建时固定，已在进行的对话不受影响。"
+      >
+        <DataRow
+          label="默认工作目录"
+          value={
+            // Full path on hover — the row value ellipsises a long one.
+            <span title={defaultCwd || undefined}>{cwdLoaded ? defaultCwd || '未设置' : '读取中…'}</span>
+          }
+          hint="留空则使用后端进程所在目录；由系统对话框选择，后端只接受已存在的目录。"
+          trailing={
+            <>
+              <Button variant="secondary" onClick={pickDefaultCwd}>
+                <Icon name="folder" size={14} /> 选择目录…
+              </Button>
+              {defaultCwd ? (
+                <Button
+                  variant="ghost"
+                  iconOnly
+                  aria-label="清除默认工作目录"
+                  title="清除默认工作目录"
+                  onClick={() => saveDefaultCwd('')}
+                >
+                  <Icon name="trash" size={14} />
+                </Button>
+              ) : null}
+            </>
+          }
+        />
       </GroupCard>
 
       {/* Nav layout — kept from the retired appearance page (user directive):
@@ -285,10 +392,6 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
           />
         </GroupRow>
       </GroupCard>
-
-      {/* Own component so keystrokes re-render only this card — the draft
-          state and the debounced IPC write live there, not in the panel. */}
-      <SystemPromptCard persisted={s?.systemPrompt ?? ''} defaultPrompt={defaultPrompt} />
 
       <GroupCard
         icon="message-square"
@@ -374,87 +477,5 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
         <VoiceModelList activeId={vi.modelId} onActivate={handleVoiceActivate} onToast={handleVoiceToast} />
       </GroupCard>
     </div>
-  );
-}
-
-// 系统提示词编辑卡 — 自持 draft 状态 + 尾随防抖的 IPC 写入。原实现在
-// GeneralPanel 内，每按键都触发 IPC 往返 + 整面板重渲染；独立后输入只
-// 重渲染本卡片，写入等停顿后再落盘（settings 广播回来自动忽略）。
-function SystemPromptCard({
-  persisted,
-  defaultPrompt,
-}: {
-  /** 持久化值（settings store；未加载完前为 ''）。 */
-  persisted: string;
-  /** 内置默认值 — 空内容时作为回退。 */
-  defaultPrompt: string;
-}): React.JSX.Element {
-  const [draft, setDraft] = useState(() => persisted || defaultPrompt);
-  // 最近一次实际发出的写入值 — 自己的广播回显（persisted 等于它）不视为
-  // 外部改动。只在 timer 真正触发时更新，防抖期间多次按键不会误标。
-  const writtenRef = useRef<string | null>(null);
-
-  // 尾随防抖写入 — 按键即时更新本地状态，停顿 400ms 后才发 IPC。
-  useEffect(() => {
-    const next = draft.trim() ? draft : defaultPrompt;
-    if (next === persisted) return;
-    const t = setTimeout(() => {
-      writtenRef.current = next;
-      void window.lucky.settings.update({ systemPrompt: next });
-    }, 400);
-    return () => clearTimeout(t);
-  }, [draft, persisted, defaultPrompt]);
-
-  // 采用外部改动（其它窗口 / 设置文件）— 忽略自己的回显。draft 故意不进
-  // 依赖：输入期间不重跑，避免用旧持久化值覆盖仍在输入的按键。
-  useEffect(() => {
-    const p = persisted || defaultPrompt;
-    if (p === draft || p === writtenRef.current) return;
-    setDraft(p);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [persisted, defaultPrompt]);
-
-  const promptBytes = useMemo(() => new TextEncoder().encode(draft).length, [draft]);
-
-  function reset(): void {
-    // 恢复默认 — 写盘交给防抖 effect（next 会落到 defaultPrompt）。
-    setDraft(defaultPrompt);
-  }
-
-  return (
-    <GroupCard
-      icon="sparkles"
-      title="系统提示词"
-      hint="每轮对话前自动拼接在 persona 提示词前面。空内容回退到内置默认值。"
-      trailing={
-        <button type="button" className={m('command-action')} onClick={reset} title="恢复为内置默认">
-          <Icon name="sparkles" size={14} />
-          <span>恢复默认</span>
-        </button>
-      }
-    >
-      <TextArea
-        id="cfg-systemPrompt"
-        rows={9}
-        value={draft}
-        placeholder="可用占位符：{name} {character} {traits} {voice} {expressions} {emotionVector} {clickActions}。未引用的自动追加在末尾。"
-        onChange={setDraft}
-      />
-      <div className={m('prompt-runtime')}>
-        <span className={m('prompt-runtime-label')}>
-          <Icon name="sparkles" size={11} />
-          <span>运行时自动追加</span>
-        </span>
-        <div className={m('prompt-runtime-tags')}>
-          <code className={m('cfg-template-tag')}>{'{expressions}'}</code>
-          <code className={m('cfg-template-tag')}>{'{emotionVector}'}</code>
-        </div>
-      </div>
-      <div className={m('prompt-meta')}>
-        <span>{promptBytes} B</span>
-        <span className={m('prompt-meta-sep')} aria-hidden />
-        <span className={m('prompt-meta-saved')}>实时保存</span>
-      </div>
-    </GroupCard>
   );
 }

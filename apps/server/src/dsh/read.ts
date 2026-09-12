@@ -1,11 +1,10 @@
 /** dsh session log → lucky read models.
  *
  *  The dsh log is the conversation's source of truth; this module folds it
- *  back into the two shapes lucky's readers serve: the renderer-facing
- *  SessionMessage list and the LangChain BaseMessage context the loop
- *  hydrates from. Two folds over upstream's own projection rules — the
- *  current surface (`ctx.sessionQuery.readSurface`, post-replacement model
- *  view) and the append-origin transcript (raw log, human-visible history).
+ *  back into the renderer-facing SessionMessage list, as two folds over
+ *  upstream's own projection rules — the current surface
+ *  (`ctx.sessionQuery.readSurface`, post-replacement model view) and the
+ *  append-origin transcript (raw log, human-visible history).
  *  A session with no dsh records reads as `null` so every caller keeps its
  *  legacy checkpoint path. */
 import { SessionId, isAppendSurfaceEvent, type SessionEvent, type SurfaceEvent } from '@deepseek-ai/dsh-session';
@@ -77,6 +76,31 @@ export async function dshSessionLog(
   } catch (e) {
     log.debug({ err: (e as Error)?.message, sid }, 'dsh session log read failed');
     return null;
+  }
+}
+
+/** dsh's own blank-session bit for one session — the `sessionListMetadata`
+ *  projection dsh's list summary reads: true until the log's first
+ *  `turn/start`, then false for good. `null` when the host is down, the
+ *  session has no records, or the projection is absent; callers must read that
+ *  as "not blank" (dsh's own `metadata?.blank ?? false`) so a missing value
+ *  never hides a session. */
+export async function dshSessionBlank(sid: string): Promise<boolean | null> {
+  const q = await query();
+  if (!q) return null;
+  let obs: Awaited<ReturnType<SessionQueryEngine['observeSession']>> | undefined;
+  try {
+    obs = await q.observeSession(SessionId(sid));
+    // The projection key rides dsh-api-session-controller's module augmentation
+    // (a package this app does not depend on), so read it structurally — a
+    // renamed key degrades to `null`, which callers keep visible.
+    const values = obs.projections?.values as { sessionListMetadata?: { blank?: boolean } } | undefined;
+    return values?.sessionListMetadata?.blank ?? null;
+  } catch (e) {
+    log.debug({ err: (e as Error)?.message, sid }, 'dsh blank read failed');
+    return null;
+  } finally {
+    obs?.[Symbol.dispose]?.();
   }
 }
 
@@ -223,8 +247,8 @@ export function invalidateDshReads(sid: string): void {
   transcriptCache.delete(sid);
 }
 
-/** Short memo for the persisted-revision lookup — listSnapshots walks the
- *  whole store per call, and stats polls repeat it for unchanged sessions. */
+/** Short memo for the persisted-revision lookup — list walks the whole store
+ *  per call, and stats polls repeat it for unchanged sessions. */
 const versionMemo = new Map<string, { until: number; value: number | string | null }>();
 const VERSION_MEMO_MS = 1000;
 
@@ -241,13 +265,7 @@ export async function dshLogVersion(sid: string): Promise<number | string | null
     if (memo && memo.until > Date.now()) return memo.value;
     if (!isDshHostReady()) return null;
     const ctx = await getDshContext();
-    const ps = (
-      ctx as {
-        sessionPersistence?: { listSnapshots?: () => Promise<Array<{ header: { id: string }; revision: unknown }>> };
-      }
-    ).sessionPersistence;
-    if (!ps?.listSnapshots) return null;
-    const hit = (await ps.listSnapshots()).find((s) => s.header.id === sid);
+    const hit = (await ctx.sessionPersistence.list()).find((s) => s.header.id === sid);
     const value = hit ? String(hit.revision) : null;
     versionMemo.set(sid, { until: Date.now() + VERSION_MEMO_MS, value });
     return value;

@@ -8,7 +8,7 @@
 // progress ticks re-render only this subtree — the home page used to rebuild
 // the whole panel on every tick.
 import { useCallback, useEffect, useState } from 'react';
-import { DataRow, Badge, Button } from '@renderer/ui/primitives';
+import { DataRow, Badge, Button, Skeleton } from '@renderer/ui/primitives';
 import { Icon } from '@renderer/ui/components/icon';
 import css from '../general-panel.module.css';
 import { makeScoped } from '../scoped';
@@ -207,7 +207,10 @@ export function VoiceModelList({
   onActivate: (id: string) => void;
   onToast: (msg: string) => void;
 }): React.JSX.Element {
-  const [models, setModels] = useState<VoiceModel[]>([]);
+  // null = the model catalog hasn't been read yet; the list below renders
+  // shaped placeholders until it lands.
+  const [models, setModels] = useState<VoiceModel[] | null>(null);
+  const loadingModels = models === null;
   const [downloading, setDownloading] = useState<Record<string, boolean>>({});
   // Per-row download progress (0..1) — pulled from main's `voice:status`
   // stream which carries the lang + size label so the matching row gets
@@ -349,10 +352,21 @@ export function VoiceModelList({
       </div>
       {/* Same component as the TTS panel lists: plain ui-group with DataRow
           direct children (no wrapper divs). */}
-      <div className="ui-group">
-        {models.length === 0
-          ? null
-          : models.map((m) => (
+      <div
+        className="ui-group"
+        role={loadingModels ? 'status' : undefined}
+        aria-label={loadingModels ? '加载离线模型' : undefined}
+      >
+        {loadingModels
+          ? [0, 1].map((i) => (
+              <div key={i} className="ui-data-row" aria-hidden>
+                <div className="ui-data-row-main">
+                  <Skeleton height={14} width="38%" delay={i * 60} />
+                  <Skeleton height={12} width="22%" delay={i * 60 + 40} style={{ marginLeft: 'auto' }} />
+                </div>
+              </div>
+            ))
+          : (models ?? []).map((m) => (
               <VoiceModelRow
                 key={m.id}
                 model={m}

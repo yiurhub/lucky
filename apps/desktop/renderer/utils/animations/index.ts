@@ -1,8 +1,7 @@
-// Shared animejs helpers — every chrome surface (bubble stack, voice
-// HUD, action panel, drag feedback) routes through these so we get one
+// Shared animejs helpers — the surfaces that own an enter/exit motion
+// (action panel, toasts) route through these so we get one
 // `prefers-reduced-motion` fallback, one timing/easing vocabulary, and
-// no per-surface CSS keyframe soup. Functions return a cleanup so the
-// caller can cancel mid-animation (React unmount, prop change).
+// no per-surface CSS keyframe soup.
 //
 // `prefers-reduced-motion` users get an instant snap — no animation,
 // no perceived lag. Detection is per-call (cheap read of the media
@@ -54,34 +53,5 @@ export function animateOut(el: HTMLElement | null, opts: AnimateInOptions & { on
     duration: opts.durationMs ?? 180,
     easing: opts.easing ?? 'inQuad',
     onComplete: () => opts.onDone?.(),
-  });
-}
-
-/** Quick scale pulse — used for click feedback and selection blinks. */
-export function pulse(el: HTMLElement | null): void {
-  if (!el) return;
-  if (prefersReducedMotion()) return;
-  animate(el, {
-    scale: [1, 1.06, 1],
-    duration: 280,
-    easing: 'outQuad',
-  });
-}
-
-/** Cross-fade swap — fades one element out and another in. The caller
- *  controls visibility (display: none vs class) since CSS controls
- *  layout. `onMidway` fires at the midpoint; mount the new element
- *  there if needed. */
-export function crossfade(outEl: HTMLElement | null, inEl: HTMLElement | null, onMidway?: () => void): void {
-  if (prefersReducedMotion()) {
-    onMidway?.();
-    return;
-  }
-  animateOut(outEl, {
-    durationMs: 140,
-    onDone: () => {
-      onMidway?.();
-      animateIn(inEl, { durationMs: 180 });
-    },
   });
 }

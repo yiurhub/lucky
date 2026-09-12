@@ -25,7 +25,7 @@ import css from '../tools-panel.module.css';
 import { makeScoped } from '../scoped';
 import { SourcesModal } from './sources-modal';
 import { PreviewModal, formatCtx, type PreviewHit } from './hub-preview';
-import { tileInitial } from './shared';
+import { rowDelay, tileInitial } from './shared';
 
 const m = makeScoped(css);
 
@@ -91,17 +91,22 @@ function mcpInstalled(hit: RegistryHit, installedLower: Set<string>): boolean {
   return installedLower.has(hit.name.toLowerCase());
 }
 
+/** Stable row identity across both hit shapes — how the list knows which
+ *  row the open detail belongs to. */
+function hitKey(h: PreviewHit): string {
+  return 'registryId' in h ? `${h.registryId}:${h.id}` : `${h.providerId}/${h.model.id}`;
+}
+
 function specToAdd(
   name: string,
   spec: McpInstallSpec
 ):
   | { name: string; command: string; args: string[]; env?: Record<string, string> }
-  | { name: string; url: string; type?: 'http' | 'sse'; headers?: Record<string, string>; auth?: 'oauth' } {
+  | { name: string; url: string; headers?: Record<string, string>; auth?: 'oauth' } {
   if ('command' in spec) return { name, command: spec.command, args: spec.args ?? [], env: spec.env };
   return {
     name,
     url: spec.url,
-    type: spec.type,
     ...(spec.headers ? { headers: spec.headers } : {}),
     ...(spec.auth ? { auth: spec.auth } : {}),
   };
@@ -161,6 +166,10 @@ export function HubSearch({
   // Shared
   const [manageOpen, setManageOpen] = useState(false);
   const [sources, setSources] = useState<RegistrySource[]>([]);
+  // An empty source list is also the state of a registry with nothing
+  // enabled — the zone meta must not tell the user to go enable one while
+  // the read is still in flight.
+  const [sourcesLoaded, setSourcesLoaded] = useState(false);
 
   // ── Sources fetch ─────────────────────────────────────────────────
   useEffect(() => {
@@ -180,6 +189,9 @@ export function HubSearch({
       })
       .catch(() => {
         if (!cancelled) setSources([]);
+      })
+      .finally(() => {
+        if (!cancelled) setSourcesLoaded(true);
       });
     return () => {
       cancelled = true;
@@ -410,6 +422,7 @@ export function HubSearch({
 
   // Preview install state mirrors the hit card's computation, so the
   // modal's button flips to 已安装 in step with the card behind it.
+  const openKey = previewHit ? hitKey(previewHit) : null;
   const previewReg = previewHit && 'registryId' in previewHit ? previewHit : null;
   const previewInstalled = previewReg
     ? (isSkill(kind)
@@ -582,6 +595,8 @@ export function HubSearch({
                 '搜索中…'
               ) : searchError ? (
                 <span className={m('is-error')}>× 来源不可达</span>
+              ) : !sourcesLoaded ? (
+                '加载中…'
               ) : sources.length === 0 ? (
                 <span className={m('is-error')}>无可用来源 · 点齿轮开启</span>
               ) : visibleHits ? (
@@ -625,6 +640,7 @@ export function HubSearch({
                     <ProviderHitCard
                       key={`${hit.providerId}/${hit.model.id}`}
                       hit={hit}
+                      active={openKey === hitKey(hit)}
                       onOpen={openPreview}
                       onPick={onPick}
                       delay={i % REVEAL_CHUNK}
@@ -642,6 +658,7 @@ export function HubSearch({
                       }
                       installing={installing === h.id}
                       justInstalled={justInstalled === h.id}
+                      active={openKey === hitKey(h)}
                       error={installError?.id === h.id ? installError.msg : undefined}
                       onInstall={installHit}
                       onOpen={openPreview}
@@ -708,11 +725,13 @@ export function HubSearch({
 // opens the full preview; the pill keeps the direct pick.
 const ProviderHitCard = memo(function ProviderHitCard({
   hit,
+  active,
   onOpen,
   onPick,
   delay,
 }: {
   hit: CatalogHit;
+  active: boolean;
   onOpen: (hit: CatalogHit) => void;
   onPick?: (hit: CatalogHit) => void;
   delay: number;
@@ -766,11 +785,12 @@ const ProviderHitCard = memo(function ProviderHitCard({
   const idLine = `${hit.providerId}/${hit.model.id}`;
   return (
     <div
-      className={m('hit-card hit-card--provider')}
-      style={{ '--row-delay': `${Math.min(delay, 8) * 35}ms` } as React.CSSProperties}
+      className={m(`hit-card hit-card--provider${active ? ' is-previewing' : ''}`)}
+      style={{ '--row-delay': rowDelay(delay) } as React.CSSProperties}
       onClick={() => onOpen(hit)}
       role="button"
       tabIndex={0}
+      aria-current={active || undefined}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
@@ -834,6 +854,7 @@ const HubHitCard = memo(function HubHitCard({
   installed,
   installing,
   justInstalled,
+  active,
   error,
   onInstall,
   onOpen,
@@ -845,6 +866,7 @@ const HubHitCard = memo(function HubHitCard({
   installed: boolean;
   installing: boolean;
   justInstalled: boolean;
+  active: boolean;
   error?: string;
   onInstall: (hit: RegistryHit) => Promise<void>;
   onOpen: (hit: RegistryHit) => void;
@@ -858,11 +880,12 @@ const HubHitCard = memo(function HubHitCard({
   const byline = skill ? (hit.installs ? `${author} · ★ ${hit.installs.toLocaleString()}` : author) : registryName;
   return (
     <div
-      className={`hit-card${installed ? ' is-installed' : ''}${installing ? ' is-connecting' : ''}${justInstalled ? ' is-just-installed' : ''}`}
-      style={{ '--row-delay': `${Math.min(delay, 8) * 50}ms` } as React.CSSProperties}
+      className={`hit-card${installed ? ' is-installed' : ''}${installing ? ' is-connecting' : ''}${justInstalled ? ' is-just-installed' : ''}${active ? ' is-previewing' : ''}`}
+      style={{ '--row-delay': rowDelay(delay) } as React.CSSProperties}
       onClick={() => onOpen(hit)}
       role="button"
       tabIndex={0}
+      aria-current={active || undefined}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();

@@ -1,5 +1,5 @@
 /**
- * Lucky-tools plugin — compat aggregate over the per-tool plugins
+ * Lucky-tools plugin — aggregate over the per-tool plugins
  * (`plugins/lucky-tool-*`, packages `@lucky/dsh-tool-*`). Each lucky tool is
  * already an independent dsh-shaped plugin that registers itself into
  * `ctx.tools`; while the bundle patch keeps this single row, `apply()` mounts
@@ -15,7 +15,6 @@
 import type { Context, Plugin } from '@deepseek-ai/cordis';
 import z from '@deepseek-ai/schemastery';
 import * as toolMcp from '../../lucky-tool-mcp/src/index.js';
-import * as toolMemory from '../../lucky-tool-memory/src/index.js';
 import * as toolPersona from '../../lucky-tool-persona/src/index.js';
 
 /** Plugin name — must match the package name for dsh plugin loading. */
@@ -28,7 +27,7 @@ export const inject = ['tools'] as const;
 export const Config = z.object({});
 
 /** Every per-tool plugin this aggregate mounts (mount = register order). */
-const TOOL_PLUGINS: Plugin[] = [toolMcp, toolMemory, toolPersona];
+const TOOL_PLUGINS: Plugin[] = [toolMcp, toolPersona];
 
 /** Mount one child plugin; a failure is contained and logged, never fatal. */
 function mount(ctx: Context, plugin: Plugin): void {

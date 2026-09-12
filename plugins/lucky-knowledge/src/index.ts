@@ -44,17 +44,6 @@ export const knowledgeDomainSpec = defineDomain({
   },
 });
 
-// ── Default seed (legacy default-knowledge parity — data, not logic) ──
-const DEFAULT_FACTS: Record<string, string> = {
-  workspace:
-    'Workspace at ~/.lucky/. Model providers live in the dsh settings (managed via /api/v1/providers and the dsh Models page). Session schedules and jobs are dsh-native (schedule_* / job_* tools). Config at ~/.lucky/config.json.',
-  docs: 'Knowledge docs: worldview.md (persona worldview), dialogues.jsonl (example dialogues), facts.json (core knowledge).',
-  memory:
-    'Local semantic memory. Native notes at ~/.lucky/memory/ (MEMORY.md / USER.md); semantic recall via the dsh memory domain. Tools: memory_add (store), memory_search (semantic recall, topK default 5). Auto-injected into prompts as <memory_context>.',
-  skills:
-    "Reusable agent behaviors. User-installed skills live at ~/.lucky/skills/<name>/SKILL.md; plugin-contributed skills live in each plugin's own directory. Both merge into the same metadata-only <available_skills> index (name + description + location, ~50-100 tokens per skill). Format: YAML frontmatter + markdown body; full bodies are NOT pre-loaded. To follow a skill's workflow, call the `skill` tool with its name - it returns the SKILL.md markdown body as the tool result. Marketplace: skills.sh (https://skills.sh).",
-};
-
 const DEFAULT_CHAR = 'lucky';
 const legacyRoot = () => join(homedir(), '.lucky', 'knowledge');
 const REFRESH_MS = 60_000;
@@ -72,8 +61,7 @@ interface LegacyDoc {
 }
 
 /** Import one charId's legacy dir (catalog.json + doc files) into the
- *  domain when its facts row is missing. Returns true when a source was
- *  found or defaults were seeded — the caller then stops retrying. */
+ *  domain when its facts row is missing. */
 async function ensureSeeded(): Promise<void> {
   const domain = await domainOpen;
   if (!domain) return;
@@ -81,7 +69,6 @@ async function ensureSeeded(): Promise<void> {
   const docs = domain.table('docs');
   if (facts.get(DEFAULT_CHAR)) return;
   const root = legacyRoot();
-  let found = false;
   try {
     const dirs = await readdir(root, { withFileTypes: true }).catch(() => []);
     for (const d of dirs.filter((e) => e.isDirectory())) {
@@ -110,7 +97,6 @@ async function ensureSeeded(): Promise<void> {
       }
       if (factText) {
         await facts.put(charId, { content: factText });
-        found = true;
       }
       for (const doc of catalog) {
         const key = `${charId}/${doc.name}`;
@@ -125,13 +111,6 @@ async function ensureSeeded(): Promise<void> {
     }
   } catch {
     /* legacy scan best-effort */
-  }
-  if (!found && !facts.get(DEFAULT_CHAR)) {
-    // No legacy source anywhere — seed the starter facts so a fresh
-    // install still gets a knowledge block (default-knowledge parity).
-    // Files stay owned by the legacy seeding phase; the domain is the
-    // dsh-side source.
-    await facts.put(DEFAULT_CHAR, { content: JSON.stringify(DEFAULT_FACTS, null, 2) });
   }
 }
 

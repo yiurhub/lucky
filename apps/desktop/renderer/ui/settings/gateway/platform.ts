@@ -1,8 +1,8 @@
 // Platform presentation metadata — display label + official brand mark per
 // platform, shared by the connection list, config editor, log viewer and
 // chart axis. Vector marks are verbatim official/brand-set SVGs (sources in
-// BRAND_SOURCES) rendered monochrome via currentColor mask; feishu is the
-// official-site .ico (no obtainable vector) and renders as a plain <img>.
+// BRAND_SOURCES) carrying their own brand fill; feishu is the official-site
+// .ico (no obtainable vector).
 // Runtime-registered adapters fall back to the neutral plat-generic plug.
 import type { IconName } from '@renderer/ui/components/icon';
 import qqbotSvg from '@renderer/assets/platforms/qqbot.svg';
@@ -15,9 +15,9 @@ import telegramSvg from '@renderer/assets/platforms/telegram.svg';
 
 export interface PlatformMeta {
   label: string;
-  /** Monochrome vector mark (current-color mask). */
+  /** Vector brand mark. */
   svg?: string;
-  /** Full-color raster mark (plain img) — used when no vector exists. */
+  /** Full-color raster mark — used when no vector exists. */
   img?: string;
   /** Neutral stroke glyph for the non-brand fallbacks. */
   icon?: IconName;
@@ -30,8 +30,8 @@ export const BRAND_SOURCES: Record<string, string> = {
   weixin: 'https://cdn.simpleicons.org/wechat (Simple Icons "WeChat", CC0)',
   telegram: 'https://cdn.simpleicons.org/telegram (Simple Icons, CC0)',
   discord: 'https://cdn.simpleicons.org/discord (Simple Icons, CC0)',
-  wecom: 'https://api.iconify.design/tdesign/logo-wecom-filled.svg (Tencent TDesign icon set)',
-  dingtalk: 'https://api.iconify.design/ant-design/dingtalk.svg (Ant Design icon set, MIT)',
+  wecom: 'https://api.iconify.design/tdesign/logo-wecom-filled.svg (Tencent TDesign icon set); fill #0082EF from work.weixin.qq.com',
+  dingtalk: 'https://api.iconify.design/ant-design/dingtalk.svg (Ant Design icon set, MIT); fill #1EBAFD from the dingtalk.com wordmark',
   feishu: 'https://www.feishu.cn/favicon.ico (official site asset)',
 };
 
