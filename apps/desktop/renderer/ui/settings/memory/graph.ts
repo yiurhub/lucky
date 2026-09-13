@@ -12,6 +12,9 @@ export interface MemoryTargetSnapshot {
 
 export interface MemoryGraphPayload {
   available: boolean;
+  /** The session whose `memory` entries this payload carries — the agent's
+   *  own notes are per session; `user` and knowledge are shared. */
+  sessionId?: string;
   memory: MemoryTargetSnapshot;
   user: MemoryTargetSnapshot;
   knowledge: {

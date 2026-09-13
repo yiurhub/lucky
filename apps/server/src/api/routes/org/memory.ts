@@ -1,19 +1,18 @@
 /** Memory graph API — raw material for the console's memory-graph panel.
- *  The curated notes + knowledge tables live in @lucky/dsh-memory (read
- *  through the `luckyMemory` ctx service, only reachable after the dsh host
- *  booted); the plugin is offline → an empty 200 payload, never a 503 — the
- *  page renders its empty state. Persona cards are read straight from
+ *  The curated notes are lucky's own markdown files under ~/.lucky/memory
+ *  (USER.md for the shared profile, <sid>/MEMORY.md for one session), the
+ *  knowledge section is its flat-file base, and persona cards come from
  *  ~/.lucky/characters/<id>/persona.json. Every read handler is mtime-cached
- *  off the two storage files + the characters dir and serialised once per
- *  miss. */
+ *  off those files and serialised once per miss. */
 
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Hono } from 'hono';
-import { dshHomePath } from '@deepseek-ai/dsh-home-paths';
 import { cachedJsonString } from '@/services/bootstrap/cache.js';
+import { getActiveSessionId } from '@/services/session/index.js';
 import { getLuckyDir } from '@/config/index.js';
-import { getDshContext, isDshHostReady } from '@/dsh/host.js';
+import { knowledgeGraph } from '@/services/memory/knowledge.js';
+import { entriesChars, ENTRY_LIMITS, notesFile, readEntries } from '@/services/memory/notes.js';
 
 interface MemoryTarget {
   entries: string[];
@@ -21,35 +20,14 @@ interface MemoryTarget {
   charLimit: number;
 }
 
-/** Structural shape of the @lucky/dsh-memory ctx service (kept local so the
- *  route layer has no package edge into the plugin). */
-interface MemorySvc {
-  graph(): {
-    memory: MemoryTarget;
-    user: MemoryTarget;
-    knowledge: {
-      facts: Array<{ key: string; content: string }>;
-      docs: Array<{ key: string; id: string; name: string; docType: string; content: string }>;
-    };
-  };
-}
-
 const CHARACTERS_DIR = join(getLuckyDir(), 'characters');
-const memoryStorageFile = (): string => dshHomePath('storages', 'memory.json');
-const knowledgeStorageFile = (): string => dshHomePath('storages', 'lucky_knowledge.json');
+const KNOWLEDGE_DIR = join(getLuckyDir(), 'knowledge', 'lucky');
 
-const emptyTarget = (): MemoryTarget => ({ entries: [], charCount: 0, charLimit: 0 });
-
-/** Resolve the memory plugin service, or null when the host/plugin isn't up. */
-async function memoryService(): Promise<MemorySvc | null> {
-  if (!isDshHostReady()) return null;
-  try {
-    const ctx = await getDshContext();
-    return (ctx.get('luckyMemory') as MemorySvc | undefined) ?? null;
-  } catch {
-    return null;
-  }
-}
+const target = (entries: string[], charLimit: number): MemoryTarget => ({
+  entries,
+  charCount: entriesChars(entries),
+  charLimit,
+});
 
 /** Persona cards for the graph anchors — persona.json parsed so the node
  *  preview shows the real persona (character / traits / backstory), not an
@@ -92,27 +70,26 @@ async function listPersonas(): Promise<
 const app = new Hono();
 
 app.get('/graph', async (c) => {
+  // The agent's notes are per session: the caller names one, else the active
+  // session answers, else the documented default thread.
+  const sid = c.req.query('session') || getActiveSessionId() || 'main';
   const body = await cachedJsonString(
-    'memory:graph',
-    [memoryStorageFile(), knowledgeStorageFile(), CHARACTERS_DIR],
+    `memory:graph:${sid}`,
+    [notesFile('user', ''), notesFile('memory', sid), join(KNOWLEDGE_DIR, 'catalog.json'), CHARACTERS_DIR],
     async () => {
-      const svc = await memoryService();
-      let g: ReturnType<MemorySvc['graph']> | null = null;
-      try {
-        if (svc) g = svc.graph();
-      } catch {
-        g = null;
-      }
-      if (!g) {
-        return {
-          available: false,
-          memory: emptyTarget(),
-          user: emptyTarget(),
-          knowledge: { facts: [], docs: [] },
-          personas: [],
-        };
-      }
-      return { available: true, ...g, personas: await listPersonas() };
+      const [user, memory, knowledge] = await Promise.all([
+        readEntries('user', ''),
+        readEntries('memory', sid),
+        knowledgeGraph('lucky'),
+      ]);
+      return {
+        available: true,
+        sessionId: sid,
+        memory: target(memory, ENTRY_LIMITS.memory),
+        user: target(user, ENTRY_LIMITS.user),
+        knowledge,
+        personas: await listPersonas(),
+      };
     }
   );
   return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });

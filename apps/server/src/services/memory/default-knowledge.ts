@@ -17,8 +17,6 @@ export const DEFAULT_DIALOGUES_JSONL = '';
  *  on-disk layout and the memory/skill tools so a fresh agent knows its own
  *  environment without a human-authored knowledge base. */
 export const DEFAULT_FACTS: Record<string, string> = {
-  workspace:
-    'Workspace at ~/.lucky/. Model providers live in the dsh settings (managed via /api/v1/providers and the dsh Models page). Session schedules and jobs are dsh-native (schedule_* / job_* tools). Config at ~/.lucky/config.json.',
   docs: 'Knowledge docs: worldview.md (persona worldview), dialogues.jsonl (example dialogues), facts.json (core knowledge).',
   memory:
     'Curated long-term memory, stored in the dsh memory domain. Tool: memory (add / replace / remove, or one atomic batch via operations), with targets memory (agent notes) and user (user profile). Entries are injected into every future turn as a <notes> block, so keep them compact and high-signal.',

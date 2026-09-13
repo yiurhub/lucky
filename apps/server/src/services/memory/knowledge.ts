@@ -41,19 +41,37 @@ async function readDocContent(filePath: string): Promise<string> {
   }
 }
 
+interface KnowledgeDoc {
+  key: string;
+  id: string;
+  name: string;
+  docType: string;
+  content: string;
+}
+
+/** Structured read of one character's base: the facts doc (the only one that
+ *  reaches the system prompt) plus every cataloged doc with its content. */
+export async function knowledgeGraph(
+  charId = 'lucky'
+): Promise<{ facts: Array<{ key: string; content: string }>; docs: KnowledgeDoc[] }> {
+  const facts: Array<{ key: string; content: string }> = [];
+  const docs: KnowledgeDoc[] = [];
+  for (const d of await loadCatalog(charId)) {
+    const content = await readDocContent(d.filePath);
+    if (d.filePath.endsWith('facts.json')) facts.push({ key: charId, content });
+    else docs.push({ key: `${charId}/${d.name}`, id: d.id, name: d.name, docType: d.docType, content });
+  }
+  return { facts, docs };
+}
+
 /** Load concise knowledge for system prompt (facts only, not full docs). */
 export async function loadKnowledgeContext(charId = 'lucky'): Promise<string> {
-  const docs = await loadCatalog(charId);
-  const factsDoc = docs.find((d) => d.filePath.endsWith('facts.json'));
-  if (!factsDoc) return '';
-  const content = await readDocContent(factsDoc.filePath);
+  const { facts, docs } = await knowledgeGraph(charId);
+  const content = facts[0]?.content ?? '';
   if (!content) return '';
   // List available docs for on-demand reading. Path uses charId so non-default
   // characters (charId !== "lucky") resolve to the right directory.
-  const docNames = docs
-    .filter((d) => d.id !== factsDoc.id)
-    .map((d) => d.name)
-    .join(', ');
+  const docNames = docs.map((d) => d.name).join(', ');
   const hint = docNames
     ? `\nAvailable knowledge docs (use read tool: ~/.lucky/knowledge/${charId}/<name>): ${docNames}`
     : '';

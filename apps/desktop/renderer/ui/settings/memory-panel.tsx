@@ -6,6 +6,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getApiBaseUrl } from '@renderer/apis/base';
+import { useStores } from '@renderer/core/stores';
 import { Icon, type IconName } from '@renderer/ui/components/icon';
 import { Skeleton } from '@renderer/ui/primitives';
 import { buildGraph, KIND_LABEL, type GraphNodeDetail, type MemoryGraphPayload } from './memory/graph';
@@ -17,10 +18,10 @@ const m = makeScoped(css);
 
 const FALLBACK_BASE = 'http://127.0.0.1:14521';
 
-async function fetchGraph(): Promise<MemoryGraphPayload> {
+async function fetchGraph(sid: string): Promise<MemoryGraphPayload> {
   // Cached settings copy (apis/base) — no bare IPC per poll.
   const base = await getApiBaseUrl().catch(() => FALLBACK_BASE);
-  const res = await fetch(`${base || FALLBACK_BASE}/api/v1/memory/graph`);
+  const res = await fetch(`${base || FALLBACK_BASE}/api/v1/memory/graph?session=${encodeURIComponent(sid)}`);
   if (!res.ok) throw new Error(`memory/graph ${res.status}`);
   return (await res.json()) as MemoryGraphPayload;
 }
@@ -140,9 +141,13 @@ function DetailSidebar({ detail, onClose }: { detail: GraphNodeDetail; onClose: 
 
 export function MemoryPanel(): React.JSX.Element {
   const [selected, setSelected] = useState<string | null>(null);
+  // The agent's notes are per session; the panel follows the active one.
+  const { ui } = useStores();
+  const [uiState] = ui;
+  const sid = uiState.settings?.sessionId || 'main';
   const { data, error } = useQuery({
-    queryKey: ['memory', 'graph'],
-    queryFn: fetchGraph,
+    queryKey: ['memory', 'graph', sid],
+    queryFn: () => fetchGraph(sid),
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,
   });
@@ -174,7 +179,9 @@ export function MemoryPanel(): React.JSX.Element {
       <header className="panel-page-head">
         <div className="panel-page-title">
           <h3>记忆图谱</h3>
-          <span className="panel-page-sub">memory · user · knowledge · persona 关系图</span>
+          <span className="panel-page-sub">
+            会话 <code>{payload?.sessionId ?? sid}</code> · memory 按会话隔离，user / knowledge 全局共享
+          </span>
         </div>
       </header>
 

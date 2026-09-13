@@ -1,54 +1,49 @@
 /**
- * Lucky-memory plugin — owns the curated notes layer on the dsh side.
- * Durable content lives in the `memory` storage domain (dsh storage
- * backend under $DSH_HOME/storages), injected into dsh-native agents as a
- * `ctx.systemPrompt` context plus a `memory` tool on `ctx.tools` with
- * add/replace/remove/batch semantics.
+ * Lucky-memory plugin — owns the curated notes layer on the dsh side, injected
+ * into dsh-native agents as a `ctx.systemPrompt` context plus a `memory` tool
+ * on `ctx.tools` with add/replace/remove/batch semantics.
  *
- * One row per target holds every entry SEP-joined, so replace/remove split
- * and rejoin on a single byte. The context provider renders the live mirror on
- * every assembly; dsh's runtime-context projection appends nothing while the
- * text is unchanged, so the prompt prefix stays byte-stable without a
- * snapshot cache here.
+ * The notes are markdown files in lucky's own dir: USER.md holds the profile
+ * every session shares, <sid>/MEMORY.md one session's own notes. The file IS the
+ * store — hand-editable, and the same files the console's memory panel reads —
+ * so nothing is mirrored into a second place that can drift. Session identity
+ * comes from dsh's own seams: the assembly's agent for the prompt context, the
+ * initiating agent for the tool.
+ *
+ * The context provider must be synchronous, so the prompt renders from an
+ * in-memory mirror of those files: seeded at apply, refreshed on a timer (a
+ * hand-edit reaches the next turn) and rewritten on every tool write.
  */
 
-import { Service, type Context } from '@deepseek-ai/cordis';
+import type { Context } from '@deepseek-ai/cordis';
+import type { AssembleContext } from '@deepseek-ai/dsh-system-prompt';
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools';
-import { defineDomain, domainTable, type Domain } from '@deepseek-ai/dsh-storage-domain';
 import z from '@deepseek-ai/schemastery';
-// zod/v4 subpath of the root zod 3.x — v4-shaped schemas for the dsh
-// storage-domain family (which validates with zod v4).
-import { z as zz } from 'zod/v4';
 import { hasInjectionPattern } from './scan.js';
 
 /** Plugin name — must match the package name for dsh plugin loading. */
 export const name = '@lucky/dsh-memory';
 
 /** Dependencies injected by dsh before `apply` is called. */
-export const inject = ['systemPrompt', 'tools', 'storageDomain'] as const;
+export const inject = ['systemPrompt', 'tools'] as const;
 
-/** Plugin configuration schema (no options — the domain is self-owned). */
+/** Plugin configuration schema (no options — the notes are lucky's own). */
 export const Config = z.object({});
 export interface ResolvedConfig extends Record<string, unknown> {}
 
-// ── Durable layout ─────────────────────────────────────────────
-const noteSchema = zz.object({ content: zz.string() });
-export const memoryDomainSpec = defineDomain({
-  name: 'memory',
-  version: 1,
-  // valueSchema is metadata only — validation happens at the durable read
-  // boundary, never against this instance; the cast bridges the zod 4.x
-  // shape delta between the plugin's copy and dsh-storage-domain's.
-  tables: { notes: domainTable<'memory' | 'user', zz.infer<typeof noteSchema>>(noteSchema as never) },
-});
+/** lucky's notes store — the layout, parser and budgets live lucky-side, so
+ *  the plugin and the backend API read and write the same files the same way. */
+type NotesModule = typeof import('lucky/dist/services/memory/notes.js');
+let store: NotesModule | undefined;
+async function notesStore(): Promise<NotesModule> {
+  store ??= await import('lucky/dist/services/memory/notes.js');
+  return store;
+}
 
 // ── Notes semantics ────────────────────────────────────────────
 type Target = 'memory' | 'user';
 const HEADERS = { memory: 'MEMORY (your personal notes)', user: 'USER (user profile)' } as const;
-/** Entry separator in the notes row and in the prompt — replace/remove split
- *  and rejoin on this byte, so it must be deterministic. */
-const SEP = '§ ';
-const CHAR_LIMITS = { memory: 2200, user: 1375 } as const;
+const REFRESH_MS = 60_000;
 const FAIL_CAP = 3;
 const FAIL_WINDOW_MS = 90_000;
 const BLOCKED_ENTRY =
@@ -62,7 +57,7 @@ export interface MemOp {
 export interface MemResult {
   ok: boolean;
   target: Target;
-  reason?: 'empty' | 'not_found' | 'ambiguous' | 'limit' | 'blocked';
+  reason?: 'empty' | 'not_found' | 'ambiguous' | 'limit' | 'blocked' | 'no-session';
   terminal?: boolean;
   charCount: number;
   charLimit: number;
@@ -72,27 +67,34 @@ export interface MemResult {
   note?: string;
 }
 
-const parseEntries = (content: string | undefined): string[] => {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const e of (content ?? '').split(SEP)) {
-    const x = e.trim();
-    if (x && !seen.has(x)) {
-      seen.add(x);
-      out.push(x);
-    }
-  }
-  return out;
-};
-const totalChars = (entries: string[]) => entries.join(SEP).length;
-
 // ── Plugin state ───────────────────────────────────────────────
-/** Live content mirror per target (single writer = the tool + migration). */
-const contents: Record<Target, string> = { memory: '', user: '' };
+/** Row key for one target. `user` is the cross-session profile — one file for
+ *  the whole deployment. The agent's own notes are per session, so they key by
+ *  session id and live in that session's own file. */
+const rowKey = (target: Target, sid: string): string => (target === 'user' ? 'user' : `memory:${sid}`);
+
+/** Live mirror of the notes files, per row key (single writer = the tool). */
+const contents = new Map<string, string[]>();
+const notes = (target: Target, sid: string): string[] => contents.get(rowKey(target, sid)) ?? [];
 let failCount = 0;
 let failFirstAt = 0;
-/** Domain open promise — every op awaits it (unresolved → ops no-op). */
-let domainOpen: Promise<Domain<typeof memoryDomainSpec> | undefined> = Promise.resolve(undefined);
+
+/** This call's session id, from dsh's own initiating-agent attribution — the
+ *  agent loop runs every tool call inside `withInitiator`, so a globally
+ *  registered tool still knows which session it is writing. */
+function currentSid(callCtx: Context): string | undefined {
+  const agents = callCtx.get('agents') as { currentInitiator?: () => { id?: unknown } | undefined } | undefined;
+  const id = agents?.currentInitiator?.()?.id;
+  return id === undefined || id === null ? undefined : String(id);
+}
+
+/** Re-read every notes file into the mirror. */
+async function reload(): Promise<void> {
+  const module = await notesStore();
+  const all = await module.readAllEntries();
+  contents.clear();
+  for (const { target, sid, entries } of all) contents.set(rowKey(target, sid), entries);
+}
 
 function bumpFail(): boolean {
   const now = Date.now();
@@ -104,15 +106,16 @@ function bumpFail(): boolean {
   return failCount > FAIL_CAP;
 }
 
-const overLimit = (target: Target, entries: string[], attempted: number): MemResult => {
-  const charLimit = CHAR_LIMITS[target];
+const overLimit = (module: NotesModule, target: Target, entries: string[], attempted: number): MemResult => {
+  const charLimit = module.ENTRY_LIMITS[target];
+  const charCount = module.entriesChars(entries);
   if (bumpFail()) {
     return {
       ok: false,
       target,
       reason: 'limit',
       terminal: true,
-      charCount: totalChars(entries),
+      charCount,
       charLimit,
       currentEntries: entries,
       note: 'Memory consolidation has failed several times this turn — stop retrying memory calls; leave memory unchanged and continue your reply. Save the fact in a later turn.',
@@ -122,7 +125,7 @@ const overLimit = (target: Target, entries: string[], attempted: number): MemRes
     ok: false,
     target,
     reason: 'limit',
-    charCount: totalChars(entries),
+    charCount,
     charLimit,
     attempted,
     currentEntries: entries,
@@ -135,58 +138,67 @@ const matchIndices = (entries: string[], sub: string): number[] => {
   return out;
 };
 
-const blocked = (target: Target, entries: string[], note: string): MemResult => ({
+const blocked = (module: NotesModule, target: Target, entries: string[], note: string): MemResult => ({
   ok: false,
   target,
   reason: 'blocked',
-  charCount: totalChars(entries),
-  charLimit: CHAR_LIMITS[target],
+  charCount: module.entriesChars(entries),
+  charLimit: module.ENTRY_LIMITS[target],
   note,
 });
 
-async function persist(target: Target, entries: string[]): Promise<boolean> {
-  contents[target] = entries.join(SEP);
-  const domain = await domainOpen;
-  if (!domain) return false;
-  await domain.table('notes').put(target, { content: contents[target] });
-  return true;
+/** Replace one scope's entries on disk, then in the mirror. An unwritable file
+ *  throws — the tool reports it rather than pretending the note was saved. */
+async function persist(target: Target, sid: string, entries: string[]): Promise<void> {
+  const module = await notesStore();
+  await module.writeEntries(target, sid, entries);
+  contents.set(rowKey(target, sid), entries);
 }
 
-async function addEntry(target: Target, content: string): Promise<MemResult> {
+async function addEntry(target: Target, sid: string, content: string): Promise<MemResult> {
+  const module = await notesStore();
+  const charLimit = module.ENTRY_LIMITS[target];
   const trimmed = content.trim();
-  const entries = parseEntries(contents[target]);
-  const charLimit = CHAR_LIMITS[target];
-  if (!trimmed) return { ok: false, target, reason: 'empty', charCount: totalChars(entries), charLimit };
+  const entries = notes(target, sid);
+  if (!trimmed) return { ok: false, target, reason: 'empty', charCount: module.entriesChars(entries), charLimit };
   if (hasInjectionPattern(trimmed)) {
-    return blocked(target, entries, 'content blocked by security scan — rewrite without injection patterns');
+    return blocked(module, target, entries, 'content blocked by security scan — rewrite without injection patterns');
   }
   if (entries.includes(trimmed)) {
     return {
       ok: true,
       target,
-      charCount: totalChars(entries),
+      charCount: module.entriesChars(entries),
       charLimit,
       entryCount: entries.length,
       note: 'duplicate — no change',
     };
   }
   const next = [...entries, trimmed];
-  if (totalChars(next) > charLimit) return overLimit(target, entries, totalChars(next));
-  if (!(await persist(target, next))) return overLimit(target, entries, totalChars(next));
-  return { ok: true, target, charCount: totalChars(next), charLimit, entryCount: next.length, note: 'added' };
+  if (module.entriesChars(next) > charLimit) return overLimit(module, target, entries, module.entriesChars(next));
+  await persist(target, sid, next);
+  return {
+    ok: true,
+    target,
+    charCount: module.entriesChars(next),
+    charLimit,
+    entryCount: next.length,
+    note: 'added',
+  };
 }
 
-async function replaceEntry(target: Target, oldText: string, newContent: string): Promise<MemResult> {
+async function replaceEntry(target: Target, sid: string, oldText: string, newContent: string): Promise<MemResult> {
+  const module = await notesStore();
+  const charLimit = module.ENTRY_LIMITS[target];
   const old = oldText.trim();
   const neo = newContent.trim();
-  const entries = parseEntries(contents[target]);
-  const charLimit = CHAR_LIMITS[target];
+  const entries = notes(target, sid);
   if (!old) {
     return {
       ok: false,
       target,
       reason: 'empty',
-      charCount: totalChars(entries),
+      charCount: module.entriesChars(entries),
       charLimit,
       note: 'old_text is required',
     };
@@ -196,13 +208,13 @@ async function replaceEntry(target: Target, oldText: string, newContent: string)
       ok: false,
       target,
       reason: 'empty',
-      charCount: totalChars(entries),
+      charCount: module.entriesChars(entries),
       charLimit,
       note: 'content is required (use remove to delete)',
     };
   }
   if (hasInjectionPattern(neo)) {
-    return blocked(target, entries, 'content blocked by security scan — rewrite without injection patterns');
+    return blocked(module, target, entries, 'content blocked by security scan — rewrite without injection patterns');
   }
   const idxs = matchIndices(entries, old);
   if (!idxs.length) {
@@ -210,7 +222,7 @@ async function replaceEntry(target: Target, oldText: string, newContent: string)
       ok: false,
       target,
       reason: 'not_found',
-      charCount: totalChars(entries),
+      charCount: module.entriesChars(entries),
       charLimit,
       currentEntries: entries,
     };
@@ -220,28 +232,36 @@ async function replaceEntry(target: Target, oldText: string, newContent: string)
       ok: false,
       target,
       reason: 'ambiguous',
-      charCount: totalChars(entries),
+      charCount: module.entriesChars(entries),
       charLimit,
       currentEntries: entries,
     };
   }
   const next = entries.slice();
   next[idxs[0]] = neo;
-  if (totalChars(next) > charLimit) return overLimit(target, entries, totalChars(next));
-  if (!(await persist(target, next))) return overLimit(target, entries, totalChars(next));
-  return { ok: true, target, charCount: totalChars(next), charLimit, entryCount: next.length, note: 'replaced' };
+  if (module.entriesChars(next) > charLimit) return overLimit(module, target, entries, module.entriesChars(next));
+  await persist(target, sid, next);
+  return {
+    ok: true,
+    target,
+    charCount: module.entriesChars(next),
+    charLimit,
+    entryCount: next.length,
+    note: 'replaced',
+  };
 }
 
-async function removeEntry(target: Target, oldText: string): Promise<MemResult> {
+async function removeEntry(target: Target, sid: string, oldText: string): Promise<MemResult> {
+  const module = await notesStore();
+  const charLimit = module.ENTRY_LIMITS[target];
   const old = oldText.trim();
-  const entries = parseEntries(contents[target]);
-  const charLimit = CHAR_LIMITS[target];
+  const entries = notes(target, sid);
   if (!old) {
     return {
       ok: false,
       target,
       reason: 'empty',
-      charCount: totalChars(entries),
+      charCount: module.entriesChars(entries),
       charLimit,
       note: 'old_text is required',
     };
@@ -252,7 +272,7 @@ async function removeEntry(target: Target, oldText: string): Promise<MemResult> 
       ok: false,
       target,
       reason: 'not_found',
-      charCount: totalChars(entries),
+      charCount: module.entriesChars(entries),
       charLimit,
       currentEntries: entries,
     };
@@ -262,29 +282,37 @@ async function removeEntry(target: Target, oldText: string): Promise<MemResult> 
       ok: false,
       target,
       reason: 'ambiguous',
-      charCount: totalChars(entries),
+      charCount: module.entriesChars(entries),
       charLimit,
       currentEntries: entries,
     };
   }
   const next = entries.slice();
   next.splice(idxs[0], 1);
-  if (!(await persist(target, next))) return overLimit(target, entries, totalChars(next));
-  return { ok: true, target, charCount: totalChars(next), charLimit, entryCount: next.length, note: 'removed' };
+  await persist(target, sid, next);
+  return {
+    ok: true,
+    target,
+    charCount: module.entriesChars(next),
+    charLimit,
+    entryCount: next.length,
+    note: 'removed',
+  };
 }
 
-async function applyBatch(target: Target, operations: MemOp[]): Promise<MemResult> {
-  const charLimit = CHAR_LIMITS[target];
+async function applyBatch(target: Target, sid: string, operations: MemOp[]): Promise<MemResult> {
+  const module = await notesStore();
+  const charLimit = module.ENTRY_LIMITS[target];
   const fail = (entries: string[], reason: MemResult['reason'], note?: string): MemResult => ({
     ok: false,
     target,
     reason,
-    charCount: totalChars(entries),
+    charCount: module.entriesChars(entries),
     charLimit,
     currentEntries: entries,
     note,
   });
-  const working = parseEntries(contents[target]);
+  const working = [...notes(target, sid)];
   if (!operations.length) return fail(working, 'empty', 'operations list is empty');
   for (let i = 0; i < operations.length; i++) {
     const op = operations[i] ?? {};
@@ -319,44 +347,54 @@ async function applyBatch(target: Target, operations: MemOp[]): Promise<MemResul
       return fail(working, 'empty', `${pos}: unknown action (use add, replace, or remove)`);
     }
   }
-  if (totalChars(working) > charLimit) return overLimit(target, working, totalChars(working));
-  if (!(await persist(target, working))) return overLimit(target, working, totalChars(working));
+  if (module.entriesChars(working) > charLimit) return overLimit(module, target, working, module.entriesChars(working));
+  await persist(target, sid, working);
   return {
     ok: true,
     target,
-    charCount: totalChars(working),
+    charCount: module.entriesChars(working),
     charLimit,
     entryCount: working.length,
     note: `applied ${operations.length} operation(s)`,
   };
 }
 
-/** Live prompt text for one target — re-read on every assembly so a write
- *  through the memory tool reaches the prompt on the next step. */
-function renderTarget(target: Target): string {
-  return parseEntries(contents[target])
-    .map((e) => (hasInjectionPattern(e) ? BLOCKED_ENTRY : e))
-    .join(SEP);
+/** One target's bullet text for the prompt, quarantined entries replaced by
+ *  the placeholder. Synchronous — the prompt provider cannot await. */
+function renderTarget(target: Target, sid: string): string {
+  const entries = notes(target, sid).map((e) => (hasInjectionPattern(e) ? BLOCKED_ENTRY : e));
+  return store?.renderEntries(entries) ?? '';
 }
 
 const pct = (n: number, cap: number) => `${Math.round((n / cap) * 100)}%`;
 
-function buildPromptBlock(): string | null {
-  const mem = renderTarget('memory');
-  const usr = renderTarget('user');
+/** The assembled `<notes>` block for one session: the cross-session user
+ *  profile plus that session's own notes. No session in the assembly (a
+ *  deployment-level assembly) renders the profile alone. */
+function buildPromptBlock(sid: string | undefined): string | null {
+  const limits = store?.ENTRY_LIMITS;
+  if (!limits) return null;
+  const mem = sid === undefined ? '' : renderTarget('memory', sid);
+  const usr = renderTarget('user', '');
   if (!mem && !usr) return null;
   const lines: string[] = [];
   if (mem) {
     lines.push(
-      `# ${HEADERS.memory} [${pct(mem.length, CHAR_LIMITS.memory)} — ${mem.length}/${CHAR_LIMITS.memory} chars]\n${mem}`
+      `# ${HEADERS.memory} [${pct(mem.length, limits.memory)} — ${mem.length}/${limits.memory} chars]\n${mem}`
     );
   }
   if (usr) {
-    lines.push(
-      `# ${HEADERS.user} [${pct(usr.length, CHAR_LIMITS.user)} — ${usr.length}/${CHAR_LIMITS.user} chars]\n${usr}`
-    );
+    lines.push(`# ${HEADERS.user} [${pct(usr.length, limits.user)} — ${usr.length}/${limits.user} chars]\n${usr}`);
   }
   return `<notes>\n${lines.join('\n\n')}\n</notes>`;
+}
+
+/** The assembling agent's session id, when the assembly has one (dsh's agent
+ *  loop sets `agent` and `scope` together on every agent-scoped assembly;
+ *  deployment-level assemblies carry neither). */
+function sidOf(context: AssembleContext): string | undefined {
+  const id = (context as { agent?: { id?: unknown } }).agent?.id;
+  return id === undefined || id === null ? undefined : String(id);
 }
 
 const MEMORY_TOOL_PARAMETERS = {
@@ -394,94 +432,43 @@ const MEMORY_TOOL_PARAMETERS = {
   },
 };
 
-// ── Visualization service (backend API access point) ───────────
-/** One target's snapshot for the memory graph. */
-export interface MemoryTargetSnapshot {
-  entries: string[];
-  charCount: number;
-  charLimit: number;
-}
-/** Raw material for the memory graph — the renderer derives nodes/edges. */
-export interface MemoryGraphSnapshot {
-  memory: MemoryTargetSnapshot;
-  user: MemoryTargetSnapshot;
-  knowledge: {
-    facts: Array<{ key: string; content: string }>;
-    docs: Array<{ key: string; id: string; name: string; docType: string; content: string }>;
-  };
-}
-
 /**
- * Memory ctx service — the backend API routes' read point. Serves the two
- * notes targets from the in-memory mirror and the knowledge tables from the
- * already-open `lucky_knowledge` domain (single-open per domain name, so it
- * is looked up per request rather than opened here).
- */
-export class LuckyMemoryService extends Service {
-  constructor(ctx: Context) {
-    super(ctx, 'luckyMemory');
-  }
-
-  graph(): MemoryGraphSnapshot {
-    const target = (t: Target): MemoryTargetSnapshot => {
-      const entries = parseEntries(contents[t]);
-      return { entries, charCount: totalChars(entries), charLimit: CHAR_LIMITS[t] };
-    };
-    const facts: MemoryGraphSnapshot['knowledge']['facts'] = [];
-    const docs: MemoryGraphSnapshot['knowledge']['docs'] = [];
-    try {
-      const kb = this.ctx.storageDomain.get('lucky_knowledge');
-      for (const [key, v] of kb?.table('facts').entries() ?? []) {
-        facts.push({ key, content: (v as { content: string }).content });
-      }
-      for (const [key, v] of kb?.table('docs').entries() ?? []) {
-        docs.push({ key, ...(v as { id: string; name: string; docType: string; content: string }) });
-      }
-    } catch {
-      /* knowledge domain closed mid-read — serve an empty knowledge section */
-    }
-    return { memory: target('memory'), user: target('user'), knowledge: { facts, docs } };
-  }
-}
-
-/**
- * Plugin apply function — opens the domain, registers the notes context
+ * Plugin apply function — seeds the mirror, registers the notes context
  * section and the management tool.
  */
 export function apply(ctx: Context, _config: ResolvedConfig): void {
   ctx.effect(() => {
     let disposed = false;
-    new LuckyMemoryService(ctx);
-    domainOpen = (async () => {
+    const sync = async (): Promise<void> => {
       try {
-        const domain = await ctx.storageDomain.open(memoryDomainSpec);
-        for (const target of ['memory', 'user'] as const) {
-          contents[target] = domain.table('notes').get(target)?.content ?? '';
-        }
-        return disposed ? (domain.close(), undefined) : domain;
+        await reload();
       } catch (e) {
-        ctx.logger.warn(`lucky-memory: domain open failed: ${String(e)}`);
-        return undefined;
+        ctx.logger.warn(`lucky-memory: notes read failed: ${String(e)}`);
       }
-    })();
-    const refresh = (): string => buildPromptBlock() ?? '';
+    };
+    void sync();
+    const timer = setInterval(() => {
+      if (!disposed) void sync();
+    }, REFRESH_MS);
     const disposeContext = ctx.systemPrompt.context({
       name: 'lucky:memory',
       order: 119,
-      text: refresh,
+      text: (context) => buildPromptBlock(sidOf(context)) ?? '',
     });
     const definition: ToolDefinition = {
       name: 'memory',
       description:
-        'Save durable facts to persistent memory that survive across sessions. ' +
-        'Memory is injected into every future turn, so keep entries compact and high-signal. ' +
+        'Save durable facts to persistent memory. ' +
+        "TARGETS: 'memory' = YOUR notes for THIS conversation thread (per-session: notes written here are not visible to other " +
+        "sessions); 'user' = the user profile, shared by every session. Memory is injected into every future turn OF THAT SCOPE, " +
+        'so keep entries compact and high-signal. ' +
         "Make ALL changes in ONE call via an 'operations' array (each item: {action, content?, old_text?}) — the batch applies atomically " +
         'and the char limit is checked only on the FINAL result, so one call can free room AND add. ' +
         'old_text is a SHORT UNIQUE SUBSTRING identifying the WHOLE entry to replace/remove. ' +
         'WHEN: save proactively when the user states a preference, correction, or personal detail, or you learn a stable fact ' +
         'about their environment, conventions, or workflow. IF FULL: an add is rejected with the current entries shown — reissue as ' +
-        "ONE batch that removes or shortens enough stale entries and adds the new one together. TARGETS: 'user' = who the user is " +
-        "(name, role, preferences, style); 'memory' = your notes (environment, conventions, tool quirks, lessons).",
+        'ONE batch that removes or shortens enough stale entries and adds the new one together. Put durable cross-thread facts ' +
+        "about the USER in 'user', and thread-local working notes in 'memory'.",
       parameters: MEMORY_TOOL_PARAMETERS,
       output: {
         schema: {},
@@ -497,19 +484,32 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
           old_text?: string;
           operations?: MemOp[];
         };
+        // Session identity comes from dsh's initiating-agent attribution for
+        // this call, not from the plugin's own bookkeeping.
+        const sid = currentSid(ctx);
         const target = a.target ?? 'memory';
+        if (sid === undefined) {
+          return JSON.stringify({
+            ok: false,
+            target,
+            reason: 'no-session',
+            charCount: 0,
+            charLimit: (await notesStore()).ENTRY_LIMITS[target],
+            note: 'no initiating session for this call — memory is written per session; skip the write and continue.',
+          } satisfies MemResult);
+        }
         let r: MemResult;
-        if (a.operations?.length) r = await applyBatch(target, a.operations);
-        else if (a.action === 'add') r = await addEntry(target, a.content ?? '');
-        else if (a.action === 'replace') r = await replaceEntry(target, a.old_text ?? '', a.content ?? '');
-        else if (a.action === 'remove') r = await removeEntry(target, a.old_text ?? '');
+        if (a.operations?.length) r = await applyBatch(target, sid, a.operations);
+        else if (a.action === 'add') r = await addEntry(target, sid, a.content ?? '');
+        else if (a.action === 'replace') r = await replaceEntry(target, sid, a.old_text ?? '', a.content ?? '');
+        else if (a.action === 'remove') r = await removeEntry(target, sid, a.old_text ?? '');
         else {
           r = {
             ok: false,
             target,
             reason: 'empty',
             charCount: 0,
-            charLimit: CHAR_LIMITS[target],
+            charLimit: (await notesStore()).ENTRY_LIMITS[target],
             note: 'provide action+content/old_text, or operations',
           };
         }
@@ -519,9 +519,9 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
     const disposeTool = ctx.tools.register(definition);
     return () => {
       disposed = true;
+      clearInterval(timer);
       disposeContext();
       disposeTool();
-      void domainOpen.then((d) => d?.close());
     };
   }, 'lucky-memory.apply()');
 }

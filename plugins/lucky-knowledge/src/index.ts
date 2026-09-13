@@ -1,175 +1,61 @@
 /**
- * Lucky-knowledge plugin — owns the knowledge base on the dsh side.
- * Content lives in the `lucky_knowledge` storage domain (dsh storage
- * backend); the prompt section renders each charId's facts (the only doc
- * injected into the system prompt) plus a listing of the other docs.
- *
- * Legacy ~/.lucky/knowledge/<charId>/ files are imported once per charId
- * on first open (facts.json + catalog docs). The legacy dir is seeded by
- * the boot knowledge phase and stays as a read-only reference — the
- * import retries every refresh tick until a source appears, so boot-order
- * races converge.
+ * Lucky-knowledge plugin — injects lucky's knowledge base into the dsh system
+ * prompt. The base is lucky's own (flat files under ~/.lucky/knowledge) and the
+ * text comes from lucky's renderer, re-read on a timer, so an edit on disk
+ * reaches the next turn with no second copy to keep in sync.
  */
 
 import type { Context } from '@deepseek-ai/cordis';
-import { defineDomain, domainTable, type Domain } from '@deepseek-ai/dsh-storage-domain';
 import type {} from '@deepseek-ai/dsh-system-prompt';
-import { readFile, readdir } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
 import z from '@deepseek-ai/schemastery';
-import { z as zz } from 'zod/v4';
 
 /** Plugin name — must match the package name for dsh plugin loading. */
 export const name = '@lucky/dsh-knowledge';
 
 /** Dependencies injected by dsh before `apply` is called. */
-export const inject = ['systemPrompt', 'storageDomain'] as const;
+export const inject = ['systemPrompt'] as const;
 
-/** Plugin configuration schema (no options — the domain is self-owned). */
+/** Plugin configuration schema (no options — the base is lucky's own). */
 export const Config = z.object({});
 export interface ResolvedConfig extends Record<string, unknown> {}
 
-// ── Durable layout ─────────────────────────────────────────────
-const factSchema = zz.object({ content: zz.string() });
-const docSchema = zz.object({ id: zz.string(), name: zz.string(), docType: zz.string(), content: zz.string() });
-export const knowledgeDomainSpec = defineDomain({
-  name: 'lucky_knowledge',
-  version: 1,
-  // ponytail: valueSchemas are metadata only (validation lives at the
-  // durable read boundary); casts bridge the zod 4.x shape delta.
-  tables: {
-    facts: domainTable<string, zz.infer<typeof factSchema>>(factSchema as never),
-    docs: domainTable<string, zz.infer<typeof docSchema>>(docSchema as never),
-  },
-});
-
 const DEFAULT_CHAR = 'lucky';
-const legacyRoot = () => join(homedir(), '.lucky', 'knowledge');
 const REFRESH_MS = 60_000;
 
-/** Cached prompt text (provider must be synchronous). */
+/** Cached prompt text (the context provider must be synchronous). */
 let knowledgeText = '';
-/** Domain handle once open. */
-let domainOpen: Promise<Domain<typeof knowledgeDomainSpec> | undefined> = Promise.resolve(undefined);
 
-interface LegacyDoc {
-  id: string;
-  name: string;
-  filePath: string;
-  docType: string;
-}
+/** lucky's knowledge renderer — resolved from lucky's own install, which the
+ *  host mounts for the plugin closure (no package edge, no second reader). */
+let render: ((charId: string) => Promise<string>) | undefined;
 
-/** Import one charId's legacy dir (catalog.json + doc files) into the
- *  domain when its facts row is missing. */
-async function ensureSeeded(): Promise<void> {
-  const domain = await domainOpen;
-  if (!domain) return;
-  const facts = domain.table('facts');
-  const docs = domain.table('docs');
-  if (facts.get(DEFAULT_CHAR)) return;
-  const root = legacyRoot();
+/** Re-read the base into the prompt cache. */
+async function refresh(ctx: Context, alive: () => boolean): Promise<void> {
   try {
-    const dirs = await readdir(root, { withFileTypes: true }).catch(() => []);
-    for (const d of dirs.filter((e) => e.isDirectory())) {
-      const charId = d.name;
-      let catalog: LegacyDoc[] = [];
-      try {
-        catalog = JSON.parse(await readFile(join(root, charId, 'catalog.json'), 'utf-8')) as LegacyDoc[];
-      } catch {
-        catalog = [];
-      }
-      const factDoc = catalog.find((doc) => doc.filePath.endsWith('facts.json'));
-      let factText = '';
-      if (factDoc) {
-        try {
-          factText = await readFile(join(root, factDoc.filePath), 'utf-8');
-        } catch {
-          factText = '';
-        }
-      }
-      if (!factText) {
-        try {
-          factText = await readFile(join(root, charId, 'facts.json'), 'utf-8');
-        } catch {
-          factText = '';
-        }
-      }
-      if (factText) {
-        await facts.put(charId, { content: factText });
-      }
-      for (const doc of catalog) {
-        const key = `${charId}/${doc.name}`;
-        if (docs.get(key)) continue;
-        try {
-          const content = await readFile(join(root, doc.filePath), 'utf-8');
-          await docs.put(key, { id: doc.id, name: doc.name, docType: doc.docType, content });
-        } catch {
-          /* unreadable doc — skip */
-        }
-      }
-    }
-  } catch {
-    /* legacy scan best-effort */
+    render ??= (await import('lucky/dist/services/memory/knowledge.js')).loadKnowledgeContext;
+    const text = await render(DEFAULT_CHAR);
+    if (alive()) knowledgeText = text;
+  } catch (e) {
+    ctx.logger.warn(`lucky-knowledge: knowledge read failed: ${String(e)}`);
   }
 }
 
-/** Render the knowledge block for the system prompt (facts + doc names). */
-function renderKnowledge(): string {
-  return knowledgeText;
-}
-
-/**
- * Plugin apply function — opens the domain, seeds/imports once, and
- * registers the `lucky:knowledge` context section backed by a refreshed
- * cache.
- */
+/** Plugin apply function — publishes the refreshed text as a context section. */
 export function apply(ctx: Context, _config: ResolvedConfig): void {
   ctx.effect(() => {
     let disposed = false;
-    domainOpen = (async () => {
-      try {
-        const domain = await ctx.storageDomain.open(knowledgeDomainSpec);
-        return disposed ? (domain.close(), undefined) : domain;
-      } catch (e) {
-        ctx.logger.warn(`lucky-knowledge: domain open failed: ${String(e)}`);
-        return undefined;
-      }
-    })();
-
-    const refresh = async (): Promise<void> => {
-      const domain = await domainOpen;
-      if (!domain) return;
-      try {
-        await ensureSeeded();
-      } catch {
-        /* retried next tick */
-      }
-      const facts = domain.table('facts').get(DEFAULT_CHAR);
-      const docs = [...domain.table('docs').entries()]
-        .filter(([k]) => k.startsWith(`${DEFAULT_CHAR}/`))
-        .map(([, v]) => v.name);
-      if (!facts && !docs.length) {
-        knowledgeText = '';
-        return;
-      }
-      const hint = docs.length
-        ? `\nAvailable knowledge docs (use read tool: ~/.lucky/knowledge/${DEFAULT_CHAR}/<name>): ${docs.join(', ')}`
-        : '';
-      knowledgeText = `<knowledge>\n${facts?.content ?? ''}${hint}\n</knowledge>`;
-    };
-    void refresh();
-    const timer = setInterval(() => void refresh(), REFRESH_MS);
+    const alive = (): boolean => !disposed;
+    void refresh(ctx, alive);
+    const timer = setInterval(() => void refresh(ctx, alive), REFRESH_MS);
     const dispose = ctx.systemPrompt.context({
       name: 'lucky:knowledge',
       order: 118,
-      text: renderKnowledge,
+      text: () => knowledgeText,
     });
     return () => {
       disposed = true;
       clearInterval(timer);
       dispose();
-      void domainOpen.then((d) => d?.close());
     };
   }, 'lucky-knowledge.apply()');
 }
