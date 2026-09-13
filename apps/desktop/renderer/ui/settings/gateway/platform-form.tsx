@@ -4,13 +4,14 @@
 // platform selector lists the adapters the plugin ships; adapter-specific
 // fields follow each adapter's real config surface, and every secret slot shows
 // the credential *reference* it resolves through (derived from the instance id,
-// never typed) and whether one currently resolves, while taking only the value
-// — the value lives in the dsh credential store, never in gateway.json. All
+// never typed) and whether one currently resolves, with the stored value read
+// back through the host credential seam — the value lives there, never in
+// gateway.json. All
 // draft edits go through onChange
 // — the panel owns
 // persistence (single PUT). Reconnect / session binding / session reset persist
 // on their own and refresh the panel's queries instead.
-import { Fragment, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
   IconCheckOutline16,
   IconNewChatOutline16,
@@ -20,6 +21,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives';
 import { Badge, Button, Dropdown, Modal, Skeleton, TextArea, TextInput, Toggle } from '@renderer/ui/primitives';
 import {
+  gatewayCredential,
   reconnectGatewayInstance,
   resetGatewaySession,
   setGatewayCredential,
@@ -110,6 +112,19 @@ const ID_PATTERN = /[^A-Za-z0-9_-]/g;
  *  platform share slot names, and a value typed for one is never shown on the
  *  other. */
 const secretKey = (instanceId: string, slot: string): string => `${instanceId}:${slot}`;
+
+/** Read an instance's secret slots back off the server through the same keying
+ *  the field state uses. A slot with nothing stored reads as an empty string,
+ *  so a key being present means the read happened rather than "unset". */
+async function readSecrets(instanceId: string, slots: string[]): Promise<Record<string, string>> {
+  const entries = await Promise.all(
+    slots.map(
+      async (slot) =>
+        [secretKey(instanceId, slot), (await gatewayCredential(instanceId, slot).catch(() => null)) ?? ''] as const
+    )
+  );
+  return Object.fromEntries(entries);
+}
 
 const StateBadge = ({ state }: { state?: string }): React.JSX.Element | null => {
   if (state === 'connected') return <Badge variant="success">已连接</Badge>;
@@ -223,13 +238,33 @@ export function PlatformForm({
    *  `selected`, so a selection made behind the dialog cannot delete another. */
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [idText, setIdText] = useState<string | null>(null);
-  // Typed-but-unsaved credential values. The store never returns a secret, so
-  // a value is dropped as soon as it is persisted.
+  // Credential field values: what the user typed, or what the store read back
+  // for the slot — so a saved secret is visible again on a reopened form
+  // instead of a blank that reads as unset.
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   // Async handlers patch the draft after their await — read it through the ref
   // so an edit made while the request was in flight is never overwritten.
   const draftRef = useRef(draft);
   draftRef.current = draft;
+
+  // One instance's secret slots are read back when it becomes the selected one;
+  // the read never overwrites a value already in the field, so it cannot land
+  // on top of what is being typed.
+  useEffect(() => {
+    const platform = current?.platform;
+    const slots = ((platform && PLATFORM_SPECS[platform]?.fields) || []).filter((f) => f.credential);
+    if (!slots.length) return;
+    let live = true;
+    void readSecrets(
+      selected,
+      slots.map((f) => f.key)
+    ).then((read) => {
+      if (live) setSecrets((prev) => ({ ...read, ...prev }));
+    });
+    return () => {
+      live = false;
+    };
+  }, [selected, current?.platform]);
 
   /** Select an instance and drop any half-typed id from the previous one. */
   const select = (id: string): void => {
@@ -333,13 +368,15 @@ export function PlatformForm({
   };
 
   /** Persist one credential value under the reference the instance declares.
-   *  The store never hands a value back, so the staged field clears on
-   *  success and stays put on failure. */
+   *  The field then shows what the store resolves for the slot — read back
+   *  rather than echoed from the request, so it is the stored value that
+   *  renders, and the same one a reopened form shows. */
   const saveSecret = async (id: string, slot: string): Promise<{ ok: boolean; error?: string }> => {
     const key = secretKey(id, slot);
     const result = await setGatewayCredential(id, slot, secrets[key] ?? '');
     if (result.ok) {
-      setSecrets((prev) => ({ ...prev, [key]: '' }));
+      const read = await readSecrets(id, [slot]);
+      setSecrets((prev) => ({ ...prev, ...read }));
       patchCredentialRef(id, slot);
     }
     return result;
@@ -552,7 +589,7 @@ export function PlatformForm({
                       className="is-mono"
                       aria-label={`${f.label} 密钥值`}
                       value={secrets[secretKey(selected, f.key)] ?? ''}
-                      placeholder="密钥值（写入后不回显）"
+                      placeholder="密钥值"
                       onChange={(v) => setSecrets((prev) => ({ ...prev, [secretKey(selected, f.key)]: v }))}
                     />
                     <Button

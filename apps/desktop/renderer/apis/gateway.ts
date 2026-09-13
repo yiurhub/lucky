@@ -172,8 +172,7 @@ export async function setGatewaySession(
 }
 
 /** Write the secret an instance's `slot` references into the host credential
- *  store. Write-only: nothing hands a stored value back, so a caller keeps the
- *  typed value in memory and drops it on success. */
+ *  store. */
 export async function setGatewayCredential(
   instanceId: string,
   slot: string,
@@ -189,6 +188,19 @@ export async function setGatewayCredential(
     }
   );
   return (await res.json()) as { ok: boolean; error?: string };
+}
+
+/** The value an instance's `slot` currently resolves to, read from the host
+ *  credential store through the plugin — what makes a saved secret visible
+ *  again on a reopened form. Null while nothing is stored there. */
+export async function gatewayCredential(instanceId: string, slot: string): Promise<string | null> {
+  const base = await getApiBaseUrl();
+  const res = await fetch(
+    `${base}/api/v1/gateway/platforms/${encodeURIComponent(instanceId)}/credentials/${encodeURIComponent(slot)}`
+  );
+  if (!res.ok) return null;
+  const body = (await res.json()) as { value?: string | null };
+  return body.value ?? null;
 }
 
 /** Clear the instance's session binding, so its next inbound message creates a

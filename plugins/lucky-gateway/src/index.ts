@@ -748,6 +748,26 @@ export class LuckyGatewayService extends Service {
     return ref;
   }
 
+  /** The value one instance's slot currently resolves to, so an operator can
+   *  see the secret they set is the one stored. A read: the reference is taken
+   *  from the instance's config as it stands (nothing declared on the spot, so
+   *  a read never rewrites the document), falling back to the derived name a
+   *  write would have minted — the name a slot its file predates resolves
+   *  through. Null when nothing is stored there. */
+  async credentialValue(instanceId: string, slot: string): Promise<string | null> {
+    const doc = (await readGatewayConfigFile()) ?? {};
+    const platforms = (doc.platforms ?? {}) as Record<string, Record<string, unknown>>;
+    const entry = platforms[instanceId];
+    if (!entry || typeof entry.platform !== 'string') return null;
+    const declared = ((entry.credential_refs ?? {}) as Record<string, string>)[slot];
+    if (!declared && (ROUTE_MOUNTED.has(entry.platform) || !secretSlotsOf(entry.platform).includes(slot))) {
+      return null;
+    }
+    const seam = credentialSeam();
+    if (!seam) throw new Error('credential store unavailable');
+    return (await seam.resolve(declared ?? secretRef(instanceId, slot)))?.value ?? null;
+  }
+
   /** Reset one gateway conversation: drop the instance's binding, so the next
    *  inbound message creates a session through dsh's own seam and binds that.
    *  dsh has no session reset — its log is append-only and its delete is a

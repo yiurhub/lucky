@@ -2074,8 +2074,11 @@ button.ui-btn.icon-only {
   border-radius: 8px;
 }
 
-/* Danger variant — no dsh family; error-token capsule matching the
-   dsh Button sm geometry by default, .lg restores the md capsule. */
+/* Danger variant — no dsh family; error-token capsule matching the dsh
+   Button sm geometry by default, .lg restores the md capsule. Outlined in
+   the error token the way dsh's own delete dialogs render their confirm
+   (Button outline + error border/color), so a destructive confirm reads as
+   a control rather than as body text. */
 .ui-btn.danger {
   box-sizing: border-box;
   display: inline-flex;
@@ -2084,7 +2087,7 @@ button.ui-btn.icon-only {
   gap: 4px;
   height: 28px;
   padding: 0 10px;
-  border: none;
+  border: 0.5px solid var(--dsw-alias-state-error-primary);
   border-radius: 14px;
   font: inherit;
   font-size: 12px;

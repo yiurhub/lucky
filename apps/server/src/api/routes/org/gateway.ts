@@ -26,6 +26,7 @@ interface GatewaySvc {
   setSessionBinding(instanceId: string, sessionId: string | null): Promise<{ ok: boolean; error?: string }>;
   credentialRef(instanceId: string, slot: string): Promise<string | null>;
   resetSession(instanceId: string): Promise<{ ok: boolean; error?: string }>;
+  credentialValue(instanceId: string, slot: string): Promise<string | null>;
   send(
     instanceId: string,
     content: string,
@@ -132,8 +133,7 @@ app.put('/gateway/platforms/:id/session', async (c) => {
  *  reference comes from the instance's own config: the declared one, or the one
  *  its id derives for a slot its file predates (the plugin declares it on the
  *  write). A slot the instance's platform does not take is refused rather than
- *  written under a name nothing reads. Secrets are write-only: no route hands
- *  one back. 200 `{ok:true}` / 400 / 502 / 503. */
+ *  written under a name nothing reads. 200 `{ok:true}` / 400 / 502 / 503. */
 app.put('/gateway/platforms/:id/credentials/:slot', async (c) => {
   const svc = await gatewayService();
   if (!svc) return c.json({ available: false }, 503);
@@ -151,6 +151,21 @@ app.put('/gateway/platforms/:id/credentials/:slot', async (c) => {
     return c.json({ error: (e as Error)?.message ?? String(e) }, 502);
   }
   return c.json({ ok: true });
+});
+
+/** `:slot` — the value the instance's secret slot resolves to, read through the
+ *  host credential seam, so a console field shows the secret that is actually
+ *  stored (the whole point of the write above being verifiable). `{value:null}`
+ *  while nothing is stored; a slot the instance's platform does not take, and
+ *  an instance the config lacks, are both null. 200 / 502 `{error}` / 503. */
+app.get('/gateway/platforms/:id/credentials/:slot', async (c) => {
+  const svc = await gatewayService();
+  if (!svc) return c.json({ available: false }, 503);
+  try {
+    return c.json({ value: await svc.credentialValue(c.req.param('id'), c.req.param('slot')) });
+  } catch (e) {
+    return c.json({ error: (e as Error)?.message ?? String(e) }, 502);
+  }
 });
 
 /** Body: `{text, chatId?}` — push one message into the instance's
