@@ -41,7 +41,11 @@ export interface ResolvedConfig extends Record<string, unknown> {}
  *  zod — the workspace's own, whose emitter is used here (zod-to-json-schema
  *  reads only the zod 3 shape and would hand dsh an empty object). */
 function jsonSchemaOf(t: LuckyTool): Record<string, unknown> {
-  return toJSONSchema(t.schema as never, { target: 'openapi-3.0', io: 'input' }) as Record<string, unknown>;
+  const schema = toJSONSchema(t.schema as never, { target: 'openapi-3.0', io: 'input' });
+  // The emitter's result carries a Standard-Schema carrier object under its own
+  // `~standard` key, which is not lossless JSON — dsh refuses to project any
+  // tool whose parameters contain one (the console then reads no tools at all).
+  return JSON.parse(JSON.stringify(schema)) as Record<string, unknown>;
 }
 
 /** Map lucky's ToolMeta render hints onto a dsh pending-call card. */
