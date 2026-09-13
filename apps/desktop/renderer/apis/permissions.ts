@@ -4,6 +4,7 @@
 // mode vocabulary here is the three dsh presets; the GET shape is read
 // loosely while the backend contract settles.
 import type { PermissionBehavior, PermissionRule } from '@server/utils/permissions/types';
+import type { DshPresetSpec, PermissionModeState } from '@server/api/routes/org/permissions';
 import { getApiBaseUrl } from './base';
 
 export type { PermissionBehavior, PermissionRule };
@@ -15,24 +16,9 @@ export type PermissionLayer = 'session' | 'project' | 'local' | 'user' | 'policy
 export type DshPreset = string;
 export type PermissionRulesByLayer = Record<PermissionLayer, PermissionRule[]>;
 
-/** One advertised dsh preset — the registry's PresetSpec projected through
- *  /permissions/mode. */
-export interface DshPresetSpec {
-  id: string;
-  name?: string;
-  description?: string;
-  sandbox: string;
-  approval: string;
-}
-
-/** Live preset state — `preset` is the dsh preset in force (null when the
- *  backend has not reported one yet); `presets` is the advertised table,
- *  the only switch targets that exist. */
-export interface PermissionModeState {
-  dshAvailable: boolean;
-  preset: string | null;
-  presets: DshPresetSpec[];
-}
+/** The advertised preset + live mode shapes are the route's own declarations,
+ *  taken by import. */
+export type { DshPresetSpec, PermissionModeState };
 
 export async function listPermissionRules(): Promise<PermissionRulesByLayer> {
   const base = await getApiBaseUrl();

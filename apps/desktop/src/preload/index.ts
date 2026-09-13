@@ -18,6 +18,13 @@ import type {
 } from '@shared/types.js';
 import type { AskAnyRequest, AskReply } from '@shared/ask-config.js';
 import type { ApprovalRequest, ApprovalReply } from '@shared/approval-config.js';
+import type {
+  AggregateBody,
+  ModelStatRow,
+  ProviderStatRow,
+  RequestLogsBody,
+  TrendPoint,
+} from '@server/api/routes/core/usage';
 
 export interface SystemInfo {
   name: string;
@@ -85,70 +92,11 @@ export interface FsEntry {
   mtimeMs: number;
 }
 
-// Usage types — mirror renderer/env.d.ts (the preload tsconfig doesn't include
-// that ambient file, so the usage:* return shapes are declared here).
-interface UsageBlock {
-  id: string;
-  daily: {
-    date: string;
-    messages: number;
-    tokens: number;
-    inputTokens: number;
-    outputTokens: number;
-    cacheRead: number;
-    cacheWrite: number;
-    reasoningTokens: number;
-    cacheHitRate: number;
-    cost: number;
-  }[];
-  heatmap: { day: number; hour: number; count: number }[];
-  totalMessages: number;
-  totalTokens: number;
-  totalInputTokens: number;
-  totalOutputTokens: number;
-  totalCacheRead: number;
-  totalCacheWrite: number;
-  totalReasoningTokens: number;
-  totalCost: number;
-}
-interface UsageRequestLog {
-  requestId: string;
-  provider: string;
-  model: string;
-  inputTokens: number;
-  outputTokens: number;
-  cacheRead: number;
-  cacheWrite: number;
-  totalCostUsd: string;
-  latencyMs: number | null;
-  statusCode: number;
-  createdAt: number;
-  dataSource: string;
-}
-interface UsageProviderStat {
-  provider: string;
-  requests: number;
-  tokens: number;
-  cost: string;
-  successRate: number;
-  avgLatencyMs: number;
-}
-interface UsageModelStat {
-  model: string;
-  requests: number;
-  tokens: number;
-  cost: string;
-  avgCostPerRequest: string;
-}
-interface UsageTrendPoint {
-  date: string;
-  input: number;
-  output: number;
-  cacheRead: number;
-  cacheWrite: number;
-  cost: number;
-}
-
+// Usage types — the server route's own declarations (renderer/env.d.ts reads
+// the same ones), so the usage:* return shapes are stated once.
+type UsageProviderStat = ProviderStatRow;
+type UsageModelStat = ModelStatRow;
+type UsageTrendPoint = TrendPoint;
 const api = {
   settings: {
     get: (): Promise<Settings> => invoke<Settings>('settings:get'),
@@ -866,14 +814,7 @@ const api = {
     /** Per-day buckets + 7×24 heatmap for the 用量 panel. Pass
      *  `session` to scope to one session; omit for the all-sessions
      *  aggregate. Days is clamped to 1..200 on the backend. */
-    aggregate: (body?: { days?: number; session?: string }) =>
-      invoke<{
-        days: number;
-        rangeStart: string;
-        rangeEnd: string;
-        all: UsageBlock;
-        bySession: UsageBlock[];
-      } | null>('usage:aggregate', body),
+    aggregate: (body?: { days?: number; session?: string }) => invoke<AggregateBody | null>('usage:aggregate', body),
     /** cc-switch 同款请求日志（分页）。 */
     requestLogs: (body?: {
       page?: number;
@@ -882,13 +823,7 @@ const api = {
       endDate?: number;
       statusCode?: number;
       session?: string;
-    }) =>
-      invoke<{
-        data: UsageRequestLog[];
-        total: number;
-        page: number;
-        pageSize: number;
-      } | null>('usage:requestLogs', body),
+    }) => invoke<RequestLogsBody | null>('usage:requestLogs', body),
     /** Provider 统计。 */
     providerStats: (body?: { startDate?: number; endDate?: number; session?: string }) =>
       invoke<UsageProviderStat[] | null>('usage:providerStats', body),

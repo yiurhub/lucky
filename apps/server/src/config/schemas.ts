@@ -215,6 +215,13 @@ const Live2DConfigSchema = z.object({
   lipSyncParam: z.string().default('ParamMouthOpenY'),
 });
 
+/** The click-reaction and Cubism-runtime contracts — the persona schema's own
+ *  types, which the desktop's Live2D stage reads (it drives the model from the
+ *  bound persona's config). */
+export type ExpressionRegistry = z.infer<typeof Live2DConfigSchema>['expressions'];
+export type ClickAction = z.infer<typeof ClickActionSchema>;
+export type Live2DConfig = z.infer<typeof Live2DConfigSchema>;
+
 // ── Persona / character ──
 export const PersonaSchema = z.object({
   id: z.string(),

@@ -41,7 +41,7 @@ async function readDocContent(filePath: string): Promise<string> {
   }
 }
 
-interface KnowledgeDoc {
+export interface KnowledgeDoc {
   key: string;
   id: string;
   name: string;
@@ -49,11 +49,15 @@ interface KnowledgeDoc {
   content: string;
 }
 
-/** Structured read of one character's base: the facts doc (the only one that
- *  reaches the system prompt) plus every cataloged doc with its content. */
-export async function knowledgeGraph(
-  charId = 'lucky'
-): Promise<{ facts: Array<{ key: string; content: string }>; docs: KnowledgeDoc[] }> {
+/** One character's base as the read side sees it: the facts doc (the only one
+ *  that reaches the system prompt) plus every cataloged doc with its content. */
+export interface KnowledgeGraph {
+  facts: Array<{ key: string; content: string }>;
+  docs: KnowledgeDoc[];
+}
+
+/** Structured read of one character's base. */
+export async function knowledgeGraph(charId = 'lucky'): Promise<KnowledgeGraph> {
   const facts: Array<{ key: string; content: string }> = [];
   const docs: KnowledgeDoc[] = [];
   for (const d of await loadCatalog(charId)) {

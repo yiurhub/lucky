@@ -2,59 +2,29 @@
 // panel. The orchestrator (../usage-panel.tsx) and each section read from
 // here so the server's aggregate shape, the theme colours, and the
 // token/cost/percent formatters stay in lockstep across sections.
+//
+// Every wire shape below is the server route's own declaration, taken by
+// import — the panel names them locally only so its sections keep their
+// own vocabulary.
+import type {
+  AggregateBody,
+  Block,
+  Bucket,
+  ModelStatRow,
+  ProviderStatRow,
+  RequestLogRow,
+  TrendPoint,
+} from '@server/api/routes/core/usage';
 
-export interface DailyBucket {
-  date: string;
-  messages: number;
-  tokens: number;
-  /** FRESH input — 输入·未命中 (input − cacheRead − cacheWrite). */
-  inputTokens: number;
-  /** Generated output tokens. */
-  outputTokens: number;
-  /** 输入·命中 — input served from cache. */
-  cacheRead: number;
-  /** 缓存写入 — input written to cache. */
-  cacheWrite: number;
-  reasoningTokens: number;
-  /** cacheRead / (fresh + cacheRead + cacheWrite) — 0..1. */
-  cacheHitRate: number;
-  cost: number;
-}
-export interface HeatmapCell {
-  day: number;
-  hour: number;
-  count: number;
-}
-export interface UsageBlock {
-  id: string;
-  daily: DailyBucket[];
-  heatmap: HeatmapCell[];
-  totalMessages: number;
-  totalTokens: number;
-  totalInputTokens: number;
-  totalOutputTokens: number;
-  totalCacheRead: number;
-  totalCacheWrite: number;
-  totalReasoningTokens: number;
-  totalCost: number;
-}
-export interface UsageAggregate {
-  days: number;
-  rangeStart: string;
-  rangeEnd: string;
-  all: UsageBlock;
-  bySession: UsageBlock[];
-}
-
-/** 趋势点（≤24h 每小时，否则每天）—— /trends 端点返回。 */
-export interface UsageTrendPoint {
-  date: string;
-  input: number;
-  output: number;
-  cacheRead: number;
-  cacheWrite: number;
-  cost: number;
-}
+export type DailyBucket = Bucket;
+/** One heatmap cell — the server's inline cell shape, derived not restated. */
+export type HeatmapCell = Block['heatmap'][number];
+export type UsageBlock = Block;
+export type UsageAggregate = AggregateBody;
+export type UsageTrendPoint = TrendPoint;
+export type UsageRequestLog = RequestLogRow;
+export type UsageProviderStat = ProviderStatRow;
+export type UsageModelStat = ModelStatRow;
 
 /** #rrggbb → rgba(r,g,b,a). Used to derive alpha tints (area gradient stops,
  *  heatmap ramp) from the theme accent hex. */

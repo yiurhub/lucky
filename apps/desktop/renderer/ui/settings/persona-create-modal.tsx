@@ -12,7 +12,7 @@ import { useSaveAction } from '@renderer/ui/hooks/use-save-action';
 import { createStage } from '@renderer/live2d/stage';
 import type { StageController } from '@renderer/live2d/stage';
 import { listLive2dModels } from '@renderer/core/api-client';
-import type { Persona, ModelInfo } from '@shared/types';
+import type { ClickAction, Persona, ModelInfo } from '@shared/types';
 
 interface Props {
   open: boolean;
@@ -28,13 +28,6 @@ const STEPS = [
   { id: 'runtime', label: 'Live2D', icon: 'nav-models' as const, hint: '表情 / 点击反应 / 闲置动作' },
 ] as const;
 type StepId = (typeof STEPS)[number]['id'];
-
-interface ClickAction {
-  expressions?: string[];
-  params?: string[];
-  value?: number;
-  durationMs?: number;
-}
 
 function readExpressionCategories(p: Persona | null): Record<string, string[]> {
   if (!p) return {};

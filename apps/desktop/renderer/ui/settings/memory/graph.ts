@@ -3,27 +3,12 @@
 // co-occurrence between content nodes (English words + Chinese 2-grams,
 // ≥1 shared token), entry→target-cluster hubs, and persona→knowledge
 // ownership (persona id doubles as the knowledge charId).
-import type { PersonaCard } from '@server/config/schemas';
+import type { MemoryGraphBody, MemoryTarget } from '@server/api/routes/org/memory';
 
-export interface MemoryTargetSnapshot {
-  entries: string[];
-  charCount: number;
-  charLimit: number;
-}
-
-export interface MemoryGraphPayload {
-  available: boolean;
-  /** The session whose `memory` entries this payload carries — the agent's
-   *  own notes are per session; `user` and knowledge are shared. */
-  sessionId?: string;
-  memory: MemoryTargetSnapshot;
-  user: MemoryTargetSnapshot;
-  knowledge: {
-    facts: Array<{ key: string; content: string }>;
-    docs: Array<{ key: string; id: string; name: string; docType: string; content: string }>;
-  };
-  personas: PersonaCard[];
-}
+/** The panel's payload and per-scope entry list are the route's own
+ *  declarations, taken by import. */
+export type MemoryGraphPayload = MemoryGraphBody;
+export type MemoryTargetSnapshot = MemoryTarget;
 
 export type NodeKind = 'hub' | 'memory' | 'user' | 'doc' | 'fact' | 'persona';
 

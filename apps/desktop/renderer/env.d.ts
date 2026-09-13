@@ -25,80 +25,23 @@ import type {
 } from '@shared/types';
 import type { ApprovalRequest, ApprovalReply } from '@shared/approval-config';
 import type { AskAnyRequest, AskReply } from '@shared/ask-config';
+import type {
+  AggregateBody,
+  ModelStatRow,
+  ProviderStatRow,
+  RequestLogsBody,
+  TrendPoint,
+} from '@server/api/routes/core/usage';
 
-/** Per-day usage bucket. `tokens` = input+output; `inputTokens` is the FRESH
- *  input (输入·未命中, i.e. input − cacheRead − cacheWrite); `outputTokens` the
- *  generated tokens; `cacheRead` 输入·命中; `cacheWrite` 缓存写入; `messages` the
- *  call count. `cacheHitRate` = cacheRead / (fresh + cacheRead + cacheWrite) —
- *  the fraction of the prompt served from cache (cc-switch cacheable_input).
- *  0 when no data; `cost` is USD for the day (0 when the model has no pricing). */
-interface UsageDaily {
-  date: string;
-  messages: number;
-  tokens: number;
-  inputTokens: number;
-  outputTokens: number;
-  cacheRead: number;
-  cacheWrite: number;
-  reasoningTokens: number;
-  cacheHitRate: number;
-  cost: number;
-}
-/** Per-session (or all-session) usage roll-up returned by `usage:aggregate`. */
-interface UsageBlock {
-  id: string;
-  daily: UsageDaily[];
-  heatmap: { day: number; hour: number; count: number }[];
-  totalMessages: number;
-  totalTokens: number;
-  totalInputTokens: number;
-  totalOutputTokens: number;
-  totalCacheRead: number;
-  totalCacheWrite: number;
-  totalReasoningTokens: number;
-  totalCost: number;
-}
-/** 单次 LLM 调用（cc-switch 请求日志同款）。 */
-interface UsageRequestLog {
-  requestId: string;
-  provider: string;
-  model: string;
-  inputTokens: number;
-  outputTokens: number;
-  cacheRead: number;
-  cacheWrite: number;
-  totalCostUsd: string;
-  latencyMs: number | null;
-  statusCode: number;
-  createdAt: number;
-  dataSource: string;
-}
+/** The usage wire shapes are the server route's own declarations — the ones
+ *  the panel reads under a local name are aliased here, the rest taken
+ *  straight from the import. */
 /** Provider 统计。 */
-interface UsageProviderStat {
-  provider: string;
-  requests: number;
-  tokens: number;
-  cost: string;
-  successRate: number;
-  avgLatencyMs: number;
-}
+type UsageProviderStat = ProviderStatRow;
 /** 模型统计。 */
-interface UsageModelStat {
-  model: string;
-  requests: number;
-  tokens: number;
-  cost: string;
-  avgCostPerRequest: string;
-}
+type UsageModelStat = ModelStatRow;
 /** 趋势点（≤24h 每小时，否则每天）。 */
-interface UsageTrendPoint {
-  date: string;
-  input: number;
-  output: number;
-  cacheRead: number;
-  cacheWrite: number;
-  cost: number;
-}
+type UsageTrendPoint = TrendPoint;
 
 /** Write-path responses arrive as the main process's BackendResult envelope:
  *  HTTP failure → `{ ok: false, status, error }`, success → the route body
@@ -617,13 +560,7 @@ interface LuckyAPI {
     resize(width: number, height: number): Promise<boolean>;
   };
   usage: {
-    aggregate(body?: { days?: number; session?: string }): Promise<{
-      days: number;
-      rangeStart: string;
-      rangeEnd: string;
-      all: UsageBlock;
-      bySession: UsageBlock[];
-    } | null>;
+    aggregate(body?: { days?: number; session?: string }): Promise<AggregateBody | null>;
     requestLogs(body?: {
       page?: number;
       pageSize?: number;
@@ -631,12 +568,7 @@ interface LuckyAPI {
       endDate?: number;
       statusCode?: number;
       session?: string;
-    }): Promise<{
-      data: UsageRequestLog[];
-      total: number;
-      page: number;
-      pageSize: number;
-    } | null>;
+    }): Promise<RequestLogsBody | null>;
     providerStats(body?: {
       startDate?: number;
       endDate?: number;

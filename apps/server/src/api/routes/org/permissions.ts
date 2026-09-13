@@ -158,19 +158,31 @@ async function attachModeWatch(): Promise<void> {
   }
 }
 
+/** One advertised dsh preset, projected through the registry's own option and
+ *  spec builders. Exported — the console's permission panel reads this shape. */
+export interface DshPresetSpec {
+  id: string;
+  name?: string;
+  description?: string;
+  sandbox: string;
+  approval: string;
+}
+
 /** The live mode snapshot: the dsh default preset id plus the advertised
  *  preset table (whatever the deployed dsh registry carries — never a
  *  lucky-side copy of the ids). Options pass through the registry's own
  *  client-option builder so labels follow dsh verbatim. */
-async function modeSnapshot(): Promise<{
+export interface PermissionModeState {
   dshAvailable: boolean;
   preset: string | null;
-  presets: Array<{ id: string; name?: string; description?: string; sandbox: string; approval: string }>;
-}> {
+  presets: DshPresetSpec[];
+}
+
+async function modeSnapshot(): Promise<PermissionModeState> {
   void attachModeWatch();
   const pp = await presetRegistry();
   if (!pp) return { dshAvailable: false, preset: null, presets: [] };
-  const presets = pp.names.map((id) => {
+  const presets = pp.names.map((id): DshPresetSpec => {
     try {
       const opt = pp.optionOf(id);
       const spec = pp.resolve(id);

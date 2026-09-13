@@ -10,7 +10,9 @@ import { readUsagePage, readUsageRows, type UsageRec } from '@/services/usage/re
 
 const app = new Hono();
 
-interface Bucket {
+/** One local day of the aggregate. Exported — the wire shape the console's
+ *  usage panel reads, so it is declared once here rather than restated. */
+export interface Bucket {
   date: string;
   messages: number;
   tokens: number;
@@ -23,7 +25,7 @@ interface Bucket {
   cost: number;
 }
 
-interface Block {
+export interface Block {
   id: string;
   daily: Bucket[];
   heatmap: { day: number; hour: number; count: number }[];
@@ -35,6 +37,56 @@ interface Block {
   totalCacheWrite: number;
   totalReasoningTokens: number;
   totalCost: number;
+}
+
+export interface AggregateBody {
+  available: boolean;
+  days: number;
+  rangeStart: string;
+  rangeEnd: string;
+  all: Block;
+  bySession: Block[];
+}
+
+/** One call in the request log. */
+export interface RequestLogRow {
+  requestId: string;
+  provider: string;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  cacheRead: number;
+  cacheWrite: number;
+  totalCostUsd: string | null;
+  latencyMs: number | null;
+  statusCode: number;
+  createdAt: number;
+  dataSource: string;
+}
+
+export interface RequestLogsBody {
+  available: boolean;
+  data: RequestLogRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface ProviderStatRow {
+  provider: string;
+  requests: number;
+  tokens: number;
+  cost: string;
+  successRate: number;
+  avgLatencyMs: number;
+}
+
+export interface ModelStatRow {
+  model: string;
+  requests: number;
+  tokens: number;
+  cost: string;
+  avgCostPerRequest: string;
 }
 
 const localDate = (ts: number): string => {
@@ -155,27 +207,31 @@ app.get('/aggregate', async (c) => {
   }
   const d = Math.floor(days);
   const sessionFilter = c.req.query('session');
-  const body = await cachedJsonString(`usage:aggregate:${d}:${sessionFilter ?? ''}`, [usageDbFile()], () => {
-    const rows = readUsageRows({
-      from: windowStart(d),
-      to: Date.now(),
-      ...(sessionFilter ? { thread: sessionFilter } : {}),
-    });
-    const byThread = new Map<string, UsageRec[]>();
-    for (const r of rows) {
-      const list = byThread.get(r.thread_id) ?? [];
-      list.push(r);
-      byThread.set(r.thread_id, list);
+  const body = await cachedJsonString(
+    `usage:aggregate:${d}:${sessionFilter ?? ''}`,
+    [usageDbFile()],
+    (): AggregateBody => {
+      const rows = readUsageRows({
+        from: windowStart(d),
+        to: Date.now(),
+        ...(sessionFilter ? { thread: sessionFilter } : {}),
+      });
+      const byThread = new Map<string, UsageRec[]>();
+      for (const r of rows) {
+        const list = byThread.get(r.thread_id) ?? [];
+        list.push(r);
+        byThread.set(r.thread_id, list);
+      }
+      return {
+        available: true,
+        days: d,
+        rangeStart: localDate(windowStart(d)),
+        rangeEnd: localDate(Date.now()),
+        all: foldBlock('__all__', rows, d),
+        bySession: [...byThread.entries()].map(([id, list]) => foldBlock(id, list, d)),
+      };
     }
-    return {
-      available: true,
-      days: d,
-      rangeStart: localDate(windowStart(d)),
-      rangeEnd: localDate(Date.now()),
-      all: foldBlock('__all__', rows, d),
-      bySession: [...byThread.entries()].map(([id, list]) => foldBlock(id, list, d)),
-    };
-  });
+  );
   return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
 });
 
@@ -207,9 +263,9 @@ app.get('/request-logs', async (c) => {
     page,
     pageSize
   );
-  return c.json({
+  const body: RequestLogsBody = {
     available: true,
-    data: rows.map((r) => ({
+    data: rows.map((r): RequestLogRow => ({
       requestId: r.message_id,
       createdAt: r.created_at,
       provider: r.provider ?? '',
@@ -226,12 +282,13 @@ app.get('/request-logs', async (c) => {
     total,
     page,
     pageSize,
-  });
+  };
+  return c.json(body);
 });
 
 app.get('/provider-stats', async (c) => {
   const body = await cachedJsonString(`usage:pstats:${statsKey(c)}`, [usageDbFile()], () =>
-    groupStats(c, (r) => r.provider ?? '').map((s) => ({
+    groupStats(c, (r) => r.provider ?? '').map((s): ProviderStatRow => ({
       provider: s.key,
       requests: s.requests,
       tokens: s.tokens,
@@ -245,7 +302,7 @@ app.get('/provider-stats', async (c) => {
 
 app.get('/model-stats', async (c) => {
   const body = await cachedJsonString(`usage:mstats:${statsKey(c)}`, [usageDbFile()], () =>
-    groupStats(c, (r) => r.model ?? '').map((s) => ({
+    groupStats(c, (r) => r.model ?? '').map((s): ModelStatRow => ({
       model: s.key,
       requests: s.requests,
       tokens: s.tokens,
@@ -275,7 +332,11 @@ app.get('/trends', async (c) => {
       p.cost += cost(r);
       byDate.set(date, p);
     }
-    return fillDailyRange([...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1)), from, to);
+    return fillDailyRange(
+      [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1)),
+      from,
+      to
+    );
   });
   return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
 });
@@ -297,7 +358,7 @@ function statsRows(c: { req: { query: (k: string) => string | undefined } }): Us
 }
 
 /** One day of the trend series. */
-interface TrendPoint {
+export interface TrendPoint {
   date: string;
   input: number;
   output: number;

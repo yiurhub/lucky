@@ -30,6 +30,7 @@ import { join } from 'node:path';
 import type { AssembleContext } from '@deepseek-ai/dsh-system-prompt';
 import type { Context } from '@deepseek-ai/cordis';
 import z from '@deepseek-ai/schemastery';
+import type { ClickAction, Persona } from 'lucky/dist/config/schemas.js';
 
 /** Plugin name — must match the package name for dsh plugin loading. */
 export const name = '@lucky/dsh-persona';
@@ -41,35 +42,13 @@ export const inject = ['systemPrompt', 'settings'] as const;
 export const Config = z.object({});
 export interface ResolvedConfig extends Record<string, unknown> {}
 
-/** One click reaction of a Live2D part (lucky's ClickActionSchema, projected). */
-interface ClickAction {
+/** The card slice the section and its variables render: the persona fields the
+ *  card shows, plus the Live2D vocabulary lifted out of `live2d_config` (where
+ *  the persona stores it) — `expressions` flattened to just the names, and the
+ *  click reactions whole. Both contracts come from lucky's own schema. */
+interface PersonaCard extends Pick<Persona, 'name' | 'character' | 'traits' | 'voice' | 'emotionVector'> {
   expressions?: string[];
-  params?: string[];
-  value?: number;
-  durationMs?: number;
-}
-
-/** The persona slice the card and its variables render (lucky's Persona,
- *  projected). */
-interface PersonaCard {
-  name: string;
-  character?: string;
-  traits?: string[];
-  voice?: string;
-  expressions?: string[];
-  emotionVector?: string[];
   clickActions?: Record<string, ClickAction>;
-}
-
-/** The facade's shape for the fields read here — the persona service hands
- *  over lucky's whole Persona, of which only these are consumed. */
-interface FacadePersona {
-  name?: unknown;
-  character?: string;
-  traits?: string[];
-  voice?: string;
-  emotionVector?: string[];
-  live2d_config?: { expressions?: unknown; clickActions?: Record<string, ClickAction> };
 }
 
 /** The persona attributes a user prompt may reference, by dsh variable name
@@ -102,16 +81,18 @@ function flattenExpressions(e: unknown): string[] {
   return [];
 }
 
-/** Project a facade Persona onto the card slice. */
-function toCard(p: FacadePersona | undefined): PersonaCard {
-  const cfg = p?.live2d_config;
+/** Project the facade's Persona onto the card slice. The file behind it is
+ *  hand-editable and read as plain JSON, so a missing field is defaulted here
+ *  rather than trusted. */
+function toCard(p: Persona): PersonaCard {
+  const cfg = p.live2d_config;
   return {
-    name: String(p?.name ?? FALLBACK.name),
-    character: p?.character,
-    traits: p?.traits,
-    voice: p?.voice,
+    name: String(p.name ?? FALLBACK.name),
+    character: p.character,
+    traits: p.traits,
+    voice: p.voice,
     expressions: flattenExpressions(cfg?.expressions),
-    emotionVector: Array.isArray(p?.emotionVector) ? p.emotionVector.filter((t) => typeof t === 'string') : [],
+    emotionVector: Array.isArray(p.emotionVector) ? p.emotionVector.filter((t) => typeof t === 'string') : [],
     clickActions: cfg?.clickActions,
   };
 }
@@ -245,11 +226,11 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
     // the default-card resolution.
     const facade = (
       import('lucky/dist/services/persona/persona.js') as Promise<{
-        getSessionPersona: (sid: string) => Promise<unknown>;
+        getSessionPersona: (sid: string) => Promise<Persona>;
         listPersonaBindings: () => Promise<Record<string, string>>;
       }>
     ).then((m) => {
-      loadCard = async (sid: string): Promise<PersonaCard> => toCard((await m.getSessionPersona(sid)) as FacadePersona);
+      loadCard = async (sid: string): Promise<PersonaCard> => toCard(await m.getSessionPersona(sid));
       listBoundSessions = async () => Object.keys(await m.listPersonaBindings());
       return m;
     });
@@ -258,7 +239,7 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
     // cold cache would otherwise render the fallback for that step).
     void facade
       .then(async (m) => {
-        defaultCard = toCard((await m.getSessionPersona(DEFAULT_PROBE)) as FacadePersona);
+        defaultCard = toCard(await m.getSessionPersona(DEFAULT_PROBE));
         await refreshBound();
       })
       .catch(() => {

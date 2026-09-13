@@ -1,66 +1,30 @@
 // Types shared between Main, Preload, and Renderer
 
 import type { AdapterMeta, RegistryHit, RegistrySource } from '@server/services/registries';
-import type { McpServerSpec as McpInstallSpec } from '@server/config/schemas';
+import type { ClickAction, Live2DConfig, McpServerSpec as McpInstallSpec } from '@server/config/schemas';
 import type { MessagePage, SessionMessage } from '@server/services/session/types';
 
 // Click interaction is driven by `Live2DConfig.clickActions`, a map of
-// Cubism Part id → ClickAction. ClickAction can play an expression
-// and/or briefly "blip" Cubism params (set → hold → restore). The
-// renderer resolves the clicked drawable's parent Part and walks the
-// chain leaf→root for the first configured ancestor. See
-// lucky/src/config/schema.ts for the contract.
+// Cubism Part id → ClickAction. ClickAction plays an expression (or a cycle
+// list) and/or briefly "blips" Cubism params (set → hold → restore). The
+// renderer resolves the clicked drawable's parent Part and walks the chain
+// leaf→root for the first configured ancestor.
+//
+// Both contracts are the persona schema's own types, taken by import.
 
-/** A single click reaction for a Cubism Part. Two shapes:
- *  - { expression }        → fire this expression on every click.
- *  - { expressions: [...] } → cycle through the list; each click advances
- *    one position (mod length). State is held in the renderer (per-part
- *    index) — the same render lifetime, not persisted.
- *  `params`+`value`+`durationMs` briefly set Cubism params then restore
- *  them. All optional; add fields later without breaking configs. */
-export interface ClickAction {
-  /** Expression (.exp3.json filename, without extension). Mutually exclusive
-   *  with `expressions`. Empty/omit = none. */
-  expression?: string;
-  /** Cycle list. Mutually exclusive with `expression`. */
-  expressions?: string[];
-  /** Cubism parameter ids to set to `value` for `durationMs`. */
-  params?: string[];
-  /** Value to set each `params` entry to during the blip. */
-  value?: number;
-  /** Hold `value` this many ms, then restore each param to its pre-click value. */
-  durationMs?: number;
-}
+/** Map form: categories (emotions/outfits/...) → list of names. The renderer
+ *  unions all values into one registry; categories only help the model choose
+ *  the right expression in its system prompt. */
+export type ExpressionRegistry = Live2DConfig['expressions'];
 
 /**
- * Cubism runtime config consumed by the lucky-live2d renderer.
- *
- * Three groups by who drives them:
- *   - APPEARANCE:    user picks via UI, renderer just calls m.expression()
- *   - INTERACTION:   pixi-live2d-display runtime drives every frame.
- *                    Renderer must NOT write ParamAngleX/Y/Z,
- *                    ParamBreath, ParamEyeLOpen/ROpen, ParamEyeBallX/Y,
- *                    or any hair/clothing physics param — runtime owns them.
- *                    The fields below are only consulted by the runtime
- *                    (motion groups, when present) or as fallback (click
- *                    reactions when no motion exists).
- *   - TTS:           renderer-driven, runtime doesn't touch it.
+ * Cubism runtime config consumed by the renderer. The runtime drives
+ * ParamAngleX/Y/Z, ParamBreath, ParamEye* and the physics params every frame —
+ * the renderer must not write those (a manual write is overwritten); it
+ * registers expressions, plays motions, and blips the params a click action
+ * names.
  */
-/** Map form: categories (emotions/outfits/...) → list of names. The
- *  renderer unions all values into one registry; categories only help the
- *  model choose the right expression in its system prompt. */
-export type ExpressionRegistry = string[] | Record<string, string[]>;
-
-export interface Live2DConfig {
-  /** All registerable names the renderer must register — emotions, outfits,
-   *  accessories, gestures alike. Either flat array (legacy) or map keyed
-   *  by category. Single source of truth for what is playable. */
-  expressions: ExpressionRegistry;
-  idleMotionGroups: string[];
-  clickActions: Record<string, ClickAction>;
-  idleTriggerMs: number;
-  lipSyncParam: string;
-}
+export type { ClickAction, Live2DConfig };
 
 /** The persona contract, taken from the backend's own schema: `character`,
  *  `traits` and `backstory` are all optional there — a persona file may carry

@@ -12,13 +12,24 @@ import { cachedJsonString } from '@/services/bootstrap/cache.js';
 import { getActiveSessionId } from '@/services/session/index.js';
 import { getLuckyDir } from '@/config/index.js';
 import type { PersonaCard } from '@/config/schemas.js';
-import { knowledgeGraph } from '@/services/memory/knowledge.js';
+import { knowledgeGraph, type KnowledgeGraph } from '@/services/memory/knowledge.js';
 import { entriesChars, ENTRY_LIMITS, notesFile, readEntries } from '@/services/memory/notes.js';
 
-interface MemoryTarget {
+export interface MemoryTarget {
   entries: string[];
   charCount: number;
   charLimit: number;
+}
+
+/** The graph payload the console's memory panel reads — declared here (the
+ *  route is where the three sources are joined) rather than restated there. */
+export interface MemoryGraphBody {
+  available: boolean;
+  sessionId: string;
+  memory: MemoryTarget;
+  user: MemoryTarget;
+  knowledge: KnowledgeGraph;
+  personas: PersonaCard[];
 }
 
 const CHARACTERS_DIR = join(getLuckyDir(), 'characters');
@@ -75,7 +86,7 @@ app.get('/graph', async (c) => {
   const body = await cachedJsonString(
     `memory:graph:${sid}`,
     [notesFile('user', ''), notesFile('memory', sid), join(KNOWLEDGE_DIR, 'catalog.json'), CHARACTERS_DIR],
-    async () => {
+    async (): Promise<MemoryGraphBody> => {
       const [user, memory, knowledge] = await Promise.all([
         readEntries('user', ''),
         readEntries('memory', sid),
