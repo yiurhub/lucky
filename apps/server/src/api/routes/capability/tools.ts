@@ -101,6 +101,19 @@ app.get('/', async (c) => {
         ...(mcpServer ? { mcpServer } : {}),
       };
     });
+    // A stage tool turned off is not registered, so the registry list above
+    // does not contain it — list it from the declarations, or the console
+    // could never show it back to be re-enabled.
+    const listed = new Set(list.map((t) => t.name));
+    for (const t of live2dTools) {
+      if (listed.has(t.name)) continue;
+      list.push({
+        name: t.name,
+        description: t.description ?? '',
+        enabled: state.enabled[t.name] ?? true,
+        source: 'live2d',
+      });
+    }
     return { tools: list, enabled: state.enabled };
   });
   return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });

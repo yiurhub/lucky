@@ -15,7 +15,8 @@
       "@main/*": ["src/main/*"],
       "@preload/*": ["src/preload/*"],
       "@renderer/*": ["renderer/*"],
-      "@shared/*": ["src/shared/*"]
+      "@shared/*": ["src/shared/*"],
+      "@server-tools/*": ["../server/src/tools/*"]
     }
   },
   "include": ["src/**/*.ts", "renderer/**/*.ts", "renderer/**/*.tsx", "electron.vite.config.ts"]

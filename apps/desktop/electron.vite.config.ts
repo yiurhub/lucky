@@ -87,6 +87,9 @@ export default defineConfig(({ mode }) => ({
       alias: {
         '@renderer': resolve(__dirname, 'renderer'),
         '@shared': resolve(__dirname, 'src/shared'),
+        // The server's Live2D tool declarations, imported by the pet renderer
+        // so the model-facing schema has one source (see renderer/live2d/tools.ts).
+        '@server-tools': resolve(__dirname, '../server/src/tools'),
       },
       // Single physical copy (mirrors upstream). react/react-dom so each entry
       // shares one copy; @codemirror/* so a custom HighlightStyle registers on

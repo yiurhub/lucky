@@ -664,8 +664,8 @@ export default function App(): React.JSX.Element {
   // `client-tool:<name>` for every running tool frame the backend forwards;
   // we run the local body for the tools this window owns (the Live2D stage).
   // The model-facing declarations reach the agent through the backend's dsh
-  // tool registry — adding a tool means adding it there and appending its
-  // local body in renderer/live2d/tools.ts.
+  // tool registry, which projects the same module these bodies come from —
+  // adding a stage tool means adding it there once.
   useEffect(() => {
     const offs = LIVE2D_TOOLS.flatMap((tool) => [
       bus.on(`client-tool:${tool.name}`, (payload) => {
