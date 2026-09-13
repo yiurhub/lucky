@@ -99,7 +99,11 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
       const payload = {
         name: name.trim(),
         character: character.trim(),
-        voice: voice.trim() || undefined,
+        // An emptied field must travel as an empty string, not `undefined`: the
+        // key survives JSON.stringify only when it has a value, and the server
+        // merges the payload onto the stored persona — a dropped key reads as
+        // "unchanged" and the cleared voice comes back.
+        voice: voice.trim(),
         traits,
         live2d_model: live2d || undefined,
         emotionVector: emotionVector.length > 0 ? emotionVector : undefined,
@@ -180,7 +184,11 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
       setFullscreen(false);
       return;
     }
-    const v = live2d.trim();
+    // The default option carries an empty value and means "look the model up by
+    // the character id" — the label's own promise, and the same fallback a saved
+    // persona's resolver takes (live2d_model, else ~/.lucky/live2d/<id>/).
+    const picked = live2d.trim();
+    const v = picked || id.trim();
     if (!v) {
       setModelUrl(null);
       return;
@@ -191,26 +199,33 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
     // Chained on the RESULT too — a missing bridge yields undefined, and
     // `.then` on undefined would throw. A stale MAIN (no handler registered)
     // rejects the invoke — surface it instead of failing silently.
-    void window.lucky.models
-      .resolve?.(v)
-      ?.then((u) => {
-        if (!cancelled) setModelUrl(u);
-      })
-      .catch((e: unknown) => {
-        console.warn('[persona] models:resolve failed — 主进程未重启?', e);
-        if (cancelled) return;
-        // Fallback: the saved persona's own resolver still works through
-        // the OLD bridge (edit mode only — live2d_model matches on disk).
-        if (isEdit && editing) {
-          void window.lucky.personas.modelUrl(editing.id).then((u) => {
-            if (!cancelled) setModelUrl(u);
-          });
-        }
-      });
+    const resolveNow = (): void => {
+      void window.lucky.models
+        .resolve?.(v)
+        ?.then((u) => {
+          if (!cancelled) setModelUrl(u);
+        })
+        .catch((e: unknown) => {
+          console.warn('[persona] models:resolve failed — 主进程未重启?', e);
+          if (cancelled) return;
+          // Fallback: the saved persona's own resolver still works through
+          // the OLD bridge (edit mode only — live2d_model matches on disk).
+          if (isEdit && editing) {
+            void window.lucky.personas.modelUrl(editing.id).then((u) => {
+              if (!cancelled) setModelUrl(u);
+            });
+          }
+        });
+    };
+    // A picked model resolves on the spot; an id being typed settles first, so
+    // the preview isn't rebuilt once per keystroke.
+    const timer = picked ? null : window.setTimeout(resolveNow, 300);
+    if (timer === null) resolveNow();
     return () => {
       cancelled = true;
+      if (timer !== null) window.clearTimeout(timer);
     };
-  }, [open, live2d]);
+  }, [open, live2d, id]);
 
   // Esc closes the fullscreen preview.
   function closeFullscreen(): void {
@@ -473,18 +488,6 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
           >
             <Icon name="close" size={16} />
           </button>
-          <div className={sc('psn-preview-rail')} aria-label="预览特写档位">
-            {FS_RAIL.map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                className={sc(`psn-preview-rail-btn${fsLevel === item.level ? ' is-active' : ''}`)}
-                onClick={() => setFsLevel(item.level)}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
           <ModelPreview url={modelUrl} role="fullscreen" level={fsLevel} onLevelChange={setFsLevel} />
         </div>
       ) : null}
@@ -934,6 +937,9 @@ function asciiKebab(input: string): string {
 /** Fraction of the model height that holds the head's centre — the
  *  default close-up focus for both preview roles. */
 const HEAD_FOCUS = 0.1;
+/** Free-view zoom bounds for the fullscreen role. */
+const ZOOM_MIN = 0.6;
+const ZOOM_MAX = 8;
 // Fullscreen zoom ladder — whole body (default) → body close-up → head
 // close-up scrolling up, whole body → feet scrolling down. One wheel
 // step jumps straight to the next rung; the ends are hard boundaries.
@@ -943,17 +949,7 @@ const FS_STEPS = [
   { zoom: 3.2, focus: 0.5 }, // 2 body close-up
   { zoom: 4.2, focus: 0.1 }, // 3 head close-up
 ] as const;
-// Wheel domain — the three close-up rungs only (全身 excluded from
-// scrolling; middle-click 还原 / rail buttons reach it).
-const FS_CLOSEUPS = [0, 2, 3]; // 底部, 身体, 头部
 // Side rail — quick jump buttons in visual order (top = head).
-const FS_RAIL = [
-  { label: '全身', level: 1 },
-  { label: '头部', level: 3 },
-  { label: '身体', level: 2 },
-  { label: '底部', level: 0 },
-] as const;
-
 /** Live2D head preview — a mini PIXI stage that loads the model and
  *  frames its head. Two roles share one component: the hero-avatar
  *  tile (tight head close-up, click → fullscreen) and the fullscreen
@@ -991,19 +987,47 @@ function ModelPreview({
   const metricsRef = useRef<{ w: number; h: number; ih: number; base: number } | null>(null);
   const [failed, setFailed] = useState(false);
   const view = role === 'fullscreen' ? FS_STEPS[level ?? 1] : { zoom: 1, focus: HEAD_FOCUS };
+  // Free view layered on the rung framing: pan in layer px + a zoom override
+  // (null = whatever zoom the current rung carries). Fullscreen role only —
+  // the avatar tile stays framed on the head.
+  const panRef = useRef({ x: 0, y: 0 });
+  const zoomRef = useRef<number | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const dragRef = useRef<{ id: number; x: number; y: number } | null>(null);
 
   const applyView = (): void => {
     const m = modelRef.current;
     const met = metricsRef.current;
     if (!m || !met) return;
-    const scale = met.base * view.zoom;
+    const zoom = zoomRef.current ?? view.zoom;
+    const pan = role === 'fullscreen' ? panRef.current : { x: 0, y: 0 };
+    const scale = met.base * zoom;
     m.scale.set(scale);
     m.anchor.set(0.5, 0.5);
-    m.x = met.w / 2;
-    m.y = met.h / 2 + met.ih * scale * (0.5 - view.focus);
+    m.x = met.w / 2 + pan.x;
+    m.y = met.h / 2 + met.ih * scale * (0.5 - view.focus) + pan.y;
   };
+  /** Frame-budget apply: pointer movement must never render React. */
+  const scheduleView = (): void => {
+    if (rafRef.current !== null) return;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null;
+      applyView();
+    });
+  };
+  useEffect(
+    () => () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    },
+    []
+  );
+  // A rung change (the side rail / the middle-click reset) is a snap: the free
+  // view it was layered on goes back to the rung's own framing.
   useEffect(() => {
+    zoomRef.current = null;
+    panRef.current = { x: 0, y: 0 };
     applyView();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [level]);
 
   useEffect(() => {
@@ -1075,12 +1099,65 @@ function ModelPreview({
   // between 底部 / 身体 / 头部 (up → head, down → bottom; ends are hard
   // boundaries). Scrolling never zooms OUT — 全身 is reachable only via
   // the middle button (还原) or the side rail.
+  /** Continuous zoom about the cursor: the point under the pointer keeps its
+   *  place while the scale changes, so the gesture reads as "the model moved",
+   *  not "the picture jumped". The rail's rungs stay as snap targets. */
   function onWheel(e: React.WheelEvent<HTMLDivElement>): void {
-    if (role !== 'fullscreen' || !onLevelChange) return;
-    const dir = e.deltaY < 0 ? 1 : -1;
-    let idx = FS_CLOSEUPS.indexOf(level ?? 1);
-    if (idx < 0) idx = dir > 0 ? 1 : 0; // from 全身: up → 身体, down → 底部
-    onLevelChange(FS_CLOSEUPS[Math.min(FS_CLOSEUPS.length - 1, Math.max(0, idx + dir))]);
+    if (role !== 'fullscreen') return;
+    e.preventDefault();
+    const met = metricsRef.current;
+    const el = typeof containerRefFinal === 'function' ? localRef.current : containerRefFinal.current;
+    if (!met || !el) return;
+    const zoom = zoomRef.current ?? view.zoom;
+    const next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom * Math.exp(-e.deltaY * 0.0016)));
+    if (next === zoom) return;
+    const r = el.getBoundingClientRect();
+    const px = e.clientX - r.left - met.w / 2;
+    const py = e.clientY - r.top - met.h / 2;
+    const s0 = met.base * zoom;
+    const s1 = met.base * next;
+    const pan = panRef.current;
+    // The focus term scales with the model, so the anchor has to account for it
+    // as well as for the pan — otherwise the model creeps while zooming.
+    const c0 = met.ih * s0 * (0.5 - view.focus);
+    const c1 = met.ih * s1 * (0.5 - view.focus);
+    const k = next / zoom;
+    const anchorY = (py - c0 - pan.y) / s0;
+    panRef.current = {
+      x: px - k * (px - pan.x),
+      y: pan.y + (c0 - c1) + anchorY * (s0 - s1),
+    };
+    zoomRef.current = next;
+    scheduleView();
+  }
+
+  function onPointerDown(e: React.PointerEvent<HTMLDivElement>): void {
+    if (role !== 'fullscreen' || e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  }
+
+  function onPointerMove(e: React.PointerEvent<HTMLDivElement>): void {
+    const d = dragRef.current;
+    if (!d || d.id !== e.pointerId) return;
+    panRef.current = { x: panRef.current.x + (e.clientX - d.x), y: panRef.current.y + (e.clientY - d.y) };
+    d.x = e.clientX;
+    d.y = e.clientY;
+    scheduleView();
+  }
+
+  function onPointerUp(e: React.PointerEvent<HTMLDivElement>): void {
+    const d = dragRef.current;
+    if (d && d.id === e.pointerId) dragRef.current = null;
+  }
+
+  /** Double-click / middle-click: back to the whole-body rung, no pan. */
+  function resetView(): void {
+    if (role !== 'fullscreen') return;
+    zoomRef.current = null;
+    panRef.current = { x: 0, y: 0 };
+    onLevelChange?.(1);
+    applyView();
   }
 
   return (
@@ -1089,10 +1166,15 @@ function ModelPreview({
       className={sc(`psn-model-preview is-${role}`)}
       onClick={onClick}
       onWheel={onWheel}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+      onDoubleClick={resetView}
       onAuxClick={(e) => {
         if (e.button === 1) {
           e.preventDefault();
-          onLevelChange?.(1);
+          resetView();
         }
       }}
       onMouseDown={(e) => {

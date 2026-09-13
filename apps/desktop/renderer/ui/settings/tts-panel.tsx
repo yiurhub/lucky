@@ -25,6 +25,12 @@ import { PresetEditor } from './tts/preset-editor';
 import { VoiceRegistryCard } from './tts/voice-registry';
 import { defaultPreset, newPreset, type EnginesInfo, type TtsProviderInfo } from './tts/shared';
 
+// Row pitch of a real `.ui-data-row` (its measured box — `.ui-group` stacks
+// them with no gap), for the adaptive count. The fill rule multiplies by the
+// ratio of real row height to this number, so a value below the real box makes
+// the count diverge to the skeleton's max instead of settling on the panel.
+const TTS_ROW_PX = 61;
+
 export function TtsPanel(): React.JSX.Element {
   const { ui } = useStores();
   const [uiState] = ui;
@@ -183,7 +189,7 @@ export function TtsPanel(): React.JSX.Element {
         </div>
         {!s ? (
           <AdaptiveGridSkeleton
-            rowHeight={56}
+            rowHeight={TTS_ROW_PX}
             staggerMs={35}
             className="ui-group"
             itemClassName="ui-data-row is-skeleton"
@@ -250,7 +256,7 @@ export function TtsPanel(): React.JSX.Element {
         </div>
         {allEngines === null ? (
           <AdaptiveGridSkeleton
-            rowHeight={56}
+            rowHeight={TTS_ROW_PX}
             staggerMs={35}
             className="ui-group"
             itemClassName="ui-data-row is-skeleton"

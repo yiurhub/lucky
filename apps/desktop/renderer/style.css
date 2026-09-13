@@ -80,13 +80,10 @@ button { font: inherit; color: inherit; background: none; border: none; padding:
   --c-surface-text-muted: #6e6e73;
   --c-surface-hover: rgba(0, 0, 0, 0.04);
 
-  /* Chart sizing — single source of truth so role-bars / usage-ring /
+  /* Chart sizing — single source of truth so kind-bars / usage-ring /
      future cards stay consistent. Bump here when the metric needs to
      grow, not per-component. */
   --c-chart-bar-height: 72px;
-  --c-chart-bar-min-width: 120px;
-  --c-chart-bar-track-height: 56px;
-  --c-chart-bar-label-height: 16px;
 
   /* Dropdown panel — solid (non-frosted) so the list reads as a real
      surface over the settings shell. The trigger itself keeps the
@@ -134,17 +131,6 @@ button { font: inherit; color: inherit; background: none; border: none; padding:
   --c-text: #1d1d1f;
   --c-text-muted: #6e6e73;
   --c-text-dim: #86868b;
-
-  /* Scrollbar thumb — Element Plus spec for light surfaces (the
-     white `surface-canvas` panels). Dark frosted-glass surfaces
-     keep using `--c-edge-soft` for the same role. */
-  --c-scrollbar-thumb: rgba(144, 147, 153, .3);
-  --c-scrollbar-thumb-hover: rgba(144, 147, 153, .5);
-
-  /* Scrollbar thickness — intended width/height for every
-     `::-webkit-scrollbar`. The thumb corner radius is set
-     separately on `::-webkit-scrollbar-thumb`, not here. */
-  --w-scrollbar: 6px;
 
   /* Danger / destructive — macOS system red. */
   --c-danger: #d70015;
@@ -459,62 +445,14 @@ button { font: inherit; color: inherit; background: none; border: none; padding:
   overflow: hidden;
 }
 
-/* Scrollbar — visual recipe mirrors what Element Plus does for
-   its custom scrollbar (rounded thumb, no native up/down buttons,
-   invisible rail):
-     - bar width / height:      6px (no fat grey rail)
-     - thumb:                   project-token colour, 4px radius
-                                (visibly rounded ends on a 6px
-                                 track — not the useless `999px`
-                                 pill that past versions used)
-     - up / down arrow buttons: hidden via `display: none` on
-                                `::-webkit-scrollbar-button` (both
-                                axis directions, both halves)
-     - rail + corner:           transparent + `display: none`
-                                so nothing surrounds the thumb
-
-   We use the BARE pseudo-element form (`::-webkit-scrollbar-thumb`,
-   no leading `*`). The `*::-webkit-scrollbar-thumb` form is valid
-   CSS but Chromium silently ignores it on some builds, which is
-   why earlier versions of this file kept leaking the default grey
-   square-cornered thumb + the native up/down arrows. */
-
-/* WebKit / Chromium path — Electron's renderer is pure Chromium
-   (no Firefox / WebKitGTK), so the legacy `::-webkit-scrollbar-*`
-   pseudo-elements are the only path. Do NOT reintroduce the
-   standard `scrollbar-width` / `scrollbar-color` on top of these:
-   modern Chromium treats their presence as an opt-in to the
-   standard scrollbar model and silently suppresses these rules,
-   leaking the default square thumb + native arrow buttons back in. */
-::-webkit-scrollbar {
-  width: var(--w-scrollbar);
-  height: var(--w-scrollbar);
-}
-::-webkit-scrollbar-thumb {
-  background-color: var(--c-scrollbar-thumb);
-  border-radius: 4px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background-color: var(--c-scrollbar-thumb-hover);
-}
-/* Kill native chrome — no up / down / left / right triangle
-   buttons, no track, no corner. The axis-filtered + universal
-   combo covers every Chromium rendering mode. */
-::-webkit-scrollbar-button,
-::-webkit-scrollbar-button:vertical:start:decrement,
-::-webkit-scrollbar-button:vertical:end:increment,
-::-webkit-scrollbar-button:horizontal:start:decrement,
-::-webkit-scrollbar-button:horizontal:end:increment {
-  display: none !important;
-  width: 0 !important;
-  height: 0 !important;
-}
-::-webkit-scrollbar-track,
-::-webkit-scrollbar-track-piece,
-::-webkit-scrollbar-corner {
-  background: transparent !important;
-  display: none !important;
-}
+/* Scrollbar chrome is dsh's: ui-theme's global scrollbar skin (in the
+   generated token sheet) is the single source, so a surface that rebinds
+   --dsh-scrollbar-{width,thumb-border,track-margin} on its own container
+   renders exactly as it does in the dsh web UI. Do not reintroduce a skin
+   here — a second global `::-webkit-scrollbar` block outranks it, and any
+   standard `scrollbar-width` / `scrollbar-color` outside dsh's
+   `@supports not selector(::-webkit-scrollbar)` gate makes Chromium drop
+   every `::-webkit-scrollbar*` rule for that element. */
 
 /* Cursor fallback — every clickable surface gets a pointer cursor by
    default. Existing class-scoped `cursor: pointer` rules keep their
@@ -1795,6 +1733,49 @@ html[data-window='approval'] .approval-root.is-closing {
      - Toggles are pills; sliders have a tabular-numeral value display
        on the right that uses the system mono stack.
 ============================================================================ */
+
+/* ---- Skeleton (shimmer placeholder) ----
+   A token-tinted block with a white sheen sweeping across it on a
+   loop, plus a one-shot rise so a list of them cascades in. Sized
+   per call by the <Skeleton> primitive (width/height/radius/delay);
+   colour + radius + timing come from tokens, so it matches every
+   surface without per-call hardcoding. */
+.ui-skeleton {
+  display: block;
+  flex-shrink: 0;
+  background-color: color-mix(in srgb, var(--dsw-static-neutral-1000) 5%, transparent);
+  border-radius: 6px;
+  position: relative;
+  overflow: hidden;
+  animation: skeleton-rise 0.35s var(--ds-ease-in-out) backwards;
+  animation-delay: var(--skel-delay, 0ms);
+}
+.ui-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--dsw-static-neutral-00) 60%, transparent) 40%,
+    color-mix(in srgb, var(--dsw-static-neutral-00) 80%, transparent) 50%,
+    color-mix(in srgb, var(--dsw-static-neutral-00) 60%, transparent) 60%,
+    transparent 100%
+  );
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes skeleton-shimmer {
+  100% { transform: translateX(100%); }
+}
+@keyframes skeleton-rise {
+  from { opacity: 0; transform: translateY(5px); }
+  to   { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-skeleton,
+  .ui-skeleton::after { animation: none; }
+}
 
 /* ---- Titlebar (shared: WindowShell dialog variant + console standard) ----
    All visuals ride dsh tokens; layout (flex/padding/drag region) only. */

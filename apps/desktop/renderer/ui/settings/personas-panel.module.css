@@ -256,7 +256,11 @@
   position: static;
   width: 100%;
   height: 100%;
+  /* Drag to pan / wheel to zoom — the cursor says so. */
+  cursor: grab;
+  touch-action: none;
 }
+.psn-preview-fullscreen .psn-model-preview:active { cursor: grabbing; }
 .psn-preview-close {
   position: absolute;
   top: 18px;
@@ -274,36 +278,6 @@
   transition: background var(--ds-transition-duration) var(--ds-ease-in-out);
 }
 .psn-preview-close:hover { background: color-mix(in srgb, var(--dsw-static-neutral-00) 24%, transparent); }
-.psn-preview-rail {
-  position: absolute;
-  right: 22px;
-  top: 50%;
-  transform: translateY(-50%);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  z-index: 2;
-}
-.psn-preview-rail-btn {
-  padding: 8px 14px;
-  border: 1px solid color-mix(in srgb, var(--dsw-static-neutral-00) 22%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--dsw-static-neutral-00) 10%, transparent);
-  color: color-mix(in srgb, var(--dsw-static-neutral-00) 85%, transparent);
-  font: 600 12px/1 var(--dsw-font-family);
-  letter-spacing: 0.08em;
-  cursor: pointer;
-  transition: background var(--ds-transition-duration) var(--ds-ease-in-out), color var(--ds-transition-duration) var(--ds-ease-in-out), border-color var(--ds-transition-duration) var(--ds-ease-in-out);
-}
-.psn-preview-rail-btn:hover {
-  background: color-mix(in srgb, var(--dsw-static-neutral-00) 22%, transparent);
-  color: var(--dsw-static-neutral-00);
-}
-.psn-preview-rail-btn.is-active {
-  background: var(--dsw-alias-state-business-primary);
-  border-color: var(--dsw-alias-state-business-primary);
-  color: var(--dsw-static-neutral-00);
-}
 .psn-hero-meta { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .psn-hero-eyebrow {
   font-family: var(--ds-font-family-code);

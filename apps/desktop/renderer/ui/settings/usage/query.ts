@@ -3,7 +3,7 @@
 // a 30s refetch, and the WS event bridge invalidates on new usage rows.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
-import { daysForRange, resolveTrendRange, type TrendRange, type UsageAggregate } from './shared';
+import { daysForRange, resolveTrendRange, type TrendRange } from './shared';
 
 const DEFAULT_REFETCH_INTERVAL_MS = 30000;
 
@@ -22,11 +22,16 @@ export const usageKeys = {
 export function useUsageAggregate(range: TrendRange, scope: string) {
   return useQuery({
     queryKey: usageKeys.aggregate(range, scope),
-    queryFn: () =>
-      window.lucky.usage.aggregate({
+    queryFn: async () => {
+      const r = await window.lucky.usage.aggregate({
         days: daysForRange(range),
         session: scope === 'all' ? undefined : scope,
-      }) as Promise<UsageAggregate | null>,
+      });
+      // The IPC read path resolves null on any backend failure; without this
+      // the charts sit on their skeleton forever instead of erroring.
+      if (!r) throw new Error('后端不可达');
+      return r;
+    },
     refetchInterval: DEFAULT_REFETCH_INTERVAL_MS,
     refetchIntervalInBackground: false,
   });
@@ -38,7 +43,11 @@ export function useUsageTrends(range: TrendRange, session?: string) {
     queryKey: usageKeys.trends(range, session),
     queryFn: async () => {
       const { startDate, endDate } = resolveTrendRange(range);
-      return (await window.lucky.usage.trends({ startDate, endDate, session: session || undefined })) ?? [];
+      const rows = await window.lucky.usage.trends({ startDate, endDate, session: session || undefined });
+      // Null is the IPC's backend-failure signal, not an empty series —
+      // folding it into [] made a dead backend read as 无数据.
+      if (!rows) throw new Error('后端不可达');
+      return rows;
     },
     refetchInterval: DEFAULT_REFETCH_INTERVAL_MS,
     refetchIntervalInBackground: false,

@@ -16,7 +16,7 @@ import inputCss from './input.module.css';
  *   - Auto-closes when:
  *       * the user sends a message (Enter)
  *       * the user clicks outside the input (blur with no related target)
- *       * the user presses Esc or clicks the close button
+ *       * the user presses Esc
  *       * no keystroke for `chatInputIdleMs` (General settings, default 60s)
  *   - The element stays mounted during the fade-out so the CSS animation
  *     can play; `pointer-events: none` keeps it from catching events
@@ -316,7 +316,12 @@ export function Input(): React.JSX.Element {
         autoComplete="off"
         spellCheck={false}
       />
-      <TriggerMenu menu={trigger.menu} hover={trigger.hover} pick={applyPick} dismiss={trigger.dismiss} />
+      {/* dsh's menu seat: the trigger menu spans its seat edge to edge, and
+          dsh seats it at the composer card's top edge (InputBar's
+          .overlayAnchor). See .menuSeat for the pet card's own width. */}
+      <div className={inputCss.menuSeat}>
+        <TriggerMenu menu={trigger.menu} hover={trigger.hover} pick={applyPick} dismiss={trigger.dismiss} />
+      </div>
       {/* Stop the in-flight reply. Only rendered while a turn is running
           (sending flips true at send, false on ai-end / abort); aborting is
           the backend's only interrupt — the partial text stays committed. */}
@@ -334,18 +339,6 @@ export function Input(): React.JSX.Element {
           <Icon name="stop" size={12} />
         </button>
       ) : null}
-      <button
-        type="button"
-        className={inputCss.close}
-        onClick={(e) => {
-          e.stopPropagation();
-          actions.setInputOpen(false);
-        }}
-        aria-label="关闭输入"
-        tabIndex={chatState.inputOpen && !chatState.askPending ? 0 : -1}
-      >
-        <Icon name="close" size={12} />
-      </button>
     </form>
   );
 }

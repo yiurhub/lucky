@@ -8,7 +8,8 @@
 //     settlement, empty-ready auto-close, stale-while-revalidate refinement,
 //     wrapping ↑↓ across ready items, hover-validates)
 //   - candidate rows: dsh ui-reference's fileCandidate/sessionCandidate
-//     shape, mentions built by the same grammar module's formatFileMention
+//     shape and ui-commands' command rows (the empty-query sections),
+//     mentions built by the same grammar module's formatFileMention
 // What stays lucky's is the half of dsh's pipeline this composer has no cordis
 // host for — client/controller.ts is session-scoped and executes picks by
 // dispatching the conversation input events:
@@ -20,7 +21,7 @@
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { activeAtToken, formatFileMention } from '@deepseek-ai/dsh-file-reference/grammar';
 import type { FileReferenceCandidate } from '@deepseek-ai/dsh-file-reference/types';
-import { rankByName } from '@deepseek-ai/dsh-client-ui-primitives';
+import { rankByName, relativeTime, type RelativeTimeUnit } from '@deepseek-ai/dsh-client-ui-primitives';
 import {
   getFileReferences,
   getSessionReferences,
@@ -313,26 +314,29 @@ function fileItems(candidates: FileReferenceCandidate[], preserveQuote: boolean)
   });
 }
 
-/** dsh relativeTime buckets (reference UI session age). */
-function relativeAge(createdAt: number): string {
-  const s = Math.max(0, Math.floor((Date.now() - createdAt) / 1000));
-  if (s < 60) return '刚刚';
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}分钟`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}小时`;
-  const d = Math.floor(h / 24);
-  if (d < 30) return `${d}天`;
-  const mo = Math.floor(d / 30);
-  if (mo < 12) return `${mo}个月`;
-  return `${Math.floor(mo / 12)}年`;
+/** dsh ui-reference's `zh` `time.*` words, one per shared relativeTime bucket. */
+const AGE_WORDS = {
+  now: '刚刚',
+  minutes: '{n}分钟',
+  hours: '{n}小时',
+  days: '{n}天',
+  months: '{n}个月',
+  years: '{n}年',
+} satisfies Record<RelativeTimeUnit, string>;
+
+/** dsh sessionCandidate's age: the shared relativeTime bucket in the reference words. */
+function relativeAge(at: number, now: number): string {
+  const { unit, n } = relativeTime(at, now);
+  return unit === 'now' ? AGE_WORDS.now : AGE_WORDS[unit].replace('{n}', String(n));
 }
 
 function sessionItems(candidates: SessionReferenceCandidate[]): InputTriggerCandidate[] {
+  // dsh stamps one `now` for the whole candidate batch.
+  const now = Date.now();
   return candidates.map((candidate) => {
     // dsh sessionCandidate: same-workspace sessions show only the age;
     // otherwise `cwd · age` (（无工作目录） when none was recorded).
-    const age = relativeAge(candidate.createdAt);
+    const age = relativeAge(candidate.createdAt, now);
     const location = candidate.sameWorkspace
       ? undefined
       : candidate.cwd === undefined
@@ -348,13 +352,58 @@ function sessionItems(candidates: SessionReferenceCandidate[]): InputTriggerCand
   });
 }
 
-/** dsh ui-commands rows: the catalog name is the row identity, the
- *  description rides the catalog; the insertion text is the `/name ` line.
+// ── Command rows (dsh ui-commands) ─────────────────────────────────────
+
+/** dsh ui-commands' `section.*` copy, one per command-menu section. */
+const COMMAND_SECTIONS = { add: '添加', commands: '指令' };
+
+/** dsh presentation.ts `SECTION_ROWS`: row names per section, highest usage
+ *  first; rows outside both lists close the Commands section in catalog
+ *  order. `file` and `model` are client contributions this composer has no
+ *  host to register, so they stay inert. */
+const SECTION_ROWS = {
+  add: ['file', 'goal', 'plan', 'feedback'],
+  commands: ['compact', 'permission', 'model', 'export'],
+} as const;
+
+/** dsh presentation.ts `sectionRows`: the Add section, then the Commands
+ *  section (unlisted rows closing it), each row carrying its heading. */
+function sectionRows(rows: readonly InputTriggerCandidate[]): InputTriggerCandidate[] {
+  const listed = new Set<string>([...SECTION_ROWS.add, ...SECTION_ROWS.commands]);
+  const byName = new Map(rows.map((row) => [row.name, row]));
+  const pick = (names: readonly string[]): InputTriggerCandidate[] =>
+    names.flatMap((name) => {
+      const row = byName.get(name);
+      return row === undefined ? [] : [row];
+    });
+  const add = pick(SECTION_ROWS.add).map((row) => ({ ...row, section: COMMAND_SECTIONS.add }));
+  const commands = [...pick(SECTION_ROWS.commands), ...rows.filter((row) => !listed.has(row.name))].map((row) => ({
+    ...row,
+    section: COMMAND_SECTIONS.commands,
+  }));
+  return [...add, ...commands];
+}
+
+/** dsh ui-commands rows: the catalog name is the row identity, its
+ *  description rides the catalog, and the insertion text is the `/name ` line.
  *  dsh hides a leading-input command (`input.hint`) unless the token opens the
- *  draft. */
-function commandItems(commands: CommandDescriptor[], hit: TriggerHit): InputTriggerCandidate[] {
-  const rows = commands.filter((c) => hit.position === 'leading' || c.input?.hint === undefined);
-  return rankByName(rows, hit.query).map((c) => ({ name: c.name, description: c.description, value: `/${c.name} ` }));
+ *  draft, and arranges the empty query into the Add and Commands sections; a
+ *  typed one ranks every row by the shared name-and-label ranking.
+ *
+ *  dsh gives a builtin its localized face (resolution.ts `BUILTINS` keyed off
+ *  `descriptor.definitionId` → presentation.ts `HOST_FACES`) and falls back to
+ *  the catalog description otherwise. The published dsh this app runs has no
+ *  `definitionId` on a catalog row, so every row is on that fallback path. */
+function commandItems(commands: CommandDescriptor[], hit: TriggerHit): readonly InputTriggerCandidate[] {
+  const rows = commands
+    .filter((c) => hit.position === 'leading' || c.input?.hint === undefined)
+    .map((c) => ({
+      name: c.name,
+      description: c.description,
+      ...(c.input !== undefined ? { hint: c.input.hint } : {}),
+      value: `/${c.name} `,
+    }));
+  return hit.query === '' ? sectionRows(rows) : rankByName(rows, hit.query);
 }
 
 /** dsh ui-skill rows: the same name ranking ui-commands applies, and the same

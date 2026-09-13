@@ -27,7 +27,28 @@ interface OverlayState {
   retiring: Set<string>;
   /** Ids running the anime.js exit; dropped the moment it completes. */
   fading: Set<string>;
+  /** Ids already destroyed, newest last. A payload that re-carries one must
+   *  not revive it: the pet's bubble window shifts on its own (a thinking
+   *  phase opening, the tool-row cap, the store's message cap), and a bubble
+   *  the user watched die must not come back on the next reshuffle. Bounded —
+   *  beyond DEAD_MAX the oldest ids fall off, which only frees an id no live
+   *  bubble can still carry. */
+  dead: Set<string>;
   anchor: Anchor | null;
+}
+
+/** How many destroyed ids to remember (a few hundred bytes, one round's worth). */
+const DEAD_MAX = 64;
+
+/** Record a destruction, evicting the oldest id past the bound. */
+function markDead(dead: Set<string>, id: string): void {
+  dead.delete(id);
+  dead.add(id);
+  while (dead.size > DEAD_MAX) {
+    const oldest = dead.values().next().value;
+    if (oldest === undefined) break;
+    dead.delete(oldest);
+  }
 }
 
 type OverlayAction =
@@ -41,11 +62,15 @@ function overlayReducer(state: OverlayState, action: OverlayAction): OverlayStat
   switch (action.type) {
     case 'set-messages': {
       // Hard display cap: only the newest CHAT_LIMITS.maxVisible entries are
-      // ever in the stack. Anything the pet drops from the payload — often
-      // because a newer bubble pushed it past that window — is destroyed on
-      // the spot rather than parked outside it.
-      const capped = action.next.slice(-CHAT_LIMITS.maxVisible);
+      // ever in the stack. Anything that leaves the window — pushed out by a
+      // newer bubble, dropped from the payload, or already destroyed — is
+      // destroyed here and stays dead for the rest of the round.
+      const windowed = action.next.slice(-CHAT_LIMITS.maxVisible);
+      const dead = new Set(state.dead);
+      const capped = windowed.filter((m) => !dead.has(m.id));
       const keep = new Set(capped.map((m) => m.id));
+      for (const b of state.bubbles) if (!keep.has(b.id)) markDead(dead, b.id);
+      for (const m of action.next) if (!keep.has(m.id)) markDead(dead, m.id);
       const retiring = new Set([...state.retiring].filter((id) => keep.has(id)));
       const fading = new Set([...state.fading].filter((id) => keep.has(id)));
       // Every survivor that just lost the newest slot starts its countdown.
@@ -54,7 +79,7 @@ function overlayReducer(state: OverlayState, action: OverlayAction): OverlayStat
       for (const m of capped) {
         if (m.id !== newest && !fading.has(m.id)) retiring.add(m.id);
       }
-      return { ...state, bubbles: capped, retiring, fading };
+      return { ...state, bubbles: capped, retiring, fading, dead };
     }
     case 'set-anchor':
       return { ...state, anchor: action.anchor };
@@ -81,11 +106,14 @@ function overlayReducer(state: OverlayState, action: OverlayAction): OverlayStat
       fading.delete(action.id);
       const retiring = new Set(state.retiring);
       retiring.delete(action.id);
+      const dead = new Set(state.dead);
+      markDead(dead, action.id);
       return {
         ...state,
         bubbles: state.bubbles.filter((b) => b.id !== action.id),
         fading,
         retiring,
+        dead,
       };
     }
     default:
@@ -105,6 +133,7 @@ export function BubbleOverlay(): React.JSX.Element {
     bubbles: [],
     retiring: new Set<string>(),
     fading: new Set<string>(),
+    dead: new Set<string>(),
     anchor: null,
   });
   const { bubbles, retiring, fading, anchor } = state;

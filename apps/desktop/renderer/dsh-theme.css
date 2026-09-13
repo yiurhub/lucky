@@ -72,11 +72,6 @@ html[data-window='approval'] body {
   /* — Icon — */
   --c-icon: var(--dsw-alias-label-primary);
 
-  /* — Scrollbar — */
-  --c-scrollbar-thumb: var(--dsh-scrollbar-thumb);
-  --c-scrollbar-thumb-hover: var(--dsh-scrollbar-thumb-hover);
-  --w-scrollbar: var(--dsh-scrollbar-width);
-
   /* — Shadow — */
   --c-surface-shadow: var(--dsw-shadow-lv2);
   --c-surface-inset: none;

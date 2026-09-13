@@ -53,7 +53,15 @@ export function Heatmap(): React.JSX.Element {
     void window.lucky.usage
       .aggregate({ days: HEATMAP_DAYS })
       .then((r) => {
-        if (!cancelled) setData(r);
+        if (cancelled) return;
+        // The IPC read path resolves null on backend failure — leaving `data`
+        // null would park the card on its skeleton forever.
+        if (!r) {
+          setLoadError('后端不可达');
+          setData(null);
+          return;
+        }
+        setData(r);
       })
       .catch((e) => {
         if (!cancelled) {

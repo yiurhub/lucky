@@ -8,9 +8,9 @@
 // backend via IPC and seed state from the `flyout:init` event the
 // action panel hands on open. No React context means no `useStores()`.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { getSpeed, getVolume, setSpeed as setBodySpeed, setVolume as setBodyVolume, type Persona } from '@shared/types';
-import { Toggle, Slider } from '@renderer/ui/primitives';
+import { Toggle, Slider, Skeleton } from '@renderer/ui/primitives';
 import { TTS_DEFAULTS } from '@renderer/core/config';
 
 export function FlyoutRoot({ kind }: { kind: string }): React.JSX.Element {
@@ -185,18 +185,25 @@ function TtsFlyout(): React.JSX.Element {
   const [volume, setVolume] = useState<number>(TTS_DEFAULTS.voiceVolume);
   const [speed, setSpeed] = useState<number>(TTS_DEFAULTS.voiceSpeed);
   const [activePresetId, setActivePresetId] = useState<string>('');
+  const [loaded, setLoaded] = useState(false);
 
   /** Pull the live persisted settings and re-apply them to local
    *  state. Called on every flyout:init AND on settings:updated. */
   async function refreshFromDisk(): Promise<void> {
-    const s = await window.lucky.settings.get();
-    if (typeof s.ttsEnabled === 'boolean') setTtsEnabled(s.ttsEnabled);
-    if (typeof s.autoPlayTTS === 'boolean') setAutoPlay(s.autoPlayTTS);
-    const preset = s.ttsPresets.find((p) => p.id === s.ttsActivePresetId) ?? s.ttsPresets[0];
-    if (preset) {
-      setActivePresetId(preset.id);
-      setVolume(getVolume(preset.body));
-      setSpeed(getSpeed(preset.body));
+    try {
+      const s = await window.lucky.settings.get();
+      if (typeof s.ttsEnabled === 'boolean') setTtsEnabled(s.ttsEnabled);
+      if (typeof s.autoPlayTTS === 'boolean') setAutoPlay(s.autoPlayTTS);
+      const preset = s.ttsPresets.find((p) => p.id === s.ttsActivePresetId) ?? s.ttsPresets[0];
+      if (preset) {
+        setActivePresetId(preset.id);
+        setVolume(getVolume(preset.body));
+        setSpeed(getSpeed(preset.body));
+      }
+    } finally {
+      // The bones hold the rows only until values are known — a failed read
+      // must not leave the window stuck on them.
+      setLoaded(true);
     }
   }
 
@@ -207,6 +214,9 @@ function TtsFlyout(): React.JSX.Element {
     const offInit = window.lucky.events.on('flyout:init', (payload) => {
       const s = payload as TtsInit | null;
       if (!s) return;
+      // The pet's payload is the value source for this open — the rows can
+      // stop standing in for it as soon as it lands.
+      setLoaded(true);
       if (typeof s.ttsEnabled === 'boolean') setTtsEnabled(s.ttsEnabled);
       if (typeof s.autoPlayTTS === 'boolean') setAutoPlay(s.autoPlayTTS);
       if (typeof s.voiceVolume === 'number') setVolume(s.voiceVolume);
@@ -258,52 +268,83 @@ function TtsFlyout(): React.JSX.Element {
   return (
     <div className="flyout-root" ref={rootRef}>
       <div className="flyout-card" role="menu">
-        <FlyoutRow label="启用语音">
-          <Toggle
-            checked={ttsEnabled}
-            onChange={(v) => {
-              setTtsEnabled(v);
-              void window.lucky.settings.update({ ttsEnabled: v });
-            }}
-            label=""
-          />
-        </FlyoutRow>
-        <FlyoutRow label="自动播放">
-          <Toggle
-            checked={autoPlay}
-            onChange={(v) => {
-              setAutoPlay(v);
-              void window.lucky.settings.update({ autoPlayTTS: v });
-            }}
-            label=""
-          />
-        </FlyoutRow>
-        <FlyoutRow label="音量" value={`${Math.round(volume * 100)}%`}>
-          <Slider
-            value={volume}
-            min={0}
-            max={1}
-            step={0.05}
-            onChange={(v) => {
-              setVolume(v);
-              patchActivePreset({ volume: v });
-            }}
-          />
-        </FlyoutRow>
-        <FlyoutRow label="语速" value={`${speed.toFixed(1)}×`}>
-          <Slider
-            value={speed}
-            min={0.5}
-            max={2}
-            step={0.1}
-            onChange={(v) => {
-              setSpeed(v);
-              patchActivePreset({ speed: v });
-            }}
-          />
-        </FlyoutRow>
+        {loaded ? (
+          <>
+            <FlyoutRow label="启用语音">
+              <Toggle
+                checked={ttsEnabled}
+                onChange={(v) => {
+                  setTtsEnabled(v);
+                  void window.lucky.settings.update({ ttsEnabled: v });
+                }}
+                label=""
+              />
+            </FlyoutRow>
+            <FlyoutRow label="自动播放">
+              <Toggle
+                checked={autoPlay}
+                onChange={(v) => {
+                  setAutoPlay(v);
+                  void window.lucky.settings.update({ autoPlayTTS: v });
+                }}
+                label=""
+              />
+            </FlyoutRow>
+            <FlyoutRow label="音量" value={`${Math.round(volume * 100)}%`}>
+              <Slider
+                value={volume}
+                min={0}
+                max={1}
+                step={0.05}
+                onChange={(v) => {
+                  setVolume(v);
+                  patchActivePreset({ volume: v });
+                }}
+              />
+            </FlyoutRow>
+            <FlyoutRow label="语速" value={`${speed.toFixed(1)}×`}>
+              <Slider
+                value={speed}
+                min={0.5}
+                max={2}
+                step={0.1}
+                onChange={(v) => {
+                  setSpeed(v);
+                  patchActivePreset({ speed: v });
+                }}
+              />
+            </FlyoutRow>
+          </>
+        ) : (
+          <TtsFlyoutSkeleton />
+        )}
       </div>
     </div>
+  );
+}
+
+/** Loading placeholder for the four rows. The real rows carry the geometry —
+ *  same labels, same value and control slots — so the window measures the size
+ *  it will keep once the values land, and only the three unknown things (two
+ *  switch states, the volume and speed readouts and tracks) stand in as bones.
+ *  Bones are the shared <Skeleton>, so the shimmer and its reduced-motion
+ *  guard are the same ones every other loading surface uses. */
+function TtsFlyoutSkeleton(): React.JSX.Element {
+  return (
+    <>
+      <FlyoutRow label="启用语音">
+        <Skeleton width={42} height={20} radius={10} />
+      </FlyoutRow>
+      <FlyoutRow label="自动播放">
+        <Skeleton width={42} height={20} radius={10} delay={50} />
+      </FlyoutRow>
+      <FlyoutRow label="音量" value={<Skeleton width={32} height={12} delay={100} />}>
+        <Skeleton width={100} height={4} radius={2} delay={100} />
+      </FlyoutRow>
+      <FlyoutRow label="语速" value={<Skeleton width={32} height={12} delay={150} />}>
+        <Skeleton width={100} height={4} radius={2} delay={150} />
+      </FlyoutRow>
+    </>
   );
 }
 
@@ -316,7 +357,7 @@ function FlyoutRow({
   children,
 }: {
   label: string;
-  value?: string;
+  value?: ReactNode;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (

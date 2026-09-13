@@ -1,7 +1,10 @@
 /* The skeleton reuses the real card's inner layout classes so the bones
    land where the content will; the rise + shimmer come from the shared
-   `.is-skeleton` rules in the global sheet. */
+   `.is-skeleton` rules in the global sheet. The box is pinned to a real
+   card's so a placeholder row reserves the same footprint and the list
+   does not reflow when it lands. */
 .session-card-sk {
+  height: 103px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto auto;
   align-items: center;
@@ -12,19 +15,6 @@
   padding: 12px 16px;
   box-shadow: var(--dsw-shadow-lv1);
 }
-.session-card-sk-bars { display: flex; gap: 4px; }
-:global(.sx-title-spark) .role-bars {
-  height: 18px;
-  width: 44px;
-  min-width: 0;
-  gap: 1.5px;
-}
-:global(.sx-title-spark) .role-bar-track {
-  height: 18px;
-  background: transparent;
-}
-:global(.sx-title-spark) .role-bar-fill { min-width: 1px; border-radius: 1px; }
-:global(.sx-title-spark) .role-bar-label { display: none; }
 .sessions-grid {
   display: flex;
   flex-direction: column;
@@ -94,6 +84,15 @@
   margin-top: 3px;
 }
 .session-card-sub-sep { opacity: 0.5; }
+/* Per-session persona picker — sits in the card's sub row where the bound
+   persona used to be plain text; the primitive's own `compact` size carries
+   the scaling. */
+.session-card-persona {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  flex-shrink: 0;
+}
 .session-card-dot {
   width: 8px;
   height: 8px;
@@ -140,53 +139,159 @@
   color: var(--dsw-alias-label-tertiary);
 }
 .session-card-delete:hover { color: var(--dsw-alias-state-error-primary); }
-.role-bars {
-  display: flex;
-  align-items: flex-end;
-  gap: 6px;
-  height: var(--c-chart-bar-height);
-  min-width: var(--c-chart-bar-min-width);
-}
-.role-bar-col {
+/* dsh's trajectory record tags — the distribution bar reuses each kind's tag
+   foreground as its segment colour, the legend reuses the tag pair verbatim
+   (dsh ui-trajectory `TrajectoryTable.module.css`). */
+.kind-bars {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  flex: 1;
-  min-width: 0;
-}
-.role-bar-track {
-  width: 100%;
-  height: var(--c-chart-bar-track-height);
-  display: flex;
-  align-items: flex-end;
   justify-content: center;
-  border-radius: 4px;
+  gap: 8px;
+  width: 300px;
+  min-width: 0;
+  height: var(--c-chart-bar-height);
 }
-.role-bar-fill {
-  width: 100%;
-  border-radius: 4px 4px 2px 2px;
-  min-height: 4px;
-  transition: height var(--ds-transition-duration) var(--ds-ease-in-out);
-}
-.role-bar-label {
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  opacity: 0.85;
-  height: var(--c-chart-bar-label-height);
+.kind-bar {
   display: flex;
-  align-items: center;
+  height: 8px;
+  gap: 1px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--dsw-alias-bg-layer-3);
 }
-.usage-ring { display: flex; align-items: center; justify-content: center; }
+.kind-bar-seg {
+  flex: 1 1 0;
+  min-width: 2px;
+  transition: flex-grow var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+.kind-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+.kind-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  line-height: 16px;
+  font-weight: 650;
+  letter-spacing: 0.035em;
+  white-space: nowrap;
+}
+.kind-chip-count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.72;
+}
+.kind-system,
+.kind-compacted {
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-bg-module-platform);
+}
+.kind-user {
+  color: var(--dsw-alias-state-business-primary);
+  background: var(--dsw-alias-state-business-tertiary);
+}
+.kind-context {
+  color: color-mix(
+    in srgb,
+    var(--dsw-alias-state-success-primary) 68%,
+    var(--dsw-alias-label-secondary)
+  );
+  background: var(--dsw-alias-state-success-tertiary);
+}
+.kind-message {
+  color: color-mix(
+    in srgb,
+    var(--dsw-alias-brand-primary-new-colorprimary-new-color) 60%,
+    var(--dsw-alias-state-error-secondary)
+  );
+  background: color-mix(
+    in srgb,
+    color-mix(
+      in srgb,
+      var(--dsw-alias-brand-primary-new-colorprimary-new-color) 55%,
+      var(--dsw-alias-state-error-secondary)
+    ) 15%,
+    var(--dsw-alias-bg-layer-1)
+  );
+}
+.kind-tool {
+  color: var(--dsw-alias-state-warn-label);
+  background: var(--dsw-alias-state-warn-tertiary);
+}
+.kind-subtool {
+  color: color-mix(
+    in srgb,
+    var(--dsw-alias-state-warn-label) 62%,
+    var(--dsw-alias-label-tertiary)
+  );
+  background: color-mix(
+    in srgb,
+    var(--dsw-alias-state-warn-tertiary) 58%,
+    var(--dsw-alias-bg-layer-1)
+  );
+}
+/* Segment colours take the tag foreground; the chip above already carries the
+   tag's own background. */
+.kind-bar-seg.kind-system,
+.kind-bar-seg.kind-compacted { background: var(--dsw-alias-label-secondary); }
+.kind-bar-seg.kind-user { background: var(--dsw-alias-state-business-primary); }
+.kind-bar-seg.kind-context {
+  background: color-mix(
+    in srgb,
+    var(--dsw-alias-state-success-primary) 68%,
+    var(--dsw-alias-label-secondary)
+  );
+}
+.kind-bar-seg.kind-message {
+  background: color-mix(
+    in srgb,
+    var(--dsw-alias-brand-primary-new-colorprimary-new-color) 60%,
+    var(--dsw-alias-state-error-secondary)
+  );
+}
+.kind-bar-seg.kind-tool { background: var(--dsw-alias-state-warn-label); }
+.kind-bar-seg.kind-subtool {
+  background: color-mix(
+    in srgb,
+    var(--dsw-alias-state-warn-label) 62%,
+    var(--dsw-alias-label-tertiary)
+  );
+}
+@media (prefers-reduced-motion: reduce) {
+  .kind-bar-seg { transition: none; }
+}
+.usage-ring { display: grid; place-items: center; }
+.usage-ring svg,
+.usage-ring-pct { grid-area: 1 / 1; }
 .usage-ring svg {
   display: block;
   width: var(--c-chart-ring-size);
   height: var(--c-chart-ring-size);
 }
+/* dsh ContextMeter's track/fill pair. The arc carries no state colour. */
+.usage-ring-track { fill: none; stroke: var(--dsw-alias-border-l3); stroke-width: 2; }
+.usage-ring-fill { fill: none; stroke: var(--dsw-alias-label-tertiary); stroke-width: 2; stroke-linecap: round; }
+.usage-ring-pct {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-primary);
+}
 .usage-ring circle { transition: stroke-dasharray var(--ds-transition-duration) var(--ds-ease-in-out), stroke var(--ds-transition-duration) var(--ds-ease-in-out); }
 @media (max-width: 720px) {
   .session-card { grid-template-columns: 1fr; }
+  /* The placeholder has to stack and re-pitch with the card it stands in for,
+     or the loading list is a third of the height of the list that lands. */
+  .session-card-sk {
+    grid-template-columns: 1fr;
+    height: 283px;
+  }
   .session-card-foot { flex-direction: row; align-items: center; justify-content: space-between; }
   .session-card-actions { border-left: 0; padding-left: 0; justify-content: flex-end; }
 }

@@ -329,50 +329,6 @@
   .ui-loading-glyph { animation: none; opacity: 1; }
 }
 
-/* ---- Skeleton (shimmer placeholder) ----
-   A token-tinted block with a white sheen sweeping across it on a
-   loop, plus a one-shot rise so a list of them cascades in. Sized
-   per call by the <Skeleton> primitive (width/height/radius/delay);
-   colour + radius + timing come from tokens, so it matches every
-   surface without per-call hardcoding. */
-.ui-skeleton {
-  display: block;
-  flex-shrink: 0;
-  background-color: color-mix(in srgb, var(--dsw-static-neutral-1000) 5%, transparent);
-  border-radius: 6px;
-  position: relative;
-  overflow: hidden;
-  animation: skeleton-rise 0.35s var(--ds-ease-in-out) backwards;
-  animation-delay: var(--skel-delay, 0ms);
-}
-.ui-skeleton::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  transform: translateX(-100%);
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    color-mix(in srgb, var(--dsw-static-neutral-00) 60%, transparent) 40%,
-    color-mix(in srgb, var(--dsw-static-neutral-00) 80%, transparent) 50%,
-    color-mix(in srgb, var(--dsw-static-neutral-00) 60%, transparent) 60%,
-    transparent 100%
-  );
-  animation: skeleton-shimmer 1.4s ease-in-out infinite;
-}
-@keyframes skeleton-shimmer {
-  100% { transform: translateX(100%); }
-}
-@keyframes skeleton-rise {
-  from { opacity: 0; transform: translateY(5px); }
-  to   { opacity: 1; transform: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ui-skeleton,
-  .ui-skeleton::after { animation: none; }
-}
-
-
 
 /* ---- Badge ---- */
 .ui-badge {
@@ -4659,11 +4615,9 @@ input[type='number']::-webkit-outer-spin-button {
 }
 input[type='number'] { -moz-appearance: textfield; }
 
-/* The custom scrollbar rule lives at the top of this file
-   (the `*::-webkit-scrollbar` block right after the design
-   tokens) — it is the single source of truth for every
-   scrollable surface in the app, with `!important` so no
-   component-level rule elsewhere can paint over it. */
+/* Scrollbars are dsh's global skin (ui-theme, in the generated token
+   sheet) — no local override here, so a surface that rebinds the
+   --dsh-scrollbar-* geometry keeps its own rail. */
 
 /* ============================================================================
    TTS editor — 2-col grid using Field primitives (no raw inputs)

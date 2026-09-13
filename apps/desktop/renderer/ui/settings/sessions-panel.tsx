@@ -16,9 +16,30 @@ import { makeScoped } from './scoped';
 
 const m = makeScoped(css);
 
-// Row pitch of a skeleton card (its box + the grid gap), for the adaptive
-// count that keeps the loading list the height of the visible panel.
-const SESSION_ROW_PX = 74;
+// Row pitch of a real session card (its box + the grid gap), for the
+// adaptive count that keeps the loading list the height of the visible
+// panel. Calibrated to the card the bones stand in for, not to the bones,
+// or the list overshoots the placeholder the moment it lands. The card
+// stacks to one column below 720px, so the pitch follows its breakpoint —
+// counting at the wide pitch there overshoots by more than twice.
+const SESSION_ROW_PX = 111;
+const SESSION_ROW_PX_NARROW = 291;
+const NARROW_CARD_QUERY = '(max-width: 720px)';
+
+/** Whether the card's single-column breakpoint is in force. Read after mount
+ *  and on every breakpoint change — the console is resizable, and the pitch
+ *  the count divides by has to move with it. */
+function useNarrowCard(): boolean {
+  const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW_CARD_QUERY).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(NARROW_CARD_QUERY);
+    const sync = (): void => setNarrow(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+  return narrow;
+}
 
 export function SessionsPanel(): React.JSX.Element {
   const { ui, personas: personasStore } = useStores();
@@ -71,10 +92,13 @@ export function SessionsPanel(): React.JSX.Element {
   // the bus and out through the event socket; nothing here polls.
   useEffect(
     () =>
-      connectEvents((event) => {
-        if (event !== 'session.added' && event !== 'session.removed') return;
-        void refresh();
-      }, () => {}),
+      connectEvents(
+        (event) => {
+          if (event !== 'session.added' && event !== 'session.removed') return;
+          void refresh();
+        },
+        () => {}
+      ),
     []
   );
 
@@ -109,6 +133,14 @@ export function SessionsPanel(): React.JSX.Element {
     await window.lucky.sessions.bind(id);
     await window.lucky.settings.update({ sessionId: id });
     invalidateSettingsCache();
+    await refresh();
+  }
+
+  /** Rebind one session's persona without touching the active session —
+   *  the session's own card row in config.json's personas map is the only
+   *  thing that moves. */
+  async function bindSessionPersona(id: string, personaId: string): Promise<void> {
+    await window.lucky.sessions.bindPersona(id, personaId);
     await refresh();
   }
 
@@ -191,6 +223,7 @@ export function SessionsPanel(): React.JSX.Element {
                   <SessionCard
                     session={s}
                     stats={s.stats ?? null}
+                    personas={personas.map((p) => ({ id: p.id, name: p.name ?? p.id }))}
                     onOpen={() => {
                       // The navigation request goes first so the dsh page's next
                       // poll already carries it; the window opens either way. A
@@ -200,6 +233,7 @@ export function SessionsPanel(): React.JSX.Element {
                       void window.lucky.window.open('agents');
                     }}
                     onBind={() => void bind(s.id)}
+                    onBindPersona={(personaId) => void bindSessionPersona(s.id, personaId)}
                     onRemove={() => void remove(s.id)}
                   />
                 </div>
@@ -369,8 +403,8 @@ function DeleteSessionBody({ session: s }: { session: Session }): React.JSX.Elem
             <Icon name="folder" size={14} />
           </span>
           <div className={m('delete-session-consequences-text')}>
-            <strong>会话目录</strong>
-            <span>~/.lucky/sessions/{s.id}/ 整个目录树</span>
+            <strong>从 dsh 归档</strong>
+            <span>所有 dsh 界面不再列出这个会话，正在跑的这一轮会断开</span>
           </div>
         </li>
         <li>
@@ -378,8 +412,8 @@ function DeleteSessionBody({ session: s }: { session: Session }): React.JSX.Elem
             <Icon name="database" size={14} />
           </span>
           <div className={m('delete-session-consequences-text')}>
-            <strong>LangGraph checkpoint</strong>
-            <span>SQLite 状态库中的所有节点 + 边</span>
+            <strong>清除 lucky 侧绑定</strong>
+            <span>config.json 的 persona 绑定、会话列表状态、网关会话绑定</span>
           </div>
         </li>
         <li>
@@ -387,13 +421,13 @@ function DeleteSessionBody({ session: s }: { session: Session }): React.JSX.Elem
             <Icon name="message-square" size={14} />
           </span>
           <div className={m('delete-session-consequences-text')}>
-            <strong>所有历史对话</strong>
-            <span>每一轮 user / assistant / tool 消息</span>
+            <strong>日志与用量不删</strong>
+            <span>会话日志留在 $DSH_HOME，用量留在 ~/.lucky/usage.db</span>
           </div>
         </li>
       </ul>
 
-      <div className={m('delete-session-finale')}>此操作无法撤销 · please make sure this is what you want</div>
+      <div className={m('delete-session-finale')}>此操作无法撤销。</div>
     </div>
   );
 }
@@ -416,13 +450,12 @@ function SessionCardSkeleton({ delay }: { delay: number }): React.JSX.Element {
           <Skeleton height={10} width={140} delay={delay + 80} style={{ marginTop: 5 }} />
         </div>
       </div>
-      <div className={m('session-card-sk-bars')}>
-        <Skeleton height={6} width={22} radius={3} delay={delay + 50} />
-        <Skeleton height={6} width={22} radius={3} delay={delay + 80} />
-        <Skeleton height={6} width={22} radius={3} delay={delay + 110} />
+      <div className={m('kind-bars')}>
+        <Skeleton height={8} width={300} radius={4} delay={delay + 50} />
+        <Skeleton height={19} width={170} radius={4} delay={delay + 80} />
       </div>
       <div className={m('session-card-foot')}>
-        <Skeleton variant="circle" height={26} delay={delay + 60} />
+        <Skeleton variant="circle" height={56} delay={delay + 60} />
         <Skeleton height={9} width={30} delay={delay + 90} />
       </div>
       <div className={m('session-card-actions')}>
@@ -437,7 +470,10 @@ function SessionCardSkeleton({ delay }: { delay: number }): React.JSX.Element {
  *  tall panel never shows a short list of bones on top of empty space.
  *  40ms cascade so they arrive in sequence instead of as one block. */
 function SessionsLoading(): React.JSX.Element {
-  const [n, ref] = useAdaptiveCount({ rowHeight: SESSION_ROW_PX, min: 3, singleColumn: true });
+  const rowPx = useNarrowCard() ? SESSION_ROW_PX_NARROW : SESSION_ROW_PX;
+  // min 1, not the primitive's 2: at the console's 480px minimum only one card
+  // fits, and a floor above the measured fit is what makes a placeholder scroll.
+  const [n, ref] = useAdaptiveCount({ rowHeight: rowPx, min: 1, singleColumn: true });
   return (
     <div ref={ref} className={m('sessions-grid')} role="status" aria-label="加载会话中">
       {Array.from({ length: n }, (_, i) => (

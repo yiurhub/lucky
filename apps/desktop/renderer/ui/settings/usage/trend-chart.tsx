@@ -7,7 +7,7 @@
 // the path geometry on data/theme change.
 import { useMemo } from 'react';
 import { Area, AreaChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Skeleton } from '@renderer/ui/primitives';
+import { EmptyState, Skeleton } from '@renderer/ui/primitives';
 import css from '../usage-panel.module.css';
 import { makeScoped } from '../scoped';
 import { useUsageTrends } from './query';
@@ -21,7 +21,8 @@ const AXIS_TICK = { fill: 'var(--dsw-alias-label-tertiary)', fontSize: 12 };
 
 export function TrendChart({ range, session }: { range: TrendRange; session?: string }): React.JSX.Element {
   const theme = useChartTheme();
-  const { data, isLoading } = useUsageTrends(range, session);
+  const { data, error } = useUsageTrends(range, session);
+  const loadError = error instanceof Error ? error.message : error ? String(error) : null;
   const points = useMemo(() => data ?? [], [data]);
 
   const colors = {
@@ -54,7 +55,9 @@ export function TrendChart({ range, session }: { range: TrendRange; session?: st
         <span className={sc('usage-chart-card-title')}>Tokens 趋势</span>
         <span className={sc('usage-chart-card-subtitle')}>按天聚合</span>
       </div>
-      {isLoading ? (
+      {loadError ? (
+        <EmptyState variant="error" title="加载失败" hint={loadError} />
+      ) : !data ? (
         <div className={sc('usage-chart-plot')}>
           <Skeleton style={{ width: '100%', height: '100%' }} />
         </div>
