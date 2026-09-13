@@ -1,5 +1,9 @@
 // Types shared between Main, Preload, and Renderer
 
+import type { AdapterMeta, RegistryHit, RegistrySource } from '@server/services/registries';
+import type { McpServerSpec as McpInstallSpec } from '@server/config/schemas';
+import type { MessagePage, SessionMessage } from '@server/services/session/types';
+
 // Click interaction is driven by `Live2DConfig.clickActions`, a map of
 // Cubism Part id → ClickAction. ClickAction can play an expression
 // and/or briefly "blip" Cubism params (set → hold → restore). The
@@ -98,105 +102,27 @@ export interface Persona {
  *  TtsPresetSchema can reuse the enum if it wants to. */
 export type TtsProviderKind = 'edge' | 'elevenlabs' | 'openai' | 'azure' | 'custom';
 
-/** A single message from the LangGraph checkpoint, normalised by
- *  the backend's `loadFullMessages` (see src/services/session.ts).
- *  Frontend consumes this shape directly for the SessionDetail
- *  modal — keep the field set stable across releases. */
-export interface SessionMessage {
-  id: string;
-  role: 'user' | 'assistant' | 'tool' | 'system';
-  content: string;
-  toolName?: string;
-  tokenCount: number;
-  /** Real token usage from the provider when it returned
-   *  `usage_metadata` (assistant messages); absent otherwise. */
-  usageTokens?: number;
-  /** Prompt-cache read tokens when the provider reports cache activity. */
-  cacheRead?: number;
-  createdAt: number;
-  /** Special message types — only set on synthetic entries the agent inserts
-   *  (e.g. `compaction_summary` rides as a HumanMessage but is rendered as a
-   *  transcript-row marker, not a user turn; `agent_notification` is a
-   *  background-agent writeback rendered as an injected agent reply). */
-  kind?: 'compaction_summary' | 'agent_notification';
-  /** Media restored from blob storage on the /history read path — images are
-   *  real data URLs (the blob was inflated server-side), never BlobRef text. */
-  attachments?: { id: string; name: string; kind: 'image' | 'file'; dataUrl: string; size: number }[];
-}
+/** One transcript row — the backend's own `SessionMessage`, taken by import.
+ *  The renderer consumes it directly for the SessionDetail modal. */
+export type { SessionMessage };
 
-/** One cursor-paged window of a session's transcript (upstream `MessageCursorPage`
- *  parity), returned by `sessions:messages`. `oldest_cursor` feeds the next
- *  `before` fetch; `anchor_message_id` fetches a window centred on a message. */
-export interface MessageCursorPage {
-  items: SessionMessage[];
-  oldest_cursor: string | null;
-  newest_cursor: string | null;
-  has_more_before: boolean;
-  has_more_after: boolean;
-}
+/** One cursor-paged window of a session's transcript — the backend's page
+ *  shape over its own message rows. `oldest_cursor` feeds the next `before`
+ *  fetch; `anchor_message_id` fetches a window centred on a message. */
+export type MessageCursorPage = MessagePage<SessionMessage>;
 
-/** dsh's trajectory record kinds — `TrajectoryCellKind` of dsh's ui-trajectory
- *  `trajectory-record.ts`. The session card's distribution chart is drawn from
- *  these rather than from a lucky-side vocabulary. */
-export type TrajectoryKind = 'system' | 'user' | 'context' | 'compacted' | 'message' | 'tool' | 'subtool';
+/** dsh's trajectory record kinds and the aggregated per-session stats — the
+ *  server's own declarations, taken by import rather than mirrored here. */
+export type { SessionListItem, SessionStats, TrajectoryKind } from '@server/services/session/types';
 
-/** Aggregated session stats. Returned by `sessions:stats`. */
-export interface SessionStats {
-  id: string;
-  modelId: string;
-  contextWindow: number;
-  maxTokens: number;
-  /** Real tokens from the most recent LLM call in this session —
-   *  matches what the provider counted, not an estimate. */
-  currentTokens: number;
-  /** Fraction of context window used at the most recent call. 0..1. */
-  usage: number;
-  byRole: { user: number; assistant: number; tool: number; system: number };
-  /** Record counts per dsh trajectory kind. */
-  byKind: Record<TrajectoryKind, number>;
-  /** Sum of input/output tokens across every LLM call in this
-   *  session over the past 30 days (read from the usage log). */
-  tokensByRole: { input: number; output: number };
-  cacheRead: number;
-  cacheWrite: number;
-}
-
-/** A pluggable install source for Skills / MCP / Providers. `kind` picks
- *  the adapter shape (skills.sh-compatible hub, official-registry-compatible
- *  endpoint, or a provider catalog like models.dev / OpenAI / Anthropic);
- *  `baseUrl` is that adapter's endpoint root. */
-export interface RegistrySource {
-  id: string;
-  kind: 'skill' | 'mcp' | 'provider';
-  name: string;
-  baseUrl: string;
-  /** true = code-defined built-in; false = user-added via the manage modal. */
-  builtin: boolean;
-  /** Selects which adapter parses search results / install fetches.
-   *  Skill: 'skillsh' | 'github' | 'claude-marketplace' | 'clawhub' | 'lobehub' | 'well-known' | 'url'
-   *  MCP:   'official' | 'catalog'
-   *  Provider: 'presets' | 'modelsdev' | 'openai' | 'anthropic' */
-  adapter?: string;
-}
+/** The registry contract — source rows, search hits, the adapter catalog and
+ *  the MCP install spec — is the backend's own declaration, taken by import
+ *  rather than mirrored here. */
+export type { AdapterMeta, McpInstallSpec, RegistryHit, RegistrySource };
 
 /** A RegistrySource plus its current on/off state — what the manage-sources
  *  modal reads and writes back. */
 export type ManageableSource = RegistrySource & { enabled: boolean };
-
-/** One row of the backend's adapter catalog — the single source the
- *  manage-sources UI renders its adapter dropdown from, so the frontend
- *  list can't drift from what the adapters actually support. */
-export interface AdapterMeta {
-  id: string;
-  kind: 'skill' | 'mcp' | 'provider';
-  label: string;
-  sub: string;
-  /** Creating a source with this adapter requires a non-empty baseUrl. */
-  baseUrlRequired: boolean;
-  baseUrlPlaceholder?: string;
-  /** Adapter answers keyword search; false = resolve / direct-install only. */
-  searchable: boolean;
-}
 
 /** Read-path result envelope (the write-path BackendResult counterpart):
  *  success carries the body, failure carries the HTTP status — `status: 0`
@@ -269,36 +195,6 @@ export interface ProviderPreview {
 }
 
 export type RegistryPreview = SkillPreview | McpPreview | ProviderPreview;
-
-/** MCP connection spec written verbatim on install (mirrors the backend's
- *  McpServerSpec union: stdio carries command/args/env, http carries
- *  url/type/headers — Bearer API keys ride the headers map). */
-export type McpInstallSpec =
-  | { command: string; args?: string[]; env?: Record<string, string> }
-  | { url: string; headers?: Record<string, string>; auth?: 'oauth' };
-
-/** One search hit from a registry. Skill hits carry a hub install id +
- *  install count; MCP hits carry a resolved `spec` for one-tap install via
- *  the existing mcp.add endpoint. */
-export interface RegistryHit {
-  /** Skill hub id (`owner/repo/slug`) or MCP registry name. */
-  id: string;
-  /** Stable dedupe key across sources. */
-  identifier: string;
-  /** Which source produced this hit — install resolves from here. */
-  registryId: string;
-  name: string;
-  description?: string;
-  /** Namespace / owner-repo, for the card badge. */
-  source: string;
-  installs?: number;
-  /** Trust tier — drives dedupe priority (builtin > trusted > community). */
-  trust: 'builtin' | 'trusted' | 'community';
-  /** MCP only: resolved spec, written verbatim on install. */
-  spec?: McpInstallSpec;
-  /** MCP only: transport label for the card badge. */
-  transport?: string;
-}
 
 /** A user-saved TTS voice configuration. The renderer stores the
  *  **body template** the backend sends to the provider: dynamic

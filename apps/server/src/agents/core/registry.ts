@@ -83,8 +83,38 @@ export interface AgentRecord {
   isFork?: boolean;
 }
 
-const agents = new Map<string, AgentRecord>();
+/** One row of GET /api/v1/agents: the registry fields the list exposes plus
+ *  the display bits the route resolves per session. The route builds against
+ *  this type and the desktop reads the payload as it, rather than mirroring
+ *  the projection. */
+export interface AgentListItem extends Pick<
+  AgentRecord,
+  | 'name'
+  | 'sessionId'
+  | 'parentName'
+  | 'type'
+  | 'status'
+  | 'description'
+  | 'createdAt'
+  | 'lastActiveAt'
+  | 'pendingApproval'
+  | 'cli'
+  | 'group'
+  | 'customTitle'
+  | 'pinOrder'
+  | 'sortOrder'
+> {
+  /** Bound persona's character name, or null when the session binds none. */
+  personaName: string | null;
+  /** Always sent — the route defaults an unset bit. */
+  pinned: boolean;
+  /** Session-pinned workspace root (the session's cwd). */
+  cwd: string | null;
+  /** Display title: user-set title, else the derived first prompt, else the name. */
+  title: string;
+}
 
+const agents = new Map<string, AgentRecord>();
 export function registerAgent(record: Omit<AgentRecord, 'createdAt' | 'lastActiveAt'>): void {
   agents.set(record.name, { ...record, createdAt: Date.now(), lastActiveAt: Date.now() });
 }

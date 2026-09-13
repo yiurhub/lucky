@@ -10,6 +10,7 @@ import type {
   Persona,
   ModelInfo,
   Live2DModelResources,
+  SessionListItem,
   SessionMessage,
   SessionStats,
   MessageCursorPage,
@@ -149,17 +150,7 @@ interface LuckyAPI {
     >;
   };
   sessions: {
-    list(): Promise<
-      {
-        id: string;
-        persona: string;
-        model: string;
-        createdAt: number;
-        updatedAt: number;
-        boundPersona?: string;
-        active?: boolean;
-      }[]
-    >;
+    list(): Promise<SessionListItem[]>;
     get(id: string): Promise<{
       id: string;
       persona: string;

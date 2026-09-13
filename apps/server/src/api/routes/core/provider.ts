@@ -14,6 +14,7 @@ import {
   updateProvider,
 } from '@/services/providers/providers.js';
 import { effectiveSources } from '@/services/registries.js';
+import type { ProviderPresetItem } from '@/services/providers/presets.js';
 import { PROVIDER_API_KEY_FIELDS, PROVIDER_CATEGORIES } from '@/config/schemas.js';
 import { loadConfig, reloadConfig, writeConfig, getLuckyDir } from '@/config/index.js';
 import { cachedJsonString, invalidate } from '@/services/bootstrap/cache.js';
@@ -178,7 +179,7 @@ app.get('/search', async (c) => {
 app.get('/presets', async (c) => {
   const { PROVIDER_PRESETS, CURATED_MODELS } = await import('@/services/providers/presets.js');
   return c.json({
-    presets: PROVIDER_PRESETS.map((p) => ({
+    presets: PROVIDER_PRESETS.map((p): ProviderPresetItem => ({
       id: p.id,
       name: p.name,
       baseUrl: p.baseUrl,

@@ -48,6 +48,16 @@ export interface ProviderPreset {
   category?: string;
 }
 
+/** One row of GET /api/v1/providers/presets: the picker fields the provider
+ *  form needs plus the curated model list, so one click fills the form. The
+ *  route builds against this type and the desktop reads the payload as it. */
+export interface ProviderPresetItem extends Pick<
+  ProviderPreset,
+  'id' | 'name' | 'baseUrl' | 'api' | 'icon' | 'iconColor' | 'category' | 'websiteUrl'
+> {
+  models: readonly string[];
+}
+
 /** Order = picker order. Tier 1: the providers lucky actually runs by default
  *  (minimax is the default model's host and uses the Anthropic Messages API
  *  via the `/anthropic` path). Base URLs are upstream's `inference_base_url`

@@ -189,7 +189,9 @@ interface Props {
   /** Same contract for the bind picker's session list: an unpopulated
    *  picker must not read as "you have no sessions". */
   sessionsLoaded: boolean;
-  sessions: SessionListItem[];
+  /** The picker renders an option per row — id + display title, which is all
+   *  it reads off the session list endpoint's row. */
+  sessions: Array<Pick<SessionListItem, 'id' | 'title'>>;
   /** Re-pull the panel's queries after an action persisted outside the draft. */
   onRefresh: () => void;
 }

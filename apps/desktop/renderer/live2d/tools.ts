@@ -1,10 +1,10 @@
 import type { z } from 'zod';
-import { live2dDecls, type StageToolName } from '@server-tools/live2d/decls';
+import { live2dDecls, type StageToolName } from '@server/tools/live2d/decls';
 import { activeStage } from '@renderer/live2d/stage';
 
 // Local bodies for the Live2D stage tools. The declarations (name /
 // description / argument schema) are the backend's own module, imported here
-// through the @server-tools alias — one source, two consumers: the dsh tool
+// through the @server alias — one source, two consumers: the dsh tool
 // registry projects them for the model, and this window runs the body when the
 // chat SSE forwards the call. Nothing is declared or pushed from here; the
 // registry is the only exposure path.

@@ -19,7 +19,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { AssembleContext } from '@deepseek-ai/dsh-system-prompt';
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools';
 import z from '@deepseek-ai/schemastery';
-import { hasInjectionPattern } from './scan.js';
+import { hasInjectionPattern } from 'lucky/dist/utils/scan.js';
 
 /** Plugin name — must match the package name for dsh plugin loading. */
 export const name = '@lucky/dsh-memory';

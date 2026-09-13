@@ -22,6 +22,7 @@ import {
   listSessions,
 } from '@/services/session/sessions.js';
 import type { SessionConfig } from '@/services/session/types.js';
+import type { AgentListItem } from '@/agents/core/registry.js';
 import { getSessionPersona } from '@/services/persona/persona.js';
 import { writeAgent, deleteAgentFile, listAgentDefs, hydrateAgentFromDef } from '@/services/bootstrap/agent-store.js';
 import logger from '@/utils/logger.js';
@@ -73,7 +74,7 @@ app.get('/', async (c) => {
   // The list renders CONVERSATIONS. Subagents (parentName set) are nested
   // workers surfaced inside their parent's message stream (teammate avatar) —
   // the conversation list never shows them as separate rows.
-  const agents = await Promise.all(
+  const agents: AgentListItem[] = await Promise.all(
     registry
       .listAgents()
       .filter((a) => !a.parentName)

@@ -1,51 +1,20 @@
 // Sessions API — history transcript, token stats, session list, and
 // per-message delete. All thin REST wrappers over /api/v1/sessions.
-import type { TrajectoryKind } from '@shared/types';
+import type { LlmModelReasoningInfo } from '@deepseek-ai/dsh-llm';
+import type { MessageCursorPage } from '@shared/types';
+import type {
+  SessionAttachment,
+  SessionListItem,
+  SessionMessage,
+  SessionStats as BaseSessionStats,
+} from '@server/services/session/types';
 import { getApiBaseUrl } from './base';
 
-/** Recovered file/image attachment on a historic message — same shape as the
- *  renderer's AgentAttachment so mapHistoryMessages can pass it straight
- *  through to the existing thumbnail render. */
-export interface SessionHistoryAttachment {
-  id: string;
-  name: string;
-  kind: 'image' | 'file';
-  dataUrl: string;
-  size: number;
-}
-
-/** One row from GET /api/v1/sessions/:id/history — the archived LangGraph
- *  transcript (survives compaction). `content` is always a string; tool /
- *  usage fields are optional. Used by the agents panel to rehydrate a
- *  thread after a renderer reload. */
-export interface SessionHistoryMessage {
-  /** Archive message_id; absent only for rows the archive never stores.
-   *  mapHistoryMessages falls back to a local `hist-${i}` key. */
-  id?: string;
-  role: 'user' | 'assistant' | 'tool' | 'system';
-  content: string;
-  /** Tool name + args on a `tool` (result) row — resolved by the backend from
-   *  the preceding assistant `tool_calls`, so a historic tool call rehydrates
-   *  its card (Input args + Output result) the same way the live stream does. */
-  toolName?: string;
-  toolArgs?: unknown;
-  /** Anthropic chain-of-thought blocks recovered from the archived assistant
-   *  message. Mirrors what the live stream's `type: "thinking"` chunks looked
-   *  like during the turn — the agent-panel renderer turns this into a
-   *  ThinkingBlock on reload, so historic reasoning surfaces the same way the
-   *  live turn did. */
-  reasoning?: string;
-  /** Inflated image/media attachments (only on turns that carried them). */
-  attachments?: SessionHistoryAttachment[];
-  /** Unix ms; the backend falls back to checkpoint-read time when the
-   *  BaseMessage carries none. Used as the bubble timestamp so historic
-   *  turns show their real time instead of blank. */
-  createdAt?: number;
-  /** Synthetic row kind — `agent_notification` is a background-agent writeback
-   *  stored as a HumanMessage; the panel renders it as an injected agent reply
-   *  instead of a user turn. */
-  kind?: 'agent_notification' | 'compaction_summary';
-}
+/** One row from GET /api/v1/sessions/:id/history — the backend's own message
+ *  and attachment shapes under this module's names. Used by the agents panel
+ *  to rehydrate a thread after a renderer reload. */
+export type SessionHistoryAttachment = SessionAttachment;
+export type SessionHistoryMessage = SessionMessage;
 
 /** Fetch a session's full archived transcript. Best-effort — the caller
  *  maps roles into its own message model and tolerates a fetch failure. */
@@ -57,17 +26,12 @@ export async function getSessionHistory(sessionId: string): Promise<SessionHisto
   return body.messages ?? [];
 }
 
-/** One cursor-paged transcript window (`MessageCursorPage` parity).
- *  `before` = the oldest loaded message id → the page strictly before it;
- *  `anchorMessageId` → a window centred on that message; `contentMode: 'compact'`
- *  skips attachment inflation (the anchor-rail metadata fetch). */
-export interface SessionMessagePage {
-  items: SessionHistoryMessage[];
-  oldest_cursor: string | null;
-  newest_cursor: string | null;
-  has_more_before: boolean;
-  has_more_after: boolean;
-}
+/** One cursor-paged transcript window — the backend's page shape (the same
+ *  one the `sessions:messages` IPC carries). `before` = the oldest loaded
+ *  message id → the page strictly before it; `anchorMessageId` → a window
+ *  centred on that message; `contentMode: 'compact'` skips attachment
+ *  inflation (the anchor-rail metadata fetch). */
+export type SessionMessagePage = MessageCursorPage;
 export async function getSessionMessages(
   sessionId: string,
   opts?: { limit?: number; before?: string; anchorMessageId?: string; contentMode?: 'compact' | 'full' }
@@ -91,37 +55,12 @@ export async function getSessionMessages(
   };
 }
 
-/** Per-session token accounting from GET /api/v1/sessions/:id/stats.
- *  `currentTokens` is the most recent assistant's input_tokens (the live
- *  context size at rest); `usage` is that over `contextWindow` (0..1).
- *  `tokensByRole`/`cacheRead`/`cacheWrite` sum across every billed turn. */
-export interface SessionStats {
-  id: string;
-  modelId: string;
-  /** Stored reasoning-effort choice — "auto" (model default) or one of the
-   *  dsh effort ids. The general panel's effort slider reads this. */
-  effort: string;
-  /** dsh per-model reasoning metadata for the bound model — the effort
-   *  slider's stop list (null when the model resolves no metadata). */
-  reasoning?: {
-    efforts: Array<{ id: string; name: string; description?: string }>;
-    defaultEffort?: string;
-  } | null;
-  contextWindow: number;
-  maxTokens: number;
-  currentTokens: number;
-  usage: number;
-  byRole: { user: number; assistant: number; tool: number; system: number };
-  /** Record counts per dsh trajectory kind (`TrajectoryKind`). */
-  byKind: Record<TrajectoryKind, number>;
-  tokensByRole: { input: number; output: number };
-  cacheRead: number;
-  cacheWrite: number;
-  /** Internal reasoning tokens summed across the session (historical only). */
-  reasoningTokens?: number;
-  /** Estimated session cost in USD (historical only; undefined when the model
-   *  has no cost table). */
-  cost?: number;
+/** Per-session token accounting from GET /api/v1/sessions/:id/stats — the
+ *  server's own stats plus the bound model's effort metadata, which the route
+ *  attaches from its `sessionReasoning` probe. The general panel's effort
+ *  slider reads `reasoning`; everything else is the server's contract. */
+export interface SessionStats extends BaseSessionStats {
+  reasoning?: LlmModelReasoningInfo | null;
 }
 
 /** Fetch a session's token stats. Used by the agents panel header badge;
@@ -133,41 +72,8 @@ export async function getSessionStats(sessionId: string): Promise<SessionStats> 
   return (await res.json()) as SessionStats;
 }
 
-/** One row from GET /api/v1/sessions (list). Only the fields the agents
- *  panel's create-agent session selector needs — `stats` is carried on the
- *  endpoint but left untyped here to keep the selector light. */
-export interface SessionListItem {
-  id: string;
-  model: string;
-  createdAt: number;
-  updatedAt?: number;
-  active: boolean;
-  /** CC LogOption.firstPrompt parity: first user message text, first line
-   *  truncated to 50 chars. Derived server-side from the archive on list,
-   *  never stored on the session. */
-  firstPrompt?: string;
-  /** Display title — always the derived firstPrompt when no explicit title
-   *  exists (the session schema stores none). List UI shows `title ?? firstPrompt`. */
-  title?: string;
-  /** Conversation-side fields (session.json) — the sider groups/pins/workspace
-   *  bindings read these (conversation properties parity). */
-  pinned?: boolean;
-  pinOrder?: number | null;
-  sortOrder?: number | null;
-  type?: 'acp' | 'lucky';
-  cli?: { command: string; args?: string[]; env?: Record<string, string>; cwd?: string } | null;
-  group?: string | null;
-  cwd?: string | null;
-  /** Set while a turn is in flight (session.json inFlightTurn) — the sider's
-   *  running indicator. */
-  inFlightTurn?: { startedAt: number; reason?: string } | null;
-  /** Bound persona (character) resolved server-side. */
-  boundPersona?: { id: string; name: string } | null;
-  /** dsh's `sessionListMetadata.blank` projection: the log holds no
-   *  `turn/start`, so the session is only a container. Read as false when the
-   *  server could not resolve it, so a missing bit never hides a row. */
-  blank?: boolean;
-}
+/** One row from GET /api/v1/sessions (list) — the server's own row type. */
+export type { SessionListItem };
 
 /** dsh's own session-list visibility rule — `sessionVisible` in its workspace
  *  browser: a session that never started a turn is listed only while it is the

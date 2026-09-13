@@ -7,6 +7,7 @@
 // ProviderPresetSelector header.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ProviderPresetItem } from '@server/services/providers/presets';
 import { Icon } from '@renderer/ui/components/icon';
 import { ProviderIcon } from '@renderer/ui/components/provider-icon';
 import { Skeleton } from '@renderer/ui/primitives';
@@ -15,17 +16,8 @@ import { makeScoped } from '../scoped';
 
 const sc = makeScoped(css);
 
-export interface ProviderPreset {
-  id: string;
-  name: string;
-  baseUrl: string;
-  api: string;
-  icon?: string;
-  iconColor?: string;
-  category?: string;
-  websiteUrl?: string;
-  models: string[];
-}
+/** One preset row of GET /api/v1/providers/presets — the backend's own type. */
+export type ProviderPreset = ProviderPresetItem;
 
 type SortMode = 'original' | 'name';
 

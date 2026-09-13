@@ -28,7 +28,7 @@ import {
   sessionReasoning,
   deriveFirstPrompt,
 } from '@/services/session/sessions.js';
-import type { SessionMessage } from '@/services/session/types.js';
+import type { MessagePage, SessionListItem, SessionMessage } from '@/services/session/types.js';
 import * as persona from '@/services/persona/persona.js';
 import logger from '@/utils/logger.js';
 
@@ -51,8 +51,8 @@ app.get('/', async (c) => {
     // from one observation per session.
     Promise.allSettled(sessions.map((s) => dshListProjections(s.id))),
   ]);
-  const data = await Promise.all(
-    sessions.map(async (s, i) => {
+  const data: SessionListItem[] = await Promise.all(
+    sessions.map(async (s, i): Promise<SessionListItem> => {
       const firstPrompt =
         promptResults[i].status === 'fulfilled' ? deriveFirstPrompt(promptResults[i].value) : 'No prompt';
       const dshBits = dshResults[i].status === 'fulfilled' ? dshResults[i].value : null;
@@ -185,7 +185,7 @@ app.get('/:id/messages', async (c) => {
     newest_cursor: page.newestCursor,
     has_more_before: page.hasMoreBefore,
     has_more_after: page.hasMoreAfter,
-  });
+  } satisfies MessagePage<SessionMessage>);
 });
 
 // Single-session breakdown: model + per-role counts + real token totals

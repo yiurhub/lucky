@@ -4,45 +4,14 @@
 // source of truth; the renderer keeps a 2 s polling cache so the panel
 // reflects the registry without an explicit refresh.
 import { fetchEventSource } from '@microsoft/fetch-event-source';
+import type { AgentListItem, AgentStatus } from '@server/agents/core/registry';
 import { classifyErrorMessage, type ErrorCode } from '../utils/error-codes';
 import { friendlyErrorMessage, getApiBaseUrl } from './base';
 
-export type AgentStatus = 'running' | 'idle' | 'done' | 'failed';
-
-export interface AgentRecord {
-  name: string;
-  sessionId: string;
-  parentName?: string;
-  status: AgentStatus;
-  description: string;
-  createdAt: number;
-  lastActiveAt: number;
-  /** Set by /command — surfaces a "⏎" badge in the panel. */
-  pendingCommand?: string;
-  /** Display name of the agent's bound persona (character name), resolved
-   *  server-side from the persona id. Shown in the chat header / message
-   *  author label instead of the agent (session) identifier. */
-  personaName?: string | null;
-  /** Conversation type: 'lucky' = lucky runtime (default), 'acp' = ACP/CLI agent. */
-  type?: 'acp' | 'lucky';
-  /** CLI spawn spec — present on `type:'acp'` agents (command/args/env). */
-  cli?: { command: string; args?: string[]; env?: Record<string, string>; cwd?: string };
-  /** Optional group label. */
-  group?: string;
-  /** User-set conversation title. When set it overrides the derived firstPrompt; the agent `name` (the id) is unchanged. */
-  customTitle?: string;
-  /** Resolved display title = customTitle || firstPrompt || name. Surfaced on GET /agents; the chat header + sider label read this, `personaName` is separate for the avatar. */
-  title?: string;
-  /** Pinned to the top of the conversation list (conversations.pinned). */
-  pinned?: boolean;
-  /** Pinned-section drag order (extra.sortOrder parity). */
-  pinOrder?: number;
-  /** Assistants-page listing order (AssistantListItem.sort_order). */
-  sortOrder?: number;
-  /** Session-pinned workspace root (session.json cwd) — the Explorer column's
-   *  bound root, server-side (conversation extra.workspace parity). */
-  cwd?: string | null;
-}
+/** The agent wire contract — status vocabulary included — is the backend's own
+ *  declaration, taken by import rather than mirrored here. */
+export type { AgentStatus };
+export type AgentRecord = AgentListItem;
 
 /** 2 s polling cache. Cheap (~few hundred bytes per response) and
  *  avoids the complexity of a WebSocket subscription for what is

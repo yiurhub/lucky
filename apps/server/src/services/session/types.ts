@@ -1,5 +1,6 @@
 /** Session shape + types. Pure data; no I/O. */
 import { z } from 'zod';
+import type { ContextPressureProjection } from '@deepseek-ai/dsh-token-meter/client';
 import { countTokens } from '@/utils/token/count.js';
 
 export const SessionConfigSchema = z.object({
@@ -143,6 +144,39 @@ export interface SessionStats {
   reasoningTokens: number;
   /** Total cost in USD (historical only, based on model's cost table). */
   cost?: number;
+}
+
+/** Wire shape of a cursor-paged transcript window. The services speak
+ *  camelCase; the route maps onto these snake_case keys, and the desktop reads
+ *  the payload as this type rather than re-declaring it. */
+export interface MessagePage<T> {
+  items: T[];
+  /** Next `before` cursor — the oldest row of the page. */
+  oldest_cursor: string | null;
+  newest_cursor: string | null;
+  has_more_before: boolean;
+  has_more_after: boolean;
+}
+
+/** One row of `GET /api/v1/sessions`: the session config plus the bound
+ *  persona, the dsh list projections and the inlined stats. Read verbatim by
+ *  the desktop's session panel and pickers, so the route builds it against
+ *  this type rather than by hand. */
+export interface SessionListItem extends SessionConfig {
+  /** Bound persona id, resolved from the personas map. */
+  boundPersona: string | null;
+  active: boolean;
+  /** dsh's `sessionListMetadata.blank` projection: the log holds no turn, so
+   *  the row is a container only. False when it could not be read. */
+  blank: boolean;
+  /** dsh's token-meter projection — the usage ring runs `contextOccupancy`
+   *  over it. Null until a provider reports usage with a route capacity. */
+  contextPressure: ContextPressureProjection | null;
+  stats: SessionStats | null;
+  /** First user message, single line. */
+  firstPrompt: string;
+  /** Log title (user rename or dsh's derivation), falling back to firstPrompt. */
+  title: string;
 }
 
 /** Per-message BPE token estimate; renderer uses it for timeline badges.

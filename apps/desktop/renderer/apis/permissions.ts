@@ -3,20 +3,16 @@
 // the approval surface are fixed server-side (dsh-only), so the only
 // mode vocabulary here is the three dsh presets; the GET shape is read
 // loosely while the backend contract settles.
+import type { PermissionBehavior, PermissionRule } from '@server/utils/permissions/types';
 import { getApiBaseUrl } from './base';
 
+export type { PermissionBehavior, PermissionRule };
+
 export type PermissionLayer = 'session' | 'project' | 'local' | 'user' | 'policy';
-export type PermissionBehavior = 'allow' | 'deny' | 'ask';
 /** A dsh permission-preset id. The preset table is dsh-owned and dynamic —
  *  the panel renders whatever /permissions/mode advertises
  *  (PermissionModeState.presets); this alias only names the wire value. */
 export type DshPreset = string;
-export interface PermissionRule {
-  toolName: string;
-  ruleContent?: string;
-  behavior: PermissionBehavior;
-  createdAt: number;
-}
 export type PermissionRulesByLayer = Record<PermissionLayer, PermissionRule[]>;
 
 /** One advertised dsh preset — the registry's PresetSpec projected through
