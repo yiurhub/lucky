@@ -5,6 +5,7 @@ import type { LlmModelReasoningInfo } from '@deepseek-ai/dsh-llm';
 import type { SessionMessage, SessionStats } from './types.js';
 import { getSession } from './config.js';
 import { loadFullMessages, loadAllHistoricalMessages } from './messages.js';
+import { dshTrajectoryKinds } from '@/dsh/read.js';
 import { getEffectiveModelConfig } from '@/services/providers/providers.js';
 import { loadConfig } from '@/config/index.js';
 import { cachedByMtimes } from '@/services/bootstrap/cache.js';
@@ -71,6 +72,17 @@ export async function computeSessionStats(id: string, historical = true): Promis
     for (const m of currentMessages) {
       byRole[m.role] = (byRole[m.role] ?? 0) + 1;
     }
+    // The distribution the session card charts — dsh's own trajectory kinds
+    // over this session's durable records (dsh/read.ts owns the rules).
+    const byKind = (await dshTrajectoryKinds(id)) ?? {
+      system: 0,
+      user: 0,
+      context: 0,
+      compacted: 0,
+      message: 0,
+      tool: 0,
+      subtool: 0,
+    };
     // Skip mid-stream chunks (inputTokens undefined) and duplicate-zero
     // streaming chunks; the parent AIMessage carries the real number.
     let currentTokens = 0;
@@ -135,6 +147,7 @@ export async function computeSessionStats(id: string, historical = true): Promis
       currentTokens,
       usage: contextWindow > 0 ? currentTokens / contextWindow : 0,
       byRole,
+      byKind,
       tokensByRole: { input: inputTokens, output: outputTokens },
       cacheRead,
       cacheWrite,

@@ -1,5 +1,6 @@
 // Sessions API — history transcript, token stats, session list, and
 // per-message delete. All thin REST wrappers over /api/v1/sessions.
+import type { TrajectoryKind } from '@shared/types';
 import { getApiBaseUrl } from './base';
 
 /** Recovered file/image attachment on a historic message — same shape as the
@@ -111,6 +112,8 @@ export interface SessionStats {
   currentTokens: number;
   usage: number;
   byRole: { user: number; assistant: number; tool: number; system: number };
+  /** Record counts per dsh trajectory kind (`TrajectoryKind`). */
+  byKind: Record<TrajectoryKind, number>;
   tokensByRole: { input: number; output: number };
   cacheRead: number;
   cacheWrite: number;

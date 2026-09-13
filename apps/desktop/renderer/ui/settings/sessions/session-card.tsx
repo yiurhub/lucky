@@ -7,31 +7,42 @@
 
 import type { KeyboardEvent } from 'react';
 import type { SessionStats } from '@shared/types';
-import { Badge, Button } from '@renderer/ui/primitives';
+import { Badge, Button, Dropdown } from '@renderer/ui/primitives';
 import { Icon } from '@renderer/ui/components/icon';
 import css from '../sessions-panel.module.css';
 import { makeScoped } from '../scoped';
 import type { Session } from './shared';
-import { fmtTimeShort, totalMessages } from './shared';
-import { RoleBars, UsageRing } from './charts';
+import { fmtTimeShort } from './shared';
+import { KindBars, UsageRing } from './charts';
+import { contextOccupancy } from './context-occupancy';
 
 const sc = makeScoped(css);
 
 interface Props {
   session: Session;
   stats: SessionStats | null;
+  /** Persona choices for this session's picker — id + display name. */
+  personas: { id: string; name: string }[];
   onOpen: () => void;
   onBind: () => void;
+  /** Rebind this session's persona (per-session; the active session is
+   *  unaffected — `onBind` below is what switches the active session). */
+  onBindPersona: (personaId: string) => void;
   onRemove: () => void;
 }
 
-export function SessionCard({ session: s, stats, onOpen, onBind, onRemove }: Props): React.JSX.Element {
-  const total = totalMessages(stats);
-  // Ring fill = post-compaction real context fill. `currentTokens` is
-  // the backend's Σ m.tokenCount over the LATEST checkpoint only —
-  // what the next call would actually feed the model. The lifetime
-  // cumulative lives in the detail aside / usage tab.
-  const usage = stats && stats.contextWindow > 0 ? Math.min((stats.currentTokens / stats.contextWindow) * 100, 100) : 0;
+export function SessionCard({
+  session: s,
+  stats,
+  personas,
+  onOpen,
+  onBind,
+  onBindPersona,
+  onRemove,
+}: Props): React.JSX.Element {
+  // Ring fill = dsh's context occupancy — its token-meter pressure run through
+  // dsh's own `contextOccupancy`, not a lucky-side fold.
+  const occupancy = contextOccupancy(s.contextPressure ?? undefined);
   function handleKey(e: KeyboardEvent<HTMLDivElement>): void {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
@@ -60,17 +71,27 @@ export function SessionCard({ session: s, stats, onOpen, onBind, onRemove }: Pro
             {!s.active ? <Badge variant="neutral">idle</Badge> : null}
           </div>
           <div className={sc('session-card-sub')}>
-            <span>{s.boundPersona ?? s.persona}</span>
+            {/* Per-session persona binding. The picker writes THIS session's
+                row in config.json's personas map; the model column beside it
+                is read-only display. */}
+            <span className={sc('session-card-persona')} onClick={(e) => e.stopPropagation()}>
+              <Dropdown
+                compact
+                value={s.boundPersona ?? s.persona ?? ''}
+                onChange={onBindPersona}
+                items={personas.map((p) => ({ value: p.id, label: p.name, sub: p.id }))}
+              />
+            </span>
             <span className={sc('session-card-sub-sep')}>·</span>
             <span>{s.model || '默认'}</span>
           </div>
         </div>
       </div>
 
-      <RoleBars stats={stats} total={total} />
+      <KindBars stats={stats} />
 
       <div className={sc('session-card-foot')}>
-        <UsageRing pct={usage} stats={stats} />
+        <UsageRing occupancy={occupancy} />
         <span className={sc('session-card-time')}>{fmtTimeShort(s.updatedAt)}</span>
       </div>
 

@@ -8,7 +8,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { getDshContext, isDshHostReady } from '@/dsh/host.js';
-import { dshSessionBlank } from '@/dsh/read.js';
+import { dshListProjections } from '@/dsh/read.js';
 import {
   listSessions,
   getSession,
@@ -44,24 +44,29 @@ const app = new Hono();
 app.get('/', async (c) => {
   const active = getActiveSessionId();
   const sessions = await listSessions();
-  const [statsResults, promptResults, blankResults] = await Promise.all([
+  const [statsResults, promptResults, dshResults] = await Promise.all([
     Promise.allSettled(sessions.map((s) => computeSessionStats(s.id, true))),
     Promise.allSettled(sessions.map((s) => loadArchivedMessages(s.id))),
-    // dsh's own blank bit, carried so the list UI can apply dsh's visibility
-    // rule (blank rows show only while current) instead of inventing one.
-    Promise.allSettled(sessions.map((s) => dshSessionBlank(s.id))),
+    // dsh's own list projections (blank bit + token-meter context pressure)
+    // from one observation per session.
+    Promise.allSettled(sessions.map((s) => dshListProjections(s.id))),
   ]);
   const data = await Promise.all(
     sessions.map(async (s, i) => {
       const firstPrompt =
         promptResults[i].status === 'fulfilled' ? deriveFirstPrompt(promptResults[i].value) : 'No prompt';
+      const dshBits = dshResults[i].status === 'fulfilled' ? dshResults[i].value : null;
       return {
         ...s,
         boundPersona: (await persona.getSessionPersona(s.id))?.id ?? null,
         active: s.id === active,
         // Absent/unreadable blank reads stay visible (dsh's own
         // `metadata?.blank ?? false`) — a missing bit must never hide a row.
-        blank: blankResults[i].status === 'fulfilled' ? (blankResults[i].value ?? false) : false,
+        blank: dshBits?.blank ?? false,
+        // dsh's context-pressure projection — the renderer runs dsh's own
+        // `contextOccupancy` over it to draw the usage ring. Null until a
+        // provider reports usage and a route capacity.
+        contextPressure: dshBits?.contextPressure ?? null,
         stats: statsResults[i].status === 'fulfilled' ? statsResults[i].value : null,
         firstPrompt,
         // Session title parity: the session's log title (user rename or the

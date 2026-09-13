@@ -116,6 +116,11 @@ export interface SessionMessage {
   modelName?: string;
 }
 
+/** dsh's trajectory record kinds — `TrajectoryCellKind` of dsh's ui-trajectory
+ *  `client/trajectory-record.ts`. The console's message-distribution chart is
+ *  drawn from these, not from a lucky-side vocabulary. */
+export type TrajectoryKind = 'system' | 'user' | 'context' | 'compacted' | 'message' | 'tool' | 'subtool';
+
 export interface SessionStats {
   id: string;
   modelId: string;
@@ -128,6 +133,9 @@ export interface SessionStats {
   /** Fraction of the context window used at the most recent call. 0..1. */
   usage: number;
   byRole: { user: number; assistant: number; tool: number; system: number };
+  /** Record counts per dsh trajectory kind — the distribution the session
+   *  card charts. Same classification dsh's trajectory ledger shows. */
+  byKind: Record<TrajectoryKind, number>;
   tokensByRole: { input: number; output: number };
   cacheRead: number;
   cacheWrite: number;

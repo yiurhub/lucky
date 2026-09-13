@@ -8,10 +8,12 @@
  *  A session with no dsh records reads as `null` so every caller keeps its
  *  legacy checkpoint path. */
 import { SessionId, isAppendSurfaceEvent, type SessionEvent, type SurfaceEvent } from '@deepseek-ai/dsh-session';
+import type {} from '@deepseek-ai/dsh-compaction';
+import type { ContextPressureProjection } from '@deepseek-ai/dsh-token-meter/client';
 import { type ContentBlock, type TokenUsage } from '@deepseek-ai/dsh-llm';
 import type { SessionQueryEngine, SessionSurfaceSnapshot } from '@deepseek-ai/dsh-session-query';
 import { getDshContext, isDshHostReady } from './host.js';
-import type { SessionMessage } from '@/services/session/types.js';
+import type { SessionMessage, TrajectoryKind } from '@/services/session/types.js';
 import { estimateTokens } from '@/services/session/types.js';
 import logger from '@/utils/logger.js';
 
@@ -79,26 +81,34 @@ export async function dshSessionLog(
   }
 }
 
-/** dsh's own blank-session bit for one session — the `sessionListMetadata`
- *  projection dsh's list summary reads: true until the log's first
- *  `turn/start`, then false for good. `null` when the host is down, the
- *  session has no records, or the projection is absent; callers must read that
- *  as "not blank" (dsh's own `metadata?.blank ?? false`) so a missing value
- *  never hides a session. */
-export async function dshSessionBlank(sid: string): Promise<boolean | null> {
+/** The dsh projections lucky's session list renders from — the
+ *  `sessionListMetadata` blank bit and the token-meter `contextPressure` —
+ *  read from ONE live-preferred observation (cold reads are cached by
+ *  persistence revision), so adding pressure to the list costs no extra read.
+ *  `blank` absent reads as `null`: callers must treat that as "not blank"
+ *  (dsh's own `metadata?.blank ?? false`) so a missing value never hides a
+ *  session. A null pressure means no route capacity has been reported yet. */
+export async function dshListProjections(sid: string): Promise<{
+  blank: boolean | null;
+  contextPressure: ContextPressureProjection | null;
+}> {
   const q = await query();
-  if (!q) return null;
+  if (!q) return { blank: null, contextPressure: null };
   let obs: Awaited<ReturnType<SessionQueryEngine['observeSession']>> | undefined;
   try {
     obs = await q.observeSession(SessionId(sid));
-    // The projection key rides dsh-api-session-controller's module augmentation
-    // (a package this app does not depend on), so read it structurally — a
-    // renamed key degrades to `null`, which callers keep visible.
-    const values = obs.projections?.values as { sessionListMetadata?: { blank?: boolean } } | undefined;
-    return values?.sessionListMetadata?.blank ?? null;
+    // Both keys ride modules that declare them (session-controller and
+    // token-meter), so read them structurally — a renamed key degrades to the
+    // absent value rather than failing the row.
+    const values = obs.projections?.values as
+      { sessionListMetadata?: { blank?: boolean }; contextPressure?: ContextPressureProjection } | undefined;
+    return {
+      blank: values?.sessionListMetadata?.blank ?? null,
+      contextPressure: values?.contextPressure ?? null,
+    };
   } catch (e) {
-    log.debug({ err: (e as Error)?.message, sid }, 'dsh blank read failed');
-    return null;
+    log.debug({ err: (e as Error)?.message, sid }, 'dsh list projection read failed');
+    return { blank: null, contextPressure: null };
   } finally {
     obs?.[Symbol.dispose]?.();
   }
@@ -223,10 +233,107 @@ function foldMessages(events: readonly SurfaceEvent[]): SessionMessage[] {
   return out;
 }
 
+/** Per-kind record counts of dsh's trajectory (`TrajectoryCellKind`). */
+export type TrajectoryKindCounts = Record<TrajectoryKind, number>;
+
+/** PTC sub-dispatch payload — a log-only namespace owned by
+ *  `@deepseek-ai/dsh-tools`, which the server does not depend on. */
+interface PtcDispatchData {
+  subCallId: string;
+}
+
+/** Count one log's records into dsh's own trajectory kinds, mirroring the cell
+ *  rules of dsh's ui-trajectory ledger over the durable events:
+ *  - `system`: one per `system/message` that (re)establishes the effective
+ *    prompt — an append always owns a cell, a replacement only when its text
+ *    differs (ui-conversation `contract/system-prompt.ts` + the trajectory
+ *    system-message Definition).
+ *  - `compacted`: one per `compaction/start` (`trajectory-compaction-definition.ts`).
+ *  - `user` / `context`: `user/message` split by `data.source.kind`
+ *    (`conversation-nodes/message.ts`); the layout renders both as the `user`
+ *    cell, so a claimed steering message counts the same as a turn opener.
+ *  - `message`: one per `(turn, step)` assistant node, which
+ *    `trajectory-assistant-definition.ts` keys `${turn}:${step}` and settles on
+ *    `assistant/message`.
+ *  - `tool`: assistant tool-call block ids unioned with `tool/result` call ids —
+ *    `layout.ts` emits a cell per block and only adds another for a result no
+ *    block claimed.
+ *  - `subtool`: distinct `tool/ptc-dispatch*` sub-call ids, one nested cell each
+ *    (`layout.ts` expandSubCalls).
+ *  The inbox steering claim is the one client-only input here (an
+ *  `agent/inbox/spliced` projection, not replayable from the log alone) — it
+ *  picks `user` vs `steering` node kind, both of which count as the `user`
+ *  cell. */
+export function trajectoryKindCounts(events: readonly SessionEvent[]): TrajectoryKindCounts {
+  const counts: TrajectoryKindCounts = {
+    system: 0,
+    user: 0,
+    context: 0,
+    compacted: 0,
+    message: 0,
+    tool: 0,
+    subtool: 0,
+  };
+  const assistantSteps = new Set<string>();
+  const callIds = new Set<string>();
+  const subCallIds = new Set<string>();
+  let effectiveSystem = '';
+  for (const ev of events) {
+    // The sub-dispatch pair is a log-only namespace of `@deepseek-ai/dsh-tools`,
+    // which the server does not depend on — matched by type name.
+    const type: string = ev.type;
+    if (type === 'tool/ptc-dispatch-start' || type === 'tool/ptc-dispatch') {
+      subCallIds.add(String((ev as unknown as { data: PtcDispatchData }).data.subCallId));
+      continue;
+    }
+    switch (ev.type) {
+      case 'system/message': {
+        const text = textOfBlocks(ev.data.message.content);
+        if (!text || (ev.surfaceOp !== 'append' && text === effectiveSystem)) break;
+        effectiveSystem = text;
+        counts.system++;
+        break;
+      }
+      case 'compaction/start':
+        counts.compacted++;
+        break;
+      case 'user/message':
+        if (ev.data.source.kind === 'user') counts.user++;
+        else counts.context++;
+        break;
+      case 'assistant/message': {
+        assistantSteps.add(`${ev.data.turn}:${ev.data.step}`);
+        for (const block of ev.data.message.content) {
+          if (block.type === 'tool-call') callIds.add(block.id);
+        }
+        break;
+      }
+      case 'tool/result': {
+        const callId = ev.data.message.source?.callId;
+        if (callId) callIds.add(callId);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  counts.message = assistantSteps.size;
+  counts.tool = callIds.size;
+  counts.subtool = subCallIds.size;
+  return counts;
+}
+
 /** Per-session one-slot caches keyed by the log position they were folded at —
  *  a poll re-uses the previous fold until a new event lands. */
 const surfaceCache = new Map<string, { key: number; value: SessionMessage[] }>();
-const transcriptCache = new Map<string, { key: number; value: SessionMessage[] }>();
+
+/** The raw-log fold: renderer rows plus the trajectory-kind counts, both
+ *  derived from ONE observation of the log. */
+interface TranscriptFold {
+  messages: SessionMessage[];
+  kinds: TrajectoryKindCounts;
+}
+const transcriptCache = new Map<string, { key: number; value: TranscriptFold }>();
 
 function cachedFold(
   cache: Map<string, { key: number; value: SessionMessage[] }>,
@@ -284,15 +391,27 @@ export async function dshSurfaceMessages(sid: string): Promise<SessionMessage[] 
 }
 
 /** Append-origin transcript (every message the user ever saw, replacement
- *  originals included) → renderer rows. */
+ *  originals included) → renderer rows, from the shared raw-log fold. */
 export async function dshTranscriptMessages(sid: string): Promise<SessionMessage[] | null> {
+  return (await transcriptFold(sid))?.messages ?? null;
+}
+
+/** Trajectory-kind counts for one session — the same shared fold the
+ *  transcript reader uses, so both ride one log observation. */
+export async function dshTrajectoryKinds(sid: string): Promise<TrajectoryKindCounts | null> {
+  return (await transcriptFold(sid))?.kinds ?? null;
+}
+
+/** One raw-log read folded into both read models. */
+async function transcriptFold(sid: string): Promise<TranscriptFold | null> {
   const events = await loadDshRawLog(sid);
   if (!events) return null;
-  const key = events.length;
-  return cachedFold(transcriptCache, sid, key, () => {
-    const surface: SurfaceEvent[] = events.filter(isAppendSurfaceEvent) as SurfaceEvent[];
-    return foldMessages(surface);
-  });
+  const hit = transcriptCache.get(sid);
+  if (hit && hit.key === events.length) return hit.value;
+  const surface: SurfaceEvent[] = events.filter(isAppendSurfaceEvent) as SurfaceEvent[];
+  const value = { messages: foldMessages(surface), kinds: trajectoryKindCounts(events) };
+  transcriptCache.set(sid, { key: events.length, value });
+  return value;
 }
 
 /** First genuine user prompt from the dsh log (CC firstPrompt source), or
