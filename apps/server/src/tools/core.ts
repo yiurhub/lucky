@@ -1,11 +1,7 @@
 /** Single import surface for the tool contract. Ported from the head of the
  *  former monolithic `tools.ts` to mirror Claude-Code's `src/Tool.ts`: the
  *  decorator-side `ToolMeta` render-hint side-table + the `defineTool`
- *  factory every tool folder builds its implementation with.
- *
- *  Note: `tools/meta.ts` exports its OWN `ToolMeta` (a schema-normalization
- *  shape `{name,description,schema}`) + `extractToolMeta`; the two are
- *  unrelated and must not be conflated. */
+ *  factory every tool folder builds its implementation with. */
 import type { z } from 'zod';
 
 /** Call config a tool body receives: cancellation + the session it binds to.

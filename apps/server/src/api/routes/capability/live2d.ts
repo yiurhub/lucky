@@ -8,8 +8,11 @@
 import { readdir } from 'fs/promises';
 import { join } from 'path';
 import { Hono } from 'hono';
+import { z } from 'zod';
+import type { SettingsProvider } from '@deepseek-ai/dsh-settings';
 import { cachedJsonString } from '@/services/bootstrap/cache.js';
 import { getLuckyDir } from '@/config/index.js';
+import { getDshContext, isDshHostReady } from '@/dsh/host.js';
 
 const LIVE2D_DIR = join(getLuckyDir(), 'live2d');
 
@@ -62,6 +65,42 @@ app.get('/models', async (c) => {
     models: await listModels(),
   }));
   return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
+});
+
+/** The dsh settings namespace the `lucky-persona` plugin registers its prompt
+ *  under — the text that plugin renders as the `lucky:persona-prompt` section. */
+const PROMPT_NS = 'lucky-persona' as const;
+
+/** dsh's settings seam, or null while the host is down. Lucky keeps no copy of
+ *  this value, so an unreachable seam must answer "unknown" rather than "empty
+ *  prompt" — storing either would clobber what the owner set. */
+async function dshSettings(): Promise<SettingsProvider | null> {
+  if (!isDshHostReady()) return null;
+  try {
+    return (await getDshContext()).get('settings') ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The prompt the pet's session runs under, resolved through dsh's own layers
+ *  (schema defaults, then the user layer). */
+app.get('/prompt', async (c) => {
+  const settings = await dshSettings();
+  if (!settings) return c.json({ error: 'dsh 未就绪，提示词暂不可读' }, 503);
+  const section = settings.get(PROMPT_NS) as { prompt?: string } | undefined;
+  return c.json({ prompt: section?.prompt ?? '' });
+});
+
+/** Body: `{prompt}` — merged into the namespace's user layer, which dsh's file
+ *  provider persists; the owning plugin renders it live. Empty clears it. */
+app.put('/prompt', async (c) => {
+  const parsed = z.object({ prompt: z.string() }).safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400);
+  const settings = await dshSettings();
+  if (!settings) return c.json({ error: 'dsh 未就绪，提示词未保存' }, 503);
+  await settings.update(PROMPT_NS, { prompt: parsed.data.prompt });
+  return c.json({ ok: true, prompt: parsed.data.prompt });
 });
 
 export default app;

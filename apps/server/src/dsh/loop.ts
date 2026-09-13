@@ -10,15 +10,12 @@ import type { Agent, AgentHandle, AgentOptions } from '@deepseek-ai/dsh-agent';
 import type { WorkspaceRegistry } from '@deepseek-ai/dsh-workspace';
 import { SessionId, type Session as SessionType, type SessionEvent } from '@deepseek-ai/dsh-session';
 import { createMessage, type ContentBlock, type ContentBlockMap, type UserMessage } from '@deepseek-ai/dsh-llm';
-import type { ToolDefinition } from '@deepseek-ai/dsh-tools';
 import { setApprovalPolicy } from '@deepseek-ai/dsh-user-approval';
 import type {} from '@deepseek-ai/dsh-user-questions';
-import { zodToJsonSchema } from 'zod-to-json-schema';
 import logger from '../utils/logger.js';
 import { loadConfig, getDefaultCwd } from '../config/index.js';
 import { getEffectiveModelConfig } from '../services/providers/providers.js';
 import { dispatch, EVENTS } from '../services/bootstrap/events.js';
-import { extractToolMeta } from '../tools/meta.js';
 import { writeUsageRow } from '../services/usage/store.js';
 import { computeCallCost } from '../services/usage/cost.js';
 import type { IResponseMessage, FinishUsage, ThinkingData } from '../agents/wire.js';
@@ -97,41 +94,6 @@ async function agentOptionsFor(sid: string): Promise<AgentOptions> {
   return {};
 }
 
-/** Convert one request passthrough tool (client-executed; e.g.
- *  live2d_expression) to a dsh ToolDefinition whose body returns the stub —
- *  the model sees the schema, the frontend sees the tool_call frames and
- *  executes client-side on them. */
-function passthroughDefinition(def: {
-  type?: string;
-  function?: { name: string; description?: string; parameters?: any };
-  name?: string;
-  description?: string;
-  input_schema?: any;
-}): ToolDefinition {
-  const { name, description, schema } = extractToolMeta(def);
-  let parameters: Record<string, unknown> = { type: 'object', properties: {} };
-  try {
-    const { $schema: _drop, ...rest } = zodToJsonSchema(schema as never, { target: 'openApi3' }) as Record<
-      string,
-      unknown
-    >;
-    void _drop;
-    parameters = rest;
-  } catch {
-    /* open schema fallback */
-  }
-  return {
-    name,
-    description: description || '',
-    parameters,
-    output: {
-      schema: {},
-      render: (_args: unknown, value: unknown) => [{ type: 'text', text: String(value ?? '') }],
-    },
-    execute: async () => `${name} (executed client-side via SSE)`,
-  };
-}
-
 /** Hold one interactive park open until the frontend verdict (resume POST) or
  *  the request signal settles it. Emits the park frame to attached streams. */
 function holdPark(sid: string, kind: 'approval' | 'ask', payload: unknown, signal?: AbortSignal): Promise<unknown> {
@@ -195,18 +157,6 @@ function callFromLog(session: SessionType, callId?: string): { name: string; arg
   return undefined;
 }
 
-/** Agent-scope extras for sessions established here: the request's client
- *  passthrough tools. Registered through the factory's setup hook, so they
- *  exist before the first prompt assembly. */
-function scopedSetup(sid: string, tools: unknown[]): (agentCtx: Context) => Promise<void> {
-  return async (agentCtx: Context): Promise<void> => {
-    for (const def of tools) {
-      const d = passthroughDefinition(def as Record<string, never>);
-      if (!agentCtx.tools.get(d.name)) agentCtx.tools.register(d);
-    }
-  };
-}
-
 interface PresetService {
   resolve(id?: string): Promise<{ id: string }>;
   mount(agentCtx: Context, id: string): Promise<void>;
@@ -218,24 +168,24 @@ interface PresetService {
  *  root-registered tools. */
 async function composePreset(
   ctx: Context,
-  sid: string,
-  tools: unknown[]
+  sid: string
 ): Promise<{ presetId?: string; setup: (agentCtx: Context) => Promise<void> }> {
   const presets = ctx.get('agentPresets') as PresetService | undefined;
-  const base = scopedSetup(sid, tools);
-  if (!presets) return { setup: base };
+  // The loop commits whatever the setup returns as a binding, so a setup body
+  // must stay void — mount() resolves to the composed preset, not a handle.
+  const noSetup = async (): Promise<void> => {};
+  if (!presets) return { setup: noSetup };
   try {
     const resolved = await presets.resolve(undefined);
     return {
       presetId: resolved.id,
-      setup: async (agentCtx) => {
-        await base(agentCtx);
+      setup: async (agentCtx): Promise<void> => {
         await presets.mount(agentCtx, resolved.id);
       },
     };
   } catch (e) {
     log.warn({ err: (e as Error)?.message, sid }, 'agent preset resolve failed — host composition only');
-    return { setup: base };
+    return { setup: noSetup };
   }
 }
 
@@ -305,7 +255,7 @@ export async function attachWorkspace(ctx: Context, sid: string, cwd: string | u
  *  background drivers and unattended turns leave the native waterfall alone. */
 export async function ensureDshAgent(
   sid: string,
-  opts: { cwd?: string; tools?: unknown[]; unattended?: boolean; chat?: boolean } = {}
+  opts: { cwd?: string; unattended?: boolean; chat?: boolean } = {}
 ): Promise<Agent | null> {
   if (!isDshHostReady()) return null;
   const ctx = await getDshContext();
@@ -346,7 +296,7 @@ export async function ensureDshAgent(
   // deliberately chosen cwd names a workspace to join (below).
   const workspaceCwd = opts.cwd ?? getDefaultCwd();
   const cwd = workspaceCwd ?? process.cwd();
-  const { presetId, setup } = await composePreset(ctx, sid, opts.tools ?? []);
+  const { presetId, setup } = await composePreset(ctx, sid);
   try {
     const create = (): Promise<AgentHandle> =>
       ctx.agents.create({
@@ -695,8 +645,6 @@ export interface InvokeOptions {
    *  on dsh's own answerer chain. */
   chat?: boolean;
   signal?: AbortSignal;
-  /** Request passthrough tools (client-executed; e.g. live2d_expression). */
-  tools?: unknown[];
   /** Prepended to the prompt (headless helpers have no system channel). */
   system?: string;
   /** Raster images riding this turn (gateway multimedia). Admitted through
@@ -791,7 +739,6 @@ export async function invoke(prompt: string, opts: InvokeOptions): Promise<strin
 
   const agent = await ensureDshAgent(sid, {
     cwd: opts.cwd,
-    tools: opts.tools,
     unattended: opts.unattended,
     // Interactive lucky-chat turns own the window surface; unattended drivers
     // (cron) and config-layer twins stay on the native waterfall.

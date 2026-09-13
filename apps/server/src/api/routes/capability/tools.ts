@@ -13,6 +13,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { getDshContext, isDshHostReady } from '@/dsh/host.js';
 import { snapshotExternalServers } from '@/services/mcp/index.js';
+import { live2dTools } from '@/tools/live2d/live2d.tool.js';
 import { getLuckyDir } from '@/config/index.js';
 import { dispatch, EVENTS } from '@/services/bootstrap/events.js';
 import { cachedJson, cachedJsonString, invalidate } from '@/services/bootstrap/cache.js';
@@ -21,6 +22,9 @@ import logger from '@/utils/logger.js';
 const log = logger('tools-route');
 
 const TOOLS_FILE = join(getLuckyDir(), 'tools.json');
+
+/** Names the console group and labels as Live2D stage tools. */
+const LIVE2D_TOOL_NAMES = new Set(live2dTools.map((t) => t.name));
 
 /** Structural face of the dsh tools registry — the real type lives in
  *  @deepseek-ai/dsh-tools (peer-only); lucky src stays decoupled from it. */
@@ -82,11 +86,18 @@ app.get('/', async (c) => {
     for (const s of await snapshotExternalServers()) for (const n of s.toolNames) mcpServers.set(n, s.name);
     const list = (await liveTools()).map((t) => {
       const mcpServer = mcpServers.get(t.name);
+      // Live2D stage tools register like any other lucky tool; the console
+      // groups them by their own source, so name them here.
+      const source: 'builtin' | 'mcp' | 'live2d' = mcpServer
+        ? 'mcp'
+        : LIVE2D_TOOL_NAMES.has(t.name)
+          ? 'live2d'
+          : 'builtin';
       return {
         name: t.name,
         description: t.description ?? '',
         enabled: state.enabled[t.name] ?? true,
-        source: (mcpServer ? 'mcp' : 'builtin') as 'builtin' | 'mcp',
+        source,
         ...(mcpServer ? { mcpServer } : {}),
       };
     });
@@ -100,6 +111,20 @@ const ToggleSchema = z.object({
   enabled: z.boolean(),
 });
 
+/** Push the toggle to the live2d tool registration — a disabled stage tool
+ *  must leave the model-facing catalog now, not at the next restart. The
+ *  bridge is the plugin's own service (routes and plugins can load different
+ *  copies of lucky's modules, so no shared event emitter). */
+async function syncLive2dTools(): Promise<void> {
+  if (!isDshHostReady()) return;
+  try {
+    const ctx = (await getDshContext()) as unknown as { get(name: string): { sync(): Promise<void> } | undefined };
+    await ctx.get('luckyLive2dTools')?.sync();
+  } catch (e: any) {
+    log.warn({ err: e?.message }, 'live2d tool sync failed');
+  }
+}
+
 app.post('/toggle', async (c) => {
   const raw = await c.req.json().catch(() => ({}));
   const parsed = ToggleSchema.safeParse(raw);
@@ -108,7 +133,10 @@ app.post('/toggle', async (c) => {
   }
   const state = await loadState();
   state.enabled[parsed.data.name] = parsed.data.enabled;
-  saveState(state);
+  // The write settles before the registration re-sync — the sync reads the
+  // store back, so a queued write would hand it the previous toggle.
+  await saveState(state);
+  await syncLive2dTools();
   log.info({ name: parsed.data.name, enabled: parsed.data.enabled }, 'tool toggled');
   dispatch(EVENTS.TOOL_ENABLED_CHANGED, { name: parsed.data.name, enabled: parsed.data.enabled });
   return c.json({ ok: true });

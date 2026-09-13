@@ -1,6 +1,6 @@
 // 通用设置 — 会话路由、后端连接。
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { usePersonas, useUI } from '@renderer/core/stores';
 import {
   invalidateSettingsCache,
@@ -8,10 +8,13 @@ import {
   setSessionEffort,
   getCwdConfig,
   setDefaultCwd,
+  getLive2dPrompt,
+  setLive2dPrompt,
   type SessionStats,
   type WorkspaceOption,
 } from '@renderer/core/api-client';
-import { TextInput, Dropdown, Toggle, Skeleton, Button } from '@renderer/ui/primitives';
+import { TextInput, TextArea, Dropdown, Toggle, Skeleton, Button } from '@renderer/ui/primitives';
+import { Icon } from '@renderer/ui/components/icon';
 import { CHAT_INPUT_DEFAULTS, VOICE_INPUT_DEFAULTS } from '@shared/app-config';
 import type { Settings as SettingsT } from '@shared/types';
 import { formatHotkey, previewFromEvent, serializeFromEvent } from '@renderer/core/hotkey';
@@ -223,6 +226,24 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
   // field is stored and read through the config API rather than the settings
   // patch above. Loaded once on mount; a session's cwd is fixed at creation,
   // so only conversations started later mount here.
+  // 系统提示词 — 值住在 dsh 的 `lucky-persona` 设置命名空间，经后端 settings
+  // 接口读取；面板只持有显示副本，写入由卡片防抖后直接落盘。dsh 未就绪时留空，
+  // 卡片自己的保存会报出接口的原话。
+  const [promptValue, setPromptValue] = useState('');
+  useEffect(() => {
+    let cancelled = false;
+    void getLive2dPrompt()
+      .then((v) => {
+        if (!cancelled) setPromptValue(v);
+      })
+      .catch(() => {
+        /* dsh 未就绪 — 编辑器留空，保存时会报错 */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const [defaultCwd, setDefaultCwdValue] = useState('');
   // The dropdown's options ARE dsh's workspace registry (read server-side).
   // `null` is "not known", never `[]`: a dsh host with no workspace yet and a
@@ -420,6 +441,10 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
         </GroupRow>
       </GroupCard>
 
+      {/* Own component so keystrokes re-render only this card — the draft
+          state and the debounced write live there, not in the panel. */}
+      <SystemPromptCard persisted={promptValue} onSaved={setPromptValue} />
+
       <GroupCard
         icon="message-square"
         title="聊天输入"
@@ -504,5 +529,109 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
         <VoiceModelList activeId={vi.modelId} onActivate={handleVoiceActivate} onToast={handleVoiceToast} />
       </GroupCard>
     </div>
+  );
+}
+
+/** 无条件追加在人物卡后的两块 — 表达式清单与情绪标签，写不写引用都在，模型因此
+ *  始终知道这只模型能做什么（点按反应不追加：由前端在点击时自己播）。 */
+const RUNTIME_BLOCKS = ['persona_expressions', 'persona_emotion_vector'];
+
+// 系统提示词编辑卡 — 自持 draft 状态 + 尾随防抖写入。原实现在 GeneralPanel 内，
+// 每按键都触发整面板重渲染；独立后输入只重渲染本卡片，写入等停顿后再落盘。
+// 值归 dsh 的 settings 命名空间所有，这里只走它的读写口，lucky 不留副本。
+function SystemPromptCard({
+  persisted,
+  onSaved,
+}: {
+  /** 后端当前值（dsh settings 的解析结果；未加载完前为 ''）。 */
+  persisted: string;
+  /** 写入成功后的值 — 面板侧视图跟进，自己的回显不会被当成外部改动。 */
+  onSaved: (value: string) => void;
+}): React.JSX.Element {
+  const [, dispatchUI] = useUI();
+  const [draft, setDraft] = useState(persisted);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // 最近一次实际发出的写入值 — 自己的回显（persisted 等于它）不视为外部改动。
+  // 只在 timer 真正触发时更新，防抖期间多次按键不会误标。
+  const writtenRef = useRef<string | null>(null);
+
+  // 尾随防抖写入 — 按键即时更新本地状态，停顿 400ms 后才发请求。
+  useEffect(() => {
+    if (draft === persisted) return;
+    const t = setTimeout(() => {
+      writtenRef.current = draft;
+      setSaving(true);
+      void setLive2dPrompt(draft)
+        .then((saved) => {
+          setError(null);
+          onSaved(saved);
+        })
+        .catch((e: Error) => {
+          // 写失败不算自己的回显 — 否则下一次按键会以为已经同步过了。
+          writtenRef.current = null;
+          setError(e.message);
+          dispatchUI({ type: 'toast', text: `保存失败：${e.message}`, durationMs: 8000 });
+        })
+        .finally(() => setSaving(false));
+    }, 400);
+    return () => clearTimeout(t);
+  }, [draft, persisted, onSaved, dispatchUI]);
+
+  // 采用外部改动（dsh 自己的设置页 / 另一个窗口）— 忽略自己的回显。draft 故意
+  // 不进依赖：输入期间不重跑，避免用旧值覆盖仍在输入的按键。
+  useEffect(() => {
+    if (persisted === draft || persisted === writtenRef.current) return;
+    setDraft(persisted);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [persisted]);
+
+  const promptBytes = useMemo(() => new TextEncoder().encode(draft).length, [draft]);
+
+  function reset(): void {
+    // 清空 — 写盘交给防抖 effect（空提示词 = 该区块不注入）。
+    setDraft('');
+  }
+
+  return (
+    <GroupCard
+      icon="sparkles"
+      title="系统提示词"
+      hint="每轮对话前注入宠物会话的系统提示词，由 dsh 组装；值存在 dsh 的设置里。留空则不注入。"
+      trailing={
+        <button type="button" className={m('command-action')} onClick={reset} title="清空提示词">
+          <Icon name="sparkles" size={14} />
+          <span>清空</span>
+        </button>
+      }
+    >
+      <TextArea
+        id="cfg-systemPrompt"
+        rows={9}
+        value={draft}
+        placeholder={
+          '可用变量：{{persona_name}} {{persona_character}} {{persona_traits}} {{persona_voice}} {{persona_expressions}} {{persona_emotion_vector}} {{persona_click_actions}}。未注册的变量会让本轮组装报错；表情与情绪标签未引用时也自动追加在人物卡后。'
+        }
+        onChange={setDraft}
+      />
+      <div className={m('prompt-runtime')}>
+        <span className={m('prompt-runtime-label')}>
+          <Icon name="sparkles" size={11} />
+          <span>运行时自动追加</span>
+        </span>
+        <div className={m('prompt-runtime-tags')}>
+          {RUNTIME_BLOCKS.map((v) => (
+            <code key={v} className={m('cfg-template-tag')}>{`{{${v}}}`}</code>
+          ))}
+        </div>
+      </div>
+      <div className={m('prompt-meta')}>
+        <span>{promptBytes} B</span>
+        <span className={m('prompt-meta-sep')} aria-hidden />
+        <span className={error ? undefined : m('prompt-meta-saved')}>
+          {error ? `保存失败：${error}` : saving ? '保存中…' : '实时保存'}
+        </span>
+      </div>
+    </GroupCard>
   );
 }

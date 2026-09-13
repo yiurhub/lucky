@@ -48,7 +48,6 @@ export type SendMessageOnEnd = (fullText: string) => void | Promise<void>;
 export interface SendMessageRequest {
   message: string;
   onEnd?: SendMessageOnEnd;
-  tools?: unknown[];
   system?: string;
   /** Target session id. Defaults to the active session in settings; pass an
    *  explicit one to stream into a non-active session. (The agents panel uses
@@ -79,7 +78,7 @@ export interface SendMessageRequest {
 
 /** Send a chat turn and stream tokens + control chunks back. */
 export async function sendMessage(req: SendMessageRequest): Promise<void> {
-  const { message, onEnd, tools, system, resume, sessionId, surface = 'pet' } = req;
+  const { message, onEnd, system, resume, sessionId, surface = 'pet' } = req;
   if (activeAbort) activeAbort.abort();
   const abort = new AbortController();
   activeAbort = abort;
@@ -142,7 +141,7 @@ export async function sendMessage(req: SendMessageRequest): Promise<void> {
   ensureBubble();
   try {
     await streamChat(
-      { message, tools, system, resume, sessionId, signal: abort.signal },
+      { message, system, resume, sessionId, signal: abort.signal },
       (token) => {
         // ensureBubble() must run before push so the chat store has a
         // fresh empty AI message at the tail of `messages` after a
@@ -165,7 +164,7 @@ export async function sendMessage(req: SendMessageRequest): Promise<void> {
               ? () => {
                   void window.lucky.window.open('console');
                 }
-              : () => void sendMessage({ message, onEnd, tools, system, resume }),
+              : () => void sendMessage({ message, onEnd, system, resume }),
         });
       },
       (chunk) => {

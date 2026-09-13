@@ -69,7 +69,6 @@ app.post('/', async (c) => {
         const gen = await invoke(body.continue ? '' : body.resume ? '' : body.message, {
           sessionId: body.sessionId,
           streaming: true,
-          tools: body.tools,
           content: body.content,
           system: body.system,
           signal: controller.signal,
@@ -112,7 +111,6 @@ app.post('/', async (c) => {
     const response = (await invoke(body.continue ? '' : body.resume ? '' : body.message, {
       sessionId: body.sessionId,
       streaming: false,
-      tools: body.tools,
       content: body.content,
       system: body.system,
       signal: controller.signal,

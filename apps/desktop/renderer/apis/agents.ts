@@ -321,10 +321,6 @@ export async function streamAgentMessage(
     signal?: AbortSignal;
     /** Continue generating the last assistant message (no new HumanMessage). */
     continue?: boolean;
-    /** Renderer-side passthrough tool schemas (e.g. live2d_expression) — the
-     *  backend exposes them to the LLM and emits tool_start for the renderer
-     *  to execute. */
-    tools?: unknown[];
     resume?: {
       approved?: boolean;
       behavior?: 'allow' | 'deny';
@@ -356,7 +352,6 @@ export async function streamAgentMessage(
   if (opts?.resume) body.resume = opts.resume;
   if (isContinue) body.continue = true;
   if (opts?.content && opts.content.length > 0) body.content = opts.content;
-  if (opts?.tools && opts.tools.length > 0) body.tools = opts.tools;
   await fetchEventSource(`${base}/api/v1/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },

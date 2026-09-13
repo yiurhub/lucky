@@ -65,5 +65,5 @@ export {
   type ToolResultData,
   type SessionHistoryPage,
 } from './dsh';
-export { listLive2dModels } from './live2d';
+export { listLive2dModels, getLive2dPrompt, setLive2dPrompt } from './live2d';
 export { connectEvents } from './events';

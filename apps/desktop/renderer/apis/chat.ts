@@ -22,7 +22,6 @@ export interface ChatRequest {
      *  this the backend ask resolves with "(no answer)". */
     answers?: AskUserQuestionAnswerItem[];
   };
-  tools?: unknown[];
   system?: string;
   signal?: AbortSignal;
   /** Target session id. Defaults to the active session from settings; pass
@@ -100,7 +99,6 @@ export async function streamChat(
     sessionId: sid,
     message: req.message ?? '',
     stream: true,
-    tools: req.tools ?? [],
   };
   if (req.system) body.system = req.system;
   if (req.resume) body.resume = req.resume;

@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { EmptyState, AdaptiveGridSkeleton } from '@renderer/ui/primitives';
 import { Icon, type IconName } from '@renderer/ui/components/icon';
 import { connectEvents } from '@renderer/core/api-client';
-import { LIVE2D_TOOLS } from '@renderer/live2d/tools';
 import css from '../tools-panel.module.css';
 import { makeScoped } from '../scoped';
 import { CARD_ROW_PX, ROW_STAGGER_MS, rowDelay } from './shared';
@@ -120,19 +119,9 @@ export function ToolsTab(): React.JSX.Element {
     }
   }
 
-  // Merge backend tools (builtin + mcp) with the static renderer-side
-  // live2d tools. Live2D tools aren't in the backend array, so their
-  // toggle state comes from the raw `enabled` map.
-  const merged: ToolEntry[] = useMemo(() => {
-    const backend = data?.tools ?? [];
-    const live2d: ToolEntry[] = LIVE2D_TOOLS.map((t) => ({
-      name: t.name,
-      description: t.description,
-      enabled: data?.enabled?.[t.name] ?? true,
-      source: 'live2d' as const,
-    }));
-    return [...backend, ...live2d];
-  }, [data]);
+  // Every tool in the list is backend-registered (builtin / live2d / mcp);
+  // the Live2D stage tools come from the same dsh registry as the rest.
+  const merged: ToolEntry[] = useMemo(() => data?.tools ?? [], [data]);
 
   const groups = GROUP_ORDER.map((g) => ({ ...g, items: merged.filter((t) => t.source === g.key) })).filter(
     (g) => g.items.length > 0

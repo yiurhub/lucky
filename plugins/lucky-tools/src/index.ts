@@ -11,11 +11,16 @@
  * tool-fs, bash from tool-bash, …) are left alone by the children —
  * `ctx.tools.register` throws on duplicates within one layer, and the
  * dsh-native definition keeps the slot.
+ *
+ * The Live2D stage tools are registered by this package's own `live2d.ts`
+ * child: their bodies run in the pet renderer, so they are projected here
+ * (into lucky's module graph) rather than living in a plugin of their own.
  */
 import type { Context, Plugin } from '@deepseek-ai/cordis';
 import z from '@deepseek-ai/schemastery';
 import * as toolMcp from '../../lucky-tool-mcp/src/index.js';
 import * as toolPersona from '../../lucky-tool-persona/src/index.js';
+import * as toolLive2d from './live2d.js';
 
 /** Plugin name — must match the package name for dsh plugin loading. */
 export const name = '@lucky/dsh-tools';
@@ -27,7 +32,7 @@ export const inject = ['tools'] as const;
 export const Config = z.object({});
 
 /** Every per-tool plugin this aggregate mounts (mount = register order). */
-const TOOL_PLUGINS: Plugin[] = [toolMcp, toolPersona];
+const TOOL_PLUGINS: Plugin[] = [toolMcp, toolPersona, toolLive2d];
 
 /** Mount one child plugin; a failure is contained and logged, never fatal. */
 function mount(ctx: Context, plugin: Plugin): void {

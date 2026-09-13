@@ -19,7 +19,6 @@ export const ChatRequestSchema = z
      *  model — provider support determines which types are actually rendered. */
     content: z.array(z.any()).optional(),
     stream: z.boolean().optional(),
-    tools: z.array(z.any()).optional(),
     system: z.string().optional(),
     /** Continue generating the last assistant message instead of starting a new
      *  turn: no new HumanMessage is appended, the loop re-enters with the

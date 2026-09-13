@@ -13,11 +13,9 @@ import { ttsQueue } from '@renderer/tts/queue';
 import { bus } from '@renderer/runtime/event-bus';
 import { resumeParkedTurn } from '@renderer/apis/chat';
 import { dispatchServerEvent, takePendingApprovalSession } from '@renderer/runtime/event-handlers';
-import { LIVE2D_TOOLS, type ClientTool } from '@renderer/live2d/tools';
+import { LIVE2D_TOOLS } from '@renderer/live2d/tools';
 import { parseHotkey, matchesParsedHotkey } from '@renderer/core/hotkey';
 import { CHAT_LIMITS } from '@renderer/core/config';
-import { zodToJsonSchema } from 'zod-to-json-schema';
-import type { ZodType } from 'zod';
 import { AskAnyReplySchema, type AskAnyReply, type AskUserQuestionAnswerItem } from '@shared/ask-config';
 import type { ApprovalReply } from '@shared/approval-config';
 import { useVoiceDictation } from '@renderer/voice/use-voice-dictation';
@@ -99,35 +97,6 @@ export default function App(): React.JSX.Element {
   // bubble overlay (separate OS window); main translates into that window's
   // client coords so the stack floats over the head and the tail points down.
   const [characterAnchor, setCharacterAnchor] = useState<{ x: number; y: number } | null>(null);
-  // Renderer-side tool registry — rebuilt when the stage is ready. Each tool
-  // pairs an LLM-facing schema with a local execute body the SSE dispatcher
-  // invokes on matching `client-tool:<name>` events.
-  const [tools, setTools] = useState<ClientTool[]>([]);
-  // Toggle map for renderer-side (live2d) tools, persisted in tools.json.
-  // Backend array doesn't carry them, so state is read here and applied in
-  // serialisedTools() — a disabled live2d tool is never sent to the agent.
-  // Re-read on pet focus so a toggle in the (separate) settings window is
-  // picked up without a restart.
-  const [toolEnabled, setToolEnabled] = useState<Record<string, boolean>>({});
-  useEffect(() => {
-    let cancelled = false;
-    const load = (): void => {
-      void window.lucky.tools
-        .list()
-        .then((env) => {
-          if (!cancelled) setToolEnabled(env?.enabled ?? {});
-        })
-        .catch(() => {
-          /* keep last */
-        });
-    };
-    load();
-    window.addEventListener('focus', load);
-    return () => {
-      cancelled = true;
-      window.removeEventListener('focus', load);
-    };
-  }, []);
 
   // Voice input — hotkey-toggle offline Vosk dictation. Mic capture lives in
   // the hook; main owns the engine + model cache. Recognized text reaches the
@@ -349,9 +318,7 @@ export default function App(): React.JSX.Element {
   // Approval-window verdict resumes the agent through the same streaming
   // sendMessage pipeline the chat input + ask window use, so the approved
   // tool's continuation streams instead of vanishing (a non-streaming
-  // resume would drop all post-approval output). Lives here so it can
-  // close over `tools`/`toolEnabled`/`serialisedTools`/`ttsQueue` after
-  // they're declared; moving it earlier would TDZ those bindings.
+  // resume would drop all post-approval output).
   useEffect(() => {
     const offOpened = window.lucky.events.on('approval:opened', () => {
       chatActions.setAskPending(true);
@@ -388,14 +355,14 @@ export default function App(): React.JSX.Element {
       // session with a streaming continuation as before. No `system` here —
       // the persona + pet directive ride the backend's dsh systemPrompt
       // section (lucky-persona), never the user message.
-      await sendMessage({ message: '', tools: serialisedTools(), resume });
+      await sendMessage({ message: '', resume });
     });
     return () => {
       offOpened();
       offClosed();
       offVerdict();
     };
-  }, [chatActions, tools, toolEnabled]);
+  }, [chatActions]);
 
   // Push the current round's "active" AI messages to the overlay whenever
   // chat changes. Pet is the single source of truth; overlay owns no state.
@@ -589,10 +556,6 @@ export default function App(): React.JSX.Element {
       onStart: () => ctrl.setIdleEnabled(false),
       onEnd: () => ctrl.setIdleEnabled(true),
     });
-    // Renderer-side tool set lives in renderer/live2d/tools.ts as a single
-    // exported array (the same array the settings Tools tab lists). To add
-    // a tool, declare it there and append it to LIVE2D_TOOLS once.
-    setTools(LIVE2D_TOOLS);
   }
 
   function onStageAnchor(anchor: { x: number; y: number }): void {
@@ -612,9 +575,9 @@ export default function App(): React.JSX.Element {
       // directive are injected server-side through dsh's systemPrompt
       // section (lucky-persona plugin), so the user message stays exactly
       // what the user typed.
-      await sendMessage({ message: text, tools: serialisedTools() });
+      await sendMessage({ message: text });
     });
-  }, [tools, toolEnabled]);
+  }, []);
 
   // `/clear` slash command — emits chat:clear-history from the input box
   // and lands here. Mirrors claude-code's behaviour: drop every in-flight
@@ -693,44 +656,22 @@ export default function App(): React.JSX.Element {
       // every window; without this the pet window would race the
       // agents-panel for the parked turn.
       if (!wasLastStreamInterrupted()) return;
-      void sendMessage({ message: '', tools: serialisedTools(), resume });
+      void sendMessage({ message: '', resume });
     });
-  }, [tools, toolEnabled]);
-
-  // Wire shape: { name, description, input_schema } — the standard function-
-  // calling format that strict-typed chat endpoints accept (no OpenAI
-  // `{type:"function", function:{...}}` wrapper). Backend reads it through
-  // wrapAsPassthrough → bindTools unchanged.
-  function serialisedTools(): Array<{ name: string; description: string; input_schema: unknown }> {
-    // Drop any live2d tool the user turned off in the Tools tab — a disabled
-    // passthrough tool is never exposed to the agent. Builtin / MCP tools are
-    // filtered on the backend (their state lives in the same tools.json).
-    return tools
-      .filter((t) => toolEnabled[t.name] ?? true)
-      .map((t) => ({
-        name: t.name,
-        description: t.description,
-        // Cast to plain ZodType — `Parameters<typeof zodToJsonSchema>[0]` is a
-        // giant overload union that explodes TS2589 (excessively deep) in
-        // WebStorm. Runtime shape we hand it (any zod schema) is the same.
-        input_schema: zodToJsonSchema(t.schema as ZodType),
-      }));
-  }
+  }, []);
 
   // Renderer-side tool dispatcher. The SSE consumer emits
-  // `client-tool:<name>` for every tool_start the backend forwards; we look
-  // the tool up in our local registry and invoke it. The registry is the
-  // same `tools` array we serialised into the chat request, so adding a new
-  // tool = add an `export const xxxTool = ...` in renderer/live2d/tools.ts
-  // and append it to the array above.
+  // `client-tool:<name>` for every running tool frame the backend forwards;
+  // we run the local body for the tools this window owns (the Live2D stage).
+  // The model-facing declarations reach the agent through the backend's dsh
+  // tool registry — adding a tool means adding it there and appending its
+  // local body in renderer/live2d/tools.ts.
   useEffect(() => {
-    if (tools.length === 0) return;
-    const offs = tools.flatMap((tool) => [
+    const offs = LIVE2D_TOOLS.flatMap((tool) => [
       bus.on(`client-tool:${tool.name}`, (payload) => {
         const p = payload as { input?: unknown } | undefined;
-        // invoke validates the model's arguments against the tool's schema and
-        // throws on a mismatch — contained here, or the SSE frame loop drops
-        // the rest of the turn.
+        // Each body ignores arguments it can't use — contained here, or the
+        // SSE frame loop drops the rest of the turn.
         try {
           tool.invoke(p?.input);
         } catch (error) {
@@ -749,7 +690,7 @@ export default function App(): React.JSX.Element {
     return () => {
       for (const off of offs) off();
     };
-  }, [tools]);
+  }, []);
 
   useEffect(() => {
     return bus.on('chat:ai-start', () => {
