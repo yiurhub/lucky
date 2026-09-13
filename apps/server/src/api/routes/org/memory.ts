@@ -11,6 +11,7 @@ import { Hono } from 'hono';
 import { cachedJsonString } from '@/services/bootstrap/cache.js';
 import { getActiveSessionId } from '@/services/session/index.js';
 import { getLuckyDir } from '@/config/index.js';
+import type { PersonaCard } from '@/config/schemas.js';
 import { knowledgeGraph } from '@/services/memory/knowledge.js';
 import { entriesChars, ENTRY_LIMITS, notesFile, readEntries } from '@/services/memory/notes.js';
 
@@ -32,16 +33,14 @@ const target = (entries: string[], charLimit: number): MemoryTarget => ({
 /** Persona cards for the graph anchors — persona.json parsed so the node
  *  preview shows the real persona (character / traits / backstory), not an
  *  id+name shell. Directories without a readable persona.json are skipped. */
-async function listPersonas(): Promise<
-  Array<{ id: string; name: string; character?: string; traits?: string[]; backstory?: string }>
-> {
+async function listPersonas(): Promise<PersonaCard[]> {
   let dirs;
   try {
     dirs = await readdir(CHARACTERS_DIR, { withFileTypes: true });
   } catch {
     return [];
   }
-  const out: Array<{ id: string; name: string; character?: string; traits?: string[]; backstory?: string }> = [];
+  const out: PersonaCard[] = [];
   for (const d of dirs) {
     if (!d.isDirectory()) continue;
     try {

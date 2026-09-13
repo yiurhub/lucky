@@ -222,6 +222,10 @@ export const PersonaSchema = z.object({
   /** System prompt / character definition */
   character: z.string().optional(),
   traits: z.array(z.string()).optional(),
+  /** Longer character background. No lucky-side writer sets it today — a
+   *  hand-written persona file may carry one, and the memory graph reads it
+   *  defensively — so it stays optional rather than being dropped. */
+  backstory: z.string().optional(),
   voice: z.string().optional(),
   /**
    * Voice / emotion tags the character can produce inline in their text
@@ -386,3 +390,7 @@ export type LuckyConfig = z.infer<typeof LuckyConfigSchema>;
 export type Model = z.infer<typeof ModelSchema>;
 export type Provider = z.infer<typeof ProviderSchema>;
 export type Persona = z.infer<typeof PersonaSchema>;
+
+/** The persona fields a card / preview renders — the contract minus the
+ *  voice, live2d and avatar payloads. */
+export type PersonaCard = Pick<Persona, 'id' | 'name' | 'character' | 'traits' | 'backstory'>;

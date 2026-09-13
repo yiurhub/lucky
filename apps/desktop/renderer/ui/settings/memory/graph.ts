@@ -3,6 +3,7 @@
 // co-occurrence between content nodes (English words + Chinese 2-grams,
 // ≥1 shared token), entry→target-cluster hubs, and persona→knowledge
 // ownership (persona id doubles as the knowledge charId).
+import type { PersonaCard } from '@server/config/schemas';
 
 export interface MemoryTargetSnapshot {
   entries: string[];
@@ -21,7 +22,7 @@ export interface MemoryGraphPayload {
     facts: Array<{ key: string; content: string }>;
     docs: Array<{ key: string; id: string; name: string; docType: string; content: string }>;
   };
-  personas: Array<{ id: string; name: string; character?: string; traits?: string[]; backstory?: string }>;
+  personas: PersonaCard[];
 }
 
 export type NodeKind = 'hub' | 'memory' | 'user' | 'doc' | 'fact' | 'persona';

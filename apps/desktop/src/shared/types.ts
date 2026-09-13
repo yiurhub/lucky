@@ -62,39 +62,11 @@ export interface Live2DConfig {
   lipSyncParam: string;
 }
 
-export interface Persona {
-  id: string;
-  name: string;
-  character: string;
-  backstory: string;
-  traits: string[];
-  voice?: string;
-  /**
-   * Optional emotion / cue list. The LLM picks from this set inline
-   * in replies; the renderer can strip, animate, or hand them off to
-   * the TTS provider's emotion parameter. Kept optional because not
-   * every persona declares one (the backend's default personality
-   * supplies a global fallback).
-   */
-  emotionVector?: string[];
-  /**
-   * Path to the Live2D model, relative to ~/.lucky/live2d/.
-   * Example: 'lucky/model' → the .model3.json lives under ~/.lucky/live2d/lucky/model/
-   * If unset, the loader falls back to DEFAULT_LIVE2D_MODEL.
-   */
-  live2d_model?: string;
-  /**
-   * Runtime config for the Live2D model. The renderer reads this instead of
-   * hardcoding motion groups / param IDs / thresholds / expressions.
-   */
-  live2d_config?: Live2DConfig;
-  /**
-   * Avatar image — a PNG data URL inlined by the main process (from
-   * characters/<id>/avatar.png, written from the editor's Live2D head
-   * close-up). Absent when the persona has no saved avatar.
-   */
-  avatar?: string;
-}
+/** The persona contract, taken from the backend's own schema: `character`,
+ *  `traits` and `backstory` are all optional there — a persona file may carry
+ *  none of them, and nothing writes `backstory` today. Consumers that render a
+ *  string default it themselves. */
+export type { Persona } from '@server/config/schemas';
 
 /** TTS provider identifier — backend-only concept. The renderer
  *  does NOT pick providers; backend config (`defaults.tts.primary`)
