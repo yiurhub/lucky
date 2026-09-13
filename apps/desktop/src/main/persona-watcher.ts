@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import chokidar from 'chokidar';
-import type { BrowserWindow } from 'electron';
+import { BrowserWindow } from 'electron';
 import { PATHS } from './lucky-paths.js';
 
 const PERSONA_JSON = /[/\\][^/\\]+[/\\]persona\.json$/;
@@ -18,14 +18,19 @@ async function boundPersona(sid: string): Promise<string | undefined> {
   }
 }
 
-export function startPersonaWatcher(win: BrowserWindow, sessionId: string): () => void {
+export function startPersonaWatcher(sessionId: string): () => void {
   const watcher = chokidar.watch([join(PATHS.characters, '**/persona.json'), CONFIG_FILE], {
     ignoreInitial: true,
     awaitWriteFinish: { stabilityThreshold: 150 },
   });
 
+  // Every window renders the list, so a file change has to reach all of them:
+  // a write that never went through this process's persona IPC (the
+  // `edit_persona` tool edits on the backend side) has no other notifier.
   const send = (channel: string, payload?: unknown): void => {
-    if (!win.isDestroyed()) win.webContents.send(channel, payload);
+    for (const w of BrowserWindow.getAllWindows()) {
+      if (!w.isDestroyed()) w.webContents.send(channel, payload);
+    }
   };
 
   // Only re-resolve the pet's persona when THIS session's binding actually
@@ -44,7 +49,15 @@ export function startPersonaWatcher(win: BrowserWindow, sessionId: string): () =
     })
     .on('change', async (f) => {
       if (f !== CONFIG_FILE) {
-        if (f.match(PERSONA_JSON)) send('personas:detail-changed', { file: f });
+        // A persona.json edit changes what the list serves (name, voice,
+        // avatar), so it invalidates the list too — not just the pet's card.
+        // This is the only notifier for an edit that didn't come through the
+        // persona IPC: an atomic write surfaces here as `change`, never as
+        // add/unlink.
+        if (f.match(PERSONA_JSON)) {
+          send('personas:detail-changed', { file: f });
+          send('personas:list-changed');
+        }
         return;
       }
       const pid = await boundPersona(sessionId);

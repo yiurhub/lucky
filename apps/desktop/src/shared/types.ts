@@ -135,6 +135,11 @@ export interface MessageCursorPage {
   has_more_after: boolean;
 }
 
+/** dsh's trajectory record kinds — `TrajectoryCellKind` of dsh's ui-trajectory
+ *  `trajectory-record.ts`. The session card's distribution chart is drawn from
+ *  these rather than from a lucky-side vocabulary. */
+export type TrajectoryKind = 'system' | 'user' | 'context' | 'compacted' | 'message' | 'tool' | 'subtool';
+
 /** Aggregated session stats. Returned by `sessions:stats`. */
 export interface SessionStats {
   id: string;
@@ -147,6 +152,8 @@ export interface SessionStats {
   /** Fraction of context window used at the most recent call. 0..1. */
   usage: number;
   byRole: { user: number; assistant: number; tool: number; system: number };
+  /** Record counts per dsh trajectory kind. */
+  byKind: Record<TrajectoryKind, number>;
   /** Sum of input/output tokens across every LLM call in this
    *  session over the past 30 days (read from the usage log). */
   tokensByRole: { input: number; output: number };

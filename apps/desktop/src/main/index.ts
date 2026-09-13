@@ -290,7 +290,7 @@ function createWindow(): void {
   // Renderer chooses width = WINDOW_DEFAULTS.width (desktop-pet look) and
   // height = max(WINDOW_DEFAULTS.height, bubble + model + input).
 
-  stopWatcher = startPersonaWatcher(mainWindow, settings.sessionId);
+  stopWatcher = startPersonaWatcher(settings.sessionId);
 
   setAlwaysOnTop(mainWindow, settings.alwaysOnTop);
 
@@ -535,7 +535,7 @@ function rebindSession(newSessionId: string): void {
   settings = { ...settings, sessionId: newSessionId };
   saveSettings(settings);
   stopWatcher?.();
-  stopWatcher = startPersonaWatcher(mainWindow, newSessionId);
+  stopWatcher = startPersonaWatcher(newSessionId);
   mainWindow.webContents.send('session:persona-changed', { sessionId: newSessionId });
 }
 

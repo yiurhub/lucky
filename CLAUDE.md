@@ -84,7 +84,7 @@ Turns run on the native dsh agent driver — `src/dsh/loop.ts` drives `ctx.agent
 
 ### Frontend/backend relationship
 
-`apps/desktop` (package `lucky-live2d`) is the bound frontend — electron-vite, `src/main` (main process), `src/preload`, `src/shared`, and `renderer/` (MPA: `index.html` pet+settings+agents, `ask.html`, `approval.html` as lightweight dedicated entries). It talks to the backend over `http://localhost:14521`. Chat streams over the SSE API (`POST /api/v1/chat`); the frontend may pass `tools` (e.g. `live2d_expression`) that the backend wraps as **passthrough** tools — schema exposed to the LLM, execution client-side on `tool_start` SSE events (backend tool body returns a stub).
+`apps/desktop` (package `lucky-live2d`) is the bound frontend — electron-vite, `src/main` (main process), `src/preload`, `src/shared`, and `renderer/` (MPA: `index.html` pet+settings+agents, `ask.html`, `approval.html` as lightweight dedicated entries). It talks to the backend over `http://localhost:14521`. Chat streams over the SSE API (`POST /api/v1/chat`); the request carries no tools — the Live2D stage tools are registered in `ctx.tools` like every other lucky tool (`plugins/lucky-tools/src/live2d.ts`, declarations in `src/tools/live2d/`), and the pet renderer executes the calls it receives on the stream (`client-tool:<name>`), the host-side body returning a stub.
 
 ## On-disk layout (`~/.lucky/`)
 
