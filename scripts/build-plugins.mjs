@@ -7,6 +7,7 @@
  *  (healProfilesModuleFallback symlinks the app closure into
  *  $DSH_HOME/profiles/node_modules), so there is exactly one QueryEngine /
  *  tool-registry instance. No bundling. */
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, isAbsolute, join } from 'node:path';
 import { build } from 'vite';
@@ -14,6 +15,32 @@ import { build } from 'vite';
 // Repo root, resolved from this file so the script runs from any cwd
 // (root package.json and apps/server scripts both invoke it).
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+// The Live2D tools are the desktop app's module — it owns the stage, and the
+// pet renderer imports it directly. The packed backend ships only the server
+// dist plus these lib dirs, never the desktop tree, so lucky-tools has the file
+// compiled into its lib (rolldown mirrors an out-of-root module under the
+// plugin's own lib) rather than a file edge out of the bundle.
+//
+// One specifier needs rewriting on the way through: the desktop reaches the
+// tool factories through its own `@server` alias, which the host does not have.
+// Pointing it at the module this plugin already uses keeps one toolMeta side
+// table instead of two — an alias option cannot do this, because the external
+// check runs on the raw specifier before resolution.
+const DESKTOP_TOOLS = join(root, 'apps/desktop/renderer/live2d/tools.ts');
+const HOST_TOOLS_CORE = 'lucky/dist/tools/core.js';
+const posix = (p) => p.replace(/\\/g, '/');
+const desktopTools = {
+  name: 'desktop-live2d-tools',
+  enforce: 'pre',
+  load(id) {
+    if (posix(id).toLowerCase() !== posix(DESKTOP_TOOLS).toLowerCase()) return null;
+    const source = readFileSync(DESKTOP_TOOLS, 'utf-8');
+    if (!source.includes("from '@server/tools/core'"))
+      throw new Error(`no @server/tools/core import in ${DESKTOP_TOOLS}`);
+    return source.replace("from '@server/tools/core'", `from '${HOST_TOOLS_CORE}'`);
+  },
+};
 
 const plugins = [
   'lucky-tools',
@@ -49,6 +76,7 @@ for (const p of only ? plugins.filter((x) => x === only) : plugins) {
     // dist): resolving that would inline server modules into the lib and
     // fork the runtime identity. Unresolvable specifiers stay external.
     resolve: { tsconfigPaths: false },
+    plugins: [desktopTools],
 
     build: {
       outDir: 'lib',

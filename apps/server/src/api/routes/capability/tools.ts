@@ -13,7 +13,6 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { getDshContext, isDshHostReady } from '@/dsh/host.js';
 import { snapshotExternalServers } from '@/services/mcp/index.js';
-import { live2dTools } from '@/tools/live2d/live2d.tool.js';
 import { getLuckyDir } from '@/config/index.js';
 import { dispatch, EVENTS } from '@/services/bootstrap/events.js';
 import { cachedJson, cachedJsonString, invalidate } from '@/services/bootstrap/cache.js';
@@ -23,13 +22,30 @@ const log = logger('tools-route');
 
 const TOOLS_FILE = join(getLuckyDir(), 'tools.json');
 
-/** Names the console group and labels as Live2D stage tools. */
-const LIVE2D_TOOL_NAMES = new Set(live2dTools.map((t) => t.name));
-
 /** Structural face of the dsh tools registry — the real type lives in
  *  @deepseek-ai/dsh-tools (peer-only); lucky src stays decoupled from it. */
 interface DshToolsFace {
   schemas(): Array<{ name: string; description?: string }>;
+}
+
+/** Structural face of the plugin's Live2D tool service. The declarations live
+ *  in the desktop app and the plugin compiles them into its own lib at build
+ *  time, so they are read off the service rather than imported here. */
+interface Live2dToolsFace {
+  list(): Array<{ name: string; description: string }>;
+}
+
+/** The declared Live2D tools, for the console's grouping and for the rows of
+ *  tools the store has turned off. Empty until the host is ready. */
+async function live2dTools(): Promise<Array<{ name: string; description: string }>> {
+  if (!isDshHostReady()) return [];
+  try {
+    const ctx = (await getDshContext()) as unknown as { get(name: string): Live2dToolsFace | undefined };
+    return ctx.get('luckyLive2dTools')?.list() ?? [];
+  } catch (e: any) {
+    log.warn({ err: e?.message }, 'live2d tool declarations unavailable');
+    return [];
+  }
 }
 
 /** The model-facing tool set, read live off the dsh host. Empty until the host
@@ -84,15 +100,13 @@ app.get('/', async (c) => {
     // so the prefix never has to be re-parsed here.
     const mcpServers = new Map<string, string>();
     for (const s of await snapshotExternalServers()) for (const n of s.toolNames) mcpServers.set(n, s.name);
+    const declared = await live2dTools();
+    const live2dNames = new Set(declared.map((t) => t.name));
     const list = (await liveTools()).map((t) => {
       const mcpServer = mcpServers.get(t.name);
       // Live2D stage tools register like any other lucky tool; the console
       // groups them by their own source, so name them here.
-      const source: 'builtin' | 'mcp' | 'live2d' = mcpServer
-        ? 'mcp'
-        : LIVE2D_TOOL_NAMES.has(t.name)
-          ? 'live2d'
-          : 'builtin';
+      const source: 'builtin' | 'mcp' | 'live2d' = mcpServer ? 'mcp' : live2dNames.has(t.name) ? 'live2d' : 'builtin';
       return {
         name: t.name,
         description: t.description ?? '',
@@ -101,11 +115,11 @@ app.get('/', async (c) => {
         ...(mcpServer ? { mcpServer } : {}),
       };
     });
-    // A stage tool turned off is not registered, so the registry list above
+    // A Live2D tool turned off is not registered, so the registry list above
     // does not contain it — list it from the declarations, or the console
     // could never show it back to be re-enabled.
     const listed = new Set(list.map((t) => t.name));
-    for (const t of live2dTools) {
+    for (const t of declared) {
       if (listed.has(t.name)) continue;
       list.push({
         name: t.name,

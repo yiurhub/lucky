@@ -5,6 +5,7 @@
     "rootDir": "../..",
     "paths": {
       "@/*": ["./src/*"],
+      "@server/tools/core": ["./src/tools/core.js"],
       "lucky/dist/*": ["./dist/*"]
     }
   },

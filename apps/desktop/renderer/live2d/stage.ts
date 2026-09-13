@@ -10,8 +10,11 @@
 import 'live2dcubismcore/live2d.min.js';
 
 import { MODEL_FIT_SCALE } from '@renderer/core/config';
-import type { Live2DModel, Cubism4InternalModel, ExpressionManager, MotionManager } from 'pixi-live2d-display';
+import { attachStage } from '@renderer/live2d/tools';
+import type { Live2DModel, ExpressionManager, MotionManager } from 'pixi-live2d-display';
 import type { Point } from 'pixi.js';
+import type { RuntimeModel, StageController } from './stage-types';
+export type { StageController } from './stage-types';
 
 // Subset of EventEmitter surface we actually call on an ExpressionManager
 // (runtime types it as EventEmitter, but the d.ts only exposes a narrow
@@ -44,12 +47,6 @@ async function ensureCubismCore(): Promise<void> {
   return cubismReady;
 }
 
-// Always feed a Cubism 4 model — the loader uses Cubism4ExpressionManager /
-// Cubism4InternalModel. Typing currentModel as Live2DModel<Cubism4InternalModel>
-// gives typed access to `internalModel.coreModel`, `motionManager`, etc.
-// without `as unknown as` chains.
-type RuntimeModel = Live2DModel<Cubism4InternalModel> & { _baseScale?: number };
-
 // Mirrors CubismSpec.Expression (the runtime's definition row). Re-declared
 // locally so we don't reach into a 5000-line d.ts for a 2-field shape.
 interface RuntimeExpressionDef {
@@ -58,13 +55,15 @@ interface RuntimeExpressionDef {
 }
 
 // Module-level slot for the renderer's currently-live StageController. The
-// stage component sets this on mount (and null on unmount). Other modules —
-// most notably renderer/live2d/tools.ts whose tool bodies need to drive the
-// model — read it through `activeStage` instead of threading the controller
-// through every callsite. Desktop pet = exactly one stage at a time.
+// stage component sets this on mount (and null on unmount). The rest of the
+// renderer reads it through `activeStage` instead of threading the controller
+// through every callsite; the Live2D tool bodies get the same controller
+// through their own handle, which follows this one. Desktop pet = exactly one
+// stage at a time.
 export let activeStage: StageController | null = null;
 export function setActiveStage(s: StageController | null): void {
   activeStage = s;
+  attachStage(s);
 }
 
 /** Dev-only diagnostic: log every Part id + ancestor chain + drawable→part
@@ -108,90 +107,6 @@ export function dumpActiveStageParts(): void {
   } catch (e) {
     console.warn('[parts] dump failed:', e);
   }
-}
-
-export interface StageController {
-  loadModel(modelUrl: string): Promise<RuntimeModel>;
-  unloadModel(): void;
-  /** Write a 0..1 value to the configured lip-sync Cubism parameter. */
-  setMouthOpen(value: number): void;
-  /** Configure which Cubism param IDs the controller should drive.
-   *  Note: only `lipSyncParam` and `idleMotionGroups` — the runtime
-   *  owns eye blink / breath / mouse tracking / physics; the renderer
-   *  must not configure those. `expressionNames` are registered with the
-   *  runtime so `setExpression(name)` can actually load them. */
-  setLive2DConfig(cfg: { lipSyncParam: string; idleMotionGroups: string[]; expressionNames: string[] }): void;
-  /** Write to an arbitrary Cubism parameter by ID (used by click reactions). */
-  setParam(paramId: string, value: number): void;
-  /** Read an arbitrary Cubism parameter by ID (for restoring after a reaction). */
-  getParam(paramId: string): number;
-  /** Briefly set each param in `params` to `value`, then restore each to its
-   *  pre-call value after `durationMs`. Drives the click "blip" reaction
-   *  (e.g. pop ParamMouthOpenY to 0.9 for 280ms). No-op if no model is loaded;
-   *  `durationMs` <= 0 leaves the value set (no restore). */
-  blipParams(params: string[], value: number, durationMs: number): void;
-  /** Set the internal rotation (radians) of the Live2D model. */
-  setRotation(rad: number): void;
-  /** Reset the model's gaze/pointing to neutral (screen center). Spring-
-   *  physics interpolation, no snap — the runtime's focus controller
-   *  lerps current → (0, 0) over its default settling time. Call when
-   *  the pointer leaves the window. */
-  centerFocus(): void;
-  /** Trigger a Cubism expression by name.
-   *  - `mode: 'replace'` (default): the new expression fades in per its
-   *    .exp3.json FadeInTime; previously playing expressions fade out and
-   *    are removed from the queue (SDK's default replace behaviour).
-   *  - `mode: 'stack'`: the new expression fades in then stays at
-   *    weight=1 indefinitely; existing expressions are NOT faded out, so
-   *    their param contributions keep accumulating per the SDK's Blend
-   *    (Add / Multiply / Overwrite) rules. */
-  setExpression(name: string, opts?: { mode?: 'replace' | 'stack'; file?: string }): void;
-  /** Clear every stacked expression and return to the model's default
-   *  parameters. No-op in replace mode (the queue is already one-deep). */
-  resetExpressionStack(): void;
-  /** Undo the last `mode: 'stack'` setExpression — pops the most recent
-   *  snapshot of the stack and re-enqueues those expressions, so the
-   *  expression that was added last disappears while everything it was
-   *  stacked on stays. No-op when there is nothing to undo. */
-  restoreLastExpressionStack(): void;
-  /** Number of currently stacked expressions — drives whether the action
-   *  panel shows the "reset stack" button. */
-  getStackedExpressionCount(): number;
-  /** Number of undo steps available — drives whether the action panel
-   *  shows the "undo last stack" button. */
-  getExpressionHistoryDepth(): number;
-  /** Play a motion group from the model's built-in animations. Returns
-   *  true if playback started (group exists), false otherwise. Unknown
-   *  group names are silently ignored — the runtime does not throw. */
-  playMotion(group: string, index?: number): boolean;
-  /** Resolve the Cubism PART ancestor chain under the given PIXI world
-   *  coords — leaf first, root last — or an empty array if the click
-   *  misses every drawable. Each drawable belongs to exactly one
-   *  immediate parent PART; Parts can themselves be nested under other
-   *  Parts. We walk the immediate parent up to the root so callers can
-   *  prefer the most-specific configured ancestor (e.g. click an eye
-   *  drawable → [eyeLeaf, eyeGroup, headGroup, …]) and silently degrade
-   *  to broader semantic groups if no finer mapping is configured.
-   *  Falls back to a one-element chain containing either the drawable's
-   *  immediate parent PART id (from the public coreModel API), or the
-   *  raw drawable id, if the raw _model hierarchy isn't exposed. */
-  hitTestPart(worldX: number, worldY: number): string[];
-  /** Names of every motion group the loaded model actually exposes
-   *  (intersected with `expressionNames` style flat list). Empty array
-   *  before the first loadModel() resolves. */
-  listMotionGroups(): string[];
-  /** Names of every registered expression on the loaded model. Empty
-   *  before the first loadModel() resolves. */
-  listExpressions(): string[];
-  /** Every body part / drawable on the loaded model, with display name +
-   *  parent part id + current screen-space center. Powers the click-action
-   *  picker (so users can pick from the real model, not free-typed ids).
-   *  Empty before the first loadModel() resolves. */
-  listParts(): Array<{ id: string; parent: string | null; x: number; y: number; w: number; h: number }>;
-  destroy(): void;
-  setIdleEnabled(enabled: boolean): void;
-  isIdleEnabled(): boolean;
-  getCurrentModel(): Live2DModel | null;
 }
 
 export async function createStage(container: HTMLElement): Promise<StageController> {

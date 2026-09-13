@@ -1,49 +1,158 @@
-import type { z } from 'zod';
-import { live2dDecls, type StageToolName } from '@server/tools/live2d/decls';
-import { activeStage } from '@renderer/live2d/stage';
+import { z } from 'zod';
+import { defineTool, ToolMeta, type LuckyTool } from '@server/tools/core';
+import type { StageController } from './stage-types.js';
 
-// Local bodies for the Live2D stage tools. The declarations (name /
-// description / argument schema) are the backend's own module, imported here
-// through the @server alias — one source, two consumers: the dsh tool
-// registry projects them for the model, and this window runs the body when the
-// chat SSE forwards the call. Nothing is declared or pushed from here; the
-// registry is the only exposure path.
-/** One stage tool's local body, keyed by the name the backend registered. */
-export interface ClientTool {
-  name: string;
-  invoke(input: unknown): void;
+// The Live2D tools — one const per tool, each carrying its own declaration
+// (name / description / argument schema / card hint) and its own body. The host
+// registers these through the dsh tool registry, the only exposure path, and
+// builds each row from the same consts; this window runs the same body against
+// the stage when the chat SSE forwards a call. Nothing is declared or pushed
+// from here.
+//
+// The stage is reached through the module-local handle below rather than by
+// reading the stage module's own, so the host — which has no stage, no PIXI and
+// no DOM — compiles this file on its own. There the handle stays null: the body
+// is a no-op that returns the stub text the model reads.
+
+/** The stage the tool bodies drive; null while no stage is mounted. */
+let stage: StageController | null = null;
+
+/** Attach the stage, null when it unmounts. The stage module calls this where
+ *  it sets its own handle. */
+export function attachStage(next: StageController | null): void {
+  stage = next;
 }
 
-/** Bodies keyed by the declared name, each reading the args its own declared
- *  schema parsed — a declaration rename fails to compile here instead of
- *  silently orphaning a body. */
-const BODIES: { [K in StageToolName]: (a: z.infer<(typeof live2dDecls)[K]['schema']>) => void } = {
-  live2d_expression: (a) => {
-    activeStage?.setExpression(a.name, { mode: a.mode });
-  },
-  live2d_expression_stack_control: (a) => {
-    if (a.action === 'reset') activeStage?.resetExpressionStack();
-    else activeStage?.restoreLastExpressionStack();
-  },
-  live2d_set_param: (a) => {
-    if (Number.isFinite(a.value)) activeStage?.setParam(a.id, a.value);
-  },
-  play_motion: (a) => {
-    activeStage?.playMotion(a.group);
-  },
-};
+/** Result the model reads back — the renderer owns the actual stage work. */
+const EXECUTED_CLIENT_SIDE = 'executed client-side by the Live2D renderer';
 
-/** Validate the forwarded args with the declaration's own schema (defaults
- *  filled) and run the matching body. */
-function runStageTool<K extends StageToolName>(name: K, input: unknown): void {
-  const parsed = live2dDecls[name].schema.safeParse(input);
-  if (parsed.success) BODIES[name](parsed.data);
-}
+export const live2d_expression = ToolMeta({ displayKeys: ['name'] })(
+  defineTool(
+    async (args) => {
+      stage?.setExpression(args.name, { mode: args.mode });
+      return `${args.name}: ${EXECUTED_CLIENT_SIDE}`;
+    },
+    {
+      name: 'live2d_expression',
+      description:
+        "Switch the avatar's facial expression to convey the current conversational tone " +
+        '(happy, surprised, shy, sleepy, etc.). The default `mode=replace` makes the new ' +
+        'expression take over (the previous one fades out). Set `mode=stack` to add the new ' +
+        'expression on top of whatever is currently playing without fading the old one out — ' +
+        'use this for additive looks that should coexist (e.g. hide the left ponytail AND the ' +
+        'right ponytail). Stacked expressions accumulate per the model file Blend rules ' +
+        '(Add / Multiply / Overwrite). Call `live2d_expression_stack_control` to clear the stack.',
+      schema: z.object({
+        name: z
+          .string()
+          .describe(
+            "The expression name to switch to. Must be one of the avatar's registered " +
+              'expressions (any category in the persona’s expression registry).'
+          ),
+        mode: z
+          .enum(['replace', 'stack'])
+          .default('replace')
+          .describe(
+            '`replace` (default): swap to the named expression, fading out the previous one. ' +
+              '`stack`: add on top of the current expression(s) without fading them out — ' +
+              'useful for additive looks that should coexist.'
+          ),
+      }),
+    }
+  )
+);
 
-/** Every stage tool, in declaration order. app.tsx binds the
- *  `client-tool:<name>` dispatcher to this array; the console's Tools tab
- *  lists the same tools from the backend registry. */
-export const LIVE2D_TOOLS: ClientTool[] = (Object.keys(live2dDecls) as StageToolName[]).map((name) => ({
-  name,
-  invoke: (input: unknown) => runStageTool(name, input),
-}));
+export const live2d_expression_stack_control = ToolMeta({ displayKeys: ['action'] })(
+  defineTool(
+    async (args) => {
+      if (args.action === 'reset') stage?.resetExpressionStack();
+      else stage?.restoreLastExpressionStack();
+      return `${args.action}: ${EXECUTED_CLIENT_SIDE}`;
+    },
+    {
+      name: 'live2d_expression_stack_control',
+      description:
+        "Manipulate the live2d expression stack. action='reset' clears every previously " +
+        'stacked expression and returns the avatar to its default parameters. ' +
+        "action='restore' undoes the most recent `mode='stack'` call — removes the expression " +
+        'added last while keeping everything it was stacked on. No-op when there’s nothing ' +
+        'to undo or reset.',
+      schema: z.object({
+        action: z
+          .enum(['reset', 'restore'])
+          .describe(
+            "What to do with the stack: 'reset' empties the whole stack, 'restore' undoes " + 'the last stack addition.'
+          ),
+      }),
+    }
+  )
+);
+
+export const live2d_set_param = ToolMeta({ displayKeys: ['id'] })(
+  defineTool(
+    async (args) => {
+      if (Number.isFinite(args.value)) stage?.setParam(args.id, args.value);
+      return `${args.id}: ${EXECUTED_CLIENT_SIDE}`;
+    },
+    {
+      name: 'live2d_set_param',
+      description:
+        'Write a value directly to a single Cubism parameter on the avatar. Use this for fine-grained ' +
+        'control that expression/motion packs cannot express (e.g. tilt the head by a precise angle, ' +
+        'open the mouth to an exact fraction, or poke an outfit toggle that has no bundled .exp3.json). ' +
+        'Parameter IDs are model-defined — the runtime silences unknown IDs. Prefer live2d_expression ' +
+        'for any change that already has a registered .exp3.json, since expressions auto-restore the ' +
+        'parameter when stacked expressions are reset.',
+      schema: z.object({
+        id: z
+          .string()
+          .describe(
+            'The Cubism parameter id to write. Must exist in the loaded model — ' +
+              "the loaded model's own `cdi3.json` lists every available id for reference."
+          ),
+        value: z
+          .number()
+          .describe(
+            "The numeric value to set (clamped to the parameter's min/max range). " +
+              'Most Cubism params are normalised 0..1; some are angles in radians — ' +
+              'check the loaded .cdi3.json for the model’s own min/max and unit.'
+          ),
+      }),
+    }
+  )
+);
+
+export const play_motion = ToolMeta({ displayKeys: ['group'] })(
+  defineTool(
+    async (args) => {
+      stage?.playMotion(args.group);
+      return `${args.group}: ${EXECUTED_CLIENT_SIDE}`;
+    },
+    {
+      name: 'play_motion',
+      description:
+        "Trigger a one-shot body motion or short animation bundled with the avatar's model, so the " +
+        'avatar actively reacts to the conversation rhythm. Motion group names are model-defined; ' +
+        'an unknown group is silently ignored and does not disrupt other animations. Use this when ' +
+        'the avatar should make a deliberate gesture (greeting, nod, etc.).',
+      schema: z.object({
+        group: z
+          .string()
+          .describe(
+            "Model-defined motion group name. Groups are whatever the avatar's own " +
+              'bundled animation resources declare — the runtime looks each name up ' +
+              'against the model file and silently ignores anything it does not find.'
+          ),
+      }),
+    }
+  )
+);
+
+/** Every Live2D tool, in declaration order. The host registers each one; this
+ *  window's `client-tool:<name>` dispatcher looks the forwarded call up here. */
+export const LIVE2D_TOOLS: LuckyTool[] = [
+  live2d_expression,
+  live2d_expression_stack_control,
+  live2d_set_param,
+  play_motion,
+];

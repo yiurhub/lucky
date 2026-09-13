@@ -670,13 +670,14 @@ export default function App(): React.JSX.Element {
     const offs = LIVE2D_TOOLS.flatMap((tool) => [
       bus.on(`client-tool:${tool.name}`, (payload) => {
         const p = payload as { input?: unknown } | undefined;
-        // Each body ignores arguments it can't use — contained here, or the
-        // SSE frame loop drops the rest of the turn.
-        try {
-          tool.invoke(p?.input);
-        } catch (error) {
-          console.warn(`[client-tool] ${tool.name} rejected its arguments`, error);
-        }
+        // The forwarded args are validated with the tool's own schema, the
+        // same one the host projected for the model. Contained here — a
+        // rejected body must not take the SSE frame loop down with it.
+        const parsed = tool.schema.safeParse(p?.input);
+        if (!parsed.success) return;
+        void tool.invoke(parsed.data).catch((error) => {
+          console.warn(`[client-tool] ${tool.name} failed`, error);
+        });
       }),
       // Paired completion signal from sse-client's tool_call done branch.
       // No consumer behaviour today (the renderer ran the effect locally on

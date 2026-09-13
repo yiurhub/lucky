@@ -87,10 +87,10 @@ export default defineConfig(({ mode }) => ({
       alias: {
         '@renderer': resolve(__dirname, 'renderer'),
         '@shared': resolve(__dirname, 'src/shared'),
-        // The server's own source, imported by the pet renderer for the
-        // model-facing Live2D tool declarations (see renderer/live2d/tools.ts)
-        // so the schema has one source. Types come through here too — those
-        // are erased, so this edge only ever carries that one runtime module.
+        // The server's own source, for the shapes the renderer and the main
+        // process share with it — plus `tools/core`, whose defineTool/ToolMeta
+        // the Live2D tool module builds its tools with (that module carries no
+        // runtime dependency of its own).
         '@server': resolve(__dirname, '../server/src'),
       },
       // Single physical copy (mirrors upstream). react/react-dom so each entry

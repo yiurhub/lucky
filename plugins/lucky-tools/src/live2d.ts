@@ -1,9 +1,11 @@
 /**
- * Live2D stage tools — dsh-native registration. The implementation objects
- * stay in lucky's own module graph (a real module edge, not a copy); this
- * module owns only the ctx.tools registration, the schema projection, and
- * the pending-call card hints. It mounts as a child fiber of this package's
- * aggregate row.
+ * Live2D tools — dsh-native registration. The tools themselves live in the
+ * desktop app's renderer/live2d/tools.ts, one const per tool, which this module
+ * reads without their stage dependency; each row below is that const projected
+ * through the same `toDefinition` lucky's other tools use. The build compiles
+ * that file into this package's lib — the packaged backend ships the server
+ * dist plus the plugin libs, never the desktop tree.
+ * It mounts as a child fiber of this package's aggregate row.
  *
  * Registration is what makes a tool model-visible, so the settings toggle is
  * applied here rather than on a request: a tool disabled in ~/.lucky/tools.json
@@ -18,9 +20,9 @@ import type { Context } from '@deepseek-ai/cordis';
 import { Service } from '@deepseek-ai/cordis';
 import type { ToolCallKind, ToolCallView, ToolDefinition } from '@deepseek-ai/dsh-tools';
 import z from '@deepseek-ai/schemastery';
-import { zodToJsonSchema } from 'zod-to-json-schema';
+import { toJSONSchema } from 'zod';
+import { LIVE2D_TOOLS } from '../../../apps/desktop/renderer/live2d/tools.js';
 import { getLuckyDir } from 'lucky/dist/config/defaults.js';
-import { live2dTools } from 'lucky/dist/tools/live2d/live2d.tool.js';
 import { toolMeta, type LuckyTool, type ToolMeta } from 'lucky/dist/tools/core.js';
 
 /** Child-plugin name — this module's own identity, not a package. */
@@ -34,20 +36,12 @@ export const Config = z.object({});
 
 export interface ResolvedConfig extends Record<string, unknown> {}
 
-/** Convert a tool's zod schema to a plain JSON Schema object for dsh.
- *  Falls back to an empty open object — a tool whose schema fails to
- *  convert still registers (raw tools own their input validation). */
+/** The model-facing parameter schema for one tool. The declarations carry zod
+ *  schemas and this module compiles into the same lib, so both read the same
+ *  zod — the workspace's own, whose emitter is used here (zod-to-json-schema
+ *  reads only the zod 3 shape and would hand dsh an empty object). */
 function jsonSchemaOf(t: LuckyTool): Record<string, unknown> {
-  try {
-    const { $schema: _drop, ...rest } = zodToJsonSchema(t.schema as never, { target: 'openApi3' }) as Record<
-      string,
-      unknown
-    >;
-    void _drop;
-    return rest;
-  } catch {
-    return { type: 'object', properties: {} };
-  }
+  return toJSONSchema(t.schema as never, { target: 'openapi-3.0', io: 'input' }) as Record<string, unknown>;
 }
 
 /** Map lucky's ToolMeta render hints onto a dsh pending-call card. */
@@ -113,7 +107,7 @@ class Live2dToolSet extends Service {
    *  off, and leave a name a dsh-shipped definition already owns alone. */
   async sync(): Promise<void> {
     const enabled = await enabledMap();
-    for (const t of live2dTools) {
+    for (const t of LIVE2D_TOOLS) {
       const on = enabled[t.name] ?? true;
       const disposer = this.live.get(t.name);
       if (on && !disposer && !this.ctx.tools.get(t.name)) {
@@ -123,6 +117,14 @@ class Live2dToolSet extends Service {
         disposer();
       }
     }
+  }
+
+  /** The declared tools as name + description. The tools route reads this for
+   *  the console's grouping and for the rows of tools the store has turned
+   *  off: an unregistered tool is absent from the dsh registry, so the
+   *  declarations are the only place left to list it from. */
+  list(): Array<{ name: string; description: string }> {
+    return LIVE2D_TOOLS.map((t) => ({ name: t.name, description: t.description }));
   }
 
   /** Drop every registration this set owns (fiber disposal). */
