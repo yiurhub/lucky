@@ -5,7 +5,7 @@
   "engines": {
     "node": "^22.19.0 || >=24.0.0"
   },
-  "description": "AI Agent with TUI, WebSocket API, Firecracker sandbox, and Claude model support",
+  "description": "Lucky backend — agent runtime, HTTP API and embedded dsh host",
   "scripts": {
     "build": "tsc -p tsconfig.build.json && tsc-alias -p tsconfig.build.json",
     "build:plugins": "node ../../scripts/build-plugins.mjs",

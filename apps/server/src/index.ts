@@ -6,7 +6,7 @@ import type { AgentMode } from './agents/core/state.js';
 // Windows console defaults to the system code page (GBK/936 on Chinese
 // Windows); Node writes UTF-8, so non-ASCII output — status banners,
 // Chinese logs, ✓/🟢 glyphs — renders as mojibake. Force the console to
-// UTF-8 once at startup so TUI/CLI/serve all print correctly. execSync
+// UTF-8 once at startup so CLI/serve output prints correctly. execSync
 // runs the command through cmd.exe, so the internal `chcp` is available;
 // it shares our process's console, so the code-page change sticks for us.
 // Bash child processes inherit this console code-page change; no per-child
@@ -55,8 +55,8 @@ if (!process.env.UV_THREADPOOL_SIZE) {
 // memory, knowledge, skills, external MCP tools, agent, cron/task wiring —
 // live in initCoreServices() and are shared with the HTTP API server
 // (src/api/server.ts). Nothing entry-point-specific runs here for the MCP
-// layer: external MCP tools load inside initCoreServices() so both the TUI
-// and the API agent see them.
+// layer: external MCP tools load inside initCoreServices() so every entry
+// point sees them.
 /** Map a --permission-mode token (kebab or camelCase, CC's vocabulary) to
  *  the internal AgentMode union. Unknown → null (caller warns). */
 function normalizePermissionMode(raw: string): AgentMode | null {
@@ -75,7 +75,7 @@ async function initServices() {
     const { initCoreServices } = await import('./services/bootstrap/bootstrap.js');
     await initCoreServices();
     // Precedence (Claude Code parity): --dangerously-skip-permissions beats
-    // --permission-mode. Applied for both TUI and CLI/serve entry points.
+    // --permission-mode. Applied for both the serve and the dsh-head entries.
     const { setMode } = await import('./agents/core/mode-store.js');
     if (dangerouslySkipPermissions) setMode('bypass-permissions');
     else if (permissionMode) setMode(permissionMode);
@@ -89,7 +89,7 @@ const args = process.argv.slice(2);
 
 // --dangerously-skip-permissions (Claude Code parity): start the process
 // in bypass-permissions mode. Read globally here; initServices() applies
-// it. Lives outside the TUI/CLI branch so it covers BOTH entry points.
+// it. Lives outside the serve/head branch so it covers BOTH entry points.
 const DANGER_FLAGS = new Set(['--dangerously-skip-permissions']);
 const dangerouslySkipPermissions = args.some((a) => DANGER_FLAGS.has(a));
 

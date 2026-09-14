@@ -5,24 +5,12 @@ export interface ToolApproval {
   riskLevel: 'low' | 'medium' | 'high';
   reason: string;
   /** Precomputed unified diff for mutating file tools (write/update/edit_persona).
-   *  Built once at approval assembly so both the TUI and the live2d approval
-   *  window render the same preview without either client reading the workspace. */
+   *  Built once at approval assembly so the live2d approval window renders the
+   *  preview without reading the workspace. */
   diff?: string;
   /** Whether the "don't ask again" (persist-allow) option is offered. CC parity
    *  with `shouldShowAlwaysAllowOptions()` — a tool suppresses it via ToolMeta. */
   canAlwaysAllow?: boolean;
-}
-
-/** Reserved for caller-driven task routing. Currently unused — the loop always
- *  runs callModel; the old routeIntent → taskExecutor/cronExecutor branches were
- *  removed with the StateGraph. Kept so checkpoint channel_values stay
- *  shape-compatible across restarts. */
-export interface TaskContext {
-  type: 'task' | 'cron';
-  taskId: string;
-  name: string;
-  description: string;
-  createdAt: number;
 }
 
 export interface GraphError {

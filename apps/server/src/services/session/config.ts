@@ -623,7 +623,7 @@ export async function deleteSession(id: string, caller: SessionDeleteCaller): Pr
 /** Reset a session; the session row is kept so it reappears. The transcript
  *  is the dsh log now — /clear re-drives turns on the same log until the
  *  dsh-native clear lands, so only caches are dropped here. The shared
- *  history.jsonl is intentionally left intact (audit log, not state). */
+ *  dsh log is intentionally left intact (audit log, not state). */
 export async function resetSession(id: string): Promise<boolean> {
   const session = await getSession(id);
   if (!session) return false;

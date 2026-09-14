@@ -1742,8 +1742,8 @@ function registerIpc(): void {
   // the POST /api/v1/chat stream). It forwards each streamed event here so
   // the agents window can display the same turn live in whichever row matches
   // the pet's active session — without a second backend run (the SSE route is
-  // strictly per-request, so two subscribers would double-charge + race the
-  // checkpointer). Fire-and-forget `send` (no ack); unicast to the agents
+  // strictly per-request, so two subscribers would double-charge the turn).
+  // Fire-and-forget `send` (no ack); unicast to the agents
   // window only and drop silently when it isn't open — the agents window
   // reloads the full turn from history next time it opens the session.
   ipcMain.on('chat:forward-chunk', (e, payload: { sessionId: string; event: unknown }) => {

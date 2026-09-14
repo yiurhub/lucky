@@ -1,5 +1,5 @@
 /** Shared backend bootstrap. `initCoreServices` is the single entry both
- *  `src/index.ts` (TUI/CLI) and `src/api/server.ts` (HTTP API) call; it
+ *  `src/index.ts` and `src/api/server.ts` call; it
  *  delegates to `setup()` (this dir) which drives the async boot phases. */
 
 import { setup } from './setup.js';

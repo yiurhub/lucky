@@ -26,10 +26,9 @@ export function wasLastStreamInterrupted(): boolean {
  * doesn't appear" can confirm the trigger fired; absence in the console
  * means the chunk never matched our detection shape.
  *
- * Raw args come from the agent's interrupt stream and may carry
- * LangChain wrappers/proxies that Electron's structured-clone can't
- * serialise. JSON round-trip strips them while preserving the plain
- * string / string[] / boolean fields we need.
+ * Raw args come from the agent's interrupt stream and may carry values
+ * Electron's structured-clone can't serialise. JSON round-trip strips them
+ * while preserving the plain string / string[] / boolean fields we need.
  *
  * Validates against the shared Zod schema: a malformed interrupt chunk
  * is dropped with a console warn instead of opening an empty window.

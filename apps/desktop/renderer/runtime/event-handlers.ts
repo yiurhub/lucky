@@ -27,8 +27,8 @@ function extractText(payload: unknown): string {
     const p = payload as Record<string, unknown>;
     // Flat shape: { text: "..." } — the backend's preferred consumer format.
     if (typeof p.text === 'string') return p.text;
-    // Rich shape: { assistantMsg: { content: "..." } } — TUI's wire
-    // format; live2d falls back to it for backward compatibility.
+    // Rich shape: { assistantMsg: { content: "..." } } — the nested form
+    // live2d falls back to for backward compatibility.
     const am = p.assistantMsg as { content?: unknown } | undefined;
     if (am && typeof am.content === 'string') return am.content;
   }

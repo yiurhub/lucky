@@ -1,7 +1,7 @@
 /** Open a file in the user's editor — CC `utils/promptEditor.js`
  *  `editFileInEditor` parity. Spawns detached with stdio ignored so an
  *  external editor (VS Code, Notepad, vim-in-GUI, …) opens in its own window
- *  without disrupting the Ink TUI. $EDITOR / $VISUAL wins; otherwise the OS
+ *  without blocking the caller. $EDITOR / $VISUAL wins; otherwise the OS
  *  default app (Windows `start`, macOS `open`). Resolves `{error}` on spawn
  *  failure, `{}` otherwise. */
 import { spawn } from 'child_process';

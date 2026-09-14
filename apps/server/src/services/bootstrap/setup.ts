@@ -2,7 +2,7 @@
  *  one-time init (config + permissions + session + persona + agents),
  *  then fires the async hot-load phases. The dsh host (phase `dsh`) owns the
  *  plugin rows — cron engine lifecycle + gateway engine live there now.
- *  Both TUI entry (`src/index.ts`) and HTTP entry (`src/api/server.ts`)
+ *  Both the serve entry (`src/index.ts`) and the HTTP API (`src/api/server.ts`)
  *  call `setup()` so neither has to know the order of phases. */
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { formatSessionReferenceMention } from '@deepseek-ai/dsh-session-reference';
@@ -178,9 +178,9 @@ export async function setup(): Promise<void> {
   });
 
   // Reattach persisted agent defs (~/.lucky/agents/*.json) into the in-memory
-  // registry at boot so the TUI and HTTP both list the user's saved agents
-  // immediately (previously only GET /agents reattached them, so the TUI
-  // showed just "main"). Read-only scan; `registerAgent` recomputes the
+  // registry at boot so the registry and HTTP both list the user's saved
+  // agents immediately (previously only GET /agents reattached them, so the
+  // list showed just "main"). Read-only scan; `registerAgent` recomputes the
   // runtime fields. Idempotent — skips names already registered.
   await loadPersistedAgents();
 
@@ -191,7 +191,7 @@ export async function setup(): Promise<void> {
     [
       'dsh',
       async () => {
-        // dsh host boots in-process on a dynamic port. It is the ONLY
+        // dsh host boots in-process on dsh web's own default port. It is the ONLY
         // runtime form — no host, no tools, no providers, no turns — so a
         // boot failure fails the whole boot loud (markBootFailed + exit),
         // never a degraded partial runtime.
@@ -251,9 +251,8 @@ export async function setup(): Promise<void> {
       'booting',
     ],
     // No agent-compile phase: turns run on the dsh host's own loop
-    // (src/dsh/loop.ts drives ctx.agents), and the cron engine lives in the
-    // @lucky/dsh-scheduler plugin (croner fires land on the session's dsh
-    // agent as followup/inject).
+    // (src/dsh/loop.ts drives ctx.agents), and scheduled work is dsh-native
+    // (session schedules + the job_* tools).
   ];
   // Register every phase up-front so awaitAllPhases() (lucky init) sees the
   // full set; the state machine observes completion via the per-phase wrapper
@@ -275,7 +274,7 @@ export async function setup(): Promise<void> {
   }
 
   // The boot is "ready" once every phase is no longer `pending`. The HTTP
-  // listener / TUI binds immediately; the boot screen flips to ready when
+  // listener binds immediately; the boot state flips to ready when
   // the last phase settles.
   void (async () => {
     const tick = (): void => {

@@ -125,10 +125,10 @@ export async function setSessionEffort(sessionId: string, effort: string): Promi
   return res.ok;
 }
 
-/** Permanently delete one message from a session — backend drops it from the
- *  live checkpoint context (RemoveMessage) and the permanent archive, so the
- *  next /history load and a later turn both drop it. The message id is the
- *  archive's message_id (LangChain id), which /history already returns. */
+/** Delete one message from a session. The dsh log is append-only, so the
+ *  backend currently answers `ok: false` — a caller treats false as "not
+ *  supported" rather than "not found". The message id is the session log's
+ *  message id, which /history already returns. */
 export async function deleteSessionMessage(sessionId: string, msgId: string): Promise<void> {
   const base = await getApiBaseUrl();
   const res = await fetch(
@@ -141,12 +141,10 @@ export async function deleteSessionMessage(sessionId: string, msgId: string): Pr
   }
 }
 
-/** Truncate a session at `fromMessageId` (inclusive): that message and
- *  everything after it is dropped from the live checkpoint + archive + FTS.
- *  Regenerate / edit-resend call this against the user message, then re-send
- *  the (edited) text as a fresh turn so the backend never accumulates a
- *  duplicate user message or a stale assistant reply. Returns false when the
- *  id isn't in the live checkpoint (cold / already-compacted). */
+/** Truncate a session at `fromMessageId` (inclusive) — the regenerate /
+ *  edit-resend primitive. Returns false while the backend's append-only log
+ *  makes it a no-op; a caller that gets false re-sends the edited text as a
+ *  fresh turn once the backend can drop the old one. */
 export async function truncateSession(sessionId: string, fromMessageId: string): Promise<boolean> {
   const base = await getApiBaseUrl();
   const res = await fetch(`${base}/api/v1/sessions/${encodeURIComponent(sessionId)}/truncate`, {
@@ -163,8 +161,7 @@ export async function truncateSession(sessionId: string, fromMessageId: string):
 }
 
 /** Replace one message's content in place (no rerun) - the edit "Save" path.
- *  Following messages are NOT truncated; the text is overwritten in checkpoint
- *  + archive + FTS so /history reflects the edit on reload. */
+ *  Returns false while the backend's append-only log makes it a no-op. */
 export async function replaceSessionMessage(sessionId: string, msgId: string, content: string): Promise<boolean> {
   const base = await getApiBaseUrl();
   const res = await fetch(

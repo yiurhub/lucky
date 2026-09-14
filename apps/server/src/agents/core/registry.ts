@@ -1,11 +1,10 @@
 /** Agent registry — every running agent has a name + sessionId. The user's
  *  primary session is `"main"`; the `subagent` tool both spawns fresh nested
  *  children into this registry and dispatches to already-registered peers by
- *  `@[name]`. The TUI renders the list; the live2d frontend binds a window
+ *  `@[name]`. The live2d frontend renders the list and binds a window
  *  per agent. Held in a module-level Map so any module can read without prop
  *  drilling — write paths are bootstrap (register main), subagent (register
- *  child / dispatch to peer), and graph nodes (status flips on phase
- *  changes). */
+ *  child / dispatch to peer), and the agents route. */
 
 export type AgentStatus = 'running' | 'idle' | 'done' | 'failed' | 'killed';
 
@@ -28,7 +27,7 @@ export interface AgentRecord {
    *  Recorded on spawn and surfaced in the agent list (wire shape); the
    *  runtime places no restriction on recursive dispatch (CC parity). */
   parentName?: string;
-  /** Short label shown in the TUI list panel; from `subagent` `description` or
+  /** Short label shown in the agent list; from `subagent` `description` or
    *  the LLM's first user prompt for the main agent. */
   description: string;
   /** Conversation type: 'lucky' = the runtime pipeline (default).
@@ -65,11 +64,11 @@ export interface AgentRecord {
   lastActiveAt: number;
   /** CC AgentSummary parity — a 3-5 word present-tense summary of the
    *  background agent's most recent action, refreshed every ~30s by a forked
-   *  summary call. The TUI/live2d shows it next to the running dot. */
+   *  summary call. The live2d agent list shows it next to the running dot. */
   summary?: string;
   /** When set, the sub-agent's running loop picks it up at the next turn
-   *  boundary and prepends it to the next prompt. The TUI's `/command`
-   *  writes to this; the loop reads + clears after consumption. */
+   *  boundary and prepends it to the next prompt. A caller writes to this;
+   *  the loop reads + clears after consumption. */
   pendingCommand?: string;
   /** Set when the agent's last turn paused on a tool-approval interrupt.
    *  Surfaced via GET /agents so a frontend that reloaded mid-approval can

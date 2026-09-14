@@ -1,14 +1,13 @@
 import type { AgentMode } from './state.js';
 import { loadPermissionMode, writePermissionMode } from '@/utils/permissions/index.js';
 
-/** Active agent mode — held outside React so the agent graph and the TUI
- *  status bar read the same value without polling. Persisted to
- *  permissions.json (CC settings.permissions.defaultMode parity): a flip via
- *  setMode survives restart, and hydrateMode() restores it at boot. Plan mode
- *  is owned by `/plan` + `exit_plan_mode` (not the shift+tab cycle); the
+/** Active agent mode — the process-wide value `setMode()` writes and
+ *  `hydrateMode()` restores at boot. Persisted to permissions.json (CC
+ *  settings.permissions.defaultMode parity) so a flip survives restart. Plan
+ *  mode is owned by `/plan` + `exit_plan_mode` (not the shift+tab cycle); the
  *  cycle reaches the execution-permission modes (default → accept-edits →
- *  bypass-permissions). The graph reads getModeSnapshot() per turn, so a flip
- *  takes effect on the next callModel. */
+ *  bypass-permissions). dsh owns the actual permission presets, so this is the
+ *  surviving preference surface, not a per-turn gate. */
 let mode: AgentMode = 'default';
 const listeners = new Set<() => void>();
 const notify = (): void => {

@@ -344,8 +344,8 @@ app.put('/:id/effort', async (c) => {
   return c.json({ ok: true, sessionId: id, effort: parsed.data.effort });
 });
 
-// Wipe the session's history (checkpoint + history.jsonl) but keep the
-// session row (id / persona / model / timestamps). Fresh thread, same persona.
+// Drop the session's caches; the dsh log is left intact. The session row
+// (id / persona / model / timestamps) is kept.
 app.post('/:id/reset', async (c) => {
   const id = c.req.param('id');
   const ok = await resetSession(id);
@@ -354,10 +354,9 @@ app.post('/:id/reset', async (c) => {
   return c.json({ ok: true });
 });
 
-// Permanently remove one message from the session — live checkpoint context
-// (RemoveMessage via the addMessages reducer) plus the permanent `messages`
-// archive + FTS sidecars, so the next /history load and a later turn both drop
-// it. The frontend's message id is the archive's message_id (backend-assigned).
+// Delete one message. Not supported: the dsh log is append-only, so the store
+// returns false and the route reports `ok: false`. The frontend's message id is
+// the session log's message id (backend-assigned).
 app.delete('/:id/messages/:msgId', async (c) => {
   const id = c.req.param('id');
   const msgId = c.req.param('msgId');
@@ -366,11 +365,9 @@ app.delete('/:id/messages/:msgId', async (c) => {
   return c.json({ ok });
 });
 
-// Truncate the session at a message (inclusive) - drops that message and
-// everything after it from checkpoint + archive + FTS. Regenerate / edit-resend
-// call this against the user message, then re-send the (edited) text as a
-// fresh turn so the backend never accumulates a duplicate user message or a
-// stale assistant reply.
+// Truncate the session at a message (inclusive) — the regenerate / edit-resend
+// primitive. Not supported for the same append-only reason as the delete path;
+// callers re-send the edited text as a fresh turn once it lands.
 const TruncateSchema = z.object({ fromMessageId: z.string() });
 app.post('/:id/truncate', async (c) => {
   const id = c.req.param('id');
@@ -381,9 +378,8 @@ app.post('/:id/truncate', async (c) => {
   return c.json({ ok });
 });
 
-// Replace one message's content in place (no rerun) - the edit "Save" path.
-// Following messages are NOT truncated; the text is overwritten in checkpoint +
-// archive + FTS so /history reflects the edit on reload.
+// Replace one message's content in place (no rerun) — the edit "Save" path.
+// Not supported: same append-only constraint, the store returns false.
 const ReplaceMessageSchema = z.object({ content: z.string() });
 app.put('/:id/messages/:msgId', async (c) => {
   const id = c.req.param('id');

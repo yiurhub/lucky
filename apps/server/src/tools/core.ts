@@ -35,7 +35,7 @@ export enum InteractiveType {
   ToolApproval = 'tool_approval',
 }
 
-/** Per-tool rendering metadata consumed by the TUI and agent graph. */
+/** Per-tool rendering metadata consumed by the clients' tool cards. */
 export interface ToolMeta {
   /** Keys from tool args to extract as a display label. E.g. `["command"]` shows `● bash (npx tsc)`. */
   displayKeys: string[];

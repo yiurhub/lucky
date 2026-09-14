@@ -6,9 +6,9 @@ import { getLuckyDir } from '@/config/index.js';
 const prettyPrint = process.env.NODE_ENV !== 'production';
 
 /** Hermes parity: ALL process logs go to ~/.lucky/logs/process.log, never to
- *  stdout — stdout is reserved for user-facing output (Ink render, wizard,
- *  CLI results). Otherwise logs interleave with Ink's TTY output and corrupt
- *  the screen. Set LUCKY_LOG_STDOUT=1 to force stdout (debugging only).
+ *  stdout — stdout is reserved for user-facing output (serve's ready line,
+ *  CLI results). Otherwise logs interleave with that output and corrupt a
+ *  terminal screen. Set LUCKY_LOG_STDOUT=1 to force stdout (debugging only).
  *
  *  Rotation: on each process start, if process.log exceeds 5 MB it rotates to
  *  process.1.log (keep 3 generations). Bounded growth, no pino-roll worker. */
@@ -85,9 +85,9 @@ export default function logger(name: string) {
  *  contract) can name it without value-importing this module. */
 export type LuckyLogger = ReturnType<typeof logger>;
 
-// The process accumulates listeners from our own code (cron, mcp, server
-// signals, Ink stdin/resize) and from dependencies (pino-roll's worker
-// thread, mcp-adapters cleanup, readline) — ~21 on a clean `lucky serve`.
+// The process accumulates listeners from our own code (mcp, server signals)
+// and from dependencies (pino-roll's worker thread, mcp-adapters cleanup,
+// readline).
 // Default MaxListeners=10 fires on the first one; bump to 50. If a future
 // bump crosses 50, trace with `node --trace-warnings .../lucky serve`.
 process.setMaxListeners(50);

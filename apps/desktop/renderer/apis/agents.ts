@@ -194,9 +194,9 @@ export async function updateAgent(name: string, patch: { name?: string; descript
   agentsCache = null;
 }
 
-/** Wipe an agent's conversation context (checkpoints + file-history + memory)
- *  without removing the agent — open-webui "New Chat" / Claude Code `/clear`.
- *  The agent row stays; its thread starts fresh on the next message. */
+/** Wipe an agent's conversation context (session caches + memory) without
+ *  removing the agent — open-webui "New Chat" / Claude Code `/clear`. The
+ *  agent row stays; its thread starts fresh on the next message. */
 export async function clearAgentContext(sessionId: string): Promise<void> {
   const base = await getApiBaseUrl();
   const res = await fetch(`${base}/api/v1/sessions/${encodeURIComponent(sessionId)}/reset`, { method: 'POST' });

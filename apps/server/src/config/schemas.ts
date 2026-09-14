@@ -349,7 +349,7 @@ export const LuckyConfigSchema = z.object({
     /** When a tool message's text content exceeds this length, the
      *  compressor replaces it with a one-line placeholder before sending
      *  the older slice to the summariser. The full text stays in the
-     *  checkpoint (history.jsonl) — only the summary input is trimmed. */
+     *  session log — only the summary input is trimmed. */
     toolOutputTrimChars: z.number().int().positive(),
     /** Trigger: fraction of context window that fires the compression
      *  flow (trim tool output, protect head/tail, LLM-summarise the
@@ -358,10 +358,7 @@ export const LuckyConfigSchema = z.object({
     threshold: z.number().min(0.1).max(0.95),
     /** Tool/Human message content (text or base64 image) above this size
      *  is externalised to ~/.lucky/file-history/<sid>/__blobs__/<sha1>;
-     *  the message itself keeps a small {blob,mime,size} reference.
-     *  Applied to BOTH the live checkpoint (on every put) AND the
-     *  archive — the read path re-inflates refs to data URLs for the
-     *  LLM, so vision calls still see real image bytes. */
+     *  the message itself keeps a small {blob,mime,size} reference. */
     blobExternalizeBytes: z.number().int().nonnegative(),
     /** Hermes parity: seconds the summary LLM is in cooldown after a
      *  failed compaction. Subsequent auto-compaction attempts return

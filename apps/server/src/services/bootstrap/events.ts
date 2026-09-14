@@ -66,16 +66,16 @@ export const EVENTS = {
   /** Background AGENT run (send_message / subagent run_in_background) settled.
    *  Payload: { id, agentName, sessionId, parentSessionId, result?, error? }.
    *  The result is also written back into `parentSessionId` as a system
-   *  message; this event lets WS/TUI consumers surface completion live. */
+   *  message; this event lets the WS consumers surface completion live. */
   AGENT_DONE: 'agent:done',
   /** CC AgentSummary parity — a background agent's periodic 3-5 word progress
    *  summary (forked every ~30s). Payload: { id, agentName, summary }. The
-   *  TUI reads it off the registry poll; live2d via the WS bridge. */
+   *  live2d reads it off the registry poll and the WS bridge. */
   AGENT_PROGRESS: 'agent:progress',
   /** A turn parked on a tool approval with no live chat stream to surface it
    *  through (subagent / cron / task / background). Payload:
-   *  { sessionId, agentName, approvals }. TUI listens on the bus; live2d via
-   *  the WS bridge. Resolving resumes the parked session with
+   *  { sessionId, agentName, approvals }. live2d consumes it via the WS
+   *  bridge. Resolving resumes the parked session with
    *  `resumeTurn(sessionId, verdict)` (inline driver). */
   APPROVAL_PENDING: 'approval:pending',
   /** A parked approval/ask was settled from ANY channel (OS window, dsh

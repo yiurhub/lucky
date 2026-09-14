@@ -32,8 +32,8 @@ export async function initOnce(): Promise<boolean> {
   initPermissionStore();
   hydrateMode();
   // Persisted agent defs are pre-registered at boot by `setup()`'s
-  // `loadPersistedAgents()` (so the TUI/HTTP both list saved agents at
-  // start); GET /agents keeps a same idempotent reattach as a fallback.
+  // `loadPersistedAgents()` (so the registry and HTTP both list saved agents
+  // at start); GET /agents keeps a same idempotent reattach as a fallback.
   // markLoaded flips the gate that says "init is done" so async waiters
   // can proceed.
   markLoaded();

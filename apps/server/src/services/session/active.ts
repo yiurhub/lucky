@@ -1,7 +1,6 @@
-/** Active-session pointer. The CLI / TUI flips this so commands that take
- *  `-s/--session` can default to the user's current session. A simple module
- *  singleton — no need for a real pub/sub since the only writes are the
- *  CLI dispatch + the TUI session switcher. */
+/** Active-session pointer. The session routes flip this so a route that takes
+ *  an optional session id can default to the one the user was last on. A
+ *  simple module singleton — no need for a real pub/sub with one writer. */
 import { getSession } from './config.js';
 
 let _activeId: string | null = null;

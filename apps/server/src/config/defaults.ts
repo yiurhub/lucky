@@ -36,7 +36,7 @@ export function createDefaultConfig(): LuckyConfig {
       // Token cap on the LLM-generated summary (truncated defensively).
       summaryMaxTokens: 500,
       // Tool-message text above this is replaced with a placeholder before the
-      // older slice is summarised; the full text stays in the checkpoint.
+      // older slice is summarised; the full text stays in the session log.
       toolOutputTrimChars: 500,
       // Fraction of context window that fires compression. 0.50 keeps the
       // stable system-prompt prefix cache-hot.

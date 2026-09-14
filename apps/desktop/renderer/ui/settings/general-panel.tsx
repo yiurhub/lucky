@@ -94,8 +94,8 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
   }, [refreshSessions]);
 
   // Reasoning effort for the active session (per-session, like model).
-  // Fetched from session stats and re-fetched on session change; the TUI's
-  // /effort command writes the same field, so a refetch after a switch resyncs.
+  // Fetched from session stats and re-fetched on session change; a write
+  // elsewhere is picked up by that refetch.
   const [effort, setEffortState] = useState<string>('');
   // dsh per-model reasoning metadata (efforts + defaultEffort) from the
   // stats endpoint — the effort slider's stop list.
@@ -145,7 +145,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
         return;
       }
       // Resync once on (re)connect — effort may have moved elsewhere while
-      // the socket was down (backend restart, TUI /effort), and a session
+      // the socket was down (backend restart, an effort change), and a session
       // created or deleted in that window was announced to nobody.
       ws.onopen = () => {
         refreshStats();

@@ -358,7 +358,7 @@ app.delete('/:name', async (c) => {
   // Drop the persisted definition; safe to ignore failures — the
   // worst case is an orphan file, surfaced again on next boot.
   await deleteAgentFile(name).catch((e) => log.warn({ err: e?.message, name }, 'agent file delete failed'));
-  // Always wipe the conversation context — checkpoints, memory —
+  // Always wipe the conversation context — session caches, memory —
   // so deleting an agent truly removes its messages (open-webui "delete chat"),
   // including when the prior guard silently skipped it. A session that is still
   // in use (shared with a surviving agent, the active pet session, or `main`)

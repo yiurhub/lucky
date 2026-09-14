@@ -2,8 +2,8 @@
  *  `luckyMcp` service on the embedded dsh tree and pulls its snapshot.
  *  The plugin owns connections (one dsh-mcp-client row per server); this
  *  side owns only config translation and read-model queries. Contained:
- *  every failure logs and returns undefined — lucky's own chat path (and
- *  the QueryEngine interim pool) simply runs without MCP tools. */
+ *  every failure logs and returns undefined — the chat path simply runs
+ *  without MCP tools. */
 
 import { getDshContext, isDshHostReady } from '@/dsh/host.js';
 import logger from '@/utils/logger.js';
