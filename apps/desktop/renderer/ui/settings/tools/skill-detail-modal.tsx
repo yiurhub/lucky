@@ -7,9 +7,9 @@ import { useEffect, useState } from 'react';
 import { Modal, AsyncContent } from '@renderer/ui/primitives';
 import { Icon } from '@renderer/ui/components/icon';
 import { md } from '@renderer/ui/markdown';
-import { PreviewSkeleton } from './hub-preview';
 import css from '../tools-panel.module.css';
 import { makeScoped } from '../scoped';
+import { PreviewSkeleton } from './hub-preview';
 
 const m = makeScoped(css);
 

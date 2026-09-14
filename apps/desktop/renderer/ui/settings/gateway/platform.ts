@@ -30,8 +30,10 @@ export const BRAND_SOURCES: Record<string, string> = {
   weixin: 'https://cdn.simpleicons.org/wechat (Simple Icons "WeChat", CC0)',
   telegram: 'https://cdn.simpleicons.org/telegram (Simple Icons, CC0)',
   discord: 'https://cdn.simpleicons.org/discord (Simple Icons, CC0)',
-  wecom: 'https://api.iconify.design/tdesign/logo-wecom-filled.svg (Tencent TDesign icon set); fill #0082EF from work.weixin.qq.com',
-  dingtalk: 'https://api.iconify.design/ant-design/dingtalk.svg (Ant Design icon set, MIT); fill #1EBAFD from the dingtalk.com wordmark',
+  wecom:
+    'https://api.iconify.design/tdesign/logo-wecom-filled.svg (Tencent TDesign icon set); fill #0082EF from work.weixin.qq.com',
+  dingtalk:
+    'https://api.iconify.design/ant-design/dingtalk.svg (Ant Design icon set, MIT); fill #1EBAFD from the dingtalk.com wordmark',
   feishu: 'https://www.feishu.cn/favicon.ico (official site asset)',
 };
 

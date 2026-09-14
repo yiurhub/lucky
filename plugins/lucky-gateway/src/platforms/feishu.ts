@@ -26,7 +26,8 @@ const TOKEN_REFRESH_MS = 105 * 60 * 1000; // 1h45m (2h token TTL margin)
 const MAX_MESSAGE_LENGTH = 8000;
 /** A reply that looks like markdown goes out as a `post` message, whose `md`
  *  element the client renders (feishu `_MARKDOWN_HINT_RE`). */
-const MARKDOWN_HINT = /(^#{1,6}\s)|(^\s*[-*]\s)|(^\s*\d+\.\s)|(^\s*---+\s*$)|(```)|(`[^`\n]+`)|(\*\*[^*\n].+?\*\*)|(~~[^~\n].+?~~)|(\*[^*\n]+\*)|(\[[^\]]+\]\([^)]+\))|(^>\s)/m;
+const MARKDOWN_HINT =
+  /(^#{1,6}\s)|(^\s*[-*]\s)|(^\s*\d+\.\s)|(^\s*---+\s*$)|(```)|(`[^`\n]+`)|(\*\*[^*\n].+?\*\*)|(~~[^~\n].+?~~)|(\*[^*\n]+\*)|(\[[^\]]+\]\([^)]+\))|(^>\s)/m;
 /** `md` elements do not render tables at all — such a reply stays plain text
  *  rather than arriving blank (feishu `_MARKDOWN_TABLE_RE`). */
 const MARKDOWN_TABLE = /^\|.*\|\n\|[-|: ]+\|/m;
@@ -178,19 +179,13 @@ export class FeishuAdapter implements BasePlatformAdapter {
    *  A reply longer than the cap is split, not cut. A streaming preview stays
    *  plain text: the message type is fixed when the message is created, so an
    *  edit cannot change it. */
-  send = async (
-    chatId: string,
-    content: string,
-    _replyTo?: string,
-    metadata?: SendMetadata
-  ): Promise<SendResult> => {
+  send = async (chatId: string, content: string, _replyTo?: string, metadata?: SendMetadata): Promise<SendResult> => {
     if (!content?.trim() || !this.token) {
       return { success: !content?.trim(), error: !this.token ? 'no token' : undefined };
     }
     let last: SendResult = { success: false, error: 'empty reply' };
     for (const chunk of chunkMarkdown(content, MAX_MESSAGE_LENGTH)) {
-      const [msgType, payload] =
-        metadata?.preview === true ? ['text', { text: chunk }] : outboundPayload(chunk);
+      const [msgType, payload] = metadata?.preview === true ? ['text', { text: chunk }] : outboundPayload(chunk);
       last = await this.sendStructured(chatId, msgType, payload);
       // A post body the platform refuses still delivers as plain text.
       if (!last.success && msgType === 'post') last = await this.sendStructured(chatId, 'text', { text: chunk });

@@ -36,8 +36,9 @@ const desktopTools = {
   load(id) {
     if (posix(id).toLowerCase() !== posix(DESKTOP_TOOLS).toLowerCase()) return null;
     const source = readFileSync(DESKTOP_TOOLS, 'utf-8');
-    if (!source.includes("from '@server/tools/core'"))
+    if (!source.includes("from '@server/tools/core'")) {
       throw new Error(`no @server/tools/core import in ${DESKTOP_TOOLS}`);
+    }
     return source.replace("from '@server/tools/core'", `from '${HOST_TOOLS_CORE}'`);
   },
 };

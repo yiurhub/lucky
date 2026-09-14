@@ -88,11 +88,7 @@ export function VoiceRegistryCard({
         </Button>
       </div>
       {allEngines === null ? (
-        <AdaptiveGridSkeleton
-          rowHeight={VOICE_ROW_PX}
-          className="voice-grid"
-          itemClassName="voice-card is-skeleton"
-        />
+        <AdaptiveGridSkeleton rowHeight={VOICE_ROW_PX} className="voice-grid" itemClassName="voice-card is-skeleton" />
       ) : (
         <>
           <div className="engine-filter">

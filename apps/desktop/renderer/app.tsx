@@ -869,7 +869,14 @@ export default function App(): React.JSX.Element {
       offBubble();
       offAi();
     };
-  }, [dispatchChat, chatState.surface, chatState.ttsEnabled, chatState.autoPlayTTS, chatState.ttsPreset, personasState.current?.voice]);
+  }, [
+    dispatchChat,
+    chatState.surface,
+    chatState.ttsEnabled,
+    chatState.autoPlayTTS,
+    chatState.ttsPreset,
+    personasState.current?.voice,
+  ]);
 
   // Multi-agent delegate (Claude Code Task model) — the leader LLM called
   // its `delegate` tool which now streams per-peer chunks via

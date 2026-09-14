@@ -21,9 +21,9 @@ import { Service } from '@deepseek-ai/cordis';
 import type { ToolCallKind, ToolCallView, ToolDefinition } from '@deepseek-ai/dsh-tools';
 import z from '@deepseek-ai/schemastery';
 import { toJSONSchema } from 'zod';
-import { LIVE2D_TOOLS } from '../../../apps/desktop/renderer/live2d/tools.js';
 import { getLuckyDir } from 'lucky/dist/config/defaults.js';
 import { toolMeta, type LuckyTool, type ToolMeta } from 'lucky/dist/tools/core.js';
+import { LIVE2D_TOOLS } from '../../../apps/desktop/renderer/live2d/tools.js';
 
 /** Child-plugin name — this module's own identity, not a package. */
 export const name = '@lucky/dsh-tools/live2d';

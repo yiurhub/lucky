@@ -19,8 +19,8 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type {} from '@deepseek-ai/dsh-user-approval';
 import type { AskUserQuestionAnswer, AskUserQuestionItem } from '@deepseek-ai/dsh-user-questions';
-import { getAdapter } from './index.js';
 import logger from './logger.js';
+import { getAdapter } from './index.js';
 
 const log = logger('gateway:parks');
 
@@ -74,8 +74,7 @@ function argsOf(
   if (!callId) return {};
   try {
     const events = agent.session?.snapshotEvents() as
-      | Array<{ type: string; data?: { callId?: string; arguments?: string } }>
-      | undefined;
+      Array<{ type: string; data?: { callId?: string; arguments?: string } }> | undefined;
     for (let i = (events?.length ?? 0) - 1; i >= 0; i--) {
       const event = events![i]!;
       if (event.type === 'tool/call' && event.data?.callId === callId) {
@@ -186,7 +185,9 @@ function hold<T>(
         }
         // Not an answer: the question is still open, so it is repeated rather
         // than settled with a verdict the model would misread.
-        await getAdapter(instanceId)?.send(chatId, prompt).catch(() => undefined);
+        await getAdapter(instanceId)
+          ?.send(chatId, prompt)
+          .catch(() => undefined);
         return true;
       },
     });

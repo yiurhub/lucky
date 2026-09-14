@@ -573,7 +573,10 @@ export async function deleteSession(id: string, caller: SessionDeleteCaller): Pr
         const registry = ctx.workspaceRegistry;
         const alreadyArchived = registry?.archivedSessionIds?.includes(id) ?? false;
         await registry?.archiveSession(id);
-        log.info({ sessionId: id, caller, registryMounted: registry !== undefined, alreadyArchived }, 'session archived');
+        log.info(
+          { sessionId: id, caller, registryMounted: registry !== undefined, alreadyArchived },
+          'session archived'
+        );
       } else {
         log.warn({ sessionId: id, caller }, 'session archive skipped: dsh host down');
       }

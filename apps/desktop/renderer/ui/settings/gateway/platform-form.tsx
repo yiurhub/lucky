@@ -68,7 +68,10 @@ const PLATFORM_SPECS: Record<string, { fields: FieldSpec[] }> = {
     ],
   },
   wecom: {
-    fields: [{ key: 'bot_id', label: 'Bot ID' }, { key: 'secret', label: 'Secret', credential: true }],
+    fields: [
+      { key: 'bot_id', label: 'Bot ID' },
+      { key: 'secret', label: 'Secret', credential: true },
+    ],
   },
   dingtalk: {
     fields: [
@@ -224,8 +227,7 @@ export function PlatformForm({
    *  answers without it must leave the field unlabelled rather than read as
    *  unset. A slot the instance declares no reference for resolves nowhere. */
   const credentialRead = current?.credentialConfigured !== undefined;
-  const credentialSet = (slot: string): boolean =>
-    current?.credentialConfigured?.[refOfSlot(selected, slot)] ?? false;
+  const credentialSet = (slot: string): boolean => current?.credentialConfigured?.[refOfSlot(selected, slot)] ?? false;
   /** An enabled instance whose secret slots resolve to nothing cannot connect,
    *  and the log's "resolved as unset" is not where an operator looks. */
   const missingCredential =
@@ -706,7 +708,9 @@ export function PlatformForm({
             }}
             onClose={() => setConfirmRemove(null)}
           >
-            <p className={m('gw-field-hint')}>该实例会从配置里移除并断开，保存后生效；已写入的密钥仍留在 dsh 凭据存储里。</p>
+            <p className={m('gw-field-hint')}>
+              该实例会从配置里移除并断开，保存后生效；已写入的密钥仍留在 dsh 凭据存储里。
+            </p>
           </Modal>
         </div>
       ) : (

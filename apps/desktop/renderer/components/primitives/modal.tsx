@@ -13,8 +13,8 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Button } from './controls';
 import { Icon } from '../icon';
+import { Button } from './controls';
 
 /** Mount an overlay one frame before revealing it and keep it mounted
  *  briefly after `open` drops so a CSS exit transition can play before

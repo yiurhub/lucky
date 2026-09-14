@@ -3,9 +3,9 @@
 // card and the timeline can reference the same visualisations.
 
 import type { SessionStats, TrajectoryKind } from '@shared/types';
-import type { ContextOccupancy } from './context-occupancy';
 import css from '../sessions-panel.module.css';
 import { makeScoped } from '../scoped';
+import type { ContextOccupancy } from './context-occupancy';
 
 const m = makeScoped(css);
 

@@ -109,10 +109,13 @@ export function GatewayPanel(): React.JSX.Element {
   // comes back unbound here without the operator touching anything.
   useEffect(
     () =>
-      connectEvents((event) => {
-        if (event !== 'session.added' && event !== 'session.removed') return;
-        for (const key of ['sessions', 'config']) void queryClient.invalidateQueries({ queryKey: ['gateway', key] });
-      }, () => {}),
+      connectEvents(
+        (event) => {
+          if (event !== 'session.added' && event !== 'session.removed') return;
+          for (const key of ['sessions', 'config']) void queryClient.invalidateQueries({ queryKey: ['gateway', key] });
+        },
+        () => {}
+      ),
     [queryClient]
   );
   // The picker offers conversations, so it carries dsh's visibility rule — a

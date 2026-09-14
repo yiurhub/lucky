@@ -2,18 +2,7 @@ import { join, basename, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { copyFile, mkdir, readFile, readdir, rename, stat, unlink } from 'node:fs/promises';
-import {
-  app,
-  BrowserWindow,
-  ipcMain,
-  protocol,
-  screen,
-  Menu,
-  globalShortcut,
-  dialog,
-  session,
-  shell,
-} from 'electron';
+import { app, BrowserWindow, ipcMain, protocol, screen, Menu, globalShortcut, dialog, session, shell } from 'electron';
 import { WINDOW_LIMITS } from '@shared/app-config.js';
 import type {
   Settings,
@@ -1068,9 +1057,7 @@ function registerIpc(): void {
       if (params.anchorMessageId) qs.set('anchor_message_id', params.anchorMessageId);
       if (params.contentMode) qs.set('content_mode', params.contentMode);
       const q = qs.toString();
-      return backendGet<MessageCursorPage>(
-        `/api/v1/sessions/${params.id}/messages${q ? `?${q}` : ''}`
-      );
+      return backendGet<MessageCursorPage>(`/api/v1/sessions/${params.id}/messages${q ? `?${q}` : ''}`);
     }
   );
   h('sessions:delete', (id: string) => backendDelete<{ ok: boolean }>(`/api/v1/sessions/${id}`));

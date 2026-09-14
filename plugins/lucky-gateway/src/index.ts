@@ -71,10 +71,7 @@ const ROUTE_MOUNTED = new Set(['webhook']);
 /** Live adapters by instance id (only connected ones). */
 const adapters = new Map<string, BasePlatformAdapter>();
 /** Per-instance connect status (connected / error / disabled). */
-const status = new Map<
-  string,
-  { platform: string; state: 'connected' | 'error' | 'disabled'; error?: string }
->();
+const status = new Map<string, { platform: string; state: 'connected' | 'error' | 'disabled'; error?: string }>();
 /** Per-instance message counters since boot (visualization stats). */
 const metrics = new Map<string, { inbound: number; outbound: number; failed: number }>();
 const bumpMetric = (id: string, key: 'inbound' | 'outbound' | 'failed'): void => {
@@ -90,8 +87,7 @@ const bumpMetric = (id: string, key: 'inbound' | 'outbound' | 'failed'): void =>
  *  credential provider after this plugin is still reached. Null on a host
  *  that composes none — a config declaring references then fails loud. */
 let hostCtx: Context | null = null;
-const credentialSeam = (): CredentialFace | null =>
-  (hostCtx?.get('credentials') as CredentialFace | undefined) ?? null;
+const credentialSeam = (): CredentialFace | null => (hostCtx?.get('credentials') as CredentialFace | undefined) ?? null;
 
 /** Inbound-message dispatcher — apply() registers the real callback below:
  *  an inbound platform message drives an agent turn through the lucky
@@ -143,9 +139,7 @@ async function writeSessionBinding(
 function senderAdmitted(config: PlatformConfig | undefined, source: SessionSource): boolean {
   if (config?.platform === 'webhook') return true;
   const raw = config?.extra.allow_from;
-  const ids = (Array.isArray(raw) ? raw : String(raw ?? '').split(','))
-    .map((v) => String(v).trim())
-    .filter(Boolean);
+  const ids = (Array.isArray(raw) ? raw : String(raw ?? '').split(',')).map((v) => String(v).trim()).filter(Boolean);
   if (ids.length === 0) return true;
   return ids.includes('*') || (!!source.userId && ids.includes(String(source.userId)));
 }
@@ -417,8 +411,7 @@ export async function deliver(target: DeliveryTarget, content: string, replyTo?:
     bumpMetric(String(target.platform), 'failed');
     return { success: false, error: `instance "${target.platform}" not connected` };
   }
-  const chatId =
-    target.chatId ?? (await loadGatewayConfig()).platforms[String(target.platform)]?.homeChannel?.chatId;
+  const chatId = target.chatId ?? (await loadGatewayConfig()).platforms[String(target.platform)]?.homeChannel?.chatId;
   if (!chatId) return { success: false, error: `no chat id + no home channel for "${target.platform}"` };
   return adapter.send(chatId, content, replyTo);
 }
@@ -432,10 +425,7 @@ export function streamSink(msg: InboundMessage): StreamedReply {
 /** One outbound message's media references, split from its text. Only an
  *  adapter that can carry files extracts them: a reference left in the text of
  *  a platform that would drop it is worse than one that arrives as-is. */
-function extractMedia(
-  adapter: BasePlatformAdapter,
-  content: string
-): { media: OutboundMedia[]; remainder: string } {
+function extractMedia(adapter: BasePlatformAdapter, content: string): { media: OutboundMedia[]; remainder: string } {
   return adapter.sendImage ? extractOutboundMedia(content) : { media: [], remainder: content };
 }
 
@@ -791,9 +781,7 @@ export class LuckyGatewayService extends Service {
       return { success: false, error: `instance "${instanceId}" not connected` };
     }
     const chat =
-      chatId ??
-      lastChat.get(instanceId) ??
-      (await loadGatewayConfig()).platforms[instanceId]?.homeChannel?.chatId;
+      chatId ?? lastChat.get(instanceId) ?? (await loadGatewayConfig()).platforms[instanceId]?.homeChannel?.chatId;
     if (!chat) {
       bumpMetric(instanceId, 'failed');
       return { success: false, error: `no chat id + no home channel for "${instanceId}"` };

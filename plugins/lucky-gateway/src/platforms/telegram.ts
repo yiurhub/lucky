@@ -260,7 +260,7 @@ export class TelegramAdapter implements BasePlatformAdapter {
     } catch (e: any) {
       return { success: false, error: e.message };
     }
-  };
+  }
 
   sendTyping = async (chatId: string): Promise<void> => {
     try {
