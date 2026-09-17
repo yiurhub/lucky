@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { Settings, TtsPreset, Persona } from '@shared/types';
 import { defaultTtsBody } from '@shared/types';
+import { probeHealth } from '@renderer/core/api-client';
 import { useStores } from './context';
 import type { ChatAction } from './chat-store';
 
@@ -112,11 +113,25 @@ export function useInit() {
         // the pet window plays with whatever the user last set.
         syncTtsToChat(settings, chat);
 
+        // Nothing that lives in the backend is asked before the backend is
+        // ready: the same `/health` verdict the windows' readiness dot uses is
+        // the gate, so a boot that outruns `lucky serve` (or the desktop's own
+        // spawn of it) waits here instead of firing reads into a void. The
+        // retry loop below still covers the cold session fold that follows a
+        // ready verdict.
+        const deadline = Date.now() + INIT_TIMEOUT_MS;
+        for (;;) {
+          const probe = await probeHealth(settings.apiBaseUrl);
+          if (cancelled) return;
+          if (probe.state === 'live' || Date.now() >= deadline) break;
+          await new Promise((resolve) => setTimeout(resolve, PERSONA_RETRY_MS));
+        }
+        if (cancelled) return;
+
         // The bound persona is only knowable from the backend, which 404s a
         // session it hasn't materialized yet. Re-pull until it lands rather
         // than boot on an unresolved persona; the timeout above reports the
         // failure if it never does.
-        const deadline = Date.now() + INIT_TIMEOUT_MS;
         let persona = await loadPersonasTriple(() => cancelled);
         while (!cancelled && !persona && Date.now() < deadline) {
           await new Promise((resolve) => setTimeout(resolve, PERSONA_RETRY_MS));
