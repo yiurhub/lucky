@@ -5,6 +5,7 @@ import { Input } from '@renderer/chat/input';
 import { ActionPanel } from '@renderer/ui/components/action-panel';
 import { ToastItem } from '@renderer/ui/components/toast';
 import { useStores, useChatActions, useInit } from '@renderer/stores';
+import { useHealthProbe } from '@renderer/core/health/use-health-probe';
 import { sendMessage, cancelActive, wasLastStreamInterrupted, feedMirrorEvent } from '@renderer/chat/sse-client';
 import type { BubbleMessage } from '@renderer/chat/bubble';
 import { getSessionId } from '@renderer/apis/base';
@@ -88,7 +89,11 @@ export default function App(): React.JSX.Element {
   // on screen — the legacy path used a non-streaming IPC that dropped the
   // resumed reply, leaving the bubble overlay frozen on the approval's
   // last token.
-  // Boot: load settings, current persona, models, subscribe to file-watcher events.
+  // Boot: load settings, subscribe to file-watcher events, and — on the
+  // readiness dot's first live edge — the backend-owned persona triple
+  // (useInit). The probe feeds that dot, so it runs here too: this window is a
+  // window root like the console, which already calls it.
+  useHealthProbe();
   useInit();
 
   const stageRef = useRef<StageController | null>(null);

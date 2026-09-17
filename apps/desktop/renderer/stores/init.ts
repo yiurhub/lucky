@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { Settings, TtsPreset, Persona } from '@shared/types';
 import { defaultTtsBody } from '@shared/types';
-import { probeHealth } from '@renderer/core/api-client';
 import { useStores } from './context';
 import type { ChatAction } from './chat-store';
 
@@ -50,10 +49,9 @@ export function useInit() {
   const prevLiveRef = useRef(false);
 
   /** Fetch the personas / current / models triple and dispatch into the store.
-   *  Shared by the initial load and the backend-online refetch so a window
-   *  opened before `lucky serve` (backendGet falls through to null -> empty
-   *  list) fills in once the health probe flips live. `silent` skips the
-   *  loading spinner so the recovery refetch doesn't flash a skeleton. */
+   *  The readiness edge below is its only caller, so a window that opens before
+   *  `lucky serve` answers asks it nothing until the probe flips live. `silent`
+   *  skips the loading spinner so a re-pull doesn't flash a skeleton. */
   const loadPersonasTriple = useCallback(
     async (isCancelled: () => boolean, silent = false): Promise<Persona | null> => {
       if (!silent) dispatchPersonas({ type: 'set-loading', loading: true });
@@ -112,43 +110,17 @@ export function useInit() {
         // Seed the in-memory chat TTS cache from the persisted values so
         // the pet window plays with whatever the user last set.
         syncTtsToChat(settings, chat);
-
-        // Nothing that lives in the backend is asked before the backend is
-        // ready: the same `/health` verdict the windows' readiness dot uses is
-        // the gate, so a boot that outruns `lucky serve` (or the desktop's own
-        // spawn of it) waits here instead of firing reads into a void. The
-        // retry loop below still covers the cold session fold that follows a
-        // ready verdict.
-        const deadline = Date.now() + INIT_TIMEOUT_MS;
-        for (;;) {
-          const probe = await probeHealth(settings.apiBaseUrl);
-          if (cancelled) return;
-          if (probe.state === 'live' || Date.now() >= deadline) break;
-          await new Promise((resolve) => setTimeout(resolve, PERSONA_RETRY_MS));
-        }
-        if (cancelled) return;
-
-        // The bound persona is only knowable from the backend, which 404s a
-        // session it hasn't materialized yet. Re-pull until it lands rather
-        // than boot on an unresolved persona; the timeout above reports the
-        // failure if it never does.
-        let persona = await loadPersonasTriple(() => cancelled);
-        while (!cancelled && !persona && Date.now() < deadline) {
-          await new Promise((resolve) => setTimeout(resolve, PERSONA_RETRY_MS));
-          if (cancelled) return;
-          persona = await loadPersonasTriple(() => cancelled, true);
-        }
-        if (cancelled) return;
-        console.log('[init] done');
-        doneRef.current = persona !== null;
+        // Backend-owned reads are not started here: the readiness dot's first
+        // `live` edge below loads the persona triple, so nothing is asked of a
+        // backend that has not answered yet.
       } catch (e) {
         if (cancelled) return;
         erroredRef.current = true;
         const msg = (e as Error).message || String(e);
         console.error('[init] failed:', e);
         dispatchUI({ type: 'set-init-error', error: msg });
-        // Boot died before (or inside) the persona read — see the timeout
-        // path above.
+        // Boot died before the readiness edge could load the persona triple —
+        // see the timeout path above.
         dispatchPersonas({ type: 'set-loading', loading: false });
       }
     })();
@@ -201,23 +173,36 @@ export function useInit() {
     };
   }, [dispatchUI, dispatchPersonas, chat, loadPersonasTriple]);
 
-  // Backend-online recovery: the startup fetch above silently yields an empty
-  // list when `lucky serve` hasn't started yet (backendGet falls through to
-  // null -> []). The health probe polls /health; when it resolves `live` and
-  // the list is still empty, re-pull the triple so the character page fills in
-  // without a reopen. `probing` is a transient pre-resolved state on every
-  // poll cycle and is ignored, so this never fires on a steady live cycle.
+  // Backend-owned reads, loaded on the readiness dot's offline→live edge: the
+  // probe (`useHealthProbe`, called once at the window root) is the gate, so a
+  // window that opens before `lucky serve` is ready asks it nothing until it
+  // answers. The re-pull loop covers the cold session fold that follows a ready
+  // verdict — `serve` binds the port before the dsh phase materializes
+  // sessions. `probing` is a transient pre-resolved state on every poll cycle
+  // and is ignored, so this never re-loads on a steady live cycle.
   useEffect(() => {
     if (health.state === 'probing') return;
     const live = health.state === 'live';
     const wasLive = prevLiveRef.current;
     prevLiveRef.current = live;
-    if (live && !wasLive && personasState.list.length === 0) {
-      let cancelled = false;
-      void loadPersonasTriple(() => cancelled, true).catch(() => {});
-      return () => {
-        cancelled = true;
-      };
-    }
+    if (!live || wasLive || personasState.list.length > 0) return;
+    let cancelled = false;
+    const deadline = Date.now() + INIT_TIMEOUT_MS;
+    void (async () => {
+      const isCancelled = (): boolean => cancelled;
+      let persona = await loadPersonasTriple(isCancelled);
+      while (!cancelled && !persona && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, PERSONA_RETRY_MS));
+        if (cancelled) return;
+        persona = await loadPersonasTriple(isCancelled, true);
+      }
+      if (!cancelled && persona) {
+        console.log('[init] done');
+        doneRef.current = true;
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [health.state, personasState.list, loadPersonasTriple]);
 }
