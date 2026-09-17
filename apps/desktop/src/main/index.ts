@@ -850,24 +850,13 @@ function registerIpc(): void {
     return err.name === 'TimeoutError' ? `后端超过 ${BACKEND_TIMEOUT_MS / 1000}s 未响应` : err.message;
   }
 
-  /** A backend that is not reachable yet is a supported state, not a failure:
-   *  the read helpers below hand their callers null / `status: 0`, the
-   *  renderer treats that as "not up yet" and refetches when the health probe
-   *  flips live, and a backend that died is respawned (backend.ts). A boot that
-   *  reads before `lucky serve` is listening is ordinary, so it is logged at
-   *  debug — a rejected *response* is still an error by the callers that own
-   *  it, and the renderer's own health surfaces report the state to the user. */
-  function logUnreachable(method: string, path: string, e: unknown): void {
-    log.debug(`backend ${method} ${path} unreachable: ${fetchFailMsg(e)} — treated as "not up yet"`);
-  }
-
   async function backendGet<T>(path: string): Promise<T | null> {
     try {
       const res = await fetch(`${settings.apiBaseUrl}${path}`, { signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS) });
       if (!res.ok) return null;
       return (await res.json()) as T;
     } catch (e) {
-      logUnreachable('GET', path, e);
+      log.error(`backend GET ${path} failed: ${fetchFailMsg(e)}`);
       return null;
     }
   }
@@ -888,7 +877,7 @@ function registerIpc(): void {
       return { ok: true, data: (await res.json()) as T };
     } catch (e) {
       const msg = (e as Error).message;
-      logUnreachable('GET', path, e);
+      log.error(`backend GET ${path} failed: ${msg}`);
       return { ok: false, status: 0, error: msg };
     }
   }
