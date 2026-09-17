@@ -1,5 +1,6 @@
 packages:
   - apps/*
+  - packages/*
   - plugins/*
 nodeLinker: hoisted
 # Deliberate cycle: the server composes @lucky/* plugins, the plugins' built

@@ -14,6 +14,7 @@
     "dev": "node --import tsx --watch src/index.ts",
     "preserve": "node ../../scripts/build-plugins.mjs",
     "serve": "node --import tsx src/index.ts serve",
+    "selfcheck": "node --test-force-exit --import tsx --test \"src/**/*.selfcheck.mts\"",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.plugins.json",
     "lint": "eslint src",
     "lint:fix": "eslint src --fix",
@@ -41,6 +42,7 @@
     "@deepseek-ai/dsh-user-approval": "^0.1.5-rc.2",
     "@deepseek-ai/dsh-user-questions": "^0.1.5-rc.2",
     "@hono/node-server": "^2.0.4",
+    "@lucky/assets": "workspace:*",
     "@lucky/dsh-bundle": "workspace:*",
     "@lucky/dsh-bridge": "workspace:*",
     "@lucky/dsh-gateway": "workspace:*",
@@ -91,9 +93,17 @@
     "typescript-eslint": "^8.67.0"
   },
   "module": "src/index.ts",
-  "private": true,
   "exports": {
     "./dist/*": "./dist/*",
     "./package.json": "./package.json"
-  }
+  },
+  "license": "MIT",
+  "bin": {
+    "lucky": "dist/index.js"
+  },
+  "files": [
+    "dist/**",
+    "public/**",
+    "package.json"
+  ]
 }

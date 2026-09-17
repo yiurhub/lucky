@@ -12,8 +12,10 @@
     "./client": "./client.js"
   },
   "files": [
-    "src",
-    "client.js"
+    "lib/**",
+    "src/**",
+    "client.js",
+    "package.json"
   ],
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.2",
@@ -27,5 +29,9 @@
       "platform": "web"
     }
   },
-  "isLuckyPlugin": true
+  "isLuckyPlugin": true,
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
 }

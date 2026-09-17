@@ -1,14 +1,31 @@
-{"name":"@lucky/dsh-tool-persona","version":"0.1.0","description":"Lucky's edit_persona tool as an independent dsh tool plugin","type":"module","main":"./lib/index.js","exports":{
-  ".": {
-    "types": "./src/index.ts",
-    "default": "./lib/index.js"
+{
+  "name": "@lucky/dsh-tool-persona",
+  "version": "0.1.0",
+  "description": "Lucky's edit_persona tool as an independent dsh tool plugin",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./lib/index.js"
+    }
+  },
+  "files": [
+    "lib/**",
+    "src/**",
+    "package.json"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.2",
+    "@deepseek-ai/dsh-tools": "^0.1.5-rc.2"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "^3.18.1",
+    "lucky": "workspace:*"
+  },
+  "isLuckyPlugin": true,
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
   }
-},"files":[
-  "src"
-],"peerDependencies":{
-  "@deepseek-ai/cordis": "^4.0.2",
-  "@deepseek-ai/dsh-tools": "^0.1.5-rc.2"
-},"dependencies":{
-  "@deepseek-ai/schemastery": "^3.18.1",
-  "lucky": "workspace:*"
-},"isLuckyPlugin":true}
+}

@@ -39,8 +39,8 @@ vec0.dll
 plugins/*/lib/
 plugins/*/index.js
 
-# electron-builder output
-release/
+# desktop packaging: staged backend runtime + electron-builder output
+apps/desktop/.desktop-build/
 
 # dsh token sheet extracted at build time from @deepseek-ai/dsh-client-ui-theme
 apps/desktop/renderer/generated/

@@ -11,7 +11,9 @@
     }
   },
   "files": [
-    "src"
+    "lib/**",
+    "src/**",
+    "package.json"
   ],
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.2",
@@ -23,5 +25,9 @@
   "dependencies": {
     "@deepseek-ai/schemastery": "^3.18.1"
   },
-  "isLuckyPlugin": true
+  "isLuckyPlugin": true,
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
 }

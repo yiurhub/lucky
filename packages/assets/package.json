@@ -1,0 +1,22 @@
+{
+  "name": "@lucky/assets",
+  "version": "0.1.0",
+  "description": "App art shared by the lucky backend and the desktop client — one owner per file, referenced by package instead of across app trees",
+  "type": "module",
+  "license": "MIT",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./favicon.ico": "./assets/favicon.ico",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "assets"
+  ]
+}
