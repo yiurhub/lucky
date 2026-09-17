@@ -256,3 +256,90 @@
 }
 .tce-preview-brand { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .tce-preview-brand :global(.tce-preview-val) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ── Coding-plan usage readout on a provider row ─────────────────────
+   Quiet spec-text register, like .provider-meta: the fact line the card
+   states, never a chip. Utilization carries the only colour. */
+/* The row and the tail centre their items, which keeps the 20px refresh
+   button on the same axis as the text boxes beside it. Baseline belongs one
+   level in, on the tier itself: a CJK glyph box and a Latin digit box have
+   very different ascents, so centring those two leaves the label floating
+   above the number — sharing one baseline is what lines them up. */
+.cp-usage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 10px;
+  /* The line box is the row's height, and the refresh button below sizes
+     itself to it (`1lh`) — text and icon are then the SAME box, so they
+     cannot drift apart no matter which font a glyph falls back to. */
+  font: 500 10.5px/20px var(--dsw-font-family);
+  color: var(--dsw-alias-label-tertiary);
+}
+.cp-usage-tiers { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.cp-usage-tier { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+/* Time + refresh travel as one unit: in the wrapping row above they could be
+   split across lines, leaving the icon off the text it belongs beside. */
+.cp-usage-tail { display: inline-flex; align-items: center; gap: 5px; }
+.cp-usage-label { letter-spacing: 0.07em; text-transform: uppercase; }
+.cp-usage-value { font-weight: 600; font-variant-numeric: tabular-nums; }
+.cp-usage-value.is-ok { color: var(--dsw-alias-state-success-primary); }
+.cp-usage-value.is-warn { color: var(--dsw-alias-state-warn-primary); }
+.cp-usage-value.is-critical { color: var(--dsw-alias-state-error-primary); }
+.cp-usage-reset, .cp-usage-time { opacity: 0.7; }
+.cp-usage-state { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.cp-usage-state.is-expired { color: var(--dsw-alias-state-warn-primary); }
+.cp-usage-state.is-failed { color: var(--dsw-alias-state-error-primary); }
+.cp-usage-refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  /* == the row's line box, so the icon is boxed exactly like the text. */
+  width: 1lh;
+  height: 1lh;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+  color: var(--dsw-alias-label-tertiary);
+  transition: background var(--ds-transition-duration) var(--ds-ease-in-out),
+    color var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+.cp-usage-refresh:hover:not(:disabled) {
+  background: var(--dsw-alias-state-business-tertiary);
+  color: var(--dsw-alias-state-business-primary);
+}
+.cp-usage-refresh:disabled { cursor: default; opacity: 0.55; }
+.cp-usage-refresh.is-busy svg { animation: cp-usage-spin 0.9s linear infinite; }
+@keyframes cp-usage-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cp-usage-refresh svg { animation: none; }
+}
+
+/* Stacked sub-fields inside a strip's control slot — the slot itself is a
+   gap-less column, so the rhythm is owned here. */
+.cp-config { display: flex; flex-direction: column; gap: 10px; }
+
+/* Plan badge + plain numeric + the truncated extra note on a generic row. */
+.cp-usage-plan { font-weight: 600; color: var(--dsw-alias-label-secondary); }
+.cp-usage-plain { font-variant-numeric: tabular-nums; }
+.cp-usage-extra { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.7; }
+
+/* ── Usage-query configuration panel ────────────────────────────────
+   Section cards inside the FormModal body, in the same quiet register
+   as the rest of the settings surfaces. */
+.cp-card { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; padding: 12px 14px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 12px; background: color-mix(in srgb, var(--dsw-static-neutral-00) 60%, transparent); }
+.cp-card.is-row { flex-direction: row; align-items: center; justify-content: space-between; }
+.cp-card-title { font: 600 12.5px/1.4 var(--dsw-font-family); color: var(--dsw-alias-label-primary); }
+.cp-hint { font: 400 11px/1.6 var(--dsw-font-family); color: var(--dsw-alias-label-tertiary); }
+.cp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.cp-templates { display: flex; flex-wrap: wrap; gap: 6px; }
+.cp-template { padding: 5px 11px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 9px; background: transparent; color: var(--dsw-alias-label-secondary); font: 500 11.5px/1.4 var(--dsw-font-family); cursor: pointer; transition: background var(--ds-transition-duration) var(--ds-ease-in-out), border-color var(--ds-transition-duration) var(--ds-ease-in-out), color var(--ds-transition-duration) var(--ds-ease-in-out); }
+.cp-template:hover { border-color: var(--dsw-alias-border-l2); color: var(--dsw-alias-label-primary); }
+.cp-template.is-selected { background: var(--dsw-alias-state-business-tertiary); border-color: var(--dsw-alias-state-business-primary); color: var(--dsw-alias-state-business-primary); }
+.cp-pre { margin: 0; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 9px; background: color-mix(in srgb, var(--dsw-static-neutral-bluish-1000) 4%, transparent); font: 400 11px/1.6 ui-monospace, monospace; color: var(--dsw-alias-label-secondary); overflow-x: auto; }

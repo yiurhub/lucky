@@ -2,9 +2,12 @@
  *  onboarding flow and the
  *  `/api/v1/providers/catalog` browse source (`src/api/routes/core/provider.ts`).
  *
- *  Base set is a 1:1 port of cc-switch's `hermesProviderPresets` (the app
- *  lucky's runtime is aligned with), plus the official/local providers lucky
- *  actually ships (anthropic / openai / gemini / xai / ollama / lmstudio).
+ *  Base set is cc-switch's provider presets, unioned across its app families
+ *  and deduped by provider — except where a host serves a different base URL
+ *  per protocol, which keeps one row per root so the pairing stays fixed: the hermes table carries most of them, plus the
+ *  claude family's Anthropic Messages rows for the providers hermes only lists
+ *  on a protocol lucky has no transport for, and the official/local providers
+ *  lucky actually ships (anthropic / openai / gemini / xai / ollama).
  *  Field mapping from cc-switch: `settingsConfig.name` → id (underscores
  *  become dashes), `settingsConfig.base_url` → baseUrl, `api_mode`
  *  (`chat_completions` → `openai_chat`, `anthropic_messages` → `anthropic`)
@@ -12,6 +15,13 @@
  *  `category` copied verbatim. Presets whose protocol lucky has no transport
  *  for (`codex_responses`, bedrock) or that require template variables
  *  (KAT-Coder's ${ENDPOINT_ID}) are excluded.
+ *
+ *  Three deliberate deviations from upstream: referral/campaign query strings
+ *  are stripped from the links, lucky's own preset ids are kept so a rename
+ *  upstream never orphans a config, and `icon`/`iconColor` stay on lucky's icon
+ *  registry (adopting an upstream name it has no art for degrades the card to
+ *  initials). `minimax` and `kimi` keep lucky's Anthropic-Messages base URLs
+ *  rather than upstream's `/v1` chat endpoints.
  *
  *  `keyEnvVar` is used by the wizard to detect a pre-existing key in the
  *  shell/env and pre-fill the prompt, not to store the key. Per the init
@@ -34,7 +44,7 @@ export interface ProviderPreset {
    *  Absent for local no-auth providers and third-party keys without a shell
    *  convention. */
   keyEnvVar?: string;
-  /** False for local servers that need no key (ollama, lmstudio). */
+  /** False for local servers that need no key (ollama). */
   authRequired: boolean;
   /** "Get a key at …" hint shown beside the picker / key prompt. */
   docUrl?: string;
@@ -46,6 +56,10 @@ export interface ProviderPreset {
   iconColor?: string;
   /** Category badge: official | cn_official | aggregator | third_party | custom. */
   category?: string;
+  /** Which Anthropic header the key authenticates — cc-switch's per-provider
+   *  auth slot (`ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_API_KEY`). Anthropic-format
+   *  providers differ on this, so the form must not guess. */
+  apiKeyField?: string;
 }
 
 /** One row of GET /api/v1/providers/presets: the picker fields the provider
@@ -53,7 +67,7 @@ export interface ProviderPreset {
  *  route builds against this type and the desktop reads the payload as it. */
 export interface ProviderPresetItem extends Pick<
   ProviderPreset,
-  'id' | 'name' | 'baseUrl' | 'api' | 'icon' | 'iconColor' | 'category' | 'websiteUrl'
+  'id' | 'name' | 'baseUrl' | 'api' | 'icon' | 'iconColor' | 'category' | 'websiteUrl' | 'apiKeyField'
 > {
   models: readonly string[];
 }
@@ -82,6 +96,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'minimax',
     iconColor: '#FF6B6B',
     category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'minimax-cn',
@@ -95,6 +110,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'minimax',
     iconColor: '#FF6B6B',
     category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'anthropic',
@@ -131,6 +147,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     websiteUrl: 'https://aistudio.google.com',
     icon: 'gemini',
     category: 'official',
+    apiKeyField: 'ANTHROPIC_API_KEY',
   },
   {
     id: 'xai',
@@ -156,6 +173,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'deepseek',
     iconColor: '#4D6BFE',
     category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'zai',
@@ -169,6 +187,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'zhipu',
     iconColor: '#0F62FE',
     category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'kimi',
@@ -182,6 +201,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'kimi',
     iconColor: '#6366F1',
     category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'kimi-cn',
@@ -195,6 +215,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'kimi',
     iconColor: '#6366F1',
     category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'kimi-for-coding',
@@ -203,10 +224,11 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     api: 'anthropic',
     authRequired: true,
     docUrl: 'https://www.kimi.com/code/',
-    websiteUrl: 'https://www.kimi.com/code/',
+    websiteUrl: 'https://www.kimi.com/code',
     icon: 'kimi',
     iconColor: '#6366F1',
     category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'alibaba',
@@ -244,22 +266,23 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'zhipu',
     iconColor: '#0F62FE',
     category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'bailian',
-    name: 'Bailian',
+    name: '千问AI平台',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
     api: 'openai_chat',
     authRequired: true,
-    docUrl: 'https://bailian.console.aliyun.com',
-    websiteUrl: 'https://bailian.console.aliyun.com',
+    docUrl: 'https://platform.qianwenai.com/home/api-keys',
+    websiteUrl: 'https://platform.qianwenai.com',
     icon: 'bailian',
     iconColor: '#624AFF',
     category: 'cn_official',
   },
   {
     id: 'bailian-coding',
-    name: 'Bailian For Coding',
+    name: '千问AI平台 Coding Plan',
     baseUrl: 'https://coding.dashscope.aliyuncs.com/apps/anthropic',
     api: 'anthropic',
     authRequired: true,
@@ -268,6 +291,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'bailian',
     iconColor: '#624AFF',
     category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'stepfun',
@@ -281,6 +305,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'stepfun',
     iconColor: '#005AFF',
     category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'xiaomi',
@@ -294,6 +319,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'xiaomimimo',
     iconColor: '#000000',
     category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'siliconflow',
@@ -306,6 +332,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'siliconflow',
     iconColor: '#6E29F6',
     category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'siliconflow-en',
@@ -318,6 +345,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'siliconflow',
     iconColor: '#000000',
     category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'modelscope',
@@ -330,6 +358,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'modelscope',
     iconColor: '#624AFF',
     category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'doubao-seed',
@@ -342,18 +371,20 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'doubao',
     iconColor: '#3370FF',
     category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'volcengine-agentplan',
-    name: '火山Agentplan',
+    name: '火山 Coding Plan',
     baseUrl: 'https://ark.cn-beijing.volces.com/api/coding',
     api: 'anthropic',
     authRequired: true,
-    docUrl: 'https://www.volcengine.com/product/ark',
-    websiteUrl: 'https://www.volcengine.com',
+    docUrl: 'https://www.volcengine.com/activity/codingplan',
+    websiteUrl: 'https://www.volcengine.com/activity/codingplan',
     icon: 'huoshan',
     iconColor: '#3370FF',
     category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'byteplus',
@@ -366,6 +397,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'byteplus',
     iconColor: '#3370FF',
     category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'longcat',
@@ -378,6 +410,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'longcat',
     iconColor: '#29E154',
     category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'bailing',
@@ -388,6 +421,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     docUrl: 'https://alipaytbox.yuque.com/sxs0ba/ling/get_started',
     websiteUrl: 'https://alipaytbox.yuque.com/sxs0ba/ling/get_started',
     category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   // ── Tier 3: aggregators + third-party (cc-switch hermes port) ──────
   {
@@ -402,6 +436,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'openrouter',
     iconColor: '#6366F1',
     category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'nvidia',
@@ -414,6 +449,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'nvidia',
     iconColor: '#000000',
     category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'together',
@@ -462,6 +498,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'novita',
     iconColor: '#000000',
     category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'aihubmix',
@@ -474,6 +511,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'aihubmix',
     iconColor: '#006FFB',
     category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_API_KEY',
   },
   {
     id: 'cherryin',
@@ -485,6 +523,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     websiteUrl: 'https://open.cherryin.ai',
     icon: 'cherryin',
     category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'eflowcode',
@@ -497,6 +536,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'eflowcode',
     iconColor: '#000000',
     category: 'third_party',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'therouter',
@@ -518,6 +558,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     websiteUrl: 'https://amux.ai',
     icon: 'amux',
     category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'packycode',
@@ -529,6 +570,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     websiteUrl: 'https://www.packyapi.ai',
     icon: 'packycode',
     category: 'third_party',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'zetaapi',
@@ -540,6 +582,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     websiteUrl: 'https://zetaapi.ai',
     icon: 'zetaapi',
     category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'apinebula',
@@ -551,6 +594,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     websiteUrl: 'https://apinebula.ai',
     icon: 'apinebula',
     category: 'third_party',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'aicodemirror',
@@ -563,6 +607,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'aicodemirror',
     iconColor: '#000000',
     category: 'third_party',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'aigocode',
@@ -575,6 +620,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'aigocode',
     iconColor: '#5B7FFF',
     category: 'third_party',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'aicoding',
@@ -587,6 +633,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'aicoding',
     iconColor: '#000000',
     category: 'third_party',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'subrouter',
@@ -598,17 +645,19 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     websiteUrl: 'https://subrouter.ai',
     icon: 'subrouter',
     category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'apikeyfun',
     name: 'APIKEY.FUN',
-    baseUrl: 'https://api.apikey.fun',
+    baseUrl: 'https://api.apikey.fan',
     api: 'anthropic',
     authRequired: true,
-    docUrl: 'https://apikey.fun/register',
-    websiteUrl: 'https://apikey.fun',
+    docUrl: 'https://apikey.fan/register',
+    websiteUrl: 'https://apikey.fan',
     icon: 'apikeyfun',
     category: 'third_party',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'code0',
@@ -620,17 +669,19 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     websiteUrl: 'https://code0.ai',
     icon: 'code0',
     category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'teamorouter',
     name: 'TeamoRouter',
-    baseUrl: 'https://api.teamorouter.com/v1',
+    baseUrl: 'https://api.teamorouter.cn/v1',
     api: 'openai_chat',
     authRequired: true,
-    docUrl: 'https://teamorouter.com',
-    websiteUrl: 'https://teamorouter.com',
+    docUrl: 'https://teamorouter.cn',
+    websiteUrl: 'https://teamorouter.cn',
     icon: 'teamorouter',
     category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'claudecn',
@@ -642,17 +693,19 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     websiteUrl: 'https://claudecn.top',
     icon: 'claudecn',
     category: 'third_party',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'runapi',
     name: 'RunAPI',
-    baseUrl: 'https://runapi.co',
+    baseUrl: 'https://runapi.host',
     api: 'anthropic',
     authRequired: true,
-    docUrl: 'https://runapi.co/register',
-    websiteUrl: 'https://runapi.co',
+    docUrl: 'https://runapi.host/register',
+    websiteUrl: 'https://runapi.host',
     icon: 'runapi',
     category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'shengsuanyun',
@@ -664,6 +717,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     websiteUrl: 'https://www.shengsuanyun.com',
     icon: 'shengsuanyun',
     category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'nekocode',
@@ -686,6 +740,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     websiteUrl: 'https://www.a6api.com',
     icon: 'a6api',
     category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'atlascloud',
@@ -697,6 +752,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     websiteUrl: 'https://www.atlascloud.ai',
     icon: 'atlascloud',
     category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'compshare',
@@ -709,6 +765,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'ucloud',
     iconColor: '#000000',
     category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'compshare-coding',
@@ -721,6 +778,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'ucloud',
     iconColor: '#000000',
     category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'ccsub',
@@ -732,6 +790,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     websiteUrl: 'https://www.ccsub.net',
     icon: 'ccsub',
     category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'sssaicode',
@@ -744,6 +803,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'sssaicode',
     iconColor: '#000000',
     category: 'third_party',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'micu',
@@ -756,6 +816,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'micu',
     iconColor: '#000000',
     category: 'third_party',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'rightcode',
@@ -768,6 +829,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'rc',
     iconColor: '#E96B2C',
     category: 'third_party',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'etok',
@@ -780,6 +842,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'etok',
     iconColor: '#000000',
     category: 'third_party',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'cubence',
@@ -792,6 +855,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'cubence',
     iconColor: '#000000',
     category: 'third_party',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'crazyrouter',
@@ -804,6 +868,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'crazyrouter',
     iconColor: '#000000',
     category: 'third_party',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'dmxapi',
@@ -825,6 +890,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     websiteUrl: 'https://www.qiniu.com',
     icon: 'qiniu',
     category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
   {
     id: 'pipellm',
@@ -836,7 +902,379 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     websiteUrl: 'https://code.pipellm.ai',
     icon: 'pipellm',
     category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
   },
+  // ── Tier 4: coding plans + newer aggregators — synced from the
+  //    upstream cc-switch hermes table. ────────────────────────────────
+  {
+    id: 'fenno',
+    name: 'FennoAI',
+    baseUrl: 'https://api.fenno.ai/v1',
+    api: 'openai_chat',
+    authRequired: true,
+    docUrl: 'https://api.fenno.ai/register',
+    websiteUrl: 'https://api.fenno.ai',
+    icon: 'fenno',
+    category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
+  },
+  {
+    id: '9527code',
+    name: '9527CODE',
+    baseUrl: 'https://9527.codes',
+    api: 'anthropic',
+    authRequired: true,
+    docUrl: 'https://9527.codes/register',
+    websiteUrl: 'https://9527.codes',
+    icon: '9527code',
+    category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
+  },
+  {
+    id: 'ppio',
+    name: 'PPIO',
+    baseUrl: 'https://api.ppio.com/openai/v1',
+    api: 'openai_chat',
+    authRequired: true,
+    docUrl: 'https://ppio.com',
+    websiteUrl: 'https://ppio.com',
+    icon: 'ppio',
+    iconColor: '#2874FF',
+    category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
+  },
+  {
+    id: 'ark-agentplan',
+    name: '火山 Agent Plan',
+    baseUrl: 'https://ark.cn-beijing.volces.com/api/plan',
+    api: 'anthropic',
+    authRequired: true,
+    docUrl: 'https://www.volcengine.com/activity/agentplan',
+    websiteUrl: 'https://www.volcengine.com/activity/agentplan',
+    icon: 'huoshan',
+    iconColor: '#3370FF',
+    category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
+  },
+  {
+    id: 'soleapi',
+    name: 'SoleAPI',
+    baseUrl: 'https://soleapi.com',
+    api: 'anthropic',
+    authRequired: true,
+    docUrl: 'https://soleapi.com/r/ccswitch',
+    websiteUrl: 'https://soleapi.com',
+    icon: 'soleapi',
+    category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
+  },
+  {
+    id: 'xycai',
+    name: 'XycAi',
+    baseUrl: 'https://apicdn.xycai.us/v1',
+    api: 'openai_chat',
+    authRequired: true,
+    docUrl: 'https://xycai.us/register',
+    websiteUrl: 'https://xycai.us',
+    icon: 'xycai',
+    category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_API_KEY',
+  },
+  {
+    id: 'zhipu-glm-en',
+    name: 'Zhipu GLM en',
+    baseUrl: 'https://api.z.ai/api/coding/paas/v4',
+    api: 'openai_chat',
+    authRequired: true,
+    docUrl: 'https://z.ai/subscribe',
+    websiteUrl: 'https://z.ai',
+    icon: 'zhipu',
+    iconColor: '#0F62FE',
+    category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
+  },
+  {
+    id: 'tencent-token-plan',
+    name: 'Tencent Token Plan',
+    baseUrl: 'https://api.lkeap.cloud.tencent.com/plan/v3',
+    api: 'openai_chat',
+    authRequired: true,
+    docUrl: 'https://console.cloud.tencent.com/tokenhub/tokenplan',
+    websiteUrl: 'https://cloud.tencent.com/product/tokenhub',
+    icon: 'tencent',
+    iconColor: '#0052D9',
+    category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
+  },
+  {
+    id: 'tencent-token-plan-intl',
+    name: 'Tencent Token Plan (Intl)',
+    baseUrl: 'https://tokenhub-intl.tencentcloudmaas.com/plan/v3',
+    api: 'openai_chat',
+    authRequired: true,
+    docUrl: 'https://console.tencentcloud.com/tokenhub/tokenplan',
+    websiteUrl: 'https://www.tencentcloud.com/products/tokenhub',
+    icon: 'tencent',
+    iconColor: '#0052D9',
+    category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
+  },
+  {
+    id: 'tencent-token-plan-enterprise-pro',
+    name: 'Tencent Token Plan Enterprise Pro',
+    baseUrl: 'https://tokenhub.tencentmaas.com/plan/v3',
+    api: 'openai_chat',
+    authRequired: true,
+    docUrl: 'https://console.cloud.tencent.com/tokenhub/tokenplan-e',
+    websiteUrl: 'https://cloud.tencent.com/product/tokenhub',
+    icon: 'tencent',
+    iconColor: '#0052D9',
+    category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
+  },
+  {
+    id: 'tencent-token-plan-enterprise-pro-intl',
+    name: 'Tencent Token Plan Enterprise Pro (Intl)',
+    baseUrl: 'https://tokenhub-intl.tencentcloudmaas.com/plan/v3',
+    api: 'openai_chat',
+    authRequired: true,
+    docUrl: 'https://console.tencentcloud.com/tokenhub/tokenplan-e',
+    websiteUrl: 'https://www.tencentcloud.com/products/tokenhub',
+    icon: 'tencent',
+    iconColor: '#0052D9',
+    category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
+  },
+  {
+    id: 'tencent-token-plan-enterprise-lite',
+    name: 'Tencent Token Plan Enterprise Lite',
+    baseUrl: 'https://tokenhub.tencentmaas.com/plan/v3',
+    api: 'openai_chat',
+    authRequired: true,
+    docUrl: 'https://console.cloud.tencent.com/tokenhub/tokenplan-e',
+    websiteUrl: 'https://cloud.tencent.com/product/tokenhub',
+    icon: 'tencent',
+    iconColor: '#0052D9',
+    category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
+  },
+  {
+    id: 'tencent-token-plan-enterprise-lite-intl',
+    name: 'Tencent Token Plan Enterprise Lite (Intl)',
+    baseUrl: 'https://tokenhub-intl.tencentcloudmaas.com/plan/v3',
+    api: 'openai_chat',
+    authRequired: true,
+    docUrl: 'https://console.tencentcloud.com/tokenhub/tokenplan-e',
+    websiteUrl: 'https://www.tencentcloud.com/products/tokenhub',
+    icon: 'tencent',
+    iconColor: '#0052D9',
+    category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
+  },
+  {
+    id: 'qianfan-tokenplan',
+    name: 'Baidu Qianfan Token Plan',
+    baseUrl: 'https://qianfan.baidubce.com/v2/tokenplan/personal',
+    api: 'openai_chat',
+    authRequired: true,
+    docUrl: 'https://console.bce.baidu.com/qianfan/resource/token-plan',
+    websiteUrl: 'https://cloud.baidu.com/product/codingplan.html',
+    icon: 'baidu',
+    iconColor: '#2932E1',
+    category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
+  },
+  {
+    id: 'qianwenai-token-plan',
+    name: '千问AI平台 Token Plan',
+    baseUrl: 'https://token-plan.cn-beijing.maas.aliyuncs.com/apps/anthropic',
+    api: 'anthropic',
+    authRequired: true,
+    docUrl: 'https://platform.qianwenai.com/home/api-keys',
+    websiteUrl: 'https://platform.qianwenai.com/pricing/token-plan',
+    icon: 'qianwenai',
+    iconColor: '#624AFF',
+    category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
+  },
+  {
+    id: 'qwencloud',
+    name: 'QwenCloud',
+    baseUrl: 'https://dashscope-intl.aliyuncs.com/apps/anthropic',
+    api: 'anthropic',
+    authRequired: true,
+    docUrl: 'https://home.qwencloud.com/api-keys',
+    websiteUrl: 'https://home.qwencloud.com',
+    icon: 'qwencloud',
+    iconColor: '#6336E7',
+    category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
+  },
+  {
+    id: 'qwencloud-coding',
+    name: 'QwenCloud For Coding',
+    baseUrl: 'https://coding-intl.dashscope.aliyuncs.com/apps/anthropic',
+    api: 'anthropic',
+    authRequired: true,
+    docUrl: 'https://home.qwencloud.com/api-keys',
+    websiteUrl: 'https://www.qwencloud.com',
+    icon: 'qwencloud',
+    iconColor: '#6336E7',
+    category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
+  },
+  {
+    id: 'qwencloud-token-plan',
+    name: 'QwenCloud Token Plan',
+    baseUrl: 'https://token-plan.ap-southeast-1.maas.aliyuncs.com/apps/anthropic',
+    api: 'anthropic',
+    authRequired: true,
+    docUrl: 'https://home.qwencloud.com/api-keys',
+    websiteUrl: 'https://www.qwencloud.com/pricing/token-plan',
+    icon: 'qwencloud',
+    iconColor: '#6336E7',
+    category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
+  },
+  {
+    id: 'minimax-en',
+    name: 'MiniMax en',
+    baseUrl: 'https://api.minimax.io/v1',
+    api: 'openai_chat',
+    authRequired: true,
+    docUrl: 'https://platform.minimax.io/subscribe/coding-plan',
+    websiteUrl: 'https://platform.minimax.io',
+    icon: 'minimax',
+    iconColor: '#FF6B6B',
+    category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
+  },
+  {
+    id: 'xiaomi-mimo-token-plan',
+    name: 'Xiaomi MiMo Token Plan (China)',
+    baseUrl: 'https://token-plan-cn.xiaomimimo.com/v1',
+    api: 'openai_chat',
+    authRequired: true,
+    docUrl: 'https://platform.xiaomimimo.com/#/console/plan-manage',
+    websiteUrl: 'https://platform.xiaomimimo.com/#/token-plan',
+    icon: 'xiaomimimo',
+    iconColor: '#000000',
+    category: 'cn_official',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
+  },
+  {
+    id: 'jiekou',
+    name: 'JieKou AI',
+    baseUrl: 'https://api.jiekou.ai/openai/v1',
+    api: 'openai_chat',
+    authRequired: true,
+    docUrl: 'https://jiekou.ai/settings/key-management',
+    websiteUrl: 'https://jiekou.ai/#model-library',
+    icon: 'jiekou',
+    iconColor: '#000000',
+    category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
+  },
+
+  {
+    id: 'aicodewith',
+    name: 'AICodeWith',
+    baseUrl: 'https://api.aicodewith.ai',
+    api: 'anthropic',
+    authRequired: true,
+    docUrl: 'https://aicodewith.ai/login',
+    websiteUrl: 'https://aicodewith.ai',
+    icon: 'aicodewith',
+    iconColor: '#3A3B40',
+    category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
+  },
+  {
+    id: 'claudeapi',
+    name: 'ClaudeAPI',
+    baseUrl: 'https://gw.apito.ai',
+    api: 'anthropic',
+    authRequired: true,
+    docUrl: 'https://console.apito.ai/agent/register/pQBql2buaqiX3dDS',
+    websiteUrl: 'https://www.apito.ai',
+    icon: 'claudeapi',
+    category: 'aggregator',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
+  },
+  {
+    id: 'opencode-go',
+    name: 'OpenCode Go',
+    baseUrl: 'https://opencode.ai/zen/go',
+    api: 'anthropic',
+    authRequired: true,
+    docUrl: 'https://opencode.ai/go',
+    websiteUrl: 'https://opencode.ai/go',
+    icon: 'opencode',
+    iconColor: '#211E1E',
+    category: 'third_party',
+    apiKeyField: 'ANTHROPIC_API_KEY',
+  },
+  {
+    id: 'opencode-go-responses',
+    name: 'OpenCode Go (Responses)',
+    baseUrl: 'https://opencode.ai/zen/go/v1',
+    api: 'openai_responses',
+    authRequired: true,
+    docUrl: 'https://opencode.ai/go',
+    websiteUrl: 'https://opencode.ai/go',
+    icon: 'opencode',
+    iconColor: '#211E1E',
+    category: 'third_party',
+  },
+  {
+    id: 'pateway',
+    name: 'PatewayAI',
+    baseUrl: 'https://api.pateway.ai',
+    api: 'anthropic',
+    authRequired: true,
+    docUrl: 'https://pateway.ai',
+    websiteUrl: 'https://pateway.ai',
+    icon: 'pateway',
+    category: 'third_party',
+    apiKeyField: 'ANTHROPIC_API_KEY',
+  },
+  {
+    id: 'relaxcode',
+    name: 'RelaxyCode',
+    baseUrl: 'https://www.relaxycode.com',
+    api: 'anthropic',
+    authRequired: true,
+    docUrl: 'https://www.relaxycode.com/register',
+    websiteUrl: 'https://www.relaxycode.com',
+    icon: 'relaxcode',
+    category: 'third_party',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
+  },
+  {
+    id: 'sudocode',
+    name: 'SudoCode.chat',
+    baseUrl: 'https://api.sudocode.chat',
+    api: 'anthropic',
+    authRequired: true,
+    docUrl: 'https://sudocode.chat/sign-up',
+    websiteUrl: 'https://sudocode.chat',
+    icon: 'sudocode',
+    category: 'third_party',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
+  },
+  {
+    id: 'sudocode-us',
+    name: 'SudoCode.us',
+    baseUrl: 'https://sudocode.us',
+    api: 'anthropic',
+    authRequired: true,
+    docUrl: 'https://sudocode.us',
+    websiteUrl: 'https://sudocode.us',
+    icon: 'sudocode-us',
+    category: 'third_party',
+    apiKeyField: 'ANTHROPIC_AUTH_TOKEN',
+  },
+
   // ── Local servers — no key needed ──────────────────────────────────
   {
     id: 'ollama',
@@ -849,22 +1287,12 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'ollama',
     category: 'custom',
   },
-  {
-    id: 'lmstudio',
-    name: 'LM Studio (local)',
-    baseUrl: 'http://127.0.0.1:1234/v1',
-    api: 'openai_chat',
-    authRequired: false,
-    docUrl: 'https://lmstudio.ai',
-    websiteUrl: 'https://lmstudio.ai',
-    category: 'custom',
-  },
 ];
 
 /** Static model lists per preset id, keyed by provider identity (same endpoint
  *  + auth). Used when the live `/models` probe fails or returns nothing, so
  *  the user still gets a sensible picker. Aggregators without a bounded
- *  catalogue and local (`ollama`/`lmstudio`) presets have no curated list —
+ *  catalogue and the local (`ollama`) preset have no curated list —
  *  live fetch is the source. */
 export const CURATED_MODELS: Readonly<Record<string, readonly string[]>> = {
   minimax: ['MiniMax-M3', 'MiniMax-M2.7', 'MiniMax-M2.5', 'MiniMax-M2.1', 'MiniMax-M2'],
@@ -1007,6 +1435,91 @@ export const CURATED_MODELS: Readonly<Record<string, readonly string[]>> = {
   dmxapi: ['gpt-5.6-sol'],
   qiniu: ['gpt-5.6-sol'],
   pipellm: ['claude-opus-5', 'claude-sonnet-5', 'claude-haiku-4-5-20251001'],
+  fenno: ['gpt-5.6-sol'],
+  '9527code': ['claude-opus-5', 'claude-sonnet-5', 'claude-haiku-4-5'],
+  ppio: ['deepseek/deepseek-v4-flash-0731'],
+  'ark-agentplan': ['ark-code-latest'],
+  soleapi: ['claude-opus-5', 'claude-sonnet-5', 'claude-haiku-4-5-20251001'],
+  xycai: ['gpt-5.6-sol'],
+  'zhipu-glm-en': ['glm-5.1'],
+  'tencent-token-plan': [
+    'tc-code-latest',
+    'deepseek-v4-flash-202605',
+    'deepseek-v4-pro-202606',
+    'minimax-m2.7',
+    'glm-5',
+    'glm-5.1',
+    'glm-5.2',
+    'hy3',
+    'hy3-preview',
+  ],
+  'tencent-token-plan-intl': [
+    'auto',
+    'glm-5.2',
+    'kimi-k2.6',
+    'deepseek-v4-pro-202606',
+    'deepseek-v4-flash-202605',
+    'minimax-m3',
+  ],
+  'tencent-token-plan-enterprise-pro': [
+    'auto',
+    'glm-5.3',
+    'glm-5.2',
+    'glm-5',
+    'glm-5.1',
+    'glm-5-turbo',
+    'kimi-k2.7-code',
+    'kimi-k2.7-code-highspeed',
+    'kimi-k2.6',
+    'minimax-m2.7',
+    'minimax-m3',
+    'deepseek-v4-flash',
+    'deepseek-v4-pro',
+    'deepseek-v4-flash-0731',
+    'deepseek-v4-pro-0813',
+    'deepseek-v4-flash-202605',
+    'deepseek-v4-pro-202606',
+  ],
+  'tencent-token-plan-enterprise-pro-intl': [
+    'auto',
+    'glm-5.3',
+    'glm-5.2',
+    'minimax-m3',
+    'kimi-k2.7-code',
+    'kimi-k2.7-code-highspeed',
+    'deepseek-v4-flash',
+    'deepseek-v4-pro',
+    'deepseek-v4-flash-0731',
+    'deepseek-v4-pro-0813',
+    'deepseek-v4-flash-202605',
+    'deepseek-v4-pro-202606',
+  ],
+  'tencent-token-plan-enterprise-lite': ['auto'],
+  'tencent-token-plan-enterprise-lite-intl': ['auto'],
+  'qianfan-tokenplan': [
+    'deepseek-v4-pro',
+    'deepseek-v4-flash',
+    'deepseek-v4-flash-0731',
+    'glm-5.2',
+    'glm-5.1',
+    'kimi-k2.6',
+  ],
+  'qianwenai-token-plan': ['qwen3.8-max', 'qwen3.8-flash'],
+  qwencloud: ['qwen3.8-max', 'qwen3.8-flash', 'qwen3.7-max'],
+  'qwencloud-coding': ['qwen3.7-plus', 'qwen3.6-plus', 'qwen3-coder-plus'],
+  'qwencloud-token-plan': [
+    'qwen3.8-max',
+    'qwen3.8-flash',
+    'qwen3.7-max',
+    'qwen3.7-plus',
+    'qwen3.6-plus',
+    'qwen3.6-flash',
+  ],
+  'minimax-en': ['MiniMax-M3'],
+  'xiaomi-mimo-token-plan': ['mimo-v2.5-pro', 'mimo-v2.5'],
+  jiekou: ['claude-fable-5'],
+  'opencode-go': ['deepseek-v4-flash'],
+  'opencode-go-responses': ['deepseek-v4-flash'],
 };
 
 /** Look up a preset by id (the providers key). */

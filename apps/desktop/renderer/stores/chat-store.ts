@@ -198,33 +198,32 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     }
     case 'ai-end': {
       // True stream end. Commit any remaining streaming text into the
-      // last prose message; if both the message and streaming are empty,
-      // drop the empty placeholder so a tool-only / no-text turn doesn't
-      // leave a thinking bubble stuck on screen. sending:false here is
-      // the single source of truth for "input is idle" — the input
-      // component used to flip it back via setTimeout, which race-
-      // clobbered fast double-Enter sends. Also retires the thinking
-      // phase via commitThinking: an error-aborted turn skips the
-      // backend's clear-signal thought frame, so ai-end is the
-      // guaranteed teardown — and a still-live Think row settles into
+      // last prose message, then drop EVERY empty prose placeholder — a
+      // one-shot bubble (a tips/error line) opens a stream of its own, so
+      // a round can end holding more than the trailing one, and neither
+      // may survive here. sending:false here is the single source of truth
+      // for "input is idle" — the input component used to flip it back via
+      // setTimeout, which race-clobbered fast double-Enter sends. Also
+      // retires the thinking phase via commitThinking: an error-aborted
+      // turn skips the backend's clear-signal thought frame, so ai-end is
+      // the guaranteed teardown — and a still-live Think row settles into
       // the round (it fades with the round's grace window like every
       // other bubble instead of snapping away).
       const committed = commitThinking(state);
-      const msgs = committed.messages;
-      const last = msgs[msgs.length - 1];
       const teardown = { ...state, streaming: '', sending: false, thinkingPhase: committed.thinkingPhase };
-      if (!last || last.role !== 'ai') return teardown;
-      if (state.streaming !== '' && last.kind === undefined) {
-        const messages = msgs.map((m, i) => (i === msgs.length - 1 ? { ...m, text: state.streaming } : m));
-        return { ...teardown, messages };
+      let msgs = committed.messages;
+      const last = msgs[msgs.length - 1];
+      if (state.streaming !== '' && last && last.role === 'ai' && last.kind === undefined) {
+        msgs = msgs.map((m, i) => (i === msgs.length - 1 ? { ...m, text: state.streaming } : m));
       }
-      // A tool-only turn leaves a tool bubble as the last message; keep it
-      // (it carries the tool name even with an empty result) — only drop a
-      // truly empty prose placeholder. Committed Think rows stay.
-      if (last.text === '' && last.kind === undefined) {
-        return { ...teardown, messages: msgs.slice(0, -1) };
-      }
-      return teardown;
+      // A tool-only turn keeps its tool bubble (it carries the tool name
+      // even with an empty result); a committed Think row keeps its slot.
+      return {
+        ...teardown,
+        messages: msgs.filter(
+          (m) => m.role !== 'ai' || m.kind !== undefined || m.text !== '' || m.anime !== undefined
+        ),
+      };
     }
     case 'thinking-start':
       // Phase bubble opens (or re-opens for the next tool round). The

@@ -1,9 +1,9 @@
 import { Server as HttpServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
 import { serve as honoServe } from '@hono/node-server';
 import { Scalar } from '@scalar/hono-api-reference';
 import { Hono } from 'hono';
+import { faviconPath } from '@lucky/assets';
 import { getApiPort } from '@/config/index.js';
 import { initCoreServices, isCoreInitialised } from '@/services/bootstrap/bootstrap.js';
 import { listSessions } from '@/services/session/sessions.js';
@@ -43,12 +43,9 @@ export async function serve(): Promise<void> {
   app.use('*', slowLogMiddleware);
   app.use('*', withSlotMiddleware);
 
-  // Brand icon — this app's own public/ copy (the packaged backend sits one
-  // level deeper, so the same relative climb lands on backend/public). Read
-  // once at boot so favicon requests never touch disk.
-  const iconBuf = await readFile(fileURLToPath(new URL('../../../public/favicon.ico', import.meta.url))).catch(
-    () => null
-  );
+  // Brand icon — the shared assets package's file, read once at boot so
+  // favicon requests never touch disk.
+  const iconBuf = await readFile(faviconPath).catch(() => null);
   if (iconBuf) {
     const iconBytes = new Uint8Array(iconBuf);
     const iconHeaders = { 'Content-Type': 'image/x-icon', 'Cache-Control': 'public, max-age=86400' };
@@ -143,7 +140,7 @@ async function prewarmHotCaches(sessionIds: string[]): Promise<void> {
     await Promise.all([Promise.resolve(listPersonas()), listSkills().catch(() => [])]);
     for (const id of sessionIds) {
       await new Promise<void>((resolve) => setImmediate(resolve));
-      await Promise.all([computeSessionStats(id, false).catch(() => null), loadFullMessages(id).catch(() => [])]);
+      await Promise.all([computeSessionStats(id).catch(() => null), loadFullMessages(id).catch(() => [])]);
     }
   } catch (e) {
     logger('serve').warn({ err: (e as Error).message }, 'prewarm failed');

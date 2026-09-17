@@ -18,6 +18,8 @@ import type {
   McpPreview,
   ProviderPreview,
 } from '@shared/types.js';
+import type { UsageResult } from '@server/services/providers/usage-query';
+import type { ProviderMeta, UsageScript } from '@server/config/schemas';
 import { WINDOW_DEFAULTS } from './window-options.js';
 import { PATHS } from './lucky-paths.js';
 import { loadSettings, saveSettings, SettingsPatchSchema, getDefaultSettings } from './settings.js';
@@ -38,7 +40,7 @@ import { registerFlyoutIpc } from './flyout.js';
 import { registerAskIpc } from './ask.js';
 import { registerApprovalIpc } from './approval.js';
 import { setupAgentsWindow } from './agents-dsh.js';
-import { startBundledBackend, stopBundledBackend } from './backend.js';
+import { startBundledBackend, stopBundledBackend, waitForBackend } from './backend.js';
 import {
   startVoice,
   feedVoice,
@@ -134,25 +136,20 @@ let lastHeadClient: { x: number; y: number } | null = null;
 
 /** A fullscreen transparent overlay only needs to be on screen while it has
  *  something to paint. Keeps one hidden until content arrives and hides it
- *  again once the content has faded, so an idle overlay stops costing DWM
- *  compositing time. `hideAfter()` defers so the overlay renderer's own
- *  fade-out animation finishes before the window leaves the screen. */
+ *  again the moment the overlay reports its stack empty, so an idle overlay
+ *  stops costing DWM compositing time. */
 function makeOverlayVisibility(getWin: () => BrowserWindow | null): {
   show(): void;
-  hideAfter(ms: number): void;
+  hide(): void;
 } {
-  let hideTimer: NodeJS.Timeout | null = null;
-  const cancel = (): void => {
-    if (hideTimer) {
-      clearTimeout(hideTimer);
-      hideTimer = null;
-    }
+  const win = (): BrowserWindow | null => {
+    const w = getWin();
+    return w && !w.isDestroyed() ? w : null;
   };
   return {
     show(): void {
-      cancel();
-      const w = getWin();
-      if (w && !w.isDestroyed() && !w.isVisible()) {
+      const w = win();
+      if (w && !w.isVisible()) {
         w.showInactive();
         // Re-layer into the DWM z-order — a transparent click-through
         // window shown via showInactive can sit un-composited until an
@@ -160,20 +157,13 @@ function makeOverlayVisibility(getWin: () => BrowserWindow | null): {
         w.moveTop();
       }
     },
-    hideAfter(ms: number): void {
-      cancel();
-      hideTimer = setTimeout(() => {
-        hideTimer = null;
-        const w = getWin();
-        if (w && !w.isDestroyed() && w.isVisible()) w.hide();
-      }, ms);
+    hide(): void {
+      const w = win();
+      if (w && w.isVisible()) w.hide();
     },
   };
 }
 
-// Bubble overlay read grace + fade-out runoff before its window hides.
-// Tuned to the overlay renderer's own 3s destroy window + 280ms exit.
-const BUBBLE_HIDE_AFTER_AI_END_MS = 4_000;
 const bubbleVis = makeOverlayVisibility(() => bubbleOverlayWin);
 
 function createWindow(): void {
@@ -498,8 +488,9 @@ function createBubbleOverlay(): void {
     bubbleOverlayWin = null;
   });
   // Window stays hidden on load; bubbleVis shows it when the pet pushes
-  // non-empty messages and hides it again after the AI stream ends, so an
-  // idle overlay stops costing DWM compositing time.
+  // non-empty messages and the overlay reports back (bubble:empty) once its
+  // stack has been destroyed, so an idle overlay stops costing DWM
+  // compositing time.
 }
 
 // Translate the pet's held client head-anchor into the overlay window's
@@ -758,25 +749,19 @@ function registerIpc(): void {
   // personas:current resolves the persona bound to the live-config
   // session (`live2d-config.json.sessionId`, via sessionIdForSender's
   // settings fallback — pet `?agent=` overrides still win per window).
-  // Read chain: backend session fold (boundPersona — the dsh-native
-  // binding) → legacy session.json fallback → 'lucky'. The legacy read
-  // covers the pre-dsh-phase boot window and old sessions.
+  // The backend session fold (`boundPersona`) is the only authority: its
+  // route 404s until the dsh phase materializes the session, and naming a
+  // default here would put an unrelated character on the stage that nothing
+  // later corrects. Null means "not resolvable yet" — callers re-pull.
   ipcMain.handle('personas:current', async (e) => {
     const sid = sessionIdForSender(e.sender);
     try {
       const remote = await backendGet<{ persona?: string; boundPersona?: string }>(
         `/api/v1/sessions/${encodeURIComponent(sid)}`
       ).catch(() => null);
-      let pid = remote?.boundPersona || remote?.persona;
-      if (!pid) {
-        try {
-          const sessionRaw = await readFile(PATHS.session(sid), 'utf-8');
-          pid = (JSON.parse(sessionRaw) as { persona?: string }).persona;
-        } catch {
-          /* legacy row absent */
-        }
-      }
-      const personaRaw = await readFile(PATHS.persona(pid || 'lucky'), 'utf-8');
+      const pid = remote?.boundPersona || remote?.persona;
+      if (!pid) return null;
+      const personaRaw = await readFile(PATHS.persona(pid), 'utf-8');
       return await withAvatar(JSON.parse(personaRaw) as Persona);
     } catch (err) {
       log.warn(`personas:current: resolve failed for ${sid}: ${(err as Error).message}`);
@@ -1232,6 +1217,7 @@ function registerIpc(): void {
         api: string;
         displayName?: string;
         icon?: string;
+        meta?: ProviderMeta;
         models: {
           id: string;
           name: string;
@@ -1258,6 +1244,7 @@ function registerIpc(): void {
         api: string;
         displayName?: string;
         icon?: string;
+        meta?: ProviderMeta;
         models: {
           id: string;
           name: string;
@@ -1282,6 +1269,19 @@ function registerIpc(): void {
       `/api/v1/providers/${encodeURIComponent(name)}/default`,
       body
     )
+  );
+  // Per-provider usage query + configuration. The envelope is returned whole so
+  // the row shows the backend's own message: a query the provider answered is a
+  // 200 even when `success` is false, and only transport failures are non-2xx.
+  h('providers:query-usage', async (name: string) => {
+    const env = await backendGetOk<UsageResult>(`/api/v1/providers/${encodeURIComponent(name)}/usage`);
+    return env.ok ? { result: env.data } : { error: env.error ?? `HTTP ${env.status}` };
+  });
+  h('providers:save-usage', (name: string, body: UsageScript) =>
+    backendPut<{ ok: boolean } | { error: string }>(`/api/v1/providers/${encodeURIComponent(name)}/usage`, body)
+  );
+  h('providers:test-usage', (name: string, body: UsageScript) =>
+    backendPost<UsageResult | { error: string }>(`/api/v1/providers/${encodeURIComponent(name)}/usage/test`, body)
   );
 
   h('tools:list', async () => {
@@ -1795,13 +1795,17 @@ function registerIpc(): void {
     return true;
   });
   h('bubble:notify-ai-end', () => {
-    // Fan out to the bubble overlay so it can start its auto-fade grace timer.
+    // Fan out to the bubble overlay so every bubble — newest included —
+    // starts its destroy countdown now.
     if (bubbleOverlayWin && !bubbleOverlayWin.isDestroyed()) {
       bubbleOverlayWin.webContents.send('bubble:ai-end');
     }
-    // Defer the hide past the read grace + CSS fade so the last reply can
-    // animate out before the overlay window leaves the screen.
-    bubbleVis.hideAfter(BUBBLE_HIDE_AFTER_AI_END_MS);
+    return true;
+  });
+  h('bubble:empty', () => {
+    // Overlay → main: its stack is empty (every bubble was destroyed), so
+    // there is nothing left to paint — drop the window.
+    bubbleVis.hide();
     return true;
   });
   h('bubble:ready', () => {
@@ -1954,7 +1958,7 @@ if (process.env.ELECTRON_RENDERER_URL) {
 
 app
   .whenReady()
-  .then(() => {
+  .then(async () => {
     log.info('[boot] whenReady entered');
 
     // ── Content-Security-Policy ─────────────────────────────────────
@@ -1987,8 +1991,12 @@ app
       });
     });
 
-    // Packaged builds bring their own backend up first (dev runs `pnpm serve`).
-    startBundledBackend();
+    // The backend comes up before any window does: an install shape that owns
+    // its backend must not paint a UI against nothing. A backend already
+    // serving this address (a user-run `lucky serve`, or `pnpm dev`'s server)
+    // is adopted rather than duplicated.
+    await startBundledBackend(settings.apiBaseUrl);
+    await waitForBackend(settings.apiBaseUrl);
     // Hide the OS-drawn application menu — Electron's default on Windows puts
     // it inside the title bar, which clashes with our custom chrome. Right-
     // click context menus still work via the renderer's React onContextMenu.

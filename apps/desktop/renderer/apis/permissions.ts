@@ -104,6 +104,7 @@ export async function getPermissionMode(): Promise<PermissionModeState> {
   return {
     dshAvailable: body.dshAvailable ?? false,
     preset: body.preset ?? null,
+    session: body.session ?? 'main',
     presets: Array.isArray(body.presets) ? body.presets : [],
   };
 }

@@ -32,6 +32,8 @@ import type {
   RequestLogsBody,
   TrendPoint,
 } from '@server/api/routes/core/usage';
+import type { UsageResult } from '@server/services/providers/usage-query';
+import type { ProviderMeta, UsageScript } from '@server/config/schemas';
 
 /** The usage wire shapes are the server route's own declarations — the ones
  *  the panel reads under a local name are aliased here, the rest taken
@@ -362,6 +364,7 @@ interface LuckyAPI {
         iconColor?: string;
         category?: string;
         websiteUrl?: string;
+        meta?: ProviderMeta;
         source: 'seed' | 'local' | 'default';
         models: {
           id: string;
@@ -438,6 +441,7 @@ interface LuckyAPI {
         iconColor?: string;
         category?: string;
         websiteUrl?: string;
+        meta?: ProviderMeta;
         models: {
           id: string;
           name: string;
@@ -486,6 +490,7 @@ interface LuckyAPI {
         iconColor?: string;
         category?: string;
         websiteUrl?: string;
+        meta?: ProviderMeta;
         models: {
           id: string;
           name: string;
@@ -525,6 +530,12 @@ interface LuckyAPI {
     >;
     remove(name: string): Promise<{ ok: boolean } | null>;
     setDefault(name: string, body: { modelId: string }): Promise<{ ok: boolean; primary: string } | { error: string }>;
+    /** Run a provider's saved usage query; `{ error }` is a transport failure. */
+    queryUsage(name: string): Promise<{ result: UsageResult } | { error: string }>;
+    /** Persist one provider's usage configuration. */
+    saveUsage(name: string, body: UsageScript): Promise<{ ok: boolean } | { error: string }>;
+    /** Run an unsaved script — the config panel's test button. */
+    testUsage(name: string, body: UsageScript): Promise<UsageResult | { error: string }>;
   };
   agents: {
     list(): Promise<
@@ -613,6 +624,8 @@ interface LuckyAPI {
     pushMessages(bubbles: unknown): Promise<boolean>;
     pushAnchor(client: { x: number; y: number }): Promise<boolean>;
     notifyAiEnd(): Promise<boolean>;
+    /** Overlay → main: the bubble stack is empty — drop the window. */
+    empty(): Promise<boolean>;
     ready(): Promise<boolean>;
   };
   voice: {

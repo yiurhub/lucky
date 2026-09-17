@@ -8,14 +8,23 @@ import {
   catalogDetail,
   deleteProvider,
   fetchCatalogCached,
+  getEffectiveProvider,
   getEffectiveProviders,
   providersVersion,
   searchCatalog,
   updateProvider,
 } from '@/services/providers/providers.js';
+import { codingPlanUsageFor } from '@/services/providers/coding-plan.js';
+import { queryProviderUsage } from '@/services/providers/usage-query.js';
 import { effectiveSources } from '@/services/registries.js';
 import type { ProviderPresetItem } from '@/services/providers/presets.js';
-import { PROVIDER_API_KEY_FIELDS, PROVIDER_CATEGORIES } from '@/config/schemas.js';
+import {
+  PROVIDER_API_KEY_FIELDS,
+  PROVIDER_CATEGORIES,
+  ProviderMetaSchema,
+  UsageScriptSchema,
+} from '@/config/schemas.js';
+import type { UsageScript } from '@/config/schemas.js';
 import { loadConfig, reloadConfig, writeConfig, getLuckyDir } from '@/config/index.js';
 import { cachedJsonString, invalidate } from '@/services/bootstrap/cache.js';
 
@@ -25,9 +34,22 @@ const REGISTRIES_FILE = join(getLuckyDir(), 'registries.json');
 const LIST_KEY = 'providers:list';
 const SOURCES_KEY = 'providers:sources';
 
+/** Coding-plan usage configs live in config.json, never on the provider row:
+ *  the dsh settings section that durably holds profiles drops any key its
+ *  schema does not declare, so a lucky-only extension would not survive. */
+function writeUsageConfig(name: string, config: UsageScript | undefined): void {
+  const cfg = loadConfig();
+  const usage = { ...(cfg.providerUsage ?? {}) };
+  if (config) usage[name] = config;
+  else delete usage[name];
+  cfg.providerUsage = usage;
+  writeConfig(cfg);
+  reloadConfig();
+}
+
 app.get('/', async (c) => {
-  const body = await cachedJsonString(`${LIST_KEY}:${providersVersion()}`, [CONFIG_FILE], async () => {
-    const cfg = loadConfig();
+  const body = await cachedJsonString(`${LIST_KEY}:${providersVersion()}`, [CONFIG_FILE], async () => {    const cfg = loadConfig();
+    const usageConfigs = cfg.providerUsage ?? {};
     const providers = Object.entries(getEffectiveProviders()).map(([name, p]) => ({
       id: name,
       displayName: p.displayName ?? name,
@@ -40,6 +62,9 @@ app.get('/', async (c) => {
       apiKeyField: p.apiKeyField,
       providerType: p.providerType,
       websiteUrl: p.websiteUrl,
+      // Carries the coding-plan usage config — the row renders its quota from
+      // this, and the edit form seeds from it.
+      meta: usageConfigs[name] ? { usage_script: usageConfigs[name] } : undefined,
       source: p.source,
       models: p.models.map((m) => ({
         id: m.id,
@@ -55,6 +80,9 @@ app.get('/', async (c) => {
     // Surface the live default so the list can badge the card that currently
     // holds it. The cache is keyed off CONFIG_FILE, so a setDefault write
     // (which mutates config.json) invalidates this row on the next read.
+    // This is lucky's OWN default (`config.defaults.model.primary`, the one
+    // its off-session turns use) — a session's bound model is a different
+    // thing and never moves it.
     return { providers, defaultModel: cfg.defaults?.model?.primary ?? '' };
   });
   return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -188,6 +216,7 @@ app.get('/presets', async (c) => {
       ...(p.iconColor ? { iconColor: p.iconColor } : {}),
       ...(p.category ? { category: p.category } : {}),
       ...(p.websiteUrl ? { websiteUrl: p.websiteUrl } : {}),
+      ...(p.apiKeyField ? { apiKeyField: p.apiKeyField } : {}),
       models: CURATED_MODELS[p.id] ?? [],
     })),
   });
@@ -207,6 +236,7 @@ const ProviderBodySchema = z
     apiKeyField: z.enum(PROVIDER_API_KEY_FIELDS).optional(),
     providerType: z.string().optional(),
     websiteUrl: z.string().optional(),
+    meta: ProviderMetaSchema.optional(),
     models: z
       .array(
         z.object({
@@ -238,8 +268,13 @@ app.post('/', async (c) => {
   if (!parsed.success) return c.json({ error: 'Invalid provider payload', details: parsed.error.issues }, 400);
   const name = c.req.query('name');
   if (!name) return c.json({ error: 'Missing ?name= query param' }, 400);
+  const { meta, ...provider } = parsed.data;
+  // A known coding-plan host gets its usage query pre-configured; a config the
+  // form sent always wins.
+  const usage = meta?.usage_script ?? codingPlanUsageFor(provider.baseUrl)?.usage_script;
   try {
-    const p = addProvider(name, parsed.data);
+    const p = addProvider(name, provider);
+    writeUsageConfig(name, usage);
     invalidate(LIST_KEY);
     return c.json({ ok: true, provider: p }, 201);
   } catch (e: any) {
@@ -251,8 +286,15 @@ app.put('/:name', async (c) => {
   const raw = await c.req.json().catch(() => null);
   const parsed = ProviderBodySchema.safeParse(raw);
   if (!parsed.success) return c.json({ error: 'Invalid provider payload', details: parsed.error.issues }, 400);
+  const { meta, ...provider } = parsed.data;
   try {
-    const p = updateProvider(c.req.param('name'), parsed.data);
+    const name = c.req.param('name');
+    const p = updateProvider(name, provider);
+    // The edit form carries no `meta`, and the usage config is not part of the
+    // provider row — so an absent script means "leave it alone", never "clear
+    // it". Writing unconditionally deleted a configured usage query on every
+    // edit of that provider. The usage panel has its own endpoint to change it.
+    if (meta?.usage_script) writeUsageConfig(name, meta.usage_script);
     invalidate(LIST_KEY);
     return c.json({ ok: true, provider: p });
   } catch (e: any) {
@@ -261,13 +303,57 @@ app.put('/:name', async (c) => {
 });
 
 app.delete('/:name', (c) => {
+  const name = c.req.param('name');
   try {
-    deleteProvider(c.req.param('name'));
+    deleteProvider(name);
+    writeUsageConfig(name, undefined);
     invalidate(LIST_KEY);
     return c.json({ ok: true });
   } catch (e: any) {
     return c.json({ error: e.message ?? String(e) }, 404);
   }
+});
+
+/** Query one provider's usage from its saved configuration. Deliberately
+ *  uncached: the answer is live third-party state that moves with no local file
+ *  involved, and a stale card is worse than a slow one. Transport failures
+ *  answer 502 so the client retries and keeps its last good value; every
+ *  deterministic failure is a 200 carrying `success: false` — cc-switch's split. */
+app.get('/:name/usage', async (c) => {
+  const name = c.req.param('name');
+  const provider = getEffectiveProvider(name);
+  if (!provider) return c.json({ error: `Provider "${name}" not found` }, 404);
+  try {
+    return c.json(await queryProviderUsage(provider, loadConfig().providerUsage?.[name], c.req.raw.signal));
+  } catch (e: any) {
+    return c.json({ error: e?.message ?? String(e) }, 502);
+  }
+});
+
+/** Run a script the caller has not saved yet — the modal's test button. */
+app.post('/:name/usage/test', async (c) => {
+  const name = c.req.param('name');
+  const provider = getEffectiveProvider(name);
+  if (!provider) return c.json({ error: `Provider "${name}" not found` }, 404);
+  const parsed = UsageScriptSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'Invalid usage script', details: parsed.error.issues }, 400);
+  try {
+    return c.json(await queryProviderUsage(provider, parsed.data, c.req.raw.signal));
+  } catch (e: any) {
+    return c.json({ error: e?.message ?? String(e) }, 502);
+  }
+});
+
+/** Persist one provider's usage configuration. */
+app.put('/:name/usage', async (c) => {
+  const name = c.req.param('name');
+  if (!getEffectiveProvider(name)) return c.json({ error: `Provider "${name}" not found` }, 404);
+  const raw = await c.req.json().catch(() => null);
+  const parsed = UsageScriptSchema.safeParse(raw);
+  if (!parsed.success) return c.json({ error: 'Invalid usage script', details: parsed.error.issues }, 400);
+  writeUsageConfig(name, parsed.data);
+  invalidate(LIST_KEY);
+  return c.json({ ok: true });
 });
 
 const DefaultBody = z.object({ modelId: z.string().min(1) });

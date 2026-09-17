@@ -10,6 +10,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { WindowShell } from '@renderer/ui/window/window-shell';
+import luckyIcon from '@renderer/brand';
 import { Icon } from '@renderer/ui/components/icon';
 import { Tabs } from '@renderer/ui/primitives';
 import {
@@ -398,7 +399,7 @@ export function AskWindow({ configOverride }: AskWindowProps = {}): React.JSX.El
   return (
     <WindowShell
       title={titleText}
-      icon={<img src={`${import.meta.env.BASE_URL}favicon.ico`} alt="Lucky" />}
+      icon={<img src={luckyIcon} alt="Lucky" />}
       aside={req ? cfg.copy.asidePending : cfg.copy.asideIdle}
       onClose={() => sendReply({ answers: [] })}
       bodyClassName="ask-body"

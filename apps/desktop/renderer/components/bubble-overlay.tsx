@@ -23,6 +23,11 @@ const BUBBLE_LIFETIME_MS = 3_000;
 
 interface OverlayState {
   bubbles: BubbleMsg[];
+  /** How many pushes have been applied. Lets the "nothing left to paint"
+   *  check below re-run after a push that changes nothing — a payload whose
+   *  ids are all already destroyed leaves the stack empty, and main re-showed
+   *  the window for it. */
+  pushes: number;
   /** Ids past their newest slot, counting down to teardown. */
   retiring: Set<string>;
   /** Ids running the anime.js exit; dropped the moment it completes. */
@@ -79,7 +84,7 @@ function overlayReducer(state: OverlayState, action: OverlayAction): OverlayStat
       for (const m of capped) {
         if (m.id !== newest && !fading.has(m.id)) retiring.add(m.id);
       }
-      return { ...state, bubbles: capped, retiring, fading, dead };
+      return { ...state, pushes: state.pushes + 1, bubbles: capped, retiring, fading, dead };
     }
     case 'set-anchor':
       return { ...state, anchor: action.anchor };
@@ -124,19 +129,22 @@ function overlayReducer(state: OverlayState, action: OverlayAction): OverlayStat
 /** Bubble overlay window — click-through, paints the chat bubble stack
  *  above the pet's head. The pet window is the source of truth and
  *  pushes the render-ready bubble list + head anchor (already in the
- *  overlay's own client coords) via IPC. Owns NO state of its own —
- *  except the stack cap: at most CHAT_LIMITS.maxVisible bubbles render,
- *  and each is destroyed BUBBLE_LIFETIME_MS after it stops being the
- *  newest one (or after the round ends), whichever comes first. */
+ *  overlay's own client coords) via IPC. The stack cap is the only state
+ *  it owns: at most CHAT_LIMITS.maxVisible bubbles render, and every one
+ *  of them — error lines and one-shot bubbles included — is destroyed
+ *  BUBBLE_LIFETIME_MS after it stops being the newest one (or after the
+ *  round ends), whichever comes first. When the stack empties, main hides
+ *  the window: an idle overlay costs the compositor nothing. */
 export function BubbleOverlay(): React.JSX.Element {
   const [state, dispatch] = useReducer(overlayReducer, {
     bubbles: [],
+    pushes: 0,
     retiring: new Set<string>(),
     fading: new Set<string>(),
     dead: new Set<string>(),
     anchor: null,
   });
-  const { bubbles, retiring, fading, anchor } = state;
+  const { bubbles, retiring, fading, anchor, pushes } = state;
 
   // Refs so the ai-end callback always reads live state — a closure
   // snapshot would be stale by the time the event fires.
@@ -244,6 +252,16 @@ export function BubbleOverlay(): React.JSX.Element {
   const onFadeDone = useCallback((id: string) => {
     dispatch({ type: 'drop', id });
   }, []);
+
+  // The stack is the whole truth about this window's content, so it also owns
+  // the window's visibility: whenever it holds nothing to paint — right after
+  // a push, and again once the last bubble's exit animation has dropped it —
+  // main is told to take the (transparent, fullscreen, always-on-top) window
+  // off the compositor instead of leaving it there with a live WebGL loop.
+  useEffect(() => {
+    if (bubbles.length > 0) return;
+    void window.lucky.bubble.empty();
+  }, [pushes, bubbles.length]);
 
   // Newest first so the flex column-reverse lands the newest at the
   // bottom (nearest the head) and older bubbles rise upward. The reducer

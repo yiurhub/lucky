@@ -1,6 +1,8 @@
+#!/usr/bin/env node
 import { execSync, spawn } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { faviconPath } from '@lucky/assets';
 import type { AgentMode } from './agents/core/state.js';
 
 // Windows console defaults to the system code page (GBK/936 on Chinese
@@ -28,12 +30,9 @@ if (process.platform === 'win32') {
 function setConsoleIcon(): void {
   try {
     const ps1 = fileURLToPath(new URL('../scripts/set-console-icon.ps1', import.meta.url));
-    // This app's own public/ copy; the packaged backend bundle sits one level
-    // deeper, so the same relative climb lands on backend/public.
-    const ico = fileURLToPath(new URL('../public/favicon.ico', import.meta.url));
     const child = spawn(
       'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ps1, '-Path', ico],
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ps1, '-Path', faviconPath],
       { stdio: 'ignore' }
     );
     child.on('error', () => {});

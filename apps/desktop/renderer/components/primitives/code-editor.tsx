@@ -1,15 +1,16 @@
-// CodeMirror-based code editor. Two flavours share the same shell:
-// markdown (system prompt) and JSON (config).
+// CodeMirror-based code editor. Three flavours share the same shell:
+// markdown (system prompt), JSON (config) and javascript (usage scripts).
 
 import { useMemo } from 'react';
 import CodeMirror, { EditorView } from '@uiw/react-codemirror';
+import { javascript } from '@codemirror/lang-javascript';
 import { json } from '@codemirror/lang-json';
 import { markdown } from '@codemirror/lang-markdown';
 
 export interface CodeEditorProps {
   value: string;
   onChange: (v: string) => void;
-  language: 'markdown' | 'json';
+  language: 'markdown' | 'json' | 'javascript';
   height?: string;
   id?: string;
   placeholder?: string;
@@ -23,7 +24,10 @@ export function CodeEditor({
   id,
   placeholder,
 }: CodeEditorProps): React.JSX.Element {
-  const extensions = useMemo(() => [language === 'json' ? json() : markdown(), EditorView.lineWrapping], [language]);
+  const extensions = useMemo(() => {
+    const lang = language === 'json' ? json() : language === 'javascript' ? javascript() : markdown();
+    return [lang, EditorView.lineWrapping];
+  }, [language]);
   return (
     <div className="ui-code-editor" data-language={language}>
       <CodeMirror

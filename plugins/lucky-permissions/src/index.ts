@@ -5,8 +5,10 @@
  * request before any interactive answerer; everything else — allow-rule hits
  * included — falls through via next() to the dsh-native answerers (web
  * approval card / escalation prompt / OS provider), so the grant authority
- * stays with dsh's preset and policy layer. Permission modes are dsh's native
- * presets — this plugin carries no preset vocabulary of its own.
+ * stays with dsh's preset and policy layer. Allow rules are claimed by the
+ * lucky chat driver's own answerer, which owns ONLY the turns lucky drives —
+ * a dsh-window conversation keeps its native card. Permission modes are dsh's
+ * native presets — this plugin carries no preset vocabulary of its own.
  */
 
 import type { Context } from '@deepseek-ai/cordis';

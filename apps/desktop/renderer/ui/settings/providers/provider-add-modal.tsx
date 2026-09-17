@@ -325,7 +325,9 @@ export function ProviderAddModal({
       setBaseUrl(preset.baseUrl);
       setApi(preset.api);
       setApiKey('');
-      setApiKeyField('ANTHROPIC_AUTH_TOKEN');
+      // The preset names the header this provider authenticates with; only fall
+      // back when upstream does not specify one.
+      setApiKeyField((preset.apiKeyField as ApiKeyField) ?? 'ANTHROPIC_AUTH_TOKEN');
       setProviderType('');
       setModels(
         preset.models.length > 0

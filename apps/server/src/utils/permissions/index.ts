@@ -25,6 +25,7 @@ export {
 export {
   matchPermissionPattern,
   extractBashPrefix,
+  rememberApproval,
   applyPermissionUpdates,
   evaluateToolApproval,
   getAcceptEditsBashVerdict,

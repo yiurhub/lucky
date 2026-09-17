@@ -1,24 +1,20 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, nativeImage, type BrowserWindowConstructorOptions } from 'electron';
+import { faviconPath } from '@lucky/assets';
+import { nativeImage, type BrowserWindowConstructorOptions } from 'electron';
 import { WINDOW_DEFAULTS as W } from '@shared/app-config.js';
 import { ASK_DEFAULTS } from '@shared/ask-config.js';
 import { APPROVAL_DEFAULTS } from '@shared/approval-config.js';
 
 /** Window icon path. A real .ico (not .png) so Windows renders crisp taskbar
- *  + Alt+Tab thumbnails at every size. Lives in this app's own public/
- *  (dsh project structure: each app keeps its own public/). */
+ *  + Alt+Tab thumbnails at every size. The shared assets package owns the
+ *  file; the packer copies it beside the app for the packaged tree. */
 function resolveIcon(): string {
-  const root = app.getAppPath();
   const candidates = [
-    // Dev: the renderer's vite public dir
-    join(root, 'renderer', 'public', 'favicon.ico'),
-    // Dev alt: app-level public dir
-    join(root, 'public', 'favicon.ico'),
-    // Built: vite copies renderer/public into the renderer output
-    join(root, 'out', 'renderer', 'favicon.ico'),
-    // Packaged: electron-builder extraResources copy
+    // Packaged: electron-builder extraResources copy of the package's file
     join(process.resourcesPath, 'favicon.ico'),
+    // Dev: straight from the package
+    faviconPath,
   ];
   for (const p of candidates) {
     if (existsSync(p)) return p;

@@ -3,11 +3,11 @@
 //   1. inline SVG from the extracted registry (monochrome icons tint via
 //      `color: effectiveColor` — their markup uses fill="currentColor"),
 //   2. URL-based raster/large icons as <img>,
-//   3. initials fallback (first two letters of the provider name).
+//   3. monogram fallback — two characters on a name-derived tint.
 // `effectiveColor` = explicit `color` prop → the registry's defaultColor
 // (unless "currentColor") → undefined (inherit).
 
-import { useMemo } from 'react';
+import { useMemo, type CSSProperties } from 'react';
 import { getIcon, hasIcon, getIconMetadata, getIconUrl, isUrlIcon } from '@renderer/icons/extracted';
 
 export interface ProviderIconProps {
@@ -24,6 +24,30 @@ export interface ProviderIconProps {
 }
 
 const join = (cls: Array<string | undefined>): string => cls.filter(Boolean).join(' ');
+
+/** Two-character monogram for a brand we hold no art for. The initials of the
+ *  first two words, or the first two characters of a single-token name — a
+ *  one-letter tile reads as a broken image rather than a mark. Punctuation is
+ *  dropped first: a parenthetical qualifier must not become a glyph. */
+export function monogram(name: string): string {
+  const words = name
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) return '?';
+  const first = [...words[0]!];
+  if (words.length === 1) return first.slice(0, 2).join('');
+  return (first[0]! + [...words[1]!][0]!).toUpperCase();
+}
+
+/** Stable hue per name, so a provider without brand art keeps the same tile
+ *  colour on every surface instead of one invented per render. */
+export function monogramHue(name: string): number {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + (ch.codePointAt(0) ?? 0)) % 360;
+  return h;
+}
 
 export function ProviderIcon({
   icon,
@@ -81,16 +105,16 @@ export function ProviderIcon({
   }
 
   if (showFallback) {
-    const initials = name
-      .split(' ')
-      .map((w) => w[0])
-      .join('')
-      .toUpperCase()
-      .slice(0, 2);
-    const fallbackFontSize = typeof size === 'number' ? `${Math.max(size * 0.5, 12)}px` : '0.5em';
+    const text = monogram(name);
+    const fallbackFontSize =
+      typeof size === 'number' ? `${Math.max(size * (text.length > 1 ? 0.4 : 0.5), 10)}px` : '0.45em';
     return (
-      <span className={join(['provider-icon provider-icon-fallback', className])} title={name} style={sizeStyle}>
-        <span style={{ fontSize: fallbackFontSize }}>{initials}</span>
+      <span
+        className={join(['provider-icon provider-icon-fallback', className])}
+        title={name}
+        style={{ ...sizeStyle, '--provider-icon-hue': String(monogramHue(name)) } as CSSProperties}
+      >
+        <span style={{ fontSize: fallbackFontSize }}>{text}</span>
       </span>
     );
   }

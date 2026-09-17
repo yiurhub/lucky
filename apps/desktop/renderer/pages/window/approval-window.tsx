@@ -10,10 +10,10 @@
 // a write with a long diff renders a taller one. The diff itself is the
 // session detail's own DiffCard (Shiki + jsdiff), not a local copy.
 //
-// Verdict surface: "仅本次批准" (accept-once) / "拒绝". The CC-style
-// "don't ask again" option is gone — the window answerer no longer
-// consumes session-allow rules, so the option would only write a dead
-// rule. Close discipline: the window NEVER calls window.close() itself.
+// Verdict surface: "拒绝" / "仅本次批准" (accept-once) / "允许，不再询问"
+// (accept-session — the backend persists an allow rule the answerer claims on
+// the next matching call, so the window never shows again). Close discipline:
+// the window NEVER calls window.close() itself.
 // `decide` sends the verdict via IPC; main closes the window after the
 // reply lands, so the closed-handler reject fallback can't race a genuine
 // approve.
@@ -24,6 +24,7 @@
 
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { WindowShell } from '@renderer/ui/window/window-shell';
+import luckyIcon from '@renderer/brand';
 import { Icon } from '@renderer/ui/components/icon';
 import { useDragWindow } from '@renderer/ui/primitives';
 
@@ -335,7 +336,7 @@ export function ApprovalWindow(): React.JSX.Element {
     <div ref={shellRef} className={`approval-root${open ? ' is-open' : ''}`}>
       <WindowShell
         title="审批"
-        icon={<img src={`${import.meta.env.BASE_URL}favicon.ico`} alt="Lucky" />}
+        icon={<img src={luckyIcon} alt="Lucky" />}
         aside={req ? '等待决策' : '空闲'}
         onClose={() => decide('deny')}
         bodyClassName="approval-body"
@@ -389,11 +390,19 @@ export function ApprovalWindow(): React.JSX.Element {
                 </button>
                 <button
                   type="button"
-                  className="approval-btn is-approve"
+                  className="approval-btn is-ghost"
                   disabled={busy}
                   onClick={() => decide('allow', 'accept-once')}
                 >
                   {busy ? '…' : '仅本次批准'}
+                </button>
+                <button
+                  type="button"
+                  className="approval-btn is-approve"
+                  disabled={busy}
+                  onClick={() => decide('allow', 'accept-session')}
+                >
+                  允许，不再询问
                 </button>
               </div>
             </div>

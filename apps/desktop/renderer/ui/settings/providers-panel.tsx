@@ -11,12 +11,15 @@
 // currently holds the default model gets a blue highlight.
 
 import { useEffect, useMemo, useState } from 'react';
+import type { ProviderMeta } from '@server/config/schemas';
 import { EmptyState, Button, AdaptiveGridSkeleton, Badge } from '@renderer/ui/primitives';
 import { Icon } from '@renderer/ui/components/icon';
 import { ProviderIcon } from '@renderer/ui/components/provider-icon';
 import { HubSearch, type CatalogHit } from './tools/hub-search';
 import { CARD_ROW_PX, ROW_STAGGER_MS, rowDelay } from './tools/shared';
 import { ProviderAddModal } from './providers/provider-add-modal';
+import { UsageFooter } from './providers/usage-footer';
+import { UsageScriptModal } from './providers/usage-script-modal';
 import css from './providers-panel.module.css';
 import { makeScoped } from './scoped';
 
@@ -44,6 +47,7 @@ interface ProviderRow {
   apiKeyField?: string;
   providerType?: string;
   websiteUrl?: string;
+  meta?: ProviderMeta;
   source: 'seed' | 'local' | 'default';
   models: ProviderModel[];
 }
@@ -71,6 +75,8 @@ export function ProvidersPanel(): React.JSX.Element {
   const [showAdd, setShowAdd] = useState(false);
   const [catalogPick, setCatalogPick] = useState<CatalogHit | null>(null);
   const [editing, setEditing] = useState<ProviderRow | null>(null);
+  // The provider whose usage-query panel is open (cc-switch opens it per row).
+  const [usageFor, setUsageFor] = useState<ProviderRow | null>(null);
   // Names currently in fade-out animation — matches the skills / mcp tab pattern.
   const [removing, setRemoving] = useState<Set<string>>(new Set());
   // True while HubSearch is showing catalog hit rows — the CONFIGURED
@@ -208,6 +214,7 @@ export function ProvidersPanel(): React.JSX.Element {
                 delay={i}
                 removing={removing.has(r.id)}
                 onEdit={() => setEditing(r)}
+                onConfigureUsage={() => setUsageFor(r)}
                 onRemove={() => void remove(r.id)}
                 onSetDefault={(modelId) => void setDefault(r.id, modelId)}
               />
@@ -215,6 +222,14 @@ export function ProvidersPanel(): React.JSX.Element {
           </div>
         )}
       </div>
+
+      <UsageScriptModal
+        provider={usageFor}
+        script={usageFor?.meta?.usage_script}
+        open={usageFor !== null}
+        onClose={() => setUsageFor(null)}
+        onSaved={() => void fetchRows()}
+      />
 
       <ProviderAddModal
         open={showAdd || catalogPick !== null || editing !== null}
@@ -257,6 +272,7 @@ function ProviderCard({
   delay,
   removing,
   onEdit,
+  onConfigureUsage,
   onRemove,
   onSetDefault,
 }: {
@@ -265,6 +281,7 @@ function ProviderCard({
   delay: number;
   removing: boolean;
   onEdit: () => void;
+  onConfigureUsage: () => void;
   onRemove: () => void;
   onSetDefault: (modelId: string) => void;
 }): React.JSX.Element {
@@ -405,6 +422,10 @@ function ProviderCard({
             <span className={sc('provider-meta-item')}>{provider.api}</span>
           </div>
         ) : null}
+
+        {provider.meta?.usage_script?.enabled ? (
+          <UsageFooter providerId={provider.id} script={provider.meta.usage_script} isDefault={isDefault} />
+        ) : null}
       </div>
 
       <div className="hit-card-actions">
@@ -431,6 +452,18 @@ function ProviderCard({
               <Icon name="check" size={13} /> 默认
             </span>
           ) : null}
+          <button
+            type="button"
+            className={sc(`reg-card-mini-btn${provider.meta?.usage_script?.enabled ? ' is-on' : ''}`)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onConfigureUsage();
+            }}
+            title="配置用量查询"
+            aria-label={`配置 ${provider.displayName} 的用量查询`}
+          >
+            <Icon name="settings" size={12} />
+          </button>
           {isLocal ? (
             <button
               type="button"

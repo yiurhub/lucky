@@ -257,6 +257,11 @@ async function mirrorCredential(ctx: Context, ref: string, value: string): Promi
 /** Project one provider's profile + key into the section/credential store. */
 async function persistProvider(ctx: Context, key: string, provider: Provider): Promise<void> {
   const desired = desiredProfile(key, provider);
+  // Key first, section second: writing the section is what wakes the
+  // settings/updated handler, and the adopt it runs resolves the credential
+  // by ref. Persisting the other way round races it — the adopt reads an
+  // empty credential for a provider that is already stored.
+  await mirrorCredential(ctx, deriveKeyRef(key), provider.apiKey || 'unused');
   const ops: SectionOp[] = [
     desired ? { op: 'set', path: ['providers', key], value: desired } : { op: 'unset', path: ['providers', key] },
   ];
@@ -265,7 +270,6 @@ async function persistProvider(ctx: Context, key: string, provider: Provider): P
   } catch (e: any) {
     log.warn({ err: e?.message ?? String(e), key }, 'section write rejected');
   }
-  await mirrorCredential(ctx, deriveKeyRef(key), provider.apiKey || 'unused');
 }
 
 /** Adopt one section profile into memory (Models-page edit or boot load). */
@@ -279,26 +283,46 @@ async function adoptProfile(ctx: Context, key: string, profile: PiAiProfile): Pr
       /* unreadable ref — keyless until the page stores one */
     }
   }
-  const models: Model[] = (profile.models ?? []).map((row) => ({
-    id: row.id,
-    name: row.name ?? row.id,
-    input: modalityOf(row),
-    ...(typeof row.contextWindow === 'number' ? { contextWindow: row.contextWindow } : {}),
-    ...(typeof row.maxTokens === 'number' ? { maxTokens: row.maxTokens } : {}),
+  // The section's schema is a closed set, so every field lucky keeps that it
+  // cannot declare — a model's `output` modalities, its cost/url, the
+  // provider's icon/category/websiteUrl — survives from the record already in
+  // memory. Rebuilding from the section alone blanks them on every adopt.
+  const prev = store.providers[key];
+  const seen = new Set<string>();
+  const models: Model[] = (profile.models ?? []).map((row) => {
+    seen.add(row.id);
+    const model: Model = {
+      ...prev?.models?.find((m) => m.id === row.id),
+      id: row.id,
+      name: row.name ?? row.id,
+      input: modalityOf(row),
+    };
+    if (typeof row.contextWindow === 'number') model.contextWindow = row.contextWindow;
+    if (typeof row.maxTokens === 'number') model.maxTokens = row.maxTokens;
     // Round-trip the effort declaration: a declared dict (or `false`) maps
     // back onto the schema's `effort` flag so re-projection is stable.
-    ...(row.reasoningEfforts === undefined ? {} : { effort: row.reasoningEfforts !== false }),
-  }));
-  store.providers[key] = {
+    if (row.reasoningEfforts !== undefined) model.effort = row.reasoningEfforts !== false;
+    return model;
+  });
+  // Rows the projection drops outright (non-chat: tts / image / video /
+  // embedding never reach the pi-ai section) exist only here.
+  models.push(...(prev?.models ?? []).filter((m) => !seen.has(m.id)));
+  const next = {
+    ...prev,
     baseUrl: profile.baseURL ?? '',
     apiKey,
     api: LUCKY_API[profile.api ?? ''] ?? 'openai_chat',
-    ...(profile.displayName ? { displayName: profile.displayName } : {}),
     models,
   } as Provider;
+  if (profile.displayName) next.displayName = profile.displayName;
+  else delete next.displayName;
+  store.providers[key] = next;
   // Keyless local providers (ollama / LM Studio): the pi-ai adapter requires
   // a NON-EMPTY key at call time — seed the placeholder under the same ref.
-  if (!apiKey) await mirrorCredential(ctx, ref, 'unused');
+  // Only for a profile that names no credential ref at all: a declared ref
+  // that failed to resolve is a read miss, and writing the placeholder over
+  // it would destroy the stored key.
+  if (!profile.apiKeyEnv) await mirrorCredential(ctx, ref, 'unused');
 }
 
 /** Boot the bridge: one-time providers.json import (file deleted after), or

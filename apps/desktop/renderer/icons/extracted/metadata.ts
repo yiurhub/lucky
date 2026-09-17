@@ -619,6 +619,64 @@ export const iconMetadata: Record<string, IconMetadata> = {
     keywords: ['stepfun', 'step', 'jieyue', '阶跃星辰'],
     defaultColor: '#005AFF',
   },
+
+  ppio: {
+    name: 'ppio',
+    displayName: 'PPIO',
+    category: 'ai-provider',
+    keywords: ['ppio', '派欧云'],
+    defaultColor: '#2874FF',
+  },
+  soleapi: {
+    name: 'soleapi',
+    displayName: 'SoleAPI',
+    category: 'ai-provider',
+    keywords: ['soleapi', 'sole', 'aggregator', 'relay', 'gateway', 'claude'],
+    defaultColor: 'currentColor',
+  },
+  qianwenai: {
+    name: 'qianwenai',
+    displayName: '千问AI平台',
+    category: 'ai-provider',
+    keywords: ['qianwenai', 'qianwen', 'qwen', 'aliyun', 'alibaba'],
+    defaultColor: '#624AFF',
+  },
+  qwencloud: {
+    name: 'qwencloud',
+    displayName: 'QwenCloud',
+    category: 'ai-provider',
+    keywords: ['qwencloud', 'qwen', 'aliyun', 'alibaba'],
+    defaultColor: '#6336E7',
+  },
+  jiekou: {
+    name: 'jiekou',
+    displayName: 'JieKou AI',
+    category: 'ai-provider',
+    keywords: ['jiekou', 'jiekou ai', 'interface ai', 'aggregator'],
+    defaultColor: '#000000',
+  },
+  xycai: {
+    name: 'xycai',
+    displayName: 'XycAi',
+    category: 'ai-provider',
+    keywords: ['xycai', 'xyc', 'aggregator', 'relay', 'gateway', 'token'],
+    defaultColor: '#1E88E5',
+  },
+  aicodewith: {
+    name: 'aicodewith',
+    displayName: 'AICodeWith',
+    category: 'ai-provider',
+    keywords: ['aicodewith', 'ai code with', 'aggregator', 'relay', 'gateway', 'claude', 'codex', 'gemini'],
+    defaultColor: '#3A3B40',
+  },
+
+  '9527code': {
+    name: '9527code',
+    displayName: '9527CODE',
+    category: 'ai-provider',
+    keywords: ['9527code', '9527', 'codes', 'aggregator', 'relay', 'gateway'],
+    defaultColor: 'currentColor',
+  },
 };
 
 export function getIconMetadata(name: string): IconMetadata | undefined {

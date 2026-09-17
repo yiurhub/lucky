@@ -25,6 +25,9 @@ import type {
   RequestLogsBody,
   TrendPoint,
 } from '@server/api/routes/core/usage';
+import type { UsageScript } from '@server/config/schemas';
+import type { UsageResult } from '@server/services/providers/usage-query';
+import type { ProviderMeta } from '@server/config/schemas';
 
 export interface SystemInfo {
   name: string;
@@ -652,6 +655,7 @@ const api = {
         apiKeyField?: string;
         providerType?: string;
         websiteUrl?: string;
+        meta?: ProviderMeta;
         models: {
           id: string;
           name: string;
@@ -706,6 +710,7 @@ const api = {
         apiKeyField?: string;
         providerType?: string;
         websiteUrl?: string;
+        meta?: ProviderMeta;
         models: {
           id: string;
           name: string;
@@ -753,6 +758,16 @@ const api = {
       name: string,
       body: { modelId: string }
     ): Promise<{ ok: boolean; primary: string } | { error: string }> => invoke('providers:set-default', name, body),
+    /** Run a provider's saved usage query. `{ error }` means the transport
+     *  failed; a `success: false` result is a normal answer. */
+    queryUsage: (name: string): Promise<{ result: UsageResult } | { error: string }> =>
+      invoke('providers:query-usage', name),
+    /** Persist one provider's usage configuration. */
+    saveUsage: (name: string, body: UsageScript): Promise<{ ok: boolean } | { error: string }> =>
+      invoke('providers:save-usage', name, body),
+    /** Run a script that has not been saved yet — the config panel's test button. */
+    testUsage: (name: string, body: UsageScript): Promise<UsageResult | { error: string }> =>
+      invoke('providers:test-usage', name, body),
   },
   approval: {
     // Renderer → main → backend: resume a paused turn after the user
@@ -888,9 +903,12 @@ const api = {
     pushMessages: (bubbles: unknown): Promise<boolean> => invoke<boolean>('bubble:push-messages', bubbles),
     pushAnchor: (client: { x: number; y: number }): Promise<boolean> => invoke<boolean>('bubble:push-anchor', client),
     // Pet window → main → overlay: signal "the AI stream just ended, start
-    // your auto-fade timer". The overlay is a separate OS window so the
+    // your destroy countdown". The overlay is a separate OS window so the
     // pet can't reach it directly; this routes the signal through main.
     notifyAiEnd: (): Promise<boolean> => invoke<boolean>('bubble:notify-ai-end'),
+    // Overlay → main: its stack is empty, so there is nothing to paint and
+    // main can drop the window (an idle overlay costs the compositor).
+    empty: (): Promise<boolean> => invoke<boolean>('bubble:empty'),
     // Overlay → main: it has mounted + registered its listeners, so replaying
     // any content that streamed in during the lazy load lands on a listener
     // (did-finish-load fires too early, before that effect runs).

@@ -4,8 +4,15 @@
 
 import { Hono } from 'hono';
 import { z } from 'zod';
+import type { Context } from '@deepseek-ai/cordis';
+// Type-only, load-bearing: the ambient `ctx.permissionPresets` typing rides
+// this module's cordis merge (and names the `permission/preset` log event).
+import type { PermissionPresetService } from '@deepseek-ai/dsh-permission-presets';
 import { loadPermissions, writePermissions, matchPermissionPattern } from '@/utils/permissions/index.js';
 import { getDshContext, isDshHostReady } from '@/dsh/host.js';
+import { getDshSession, ensureDshAgent } from '@/dsh/loop.js';
+import { loadDshRawLog } from '@/dsh/read.js';
+import { getActiveSessionId } from '@/services/session/index.js';
 import { dispatch, EVENTS } from '@/services/bootstrap/events.js';
 import logger from '@/utils/logger.js';
 
@@ -103,36 +110,45 @@ app.delete('/', async (c) => {
   }
 });
 
-/** Structural shape of the dsh permission-presets registry (ambient cordis
- *  typing lives in the dsh plugin, not this compilation). */
-interface PresetRegistry {
-  defaultPreset: string;
-  names: string[];
-  resolve(id: string): { name?: string; description?: string; sandbox: string; approval: string };
-  /** The client-option builder dsh's own UI renders (label = configured name,
-   *  falling back to the table key). */
-  optionOf(id: string): { value: string; name: string; description?: string };
-}
-
-async function presetRegistry(): Promise<PresetRegistry | null> {
+/** The live dsh permission-presets service, or null while the host is down.
+ *  The type-only import is load-bearing: the ambient `ctx.permissionPresets`
+ *  merge rides the dsh package's own declarations, so the calls below are
+ *  checked against the real service rather than a lucky-side shape. */
+async function presetRegistry(): Promise<PermissionPresetService | null> {
   if (!isDshHostReady()) return null;
   try {
-    const ctx = await getDshContext();
-    return (ctx as { permissionPresets?: PresetRegistry }).permissionPresets ?? null;
+    return (await getDshContext()).permissionPresets ?? null;
   } catch {
     return null;
   }
 }
 
-/** Structural shape of the dsh settings service (typed via the dsh-settings
- *  ambient declarations; the runtime call goes through the same ctx cast). */
-type SettingsNs = import('@deepseek-ai/dsh-settings').SettingsNamespace;
-interface DshSettings {
-  mutate(
-    ns: SettingsNs,
-    ops: Array<{ op: 'set'; path: string[]; value: unknown } | { op: 'unset'; path: string[] }>
-  ): Promise<void>;
+/** The session the Live2D window drives — the active session. The pet sends no
+ *  explicit id, so its turns resolve the same value (renderer `streamChat`'s
+ *  `getSessionId()` reads the setting this getter answers). */
+function live2dSession(): string {
+  return getActiveSessionId() ?? 'main';
 }
+
+/** The preset in force for the Live2D session, resolved by dsh itself:
+ *  the live twin's own knob derivation when the session is established,
+ *  else the selection its durable log carries (the same log-only fact dsh's
+ *  permission projection folds), else the composition default — the value dsh
+ *  pins when it establishes the session. */
+async function sessionPreset(pp: PermissionPresetService): Promise<string> {
+  const sid = live2dSession();
+  const live = getDshSession(sid);
+  if (live) return pp.current(live);
+  const raw = await loadDshRawLog(sid);
+  for (let i = (raw?.length ?? 0) - 1; i >= 0; i--) {
+    const e = raw![i];
+    if (e.type === 'permission/preset') return e.data.preset;
+  }
+  return pp.defaultPreset;
+}
+
+/** The dsh settings namespace type, taken from dsh's own declarations. */
+type SettingsNs = import('@deepseek-ai/dsh-settings').SettingsNamespace;
 
 /** The permission namespace dsh-permission-presets registers. */
 const PRESET_NS = 'permission' as SettingsNs;
@@ -141,19 +157,21 @@ const PRESET_NS = 'permission' as SettingsNs;
  *  bus, so a preset flip from ANY writer (this route or the dsh composer's
  *  /permissions — same host process) reaches the open panel by subscription
  *  instead of it polling. Attached on the first successful dsh read; retried
- *  on later reads while the host is still booting. */
-let modeWatchAttached = false;
+ *  on later reads while the host is still booting. Keyed by the tree it
+ *  attached to, so a host reboot re-attaches to the new one. */
+let modeWatchCtx: Context | null = null;
 async function attachModeWatch(): Promise<void> {
-  if (modeWatchAttached || !isDshHostReady()) return;
-  modeWatchAttached = true;
+  if (!isDshHostReady()) return;
   try {
     const ctx = await getDshContext();
+    if (modeWatchCtx === ctx) return;
+    modeWatchCtx = ctx;
     ctx.on('settings/updated', (ns: unknown) => {
       if (ns !== PRESET_NS) return;
       dispatch(EVENTS.PERMISSION_MODE_CHANGED);
     });
   } catch (e: any) {
-    modeWatchAttached = false;
+    modeWatchCtx = null;
     log.debug({ err: e?.message }, 'permission mode watch not attached yet');
   }
 }
@@ -168,20 +186,24 @@ export interface DshPresetSpec {
   approval: string;
 }
 
-/** The live mode snapshot: the dsh default preset id plus the advertised
- *  preset table (whatever the deployed dsh registry carries — never a
- *  lucky-side copy of the ids). Options pass through the registry's own
- *  client-option builder so labels follow dsh verbatim. */
+/** The live mode snapshot: the preset in force for the session the Live2D
+ *  window drives, plus the advertised preset table (whatever the deployed dsh
+ *  registry carries — never a lucky-side copy of the ids). Options pass
+ *  through the registry's own client-option builder so labels follow dsh
+ *  verbatim. */
 export interface PermissionModeState {
   dshAvailable: boolean;
   preset: string | null;
+  /** The session the snapshot describes, so the panel can name it. */
+  session: string;
   presets: DshPresetSpec[];
 }
 
 async function modeSnapshot(): Promise<PermissionModeState> {
   void attachModeWatch();
+  const session = live2dSession();
   const pp = await presetRegistry();
-  if (!pp) return { dshAvailable: false, preset: null, presets: [] };
+  if (!pp) return { dshAvailable: false, preset: null, session, presets: [] };
   const presets = pp.names.map((id): DshPresetSpec => {
     try {
       const opt = pp.optionOf(id);
@@ -197,47 +219,40 @@ async function modeSnapshot(): Promise<PermissionModeState> {
       return { id, name: undefined, description: undefined, sandbox: '', approval: '' };
     }
   });
-  return { dshAvailable: true, preset: pp.defaultPreset, presets };
+  return { dshAvailable: true, preset: await sessionPreset(pp), session, presets };
 }
 
-// GET /api/v1/permissions/mode — the dsh permission state: the default preset
-// id plus the advertised preset table.
+// GET /api/v1/permissions/mode — the dsh permission state of the Live2D
+// session: its preset id plus the advertised preset table.
 app.get('/mode', async (c) => c.json(await modeSnapshot()));
 
 const PresetBody = z.object({
-  /** A dsh-advertised preset id (checked against the live registry below —
-   *  the same choices dsh's own settings schema offers); null/absent removes
-   *  the user override so the composition default applies again. Affects new
-   *  sessions only — live sessions keep their pinned preset. */
-  preset: z.string().min(1).max(64).nullable().optional(),
+  /** A dsh-advertised preset id (checked against the live registry below — the
+   *  same choices dsh's own settings schema offers). */
+  preset: z.string().min(1).max(64),
 });
 
-// PUT /api/v1/permissions/mode — write dsh settings permission.defaultPreset
-// (the same seam the dsh web client's /permission writes). Path mutation, not
-// a merge patch: the unset op is the only way back to the dsh default, which
-// lives in the composition base below the user layer.
+// PUT /api/v1/permissions/mode — switch the Live2D session's preset through
+// dsh's own service (the call dsh's composer `/permission <preset>` makes):
+// the selection lands in the session log and the sandbox/approval knobs move
+// with it, so the running session is gated by it immediately. Nothing global
+// is written — other sessions and the new-session default are dsh's own.
 app.put('/mode', async (c) => {
   const parsed = PresetBody.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: 'invalid body', details: parsed.error.flatten() }, 400);
   if (!isDshHostReady()) return c.json({ error: 'dsh host not ready' }, 503);
   const preset = parsed.data.preset;
-  if (preset) {
-    const pp = await presetRegistry();
-    // 'custom' is dsh's derived not-a-preset state — never a switch target.
-    if (!pp || !pp.names.includes(preset)) {
-      return c.json({ error: `unknown preset "${preset}"`, choices: pp?.names ?? [] }, 400);
-    }
+  const pp = await presetRegistry();
+  // 'custom' is dsh's derived not-a-preset state — never a switch target.
+  if (!pp || !pp.names.includes(preset)) {
+    return c.json({ error: `unknown preset "${preset}"`, choices: pp?.names ?? [] }, 400);
   }
   try {
-    const ctx = await getDshContext();
-    const settings = (ctx as { settings?: DshSettings }).settings;
-    if (!settings) return c.json({ error: 'settings service unavailable' }, 503);
-    const ops = preset
-      ? [{ op: 'set' as const, path: ['defaultPreset'], value: preset }]
-      : [{ op: 'unset' as const, path: ['defaultPreset'] }];
-    await settings.mutate(PRESET_NS, ops);
-    log.info({ preset: preset ?? null }, 'Permission preset set');
-    dispatch(EVENTS.PERMISSION_MODE_CHANGED);
+    const sid = live2dSession();
+    const session = getDshSession(sid) ?? (await ensureDshAgent(sid))?.session;
+    if (!session) return c.json({ error: `session "${sid}" has no dsh twin to switch` }, 503);
+    pp.set(session, preset);
+    log.info({ preset, sid }, 'permission preset switched on the live2d session');
     return c.json(await modeSnapshot());
   } catch (e: any) {
     log.error({ err: e?.message }, 'Failed to set permission preset');

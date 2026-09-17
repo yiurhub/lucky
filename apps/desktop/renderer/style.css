@@ -1464,9 +1464,12 @@ html[data-window='approval'] .approval-root.is-closing {
   outline: 2px solid var(--dsw-alias-state-business-primary);
   outline-offset: 2px;
 }
-/* Reject — danger text capsule, danger tint on hover. */
+/* Reject — the dialog's Cancel: same hairline capsule as the ghost sibling,
+   danger text, danger tint on hover. Never bare text — a borderless capsule
+   reads as a stray label next to a bordered and a filled button. */
 .approval-btn.is-reject {
   background: transparent;
+  border: 1px solid var(--dsw-alias-border-l2);
   color: var(--dsw-alias-state-error-primary);
 }
 .approval-btn.is-reject:hover:not(:disabled) {

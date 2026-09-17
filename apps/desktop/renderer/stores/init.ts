@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useRef } from 'react';
-import type { Settings, TtsPreset } from '@shared/types';
+import type { Settings, TtsPreset, Persona } from '@shared/types';
 import { defaultTtsBody } from '@shared/types';
 import { useStores } from './context';
 import type { ChatAction } from './chat-store';
 
 const INIT_TIMEOUT_MS = 10_000;
+
+/** Gap between persona re-pulls while the backend's session fold is still
+ *  cold — `serve` binds the HTTP port before the dsh phase materializes
+ *  sessions, so the first reads after boot come back empty. */
+const PERSONA_RETRY_MS = 400;
 
 const DEFAULT_TTS_PRESET: TtsPreset = {
   id: 'default',
@@ -49,7 +54,7 @@ export function useInit() {
    *  list) fills in once the health probe flips live. `silent` skips the
    *  loading spinner so the recovery refetch doesn't flash a skeleton. */
   const loadPersonasTriple = useCallback(
-    async (isCancelled: () => boolean, silent = false): Promise<void> => {
+    async (isCancelled: () => boolean, silent = false): Promise<Persona | null> => {
       if (!silent) dispatchPersonas({ type: 'set-loading', loading: true });
       try {
         const [list, current, models] = await Promise.all([
@@ -57,15 +62,16 @@ export function useInit() {
           window.lucky.personas.current(),
           window.lucky.models.list(),
         ]);
-        if (isCancelled()) return;
+        if (isCancelled()) return null;
         // personas:current returns null while the backend hasn't created the
         // session dir yet (startup race) or the persona file is missing - guard
         // both the hasModel lookup and set-current (whose action type is non-null).
         const hasModel = current ? await window.lucky.personas.hasModel(current.id) : false;
-        if (isCancelled()) return;
+        if (isCancelled()) return null;
         dispatchPersonas({ type: 'set-list', list });
         dispatchPersonas({ type: 'set-models', models });
         if (current) dispatchPersonas({ type: 'set-current', persona: current, hasModel });
+        return current;
       } finally {
         if (!silent && !isCancelled()) dispatchPersonas({ type: 'set-loading', loading: false });
       }
@@ -106,10 +112,20 @@ export function useInit() {
         // the pet window plays with whatever the user last set.
         syncTtsToChat(settings, chat);
 
-        await loadPersonasTriple(() => cancelled);
+        // The bound persona is only knowable from the backend, which 404s a
+        // session it hasn't materialized yet. Re-pull until it lands rather
+        // than boot on an unresolved persona; the timeout above reports the
+        // failure if it never does.
+        const deadline = Date.now() + INIT_TIMEOUT_MS;
+        let persona = await loadPersonasTriple(() => cancelled);
+        while (!cancelled && !persona && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, PERSONA_RETRY_MS));
+          if (cancelled) return;
+          persona = await loadPersonasTriple(() => cancelled, true);
+        }
         if (cancelled) return;
         console.log('[init] done');
-        doneRef.current = true;
+        doneRef.current = persona !== null;
       } catch (e) {
         if (cancelled) return;
         erroredRef.current = true;

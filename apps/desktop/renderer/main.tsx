@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import luckyIcon from '@renderer/brand';
 import { StoresProvider } from '@renderer/core/stores';
 import { applyDshTheme, connectDshThemeBridge } from '@renderer/ui/theme';
 import './dsh-theme.css';
@@ -59,7 +60,7 @@ if (winName === 'console') {
             <Titlebar
               variant="standard"
               title="Lucky Live2D"
-              icon={<img src={`${import.meta.env.BASE_URL}favicon.ico`} alt="Lucky" draggable={false} />}
+              icon={<img src={luckyIcon} alt="Lucky" draggable={false} />}
             />
             <div className="console-lucky-body">
               <Settings />

@@ -152,6 +152,56 @@ async function rewriteSessionMentions(sid: string, text: string): Promise<string
   }
 }
 
+/** Everything that must exist on a freshly booted dsh tree: the default
+ *  "main" session, the provider store, the retired effort domain, the inbound
+ *  gateway bridge, and the external MCP mount pool. Registered as the host's
+ *  boot hook (`setDshBootHook`) rather than inlined in the dsh phase, so the
+ *  host supervisor re-runs it after a restart — a rebooted tree ends up wired
+ *  exactly like the first one. */
+async function bootDshRuntime(): Promise<void> {
+  const { getDshContext } = await import('@/dsh/host.js');
+  // Ensure the default "main" session exists in the dsh store so the
+  // session list has one immediately (idempotent — a legacy row or an
+  // existing log is left alone). Anchored to the configured default
+  // working directory, else the backend's cwd: the dsh sidebar groups
+  // sessions by workspace, and a cwd-less session never appears in any
+  // workspace list.
+  await createSession('main', undefined, undefined, getDefaultCwd() ?? process.cwd());
+  // Provider store boot: the dsh settings section is the durable
+  // fact source; a first-boot providers.json is imported once and
+  // deleted. Throws through — no host, no providers.
+  const { initProvidersBridge } = await import('@/services/providers/providers.js');
+  await initProvidersBridge(getDshContext);
+  // One-shot: fold the removed lucky-effort plugin's stored levels
+  // into the sessions' request/header bindings, then drop its unit.
+  const { migrateEffortDomain } = await import('@/services/session/effort-migration.js');
+  await migrateEffortDomain();
+  // Inbound gateway bridge — @lucky/dsh-gateway resolves
+  // `luckyAgentBridge` per platform message and drives the SAME turn
+  // seam the chat route uses (dsh/loop invoke). Permissions are dsh's:
+  // the session keeps the preset dsh pinned at creation.
+  const bridgeCtx = await getDshContext();
+  bridgeCtx.provide('luckyAgentBridge', {
+    createSession: (): Promise<string> => createGwSession(),
+    turn: async (
+      sessionId: string,
+      text: string,
+      opts: BridgeTurnOptions = {}
+    ): Promise<{ sessionId: string; reply: string }> => {
+      // The instance's session while it still exists — a bound
+      // conversation deleted mid-flight gets a fresh one instead of
+      // answering from a session no surface lists.
+      const sid = (await isArchived(sessionId)) ? await createGwSession() : sessionId;
+      return { sessionId: sid, reply: await gatewayTurn(sid, text, opts) };
+    },
+  });
+  // External MCP pool — the mounts live on the host's ctx.tools, so this
+  // runs here (the host IS the dependency) and settles before the first
+  // turn can bind its tool catalog. A broken MCP server fails its boot,
+  // never the agent. Never throws.
+  await loadExternalMcpTools();
+}
+
 /** Async hot-load phase. Each phase runs fire-and-forget after registration
  *  so the HTTP listener can bind before any of them settle — Hermes loads
  *  MCP/skills/memory the same way (background, never blocking boot). */
@@ -194,59 +244,19 @@ export async function setup(): Promise<void> {
         // dsh host boots in-process on dsh web's own default port. It is the ONLY
         // runtime form — no host, no tools, no providers, no turns — so a
         // boot failure fails the whole boot loud (markBootFailed + exit),
-        // never a degraded partial runtime.
+        // never a degraded partial runtime. Nothing exits on a LATER death:
+        // the host supervisor (host.ts) watches the port and reboots the tree,
+        // re-running everything below.
         try {
-          const { startDshHost, getDshContext } = await import('@/dsh/host.js');
+          const { startDshHost, setDshBootHook } = await import('@/dsh/host.js');
+          setDshBootHook(bootDshRuntime);
           await startDshHost();
-          // Ensure the default "main" session exists in the dsh store so the
-          // session list has one immediately (idempotent — a legacy row or an
-          // existing log is left alone). Anchored to the configured default
-          // working directory, else the backend's cwd: the dsh sidebar groups
-          // sessions by workspace, and a cwd-less session never appears in any
-          // workspace list.
-          await createSession('main', undefined, undefined, getDefaultCwd() ?? process.cwd());
-          // Provider store boot: the dsh settings section is the durable
-          // fact source; a first-boot providers.json is imported once and
-          // deleted. Throws through — no host, no providers.
-          const { initProvidersBridge } = await import('@/services/providers/providers.js');
-          await initProvidersBridge(getDshContext);
-          // One-shot: fold the removed lucky-effort plugin's stored levels
-          // into the sessions' request/header bindings, then drop its unit.
-          const { migrateEffortDomain } = await import('@/services/session/effort-migration.js');
-          await migrateEffortDomain();
-          // Inbound gateway bridge — @lucky/dsh-gateway resolves
-          // `luckyAgentBridge` per platform message and drives the SAME turn
-          // seam the chat route uses (dsh/loop invoke). Permissions are dsh's:
-          // the session keeps the preset dsh pinned at creation.
-          // The dsh phase runs on both serve entries — provide only once.
-          const bridgeCtx = await getDshContext();
-          if (!bridgeCtx.get('luckyAgentBridge')) {
-            bridgeCtx.provide('luckyAgentBridge', {
-              createSession: (): Promise<string> => createGwSession(),
-              turn: async (
-                sessionId: string,
-                text: string,
-                opts: BridgeTurnOptions = {}
-              ): Promise<{ sessionId: string; reply: string }> => {
-                // The instance's session while it still exists — a bound
-                // conversation deleted mid-flight gets a fresh one instead of
-                // answering from a session no surface lists.
-                const sid = (await isArchived(sessionId)) ? await createGwSession() : sessionId;
-                return { sessionId: sid, reply: await gatewayTurn(sid, text, opts) };
-              },
-            });
-          }
         } catch (e: any) {
           markBootFailed(`dsh host boot failed: ${e?.message ?? e}`);
           log.error({ err: e?.message }, 'dsh host boot failed — exiting (no degraded mode)');
           setTimeout(() => process.exit(1), 100); // let the log/state flush
           throw e;
         }
-        // External MCP pool — the mounts live on the host's ctx.tools, so this
-        // runs here (the host IS the dependency) and settles before the first
-        // turn can bind its tool catalog. Outside the host try: a broken MCP
-        // server fails this phase, never the boot. Never throws.
-        await loadExternalMcpTools();
       },
       'booting',
     ],

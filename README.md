@@ -42,7 +42,7 @@ pnpm serve           # backend only
 pnpm desktop         # Live2D client only
 pnpm check           # typecheck + lint (the static gates; there is no test runner)
 pnpm build           # server dist + plugin libs + desktop out/
-pnpm dist            # build + Windows NSIS installer (apps/desktop/release/)
+pnpm dist            # build + stage the runtime trees + Windows NSIS installer
 ```
 
 The `lucky` command doubles as the `dsh` command head: `lucky serve` runs the backend, any other invocation

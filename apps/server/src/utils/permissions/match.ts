@@ -92,6 +92,27 @@ const DEST_TO_LAYER: Record<PermissionUpdateDestination, 'user' | 'project' | 'l
   session: 'session',
 };
 
+/** CC "don't ask again" parity: persist an approved call as an allow rule at
+ *  the verdict's destination layer (localSettings by default — CC never writes
+ *  the hand-edited project/user layers). Bash stores the command prefix so the
+ *  next similar command auto-allows; every other tool stores a whole-tool
+ *  rule. A bash command with no extractable prefix writes nothing — a bare
+ *  `bash` allow rule would auto-allow every command. */
+export function rememberApproval(
+  toolName: string,
+  args: Record<string, unknown>,
+  destination: PermissionUpdateDestination = 'localSettings'
+): void {
+  if (toolName === 'bash') {
+    const prefix = typeof args.command === 'string' ? extractBashPrefix(args.command) : '';
+    if (!prefix) return;
+    return applyPermissionUpdates([
+      { type: 'addRules', destination, behavior: 'allow', rules: [{ toolName, ruleContent: prefix }] },
+    ]);
+  }
+  applyPermissionUpdates([{ type: 'addRules', destination, behavior: 'allow', rules: [{ toolName }] }]);
+}
+
 /** CC persistPermissionUpdates parity: apply addRules/removeRules to the
  *  destination-mapped config layer. One load→write. Dedupes addRules by
  *  (toolName, ruleContent, behavior) so re-approving the same call is a no-op. */

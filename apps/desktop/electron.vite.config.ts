@@ -66,6 +66,12 @@ export default defineConfig(({ mode }) => ({
     root: resolve(__dirname, 'renderer'),
     base: './',
     appType: 'mpa',
+    // Pinned port: the renderer's origin IS the storage origin. localStorage
+    // holds the window's own prefs (nav layout, theme mirror), so a dev-server
+    // port that drifts to 5174 because a stale instance still holds 5173 is a
+    // different origin with an empty store — the prefs silently read as
+    // defaults. `strictPort` turns that into a loud failure instead.
+    server: { port: 5173, strictPort: true },
     plugins: [react()],
     // css-modules export both dashed and camel keys — settings panel
     // class lists map by their original dashed names (see ui/settings/scoped.ts).

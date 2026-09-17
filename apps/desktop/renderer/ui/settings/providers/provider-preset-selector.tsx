@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ProviderPresetItem } from '@server/services/providers/presets';
 import { Icon } from '@renderer/ui/components/icon';
 import { ProviderIcon } from '@renderer/ui/components/provider-icon';
-import { Skeleton } from '@renderer/ui/primitives';
+import { Skeleton, useAdaptiveCount } from '@renderer/ui/primitives';
 import css from '../providers-panel.module.css';
 import { makeScoped } from '../scoped';
 
@@ -37,6 +37,11 @@ const CATEGORY_HINTS: Record<string, string> = {
 function categoryHint(category?: string): string {
   return category && CATEGORY_HINTS[category] ? CATEGORY_HINTS[category] : '💡 选择预设后可继续调整下方字段';
 }
+
+/** One real preset row: 26px glyph + 6px padding + 1px border each side, plus
+ *  the grid's 6px gap. The placeholder must use the same number or its rows
+ *  drift out of step with the loaded grid. */
+const PRESET_ROW_PX = 46;
 
 interface ProviderPresetSelectorProps {
   /** 'custom' when the custom/blank entry is selected, a preset id otherwise. */
@@ -103,6 +108,10 @@ export function ProviderPresetSelector({
     return () => globalThis.removeEventListener('keydown', handle, true);
   }, []);
 
+  // Placeholder footprint: same fill rule as every other skeleton in the app,
+  // worn on the real grid's class so the track count comes from the grid itself.
+  const [skeletonCount, skeletonRef] = useAdaptiveCount({ rowHeight: PRESET_ROW_PX, min: 6 });
+
   const visible = useMemo(() => {
     if (!presets) return null;
     const q = searchQuery.trim().toLowerCase();
@@ -161,10 +170,10 @@ export function ProviderPresetSelector({
       </div>
 
       {presets === null ? (
-        <div className={sc('provider-preset-grid')} role="status" aria-label="加载预设供应商">
-          {[0, 1, 2, 3, 4, 5].map((i) => (
+        <div ref={skeletonRef} className={sc('provider-preset-grid')} role="status" aria-label="加载预设供应商">
+          {Array.from({ length: skeletonCount }, (_, i) => (
             <div key={i} className={sc('provider-preset-btn')} aria-hidden>
-              <Skeleton variant="circle" height={24} delay={i * 40} />
+              <Skeleton variant="circle" height={26} delay={i * 40} />
               <Skeleton height={11} width="70%" delay={i * 40 + 30} />
             </div>
           ))}

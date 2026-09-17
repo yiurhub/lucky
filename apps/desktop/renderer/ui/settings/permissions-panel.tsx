@@ -273,7 +273,9 @@ export function PermissionsPanel(): React.JSX.Element {
         {bypass ? (
           <Badge variant="error">⚠ 全部审批已跳过</Badge>
         ) : (
-          <span className="perm-mode-hint">dsh 原生 preset（沙箱 × 审批）· 立即生效</span>
+          <span className="perm-mode-hint">
+            dsh 原生 preset（沙箱 × 审批）· 跟着 Live2D 会话 {pm?.session ?? 'main'} 走，dsh 里改了这里也变
+          </span>
         )}
       </div>
 

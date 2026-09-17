@@ -942,15 +942,24 @@
 .reg-card-mini-btn:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
 .reg-card-mini-btn:active:not(:disabled) { scale: 0.9; }
 .reg-card-mini-btn.is-danger:hover { color: var(--dsw-alias-state-error-primary); background: var(--dsw-alias-interactive-bg-hover-danger); }
+/* Usage query configured on this provider — the affordance reads as active. */
+.reg-card-mini-btn.is-on { color: var(--dsw-alias-state-business-primary); }
 
 /* Brand icon — inline SVG tinted via currentColor; fallback = initials chip. */
 .provider-icon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+/* A brand with no art still reads as a mark rather than an empty box: the
+   hue is derived from the provider name (stable across surfaces), the
+   lightness tracks the theme. */
 .provider-icon-fallback {
-  background: color-mix(in srgb, var(--dsw-static-neutral-1000) 5%, transparent);
-  color: var(--dsw-alias-label-secondary);
+  background: hsl(var(--provider-icon-hue, 220) 44% 92%);
+  color: hsl(var(--provider-icon-hue, 220) 46% 34%);
   border-radius: 8px;
   font-family: var(--ds-font-family-code);
   font-weight: 700;
+}
+body[data-ds-dark-theme] .provider-icon-fallback {
+  background: hsl(var(--provider-icon-hue, 220) 32% 22%);
+  color: hsl(var(--provider-icon-hue, 220) 58% 74%);
 }
 .provider-icon svg { display: block; }
 

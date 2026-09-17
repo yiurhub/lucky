@@ -367,7 +367,7 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
               >
                 <TextInput
                   value={id}
-                  placeholder="mioi"
+                  placeholder="不指定自动派生"
                   disabled={isEdit}
                   onChange={(v) => {
                     setId(asciiKebab(v));
