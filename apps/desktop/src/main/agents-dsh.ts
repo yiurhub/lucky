@@ -23,46 +23,67 @@
  * alias layer per dsh's documented extension model).
  */
 import { BrowserWindow, session, webContents } from 'electron';
+import { DSH_HOST_STATE_CHANNEL, type DshHostState } from '@shared/dsh-host.js';
 // Consolidated dsh token sheet, extracted at build time from the theme
 // package's client bundle by scripts/extract-dsh-tokens.mjs (same generator
 // the renderer's dsh-theme.css imports) and inlined here via `?raw`.
 import dshTokenSheet from '../../renderer/generated/dsh-tokens.css?raw';
 import log from './log.js';
 
-// Poll configuration
+/** How often the main process re-reads the backend's dsh host state. */
 const POLL_INTERVAL_MS = 2000;
-const POLL_MAX_DURATION_MS = 60000;
-const POLL_MAX_ATTEMPTS = POLL_MAX_DURATION_MS / POLL_INTERVAL_MS;
+
+/** The backend's view of the embedded host (`GET /api/v1/dsh/info`). */
+interface DshInfo {
+  ready?: boolean;
+  port?: number | null;
+  authUrl?: string | null;
+  generation?: number;
+}
 
 /**
- * Poll the backend for dsh host readiness.
- * Returns the port number when ready, or null on timeout/error.
+ * Watch the backend's dsh host for this window's whole life and push the URL
+ * its frame should load.
+ *
+ * The main process owns this the way dsh's own desktop shell owns its window
+ * navigation: the app URL is loaded once the backend reports ready, and the
+ * page itself never reloads (dsh's client only reconnects its event stream).
+ * A dsh restart is a new boot generation with its own token on the same port,
+ * so following it is the shell's job — not a timer the page keeps.
  */
-async function waitForDshReady(apiBaseUrl: string): Promise<number | null> {
-  const startTime = Date.now();
-  let attempts = 0;
-
-  while (attempts < POLL_MAX_ATTEMPTS) {
-    attempts++;
+function watchDshHost(win: BrowserWindow, apiBaseUrl: string): { port: () => number | null } {
+  let current: DshHostState | null = null;
+  let port: number | null = null;
+  const tick = async (): Promise<void> => {
+    let state: DshHostState | null = null;
+    let listening: number | null = null;
     try {
       const res = await fetch(`${apiBaseUrl}/api/v1/dsh/info`);
-      if (res.ok) {
-        const data = (await res.json()) as { ready?: boolean; port?: number | null };
-        if (data.ready && typeof data.port === 'number' && data.port > 0) {
-          log.info(`[agents-dsh] dsh host ready at port ${data.port} after ${attempts} attempts`);
-          return data.port;
-        }
+      const info = res.ok ? ((await res.json()) as DshInfo) : null;
+      const p = info?.port ?? null;
+      if (info?.ready && typeof p === 'number' && p > 0) {
+        listening = p;
+        state = { generation: info.generation ?? 0, url: info.authUrl || `http://127.0.0.1:${p}` };
       }
-    } catch (e) {
-      // Network error or invalid response – retry
-      log.debug(`[agents-dsh] poll attempt ${attempts} failed: ${(e as Error).message}`);
+    } catch {
+      /* backend not answering — the host went with it */
     }
-    // Wait before next poll
-    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
-  }
-
-  log.warn(`[agents-dsh] dsh host not ready after ${attempts} attempts (${Date.now() - startTime}ms)`);
-  return null;
+    if (win.isDestroyed()) return;
+    port = listening;
+    if (state === null) {
+      if (current !== null) log.info('[agents-dsh] dsh host not ready');
+    } else if (current?.generation !== state.generation) {
+      log.info(`[agents-dsh] dsh host ready at port ${listening}, generation ${state.generation}`);
+    }
+    current = state;
+    // Published every tick, not only on change: this watch's first read can
+    // land before the shell subscribes, and a repeated state is a no-op there.
+    win.webContents.send(DSH_HOST_STATE_CHANNEL, state);
+  };
+  const timer = setInterval(() => void tick(), POLL_INTERVAL_MS);
+  win.on('closed', () => clearInterval(timer));
+  void tick();
+  return { port: () => port };
 }
 
 /**
@@ -70,11 +91,11 @@ async function waitForDshReady(apiBaseUrl: string): Promise<number | null> {
  *
  * The window is frameless and renders the renderer-side shell
  * (agents-shell.tsx: shared standard titlebar + the dsh web UI in an iframe),
- * so this side only fixes the title, waits for the dsh host (for logging /
- * timeout surfacing), then starts the theme token bridge. The bridge samples
- * alias tokens from whichever frame hosts the dsh page (the shell's iframe)
- * and broadcasts them to all Lucky renderer windows so community themes
- * propagate.
+ * so this side owns the host watch that tells the shell which URL to load,
+ * injects the theme sheets the dsh frontend only consumes, and runs the theme
+ * token bridge. The bridge samples alias tokens from whichever frame hosts the
+ * dsh page (the shell's iframe) and broadcasts them to all Lucky renderer
+ * windows so community themes propagate.
  */
 export async function setupAgentsWindow(
   win: BrowserWindow,
@@ -105,18 +126,10 @@ export async function setupAgentsWindow(
     cb({ responseHeaders: headers });
   });
 
-  // Wait for readiness (the shell polls the same endpoint for the iframe URL).
-  const port = await waitForDshReady(apiBaseUrl);
-  if (port === null) {
-    log.warn('[agents-dsh] dsh host did not become ready; shell stays on its launching state');
-    if (!win.isDestroyed()) {
-      win.webContents.send('agents-dsh:timeout');
-    }
-  } else {
-    log.info(`[agents-dsh] dsh host ready at port ${port}; shell iframe will load it`);
-  }
-
-  await injectDshThemeSheets(win, port);
+  // The shell loads whatever URL this watch publishes — it holds no readiness
+  // state of its own, so a rebooted host is followed without a retry there.
+  const host = watchDshHost(win, apiBaseUrl);
+  await injectDshThemeSheets(win, host.port);
   startTokenBridge(win);
 }
 
@@ -132,8 +145,7 @@ export async function setupAgentsWindow(
 // it is inlined via `?raw`; dev and packaged share one source. Pushed into
 // the dsh iframe as an idempotent style tag whenever a frame finishes loading.
 
-async function injectDshThemeSheets(win: BrowserWindow, port: number | null): Promise<void> {
-  if (port === null) return;
+async function injectDshThemeSheets(win: BrowserWindow, hostPort: () => number | null): Promise<void> {
   const css = dshTokenSheet;
   const js = `(() => {
     const existing = document.getElementById('lucky-dsh-theme-sheets');
@@ -143,7 +155,11 @@ async function injectDshThemeSheets(win: BrowserWindow, port: number | null): Pr
     tag.textContent = ${JSON.stringify(css)};
     document.head.appendChild(tag);
   })()`;
+  // The port is read per frame load, not once: a dsh reboot remounts the
+  // frame, and a window opened while the host was down still gets its sheets.
   const inject = async (): Promise<void> => {
+    const port = hostPort();
+    if (port === null) return;
     for (const frame of collectFrames(win.webContents.mainFrame)) {
       if (!frame.url.includes(`:${port}`)) continue;
       try {
