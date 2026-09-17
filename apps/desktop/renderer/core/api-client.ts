@@ -58,5 +58,6 @@ export {
   type SessionStats,
   type SessionListItem,
 } from '../apis/sessions';
+export { getModelCatalog } from '../apis/dsh';
 export { listLive2dModels, getLive2dPrompt, setLive2dPrompt } from '../apis/live2d';
 export { connectEvents } from '../apis/events';

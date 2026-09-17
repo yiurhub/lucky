@@ -133,16 +133,14 @@ export interface SessionStats {
   currentTokens: number;
   /** Fraction of the context window used at the most recent call. 0..1. */
   usage: number;
-  byRole: { user: number; assistant: number; tool: number; system: number };
   /** Record counts per dsh trajectory kind — the distribution the session
    *  card charts. Same classification dsh's trajectory ledger shows. */
   byKind: Record<TrajectoryKind, number>;
   tokensByRole: { input: number; output: number };
   cacheRead: number;
   cacheWrite: number;
-  /** Internal reasoning tokens summed across the session (historical only). */
-  reasoningTokens: number;
-  /** Total cost in USD (historical only, based on model's cost table). */
+  /** Total cost in USD, from the model's cost table (based on dsh's
+   *  provider-reported totals). */
   cost?: number;
 }
 

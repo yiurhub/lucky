@@ -8,7 +8,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { getDshContext, isDshHostReady } from '@/dsh/host.js';
-import { dshListProjections } from '@/dsh/read.js';
+import { dshSessionViews } from '@/dsh/read.js';
 import {
   listSessions,
   getSession,
@@ -20,8 +20,6 @@ import {
   replaceSessionMessage,
   setActiveSession,
   getActiveSessionId,
-  loadFullMessages,
-  loadAllHistoricalMessages,
   loadArchivedMessages,
   loadArchivedMessagePage,
   computeSessionStats,
@@ -36,20 +34,23 @@ const log = logger('sessions-route');
 
 const app = new Hono();
 
-// List every session inlined with cumulative stats. `historical: true`
-// so tokensByRole/cacheRead/cacheWrite reflect every billed turn. The
-// per-session cost is absorbed by the services' own memo layers (listSessions
-// config folds + dsh read-model folds), keyed on the dsh log's change signal
-// — there is no session.json/checkpoints.db mtime to key a route cache on.
+// List every session inlined with its stats. The stats come from dsh's own
+// projections (token usage, context pressure) plus the trajectory kind counts,
+// and are memoized on the dsh log's change signal — there is no
+// session.json/checkpoints.db mtime to key a route cache on.
 app.get('/', async (c) => {
   const active = getActiveSessionId();
   const sessions = await listSessions();
   const [statsResults, promptResults, dshResults] = await Promise.all([
-    Promise.allSettled(sessions.map((s) => computeSessionStats(s.id, true))),
-    Promise.allSettled(sessions.map((s) => loadArchivedMessages(s.id))),
-    // dsh's own list projections (blank bit + token-meter context pressure)
+    Promise.allSettled(sessions.map((s) => computeSessionStats(s.id))),
+    // The first prompt is the title fallback only: a titled row cannot show
+    // it, so its transcript is never loaded for one.
+    Promise.allSettled(
+      sessions.map((s) => (s.title ? Promise.resolve<SessionMessage[]>([]) : loadArchivedMessages(s.id)))
+    ),
+    // dsh's own session views (blank bit, context pressure, token totals)
     // from one observation per session.
-    Promise.allSettled(sessions.map((s) => dshListProjections(s.id))),
+    Promise.allSettled(sessions.map((s) => dshSessionViews(s.id))),
   ]);
   const data: SessionListItem[] = await Promise.all(
     sessions.map(async (s, i): Promise<SessionListItem> => {
@@ -101,43 +102,26 @@ app.get('/:id', async (c) => {
   });
 });
 
-// Full conversation from the session's dsh log. `totalTokens` is the
-// cumulative sum over every assistant turn (not bounded by `limit`, not
-// pruned by compaction) — must match `/stats`.tokensByRole.input so the
-// detail view agrees with the list ring.
+// Full conversation from the session's dsh log. The token figures are dsh's
+// own projections — the same numbers `/stats` reports, so the detail view and
+// the list ring cannot disagree — and the transcript comes from the archived
+// rows the detail view shows.
 app.get('/:id/history', async (c) => {
   const id = c.req.param('id');
   if (!(await getSession(id))) return c.json({ error: 'Session not found' }, 404);
   // `limit` omitted → return the full list; the checkpoint is the natural bound.
   const limitParam = c.req.query('limit');
   const limit = limitParam !== undefined ? Number(limitParam) : undefined;
-  // `complete` = full archived transcript (survives compaction/prune) for the
-  // detail view. `current` = live checkpoint window, used only to derive the
-  // real prompt size. `allMessages` = usage-bearing rows for cumulative totals.
-  const [complete, current, allMessages] = await Promise.all([
+  const [complete, views] = await Promise.all([
     loadArchivedMessages(id, { inflate: true }),
-    loadFullMessages(id),
-    loadAllHistoricalMessages(id),
+    dshSessionViews(id),
   ]);
-  let totalTokens = 0;
-  for (const m of allMessages) {
-    if (m.role === 'assistant' && typeof m.usageTokens === 'number') totalTokens += m.usageTokens;
-  }
-  // `currentTokens` mirrors `/stats`: most recent assistant's `inputTokens`,
-  // skipping streaming chunks (input_tokens === 0). Falls back to BPE sum.
-  let currentTokens = 0;
-  for (let i = current.length - 1; i >= 0; i--) {
-    const m = current[i];
-    if (m.role === 'assistant' && typeof m.inputTokens === 'number' && m.inputTokens > 0) {
-      currentTokens = m.inputTokens;
-      break;
-    }
-  }
-  if (currentTokens === 0) {
-    for (const m of current) {
-      if (typeof m.tokenCount === 'number') currentTokens += m.tokenCount;
-    }
-  }
+  const totals = views.tokenUsage;
+  const totalTokens = totals
+    ? totals.uncachedInputTokens + totals.cacheReadTokens + totals.cacheWriteTokens + totals.outputTokens
+    : 0;
+  // Prompt-side pressure of the latest request — `/stats`.currentTokens.
+  const currentTokens = views.contextPressure?.projectedTokens ?? views.contextPressure?.pressureTokens ?? 0;
   // CC parity: system prompt is NOT shown in the message list (CC normalizes
   // it away in normalizeMessagesForAPI). It's only visible via /context.
   // Slice the archive to the segment AFTER the most recent compaction_summary
@@ -196,7 +180,7 @@ app.get('/:id/stats', async (c) => {
   const id = c.req.param('id');
   const session = await getSession(id);
   if (!session) return c.json({ error: 'Session not found' }, 404);
-  const stats = await computeSessionStats(id, true);
+  const stats = await computeSessionStats(id);
   // dsh per-model reasoning metadata for the bound model — the console
   // effort slider's stop list (null when the model resolves none).
   const reasoning = await sessionReasoning(session.config.model);
@@ -207,7 +191,7 @@ app.get('/:id/stats', async (c) => {
 // Historical totals survive compaction. Cached per-session.
 app.get('/:id/usage', async (c) => {
   const id = c.req.param('id');
-  const stats = await computeSessionStats(id, true);
+  const stats = await computeSessionStats(id);
   if (!stats) return c.json({ error: 'Session not found' }, 404);
   return c.json({
     cost: stats.cost ?? 0,
@@ -311,9 +295,10 @@ app.delete('/:id', async (c) => {
 });
 
 // Set the per-session model. Takes effect on the next invoke (the in-flight
-// LLM call, if any, finishes with the old model). Empty modelId clears the
-// override so the session falls back to config.defaults.model.primary.
-const SetModelSchema = z.object({ modelId: z.string() });
+// LLM call, if any, finishes with the old model). The model must be a concrete
+// route — dsh's selection is durable and append-only, and the global default
+// (config.defaults.model.primary) is a separate setting.
+const SetModelSchema = z.object({ modelId: z.string().min(1) });
 app.put('/:id/model', async (c) => {
   const id = c.req.param('id');
   if (!(await getSession(id))) return c.json({ error: 'Session not found' }, 404);

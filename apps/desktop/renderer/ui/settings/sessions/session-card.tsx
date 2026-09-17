@@ -23,11 +23,16 @@ interface Props {
   stats: SessionStats | null;
   /** Persona choices for this session's picker — id + display name. */
   personas: { id: string; name: string }[];
+  /** Model choices from dsh's own catalog; '' = follow the global default. */
+  modelItems: { value: string; label: string; sub?: string }[];
   onOpen: () => void;
   onBind: () => void;
   /** Rebind this session's persona (per-session; the active session is
    *  unaffected — `onBind` below is what switches the active session). */
   onBindPersona: (personaId: string) => void;
+  /** Rebind this session's model — dsh's own selection, so its picker and the
+   *  next request follow. */
+  onBindModel: (modelId: string) => void;
   onRemove: () => void;
 }
 
@@ -35,9 +40,11 @@ export function SessionCard({
   session: s,
   stats,
   personas,
+  modelItems,
   onOpen,
   onBind,
   onBindPersona,
+  onBindModel,
   onRemove,
 }: Props): React.JSX.Element {
   // Ring fill = dsh's context occupancy — its token-meter pressure run through
@@ -72,8 +79,7 @@ export function SessionCard({
           </div>
           <div className={sc('session-card-sub')}>
             {/* Per-session persona binding. The picker writes THIS session's
-                row in config.json's personas map; the model column beside it
-                is read-only display. */}
+                row in config.json's personas map. */}
             <span className={sc('session-card-persona')} onClick={(e) => e.stopPropagation()}>
               <Dropdown
                 compact
@@ -83,7 +89,18 @@ export function SessionCard({
               />
             </span>
             <span className={sc('session-card-sub-sep')}>·</span>
-            <span>{s.model || '默认'}</span>
+            {/* Per-session model: the same selection dsh's own picker reads
+                and writes, offered from dsh's catalog — one state, both UIs. */}
+            <span className={sc('session-card-model')} onClick={(e) => e.stopPropagation()}>
+              <Dropdown
+                compact
+                searchable
+                value={s.model}
+                onChange={onBindModel}
+                items={modelItems}
+                placeholder="默认"
+              />
+            </span>
           </div>
         </div>
       </div>

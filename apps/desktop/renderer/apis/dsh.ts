@@ -12,6 +12,7 @@
  * Source version: @deepseek-ai/dsh-host-apiproxy@0.1.0-rc.6
  */
 
+import type { ModelCatalog } from '@deepseek-ai/dsh-api-session-controller';
 import { getApiBaseUrl } from './base';
 
 /** dsh host info response from GET /api/v1/dsh/info */
@@ -144,6 +145,20 @@ export async function getDshInfo(): Promise<DshInfo> {
   } catch {
     // Network error or endpoint not ready
     return { ready: false };
+  }
+}
+
+/** dsh's own model catalog — the provider-grouped list its picker renders, so
+ *  a lucky selector offers exactly the routes dsh can serve. `null` while the
+ *  host is down (an unavailable catalog must not read as an empty one). */
+export async function getModelCatalog(): Promise<ModelCatalog | null> {
+  const base = await getApiBaseUrl();
+  try {
+    const res = await fetch(`${base}/api/v1/dsh/model-catalog`);
+    if (!res.ok) return null;
+    return ((await res.json()) as { catalog?: ModelCatalog | null }).catalog ?? null;
+  } catch {
+    return null;
   }
 }
 

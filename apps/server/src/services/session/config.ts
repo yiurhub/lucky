@@ -18,6 +18,7 @@ import { invalidate } from '@/services/bootstrap/cache.js';
 import { dispatch, EVENTS } from '@/services/bootstrap/events.js';
 import { loadConfig, writeConfig, reloadConfig, getLuckyDir } from '@/config/index.js';
 import { dshSessionLog, dshLogVersion, invalidateDshReads } from '@/dsh/read.js';
+import { foldSelection, nextSelection, routeOf, type Route } from './selection.js';
 import logger from '@/utils/logger.js';
 
 const log = logger('session-config');
@@ -27,30 +28,19 @@ interface MetaFold {
   title?: string;
   /** Time of the last title event — the migration's row-vs-log freshness test. */
   titleTime?: number;
-  /** Last request/header EpochHeader config (the session's model + effort binding). */
-  header?: { provider: string; model: string; reasoningEffort?: string; time: number };
+  /** dsh's `modelSelection` state folded out of this log (see ./selection.ts):
+   *  the choice the next request will use. */
+  selection?: Route;
 }
 
-/** Fold the metadata-relevant markers out of one session log: last-wins
- *  title event, last request/header EpochHeader. */
+/** Fold the metadata-relevant markers out of one session log: the last-wins
+ *  title event and dsh's model-selection state. */
 function foldDshMeta(events: readonly SessionEvent[]): MetaFold {
-  const fold: MetaFold = {};
+  const fold: MetaFold = { selection: nextSelection(foldSelection(events)) };
   for (const ev of events as ReadonlyArray<{ type: string; time: number; data?: any }>) {
     if (ev.type === 'session/title' && typeof ev.data?.title === 'string') {
       fold.title = ev.data.title;
       fold.titleTime = ev.time;
-    } else if (ev.type === 'request/header' && ev.data?.header?.config) {
-      const cfg = ev.data.header.config;
-      if (typeof cfg?.provider === 'string' && typeof cfg?.model === 'string') {
-        fold.header = {
-          provider: cfg.provider,
-          model: cfg.model,
-          ...(typeof cfg.reasoningEffort === 'string' && cfg.reasoningEffort !== ''
-            ? { reasoningEffort: cfg.reasoningEffort }
-            : {}),
-          time: ev.time,
-        };
-      }
     }
   }
   return fold;
@@ -79,10 +69,35 @@ export async function splitModelId(modelId: string): Promise<{ provider: string;
   return { provider: provider ?? (idx !== -1 ? modelId.slice(0, idx) : 'lucky'), model: bare };
 }
 
-/** The session's explicit effort level folded from the log's request/header
- *  binding (undefined = follow the model's own default). */
-function effortOf(fold: MetaFold): string | undefined {
-  return fold.header?.reasoningEffort;
+/** The session's live model/effort from dsh's own `modelSelection` projection
+ *  (`pending ?? lastUsed`), for a Session the tree still has attached — its
+ *  in-memory fold runs ahead of the persisted log. Undefined when the host is
+ *  down, the session is not attached, or the projection is not registered;
+ *  the log fold stands. */
+async function attachedRoute(sid: string): Promise<Route | undefined> {
+  try {
+    const { isDshHostReady, getDshContext } = await import('@/dsh/host.js');
+    if (!isDshHostReady()) return undefined;
+    const ctx = await getDshContext();
+    const session = ctx.sessions.get(sid as never);
+    if (!session) return undefined;
+    const state = ctx.sessionProjections.stateOf(session, 'modelSelection');
+    const picked = state?.pending ?? state?.lastUsed;
+    return picked ? routeOf(picked) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Overlay the live selection onto a folded config — model/effort are the only
+ *  fields dsh's projection owns. */
+function withRoute(config: SessionConfig, route: Route | undefined): SessionConfig {
+  if (!route) return config;
+  return {
+    ...config,
+    model: modelIdOf(route),
+    effort: route.reasoningEffort ?? 'auto',
+  };
 }
 
 /** Build a SessionConfig from one dsh log observation: title/model/effort
@@ -94,8 +109,9 @@ async function configFromLog(
 ): Promise<SessionConfig> {
   const { header, events } = log;
   const fold = foldDshMeta(events);
-  const model = fold.header ? modelIdOf(fold.header) : '';
-  const effort = effortOf(fold);
+  const route = fold.selection;
+  const model = route ? modelIdOf(route) : '';
+  const effort = route?.reasoningEffort;
   const cwd = header.cwd;
   const lastEventTime = events.length > 0 ? events[events.length - 1]?.time : undefined;
   const meta = readMeta(id);
@@ -157,14 +173,15 @@ export async function isArchived(id: string): Promise<boolean> {
 export async function getSession(id: string): Promise<{ config: SessionConfig } | null> {
   try {
     if (await isArchived(id)) return null;
+    const live = await attachedRoute(id);
     const version = await dshLogVersion(id);
     const cached = version !== null ? metaMemo.get(id) : undefined;
-    if (cached && cached.ver === version) return { config: cached.config };
+    if (cached && cached.ver === version) return { config: withRoute(cached.config, live) };
     const log = await dshSessionLog(id);
     if (!log) return null;
     const config = await configFromLog(id, log);
     if (version !== null) metaMemo.set(id, { ver: version, config });
-    return { config };
+    return { config: withRoute(config, live) };
   } catch (e) {
     log.debug({ err: (e as Error)?.message, id }, 'getSession failed');
     return null;
@@ -186,20 +203,6 @@ function appendEvent(session: unknown, type: string, data: unknown): void {
   append(type, data);
 }
 
-/** Append a request/header binding record — the dsh-native home for the
- *  session's model/effort. reason mirrors events.ts: 'initial' on a header-
- *  less log, 'change' over an existing one. */
-function appendBinding(
-  twin: unknown,
-  header: { provider: string; model: string; reasoningEffort?: string },
-  hasHeader: boolean
-): void {
-  appendEvent(twin, 'request/header', {
-    header: { config: header },
-    reason: hasHeader ? 'change' : 'initial',
-  });
-}
-
 /** Flush the twin's buffered events to durable storage — awaited so API
  *  responses see the write landed. */
 async function flushTwin(sid: string, session: unknown): Promise<void> {
@@ -212,42 +215,33 @@ async function flushTwin(sid: string, session: unknown): Promise<void> {
   }
 }
 
-/** Persist one config change: the model binding lands as a request/header
- *  record on the session's log (when it differs from the log fold). A re-set
- *  of the same binding is a no-op success. */
-export async function storeConfig(sessionId: string, config: SessionConfig): Promise<boolean> {
-  const twin = await ensureTwin(sessionId, config.cwd);
-  const events =
-    (twin as { snapshotEvents?: () => readonly SessionEvent[] } | null | undefined)?.snapshotEvents?.() ?? [];
-  const fold = twin ? foldDshMeta(events) : undefined;
-  let appended = false;
-  if (twin) {
-    const binding = await buildBinding(fold?.header, config.model);
-    if (binding) {
-      appendBinding(twin, binding, fold?.header !== undefined);
-      appended = true;
-    }
-  }
-  if (appended) {
-    invalidateCacheFor(sessionId);
-    await flushTwin(sessionId, twin);
+/** Select the session's model/effort through dsh's own business API — the same
+ *  call dsh's own picker makes (`SessionController.selectModel`). It logs the
+ *  `model/selection` record the next request consumes, validates the route
+ *  through dsh's LLM service, and — dsh's own semantics — saves the pick as
+ *  the deployment default model too. Returns false when the host is down or
+ *  dsh rejects the route.
+ *
+ *  Durable storage is dsh's own business: the append lands in the live log (the
+ *  change signal every lucky read keys on) and dsh flushes it on its own
+ *  schedule, exactly as it does for its own picker. No flush, no bus event —
+ *  the committed selection moves dsh's `modelSelection` projection and the
+ *  host boot's change feed turns that into `session:meta-changed`. */
+async function selectDshModel(sessionId: string, route: Route): Promise<boolean> {
+  try {
+    const { getDshContext } = await import('@/dsh/host.js');
+    const ctx = await getDshContext();
+    await ctx.sessionController.selectModel({
+      sessionId: sessionId as never,
+      provider: route.provider,
+      model: route.model,
+      ...(route.reasoningEffort === undefined ? {} : { reasoningEffort: route.reasoningEffort as never }),
+    });
     return true;
+  } catch (e) {
+    log.warn({ err: (e as Error)?.message, sessionId, route }, 'dsh selectModel failed');
+    return false;
   }
-  return twin !== null;
-}
-
-/** The binding record a config implies, when it differs from the log fold:
- *  one request/header row naming the model. Undefined when the config
- *  restates the fold (nothing to log) or names no model. A bare config
- *  model resolves through the providers registry like events.ts does. */
-async function buildBinding(
-  header: MetaFold['header'],
-  model: string
-): Promise<{ provider: string; model: string } | undefined> {
-  if (typeof model !== 'string' || model === '') return undefined;
-  const currentModel = header ? modelIdOf(header) : '';
-  if (currentModel === model) return undefined;
-  return splitModelId(model);
 }
 
 /** Idempotent: a re-create returns the existing config without clobbering createdAt. */
@@ -280,10 +274,11 @@ export async function createSession(
     createdAt: now,
     updatedAt: now,
   });
-  // Best-effort: when the host is down the row stays ephemeral (no legacy
-  // store is written for new sessions) — the engine still turns, and the
-  // twin + log form on the first host-up entry.
-  await storeConfig(sid, config);
+  // An explicit create-time model is a selection, not a log rewrite: it goes
+  // through dsh's own API so the tree, its UI and the next request all agree.
+  // Best-effort: when the host is down the row stays ephemeral (the twin + log
+  // form on the first host-up entry).
+  if (config.model) await selectDshModel(sid, await splitModelId(config.model));
   // An explicit create-time persona binds through config.json's personas map
   // (the log cannot carry it — without this the binding would evaporate with
   // the in-memory row above). Unknown ids stay unbound (default persona)
@@ -372,83 +367,36 @@ export async function setSessionTitle(sessionId: string, title: string | null): 
   return true;
 }
 
-/** Set the per-session model. Persists + invalidates the cached stats
- *  snapshot so the next computeSessionStats() reads the new model. Returns
- *  false if the session id is unknown or nothing could be persisted. The new
- *  model takes effect on the NEXT invoke (the in-flight LLM call, if any,
- *  finishes with the old model); the request/header EpochHeader records it,
- *  so the session keeps the model across restarts (dsh-native). An empty
- *  modelId re-binds the current global default — the log is append-only, so
- *  "no binding" isn't representable once one exists. */
+/** Set the per-session model through dsh's own selection API. The model must
+ *  be a concrete route: dsh's selection is durable and append-only, so there
+ *  is no "clear it" — and lucky's global default (`config.defaults.model
+ *  .primary`) is a different setting, never a session binding. Takes effect on
+ *  the NEXT invoke (the in-flight call, if any, finishes with the old model).
+ *  Returns false for an unknown session, an empty id, or a route dsh refuses. */
 export async function setSessionModel(sessionId: string, modelId: string): Promise<boolean> {
   const s = await getSession(sessionId);
-  if (!s) return false;
-  const target = modelId || loadConfig().defaults?.model?.primary || '';
-  const ok = await storeConfig(sessionId, { ...s.config, model: target });
-  if (ok) dispatch(EVENTS.SESSION_META_CHANGED, { sessionId });
-  return ok;
+  if (!s || !modelId) return false;
+  return selectDshModel(sessionId, await splitModelId(modelId));
 }
 
-/** Resolve the adapter-supported effort id against the session's bound route
- *  — dsh's own validation (resolveCallConfig, the same seam selectModel uses).
- *  The id must be one of the model's dsh effort ids; undefined = unsupported
- *  (keep the model default rather than break turns). */
-async function resolveEffortId(route: { provider: string; model: string }, level: string): Promise<string | undefined> {
-  const { isDshHostReady, getDshContext } = await import('@/dsh/host.js');
-  if (!isDshHostReady()) return undefined;
-  const { ReasoningEffortId } = await import('@deepseek-ai/dsh-llm');
-  const ctx = await getDshContext();
-  const llm = (
-    ctx as unknown as {
-      llm?: {
-        resolveCallConfig(c: {
-          provider: string;
-          model: string;
-          reasoningEffort?: unknown;
-        }): Promise<{ reasoningEffort?: string }>;
-      };
-    }
-  ).llm;
-  if (!llm) return undefined;
-  try {
-    const resolved = await llm.resolveCallConfig({ ...route, reasoningEffort: ReasoningEffortId(level) });
-    return resolved.reasoningEffort ?? level;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Set the per-session reasoning effort. The choice lands as a request/header
- *  binding row on the session's log — the dsh-native record the loop folds
- *  into every call (the same write dsh's selectModel performs). "auto" appends
- *  a row without reasoningEffort so the model default applies again. Returns
- *  false for an unknown session or a level the bound model does not support. */
+/** Set the per-session reasoning effort through dsh's own selection API — dsh
+ *  validates the level against the bound model's effort ids and refuses the
+ *  call otherwise, the same check a turn would get. The pick keeps the
+ *  session's current route; "auto" omits the effort so the model's own default
+ *  applies. Returns false for an unknown session unbound to a model or a level
+ *  dsh refuses. */
 export async function setSessionEffort(sessionId: string, effort: string): Promise<boolean> {
   const s = await getSession(sessionId);
-  if (!s) return false;
-  const twin = await ensureTwin(sessionId, s.config.cwd);
-  if (!twin) return false;
-  const events = (twin as { snapshotEvents?: () => readonly SessionEvent[] } | null)?.snapshotEvents?.() ?? [];
-  const fold = foldDshMeta(events);
-  const route = fold.header ?? (s.config.model ? await splitModelId(s.config.model) : undefined);
-  if (!route) return false;
-  const binding = {
-    provider: route.provider,
-    model: route.model,
-    ...(effort === 'auto' ? {} : { reasoningEffort: await resolveEffortId(route, effort) }),
-  };
-  if (effort !== 'auto' && !binding.reasoningEffort) return false;
-  appendBinding(twin, binding, fold.header !== undefined);
-  invalidateCacheFor(sessionId);
-  await flushTwin(sessionId, twin);
-  dispatch(EVENTS.SESSION_META_CHANGED, { sessionId });
-  return true;
+  if (!s || !s.config.model) return false;
+  const route = await splitModelId(s.config.model);
+  return selectDshModel(sessionId, { ...route, ...(effort === 'auto' ? {} : { reasoningEffort: effort }) });
 }
 
-/** Merge a partial update into the session's metadata. Model changes land as
- *  binding records on the log; log-unrepresentable fields (pin/order/group/
- *  type/cli and the persona binding) go to their config.json maps. Returns
- *  false when the session id is unknown. */
+/** Merge a partial update into the session's metadata. A model change is a
+ *  selection (dsh's own API, so dsh's UI and the next request see it);
+ *  log-unrepresentable fields (pin/order/group/type/cli and the persona
+ *  binding) go to their config.json maps. Returns false when the session id is
+ *  unknown or the model change was refused. */
 export async function patchSession(sessionId: string, patch: Partial<SessionConfig>): Promise<boolean> {
   const s = await getSession(sessionId);
   if (!s) return false;
@@ -463,8 +411,10 @@ export async function patchSession(sessionId: string, patch: Partial<SessionConf
     writeConfig({ ...cfg, personas: { ...(cfg.personas ?? {}), [sessionId]: patch.persona } });
     reloadConfig();
   }
-  const next: SessionConfig = { ...s.config, ...patch, updatedAt: Date.now() };
-  return storeConfig(sessionId, next);
+  if (patch.model !== undefined && patch.model !== s.config.model) {
+    if (!(await setSessionModel(sessionId, patch.model))) return false;
+  }
+  return true;
 }
 
 /** Every session a user can list: persisted headers minus the two kinds dsh's
@@ -506,6 +456,12 @@ export async function listSessions(): Promise<SessionConfig[]> {
       }
       for (const sid of [...metaMemo.keys()]) {
         if (!listed.has(sid)) metaMemo.delete(sid);
+      }
+      // A session the tree still has attached outranks the persisted log: its
+      // selection lives in dsh's in-memory fold until the next flush.
+      for (const [sid, config] of rows) {
+        const live = await attachedRoute(sid);
+        if (live) rows.set(sid, withRoute(config, live));
       }
     } catch (e) {
       log.debug({ err: (e as Error)?.message }, 'dsh session listing failed');

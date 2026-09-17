@@ -9,7 +9,7 @@
  *  legacy checkpoint path. */
 import { SessionId, isAppendSurfaceEvent, type SessionEvent, type SurfaceEvent } from '@deepseek-ai/dsh-session';
 import type {} from '@deepseek-ai/dsh-compaction';
-import type { ContextPressureProjection } from '@deepseek-ai/dsh-token-meter/client';
+import type { ContextPressureProjection, TokenUsageProjection } from '@deepseek-ai/dsh-token-meter/client';
 import { type ContentBlock, type TokenUsage } from '@deepseek-ai/dsh-llm';
 import type { SessionQueryEngine, SessionSurfaceSnapshot } from '@deepseek-ai/dsh-session-query';
 import { getDshContext, isDshHostReady } from './host.js';
@@ -50,6 +50,8 @@ export async function loadDshSurface(sid: string): Promise<SessionSurfaceSnapsho
 /** Full raw log for one session (append-origin transcript source), or `null`
  *  when the host is down / the session has no dsh records. */
 export async function loadDshRawLog(sid: string): Promise<SessionEvent[] | null> {
+  const live = await attachedLog(sid);
+  if (live) return live.events;
   const q = await query();
   if (!q) return null;
   try {
@@ -62,6 +64,29 @@ export async function loadDshRawLog(sid: string): Promise<SessionEvent[] | null>
   }
 }
 
+/** The header fields lucky's metadata fold reads off a session. */
+interface SessionHeaderLike {
+  id: string;
+  createdAt: number;
+  cwd?: string;
+}
+
+/** The attached session's in-memory events, or `null` when the tree does not
+ *  hold it. dsh's own `inspect()` reads its sessions this way — no persistence
+ *  round-trip for a session the process is already driving. */
+async function attachedLog(sid: string): Promise<{ header: SessionHeaderLike; events: SessionEvent[] } | null> {
+  try {
+    const { getDshSession } = await import('./loop.js');
+    const live = getDshSession(sid) as
+      | { header: SessionHeaderLike; snapshotEvents?: () => readonly SessionEvent[] }
+      | null;
+    const events = live?.snapshotEvents?.();
+    return live && events ? { header: live.header, events: [...events] } : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Detached header + full raw log for one session — the metadata layer's
  *  single read: header (id/createdAt/cwd), `session/title` events, and the
  *  request/header EpochHeader fold (the session's model binding) all derive
@@ -70,6 +95,8 @@ export async function loadDshRawLog(sid: string): Promise<SessionEvent[] | null>
 export async function dshSessionLog(
   sid: string
 ): Promise<{ header: { id: string; createdAt: number; cwd?: string }; events: SessionEvent[] } | null> {
+  const live = await attachedLog(sid);
+  if (live) return live;
   const q = await query();
   if (!q) return null;
   try {
@@ -81,34 +108,43 @@ export async function dshSessionLog(
   }
 }
 
-/** The dsh projections lucky's session list renders from — the
- *  `sessionListMetadata` blank bit and the token-meter `contextPressure` —
- *  read from ONE live-preferred observation (cold reads are cached by
- *  persistence revision), so adding pressure to the list costs no extra read.
+/** The dsh projections lucky's session reads render from — the
+ *  `sessionListMetadata` blank bit, the token-meter `contextPressure`, and its
+ *  provider-reported cumulative `tokenUsage` totals — read from ONE
+ *  live-preferred observation (cold reads are cached by persistence revision).
+ *  They are the cheap source for a session row or its stats: dsh maintains
+ *  them incrementally as events commit, so no caller has to fold a transcript.
  *  `blank` absent reads as `null`: callers must treat that as "not blank"
  *  (dsh's own `metadata?.blank ?? false`) so a missing value never hides a
  *  session. A null pressure means no route capacity has been reported yet. */
-export async function dshListProjections(sid: string): Promise<{
+export async function dshSessionViews(sid: string): Promise<{
   blank: boolean | null;
   contextPressure: ContextPressureProjection | null;
+  tokenUsage: TokenUsageProjection | null;
 }> {
   const q = await query();
-  if (!q) return { blank: null, contextPressure: null };
+  if (!q) return { blank: null, contextPressure: null, tokenUsage: null };
   let obs: Awaited<ReturnType<SessionQueryEngine['observeSession']>> | undefined;
   try {
     obs = await q.observeSession(SessionId(sid));
-    // Both keys ride modules that declare them (session-controller and
+    // These keys ride modules that declare them (session-controller and
     // token-meter), so read them structurally — a renamed key degrades to the
     // absent value rather than failing the row.
     const values = obs.projections?.values as
-      { sessionListMetadata?: { blank?: boolean }; contextPressure?: ContextPressureProjection } | undefined;
+      | {
+          sessionListMetadata?: { blank?: boolean };
+          contextPressure?: ContextPressureProjection;
+          tokenUsage?: TokenUsageProjection;
+        }
+      | undefined;
     return {
       blank: values?.sessionListMetadata?.blank ?? null,
       contextPressure: values?.contextPressure ?? null,
+      tokenUsage: values?.tokenUsage ?? null,
     };
   } catch (e) {
-    log.debug({ err: (e as Error)?.message, sid }, 'dsh list projection read failed');
-    return { blank: null, contextPressure: null };
+    log.debug({ err: (e as Error)?.message, sid }, 'dsh session view read failed');
+    return { blank: null, contextPressure: null, tokenUsage: null };
   } finally {
     obs?.[Symbol.dispose]?.();
   }
@@ -334,6 +370,7 @@ interface TranscriptFold {
   kinds: TrajectoryKindCounts;
 }
 const transcriptCache = new Map<string, { key: number; value: TranscriptFold }>();
+const kindCache = new Map<string, { key: number; value: TrajectoryKindCounts }>();
 
 function cachedFold(
   cache: Map<string, { key: number; value: SessionMessage[] }>,
@@ -352,6 +389,7 @@ function cachedFold(
 export function invalidateDshReads(sid: string): void {
   surfaceCache.delete(sid);
   transcriptCache.delete(sid);
+  kindCache.delete(sid);
 }
 
 /** Short memo for the persisted-revision lookup — list walks the whole store
@@ -396,10 +434,17 @@ export async function dshTranscriptMessages(sid: string): Promise<SessionMessage
   return (await transcriptFold(sid))?.messages ?? null;
 }
 
-/** Trajectory-kind counts for one session — the same shared fold the
- *  transcript reader uses, so both ride one log observation. */
+/** Trajectory-kind counts for one session — its own fold: the session list
+ *  asks for the distribution alone and must not pay for the message
+ *  materialization only the transcript reader needs. */
 export async function dshTrajectoryKinds(sid: string): Promise<TrajectoryKindCounts | null> {
-  return (await transcriptFold(sid))?.kinds ?? null;
+  const events = await loadDshRawLog(sid);
+  if (!events) return null;
+  const hit = kindCache.get(sid);
+  if (hit && hit.key === events.length) return hit.value;
+  const value = trajectoryKindCounts(events);
+  kindCache.set(sid, { key: events.length, value });
+  return value;
 }
 
 /** One raw-log read folded into both read models. */

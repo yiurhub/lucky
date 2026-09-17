@@ -1,11 +1,10 @@
 /** Aggregate stats for a session. Single place that reads the model cost table
- *  + walks messages to roll up tokens / cache / cost. Cached on the dsh log
- *  version so repeated polls are free. */
+ *  + dsh's own usage projections. Cached on the dsh log version so repeated
+ *  polls are free. */
 import type { LlmModelReasoningInfo } from '@deepseek-ai/dsh-llm';
 import type { SessionMessage, SessionStats } from './types.js';
 import { getSession } from './config.js';
-import { loadFullMessages, loadAllHistoricalMessages } from './messages.js';
-import { dshTrajectoryKinds } from '@/dsh/read.js';
+import { dshLogVersion, dshSessionViews, dshTrajectoryKinds } from '@/dsh/read.js';
 import { getEffectiveModelConfig } from '@/services/providers/providers.js';
 import { loadConfig } from '@/config/index.js';
 import { cachedByMtimes } from '@/services/bootstrap/cache.js';
@@ -50,27 +49,56 @@ export async function sessionReasoning(modelId?: string): Promise<LlmModelReason
   }
 }
 
-export async function computeSessionStats(id: string, historical = true): Promise<SessionStats | null> {
+/** Aggregate stats for one session. The numbers are dsh's own: the token
+ *  meter's provider-reported cumulative usage and its context pressure, plus
+ *  the trajectory kind counts — all maintained as events commit, so a session
+ *  row or its stats cost one observation instead of a transcript fold. Cached
+ *  on the dsh log version so repeated polls are free. */
+export async function computeSessionStats(id: string): Promise<SessionStats | null> {
   const session = await getSession(id);
   if (!session) return null;
   // The transcript advances with the dsh log — its version is the cache key,
   // along with the effective model: a default-model switch (providers page)
   // must re-resolve reasoning metadata even when the log version stands still.
-  const { dshLogVersion } = await import('@/dsh/read.js');
   const version = await dshLogVersion(id).catch(() => null);
   const modelId = session.config.model || loadConfig().defaults?.model?.primary || '';
-  const key = `stats:${id}:${historical ? 'h' : 'n'}${version != null ? `:dsh${version}` : ''}:${modelId}`;
+  const key = `stats:${id}:${version != null ? `dsh${version}` : 'live'}:${modelId}`;
   return cachedByMtimes(key, [], async () => {
     // Effective model: a session with an empty model follows the global
     // default, so resolve it the same way resolveModelId does for the LLM.
     const cfg = getEffectiveModelConfig(modelId);
-    const contextWindow = cfg?.model.contextWindow ?? 0;
+    const views = await dshSessionViews(id);
+    const totals = views.tokenUsage;
+    const pressure = views.contextPressure;
+    const contextWindow = pressure?.contextWindow ?? cfg?.model.contextWindow ?? 0;
     const maxTokens = cfg?.model.maxTokens ?? 0;
+    // Prompt-side pressure of the latest request — the numerator dsh's own
+    // occupancy display uses.
+    const currentTokens = pressure?.projectedTokens ?? pressure?.pressureTokens ?? 0;
+    const cacheRead = totals?.cacheReadTokens ?? 0;
+    const cacheWrite = totals?.cacheWriteTokens ?? 0;
+    const outputTokens = totals?.outputTokens ?? 0;
+    // True prompt input: uncached + cache traffic. The reported `input` is the
+    // billed TOTAL (prompt + output) so the usage ring and
+    // /:id/history.totalTokens agree; cost must not charge output at the input
+    // rate on top of that.
+    const costInputTokens = (totals?.uncachedInputTokens ?? 0) + cacheRead + cacheWrite;
+    const inputTokens = costInputTokens + outputTokens;
 
-    const currentMessages = await loadFullMessages(id);
-    const byRole = { user: 0, assistant: 0, tool: 0, system: 0 };
-    for (const m of currentMessages) {
-      byRole[m.role] = (byRole[m.role] ?? 0) + 1;
+    let cost: number | undefined = undefined;
+    if (costInputTokens > 0) {
+      const modelCost = cfg?.model.cost;
+      if (modelCost) {
+        // non-cached input = true input − cache_read (cache_read is a subset
+        // of input on OpenAI-compatible providers). Mirrors usage.ts.
+        const nonCachedInput = Math.max(0, costInputTokens - cacheRead);
+        cost =
+          (nonCachedInput * modelCost.input +
+            outputTokens * (modelCost.output ?? 0) +
+            cacheRead * (modelCost.cacheRead ?? 0) +
+            cacheWrite * (modelCost.cacheWrite ?? 0)) /
+          1_000_000;
+      }
     }
     // The distribution the session card charts — dsh's own trajectory kinds
     // over this session's durable records (dsh/read.ts owns the rules).
@@ -83,60 +111,6 @@ export async function computeSessionStats(id: string, historical = true): Promis
       tool: 0,
       subtool: 0,
     };
-    // Skip mid-stream chunks (inputTokens undefined) and duplicate-zero
-    // streaming chunks; the parent AIMessage carries the real number.
-    let currentTokens = 0;
-    for (let i = currentMessages.length - 1; i >= 0; i--) {
-      const m = currentMessages[i];
-      if (m.role === 'assistant' && typeof m.inputTokens === 'number' && m.inputTokens > 0) {
-        currentTokens = m.inputTokens;
-        break;
-      }
-    }
-    if (currentTokens === 0) {
-      for (const m of currentMessages) {
-        if (typeof m.tokenCount === 'number') currentTokens += m.tokenCount;
-      }
-    }
-
-    // `inputTokens` is the cumulative TOTAL (input+output) — kept this way so
-    // the list ring matches /:id/history.totalTokens (ring invariant). Cost
-    // must NOT use it: charging (input+output) at the input rate double-counts
-    // every output token. `costInputTokens` is the true prompt input for costing.
-    let inputTokens = 0;
-    let costInputTokens = 0;
-    let outputTokens = 0;
-    let cacheRead = 0;
-    let cacheWrite = 0;
-    let reasoningTokens = 0;
-    if (historical) {
-      const agg = aggregateUsage(await loadAllHistoricalMessages(id));
-      if (agg) {
-        inputTokens = agg.total;
-        costInputTokens = agg.input > 0 ? agg.input : Math.max(0, agg.total - agg.output);
-        outputTokens = agg.output;
-        cacheRead = agg.cacheRead;
-        cacheWrite = agg.cacheWrite;
-        reasoningTokens = agg.reasoning;
-      }
-    }
-
-    // Calculate cost using the model's cost table (historical only).
-    // non-cached input = true input − cache_read (cache_read is a subset of
-    // input on OpenAI-compatible providers). Mirrors usage.ts foldMessages.
-    let cost: number | undefined = undefined;
-    if (historical && costInputTokens > 0) {
-      const modelCost = cfg?.model.cost;
-      if (modelCost) {
-        const nonCachedInput = Math.max(0, costInputTokens - cacheRead);
-        cost =
-          (nonCachedInput * modelCost.input +
-            outputTokens * (modelCost.output ?? 0) +
-            cacheRead * (modelCost.cacheRead ?? 0) +
-            cacheWrite * (modelCost.cacheWrite ?? 0)) /
-          1_000_000;
-      }
-    }
 
     return {
       id,
@@ -146,12 +120,10 @@ export async function computeSessionStats(id: string, historical = true): Promis
       maxTokens,
       currentTokens,
       usage: contextWindow > 0 ? currentTokens / contextWindow : 0,
-      byRole,
       byKind,
       tokensByRole: { input: inputTokens, output: outputTokens },
       cacheRead,
       cacheWrite,
-      reasoningTokens,
       cost,
     };
   });

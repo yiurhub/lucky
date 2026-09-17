@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile, readdir, stat, access, rename } from 'node:
 import { join } from 'node:path';
 import type { Persona } from '@/config/schemas.js';
 import { getLuckyDir, loadConfig, writeConfig, reloadConfig } from '@/config/index.js';
+import { dispatch, EVENTS } from '@/services/bootstrap/events.js';
 
 export const DEFAULT_PERSONA: Persona = {
   id: 'lucky',
@@ -146,6 +147,9 @@ export async function setSessionPersona(sid: string, pid: string): Promise<boole
   const cfg = loadConfig();
   writeConfig({ ...cfg, personas: { ...(cfg.personas ?? {}), [sid]: pid } });
   reloadConfig();
+  // The binding is lucky's own store, so the session-list redraw rides lucky's
+  // own bus event — the same one every dsh-side session change uses.
+  dispatch(EVENTS.SESSION_META_CHANGED, { sessionId: sid });
   return true;
 }
 

@@ -49,6 +49,7 @@ export {
 } from './sessions';
 export {
   getDshInfo,
+  getModelCatalog,
   listSessions as listDshSessions,
   getSessionHistory as getDshSessionHistory,
   archiveSession,

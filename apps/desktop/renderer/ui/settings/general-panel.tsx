@@ -251,17 +251,39 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
   const [workspaces, setWorkspaces] = useState<WorkspaceOption[] | null>(null);
   const [cwdLoaded, setCwdLoaded] = useState(false);
   const [cwdError, setCwdError] = useState<string | null>(null);
+  const cwdRetry = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // A read that answers with no list is the host not having registered its
+  // workspaces yet (still booting, or restarted under this window), and a read
+  // that throws is the backend not answering — both resolve on their own, so
+  // keep asking on the WS bridge's cadence instead of pinning the row to 未就绪
+  // for the console's whole lifetime (the panel stays mounted while hidden).
   const loadCwd = useCallback((): void => {
+    const retry = (): void => {
+      cwdRetry.current ??= setTimeout(() => {
+        cwdRetry.current = null;
+        loadCwd();
+      }, WS_RETRY_MS);
+    };
     void getCwdConfig()
       .then((r) => {
         setDefaultCwdValue(r.cwd);
         setWorkspaces(r.workspaces);
         setCwdError(null);
+        if (r.workspaces === null) retry();
       })
-      .catch((e: Error) => setCwdError(e.message))
+      .catch((e: Error) => {
+        setCwdError(e.message);
+        retry();
+      })
       .finally(() => setCwdLoaded(true));
   }, []);
   useEffect(loadCwd, [loadCwd]);
+  useEffect(
+    () => () => {
+      if (cwdRetry.current) clearTimeout(cwdRetry.current);
+    },
+    []
+  );
   const saveDefaultCwd = useCallback(
     (value: string): void => {
       void setDefaultCwd(value)

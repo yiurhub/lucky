@@ -7,7 +7,7 @@ import { AsyncContent, Button, Dropdown, Modal, Skeleton, TextInput, useAdaptive
 import { Icon } from '@renderer/ui/components/icon';
 import { openSessionInDsh, visibleSessions } from '@renderer/apis/sessions';
 import { useStores } from '@renderer/core/stores';
-import { connectEvents, invalidateSettingsCache } from '@renderer/core/api-client';
+import { connectEvents, getModelCatalog, invalidateSettingsCache, setSessionModel } from '@renderer/core/api-client';
 import type { Persona } from '@shared/types';
 import { SessionCard } from './sessions/session-card';
 import type { Session } from './sessions/shared';
@@ -86,21 +86,62 @@ export function SessionsPanel(): React.JSX.Element {
   useEffect(() => {
     void refresh();
   }, []);
-  // A session created or deleted anywhere else — a turn in the pet window, the
-  // gateway's own create, dsh itself — re-reads this list without a reload. dsh
-  // announces both facts (`session/created` / `session/disposed`), relayed onto
-  // the bus and out through the event socket; nothing here polls.
+
+  // Model choices for the per-session pickers: dsh's own catalog, the list its
+  // picker renders. Only routes dsh reports — a session's selection is a
+  // concrete route (dsh's picker has no "clear" either), and lucky's global
+  // default is a separate setting. Re-read when a provider config or the host
+  // moves; a failed read keeps the last known list rather than emptying it.
+  const [modelItems, setModelItems] = useState<{ value: string; label: string; sub?: string }[]>([]);
+  async function loadCatalog(): Promise<void> {
+    const catalog = await getModelCatalog();
+    if (!catalog) return;
+    setModelItems(
+      catalog.groups.flatMap((g) => g.models.map((mm) => ({ value: `${g.id}/${mm.id}`, label: mm.name, sub: g.name })))
+    );
+  }
+  useEffect(() => {
+    void loadCatalog();
+  }, []);
+  // This list is live, not a snapshot: every session-affecting change re-reads
+  // it. `session.meta-changed` is lucky's relay of dsh's own signals — its
+  // projection registry (model/effort, blank bit, prompt time, context
+  // pressure, i.e. everything a turn touches) plus its title and permission
+  // facts — and it fires for sessions this panel is not bound to as well, so
+  // the socket carries no session filter (`sessionFilter: false`, the same
+  // choice the agents panel makes). `gateway.ready` is the socket's accept
+  // handshake: the resync for whatever it missed while down, a backend restart
+  // included. Nothing here polls.
   useEffect(
     () =>
       connectEvents(
         (event) => {
-          if (event !== 'session.added' && event !== 'session.removed') return;
-          void refresh();
+          if (event === 'gateway.ready') {
+            void refresh();
+            return;
+          }
+          if (event === 'session.added' || event === 'session.removed' || event === 'session.meta-changed') {
+            void refresh();
+          }
+          if (event === 'config.changed') void loadCatalog();
         },
-        () => {}
+        () => {},
+        undefined,
+        { sessionFilter: false }
       ),
     []
   );
+
+  // The panel stays mounted while the console window is hidden (windows are
+  // hidden, never destroyed) — re-read on every re-show so nothing that landed
+  // unseen stays on screen.
+  useEffect(() => {
+    const onVisible = (): void => {
+      if (!document.hidden) void refresh();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
 
   // After the active session first appears in the loaded list, scroll
   // its card into view. Re-fires when the active id changes or when
@@ -141,6 +182,13 @@ export function SessionsPanel(): React.JSX.Element {
    *  thing that moves. */
   async function bindSessionPersona(id: string, personaId: string): Promise<void> {
     await window.lucky.sessions.bindPersona(id, personaId);
+    await refresh();
+  }
+
+  /** Rebind one session's model — dsh's own selection, so dsh's picker and
+   *  the session's next request follow. */
+  async function bindSessionModel(id: string, modelId: string): Promise<void> {
+    await setSessionModel(id, modelId);
     await refresh();
   }
 
@@ -224,6 +272,7 @@ export function SessionsPanel(): React.JSX.Element {
                     session={s}
                     stats={s.stats ?? null}
                     personas={personas.map((p) => ({ id: p.id, name: p.name ?? p.id }))}
+                    modelItems={modelItems}
                     onOpen={() => {
                       // The navigation request goes first so the dsh page's next
                       // poll already carries it; the window opens either way. A
@@ -234,6 +283,7 @@ export function SessionsPanel(): React.JSX.Element {
                     }}
                     onBind={() => void bind(s.id)}
                     onBindPersona={(personaId) => void bindSessionPersona(s.id, personaId)}
+                    onBindModel={(modelId) => void bindSessionModel(s.id, modelId)}
                     onRemove={() => void remove(s.id)}
                   />
                 </div>

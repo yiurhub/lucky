@@ -19,15 +19,20 @@ import { dispatch, EVENTS } from '../services/bootstrap/events.js';
 import { writeUsageRow } from '../services/usage/store.js';
 import { computeCallCost } from '../services/usage/cost.js';
 import type { IResponseMessage, FinishUsage, ThinkingData } from '../agents/wire.js';
+import type { PermissionUpdateDestination } from '../utils/permissions/types.js';
 import { getDshContext, isDshHostReady } from './host.js';
 
 const log = logger('dsh-loop');
 
-/** Sessions driven through lucky's interactive chat surface (chat / openai
- *  routes). The approval answerer parks THESE sessions on the frontend's
- *  verdict (window surface); every other session — the platform bridge, cron —
- *  falls through to the composed answerer chain (dsh inline card). Unattended
- *  drivers set the session approval policy to `never` and never park at all. */
+/** Sessions whose CURRENT turn is driven by lucky's interactive chat surface
+ *  (chat / openai routes). The approval answerer parks THESE turns on the
+ *  frontend's verdict (window surface); every other turn — the platform bridge,
+ *  cron, and a session the user is driving from the dsh web UI — falls through
+ *  to the composed answerer chain (dsh inline card). The claim lasts one turn
+ *  and is dropped on `turn/end`: the same session can be driven from either
+ *  surface, so the park target follows the turn, never the session.
+ *  Unattended drivers set the session approval policy to `never` and never
+ *  park at all. */
 const chatDriven = new Set<string>();
 
 /** Live sessions established by this module, by lucky session id — the sync
@@ -55,6 +60,20 @@ export function isChatDrivenSession(sid: string): boolean {
  *  or the session was never established). */
 export function getDshSession(sid: string): SessionType | null {
   return liveSessions.get(sid) ?? null;
+}
+
+/** Drop everything cached from a dsh tree that no longer exists. The host
+ *  supervisor calls this between disposing a dead tree and booting its
+ *  replacement: every entry here points at a Session / AgentHandle / park
+ *  belonging to the old tree, and a turn that later resolved one would drive
+ *  a corpse (the parks would never settle, the heal path would rebuild with
+ *  the wrong branch). The maps refill through ensureDshAgent on the new tree. */
+export function resetDshRuntimeState(): void {
+  chatDriven.clear();
+  liveSessions.clear();
+  handles.clear();
+  pendingParks.clear();
+  hubs.clear();
 }
 
 // ── agent lifecycle ──
@@ -250,9 +269,9 @@ export async function attachWorkspace(ctx: Context, sid: string, cwd: string | u
 /** Ensure the session's native agent exists (resume the persisted log, else
  *  create) and return it. Null when the host is down or establishment
  *  failed — headless callers degrade, the chat path throws. `chat` marks the
- *  session as driven by lucky's interactive chat surface (the only sessions
- *  whose approval/ask park on the Live2D window); config-layer twins,
- *  background drivers and unattended turns leave the native waterfall alone. */
+ *  session's turn as driven by lucky's interactive chat surface (the only turns
+ *  whose approval/ask park on the Live2D window); config-layer twins, background
+ *  drivers and unattended turns leave the native waterfall alone. */
 export async function ensureDshAgent(
   sid: string,
   opts: { cwd?: string; unattended?: boolean; chat?: boolean } = {}
@@ -431,12 +450,18 @@ function recordCallUsage(sid: string, message: unknown, u: Record<string, number
   }
 }
 
-let firehoseInstalled = false;
-/** Install the dsh session taps (once per process): the `session/event` →
- *  wire-frame transformer, plus the lifecycle relay below. */
+/** Install the dsh session taps: the `session/event` → wire-frame transformer,
+ *  plus the lifecycle relay below. A fiber effect of the tree it is handed, so
+ *  a host reboot installs it again on the new one. */
 export function installFirehose(ctx: Context): void {
-  if (firehoseInstalled) return;
-  firehoseInstalled = true;
+  // dsh's own derivation signal: the projection registry fires once per
+  // committed event for each client-visible unit whose value actually changed,
+  // so a session's model/effort, blank bit, prompt time and context pressure
+  // all arrive here — the console re-reads its session data on this instead of
+  // polling, and a pick made in dsh's own UI redraws it too.
+  ctx.sessionProjections.onChanged((session) => {
+    dispatch(EVENTS.SESSION_META_CHANGED, { sessionId: String(session.header.id) });
+  });
   // dsh's own two lifecycle facts, relayed onto lucky's bus under the same
   // names dsh's session controller uses for its list-consumer pair
   // (`api-session/added` / `api-session/removed`) — the console panels re-read
@@ -449,6 +474,21 @@ export function installFirehose(ctx: Context): void {
     const h = hubFor(sid);
     const d = event.data as Record<string, unknown>;
     switch (event.type) {
+      case 'session/title': {
+        // dsh's own rename (its composer, or the console's title route going
+        // through the same service) — the session rows show the title, so they
+        // re-read on the same bus event every other session change uses.
+        dispatch(EVENTS.SESSION_META_CHANGED, { sessionId: sid });
+        return;
+      }
+      case 'permission/preset': {
+        // The session's preset was switched — by the dsh composer's
+        // `/permission <preset>`, or by the console route going through dsh's
+        // same service. The console panel shows this session's preset, so it
+        // re-reads on the bus event the settings relay already uses.
+        dispatch(EVENTS.PERMISSION_MODE_CHANGED);
+        return;
+      }
       case 'turn/start': {
         h.open = true;
         h.turnId = randomUUID();
@@ -522,6 +562,11 @@ export function installFirehose(ctx: Context): void {
         return;
       }
       case 'turn/end': {
+        // The turn's surface claim dies with it. A park is only ever raised
+        // inside the turn that owns it, so a fresh claim is made on the next
+        // lucky-chat turn — and a turn the user drives elsewhere in between
+        // finds the set empty and keeps dsh's own answerer chain.
+        chatDriven.delete(sid);
         // A failed turn surfaces as a tips frame — the legacy wire's error
         // channel (the loop reports failures here, not as thrown chunks).
         const reason = d.reason as { kind?: string; error?: { message?: string } } | undefined;
@@ -572,24 +617,24 @@ export function installFirehose(ctx: Context): void {
   );
 }
 
-let answerersInstalled = false;
 /** Install lucky's interactive answerers on the dsh answerer waterfalls.
  *  Both events dispatch as agent-scoped cordis waterfalls — listeners answer
  *  by returning the outcome, or `next()` to delegate to the composed chain
- *  (lucky rule answerer, dsh web card). Chat-driven sessions park on the
- *  frontend's verdict (Live2D windows); every other session falls through.
- *  Installed once per process, from the host boot path (see startDshHost) so
- *  the listeners predate any turn; `prepend` puts them ahead of the
- *  api-remotes forwarder that claims every scoped dispatch otherwise. */
+ *  (lucky rule answerer, dsh web card). Chat-driven turns park on the
+ *  frontend's verdict (Live2D windows); every other turn falls through.
+ *  Installed from the host boot path (see startDshHost) so the listeners
+ *  predate any turn; `prepend` puts them ahead of the api-remotes forwarder
+ *  that claims every scoped dispatch otherwise. A fiber effect of the tree it
+ *  is handed, so a host reboot installs it again on the new one. */
 export function installAnswerers(ctx: Context): void {
-  if (answerersInstalled) return;
-  answerersInstalled = true;
   // Approval: the frame carries the dsh ApprovalRequest facts, the resume POST
-  // verdict maps onto the dsh outcome vocabulary. Lucky RULES may only
-  // tighten: a deny rule settles the request without showing the window;
-  // every other call — allow-rule hits included — parks on the window, so the
-  // grant always comes from an explicit human verdict, never from a stored
-  // rule (stored allow rules have no approval consumer by design).
+  // verdict maps onto the dsh outcome vocabulary. Lucky RULES gate both ways:
+  // a deny rule rejects without showing the window, and an allow rule (written
+  // by a prior "不再询问" verdict) grants without showing it. Everything else
+  // parks on the window, so an unruled grant always comes from an explicit
+  // human verdict. Both rule checks sit BELOW the chatDriven guard: they own
+  // only the turns lucky drives, so a dsh-window conversation keeps its native
+  // answerer chain untouched.
   ctx.on(
     'approval/request',
     async (req, next) => {
@@ -599,15 +644,20 @@ export function installAnswerers(ctx: Context): void {
       if (!session) return next();
       const callId = (req.callId as string | undefined) ?? '';
       const args = (callFromLog(session, callId)?.args as Record<string, unknown>) ?? {};
-      const { matchPermissionPattern } = await import('../utils/permissions/index.js');
-      if (matchPermissionPattern(req.toolName, args)?.behavior === 'deny') return 'rejected';
+      const { matchPermissionPattern, rememberApproval } = await import('../utils/permissions/index.js');
+      const rule = matchPermissionPattern(req.toolName, args);
+      if (rule?.behavior === 'deny') return 'rejected';
+      if (rule?.behavior === 'allow') return 'allowed-once';
       const verdict = (await holdPark(
         sid,
         'approval',
         { toolName: req.toolName, arguments: args, callId, reason: req.reason },
         req.signal
-      )) as { behavior?: string };
+      )) as { behavior?: string; option?: string; destination?: PermissionUpdateDestination };
       if (verdict?.behavior !== 'allow') return 'rejected';
+      // accept-once leaves no trace; accept-session persists the rule the
+      // check above claims on the next matching call.
+      if (verdict.option === 'accept-session') rememberApproval(req.toolName, args, verdict.destination);
       return 'allowed-once';
     },
     { prepend: true }
@@ -640,9 +690,9 @@ export interface InvokeOptions {
   streaming?: boolean;
   unattended?: boolean;
   /** Whether this turn came from lucky's interactive chat surface, which owns
-   *  the session's parks. Defaults to `!unattended`; a caller driving the turn
-   *  from somewhere else (a platform bridge) passes false so the session stays
-   *  on dsh's own answerer chain. */
+   *  THIS turn's parks. Defaults to `!unattended`; a caller driving the turn
+   *  from somewhere else (a platform bridge) passes false so the turn stays on
+   *  dsh's own answerer chain. */
   chat?: boolean;
   signal?: AbortSignal;
   /** Prepended to the prompt (headless helpers have no system channel). */
