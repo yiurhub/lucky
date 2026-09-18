@@ -11,7 +11,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type {} from '@deepseek-ai/dsh-commands';
 import type {} from '@deepseek-ai/dsh-file-reference';
 import type {} from '@deepseek-ai/dsh-session-reference';
-import { ensureDshAgent, DEFAULT_SESSION } from '@lucky/agents-core/index.js';
+import { ensureDshAgent, DEFAULT_SESSION } from '@lucky/agent/index.js';
 import { getDshContext } from '@lucky/dsh-core/host.js';
 import logger from '@lucky/util-core/logger.js';
 

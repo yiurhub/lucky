@@ -103,12 +103,11 @@ async function stageBackend() {
   await move(join(DEPLOY, 'node_modules'), join(BACKEND, 'node_modules'));
   const app = join(BACKEND, 'node_modules', 'lucky');
   mkdirSync(app, { recursive: true });
-  for (const name of ['package.json', 'dist', 'public']) {
+  // No `public/`: the model seed is a dev convenience carried by @lucky/live2d
+  // (a bundled install ships no default model and the app installs one on demand).
+  for (const name of ['package.json', 'dist']) {
     await move(join(DEPLOY, name), join(app, name));
   }
-  // The model seed is a dev convenience; a bundled install ships no default
-  // model and the app installs one on demand.
-  rmSync(join(app, 'public', 'live2d'), { recursive: true, force: true, maxRetries: 10, retryDelay: 120 });
   const overlay = join(BACKEND, 'plugins', 'lucky-bundle');
   mkdirSync(overlay, { recursive: true });
   cpSync(join(PLUGINS_ROOT, 'lucky-bundle', 'cordis.patch.yml'), join(overlay, 'cordis.patch.yml'));

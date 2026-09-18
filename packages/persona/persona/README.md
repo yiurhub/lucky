@@ -1,0 +1,175 @@
+---
+description: "Lucky's persona store and its edit tool — character files under ~/.lucky/characters, the session binding map, and the card the prompt is built from — for maintainers wiring, editing or migrating a character."
+kind: "package-reference"
+---
+
+# @lucky/persona
+
+English | [中文](README.zh.md)
+
+## Summary
+
+`@lucky/persona` owns the character files: one `persona.json` per character under `~/.lucky/characters/<id>/`, seeded from `DEFAULT_PERSONA` only when the default `lucky` file is missing. It resolves which persona a session renders (through `config.json`'s `personas` map, the only binding store), lists and caches the on-disk set, and exposes the `edit_persona` implementation the model calls to change the current character in place. It includes no prompt section and no registration — the dsh plugins own both — and it does not manage Live2D assets: `live2d_config` rides along untouched, because the renderer drives the model from it.
+
+## Table of Contents
+
+- [Use this package](#use-this-package)
+- [Understand the implementation](#understand-the-implementation)
+- [Further Exploration](#further-exploration)
+- [Model Experience](#model-experience)
+- [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
+- [Dev Note](#dev-note)
+
+-----
+
+<a id="use-this-package"></a>
+## Use this package
+
+Consumers are the persona lifecycle routes (`/api/v1/personas`), the memory-graph route's card anchors, the chat route (which resolves a session's card), the turn entry (`@lucky/dsh-core/loop.ts`, which warms the persona on a turn), and the two dsh plugins that own the prompt surface and the tool registration.
+
+### When to choose it
+
+Use it for anything that reads or writes a character file or a session's persona binding. Do not add a second binding store: `config.json`'s `personas` map is the single source of truth, and the retired `sessions/<id>/session.json` is dead.
+
+### Mount and configure
+
+The dsh plugin rows come from the bundle patch:
+
+```yaml
+- id: lucky-persona
+  name: '@lucky/dsh-persona'
+```
+
+The one piece of persona-adjacent configuration is the user's own prompt, which lives in dsh's settings document under this plugin's namespace — lucky keeps no copy:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `prompt` (`lucky-persona` namespace) | `''` | The user-authored prompt rendered as the `lucky:persona-prompt` section, right behind the card |
+
+### What persona gives you
+
+- **The character store.** `DEFAULT_PERSONA`, `ensureDefaultPersona()`, `writePersona(persona)`, `listPersonas()`, `getPersona(id)`.
+- **The binding.** `setSessionPersona(sid, pid)`, `getSessionPersona(sid)`, `listPersonaBindings()`.
+- **The tool.** `editPersonaTool` from `@lucky/persona/edit-persona.tool.js` — the `edit_persona` definition, registered on `ctx.tools` by `@lucky/dsh-tool-persona`.
+
+### Observable success and failures
+
+`getPersona('lucky')` seeds the default file on first ask, so a fresh install always has a card; every other id is only ever read. `writePersona` writes atomically (a temp file renamed into place), so a partial write cannot corrupt a character. `setSessionPersona` refuses an id that has no on-disk persona and returns `false`; on success it rewrites the binding map, reloads config and dispatches the session-metadata event that redraws the session list.
+
+`edit_persona` edits the *current* persona, resolved from the invoking session — never a new one. With no persona attached to the session it returns an error rather than bootstrapping; with a persona that has no file it says so. The `id` is not a writable field, so the model cannot move a character to a different directory, and `live2d_model` / `live2d_config` are carried through unchanged.
+
+-----
+
+<a id="understand-the-implementation"></a>
+## Understand the implementation
+
+<details>
+<summary>Implementation internals — click to expand</summary>
+
+This section explains the cache, the binding resolution order and the lazy seed; the observable behavior is fully covered in [Use this package](#use-this-package).
+
+### Design concept
+
+- **Strict lazy seeding.** The default file is written only when it genuinely does not exist — an empty file, or one identical to what would be written, is the user's choice and is left alone. Rolling out a changed default means deleting the file.
+- **mtime-keyed, per file.** The persona list caches on each `persona.json`'s own mtime, not the directory's: on Windows an in-place edit does not touch the parent directory's mtime, so a directory key would serve a stale card forever.
+- **One binding store.** `config.json`'s `personas` map, written and re-read through the config module. The dsh session log cannot carry the binding, and no twin needs to exist for it to apply on the session's next turn.
+- **The facade is the seam.** The dsh plugin loads this module dynamically and projects it onto a card slice, so the file layout is known in exactly one place.
+
+### Source map
+
+| File | Role |
+|---|---|
+| [`src/persona.ts`](src/persona.ts) | The store: default seed, atomic write, mtime cache, lookup, binding resolution |
+| [`src/edit-persona.tool.ts`](src/edit-persona.tool.ts) | The `edit_persona` tool: session→persona resolution, patch merge with `id` preserved, write-back |
+
+### Resolution order
+
+`getSessionPersona(sid)` reads the binding map first; a bound session resolves that persona, falling back to `DEFAULT_PERSONA` if the file has since disappeared. An unbound session falls back to the dsh session's own `config.persona`, then the literal `lucky` — so a dsh-native session and a lucky session explicitly bound to `lucky` render the same card, which is what keeps restarts and newly created agents consistent.
+
+### The file
+
+`DEFAULT_PERSONA` carries the identity (`id: 'lucky'`, name `LUCKY`), the model reference (`live2d_model`) and an empty Live2D config with the two runtime defaults the renderer needs (`idleTriggerMs`, `lipSyncParam`). Expressions, idle motion groups and click actions start empty because the frontend persona config owns them at runtime.
+
+</details>
+
+-----
+
+<a id="further-exploration"></a>
+## Further Exploration
+
+- [`plugins/lucky-persona`](../../../plugins/lucky-persona/src/index.ts) — the `lucky:persona` and `lucky:persona-prompt` sections, the persona variables, and the watchers that keep the card current.
+- [`plugins/lucky-tool-persona`](../../../plugins/lucky-tool-persona/src/index.ts) — the `ctx.tools` registration of `edit_persona`, including the pending-call card hints.
+- [`@lucky/api-server`](../../api/server/src/routes/org/persona.ts) — the persona lifecycle routes, including the avatar read/write.
+- [`@lucky/settings`](../../settings/settings/src/schemas.ts) — `Persona`, `PersonaCard`, `Live2DConfig` and `ClickAction`.
+- [persona domain README](../README.md) — the family map.
+
+-----
+
+<a id="model-experience"></a>
+## Model Experience
+
+### The character card
+
+#### What the model sees
+
+`@lucky/dsh-persona` renders the card every model step, not once per session: an identity line, then optional Character, Personality Traits and Voice blocks, the in-character reminder, and — appended below — the Live2D vocabulary the persona declares (expression names and emotion-vector labels) so the model knows them whether or not the prompt mentions them. Click reactions stay out; the renderer fires those client-side on touch.
+
+#### Token effect
+
+The card text enters every assembled prompt for that session. The vocabulary append is bounded by what the persona declares.
+
+#### KV Cache effect
+
+Unchanged card text retains an identical prefix. A persona edit or a binding switch changes the next assembled system message from the changed block onward.
+
+### The persona variables
+
+#### What the model sees
+
+Seven variables — `persona_name`, `persona_character`, `persona_traits`, `persona_voice`, `persona_expressions`, `persona_emotion_vector`, `persona_click_actions` — which the user's own prompt may interpolate. Each resolves to a rendered block or an empty string, never to an undefined value, so an unfilled persona cannot break an interpolation.
+
+#### Token effect
+
+Only what the user's prompt actually references.
+
+#### KV Cache effect
+
+Follows the prompt that interpolates them.
+
+### The edit_persona tool
+
+#### What the model sees
+
+`edit_persona` takes any subset of `name`, `character`, `traits`, `voice`, `emotionVector`; omitted fields are left untouched, and the result names the persona and the changed fields. It errors out when the session has no persona, and it cannot touch `live2d_config`.
+
+#### Token effect
+
+One tool definition plus its result line. The edited card changes the next assembly's prompt.
+
+#### KV Cache effect
+
+An edit that changes the card changes the reusable prefix from the first changed block; an edit that only touches a field the card does not render (for example `voice` on a persona whose prompt never references it) leaves the prompt text identical.
+
+## Known Limitations and Deferred Work
+
+<a id="known-limitations-and-deferred-work"></a>
+
+
+These limits describe what this package cannot do today and when it needs operational care. They are current constraints, not a task backlog.
+
+- **No barrel entry, by design** — the package publishes no `index` module and its manifest declares no root export; consumers import subpaths (`@lucky/persona/persona.js`, `@lucky/persona/edit-persona.tool.js`).
+- **The tool cannot author a persona** — `edit_persona` only edits a persona already bound to the session; creating one is the HTTP route's job.
+- **Two fields are unreachable from the tool** — `backstory` and `avatar` are part of the persona file and the routes, but not of the edit tool's schema.
+- **`live2d_config` is carried, not edited** — the tool preserves it verbatim, so expressions, idle motion groups and click actions can only be changed by hand or through the renderer.
+- **A deleted character dir strands its bindings** — `setSessionPersona` validates on write, but a persona removed later leaves its binding in `config.json`, and the session falls back to the default card silently.
+- **The list cache is invalidated by mtime only** — `writePersona` clears it explicitly, but a file replaced by an external tool with an unchanged mtime would keep serving the previous card.
+
+<a id="dev-note"></a>
+### Dev Note
+
+<details>
+<summary>Working context for maintainers — click to expand</summary>
+
+This Dev Note is working context for maintainers and is explicitly non-authoritative — shipped behavior and limits live in the sections above and in the code. The two dsh plugins load the persona facade by dynamic import, so a change to the module's export shape breaks them at runtime, not at typecheck.
+
+</details>

@@ -9,9 +9,9 @@ import { rm, readFile, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import * as persona from '@lucky/services-persona/persona.js';
-import { cachedJsonString, invalidate } from '@lucky/services-bootstrap/cache.js';
-import { getLuckyDir } from '@lucky/config-core';
+import * as persona from '@lucky/persona/persona.js';
+import { cachedJsonString, invalidate } from '@lucky/bootstrap/cache.js';
+import { getLuckyDir } from '@lucky/home-paths';
 import logger from '@lucky/util-core/logger.js';
 
 const log = logger('personas-route');
@@ -24,13 +24,6 @@ const app = new Hono();
 app.get('/', async (c) => {
   const body = await cachedJsonString('personas:list', [PERSONAS_DIR, CONFIG_FILE], async () => ({
     personas: await persona.listPersonas(),
-  }));
-  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
-});
-
-app.get('/current', async (c) => {
-  const body = await cachedJsonString('personas:current', [CONFIG_FILE], async () => ({
-    persona: await persona.getActivePersona(),
   }));
   return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
 });

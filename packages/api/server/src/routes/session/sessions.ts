@@ -25,9 +25,9 @@ import {
   computeSessionStats,
   sessionReasoning,
   deriveFirstPrompt,
-} from '@lucky/services-session/sessions.js';
-import type { MessagePage, SessionListItem, SessionMessage } from '@lucky/session-core';
-import * as persona from '@lucky/services-persona/persona.js';
+} from '@lucky/session/sessions.js';
+import type { MessagePage, SessionListItem, SessionMessage } from '@lucky/session';
+import * as persona from '@lucky/persona/persona.js';
 import logger from '@lucky/util-core/logger.js';
 
 const log = logger('sessions-route');
@@ -304,7 +304,7 @@ app.put('/:id/model', async (c) => {
   if (!(await getSession(id))) return c.json({ error: 'Session not found' }, 404);
   const parsed = SetModelSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400);
-  const { setSessionModel } = await import('@lucky/services-session/config.js');
+  const { setSessionModel } = await import('@lucky/session/config.js');
   const ok = await setSessionModel(id, parsed.data.modelId);
   if (!ok) return c.json({ error: 'Failed to set model' }, 500);
   log.info({ sessionId: id, modelId: parsed.data.modelId }, 'session model set');
@@ -322,7 +322,7 @@ app.put('/:id/effort', async (c) => {
   if (!(await getSession(id))) return c.json({ error: 'Session not found' }, 404);
   const parsed = SetEffortSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400);
-  const { setSessionEffort } = await import('@lucky/services-session/config.js');
+  const { setSessionEffort } = await import('@lucky/session/config.js');
   const ok = await setSessionEffort(id, parsed.data.effort);
   if (!ok) return c.json({ error: 'Failed to set effort' }, 500);
   log.info({ sessionId: id, effort: parsed.data.effort }, 'session effort set');

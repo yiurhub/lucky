@@ -1,0 +1,36 @@
+{
+  "name": "@lucky/providers",
+  "version": "0.1.0",
+  "description": "@lucky/providers — a lucky domain package (dsh `packages/<domain>/<name>` layout)",
+  "type": "module",
+  "exports": {
+    "./*.js": {
+      "types": "./src/*.ts",
+      "default": "./lib/*.js"
+    },
+    "./**/*.js": {
+      "types": "./src/**/*.ts",
+      "default": "./lib/**/*.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/**",
+    "src/**",
+    "package.json"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@deepseek-ai/cordis": "^4.0.2",
+    "@deepseek-ai/dsh-credentials": "^0.1.5-rc.2",
+    "@deepseek-ai/dsh-settings": "^0.1.5-rc.2",
+    "@lucky/dsh-core": "workspace:*",
+    "@lucky/home-paths": "workspace:*",
+    "@lucky/registry": "workspace:*",
+    "@lucky/settings": "workspace:*",
+    "@lucky/util-core": "workspace:*"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

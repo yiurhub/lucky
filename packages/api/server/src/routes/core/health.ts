@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
-import { agentReady, isAgentInitialized } from '@lucky/agents-core/index.js';
-import { listSessions } from '@lucky/services-session/sessions.js';
+import { agentReady, isAgentInitialized } from '@lucky/agent/index.js';
+import { listSessions } from '@lucky/session/sessions.js';
 
 const app = new Hono();
 

@@ -13,20 +13,21 @@ import {
   providersVersion,
   searchCatalog,
   updateProvider,
-} from '@lucky/services-providers/providers.js';
-import { codingPlanUsageFor } from '@lucky/services-providers/coding-plan.js';
-import { queryProviderUsage } from '@lucky/services-providers/usage-query.js';
-import { effectiveSources } from '@lucky/services-core/registries.js';
-import type { ProviderPresetItem } from '@lucky/services-providers/presets.js';
+} from '@lucky/providers/providers.js';
+import { codingPlanUsageFor } from '@lucky/providers/coding-plan.js';
+import { queryProviderUsage } from '@lucky/providers/usage-query.js';
+import { effectiveSources } from '@lucky/registry';
+import type { ProviderPresetItem } from '@lucky/providers/presets.js';
 import {
   PROVIDER_API_KEY_FIELDS,
   PROVIDER_CATEGORIES,
   ProviderMetaSchema,
   UsageScriptSchema,
-} from '@lucky/config-core';
-import type { UsageScript } from '@lucky/config-core';
-import { loadConfig, reloadConfig, writeConfig, getLuckyDir } from '@lucky/config-core';
-import { cachedJsonString, invalidate } from '@lucky/services-bootstrap/cache.js';
+} from '@lucky/settings';
+import type { UsageScript } from '@lucky/settings';
+import { getLuckyDir } from '@lucky/home-paths';
+import { loadConfig, reloadConfig, writeConfig } from '@lucky/settings/store.js';
+import { cachedJsonString, invalidate } from '@lucky/bootstrap/cache.js';
 
 const app = new Hono();
 const CONFIG_FILE = join(getLuckyDir(), 'config.json');
@@ -120,7 +121,7 @@ app.get('/catalog', async (c) => {
     try {
       if (adapter === 'presets') {
         // Presets: search in-memory over PROVIDER_PRESETS + CURATED_MODELS
-        const { PROVIDER_PRESETS, CURATED_MODELS } = await import('@lucky/services-providers/presets.js');
+        const { PROVIDER_PRESETS, CURATED_MODELS } = await import('@lucky/providers/presets.js');
         const query = q.trim().toLowerCase();
         for (const p of PROVIDER_PRESETS) {
           const models = CURATED_MODELS[p.id] ?? [];
@@ -195,7 +196,7 @@ app.get('/sources', async (c) => {
 app.get('/search', async (c) => {
   const q = c.req.query('q') ?? '';
   if (q.trim().length < 2) return c.json({ results: [] });
-  const { search } = await import('@lucky/services-core/registries.js');
+  const { search } = await import('@lucky/registry');
   const { results, errors } = await search('provider', q);
   return c.json({ results, error: errors.length ? errors.join('; ') : undefined });
 });
@@ -205,7 +206,7 @@ app.get('/search', async (c) => {
  *  carries the fields the form needs plus the curated model list, so the
  *  frontend can fill the whole form from one click without a catalog query. */
 app.get('/presets', async (c) => {
-  const { PROVIDER_PRESETS, CURATED_MODELS } = await import('@lucky/services-providers/presets.js');
+  const { PROVIDER_PRESETS, CURATED_MODELS } = await import('@lucky/providers/presets.js');
   return c.json({
     presets: PROVIDER_PRESETS.map((p): ProviderPresetItem => ({
       id: p.id,

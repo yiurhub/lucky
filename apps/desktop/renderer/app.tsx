@@ -14,7 +14,7 @@ import { ttsQueue } from '@renderer/tts/queue';
 import { bus } from '@renderer/runtime/event-bus';
 import { resumeParkedTurn } from '@renderer/apis/chat';
 import { dispatchServerEvent, takePendingApprovalSession } from '@renderer/runtime/event-handlers';
-import { LIVE2D_TOOLS } from '@renderer/live2d/tools';
+import { LIVE2D_TOOLS } from '@lucky/live2d/tools.js';
 import { parseHotkey, matchesParsedHotkey } from '@renderer/core/hotkey';
 import { CHAT_LIMITS } from '@renderer/core/config';
 import { AskAnyReplySchema, type AskAnyReply, type AskUserQuestionAnswerItem } from '@shared/ask-config';

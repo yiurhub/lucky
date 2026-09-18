@@ -1,10 +1,9 @@
 /**
- * Live2D tools — dsh-native registration. The tools themselves live in the
- * desktop app's renderer/live2d/tools.ts, one const per tool, which this module
- * reads without their stage dependency; each row below is that const projected
- * through the same `toDefinition` lucky's other tools use. The build compiles
- * that file into this package's lib — the packaged backend ships the server
- * dist plus the plugin libs, never the desktop tree.
+ * Live2D tools — dsh-native registration. The tools themselves live in
+ * `@lucky/live2d` (`src/tools.ts`), one const per tool, declared without their
+ * stage dependency so this host-side module can read them; each row below is
+ * that const projected through the same `toDefinition` lucky's other tools use.
+ * The desktop renderer imports the same declarations and attaches its stage.
  * It mounts as a child fiber of this package's aggregate row.
  *
  * Registration is what makes a tool model-visible, so the settings toggle is
@@ -21,9 +20,9 @@ import { Service } from '@deepseek-ai/cordis';
 import type { ToolCallKind, ToolCallView, ToolDefinition } from '@deepseek-ai/dsh-tools';
 import z from '@deepseek-ai/schemastery';
 import { toJSONSchema } from 'zod';
-import { getLuckyDir } from '@lucky/config-core';
-import { toolMeta, type LuckyTool, type ToolMeta } from '@lucky/tools-core';
-import { LIVE2D_TOOLS } from '../../../apps/desktop/renderer/live2d/tools.js';
+import { getLuckyDir } from '@lucky/home-paths';
+import { toolMeta, type LuckyTool, type ToolMeta } from '@lucky/tools';
+import { LIVE2D_TOOLS } from '@lucky/live2d/tools.js';
 
 /** Child-plugin name — this module's own identity, not a package. */
 export const name = '@lucky/dsh-tools/live2d';

@@ -25,9 +25,9 @@ import type {
   RequestLogsBody,
   TrendPoint,
 } from '@lucky/api-types';
-import type { UsageScript } from '@lucky/config-core';
+import type { UsageScript } from '@lucky/settings';
 import type { UsageResult } from '@lucky/api-types';
-import type { ProviderMeta } from '@lucky/config-core';
+import type { ProviderMeta } from '@lucky/settings';
 
 export interface SystemInfo {
   name: string;

@@ -12,12 +12,8 @@
     "allowSyntheticDefaultImports": true,
     "baseUrl": ".",
     "paths": {
-      "@main/*": ["src/main/*"],
-      "@preload/*": ["src/preload/*"],
       "@renderer/*": ["renderer/*"],
-      "@shared/*": ["src/shared/*"],
-      "@server/*": ["../server/src/*"],
-      "@/*": ["../server/src/*"]
+      "@shared/*": ["src/shared/*"]
     }
   },
   "include": ["src/**/*.ts", "renderer/**/*.ts", "renderer/**/*.tsx", "electron.vite.config.ts"]

@@ -4,8 +4,8 @@
 // used / remaining / unit fields.
 
 import { useEffect, useState } from 'react';
-import type { UsageScript } from '@lucky/config-core';
-import { TEMPLATE_TYPES } from '@lucky/config-core';
+import type { UsageScript } from '@lucky/settings';
+import { TEMPLATE_TYPES } from '@lucky/settings';
 import type { UsageData } from '@lucky/api-types';
 import { Icon } from '@renderer/ui/components/icon';
 import css from '../providers-panel.module.css';

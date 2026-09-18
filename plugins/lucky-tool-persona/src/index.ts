@@ -9,8 +9,8 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { ToolCallKind, ToolCallView, ToolDefinition } from '@deepseek-ai/dsh-tools';
 import z from '@deepseek-ai/schemastery';
 import { zodToJsonSchema } from 'zod-to-json-schema';
-import { editPersonaTool } from '@lucky/services-persona/edit-persona.tool.js';
-import { toolMeta, type LuckyTool, type ToolMeta } from '@lucky/tools-core';
+import { editPersonaTool } from '@lucky/persona/edit-persona.tool.js';
+import { toolMeta, type LuckyTool, type ToolMeta } from '@lucky/tools';
 
 /** Plugin name — must match the package name for dsh plugin loading. */
 export const name = '@lucky/dsh-tool-persona';

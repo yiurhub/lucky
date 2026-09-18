@@ -5,7 +5,7 @@
 
 import { Hono } from 'hono';
 import { z } from 'zod';
-import * as registry from '@lucky/agents-core/registry.js';
+import * as registry from '@lucky/agent/registry.js';
 import {
   createSession,
   deleteSession,
@@ -20,11 +20,11 @@ import {
   patchSession,
   getOrCreateSession,
   listSessions,
-} from '@lucky/services-session/sessions.js';
-import type { SessionConfig } from '@lucky/session-core';
-import type { AgentListItem } from '@lucky/agents-core/registry.js';
-import { getSessionPersona } from '@lucky/services-persona/persona.js';
-import { writeAgent, deleteAgentFile, listAgentDefs, hydrateAgentFromDef } from '@lucky/services-bootstrap/agent-store.js';
+} from '@lucky/session/sessions.js';
+import type { SessionConfig } from '@lucky/session';
+import type { AgentListItem } from '@lucky/agent/registry.js';
+import { getSessionPersona } from '@lucky/persona/persona.js';
+import { writeAgent, deleteAgentFile, listAgentDefs, hydrateAgentFromDef } from '@lucky/bootstrap/agent-store.js';
 import logger from '@lucky/util-core/logger.js';
 
 const log = logger('agents-route');

@@ -13,8 +13,8 @@ import type { ContextPressureProjection, TokenUsageProjection } from '@deepseek-
 import { type ContentBlock, type TokenUsage } from '@deepseek-ai/dsh-llm';
 import type { SessionQueryEngine, SessionSurfaceSnapshot } from '@deepseek-ai/dsh-session-query';
 import { getDshContext, isDshHostReady } from './host.js';
-import type { SessionMessage, TrajectoryKind } from '@lucky/session-core';
-import { estimateTokens } from '@lucky/session-core';
+import type { SessionMessage, TrajectoryKind } from '@lucky/session';
+import { estimateTokens } from '@lucky/session';
 import logger from '@lucky/util-core/logger.js';
 
 const log = logger('dsh-read');

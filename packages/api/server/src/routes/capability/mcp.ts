@@ -15,7 +15,7 @@ import { spawn } from 'child_process';
 import { mkdir, writeFile } from 'fs/promises';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { probeRemoteMcp } from '@lucky/services-mcp/probe.js';
+import { probeRemoteMcp } from '@lucky/mcp/probe.js';
 import {
   refreshMcpServers,
   snapshotExternalServers,
@@ -29,10 +29,11 @@ import {
   isHttpUrlCommand,
   oauthAuthorization,
   startMcpAuth,
-} from '@lucky/services-mcp/index.js';
-import * as registry from '@lucky/services-core/registries.js';
-import { loadConfig, getLuckyDir } from '@lucky/config-core';
-import { dispatch, EVENTS } from '@lucky/events-core';
+} from '@lucky/mcp/index.js';
+import * as registry from '@lucky/registry';
+import { getLuckyDir } from '@lucky/home-paths';
+import { loadConfig } from '@lucky/settings/store.js';
+import { dispatch, EVENTS } from '@lucky/events';
 import logger from '@lucky/util-core/logger.js';
 
 const log = logger('mcp-route');

@@ -7,9 +7,10 @@
 import { join } from 'path';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { loadConfig, writeConfig, reloadConfig, getLuckyDir, getDefaultCwd } from '@lucky/config-core';
-import { resolveSessionCwd } from '@lucky/services-session/config.js';
-import { cachedJsonString } from '@lucky/services-bootstrap/cache.js';
+import { getLuckyDir } from '@lucky/home-paths';
+import { loadConfig, writeConfig, reloadConfig, getDefaultCwd } from '@lucky/settings/store.js';
+import { resolveSessionCwd } from '@lucky/session/config.js';
+import { cachedJsonString } from '@lucky/bootstrap/cache.js';
 import { getDshContext, isDshHostReady } from '@lucky/dsh-core/host.js';
 
 const app = new Hono();

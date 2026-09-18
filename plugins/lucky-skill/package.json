@@ -21,7 +21,7 @@
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "^3.18.1",
-    "@lucky/services-skills": "workspace:*",
+    "@lucky/skill": "workspace:*",
     "@lucky/util-core": "workspace:*"
   },
   "isLuckyPlugin": true,

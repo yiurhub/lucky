@@ -3,7 +3,7 @@
 // the approval surface are fixed server-side (dsh-only), so the only
 // mode vocabulary here is the three dsh presets; the GET shape is read
 // loosely while the backend contract settles.
-import type { PermissionBehavior, PermissionRule } from '@lucky/permissions-core';
+import type { PermissionBehavior, PermissionRule } from '@lucky/permissions';
 import type { DshPresetSpec, PermissionModeState } from '@lucky/api-server/routes/org/permissions.js';
 import { getApiBaseUrl } from './base';
 

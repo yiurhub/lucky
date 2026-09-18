@@ -26,8 +26,8 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@lucky/agents-core": "workspace:*",
-    "@lucky/config-core": "workspace:*",
+    "@lucky/agent": "workspace:*",
+    "@lucky/settings": "workspace:*",
     "@lucky/home-paths": "workspace:*",
     "iconv-lite": "^0.7.2",
     "pino": "^10.3.1"

@@ -8,9 +8,9 @@ import {
   listManageableSources,
   setManageableSources,
   type RegistrySource,
-} from '@lucky/services-core/registries.js';
-import { cachedJsonString, invalidate } from '@lucky/services-bootstrap/cache.js';
-import { getLuckyDir } from '@lucky/config-core';
+} from '@lucky/registry';
+import { cachedJsonString, invalidate } from '@lucky/bootstrap/cache.js';
+import { getLuckyDir } from '@lucky/home-paths';
 
 const app = new Hono();
 const REGISTRIES_FILE = join(getLuckyDir(), 'registries.json');

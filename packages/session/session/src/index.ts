@@ -1,0 +1,36 @@
+/** The session surface: the dsh session log facade (`config`/`messages`/`stats`)
+ *  plus the pure-data contract every tree shares — shapes, zod schemas and the
+ *  token counter. One package: a capability owns its contract. */
+export * from './types.js';
+export * from './token.js';
+export {
+  createSession,
+  getSession,
+  isArchived,
+  getSessionCwd,
+  setSessionCwd,
+  clearSessionCwd,
+  listSessions,
+  getOrCreateSession,
+  deleteSession,
+  resetSession,
+  setSessionModel,
+  setSessionEffort,
+  setSessionTitle,
+  patchSession,
+  invalidateCacheFor,
+} from './config.js';
+export {
+  loadFullMessages,
+  loadAllHistoricalMessages,
+  loadArchivedMessages,
+  loadArchivedMessagePage,
+  sliceMessagePage,
+  deleteSessionMessage,
+  truncateSessionFromMessage,
+  replaceSessionMessage,
+  deriveFirstPrompt,
+  getFirstUserPrompt,
+} from './messages.js';
+export { computeSessionStats, sessionReasoning } from './stats.js';
+export { setActiveSession, getActiveSession, getActiveSessionId } from './active.js';

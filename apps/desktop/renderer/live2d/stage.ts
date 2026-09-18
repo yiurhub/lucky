@@ -10,11 +10,11 @@
 import 'live2dcubismcore/live2d.min.js';
 
 import { MODEL_FIT_SCALE } from '@renderer/core/config';
-import { attachStage } from '@renderer/live2d/tools';
+import { attachStage } from '@lucky/live2d/tools.js';
 import type { Live2DModel, ExpressionManager, MotionManager } from 'pixi-live2d-display';
 import type { Point } from 'pixi.js';
-import type { RuntimeModel, StageController } from './stage-types';
-export type { StageController } from './stage-types';
+import type { RuntimeModel, StageController } from '@lucky/live2d/stage-types.js';
+export type { StageController } from '@lucky/live2d/stage-types.js';
 
 // Subset of EventEmitter surface we actually call on an ExpressionManager
 // (runtime types it as EventEmitter, but the d.ts only exposes a narrow

@@ -21,8 +21,8 @@
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "^3.18.1",
-    "@lucky/services-persona": "workspace:*",
-    "@lucky/tools-core": "workspace:*"
+    "@lucky/persona": "workspace:*",
+    "@lucky/tools": "workspace:*"
   },
   "isLuckyPlugin": true,
   "license": "MIT",

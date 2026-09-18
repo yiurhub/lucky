@@ -13,13 +13,13 @@ import { createMessage, type ContentBlock, type ContentBlockMap, type UserMessag
 import { setApprovalPolicy } from '@deepseek-ai/dsh-user-approval';
 import type {} from '@deepseek-ai/dsh-user-questions';
 import logger from '@lucky/util-core/logger.js';
-import { loadConfig, getDefaultCwd } from '@lucky/config-core';
-import { getEffectiveModelConfig } from '@lucky/services-providers/providers.js';
-import { dispatch, EVENTS } from '@lucky/services-bootstrap/events.js';
-import { writeUsageRow } from '@lucky/services-usage/store.js';
-import { computeCallCost } from '@lucky/services-usage/cost.js';
-import type { IResponseMessage, FinishUsage, ThinkingData } from '@lucky/agents-core/wire.js';
-import type { PermissionUpdateDestination } from '@lucky/permissions-core';
+import { loadConfig, getDefaultCwd } from '@lucky/settings/store.js';
+import { getEffectiveModelConfig } from '@lucky/providers/providers.js';
+import { dispatch, EVENTS } from '@lucky/events';
+import { writeUsageRow } from '@lucky/usage/store.js';
+import { computeCallCost } from '@lucky/usage/cost.js';
+import type { IResponseMessage, FinishUsage, ThinkingData } from '@lucky/agent/wire.js';
+import type { PermissionUpdateDestination } from '@lucky/permissions';
 import { getDshContext, isDshHostReady } from './host.js';
 
 const log = logger('dsh-loop');
@@ -85,7 +85,7 @@ export function resetDshRuntimeState(): void {
  *  options must name the session's route — not the global default. */
 async function agentOptionsFor(sid: string): Promise<AgentOptions> {
   try {
-    const { getSession, splitModelId } = await import('@lucky/services-session/config.js');
+    const { getSession, splitModelId } = await import('@lucky/session/config.js');
     const s = await getSession(sid);
     if (s && s.config.model) {
       const { provider, model } = await splitModelId(s.config.model);
@@ -216,7 +216,7 @@ async function composePreset(
  *  seam therefore gets established here. */
 function establish(sid: string, session: SessionType, opts: { unattended?: boolean }): void {
   if (opts.unattended) setApprovalPolicy(session, 'never');
-  void import('@lucky/services-persona/persona.js')
+  void import('@lucky/persona/persona.js')
     .then(async (m) => {
       const bound = (await m.listPersonaBindings())[sid];
       if (!bound) await m.setSessionPersona(sid, 'lucky');
@@ -644,7 +644,7 @@ export function installAnswerers(ctx: Context): void {
       if (!session) return next();
       const callId = (req.callId as string | undefined) ?? '';
       const args = (callFromLog(session, callId)?.args as Record<string, unknown>) ?? {};
-      const { matchPermissionPattern, rememberApproval } = await import('@lucky/permissions-core');
+      const { matchPermissionPattern, rememberApproval } = await import('@lucky/permissions');
       const rule = matchPermissionPattern(req.toolName, args);
       if (rule?.behavior === 'deny') return 'rejected';
       if (rule?.behavior === 'allow') return 'allowed-once';

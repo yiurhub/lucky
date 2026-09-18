@@ -32,7 +32,7 @@ let render: ((charId: string) => Promise<string>) | undefined;
 /** Re-read the base into the prompt cache. */
 async function refresh(ctx: Context, alive: () => boolean): Promise<void> {
   try {
-    render ??= (await import('@lucky/services-memory')).loadKnowledgeContext;
+    render ??= (await import('@lucky/memory')).loadKnowledgeContext;
     const text = await render(DEFAULT_CHAR);
     if (alive()) knowledgeText = text;
   } catch (e) {

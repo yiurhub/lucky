@@ -1,0 +1,149 @@
+---
+description: "The pluggable install sources behind lucky's settings search: skills, MCP servers and provider presets behind one search contract, with user overrides in ~/.lucky/registries.json."
+kind: "package-reference"
+---
+
+# @lucky/registry
+
+English | [中文](README.zh.md)
+
+## Summary
+
+`@lucky/registry` gives the settings window one search across every place a skill, an MCP server or a provider preset can come from. It ships a fixed list of built-in sources, lets the user disable them and add their own in `~/.lucky/registries.json`, fans a query out to the sources of one kind in parallel, and returns a deduplicated, trust-ranked hit list. Each source names an adapter that knows how to talk to it; the adapters themselves live elsewhere — skill adapters in `@lucky/skill`, the MCP and provider ones in this package — and installing a hit is deliberately not centralized: a skill installs through the skill module, an MCP server through the MCP route. The package is a search router plus its configuration, nothing more.
+
+## Table of Contents
+
+- [Use this package](#use-this-package)
+- [Understand the implementation](#understand-the-implementation)
+- [Further Exploration](#further-exploration)
+- [Model Experience](#model-experience)
+- [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
+- [Dev Note](#dev-note)
+
+-----
+
+<a id="use-this-package"></a>
+## Use this package
+
+```ts
+import { search, effectiveSources, listManageableSources, setManageableSources } from '@lucky/registry';
+
+const { results, errors } = await search('skill', 'pdf');   // every enabled skill source, deduped
+const sources = await effectiveSources('mcp');              // enabled built-ins + custom entries
+const rows = await listManageableSources();                 // the manage-sources UI, both shapes side by side
+```
+
+### When to choose it
+
+Use it wherever a query should span more than one source, or where the user's source list matters: the registry, skill and MCP routes, the provider presets search, and the skill module's install-by-name path. Reach for a single adapter directly when you already know the source. Do not look for the download here — the package resolves *where* something is, never *how* to write it to disk.
+
+### Mount and configure
+
+Nothing to mount; the sources are configured through the file the package owns, `~/.lucky/registries.json`:
+
+```json
+{
+  "disabled": ["lobehub"],
+  "custom": [{ "id": "my-hub", "kind": "skill", "name": "My hub", "baseUrl": "https://skills.example.com", "adapter": "skillsh" }]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `disabled` | Built-in source ids the user turned off |
+| `custom` | User-added sources — `id` and `baseUrl` are required, `adapter` defaults per kind |
+
+Built-in definitions are never persisted, so a source shipped in code always keeps its current `name` and `baseUrl`; a custom entry with the same `id` overrides nothing but sits alongside it in the effective list. `setManageableSources` reconciles the file from the UI's rows: built-ins only contribute their enabled flag, custom entries are stored without the `builtin` field (forced `false` on read).
+
+### What @lucky/registry gives you
+
+- **Search** — `search(kind, q)` returns `{ results, errors }`: every enabled source of that kind queried in parallel, deduplicated by `identifier`, higher trust rank winning.
+- **Source resolution** — `effectiveSources(kind)` (what a search will actually query), `sourceBaseUrl(registryId?)` (the base URL a hub id resolves to, defaulting to the first built-in), and `resolveSkillAdapter(src)` (the skill adapter a custom source selected).
+- **Source management** — `listManageableSources()` and `setManageableSources(rows)` for the settings window.
+- **The catalogs** — `BUILTIN_SOURCES` (seven skill, two MCP and two provider sources), `BUILTIN_MCP_ENTRIES` (the curated MCP servers shipped inline), and `ADAPTER_CATALOG`, the static adapter directory the UI renders its adapter picker from so the frontend list cannot drift from what the code supports.
+- **The contracts** — `RegistrySource`, `RegistryHit`, `AdapterMeta`, `McpServerDetail`, `SearchOutcome`, `RegistryKind`, `McpAdapter`, `AnyAdapter`, and `TRUST_RANK`.
+- **MCP detail and install** — `mcpOfficialDetail(src, id)` and `mcpCatalogDetail(id)` map a server onto the preview face, and `installMcpCatalogEntry(name)` writes a curated entry's spec into `config.json`'s `mcpServers`.
+
+### Observable success and failures
+
+A search with no enabled source returns an empty result set and no errors. A source that throws contributes nothing and adds a `<source name>: <message>` line to `errors`; a source that stalls past its 15-second budget is abandoned and contributes nothing, quietly. Two hits with the same `identifier` collapse into the higher-trust one — `builtin` beats `trusted`, `trusted` beats `community`. Each MCP hit that resolved a connection spec carries it (`spec` + a `transport` label) and is installable; a hit with no resolvable remote or stdio package arrives without a spec, which is how the UI knows to hide its install button.
+
+-----
+
+<a id="understand-the-implementation"></a>
+## Understand the implementation
+
+<details>
+<summary>Implementation internals — click to expand</summary>
+
+The observable behavior is fully covered in [Use this package](#use-this-package); this section explains how it is produced.
+
+### Design concept
+
+The package separates three things cheaply. A **source** is a row of configuration (id, kind, baseUrl, enabled, adapter). An **adapter** is the code that talks to it, selected by that row. And the **overrides** are a two-key file on disk. Everything else follows: search is a fan-out over sources, a new adapter is one entry in `ADAPTER_CATALOG` plus its implementation, and the UI's source list is derived rather than stored.
+
+The default adapter per kind is applied at query time (`skillsh` for skills, `official` for MCP, `modelsdev` for providers), so a source row without an adapter is still usable, and a custom source that names an adapter the code does not know gets no error — it gets the default.
+
+### Source map
+
+| File | Role |
+|---|---|
+| [`src/index.ts`](src/index.ts) | Built-in sources, the adapter catalog, the curated MCP entries, the disk overrides, the fan-out `search`, and the MCP detail/install helpers |
+| — | No runtime invariant companion is published; the disk file is read on each call and the module holds no in-memory cache to cross-check. |
+
+### Search
+
+`search` loads the effective sources for the kind, maps each to its adapter, and runs them via `Promise.allSettled` with a per-source timeout race, so one slow or broken source cannot hold the call. Results are merged into a map keyed by `identifier`, replaced only by a strictly higher trust rank, and returned with the collected error strings.
+
+| Adapter | Kind | Where it queries |
+|---|---|---|
+| `github`, `skillsh`, `claude-marketplace`, `clawhub`, `lobehub`, `well-known`, `url` | skill | Implementations in `@lucky/skill`, imported dynamically |
+| `official` | mcp | `{baseUrl}/v0/servers` — paged, `isLatest` kept, capped at four pages of fifty |
+| `catalog` | mcp | In-memory filter over `BUILTIN_MCP_ENTRIES` |
+| `presets` | provider | In-memory search over the built-in presets and their curated model lists |
+| `modelsdev`, `openai`, `anthropic` | provider | Return no hits — the provider catalog search runs in the frontend against the fetched dump |
+
+### MCP spec derivation
+
+`specFromOfficial` turns a registry server into a connection spec, preferring a remote endpoint over a package, and skipping an `sse`-only remote because the dsh MCP client speaks Streamable HTTP only. For a stdio package the command is taken from the package's own transport, then its `runtimeHint`, then the runner the package host implies (`npm` → `npx`, `pypi` → `uvx`); a server whose runner cannot be resolved yields no spec rather than a name-only entry.
+
+</details>
+
+-----
+
+<a id="further-exploration"></a>
+## Further Exploration
+
+- [registry/ family](../README.md) — where this package sits in its domain.
+- [Settings package](../../settings/settings/README.md) — the home path and the `mcpServers` map an install writes into.
+- [Util core package](../../util/core/README.md) — the logger this package reports source failures through.
+
+-----
+
+<a id="model-experience"></a>
+## Model Experience
+
+None — no prompt surface. A registry hit reaches the model only after it is installed, as a skill in the catalog or as an `mcp__<server>__<tool>` row.
+
+## Known Limitations and Deferred Work
+
+<a id="known-limitations-and-deferred-work"></a>
+
+These limits define when the router is a poor fit or needs operational care. They are current constraints, not a task backlog.
+
+- **Provider search is split across processes, by design** — the `openai` and `anthropic` sources carry no searchable index of their own and the models.dev catalog is a dump the frontend searches, so all three adapters contribute no hits to the fan-out by design: a provider source's catalog is read per source by the provider route's `fetchCatalogCached`, not through `search`. A backend caller of `search('provider', …)` therefore sees only the presets, and the two halves are not reconciled anywhere.
+- **No result cache** — every call re-queries every enabled source with a 15-second per-source budget; a slow or rate-limited source is paid for on each search, and there is no last-good list to fall back on.
+- **Failures are reported, not retried** — a source that errors or times out contributes an error string or nothing at all; the caller gets a partial list and no per-source completeness signal.
+- **Trust is the only dedupe criterion** — among equal-trust duplicates the first settled result wins, so which source produced a hit can change between calls.
+- **Custom sources are unvalidated at write time** — `setManageableSources` drops a custom entry missing an `id` or `baseUrl` and forces `builtin: false`, but a nonsense `adapter` or an unreachable `baseUrl` is accepted and only shows up as a search error later.
+- **Skill install is not here** — this package resolves a hit and its adapter; writing skill files and recording the install belongs to the skill module, and there is no shared install path for the three kinds.
+
+<a id="dev-note"></a>
+### Dev Note
+
+<details>
+<summary>Working context for maintainers — click to expand</summary>
+
+The built-in set and the unified search are ports of hermes' source router (`skills_hub.py`); the trust rank, the per-source timeout and the dedupe rule keep that shape. `ADAPTER_CATALOG` exists because the settings window used to carry its own adapter list, which drifted from what the code could actually parse — the catalog is now the one place a new adapter is announced, and adding one means a row here, the adapter module, and the `SKILL_ADAPTERS` map entry for skills.
+
+</details>

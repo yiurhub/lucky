@@ -10,8 +10,8 @@ import { join } from 'path';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { SettingsProvider } from '@deepseek-ai/dsh-settings';
-import { cachedJsonString } from '@lucky/services-bootstrap/cache.js';
-import { getLuckyDir } from '@lucky/config-core';
+import { cachedJsonString } from '@lucky/bootstrap/cache.js';
+import { getLuckyDir } from '@lucky/home-paths';
 import { getDshContext, isDshHostReady } from '@lucky/dsh-core/host.js';
 
 const LIVE2D_DIR = join(getLuckyDir(), 'live2d');

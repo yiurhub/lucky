@@ -13,8 +13,8 @@ import { join } from 'path';
 import { createHash } from 'node:crypto';
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
-import { invoke, initAgent, isAgentInitialized } from '@lucky/agents-core/index.js';
-import { getLuckyDir } from '@lucky/config-core';
+import { invoke, initAgent, isAgentInitialized } from '@lucky/agent/index.js';
+import { getLuckyDir } from '@lucky/home-paths';
 import logger from '@lucky/util-core/logger.js';
 
 const log = logger('openai-route');
@@ -318,7 +318,7 @@ app.post('/v1/responses', async (c) => {
 app.get('/v1/models', async (c) => {
   let id = 'lucky';
   try {
-    const { loadConfig } = await import('@lucky/config-core');
+    const { loadConfig } = await import('@lucky/settings/store.js');
     id = loadConfig().defaults?.model?.primary?.split('/').pop() || id;
   } catch {}
   return c.json({ object: 'list', data: [{ id, object: 'model', created: 0, owned_by: 'lucky' }] });

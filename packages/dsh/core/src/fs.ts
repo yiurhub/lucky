@@ -398,7 +398,7 @@ async function finishRead(
   // Post-read token cap (4 chars ≈ 1 token is the rough estimate; the BPE
   // counter used by the LLM call is closer, so it wins).
   const maxTokens = resolveMaxTokens(opts?.tokens);
-  const tokCount = await import('@lucky/session-core').then((m) => m.countTokens(text));
+  const tokCount = await import('@lucky/session').then((m) => m.countTokens(text));
   if (tokCount > maxTokens) {
     return (
       `Error: File content (${tokCount} tokens) exceeds maximum allowed tokens (${maxTokens}). ` +

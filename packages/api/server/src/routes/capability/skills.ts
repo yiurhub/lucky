@@ -7,13 +7,13 @@ import { join } from 'path';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { parseSkillContent } from '@mcp-b/agent-skills';
-import * as skill from '@lucky/services-skills/skill.js';
-import * as registry from '@lucky/services-core/registries.js';
-import type { SkillBundle } from '@lucky/services-skills/sources/types.js';
-import { cachedByMtimes } from '@lucky/services-bootstrap/cache.js';
-import { getLuckyDir } from '@lucky/config-core';
+import * as skill from '@lucky/skill/skill.js';
+import * as registry from '@lucky/registry';
+import type { SkillBundle } from '@lucky/skill/sources/types.js';
+import { cachedByMtimes } from '@lucky/bootstrap/cache.js';
+import { getLuckyDir } from '@lucky/home-paths';
 import logger from '@lucky/util-core/logger.js';
-import { dispatch, EVENTS } from '@lucky/events-core';
+import { dispatch, EVENTS } from '@lucky/events';
 
 const log = logger('skills-route');
 

@@ -8,12 +8,12 @@ import type { Context } from '@deepseek-ai/cordis';
 // Type-only, load-bearing: the ambient `ctx.permissionPresets` typing rides
 // this module's cordis merge (and names the `permission/preset` log event).
 import type { PermissionPresetService } from '@deepseek-ai/dsh-permission-presets';
-import { loadPermissions, writePermissions, matchPermissionPattern } from '@lucky/permissions-core';
+import { loadPermissions, writePermissions, matchPermissionPattern } from '@lucky/permissions';
 import { getDshContext, isDshHostReady } from '@lucky/dsh-core/host.js';
 import { getDshSession, ensureDshAgent } from '@lucky/dsh-core/loop.js';
 import { loadDshRawLog } from '@lucky/dsh-core/read.js';
-import { getActiveSessionId } from '@lucky/services-session/index.js';
-import { dispatch, EVENTS } from '@lucky/events-core';
+import { getActiveSessionId } from '@lucky/session/index.js';
+import { dispatch, EVENTS } from '@lucky/events';
 import logger from '@lucky/util-core/logger.js';
 
 const log = logger('permissions-route');

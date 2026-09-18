@@ -21,8 +21,3 @@ export function appPackageJson(): string {
   }
   throw new Error('lucky package.json not found above the process entry');
 }
-
-/** Absolute path of the app package directory. */
-export function appDir(): string {
-  return dirname(appPackageJson());
-}

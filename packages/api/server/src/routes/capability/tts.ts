@@ -1,16 +1,17 @@
 import { join } from 'path';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { ttsService } from '@lucky/services-tts/tts.js';
-import { loadConfig, writeConfig, reloadConfig, getLuckyDir } from '@lucky/config-core';
+import { ttsService } from '@lucky/tts/tts.js';
+import { getLuckyDir } from '@lucky/home-paths';
+import { loadConfig, writeConfig, reloadConfig } from '@lucky/settings/store.js';
 import {
   getEffectiveProviders,
   getEffectiveProvider,
   updateProvider,
   addProvider,
   providersVersion,
-} from '@lucky/services-providers/providers.js';
-import { cachedJsonString, invalidate } from '@lucky/services-bootstrap/cache.js';
+} from '@lucky/providers/providers.js';
+import { cachedJsonString, invalidate } from '@lucky/bootstrap/cache.js';
 import { TTSRequestSchema } from '../../schemas.js';
 
 const app = new Hono();

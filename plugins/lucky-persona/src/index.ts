@@ -30,7 +30,7 @@ import { join } from 'node:path';
 import type { AssembleContext } from '@deepseek-ai/dsh-system-prompt';
 import type { Context } from '@deepseek-ai/cordis';
 import z from '@deepseek-ai/schemastery';
-import type { ClickAction, Persona } from '@lucky/config-core';
+import type { ClickAction, Persona } from '@lucky/settings';
 
 /** Plugin name — must match the package name for dsh plugin loading. */
 export const name = '@lucky/dsh-persona';
@@ -225,7 +225,7 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
     // One facade import feeds the card loader, the binding enumeration, and
     // the default-card resolution.
     const facade = (
-      import('@lucky/services-persona/persona.js') as Promise<{
+      import('@lucky/persona/persona.js') as Promise<{
         getSessionPersona: (sid: string) => Promise<Persona>;
         listPersonaBindings: () => Promise<Record<string, string>>;
       }>

@@ -4,9 +4,9 @@ import { serve as honoServe } from '@hono/node-server';
 import { Scalar } from '@scalar/hono-api-reference';
 import { Hono } from 'hono';
 import { faviconPath } from '@lucky/assets';
-import { getApiPort } from '@lucky/config-core';
-import { initCoreServices, isCoreInitialised } from '@lucky/services-bootstrap/bootstrap.js';
-import { listSessions } from '@lucky/services-session/sessions.js';
+import { getApiPort } from '@lucky/settings/store.js';
+import { initCoreServices, isCoreInitialised } from '@lucky/bootstrap/bootstrap.js';
+import { listSessions } from '@lucky/session/sessions.js';
 import { openapiSpec } from './openapi.js';
 import { corsMiddleware, compressMiddleware, slowLogMiddleware, withSlotMiddleware } from './middleware/index.js';
 import logger from '@lucky/util-core/logger.js';
@@ -17,8 +17,8 @@ import { capabilityRouter } from './routes/capability/index.js';
 import { orgRouter } from './routes/org/index.js';
 import { openaiRouter } from './routes/openai/index.js';
 import { attachEventsWebSocket } from './ws-events.js';
-import { initTTS } from '@lucky/services-tts/tts.js';
-import { cleanupMcpClients } from '@lucky/services-mcp/index.js';
+import { initTTS } from '@lucky/tts/tts.js';
+import { cleanupMcpClients } from '@lucky/mcp/index.js';
 
 export async function serve(): Promise<void> {
   // Single process + Node `worker_threads` for the heavy CPU path
@@ -128,14 +128,14 @@ export {
   listSessions,
   setActiveSession,
   getActiveSession,
-} from '@lucky/services-session/sessions.js';
+} from '@lucky/session/sessions.js';
 
 async function prewarmHotCaches(sessionIds: string[]): Promise<void> {
   try {
     const [{ computeSessionStats, loadFullMessages }, { listPersonas }, { list: listSkills }] = await Promise.all([
-      import('@lucky/services-session/sessions.js'),
-      import('@lucky/services-persona/persona.js'),
-      import('@lucky/services-skills/skill.js'),
+      import('@lucky/session/sessions.js'),
+      import('@lucky/persona/persona.js'),
+      import('@lucky/skill/skill.js'),
     ]);
     await Promise.all([Promise.resolve(listPersonas()), listSkills().catch(() => [])]);
     for (const id of sessionIds) {

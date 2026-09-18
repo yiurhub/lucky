@@ -19,7 +19,7 @@ import type {
   ProviderPreview,
 } from '@shared/types.js';
 import type { UsageResult } from '@lucky/api-types';
-import type { ProviderMeta, UsageScript } from '@lucky/config-core';
+import type { ProviderMeta, UsageScript } from '@lucky/settings';
 import { WINDOW_DEFAULTS } from './window-options.js';
 import { PATHS } from './lucky-paths.js';
 import { loadSettings, saveSettings, SettingsPatchSchema, getDefaultSettings } from './settings.js';

@@ -21,8 +21,12 @@
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "^3.18.1",
-    "@lucky/config-core": "workspace:*",
-    "@lucky/tools-core": "workspace:*",
+    "@lucky/home-paths": "workspace:*",
+    "@lucky/live2d": "workspace:*",
+    "@lucky/mcp": "workspace:*",
+    "@lucky/persona": "workspace:*",
+    "@lucky/settings": "workspace:*",
+    "@lucky/tools": "workspace:*",
     "lucky": "workspace:*",
     "zod": "^4.6.1"
   },

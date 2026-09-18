@@ -2,11 +2,7 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "noEmit": true,
-    "rootDir": "../..",
-    "paths": {
-      "@/*": ["./src/*"],
-      "lucky/dist/*": ["./dist/*"]
-    }
+    "rootDir": "../.."
   },
   "include": ["src/**/*", "../../plugins/*/src/**/*"],
   "exclude": ["node_modules", "dist"]

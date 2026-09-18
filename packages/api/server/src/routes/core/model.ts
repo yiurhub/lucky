@@ -4,9 +4,10 @@
 
 import { join } from 'path';
 import { Hono } from 'hono';
-import { loadConfig, getLuckyDir } from '@lucky/config-core';
-import { getEffectiveProviders, providersVersion } from '@lucky/services-providers/providers.js';
-import { cachedJsonString } from '@lucky/services-bootstrap/cache.js';
+import { getLuckyDir } from '@lucky/home-paths';
+import { loadConfig } from '@lucky/settings/store.js';
+import { getEffectiveProviders, providersVersion } from '@lucky/providers/providers.js';
+import { cachedJsonString } from '@lucky/bootstrap/cache.js';
 
 const app = new Hono();
 

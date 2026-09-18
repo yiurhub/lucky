@@ -1,0 +1,54 @@
+---
+description: "The Live2D family map: the stage tool contract shared by the host and the renderer, plus the dev-only model seed — while the stage itself belongs to the desktop client."
+kind: "package-group"
+---
+
+# live2d/ — Live2D model family
+
+English | [中文](README.zh.md)
+
+## Summary
+
+The Live2D family covers the half of the pet that both the host and the renderer need. One package declares the stage tools — their names, descriptions and argument schemas, with bodies that drive the stage when the renderer attached one and return a stub line when it did not — so the host can publish them into the tool catalog and the renderer can execute the calls it receives on the chat stream, without either side reaching into the other's tree. The same package carries the dev-only seed that unpacks a bundled Cubism model into `~/.lucky/live2d/lucky` on first boot. The stage, its controller implementation, the motions, the click reactions and per-model appearance stay in the Electron client; the model tree is listed by an API route. There is no runtime and no service here.
+
+## Table of Contents
+
+- [Packages](#packages)
+- [Related documentation](#related-documentation)
+- [Dev Note](#dev-note)
+
+-----
+
+<a id="packages"></a>
+## Packages
+
+| Package | Role | ctx key |
+|---|---|---|
+| [`live2d/`](live2d/README.md) | The Live2D tool contract (`LIVE2D_TOOLS`, the per-tool consts, the `attachStage` handle, the `StageController` / `RuntimeModel` type surface) and the `live2d` boot phase that seeds the bundled model | — (plain module: `LIVE2D_TOOLS`, `attachStage()`, `initDefaultLive2DModel()`; the tools reach `ctx.tools` through the `@lucky/dsh-tools` plugin) |
+
+No package in this family registers a Cordis service: it is a workspace module imported by name (`@lucky/live2d/tools.js`, `/stage-types.js`, `/live2d.js`) by the desktop renderer, the tool plugin and the boot alike.
+
+-----
+
+<a id="related-documentation"></a>
+## Related documentation
+
+- [Live2D package reference](live2d/README.md) — the tool contract, the stage type surface and the seed in full.
+- [`plugins/lucky-tools/src/live2d.ts`](../../plugins/lucky-tools/src/live2d.ts) — the plugin that registers `LIVE2D_TOOLS` into `ctx.tools`.
+- [`apps/desktop/renderer/live2d/stage.ts`](../../apps/desktop/renderer/live2d/stage.ts) — the client-side stage implementation and the `attachStage` call site.
+- [`api/routes/capability/live2d.ts`](../api/server/src/routes/capability/live2d.ts) — `GET /api/v1/live2d/models` and the persona prompt endpoints the desktop modal binds to.
+- [`boot/bootstrap/setup.ts`](../boot/bootstrap/src/setup.ts) — where the seed phase is registered and how a failed phase is contained.
+- [`settings/`](../settings/settings/src/schemas.ts) — the `live2d-config` schema the desktop drives.
+- [`desktop/`](../../apps/desktop/renderer/live2d/stage.ts) — the client that owns the stage, the runtime and the playback.
+
+-----
+
+<a id="dev-note"></a>
+## Dev Note
+
+<details>
+<summary>Working context for maintainers — click to expand</summary>
+
+The family holds one package by design: everything the pet needs at runtime is Electron-side, and what the backend genuinely owns is the shared contract plus getting a model onto disk for a first run. The contract must keep compiling in a tree with no DOM and no PIXI — that constraint is what the module-local stage handle exists for. The seed is a dev convenience, not in the package's published `files`, so anything new here should stay optional and soft-failing.
+
+</details>

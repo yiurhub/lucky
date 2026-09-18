@@ -4,7 +4,7 @@
 // source of truth; the renderer keeps a 2 s polling cache so the panel
 // reflects the registry without an explicit refresh.
 import { fetchEventSource } from '@microsoft/fetch-event-source';
-import type { AgentListItem, AgentStatus } from '@lucky/agents-core';
+import type { AgentListItem, AgentStatus } from '@lucky/agent';
 import { classifyErrorMessage, type ErrorCode } from '../utils/error-codes';
 import { friendlyErrorMessage, getApiBaseUrl } from './base';
 

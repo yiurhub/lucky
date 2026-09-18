@@ -33,7 +33,7 @@ import type {
   TrendPoint,
 } from '@lucky/api-types';
 import type { UsageResult } from '@lucky/api-types';
-import type { ProviderMeta, UsageScript } from '@lucky/config-core';
+import type { ProviderMeta, UsageScript } from '@lucky/settings';
 
 /** The usage wire shapes are the server route's own declarations — the ones
  *  the panel reads under a local name are aliased here, the rest taken

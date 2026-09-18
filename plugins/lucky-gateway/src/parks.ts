@@ -21,7 +21,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval';
 import type {} from '@deepseek-ai/dsh-user-approval';
 import type { AskUserQuestionAnswer, AskUserQuestionItem } from '@deepseek-ai/dsh-user-questions';
-import { matchPermissionPattern, rememberApproval } from '@lucky/permissions-core';
+import { matchPermissionPattern, rememberApproval } from '@lucky/permissions';
 import logger from './logger.js';
 import { getAdapter } from './index.js';
 

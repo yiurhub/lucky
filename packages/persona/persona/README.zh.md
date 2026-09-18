@@ -1,0 +1,175 @@
+---
+description: "Lucky 的角色存储与它的编辑工具 —— ~/.lucky/characters 下的角色文件、会话绑定映射，以及提示词据以构建的角色卡 —— 面向接线、编辑或迁移某个角色的维护者。"
+kind: "package-reference"
+---
+
+# @lucky/persona
+
+[English](README.md) | 中文
+
+## Summary
+
+`@lucky/persona` 拥有角色文件：每个角色在 `~/.lucky/characters/<id>/` 下一个 `persona.json`，仅在默认的 `lucky` 文件缺失时由 `DEFAULT_PERSONA` 播种。它解析某个会话渲染哪个人格（经由 `config.json` 的 `personas` 映射 —— 唯一的绑定存储）、列举并缓存磁盘上的集合，并暴露模型用来就地修改当前角色的 `edit_persona` 实现。它不含提示词段落也不含注册 —— 两者都归 dsh 插件 —— 它也不管理 Live2D 资产：`live2d_config` 原封不动地随行，因为渲染器据它驱动模型。
+
+## Table of Contents
+
+- [使用本包](#use-this-package)
+- [理解实现](#understand-the-implementation)
+- [延伸阅读](#further-exploration)
+- [模型体验](#model-experience)
+- [已知限制与待办](#known-limitations-and-deferred-work)
+- [开发者注记](#dev-note)
+
+-----
+
+<a id="use-this-package"></a>
+## 使用本包
+
+消费者包括人格生命周期路由（`/api/v1/personas`）、记忆图谱路由的角色卡锚点、解析会话角色卡的聊天路由、回合入口（`@lucky/dsh-core/loop.ts`，在回合上预热人格），以及拥有提示词面与工具注册的两个 dsh 插件。
+
+### 何时选用
+
+凡是要读写角色文件或会话人格绑定的地方都用它。不要新增第二个绑定存储：`config.json` 的 `personas` 映射是唯一事实源，而退役的 `sessions/<id>/session.json` 已死。
+
+### 挂载与配置
+
+dsh 插件行来自 bundle patch：
+
+```yaml
+- id: lucky-persona
+  name: '@lucky/dsh-persona'
+```
+
+唯一与人格相关的配置是用户自己的提示词，它住在 dsh 的设置文档中、挂在插件的命名空间下 —— lucky 不保留副本：
+
+| 字段 | 默认值 | 含义 |
+|---|---|---|
+| `prompt`（`lucky-persona` 命名空间） | `''` | 用户撰写的提示词，渲染为紧跟在角色卡之后的 `lucky:persona-prompt` 段落 |
+
+### persona 提供的能力
+
+- **角色存储。** `DEFAULT_PERSONA`、`ensureDefaultPersona()`、`writePersona(persona)`、`listPersonas()`、`getPersona(id)`。
+- **绑定。** `setSessionPersona(sid, pid)`、`getSessionPersona(sid)`、`listPersonaBindings()`。
+- **工具。** `@lucky/persona/edit-persona.tool.js` 的 `editPersonaTool` —— `edit_persona` 定义，由 `@lucky/dsh-tool-persona` 注册到 `ctx.tools`。
+
+### 可观测的成功与失败
+
+`getPersona('lucky')` 在首次被问到时播种默认文件，因此全新安装总有角色卡；其他 id 一律只读。`writePersona` 原子写入（临时文件改名就位），因此半途失败不会损坏角色。`setSessionPersona` 会拒绝没有对应磁盘人格的 id 并返回 `false`；成功时它重写绑定映射、重新加载配置，并派发重绘会话列表的会话元数据事件。
+
+`edit_persona` 编辑的是**当前**角色，从发起调用的会话解析而来 —— 永不新建。会话未挂人格时它返回错误而非去引导创建；人格没有对应文件时它也会说明。`id` 不是可写字段，因此模型无法把角色挪到别的目录，而 `live2d_model` / `live2d_config` 原样带过。
+
+-----
+
+<a id="understand-the-implementation"></a>
+## 理解实现
+
+<details>
+<summary>实现内幕 —— 点击展开</summary>
+
+本节解释缓存、绑定解析顺序与惰性播种；可观测行为已在[使用本包](#use-this-package)中完整覆盖。
+
+### 设计理念
+
+- **严格的惰性播种。** 默认文件只在它确实不存在时才写入 —— 一个空文件、或一个与将要写入内容相同的文件，都是用户的选择，会被原样保留。要推出改过的默认值，就删掉那个文件。
+- **按文件而非按目录的 mtime。** 人格列表以每个 `persona.json` 自身的 mtime 为缓存键，而不是父目录的：在 Windows 上就地编辑不会改变父目录的 mtime，按目录作键会永远提供陈旧的角色卡。
+- **单一绑定存储。** `config.json` 的 `personas` 映射，通过配置模块写入并重读。dsh 会话日志载不动这个绑定，而它也不需要存在一个孪生副本才能在会话的下一个回合生效。
+- **门面即接缝。** dsh 插件动态加载本模块并投影到角色卡切片上，因此文件布局只在一个地方被知晓。
+
+### 源码导览
+
+| 文件 | 职责 |
+|---|---|
+| [`src/persona.ts`](src/persona.ts) | 存储：默认播种、原子写入、mtime 缓存、查找、绑定解析 |
+| [`src/edit-persona.tool.ts`](src/edit-persona.tool.ts) | `edit_persona` 工具：会话→人格解析、保留 `id` 的补丁合并、写回 |
+
+### 解析顺序
+
+`getSessionPersona(sid)` 先读绑定映射；已绑定的会话解析出那个人格，若文件此后消失则退回 `DEFAULT_PERSONA`。未绑定的会话依次退回 dsh 会话自身的 `config.persona`、最后是字面量 `lucky` —— 因此一个 dsh 原生会话与一个显式绑定到 `lucky` 的 lucky 会话渲染同一张卡，这正是重启与新建 agent 保持一致的原因。
+
+### 文件
+
+`DEFAULT_PERSONA` 携带身份（`id: 'lucky'`、名字 `LUCKY`）、模型引用（`live2d_model`），以及一个空的 Live2D 配置，其中带渲染器需要的两个运行时默认值（`idleTriggerMs`、`lipSyncParam`）。表情、待机动作组与点击反应初始为空，因为前端人格配置在运行时拥有它们。
+
+</details>
+
+-----
+
+<a id="further-exploration"></a>
+## 延伸阅读
+
+- [`plugins/lucky-persona`](../../../plugins/lucky-persona/src/index.ts) —— `lucky:persona` 与 `lucky:persona-prompt` 段落、人格变量，以及保持角色卡最新的监听器。
+- [`plugins/lucky-tool-persona`](../../../plugins/lucky-tool-persona/src/index.ts) —— `edit_persona` 在 `ctx.tools` 上的注册，含待处理调用卡的提示。
+- [`@lucky/api-server`](../../api/server/src/routes/org/persona.ts) —— 人格生命周期路由，含头像的读写。
+- [`@lucky/settings`](../../settings/settings/src/schemas.ts) —— `Persona`、`PersonaCard`、`Live2DConfig` 与 `ClickAction`。
+- [persona 领域 README](../README.md) —— 家族地图。
+
+-----
+
+<a id="model-experience"></a>
+## 模型体验
+
+### 角色卡
+
+#### 模型看到什么
+
+`@lucky/dsh-persona` 每次模型步骤都渲染角色卡，而不是每个会话一次：一行身份，随后是可选的 Character、Personality Traits 与 Voice 块，再加上保持角色的提醒，并在下方追加该人格声明的 Live2D 词汇表（表情名与情绪向量标签），让模型无论提示词是否提及都知道它们。点击反应不在其中；渲染器在触摸时于客户端触发。
+
+#### Token 影响
+
+角色卡文本进入该会话每一次组装的提示词。词汇表追加部分由人格声明的内容限定。
+
+#### KV Cache 影响
+
+角色卡文本不变则前缀逐字相同。一次人格编辑或绑定切换会从变化的那一块起改变下一次组装的系统消息。
+
+### 人格变量
+
+#### 模型看到什么
+
+七个变量 —— `persona_name`、`persona_character`、`persona_traits`、`persona_voice`、`persona_expressions`、`persona_emotion_vector`、`persona_click_actions` —— 用户自己的提示词可以插值它们。每个都解析为渲染后的块或空字符串，永不解析为 undefined，因此未填写的人格不会破坏插值。
+
+#### Token 影响
+
+只有用户提示词实际引用的部分。
+
+#### KV Cache 影响
+
+跟随插值它们的提示词。
+
+### edit_persona 工具
+
+#### 模型看到什么
+
+`edit_persona` 接收 `name`、`character`、`traits`、`voice`、`emotionVector` 的任意子集；省略的字段保持不动，结果会说明人格名与被改动的字段。会话没有人格时它报错，且它无法触碰 `live2d_config`。
+
+#### Token 影响
+
+一份工具定义加上一行结果。被编辑的角色卡会改变下一次组装的提示词。
+
+#### KV Cache 影响
+
+改变角色卡的编辑会从第一个变化的块起改变可复用前缀；只改动角色卡并不渲染的字段（例如某个提示词从不引用 `voice` 的人格上的 `voice`）则让提示词文本保持逐字相同。
+
+## 已知限制与待办
+
+<a id="known-limitations-and-deferred-work"></a>
+
+
+这些限制描述本包今天做不到什么、以及何时需要运维上的留意。它们是当前约束，不是任务清单。
+
+- **按设计没有桶入口** —— 本包不发布 `index` 模块，manifest 也不声明根导出；消费者按子路径 import（`@lucky/persona/persona.js`、`@lucky/persona/edit-persona.tool.js`）。
+- **工具无法新建人格** —— `edit_persona` 只编辑已绑定到会话的人格；新建是 HTTP 路由的职责。
+- **两个字段从工具不可达** —— `backstory` 与 `avatar` 是人格文件与路由的一部分，但不在编辑工具的 schema 里。
+- **`live2d_config` 只被携带、不被编辑** —— 工具原样保留它，因此表情、待机动作组与点击反应只能手改或经渲染器修改。
+- **删除角色目录会留下悬空绑定** —— `setSessionPersona` 在写入时校验，但此后被删掉的人格会在 `config.json` 里留下它的绑定，而会话会静默退回默认角色卡。
+- **列表缓存只由 mtime 失效** —— `writePersona` 会显式清除它，但若文件被外部工具替换而 mtime 未变，仍会继续提供上一张角色卡。
+
+<a id="dev-note"></a>
+### 开发者注记
+
+<details>
+<summary>面向维护者的工作上下文 —— 点击展开</summary>
+
+本注记是面向维护者的工作上下文，明确不具备权威性 —— 已发布的行为与限制以上文各节及代码为准。两个 dsh 插件都以动态 import 加载人格门面，因此改动本模块的导出形状会在运行时而非类型检查时令它们崩溃。
+
+</details>

@@ -4,40 +4,14 @@
 // serialised once per miss (the dashboard polls every 30s).
 
 import { Hono } from 'hono';
-import { cachedJsonString } from '@lucky/services-bootstrap/cache.js';
-import { usageDbFile } from '@lucky/services-usage/store.js';
-import { readUsagePage, readUsageRows, type UsageRec } from '@lucky/services-usage/read.js';
+import { cachedJsonString } from '@lucky/bootstrap/cache.js';
+import { usageDbFile } from '@lucky/usage/store.js';
+import { readUsagePage, readUsageRows, type UsageRec } from '@lucky/usage/read.js';
+import type { Block, Bucket, TrendPoint } from '@lucky/api-types';
 
 const app = new Hono();
 
-/** One local day of the aggregate. Exported — the wire shape the console's
- *  usage panel reads, so it is declared once here rather than restated. */
-export interface Bucket {
-  date: string;
-  messages: number;
-  tokens: number;
-  inputTokens: number;
-  outputTokens: number;
-  cacheRead: number;
-  cacheWrite: number;
-  reasoningTokens: number;
-  cacheHitRate: number;
-  cost: number;
-}
 
-export interface Block {
-  id: string;
-  daily: Bucket[];
-  heatmap: { day: number; hour: number; count: number }[];
-  totalMessages: number;
-  totalTokens: number;
-  totalInputTokens: number;
-  totalOutputTokens: number;
-  totalCacheRead: number;
-  totalCacheWrite: number;
-  totalReasoningTokens: number;
-  totalCost: number;
-}
 
 export interface AggregateBody {
   available: boolean;
@@ -357,15 +331,6 @@ function statsRows(c: { req: { query: (k: string) => string | undefined } }): Us
   return readUsageRows({ ...statsWindow(c), ...(session ? { thread: session } : {}) });
 }
 
-/** One day of the trend series. */
-export interface TrendPoint {
-  date: string;
-  input: number;
-  output: number;
-  cacheRead: number;
-  cacheWrite: number;
-  cost: number;
-}
 
 const MAX_FILL_DAYS = 366;
 

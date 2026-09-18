@@ -1,5 +1,5 @@
 /** Build every workspace lib the runtime loads by package name: the dsh
- *  plugins (@lucky/dsh-*) and the shared packages (@lucky/tools-core, …).
+ *  plugins (@lucky/dsh-*) and the shared packages (@lucky/tools, …).
  *  Each target's `src/index.ts` becomes `lib/index.js`, one module per source
  *  file, with every bare specifier left as a module edge — the host resolves
  *  them from node_modules, so a shared package, a plugin and the backend all
@@ -19,7 +19,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 // dist plus these lib dirs, never the desktop tree, so lucky-tools has the file
 // compiled into its lib (rolldown mirrors an out-of-root module under the
 // plugin's own lib) rather than a file edge out of the bundle. Its own
-// `@lucky/tools-core` import is a bare specifier, so it stays a module edge
+// `@lucky/tools` import is a bare specifier, so it stays a module edge
 // here and resolves the same way the plugins' imports do.
 const targets = [
   // Every plugin lib and every package lib. A glob, not a hand-kept list: a new

@@ -8,7 +8,7 @@
  */
 import type { Server as HttpServer } from 'node:http';
 import { WebSocketServer } from 'ws';
-import { bus } from '@lucky/events-core';
+import { bus } from '@lucky/events';
 import createLogger from '@lucky/util-core/logger.js';
 const log = createLogger('ws-events');
 
@@ -86,14 +86,4 @@ export function attachEventsWebSocket(http: HttpServer): void {
       });
     }
   );
-}
-
-/** Re-exported for completeness so callers can introspect the active
- *  connection count if needed (e.g. for /health). */
-export function eventsClientCount(http: HttpServer): number {
-  // The WebSocketServer instance is attached to the http server via
-  // the `upgrade` listener; for now this is informational and returns
-  // 0 until we expose the wss.
-  void http;
-  return 0;
 }

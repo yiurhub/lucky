@@ -1,6 +1,6 @@
 // Shared types and helpers for the Sessions panel sub-components.
 
-import type { SessionListItem } from '@lucky/session-core';
+import type { SessionListItem } from '@lucky/session';
 
 /** One session row as returned by the backend's list endpoint — its own row
  *  type, not a mirror of it. */

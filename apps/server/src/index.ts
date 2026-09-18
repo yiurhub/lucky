@@ -1,9 +1,7 @@
 #!/usr/bin/env node
-import { execSync, spawn } from 'node:child_process';
+import { execSync } from 'node:child_process';
 import { availableParallelism } from 'node:os';
-import { fileURLToPath } from 'node:url';
-import { faviconPath } from '@lucky/assets';
-import type { AgentMode } from '@lucky/agents-core/state.js';
+import type { AgentMode } from '@lucky/agent/state.js';
 
 // Windows console defaults to the system code page (GBK/936 on Chinese
 // Windows); Node writes UTF-8, so non-ASCII output — status banners,
@@ -17,29 +15,6 @@ if (process.platform === 'win32') {
   try {
     execSync('chcp 65001', { stdio: 'ignore' });
   } catch {}
-  setConsoleIcon();
-}
-
-/** Best-effort: stamp the backend's console window with the app icon.
- *  Node exposes no API to set the console icon, so we shell out to a
- *  PowerShell helper that P/Invokes the Win32 calls (GetConsoleWindow +
- *  LoadImageW + SendMessage WM_SETICON). The child attaches to this
- *  process's console, so its GetConsoleWindow returns our window. Spawned
- *  stdio-ignored and never awaited — Add-Type's csc compile is slow, and a
- *  cosmetic icon must never gate startup. */
-function setConsoleIcon(): void {
-  try {
-    const ps1 = fileURLToPath(new URL('../scripts/set-console-icon.ps1', import.meta.url));
-    const child = spawn(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ps1, '-Path', faviconPath],
-      { stdio: 'ignore' }
-    );
-    child.on('error', () => {});
-    child.unref();
-  } catch {
-    // cosmetic — never affect startup
-  }
 }
 
 // Bump libuv's thread pool so fs/dns/crypto parallelism matches the host.
@@ -71,11 +46,11 @@ function normalizePermissionMode(raw: string): AgentMode | null {
 
 async function initServices() {
   try {
-    const { initCoreServices } = await import('@lucky/services-bootstrap/bootstrap.js');
+    const { initCoreServices } = await import('@lucky/bootstrap/bootstrap.js');
     await initCoreServices();
     // Precedence (Claude Code parity): --dangerously-skip-permissions beats
     // --permission-mode. Applied for both the serve and the dsh-head entries.
-    const { setMode } = await import('@lucky/agents-core/mode-store.js');
+    const { setMode } = await import('@lucky/agent/mode-store.js');
     if (dangerouslySkipPermissions) setMode('bypass-permissions');
     else if (permissionMode) setMode(permissionMode);
   } catch (e: any) {

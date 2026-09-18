@@ -11,7 +11,7 @@ import {
   TEMPLATE_TYPES,
   USAGE_SCRIPT_DEFAULTS,
   type UsageScript,
-} from '@lucky/config-core';
+} from '@lucky/settings';
 import { Field, TextInput, Toggle } from '@renderer/ui/primitives';
 import { CodeEditor } from '@renderer/components/primitives/code-editor';
 import { FormModal } from '@renderer/components/form-modal';

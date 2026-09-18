@@ -12,10 +12,10 @@ import { join } from 'path';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { getDshContext, isDshHostReady } from '@lucky/dsh-core/host.js';
-import { snapshotExternalServers } from '@lucky/services-mcp/index.js';
-import { getLuckyDir } from '@lucky/config-core';
-import { dispatch, EVENTS } from '@lucky/events-core';
-import { cachedJson, cachedJsonString, invalidate } from '@lucky/services-bootstrap/cache.js';
+import { snapshotExternalServers } from '@lucky/mcp/index.js';
+import { getLuckyDir } from '@lucky/home-paths';
+import { dispatch, EVENTS } from '@lucky/events';
+import { cachedJson, cachedJsonString, invalidate } from '@lucky/bootstrap/cache.js';
 import logger from '@lucky/util-core/logger.js';
 
 const log = logger('tools-route');

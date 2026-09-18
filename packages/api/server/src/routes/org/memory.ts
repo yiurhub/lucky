@@ -8,12 +8,12 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Hono } from 'hono';
-import { cachedJsonString } from '@lucky/services-bootstrap/cache.js';
-import { getActiveSessionId } from '@lucky/services-session/index.js';
-import { getLuckyDir } from '@lucky/config-core';
-import type { PersonaCard } from '@lucky/config-core';
-import { knowledgeGraph, type KnowledgeGraph } from '@lucky/services-memory';
-import { entriesChars, ENTRY_LIMITS, notesFile, readEntries } from '@lucky/services-memory';
+import { cachedJsonString } from '@lucky/bootstrap/cache.js';
+import { getActiveSessionId } from '@lucky/session/index.js';
+import { getLuckyDir } from '@lucky/home-paths';
+import type { PersonaCard } from '@lucky/settings';
+import { knowledgeGraph, type KnowledgeGraph } from '@lucky/memory';
+import { entriesChars, ENTRY_LIMITS, notesFile, readEntries } from '@lucky/memory';
 
 export interface MemoryTarget {
   entries: string[];

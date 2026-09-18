@@ -1,0 +1,47 @@
+/** The single source of truth for default values — hermes `DEFAULT_CONFIG`
+ *  equivalent. Defaults used to be scattered across Zod `.default()` calls in
+ *  `schemas.ts` (the "hardcoded/low" state); they now live here as one explicit,
+ *  documented object. Zod validates; this provides.
+ *
+ *  A factory (not a const): each call returns a fresh object callers can
+ *  mutate freely (hermes deep-copies `DEFAULT_CONFIG` for the same reason). */
+import type { LuckyConfig } from './schemas.js';
+
+
+/** Current config schema version. Bump when a migration is added to `migrations.ts`. */
+export const CONFIG_VERSION = 2;
+
+export function createDefaultConfig(): LuckyConfig {
+  return {
+    configVersion: CONFIG_VERSION,
+    models: { providers: {} },
+    api: { port: 14521 },
+    /** Empty `primary` = "not chosen yet"; the agent layer treats this as
+     *  "no default, prompt the user". Empty `cwd` = conversations without
+     *  their own working directory keep the backend process cwd. */
+    defaults: { model: { primary: '', fallback: [] }, tts: { primary: '' }, cwd: '' },
+    compaction: {
+      // Token budget for the kept-tail block — token-based (not message-count)
+      // because one tool result can be 8K tokens and four messages can be 100.
+      keepRecentTokens: 2000,
+      // Token cap on the LLM-generated summary (truncated defensively).
+      summaryMaxTokens: 500,
+      // Tool-message text above this is replaced with a placeholder before the
+      // older slice is summarised; the full text stays in the session log.
+      toolOutputTrimChars: 500,
+      // Fraction of context window that fires compression. 0.50 keeps the
+      // stable system-prompt prefix cache-hot.
+      threshold: 0.5,
+      // Tool/Human content above this is externalised to file-history blobs;
+      // the message keeps a small {blob,mime,size} reference.
+      blobExternalizeBytes: 4_000,
+      // Seconds the summary LLM is in cooldown after a failed compaction.
+      cooldownSeconds: 60,
+      // Anti-thrash: consecutive no-op compactions before auto-compaction blocks.
+      ineffectiveTripThreshold: 2,
+      // Anti-thrash: consecutive truncation-fallback compactions before block.
+      fallbackStreakTripThreshold: 2,
+    },
+    mcpServers: {},
+  };
+}

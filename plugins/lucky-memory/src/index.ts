@@ -33,10 +33,10 @@ export interface ResolvedConfig extends Record<string, unknown> {}
 
 /** lucky's notes store — the layout, parser and budgets live lucky-side, so
  *  the plugin and the backend API read and write the same files the same way. */
-type NotesModule = typeof import('@lucky/services-memory');
+type NotesModule = typeof import('@lucky/memory');
 let store: NotesModule | undefined;
 async function notesStore(): Promise<NotesModule> {
-  store ??= await import('@lucky/services-memory');
+  store ??= await import('@lucky/memory');
   return store;
 }
 

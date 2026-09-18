@@ -9,7 +9,4 @@ export * from './logger.js';
 export * from './scan.js';
 export * from './abort.js';
 export * from './bash/decode.js';
-export * from './editor.js';
-export * from './plans.js';
 export * from './token/compare.js';
-export * from './token/truncate.js';

@@ -1,6 +1,6 @@
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import { ChatRequestSchema, TTSRequestSchema } from './schemas.js';
-import { getApiPort } from '@lucky/config-core';
+import { getApiPort } from '@lucky/settings/store.js';
 
 // Derive JSON Schemas from the same Zod schemas the route handlers
 // validate against at runtime. This keeps the documentation contract
