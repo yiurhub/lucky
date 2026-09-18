@@ -45,6 +45,12 @@ export function markAppQuitting(): void {
   appIsQuitting = true;
 }
 
+/** Whether the app has begun quitting — the process-death reporters read this,
+ *  since helpers dying on the way out is the quit itself, not a finding. */
+export function isAppQuitting(): boolean {
+  return appIsQuitting;
+}
+
 const windows = new Map<string, BrowserWindow>();
 const factories = new Map<string, WindowFactory>();
 

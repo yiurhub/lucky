@@ -38,6 +38,8 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 vec0.dll
 plugins/*/lib/
 plugins/*/index.js
+packages/*/lib/
+packages/*/*/lib/
 
 # desktop packaging: staged backend runtime + electron-builder output
 apps/desktop/.desktop-build/

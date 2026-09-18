@@ -43,8 +43,7 @@ import type {
 import logger, { gatewayLogs, type GatewayLogEntry } from './logger.js';
 import { buildWebhookRouter } from './platforms/webhook.js';
 import { createStreamedReply, type StreamedReply } from './streaming.js';
-import { installParkRelay, noteTurn, takeVerdict } from './parks.js';
-import { registerSendTool } from './send-tool.js';
+import { clearTurn, installParkRelay, noteTurn, takeVerdict } from './parks.js';
 import {
   describeAttachments,
   extractOutboundMedia,
@@ -927,10 +926,6 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
     // Park relay: dsh's approval and user-question waterfalls reach the chat
     // the bound session talks to (parks.ts) — a chat platform has no card.
     installParkRelay(ctx);
-    // The gateway's model-facing send tool, on dsh's own tool seam — the
-    // injection defers it until the tools service is composed, so the engine's
-    // own boot order is untouched.
-    ctx.inject(['tools'], (toolCtx: Context) => registerSendTool(toolCtx));
     // Inbound → agent turn. dsh-first: the turn rides the SAME seam the chat
     // route uses — the lucky backend provides `luckyAgentBridge` on the host
     // ctx and its turn() drives dsh/loop's invoke. Permissions are the
@@ -978,28 +973,42 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
       // Where the park relay asks when a tool call in this turn needs a human
       // decision (see parks.ts).
       noteTurn(instanceId, id, msg.source.chatId);
-      const result = await bridge.turn(id, `${msg.text}${describeAttachments(msg.attachments)}`, {
-        ...(onDelta ? { onDelta } : {}),
-        ...(images ? { images } : {}),
-      });
-      // The bound session was deleted while the turn was being prepared and the
-      // bridge answered from a fresh one — that id is the instance's now.
-      if (result.sessionId !== id) {
-        await bind(result.sessionId);
-        noteTurn(instanceId, result.sessionId, msg.source.chatId);
-      }
-      return result.reply;
-    });
-    void (async () => {
+      let claimed = id;
       try {
-        if (!(await gatewayConfigExists())) return;
-        const plan: MigrationPlan | null = await migrateGatewaySecrets(credentialSeam());
-        if (plan) log.info({ secrets: plan.secrets.length }, 'gateway config migrated to credential references');
-        await initGateway();
-      } catch (e: any) {
-        log.error({ err: e?.message ?? String(e) }, 'initGateway failed — instances offline');
+        const result = await bridge.turn(id, `${msg.text}${describeAttachments(msg.attachments)}`, {
+          ...(onDelta ? { onDelta } : {}),
+          ...(images ? { images } : {}),
+        });
+        // The bound session was deleted while the turn was being prepared and the
+        // bridge answered from a fresh one — that id is the instance's now.
+        if (result.sessionId !== id) {
+          await bind(result.sessionId);
+          noteTurn(instanceId, result.sessionId, msg.source.chatId);
+          claimed = result.sessionId;
+        }
+        return result.reply;
+      } finally {
+        // The park claim dies with the turn that raised it (parks.ts).
+        clearTurn(id);
+        if (claimed !== id) clearTurn(claimed);
       }
-    })();
+    });
+    // The migration and the boot both read the credential seam, and this row
+    // applies concurrently with the provider that composes it — a strict read
+    // here sees a still-initializing service as absent, which would abort the
+    // migration before it converted the file. `inject` is the seam that waits.
+    ctx.inject(['credentials'], () => {
+      void (async () => {
+        try {
+          if (!(await gatewayConfigExists())) return;
+          const plan: MigrationPlan | null = await migrateGatewaySecrets(credentialSeam());
+          if (plan) log.info({ secrets: plan.secrets.length }, 'gateway config migrated to credential references');
+          await initGateway();
+        } catch (e: any) {
+          log.error({ err: e?.message ?? String(e) }, 'initGateway failed — instances offline');
+        }
+      })();
+    });
     return () => {
       void shutdownGateway();
     };

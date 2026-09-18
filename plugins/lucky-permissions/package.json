@@ -21,7 +21,7 @@
   },
   "isLuckyPlugin": true,
   "dependencies": {
-    "lucky": "workspace:*"
+    "@lucky/permissions-core": "workspace:*"
   },
   "license": "MIT",
   "publishConfig": {

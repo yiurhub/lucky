@@ -8,3 +8,8 @@ import { fileURLToPath } from 'node:url';
  *  desktop uses it for window chrome and the installer. */
 export const faviconUrl = new URL('./assets/favicon.ico', import.meta.url);
 export const faviconPath = fileURLToPath(faviconUrl);
+
+/** The same art as a PNG — the form electron-builder wants for the macOS and
+ *  Linux targets, which cannot read an .ico. */
+export const iconUrl = new URL('./assets/icon.png', import.meta.url);
+export const iconPath = fileURLToPath(iconUrl);

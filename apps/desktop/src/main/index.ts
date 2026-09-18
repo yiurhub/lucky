@@ -18,8 +18,8 @@ import type {
   McpPreview,
   ProviderPreview,
 } from '@shared/types.js';
-import type { UsageResult } from '@server/services/providers/usage-query';
-import type { ProviderMeta, UsageScript } from '@server/config/schemas';
+import type { UsageResult } from '@lucky/api-types';
+import type { ProviderMeta, UsageScript } from '@lucky/config-core';
 import { WINDOW_DEFAULTS } from './window-options.js';
 import { PATHS } from './lucky-paths.js';
 import { loadSettings, saveSettings, SettingsPatchSchema, getDefaultSettings } from './settings.js';
@@ -34,6 +34,7 @@ import {
   findPreloadScript,
   getWindow,
   markAppQuitting,
+  isAppQuitting,
   warmupWindow,
 } from './window-registry.js';
 import { registerFlyoutIpc } from './flyout.js';
@@ -213,6 +214,7 @@ function createWindow(): void {
   // The one death that dodges both did-fail-load and ready-to-show: the
   // renderer (or GPU helper) crashing before the first paint.
   mainWindow.webContents.on('render-process-gone', (_e, details) => {
+    if (isAppQuitting()) return;
     log.warn(`[boot] render-process-gone: ${details.reason} exitCode=${details.exitCode}`);
   });
   // Explicit DevTools shortcut — frameless / no-app-menu setups (and
@@ -241,8 +243,11 @@ function createWindow(): void {
   // Pipe renderer console output into the main process log so we can see
   // it in the terminal (no DevTools needed).
   mainWindow.webContents.on('console-message', (_e, level, message, line, source) => {
-    const tag = ['log', 'warn', 'error', 'info'][level] ?? 'log';
-    log.info(`[renderer ${tag}] ${message} (${source}:${String(line)})`);
+    // Electron's console-message level is 0=verbose 1=info 2=warning 3=error.
+    const tag = ['verbose', 'info', 'warn', 'error'][level] ?? 'log';
+    log[tag === 'error' ? 'error' : tag === 'warn' ? 'warn' : 'info'](
+      `[renderer ${tag}] ${message} (${source}:${String(line)})`
+    );
   });
 
   // Suppress Electron's default context menu. The renderer's React
@@ -336,8 +341,10 @@ function openPetWindow(agentId: string): boolean {
   hookDevtoolsShortcut(w.webContents);
   w.on('ready-to-show', () => w.show());
   w.webContents.on('console-message', (_e, level, message, line, source) => {
-    const tag = ['log', 'warn', 'error', 'info'][level] ?? 'log';
-    log.info(`[renderer ${tag} @${agentId}] ${message} (${source}:${String(line)})`);
+    const tag = ['verbose', 'info', 'warn', 'error'][level] ?? 'log';
+    log[tag === 'error' ? 'error' : tag === 'warn' ? 'warn' : 'info'](
+      `[renderer ${tag} @${agentId}] ${message} (${source}:${String(line)})`
+    );
   });
   w.webContents.on('context-menu', (e) => e.preventDefault());
   w.on('closed', () => {
@@ -472,8 +479,10 @@ function createBubbleOverlay(): void {
   // event here is completely invisible — which is why "bubbles don't show"
   // had no clue in the terminal.
   bubbleOverlayWin.webContents.on('console-message', (_e, level, message, line, source) => {
-    const tag = ['log', 'warn', 'error', 'info'][level] ?? 'log';
-    log.info(`[bubble ${tag}] ${message} (${source}:${String(line)})`);
+    const tag = ['verbose', 'info', 'warn', 'error'][level] ?? 'log';
+    log[tag === 'error' ? 'error' : tag === 'warn' ? 'warn' : 'info'](
+      `[bubble ${tag}] ${message} (${source}:${String(line)})`
+    );
   });
   const devUrl = process.env.ELECTRON_RENDERER_URL;
   if (devUrl) {
@@ -2067,6 +2076,7 @@ app.on('web-contents-created', (_e, wc) => {
 // Any helper process dying (GPU, utility, renderer without a window hook)
 // — paired with render-process-gone for the invisible-window forensics.
 app.on('child-process-gone', (_e, details) => {
+  if (isAppQuitting()) return;
   log.warn(`[boot] child-process-gone (${details.type}): ${details.reason} exitCode=${details.exitCode}`);
 });
 

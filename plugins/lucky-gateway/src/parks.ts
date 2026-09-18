@@ -1,40 +1,37 @@
 /**
  * Park relay — dsh's two interaction waterfalls (`approval/request`,
- * user-questions/request) reach the platform chat a gateway session talks to.
- * dsh's terminal answerers cannot ask a chat: the approval waterfall ends at
- * `unavailable` (fail-closed) and the ask waterfall at `NO_PROVIDER`, so a
- * tool needing wider access is silently refused and a model question errors
- * out. This listener claims those parks for gateway sessions only; every
- * other session — lucky's chat surface, unattended drivers, the dsh web card
- * — is delegated through `next()` untouched.
+ * `user-questions/request`) reach the platform chat a gateway session talks
+ * to. dsh's own terminals have no chat to ask: the approval waterfall ends at
+ * `unavailable` (fail-closed) and the ask waterfall at `NO_PROVIDER`. This
+ * listener carries either question to the chat the turn came from, and the
+ * human's reply IN THAT CHAT is the answer — the same shape lucky's chat
+ * surface uses for its window: a session's own surface answers, every other
+ * session keeps dsh's native card.
  *
- * A park belongs to a session a gateway turn is driving right now, and to the
- * chat the inbound message that started that turn came from. The park is
- * relayed as a platform message; the human's reply IN THAT CHAT is its
- * verdict, spoken in dsh's own vocabulary. Anything the relay cannot turn into
- * a faithful dsh value — no reachable chat, an unrecognised reply, a question
- * the chat cannot answer — is delegated or settled as unanswered, never
- * invented. One park per instance is in flight at a time.
+ * What the chat is shown is dsh's own data, in Markdown: the tool or the
+ * question, its reason/detail, the call's arguments from the session log, and
+ * the choices the approval window offers (`拒绝` / `仅本次批准` / `允许，不再
+ * 询问`), or an ask question's own options by label. A reply names a choice —
+ * never an invented verdict. Anything the relay cannot
+ * turn into a faithful dsh value — no reachable chat, an unrecognised reply, a
+ * question the chat cannot answer — is delegated or settled as unanswered.
+ * One park per instance in flight.
  */
 import type { Context } from '@deepseek-ai/cordis';
+import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval';
 import type {} from '@deepseek-ai/dsh-user-approval';
 import type { AskUserQuestionAnswer, AskUserQuestionItem } from '@deepseek-ai/dsh-user-questions';
+import { matchPermissionPattern, rememberApproval } from '@lucky/permissions-core';
 import logger from './logger.js';
 import { getAdapter } from './index.js';
 
 const log = logger('gateway:parks');
 
-/** How long a relayed park waits for the human before it settles as
- *  unanswered. dsh's own parks carry no deadline — `holdPark` settles on a
- *  verdict or on the request's abort — so the chat transport supplies one:
- *  an unattended instance must not hold a turn open forever. */
+/** How long a relayed question waits for the human before it settles as
+ *  unanswered. dsh's own asks carry no deadline — they settle on an answer or
+ *  on the request's abort — so the chat transport supplies one: an unattended
+ *  instance must not hold a turn open forever. */
 const PARK_TIMEOUT_MS = 10 * 60_000;
-
-/** Replies that are an approval decision, in dsh's `ApprovalOutcome`
- *  vocabulary. Nothing else is one: an unrecognised reply repeats the
- *  question rather than inventing a verdict. */
-const ALLOW_REPLIES = new Set(['allow', 'yes', 'y', 'ok', '1', '允许', '同意', '可以']);
-const DENY_REPLIES = new Set(['deny', 'no', 'n', '2', '拒绝', '不允许', '否']);
 
 /** The gateway turn driving one session right now — the instance and the chat
  *  a park on that session belongs to. Written when an inbound message starts a
@@ -44,6 +41,13 @@ const activeTurn = new Map<string, { instanceId: string; chatId: string }>();
 /** Record the turn an inbound gateway message is about to start. */
 export function noteTurn(instanceId: string, sessionId: string, chatId: string): void {
   activeTurn.set(sessionId, { instanceId, chatId });
+}
+
+/** Drop the claim when the turn ends — a park is only ever raised inside the
+ *  turn that owns it, so a session the operator later drives from another
+ *  surface must not keep answering through its chat. */
+export function clearTurn(sessionId: string): void {
+  activeTurn.delete(sessionId);
 }
 
 /** The one park an instance has in flight (its verdict consumer). */
@@ -59,14 +63,24 @@ export function takeVerdict(instanceId: string, chatId: string, text: string): P
 }
 
 /** The instance and chat a park on this agent's session belongs to — absent
- *  for every session no gateway turn is driving. */
+ *  for every session no gateway turn is driving. A gateway session whose
+ *  instance is offline is named rather than dropped: nothing can carry the
+ *  question to that chat, so the park delegates like any other, and the log
+ *  line is the only signal the operator has left. */
 function targetOf(agent: { id?: unknown } | undefined): { instanceId: string; chatId: string } | undefined {
-  const turn = activeTurn.get(String(agent?.id ?? ''));
-  return turn && getAdapter(turn.instanceId) ? turn : undefined;
+  const session = String(agent?.id ?? '');
+  const turn = activeTurn.get(session);
+  if (!turn) return undefined;
+  if (!getAdapter(turn.instanceId)) {
+    log.warn({ session, instance: turn.instanceId }, 'gateway instance is offline — park delegated');
+    return undefined;
+  }
+  return turn;
 }
 
-/** The tool call's own arguments: the approval request carries only
- *  toolName/callId, and a permission question is only answerable with them. */
+/** The call's own arguments, read back from the session log — the approval
+ *  request carries only toolName/callId, and a human deciding a call needs to
+ *  see what it would run. */
 function argsOf(
   agent: { session?: { snapshotEvents(): readonly unknown[] } },
   callId?: string
@@ -82,38 +96,63 @@ function argsOf(
       }
     }
   } catch {
-    /* unparsable arguments — the question still names the tool */
+    /* unparsable arguments — the prompt still names the tool */
   }
   return {};
 }
 
-/** What the chat is asked to decide. */
-function approvalPrompt(toolName: string, reason?: string, args?: Record<string, unknown>): string {
-  const shown = args && Object.keys(args).length ? `\n${JSON.stringify(args).slice(0, 400)}` : '';
-  const why = reason ? `\n${reason}` : '';
-  return `◐ 需要确认：${toolName}${why}${shown}\n回复「允许」执行本次操作，回复「拒绝」放弃。`;
+/** The choices a chat is offered — the same three the Live2D approval window
+ *  presents (`拒绝` / `仅本次批准` / `允许，不再询问`), mapped onto dsh's own
+ *  outcomes. `remember` is the window's `accept-session`: the current call is
+ *  allowed once, and the operator's rule is persisted by the same
+ *  `rememberApproval` the window's verdict runs through. A reply names one of
+ *  these — the relay never invents a verdict. */
+const APPROVAL_CHOICES: ReadonlyArray<{ label: string; outcome: ApprovalOutcome; remember?: boolean }> = [
+  { label: '拒绝', outcome: 'rejected' },
+  { label: '仅本次批准', outcome: 'allowed-once' },
+  { label: '允许，不再询问', outcome: 'allowed-once', remember: true },
+];
+
+/** One approval as a chat message. Markdown, because every adapter renders it. */
+function approvalPrompt(toolName: string, reason: string | undefined, args: Record<string, unknown>): string {
+  const why = reason ? `\n\n${reason}` : '';
+  const shown = Object.keys(args).length
+    ? `\n\n\`\`\`json\n${JSON.stringify(args, null, 2).slice(0, 800)}\n\`\`\``
+    : '';
+  const choices = APPROVAL_CHOICES.map((choice, i) => `${i + 1}. **${choice.label}**`).join('\n');
+  return `**等待审批** · \`${toolName}\`${why}${shown}\n\n${choices}`;
 }
 
-/** The human's reply as a dsh `ApprovalOutcome` — undefined when it is not a
- *  decision at all. */
-function approvalOutcome(text: string): 'allowed-once' | 'rejected' | undefined {
-  const reply = text.trim().toLowerCase();
-  if (ALLOW_REPLIES.has(reply)) return 'allowed-once';
-  if (DENY_REPLIES.has(reply)) return 'rejected';
-  return undefined;
+/** The human's reply as one of those choices — a choice number, or the label
+ *  the message showed. Anything else is not a decision, and the question is
+ *  repeated rather than guessed at. */
+function approvalChoice(text: string): (typeof APPROVAL_CHOICES)[number] | undefined {
+  const reply = text.trim();
+  const index = Number(reply);
+  if (Number.isInteger(index) && index >= 1 && index <= APPROVAL_CHOICES.length) {
+    return APPROVAL_CHOICES[index - 1];
+  }
+  return APPROVAL_CHOICES.find((choice) => choice.label.trim().toLowerCase() === reply.toLowerCase());
 }
 
-/** One question as a chat message: options are numbered so a reply names one
- *  by position, a question without options asks for free text. */
+/** One question as a chat message: the question and its options are dsh's, the
+ *  numbering is the chat's own way of naming one. Markdown throughout. */
 function askPrompt(question: AskUserQuestionItem, index: number, total: number): string {
-  const head = `◐ ${total > 1 ? `问题 ${index + 1}/${total} ` : ''}${question.header ? `【${question.header}】` : ''}${question.question}`;
-  const detail = question.detail ? `\n${question.detail}` : '';
+  const title = [total > 1 ? `问题 ${index + 1}/${total}` : '问题', question.header].filter(Boolean).join(' · ');
+  const detail = question.detail ? `\n\n> ${question.detail.replace(/\n/g, '\n> ')}` : '';
   const options = question.options?.length
-    ? `\n${question.options
-        .map((option, i) => `${i + 1}. ${option.label}${option.description ? `（${option.description}）` : ''}`)
-        .join('\n')}\n回复序号${question.multiSelect ? '（可多选，用逗号分隔）' : ''}，或直接回复你的答案。`
-    : '\n直接回复你的答案。';
-  return `${head}${detail}${options}`;
+    ? `\n\n${question.options
+        .map((option, i) => `${i + 1}. **${option.label}**${option.description ? ` — ${option.description}` : ''}`)
+        .join('\n')}`
+    : '';
+  // How to answer is the one thing the question does not say: a chat has no
+  // buttons, so the reply grammar is spelled out — by shape, in one line.
+  const hint = !question.options?.length
+    ? '_直接回复你的答案。_'
+    : question.multiSelect
+      ? '_回复序号或选项名称，多个用逗号分隔。_'
+      : '_回复序号或选项名称。_';
+  return `**${title}**\n\n${question.question}${detail}${options}\n\n${hint}`;
 }
 
 /** The human's reply as one `AskUserQuestionAnswerItem` — undefined when it
@@ -131,10 +170,11 @@ function askAnswer(
     const selected: string[] = [];
     for (const token of reply.split(/[,，、\s]+/).filter(Boolean)) {
       const index = Number(token);
+      const wanted = token.trim().toLowerCase();
       const option =
         Number.isInteger(index) && index >= 1 && index <= options.length
           ? options[index - 1]
-          : options.find((o) => o.label === token);
+          : options.find((o) => o.label.trim().toLowerCase() === wanted);
       if (!option) return undefined;
       if (!selected.includes(option.label)) selected.push(option.label);
     }
@@ -171,7 +211,10 @@ function hold<T>(
       signal?.removeEventListener('abort', onAbort);
       resolve(result);
     };
-    const timer = setTimeout(() => finish({ delivered: true }), PARK_TIMEOUT_MS);
+    const timer = setTimeout(() => {
+      log.warn({ instance: instanceId, chatId }, 'park unanswered before the deadline — settling');
+      finish({ delivered: true });
+    }, PARK_TIMEOUT_MS);
     timer.unref?.();
     const onAbort = (): void => finish({ delivered: true });
     signal?.addEventListener('abort', onAbort, { once: true });
@@ -205,12 +248,20 @@ async function relay<T>(
   signal?: AbortSignal
 ): Promise<Relay<T>> {
   const adapter = getAdapter(instanceId);
-  if (!adapter || pending.has(instanceId)) return { delivered: false };
+  if (!adapter) {
+    log.warn({ instance: instanceId }, 'no adapter for the instance — park delegated');
+    return { delivered: false };
+  }
+  if (pending.has(instanceId)) {
+    log.warn({ instance: instanceId }, 'a park is already in flight — park delegated');
+    return { delivered: false };
+  }
   const sent = await adapter.send(chatId, prompt);
   if (!sent.success) {
     log.warn({ instance: instanceId, err: sent.error }, 'park could not be relayed');
     return { delivered: false };
   }
+  log.info({ instance: instanceId, chatId }, 'park relayed to the chat');
   return hold(instanceId, chatId, prompt, parse, signal);
 }
 
@@ -240,33 +291,55 @@ async function relayQuestions(
   return answers;
 }
 
-/** Register the gateway's answerers on dsh's two interaction waterfalls.
- *  Registered plain, never prepended: every answerer composed ahead of this
- *  one keeps its say — lucky's chat surface for a chat-driven session, the
- *  deny rules, the dsh web card — and the relay takes the fail-closed
- *  outcome the chain would otherwise settle on, so a park the chat cannot
- *  take still lands exactly where it lands today. */
+/** Register the gateway's answerers on dsh's two interaction waterfalls,
+ *  prepended. dsh's
+ *  api-remotes forwarder ships a connected web client every scoped park it
+ *  sees, and it is composed ahead of every bundle plugin — a plain answerer
+ *  therefore never runs: the dsh card claims the park and a chat-only session
+ *  waits on a window nobody is looking at. Ahead of it the relay still owns
+ *  only the turns a gateway instance drives (`targetOf`), and a relay that
+ *  cannot deliver delegates, so a park the chat cannot take lands where it
+ *  lands today. */
 export function installParkRelay(ctx: Context): void {
-  ctx.on('approval/request', async (req, next) => {
-    const target = targetOf(req.agent);
-    if (!target) return next();
-    const prompt = approvalPrompt(req.toolName, req.reason, argsOf(req.agent, req.callId));
-    const result = await relay(target.instanceId, target.chatId, prompt, approvalOutcome, req.signal);
-    if (!result.delivered) return next();
-    // The human was asked and did not decide: dsh's own outcome for an
-    // unanswered park. `decide()` races the signal too, so an abandoned
-    // request lands on 'cancelled' whatever this returns.
-    return result.value ?? (req.signal?.aborted ? 'cancelled' : 'unavailable');
-  });
-  ctx.on('user-questions/request', async (request, next) => {
-    const target = targetOf(request.agent);
-    if (!target) return next();
-    const answers = await relayQuestions(target.instanceId, target.chatId, request.questions, request.signal);
-    if (answers) return { answers };
-    // An abandoned ask is dsh's own ASK_ABORTED: ask() maps any other throw on
-    // an aborted signal onto it. An ask that was merely never answered
-    // delegates, so the chain's own terminal decides.
-    if (request.signal?.aborted) throw new Error('ask_user_question was aborted before the user answered');
-    return next();
-  });
+  ctx.on(
+    'approval/request',
+    async (req, next) => {
+      const target = targetOf(req.agent);
+      if (!target) return next();
+      const args = argsOf(req.agent, req.callId);
+      // The rule layer is registered behind this answerer, so its verdict is
+      // taken here — the same two branches lucky's own surface applies, from
+      // the same matcher the rule plugin itself is built on. A denied call is
+      // never put to a human; an allowed one is not asked about again.
+      const rule = matchPermissionPattern(req.toolName, args);
+      if (rule?.behavior === 'deny') return 'rejected';
+      if (rule?.behavior === 'allow') return 'allowed-once';
+      const prompt = approvalPrompt(req.toolName, req.reason, args);
+      const result = await relay(target.instanceId, target.chatId, prompt, approvalChoice, req.signal);
+      if (!result.delivered) return next();
+      // "允许，不再询问" persists the rule the window's own verdict would —
+      // the same call, so the rule it writes is the rule the rules layer reads.
+      if (result.value?.remember) rememberApproval(req.toolName, args);
+      // The human was asked and did not decide: dsh's own outcome for an
+      // unanswered park. `decide()` races the signal too, so an abandoned
+      // request lands on 'cancelled' whatever this returns.
+      return result.value?.outcome ?? (req.signal?.aborted ? 'cancelled' : 'unavailable');
+    },
+    { prepend: true }
+  );
+  ctx.on(
+    'user-questions/request',
+    async (request, next) => {
+      const target = targetOf(request.agent);
+      if (!target) return next();
+      const answers = await relayQuestions(target.instanceId, target.chatId, request.questions, request.signal);
+      if (answers) return { answers };
+      // An abandoned ask is dsh's own ASK_ABORTED: ask() maps any other throw on
+      // an aborted signal onto it. An ask that was merely never answered
+      // delegates, so the chain's own terminal decides.
+      if (request.signal?.aborted) throw new Error('ask_user_question was aborted before the user answered');
+      return next();
+    },
+    { prepend: true }
+  );
 }

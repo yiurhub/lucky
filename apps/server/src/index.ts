@@ -3,7 +3,7 @@ import { execSync, spawn } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { faviconPath } from '@lucky/assets';
-import type { AgentMode } from './agents/core/state.js';
+import type { AgentMode } from '@lucky/agents-core/state.js';
 
 // Windows console defaults to the system code page (GBK/936 on Chinese
 // Windows); Node writes UTF-8, so non-ASCII output — status banners,
@@ -71,11 +71,11 @@ function normalizePermissionMode(raw: string): AgentMode | null {
 
 async function initServices() {
   try {
-    const { initCoreServices } = await import('./services/bootstrap/bootstrap.js');
+    const { initCoreServices } = await import('@lucky/services-bootstrap/bootstrap.js');
     await initCoreServices();
     // Precedence (Claude Code parity): --dangerously-skip-permissions beats
     // --permission-mode. Applied for both the serve and the dsh-head entries.
-    const { setMode } = await import('./agents/core/mode-store.js');
+    const { setMode } = await import('@lucky/agents-core/mode-store.js');
     if (dangerouslySkipPermissions) setMode('bypass-permissions');
     else if (permissionMode) setMode(permissionMode);
   } catch (e: any) {
@@ -126,7 +126,7 @@ if (substantive.length === 0 || substantive[0] === 'serve') {
   // with no arguments, or the explicit `serve` token (kept so existing
   // launchers/scripts that spawn `lucky serve` keep working).
   initServices()
-    .then(() => import('./api/server.js'))
+    .then(() => import('@lucky/api-server/server.js'))
     .then(({ serve }) => serve())
     .catch((e) => {
       console.error('serve failed:', e);
@@ -137,7 +137,7 @@ if (substantive.length === 0 || substantive[0] === 'serve') {
   // --profile / --patch / --dump-config, with anything after the launcher's
   // own flags handed to the booted profile's app plugins verbatim. No lucky
   // service boots here; the tree the profile composes owns the process.
-  import('./cli/head.js')
+  import('@lucky/boot-cli/head.js')
     .then(async ({ runHead }) => {
       await runHead(substantive);
       // Drain, then exit: a hard immediate process.exit() races pino's file

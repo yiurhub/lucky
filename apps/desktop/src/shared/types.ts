@@ -1,8 +1,8 @@
 // Types shared between Main, Preload, and Renderer
 
-import type { AdapterMeta, RegistryHit, RegistrySource } from '@server/services/registries';
-import type { ClickAction, Live2DConfig, McpServerSpec as McpInstallSpec } from '@server/config/schemas';
-import type { MessagePage, SessionMessage } from '@server/services/session/types';
+import type { AdapterMeta, RegistryHit, RegistrySource } from '@lucky/services-core/registries.js';
+import type { ClickAction, Live2DConfig, McpServerSpec as McpInstallSpec } from '@lucky/config-core';
+import type { MessagePage, SessionMessage } from '@lucky/session-core';
 
 // Click interaction is driven by `Live2DConfig.clickActions`, a map of
 // Cubism Part id → ClickAction. ClickAction plays an expression (or a cycle
@@ -30,7 +30,7 @@ export type { ClickAction, Live2DConfig };
  *  `traits` and `backstory` are all optional there — a persona file may carry
  *  none of them, and nothing writes `backstory` today. Consumers that render a
  *  string default it themselves. */
-export type { Persona } from '@server/config/schemas';
+export type { Persona } from '@lucky/config-core';
 
 /** TTS provider identifier — backend-only concept. The renderer
  *  does NOT pick providers; backend config (`defaults.tts.primary`)
@@ -49,7 +49,7 @@ export type MessageCursorPage = MessagePage<SessionMessage>;
 
 /** dsh's trajectory record kinds and the aggregated per-session stats — the
  *  server's own declarations, taken by import rather than mirrored here. */
-export type { SessionListItem, SessionStats, TrajectoryKind } from '@server/services/session/types';
+export type { SessionListItem, SessionStats, TrajectoryKind } from '@lucky/session-core';
 
 /** The registry contract — source rows, search hits, the adapter catalog and
  *  the MCP install spec — is the backend's own declaration, taken by import

@@ -23,7 +23,8 @@
     "ws": "*"
   },
   "dependencies": {
-    "@deepseek-ai/schemastery": "^3.18.1"
+    "@deepseek-ai/schemastery": "^3.18.1",
+    "@lucky/permissions-core": "workspace:*"
   },
   "isLuckyPlugin": true,
   "license": "MIT",

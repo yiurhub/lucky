@@ -1,6 +1,8 @@
 packages:
   - apps/*
+  # Shared packages, dsh-shaped: packages/<domain>/<name>.
   - packages/*
+  - packages/*/*
   - plugins/*
 nodeLinker: hoisted
 # Deliberate cycle: the server composes @lucky/* plugins, the plugins' built

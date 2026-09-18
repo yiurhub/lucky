@@ -5,7 +5,7 @@
  *  owns the runtime tree, this config only names it). */
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { faviconPath } from '@lucky/assets';
+import { faviconPath, iconPath } from '@lucky/assets';
 import { BACKEND_RUNTIME_FILES, DESKTOP_BUILD_PATHS } from './scripts/build-paths.mjs';
 
 export default {
@@ -13,7 +13,8 @@ export default {
   productName: 'Lucky',
   asar: true,
   // App build output under files/; packaging artefacts + staging under
-  // .desktop-build/; the committed resources/ dir holds the app art.
+  // .desktop-build/. App art has one home — @lucky/assets — so no icon is
+  // copied into this tree; every target names the file it wants.
   files: [
     'out/**',
     'package.json',
@@ -23,7 +24,6 @@ export default {
     { from: join(DESKTOP_BUILD_PATHS.app, 'node_modules'), to: 'node_modules' },
   ],
   directories: {
-    buildResources: 'resources',
     output: DESKTOP_BUILD_PATHS.artifacts,
   },
   extraResources: [
@@ -48,7 +48,7 @@ export default {
   },
   linux: {
     target: ['AppImage', 'deb'],
-    icon: 'icon.png',
+    icon: iconPath,
     category: 'Utility',
   },
   mac: {
@@ -56,7 +56,7 @@ export default {
       { target: 'dmg', arch: ['x64', 'arm64'] },
       { target: 'zip', arch: ['x64', 'arm64'] },
     ],
-    icon: 'icon.png',
+    icon: iconPath,
     category: 'public.app-category.productivity',
   },
   afterPack: async (context) => {

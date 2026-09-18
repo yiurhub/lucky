@@ -118,8 +118,11 @@ function spawnBackend(plan: { entry: string; cwd: string; nodeFlags: string[] })
   spawned.on('exit', (code) => {
     clearTimeout(stable);
     if (child === spawned) child = undefined;
-    log.warn(`backend exited with code ${code}`);
+    // An exit we caused is not a failure, and the quit path has no logger
+    // left to say so: pino's transport worker is already ending, and a write
+    // against it throws "the worker is ending" straight into the main process.
     if (stopping) return;
+    log.warn(`backend exited with code ${code}`);
     if (respawns >= MAX_RESPAWNS) {
       log.error(`backend exited ${respawns} times without staying up — giving up`);
       return;
@@ -136,6 +139,9 @@ export function stopBundledBackend(): void {
   stopping = true;
   if (respawnTimer) clearTimeout(respawnTimer);
   respawnTimer = undefined;
+  // Nothing this child does on its way out is ours to report — detaching first
+  // keeps the kill from racing the logger's own teardown (see the exit handler).
+  child?.removeAllListeners();
   child?.kill();
   child = undefined;
 }

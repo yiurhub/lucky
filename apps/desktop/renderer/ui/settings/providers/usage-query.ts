@@ -5,7 +5,7 @@
 // snapshot, so a later blip cannot resurrect a value that is no longer true.
 import { useQuery } from '@tanstack/react-query';
 import { useRef } from 'react';
-import type { UsageResult } from '@server/services/providers/usage-query';
+import type { UsageResult } from '@lucky/api-types';
 
 /** How long a last-good value outlives the failure that followed it. */
 export const KEEP_LAST_GOOD_MS = 10 * 60 * 1000;

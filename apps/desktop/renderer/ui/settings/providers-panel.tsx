@@ -11,7 +11,7 @@
 // currently holds the default model gets a blue highlight.
 
 import { useEffect, useMemo, useState } from 'react';
-import type { ProviderMeta } from '@server/config/schemas';
+import type { ProviderMeta } from '@lucky/config-core';
 import { EmptyState, Button, AdaptiveGridSkeleton, Badge } from '@renderer/ui/primitives';
 import { Icon } from '@renderer/ui/components/icon';
 import { ProviderIcon } from '@renderer/ui/components/provider-icon';

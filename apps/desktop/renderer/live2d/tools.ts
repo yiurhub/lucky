@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { defineTool, ToolMeta, type LuckyTool } from '@server/tools/core';
+import { defineTool, ToolMeta, type LuckyTool } from '@lucky/tools-core';
 import type { StageController } from './stage-types.js';
 
 // The Live2D tools — one const per tool, each carrying its own declaration

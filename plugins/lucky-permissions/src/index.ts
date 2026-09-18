@@ -13,7 +13,7 @@
 
 import type { Context } from '@deepseek-ai/cordis';
 import type {} from '@deepseek-ai/dsh-user-approval';
-import { matchPermissionPattern } from 'lucky/dist/utils/permissions/index.js';
+import { matchPermissionPattern } from '@lucky/permissions-core';
 
 /** Plugin name — must match the package name for dsh plugin loading. */
 export const name = '@lucky/dsh-permissions';

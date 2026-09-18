@@ -7,7 +7,7 @@
 // ProviderPresetSelector header.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ProviderPresetItem } from '@server/services/providers/presets';
+import type { ProviderPresetItem } from '@lucky/services-providers/presets.js';
 import { Icon } from '@renderer/ui/components/icon';
 import { ProviderIcon } from '@renderer/ui/components/provider-icon';
 import { Skeleton, useAdaptiveCount } from '@renderer/ui/primitives';

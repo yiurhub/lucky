@@ -1,0 +1,34 @@
+{
+  "name": "@lucky/tools-core",
+  "version": "0.1.0",
+  "description": "@lucky/tools-core — a lucky domain package (dsh `packages/<domain>/<name>` layout)",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./lib/index.js"
+    },
+    "./*.js": {
+      "types": "./src/*.ts",
+      "default": "./lib/*.js"
+    },
+    "./**/*.js": {
+      "types": "./src/**/*.ts",
+      "default": "./lib/**/*.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/**",
+    "src/**",
+    "package.json"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "zod": "3.25.76"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

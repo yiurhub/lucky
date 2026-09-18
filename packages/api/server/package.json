@@ -1,0 +1,65 @@
+{
+  "name": "@lucky/api-server",
+  "version": "0.1.0",
+  "description": "@lucky/api-server — a lucky domain package (dsh `packages/<domain>/<name>` layout)",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./lib/index.js"
+    },
+    "./*.js": {
+      "types": "./src/*.ts",
+      "default": "./lib/*.js"
+    },
+    "./**/*.js": {
+      "types": "./src/**/*.ts",
+      "default": "./lib/**/*.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/**",
+    "src/**",
+    "package.json"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@deepseek-ai/cordis": "^4.0.2",
+    "@deepseek-ai/dsh-agent": "^0.1.5-rc.2",
+    "@deepseek-ai/dsh-commands": "^0.1.5-rc.2",
+    "@deepseek-ai/dsh-file-reference": "^0.1.5-rc.2",
+    "@deepseek-ai/dsh-permission-presets": "^0.1.5-rc.2",
+    "@deepseek-ai/dsh-session-reference": "^0.1.5-rc.2",
+    "@deepseek-ai/dsh-settings": "^0.1.5-rc.2",
+    "@hono/node-server": "^2.0.4",
+    "@lucky/agents-core": "workspace:*",
+    "@lucky/assets": "workspace:*",
+    "@lucky/config-core": "workspace:*",
+    "@lucky/dsh-core": "workspace:*",
+    "@lucky/events-core": "workspace:*",
+    "@lucky/permissions-core": "workspace:*",
+    "@lucky/services-bootstrap": "workspace:*",
+    "@lucky/services-core": "workspace:*",
+    "@lucky/services-mcp": "workspace:*",
+    "@lucky/services-memory": "workspace:*",
+    "@lucky/services-persona": "workspace:*",
+    "@lucky/services-providers": "workspace:*",
+    "@lucky/services-session": "workspace:*",
+    "@lucky/services-skills": "workspace:*",
+    "@lucky/services-tts": "workspace:*",
+    "@lucky/services-usage": "workspace:*",
+    "@lucky/session-core": "workspace:*",
+    "@lucky/util-core": "workspace:*",
+    "@mcp-b/agent-skills": "^2.0.5",
+    "@scalar/hono-api-reference": "^0.10.19",
+    "hono": "^4.12.23",
+    "ws": "^8.21.3",
+    "zod": "3.25.76",
+    "zod-to-json-schema": "3.25.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -24,8 +24,8 @@ import { join } from 'node:path';
 import { Context, Service } from '@deepseek-ai/cordis';
 import type { SkillRegistration } from '@deepseek-ai/dsh-skill';
 import z from '@deepseek-ai/schemastery';
-import { USER_SKILLS_DIR } from 'lucky/dist/services/skills/skill.js';
-import logger from 'lucky/dist/utils/logger.js';
+import { USER_SKILLS_DIR } from '@lucky/services-skills/skill.js';
+import logger from '@lucky/util-core';
 
 const log = logger('lucky-skill-plugin');
 

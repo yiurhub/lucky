@@ -31,9 +31,9 @@ import type {
   ProviderStatRow,
   RequestLogsBody,
   TrendPoint,
-} from '@server/api/routes/core/usage';
-import type { UsageResult } from '@server/services/providers/usage-query';
-import type { ProviderMeta, UsageScript } from '@server/config/schemas';
+} from '@lucky/api-types';
+import type { UsageResult } from '@lucky/api-types';
+import type { ProviderMeta, UsageScript } from '@lucky/config-core';
 
 /** The usage wire shapes are the server route's own declarations — the ones
  *  the panel reads under a local name are aliased here, the rest taken

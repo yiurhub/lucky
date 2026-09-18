@@ -19,7 +19,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { AssembleContext } from '@deepseek-ai/dsh-system-prompt';
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools';
 import z from '@deepseek-ai/schemastery';
-import { hasInjectionPattern } from 'lucky/dist/utils/scan.js';
+import { hasInjectionPattern } from '@lucky/util-core';
 
 /** Plugin name — must match the package name for dsh plugin loading. */
 export const name = '@lucky/dsh-memory';
@@ -33,10 +33,10 @@ export interface ResolvedConfig extends Record<string, unknown> {}
 
 /** lucky's notes store — the layout, parser and budgets live lucky-side, so
  *  the plugin and the backend API read and write the same files the same way. */
-type NotesModule = typeof import('lucky/dist/services/memory/notes.js');
+type NotesModule = typeof import('@lucky/services-memory');
 let store: NotesModule | undefined;
 async function notesStore(): Promise<NotesModule> {
-  store ??= await import('lucky/dist/services/memory/notes.js');
+  store ??= await import('@lucky/services-memory');
   return store;
 }
 

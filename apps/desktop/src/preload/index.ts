@@ -24,10 +24,10 @@ import type {
   ProviderStatRow,
   RequestLogsBody,
   TrendPoint,
-} from '@server/api/routes/core/usage';
-import type { UsageScript } from '@server/config/schemas';
-import type { UsageResult } from '@server/services/providers/usage-query';
-import type { ProviderMeta } from '@server/config/schemas';
+} from '@lucky/api-types';
+import type { UsageScript } from '@lucky/config-core';
+import type { UsageResult } from '@lucky/api-types';
+import type { ProviderMeta } from '@lucky/config-core';
 
 export interface SystemInfo {
   name: string;

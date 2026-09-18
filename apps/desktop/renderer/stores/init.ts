@@ -40,10 +40,6 @@ export function useInit() {
   const chat = chatStore[1];
   const [health] = healthStore;
 
-  // Refs so the timeout / event handlers can read the *latest* state without
-  // capturing stale values from the initial render.
-  const doneRef = useRef(false);
-  const erroredRef = useRef(false);
   // Latch for the backend-online refetch: true once a resolved `live` health
   // state has been seen, so the refetch fires only on the offline->live edge.
   const prevLiveRef = useRef(false);
@@ -81,21 +77,9 @@ export function useInit() {
   useEffect(() => {
     let cancelled = false;
 
-    const timeoutId = window.setTimeout(() => {
-      if (cancelled) return;
-      if (doneRef.current || erroredRef.current) return;
-      const lucky = (globalThis as { lucky?: unknown }).lucky;
-      const msg = lucky
-        ? `初始化超时：persona 未在 ${INIT_TIMEOUT_MS / 1000}s 内加载。可打开 DevTools 看 console 详情`
-        : 'preload 未加载：window.lucky 不存在';
-      console.error('[init] timeout:', msg);
-      dispatchUI({ type: 'set-init-error', error: msg });
-      // A boot that timed out never starts the persona read, so nothing else
-      // will settle it — clear the pending flag rather than leave the panel
-      // on a skeleton forever.
-      dispatchPersonas({ type: 'set-loading', loading: false });
-    }, INIT_TIMEOUT_MS);
-
+    // No watchdog here: the persona read this window waits on starts on the
+    // readiness edge below, so a backend still booting is not a failed load.
+    // That edge owns the deadline (and reports it) once the read is running.
     (async () => {
       try {
         if (typeof window.lucky === 'undefined') {
@@ -115,12 +99,11 @@ export function useInit() {
         // backend that has not answered yet.
       } catch (e) {
         if (cancelled) return;
-        erroredRef.current = true;
         const msg = (e as Error).message || String(e);
         console.error('[init] failed:', e);
         dispatchUI({ type: 'set-init-error', error: msg });
-        // Boot died before the readiness edge could load the persona triple —
-        // see the timeout path above.
+        // Nothing will start the persona read now, so settle the skeleton
+        // rather than leave it pending forever.
         dispatchPersonas({ type: 'set-loading', loading: false });
       }
     })();
@@ -165,7 +148,6 @@ export function useInit() {
 
     return () => {
       cancelled = true;
-      window.clearTimeout(timeoutId);
       offList();
       offDetail();
       offSession();
@@ -196,13 +178,20 @@ export function useInit() {
         if (cancelled) return;
         persona = await loadPersonasTriple(isCancelled, true);
       }
-      if (!cancelled && persona) {
+      if (cancelled) return;
+      if (persona) {
         console.log('[init] done');
-        doneRef.current = true;
+        return;
       }
+      // The backend answered and the read was retried to its deadline: the
+      // persona really is missing, so say so instead of leaving the skeleton.
+      const msg = `初始化超时：persona 未在 ${INIT_TIMEOUT_MS / 1000}s 内加载。可打开 DevTools 看 console 详情`;
+      console.error('[init] timeout:', msg);
+      dispatchUI({ type: 'set-init-error', error: msg });
+      dispatchPersonas({ type: 'set-loading', loading: false });
     })();
     return () => {
       cancelled = true;
     };
-  }, [health.state, personasState.list, loadPersonasTriple]);
+  }, [health.state, personasState.list, loadPersonasTriple, dispatchUI, dispatchPersonas]);
 }

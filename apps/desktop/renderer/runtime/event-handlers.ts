@@ -141,7 +141,6 @@ function defaultHandler(event: string, payload: unknown): void {
       });
     return;
   }
-  console.log('[event]', event, payload);
 }
 
 /** Dispatch one server-pushed event. Called by app.tsx's SSE consumer

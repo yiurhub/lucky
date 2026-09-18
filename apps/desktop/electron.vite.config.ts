@@ -94,9 +94,9 @@ export default defineConfig(({ mode }) => ({
         '@renderer': resolve(__dirname, 'renderer'),
         '@shared': resolve(__dirname, 'src/shared'),
         // The server's own source, for the shapes the renderer and the main
-        // process share with it — plus `tools/core`, whose defineTool/ToolMeta
-        // the Live2D tool module builds its tools with (that module carries no
-        // runtime dependency of its own).
+        // process share with it. A package both trees need is not reached this
+        // way — it is imported by name (`@lucky/tools-core`), like every other
+        // dependency.
         '@server': resolve(__dirname, '../server/src'),
       },
       // Single physical copy (mirrors upstream). react/react-dom so each entry

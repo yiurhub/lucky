@@ -3,7 +3,7 @@
 // co-occurrence between content nodes (English words + Chinese 2-grams,
 // ≥1 shared token), entry→target-cluster hubs, and persona→knowledge
 // ownership (persona id doubles as the knowledge charId).
-import type { MemoryGraphBody, MemoryTarget } from '@server/api/routes/org/memory';
+import type { MemoryGraphBody, MemoryTarget } from '@lucky/api-server/routes/org/memory.js';
 
 /** The panel's payload and per-scope entry list are the route's own
  *  declarations, taken by import. */

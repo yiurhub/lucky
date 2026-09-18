@@ -1,0 +1,87 @@
+/** Reference-completion proxies — thin GET faces over the in-process dsh
+ *  ctx feeding the live2d input trigger ('@' file/session, '/' commands).
+ *  Candidates pass through verbatim (session candidates carry their canonical
+ *  mention). The session rides the query, and opening it follows dsh's own
+ *  reference remotes: a persisted session is resumed rather than failed. No
+ *  turn starts — a keystroke only establishes the agent. Mounted at /api/v1. */
+
+import { Hono } from 'hono';
+import type { Agent } from '@deepseek-ai/dsh-agent';
+import type { Context } from '@deepseek-ai/cordis';
+import type {} from '@deepseek-ai/dsh-commands';
+import type {} from '@deepseek-ai/dsh-file-reference';
+import type {} from '@deepseek-ai/dsh-session-reference';
+import { ensureDshAgent, DEFAULT_SESSION } from '@lucky/agents-core/index.js';
+import { getDshContext } from '@lucky/dsh-core/host.js';
+import logger from '@lucky/util-core/logger.js';
+
+const log = logger('references-route');
+
+const app = new Hono();
+
+/** Session ids already reported as agent-less — the trigger fires at keystroke
+ *  rate, so one warn per session keeps the state visible without flooding. The
+ *  host-down path returns before this, so the warn covers it too. */
+const warnedAgentless = new Set<string>();
+
+/** The agent a completion request addresses: the live one, else the session's
+ *  persisted log opened the way dsh opens it for the same keystroke. A session
+ *  with no persisted log settles empty. */
+async function requestAgent(sid: string | undefined): Promise<{ ctx: Context; agent: Agent } | null> {
+  const id = sid || DEFAULT_SESSION;
+  const ctx = await getDshContext();
+  const agent = await ensureDshAgent(id);
+  if (agent) {
+    warnedAgentless.delete(id);
+    return { ctx, agent };
+  }
+  if (!warnedAgentless.has(id)) {
+    warnedAgentless.add(id);
+    log.warn({ sid: id }, 'reference proxy: session has no agent — empty candidates');
+  }
+  return null;
+}
+
+// GET /api/v1/file-references?sessionId=&query= — '@' file/dir candidates.
+app.get('/file-references', async (c) => {
+  const hit = await requestAgent(c.req.query('sessionId'));
+  if (!hit) return c.json([]);
+  try {
+    return c.json(await hit.ctx.fileReferences.list(hit.agent, c.req.query('query') ?? '', c.req.raw.signal));
+  } catch (e: unknown) {
+    if ((e as Error)?.name !== 'AbortError') log.warn({ err: (e as Error)?.message }, 'file-references failed');
+    return c.json([]);
+  }
+});
+
+// GET /api/v1/session-references?sessionId=&query= — mention-carrying candidates.
+app.get('/session-references', async (c) => {
+  const hit = await requestAgent(c.req.query('sessionId'));
+  if (!hit) return c.json([]);
+  try {
+    return c.json(
+      await hit.ctx.sessionReferenceResolver.remoteExportCandidates(
+        hit.agent,
+        c.req.query('query') ?? '',
+        c.req.raw.signal
+      )
+    );
+  } catch (e: unknown) {
+    if ((e as Error)?.name !== 'AbortError') log.warn({ err: (e as Error)?.message }, 'session-references failed');
+    return c.json([]);
+  }
+});
+
+// GET /api/v1/commands?sessionId= — advertised slash commands (name + description).
+app.get('/commands', async (c) => {
+  const hit = await requestAgent(c.req.query('sessionId'));
+  if (!hit) return c.json([]);
+  try {
+    return c.json(hit.ctx.commands.list(hit.agent));
+  } catch (e: unknown) {
+    log.warn({ err: (e as Error)?.message }, 'commands list failed');
+    return c.json([]);
+  }
+});
+
+export default app;

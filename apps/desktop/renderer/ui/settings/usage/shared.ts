@@ -14,7 +14,7 @@ import type {
   ProviderStatRow,
   RequestLogRow,
   TrendPoint,
-} from '@server/api/routes/core/usage';
+} from '@lucky/api-types';
 
 export type DailyBucket = Bucket;
 /** One heatmap cell — the server's inline cell shape, derived not restated. */

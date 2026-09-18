@@ -1,16 +1,14 @@
-/** Build the lucky src plugins (@lucky/dsh-tools, -permissions,
- *  -knowledge, -mcp, -memory, -scheduler, -skill, -llm) following the
- *  official dsh two-stage pipeline:
- *  tsc emits lib/types/*.js (NodeNext-resolvable), vite repackages that
- *  into the runtime lib/index.js. Plugins keep their lucky-source imports
- *  as real module edges — the host resolves them from lucky's own install
- *  (healProfilesModuleFallback symlinks the app closure into
- *  $DSH_HOME/profiles/node_modules), so there is exactly one QueryEngine /
- *  tool-registry instance. No bundling. */
-import { readFileSync } from 'node:fs';
+/** Build every workspace lib the runtime loads by package name: the dsh
+ *  plugins (@lucky/dsh-*) and the shared packages (@lucky/tools-core, …).
+ *  Each target's `src/index.ts` becomes `lib/index.js`, one module per source
+ *  file, with every bare specifier left as a module edge — the host resolves
+ *  them from node_modules, so a shared package, a plugin and the backend all
+ *  read the same instance of it. No bundling. */
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, isAbsolute, join } from 'node:path';
 import { build } from 'vite';
+import fg from 'fast-glob';
 
 // Repo root, resolved from this file so the script runs from any cwd
 // (root package.json and apps/server scripts both invoke it).
@@ -20,49 +18,22 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 // pet renderer imports it directly. The packed backend ships only the server
 // dist plus these lib dirs, never the desktop tree, so lucky-tools has the file
 // compiled into its lib (rolldown mirrors an out-of-root module under the
-// plugin's own lib) rather than a file edge out of the bundle.
-//
-// One specifier needs rewriting on the way through: the desktop reaches the
-// tool factories through its own `@server` alias, which the host does not have.
-// Pointing it at the module this plugin already uses keeps one toolMeta side
-// table instead of two — an alias option cannot do this, because the external
-// check runs on the raw specifier before resolution.
-const DESKTOP_TOOLS = join(root, 'apps/desktop/renderer/live2d/tools.ts');
-const HOST_TOOLS_CORE = 'lucky/dist/tools/core.js';
-const posix = (p) => p.replace(/\\/g, '/');
-const desktopTools = {
-  name: 'desktop-live2d-tools',
-  enforce: 'pre',
-  load(id) {
-    if (posix(id).toLowerCase() !== posix(DESKTOP_TOOLS).toLowerCase()) return null;
-    const source = readFileSync(DESKTOP_TOOLS, 'utf-8');
-    if (!source.includes("from '@server/tools/core'")) {
-      throw new Error(`no @server/tools/core import in ${DESKTOP_TOOLS}`);
-    }
-    return source.replace("from '@server/tools/core'", `from '${HOST_TOOLS_CORE}'`);
-  },
-};
-
-const plugins = [
-  'lucky-tools',
-  'lucky-permissions',
-  'lucky-persona',
-  'lucky-knowledge',
-  'lucky-mcp',
-  'lucky-memory',
-  'lucky-skill',
-  'lucky-gateway',
-  'lucky-bridge',
-  'lucky-tool-mcp',
-  'lucky-tool-persona',
+// plugin's own lib) rather than a file edge out of the bundle. Its own
+// `@lucky/tools-core` import is a bare specifier, so it stays a module edge
+// here and resolves the same way the plugins' imports do.
+const targets = [
+  // Every plugin lib and every package lib. A glob, not a hand-kept list: a new
+  // package is built the moment its source lands.
+  ...fg.sync('plugins/*', { onlyDirectories: true }).filter((d) => existsSync(join(root, d, 'src/index.ts'))),
+  ...fg.sync('packages/*/*', { onlyDirectories: true }).filter((d) => fg.sync('src/**/*.ts', { cwd: join(root, d) }).length > 0),
 ];
 
-// Optional single-plugin filter: `node scripts/build-plugins.mjs lucky-skill`
-// rebuilds one plugin without touching the other lib dirs.
+// Optional single-target filter: `node scripts/build-plugins.mjs lucky-skill`
+// rebuilds one lib without touching the others.
 const only = process.argv[2];
 
-for (const p of only ? plugins.filter((x) => x === only) : plugins) {
-  const dir = join(root, `plugins/${p}`);
+for (const target of only ? targets.filter((t) => t.endsWith(`/${only}`)) : targets) {
+  const dir = join(root, target);
 
   await build({
     // Standalone invocation: never pick up a vite.config.* from cwd, and
@@ -77,7 +48,6 @@ for (const p of only ? plugins.filter((x) => x === only) : plugins) {
     // dist): resolving that would inline server modules into the lib and
     // fork the runtime identity. Unresolvable specifiers stay external.
     resolve: { tsconfigPaths: false },
-    plugins: [desktopTools],
 
     build: {
       outDir: 'lib',
@@ -91,7 +61,15 @@ for (const p of only ? plugins.filter((x) => x === only) : plugins) {
       // statically replace it).
       ssr: true,
       rollupOptions: {
-        input: join(dir, 'src/index.ts'),
+        // A package exposes subpaths too (`./*.js` in its exports map), so every
+        // source is an entry: preserveModules then emits one file per module and
+        // a subpath import resolves against the built lib. A plugin is loaded by
+        // its package entry alone and keeps that single entry.
+        input: target.startsWith('packages/')
+          ? Object.fromEntries(
+              fg.sync('src/**/*.ts', { cwd: dir }).map((rel) => [rel.slice(4, -3), join(dir, rel)])
+            )
+          : join(dir, 'src/index.ts'),
         // Unbundled ESM: every relative module is emitted one-to-one, and
         // every bare specifier — @deepseek-ai/*, lucky sources, node:*
         // builtins — stays an external module edge. The host resolves them
@@ -110,5 +88,5 @@ for (const p of only ? plugins.filter((x) => x === only) : plugins) {
     },
   });
 
-  console.log(`built plugins/${p}/lib`);
+  console.log(`built ${target}/lib`);
 }

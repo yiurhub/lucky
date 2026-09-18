@@ -7,7 +7,7 @@ import type {
   SessionListItem,
   SessionMessage,
   SessionStats as BaseSessionStats,
-} from '@server/services/session/types';
+} from '@lucky/session-core';
 import { getApiBaseUrl } from './base';
 
 /** One row from GET /api/v1/sessions/:id/history — the backend's own message
