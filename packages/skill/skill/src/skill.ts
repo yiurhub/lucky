@@ -401,6 +401,19 @@ export interface RegistrySkillRow {
   managed: false;
 }
 
+/** When a skill directory came to exist — the only install time a dsh-native
+ *  row has, since lucky never wrote it (the local scan falls back the same
+ *  way). 0 when there is nothing to stat, which the surfaces render as no
+ *  date rather than as the epoch. */
+async function directoryMtime(path: string): Promise<number> {
+  if (!path) return 0;
+  try {
+    return (await stat(path)).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
 /** The dsh-native share of the shared catalog (host up only): every registry
  *  entry whose body is NOT owned by the lucky-skill bridge — ~/.agents/skills,
  *  project dirs, bundled/runtime contributions. Lucky-owned entries are
@@ -411,22 +424,27 @@ export async function registrySkills(): Promise<RegistrySkillRow[]> {
   try {
     const luckyNames = new Set((await list()).map((s) => s.name));
     const listed = await view.reg.list(viewOptions(view));
-    return (listed ?? [])
-      .filter((s) => s.provider !== 'lucky' && !luckyNames.has(s.name))
-      .map((s) => ({
-        name: s.name,
-        description: s.description,
-        source: s.source,
-        provider: s.provider,
-        origin: s.source,
-        path: s.resourceBase?.kind === 'directory' ? (s.resourceBase.path ?? '') : '',
-        installedAt: 0,
-        properties: { name: s.name, description: s.description },
-        body: '',
-        enabled: s.invocation?.modelInvocable !== false && s.invocation?.userInvocable !== false,
-        invocation: s.invocation,
-        managed: false as const,
-      }));
+    return await Promise.all(
+      (listed ?? [])
+        .filter((s) => s.provider !== 'lucky' && !luckyNames.has(s.name))
+        .map(async (s) => {
+          const dir = s.resourceBase?.kind === 'directory' ? (s.resourceBase.path ?? '') : '';
+          return {
+            name: s.name,
+            description: s.description,
+            source: s.source,
+            provider: s.provider,
+            origin: s.source,
+            path: dir,
+            installedAt: await directoryMtime(dir),
+            properties: { name: s.name, description: s.description },
+            body: '',
+            enabled: s.invocation?.modelInvocable !== false && s.invocation?.userInvocable !== false,
+            invocation: s.invocation,
+            managed: false as const,
+          };
+        })
+    );
   } catch (e: any) {
     log.warn({ err: e?.message }, 'registry skill list failed — lucky store only');
     return [];
@@ -451,7 +469,9 @@ export async function registryGet(name: string): Promise<RegistrySkillRow | unde
       provider: listed?.provider ?? 'dsh',
       origin: listed?.source ?? '',
       path: s.resourceBase?.kind === 'directory' ? (s.resourceBase.path ?? '') : (s.path ?? ''),
-      installedAt: 0,
+      installedAt: await directoryMtime(
+        s.resourceBase?.kind === 'directory' ? (s.resourceBase.path ?? '') : (s.path ?? '')
+      ),
       properties: { name: s.name, description },
       body: s.content,
       enabled: listed?.invocation?.modelInvocable !== false && listed?.invocation?.userInvocable !== false,

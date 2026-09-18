@@ -105,7 +105,7 @@ export function SkillDetailModal({ name, onClose }: Props): React.JSX.Element | 
                 </span>
                 <span>
                   <span className={m('skill-detail-meta-k')}>INSTALLED</span>{' '}
-                  {new Date(d.installedAt).toISOString().slice(0, 10)}
+                  {d.installedAt ? new Date(d.installedAt).toISOString().slice(0, 10) : '—'}
                 </span>
                 <span>
                   <span className={m('skill-detail-meta-k')}>PATH</span> <code>{d.path}</code>
