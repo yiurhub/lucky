@@ -17,7 +17,7 @@ import { initKnowledge } from '@lucky/memory'
 import { initDefaultSkills } from '@lucky/skill'
 import { loadExternalMcpTools } from '@lucky/mcp/index.js'
 import { registerAgent } from '@lucky/agent/index.js'
-import { createSession, isArchived } from '@lucky/session/sessions.js'
+import { createSession, forgetMissingSessions, isArchived } from '@lucky/session/sessions.js'
 import logger from '@lucky/util-core/logger.js'
 import {
   registerPhase,
@@ -168,6 +168,12 @@ async function bootDshRuntime(): Promise<void> {
   // sessions by workspace, and a cwd-less session never appears in any
   // workspace list.
   await createSession('main', undefined, undefined, getDefaultCwd() ?? process.cwd())
+  // Now that the store lists what exists, drop the config bindings left by
+  // sessions that are gone: a removal lucky never saw announce itself (see
+  // forgetMissingSessions) leaves a persona binding and a list-UI row behind
+  // for an id no surface can open. The sweep runs once per boot, against the
+  // authoritative list, and leaves a healthy config untouched.
+  await forgetMissingSessions()
   // Provider store boot: the dsh settings section is the durable
   // fact source; a first-boot providers.json is imported once and
   // deleted. Throws through — no host, no providers.

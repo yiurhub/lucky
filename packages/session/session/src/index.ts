@@ -13,6 +13,8 @@ export {
   listSessions,
   getOrCreateSession,
   deleteSession,
+  forgetSession,
+  forgetMissingSessions,
   resetSession,
   setSessionModel,
   setSessionEffort,

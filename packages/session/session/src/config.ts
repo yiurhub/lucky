@@ -512,6 +512,57 @@ async function clearGatewayBindings(sessionId: string): Promise<void> {
   }
 }
 
+/** A session-keyed config map with every entry whose id `keep` rejects
+ *  dropped. Both drops below are the same filter with a different predicate. */
+const pruneSessionKeys = <T>(map: Record<string, T> | undefined, keep: (id: string) => boolean): Record<string, T> =>
+  Object.fromEntries(Object.entries(map ?? {}).filter(([id]) => keep(id)))
+
+/** Drop one session's own config entries — its persona binding and its list
+ *  UI state — so a recreated id does not inherit them. Rewrites only when a
+ *  key actually moved. */
+export function forgetSession(id: string): void {
+  if (!id) return
+  try {
+    const cfg = loadConfig()
+    if (cfg.personas?.[id] === undefined && cfg.sessionMeta?.[id] === undefined) return
+    writeConfig({
+      ...cfg,
+      personas: pruneSessionKeys(cfg.personas, key => key !== id),
+      sessionMeta: pruneSessionKeys(cfg.sessionMeta, key => key !== id),
+    })
+    reloadConfig()
+  } catch (e) {
+    log.warn({ sessionId: id, err: errorMessage(e) }, 'session config forget failed')
+  }
+}
+
+/** Drop every binding whose session no longer exists — the sweep for entries an
+ *  unannounced removal leaves behind (dsh archives a session with no live twin
+ *  silently, and a twin disposed while lucky was not watching announces nothing
+ *  to it). Reads the live list itself, and refuses to act on an empty one, so a
+ *  failed read cannot wipe the bindings of sessions that do exist. */
+export async function forgetMissingSessions(): Promise<number> {
+  try {
+    const live = new Set((await listSessions()).map(s => s.id))
+    if (live.size === 0) return 0
+    const cfg = loadConfig()
+    const stale = Object.keys(cfg.personas ?? {}).filter(id => !live.has(id))
+    const metaStale = Object.keys(cfg.sessionMeta ?? {}).filter(id => !live.has(id))
+    if (stale.length === 0 && metaStale.length === 0) return 0
+    writeConfig({
+      ...cfg,
+      personas: pruneSessionKeys(cfg.personas, id => live.has(id)),
+      sessionMeta: pruneSessionKeys(cfg.sessionMeta, id => live.has(id)),
+    })
+    reloadConfig()
+    log.info({ personas: stale.length, sessionMeta: metaStale.length }, 'dropped bindings for sessions that no longer exist')
+    return stale.length + metaStale.length
+  } catch (e) {
+    log.warn({ err: errorMessage(e) }, 'session config sweep failed')
+    return 0
+  }
+}
+
 /** Delete one session. The archive is the load-bearing step (dsh's delete is a
  *  one-way workspace archive no surface reports), so it logs its outcome with
  *  the caller tag; the teardown below stays best-effort and silent. */
@@ -553,19 +604,7 @@ export async function deleteSession(id: string, caller: SessionDeleteCaller): Pr
     }
     // Drop the config.json bindings (persona + list UI state) so a recreated
     // id does not inherit them.
-    try {
-      const cfg = loadConfig()
-      const { [id]: _p, ...personas } = cfg.personas ?? {}
-      const { [id]: _m, ...meta } = cfg.sessionMeta ?? {}
-      void _p
-      void _m
-      if (cfg.personas?.[id] || cfg.sessionMeta?.[id]) {
-        writeConfig({ ...cfg, personas, sessionMeta: meta })
-        reloadConfig()
-      }
-    } catch {
-      /* config write is best-effort — the row is going away anyway */
-    }
+    forgetSession(id)
     invalidateCacheFor(id)
     await clearGatewayBindings(id)
     // The one delete no dsh event covers: dsh announces `session/disposed` only
