@@ -37,6 +37,22 @@ async function backendIsUp(baseUrl: string): Promise<boolean> {
   }
 }
 
+/** True once the backend answers `ok` AND reports its agent ready. `/health`
+ *  replies as soon as the port binds, which `serve` does before the boot
+ *  phases settle — so liveness alone opens the windows onto a backend whose
+ *  session fold does not exist yet, and the panels that mount with them read
+ *  404s, 503s and refused connections. The renderer's own health dot draws the
+ *  same line: `agent: 'ready'` is what it calls live. */
+async function backendIsReady(baseUrl: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${baseUrl}/health`, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) })
+    if (!res.ok) return false
+    return ((await res.json()) as { agent?: unknown }).agent === 'ready'
+  } catch {
+    return false
+  }
+}
+
 /** The backend entry by install shape: the staged runtime tree when packaged,
  *  the sibling server package in dev. Undefined when neither exists, so a
  *  missing server leaves the app backend-less instead of failing a spawn. */
@@ -154,13 +170,13 @@ export function stopBundledBackend(): void {
   child = undefined
 }
 
-/** Poll until the backend answers its health route, so no window paints against
- *  a backend that is not there yet. Bounded: a backend that never comes up
- *  delays the first window rather than hanging the boot. */
+/** Poll until the backend is ready — bound, and past the phases whose absence
+ *  the windows' first reads would report as errors. Bounded: a backend that
+ *  never gets there delays the first window rather than hanging the boot. */
 export async function waitForBackend(baseUrl: string): Promise<boolean> {
   const deadline = Date.now() + READY_TIMEOUT_MS
   while (Date.now() < deadline) {
-    if (await backendIsUp(baseUrl)) return true
+    if (await backendIsReady(baseUrl)) return true
     await new Promise(resolve => setTimeout(resolve, READY_POLL_INTERVAL_MS))
   }
   log.warn(`backend not ready after ${READY_TIMEOUT_MS / 1000}s — starting the UI anyway`)
