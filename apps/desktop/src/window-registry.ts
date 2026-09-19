@@ -209,17 +209,9 @@ export function buildStandardWindow(name: string, preset: WindowPreset, opts: Op
     void win.loadFile(join(live2dDir, 'index.html'), { query: { window: name } })
     log.info(`[window-registry] ${name}: file at ${join(live2dDir, 'index.html')}?window=${name}`)
   }
-  // Explicit DevTools shortcut on every secondary window. Mirrors the
-  // hook in main/index.ts for the pet window — see comment there for
-  // the rationale (frameless / no-app-menu setups don't always
-  // route Chromium's built-in Ctrl+Shift+I / F12).
-  win.webContents.on('before-input-event', (event, input) => {
-    const isToggle = (input.key.toLowerCase() === 'i' && input.control && input.shift) || input.key === 'F12'
-    if (isToggle) {
-      if (input.type === 'keyDown') win.webContents.toggleDevTools()
-      event.preventDefault()
-    }
-  })
+  // DevTools is the main process's, not this registry's: `web-contents-created`
+  // installs the shortcut on every webContents, so a window built here — and
+  // any child view attached to it — needs nothing.
   // hideOnClose windows stay alive (hidden) for instant reopen — the
   // loaded React state survives. Only during a real app quit do we let the
   // close proceed (so hidden windows don't trap the exit); otherwise a

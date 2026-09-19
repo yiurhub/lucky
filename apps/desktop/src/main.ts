@@ -118,11 +118,13 @@ let settings: Settings = loadSettings()
 // without the size freeze.
 const dragState = new Map<number, { x: number; y: number; w: number; h: number }>()
 
-// DevTools shortcut — hoisted to module scope so both the main pet
-// window and the per-agent pet windows can share it. Frameless /
-// no-app-menu setups (and windows where a modal has eaten focus) don't
-// route Chromium's built-in Ctrl+Shift+I / F12 to the focused
-// webContents, so we hook before-input-event directly.
+// DevTools shortcut — installed on EVERY webContents from
+// `web-contents-created`. Frameless / no-app-menu setups (and windows where a
+// modal has eaten focus) don't route Chromium's built-in Ctrl+Shift+I / F12 to
+// the focused webContents, so we hook before-input-event directly. Per-window
+// installation is not enough: the agents window's dsh app is a child
+// WebContentsView, which owns the keyboard focus while the window's own
+// webContents never sees the key.
 function hookDevtoolsShortcut(wc: Electron.WebContents): void {
   wc.on('before-input-event', (event, input) => {
     const isToggle = (input.key.toLowerCase() === 'i' && input.control && input.shift) || input.key === 'F12'
@@ -224,12 +226,6 @@ function createWindow(): void {
     if (isAppQuitting()) return
     log.warn(`[boot] render-process-gone: ${details.reason} exitCode=${details.exitCode}`)
   })
-  // Explicit DevTools shortcut — frameless / no-app-menu setups (and
-  // windows where a modal has eaten focus) don't route Chromium's built-in
-  // Ctrl+Shift+I / F12 to the focused webContents. Hooking before-input-event
-  // on every webContents guarantees the shortcut opens DevTools regardless
-  // of focus state, and preventDefault stops it before the React app sees it.
-  hookDevtoolsShortcut(mainWindow.webContents)
   mainWindow.on('ready-to-show', () => {
     log.info('[boot] ready-to-show → show()')
     mainWindow?.show()
@@ -341,7 +337,6 @@ function openPetWindow(agentId: string): boolean {
   } else {
     void w.loadFile(join(live2dDir, 'index.html'), { query: { agent: agentId } })
   }
-  hookDevtoolsShortcut(w.webContents)
   w.on('ready-to-show', () => { w.show() })
   w.webContents.on('console-message', (_e, level, message, line, source) => {
     const tag = ['verbose', 'info', 'warn', 'error'][level] ?? 'log'
@@ -2057,9 +2052,12 @@ app.on('window-all-closed', () => {
 
 // Links render as target="_blank", which Electron's default turns into a
 // popup BrowserWindow. Route every webContents' window.open (including the
-// agents shell's dsh iframe) to the OS browser instead; anything not http(s)
-// is dropped rather than handed to the shell.
+// agents window's dsh app) to the OS browser instead; anything not http(s)
+// is dropped rather than handed to the shell. The DevTools shortcut installs
+// here too, so every surface — every window, and the child WebContentsViews
+// that own the focus inside one — answers F12.
 app.on('web-contents-created', (_e, wc) => {
+  hookDevtoolsShortcut(wc)
   wc.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('http://') || url.startsWith('https://')) void shell.openExternal(url)
     return { action: 'deny' }
