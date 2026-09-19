@@ -9,10 +9,13 @@
   flex-direction: column;
   gap: 20px;
   padding-bottom: 32px;
-  /* Fill the scroll container's content box (.settings-panel-scroll) so the
-     graph consumes the leftover viewport height; scroll still works when
-     the window is shorter than the content. */
-  min-height: 100%;
+  /* A DEFINITE height, not `min-height`: the scroll container is
+     absolutely positioned (inset: 0), so 100% resolves against a real box —
+     and only a definite height gives `flex: 1` free space to hand the graph
+     row. With `min-height` the panel was content-sized, the row sized to the
+     tallest item, and a long node detail grew the graph card and the page
+     with it. Content taller than the box still scrolls in the container. */
+  height: 100%;
 }
 .memory-note {
   padding: 10px 14px;

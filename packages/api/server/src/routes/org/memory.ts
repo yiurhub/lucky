@@ -5,7 +5,7 @@
  *  ~/.lucky/characters/<id>/persona.json. Every read handler is mtime-cached
  *  off those files and serialised once per miss. */
 
-import { readdir, readFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Hono } from 'hono'
 import { cachedJsonString } from '@lucky/bootstrap/cache.js'
@@ -46,47 +46,41 @@ const target = (entries: string[], charLimit: number): MemoryTarget => ({
   charLimit,
 })
 
-/** Persona cards for the graph anchors — persona.json parsed so the node
- *  preview shows the real persona (character / traits / backstory), not an
- *  id+name shell. Directories without a readable persona.json are skipped. */
-async function listPersonas(): Promise<PersonaCard[]> {
-  let dirs
+/** The graph's anchor for one character: its persona.json parsed, so the node
+ *  preview shows the real persona (character / traits / backstory) rather than
+ *  an id+name shell. No anchor when the file is missing or unreadable — the
+ *  graph then hangs off the knowledge hub alone. */
+async function personaCard(id: string): Promise<PersonaCard[]> {
   try {
-    dirs = await readdir(CHARACTERS_DIR, { withFileTypes: true })
-  } catch {
-    return []
-  }
-  const out: PersonaCard[] = []
-  for (const d of dirs) {
-    if (!d.isDirectory()) continue
-    try {
-      const p = JSON.parse(await readFile(join(CHARACTERS_DIR, d.name, 'persona.json'), 'utf-8')) as {
-        name?: unknown
-        character?: unknown
-        traits?: unknown
-        backstory?: unknown
-      }
-      out.push({
-        id: d.name,
-        name: typeof p.name === 'string' ? p.name : d.name,
+    const p = JSON.parse(await readFile(join(CHARACTERS_DIR, id, 'persona.json'), 'utf-8')) as {
+      name?: unknown
+      character?: unknown
+      traits?: unknown
+      backstory?: unknown
+    }
+    return [
+      {
+        id,
+        name: typeof p.name === 'string' ? p.name : id,
         ...(typeof p.character === 'string' && p.character ? { character: p.character } : {}),
         ...(Array.isArray(p.traits)
           ? { traits: p.traits.filter((t): t is string => typeof t === 'string' && t !== '') }
           : {}),
         ...(typeof p.backstory === 'string' && p.backstory ? { backstory: p.backstory } : {}),
-      })
-    } catch {
-      /* unreadable persona — skip */
-    }
+      },
+    ]
+  } catch {
+    return []
   }
-  return out
 }
 
 const app = new Hono()
 
 app.get('/graph', async (c) => {
   // The agent's notes are per session: the caller names one, else the active
-  // session answers, else the documented default thread.
+  // session answers, else the documented default thread. Knowledge follows the
+  // same session: the character it is bound to is the character whose base is
+  // in the session's prompt.
   const sid = c.req.query('session') || getActiveSessionId() || 'main'
   const charId = (await getSessionPersona(sid)).id
   const body = await cachedJsonString(
@@ -97,8 +91,8 @@ app.get('/graph', async (c) => {
       notesFile('user', ''),
       notesFile('memory', sid),
       join(KNOWLEDGE_DIR, charId, 'catalog.json'),
+      join(CHARACTERS_DIR, charId, 'persona.json'),
       CONFIG_FILE,
-      CHARACTERS_DIR,
     ],
     async (): Promise<MemoryGraphBody> => {
       const [user, memory, knowledge] = await Promise.all([
@@ -112,7 +106,7 @@ app.get('/graph', async (c) => {
         memory: target(memory, ENTRY_LIMITS.memory),
         user: target(user, ENTRY_LIMITS.user),
         knowledge,
-        personas: await listPersonas(),
+        personas: await personaCard(charId),
       }
     },
   )
