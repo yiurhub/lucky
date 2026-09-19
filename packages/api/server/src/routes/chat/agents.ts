@@ -23,7 +23,7 @@ import {
 } from '@lucky/session/sessions.js'
 import type { SessionConfig } from '@lucky/session'
 import type { AgentListItem } from '@lucky/agent/registry.js'
-import { getSessionPersona } from '@lucky/persona/persona.js'
+import { getSessionPersona } from '@lucky/persona'
 import { writeAgent, deleteAgentFile, listAgentDefs, hydrateAgentFromDef } from '@lucky/bootstrap/agent-store.js'
 import logger from '@lucky/util-core/logger.js'
 import { errorMessage } from '@lucky/util-core/errors.js'

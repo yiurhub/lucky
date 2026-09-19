@@ -6,7 +6,7 @@ import { join } from 'path'
 import { Hono } from 'hono'
 import { getLuckyDir } from '@lucky/home-paths'
 import { loadConfig } from '@lucky/settings/store.js'
-import { getEffectiveProviders, providersVersion } from '@lucky/providers/providers.js'
+import { getEffectiveProviders, providersVersion } from '@lucky/providers'
 import { cachedJsonString } from '@lucky/bootstrap/cache.js'
 
 const app = new Hono()

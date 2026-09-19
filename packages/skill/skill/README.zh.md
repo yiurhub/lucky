@@ -80,7 +80,7 @@ dsh 插件行来自 bundle patch：
 
 | 文件 | 职责 |
 |---|---|
-| [`src/skill.ts`](src/skill.ts) | 仓库扫描与解析、枢纽搜索/下载、带隔离的安装、完整性检查、提示词渲染、默认播种 |
+| [`src/index.ts`](src/index.ts) | 仓库扫描与解析、枢纽搜索/下载、带隔离的安装、完整性检查、提示词渲染、默认播种 |
 | [`src/frontmatter.ts`](src/frontmatter.ts) | 按 dsh provider 规则解析 SKILL.md frontmatter —— 切分、字段的宽松回退、调用开关 |
 | [`src/sources/index.ts`](src/sources/index.ts) | `SKILL_ADAPTERS` 映射 —— 所有来源的唯一分发表 |
 | [`src/sources/types.ts`](src/sources/types.ts) | `SkillAdapter` 判别式、`SkillBundle`，以及 `SkillSourceAdapter` 契约 |
@@ -150,7 +150,7 @@ dsh 插件行来自 bundle patch：
 
 这些限制描述本包今天做不到什么、以及何时需要运维上的留意。它们是当前约束，不是任务清单。
 
-- **按设计没有桶入口** —— 本包不发布 `index` 模块，manifest 也不声明根导出；消费者按子路径 import（`@lucky/skill/skill.js`、`@lucky/skill/sources/types.js`）。
+- **一个入口，其余走子路径** —— 本包入口是 `src/index.ts`，以 `@lucky/skill` import；其余模块仍按子路径 import（`@lucky/skill/sources/types.js`）。
 - **只有一个根** —— 仓库就是 `~/.lucky/skills`；项目级或用户目录发现属于 dsh 的 `skill-filesystem`，经 `registrySkills()` 只读呈现。lucky 自身代码树携带的技能（应用包之上的 `.agents/skills`）作为同一个 provider 的第二个根（`PROJECT_SKILLS_DIR`）抵达模型。
 - **安装是拒绝而非修复** —— 已存在的目录、隔离命中、枢纽空应答都会中止安装；没有合并、差分或部分安装模式。
 - **枢纽 id 是位置化的** —— `install()` 从枢纽 id 的最后一段推出技能目录名，`downloadHub` 拒绝任何不是恰好 `owner/repo/slug` 的输入。
@@ -163,6 +163,6 @@ dsh 插件行来自 bundle patch：
 <details>
 <summary>面向维护者的工作上下文 —— 点击展开</summary>
 
-本注记是面向维护者的工作上下文，明确不具备权威性 —— 已发布的行为与限制以上文各节及代码为准。本包按设计只暴露子路径：没有可 import 的根 barrel，manifest 也不宣称根导出。
+本注记是面向维护者的工作上下文，明确不具备权威性 —— 已发布的行为与限制以上文各节及代码为准。本包入口是 `src/index.ts`（`@lucky/skill`）；其余模块按子路径 import。
 
 </details>

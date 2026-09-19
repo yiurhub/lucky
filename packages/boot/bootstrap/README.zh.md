@@ -63,7 +63,7 @@ HTTP 监听会先绑定并打印 ready 行，此时各阶段仍在推进；当�
 
 | 文件 | 职责 |
 |---|---|
-| [`src/bootstrap.ts`](src/bootstrap.ts) | `initCoreServices()`——进程日志 sink 加 `setup()`，并再导出状态机 |
+| [`src/index.ts`](src/index.ts) | `initCoreServices()`——进程日志 sink 加 `setup()`，并再导出状态机 |
 | [`src/setup.ts`](src/setup.ts) | 阶段列表、即发即忘的驱动、ready 观察者、持久化 agent 重挂载，以及 dsh 启动钩子（`bootDshRuntime`） |
 | [`src/init.ts`](src/init.ts) | `initOnce()`（dotenv → 配置 → 权限 → 模式 → loaded 闸门）与 `initAndWait()` |
 | [`src/state.ts`](src/state.ts) | 启动状态机：`BootState`、阶段记录、各 mark、core 闩锁、`awaitAllPhases()` |

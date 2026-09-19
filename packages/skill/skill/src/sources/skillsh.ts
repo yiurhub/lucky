@@ -3,7 +3,7 @@
  *  Endpoint: GET {base}/api/search?q=… (skills.sh-compatible hubs). */
 import type { SkillSourceAdapter } from './types.js'
 import type { RegistryHit } from '@lucky/registry'
-import { searchHub, downloadHub } from '../skill.js'
+import { searchHub, downloadHub } from '../index.js'
 
 export const skillshAdapter: SkillSourceAdapter = {
   async search(src, q) {

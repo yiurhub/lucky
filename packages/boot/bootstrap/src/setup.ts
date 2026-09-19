@@ -12,9 +12,9 @@ import type { SessionController } from '@deepseek-ai/dsh-api-session-controller'
 import { initOnce } from './init.js'
 import { attachWorkspace } from '@lucky/dsh-core/loop.js'
 import { getDefaultCwd } from '@lucky/settings/store.js'
-import { initDefaultLive2DModel } from '@lucky/live2d/live2d.js'
+import { initDefaultLive2DModel } from '@lucky/live2d'
 import { initKnowledge } from '@lucky/memory'
-import { initDefaultSkills } from '@lucky/skill/skill.js'
+import { initDefaultSkills } from '@lucky/skill'
 import { loadExternalMcpTools } from '@lucky/mcp/index.js'
 import { registerAgent } from '@lucky/agent/index.js'
 import { createSession, isArchived } from '@lucky/session/sessions.js'
@@ -171,7 +171,7 @@ async function bootDshRuntime(): Promise<void> {
   // Provider store boot: the dsh settings section is the durable
   // fact source; a first-boot providers.json is imported once and
   // deleted. Throws through — no host, no providers.
-  const { initProvidersBridge } = await import('@lucky/providers/providers.js')
+  const { initProvidersBridge } = await import('@lucky/providers')
   await initProvidersBridge(getDshContext)
   // One-shot: fold the removed lucky-effort plugin's stored levels
   // into the sessions' request/header bindings, then drop its unit.

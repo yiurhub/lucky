@@ -33,7 +33,7 @@ kind: "package-reference"
 
 ### 挂载与配置
 
-这是一个普通的工作区模块，不是 Cordis 插件：按需导入子路径（`@lucky/providers/providers.js`、`/presets.js`、`/coding-plan.js`、`/usage-query.js`、`/usage-script.js`）。宿主唯一必须调用的是 `initProvidersBridge(getCtx)`，它由 dsh 启动钩子（`bootDshRuntime`）调用，因此重启后的宿主会与首次启动一样重新桥接；没有宿主时它会抛错，因为区段是唯一的运行时形态。
+这是一个普通的工作区模块，不是 Cordis 插件：按需导入子路径（`@lucky/providers`、`/presets.js`、`/coding-plan.js`、`/usage-query.js`、`/usage-script.js`）。宿主唯一必须调用的是 `initProvidersBridge(getCtx)`，它由 dsh 启动钩子（`bootDshRuntime`）调用，因此重启后的宿主会与首次启动一样重新桥接；没有宿主时它会抛错，因为区段是唯一的运行时形态。
 
 本包自身不接收任何配置。它读写的位置：
 
@@ -87,7 +87,7 @@ kind: "package-reference"
 
 | 文件 | 作用 |
 |---|---|
-| [`src/providers.ts`](src/providers.ts) | 存储、dsh settings/凭据桥接、合并视图、CRUD、`/models` 探测、models.dev 目录及其缓存 |
+| [`src/index.ts`](src/index.ts) | 存储、dsh settings/凭据桥接、合并视图、CRUD、`/models` 探测、models.dev 目录及其缓存 |
 | [`src/presets.ts`](src/presets.ts) | 精选预置表、精选模型兜底列表、`getPreset`、`ROUTE_PRESET_ALIAS` |
 | [`src/coding-plan.ts`](src/coding-plan.ts) | 八个编程套餐 provider：识别、各厂商响应解析、Volcengine SigV4 签名、`getCodingPlanQuota` |
 | [`src/usage-query.ts`](src/usage-query.ts) | 分发器——原生编程套餐查询 vs. provider 自己的脚本——以及用量行形状 |

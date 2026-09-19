@@ -79,7 +79,7 @@ dsh 插件行来自 bundle patch：
 
 | 文件 | 职责 |
 |---|---|
-| [`src/persona.ts`](src/persona.ts) | 存储：默认播种、原子写入、mtime 缓存、查找、绑定解析 |
+| [`src/index.ts`](src/index.ts) | 存储：默认播种、原子写入、mtime 缓存、查找、绑定解析 |
 | [`src/edit-persona.tool.ts`](src/edit-persona.tool.ts) | `edit_persona` 工具：会话→人格解析、保留 `id` 的补丁合并、写回 |
 
 ### 解析顺序
@@ -157,7 +157,7 @@ dsh 插件行来自 bundle patch：
 
 这些限制描述本包今天做不到什么、以及何时需要运维上的留意。它们是当前约束，不是任务清单。
 
-- **按设计没有桶入口** —— 本包不发布 `index` 模块，manifest 也不声明根导出；消费者按子路径 import（`@lucky/persona/persona.js`、`@lucky/persona/edit-persona.tool.js`）。
+- **一个入口，其余走子路径** —— 本包入口是 `src/index.ts`，以 `@lucky/persona` import；其余模块仍按子路径 import（`@lucky/persona/edit-persona.tool.js`）。
 - **工具无法新建人格** —— `edit_persona` 只编辑已绑定到会话的人格；新建是 HTTP 路由的职责。
 - **两个字段从工具不可达** —— `backstory` 与 `avatar` 是人格文件与路由的一部分，但不在编辑工具的 schema 里。
 - **`live2d_config` 只被携带、不被编辑** —— 工具原样保留它，因此表情、待机动作组与点击反应只能手改或经渲染器修改。

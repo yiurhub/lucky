@@ -6,7 +6,7 @@ import { errorMessage } from '@lucky/util-core/errors.js'
 
 import { Hono } from 'hono'
 import { z } from 'zod'
-import * as skill from '@lucky/skill/skill.js'
+import * as skill from '@lucky/skill'
 import { parseSkillFrontmatter } from '@lucky/skill/frontmatter.js'
 import * as registry from '@lucky/registry'
 import type { SkillBundle } from '@lucky/skill/sources/types.js'

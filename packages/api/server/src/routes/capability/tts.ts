@@ -2,7 +2,7 @@ import { errorMessage } from '@lucky/util-core/errors.js'
 import { join } from 'path'
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { ttsService } from '@lucky/tts/tts.js'
+import { ttsService } from '@lucky/tts'
 import { getLuckyDir } from '@lucky/home-paths'
 import { loadConfig, writeConfig, reloadConfig } from '@lucky/settings/store.js'
 import {
@@ -11,7 +11,7 @@ import {
   updateProvider,
   addProvider,
   providersVersion,
-} from '@lucky/providers/providers.js'
+} from '@lucky/providers'
 import { cachedJsonString, invalidate } from '@lucky/bootstrap/cache.js'
 import { TTSRequestSchema } from '../../schemas.js'
 

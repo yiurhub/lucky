@@ -14,7 +14,7 @@ import {
   providersVersion,
   searchCatalog,
   updateProvider,
-} from '@lucky/providers/providers.js'
+} from '@lucky/providers'
 import { codingPlanUsageFor } from '@lucky/providers/coding-plan.js'
 import { queryProviderUsage } from '@lucky/providers/usage-query.js'
 import { effectiveSources } from '@lucky/registry'

@@ -80,7 +80,7 @@ Streaming is a contract, not a preference. `synthesize` returns a `ReadableStrea
 
 | File | Role |
 |---|---|
-| [`src/tts.ts`](src/tts.ts) | The engine contract, the Edge engine, the generic HTTP engine, the response normalizers, the registry service and `initTTS` |
+| [`src/index.ts`](src/index.ts) | The engine contract, the Edge engine, the generic HTTP engine, the response normalizers, the registry service and `initTTS` |
 
 ### The two engines
 

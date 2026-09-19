@@ -73,7 +73,7 @@ kind: "package-reference"
 |---|---|
 | [`src/tools.ts`](src/tools.ts) | 各工具常量、`LIVE2D_TOOLS`、舞台句柄与 `attachStage`、存根文本 |
 | [`src/stage-types.ts`](src/stage-types.ts) | `StageController` 与 `RuntimeModel`——工具与渲染器共享的类型面 |
-| [`src/live2d.ts`](src/live2d.ts) | 播种：目标目录检查、zip 定位、Git Bash 解包 |
+| [`src/index.ts`](src/index.ts) | 播种：目标目录检查、zip 定位、Git Bash 解包 |
 
 ### 工具契约
 

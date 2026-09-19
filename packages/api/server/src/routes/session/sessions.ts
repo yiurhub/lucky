@@ -27,7 +27,7 @@ import {
   deriveFirstPrompt,
 } from '@lucky/session/sessions.js'
 import type { MessagePage, SessionListItem, SessionMessage } from '@lucky/session'
-import * as persona from '@lucky/persona/persona.js'
+import * as persona from '@lucky/persona'
 import logger from '@lucky/util-core/logger.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
 

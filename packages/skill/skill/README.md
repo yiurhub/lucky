@@ -80,7 +80,7 @@ This section explains the store's shape, the adapter dispatch and the prompt pat
 
 | File | Role |
 |---|---|
-| [`src/skill.ts`](src/skill.ts) | Store scan and parse, hub search/download, install with quarantine, integrity checks, prompt rendering, default bootstrap |
+| [`src/index.ts`](src/index.ts) | Store scan and parse, hub search/download, install with quarantine, integrity checks, prompt rendering, default bootstrap |
 | [`src/frontmatter.ts`](src/frontmatter.ts) | SKILL.md frontmatter by dsh's provider rules — the split, the lenient field fallbacks, the invocation switch |
 | [`src/sources/index.ts`](src/sources/index.ts) | The `SKILL_ADAPTERS` map — the single dispatch table for every source |
 | [`src/sources/types.ts`](src/sources/types.ts) | `SkillAdapter` discriminator, `SkillBundle`, and the `SkillSourceAdapter` contract |
@@ -150,7 +150,7 @@ Append-only; a newly loaded body follows the reusable request prefix.
 
 These limits describe what this package cannot do today and when it needs operational care. They are current constraints, not a task backlog.
 
-- **No barrel entry, by design** — the package publishes no `index` module and its manifest declares no root export; consumers import subpaths (`@lucky/skill/skill.js`, `@lucky/skill/sources/types.js`).
+- **One entry, subpaths beside it** — the package's entry is `src/index.ts`, imported as `@lucky/skill`; every further module stays a subpath import (`@lucky/skill/sources/types.js`).
 - **One root only** — the store is exactly `~/.lucky/skills`; project-local or user-directory discovery is dsh's `skill-filesystem`, surfaced read-only through `registrySkills()`. The skills lucky's own tree carries (`.agents/skills` above the app package) reach the model as a second root of that same provider (`PROJECT_SKILLS_DIR`).
 - **Install refuses rather than repairs** — an existing directory, a quarantine hit, or an empty hub reply all abort the install; there is no merge, diff, or partial-install mode.
 - **Hub ids are positional** — `install()` derives the skill's directory name from the last path segment of the hub id, and `downloadHub` rejects anything that is not exactly `owner/repo/slug`.
@@ -163,6 +163,6 @@ These limits describe what this package cannot do today and when it needs operat
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-This Dev Note is working context for maintainers and is explicitly non-authoritative — shipped behavior and limits live in the sections above and in the code. The package is subpath-only by design: there is no root barrel to import, and the manifest advertises no root export.
+This Dev Note is working context for maintainers and is explicitly non-authoritative — shipped behavior and limits live in the sections above and in the code. The package's entry is `src/index.ts` (`@lucky/skill`); its further modules are subpath imports.
 
 </details>

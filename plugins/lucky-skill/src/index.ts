@@ -23,7 +23,7 @@
 
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { PROJECT_SKILLS_DIR, USER_SKILLS_DIR } from '@lucky/skill/skill.js'
+import { PROJECT_SKILLS_DIR, USER_SKILLS_DIR } from '@lucky/skill'
 
 /** Plugin name — must match the package name for dsh plugin loading. */
 export const name = '@lucky/dsh-skill'

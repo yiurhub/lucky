@@ -39,7 +39,7 @@ let fallback = ''
 
 type Modules = {
   knowledge: typeof import('@lucky/memory')
-  persona: typeof import('@lucky/persona/persona.js')
+  persona: typeof import('@lucky/persona')
 }
 /** lucky's knowledge renderer and its session→persona resolver, resolved from
  *  lucky's own install, which the host mounts for the plugin closure. */
@@ -47,7 +47,7 @@ let modules: Modules | undefined
 async function load(): Promise<Modules> {
   modules ??= {
     knowledge: await import('@lucky/memory'),
-    persona: await import('@lucky/persona/persona.js'),
+    persona: await import('@lucky/persona'),
   }
   return modules
 }

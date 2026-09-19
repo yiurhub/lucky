@@ -5,7 +5,7 @@ import type { LlmModelReasoningInfo } from '@deepseek-ai/dsh-llm'
 import type { SessionMessage, SessionStats } from './types.js'
 import { getSession } from './config.js'
 import { dshLogVersion, dshSessionViews, dshTrajectoryKinds } from '@lucky/dsh-core/read.js'
-import { getEffectiveModelConfig } from '@lucky/providers/providers.js'
+import { getEffectiveModelConfig } from '@lucky/providers'
 import { loadConfig } from '@lucky/settings/store.js'
 import { cachedByKey } from '@lucky/bootstrap/cache.js'
 

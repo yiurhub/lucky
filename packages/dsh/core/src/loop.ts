@@ -14,7 +14,7 @@ import { setApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-user-questions'
 import logger from '@lucky/util-core/logger.js'
 import { loadConfig, getDefaultCwd } from '@lucky/settings/store.js'
-import { getEffectiveModelConfig } from '@lucky/providers/providers.js'
+import { getEffectiveModelConfig } from '@lucky/providers'
 import { dispatch, EVENTS } from '@lucky/events'
 import { writeUsageRow } from '@lucky/usage/store.js'
 import { computeCallCost } from '@lucky/usage/cost.js'
@@ -217,7 +217,7 @@ async function composePreset(
  *  seam therefore gets established here. */
 function establish(sid: string, session: SessionType, opts: { unattended?: boolean }): void {
   if (opts.unattended) setApprovalPolicy(session, 'never')
-  void import('@lucky/persona/persona.js')
+  void import('@lucky/persona')
     .then(async (m) => {
       const bound = (await m.listPersonaBindings())[sid]
       if (!bound) await m.setSessionPersona(sid, 'lucky')

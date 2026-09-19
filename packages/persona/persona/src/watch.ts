@@ -17,7 +17,7 @@ import chokidar, { type FSWatcher } from 'chokidar'
 import { join } from 'node:path'
 import { getLuckyDir } from '@lucky/home-paths'
 import { dispatch, EVENTS } from '@lucky/events'
-import { invalidatePersonaCache } from './persona.js'
+import { invalidatePersonaCache } from './index.js'
 
 const CHARS_DIR = join(getLuckyDir(), 'characters')
 const PERSONA_FILE = /persona\.json$/

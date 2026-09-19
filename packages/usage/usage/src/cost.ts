@@ -5,7 +5,7 @@
  *  Rates come from `Model.cost` (input / output / cache_read / cache_write);
  *  0 for every bucket when the model has no pricing. All fields are TEXT
  *  USD with 6 decimals (cc-switch stores money as strings). */
-import { getEffectiveModelConfig } from '@lucky/providers/providers.js'
+import { getEffectiveModelConfig } from '@lucky/providers'
 
 export interface CallCosts {
   inputCostUsd: string

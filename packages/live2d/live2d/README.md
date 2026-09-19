@@ -73,7 +73,7 @@ The seed is deliberately a boot step rather than a service. Nothing reads a seed
 |---|---|
 | [`src/tools.ts`](src/tools.ts) | The tool consts, `LIVE2D_TOOLS`, the stage handle and `attachStage`, the stub text |
 | [`src/stage-types.ts`](src/stage-types.ts) | `StageController` and `RuntimeModel` — the type surface the tools and the renderer share |
-| [`src/live2d.ts`](src/live2d.ts) | The seed: destination check, zip location, Git Bash unzip |
+| [`src/index.ts`](src/index.ts) | The seed: destination check, zip location, Git Bash unzip |
 
 ### The tool contract
 

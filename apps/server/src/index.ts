@@ -35,7 +35,7 @@ function normalizePermissionMode(raw: string): AgentMode | null {
 
 async function initServices() {
   try {
-    const { initCoreServices } = await import('@lucky/bootstrap/bootstrap.js')
+    const { initCoreServices } = await import('@lucky/bootstrap')
     await initCoreServices()
     // Precedence (Claude Code parity): --dangerously-skip-permissions beats
     // --permission-mode. Applied for both the serve and the dsh-head entries.

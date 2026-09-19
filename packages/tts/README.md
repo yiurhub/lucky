@@ -26,7 +26,7 @@ The TTS family turns text into an audio stream through the provider the user con
 |---|---|---|
 | [`tts/`](tts/README.md) | The `TTSEngine` contract, the Edge and generic HTTP engines, and the registry that rebuilds engines from config and streams a synthesis | — (plain module: `ttsService`, `initTTS()`) |
 
-No package in this family registers a Cordis service: it is a workspace module imported by name (`@lucky/tts/tts.js`). `initTTS()` is called from the serve path, not from a boot phase.
+No package in this family registers a Cordis service: it is a workspace module imported by name (`@lucky/tts`). `initTTS()` is called from the serve path, not from a boot phase.
 
 -----
 

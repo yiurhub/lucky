@@ -5,7 +5,7 @@ import { Scalar } from '@scalar/hono-api-reference'
 import { Hono } from 'hono'
 import { faviconPath } from '@lucky/assets'
 import { getApiPort } from '@lucky/settings/store.js'
-import { initCoreServices, isCoreInitialised } from '@lucky/bootstrap/bootstrap.js'
+import { initCoreServices, isCoreInitialised } from '@lucky/bootstrap'
 import { listSessions } from '@lucky/session/sessions.js'
 import { openapiSpec } from './openapi.js'
 import { corsMiddleware, compressMiddleware, slowLogMiddleware, withSlotMiddleware } from './middleware/index.js'
@@ -17,7 +17,7 @@ import { capabilityRouter } from './routes/capability/index.js'
 import { orgRouter } from './routes/org/index.js'
 import { openaiRouter } from './routes/openai/index.js'
 import { attachEventsWebSocket } from './ws-events.js'
-import { initTTS } from '@lucky/tts/tts.js'
+import { initTTS } from '@lucky/tts'
 import { cleanupMcpClients } from '@lucky/mcp/index.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
 
@@ -135,8 +135,8 @@ async function prewarmHotCaches(sessionIds: string[]): Promise<void> {
   try {
     const [{ computeSessionStats, loadFullMessages }, { listPersonas }, { list: listSkills }] = await Promise.all([
       import('@lucky/session/sessions.js'),
-      import('@lucky/persona/persona.js'),
-      import('@lucky/skill/skill.js'),
+      import('@lucky/persona'),
+      import('@lucky/skill'),
     ])
     await Promise.all([Promise.resolve(listPersonas()), listSkills().catch(() => [])])
     for (const id of sessionIds) {

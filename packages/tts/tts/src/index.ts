@@ -1,6 +1,6 @@
 import { errorMessage } from '@lucky/util-core/errors.js'
 import createLogger from '@lucky/util-core/logger.js'
-import { getEffectiveProvider, getEffectiveProviders } from '@lucky/providers/providers.js'
+import { getEffectiveProvider, getEffectiveProviders } from '@lucky/providers'
 
 const log = createLogger('tts')
 

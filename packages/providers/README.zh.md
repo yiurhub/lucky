@@ -26,7 +26,7 @@ provider 域决定 lucky 里有哪些模型、从哪里访问它们、以及一�
 |---|---|---|
 | [`providers/`](providers/README.md) | provider 存储及其 dsh settings/凭据桥接、合并视图、CRUD、`/models` 探测、models.dev 目录、精选预置，以及编程套餐与脚本化用量查询 | —（普通模块：`getEffectiveProviders()`、`getEffectiveModelConfig()`、`addProvider()` / `updateProvider()` / `deleteProvider()`、`queryProviderUsage()`） |
 
-本域没有包注册 Cordis 服务：它们是按名导入的工作区模块，从子路径引入（`@lucky/providers/providers.js`、`/presets.js`、`/coding-plan.js`、`/usage-query.js`、`/usage-script.js`）。dsh 侧的接触面是存储桥接写入的 settings 区段与凭据存储，而不是 lucky 的某个 `ctx` key。
+本域没有包注册 Cordis 服务：它们是按名导入的工作区模块，从子路径引入（`@lucky/providers`、`/presets.js`、`/coding-plan.js`、`/usage-query.js`、`/usage-script.js`）。dsh 侧的接触面是存储桥接写入的 settings 区段与凭据存储，而不是 lucky 的某个 `ctx` key。
 
 -----
 

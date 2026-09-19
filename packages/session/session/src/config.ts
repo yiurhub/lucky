@@ -63,7 +63,7 @@ function modelIdOf(header: { provider: string; model: string }): string {
 export async function splitModelId(modelId: string): Promise<{ provider: string; model: string }> {
   let provider: string | undefined
   try {
-    const { getEffectiveModelConfig } = await import('@lucky/providers/providers.js')
+    const { getEffectiveModelConfig } = await import('@lucky/providers')
     provider = getEffectiveModelConfig(modelId)?.provider
   } catch {
     /* providers registry cold — prefix fallback below */

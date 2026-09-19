@@ -33,7 +33,7 @@ Choose it when a consumer needs the effective provider/model list, a provider's 
 
 ### Mount and configure
 
-This is a plain workspace module, not a Cordis plugin: import the subpath a consumer needs (`@lucky/providers/providers.js`, `/presets.js`, `/coding-plan.js`, `/usage-query.js`, `/usage-script.js`). The one call a host must make is `initProvidersBridge(getCtx)`, which runs from the dsh boot hook (`bootDshRuntime`) so a restarted host re-bridges exactly like the first boot; it throws when no host is available, because the section is the only runtime form.
+This is a plain workspace module, not a Cordis plugin: import the subpath a consumer needs (`@lucky/providers`, `/presets.js`, `/coding-plan.js`, `/usage-query.js`, `/usage-script.js`). The one call a host must make is `initProvidersBridge(getCtx)`, which runs from the dsh boot hook (`bootDshRuntime`) so a restarted host re-bridges exactly like the first boot; it throws when no host is available, because the section is the only runtime form.
 
 The package takes no configuration of its own. What it reads and writes:
 
@@ -87,7 +87,7 @@ The second idea is that projection is lossy on purpose, so adoption must not reb
 
 | File | Role |
 |---|---|
-| [`src/providers.ts`](src/providers.ts) | The store, the dsh settings/credential bridge, the merged view, CRUD, the `/models` probe, the models.dev catalog and its cache |
+| [`src/index.ts`](src/index.ts) | The store, the dsh settings/credential bridge, the merged view, CRUD, the `/models` probe, the models.dev catalog and its cache |
 | [`src/presets.ts`](src/presets.ts) | The curated preset table, the curated model fallback lists, `getPreset`, `ROUTE_PRESET_ALIAS` |
 | [`src/coding-plan.ts`](src/coding-plan.ts) | The eight coding-plan providers: detection, per-vendor response parsing, the Volcengine SigV4 signing, `getCodingPlanQuota` |
 | [`src/usage-query.ts`](src/usage-query.ts) | The dispatcher — native coding-plan query vs. the provider's own script — and the usage-row shape |

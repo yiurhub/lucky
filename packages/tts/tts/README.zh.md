@@ -80,7 +80,7 @@ kind: "package-reference"
 
 | 文件 | 作用 |
 |---|---|
-| [`src/tts.ts`](src/tts.ts) | 引擎契约、Edge 引擎、通用 HTTP 引擎、响应归一化、注册表服务与 `initTTS` |
+| [`src/index.ts`](src/index.ts) | 引擎契约、Edge 引擎、通用 HTTP 引擎、响应归一化、注册表服务与 `initTTS` |
 
 ### 两个引擎
 

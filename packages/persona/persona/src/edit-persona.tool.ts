@@ -7,7 +7,7 @@ import { z } from 'zod'
 import { defineTool, ToolMeta } from '@lucky/tools'
 import type { Persona } from '@lucky/settings'
 import { DEFAULT_SESSION } from '@lucky/agent/state.js'
-import { getPersona, getSessionPersona, writePersona } from '@lucky/persona/persona.js'
+import { getPersona, getSessionPersona, writePersona } from '@lucky/persona'
 
 const editPersonaSchema = z
   .object({

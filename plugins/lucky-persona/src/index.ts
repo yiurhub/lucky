@@ -225,7 +225,7 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
     // One facade import feeds the card loader, the binding enumeration, and
     // the default-card resolution.
     const facade = (
-      import('@lucky/persona/persona.js') as Promise<{
+      import('@lucky/persona') as Promise<{
         getSessionPersona: (sid: string) => Promise<Persona>
         listPersonaBindings: () => Promise<Record<string, string>>
       }>

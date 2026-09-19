@@ -79,7 +79,7 @@ This section explains the cache, the binding resolution order and the lazy seed;
 
 | File | Role |
 |---|---|
-| [`src/persona.ts`](src/persona.ts) | The store: default seed, atomic write, mtime cache, lookup, binding resolution |
+| [`src/index.ts`](src/index.ts) | The store: default seed, atomic write, mtime cache, lookup, binding resolution |
 | [`src/edit-persona.tool.ts`](src/edit-persona.tool.ts) | The `edit_persona` tool: session→persona resolution, patch merge with `id` preserved, write-back |
 
 ### Resolution order
@@ -157,7 +157,7 @@ An edit that changes the card changes the reusable prefix from the first changed
 
 These limits describe what this package cannot do today and when it needs operational care. They are current constraints, not a task backlog.
 
-- **No barrel entry, by design** — the package publishes no `index` module and its manifest declares no root export; consumers import subpaths (`@lucky/persona/persona.js`, `@lucky/persona/edit-persona.tool.js`).
+- **One entry, subpaths beside it** — the package's entry is `src/index.ts`, imported as `@lucky/persona`; every further module stays a subpath import (`@lucky/persona/edit-persona.tool.js`).
 - **The tool cannot author a persona** — `edit_persona` only edits a persona already bound to the session; creating one is the HTTP route's job.
 - **Two fields are unreachable from the tool** — `backstory` and `avatar` are part of the persona file and the routes, but not of the edit tool's schema.
 - **`live2d_config` is carried, not edited** — the tool preserves it verbatim, so expressions, idle motion groups and click actions can only be changed by hand or through the renderer.

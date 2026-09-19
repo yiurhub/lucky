@@ -63,7 +63,7 @@ The phases are registered up-front, before any of them is fired, so a consumer t
 
 | File | Role |
 |---|---|
-| [`src/bootstrap.ts`](src/bootstrap.ts) | `initCoreServices()` — the process log sink plus `setup()`, with the state-machine re-exports |
+| [`src/index.ts`](src/index.ts) | `initCoreServices()` — the process log sink plus `setup()`, with the state-machine re-exports |
 | [`src/setup.ts`](src/setup.ts) | The phase list, the fire-and-forget driver, the ready watcher, the persisted-agent reattach, and the dsh boot hook (`bootDshRuntime`) |
 | [`src/init.ts`](src/init.ts) | `initOnce()` (dotenv → config → permissions → mode → loaded gate) and `initAndWait()` |
 | [`src/state.ts`](src/state.ts) | The boot state machine: `BootState`, the phase records, the marks, the core latch, `awaitAllPhases()` |

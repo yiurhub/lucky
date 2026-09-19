@@ -26,7 +26,7 @@ TTS 域通过用户配置的 provider 把文本变成音频流。它为合并 pr
 |---|---|---|
 | [`tts/`](tts/README.md) | `TTSEngine` 契约、Edge 与通用 HTTP 引擎，以及按配置重建引擎并流式输出合成的注册表 | —（普通模块：`ttsService`、`initTTS()`） |
 
-本域没有包注册 Cordis 服务：它是按名导入的工作区模块（`@lucky/tts/tts.js`）。`initTTS()` 由 serve 路径调用，而不是某个启动阶段。
+本域没有包注册 Cordis 服务：它是按名导入的工作区模块（`@lucky/tts`）。`initTTS()` 由 serve 路径调用，而不是某个启动阶段。
 
 -----
 
