@@ -4,7 +4,7 @@
  *  process entry, not from the calling module: the packages live outside the
  *  app tree, so walking up from one of them reaches a package that is not the
  *  anchor. */
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 /** Absolute path of the app package's package.json. */
@@ -20,4 +20,15 @@ export function appPackageJson(): string {
     }
   }
   throw new Error('lucky package.json not found above the process entry')
+}
+
+/** The deployment asset at `relative` above the app package — walked, because
+ *  its depth differs between the workspace and the packaged backend. */
+export function appAsset(relative: string): string | undefined {
+  let dir = dirname(appPackageJson())
+  for (let i = 0; i < 4; i++, dir = dirname(dir)) {
+    const path = join(dir, relative)
+    if (existsSync(path)) return path
+  }
+  return undefined
 }

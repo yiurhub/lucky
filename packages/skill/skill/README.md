@@ -151,7 +151,7 @@ Append-only; a newly loaded body follows the reusable request prefix.
 These limits describe what this package cannot do today and when it needs operational care. They are current constraints, not a task backlog.
 
 - **No barrel entry, by design** — the package publishes no `index` module and its manifest declares no root export; consumers import subpaths (`@lucky/skill/skill.js`, `@lucky/skill/sources/types.js`).
-- **One root only** — the store is exactly `~/.lucky/skills`; project-local or user-directory discovery is dsh's `skill-filesystem`, surfaced read-only through `registrySkills()`.
+- **One root only** — the store is exactly `~/.lucky/skills`; project-local or user-directory discovery is dsh's `skill-filesystem`, surfaced read-only through `registrySkills()`. The skills lucky's own tree carries (`.agents/skills` above the app package) reach the model as a second root of that same provider (`PROJECT_SKILLS_DIR`).
 - **Install refuses rather than repairs** — an existing directory, a quarantine hit, or an empty hub reply all abort the install; there is no merge, diff, or partial-install mode.
 - **Hub ids are positional** — `install()` derives the skill's directory name from the last path segment of the hub id, and `downloadHub` rejects anything that is not exactly `owner/repo/slug`.
 - **The listing budget is a hard truncation** — past 8,000 characters the index is cut mid-entry; nothing ranks or prunes the overflow.

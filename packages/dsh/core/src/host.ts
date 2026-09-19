@@ -3,13 +3,13 @@ import { errorMessage } from '@lucky/util-core/errors.js'
  *  the official launcher path (`runProfile`, the same module the dsh CLI
  *  boots), on dsh web's default port. Lucky's composition rows ride along as a
  *  `--patch` overlay; there is no lucky profile layer on disk. */
-import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { readFileSync, readdirSync, rmSync } from 'node:fs'
 import { connect } from 'node:net'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import type { Context } from '@deepseek-ai/cordis'
 import { healProfilesModuleFallback, loadLayeredEnv } from '@deepseek-ai/dsh-app-boot'
-import { appPackageJson } from '@lucky/util-core/app-paths.js'
+import { appAsset, appPackageJson } from '@lucky/util-core/app-paths.js'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { PROBE_INTERVAL_MS, probeStep } from './watchdog.js'
 import logger from '@lucky/util-core/logger.js'
@@ -142,14 +142,11 @@ export function setDshBootHook(boot: () => Promise<void>): void {
 /** The lucky bundle patch file — composition rows applied as an official
  *  `--patch` overlay, never a profile layer. Lives in a `plugins/` dir above
  *  the app package: the workspace root in dev, the app dir itself in the
- *  packaged backend bundle. Walked up so both layouts resolve. */
+ *  packaged backend bundle. */
 function luckyBundlePatch(): string {
-  let dir = dirname(appPackageJson())
-  for (let i = 0; i < 4; i++, dir = dirname(dir)) {
-    const p = join(dir, 'plugins', 'lucky-bundle', 'cordis.patch.yml')
-    if (existsSync(p)) return p
-  }
-  throw new Error('lucky-bundle cordis.patch.yml not found above the app package')
+  const path = appAsset(join('plugins', 'lucky-bundle', 'cordis.patch.yml'))
+  if (!path) throw new Error('lucky-bundle cordis.patch.yml not found above the app package')
+  return path
 }
 
 /** dsh's heal guards its module-fallback write with a pid lock; a killed

@@ -151,7 +151,7 @@ dsh 插件行来自 bundle patch：
 这些限制描述本包今天做不到什么、以及何时需要运维上的留意。它们是当前约束，不是任务清单。
 
 - **按设计没有桶入口** —— 本包不发布 `index` 模块，manifest 也不声明根导出；消费者按子路径 import（`@lucky/skill/skill.js`、`@lucky/skill/sources/types.js`）。
-- **只有一个根** —— 仓库就是 `~/.lucky/skills`；项目级或用户目录发现属于 dsh 的 `skill-filesystem`，经 `registrySkills()` 只读呈现。
+- **只有一个根** —— 仓库就是 `~/.lucky/skills`；项目级或用户目录发现属于 dsh 的 `skill-filesystem`，经 `registrySkills()` 只读呈现。lucky 自身代码树携带的技能（应用包之上的 `.agents/skills`）作为同一个 provider 的第二个根（`PROJECT_SKILLS_DIR`）抵达模型。
 - **安装是拒绝而非修复** —— 已存在的目录、隔离命中、枢纽空应答都会中止安装；没有合并、差分或部分安装模式。
 - **枢纽 id 是位置化的** —— `install()` 从枢纽 id 的最后一段推出技能目录名，`downloadHub` 拒绝任何不是恰好 `owner/repo/slug` 的输入。
 - **索引预算是硬截断** —— 超过 8,000 字符后索引在条目中途被切断；没有东西对溢出做排序或裁剪。

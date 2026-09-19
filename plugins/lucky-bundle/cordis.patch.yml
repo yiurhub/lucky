@@ -54,7 +54,8 @@
     - id: lucky-memory
       name: '@lucky/dsh-memory'
 
-    # Installed skills (~/.lucky/skills) mounted on dsh's own filesystem
+    # Installed skills (~/.lucky/skills) and the skills lucky's own tree
+    # ships (<app package>/.agents/skills) mounted on dsh's own filesystem
     # skill provider — discovery, frontmatter and the catalog watch are
     # dsh's, so the catalog dsh discovers is the one lucky's hub installs.
     - id: lucky-skill

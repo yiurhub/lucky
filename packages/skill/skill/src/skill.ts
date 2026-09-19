@@ -30,6 +30,7 @@ import {
   firstMarkdownLine,
 } from './frontmatter.js'
 import { getLuckyDir } from '@lucky/home-paths'
+import { appAsset } from '@lucky/util-core/app-paths.js'
 import { hasInjectionPattern as scanForInjection } from '@lucky/util-core/scan.js'
 import { sourceBaseUrl } from '@lucky/registry'
 import { isDshHostReady, getDshContext } from '@lucky/dsh-core/host.js'
@@ -39,6 +40,21 @@ const log = logger('skill')
 /** Canonical user-installed skills root - the only root the hub
  *  install/uninstall path touches. */
 export const USER_SKILLS_DIR = join(getLuckyDir(), 'skills')
+/** The skills lucky's own tree carries, at dsh's project-agents location above
+ *  the app package — mounted beside `~/.lucky/skills` as a second root, so a
+ *  skill the tree ships reaches every session whichever workspace that session
+ *  runs in (dsh resolves its own project-agents root against the session's
+ *  workspace, which is never lucky's tree). Absent when no app package sits
+ *  above the process entry: a script or a test reading this store is not a
+ *  deployment and carries no skills. */
+function projectSkillsDir(): string | undefined {
+  try {
+    return appAsset(join('.agents', 'skills'))
+  } catch {
+    return undefined
+  }
+}
+export const PROJECT_SKILLS_DIR = projectSkillsDir()
 // Internal alias so the local references in this file stay short.
 const SKILLS_DIR = USER_SKILLS_DIR
 const TIMEOUT_MS = 30_000

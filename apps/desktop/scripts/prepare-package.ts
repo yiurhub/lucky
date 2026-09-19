@@ -84,7 +84,8 @@ function deployClosure(filter: string): void {
  *  — so the plugins' bare `lucky/dist/*` import resolves by ordinary node
  *  lookup, the spawn entry and the profile's heal anchor name the same
  *  package.json, and no file ships twice. `plugins/` above it carries the
- *  overlay whose file the boot walks up for. */
+ *  overlay whose file the boot walks up for, and `.agents/` above it the
+ *  skills the tree carries, which the skill provider roots there too. */
 async function stageBackend(): Promise<void> {
   deployClosure('lucky')
   rmSync(BACKEND, { recursive: true, force: true, maxRetries: 10, retryDelay: 120 })
@@ -100,6 +101,10 @@ async function stageBackend(): Promise<void> {
   const overlay = join(BACKEND, 'plugins', 'lucky-bundle')
   mkdirSync(overlay, { recursive: true })
   cpSync(join(PLUGINS_ROOT, 'lucky-bundle', 'cordis.patch.yml'), join(overlay, 'cordis.patch.yml'))
+  // The skills the tree carries, at the depth above the app package the boot
+  // walks for — the workspace keeps them there too, so both layouts resolve
+  // the same root.
+  cpSync(join(MONOREPO_ROOT, '.agents'), join(BACKEND, '.agents'), { recursive: true })
   prune(join(BACKEND, 'node_modules'))
   rmSync(DEPLOY, { recursive: true, force: true, maxRetries: 10, retryDelay: 120 })
 }
