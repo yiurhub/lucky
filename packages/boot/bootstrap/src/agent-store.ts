@@ -3,8 +3,8 @@
  *  run-time concerns: status flips, pending approvals, etc.).
  *
  *  One file per agent at `~/.lucky/agents/<name>.json`; mirrors the
- *  `~/.lucky/characters/<id>/persona.json` shape and the atomic
- *  write pattern (`tmp + rename`). Loaded once on boot, then read
+ *  `~/.lucky/characters/<id>/persona.json` shape and the shared atomic
+ *  writer, whose rename retry survives the transient Windows lock. Loaded once on boot, then read
  *  exclusively through the registry; persistence only fires on the
  *  user-initiated POST/DELETE paths.
  *
@@ -15,9 +15,10 @@
  *  `main` is never persisted — it's hard-coded in bootstrap.
  */
 
-import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, stat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { getLuckyDir } from '@lucky/home-paths'
+import { atomicWriteJson } from '@lucky/settings/engine.js'
 import { getSession, patchSession } from '@lucky/session/config.js'
 import type { SessionConfig } from '@lucky/session'
 
@@ -123,10 +124,7 @@ export async function hydrateAgentFromDef(def: AgentDef): Promise<{
 
 export async function writeAgent(def: AgentDef): Promise<void> {
   await mkdir(AGENTS_DIR, { recursive: true })
-  const target = join(AGENTS_DIR, `${def.name}.json`)
-  const tmp = `${target}.tmp.${process.pid}.${Date.now()}`
-  await writeFile(tmp, JSON.stringify(def, null, 2))
-  await rename(tmp, target)
+  atomicWriteJson(join(AGENTS_DIR, `${def.name}.json`), def)
 }
 
 export async function deleteAgentFile(name: string): Promise<void> {

@@ -1,8 +1,9 @@
-import { mkdir, readFile, writeFile, readdir, stat, access, rename } from 'node:fs/promises'
+import { mkdir, readFile, writeFile, readdir, stat, access } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Persona } from '@lucky/settings'
 import { getLuckyDir } from '@lucky/home-paths'
 import { loadConfig, writeConfig, reloadConfig } from '@lucky/settings/store.js'
+import { atomicWriteJson } from '@lucky/settings/engine.js'
 import { dispatch, EVENTS } from '@lucky/events'
 import { startPersonaWatch } from './watch.js'
 
@@ -46,17 +47,14 @@ export async function ensureDefaultPersona(): Promise<void> {
   invalidatePersonaCache()
 }
 
-/** Persist a Persona to disk. Used by the persona edit tool; the
- *  caller is responsible for building a valid Persona (zod-validated at
- *  the IPC layer). Atomic write via rename so a partial failure can't
- *  corrupt the on-disk persona. */
+/** Persist a Persona to disk. Used by the persona edit tool; the caller is
+ *  responsible for building a valid Persona (zod-validated at the IPC layer).
+ *  The write rides the shared atomic writer, whose rename retry is what
+ *  survives the transient Windows lock a bare rename dies on. */
 export async function writePersona(persona: Persona): Promise<void> {
   const dir = join(CHARS_DIR, persona.id)
   await mkdir(dir, { recursive: true })
-  const target = join(dir, 'persona.json')
-  const tmp = `${target}.tmp.${process.pid}.${Date.now()}`
-  await writeFile(tmp, JSON.stringify(persona, null, 2))
-  await rename(tmp, target)
+  atomicWriteJson(join(dir, 'persona.json'), persona)
   invalidatePersonaCache()
   dispatch(EVENTS.PERSONAS_CHANGED)
 }
