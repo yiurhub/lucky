@@ -10,7 +10,6 @@
 import { useEffect, useState } from 'react'
 import { Modal, TextInput, Button, Toggle, Dropdown, Skeleton } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
-import { IconTrashOutline16 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { AdapterMeta, ManageableSource } from '@lucky/contracts/types.js'
 import css from '../tools-panel.module.css'
 import { makeScoped } from '../scoped'
@@ -351,9 +350,15 @@ function SourceRow({
       {onToggle ? (
         <Toggle checked={src.enabled} onChange={onToggle} label="" />
       ) : (
-        <Button variant="danger" iconOnly onClick={onRemove} title="删除" aria-label={`删除 ${src.name}`}>
-          <IconTrashOutline16 size={14} />
-        </Button>
+        <button
+          type="button"
+          className={m('sources-row-remove')}
+          onClick={onRemove}
+          title="删除"
+          aria-label={`删除 ${src.name}`}
+        >
+          <Icon name="trash" size={12} />
+        </button>
       )}
     </div>
   )

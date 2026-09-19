@@ -426,16 +426,16 @@ function RuleGroup({
                 {label}
               </code>
               <Badge variant="neutral">{r.layer}</Badge>
-              <Button
-                variant="danger"
-                iconOnly
+              <button
+                type="button"
+                className={sc('perm-row-del')}
                 onClick={() => { onRemove(r) }}
                 disabled={removing === key}
                 aria-label={`删除规则 ${label}`}
                 title="删除"
               >
                 <IconTrashOutline16 size={14} />
-              </Button>
+              </button>
             </div>
           )
         })}

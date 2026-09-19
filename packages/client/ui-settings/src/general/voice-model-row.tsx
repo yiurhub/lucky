@@ -10,7 +10,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { DataRow, Badge, Button, Skeleton } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
-import { IconTrashOutline16 } from '@deepseek-ai/dsh-client-ui-primitives'
 import css from '../general-panel.module.css'
 import { makeScoped } from '../scoped'
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
@@ -146,7 +145,7 @@ export function VoiceModelRow({
       ) : null}
       {model.downloaded && !isDownloading ? (
         <Button
-          variant="danger"
+          variant="ghost"
           iconOnly
           aria-label="删除"
           title="删除"
@@ -155,7 +154,7 @@ export function VoiceModelRow({
             void onRemove()
           }}
         >
-          <IconTrashOutline16 size={14} />
+          <Icon name="trash" size={14} />
         </Button>
       ) : null}
     </>

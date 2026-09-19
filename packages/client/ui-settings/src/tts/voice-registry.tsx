@@ -10,7 +10,6 @@ import { useEffect, useMemo, useState } from 'react'
 import { Button, Modal, EmptyState, Field, TextInput, AdaptiveGridSkeleton } from '@lucky/ui-primitives'
 import { voicesFor, providerFromEngine, type StaticVoice, type CustomVoices } from '@lucky/contracts/voices.js'
 import { Icon } from '@lucky/ui-primitives'
-import { IconTrashOutline16 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useSaveAction } from '@lucky/client-runtime/hooks/use-save-action.js'
 import css from '../tts-panel.module.css'
 import { makeScoped } from '../scoped'
@@ -141,8 +140,7 @@ export function VoiceRegistryCard({
                     </div>
                   </div>
                   <Button
-                    variant="danger"
-                    iconOnly
+                    variant="ghost"
                     aria-label="删除"
                     title="删除"
                     onClick={(e) => {
@@ -150,7 +148,7 @@ export function VoiceRegistryCard({
                       void onRemove(activeProvider, v.id)
                     }}
                   >
-                    <IconTrashOutline16 size={14} />
+                    <Icon name="trash" size={12} />
                   </Button>
                 </div>
               ))}

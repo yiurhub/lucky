@@ -2,7 +2,6 @@ import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { useEffect, useState } from 'react'
 import { Button, EmptyState, AdaptiveGridSkeleton } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
-import { IconTrashOutline16 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
 import { useUIActions } from '@lucky/client-runtime/stores/ui-store.js'
 import css from '../tools-panel.module.css'
@@ -339,9 +338,9 @@ function InstalledCard({
       <div className="hit-card-actions">
         <span className="hit-card-source">installed {dateStr}</span>
         {readOnly ? null : (
-          <Button
-            variant="danger"
-            iconOnly
+          <button
+            type="button"
+            className="reg-card-mini-btn is-danger"
             onClick={(e) => {
               e.stopPropagation()
               onUninstall()
@@ -349,8 +348,8 @@ function InstalledCard({
             title="卸载"
             aria-label={`卸载 ${skill.name}`}
           >
-            <IconTrashOutline16 size={14} />
-          </Button>
+            <Icon name="trash" size={11} />
+          </button>
         )}
       </div>
     </div>

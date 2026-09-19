@@ -464,10 +464,22 @@
   border-radius: 8px;
   line-height: 16px;
 }
-/* Delete is the shared danger button; the reveal is this head's. */
-.psn-expr-cat-head :global(.ui-btn) { opacity: 0; }
-.psn-expr-cat-head:hover :global(.ui-btn),
-.psn-expr-cat-head:focus-within :global(.ui-btn) { opacity: 1; }
+.psn-expr-cat-del {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity .12s ease, color .12s ease, background .12s ease;
+}
+.psn-expr-cat-head:hover .psn-expr-cat-del { opacity: 1; }
+.psn-expr-cat-del:hover { color: var(--dsw-alias-state-error-primary); background: rgba(255, 0, 0, 0.06); }
 .psn-expr-chips {
   display: flex;
   flex-wrap: wrap;
@@ -576,10 +588,22 @@
   font-weight: 600;
   color: var(--dsw-alias-label-primary);
 }
-/* Delete is the shared danger button; the reveal is this row's. */
-.psn-click-row-head :global(.ui-btn) { opacity: 0; }
-.psn-click-row:hover :global(.ui-btn),
-.psn-click-row:focus-within :global(.ui-btn) { opacity: 1; }
+.psn-click-row-del {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity .12s ease, color .12s ease, background .12s ease;
+}
+.psn-click-row:hover .psn-click-row-del { opacity: 1; }
+.psn-click-row-del:hover { color: var(--dsw-alias-state-error-primary); background: rgba(255,0,0,0.06); }
 .psn-click-field {
   display: flex;
   flex-direction: column;

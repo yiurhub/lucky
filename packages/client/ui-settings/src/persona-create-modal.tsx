@@ -4,11 +4,10 @@
 // 高级点击反应(从模型实际部位加载 + 可搜索)。
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Button, TextInput, ChipInput, Dropdown } from '@lucky/ui-primitives'
+import { TextInput, ChipInput, Dropdown } from '@lucky/ui-primitives'
 import { CodeEditor } from '@lucky/ui-primitives/code-editor.js'
 import { FormModal } from '@lucky/ui-components/form-modal/index.js'
 import { Icon } from '@lucky/ui-primitives'
-import { IconTrashOutline16 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useSaveAction } from '@lucky/client-runtime/hooks/use-save-action.js'
 import { createStage } from '@lucky/live2d-stage/stage.js'
 import type { StageController } from '@lucky/live2d-stage/stage.js'
@@ -579,9 +578,9 @@ function ExpressionPicker({
             <div className={sc('psn-expr-cat-head')}>
               <span className={sc('psn-expr-cat-name')}>{cat}</span>
               <span className={sc('psn-expr-cat-count')}>{used.length}</span>
-              <Button
-                variant="danger"
-                iconOnly
+              <button
+                type="button"
+                className={sc('psn-expr-cat-del')}
                 onClick={() => {
                   const u = { ...categories }
                   Reflect.deleteProperty(u, cat)
@@ -590,8 +589,8 @@ function ExpressionPicker({
                 title="删除分类"
                 aria-label={`删除 ${cat}`}
               >
-                <IconTrashOutline16 size={14} />
-              </Button>
+                <Icon name="trash" size={11} />
+              </button>
             </div>
             <div className={sc('psn-expr-chips')}>
               {used.map(name => (
@@ -763,15 +762,15 @@ function ClickActionsEditor({
         <div key={partId} className={sc('psn-click-row')}>
           <div className={sc('psn-click-row-head')}>
             <span className={sc('psn-click-row-name')}>{partId}</span>
-            <Button
-              variant="danger"
-              iconOnly
+            <button
+              type="button"
+              className={sc('psn-click-row-del')}
               onClick={() => { updatePart(partId, null) }}
               title="删除"
               aria-label={`删除 ${partId}`}
             >
-              <IconTrashOutline16 size={14} />
-            </Button>
+              <Icon name="trash" size={12} />
+            </button>
           </div>
 
           <div className={sc('psn-click-field')}>
