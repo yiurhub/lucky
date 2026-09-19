@@ -223,14 +223,6 @@
 .tce-model-head { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
 .tce-model-head-spacer { flex: 1; }
 .tce-model-head > :global(.ui-dropdown).is-block { flex: 0 0 260px; }
-.tce-model-remove {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 24px; height: 24px;
-  border-radius: 6px;
-  color: var(--dsw-alias-label-tertiary);
-  background: transparent;
-}
-.tce-model-remove:hover { color: var(--dsw-alias-state-error-primary); background: rgba(220, 110, 110, .12); }
 .tce-model-add-group { display: inline-flex; align-items: center; gap: 8px; }
 .tce-icon-picker { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .tce-icon-trigger {

@@ -2,6 +2,7 @@ import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { useEffect, useRef, useState } from 'react'
 import { EmptyState, Button, AdaptiveGridSkeleton } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
+import { IconTrashOutline16 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
 import css from '../tools-panel.module.css'
 import { makeScoped } from '../scoped'
@@ -686,17 +687,18 @@ function McpCard({
               </button>
             ) : null}
             {server.source !== 'config' ? (
-              <button
-                type="button"
-                className="reg-card-mini-btn is-danger"
+              <Button
+                variant="danger"
+                iconOnly
                 onClick={(e) => {
                   e.stopPropagation()
                   onRemove()
                 }}
                 title="删除"
+                aria-label="删除"
               >
-                <Icon name="trash" size={11} />
-              </button>
+                <IconTrashOutline16 size={14} />
+              </Button>
             ) : null}
           </span>
         ) : null}

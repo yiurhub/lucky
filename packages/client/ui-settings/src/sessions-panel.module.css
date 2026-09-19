@@ -135,10 +135,6 @@
   font-weight: 600;
   letter-spacing: 0.02em;
 }
-.session-card-delete {
-  color: var(--dsw-alias-label-tertiary);
-}
-.session-card-delete:hover { color: var(--dsw-alias-state-error-primary); }
 /* dsh's trajectory record tags — the distribution bar reuses each kind's tag
    foreground as its segment colour, the legend reuses the tag pair verbatim
    (dsh ui-trajectory `TrajectoryTable.module.css`). */

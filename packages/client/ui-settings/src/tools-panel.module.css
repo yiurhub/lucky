@@ -278,19 +278,6 @@
   font-family: var(--ds-font-family-code); font-size: 11px; color: var(--dsw-alias-label-secondary);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.sources-row-remove {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 26px; height: 26px;
-  border: 1px solid transparent; background: transparent;
-  color: var(--dsw-alias-label-secondary); border-radius: var(--r-sm); cursor: pointer;
-  transition:
-    border-color var(--ds-transition-duration) var(--ds-ease-in-out),
-    color var(--ds-transition-duration) var(--ds-ease-in-out),
-    background var(--ds-transition-duration) var(--ds-ease-in-out);
-}
-.sources-row-remove:hover {
-  border-color: var(--dsw-alias-state-error-primary); color: var(--dsw-alias-state-error-primary); background: var(--dsw-alias-state-error-secondary);
-}
 .sources-section-add {
   margin-left: auto; align-self: center;
   display: inline-flex; align-items: center; gap: 4px;

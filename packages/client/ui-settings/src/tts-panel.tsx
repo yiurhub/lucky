@@ -16,6 +16,7 @@ import {
   ChannelStrip,
 } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
+import { IconTrashOutline16 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { FormModal } from '@lucky/ui-components/form-modal/index.js'
 import { getVoiceId, type TtsPreset } from '@lucky/contracts/types.js'
 import { voicesFor, type StaticVoice, type CustomVoices } from '@lucky/contracts/voices.js'
@@ -227,7 +228,8 @@ export function TtsPanel(): React.JSX.Element {
                       </Button>
                     )}
                     <Button
-                      variant="ghost"
+                      variant="danger"
+                      iconOnly
                       aria-label="删除"
                       title="删除"
                       onClick={(ev) => {
@@ -235,7 +237,7 @@ export function TtsPanel(): React.JSX.Element {
                         void deletePreset(p.id)
                       }}
                     >
-                      <Icon name="trash" size={12} />
+                      <IconTrashOutline16 size={14} />
                     </Button>
                   </>
                 }
@@ -294,7 +296,8 @@ export function TtsPanel(): React.JSX.Element {
                         </Button>
                       )}
                       <Button
-                        variant="ghost"
+                        variant="danger"
+                        iconOnly
                         aria-label="删除"
                         title="删除"
                         onClick={(ev) => {
@@ -302,7 +305,7 @@ export function TtsPanel(): React.JSX.Element {
                           void deleteEngine(e.providerId, e.modelId)
                         }}
                       >
-                        <Icon name="trash" size={12} />
+                        <IconTrashOutline16 size={14} />
                       </Button>
                     </>
                   }

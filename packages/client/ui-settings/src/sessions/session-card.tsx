@@ -9,6 +9,7 @@ import type { KeyboardEvent } from 'react'
 import type { SessionStats } from '@lucky/contracts/types.js'
 import { Badge, Button, Dropdown } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
+import { IconTrashOutline16 } from '@deepseek-ai/dsh-client-ui-primitives'
 import css from '../sessions-panel.module.css'
 import { makeScoped } from '../scoped'
 import type { Session } from './shared'
@@ -129,15 +130,8 @@ export function SessionCard({
             <Icon name="arrow-up-right" size={14} />
           </Button>
         )}
-        <Button
-          variant="ghost"
-          iconOnly
-          aria-label="删除"
-          title="删除"
-          className={sc('session-card-delete')}
-          onClick={onRemove}
-        >
-          <Icon name="trash" size={14} />
+        <Button variant="danger" iconOnly aria-label="删除" title="删除" onClick={onRemove}>
+          <IconTrashOutline16 size={14} />
         </Button>
       </div>
     </div>

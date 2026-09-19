@@ -12,6 +12,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Field, TextInput, Dropdown, ChannelStrip } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
+import { IconTrashOutline16 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { ProviderIcon } from '@lucky/ui-components/provider-icon.js'
 import { IconPicker } from '@lucky/ui-components/icon-picker.js'
 import { FormModal } from '@lucky/ui-components/form-modal/index.js'
@@ -836,9 +837,9 @@ function ModelEditor({
         />
         <span className={sc('tce-model-head-spacer')} />
         {onRemove ? (
-          <button type="button" className={sc('tce-model-remove')} onClick={onRemove} title="移除">
-            <Icon name="trash" size={11} />
-          </button>
+          <Button variant="danger" iconOnly onClick={onRemove} title="移除" aria-label="移除">
+            <IconTrashOutline16 size={14} />
+          </Button>
         ) : null}
       </div>
       <div className="tce-model-row">

@@ -15,6 +15,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { ProviderMeta } from '@lucky/settings'
 import { EmptyState, Button, AdaptiveGridSkeleton, Badge } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
+import { IconTrashOutline16 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { ProviderIcon } from '@lucky/ui-components/provider-icon.js'
 import { HubSearch, type CatalogHit } from './tools/hub-search'
 import { CARD_ROW_PX, ROW_STAGGER_MS, rowDelay } from './tools/shared'
@@ -467,9 +468,9 @@ function ProviderCard({
             <Icon name="settings" size={12} />
           </button>
           {isLocal ? (
-            <button
-              type="button"
-              className="reg-card-mini-btn is-danger"
+            <Button
+              variant="danger"
+              iconOnly
               onClick={(e) => {
                 e.stopPropagation()
                 onRemove()
@@ -477,8 +478,8 @@ function ProviderCard({
               title="删除"
               aria-label={`删除 ${provider.displayName}`}
             >
-              <Icon name="trash" size={12} />
-            </button>
+              <IconTrashOutline16 size={14} />
+            </Button>
           ) : null}
         </span>
       </div>

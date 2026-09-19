@@ -83,18 +83,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* The delete control is the console's shared one — `Button variant="ghost"`
-   over dsh's own button, the same control the session and voice rows use.
-   Only the reveal and the error hover belong to this row. */
-.perm-row-del {
-  flex: 0 0 auto;
-  color: var(--dsw-alias-label-tertiary);
-  opacity: 0;
-}
-.perm-row:hover .perm-row-del,
-.perm-row:focus-within .perm-row-del { opacity: 1; }
-.perm-row-del:hover:not(:disabled) { color: var(--dsw-alias-state-error-primary); }
-.perm-row-del:disabled { cursor: default; opacity: 0.5; }
+/* The row's delete is the shared danger button (`Button variant="danger"`);
+   only the reveal is this row's, so a quiet row stays pure info. */
+.perm-row :global(.ui-btn) { opacity: 0; }
+.perm-row:hover :global(.ui-btn),
+.perm-row:focus-within :global(.ui-btn) { opacity: 1; }
 .perm-row:global(.is-skeleton) {
   border-color: transparent;
   background: transparent;
