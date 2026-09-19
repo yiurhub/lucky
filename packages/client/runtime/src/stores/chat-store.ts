@@ -51,6 +51,12 @@ export interface ChatState {
    *  is COMMITTED (see commitThinking) so the settled row is the same
    *  React node (no unmount flicker, it just stops running). */
   thinkingPhase: ThinkingPhase
+  /** True while `messages` is a transcript loaded from disk (`reset`) that no
+   *  live turn has touched yet. The pet's bubble overlay renders a turn's
+   *  activity, so a hydrated transcript must not reach it — otherwise
+   *  switching sessions pops the other session's last reply as a bubble and
+   *  nothing ever takes it down. Cleared by the first live frame. */
+  hydrated: boolean
 }
 
 export interface ThinkingPhase {
@@ -119,7 +125,30 @@ export type ChatAction =
 
 const MAX_MESSAGES = CHAT_LIMITS.maxMessages
 
+/** The turn stream's own actions. The first one to arrive means the store's
+ *  transcript is being written live rather than loaded from disk. */
+const LIVE_ACTIONS: ReadonlySet<ChatAction['type']> = new Set([
+  'push-user',
+  'ai-start',
+  'ai-token',
+  'ai-bubble-end',
+  'ai-end',
+  'thinking-start',
+  'thinking-token',
+  'thinking-label',
+  'thinking-end',
+  'tool-start',
+  'tool-end',
+  'peer-start',
+  'peer-token',
+  'peer-bubble-end',
+  'push-anime',
+])
+
 export function chatReducer(state: ChatState, action: ChatAction): ChatState {
+  // One place ends the hydrated window; every live case would otherwise have
+  // to remember to clear it.
+  if (LIVE_ACTIONS.has(action.type)) state = { ...state, hydrated: false }
   switch (action.type) {
     case 'push-user': {
       const msg: ChatMessage = {
@@ -388,13 +417,16 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     case 'reset':
       // Streaming buffer cleared so a stale `streaming` value never
       // leaks into the new session's first bubble. Drop peer buffers
-      // too — a fresh session means fresh peer agents.
+      // too — a fresh session means fresh peer agents. What arrives here is
+      // a transcript read from disk, so the overlay stays empty until a live
+      // frame clears `hydrated`.
       return {
         ...state,
         messages: action.messages,
         streaming: '',
         peerStreaming: {},
         thinkingPhase: EMPTY_THINKING,
+        hydrated: true,
       }
     default:
       return state
@@ -417,6 +449,7 @@ export const initialChat: ChatState = {
   peerStreaming: {},
   toolBubbles: {},
   thinkingPhase: EMPTY_THINKING,
+  hydrated: false,
 }
 
 /** Action bundle for the chat store — thin wrappers over dispatch. The

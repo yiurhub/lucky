@@ -399,6 +399,13 @@ export default function App(): React.JSX.Element {
   // and gets a 3s display window (its exit animation) before teardown.
   useEffect(() => {
     if (chatState.surface !== 'pet') return
+    // A transcript loaded from disk is not a turn in flight: push an empty
+    // stack, so switching sessions takes the bubbles the previous session's
+    // reply left on screen down with it.
+    if (chatState.hydrated) {
+      const clear = requestAnimationFrame(() => { void window.lucky.bubble.pushMessages([]) })
+      return () => { cancelAnimationFrame(clear) }
+    }
     // Coalesce: chatState.messages updates per ai-token (~60Hz during
     // streaming); pushing once per token saturates the renderer↔main IPC
     // bridge. rAF caps the push rate at display refresh — only the trailing
@@ -503,7 +510,7 @@ export default function App(): React.JSX.Element {
       void window.lucky.bubble.pushMessages(visibleBubbles)
     })
     return () => { cancelAnimationFrame(raf) }
-  }, [chatState.messages, chatState.streaming, chatState.peerStreaming, chatState.thinkingPhase, chatState.surface])
+  }, [chatState.messages, chatState.streaming, chatState.peerStreaming, chatState.thinkingPhase, chatState.surface, chatState.hydrated])
 
   // Push the head anchor (pet client coords) on every update — main re-
   // translates on pet move/resize too, so the stack tracks the character.
