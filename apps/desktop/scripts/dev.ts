@@ -9,6 +9,7 @@ import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve, dirname } from 'node:path'
 import { parseArgs } from 'node:util'
+import { ensureUtf8Console } from '@lucky/util-core/console.js'
 
 const APP_ROOT = resolve(import.meta.dirname, '..')
 const RENDERER_PORT = Number(process.env.LUCKY_RENDERER_PORT ?? 5173)
@@ -96,4 +97,7 @@ async function main(): Promise<void> {
   }
 }
 
+// This launcher owns the console every child prints into (tsc, vite, the
+// Electron GUI binary, which cannot reliably change a code page itself).
+ensureUtf8Console()
 await main()
