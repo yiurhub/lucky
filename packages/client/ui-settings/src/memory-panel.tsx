@@ -180,7 +180,7 @@ export function MemoryPanel(): React.JSX.Element {
         <div className="panel-page-title">
           <h3>记忆图谱</h3>
           <span className="panel-page-sub">
-            会话 <code>{payload?.sessionId ?? sid}</code> · memory 按会话隔离，user 全局共用，knowledge 随会话绑定的角色
+            会话 <code>{payload?.sessionId ?? sid}</code> · memory 按会话隔离，user / knowledge 全局共享
           </span>
         </div>
       </header>

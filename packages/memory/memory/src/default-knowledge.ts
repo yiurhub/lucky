@@ -19,7 +19,7 @@ export const DEFAULT_DIALOGUES_JSONL = ''
 export const DEFAULT_FACTS: Record<string, string> = {
   docs: 'Knowledge docs: worldview.md (persona worldview), dialogues.jsonl (example dialogues), facts.json (core knowledge).',
   memory:
-    'Curated long-term memory, stored in the dsh memory domain. Tool: memory (add / replace / remove, or one atomic batch via operations), with targets memory (agent notes) and user (user profile). Entries are injected into every future turn as a <notes> block, so keep them compact and high-signal.',
+    "Curated long-term memory — files under ~/.lucky/memory: USER.md is the profile every session shares, <sid>/MEMORY.md one session's own notes. Tool: memory (add / replace / remove, or one atomic batch via operations), targets memory (this session) and user (the shared profile). Entries are injected into every turn of their scope as a <notes> block, so keep them compact and high-signal.",
   skills:
     "Reusable agent behaviors. User-installed skills live at ~/.lucky/skills/<name>/SKILL.md. All registered skills merge into one metadata-only <available_skills> index (name + description). Format: YAML frontmatter + markdown body; full bodies are NOT pre-loaded. To follow a skill's workflow, call the `skill` tool with its name - it returns the SKILL.md markdown body as the tool result. Marketplace: skills.sh (https://skills.sh).",
 }
