@@ -17,10 +17,9 @@ import {
   IconCheckOutline16,
   IconPlusOutline16,
   IconRefreshOutline16,
-  IconTrashOutline16,
   IconWarningOutline16,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import { EmptyState, Button, Dropdown, TextInput, Badge, useAdaptiveCount } from '@lucky/ui-primitives'
+import { EmptyState, Button, Dropdown, TextInput, Badge, Icon, useAdaptiveCount } from '@lucky/ui-primitives'
 import {
   listPermissionRules,
   addPermissionRule,
@@ -426,16 +425,17 @@ function RuleGroup({
                 {label}
               </code>
               <Badge variant="neutral">{r.layer}</Badge>
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                iconOnly
                 className={sc('perm-row-del')}
                 onClick={() => { onRemove(r) }}
                 disabled={removing === key}
                 aria-label={`删除规则 ${label}`}
                 title="删除"
               >
-                <IconTrashOutline16 size={14} />
-              </button>
+                <Icon name="trash" size={14} />
+              </Button>
             </div>
           )
         })}
