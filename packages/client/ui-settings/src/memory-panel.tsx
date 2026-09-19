@@ -101,8 +101,8 @@ function DetailSidebar({ detail, onClose }: { detail: GraphNodeDetail; onClose: 
           <Icon name={KIND_ICON[detail.kind] ?? 'info'} size={11} />
           {KIND_LABEL[detail.kind]}
         </span>
-        <button type="button" className={m('memory-side-close')} onClick={onClose} aria-label="关闭详情">
-          ✕
+        <button type="button" className="ui-modal-close" onClick={onClose} aria-label="关闭详情">
+          <Icon name="close" size={14} />
         </button>
       </div>
       <h3 className={m('memory-side-title')}>{detail.title}</h3>

@@ -83,28 +83,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.perm-row-del {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--r-sm);
-  border: none;
-  background: transparent;
-  color: var(--dsw-alias-label-tertiary);
-  cursor: pointer;
-  opacity: 0;
-  transition: color 0.15s ease, background 0.15s ease, opacity var(--ds-transition-duration) var(--ds-ease-in-out);
-}
-.perm-row:hover .perm-row-del,
-.perm-row:focus-within .perm-row-del { opacity: 1; }
-.perm-row-del:hover:not(:disabled) {
-  color: var(--dsw-alias-state-error-primary);
-  background: var(--dsw-alias-state-error-secondary);
-}
-.perm-row-del:disabled { cursor: default; opacity: 0.5; }
+/* The row's delete is the console's list delete (`Button variant="ghost"
+   iconOnly` with the shared `.list-del` colours) — always in its slot, so the
+   row reads as rule · layer · delete rather than leaving a gap. */
 .perm-row:global(.is-skeleton) {
   border-color: transparent;
   background: transparent;
@@ -113,5 +94,5 @@
 .perm-sk-glyph { width: 20px; height: 20px; border-radius: 999px; }
 .perm-sk-pattern { flex: 1 1 auto; min-width: 0; display: inline-flex; }
 .perm-sk-badge { width: 40px; height: 16px; border-radius: 999px; }
-.perm-sk-del   { width: 24px; height: 24px; border-radius: var(--r-sm); }
+.perm-sk-del   { width: 28px; height: 28px; border-radius: var(--r-sm); }
 @keyframes shell-rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }

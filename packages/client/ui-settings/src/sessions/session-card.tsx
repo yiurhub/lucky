@@ -134,7 +134,7 @@ export function SessionCard({
           iconOnly
           aria-label="删除"
           title="删除"
-          className={sc('session-card-delete')}
+          className="list-del"
           onClick={onRemove}
         >
           <Icon name="trash" size={14} />

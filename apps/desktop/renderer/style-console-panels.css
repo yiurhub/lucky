@@ -539,6 +539,11 @@
 }
 .ui-modal-close:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .ui-modal-close:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--dsw-alias-border-l3); }
+/* The console's list-row delete — the session cards' ghost icon button, one
+   rule for every list that carries one: quiet until hovered, then the error
+   hue. Lists pass this as the button's own className. */
+.list-del { color: var(--dsw-alias-label-tertiary); }
+.list-del:hover { color: var(--dsw-alias-state-error-primary); }
 .ui-modal-body {
   font-size: 12px;
   line-height: 1.6;

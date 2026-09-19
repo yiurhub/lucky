@@ -228,14 +228,16 @@ export function TtsPanel(): React.JSX.Element {
                     )}
                     <Button
                       variant="ghost"
+                      iconOnly
                       aria-label="删除"
                       title="删除"
+                      className="list-del"
                       onClick={(ev) => {
                         ev.stopPropagation()
                         void deletePreset(p.id)
                       }}
                     >
-                      <Icon name="trash" size={12} />
+                      <Icon name="trash" size={14} />
                     </Button>
                   </>
                 }
@@ -295,14 +297,16 @@ export function TtsPanel(): React.JSX.Element {
                       )}
                       <Button
                         variant="ghost"
+                        iconOnly
                         aria-label="删除"
                         title="删除"
+                        className="list-del"
                         onClick={(ev) => {
                           ev.stopPropagation()
                           void deleteEngine(e.providerId, e.modelId)
                         }}
                       >
-                        <Icon name="trash" size={12} />
+                        <Icon name="trash" size={14} />
                       </Button>
                     </>
                   }

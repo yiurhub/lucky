@@ -334,21 +334,6 @@
 .memory-side-badge.is-fact .memory-side-badge-dot { background: var(--dsw-static-green-500); }
 .memory-side-badge.is-persona { color: var(--dsw-static-amber-600); }
 .memory-side-badge.is-persona .memory-side-badge-dot { background: var(--dsw-static-amber-500); }
-.memory-side-close {
-  width: 24px;
-  height: 24px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 12px;
-  cursor: pointer;
-  transition: color var(--ds-transition-duration) var(--ds-ease-in-out), border-color var(--ds-transition-duration) var(--ds-ease-in-out);
-}
-.memory-side-close:hover { color: var(--dsw-alias-label-primary); border-color: var(--dsw-alias-border-l2); }
 .memory-side-title {
   font-family: var(--dsw-font-family);
   font-size: 14px;
@@ -404,8 +389,7 @@
   .memory-bar-fill,
   .memory-graph-chip,
   .memory-graph-search input,
-  .memory-graph-zoom button,
-  .memory-side-close {
+  .memory-graph-zoom button {
     transition: none;
   }
 }
