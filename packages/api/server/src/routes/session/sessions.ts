@@ -42,16 +42,21 @@ const app = new Hono()
 app.get('/', async (c) => {
   const active = getActiveSessionId()
   const sessions = await listSessions()
-  const [statsResults, promptResults, dshResults] = await Promise.all([
-    Promise.allSettled(sessions.map(s => computeSessionStats(s.id))),
+  // dsh's own session views (blank bit, context pressure, token totals) —
+  // observed once per session and shared: the stats below read the same
+  // projections, so a second observation per row would only repeat the fold.
+  const dshResults = await Promise.allSettled(sessions.map(s => dshSessionViews(s.id)))
+  const [statsResults, promptResults] = await Promise.all([
+    Promise.allSettled(
+      sessions.map((s, i) =>
+        computeSessionStats(s.id, dshResults[i].status === 'fulfilled' ? dshResults[i].value : undefined),
+      ),
+    ),
     // The first prompt is the title fallback only: a titled row cannot show
     // it, so its transcript is never loaded for one.
     Promise.allSettled(
       sessions.map(s => (s.title ? Promise.resolve<SessionMessage[]>([]) : loadArchivedMessages(s.id))),
     ),
-    // dsh's own session views (blank bit, context pressure, token totals)
-    // from one observation per session.
-    Promise.allSettled(sessions.map(s => dshSessionViews(s.id))),
   ])
   const data: SessionListItem[] = await Promise.all(
     sessions.map(async (s, i): Promise<SessionListItem> => {

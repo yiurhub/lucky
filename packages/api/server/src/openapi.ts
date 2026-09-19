@@ -35,7 +35,6 @@ export const openapiSpec = {
                     status: { type: 'string', example: 'ok' },
                     agent: { type: 'string', example: 'ready' },
                     connections: { type: 'integer', example: 0 },
-                    sessions: { type: 'integer', example: 2 },
                   },
                 },
               },

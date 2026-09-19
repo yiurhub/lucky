@@ -7,7 +7,7 @@ import { getSession } from './config.js'
 import { dshLogVersion, dshSessionViews, dshTrajectoryKinds } from '@lucky/dsh-core/read.js'
 import { getEffectiveModelConfig } from '@lucky/providers/providers.js'
 import { loadConfig } from '@lucky/settings/store.js'
-import { cachedByMtimes } from '@lucky/bootstrap/cache.js'
+import { cachedByKey } from '@lucky/bootstrap/cache.js'
 
 /** Structural face of the host's llm facility (dsh types it generically). */
 interface LlmFace {
@@ -53,23 +53,34 @@ export async function sessionReasoning(modelId?: string): Promise<LlmModelReason
  *  meter's provider-reported cumulative usage and its context pressure, plus
  *  the trajectory kind counts — all maintained as events commit, so a session
  *  row or its stats cost one observation instead of a transcript fold. Cached
- *  on the dsh log version so repeated polls are free. */
-export async function computeSessionStats(id: string): Promise<SessionStats | null> {
+ *  on the dsh log version so repeated polls are free.
+ *
+ *  `views` lets a caller that already observed the session hand its
+ *  observation in rather than pay for a second one (the session list reads the
+ *  same projections to build its rows). */
+export async function computeSessionStats(
+  id: string,
+  views?: Awaited<ReturnType<typeof dshSessionViews>>,
+): Promise<SessionStats | null> {
   const session = await getSession(id)
   if (!session) return null
   // The transcript advances with the dsh log — its version is the cache key,
   // along with the effective model: a default-model switch (providers page)
   // must re-resolve reasoning metadata even when the log version stands still.
+  // Key-only caching: dsh re-folds the log's projections on every observation
+  // (its own persisted checkpoint only shortens the tail), so an entry that
+  // expired on the wall clock while the version stood still would re-pay that
+  // fold on every read of a page nobody had touched for a while.
   const version = await dshLogVersion(id).catch(() => null)
   const modelId = session.config.model || loadConfig().defaults.model.primary || ''
   const key = `stats:${id}:${version != null ? `dsh${version}` : 'live'}:${modelId}`
-  return cachedByMtimes(key, [], async () => {
+  return cachedByKey(key, async () => {
     // Effective model: a session with an empty model follows the global
     // default, so resolve it the same way resolveModelId does for the LLM.
     const cfg = getEffectiveModelConfig(modelId)
-    const views = await dshSessionViews(id)
-    const totals = views.tokenUsage
-    const pressure = views.contextPressure
+    const observed = views ?? (await dshSessionViews(id))
+    const totals = observed.tokenUsage
+    const pressure = observed.contextPressure
     const contextWindow = pressure?.contextWindow ?? cfg?.model.contextWindow ?? 0
     const maxTokens = cfg?.model.maxTokens ?? 0
     // Prompt-side pressure of the latest request — the numerator dsh's own

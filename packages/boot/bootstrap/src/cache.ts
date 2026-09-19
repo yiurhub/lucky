@@ -56,6 +56,20 @@ export function cachedJson<T>(key: string, file: string, loader: () => T | Promi
   return cachedByMtimes(key, [file], loader)
 }
 
+/** For a key that carries its own change signal — a dsh log revision, a
+ *  version stamp — so the entry is valid exactly as long as the key is asked
+ *  for, and no mtime can be missed. The wall-clock TTL above exists to rescue
+ *  mtime-keyed entries whose signal went quiet; applied to a version-keyed
+ *  entry it is pure cost, since a keyed read that nothing has changed would
+ *  re-fold the same transcript. */
+export async function cachedByKey<T>(key: string, loader: () => T | Promise<T>): Promise<T> {
+  const existing = cache.get(key) as Entry<T> | undefined
+  if (existing) return existing.value
+  const value = await loader()
+  cache.set(key, { mtimes: [], value }, { ttl: 0 })
+  return value
+}
+
 /** Caches the serialised string so the route can `c.body(str, …)` and
  *  skip Hono's per-response `JSON.stringify`. */
 export async function cachedJsonString(

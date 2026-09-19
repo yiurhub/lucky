@@ -27,6 +27,11 @@ const SESSION_ROW_PX = 111
 const SESSION_ROW_PX_NARROW = 291
 const NARROW_CARD_QUERY = '(max-width: 720px)'
 
+/** Floor on the spacing between two list reads. The socket below fires once
+ *  per dsh projection change — many per second while a turn runs — and a read
+ *  per event puts a burst of overlapping requests on the list route. */
+const REFRESH_MIN_MS = 400
+
 /** Whether the card's single-column breakpoint is in force. Read after mount
  *  and on every breakpoint change — the console is resizable, and the pitch
  *  the count divides by has to move with it. */
@@ -64,6 +69,15 @@ export function SessionsPanel(): React.JSX.Element {
   // actual delete fires only when the user clicks the danger confirm button.
   const [pendingDelete, setPendingDelete] = useState<Session | null>(null)
   const [deleting, setDeleting] = useState(false)
+  // List reads are a serialized chain — one in flight, at most one queued
+  // behind it — and carry the write generation they were issued under: a read
+  // that started before a write describes the list as it was then, so its late
+  // response is dropped rather than replacing the fresh one. That late
+  // response is what used to put a deleted session back on screen.
+  const chain = useRef<Promise<void>>(Promise.resolve())
+  const queued = useRef<{ gen: number; done: Promise<void> } | null>(null)
+  const writeGen = useRef(0)
+  const readAt = useRef(0)
   // Refs for auto-scrolling the active card into view on first paint.
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({})
 
@@ -74,16 +88,34 @@ export function SessionsPanel(): React.JSX.Element {
     if (personas.length > 0 && !newPersona) setNewPersona(personas[0].id)
   }, [personas, newPersona])
 
-  async function refresh(): Promise<void> {
-    try {
-      setLoadError(null)
-      const list = await window.lucky.sessions.list()
-      const valid = Array.isArray(list) ? list.filter((s): s is Session => typeof s.id === 'string') : []
-      setSessions(valid)
-    } catch (e) {
-      setLoadError(e instanceof Error ? errorMessage(e) : String(e))
-      setSessions([])
-    }
+  function refresh(afterWrite = false): Promise<void> {
+    if (afterWrite) writeGen.current++
+    const gen = writeGen.current
+    // Join a read that has not been issued yet; a caller arriving during one
+    // queues behind it, so no two reads are ever in flight together.
+    const waiting = queued.current
+    if (waiting && waiting.gen === gen) return waiting.done
+    const done = chain.current.then(async () => {
+      queued.current = null
+      const wait = Math.max(0, readAt.current + REFRESH_MIN_MS - Date.now())
+      if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait))
+      readAt.current = Date.now()
+      // A write landed while this read waited — its own read supersedes it.
+      if (gen !== writeGen.current) return
+      try {
+        setLoadError(null)
+        const list = await window.lucky.sessions.list()
+        if (gen !== writeGen.current) return
+        setSessions(Array.isArray(list) ? list.filter((s): s is Session => typeof s.id === 'string') : [])
+      } catch (e) {
+        if (gen !== writeGen.current) return
+        setLoadError(e instanceof Error ? errorMessage(e) : String(e))
+        setSessions([])
+      }
+    })
+    chain.current = done
+    queued.current = { gen, done }
+    return done
   }
   // Gated on the readiness dot like every other backend-owned read in this
   // window: a panel that mounts before `lucky serve` answers asks it nothing.
@@ -182,7 +214,7 @@ export function SessionsPanel(): React.JSX.Element {
     await window.lucky.sessions.bind(id)
     await window.lucky.settings.update({ sessionId: id })
     invalidateSettingsCache()
-    await refresh()
+    await refresh(true)
   }
 
   /** Rebind one session's persona without touching the active session —
@@ -190,14 +222,14 @@ export function SessionsPanel(): React.JSX.Element {
    *  thing that moves. */
   async function bindSessionPersona(id: string, personaId: string): Promise<void> {
     await window.lucky.sessions.bindPersona(id, personaId)
-    await refresh()
+    await refresh(true)
   }
 
   /** Rebind one session's model — dsh's own selection, so dsh's picker and
    *  the session's next request follow. */
   async function bindSessionModel(id: string, modelId: string): Promise<void> {
     await setSessionModel(id, modelId)
-    await refresh()
+    await refresh(true)
   }
 
   function remove(id: string): void {
@@ -210,11 +242,15 @@ export function SessionsPanel(): React.JSX.Element {
 
   async function confirmDelete(): Promise<void> {
     if (!pendingDelete || deleting) return
+    const { id } = pendingDelete
     setDeleting(true)
     try {
-      await window.lucky.sessions.delete(pendingDelete.id)
+      await window.lucky.sessions.delete(id)
+      // Gone on the backend — drop the row now rather than waiting on the
+      // re-read, which the write generation keeps from reviving it.
+      setSessions(prev => prev?.filter(s => s.id !== id) ?? prev)
       setPendingDelete(null)
-      await refresh()
+      await refresh(true)
     } finally {
       setDeleting(false)
     }
