@@ -47,8 +47,8 @@ dsh 插件行来自 bundle patch：
 - **仓库。** `USER_SKILLS_DIR`、`list()`、`get(name)`、`exists(name)`、`search(keyword)`，以及完整性检查对 `verify(name)` / `verifyAll()` —— 目录、SKILL.md、已校验的 frontmatter 与来源 sidecar。
 - **枢纽。** `searchHub(query, baseUrl?)`、`downloadHub(id, baseUrl?)`、`install(hubId, registryId?)`、`installSource(source)`、`initDefaultSkills()`、`update(name)`、`uninstall(name)`。
 - **dsh 原生视图。** `registrySkills()` 与 `registryGet(name)` 把共享目录中的非 lucky 条目投影成同样的行形状，于是一个面板能同时列出两者，又不混淆正文归谁所有。
-- **提示词渲染。** `load(name, sessionId?)`、`loadAll()`、`preprocessSkillContent(content, skillDir?, sessionId?)`、`validate(content)`。
-- **开关。** 基于 `~/.lucky/skills.json` 的 `getDisabled()` / `setDisabled(name, enabled)`。
+- **提示词渲染。** `load(name, sessionId?)`、`preprocessSkillContent(content, skillDir?, sessionId?)`、`validate(content)`。
+- **开关。** `setDisabled(name, enabled)` 改写技能自己的 `disable-model-invocation` frontmatter —— 这正是 provider 认的开关，所以各处读到的状态一致 —— `InstalledSkill.enabled` 反映它。
 - **适配器。** 来自 `@lucky/skill/sources/index.js` 与 `/sources/types.js` 的 `SKILL_ADAPTERS` 与 `SkillSourceAdapter` 契约。
 
 ### 可观测的成功与失败
@@ -57,9 +57,7 @@ dsh 插件行来自 bundle patch：
 
 `load()` 对已禁用技能返回 `null`，与对不存在技能的行为完全一致，因此关闭的技能对模型不可见。宿主在线时它先问 `ctx.skills`，注册表读取抛错时退回本地仓库；`modelInvocable: false` 的条目永不渲染。加载到的正文前会加上技能的基目录前缀，并展开 `${CLAUDE_SKILL_DIR}` 与 `${CLAUDE_SESSION_ID}`，因此会调用自带脚本的技能能正确解析路径。
 
-`loadAll()` 渲染可用技能索引，超过 8,000 字符时以显式的截断标记收尾 —— 索引永远挤不掉对话，而单个技能的正文仍可通过 skill 工具完整加载。
-
-插件在每次变化时全量重同步：枢纽路径戳 `luckySkillBridge.refresh()`（即时且确定），技能根上的递归文件系统监听则兜住其他一切 —— 手改、别的工具新建的目录 —— 去抖 300 毫秒。已禁用的技能照样注册，只是两个调用标志都关掉：在两个循环的模型面与用户面上都不可见，但仍列在管理面里。不符合 dsh kebab-case 语法的名字被跳过 —— 反正它永远无法经由注册表被寻址。
+模型读的目录是 dsh 的，不是这个服务的：`plugins/lucky-skill` 把 `@deepseek-ai/dsh-skill-filesystem` 挂到技能根上，dsh 的 `tool-skill` 渲染 `<available_skills>` 索引并提供单个技能的正文。留在这里的是枢纽往返与磁盘存储 —— 安装写文件、provider 的监听接手，而 `frontmatter.ts` 套用 provider 自己的解析规则，让两边对"什么算一个技能"的判断一致。
 
 -----
 
@@ -83,6 +81,7 @@ dsh 插件行来自 bundle patch：
 | 文件 | 职责 |
 |---|---|
 | [`src/skill.ts`](src/skill.ts) | 仓库扫描与解析、枢纽搜索/下载、带隔离的安装、完整性检查、提示词渲染、默认播种 |
+| [`src/frontmatter.ts`](src/frontmatter.ts) | 按 dsh provider 规则解析 SKILL.md frontmatter —— 切分、字段的宽松回退、调用开关 |
 | [`src/sources/index.ts`](src/sources/index.ts) | `SKILL_ADAPTERS` 映射 —— 所有来源的唯一分发表 |
 | [`src/sources/types.ts`](src/sources/types.ts) | `SkillAdapter` 判别式、`SkillBundle`，以及 `SkillSourceAdapter` 契约 |
 | [`src/sources/skillsh.ts`](src/sources/skillsh.ts) | skills.sh 兼容枢纽：`/api/search`、`/api/download/<owner>/<repo>/<slug>` |
@@ -120,7 +119,7 @@ dsh 插件行来自 bundle patch：
 
 #### 模型看到什么
 
-`loadAll()` 把合并后的目录渲染成 `<available_skills>` 索引 —— 只有名字与描述，没有正文 —— 每条带位置标签。渲染文本上限 8,000 字符，末尾的标记提示模型用 skill 工具加载具体技能。
+索引是 dsh 的，不是这个包的。dsh 的 `tool-skill` 从 `ctx.skills` 渲染 `<available_skills>` 列表，并用 `skill` 工具提供每个正文；这个包决定的是 provider 能找到哪些文件、每个文件的 frontmatter 写了什么。frontmatter 带 `disable-model-invocation` 的技能会被 provider 从索引里过滤掉 —— 也就是 `setDisabled` 写的那个开关。
 
 #### Token 影响
 

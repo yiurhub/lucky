@@ -1,3 +1,4 @@
+import { errorMessage } from '@lucky/util-core/errors.js'
 /** Telegram platform adapter — Hermes `plugins/platforms/telegram/adapter.py`
  *  `TelegramAdapter` core-behavior port. Uses the Bot API directly via fetch
  *  (no library dependency — the Bot API is a simple HTTPS endpoint, and calling
@@ -16,98 +17,98 @@
  *  Advanced Hermes features (rich text finalize, inline keyboards, forum topics,
  *  text batching) are documented follow-ups — each is a substantial port from
  *  the 8800-line Hermes adapter. */
-import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js';
-import type { PlatformConfig, SendResult, InboundAttachment, InboundMessage, SessionSource } from '../types.js';
-import { chunkMarkdown, stripMarkdownV2, toMarkdownV2 } from '../markdown.js';
-import { deliverReply, dispatchInbound, streamSink } from '../index.js';
-import logger from '../logger.js';
+import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js'
+import type { PlatformConfig, SendResult, InboundAttachment, InboundMessage, SessionSource } from '../types.js'
+import { chunkMarkdown, stripMarkdownV2, toMarkdownV2 } from '../markdown.js'
+import { deliverReply, dispatchInbound, streamSink } from '../index.js'
+import logger from '../logger.js'
 
-const log = logger('gateway:telegram');
-const BOT_API_BASE = 'https://api.telegram.org';
-const MAX_MESSAGE_LENGTH = 4096;
-const POLL_TIMEOUT_SECONDS = 30;
+const log = logger('gateway:telegram')
+const BOT_API_BASE = 'https://api.telegram.org'
+const MAX_MESSAGE_LENGTH = 4096
+const POLL_TIMEOUT_SECONDS = 30
 /** Upper bound for one inbound file pulled through getFile (Bot API cap 20MB;
  *  the conversation only wants comfortably-sized media). */
-const MAX_INBOUND_BYTES = 8 * 1024 * 1024;
+const MAX_INBOUND_BYTES = 8 * 1024 * 1024
 /** A rejection the poll cannot come back from — the token no longer works, so
  *  retrying it forever keeps a dead instance reported as connected. */
-const AUTH_FAILURE = /unauthorized|forbidden/i;
+const AUTH_FAILURE = /unauthorized|forbidden/i
 
 interface TelegramMessage {
-  message_id: number;
-  chat: { id: number; type: string; title?: string; username?: string };
-  from?: { id: number; first_name?: string; username?: string };
-  text?: string;
-  caption?: string;
-  photo?: Array<{ file_id: string; file_size?: number }>;
-  document?: { file_id: string; file_name?: string; mime_type?: string; file_size?: number };
-  reply_to_message?: { message_id: number };
+  message_id: number
+  chat: { id: number; type: string; title?: string; username?: string }
+  from?: { id: number; first_name?: string; username?: string }
+  text?: string
+  caption?: string
+  photo?: Array<{ file_id: string; file_size?: number }>
+  document?: { file_id: string; file_name?: string; mime_type?: string; file_size?: number }
+  reply_to_message?: { message_id: number }
 }
 
 /** Call a Bot API method via fetch. Hermes parity: config.extra.base_url
  *  overrides the API host (for a local telegram-bot-api server, 2GB file cap). */
 async function botApi(token: string, method: string, body: Record<string, unknown>, baseUrl?: string): Promise<any> {
-  const base = baseUrl || BOT_API_BASE;
+  const base = baseUrl || BOT_API_BASE
   const res = await fetch(`${base}/bot${token}/${method}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
-  });
-  const json = (await res.json()) as { ok: boolean; result?: any; description?: string };
-  if (!json.ok) throw new Error(`Telegram ${method}: ${json.description ?? 'unknown error'}`);
-  return json.result;
+  })
+  const json = (await res.json()) as { ok: boolean; result?: any; description?: string }
+  if (!json.ok) throw new Error(`Telegram ${method}: ${json.description ?? 'unknown error'}`)
+  return json.result
 }
 
 export class TelegramAdapter implements BasePlatformAdapter {
-  readonly kind = 'telegram';
-  readonly displayName = 'Telegram';
-  readonly platform: string;
-  onTransportLost?: (reason: string) => void;
+  readonly kind = 'telegram'
+  readonly displayName = 'Telegram'
+  readonly platform: string
+  onTransportLost?: (reason: string) => void
 
-  private token!: string;
-  private baseUrl?: string;
-  private polling = false;
-  private offset = 0;
-  private pollAbort?: AbortController;
+  private token!: string
+  private baseUrl?: string
+  private polling = false
+  private offset = 0
+  private pollAbort?: AbortController
   /** Run id of the live poll loop: a request already in flight when the loop
    *  is replaced returns into a loop that is no longer the current one. */
-  private pollToken = 0;
-  private replyToMode: 'off' | 'first' | 'all' = 'first';
+  private pollToken = 0
+  private replyToMode: 'off' | 'first' | 'all' = 'first'
 
   constructor(instanceId: string) {
-    this.platform = instanceId;
+    this.platform = instanceId
   }
 
   connect = async (opts: { config: PlatformConfig; isReconnect?: boolean }): Promise<boolean> => {
-    const token = opts.config.token;
+    const token = opts.config.token
     if (!token) {
-      log.error('no bot token configured');
-      return false;
+      log.error('no bot token configured')
+      return false
     }
-    this.token = token;
-    this.baseUrl = opts.config.extra.base_url as string | undefined;
-    this.replyToMode = opts.config.replyToMode;
+    this.token = token
+    this.baseUrl = opts.config.extra.base_url as string | undefined
+    this.replyToMode = opts.config.replyToMode
     // Verify the token with getMe before starting the loop.
     try {
-      const me = await botApi(this.token, 'getMe', {}, this.baseUrl);
-      log.info({ username: me.username }, 'connected');
-    } catch (e: any) {
-      log.error({ err: e.message }, 'getMe failed — invalid token?');
-      return false;
+      const me = await botApi(this.token, 'getMe', {}, this.baseUrl)
+      log.info({ username: me.username }, 'connected')
+    } catch (e) {
+      log.error({ err: errorMessage(e) }, 'getMe failed — invalid token?')
+      return false
     }
     // Cold boot: drop pending updates (Hermes is_reconnect=false parity).
     if (!opts.isReconnect) {
       try {
-        const updates = await botApi(this.token, 'getUpdates', { offset: -1 }, this.baseUrl);
-        if (updates[0]) this.offset = updates[0].update_id + 1;
+        const updates = await botApi(this.token, 'getUpdates', { offset: -1 }, this.baseUrl)
+        if (updates[0]) this.offset = updates[0].update_id + 1
       } catch {
         /* ignore */
       }
     }
-    this.polling = true;
-    void this.pollLoop(++this.pollToken);
-    return true;
-  };
+    this.polling = true
+    void this.pollLoop(++this.pollToken)
+    return true
+  }
 
   /** getUpdates long-polling loop (Hermes start_polling parity). Each update
    *  with a text or media message → InboundMessage → dispatchInbound. A failed
@@ -115,32 +116,32 @@ export class TelegramAdapter implements BasePlatformAdapter {
    *  recover from is reported, a transient one is retried here. */
   private async pollLoop(run: number): Promise<void> {
     while (this.polling && run === this.pollToken) {
-      this.pollAbort = new AbortController();
+      this.pollAbort = new AbortController()
       try {
         const updates = await botApi(
           this.token,
           'getUpdates',
           { offset: this.offset, timeout: POLL_TIMEOUT_SECONDS },
-          this.baseUrl
-        );
+          this.baseUrl,
+        )
         for (const update of updates) {
-          this.offset = update.update_id + 1;
-          const msg = update.message as TelegramMessage | undefined;
+          this.offset = update.update_id + 1
+          const msg = update.message as TelegramMessage | undefined
           // A caption rides `caption`, not `text`, so media needs its own
           // admission — a photo or document (with or without a caption) would
           // otherwise be dropped here before the attachment pull ever ran.
-          if (msg && (msg.text || msg.caption || msg.photo?.length || msg.document)) void this.handleInbound(msg);
+          if (msg && (msg.text || msg.caption || msg.photo?.length || msg.document)) void this.handleInbound(msg)
         }
-      } catch (e: any) {
-        if (!this.polling || run !== this.pollToken) break;
-        if (AUTH_FAILURE.test(e.message)) {
-          this.polling = false;
-          log.error({ err: e.message }, 'getUpdates rejected — reconnecting');
-          this.onTransportLost?.(e.message);
-          break;
+      } catch (e) {
+        if (!this.polling || run !== this.pollToken) break
+        if (AUTH_FAILURE.test(errorMessage(e))) {
+          this.polling = false
+          log.error({ err: errorMessage(e) }, 'getUpdates rejected — reconnecting')
+          this.onTransportLost?.(errorMessage(e))
+          break
         }
-        log.warn({ err: e.message }, 'getUpdates failed — retrying');
-        await new Promise((resolve) => setTimeout(resolve, 3000));
+        log.warn({ err: errorMessage(e) }, 'getUpdates failed — retrying')
+        await new Promise(resolve => setTimeout(resolve, 3000))
       }
     }
   }
@@ -149,126 +150,130 @@ export class TelegramAdapter implements BasePlatformAdapter {
    *  photo wins). A pull that fails or overflows keeps a byte-less placeholder,
    *  so the turn still runs and the attachment is noted rather than dropped. */
   private async pullAttachments(msg: TelegramMessage): Promise<InboundAttachment[]> {
-    const photo = msg.photo?.filter((p) => (p.file_size ?? 0) <= MAX_INBOUND_BYTES).at(-1);
-    const doc = msg.document && (msg.document.file_size ?? 0) <= MAX_INBOUND_BYTES ? msg.document : undefined;
+    const photo = msg.photo?.filter(p => (p.file_size ?? 0) <= MAX_INBOUND_BYTES).at(-1)
+    const doc = msg.document && (msg.document.file_size ?? 0) <= MAX_INBOUND_BYTES ? msg.document : undefined
+    // Annotated rather than asserted: the ternary's literals would otherwise
+    // widen to `string` and no longer fit the attachment's kind.
+    const docKind: 'image' | 'file' = doc?.mime_type?.startsWith('image/') ? 'image' : 'file'
     const picks = [
       photo && { fileId: photo.file_id, kind: 'image' as const, mediaType: 'image/jpeg', name: 'photo.jpg' },
       doc && {
         fileId: doc.file_id,
-        kind: (doc.mime_type?.startsWith('image/') ? 'image' : 'file') as 'image' | 'file',
+        kind: docKind,
         mediaType: doc.mime_type ?? 'application/octet-stream',
         name: doc.file_name ?? 'document',
       },
-    ].filter((p) => !!p);
-    const out: InboundAttachment[] = [];
+    ].filter(p => !!p)
+    const out: InboundAttachment[] = []
     for (const pick of picks) {
-      const placeholder: InboundAttachment = { kind: pick.kind, mediaType: pick.mediaType, name: pick.name };
+      const placeholder: InboundAttachment = { kind: pick.kind, mediaType: pick.mediaType, name: pick.name }
       try {
         const file = (await botApi(this.token, 'getFile', { file_id: pick.fileId }, this.baseUrl)) as {
-          file_path?: string;
-        };
+          file_path?: string
+        }
         const res = file.file_path
           ? await fetch(`${this.baseUrl || BOT_API_BASE}/file/bot${this.token}/${file.file_path}`)
-          : undefined;
+          : undefined
         if (!res?.ok) {
-          out.push(placeholder);
-          continue;
+          out.push(placeholder)
+          continue
         }
-        out.push({ ...placeholder, data: Buffer.from(await res.arrayBuffer()).toString('base64') });
-      } catch (e: any) {
-        log.warn({ err: e.message }, 'attachment pull failed — noted without bytes');
-        out.push(placeholder);
+        out.push({ ...placeholder, data: Buffer.from(await res.arrayBuffer()).toString('base64') })
+      } catch (e) {
+        log.warn({ err: errorMessage(e) }, 'attachment pull failed — noted without bytes')
+        out.push(placeholder)
       }
     }
-    return out;
+    return out
   }
 
   /** Build a SessionSource + InboundMessage from a Telegram message, dispatch
    *  to the agent, deliver the reply back. Hermes _handle_text_message parity. */
   private async handleInbound(msg: TelegramMessage): Promise<void> {
-    const attachments = await this.pullAttachments(msg);
-    const text = (msg.text ?? msg.caption ?? '').trim();
-    if (!text && !attachments.length) return;
+    const attachments = await this.pullAttachments(msg)
+    const text = (msg.text ?? msg.caption ?? '').trim()
+    if (!text && !attachments.length) return
     const source: SessionSource = {
       platform: this.platform,
       chatId: String(msg.chat.id),
       userId: msg.from ? String(msg.from.id) : undefined,
       name: msg.chat.title ?? msg.chat.username ?? msg.from?.first_name ?? msg.chat.id.toString(),
-    };
+    }
     const inbound: InboundMessage = {
       source,
       text,
       replyToMessageId: msg.reply_to_message ? String(msg.reply_to_message.message_id) : undefined,
       ...(attachments.length ? { attachments } : {}),
-    };
+    }
     try {
-      await this.sendTyping(String(msg.chat.id));
-      const sink = streamSink(inbound);
-      const reply = await dispatchInbound(inbound, sink.onDelta);
-      if (reply) await deliverReply(inbound, reply, sink);
-    } catch (e: any) {
-      log.error({ err: e.message, chatId: msg.chat.id }, 'inbound handling failed');
-      await this.send(String(msg.chat.id), `[error: ${e.message}]`).catch(() => {});
+      await this.sendTyping(String(msg.chat.id))
+      const sink = streamSink(inbound)
+      const reply = await dispatchInbound(inbound, sink.onDelta)
+      if (reply) await deliverReply(inbound, reply, sink)
+    } catch (e) {
+      log.error({ err: errorMessage(e), chatId: msg.chat.id }, 'inbound handling failed')
+      await this.send(String(msg.chat.id), `[error: ${errorMessage(e)}]`).catch(() => {})
     }
   }
 
-  disconnect = async (): Promise<void> => {
-    this.polling = false;
-    this.pollToken++;
-    this.pollAbort?.abort();
-  };
+  disconnect = (): Promise<void> => {
+    this.polling = false
+    this.pollToken++
+    this.pollAbort?.abort()
+    return Promise.resolve()
+  }
 
   /** sendMessage with reply threading + MarkdownV2 + 4096-char chunking
    *  (Hermes send parity, adapter.py:4432). Reply threading follows
    *  replyToMode: off/first/all. */
   send = async (chatId: string, content: string, replyTo?: string, metadata?: SendMetadata): Promise<SendResult> => {
-    if (!content?.trim()) return { success: true };
-    const formatted = toMarkdownV2(content);
+    if (!content?.trim()) return { success: true }
+    const formatted = toMarkdownV2(content)
     // A streaming preview is one message its sink keeps editing, so it is never
     // split — escaping can push the formatted text past the cap, and the
     // closing edit replaces the whole preview anyway.
     const chunks =
       metadata?.preview === true
         ? [formatted.slice(0, MAX_MESSAGE_LENGTH)]
-        : chunkMarkdown(formatted, MAX_MESSAGE_LENGTH);
-    return this.postChunks(chatId, chunks, replyTo);
-  };
+        : chunkMarkdown(formatted, MAX_MESSAGE_LENGTH)
+    return this.postChunks(chatId, chunks, replyTo)
+  }
 
   /** Send already-formatted chunks in order, returning the last message id (the
    *  one a streaming reply edits). A chunk Telegram refuses to parse falls back
    *  to its unescaped text, so a formatting rejection never loses an answer. */
   private async postChunks(chatId: string, chunks: string[], replyTo?: string): Promise<SendResult> {
-    let lastId: string | undefined;
+    let lastId: string | undefined
     try {
       for (let i = 0; i < chunks.length; i++) {
-        const replyToId = this.resolveReplyTo(replyTo, i, chunks.length);
+        const replyToId = this.resolveReplyTo(replyTo, i, chunks.length)
         const params = (text: string, parse: boolean): Record<string, unknown> => ({
           chat_id: chatId,
           text,
           ...(parse ? { parse_mode: 'MarkdownV2' } : {}),
           ...(replyToId ? { reply_to_message_id: parseInt(replyToId, 10) } : {}),
-        });
-        let result: { message_id: number };
+        })
+        let result: { message_id: number }
         try {
-          result = await botApi(this.token, 'sendMessage', params(chunks[i]!, true), this.baseUrl);
+          result = await botApi(this.token, 'sendMessage', params(chunks[i], true), this.baseUrl)
         } catch {
-          result = await botApi(this.token, 'sendMessage', params(stripMarkdownV2(chunks[i]!), false), this.baseUrl);
+          result = await botApi(this.token, 'sendMessage', params(stripMarkdownV2(chunks[i]), false), this.baseUrl)
         }
-        lastId = String(result.message_id);
+        lastId = String(result.message_id)
       }
-      return { success: true, messageId: lastId };
-    } catch (e: any) {
-      return { success: false, error: e.message };
+      return { success: true, messageId: lastId }
+    } catch (e) {
+      return { success: false, error: errorMessage(e) }
     }
   }
 
   sendTyping = async (chatId: string): Promise<void> => {
     try {
-      await botApi(this.token, 'sendChatAction', { chat_id: chatId, action: 'typing' }, this.baseUrl);
+      await botApi(this.token, 'sendChatAction', { chat_id: chatId, action: 'typing' }, this.baseUrl)
     } catch {
       /* non-fatal */
     }
-  };
+  }
 
   /** sendPhoto for raster media, sendDocument for other files — both as a
    *  multipart upload (Bot API files cap ~50MB; the delivery wrapper caps
@@ -277,29 +282,29 @@ export class TelegramAdapter implements BasePlatformAdapter {
     chatId: string,
     image: Buffer | string,
     caption?: string,
-    metadata?: SendMetadata
+    metadata?: SendMetadata,
   ): Promise<SendResult> => {
     try {
       const bytes =
-        typeof image === 'string' ? new Uint8Array(await (await fetch(image)).arrayBuffer()) : new Uint8Array(image);
-      const document = metadata?.document === true;
-      const method = document ? 'sendDocument' : 'sendPhoto';
-      const name = (metadata?.fileName as string | undefined) ?? (document ? 'file' : 'image.png');
-      const form = new FormData();
-      form.append('chat_id', chatId);
-      if (caption) form.append('caption', caption.slice(0, 1024));
-      form.append(document ? 'document' : 'photo', new Blob([bytes]), name);
+        typeof image === 'string' ? new Uint8Array(await (await fetch(image)).arrayBuffer()) : new Uint8Array(image)
+      const document = metadata?.document === true
+      const method = document ? 'sendDocument' : 'sendPhoto'
+      const name = (metadata?.fileName as string | undefined) ?? (document ? 'file' : 'image.png')
+      const form = new FormData()
+      form.append('chat_id', chatId)
+      if (caption) form.append('caption', caption.slice(0, 1024))
+      form.append(document ? 'document' : 'photo', new Blob([bytes]), name)
       const res = await fetch(`${this.baseUrl || BOT_API_BASE}/bot${this.token}/${method}`, {
         method: 'POST',
         body: form,
-      });
-      const json = (await res.json()) as { ok: boolean; result?: { message_id: number }; description?: string };
-      if (!json.ok) return { success: false, error: json.description ?? 'unknown error' };
-      return { success: true, messageId: String(json.result?.message_id) };
-    } catch (e: any) {
-      return { success: false, error: e.message };
+      })
+      const json = (await res.json()) as { ok: boolean; result?: { message_id: number }; description?: string }
+      if (!json.ok) return { success: false, error: json.description ?? 'unknown error' }
+      return { success: true, messageId: String(json.result?.message_id) }
+    } catch (e) {
+      return { success: false, error: errorMessage(e) }
     }
-  };
+  }
 
   /** editMessageText (streaming progressive edit; Telegram allows ~a few
    *  edits/min per chat — the sink's throttle keeps below it). Mid-stream the
@@ -310,37 +315,37 @@ export class TelegramAdapter implements BasePlatformAdapter {
     chatId: string,
     messageId: string,
     content: string,
-    metadata?: SendMetadata
+    metadata?: SendMetadata,
   ): Promise<SendResult> => {
-    const formatted = metadata?.finalize === true;
-    const text = (formatted ? toMarkdownV2(content) : content).slice(0, MAX_MESSAGE_LENGTH);
+    const formatted = metadata?.finalize === true
+    const text = (formatted ? toMarkdownV2(content) : content).slice(0, MAX_MESSAGE_LENGTH)
     const edit = (body: Record<string, unknown>) =>
       botApi(
         this.token,
         'editMessageText',
         { chat_id: chatId, message_id: parseInt(messageId, 10), ...body },
-        this.baseUrl
-      );
+        this.baseUrl,
+      )
     try {
       try {
-        await edit({ text, ...(formatted ? { parse_mode: 'MarkdownV2' } : {}) });
+        await edit({ text, ...(formatted ? { parse_mode: 'MarkdownV2' } : {}) })
       } catch (e) {
-        if (!formatted) throw e;
-        await edit({ text: stripMarkdownV2(text) });
+        if (!formatted) throw e
+        await edit({ text: stripMarkdownV2(text) })
       }
-      return { success: true, messageId };
-    } catch (e: any) {
-      return { success: false, error: e.message };
+      return { success: true, messageId }
+    } catch (e) {
+      return { success: false, error: errorMessage(e) }
     }
-  };
+  }
 
   /** reply_to resolution (Hermes _reply_to_message_id_for_send, adapter.py:1216):
    *  off → never; first → only first chunk; all → every chunk. */
   private resolveReplyTo(replyTo: string | undefined, chunkIndex: number, totalChunks: number): string | undefined {
-    if (!replyTo) return undefined;
-    if (this.replyToMode === 'off') return undefined;
-    if (this.replyToMode === 'first' && chunkIndex > 0) return undefined;
-    void totalChunks;
-    return replyTo;
+    if (!replyTo) return undefined
+    if (this.replyToMode === 'off') return undefined
+    if (this.replyToMode === 'first' && chunkIndex > 0) return undefined
+    void totalChunks
+    return replyTo
   }
 }

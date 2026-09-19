@@ -16,29 +16,29 @@
  * child: their bodies run in the pet renderer, so they are projected here
  * (into lucky's module graph) rather than living in a plugin of their own.
  */
-import type { Context, Plugin } from '@deepseek-ai/cordis';
-import z from '@deepseek-ai/schemastery';
-import * as toolMcp from '../../lucky-tool-mcp/src/index.js';
-import * as toolPersona from '../../lucky-tool-persona/src/index.js';
-import * as toolLive2d from './live2d.js';
+import type { Context, Plugin } from '@deepseek-ai/cordis'
+import z from '@deepseek-ai/schemastery'
+import * as toolMcp from '../../lucky-tool-mcp/src/index.js'
+import * as toolPersona from '../../lucky-tool-persona/src/index.js'
+import * as toolLive2d from './live2d.js'
 
 /** Plugin name — must match the package name for dsh plugin loading. */
-export const name = '@lucky/dsh-tools';
+export const name = '@lucky/dsh-tools'
 
 /** Dependencies injected by dsh before `apply` is called. */
-export const inject = ['tools'] as const;
+export const inject = ['tools'] as const
 
 /** Plugin configuration schema (no options — the children carry the rows). */
-export const Config = z.object({});
+export const Config = z.object({})
 
 /** Every per-tool plugin this aggregate mounts (mount = register order). */
-const TOOL_PLUGINS: Plugin[] = [toolMcp, toolPersona, toolLive2d];
+const TOOL_PLUGINS: Plugin[] = [toolMcp, toolPersona, toolLive2d]
 
 /** Mount one child plugin; a failure is contained and logged, never fatal. */
 function mount(ctx: Context, plugin: Plugin): void {
   Promise.resolve(ctx.plugin(plugin, {})).catch((error: unknown) => {
-    ctx.logger.warn(`tool plugin mount failed: ${error instanceof Error ? error.message : String(error)}`);
-  });
+    ctx.logger.warn(`tool plugin mount failed: ${error instanceof Error ? error.message : String(error)}`)
+  })
 }
 
 /**
@@ -47,5 +47,5 @@ function mount(ctx: Context, plugin: Plugin): void {
  * disposal) unregisters its tools.
  */
 export function apply(ctx: Context): void {
-  for (const plugin of TOOL_PLUGINS) mount(ctx, plugin);
+  for (const plugin of TOOL_PLUGINS) mount(ctx, plugin)
 }

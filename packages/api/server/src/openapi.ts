@@ -1,13 +1,13 @@
-import { zodToJsonSchema } from 'zod-to-json-schema';
-import { ChatRequestSchema, TTSRequestSchema } from './schemas.js';
-import { getApiPort } from '@lucky/settings/store.js';
+import { zodToJsonSchema } from 'zod-to-json-schema'
+import { ChatRequestSchema, TTSRequestSchema } from './schemas.js'
+import { getApiPort } from '@lucky/settings/store.js'
 
 // Derive JSON Schemas from the same Zod schemas the route handlers
 // validate against at runtime. This keeps the documentation contract
 // in lock-step with the request handler — adding a field to the schema
 // automatically updates the spec.
-const chatRequestJson = zodToJsonSchema(ChatRequestSchema, { target: 'openApi3' });
-const ttsRequestJson = zodToJsonSchema(TTSRequestSchema, { target: 'openApi3' });
+const chatRequestJson = zodToJsonSchema(ChatRequestSchema, { target: 'openApi3' })
+const ttsRequestJson = zodToJsonSchema(TTSRequestSchema, { target: 'openApi3' })
 
 export const openapiSpec = {
   openapi: '3.1.0',
@@ -161,4 +161,4 @@ export const openapiSpec = {
       },
     },
   },
-} as const;
+} as const

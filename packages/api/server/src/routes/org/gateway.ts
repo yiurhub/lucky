@@ -10,43 +10,44 @@
  *  in ~/.lucky/gateway.json — not an adapter type, so several instances of one
  *  platform are each addressable. */
 
-import { Hono } from 'hono';
-import type { Context as HonoContext } from 'hono';
-import { getDshContext, isDshHostReady } from '@lucky/dsh-core/host.js';
-import { setStoredCredential, describeStoredCredential } from '@lucky/dsh-core/credentials.js';
+import { Hono } from 'hono'
+import type { Context as HonoContext } from 'hono'
+import { getDshContext, isDshHostReady } from '@lucky/dsh-core/host.js'
+import { setStoredCredential, describeStoredCredential } from '@lucky/dsh-core/credentials.js'
+import { errorMessage } from '@lucky/util-core/errors.js'
 
 /** Structural shape of the @lucky/dsh-gateway ctx service (kept local so the
  *  route layer has no package edge into the plugin). */
 interface GatewaySvc {
-  status(): unknown;
-  logs(): unknown;
-  config(): Promise<unknown>;
-  updateConfig(cfg: unknown): Promise<void>;
-  reconnect(instanceId: string): Promise<{ ok: boolean; error?: string }>;
-  setSessionBinding(instanceId: string, sessionId: string | null): Promise<{ ok: boolean; error?: string }>;
-  credentialRef(instanceId: string, slot: string): Promise<string | null>;
-  resetSession(instanceId: string): Promise<{ ok: boolean; error?: string }>;
-  credentialValue(instanceId: string, slot: string): Promise<string | null>;
+  status(): unknown
+  logs(): unknown
+  config(): Promise<unknown>
+  updateConfig(cfg: unknown): Promise<void>
+  reconnect(instanceId: string): Promise<{ ok: boolean; error?: string }>
+  setSessionBinding(instanceId: string, sessionId: string | null): Promise<{ ok: boolean; error?: string }>
+  credentialRef(instanceId: string, slot: string): Promise<string | null>
+  resetSession(instanceId: string): Promise<{ ok: boolean; error?: string }>
+  credentialValue(instanceId: string, slot: string): Promise<string | null>
   send(
     instanceId: string,
     content: string,
     chatId?: string
-  ): Promise<{ success: boolean; error?: string; messageId?: string }>;
-  handleWebhook(c: HonoContext): Promise<Response>;
-  handleFeishu(c: HonoContext, instanceId?: string): Promise<Response>;
+  ): Promise<{ success: boolean; error?: string; messageId?: string }>
+  handleWebhook(c: HonoContext): Promise<Response>
+  handleFeishu(c: HonoContext, instanceId?: string): Promise<Response>
 }
 
-const app = new Hono();
+const app = new Hono()
 
 /** Resolve the gateway plugin service, or null when the host isn't up. */
 async function gatewayService(): Promise<GatewaySvc | null> {
-  if (!isDshHostReady()) return null;
+  if (!isDshHostReady()) return null
   try {
-    const ctx = await getDshContext();
-    const svc = ctx.get('luckyGateway') as GatewaySvc | undefined;
-    return svc ?? null;
+    const ctx = await getDshContext()
+    const svc = ctx.get('luckyGateway') as GatewaySvc | undefined
+    return svc ?? null
   } catch {
-    return null;
+    return null
   }
 }
 
@@ -55,18 +56,18 @@ async function gatewayService(): Promise<GatewaySvc | null> {
  *  only symptom is a connect that returns false. Presence only — the read view
  *  of the seam carries no value. */
 async function withCredentialPresence(cfg: unknown): Promise<unknown> {
-  const ctx = await getDshContext();
-  const platforms = (cfg as { platforms?: Record<string, Record<string, unknown>> }).platforms ?? {};
+  const ctx = await getDshContext()
+  const platforms = (cfg as { platforms?: Record<string, Record<string, unknown>> }).platforms ?? {}
   const decorated = await Promise.all(
     Object.entries(platforms).map(async ([id, entry]) => {
-      const refs = Object.values((entry.credentialRefs ?? {}) as Record<string, string>);
+      const refs = Object.values((entry.credentialRefs ?? {}) as Record<string, string>)
       const presence = await Promise.all(
-        refs.map(async (ref) => [ref, (await describeStoredCredential(ctx, ref)).configured] as const)
-      );
-      return [id, { ...entry, credentialConfigured: Object.fromEntries(presence) }] as const;
-    })
-  );
-  return { ...(cfg as object), platforms: Object.fromEntries(decorated) };
+        refs.map(async ref => [ref, (await describeStoredCredential(ctx, ref)).configured] as const),
+      )
+      return [id, { ...entry, credentialConfigured: Object.fromEntries(presence) }] as const
+    }),
+  )
+  return { ...(cfg as object), platforms: Object.fromEntries(decorated) }
 }
 
 // ── Visualization + management endpoints (mounted at /api/v1/gateway/*;
@@ -76,58 +77,58 @@ async function withCredentialPresence(cfg: unknown): Promise<unknown> {
  *  state, error?}` (an instance id plus the adapter type running it),
  *  `connected` lists instance ids, `metrics` is keyed by instance id. */
 app.get('/gateway/status', async (c) => {
-  const svc = await gatewayService();
-  if (!svc) return c.json({ available: false, platforms: [], connected: [], metrics: {}, logs: [] }, 503);
-  return c.json(svc.status());
-});
+  const svc = await gatewayService()
+  if (!svc) return c.json({ available: false, platforms: [], connected: [], metrics: {}, logs: [] }, 503)
+  return c.json(svc.status())
+})
 
 app.get('/gateway/logs', async (c) => {
-  const svc = await gatewayService();
-  if (!svc) return c.json({ available: false, logs: [] }, 503);
-  return c.json({ logs: svc.logs() });
-});
+  const svc = await gatewayService()
+  if (!svc) return c.json({ available: false, logs: [] }, 503)
+  return c.json({ logs: svc.logs() })
+})
 
 /** Body: the loaded config in camelCase — `platforms` keyed by instance id,
  *  each entry carrying `platform` (adapter type), `sessionId?`,
  *  `credentialRefs`, and `credentialConfigured` (reference → whether a value
  *  currently resolves, never the value). */
 app.get('/gateway/config', async (c) => {
-  const svc = await gatewayService();
-  if (!svc) return c.json({ available: false }, 503);
-  return c.json(await withCredentialPresence(await svc.config()));
-});
+  const svc = await gatewayService()
+  if (!svc) return c.json({ available: false }, 503)
+  return c.json(await withCredentialPresence(await svc.config()))
+})
 
 /** Body: the same document in the on-disk snake_case dialect (the frontend
  *  converts on the way in). Replaces the config and reconnects every instance. */
 app.put('/gateway/config', async (c) => {
-  const svc = await gatewayService();
-  if (!svc) return c.json({ available: false }, 503);
-  const body = await c.req.json().catch(() => null);
-  if (!body || typeof body !== 'object') return c.json({ error: 'invalid body' }, 400);
-  await svc.updateConfig(body);
-  return c.json({ ok: true, status: svc.status() });
-});
+  const svc = await gatewayService()
+  if (!svc) return c.json({ available: false }, 503)
+  const body = await c.req.json().catch(() => null)
+  if (!body || typeof body !== 'object') return c.json({ error: 'invalid body' }, 400)
+  await svc.updateConfig(body)
+  return c.json({ ok: true, status: svc.status() })
+})
 
 /** `:id` is the instance id. 200 `{ok:true}` / 502 `{error}`. */
 app.post('/gateway/platforms/:id/reconnect', async (c) => {
-  const svc = await gatewayService();
-  if (!svc) return c.json({ available: false }, 503);
-  const result = await svc.reconnect(c.req.param('id'));
-  return result.ok ? c.json({ ok: true }) : c.json({ error: result.error ?? 'reconnect failed' }, 502);
-});
+  const svc = await gatewayService()
+  if (!svc) return c.json({ available: false }, 503)
+  const result = await svc.reconnect(c.req.param('id'))
+  return result.ok ? c.json({ ok: true }) : c.json({ error: result.error ?? 'reconnect failed' }, 502)
+})
 
 /** Body: `{sessionId: string | null}` — the session this instance drives, or
  *  null to clear the binding, so the next conversation creates its own session.
  *  Persisted to the instance's config; nothing reconnects. 200 `{ok:true}` /
  *  502 `{error}`. */
 app.put('/gateway/platforms/:id/session', async (c) => {
-  const svc = await gatewayService();
-  if (!svc) return c.json({ available: false }, 503);
-  const body = (await c.req.json().catch(() => ({}))) as { sessionId?: string | null };
-  const sessionId = typeof body.sessionId === 'string' && body.sessionId ? body.sessionId : null;
-  const result = await svc.setSessionBinding(c.req.param('id'), sessionId);
-  return result.ok ? c.json({ ok: true }) : c.json({ error: result.error ?? 'binding failed' }, 502);
-});
+  const svc = await gatewayService()
+  if (!svc) return c.json({ available: false }, 503)
+  const body = (await c.req.json().catch(() => ({}))) as { sessionId?: string | null }
+  const sessionId = typeof body.sessionId === 'string' && body.sessionId ? body.sessionId : null
+  const result = await svc.setSessionBinding(c.req.param('id'), sessionId)
+  return result.ok ? c.json({ ok: true }) : c.json({ error: result.error ?? 'binding failed' }, 502)
+})
 
 /** Body: `{value}` — write the secret the instance's `:slot` references. The
  *  reference comes from the instance's own config: the declared one, or the one
@@ -135,23 +136,23 @@ app.put('/gateway/platforms/:id/session', async (c) => {
  *  write). A slot the instance's platform does not take is refused rather than
  *  written under a name nothing reads. 200 `{ok:true}` / 400 / 502 / 503. */
 app.put('/gateway/platforms/:id/credentials/:slot', async (c) => {
-  const svc = await gatewayService();
-  if (!svc) return c.json({ available: false }, 503);
-  const body = (await c.req.json().catch(() => ({}))) as { value?: unknown };
-  if (typeof body.value !== 'string' || !body.value) return c.json({ error: 'value required' }, 400);
-  const instanceId = c.req.param('id');
-  const slot = c.req.param('slot');
-  const ref = await svc.credentialRef(instanceId, slot);
+  const svc = await gatewayService()
+  if (!svc) return c.json({ available: false }, 503)
+  const body = (await c.req.json().catch(() => ({}))) as { value?: unknown }
+  if (typeof body.value !== 'string' || !body.value) return c.json({ error: 'value required' }, 400)
+  const instanceId = c.req.param('id')
+  const slot = c.req.param('slot')
+  const ref = await svc.credentialRef(instanceId, slot)
   if (!ref) {
-    return c.json({ error: `instance "${instanceId}" has no "${slot}" credential slot` }, 400);
+    return c.json({ error: `instance "${instanceId}" has no "${slot}" credential slot` }, 400)
   }
   try {
-    await setStoredCredential(await getDshContext(), ref, body.value);
+    await setStoredCredential(await getDshContext(), ref, body.value)
   } catch (e) {
-    return c.json({ error: (e as Error)?.message ?? String(e) }, 502);
+    return c.json({ error: errorMessage(e) }, 502)
   }
-  return c.json({ ok: true });
-});
+  return c.json({ ok: true })
+})
 
 /** `:slot` — the value the instance's secret slot resolves to, read through the
  *  host credential seam, so a console field shows the secret that is actually
@@ -159,14 +160,14 @@ app.put('/gateway/platforms/:id/credentials/:slot', async (c) => {
  *  while nothing is stored; a slot the instance's platform does not take, and
  *  an instance the config lacks, are both null. 200 / 502 `{error}` / 503. */
 app.get('/gateway/platforms/:id/credentials/:slot', async (c) => {
-  const svc = await gatewayService();
-  if (!svc) return c.json({ available: false }, 503);
+  const svc = await gatewayService()
+  if (!svc) return c.json({ available: false }, 503)
   try {
-    return c.json({ value: await svc.credentialValue(c.req.param('id'), c.req.param('slot')) });
+    return c.json({ value: await svc.credentialValue(c.req.param('id'), c.req.param('slot')) })
   } catch (e) {
-    return c.json({ error: (e as Error)?.message ?? String(e) }, 502);
+    return c.json({ error: errorMessage(e) }, 502)
   }
-});
+})
 
 /** Body: `{text, chatId?}` — push one message into the instance's
  *  conversation, with no inbound message to answer. Defaults to the chat the
@@ -174,50 +175,50 @@ app.get('/gateway/platforms/:id/credentials/:slot', async (c) => {
  *  references in `text` ride the platform's media API where the adapter
  *  carries files. 200 `{ok:true}` / 400 / 502 `{error}` / 503. */
 app.post('/gateway/platforms/:id/send', async (c) => {
-  const svc = await gatewayService();
-  if (!svc) return c.json({ available: false }, 503);
-  const body = (await c.req.json().catch(() => ({}))) as { text?: unknown; chatId?: unknown };
-  if (typeof body.text !== 'string' || !body.text.trim()) return c.json({ error: 'text required' }, 400);
-  const chatId = typeof body.chatId === 'string' && body.chatId ? body.chatId : undefined;
-  const result = await svc.send(c.req.param('id'), body.text, chatId);
+  const svc = await gatewayService()
+  if (!svc) return c.json({ available: false }, 503)
+  const body = (await c.req.json().catch(() => ({}))) as { text?: unknown; chatId?: unknown }
+  if (typeof body.text !== 'string' || !body.text.trim()) return c.json({ error: 'text required' }, 400)
+  const chatId = typeof body.chatId === 'string' && body.chatId ? body.chatId : undefined
+  const result = await svc.send(c.req.param('id'), body.text, chatId)
   return result.success
     ? c.json({ ok: true, ...(result.messageId ? { messageId: result.messageId } : {}) })
-    : c.json({ error: result.error ?? 'send failed' }, 502);
-});
+    : c.json({ error: result.error ?? 'send failed' }, 502)
+})
 
 /** Body: `{platform}` — names the instance. Clears the instance's session
  *  binding, so the next inbound message creates a session through dsh's own
  *  seam; nothing is archived. */
 app.post('/gateway/sessions/reset', async (c) => {
-  const svc = await gatewayService();
-  if (!svc) return c.json({ available: false }, 503);
-  const body = (await c.req.json().catch(() => ({}))) as { platform?: string };
-  if (!body.platform) return c.json({ error: 'platform required' }, 400);
-  const result = await svc.resetSession(body.platform);
-  return result.ok ? c.json({ ok: true }) : c.json({ error: result.error ?? 'reset failed' }, 502);
-});
+  const svc = await gatewayService()
+  if (!svc) return c.json({ available: false }, 503)
+  const body = (await c.req.json().catch(() => ({}))) as { platform?: string }
+  if (!body.platform) return c.json({ error: 'platform required' }, 400)
+  const result = await svc.resetSession(body.platform)
+  return result.ok ? c.json({ ok: true }) : c.json({ error: result.error ?? 'reset failed' }, 502)
+})
 
 // ── Inbound endpoints (mounted at /api/v1/webhook/* + /api/v1/feishu/webhook) ──
 /** Generic configured webhook routes — delegated to the plugin's webhook
  *  router (HMAC validation + prompt template live in the engine). Routes from
  *  every enabled webhook instance are merged; each keeps its own instance. */
 app.all('/webhook/*', async (c) => {
-  const svc = await gatewayService();
-  if (!svc) return c.json({ error: 'gateway unavailable' }, 503);
-  return svc.handleWebhook(c as HonoContext);
-});
+  const svc = await gatewayService()
+  if (!svc) return c.json({ error: 'gateway unavailable' }, 503)
+  return svc.handleWebhook(c as HonoContext)
+})
 
 /** Feishu callback (Hermes feishu webhook parity). The handler verifies the
  *  callback before answering anything — including the URL-verification
  *  challenge, which is not echoed back to an unauthenticated caller. A setup
  *  with one feishu instance needs no id in the URL. */
 const feishuCallback = async (c: HonoContext, instanceId?: string): Promise<Response> => {
-  const svc = await gatewayService();
-  if (!svc) return c.json({ error: 'gateway unavailable' }, 503);
-  return svc.handleFeishu(c, instanceId);
-};
+  const svc = await gatewayService()
+  if (!svc) return c.json({ error: 'gateway unavailable' }, 503)
+  return svc.handleFeishu(c, instanceId)
+}
 
-app.post('/feishu/webhook', (c) => feishuCallback(c));
-app.post('/feishu/:instance/webhook', (c) => feishuCallback(c, c.req.param('instance')));
+app.post('/feishu/webhook', c => feishuCallback(c))
+app.post('/feishu/:instance/webhook', c => feishuCallback(c, c.req.param('instance')))
 
-export default app;
+export default app

@@ -1,0 +1,433 @@
+/**
+ * Agents window integration with deepseek-harness host.
+ *
+ * The agents window polls the backend for dsh readiness, then loads the dsh web UI
+ * (branding ships with the dsh web bundle).
+ *
+ * Theme token bridge: samples alias tokens from the dsh page's computed style
+ * and broadcasts them to all renderer windows.  This is what makes community
+ * theme plugins (which override --dsw-alias-* tokens on the dsh page's body)
+ * propagate to every Lucky window — console, pet, ask, approval, etc.
+ *
+ * Why a bridge and not just import:
+ *   - dsh community themes run inside the dsh web page (Cordis plugins that
+ *     call ctx.theme.register() or ctx.theme.overrideTokens()).
+ *   - Those plugins write inline style vars to the dsh page's <body>.
+ *   - Lucky windows are separate BrowserWindows with their own documents.
+ *   - The bridge reads computed token values from the agents window and
+ *     re-applies them as inline vars on each Lucky window's body.
+ *
+ * Only BUILTIN_INSPECT_TOKENS plus a curated set of semantic alias tokens
+ * are bridged — these are the tokens a community theme is expected to
+ * override.  Static palette tokens are never bridged (themes operate at the
+ * alias layer per dsh's documented extension model).
+ */
+import { BrowserWindow, WebContentsView, ipcMain, webContents, type WebContents } from 'electron'
+import { AGENTS_TITLEBAR_CHANNEL, DSH_HOST_STATE_CHANNEL, type DshHostState } from '@lucky/contracts/dsh-host.js'
+// Consolidated dsh token sheet, inlined at build time — dsh ships the sheets
+// as strings inside the theme package's client bundle, so `virtual:dsh-tokens.css`
+// is answered by the build's own reader (`scripts/dsh-token-sheets.mjs`), shared
+// with the renderer's dsh-theme.css.
+import dshTokenSheet from 'virtual:dsh-tokens.css?raw'
+import log from './log.js'
+
+/** How often the main process re-reads the backend's dsh host state. */
+const POLL_INTERVAL_MS = 2000
+
+/** The backend's view of the embedded host (`GET /api/v1/dsh/info`). */
+interface DshInfo {
+  ready?: boolean
+  port?: number | null
+  authUrl?: string | null
+  generation?: number
+}
+
+/**
+ * Watch the backend's dsh host for this window's whole life and push the URL
+ * its frame should load.
+ *
+ * The main process owns this the way dsh's own desktop shell owns its window
+ * navigation: the app URL is loaded once the backend reports ready, and the
+ * page itself never reloads (dsh's client only reconnects its event stream).
+ * A dsh restart is a new boot generation with its own token on the same port,
+ * so following it is the shell's job — not a timer the page keeps.
+ */
+function watchDshHost(
+  win: BrowserWindow,
+  apiBaseUrl: string,
+  onReady: (url: string, port: number) => void,
+): { port: () => number | null } {
+  let current: DshHostState | null = null
+  let port: number | null = null
+  let loaded: string | null = null
+  const tick = async (): Promise<void> => {
+    let state: DshHostState | null = null
+    let listening: number | null = null
+    try {
+      const res = await fetch(`${apiBaseUrl}/api/v1/dsh/info`)
+      const info = res.ok ? ((await res.json()) as DshInfo) : null
+      const p = info?.port ?? null
+      if (info?.ready && typeof p === 'number' && p > 0) {
+        listening = p
+        state = { generation: info.generation ?? 0, url: info.authUrl || `http://127.0.0.1:${p}` }
+      }
+    } catch {
+      /* backend not answering — the host went with it */
+    }
+    if (win.isDestroyed()) return
+    port = listening
+    if (state === null) {
+      if (current !== null) log.info('[agents-dsh] dsh host not ready')
+    } else if (current?.generation !== state.generation) {
+      log.info(`[agents-dsh] dsh host ready at port ${listening}, generation ${state.generation}`)
+    }
+    current = state
+    // Published every tick, not only on change: this watch's first read can
+    // land before the shell subscribes, and a repeated state is a no-op there.
+    // The shell only needs it to hold its waiting state — the app itself is a
+    // view this process owns.
+    win.webContents.send(DSH_HOST_STATE_CHANNEL, state)
+    // A reboot is the one thing that navigates: dsh's client only reconnects
+    // its event stream, so the page must not reload on a poll that changed
+    // nothing (dsh's own desktop shell dedupes its navigation the same way).
+    if (state !== null && state.url !== loaded && listening !== null) {
+      loaded = state.url
+      onReady(state.url, listening)
+    }
+  }
+  const timer = setInterval(() => void tick(), POLL_INTERVAL_MS)
+  win.on('closed', () => { clearInterval(timer) })
+  void tick()
+  return { port: () => port }
+}
+
+/**
+ * Configure an agents BrowserWindow for dsh integration.
+ *
+ * Lucky keeps its one shared titlebar across every window, so the agents window
+ * stays Lucky's own document and the dsh app is attached below it as a child
+ * `WebContentsView`. That is a real webContents, not a frame inside the shell:
+ * the app keeps its own document, its own session cookies count as first-party
+ * (no cookie rewriting), and a dsh reboot is a navigation rather than a frame
+ * swap. dsh draws no window chrome of its own — its desktop shell keeps the OS
+ * frame — so nothing is being suppressed to make room for the titlebar.
+ *
+ * This side owns the host watch that navigates the view, injects the theme
+ * sheets the dsh frontend only consumes, and runs the theme token bridge.
+ */
+export async function setupAgentsWindow(
+  win: BrowserWindow,
+  apiBaseUrl: string,
+  _placeholderUrl: string,
+): Promise<void> {
+  // Prevent title changes from dsh (it sets document.title to session title)
+  win.on('page-title-updated', (e) => {
+    e.preventDefault()
+    win.setTitle('Lucky Agents')
+  })
+  win.setTitle('Lucky Agents')
+
+  let view: WebContentsView | null = null
+  let port: number | null = null
+  // The titlebar's height is padding-driven (`.ui-titlebar`), so the shell
+  // measures it and reports it here rather than main mirroring a constant that
+  // could drift from the stylesheet. Zero until the shell's first report.
+  let titlebarHeight = 0
+
+  const applyBounds = (): void => {
+    if (view === null || win.isDestroyed()) return
+    const [width, height] = win.getContentSize()
+    view.setBounds({ x: 0, y: titlebarHeight, width, height: Math.max(0, height - titlebarHeight) })
+  }
+
+  ipcMain.handle(AGENTS_TITLEBAR_CHANNEL, (event, height: unknown) => {
+    // Only this window's shell may move this window's app view.
+    if (event.sender !== win.webContents) return
+    if (typeof height !== 'number' || !Number.isFinite(height) || height < 0) return
+    titlebarHeight = Math.round(height)
+    applyBounds()
+  })
+
+  win.on('resize', applyBounds)
+  win.on('closed', () => {
+    // A child view outlives its parent's document unless it is closed here.
+    view?.webContents.close()
+    view = null
+  })
+
+  const host = watchDshHost(win, apiBaseUrl, (url, listening) => {
+    port = listening
+    if (view === null) {
+      view = new WebContentsView({
+        // No preload: the dsh app is a foreign document and Lucky's bridge is
+        // not its contract. Same webPreferences every other dsh surface uses.
+        webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true },
+      })
+      win.contentView.addChildView(view)
+      void injectDshThemeSheets(view.webContents, () => port)
+      startTokenBridge(view.webContents)
+    }
+    applyBounds()
+    void view.webContents.loadURL(url)
+  })
+  port = host.port()
+}
+
+// ── dsh token sheets injection ─────────────────────────────────────
+//
+// The dsh web frontend only USES the --dsw-alias-*/--dsw-static-* token
+// sheets; it never ships them — the official desktop shell injects them into
+// its web surface. Embedded here, nothing else provides them, so every var()
+// falls back to the UA default and the UI renders unstyled. The theme package
+// carries the sheets only as build-inlined strings, so `virtual:dsh-tokens.css`
+// is answered by the build's own reader (`scripts/dsh-token-sheets.mjs` — the
+// one the renderer's dsh-theme.css uses) and inlined via `?raw`; dev and
+// packaged share one source. Pushed into the dsh page as an idempotent style
+// tag whenever a frame finishes loading.
+
+async function injectDshThemeSheets(wc: WebContents, hostPort: () => number | null): Promise<void> {
+  const css = dshTokenSheet
+  const js = `(() => {
+    const existing = document.getElementById('lucky-dsh-theme-sheets');
+    if (existing) return;
+    const tag = document.createElement('style');
+    tag.id = 'lucky-dsh-theme-sheets';
+    tag.textContent = ${JSON.stringify(css)};
+    document.head.appendChild(tag);
+  })()`
+  // The port is read per frame load, not once: a dsh reboot remounts the
+  // frame, and a window opened while the host was down still gets its sheets.
+  const inject = async (): Promise<void> => {
+    const port = hostPort()
+    if (port === null) return
+    for (const frame of collectFrames(wc.mainFrame)) {
+      if (!frame.url.includes(`:${port}`)) continue
+      try {
+        await frame.executeJavaScript(js, false)
+      } catch {
+        // Frame not ready yet — the did-frame-finish-load hook retries.
+      }
+    }
+  }
+  wc.on('did-frame-finish-load', () => {
+    void inject()
+  })
+  await inject()
+}
+
+// ── Theme token bridge ─────────────────────────────────────────────
+//
+// Tokens to sample from the dsh page.  This is the BUILTIN_INSPECT_TOKENS
+// set (from @deepseek-ai/dsh-client-ui-theme) plus a curated set of
+// semantic alias tokens that community themes commonly override.
+// Only alias-layer tokens are bridged — never static palette values.
+const BRIDGE_TOKENS = [
+  // Surface
+  '--dsw-alias-bg-base',
+  '--dsw-alias-bg-layer-1',
+  '--dsw-alias-bg-layer-2',
+  '--dsw-alias-bg-layer-3',
+  '--dsw-alias-bg-overlay',
+  '--dsw-alias-bg-skeleton',
+  // Borders
+  '--dsw-alias-border-l1',
+  '--dsw-alias-border-l2',
+  '--dsw-alias-border-l3',
+  '--dsw-alias-border-l4',
+  // Brand
+  '--dsw-alias-brand-primary',
+  '--dsw-alias-brand-text',
+  // Text
+  '--dsw-alias-label-primary',
+  '--dsw-alias-label-secondary',
+  '--dsw-alias-label-tertiary',
+  '--dsw-alias-label-caption',
+  '--dsw-alias-label-dimmed',
+  // Buttons
+  '--dsw-alias-button-primary-fill',
+  '--dsw-alias-button-primary-hover',
+  '--dsw-alias-button-ghost-active-fill',
+  '--dsw-alias-button-ghost-active-border',
+  // Interactive
+  '--dsw-alias-interactive-bg-hover',
+  '--dsw-alias-interactive-bg-active',
+  '--dsw-alias-interactive-bg-hover-accent',
+  '--dsw-alias-interactive-bg-hover-danger',
+  // Status / semantic
+  '--dsw-alias-state-success-primary',
+  '--dsw-alias-state-success-secondary',
+  '--dsw-alias-state-success-tertiary',
+  '--dsw-alias-state-error-primary',
+  '--dsw-alias-state-error-secondary',
+  '--dsw-alias-state-warn-primary',
+  '--dsw-alias-state-warn-secondary',
+  '--dsw-alias-state-warn-tertiary',
+  '--dsw-alias-state-warn-label',
+  '--dsw-alias-state-business-primary',
+  '--dsw-alias-state-business-tertiary',
+  // Specific surfaces
+  '--dsw-specific-sidebar-fill',
+  '--dsw-specific-sidebar-nav-item-active',
+  '--dsw-specific-sidebar-nav-item-hover',
+  '--dsw-specific-sidebar-nav-item-active-accent',
+  '--dsw-specific-bubble',
+  '--dsw-specific-bubble-highlight',
+  '--dsw-specific-menu',
+  '--dsw-specific-tip',
+  '--dsw-specific-selector',
+  // Toast / tooltip
+  '--dsw-alias-toast-bg',
+  '--dsw-alias-tooltip-bg',
+  // Scrollbar
+  '--dsw-alias-scrollbar-bg-l1',
+  '--dsw-alias-scrollbar-bg-l2',
+  '--dsw-alias-scrollbar-hover-l1',
+  '--dsw-alias-scrollbar-hover-l2',
+  // Markdown
+  '--dsw-alias-markdown-code-block',
+  '--dsw-alias-markdown-inline-code',
+  '--dsw-alias-markdown-tag',
+  '--dsw-alias-markdown-placeholder',
+  // Shadows
+  '--dsw-shadow-lv1',
+  '--dsw-shadow-lv2',
+  '--dsw-shadow-lv3',
+]
+
+const TOKEN_POLL_INTERVAL_MS = 2000
+let bridgeTimer: ReturnType<typeof setInterval> | null = null
+let lastTokenHash = ''
+
+/**
+ * Start the theme token bridge for the given agents window.
+ * Periodically samples computed token values from the dsh page's body
+ * and broadcasts any changes to all renderer windows via IPC.
+ */
+function startTokenBridge(appWc: WebContents): void {
+  const sampleAndBroadcast = async (): Promise<void> => {
+    if (appWc.isDestroyed()) {
+      stopTokenBridge()
+      return
+    }
+
+    try {
+      const tokens = await sampleTokens(appWc)
+      if (!tokens) return
+
+      const hash = hashTokens(tokens)
+      if (hash === lastTokenHash) return // nothing changed
+      lastTokenHash = hash
+
+      broadcastTokens(tokens)
+      log.debug(`[dsh-theme-bridge] broadcast ${Object.keys(tokens).length} token overrides`)
+    } catch (e) {
+      log.debug(`[dsh-theme-bridge] sample failed: ${(e as Error).message}`)
+    }
+  }
+
+  // Initial sample after a short delay (let the dsh page settle)
+  setTimeout(() => {
+    void sampleAndBroadcast()
+  }, 3000)
+
+  bridgeTimer = setInterval(() => {
+    void sampleAndBroadcast()
+  }, TOKEN_POLL_INTERVAL_MS)
+
+  // The view going away is the window going away (it is the window's child),
+  // so this is where the bridge stops.
+  appWc.on('destroyed', () => {
+    stopTokenBridge()
+  })
+}
+
+function stopTokenBridge(): void {
+  if (bridgeTimer) {
+    clearInterval(bridgeTimer)
+    bridgeTimer = null
+  }
+}
+
+/**
+ * Sample computed token values from the agents window's document.body.
+ * Returns a record of token name → resolved CSS value, or null if the
+ * page isn't ready (e.g. still on placeholder).
+ */
+async function sampleTokens(appWc: WebContents): Promise<Record<string, string> | null> {
+  const js = `
+    (() => {
+      const tokens = ${JSON.stringify(BRIDGE_TOKENS)};
+      const body = document.body;
+      if (!body) return null;
+      const cs = getComputedStyle(body);
+      const result = {};
+      for (const t of tokens) {
+        const v = cs.getPropertyValue(t).trim();
+        if (v) result[t] = v;
+      }
+      // Also check inline style on body for theme plugin overrides
+      for (let i = 0; i < body.style.length; i++) {
+        const prop = body.style[i];
+        if (prop.startsWith('--dsw-') || prop.startsWith('--dsh-')) {
+          const v = body.style.getPropertyValue(prop).trim();
+          if (v) result[prop] = v;
+        }
+      }
+      // Mirror the dsh page's resolved color scheme so consumer windows
+      // flip their own data-ds-dark-theme in lockstep — the sampled
+      // values are meaningless without the mode that produced them.
+      result['data-ds-dark-theme'] = body.hasAttribute('data-ds-dark-theme') ? '1' : '';
+      return result;
+    })()
+  `
+
+  // The dsh app is this view's own document — sample every live frame and
+  // prefer the first one that actually carries dsh tokens.
+  for (const wc of collectFrames(appWc.mainFrame)) {
+    try {
+      const result = (await wc.executeJavaScript(js, false)) as Record<string, string> | null
+      if (result && Object.keys(result).length > 0) return result
+    } catch {
+      // Frame not ready or cross-origin blocked — try the next one.
+    }
+  }
+  return null
+}
+
+/** Depth-first frame collection (main frame first, then child iframes). */
+function collectFrames(frame: Electron.WebFrameMain): Electron.WebFrameMain[] {
+  const out: Electron.WebFrameMain[] = [frame]
+  for (const child of frame.frames) out.push(...collectFrames(child))
+  return out
+}
+
+/**
+ * Broadcast token overrides to all renderer webContents.
+ * Each renderer window applies them to its own body via the dsh:theme-tokens
+ * IPC handler (see preload/renderer).
+ */
+function broadcastTokens(tokens: Record<string, string>): void {
+  const allWc = webContents.getAllWebContents()
+  for (const wc of allWc) {
+    if (wc.isDestroyed()) continue
+    // Don't send back to the agents window itself (it's the source)
+    try {
+      wc.send('dsh:theme-tokens', tokens)
+    } catch {
+      // Some webContents may not have a renderer ready yet
+    }
+  }
+}
+
+/** Simple stable hash for comparing token snapshots. */
+function hashTokens(tokens: Record<string, string>): string {
+  const keys = Object.keys(tokens).sort()
+  let h = 0
+  for (const k of keys) {
+    const str = `${k}:${tokens[k]};`
+    for (let i = 0; i < str.length; i++) {
+      h = ((h << 5) - h + str.charCodeAt(i)) | 0
+    }
+  }
+  return String(h)
+}

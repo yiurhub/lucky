@@ -1,3 +1,4 @@
+import { errorMessage } from '@lucky/util-core/errors.js'
 /** Discord platform adapter — Hermes `plugins/platforms/discord/adapter.py`
  *  `DiscordAdapter` core-behavior port. Uses the Discord Gateway WebSocket
  *  (raw, via the `ws` package — no discord.js dependency) for real-time events
@@ -14,110 +15,110 @@
  *
  *  Advanced Hermes features (voice channels, forum threads, allowed roles,
  *  recovery store, allowed-mentions, embeds) are documented follow-ups. */
-import WebSocket from 'ws';
-import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js';
-import type { PlatformConfig, SendResult, InboundAttachment, InboundMessage, SessionSource } from '../types.js';
-import { chunkMarkdown } from '../markdown.js';
-import { deliverReply, dispatchInbound, streamSink } from '../index.js';
-import logger from '../logger.js';
+import WebSocket from 'ws'
+import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js'
+import type { PlatformConfig, SendResult, InboundAttachment, InboundMessage, SessionSource } from '../types.js'
+import { chunkMarkdown } from '../markdown.js'
+import { deliverReply, dispatchInbound, streamSink } from '../index.js'
+import logger from '../logger.js'
 
-const log = logger('gateway:discord');
-const GATEWAY_URL = 'wss://gateway.discord.gg/?v=10&encoding=json';
-const REST_BASE = 'https://discord.com/api/v10';
+const log = logger('gateway:discord')
+const GATEWAY_URL = 'wss://gateway.discord.gg/?v=10&encoding=json'
+const REST_BASE = 'https://discord.com/api/v10'
 /** Gateway intents: GUILD_MESSAGES (1<<9) + MESSAGE_CONTENT (1<<15) +
  *  DIRECT_MESSAGES (1<<12). Hermes adapter.py parity. */
-const INTENTS = (1 << 9) | (1 << 15) | (1 << 12);
-const MAX_CONTENT_LENGTH = 2000;
+const INTENTS = (1 << 9) | (1 << 15) | (1 << 12)
+const MAX_CONTENT_LENGTH = 2000
 
 interface DiscordMessage {
-  id: string;
-  channel_id: string;
-  author: { id: string; username: string; bot?: boolean };
-  content: string;
-  guild_id?: string;
-  referenced_message?: { id: string };
-  attachments?: Array<{ id: string; filename: string; content_type?: string; url: string }>;
+  id: string
+  channel_id: string
+  author: { id: string; username: string; bot?: boolean }
+  content: string
+  guild_id?: string
+  referenced_message?: { id: string }
+  attachments?: Array<{ id: string; filename: string; content_type?: string; url: string }>
 }
 
 export class DiscordAdapter implements BasePlatformAdapter {
-  readonly kind = 'discord';
-  readonly displayName = 'Discord';
-  readonly platform: string;
-  onTransportLost?: (reason: string) => void;
+  readonly kind = 'discord'
+  readonly displayName = 'Discord'
+  readonly platform: string
+  onTransportLost?: (reason: string) => void
 
-  private token!: string;
-  private ws: WebSocket | null = null;
-  private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
-  private seq: number | null = null;
-  private connected = false;
+  private token!: string
+  private ws: WebSocket | null = null
+  private heartbeatTimer: ReturnType<typeof setInterval> | null = null
+  private seq: number | null = null
+  private connected = false
   /** Set while an intentional disconnect runs: its own close event is not a
    *  transport death. */
-  private stopped = false;
+  private stopped = false
   /** Whether the last heartbeat is still unacknowledged — Discord closes a
    *  connection whose heartbeats go unacked, and a half-open socket never
    *  reports the close itself. */
-  private awaitingAck = false;
+  private awaitingAck = false
 
   constructor(instanceId: string) {
-    this.platform = instanceId;
+    this.platform = instanceId
   }
 
   connect = async (opts: { config: PlatformConfig; isReconnect?: boolean }): Promise<boolean> => {
-    const token = opts.config.token;
+    const token = opts.config.token
     if (!token) {
-      log.error('no bot token configured');
-      return false;
+      log.error('no bot token configured')
+      return false
     }
-    this.token = token;
-    this.stopped = false;
+    this.token = token
+    this.stopped = false
     return new Promise<boolean>((resolve) => {
-      let resolved = false;
+      let resolved = false
       const done = (ok: boolean): void => {
         if (!resolved) {
-          resolved = true;
-          resolve(ok);
+          resolved = true
+          resolve(ok)
         }
-      };
+      }
       try {
-        this.ws = new WebSocket(GATEWAY_URL);
-        this.ws.on('open', () => log.info('gateway ws open'));
+        this.ws = new WebSocket(GATEWAY_URL)
+        this.ws.on('open', () => { log.info('gateway ws open') })
         this.ws.on('message', (data: WebSocket.RawData) => {
           try {
-            void this.onGatewayMessage(JSON.parse(data.toString()), done);
-          } catch (e: any) {
-            log.warn({ err: e.message }, 'gateway message parse failed');
+            void this.onGatewayMessage(JSON.parse(data.toString()), done)
+          } catch (e) {
+            log.warn({ err: errorMessage(e) }, 'gateway message parse failed')
           }
-        });
+        })
         this.ws.on('close', (code: number) => {
-          log.info({ code }, 'gateway ws closed');
-          this.cleanup();
-          this.reportLost(`gateway ws closed (${code})`);
-        });
+          log.info({ code }, 'gateway ws closed')
+          this.cleanup()
+          this.reportLost(`gateway ws closed (${code})`)
+        })
         this.ws.on('error', (err: Error) => {
-          log.error({ err: err.message }, 'gateway ws error');
-          done(false);
-        });
+          log.error({ err: err.message }, 'gateway ws error')
+          done(false)
+        })
         // Timeout: if READY doesn't arrive in 15s, fail.
-        setTimeout(() => done(this.connected), 15_000);
-      } catch (e: any) {
-        log.error({ err: e.message }, 'connect failed');
-        done(false);
+        setTimeout(() => { done(this.connected) }, 15_000)
+      } catch (e) {
+        log.error({ err: errorMessage(e) }, 'connect failed')
+        done(false)
       }
-    });
-  };
+    })
+  }
 
   /** Process one Gateway payload (op + t + d). Handles HELLO, DISPATCH,
    *  HEARTBEAT_ACK, and the IDENTIFY/READY handshake. */
   private async onGatewayMessage(
     payload: { op: number; t?: string; s?: number; d?: any },
-    done: (ok: boolean) => void
+    done: (ok: boolean) => void,
   ): Promise<void> {
-    if (payload.s != null) this.seq = payload.s;
+    if (payload.s != null) this.seq = payload.s
     switch (payload.op) {
       case 10: {
         // HELLO → start heartbeat + identify
-        const interval = payload.d?.heartbeat_interval ?? 41250;
-        this.startHeartbeat(interval);
+        const interval = payload.d?.heartbeat_interval ?? 41250
+        this.startHeartbeat(interval)
         this.sendGateway({
           op: 2,
           d: {
@@ -125,118 +126,118 @@ export class DiscordAdapter implements BasePlatformAdapter {
             intents: INTENTS,
             properties: { os: process.platform, browser: 'lucky', device: 'lucky' },
           },
-        });
-        break;
+        })
+        break
       }
       case 0: // DISPATCH
         if (payload.t === 'READY') {
-          log.info({ user: payload.d?.user?.username }, 'connected');
-          this.connected = true;
-          done(true);
+          log.info({ user: payload.d?.user?.username }, 'connected')
+          this.connected = true
+          done(true)
         } else if (payload.t === 'MESSAGE_CREATE') {
-          void this.handleInbound(payload.d as DiscordMessage);
+          void this.handleInbound(payload.d as DiscordMessage)
         }
-        break;
+        break
       case 11:
-        this.awaitingAck = false;
-        break; // HEARTBEAT_ACK — heartbeat is alive
+        this.awaitingAck = false
+        break // HEARTBEAT_ACK — heartbeat is alive
       case 1:
-        this.sendGateway({ op: 1, d: this.seq });
-        break; // server-requested heartbeat
+        this.sendGateway({ op: 1, d: this.seq })
+        break // server-requested heartbeat
       case 7:
       case 9:
         // The gateway asking us to reconnect / invalidating the session: the
         // transport says this connection is over.
-        this.reportLost(payload.op === 7 ? 'gateway requested a reconnect' : 'gateway invalidated the session');
-        break;
+        this.reportLost(payload.op === 7 ? 'gateway requested a reconnect' : 'gateway invalidated the session')
+        break
     }
   }
 
   /** Surface a transport death to the gateway, once per connection; a no-op
    *  once the connection is being torn down on purpose. */
   private reportLost(reason: string): void {
-    if (this.stopped) return;
-    this.stopped = true;
-    this.onTransportLost?.(reason);
+    if (this.stopped) return
+    this.stopped = true
+    this.onTransportLost?.(reason)
   }
 
   private startHeartbeat(intervalMs: number): void {
     this.heartbeatTimer = setInterval(() => {
       if (this.awaitingAck) {
-        this.reportLost('heartbeat not acknowledged');
-        return;
+        this.reportLost('heartbeat not acknowledged')
+        return
       }
-      this.awaitingAck = true;
-      this.sendGateway({ op: 1, d: this.seq });
-    }, intervalMs);
-    this.heartbeatTimer.unref?.();
+      this.awaitingAck = true
+      this.sendGateway({ op: 1, d: this.seq })
+    }, intervalMs)
+    this.heartbeatTimer.unref?.()
   }
 
   private sendGateway(payload: Record<string, unknown>): void {
-    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(payload));
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(payload))
   }
 
   /** MESSAGE_CREATE → InboundMessage → agent. Hermes _on_message parity.
    *  Discord attachments ride as URL-only descriptors (the gateway degrades
    *  them to prompt text links — the CDN url needs no token to read). */
   private async handleInbound(msg: DiscordMessage): Promise<void> {
-    if (msg.author.bot) return; // ignore bot messages (self-loop prevention)
-    const attachments: InboundAttachment[] = (msg.attachments ?? []).map((a) => ({
+    if (msg.author.bot) return // ignore bot messages (self-loop prevention)
+    const attachments: InboundAttachment[] = (msg.attachments ?? []).map(a => ({
       kind: a.content_type?.startsWith('image/') ? ('image' as const) : ('file' as const),
       mediaType: a.content_type,
       name: a.filename,
       url: a.url,
-    }));
-    const text = msg.content.trim();
-    if (!text && !attachments.length) return;
+    }))
+    const text = msg.content.trim()
+    if (!text && !attachments.length) return
     const source: SessionSource = {
       platform: this.platform,
       chatId: msg.channel_id,
       userId: msg.author.id,
       name: msg.author.username,
-    };
+    }
     const inbound: InboundMessage = {
       source,
       text,
       replyToMessageId: msg.referenced_message?.id,
       ...(attachments.length ? { attachments } : {}),
-    };
+    }
     try {
-      await this.sendTyping(msg.channel_id);
-      const sink = streamSink(inbound);
-      const reply = await dispatchInbound(inbound, sink.onDelta);
-      if (reply) await deliverReply(inbound, reply, sink);
-    } catch (e: any) {
-      log.error({ err: e.message, channelId: msg.channel_id }, 'inbound handling failed');
-      await this.send(msg.channel_id, `[error: ${e.message}]`).catch(() => {});
+      await this.sendTyping(msg.channel_id)
+      const sink = streamSink(inbound)
+      const reply = await dispatchInbound(inbound, sink.onDelta)
+      if (reply) await deliverReply(inbound, reply, sink)
+    } catch (e) {
+      log.error({ err: errorMessage(e), channelId: msg.channel_id }, 'inbound handling failed')
+      await this.send(msg.channel_id, `[error: ${errorMessage(e)}]`).catch(() => {})
     }
   }
 
   /** REST: POST /channels/{id}/messages (Hermes adapter.py:3026 send parity).
    *  Discord caps content at 2000 chars; splits into chunks. */
   send = async (chatId: string, content: string, _replyTo?: string, _metadata?: SendMetadata): Promise<SendResult> => {
-    if (!content?.trim()) return { success: true };
+    if (!content?.trim()) return { success: true }
     try {
-      const chunks = chunkMarkdown(content, MAX_CONTENT_LENGTH);
-      let lastId: string | undefined;
+      const chunks = chunkMarkdown(content, MAX_CONTENT_LENGTH)
+      let lastId: string | undefined
       for (const chunk of chunks) {
         const res = await fetch(`${REST_BASE}/channels/${chatId}/messages`, {
           method: 'POST',
           headers: { Authorization: `Bot ${this.token}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({ content: chunk }),
-        });
+        })
         if (!res.ok) {
-          const body = await res.text();
-          return { success: false, error: `Discord ${res.status}: ${body.slice(0, 200)}` };
+          const body = await res.text()
+          return { success: false, error: `Discord ${res.status}: ${body.slice(0, 200)}` }
         }
-        const json = (await res.json()) as { id: string };
-        lastId = json.id;
+        const json = (await res.json()) as { id: string }
+        lastId = json.id
       }
-      return { success: true, messageId: lastId };
-    } catch (e: any) {
-      return { success: false, error: e.message };
+      return { success: true, messageId: lastId }
+    } catch (e) {
+      return { success: false, error: errorMessage(e) }
     }
-  };
+  }
 
   /** REST: POST /channels/{id}/typing (adapter.py:5147 send_typing parity). */
   sendTyping = async (chatId: string): Promise<void> => {
@@ -244,11 +245,11 @@ export class DiscordAdapter implements BasePlatformAdapter {
       await fetch(`${REST_BASE}/channels/${chatId}/typing`, {
         method: 'POST',
         headers: { Authorization: `Bot ${this.token}` },
-      });
+      })
     } catch {
       /* non-fatal */
     }
-  };
+  }
 
   /** Multipart media upload: raster images and documents alike ride
    *  files[0] with payload_json carrying an (optional) caption. */
@@ -256,33 +257,33 @@ export class DiscordAdapter implements BasePlatformAdapter {
     chatId: string,
     image: Buffer | string,
     caption?: string,
-    metadata?: SendMetadata
+    metadata?: SendMetadata,
   ): Promise<SendResult> => {
     try {
       const bytes =
-        typeof image === 'string' ? new Uint8Array(await (await fetch(image)).arrayBuffer()) : new Uint8Array(image);
-      const name = (metadata?.fileName as string | undefined) ?? (metadata?.document === true ? 'file' : 'image.png');
-      const form = new FormData();
+        typeof image === 'string' ? new Uint8Array(await (await fetch(image)).arrayBuffer()) : new Uint8Array(image)
+      const name = (metadata?.fileName as string | undefined) ?? (metadata?.document === true ? 'file' : 'image.png')
+      const form = new FormData()
       form.append(
         'payload_json',
         JSON.stringify({
           content: (caption ?? '').slice(0, MAX_CONTENT_LENGTH),
           attachments: [{ id: 0, filename: name }],
-        })
-      );
-      form.append('files[0]', new Blob([bytes]), name);
+        }),
+      )
+      form.append('files[0]', new Blob([bytes]), name)
       const res = await fetch(`${REST_BASE}/channels/${chatId}/messages`, {
         method: 'POST',
         headers: { Authorization: `Bot ${this.token}` },
         body: form,
-      });
-      if (!res.ok) return { success: false, error: `Discord ${res.status}: ${(await res.text()).slice(0, 200)}` };
-      const json = (await res.json()) as { id: string };
-      return { success: true, messageId: json.id };
-    } catch (e: any) {
-      return { success: false, error: e.message };
+      })
+      if (!res.ok) return { success: false, error: `Discord ${res.status}: ${(await res.text()).slice(0, 200)}` }
+      const json = (await res.json()) as { id: string }
+      return { success: true, messageId: json.id }
+    } catch (e) {
+      return { success: false, error: errorMessage(e) }
     }
-  };
+  }
 
   /** PATCH /channels/{id}/messages/{mid} (streaming progressive edit). */
   editMessage = async (chatId: string, messageId: string, content: string): Promise<SendResult> => {
@@ -291,30 +292,31 @@ export class DiscordAdapter implements BasePlatformAdapter {
         method: 'PATCH',
         headers: { Authorization: `Bot ${this.token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ content: content.slice(0, MAX_CONTENT_LENGTH) }),
-      });
-      if (!res.ok) return { success: false, error: `Discord ${res.status}: ${(await res.text()).slice(0, 200)}` };
-      return { success: true, messageId };
-    } catch (e: any) {
-      return { success: false, error: e.message };
+      })
+      if (!res.ok) return { success: false, error: `Discord ${res.status}: ${(await res.text()).slice(0, 200)}` }
+      return { success: true, messageId }
+    } catch (e) {
+      return { success: false, error: errorMessage(e) }
     }
-  };
+  }
 
-  disconnect = async (): Promise<void> => {
-    this.stopped = true;
-    this.cleanup();
-  };
+  disconnect = (): Promise<void> => {
+    this.stopped = true
+    this.cleanup()
+    return Promise.resolve()
+  }
 
   private cleanup(): void {
-    this.connected = false;
+    this.connected = false
     if (this.heartbeatTimer) {
-      clearInterval(this.heartbeatTimer);
-      this.heartbeatTimer = null;
+      clearInterval(this.heartbeatTimer)
+      this.heartbeatTimer = null
     }
     try {
-      this.ws?.close();
+      this.ws?.close()
     } catch {
       /* ignore */
     }
-    this.ws = null;
+    this.ws = null
   }
 }

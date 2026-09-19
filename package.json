@@ -20,14 +20,24 @@
     "start": "pnpm --filter lucky start",
     "typecheck": "pnpm -r typecheck",
     "check": "pnpm typecheck && pnpm lint",
-    "lint": "eslint .",
-    "lint:fix": "eslint . --fix",
-    "format": "prettier --write \"apps/server/src/**/*.ts\" \"apps/desktop/**/*.{ts,tsx}\" \"plugins/*/src/**/*.ts\" \"scripts/**/*.mjs\"",
-    "format:check": "prettier --check \"apps/server/src/**/*.ts\" \"apps/desktop/**/*.{ts,tsx}\" \"plugins/*/src/**/*.ts\" \"scripts/**/*.mjs\"",
-    "dist": "pnpm build && pnpm --filter lucky-live2d dist"
+    "lint": "tsx scripts/run-oxlint.ts .",
+    "lint:fix": "tsx scripts/run-oxlint.ts . --fix",
+    "package:desktop": "pnpm --filter lucky-live2d package",
+    "package:desktop:dir": "pnpm --filter lucky-live2d package:dir",
+    "package:desktop:win:x64": "pnpm --filter lucky-live2d package:win:x64",
+    "package:desktop:win:x64:dir": "pnpm --filter lucky-live2d package:win:x64:dir",
+    "package:desktop:win:x64:unsigned": "pnpm --filter lucky-live2d package:win:x64:unsigned",
+    "package:desktop:mac:arm64": "pnpm --filter lucky-live2d package:mac:arm64",
+    "package:desktop:mac:x64": "pnpm --filter lucky-live2d package:mac:x64",
+    "package:desktop:linux:x64": "pnpm --filter lucky-live2d package:linux:x64"
   },
   "devDependencies": {
+    "@stylistic/eslint-plugin": "^5.10.0",
     "concurrently": "^9.1.0",
+    "eslint-plugin-sonarjs": "^4.2.0",
+    "oxlint": "1.76.0",
+    "oxlint-tsgolint": "7.0.2001",
+    "tsdown": "^0.22.2",
     "tsx": "^4.19.0",
     "typescript": "^5.6.0"
   }

@@ -1,0 +1,126 @@
+---
+description: "桌面渲染层的应用层：后端 API 客户端、各 store、事件总线、TTS/语音引擎，以及每个 Lucky 窗口共用的横切辅助。"
+kind: "package-reference"
+---
+
+# @lucky/client-runtime
+
+[English](README.md) | 中文
+
+## Summary
+
+`@lucky/client-runtime` 是一个 Lucky 窗口除了组件之外所需的一切。API 客户端封装后端的 HTTP 面（经由 preload 桥，因此每次调用都是 main → backend 而非 renderer → backend）；store 持有聊天记录、persona、UI 偏好与健康状态；事件总线把后端推送的帧送给关心的窗口；TTS 队列、语音引擎、热键解析与错误文案辅助并列其旁。窗口只导入自己需要的子路径 —— 状态用 `@lucky/client-runtime/stores.js`，某个路由用 `@lucky/client-runtime/apis.js` —— 绝不伸手去够别的窗口的文件。
+
+## Table of Contents
+
+- [Use this package](#use-this-package)
+- [Understand the implementation](#understand-the-implementation)
+- [Further Exploration](#further-exploration)
+- [Model Experience](#model-experience)
+- [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
+- [Dev Note](#dev-note)
+
+-----
+
+<a id="use-this-package"></a>
+## Use this package
+
+```ts
+import { useStores, useChatActions } from '@lucky/client-runtime/stores.js';
+import { streamChat, cancelActive } from '@lucky/client-runtime/apis/chat.js';
+import { bus } from '@lucky/client-runtime/events/event-bus.js';
+import { ttsQueue } from '@lucky/client-runtime/tts/queue.js';
+import { parseHotkey } from '@lucky/client-runtime/core/hotkey.js';
+```
+
+每个 specifier 都带 `.js`，目录导入要写它的 barrel（`stores.js`、`apis.js`）—— 本包通过 `exports` 映射暴露文件，而该映射没有隐式的目录 index 解析。
+
+### When to choose it
+
+当窗口需要访问后端、读取共享状态或响应推送事件时用它。**不**属于这里的是单个窗口自己拥有的东西：Live2D stage 控制器、气泡渲染器与聊天记录视图留在 `apps/desktop/renderer`，因为它们只存在于一个窗口里，搬过来只会让本包的表面变成应用的镜像而不是它的一个层次。分界线是复用 —— 两个窗口都要，就放这里。
+
+### What `@lucky/client-runtime` gives you
+
+- **`apis/`** —— 每个后端资源一个模块（`chat`、`sessions`、`agents`、`config`、`gateway`、`health`、`live2d`、`permissions`、`tts`、`dsh`、`events`、`input-trigger`），建立在 `base.ts` 之上 —— 后者解析 API base URL 与会话 id。
+- **`stores/`** —— React context（`StoresProvider`、`useStores`），以及 chat、personas、UI、health 四个 store 与其 reducer、action 钩子，还有启动抓取的 `init.ts`。
+- **`events/`** —— `bus`（进程内发布订阅）、`dispatchServerEvent`（后端帧 → store/路由的分发）、`bubble-api`（流喂给它的气泡 IPC 写入器）。
+- **`core/`** —— `api-client`（共用 fetch 包装、TTS 流与 settings 缓存）、`config`（渲染层常量）、`hotkey`、`types`、`code-highlighter`、健康探针钩子，以及 inspector seal 的状态词汇。
+- **`tts/`** —— `preset` 与 `queue`：把流式回复逐段播放的语音队列。
+- **`voice/`** —— `audio-engine`（AudioWorklet 采集链路与电平表）与 `use-voice-dictation`。
+- **`utils/`** —— `animations`（共用的进出场辅助，感知 reduced-motion）、`tool-anime`、`markdown`、`common`、`error-text`、`error-codes`、`error-titles`。
+- **`hooks/`** —— `use-save-action`（模态保存阶段机）与上传状态钩子。
+
+### Observable success and failures
+
+后端失败会以路由自己的信封呈现：API 模块返回 `null` 或带 `ok: false` 的 `BackendEnvelope`，而不是抛错，`error-text.ts` 把两者都变成展示文案 —— 面板就是按这个契约写的，因此错误信息缺失意味着某个调用点读漏了信封。组件在 `StoresProvider` 之外使用钩子时，store context 会抛错，这是刻意的：那是接线 bug，不是运行时状态。
+
+-----
+
+<a id="understand-the-implementation"></a>
+## Understand the implementation
+
+<details>
+<summary>实现内部 —— 点击展开</summary>
+
+可观察行为已在 [Use this package](#use-this-package) 完整覆盖；本节说明它是如何产生的。
+
+### Design concept
+
+这一层按**生命周期**而非按功能切分。API 模块是无状态包装。store 是同一个 React context 背后的模块级单例，因此同一窗口文档内两个窗口的组件读到相同的聊天状态。事件总线是普通的进程内 emitter，刻意不是后端的 WebSocket —— socket 落在 `apis/events.ts`，它的帧经 `dispatchServerEvent` 分发。把这三者分开，正是让面板能同时订阅 store、路由与推送帧而互不知晓的原因。
+
+### Source map
+
+| Directory | Role |
+|---|---|
+| [`src/apis/`](src/apis) | 建立在 `base.ts` 上的后端资源客户端，以及常用集合的 `index.ts` |
+| [`src/stores/`](src/stores) | React context、四个 store 及其 reducer/action，以及 `init.ts` |
+| [`src/events/`](src/events) | `bus`、`dispatchServerEvent`、`bubble-api` |
+| [`src/core/`](src/core) | `api-client`、`config`、`hotkey`、`types`、`code-highlighter`、健康探针、seal 词汇 |
+| [`src/tts/`](src/tts) | 语音预设解析与播放队列 |
+| [`src/voice/`](src/voice) | AudioWorklet 采集引擎与听写钩子 |
+| [`src/utils/`](src/utils) | 动画辅助、工具状态动画、markdown、错误文案 |
+| [`src/hooks/`](src/hooks) | 保存阶段机与上传状态钩子 |
+| [`src/env.d.ts`](src/env.d.ts) | 拉入 `window.lucky` 环境声明，使本包可独立 typecheck |
+
+### The preload boundary
+
+这里没有任何东西为特权操作直接向后端发 `fetch`：API 模块走 `window.lucky.*`，由 preload 暴露、主进程执行。这就是环境声明的意义 —— 伸手去拿 `window.lucky.settings.get()` 的组件是在跨越上下文隔离边界调用，而类型来自 `@lucky/contracts/env`。
+
+</details>
+
+-----
+
+<a id="further-exploration"></a>
+## Further Exploration
+
+- [client/ 家族](../README.md) —— 本包所属的域。
+- [contracts 包](../contracts/README.md) —— 每个 API 模块调用的 `window.lucky` 面。
+- [ui-primitives 包](../ui-primitives/README.md) —— 渲染半边；两者合起来就是客户端的状态与视图。
+
+-----
+
+<a id="model-experience"></a>
+## Model Experience
+
+间接影响。`apis/chat.ts` 是发送提示词并读取回复流的地方，`stores/chat-store.ts` 持有宠物窗口渲染的聊天记录 —— 但两者都不组装提示文本、不注册工具。模型只把这层看作其帧到达的传输通道。
+
+<a id="known-limitations-and-deferred-work"></a>
+## Known Limitations and Deferred Work
+
+这些限制界定了本包何时不合适或需要额外照顾。它们是当前约束，不是任务清单。
+
+- **store 是模块级单例** —— 每个窗口文档一个实例，而不是每棵组件树一个。同一文档里两个 `StoresProvider` 共享状态，今天没问题，将来出现多树窗口时会让人意外。
+- **API 模块把失败解析掉而不是抛出** —— 忘记检查 `null` 的调用方会让骨架屏永远停在那里而不是报错。契约是刻意的；纪律在调用点。
+- **它按路径被消费，不产出构建** —— `exports` 指向 `src/`，因此 vite 直接编译这些源码，没有 `lib/`。渲染层打包器之外的消费者无法使用它。
+- **barrel 拉的东西很多** —— `src/index.ts` 把 API 客户端、store、TTS 预设与语音引擎一起再导出；子路径的存在就是为了只要其一的调用方不必为其余付费。
+- **没有测试** —— 这一层由 typecheck 关卡与实跑应用覆盖；reducer 与队列没有单元测试。
+
+<a id="dev-note"></a>
+### Dev Note
+
+<details>
+<summary>维护者上下文 —— 点击展开</summary>
+
+这原本是 `apps/desktop/renderer` 下的六个目录（`apis/`、`stores/`、`core/`、`utils/`、`runtime/`、`hooks/`，外加 `tts/`、`voice/`），用 `@renderer/*` 别名互相接线，还有一批 “Legacy re-export shim” 文件把一个路径转发到另一个 —— 其中三个要跳两跳才到真正的模块。这次抽离收敛掉了这些 shim，把 `runtime/` 改名为 `events/`（原名说明不了任何事；内容就是总线和帧分发），并把 `bubble-api` 与 `tool-anime` 从 `chat/` 搬了进来 —— 因为这层依赖它们，而依赖方向是反的。边界现在可检查了：这里伸手去够组件的模块会解析失败。
+
+</details>

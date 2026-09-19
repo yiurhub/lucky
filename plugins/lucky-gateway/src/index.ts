@@ -10,27 +10,27 @@
  * own try/catch and lands in `status` so the gateway stays partially up.
  */
 
-import type { Context } from '@deepseek-ai/cordis';
-import { Service } from '@deepseek-ai/cordis';
-import { SessionId } from '@deepseek-ai/dsh-session';
-import type { SessionQueryEngine } from '@deepseek-ai/dsh-session-query';
-import type { Context as HonoContext } from 'hono';
-import z from '@deepseek-ai/schemastery';
-import type { BasePlatformAdapter, PlatformAdapterFactory } from './base-adapter.js';
+import type { Context } from '@deepseek-ai/cordis'
+import { Service } from '@deepseek-ai/cordis'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionQueryEngine } from '@deepseek-ai/dsh-session-query'
+import type { Context as HonoContext } from 'hono'
+import z from '@deepseek-ai/schemastery'
+import type { BasePlatformAdapter, PlatformAdapterFactory } from './base-adapter.js'
 import {
   loadGatewayConfig,
   readGatewayConfigFile,
   writeGatewayConfigDocument,
   gatewayConfigExists,
   secretRef,
-} from './config.js';
+} from './config.js'
 import {
   migrateGatewaySecrets,
   resolveSecrets,
   secretSlotsOf,
   type CredentialFace,
   type MigrationPlan,
-} from './migrate.js';
+} from './migrate.js'
 import type {
   DeliveryTarget,
   PlatformConfig,
@@ -39,11 +39,11 @@ import type {
   InboundAttachment,
   SessionResetPolicy,
   SessionSource,
-} from './types.js';
-import logger, { gatewayLogs, type GatewayLogEntry } from './logger.js';
-import { buildWebhookRouter } from './platforms/webhook.js';
-import { createStreamedReply, type StreamedReply } from './streaming.js';
-import { clearTurn, installParkRelay, noteTurn, takeVerdict } from './parks.js';
+} from './types.js'
+import logger, { gatewayLogs, type GatewayLogEntry } from './logger.js'
+import { buildWebhookRouter } from './platforms/webhook.js'
+import { createStreamedReply, type StreamedReply } from './streaming.js'
+import { clearTurn, installParkRelay, noteTurn, takeVerdict } from './parks.js'
 import {
   describeAttachments,
   extractOutboundMedia,
@@ -51,42 +51,43 @@ import {
   loadOutboundMedia,
   MAX_MEDIA_BYTES,
   type OutboundMedia,
-} from './media.js';
+} from './media.js'
+import { errorMessage } from '@lucky/util-core/errors.js'
 
-const log = logger('gateway');
+const log = logger('gateway')
 
 /** Plugin name — must match the package name for dsh plugin loading. */
-export const name = '@lucky/dsh-gateway';
+export const name = '@lucky/dsh-gateway'
 
 /** Plugin configuration schema (no options — ~/.lucky/gateway.json drives it). */
-export const Config = z.object({});
+export const Config = z.object({})
 export interface ResolvedConfig extends Record<string, unknown> {}
 
 /** Adapter factories by adapter type (telegram, discord, …) — one factory
  *  serves every instance of its type. */
-const factories = new Map<string, PlatformAdapterFactory>();
+const factories = new Map<string, PlatformAdapterFactory>()
 /** Adapter types that receive over an HTTP mount instead of a live adapter. */
-const ROUTE_MOUNTED = new Set(['webhook']);
+const ROUTE_MOUNTED = new Set(['webhook'])
 /** Live adapters by instance id (only connected ones). */
-const adapters = new Map<string, BasePlatformAdapter>();
+const adapters = new Map<string, BasePlatformAdapter>()
 /** Per-instance connect status (connected / error / disabled). */
-const status = new Map<string, { platform: string; state: 'connected' | 'error' | 'disabled'; error?: string }>();
+const status = new Map<string, { platform: string; state: 'connected' | 'error' | 'disabled'; error?: string }>()
 /** Per-instance message counters since boot (visualization stats). */
-const metrics = new Map<string, { inbound: number; outbound: number; failed: number }>();
+const metrics = new Map<string, { inbound: number; outbound: number; failed: number }>()
 const bumpMetric = (id: string, key: 'inbound' | 'outbound' | 'failed'): void => {
-  let m = metrics.get(id);
+  let m = metrics.get(id)
   if (!m) {
-    m = { inbound: 0, outbound: 0, failed: 0 };
-    metrics.set(id, m);
+    m = { inbound: 0, outbound: 0, failed: 0 }
+    metrics.set(id, m)
   }
-  m[key] += 1;
-};
+  m[key] += 1
+}
 
 /** The dsh credential seam, read per connect so a host that loads its
  *  credential provider after this plugin is still reached. Null on a host
  *  that composes none — a config declaring references then fails loud. */
-let hostCtx: Context | null = null;
-const credentialSeam = (): CredentialFace | null => (hostCtx?.get('credentials') as CredentialFace | undefined) ?? null;
+let hostCtx: Context | null = null
+const credentialSeam = (): CredentialFace | null => (hostCtx?.get('credentials') as CredentialFace | undefined) ?? null
 
 /** Inbound-message dispatcher — apply() registers the real callback below:
  *  an inbound platform message drives an agent turn through the lucky
@@ -94,10 +95,10 @@ const credentialSeam = (): CredentialFace | null => (hostCtx?.get('credentials')
  *  and the reply goes back to the source platform via deliverReply. The
  *  callback's `onDelta` receives the turn's streaming content deltas (the
  *  adapter feeds them to its streamSink for progressive-edit platforms). */
-type GatewayCallback = (msg: InboundMessage, onDelta?: (delta: string) => void) => Promise<string>;
-let onInbound: GatewayCallback | null = null;
+type GatewayCallback = (msg: InboundMessage, onDelta?: (delta: string) => void) => Promise<string>
+let onInbound: GatewayCallback | null = null
 export function setGatewayCallback(fn: GatewayCallback): void {
-  onInbound = fn;
+  onInbound = fn
 }
 
 /** Session id one inbound message drives: the instance's bound session, or
@@ -105,8 +106,8 @@ export function setGatewayCallback(fn: GatewayCallback): void {
  *  id it returns is what the caller binds. Nothing here derives an id: a
  *  content-addressed one survives its own deletion and comes back as a ghost. */
 async function boundSessionIdOf(instanceId: string): Promise<string> {
-  const chosen = (await loadGatewayConfig()).platforms[instanceId]?.sessionId;
-  return chosen ?? '';
+  const chosen = (await loadGatewayConfig()).platforms[instanceId]?.sessionId
+  return chosen ?? ''
 }
 
 /** Persist one instance's session binding — the one document write the picker
@@ -116,16 +117,16 @@ async function boundSessionIdOf(instanceId: string): Promise<string> {
 async function writeSessionBinding(
   instanceId: string,
   sessionId: string | null,
-  onlyIfUnset = false
+  onlyIfUnset = false,
 ): Promise<boolean> {
-  const doc = (await readGatewayConfigFile()) ?? {};
-  const platforms = (doc.platforms ?? {}) as Record<string, Record<string, unknown>>;
-  const entry = platforms[instanceId];
-  if (!entry || (onlyIfUnset && entry.session_id)) return false;
-  if (sessionId) entry.session_id = sessionId;
-  else delete entry.session_id;
-  await writeGatewayConfigDocument({ ...doc, platforms });
-  return true;
+  const doc = (await readGatewayConfigFile()) ?? {}
+  const platforms = (doc.platforms ?? {}) as Record<string, Record<string, unknown>>
+  const entry = platforms[instanceId]
+  if (!entry || (onlyIfUnset && entry.session_id)) return false
+  if (sessionId) entry.session_id = sessionId
+  else delete entry.session_id
+  await writeGatewayConfigDocument({ ...doc, platforms })
+  return true
 }
 
 /** Senders an instance admits (Hermes `authz_mixin._is_user_authorized`).
@@ -136,84 +137,84 @@ async function writeSessionBinding(
  *  its routes already authenticated the caller by HMAC, so no sender identity
  *  exists to list. */
 function senderAdmitted(config: PlatformConfig | undefined, source: SessionSource): boolean {
-  if (config?.platform === 'webhook') return true;
-  const raw = config?.extra.allow_from;
-  const ids = (Array.isArray(raw) ? raw : String(raw ?? '').split(',')).map((v) => String(v).trim()).filter(Boolean);
-  if (ids.length === 0) return true;
-  return ids.includes('*') || (!!source.userId && ids.includes(String(source.userId)));
+  if (config?.platform === 'webhook') return true
+  const raw = config?.extra.allow_from
+  const ids = (Array.isArray(raw) ? raw : String(raw ?? '').split(',')).map(v => String(v).trim()).filter(Boolean)
+  if (ids.length === 0) return true
+  return ids.includes('*') || (!!source.userId && ids.includes(String(source.userId)))
 }
 
 /** When each sender was last refused, so a flood of unauthorized messages
  *  cannot turn the refusal itself into a relay (authz_mixin rate-limits its
  *  unauthorized-DM response for the same reason). */
-const refusedAt = new Map<string, number>();
-const REFUSAL_WINDOW_MS = 60_000;
+const refusedAt = new Map<string, number>()
+const REFUSAL_WINDOW_MS = 60_000
 
 /** Refuse one unauthorized sender: a warning naming who was turned away (an
  *  operator has to see it), and one message back telling the sender so — a
  *  silent drop reads as a broken bot to a legitimate user the operator has not
  *  listed yet. Repeats inside the window answer nothing. */
 function refuseSender(source: SessionSource): string {
-  const key = `${String(source.platform)}:${source.userId ?? ''}`;
-  const now = Date.now();
-  if (now - (refusedAt.get(key) ?? 0) < REFUSAL_WINDOW_MS) return '';
-  if (refusedAt.size > 1000) refusedAt.clear();
-  refusedAt.set(key, now);
-  return '抱歉，我还没有被授权与你对话。';
+  const key = `${String(source.platform)}:${source.userId ?? ''}`
+  const now = Date.now()
+  if (now - (refusedAt.get(key) ?? 0) < REFUSAL_WINDOW_MS) return ''
+  if (refusedAt.size > 1000) refusedAt.clear()
+  refusedAt.set(key, now)
+  return '抱歉，我还没有被授权与你对话。'
 }
 
 /** Dispatch an inbound message to the agent (called by platform adapters). */
 export async function dispatchInbound(msg: InboundMessage, onDelta?: (delta: string) => void): Promise<string> {
-  const instanceId = String(msg.source.platform);
-  bumpMetric(instanceId, 'inbound');
-  const cfg = await loadGatewayConfig();
+  const instanceId = String(msg.source.platform)
+  bumpMetric(instanceId, 'inbound')
+  const cfg = await loadGatewayConfig()
   if (!senderAdmitted(cfg.platforms[instanceId], msg.source)) {
     log.warn(
       { platform: msg.source.platform, userId: msg.source.userId, chatId: msg.source.chatId },
-      'unauthorized sender refused'
-    );
-    return refuseSender(msg.source);
+      'unauthorized sender refused',
+    )
+    return refuseSender(msg.source)
   }
-  noteActivity(instanceId, msg.source.chatId, cfg.sessionReset);
-  log.info({ chatId: msg.source.chatId }, `inbound ${instanceId}: ${msg.text.slice(0, 120)}`);
+  noteActivity(instanceId, msg.source.chatId, cfg.sessionReset)
+  log.info({ chatId: msg.source.chatId }, `inbound ${instanceId}: ${msg.text.slice(0, 120)}`)
   // A park waiting on this instance takes the message as its verdict instead
   // of letting it start a turn; the resumed turn's reply streams into the
   // message the question was asked in. Only the park's own chat can answer it.
-  if (await takeVerdict(instanceId, msg.source.chatId, msg.text)) return '';
-  if (!onInbound) return '(gateway not wired — no callback)';
-  return onInbound(msg, onDelta);
+  if (await takeVerdict(instanceId, msg.source.chatId, msg.text)) return ''
+  if (!onInbound) return '(gateway not wired — no callback)'
+  return onInbound(msg, onDelta)
 }
 
 /** Register an adapter factory for a platform type. Platform modules call
  *  this at import time so `initGateway` can discover them; every instance of
  *  that type is built through the one factory, from its own config. */
 export function registerPlatform(name: string, factory: PlatformAdapterFactory): void {
-  factories.set(name, factory);
+  factories.set(name, factory)
 }
 
 /** Failures a retry cannot fix (hermes `_send_chunk`'s permanent list) and
  *  failures it must not retry — a timeout may already have delivered. */
-const PERMANENT_SEND_ERROR = /invalid|forbidden|not found|bad request|unauthorized/i;
-const TIMEOUT_SEND_ERROR = /timeout|timed out|etimedout|aborted/i;
+const PERMANENT_SEND_ERROR = /invalid|forbidden|not found|bad request|unauthorized/i
+const TIMEOUT_SEND_ERROR = /timeout|timed out|etimedout|aborted/i
 /** Server-requested backoff — Telegram answers flood control with
  *  "Too Many Requests: retry after N", which beats our own schedule. */
-const RETRY_AFTER_SECONDS = /retry\s+(?:in\s+)?(\d+(?:\.\d+)?)/i;
-const SEND_ATTEMPTS = 3;
-const SEND_BACKOFF_MS = 1000;
+const RETRY_AFTER_SECONDS = /retry\s+(?:in\s+)?(\d+(?:\.\d+)?)/i
+const SEND_ATTEMPTS = 3
+const SEND_BACKOFF_MS = 1000
 
 /** Send once, retrying a transient failure up to 3× at 1s/2s backoff
  *  (base.py:4196). A permanent failure or a timeout returns as it came back,
  *  and a server-requested retry after is waited out instead of the schedule. */
 async function sendWithRetry(attemptSend: () => Promise<SendResult>): Promise<SendResult> {
   for (let attempt = 0; ; attempt++) {
-    const result = await attemptSend();
-    const error = result.error ?? '';
-    if (result.success || attempt >= SEND_ATTEMPTS - 1) return result;
-    if (PERMANENT_SEND_ERROR.test(error) || TIMEOUT_SEND_ERROR.test(error)) return result;
-    const requested = RETRY_AFTER_SECONDS.exec(error)?.[1];
-    const delay = requested ? Number(requested) * 1000 : SEND_BACKOFF_MS * 2 ** attempt;
-    log.warn({ err: error, attempt: attempt + 1, delayMs: delay }, 'send failed — retrying');
-    await new Promise((resolve) => setTimeout(resolve, delay));
+    const result = await attemptSend()
+    const error = result.error ?? ''
+    if (result.success || attempt >= SEND_ATTEMPTS - 1) return result
+    if (PERMANENT_SEND_ERROR.test(error) || TIMEOUT_SEND_ERROR.test(error)) return result
+    const requested = RETRY_AFTER_SECONDS.exec(error)?.[1]
+    const delay = requested ? Number(requested) * 1000 : SEND_BACKOFF_MS * 2 ** attempt
+    log.warn({ err: error, attempt: attempt + 1, delayMs: delay }, 'send failed — retrying')
+    await new Promise(resolve => setTimeout(resolve, delay))
   }
 }
 
@@ -223,23 +224,23 @@ async function sendWithRetry(attemptSend: () => Promise<SendResult>): Promise<Se
  *  gets one retry policy. Typing indicators, streaming progressive edits of an
  *  already-counted message, and WS management frames stay uncounted. */
 function instrumentOutbound(adapter: BasePlatformAdapter): void {
-  const send = adapter.send.bind(adapter);
+  const send = adapter.send.bind(adapter)
   adapter.send = async (chatId, content, replyTo, metadata) => {
-    const result = await sendWithRetry(() => send(chatId, content, replyTo, metadata));
-    bumpMetric(adapter.platform, result.success ? 'outbound' : 'failed');
+    const result = await sendWithRetry(() => send(chatId, content, replyTo, metadata))
+    bumpMetric(adapter.platform, result.success ? 'outbound' : 'failed')
     log[result.success ? 'info' : 'warn'](
       { platform: adapter.platform, chatId, ok: result.success, ...(result.error ? { err: result.error } : {}) },
-      'outbound'
-    );
-    return result;
-  };
-  const sendImage = adapter.sendImage?.bind(adapter);
+      'outbound',
+    )
+    return result
+  }
+  const sendImage = adapter.sendImage?.bind(adapter)
   if (adapter.sendImage && sendImage) {
     adapter.sendImage = async (chatId, image, caption, metadata) => {
-      const result = await sendWithRetry(() => sendImage(chatId, image, caption, metadata));
-      bumpMetric(adapter.platform, result.success ? 'outbound' : 'failed');
-      return result;
-    };
+      const result = await sendWithRetry(() => sendImage(chatId, image, caption, metadata))
+      bumpMetric(adapter.platform, result.success ? 'outbound' : 'failed')
+      return result
+    }
   }
 }
 
@@ -247,53 +248,53 @@ function instrumentOutbound(adapter: BasePlatformAdapter): void {
  *  starts at the death report and ends when a connect succeeds — nothing
  *  probes a live instance. Delay is exponential with full jitter and a cap,
  *  so instances that dropped together do not come back in lockstep. */
-const RECONNECT_BASE_MS = 1000;
-const RECONNECT_MAX_MS = 60_000;
-const reconnectTimers = new Map<string, ReturnType<typeof setTimeout>>();
-const reconnectAttempts = new Map<string, number>();
+const RECONNECT_BASE_MS = 1000
+const RECONNECT_MAX_MS = 60_000
+const reconnectTimers = new Map<string, ReturnType<typeof setTimeout>>()
+const reconnectAttempts = new Map<string, number>()
 /** Set while the gateway is being torn down: the close event of an intentional
  *  disconnect is not a transport death and must not arm a reconnect. */
-let stopping = false;
+let stopping = false
 
 function backoffMs(attempt: number): number {
-  const ceiling = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * 2 ** attempt);
-  return ceiling / 2 + Math.random() * (ceiling / 2);
+  const ceiling = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * 2 ** attempt)
+  return ceiling / 2 + Math.random() * (ceiling / 2)
 }
 
 /** Drop an instance's pending auto-reconnect (manual reconnect / shutdown). */
 function cancelReconnect(instanceId: string): void {
-  const timer = reconnectTimers.get(instanceId);
-  if (timer) clearTimeout(timer);
-  reconnectTimers.delete(instanceId);
-  reconnectAttempts.delete(instanceId);
+  const timer = reconnectTimers.get(instanceId)
+  if (timer) clearTimeout(timer)
+  reconnectTimers.delete(instanceId)
+  reconnectAttempts.delete(instanceId)
 }
 
 /** Arm the next attempt for one instance, if none is armed. */
 function scheduleReconnect(instanceId: string): void {
-  if (stopping || reconnectTimers.has(instanceId)) return;
-  const attempt = reconnectAttempts.get(instanceId) ?? 0;
-  reconnectAttempts.set(instanceId, attempt + 1);
-  const delay = backoffMs(attempt);
+  if (stopping || reconnectTimers.has(instanceId)) return
+  const attempt = reconnectAttempts.get(instanceId) ?? 0
+  reconnectAttempts.set(instanceId, attempt + 1)
+  const delay = backoffMs(attempt)
   const timer = setTimeout(() => {
-    reconnectTimers.delete(instanceId);
-    void reestablish(instanceId);
-  }, delay);
-  timer.unref?.();
-  reconnectTimers.set(instanceId, timer);
-  log.info({ instance: instanceId, attempt: attempt + 1, delayMs: Math.round(delay) }, 'reconnect scheduled');
+    reconnectTimers.delete(instanceId)
+    void reestablish(instanceId)
+  }, delay)
+  timer.unref?.()
+  reconnectTimers.set(instanceId, timer)
+  log.info({ instance: instanceId, attempt: attempt + 1, delayMs: Math.round(delay) }, 'reconnect scheduled')
 }
 
 /** One re-establish attempt — a failure arms the next one, unless the instance
  *  is gone from the config or was disabled while it was down. */
 async function reestablish(instanceId: string): Promise<void> {
-  const pcfg = (await loadGatewayConfig()).platforms[instanceId];
+  const pcfg = (await loadGatewayConfig()).platforms[instanceId]
   if (!pcfg?.enabled) {
-    cancelReconnect(instanceId);
-    return;
+    cancelReconnect(instanceId)
+    return
   }
-  await connectPlatform(instanceId, pcfg, true);
-  if (status.get(instanceId)?.state === 'connected') reconnectAttempts.delete(instanceId);
-  else scheduleReconnect(instanceId);
+  await connectPlatform(instanceId, pcfg, true)
+  if (status.get(instanceId)?.state === 'connected') reconnectAttempts.delete(instanceId)
+  else scheduleReconnect(instanceId)
 }
 
 /** An adapter's transport died: the instance stops reporting as connected, so
@@ -301,12 +302,12 @@ async function reestablish(instanceId: string): Promise<void> {
  *  report from an adapter the registry no longer holds — a death that arrived
  *  after the instance was replaced or shut down — is dropped. */
 function handleTransportLost(instanceId: string, adapter: BasePlatformAdapter, reason: string): void {
-  if (stopping || adapters.get(instanceId) !== adapter) return;
-  adapters.delete(instanceId);
-  status.set(instanceId, { platform: adapter.kind, state: 'error', error: reason });
-  log.warn({ instance: instanceId, err: reason }, 'transport lost');
-  void adapter.disconnect().catch(() => undefined);
-  scheduleReconnect(instanceId);
+  if (stopping || adapters.get(instanceId) !== adapter) return
+  adapters.delete(instanceId)
+  status.set(instanceId, { platform: adapter.kind, state: 'error', error: reason })
+  log.warn({ instance: instanceId, err: reason }, 'transport lost')
+  void adapter.disconnect().catch(() => undefined)
+  scheduleReconnect(instanceId)
 }
 
 /** Connect one instance by config; never throws. The declared credential
@@ -314,18 +315,18 @@ function handleTransportLost(instanceId: string, adapter: BasePlatformAdapter, r
  *  instead of connecting secretless. */
 async function connectPlatform(instanceId: string, config: PlatformConfig, isReconnect = false): Promise<void> {
   if (!config.enabled) {
-    status.set(instanceId, { platform: config.platform, state: 'disabled' });
-    return;
+    status.set(instanceId, { platform: config.platform, state: 'disabled' })
+    return
   }
-  let resolved: PlatformConfig;
+  let resolved: PlatformConfig
   try {
-    resolved = await resolveSecrets(credentialSeam(), instanceId, config);
-  } catch (e: any) {
-    status.set(instanceId, { platform: config.platform, state: 'error', error: e?.message ?? String(e) });
-    log.error({ err: e?.message ?? String(e) }, `credentials for ${instanceId} unresolved`);
-    return;
+    resolved = await resolveSecrets(credentialSeam(), instanceId, config)
+  } catch (e) {
+    status.set(instanceId, { platform: config.platform, state: 'error', error: errorMessage(e) })
+    log.error({ err: errorMessage(e) }, `credentials for ${instanceId} unresolved`)
+    return
   }
-  const factory = factories.get(config.platform);
+  const factory = factories.get(config.platform)
   if (!factory) {
     // A route-mounted type receives over HTTP rather than a socket, so having
     // no adapter is its normal state rather than a failure.
@@ -333,71 +334,71 @@ async function connectPlatform(instanceId: string, config: PlatformConfig, isRec
       instanceId,
       ROUTE_MOUNTED.has(config.platform)
         ? { platform: config.platform, state: 'connected' }
-        : { platform: config.platform, state: 'error', error: `no adapter registered for "${config.platform}"` }
-    );
-    return;
+        : { platform: config.platform, state: 'error', error: `no adapter registered for "${config.platform}"` },
+    )
+    return
   }
-  const adapter = factory(resolved, instanceId);
-  instrumentOutbound(adapter);
-  adapter.onTransportLost = (reason) => handleTransportLost(instanceId, adapter, reason);
+  const adapter = factory(resolved, instanceId)
+  instrumentOutbound(adapter)
+  adapter.onTransportLost = (reason) => { handleTransportLost(instanceId, adapter, reason) }
   try {
-    const ok = await adapter.connect({ config: resolved, isReconnect });
+    const ok = await adapter.connect({ config: resolved, isReconnect })
     if (ok) {
-      adapters.set(instanceId, adapter);
-      status.set(instanceId, { platform: config.platform, state: 'connected' });
-      log.info(`connected ${instanceId} (${config.platform})`);
+      adapters.set(instanceId, adapter)
+      status.set(instanceId, { platform: config.platform, state: 'connected' })
+      log.info(`connected ${instanceId} (${config.platform})`)
     } else {
-      status.set(instanceId, { platform: config.platform, state: 'error', error: 'connect returned false' });
+      status.set(instanceId, { platform: config.platform, state: 'error', error: 'connect returned false' })
     }
-  } catch (e: any) {
-    status.set(instanceId, { platform: config.platform, state: 'error', error: e?.message ?? String(e) });
-    log.error({ err: e?.message ?? String(e) }, `connect ${instanceId} failed`);
+  } catch (e) {
+    status.set(instanceId, { platform: config.platform, state: 'error', error: errorMessage(e) })
+    log.error({ err: errorMessage(e) }, `connect ${instanceId} failed`)
   }
 }
 
 /** Load the gateway config and connect every instance (plugin hook). No-op
  *  when no config exists or no instance is enabled. */
 export async function initGateway(): Promise<void> {
-  stopping = false;
-  await registerBundledPlatforms();
-  const cfg = await loadGatewayConfig();
+  stopping = false
+  await registerBundledPlatforms()
+  const cfg = await loadGatewayConfig()
   for (const [id, pcfg] of Object.entries(cfg.platforms)) {
-    await connectPlatform(id, pcfg);
+    await connectPlatform(id, pcfg)
   }
-  await startSessionReset();
+  await startSessionReset()
 }
 
 /** Register every bundled platform adapter (telegram, discord, …). Lazy-imported
  *  so a missing optional dependency never breaks the gateway core. */
 async function registerBundledPlatforms(): Promise<void> {
   const bundles: Array<[string, Promise<{ new (instanceId: string): BasePlatformAdapter }>]> = [
-    ['telegram', import('./platforms/telegram.js').then((m) => m.TelegramAdapter)],
-    ['discord', import('./platforms/discord.js').then((m) => m.DiscordAdapter)],
-    ['feishu', import('./platforms/feishu.js').then((m) => m.FeishuAdapter)],
-    ['wecom', import('./platforms/wecom.js').then((m) => m.WeComAdapter)],
-    ['dingtalk', import('./platforms/dingtalk.js').then((m) => m.DingTalkAdapter)],
-    ['weixin', import('./platforms/weixin.js').then((m) => m.WeixinAdapter)],
-    ['qqbot', import('./platforms/qqbot.js').then((m) => m.QQBotAdapter)],
-  ];
+    ['telegram', import('./platforms/telegram.js').then(m => m.TelegramAdapter)],
+    ['discord', import('./platforms/discord.js').then(m => m.DiscordAdapter)],
+    ['feishu', import('./platforms/feishu.js').then(m => m.FeishuAdapter)],
+    ['wecom', import('./platforms/wecom.js').then(m => m.WeComAdapter)],
+    ['dingtalk', import('./platforms/dingtalk.js').then(m => m.DingTalkAdapter)],
+    ['weixin', import('./platforms/weixin.js').then(m => m.WeixinAdapter)],
+    ['qqbot', import('./platforms/qqbot.js').then(m => m.QQBotAdapter)],
+  ]
   for (const [platform, adapterImport] of bundles) {
     try {
-      const Adapter = await adapterImport;
-      registerPlatform(platform, (_cfg, instanceId) => new Adapter(instanceId));
-    } catch (e: any) {
-      log.debug({ err: e?.message }, `${platform} adapter load skipped`);
+      const Adapter = await adapterImport
+      registerPlatform(platform, (_cfg, instanceId) => new Adapter(instanceId))
+    } catch (e) {
+      log.debug({ err: errorMessage(e) }, `${platform} adapter load skipped`)
     }
   }
 }
 
 /** Disconnect every live adapter (shutdown / config reload). */
 export async function shutdownGateway(): Promise<void> {
-  stopping = true;
-  for (const instanceId of [...reconnectTimers.keys()]) cancelReconnect(instanceId);
-  stopSessionReset();
-  await Promise.allSettled([...adapters.values()].map((a) => a.disconnect()));
-  adapters.clear();
-  status.clear();
-  log.info('gateway stopped');
+  stopping = true
+  for (const instanceId of [...reconnectTimers.keys()]) cancelReconnect(instanceId)
+  stopSessionReset()
+  await Promise.allSettled([...adapters.values()].map(a => a.disconnect()))
+  adapters.clear()
+  status.clear()
+  log.info('gateway stopped')
 }
 
 /** Route a delivery to the target instance's adapter (delivery.py DeliveryRouter).
@@ -405,27 +406,27 @@ export async function shutdownGateway(): Promise<void> {
  *  adapters' own reply sends count through the same wrap — only the
  *  not-connected rejection is counted here (it never reaches a send). */
 export async function deliver(target: DeliveryTarget, content: string, replyTo?: string): Promise<SendResult> {
-  const adapter = adapters.get(String(target.platform));
+  const adapter = adapters.get(String(target.platform))
   if (!adapter) {
-    bumpMetric(String(target.platform), 'failed');
-    return { success: false, error: `instance "${target.platform}" not connected` };
+    bumpMetric(String(target.platform), 'failed')
+    return { success: false, error: `instance "${target.platform}" not connected` }
   }
-  const chatId = target.chatId ?? (await loadGatewayConfig()).platforms[String(target.platform)]?.homeChannel?.chatId;
-  if (!chatId) return { success: false, error: `no chat id + no home channel for "${target.platform}"` };
-  return adapter.send(chatId, content, replyTo);
+  const chatId = target.chatId ?? (await loadGatewayConfig()).platforms[String(target.platform)]?.homeChannel?.chatId
+  if (!chatId) return { success: false, error: `no chat id + no home channel for "${target.platform}"` }
+  return adapter.send(chatId, content, replyTo)
 }
 
 /** Progressive-edit sink for one inbound message's reply (streaming.ts). */
 export function streamSink(msg: InboundMessage): StreamedReply {
-  const instanceId = String(msg.source.platform);
-  return createStreamedReply(adapters.get(instanceId)?.kind ?? '', instanceId, String(msg.source.chatId), getAdapter);
+  const instanceId = String(msg.source.platform)
+  return createStreamedReply(adapters.get(instanceId)?.kind ?? '', instanceId, String(msg.source.chatId), getAdapter)
 }
 
 /** One outbound message's media references, split from its text. Only an
  *  adapter that can carry files extracts them: a reference left in the text of
  *  a platform that would drop it is worse than one that arrives as-is. */
 function extractMedia(adapter: BasePlatformAdapter, content: string): { media: OutboundMedia[]; remainder: string } {
-  return adapter.sendImage ? extractOutboundMedia(content) : { media: [], remainder: content };
+  return adapter.sendImage ? extractOutboundMedia(content) : { media: [], remainder: content }
 }
 
 /** The media leg of one outbound message: each item through the platform's
@@ -435,20 +436,20 @@ async function deliverMedia(
   adapter: BasePlatformAdapter,
   chatId: string,
   media: OutboundMedia[],
-  replyTo?: string
+  replyTo?: string,
 ): Promise<void> {
   for (const item of media) {
-    const bytes = await loadOutboundMedia(item);
+    const bytes = await loadOutboundMedia(item)
     const result = bytes
       ? await adapter
-          .sendImage?.(chatId, bytes, undefined, {
-            document: !item.isImage,
-            fileName: item.source.split(/[\\/]/).pop(),
-            source: item.source,
-          })
-          .catch(() => undefined)
-      : undefined;
-    if (!result?.success) await adapter.send(chatId, item.source, replyTo).catch(() => undefined);
+        .sendImage?.(chatId, bytes, undefined, {
+          document: !item.isImage,
+          fileName: item.source.split(/[\\/]/).pop(),
+          source: item.source,
+        })
+        .catch(() => undefined)
+      : undefined
+    if (!result?.success) await adapter.send(chatId, item.source, replyTo).catch(() => undefined)
   }
 }
 
@@ -457,43 +458,43 @@ async function deliverMedia(
  *  text remainder. An edit failure inside the sink degrades to the ordinary
  *  send. */
 export async function deliverReply(msg: InboundMessage, reply: string, sink?: StreamedReply): Promise<void> {
-  const adapter = adapters.get(String(msg.source.platform));
-  if (!adapter) return;
-  const chatId = String(msg.source.chatId);
-  const { media, remainder } = extractMedia(adapter, reply);
-  const live = (await sink?.finalize(remainder)) ?? false;
-  if (!live && remainder.trim()) await adapter.send(chatId, remainder, msg.replyToMessageId);
-  await deliverMedia(adapter, chatId, media, msg.replyToMessageId);
+  const adapter = adapters.get(String(msg.source.platform))
+  if (!adapter) return
+  const chatId = String(msg.source.chatId)
+  const { media, remainder } = extractMedia(adapter, reply)
+  const live = (await sink?.finalize(remainder)) ?? false
+  if (!live && remainder.trim()) await adapter.send(chatId, remainder, msg.replyToMessageId)
+  await deliverMedia(adapter, chatId, media, msg.replyToMessageId)
 }
 
 /** Connected instance ids (for SessionContext.connectedPlatforms). */
 export function getConnectedInstances(): string[] {
-  return [...adapters.keys()];
+  return [...adapters.keys()]
 }
 
 /** Get a connected adapter by instance id (for mounting webhook routes etc). */
 export function getAdapter(instanceId: string): BasePlatformAdapter | undefined {
-  return adapters.get(instanceId);
+  return adapters.get(instanceId)
 }
 
 /** Snapshot of every instance's status (for the gateway dashboard / health). */
 export function getGatewayStatus(): GatewayStatusSnapshot['platforms'] {
-  return [...status.entries()].map(([id, s]) => ({ id, ...s }));
+  return [...status.entries()].map(([id, s]) => ({ id, ...s }))
 }
 
 /** Recent in-memory log ring (visualization log viewer). */
 export function getGatewayLogs(): GatewayLogEntry[] {
-  return gatewayLogs();
+  return gatewayLogs()
 }
 
 /** Visualization snapshot for the gateway page. Every row is one instance:
  *  `id` addresses it, `platform` says which adapter type runs it. */
 export interface GatewayStatusSnapshot {
-  available: boolean;
-  platforms: Array<{ id: string; platform: string; state: string; error?: string }>;
-  connected: string[];
-  metrics: Record<string, { inbound: number; outbound: number; failed: number }>;
-  logs: GatewayLogEntry[];
+  available: boolean
+  platforms: Array<{ id: string; platform: string; state: string; error?: string }>
+  connected: string[]
+  metrics: Record<string, { inbound: number; outbound: number; failed: number }>
+  logs: GatewayLogEntry[]
 }
 
 function statusSnapshot(): GatewayStatusSnapshot {
@@ -503,7 +504,7 @@ function statusSnapshot(): GatewayStatusSnapshot {
     connected: getConnectedInstances(),
     metrics: Object.fromEntries(metrics),
     logs: gatewayLogs().slice(-100),
-  };
+  }
 }
 
 /** Configured session-reset policy (Hermes `session_reset` parity). One
@@ -516,96 +517,96 @@ function statusSnapshot(): GatewayStatusSnapshot {
  *  instance's next due instant is computed once and one timer is aimed at it.
  *  The reset itself is the binding drop the manual path uses — dsh's log is
  *  append-only, so starting over IS a new session. */
-const resetTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const resetTimers = new Map<string, ReturnType<typeof setTimeout>>()
 /** A longer delay than this overflows the timer and fires at once, so an
  *  over-long idle window is re-armed in steps. */
-const TIMER_MAX_MS = 2 ** 31 - 1;
-const IDLE_MODES = new Set(['idle', 'both']);
+const TIMER_MAX_MS = 2 ** 31 - 1
+const IDLE_MODES = new Set(['idle', 'both'])
 /** Chat each instance last talked to — where a reset notice goes. dsh knows
  *  sessions, not platform chats, so the origin chat is lucky's own fact. */
-const lastChat = new Map<string, string>();
-let dailyTimer: ReturnType<typeof setTimeout> | null = null;
+const lastChat = new Map<string, string>()
+let dailyTimer: ReturnType<typeof setTimeout> | null = null
 
 /** Last activity of the session an instance drives: the final event of the
  *  bound session's dsh log. Null when the instance is unbound, the session is
  *  gone, or no query engine answers — an unreadable log leaves the idle clock
  *  unarmed, so it warns rather than going quiet. */
 async function lastActivityOf(instanceId: string): Promise<number | null> {
-  const sessionId = await boundSessionIdOf(instanceId);
-  if (!sessionId) return null;
-  const query = hostCtx?.get('sessionQuery') as SessionQueryEngine | undefined;
+  const sessionId = await boundSessionIdOf(instanceId)
+  if (!sessionId) return null
+  const query = hostCtx?.get('sessionQuery')
   if (!query) {
-    log.warn({ instance: instanceId }, 'no session query engine — idle reset cannot be armed');
-    return null;
+    log.warn({ instance: instanceId }, 'no session query engine — idle reset cannot be armed')
+    return null
   }
   try {
-    const snapshot = await query.readSession(SessionId(sessionId));
-    return snapshot.events.at(-1)?.time ?? snapshot.session.createdAt;
-  } catch (e: any) {
+    const snapshot = await query.readSession(SessionId(sessionId))
+    return snapshot.events.at(-1)?.time ?? snapshot.session.createdAt
+  } catch (e) {
     log.warn(
-      { instance: instanceId, session: sessionId, err: e?.message ?? String(e) },
-      'session log unreadable — idle reset not armed'
-    );
-    return null;
+      { instance: instanceId, session: sessionId, err: errorMessage(e) },
+      'session log unreadable — idle reset not armed',
+    )
+    return null
   }
 }
 
 /** Aim one instance's timer at an absolute due instant. */
 function armResetTimer(instanceId: string, due: number, fire: () => void): void {
-  const armed = resetTimers.get(instanceId);
-  if (armed) clearTimeout(armed);
-  const timer = setTimeout(fire, Math.min(Math.max(due - Date.now(), 0), TIMER_MAX_MS));
-  timer.unref?.();
-  resetTimers.set(instanceId, timer);
+  const armed = resetTimers.get(instanceId)
+  if (armed) clearTimeout(armed)
+  const timer = setTimeout(fire, Math.min(Math.max(due - Date.now(), 0), TIMER_MAX_MS))
+  timer.unref?.()
+  resetTimers.set(instanceId, timer)
 }
 
 /** A conversation happened: the instance's idle deadline moves to the
  *  configured window from now. Called on every admitted inbound message, so
  *  the clock is never older than the last thing said. */
 function noteActivity(instanceId: string, chatId: string, policy: SessionResetPolicy): void {
-  lastChat.set(instanceId, chatId);
-  if (!IDLE_MODES.has(policy.mode)) return;
-  armResetTimer(instanceId, Date.now() + policy.idleMinutes * 60_000, () => void fireIdle(instanceId));
+  lastChat.set(instanceId, chatId)
+  if (!IDLE_MODES.has(policy.mode)) return
+  armResetTimer(instanceId, Date.now() + policy.idleMinutes * 60_000, () => void fireIdle(instanceId))
 }
 
 /** Idle deadline reached: re-read the log, since a turn under way may have
  *  moved the clock past a timer armed from a stale read or capped by
  *  {@link TIMER_MAX_MS}. */
 async function fireIdle(instanceId: string): Promise<void> {
-  resetTimers.delete(instanceId);
-  const policy = (await loadGatewayConfig()).sessionReset;
-  if (!IDLE_MODES.has(policy.mode)) return;
-  const last = await lastActivityOf(instanceId);
-  if (last === null) return;
-  const due = last + policy.idleMinutes * 60_000;
+  resetTimers.delete(instanceId)
+  const policy = (await loadGatewayConfig()).sessionReset
+  if (!IDLE_MODES.has(policy.mode)) return
+  const last = await lastActivityOf(instanceId)
+  if (last === null) return
+  const due = last + policy.idleMinutes * 60_000
   if (Date.now() < due) {
-    armResetTimer(instanceId, due, () => void fireIdle(instanceId));
-    return;
+    armResetTimer(instanceId, due, () => void fireIdle(instanceId))
+    return
   }
-  await resetInstance(instanceId, policy, `闲置超过 ${durationText(policy.idleMinutes)}`);
+  await resetInstance(instanceId, policy, `闲置超过 ${durationText(policy.idleMinutes)}`)
 }
 
 /** Arm the daily timer at the next occurrence of the configured hour. */
 function armDaily(policy: SessionResetPolicy): void {
-  if (dailyTimer) clearTimeout(dailyTimer);
-  dailyTimer = null;
-  if (policy.mode !== 'daily' && policy.mode !== 'both') return;
-  const next = new Date();
-  next.setHours(policy.atHour, 0, 0, 0);
-  if (next.getTime() <= Date.now()) next.setDate(next.getDate() + 1);
-  dailyTimer = setTimeout(() => void fireDaily(), Math.min(next.getTime() - Date.now(), TIMER_MAX_MS));
-  dailyTimer.unref?.();
+  if (dailyTimer) clearTimeout(dailyTimer)
+  dailyTimer = null
+  if (policy.mode !== 'daily' && policy.mode !== 'both') return
+  const next = new Date()
+  next.setHours(policy.atHour, 0, 0, 0)
+  if (next.getTime() <= Date.now()) next.setDate(next.getDate() + 1)
+  dailyTimer = setTimeout(() => void fireDaily(), Math.min(next.getTime() - Date.now(), TIMER_MAX_MS))
+  dailyTimer.unref?.()
 }
 
 /** Daily tick: every bound instance starts over, then the next day is armed. */
 async function fireDaily(): Promise<void> {
-  dailyTimer = null;
-  const { platforms, sessionReset } = await loadGatewayConfig();
-  if (sessionReset.mode !== 'daily' && sessionReset.mode !== 'both') return;
+  dailyTimer = null
+  const { platforms, sessionReset } = await loadGatewayConfig()
+  if (sessionReset.mode !== 'daily' && sessionReset.mode !== 'both') return
   for (const instanceId of Object.keys(platforms)) {
-    await resetInstance(instanceId, sessionReset, `每日 ${sessionReset.atHour}:00 定时`);
+    await resetInstance(instanceId, sessionReset, `每日 ${sessionReset.atHour}:00 定时`)
   }
-  armDaily(sessionReset);
+  armDaily(sessionReset)
 }
 
 /** Start one instance's conversation over: drop the binding so the next
@@ -613,95 +614,95 @@ async function fireDaily(): Promise<void> {
  *  the chat it talks to when the policy asks and its platform is not
  *  excluded. An instance with no conversation yet has nothing to reset. */
 async function resetInstance(instanceId: string, policy: SessionResetPolicy, reason: string): Promise<void> {
-  const pcfg = (await loadGatewayConfig()).platforms[instanceId];
-  if (!pcfg?.sessionId) return;
-  if (!(await writeSessionBinding(instanceId, null).catch(() => false))) return;
-  const armed = resetTimers.get(instanceId);
-  if (armed) clearTimeout(armed);
-  resetTimers.delete(instanceId);
-  log.info({ instance: instanceId, reason }, 'session reset');
-  const chatId = lastChat.get(instanceId);
-  const adapter = adapters.get(instanceId);
-  if (!policy.notify || !chatId || !adapter) return;
-  if (policy.notifyExcludePlatforms.includes(pcfg.platform)) return;
-  await adapter.send(chatId, `◐ 会话已自动重置（${reason}），本次对话重新开始。`).catch(() => undefined);
+  const pcfg = (await loadGatewayConfig()).platforms[instanceId]
+  if (!pcfg?.sessionId) return
+  if (!(await writeSessionBinding(instanceId, null).catch(() => false))) return
+  const armed = resetTimers.get(instanceId)
+  if (armed) clearTimeout(armed)
+  resetTimers.delete(instanceId)
+  log.info({ instance: instanceId, reason }, 'session reset')
+  const chatId = lastChat.get(instanceId)
+  const adapter = adapters.get(instanceId)
+  if (!policy.notify || !chatId || !adapter) return
+  if (policy.notifyExcludePlatforms.includes(pcfg.platform)) return
+  await adapter.send(chatId, `◐ 会话已自动重置（${reason}），本次对话重新开始。`).catch(() => undefined)
 }
 
 /** Human-readable length for the reset notice. */
 function durationText(minutes: number): string {
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  if (hours && rest) return `${hours}h ${rest}m`;
-  return hours ? `${hours}h` : `${rest}m`;
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  if (hours && rest) return `${hours}h ${rest}m`
+  return hours ? `${hours}h` : `${rest}m`
 }
 
 /** Arm the reset policy for the configured instances (boot / config reload).
  *  An unbound instance has no conversation yet — its clock starts with its
  *  first message, and one already past its deadline resets now. */
 export async function startSessionReset(): Promise<void> {
-  stopSessionReset();
-  const { platforms, sessionReset } = await loadGatewayConfig();
+  stopSessionReset()
+  const { platforms, sessionReset } = await loadGatewayConfig()
   if (IDLE_MODES.has(sessionReset.mode)) {
     for (const [instanceId, pcfg] of Object.entries(platforms)) {
-      if (!pcfg.enabled) continue;
-      const last = await lastActivityOf(instanceId);
-      if (last === null) continue;
-      const due = last + sessionReset.idleMinutes * 60_000;
-      if (due > Date.now()) armResetTimer(instanceId, due, () => void fireIdle(instanceId));
-      else await fireIdle(instanceId);
+      if (!pcfg.enabled) continue
+      const last = await lastActivityOf(instanceId)
+      if (last === null) continue
+      const due = last + sessionReset.idleMinutes * 60_000
+      if (due > Date.now()) armResetTimer(instanceId, due, () => void fireIdle(instanceId))
+      else await fireIdle(instanceId)
     }
   }
-  armDaily(sessionReset);
+  armDaily(sessionReset)
 }
 
 /** Drop every reset timer (shutdown / config reload). */
 export function stopSessionReset(): void {
-  for (const timer of resetTimers.values()) clearTimeout(timer);
-  resetTimers.clear();
-  if (dailyTimer) clearTimeout(dailyTimer);
-  dailyTimer = null;
+  for (const timer of resetTimers.values()) clearTimeout(timer)
+  resetTimers.clear()
+  if (dailyTimer) clearTimeout(dailyTimer)
+  dailyTimer = null
 }
 
 /** Gateway ctx service — the backend API routes' access point. */
 export class LuckyGatewayService extends Service {
   constructor(ctx: Context) {
-    super(ctx, 'luckyGateway');
+    super(ctx, 'luckyGateway')
   }
 
   status(): GatewayStatusSnapshot {
-    return statusSnapshot();
+    return statusSnapshot()
   }
 
   logs(): GatewayLogEntry[] {
-    return gatewayLogs().slice(-200);
+    return gatewayLogs().slice(-200)
   }
 
   async config(): Promise<unknown> {
-    return loadGatewayConfig();
+    return loadGatewayConfig()
   }
 
   /** Persist the config and reconnect instances to match it. */
   async updateConfig(cfg: unknown): Promise<void> {
-    await writeGatewayConfigDocument(cfg as Record<string, unknown>);
-    await shutdownGateway();
-    await initGateway();
+    await writeGatewayConfigDocument(cfg as Record<string, unknown>)
+    await shutdownGateway()
+    await initGateway()
   }
 
   /** Reconnect one instance (load config → connect just that entry). A manual
    *  reconnect replaces any auto-reconnect chain already armed for it. */
   async reconnect(instanceId: string): Promise<{ ok: boolean; error?: string }> {
-    cancelReconnect(instanceId);
-    const adapter = adapters.get(instanceId);
+    cancelReconnect(instanceId)
+    const adapter = adapters.get(instanceId)
     if (adapter) {
-      await adapter.disconnect().catch(() => undefined);
-      adapters.delete(instanceId);
+      await adapter.disconnect().catch(() => undefined)
+      adapters.delete(instanceId)
     }
-    const cfg = await loadGatewayConfig();
-    const pcfg = cfg.platforms[instanceId];
-    if (!pcfg) return { ok: false, error: `instance "${instanceId}" not configured` };
-    await connectPlatform(instanceId, pcfg);
-    const s = status.get(instanceId);
-    return s?.state === 'connected' ? { ok: true } : { ok: false, error: s?.error ?? 'connect failed' };
+    const cfg = await loadGatewayConfig()
+    const pcfg = cfg.platforms[instanceId]
+    if (!pcfg) return { ok: false, error: `instance "${instanceId}" not configured` }
+    await connectPlatform(instanceId, pcfg)
+    const s = status.get(instanceId)
+    return s?.state === 'connected' ? { ok: true } : { ok: false, error: s?.error ?? 'connect failed' }
   }
 
   /** Point an instance at the session it drives, or clear the binding so the
@@ -710,7 +711,7 @@ export class LuckyGatewayService extends Service {
   async setSessionBinding(instanceId: string, sessionId: string | null): Promise<{ ok: boolean; error?: string }> {
     return (await writeSessionBinding(instanceId, sessionId))
       ? { ok: true }
-      : { ok: false, error: `instance "${instanceId}" not configured` };
+      : { ok: false, error: `instance "${instanceId}" not configured` }
   }
 
   /** The reference one instance's secret slot writes to. A slot the instance
@@ -721,20 +722,20 @@ export class LuckyGatewayService extends Service {
    *  never orphaned. A slot the platform does not take stays undeclared, so a
    *  write cannot land under a name no adapter reads. */
   async credentialRef(instanceId: string, slot: string): Promise<string | null> {
-    const doc = (await readGatewayConfigFile()) ?? {};
-    const platforms = (doc.platforms ?? {}) as Record<string, Record<string, unknown>>;
-    const entry = platforms[instanceId];
-    if (!entry || typeof entry.platform !== 'string') return null;
-    const refs = (entry.credential_refs ?? {}) as Record<string, string>;
-    if (refs[slot]) return refs[slot];
+    const doc = (await readGatewayConfigFile()) ?? {}
+    const platforms = (doc.platforms ?? {}) as Record<string, Record<string, unknown>>
+    const entry = platforms[instanceId]
+    if (!entry || typeof entry.platform !== 'string') return null
+    const refs = (entry.credential_refs ?? {}) as Record<string, string>
+    if (refs[slot]) return refs[slot]
     // A route-mounted type has no credential slots: each webhook route carries
     // its own shared secret in `extra.routes`, so nothing would read a slot.
-    if (ROUTE_MOUNTED.has(entry.platform) || !secretSlotsOf(entry.platform).includes(slot)) return null;
-    const ref = secretRef(instanceId, slot);
-    entry.credential_refs = { ...refs, [slot]: ref };
-    await writeGatewayConfigDocument({ ...doc, platforms });
-    log.info({ instance: instanceId, slot }, 'credential slot declared');
-    return ref;
+    if (ROUTE_MOUNTED.has(entry.platform) || !secretSlotsOf(entry.platform).includes(slot)) return null
+    const ref = secretRef(instanceId, slot)
+    entry.credential_refs = { ...refs, [slot]: ref }
+    await writeGatewayConfigDocument({ ...doc, platforms })
+    log.info({ instance: instanceId, slot }, 'credential slot declared')
+    return ref
   }
 
   /** The value one instance's slot currently resolves to, so an operator can
@@ -744,17 +745,17 @@ export class LuckyGatewayService extends Service {
    *  write would have minted — the name a slot its file predates resolves
    *  through. Null when nothing is stored there. */
   async credentialValue(instanceId: string, slot: string): Promise<string | null> {
-    const doc = (await readGatewayConfigFile()) ?? {};
-    const platforms = (doc.platforms ?? {}) as Record<string, Record<string, unknown>>;
-    const entry = platforms[instanceId];
-    if (!entry || typeof entry.platform !== 'string') return null;
-    const declared = ((entry.credential_refs ?? {}) as Record<string, string>)[slot];
+    const doc = (await readGatewayConfigFile()) ?? {}
+    const platforms = (doc.platforms ?? {}) as Record<string, Record<string, unknown>>
+    const entry = platforms[instanceId]
+    if (!entry || typeof entry.platform !== 'string') return null
+    const declared = ((entry.credential_refs ?? {}) as Record<string, string>)[slot]
     if (!declared && (ROUTE_MOUNTED.has(entry.platform) || !secretSlotsOf(entry.platform).includes(slot))) {
-      return null;
+      return null
     }
-    const seam = credentialSeam();
-    if (!seam) throw new Error('credential store unavailable');
-    return (await seam.resolve(declared ?? secretRef(instanceId, slot)))?.value ?? null;
+    const seam = credentialSeam()
+    if (!seam) throw new Error('credential store unavailable')
+    return (await seam.resolve(declared ?? secretRef(instanceId, slot)))?.value ?? null
   }
 
   /** Reset one gateway conversation: drop the instance's binding, so the next
@@ -765,7 +766,7 @@ export class LuckyGatewayService extends Service {
   async resetSession(instanceId: string): Promise<{ ok: boolean; error?: string }> {
     return (await writeSessionBinding(instanceId, null))
       ? { ok: true }
-      : { ok: false, error: `instance "${instanceId}" not configured` };
+      : { ok: false, error: `instance "${instanceId}" not configured` }
   }
 
   /** Push a message into an instance's conversation, without an inbound
@@ -774,41 +775,41 @@ export class LuckyGatewayService extends Service {
    *  Defaults to the chat the instance last talked to, else its configured
    *  home channel; `chatId` names another chat of the instance. */
   async send(instanceId: string, content: string, chatId?: string): Promise<SendResult> {
-    const adapter = adapters.get(instanceId);
+    const adapter = adapters.get(instanceId)
     if (!adapter) {
-      bumpMetric(instanceId, 'failed');
-      return { success: false, error: `instance "${instanceId}" not connected` };
+      bumpMetric(instanceId, 'failed')
+      return { success: false, error: `instance "${instanceId}" not connected` }
     }
     const chat =
-      chatId ?? lastChat.get(instanceId) ?? (await loadGatewayConfig()).platforms[instanceId]?.homeChannel?.chatId;
+      chatId ?? lastChat.get(instanceId) ?? (await loadGatewayConfig()).platforms[instanceId]?.homeChannel?.chatId
     if (!chat) {
-      bumpMetric(instanceId, 'failed');
-      return { success: false, error: `no chat id + no home channel for "${instanceId}"` };
+      bumpMetric(instanceId, 'failed')
+      return { success: false, error: `no chat id + no home channel for "${instanceId}"` }
     }
-    const { media, remainder } = extractMedia(adapter, content);
+    const { media, remainder } = extractMedia(adapter, content)
     if (remainder.trim()) {
-      const sent = await adapter.send(chat, remainder);
-      if (!sent.success) return sent;
+      const sent = await adapter.send(chat, remainder)
+      if (!sent.success) return sent
     }
-    await deliverMedia(adapter, chat, media);
-    return { success: true };
+    await deliverMedia(adapter, chat, media)
+    return { success: true }
   }
 
   /** Full inbound round-trip: dispatch to the agent, deliver the reply to
    *  the origin chat (webhook/feishu adapter handleInbound parity). */
   async inbound(source: SessionSource, text: string, attachments?: InboundAttachment[]): Promise<string | null> {
-    const msg: InboundMessage = { source, text, ...(attachments?.length ? { attachments } : {}) };
-    const reply = await dispatchInbound(msg);
-    if (!reply) return null;
-    await deliverReply(msg, reply, streamSink(msg));
-    return reply;
+    const msg: InboundMessage = { source, text, ...(attachments?.length ? { attachments } : {}) }
+    const reply = await dispatchInbound(msg)
+    if (!reply) return null
+    await deliverReply(msg, reply, streamSink(msg))
+    return reply
   }
 
   /** Generic webhook POST handler — builds the configured webhook router and
    *  lets it match the incoming path (HMAC + prompt template + dispatch). */
   async handleWebhook(c: HonoContext): Promise<Response> {
-    const router = await buildWebhookRouter();
-    return router.fetch(c.req.raw, c.env);
+    const router = await buildWebhookRouter()
+    return router.fetch(c.req.raw, c.env)
   }
 
   /** Feishu callback handler. Unverifiable callbacks are refused before
@@ -820,83 +821,83 @@ export class LuckyGatewayService extends Service {
    *  the callback URL belongs to; a setup with exactly one feishu instance
    *  resolves it without one. */
   async handleFeishu(c: HonoContext, instanceId?: string): Promise<Response> {
-    const raw = await c.req.text();
+    const raw = await c.req.text()
     let body: {
-      type?: string;
-      challenge?: string;
+      type?: string
+      challenge?: string
       event?: {
         message?: {
-          message_type?: string;
-          chat_id?: string;
-          message_id?: string;
-          content?: string | { text?: string; image_key?: string; file_key?: string };
-        };
-        sender?: { sender_id?: { open_id?: string } };
-      };
-    };
+          message_type?: string
+          chat_id?: string
+          message_id?: string
+          content?: string | { text?: string; image_key?: string; file_key?: string }
+        }
+        sender?: { sender_id?: { open_id?: string } }
+      }
+    }
     try {
-      body = JSON.parse(raw) as typeof body;
+      body = JSON.parse(raw) as typeof body
     } catch {
-      return c.json({ code: 400, msg: 'invalid json' }, 400);
+      return c.json({ code: 400, msg: 'invalid json' }, 400)
     }
-    const target = await resolveFeishuInstance(instanceId);
-    const verifier = target ? getAdapter(target) : undefined;
+    const target = await resolveFeishuInstance(instanceId)
+    const verifier = target ? getAdapter(target) : undefined
     if (!target || !verifier?.verifyCallback?.(c.req.raw.headers, raw, body)) {
-      log.warn({ instance: target }, 'feishu callback refused — unverifiable');
-      return c.json({ code: 401, msg: 'unauthorized' }, 401);
+      log.warn({ instance: target }, 'feishu callback refused — unverifiable')
+      return c.json({ code: 401, msg: 'unauthorized' }, 401)
     }
-    if (body.type === 'url_verification' && body.challenge) return c.json({ challenge: body.challenge });
-    const event = body.event;
-    const msg = event?.message;
+    if (body.type === 'url_verification' && body.challenge) return c.json({ challenge: body.challenge })
+    const event = body.event
+    const msg = event?.message
     if (msg?.chat_id && (msg.message_type === 'text' || msg.message_type === 'image' || msg.message_type === 'file')) {
       const content =
         typeof msg.content === 'string'
           ? (JSON.parse(msg.content) as { text?: string; image_key?: string; file_key?: string })
-          : msg.content;
+          : msg.content
       const source: SessionSource = {
         platform: target,
         chatId: msg.chat_id,
         userId: event?.sender?.sender_id?.open_id,
-      };
+      }
       if (msg.message_type === 'text') {
-        const text = String(content?.text ?? '').trim();
+        const text = String(content?.text ?? '').trim()
         if (text) {
-          void this.inbound(source, text).catch((e: any) =>
-            log.error({ err: e?.message, chatId: source.chatId }, 'feishu inbound failed')
-          );
+          void this.inbound(source, text).catch((e: any) => {
+            log.error({ err: errorMessage(e), chatId: source.chatId }, 'feishu inbound failed') },
+          )
         }
       } else if (msg.message_id) {
         // image → {image_key}, file → {file_key}; the byte download is
         // best-effort, a key-only placeholder stays on failure.
-        const key = content?.image_key ?? content?.file_key;
-        const image = msg.message_type === 'image';
+        const key = content?.image_key ?? content?.file_key
+        const image = msg.message_type === 'image'
         if (key) {
           void (async () => {
             const adapter = getAdapter(target) as
               | {
-                  pullResource?(
-                    messageId: string,
-                    fileKey: string,
-                    image: boolean
-                  ): Promise<{ data: Buffer; mediaType?: string } | undefined>;
-                }
-              | undefined;
-            const res = (await adapter?.pullResource?.(msg.message_id!, key, image)) ?? undefined;
+                pullResource?(
+                  messageId: string,
+                  fileKey: string,
+                  image: boolean
+                ): Promise<{ data: Buffer; mediaType?: string } | undefined>
+              }
+              | undefined
+            const res = (await adapter?.pullResource?.(msg.message_id!, key, image)) ?? undefined
             const attachment: InboundAttachment =
               res && res.data.length && res.data.length <= MAX_MEDIA_BYTES
                 ? {
-                    kind: image ? 'image' : 'file',
-                    name: key,
-                    ...(res.mediaType ? { mediaType: res.mediaType } : {}),
-                    data: res.data.toString('base64'),
-                  }
-                : { kind: image ? 'image' : 'file', name: key };
-            await this.inbound(source, '', [attachment]);
-          })().catch((e: any) => log.error({ err: e?.message, chatId: source.chatId }, 'feishu media inbound failed'));
+                  kind: image ? 'image' : 'file',
+                  name: key,
+                  ...(res.mediaType ? { mediaType: res.mediaType } : {}),
+                  data: res.data.toString('base64'),
+                }
+                : { kind: image ? 'image' : 'file', name: key }
+            await this.inbound(source, '', [attachment])
+          })().catch((e: any) => { log.error({ err: errorMessage(e), chatId: source.chatId }, 'feishu media inbound failed') })
         }
       }
     }
-    return c.json({ ok: true });
+    return c.json({ ok: true })
   }
 }
 
@@ -904,12 +905,12 @@ export class LuckyGatewayService extends Service {
  *  configured feishu instance. `undefined` when neither answers, so a callback
  *  no instance owns is refused rather than attributed to whichever is first. */
 async function resolveFeishuInstance(instanceId?: string): Promise<string | undefined> {
-  if (instanceId) return instanceId;
-  const cfg = await loadGatewayConfig();
+  if (instanceId) return instanceId
+  const cfg = await loadGatewayConfig()
   const ids = Object.entries(cfg.platforms)
     .filter(([, p]) => p.platform === 'feishu')
-    .map(([id]) => id);
-  return ids.length === 1 ? ids[0] : undefined;
+    .map(([id]) => id)
+  return ids.length === 1 ? ids[0] : undefined
 }
 
 /**
@@ -921,11 +922,11 @@ async function resolveFeishuInstance(instanceId?: string): Promise<string | unde
  */
 export function apply(ctx: Context, _config: ResolvedConfig): void {
   ctx.effect(() => {
-    new LuckyGatewayService(ctx);
-    hostCtx = ctx;
+    new LuckyGatewayService(ctx)
+    hostCtx = ctx
     // Park relay: dsh's approval and user-question waterfalls reach the chat
     // the bound session talks to (parks.ts) — a chat platform has no card.
-    installParkRelay(ctx);
+    installParkRelay(ctx)
     // Inbound → agent turn. dsh-first: the turn rides the SAME seam the chat
     // route uses — the lucky backend provides `luckyAgentBridge` on the host
     // ctx and its turn() drives dsh/loop's invoke. Permissions are the
@@ -937,62 +938,62 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
     setGatewayCallback(async (msg, onDelta) => {
       const bridge = ctx.get('luckyAgentBridge') as
         | {
-            createSession(): Promise<string>;
-            turn(
-              sessionId: string,
-              text: string,
-              opts?: {
-                onDelta?: (delta: string) => void;
-                images?: Array<{ data: Uint8Array; mediaType: string; name?: string }>;
-              }
-            ): Promise<{ sessionId: string; reply: string }>;
-          }
-        | undefined;
-      if (!bridge) throw new Error('agent bridge unavailable — lucky backend not ready');
+          createSession(): Promise<string>
+          turn(
+            sessionId: string,
+            text: string,
+            opts?: {
+              onDelta?: (delta: string) => void
+              images?: Array<{ data: Uint8Array; mediaType: string; name?: string }>
+            }
+          ): Promise<{ sessionId: string; reply: string }>
+        }
+        | undefined
+      if (!bridge) throw new Error('agent bridge unavailable — lucky backend not ready')
       // Admitted raster attachments ride the turn as native dsh image blocks;
       // everything else (no in-band bytes, non-image kinds) degrades to a
       // prompt text placeholder.
-      const images = imageTurnInputs(msg.attachments);
-      const instanceId = String(msg.source.platform);
+      const images = imageTurnInputs(msg.attachments)
+      const instanceId = String(msg.source.platform)
       /** Bind the instance to a session; a failed write is a panel showing the
        *  wrong session, never a failed reply. */
       const bind = async (sessionId: string, onlyIfUnset = false): Promise<void> => {
-        await writeSessionBinding(instanceId, sessionId, onlyIfUnset).catch((e: unknown) =>
-          log.warn({ err: (e as Error)?.message ?? String(e) }, 'session auto-bind failed')
-        );
-      };
-      let id = await boundSessionIdOf(instanceId);
+        await writeSessionBinding(instanceId, sessionId, onlyIfUnset).catch((e: unknown) => {
+          log.warn({ err: errorMessage(e) }, 'session auto-bind failed') },
+        )
+      }
+      let id = await boundSessionIdOf(instanceId)
       // An unbound instance has no session yet: create one through dsh's seam
       // and bind it BEFORE the turn. Binding after would leave a second
       // first-message running in a session of its own, only one of which the
       // instance can ever be on.
       if (!id) {
-        id = await bridge.createSession();
-        await bind(id, true);
+        id = await bridge.createSession()
+        await bind(id, true)
       }
       // Where the park relay asks when a tool call in this turn needs a human
       // decision (see parks.ts).
-      noteTurn(instanceId, id, msg.source.chatId);
-      let claimed = id;
+      noteTurn(instanceId, id, msg.source.chatId)
+      let claimed = id
       try {
         const result = await bridge.turn(id, `${msg.text}${describeAttachments(msg.attachments)}`, {
           ...(onDelta ? { onDelta } : {}),
           ...(images ? { images } : {}),
-        });
+        })
         // The bound session was deleted while the turn was being prepared and the
         // bridge answered from a fresh one — that id is the instance's now.
         if (result.sessionId !== id) {
-          await bind(result.sessionId);
-          noteTurn(instanceId, result.sessionId, msg.source.chatId);
-          claimed = result.sessionId;
+          await bind(result.sessionId)
+          noteTurn(instanceId, result.sessionId, msg.source.chatId)
+          claimed = result.sessionId
         }
-        return result.reply;
+        return result.reply
       } finally {
         // The park claim dies with the turn that raised it (parks.ts).
-        clearTurn(id);
-        if (claimed !== id) clearTurn(claimed);
+        clearTurn(id)
+        if (claimed !== id) clearTurn(claimed)
       }
-    });
+    })
     // The migration and the boot both read the credential seam, and this row
     // applies concurrently with the provider that composes it — a strict read
     // here sees a still-initializing service as absent, which would abort the
@@ -1000,22 +1001,22 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
     ctx.inject(['credentials'], () => {
       void (async () => {
         try {
-          if (!(await gatewayConfigExists())) return;
-          const plan: MigrationPlan | null = await migrateGatewaySecrets(credentialSeam());
-          if (plan) log.info({ secrets: plan.secrets.length }, 'gateway config migrated to credential references');
-          await initGateway();
-        } catch (e: any) {
-          log.error({ err: e?.message ?? String(e) }, 'initGateway failed — instances offline');
+          if (!(await gatewayConfigExists())) return
+          const plan: MigrationPlan | null = await migrateGatewaySecrets(credentialSeam())
+          if (plan) log.info({ secrets: plan.secrets.length }, 'gateway config migrated to credential references')
+          await initGateway()
+        } catch (e) {
+          log.error({ err: errorMessage(e) }, 'initGateway failed — instances offline')
         }
-      })();
-    });
+      })()
+    })
     return () => {
-      void shutdownGateway();
-    };
-  }, 'lucky-gateway.apply()');
+      void shutdownGateway()
+    }
+  }, 'lucky-gateway.apply()')
 }
 
-export type { BasePlatformAdapter, PlatformAdapterFactory } from './base-adapter.js';
+export type { BasePlatformAdapter, PlatformAdapterFactory } from './base-adapter.js'
 export type {
   PlatformConfig,
   GatewayConfig,
@@ -1026,13 +1027,13 @@ export type {
   SessionSource,
   Platform,
   InboundMessage,
-} from './types.js';
-export { parseDeliveryTarget, defaultGatewayConfig, defaultPlatformConfig } from './types.js';
+} from './types.js'
+export { parseDeliveryTarget, defaultGatewayConfig, defaultPlatformConfig } from './types.js'
 export {
   loadGatewayConfig,
   platformConfigFromDict,
   gatewayConfigExists,
   secretRef,
   credentialRefsOf,
-} from './config.js';
-export { migrateGatewaySecrets, planSecretMigration, resolveSecrets } from './migrate.js';
+} from './config.js'
+export { migrateGatewaySecrets, planSecretMigration, resolveSecrets } from './migrate.js'

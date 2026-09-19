@@ -2,21 +2,21 @@
 // heavy deps it pulls — diff2html (via DiffCard) and jsdiff (via parseDiff,
 // ~85 KB combined) — load only when a request actually carries a diff.
 // Most approvals (bash / read / ask) have no diff and never pay for it.
-import { DiffCard } from '@renderer/ui/settings/sessions/diff-viewer';
-import { parseDiff } from '@renderer/ui/diff';
-import { Icon } from '@renderer/ui/components/icon';
+import { DiffCard } from '@lucky/ui-settings/sessions/diff-viewer.js'
+import { parseDiff } from '@lucky/ui-components/diff.js'
+import { Icon } from '@lucky/ui-primitives'
 
 /** Split a path into basename + directory for the diff head's file row. */
 function fileBase(p: string): string {
-  return p.split(/[\\/]/).pop() ?? p;
+  return p.split(/[\\/]/).pop() ?? p
 }
 function fileDir(p: string): string {
-  const i = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'));
-  return i > 0 ? p.slice(0, i + 1) : '';
+  const i = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'))
+  return i > 0 ? p.slice(0, i + 1) : ''
 }
 
 export default function ApprovalDiff({ raw, onReady }: { raw: string; onReady?: () => void }): React.JSX.Element {
-  const diff = parseDiff(raw);
+  const diff = parseDiff(raw)
   // The diff body renders deferred (DiffCard defer mode) so the window's
   // chrome paints first; DiffCard fires onReady once the body has painted
   // and the window can fit to the real diff width.
@@ -36,5 +36,5 @@ export default function ApprovalDiff({ raw, onReady }: { raw: string; onReady?: 
       </div>
       <DiffCard diff={diff.diff} defaultSideBySide defer onReady={onReady} />
     </div>
-  );
+  )
 }

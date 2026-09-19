@@ -1,71 +1,120 @@
 /** electron-builder configuration — declarative only. Every resource it ships
- *  was materialized and verified by `scripts/prepare-package.mjs` under the
- *  build root, so nothing here reaches into another package's source tree and
- *  no packing step assembles anything (the dsh desktop split: a prepare script
- *  owns the runtime tree, this config only names it). */
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
-import { faviconPath, iconPath } from '@lucky/assets';
-import { BACKEND_RUNTIME_FILES, DESKTOP_BUILD_PATHS } from './scripts/build-paths.mjs';
+ *  was materialized and verified by `scripts/prepare-package.ts` under the
+ *  target's build root, so nothing here reaches into another package's source
+ *  tree and no packing step assembles anything (dsh desktop's split: a prepare
+ *  script owns the runtime tree, this config only names it). */
 
-export default {
-  appId: 'com.lucky.desktop',
-  productName: 'Lucky',
-  asar: true,
-  // App build output under files/; packaging artefacts + staging under
-  // .desktop-build/. App art has one home — @lucky/assets — so no icon is
-  // copied into this tree; every target names the file it wants.
-  files: [
-    'out/**',
-    'package.json',
-    // The main process externalizes its runtime dependencies, and the packer
-    // cannot resolve them out of the hoisted workspace install — so the staged
-    // closure ships beside the app build instead.
-    { from: join(DESKTOP_BUILD_PATHS.app, 'node_modules'), to: 'node_modules' },
-  ],
-  directories: {
-    output: DESKTOP_BUILD_PATHS.artifacts,
-  },
-  extraResources: [
-    // Self-contained backend spawned by src/main/backend.ts in packaged
-    // builds: the app package + its production closure + the composition
-    // overlay, staged as one tree. The closure needs its own row — the packer
-    // excludes a source directory's root node_modules.
-    { from: DESKTOP_BUILD_PATHS.backend, to: 'backend' },
-    { from: join(DESKTOP_BUILD_PATHS.backend, 'node_modules'), to: 'backend/node_modules' },
-    // Shared app icon (window chrome) — doubles as win.icon below, from the
-    // assets package both apps depend on. A window icon must sit outside the
-    // asar for nativeImage, so it is copied beside the app.
-    { from: faviconPath, to: 'favicon.ico' },
-  ],
-  win: {
-    target: ['nsis'],
-    icon: faviconPath,
-  },
-  nsis: {
-    oneClick: false,
-    allowToChangeInstallationDirectory: true,
-  },
-  linux: {
-    target: ['AppImage', 'deb'],
-    icon: iconPath,
-    category: 'Utility',
-  },
-  mac: {
-    target: [
-      { target: 'dmg', arch: ['x64', 'arm64'] },
-      { target: 'zip', arch: ['x64', 'arm64'] },
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { faviconPath, iconPath } from '@lucky/assets'
+import { BACKEND_RUNTIME_FILES, desktopTargetBuildPaths, resolveDesktopBuildTarget } from './scripts/desktop-build-paths.mjs'
+import { resolveDesktopAutoUpdateConfig } from './scripts/desktop-auto-update-environment.mjs'
+
+/** Build the electron-builder configuration for one release environment. */
+export function createElectronBuilderConfig(env = process.env, hostPlatform = process.platform, hostArch = process.arch) {
+  if (env.LUCKY_DESKTOP_UNSIGNED !== undefined && !['0', '1'].includes(env.LUCKY_DESKTOP_UNSIGNED)) {
+    throw new Error('desktop package: LUCKY_DESKTOP_UNSIGNED must be 0 or 1')
+  }
+  const unsigned = env.LUCKY_DESKTOP_UNSIGNED === '1'
+  const resolvedPlatform = env.LUCKY_DESKTOP_TARGET_PLATFORM ?? hostPlatform
+  const resolvedArch = env.LUCKY_DESKTOP_TARGET_ARCH ?? hostArch
+  if (unsigned && resolvedPlatform !== 'win32') {
+    throw new Error('desktop package: unsigned builds require Windows')
+  }
+  const buildPaths = desktopTargetBuildPaths(resolveDesktopBuildTarget(env, hostPlatform, hostArch))
+  // An installer with no feed can never update itself, so a signed release must
+  // say where its channel lives; an unsigned test build carries no feed at all.
+  const update = unsigned ? undefined : resolveDesktopAutoUpdateConfig(env, resolvedPlatform, resolvedArch)
+  return {
+    appId: 'com.lucky.desktop',
+    productName: 'Lucky',
+    artifactName: 'lucky-${version}-${os}-${arch}.${ext}',
+    asar: true,
+    // App build output under files/; packaging artefacts + staging under the
+    // target's build root. App art has one home — @lucky/assets — so no icon is
+    // copied into this tree; every target names the file it wants.
+    // The shell's artifacts (main + preload, tsc+tsdown) and the renderer's
+    // own build sit in two trees; the packer names both.
+    files: [
+      'lib/main.js',
+      'lib/preload.cjs',
+      'dist/**',
+      'package.json',
+      // The main process externalizes its runtime dependencies, and the packer
+      // cannot resolve them out of the hoisted workspace install — so the staged
+      // closure ships beside the app build instead.
+      { from: join(buildPaths.app, 'node_modules'), to: 'node_modules' },
     ],
-    icon: iconPath,
-    category: 'public.app-category.productivity',
-  },
-  afterPack: async (context) => {
-    // The staged tree was verified before packing; this checks what actually
-    // landed in the app, so a mis-declared row cannot ship a backend that
-    // cannot boot.
-    const backend = join(context.packager.getResourcesDir(context.appOutDir), 'backend');
-    for (const rel of BACKEND_RUNTIME_FILES) {
-      if (!existsSync(join(backend, rel))) throw new Error(`packaged backend is missing ${rel}`);
-    }
-  },
-};
+    // A native addon cannot be dlopen'd from inside an asar. The main process
+    // lazily imports sherpa-onnx-node (the speech recognizer's prebuilt `.node`
+    // and its koffi-style platform library), so those files ship unpacked and
+    // the asar loader redirects to `app.asar.unpacked/`.
+    asarUnpack: [
+      '**/*.{node,dylib,dll,so,exe}',
+      '**/*.so.*',
+      '**/spawn-helper',
+    ],
+    directories: {
+      output: unsigned ? join(buildPaths.root, 'unsigned-artifacts') : buildPaths.artifacts,
+    },
+    extraResources: [
+      // Self-contained backend spawned by src/backend.ts in packaged
+      // builds: the app package + its production closure + the composition
+      // overlay, staged as one tree. The closure needs its own row — the packer
+      // excludes a source directory's root node_modules.
+      { from: buildPaths.backend, to: 'backend' },
+      { from: join(buildPaths.backend, 'node_modules'), to: 'backend/node_modules' },
+      // The Node the backend is spawned on — the installer ships its own so a
+      // machine without one still runs.
+      { from: buildPaths.runtime, to: 'runtime' },
+      // Shared app icon (window chrome) — doubles as win.icon below, from the
+      // assets package both apps depend on. A window icon must sit outside the
+      // asar for nativeImage, so it is copied beside the app.
+      { from: faviconPath, to: 'favicon.ico' },
+    ],
+    win: {
+      target: ['nsis'],
+      icon: faviconPath,
+      forceCodeSigning: false,
+    },
+    nsis: {
+      oneClick: false,
+      allowToChangeInstallationDirectory: true,
+      // electron-updater needs a differential target to ship a patch rather
+      // than the whole installer for every release.
+      differentialPackage: true,
+    },
+    linux: {
+      target: ['AppImage', 'deb'],
+      icon: iconPath,
+      category: 'Utility',
+    },
+    mac: {
+      target: [
+        { target: 'dmg', arch: ['x64', 'arm64'] },
+        { target: 'zip', arch: ['x64', 'arm64'] },
+      ],
+      icon: iconPath,
+      category: 'public.app-category.productivity',
+    },
+    // The channel is named here, not detected from the version: every Lucky
+    // release publishes to `nightly`, and `detectUpdateChannel` would rename it
+    // to `latest` for a version electron-updater considers stable.
+    detectUpdateChannel: false,
+    publish: update === undefined ? null : [{ provider: 'generic', url: update.publicUrl, channel: 'nightly' }],
+    afterPack: async context => {
+      // The staged trees were verified before packing; this checks what actually
+      // landed in the app, so a mis-declared row cannot ship a backend that
+      // cannot boot.
+      const resources = context.packager.getResourcesDir(context.appOutDir)
+      const backend = join(resources, 'backend')
+      for (const rel of BACKEND_RUNTIME_FILES) {
+        if (!existsSync(join(backend, rel))) throw new Error(`packaged backend is missing ${rel}`)
+      }
+      const node = join(resources, 'runtime', 'node', process.platform === 'win32' ? 'node.exe' : 'node')
+      if (!existsSync(node)) throw new Error('packaged app is missing the bundled Node')
+    },
+  }
+}
+
+export default createElectronBuilderConfig()

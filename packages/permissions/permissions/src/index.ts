@@ -12,22 +12,22 @@ export type {
   PermMatch,
   ApprovalVerdict,
   PermissionMode,
-} from './types.js';
-export { VALID_MODES } from './types.js';
-export { isReadOnlyBash } from './readonly-bash.js';
+} from './types.js'
+export { VALID_MODES } from './types.js'
+export { isReadOnlyBash } from './readonly-bash.js'
 export {
   loadPermissions,
   loadPermissionMode,
   writePermissions,
   writePermissionMode,
   initPermissionStore,
-} from './store.js';
+} from './store.js'
 export {
   matchPermissionPattern,
   extractBashPrefix,
   rememberApproval,
   applyPermissionUpdates,
   evaluateToolApproval,
-} from './match.js';
-export * from './bash/security.js';
-export * from './bash/wrappers.js';
+} from './match.js'
+export * from './bash/security.js'
+export * from './bash/wrappers.js'

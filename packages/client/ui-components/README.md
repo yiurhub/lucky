@@ -1,0 +1,125 @@
+---
+description: "The desktop's composed widgets and its icon set: the modal shell, the toast stack, the pet's action panel, the provider icon and the curated icon index."
+kind: "package-reference"
+---
+
+# @lucky/ui-components
+
+English | [中文](README.zh.md)
+
+## Summary
+
+`@lucky/ui-components` sits one level above `@lucky/ui-primitives`: where the kit is buttons and fields, this is the widgets a window assembles them into. `form-modal/` is the modal shell every edit dialog uses, with its save-phase chrome and its `InspectorSeal` wax stamp; `toast.tsx` is the transient notice stack; `action-panel.tsx` is the pet window's right-click menu, which reads the chat store for the message being acted on and the stage for the model's motions; `provider-icon.tsx` and `icon-picker.tsx` render from the curated icon index under `icons/`. The package is presentation with one exception — the action panel's actions go through `@lucky/client-runtime` — and it owns no state.
+
+## Table of Contents
+
+- [Use this package](#use-this-package)
+- [Understand the implementation](#understand-the-implementation)
+- [Further Exploration](#further-exploration)
+- [Model Experience](#model-experience)
+- [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
+- [Dev Note](#dev-note)
+
+-----
+
+<a id="use-this-package"></a>
+## Use this package
+
+```tsx
+import { FormModal, Field } from '@lucky/ui-components/form-modal/index.js';
+import { ToastItem } from '@lucky/ui-components/toast.js';
+import { ProviderIcon } from '@lucky/ui-components/provider-icon.js';
+import { parseDiff } from '@lucky/ui-components/diff.js';
+
+<FormModal title="新建角色" phase={phase} onSubmit={save}>…</FormModal>;
+<ProviderIcon provider={p} size={20} />;
+```
+
+Every specifier names a file; the package declares no barrel, because a barrel here would pull the icon index (111 assets) into every window that merely wants a toast.
+
+### When to choose it
+
+Reach for it when a widget is wanted by more than one window or by a package that cannot see the renderer. `form-modal` and `provider-icon` are the two that the console depends on; `action-panel`, `bubble-overlay` and `toast` are the pet window's. What does not belong here is a widget only one window uses — it stays in that window's tree — and nothing here is a primitive; those live one package down.
+
+### What `@lucky/ui-components` gives you
+
+- **`form-modal/`** — `FormModal` and `Field`, plus `useSaveAction` re-exported: the modal shell with idle/saving/success/error chrome and the minimum-hold timing that keeps a fast save perceptible.
+- **`toast.tsx`** — `ToastItem`: one transient notice, animated in and out with reduced-motion respected.
+- **`action-panel.tsx`** — the pet's context menu: copy, regenerate, speak, play a motion — the actions read the chat store and the live stage.
+- **`bubble-overlay.tsx`** — the bubble stack's animated presentation layer.
+- **`provider-icon.tsx` / `icon-picker.tsx`** — provider art from the curated index, with a searchable picker.
+- **`inspector-seal.tsx`** — the wax-stamp motif the manifest modals use, with its `InspectorSealState` vocabulary (the state union itself lives in `@lucky/client-runtime`, so the save-phase machine and the stamp cannot drift).
+- **`diff.ts`** — `parseDiff`, the unified-diff parser shared by the approval window and the sessions panel.
+- **`icons/`** — the curated icon index and its metadata table, hand-maintained rather than generated.
+
+### Observable success and failures
+
+`FormModal` is the widget with a real contract: it drives `useSaveAction`'s phase machine, so a caller that resolves the action without throwing lands on `success` and one that throws lands on `error` with the thrown message. The toast stack is the opposite — a notice is fire-and-forget, and losing one under a burst is accepted rather than queued.
+
+-----
+
+<a id="understand-the-implementation"></a>
+## Understand the implementation
+
+<details>
+<summary>Implementation internals — click to expand</summary>
+
+The observable behavior is fully covered in [Use this package](#use-this-package); this section explains how it is produced.
+
+### Design concept
+
+The package holds the widgets that sit *between* the kit and a window: they compose `@lucky/ui-primitives`, they read the runtime, and they are shape-stable across windows. The one architectural decision it encodes is that a component reading application state is still allowed — unlike `@lucky/ui-primitives`, which is a leaf — as long as the state it reads is shared rather than one window's. `heartbeat-dot.tsx` is the case that started in the kit and was pushed here for exactly that reason.
+
+### Source map
+
+| File | Role |
+|---|---|
+| [`src/form-modal/`](src/form-modal) | `FormModal`, `Field` and the `useSaveAction` re-export |
+| [`src/action-panel.tsx`](src/action-panel.tsx) | The pet's context menu, over the chat store and the live stage |
+| [`src/bubble-overlay.tsx`](src/bubble-overlay.tsx) | The bubble stack's animated presentation |
+| [`src/toast.tsx`](src/toast.tsx) / [`src/heartbeat-dot.tsx`](src/heartbeat-dot.tsx) | Transient notice; the backend-liveness dot |
+| [`src/provider-icon.tsx`](src/provider-icon.tsx) / [`src/icon-picker.tsx`](src/icon-picker.tsx) | Provider art and the searchable picker |
+| [`src/inspector-seal.tsx`](src/inspector-seal.tsx) / [`src/diff.ts`](src/diff.ts) | The wax-stamp motif; the unified-diff parser |
+| [`src/icons/`](src/icons) | The curated index and its metadata |
+
+### The icon index is the package's weight
+
+`icons/extracted/index.ts` imports every asset it lists — SVG inline, PNG/WebP by URL — and the table is hand-maintained, with regeneration deliberately unsupported because the names are the API. That is why the package has no barrel: importing one widget should not load 111 assets, and the two consumers that need the index (`provider-icon`, `icon-picker`) import it directly.
+
+</details>
+
+-----
+
+<a id="further-exploration"></a>
+## Further Exploration
+
+- [client/ family](../README.md) — the domain.
+- [ui-primitives package](../ui-primitives/README.md) — the kit these widgets compose.
+- [client-runtime package](../runtime/README.md) — the stores the action panel and the heartbeat dot read.
+
+-----
+
+<a id="model-experience"></a>
+## Model Experience
+
+Indirectly. The action panel exposes the message-level actions the user takes on a model reply, and the provider icon renders beside the model that produced it — neither composes prompt text or registers a tool.
+
+<a id="known-limitations-and-deferred-work"></a>
+## Known Limitations and Deferred Work
+
+These limits define when the package is a poor fit or needs operational care. They are current constraints, not a task backlog.
+
+- **No barrel, by necessity** — every consumer imports a file path. Adding a barrel would drag the icon index into windows that do not need it; the cost is that the import surface is not discoverable from one place.
+- **The icon index is hand-maintained** — a new provider art does not appear until someone adds it to the table; there is no generator and none is planned.
+- **Two widgets read state, the rest do not** — the boundary between this package and the kit is a judgement call per component, not a rule a linter can check.
+- **The diff parser is minimal** — `parseDiff` covers what the approval window and the sessions panel show; a diff with unusual headers may parse to fewer rows rather than erroring.
+
+<a id="dev-note"></a>
+### Dev Note
+
+<details>
+<summary>Working context for maintainers — click to expand</summary>
+
+These were `apps/desktop/renderer/components/` and `renderer/icons/`, whose files had accumulated a layer of re-export shims under `renderer/ui/components/` — each a two-line file forwarding to the real one, so a call site could name either path. The extraction deleted the shims, and the package boundary then settled the question the shims existed to dodge: a widget that reads application state is not a kit primitive, and `heartbeat-dot` moved from `@lucky/ui-primitives` to here on that test.
+
+</details>

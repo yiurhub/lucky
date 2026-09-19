@@ -5,11 +5,11 @@
  *
  *  A factory (not a const): each call returns a fresh object callers can
  *  mutate freely (hermes deep-copies `DEFAULT_CONFIG` for the same reason). */
-import type { LuckyConfig } from './schemas.js';
+import type { LuckyConfig } from './schemas.js'
 
 
 /** Current config schema version. Bump when a migration is added to `migrations.ts`. */
-export const CONFIG_VERSION = 2;
+export const CONFIG_VERSION = 2
 
 export function createDefaultConfig(): LuckyConfig {
   return {
@@ -43,5 +43,5 @@ export function createDefaultConfig(): LuckyConfig {
       fallbackStreakTripThreshold: 2,
     },
     mcpServers: {},
-  };
+  }
 }

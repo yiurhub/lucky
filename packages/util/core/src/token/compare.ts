@@ -4,7 +4,7 @@
  *  Extracted from src/services/cache.ts so callers like the mtime cache
  *  and any future LRU/Diff consumers share one tested primitive. */
 export function arraysEqual(a: readonly number[], b: readonly number[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+  return true
 }

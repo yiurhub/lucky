@@ -1,0 +1,23 @@
+{
+  "name": "@lucky/ui-theme",
+  "version": "0.1.0",
+  "description": "@lucky/ui-theme — the dsh token map the desktop windows load, plus the theme-mode runtime that flips body[data-ds-dark-theme]",
+  "type": "module",
+  "files": [
+    "src/**",
+    "package.json"
+  ],
+  "license": "MIT",
+  "dependencies": {},
+  "publishConfig": {
+    "access": "public"
+  },
+  "exports": {
+    "./theme.js": {
+      "types": "./src/theme.ts",
+      "default": "./src/theme.ts"
+    },
+    "./dsh-theme.css": "./src/dsh-theme.css",
+    "./package.json": "./package.json"
+  }
+}

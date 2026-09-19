@@ -3,41 +3,41 @@
  * observe every event. Named listeners run before `onAny` listeners;
  * a throwing `onAny` listener is swallowed so it cannot break the bus.
  */
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'events'
 
-type AnyListener = (event: string, payload: unknown) => void;
+type AnyListener = (event: string, payload: unknown) => void
 
 class BusWithAny extends EventEmitter {
-  private readonly anyListeners = new Set<AnyListener>();
+  private readonly anyListeners = new Set<AnyListener>()
 
   override emit(event: string | symbol, ...args: unknown[]): boolean {
-    const result = super.emit(event, ...args);
-    const payload = args[0];
+    const result = super.emit(event, ...args)
+    const payload = args[0]
     for (const fn of this.anyListeners) {
       try {
-        fn(String(event), payload);
+        fn(String(event), payload)
       } catch {
         /* a misbehaving listener must not break the rest */
       }
     }
-    return result;
+    return result
   }
 
   /** Subscribe to every event the bus fires. Returns the unsub fn. */
   onAny(fn: AnyListener): () => void {
-    this.anyListeners.add(fn);
+    this.anyListeners.add(fn)
     return () => {
-      this.anyListeners.delete(fn);
-    };
+      this.anyListeners.delete(fn)
+    }
   }
 
   offAny(fn: AnyListener): void {
-    this.anyListeners.delete(fn);
+    this.anyListeners.delete(fn)
   }
 }
 
-export const bus = sharedBus();
-bus.setMaxListeners(50);
+export const bus = sharedBus()
+bus.setMaxListeners(50)
 
 /** Cross-build singleton bridge (host.ts parity): the backend boots this
  *  module from src (tsx dev) while dsh plugins import its dist copy — two
@@ -45,9 +45,9 @@ bus.setMaxListeners(50);
  *  plugin-fired events (cron:result, skill:suggest) visible to src-side
  *  subscribers (the WS bridge) in dev as well as prod. */
 function sharedBus(): BusWithAny {
-  const KEY = Symbol.for('lucky.eventBus');
-  const g = ((globalThis as Record<symbol, { bus?: BusWithAny }>)[KEY] ??= {});
-  return (g.bus ??= new BusWithAny());
+  const KEY = Symbol.for('lucky.eventBus')
+  const g = ((globalThis as Record<symbol, { bus?: BusWithAny }>)[KEY] ??= {})
+  return (g.bus ??= new BusWithAny())
 }
 
 export const EVENTS = {
@@ -107,6 +107,11 @@ export const EVENTS = {
   /** config.json changed on disk (default-model switch, etc.) — system-wide,
    *  no sessionId. The WS bridge relays it; panels re-read derived state. */
   CONFIG_CHANGED: 'config:changed',
+  /** A persona on disk was added, edited or removed — from a route, from an
+   *  agent's tool call, or by hand outside the process. System-wide, no
+   *  sessionId: every window renders the same list, and an out-of-process
+   *  edit has no other notifier. */
+  PERSONAS_CHANGED: 'personas:changed',
   /** A usage_log row was written (cc-switch `usage-log-recorded` parity). The
    *  WS bridge forwards it so the renderer invalidates usage queries. */
   USAGE_RECORDED: 'usage:recorded',
@@ -115,8 +120,8 @@ export const EVENTS = {
    *  the open permissions panel refetches the mode snapshot by subscription
    *  instead of polling. */
   PERMISSION_MODE_CHANGED: 'permission:mode-changed',
-} as const;
-export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
+} as const
+export type EventName = (typeof EVENTS)[keyof typeof EVENTS]
 
 /** Typed payload for `compaction:done`. `trigger` distinguishes auto path
  *  (`compactContext` graph node) from manual `/compact` user invocation —
@@ -124,16 +129,16 @@ export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
  *  "Summarized conversation" (manual) headers. `focusTopic` carries the
  *  optional `/compact <focus>` argument for the dim "Context:" subline. */
 export type CompactionDonePayload = {
-  sessionId?: string;
-  before?: number;
-  after?: number;
-  summary?: string;
-  trigger: 'auto' | 'manual';
-  focusTopic?: string;
-};
+  sessionId?: string
+  before?: number
+  after?: number
+  summary?: string
+  trigger: 'auto' | 'manual'
+  focusTopic?: string
+}
 
 /** Single unified emit entry — every producer goes through here so the
  *  bus stays the only place that knows event-name strings. */
 export function dispatch(event: string, payload?: unknown): void {
-  bus.emit(event, payload);
+  bus.emit(event, payload)
 }

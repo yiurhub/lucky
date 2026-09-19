@@ -1,9 +1,9 @@
-import { join, dirname } from 'path';
-import { existsSync, mkdirSync, renameSync, statSync, truncateSync } from 'fs';
-import pino, { type Logger } from 'pino';
-import { getLuckyDir } from '@lucky/home-paths';
+import { join, dirname } from 'path'
+import { existsSync, mkdirSync, renameSync, statSync, truncateSync } from 'fs'
+import pino, { type Logger } from 'pino'
+import { getLuckyDir } from '@lucky/home-paths'
 
-const prettyPrint = process.env.NODE_ENV !== 'production';
+const prettyPrint = process.env.NODE_ENV !== 'production'
 
 /** Hermes parity: ALL process logs go to ~/.lucky/logs/process.log, never to
  *  stdout — stdout is reserved for user-facing output (serve's ready line,
@@ -12,39 +12,39 @@ const prettyPrint = process.env.NODE_ENV !== 'production';
  *
  *  Rotation: on each process start, if process.log exceeds 5 MB it rotates to
  *  process.1.log (keep 3 generations). Bounded growth, no pino-roll worker. */
-const MAX_LOG_BYTES = 5 * 1024 * 1024;
-const MAX_LOG_GENERATIONS = 3;
-let _fileDest: pino.DestinationStream | undefined;
+const MAX_LOG_BYTES = 5 * 1024 * 1024
+const MAX_LOG_GENERATIONS = 3
+let _fileDest: pino.DestinationStream | undefined
 function logFileDest(): pino.DestinationStream | undefined {
-  if (_fileDest) return _fileDest;
+  if (_fileDest) return _fileDest
   try {
-    const dir = join(getLuckyDir(), 'logs');
-    if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-    const path = join(dir, 'process.log');
+    const dir = join(getLuckyDir(), 'logs')
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+    const path = join(dir, 'process.log')
     // Rotate if oversized: shift .2→.3, .1→.2, current→.1, then truncate.
     try {
       if (existsSync(path)) {
-        const st = statSync(path);
+        const st = statSync(path)
         if (st.size > MAX_LOG_BYTES) {
           for (let i = MAX_LOG_GENERATIONS; i >= 1; i--) {
-            const from = i === 1 ? path : `${path}.${i - 1}`;
-            const to = `${path}.${i}`;
+            const from = i === 1 ? path : `${path}.${i - 1}`
+            const to = `${path}.${i}`
             if (existsSync(from)) {
               try {
-                renameSync(from, to);
+                renameSync(from, to)
               } catch {}
             }
           }
-          truncateSync(path);
+          truncateSync(path)
         }
       }
     } catch {
       /* rotation best-effort */
     }
-    _fileDest = pino.destination(path);
-    return _fileDest;
+    _fileDest = pino.destination(path)
+    return _fileDest
   } catch {
-    return undefined;
+    return undefined
   }
 }
 
@@ -52,12 +52,12 @@ export default function logger(name: string) {
   // Default level: warn — Hermes/CC parity. info/debug are chatty and fill
   // disk on long-running serve/tui; only warn+error are persisted by default.
   // LUCKY_LOG_LEVEL=info or =debug opts back in for diagnostics.
-  const level = process.env.LUCKY_LOG_LEVEL ?? 'warn';
+  const level = process.env.LUCKY_LOG_LEVEL ?? 'warn'
   // Explicit worker file (cluster mode) — Hermes _worker_ pattern.
-  const workerFile = process.env.LUCKY_WORKER_LOG_FILE;
+  const workerFile = process.env.LUCKY_WORKER_LOG_FILE
   if (workerFile) {
     try {
-      return pino({ name: `lucky:${name}`, level }, pino.destination(workerFile)) as unknown as ReturnType<typeof pino>;
+      return pino({ name: `lucky:${name}`, level }, pino.destination(workerFile)) as unknown as ReturnType<typeof pino>
     } catch {
       /* keep functional */
     }
@@ -70,29 +70,29 @@ export default function logger(name: string) {
       transport: prettyPrint
         ? { target: 'pino-pretty', options: { colorize: true, translateTime: 'SYS:standard' } }
         : undefined,
-    });
+    })
   }
   // Default: file destination (Hermes parity).
-  const dest = logFileDest();
+  const dest = logFileDest()
   if (dest) {
-    return pino({ name: `lucky:${name}`, level }, dest) as unknown as ReturnType<typeof pino>;
+    return pino({ name: `lucky:${name}`, level }, dest) as unknown as ReturnType<typeof pino>
   }
   // Last resort: stdout.
-  return pino({ name: `lucky:${name}`, level });
+  return pino({ name: `lucky:${name}`, level })
 }
 
 /** The logger function's return type — exported so callers (e.g. the plugin
  *  contract) can name it without value-importing this module. */
-export type LuckyLogger = ReturnType<typeof logger>;
+export type LuckyLogger = ReturnType<typeof logger>
 
 // The process accumulates listeners from our own code (mcp, server signals)
 // and from dependencies (pino-roll's worker thread, mcp-adapters cleanup,
 // readline).
 // Default MaxListeners=10 fires on the first one; bump to 50. If a future
 // bump crosses 50, trace with `node --trace-warnings .../lucky serve`.
-process.setMaxListeners(50);
+process.setMaxListeners(50)
 
-const fileLoggerCache = new Map<string, Logger>();
+const fileLoggerCache = new Map<string, Logger>()
 
 /** Pino instance that writes to `path` with daily + 10 MB rotation,
  *  5 generations kept. Same policy as the per-session audit log; the
@@ -103,11 +103,11 @@ const fileLoggerCache = new Map<string, Logger>();
  *  process event bridges) are the LAST line of defence and must not
  *  crash trying to log a previous crash. */
 export function fileLogger(name: string, path: string): Logger {
-  const cached = fileLoggerCache.get(path);
-  if (cached) return cached;
+  const cached = fileLoggerCache.get(path)
+  if (cached) return cached
   try {
-    const dir = dirname(path);
-    if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+    const dir = dirname(path)
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
   } catch {
     /* pino-roll retries on its own */
   }
@@ -119,10 +119,10 @@ export function fileLogger(name: string, path: string): Logger {
     pino.transport({
       target: 'pino-roll',
       options: { file: path, size: '10m', frequency: 'daily', limit: { count: 5 }, mkdir: true },
-    })
-  );
-  fileLoggerCache.set(path, log);
-  return log;
+    }),
+  )
+  fileLoggerCache.set(path, log)
+  return log
 }
 
 // ----------------------------------------------------------------
@@ -153,69 +153,69 @@ export interface ProcessLogOpts {
    *  (`'process'` for the global fatal-error sink, `'mcp'` for MCP
    *  transport faults, `'shutdown'` for signal/shutdown trail, etc.)
    *  so its failures land in its own rotated file. */
-  category?: string;
+  category?: string
   /** Destination file. Defaults to `~/.lucky/logs/<category>.log`. */
-  path?: string;
+  path?: string
   /** Process events to capture. Defaults to `["uncaughtException",
    *  "unhandledRejection"]` (the fatal-error sink). Pass any subset
    *  of `process` event names — `"SIGINT"`, `"SIGTERM"`, `"SIGHUP"`,
    *  `"beforeExit"`, `"warning"`, etc. */
-  events?: string[];
+  events?: string[]
   /** Whether to exit 1 after capturing a fatal event (uncaughtException,
    *  unhandledRejection, exit). Default true. Set false for passive
    *  recorders (signal-trail, etc.) that shouldn't bring the process
    *  down. */
-  fatal?: boolean;
+  fatal?: boolean
   /** Override the 200ms pre-exit drain window for fatal handlers. */
-  drainMs?: number;
+  drainMs?: number
 }
 
-const installedBridges = new Map<string, Set<string>>();
-const fatalLatches = new Map<string, boolean>();
+const installedBridges = new Map<string, Set<string>>()
+const fatalLatches = new Map<string, boolean>()
 
 /** Install a process-event bridge into a category-named rotating log
  *  file. Idempotent: a second call with the same `category` is a
  *  no-op unless it lists additional `events` — those are merged
  *  into the existing bridge so you don't lose prior subscriptions. */
 export function installProcessLog(opts: ProcessLogOpts = {}): void {
-  const category = opts.category ?? 'process';
-  const fatal = opts.fatal ?? true;
-  const drainMs = opts.drainMs ?? 200;
-  const events = opts.events ?? ['uncaughtException', 'unhandledRejection'];
-  const path = opts.path ?? join(getLuckyDir(), 'logs', `${category}.log`);
-  const log = fileLogger(category, path);
+  const category = opts.category ?? 'process'
+  const fatal = opts.fatal ?? true
+  const drainMs = opts.drainMs ?? 200
+  const events = opts.events ?? ['uncaughtException', 'unhandledRejection']
+  const path = opts.path ?? join(getLuckyDir(), 'logs', `${category}.log`)
+  const log = fileLogger(category, path)
 
-  const have = installedBridges.get(category) ?? new Set<string>();
-  const fresh = events.filter((e) => !have.has(e));
-  if (fresh.length === 0) return;
-  fresh.forEach((e) => have.add(e));
-  installedBridges.set(category, have);
+  const have = installedBridges.get(category) ?? new Set<string>()
+  const fresh = events.filter(e => !have.has(e))
+  if (fresh.length === 0) return
+  fresh.forEach(e => have.add(e))
+  installedBridges.set(category, have)
 
   const exit = (): void => {
-    if (!fatal) return;
+    if (!fatal) return
     if (fatalLatches.get(category)) {
-      process.exit(1);
-      return;
+      process.exit(1)
+      return
     }
-    fatalLatches.set(category, true);
-    setTimeout(() => process.exit(1), drainMs).unref();
-  };
+    fatalLatches.set(category, true)
+    setTimeout(() => process.exit(1), drainMs).unref()
+  }
 
   for (const event of fresh) {
     process.on(event, (payload: unknown) => {
-      const err = payload instanceof Error ? payload : new Error(String(payload));
+      const err = payload instanceof Error ? payload : new Error(String(payload))
       try {
-        log.error({ event, name: err.name, message: err.message, stack: err.stack }, 'process_log');
+        log.error({ event, name: err.name, message: err.message, stack: err.stack }, 'process_log')
       } catch {
         /* logger broken — don't recurse */
       }
-      console.error(`\n[lucky] ${category}/${event}: ${err.message}`);
-      exit();
-    });
+      console.error(`\n[lucky] ${category}/${event}: ${err.message}`)
+      exit()
+    })
   }
 }
 
-const processListeners = new Set<[string, string]>();
+const processListeners = new Set<[string, string]>()
 /** Subscribe a (category, event) pair to a handler on `process` exactly
  *  once. Without this, modules that register exit/SIGINT handlers at
  *  top level (cron, mcp-client) accumulate duplicate listeners on
@@ -226,11 +226,11 @@ const processListeners = new Set<[string, string]>();
 export function onceProcessOn(
   category: string,
   event: NodeJS.Signals | 'beforeExit' | 'uncaughtException' | 'unhandledRejection' | 'warning',
-  handler: (...args: any[]) => void
+  handler: (...args: any[]) => void,
 ): boolean {
-  const key: [string, string] = [category, event as string];
-  if (processListeners.has(key)) return false;
-  processListeners.add(key);
-  process.on(event as any, handler);
-  return true;
+  const key: [string, string] = [category, event]
+  if (processListeners.has(key)) return false
+  processListeners.add(key)
+  process.on(event as any, handler)
+  return true
 }

@@ -1,0 +1,36 @@
+{
+  "name": "@lucky/contracts",
+  "version": "0.1.0",
+  "description": "@lucky/contracts — the desktop client's shared contracts (IPC envelopes, wire shapes, config schemas) read by the main process, the preload and the renderer alike",
+  "type": "module",
+  "exports": {
+    "./env": {
+      "types": "./src/env.d.ts"
+    },
+    "./*.js": {
+      "types": "./src/*.ts",
+      "default": "./lib/*.js"
+    },
+    "./**/*.js": {
+      "types": "./src/**/*.ts",
+      "default": "./lib/**/*.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/**",
+    "src/**",
+    "package.json"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@lucky/api-types": "workspace:*",
+    "@lucky/registry": "workspace:*",
+    "@lucky/session": "workspace:*",
+    "@lucky/settings": "workspace:*",
+    "zod": "^3.25.76"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

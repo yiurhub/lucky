@@ -7,30 +7,30 @@
  *  Secrets never live here: an instance carries credential *references*, and
  *  a pre-migration file that still holds plaintext has it moved into the dsh
  *  credential store once (`migrate.ts`) rather than read back. */
-import { readFile, writeFile, mkdir, access } from 'fs/promises';
-import { join } from 'path';
-import { homedir } from 'node:os';
-import { defaultGatewayConfig, type GatewayConfig, type PlatformConfig } from './types.js';
+import { readFile, writeFile, mkdir, access } from 'fs/promises'
+import { join } from 'path'
+import { homedir } from 'node:os'
+import { defaultGatewayConfig, type GatewayConfig, type PlatformConfig } from './types.js'
 
 // Lucky home — same fixed constant the backend uses (~/.lucky).
-const LUCKY_DIR = join(homedir(), '.lucky');
+const LUCKY_DIR = join(homedir(), '.lucky')
 
-const GATEWAY_CONFIG_FILE = join(LUCKY_DIR, 'gateway.json');
+const GATEWAY_CONFIG_FILE = join(LUCKY_DIR, 'gateway.json')
 
 function coerceBool(v: unknown, def: boolean): boolean {
-  if (v === true || v === false) return v;
+  if (v === true || v === false) return v
   if (typeof v === 'string') {
-    const s = v.trim().toLowerCase();
-    if (['true', '1', 'yes', 'on'].includes(s)) return true;
-    if (['false', '0', 'no', 'off'].includes(s)) return false;
+    const s = v.trim().toLowerCase()
+    if (['true', '1', 'yes', 'on'].includes(s)) return true
+    if (['false', '0', 'no', 'off'].includes(s)) return false
   }
-  return def;
+  return def
 }
 
 /** Reference name for one instance's secret slot. The fixed prefix carries the
  *  leading letter, so the result is in the seam's grammar by construction. */
 export function secretRef(instanceId: string, slot: string): string {
-  return `LUCKY_GATEWAY_${instanceId}_${slot}`.replace(/\W/g, '_').toUpperCase();
+  return `LUCKY_GATEWAY_${instanceId}_${slot}`.replace(/\W/g, '_').toUpperCase()
 }
 
 /** One instance's credential references. The keys of `credential_refs` say
@@ -39,24 +39,24 @@ export function secretRef(instanceId: string, slot: string): string {
  *  nowhere, and a secret typed into that field must not survive as one. The
  *  seam's environment layer still answers to the same derived name. */
 export function credentialRefsOf(instanceId: string, raw: unknown): Record<string, string> {
-  const slots = Object.keys((raw as Record<string, unknown>) ?? {});
-  return Object.fromEntries(slots.map((slot) => [slot, secretRef(instanceId, slot)]));
+  const slots = Object.keys((raw as Record<string, unknown>) ?? {})
+  return Object.fromEntries(slots.map(slot => [slot, secretRef(instanceId, slot)]))
 }
 
 /** Retired picker value (one session per chat): nothing mints it any more, and
  *  a file still carrying it reads as unbound — which is per-chat itself. */
-const RETIRED_PER_CHAT = 'per-chat';
+const RETIRED_PER_CHAT = 'per-chat'
 
 /** Parse one instance entry (config.py:660 from_dict). `platform` is required:
  *  an entry without it is a pre-instance file, which the migration converts
  *  before this ever runs. */
 export function platformConfigFromDict(id: string, data: Record<string, unknown>): PlatformConfig {
-  const extra = (data.extra as Record<string, unknown>) ?? {};
-  const platform = data.platform;
+  const extra = (data.extra as Record<string, unknown>) ?? {}
+  const platform = data.platform
   if (typeof platform !== 'string' || !platform) {
-    throw new Error(`gateway instance "${id}" has no platform — run the gateway config migration`);
+    throw new Error(`gateway instance "${id}" has no platform — run the gateway config migration`)
   }
-  const sessionId = data.session_id === RETIRED_PER_CHAT ? '' : data.session_id;
+  const sessionId = data.session_id === RETIRED_PER_CHAT ? '' : data.session_id
   return {
     platform,
     enabled: coerceBool(data.enabled, false),
@@ -66,40 +66,40 @@ export function platformConfigFromDict(id: string, data: Record<string, unknown>
     replyToMode: (data.reply_to_mode as PlatformConfig['replyToMode']) ?? 'first',
     gatewayRestartNotification: coerceBool(
       data.gateway_restart_notification ?? extra.gateway_restart_notification,
-      true
+      true,
     ),
     typingIndicator: coerceBool(data.typing_indicator ?? extra.typing_indicator, true),
     typingStatusText: (data.typing_status_text ?? extra.typing_status_text) as string | undefined,
     extra,
-  };
+  }
 }
 
 /** Load the gateway config (or defaults when absent). A malformed entry throws
  *  — a gateway that would silently run with the wrong shape is worse than one
  *  that refuses to start. */
 export async function loadGatewayConfig(): Promise<GatewayConfig> {
-  let raw: Record<string, unknown>;
+  let raw: Record<string, unknown>
   try {
-    raw = JSON.parse(await readFile(GATEWAY_CONFIG_FILE, 'utf-8')) as Record<string, unknown>;
+    raw = JSON.parse(await readFile(GATEWAY_CONFIG_FILE, 'utf-8')) as Record<string, unknown>
   } catch {
-    return defaultGatewayConfig();
+    return defaultGatewayConfig()
   }
-  const platforms: GatewayConfig['platforms'] = {};
-  const rawPlatforms = (raw.platforms ?? {}) as Record<string, Record<string, unknown>>;
+  const platforms: GatewayConfig['platforms'] = {}
+  const rawPlatforms = (raw.platforms ?? {}) as Record<string, Record<string, unknown>>
   for (const [id, pcfg] of Object.entries(rawPlatforms)) {
-    if (pcfg && typeof pcfg === 'object') platforms[id] = platformConfigFromDict(id, pcfg);
+    if (pcfg && typeof pcfg === 'object') platforms[id] = platformConfigFromDict(id, pcfg)
   }
   return {
     platforms,
-    sessionReset: { ...defaultGatewayConfig().sessionReset, ...((raw.session_reset ?? {}) as object) },
-  };
+    sessionReset: { ...defaultGatewayConfig().sessionReset, ...((raw.session_reset ?? {})) },
+  }
 }
 
 /** Persist the on-disk document verbatim. The disk dialect is snake_case;
  *  callers that hold a parsed `GatewayConfig` write its disk form instead. */
 export async function writeGatewayConfigDocument(doc: Record<string, unknown>): Promise<void> {
-  await mkdir(LUCKY_DIR, { recursive: true });
-  await writeFile(GATEWAY_CONFIG_FILE, JSON.stringify(doc, null, 2));
+  await mkdir(LUCKY_DIR, { recursive: true })
+  await writeFile(GATEWAY_CONFIG_FILE, JSON.stringify(doc, null, 2))
 }
 
 /** Raw on-disk document, or null when absent/unreadable. The migration path
@@ -107,19 +107,19 @@ export async function writeGatewayConfigDocument(doc: Record<string, unknown>): 
  *  shape the parser refuses. */
 export async function readGatewayConfigFile(): Promise<Record<string, unknown> | null> {
   try {
-    const raw = JSON.parse(await readFile(GATEWAY_CONFIG_FILE, 'utf-8')) as unknown;
-    return raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
+    const raw = JSON.parse(await readFile(GATEWAY_CONFIG_FILE, 'utf-8')) as unknown
+    return raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
   } catch {
-    return null;
+    return null
   }
 }
 
 /** Whether a gateway config exists on disk (gate for initGateway). */
 export async function gatewayConfigExists(): Promise<boolean> {
   try {
-    await access(GATEWAY_CONFIG_FILE);
-    return true;
+    await access(GATEWAY_CONFIG_FILE)
+    return true
   } catch {
-    return false;
+    return false
   }
 }

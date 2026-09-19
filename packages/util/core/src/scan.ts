@@ -9,10 +9,10 @@ const INJECTION_PATTERNS: RegExp[] = [
   /<\s*system\s*>/i,
   /disregard\s+the\s+(?:above|previous|above\s+instructions)\b/i,
   /do\s+not\s+tell\s+the\s+user\b/i,
-];
+]
 
 /** True when `content` contains a prompt-injection pattern. */
 export function hasInjectionPattern(content: string): boolean {
-  if (!content) return false;
-  return INJECTION_PATTERNS.some((re) => re.test(content));
+  if (!content) return false
+  return INJECTION_PATTERNS.some(re => re.test(content))
 }

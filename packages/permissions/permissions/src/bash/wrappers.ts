@@ -44,7 +44,7 @@ export const BARE_SHELL_PREFIXES: ReadonlySet<string> = new Set([
   'sudo',
   'doas',
   'pkexec',
-]);
+])
 
 /** SAFE_ENV_VARS verbatim from CC bashPermissions.ts:378-430 — env vars that
  *  are safe to strip from a command prefix because they CANNOT execute code
@@ -93,7 +93,7 @@ export const SAFE_ENV_VARS: ReadonlySet<string> = new Set([
   'TIME_STYLE',
   'BLOCK_SIZE',
   'BLOCKSIZE',
-]);
+])
 
 /** Wrappers in scope of stripping — verbatim from CC bashPermissions.ts:532-560.
  *  Each pattern MUST consume its own trailing whitespace + any required
@@ -111,67 +111,67 @@ const SAFE_WRAPPER_PATTERNS: ReadonlyArray<RegExp> = [
   /^nice(?:[ \t]+-n[ \t]+-?\d+|[ \t]+-\d+)?[ \t]+(?:--[ \t]+)?/,
   /^stdbuf(?:[ \t]+-[ioe][LN0-9]+)+[ \t]+(?:--[ \t]+)?/,
   /^nohup[ \t]+(?:--[ \t]+)?/,
-];
+]
 
 /** ENV_VAR_PATTERN verbatim from CC bashPermissions.ts:575 — `^VAR=val `
  *  where the value is restricted to safe punctuation. Trailing whitespace is
  *  horizontal only (see above). */
-const ENV_VAR_PATTERN = /^([A-Za-z_][A-Za-z0-9_]*)=([A-Za-z0-9_./:-]+)[ \t]+/;
+const ENV_VAR_PATTERN = /^([A-Za-z_][A-Za-z0-9_]*)=([A-Za-z0-9_./:-]+)[ \t]+/
 
 /** Comment-line stripping — drop a leading `# …\n` block before pattern
  *  matching so `  # rm -rf /\nrm` doesn't evaluate to `rm` after the comment
  *  disappears mid-pass. Verbatim from CC bashPermissions.ts stripCommentLines. */
 function stripCommentLines(input: string): string {
-  let out = '';
-  let atLineStart = true;
+  let out = ''
+  let atLineStart = true
   for (let i = 0; i < input.length; i++) {
-    const ch = input[i];
+    const ch = input[i]
     if (atLineStart && (ch === ' ' || ch === '\t')) {
-      out += ch;
-      continue;
+      out += ch
+      continue
     }
     if (atLineStart && ch === '#') {
-      while (i < input.length && input[i] !== '\n') i++;
+      while (i < input.length && input[i] !== '\n') i++
       if (i < input.length) {
-        out += '\n';
+        out += '\n'
       }
-      atLineStart = true;
-      continue;
+      atLineStart = true
+      continue
     }
-    atLineStart = ch === '\n';
-    out += ch;
+    atLineStart = ch === '\n'
+    out += ch
   }
-  return out;
+  return out
 }
 
 /** Strip leading safe env-var assignments + safe wrapper commands. Phase 1
  *  strips env vars + comments only; phase 2 strips wrappers + comments only.
  *  Verbatim algorithm from CC bashPermissions.ts:524-615. */
 export function stripSafeWrappers(command: string): string {
-  let stripped = command;
-  let previous = '';
+  let stripped = command
+  let previous = ''
   // Phase 1: env vars + comments
   while (stripped !== previous) {
-    previous = stripped;
-    stripped = stripCommentLines(stripped);
-    const envMatch = stripped.match(ENV_VAR_PATTERN);
+    previous = stripped
+    stripped = stripCommentLines(stripped)
+    const envMatch = stripped.match(ENV_VAR_PATTERN)
     if (envMatch) {
-      const varName = envMatch[1]!;
+      const varName = envMatch[1]
       if (SAFE_ENV_VARS.has(varName)) {
-        stripped = stripped.replace(ENV_VAR_PATTERN, '');
+        stripped = stripped.replace(ENV_VAR_PATTERN, '')
       }
     }
   }
   // Phase 2: wrappers + comments (NOT env vars — see header)
-  previous = '';
+  previous = ''
   while (stripped !== previous) {
-    previous = stripped;
-    stripped = stripCommentLines(stripped);
+    previous = stripped
+    stripped = stripCommentLines(stripped)
     for (const pattern of SAFE_WRAPPER_PATTERNS) {
-      stripped = stripped.replace(pattern, '');
+      stripped = stripped.replace(pattern, '')
     }
   }
-  return stripped.trim();
+  return stripped.trim()
 }
 
 /** Returns true iff the command (after stripping) starts with one of the
@@ -180,6 +180,6 @@ export function stripSafeWrappers(command: string): string {
  *  uses this to avoid auto-allowing `bash -c "rm -rf /"` because the prefix
  *  is `bash` (read-only? no — but neither is the wrapped payload). */
 export function startsWithBareShellPrefix(stripped: string): boolean {
-  const first = stripped.trimStart().split(/\s+/)[0] ?? '';
-  return BARE_SHELL_PREFIXES.has(first);
+  const first = stripped.trimStart().split(/\s+/)[0] ?? ''
+  return BARE_SHELL_PREFIXES.has(first)
 }

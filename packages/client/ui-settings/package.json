@@ -1,0 +1,62 @@
+{
+  "name": "@lucky/ui-settings",
+  "version": "0.1.0",
+  "description": "@lucky/ui-settings — the console: every settings panel (general, models, tools, memory, gateway, usage, personas, sessions) and its shared panel chrome",
+  "type": "module",
+  "files": [
+    "src/**",
+    "package.json"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@deepseek-ai/dsh-client-ui-primitives": "^0.1.5-rc.2",
+    "@deepseek-ai/dsh-token-meter": "^0.1.5-rc.2",
+    "@deepseek-ai/dsh-util-crypto": "^0.1.5-rc.2",
+    "@lucky/api-server": "workspace:*",
+    "@lucky/api-types": "workspace:*",
+    "@lucky/client-runtime": "workspace:*",
+    "@lucky/contracts": "workspace:*",
+    "@lucky/live2d-stage": "workspace:*",
+    "@lucky/providers": "workspace:*",
+    "@lucky/session": "workspace:*",
+    "@lucky/settings": "workspace:*",
+    "@lucky/ui-components": "workspace:*",
+    "@lucky/ui-primitives": "workspace:*",
+    "@lucky/ui-theme": "workspace:*",
+    "@tanstack/react-query": "^5.101.4",
+    "classnames": "^2.5.1",
+    "diff2html": "^3.4.56",
+    "echarts": "^6.1.0",
+    "highlight.js": "^11.11.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "recharts": "^3.10.1"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "exports": {
+    "./appearance.js": {
+      "types": "./src/appearance.ts",
+      "default": "./src/appearance.ts"
+    },
+    "./general-panel.js": {
+      "types": "./src/general-panel.tsx",
+      "default": "./src/general-panel.tsx"
+    },
+    "./panels.js": {
+      "types": "./src/panels.tsx",
+      "default": "./src/panels.tsx"
+    },
+    "./prefetch-vendors.js": {
+      "types": "./src/prefetch-vendors.ts",
+      "default": "./src/prefetch-vendors.ts"
+    },
+    "./sessions/diff-viewer.js": {
+      "types": "./src/sessions/diff-viewer.tsx",
+      "default": "./src/sessions/diff-viewer.tsx"
+    },
+    "./dsh-theme.css": "./src/dsh-theme.css",
+    "./package.json": "./package.json"
+  }
+}

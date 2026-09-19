@@ -3,11 +3,11 @@
 // task) target the right file. Any of the editable fields can be omitted —
 // the tool merges over the on-disk persona and writes the result back. `id`
 // is always preserved (the LLM cannot rename files by accident).
-import { z } from 'zod';
-import { defineTool, ToolMeta } from '@lucky/tools';
-import type { Persona } from '@lucky/settings';
-import { DEFAULT_SESSION } from '@lucky/agent/state.js';
-import { getPersona, getSessionPersona, writePersona } from '@lucky/persona/persona.js';
+import { z } from 'zod'
+import { defineTool, ToolMeta } from '@lucky/tools'
+import type { Persona } from '@lucky/settings'
+import { DEFAULT_SESSION } from '@lucky/agent/state.js'
+import { getPersona, getSessionPersona, writePersona } from '@lucky/persona/persona.js'
 
 const editPersonaSchema = z
   .object({
@@ -17,26 +17,26 @@ const editPersonaSchema = z
     voice: z.string().optional(),
     emotionVector: z.array(z.string()).optional(),
   })
-  .refine((p) => Object.values(p).some((v) => v !== undefined), { message: 'At least one field must be provided' });
+  .refine(p => Object.values(p).some(v => v !== undefined), { message: 'At least one field must be provided' })
 
 export const editPersonaTool = ToolMeta({ displayKeys: ['name'], mutates: true })(
   defineTool(
     async (patch, config) => {
-      const sid = (config?.configurable?.sessionId as string | undefined) ?? DEFAULT_SESSION;
+      const sid = (config?.configurable?.sessionId) ?? DEFAULT_SESSION
       // Resolve the active persona's id from the session. If the session
       // has no persona attached, fail — this tool is for editing the
       // *current* persona, not for bootstrapping a missing one. (The
       // persona service initialises a default on first run; if it's
       // missing at this point something's wrong upstream.)
-      const personaId = (await getSessionPersona(sid))?.id;
+      const personaId = (await getSessionPersona(sid))?.id
       if (!personaId) {
-        return `Error: no persona is attached to session "${sid}". ` + `Nothing to edit.`;
+        return `Error: no persona is attached to session "${sid}". ` + 'Nothing to edit.'
       }
-      const current = await getPersona(personaId);
+      const current = await getPersona(personaId)
       if (!current) {
         return (
-          `Error: persona "${personaId}" is attached to session "${sid}" ` + `but has no on-disk file. Nothing to edit.`
-        );
+          `Error: persona "${personaId}" is attached to session "${sid}" ` + 'but has no on-disk file. Nothing to edit.'
+        )
       }
       // Build the updated persona explicitly. `id` is always preserved
       // (the LLM cannot move the file to a different directory by passing
@@ -52,10 +52,10 @@ export const editPersonaTool = ToolMeta({ displayKeys: ['name'], mutates: true }
         emotionVector: patch.emotionVector ?? current.emotionVector,
         live2d_model: current.live2d_model,
         live2d_config: current.live2d_config,
-      };
-      await writePersona(updated);
-      const changed = Object.keys(patch).join(', ');
-      return `Persona "${personaId}" updated. Changed: ${changed}.`;
+      }
+      await writePersona(updated)
+      const changed = Object.keys(patch).join(', ')
+      return `Persona "${personaId}" updated. Changed: ${changed}.`
     },
     {
       name: 'edit_persona',
@@ -70,6 +70,6 @@ export const editPersonaTool = ToolMeta({ displayKeys: ['name'], mutates: true }
         'attached to the active session — this tool is for editing, not ' +
         'bootstrapping.',
       schema: editPersonaSchema,
-    }
-  )
-);
+    },
+  ),
+)

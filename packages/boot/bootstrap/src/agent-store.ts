@@ -15,34 +15,34 @@
  *  `main` is never persisted — it's hard-coded in bootstrap.
  */
 
-import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { getLuckyDir } from '@lucky/home-paths';
-import { getSession, patchSession } from '@lucky/session/config.js';
-import type { SessionConfig } from '@lucky/session';
+import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { getLuckyDir } from '@lucky/home-paths'
+import { getSession, patchSession } from '@lucky/session/config.js'
+import type { SessionConfig } from '@lucky/session'
 
 export interface AgentDef {
-  name: string;
-  sessionId: string;
-  parentName?: string;
-  description: string;
+  name: string
+  sessionId: string
+  parentName?: string
+  description: string
   /** Custom-agent enable toggle. Default true. */
-  enabled?: boolean;
+  enabled?: boolean
   // Legacy: conversation-side fields were persisted here before the session-facade
   // move. Read-only — hydrateAgentFromDef migrates them into the facade once,
   // then never reads them again (writeAgent never emits them).
-  model?: string;
+  model?: string
   /** Conversation type — 'lucky' (default). Legacy 'aionrs'/'acp' values
    *  are normalized to 'lucky' on read. */
-  type?: 'lucky';
+  type?: 'lucky'
   /** CLI spawn spec for conversations (command/args/env/cwd). */
-  cli?: { command: string; args?: string[]; env?: Record<string, string>; cwd?: string };
+  cli?: { command: string; args?: string[]; env?: Record<string, string>; cwd?: string }
   /** Project/group label. */
-  group?: string;
-  customTitle?: string;
-  pinned?: boolean;
-  pinOrder?: number;
-  sortOrder?: number;
+  group?: string
+  customTitle?: string
+  pinned?: boolean
+  pinOrder?: number
+  sortOrder?: number
 }
 // Conversation-side fields do NOT live here anymore — the session facade is the
 // conversation entity, so type / cli / group / model / title / pinned /
@@ -50,8 +50,8 @@ export interface AgentDef {
 // Only agent identity (name / sessionId binding / parentName / description /
 // enabled) persists in the def file.
 
-const AGENTS_DIR = join(getLuckyDir(), 'agents');
-let loaded = false;
+const AGENTS_DIR = join(getLuckyDir(), 'agents')
+let loaded = false
 
 /** Hydrate a persisted def into registry-ready fields. Conversation-side
  *  fields hydrate from the SESSION file; legacy values on pre-move def files
@@ -59,20 +59,20 @@ let loaded = false;
  *  only when the session exists). When the session is missing, legacy def
  *  values are used as a fallback so the agent still registers. */
 export async function hydrateAgentFromDef(def: AgentDef): Promise<{
-  name: string;
-  sessionId: string;
-  parentName?: string;
-  description: string;
-  type?: 'lucky';
-  cli?: AgentDef['cli'];
-  group?: string;
-  enabled?: boolean;
-  customTitle?: string;
-  pinned?: boolean;
-  pinOrder?: number;
-  sortOrder?: number;
+  name: string
+  sessionId: string
+  parentName?: string
+  description: string
+  type?: 'lucky'
+  cli?: AgentDef['cli']
+  group?: string
+  enabled?: boolean
+  customTitle?: string
+  pinned?: boolean
+  pinOrder?: number
+  sortOrder?: number
 }> {
-  const cfg = (await getSession(def.sessionId).catch(() => null))?.config;
+  const cfg = (await getSession(def.sessionId).catch(() => null))?.config
   // Session missing (deleted dir, orphaned def) — fall back to the def's own
   // values so the agent still registers; there is nothing to migrate into.
   if (!cfg) {
@@ -89,22 +89,22 @@ export async function hydrateAgentFromDef(def: AgentDef): Promise<{
       pinned: def.pinned,
       pinOrder: def.pinOrder,
       sortOrder: def.sortOrder,
-    };
+    }
   }
-  const migrate: Partial<SessionConfig> = {};
-  if (def.customTitle && cfg.title === undefined) migrate.title = def.customTitle;
-  if (def.pinned !== undefined && cfg.pinned === undefined) migrate.pinned = def.pinned;
-  if (def.pinOrder !== undefined && cfg.pinOrder === undefined) migrate.pinOrder = def.pinOrder;
-  if (def.sortOrder !== undefined && cfg.sortOrder === undefined) migrate.sortOrder = def.sortOrder;
-  if (def.type !== undefined && cfg.type === undefined) migrate.type = def.type;
-  if (def.cli !== undefined && cfg.cli === undefined) migrate.cli = def.cli;
-  if (def.group !== undefined && cfg.group === undefined) migrate.group = def.group;
-  if (def.model && !cfg.model) migrate.model = def.model;
+  const migrate: Partial<SessionConfig> = {}
+  if (def.customTitle && cfg.title === undefined) migrate.title = def.customTitle
+  if (def.pinned !== undefined && cfg.pinned === undefined) migrate.pinned = def.pinned
+  if (def.pinOrder !== undefined && cfg.pinOrder === undefined) migrate.pinOrder = def.pinOrder
+  if (def.sortOrder !== undefined && cfg.sortOrder === undefined) migrate.sortOrder = def.sortOrder
+  if (def.type !== undefined && cfg.type === undefined) migrate.type = def.type
+  if (def.cli !== undefined && cfg.cli === undefined) migrate.cli = def.cli
+  if (def.group !== undefined && cfg.group === undefined) migrate.group = def.group
+  if (def.model && !cfg.model) migrate.model = def.model
   if (Object.keys(migrate).length > 0) {
     // Best-effort — a failed write just re-migrates on the next load.
-    await patchSession(def.sessionId, migrate).catch(() => {});
+    await patchSession(def.sessionId, migrate).catch(() => {})
   }
-  const s = { ...cfg, ...migrate };
+  const s = { ...cfg, ...migrate }
   return {
     name: def.name,
     sessionId: def.sessionId,
@@ -118,22 +118,22 @@ export async function hydrateAgentFromDef(def: AgentDef): Promise<{
     pinned: s.pinned,
     pinOrder: s.pinOrder,
     sortOrder: s.sortOrder,
-  };
+  }
 }
 
 export async function writeAgent(def: AgentDef): Promise<void> {
-  await mkdir(AGENTS_DIR, { recursive: true });
-  const target = join(AGENTS_DIR, `${def.name}.json`);
-  const tmp = `${target}.tmp.${process.pid}.${Date.now()}`;
-  await writeFile(tmp, JSON.stringify(def, null, 2));
-  await rename(tmp, target);
+  await mkdir(AGENTS_DIR, { recursive: true })
+  const target = join(AGENTS_DIR, `${def.name}.json`)
+  const tmp = `${target}.tmp.${process.pid}.${Date.now()}`
+  await writeFile(tmp, JSON.stringify(def, null, 2))
+  await rename(tmp, target)
 }
 
 export async function deleteAgentFile(name: string): Promise<void> {
-  const target = join(AGENTS_DIR, `${name}.json`);
+  const target = join(AGENTS_DIR, `${name}.json`)
   await unlink(target).catch((e: NodeJS.ErrnoException) => {
-    if (e.code !== 'ENOENT') throw e;
-  });
+    if (e.code !== 'ENOENT') throw e
+  })
 }
 
 /** Read every persisted agent definition. Result shape is the wire shape
@@ -142,24 +142,24 @@ export async function deleteAgentFile(name: string): Promise<void> {
  *  directory is NOT pre-created here — a fresh install that has never
  *  registered a custom agent should not see `~/.lucky/agents/` appear on
  *  disk. The directory materializes the first time `writeAgent` runs. */
-let cache: { mtimeMs: number; entries: AgentDef[] } | null = null;
+let cache: { mtimeMs: number; entries: AgentDef[] } | null = null
 
 export async function listAgentDefs(): Promise<AgentDef[]> {
-  let dirStat: Awaited<ReturnType<typeof stat>>;
+  let dirStat: Awaited<ReturnType<typeof stat>>
   try {
-    dirStat = await stat(AGENTS_DIR);
+    dirStat = await stat(AGENTS_DIR)
   } catch {
-    return cache?.entries ?? [];
+    return cache?.entries ?? []
   }
-  if (cache && cache.mtimeMs === dirStat.mtimeMs) return cache.entries;
-  const out: AgentDef[] = [];
+  if (cache && cache.mtimeMs === dirStat.mtimeMs) return cache.entries
+  const out: AgentDef[] = []
   try {
-    const dirs = await readdir(AGENTS_DIR, { withFileTypes: true });
+    const dirs = await readdir(AGENTS_DIR, { withFileTypes: true })
     for (const d of dirs) {
-      if (!d.isFile() || !d.name.endsWith('.json')) continue;
+      if (!d.isFile() || !d.name.endsWith('.json')) continue
       try {
-        const raw = await readFile(join(AGENTS_DIR, d.name), 'utf-8');
-        out.push(JSON.parse(raw) as AgentDef);
+        const raw = await readFile(join(AGENTS_DIR, d.name), 'utf-8')
+        out.push(JSON.parse(raw) as AgentDef)
       } catch {
         /* skip corrupted */
       }
@@ -167,20 +167,20 @@ export async function listAgentDefs(): Promise<AgentDef[]> {
   } catch {
     /* no dir yet */
   }
-  cache = { mtimeMs: dirStat.mtimeMs, entries: out };
-  return out;
+  cache = { mtimeMs: dirStat.mtimeMs, entries: out }
+  return out
 }
 
 export function invalidateAgentStore(): void {
-  cache = null;
-  loaded = false;
+  cache = null
+  loaded = false
 }
 
 /** Tracks whether the boot-time loader has run this process, so the
  *  GET /agents route can lazy-load on first hit without re-scanning. */
 export function markLoaded(): void {
-  loaded = true;
+  loaded = true
 }
 export function isLoaded(): boolean {
-  return loaded;
+  return loaded
 }

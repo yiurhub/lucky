@@ -21,6 +21,7 @@
   ],
   "license": "MIT",
   "dependencies": {
+    "@deepseek-ai/dsh-skill": "^0.1.5-rc.2",
     "@lucky/agent": "workspace:*",
     "@lucky/dsh-core": "workspace:*",
     "@lucky/home-paths": "workspace:*",
@@ -28,7 +29,7 @@
     "@lucky/session": "workspace:*",
     "@lucky/settings": "workspace:*",
     "@lucky/util-core": "workspace:*",
-    "@mcp-b/agent-skills": "^2.0.5"
+    "yaml": "^2.9.1"
   },
   "publishConfig": {
     "access": "public"

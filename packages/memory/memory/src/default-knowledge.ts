@@ -8,10 +8,10 @@
  *  the one doc injected into the system prompt (`loadKnowledgeContext`). */
 
 /** Persona worldview markdown. Empty by default - never seed a worldview. */
-export const DEFAULT_WORLDVIEW_MD = '';
+export const DEFAULT_WORLDVIEW_MD = ''
 
 /** Example dialogue lines (jsonl). Empty by default. */
-export const DEFAULT_DIALOGUES_JSONL = '';
+export const DEFAULT_DIALOGUES_JSONL = ''
 
 /** Core facts injected into the system prompt as `<knowledge>`. Describes the
  *  on-disk layout and the memory/skill tools so a fresh agent knows its own
@@ -22,4 +22,4 @@ export const DEFAULT_FACTS: Record<string, string> = {
     'Curated long-term memory, stored in the dsh memory domain. Tool: memory (add / replace / remove, or one atomic batch via operations), with targets memory (agent notes) and user (user profile). Entries are injected into every future turn as a <notes> block, so keep them compact and high-signal.',
   skills:
     "Reusable agent behaviors. User-installed skills live at ~/.lucky/skills/<name>/SKILL.md. All registered skills merge into one metadata-only <available_skills> index (name + description). Format: YAML frontmatter + markdown body; full bodies are NOT pre-loaded. To follow a skill's workflow, call the `skill` tool with its name - it returns the SKILL.md markdown body as the tool result. Marketplace: skills.sh (https://skills.sh).",
-};
+}

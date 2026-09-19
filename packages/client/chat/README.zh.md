@@ -1,0 +1,120 @@
+---
+description: "宠物窗口的对话面：流式消息气泡、输入框及其触发、命令菜单，以及驱动它们的 SSE 回合客户端。"
+kind: "package-reference"
+---
+
+# @lucky/chat
+
+[English](README.md) | 中文
+
+## Summary
+
+`@lucky/chat` 是宠物窗口的对话 UI 与喂给它的客户端。`sse-client.ts` 打开回合流并把帧规整成窗口渲染的 `BubbleMessage` 列表；`bubble.tsx` 渲染单条消息 —— markdown、思考行、工具状态 chip、文件引用 —— `menu-view.tsx` 渲染输入框上方的 `/` 与 `@` 菜单；`input.tsx` 就是输入框本身，含触发检测与听写。本包不持有状态：聊天记录住在 `@lucky/client-runtime` 的 chat store 里，工具产出的气泡 HTML 以数据形式传入。
+
+## Table of Contents
+
+- [Use this package](#use-this-package)
+- [Understand the implementation](#understand-the-implementation)
+- [Further Exploration](#further-exploration)
+- [Model Experience](#model-experience)
+- [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
+- [Dev Note](#dev-note)
+
+-----
+
+<a id="use-this-package"></a>
+## Use this package
+
+```tsx
+import { Bubble, type BubbleMessage } from '@lucky/chat/bubble.js';
+import { Input } from '@lucky/chat/input.js';
+import { sendMessage, cancelActive, wasLastStreamInterrupted } from '@lucky/chat/sse-client.js';
+
+<Bubble message={bubble} onHeightChange={report} />;
+<Input onSubmit={sendMessage} disabled={streaming} />;
+```
+
+每个 specifier 都带 `.js`，经包的 `exports` 映射解析 —— 该映射只声明别的树会导入的模块，barrel 不对外暴露。
+
+### When to choose it
+
+从宠物窗口，或从渲染同一段对话的窗口使用它。它不是通用聊天组件：它假定 Live2D 窗口的布局（固定宽度的透明面、向上生长的气泡栈），并且驱动 `@lucky/client-runtime` 的 chat store 而不是把状态作为 props 接收。另一套外观的对话视图应该有自己的包，而不是把这个包参数化。
+
+具名导出面被刻意做小：窗口需要的就是 `bubble.js`、`input.js`、`sse-client.js` 和生成式 UI 的样式表，每个都是一个文件。这里没有原语 —— 那些在 `@lucky/ui-primitives`。
+
+### What `@lucky/chat` gives you
+
+- **`bubble.js`** —— `Bubble` 与 `BubbleMessage` 形状：markdown 正文、思考行、工具状态 chip、文件引用 chip，以及窗口用来调整自身尺寸的高度回调。
+- **`input.js`** —— 输入框：文本输入、`/` 命令与 `@` 提及触发、语音听写接线，以及发送/中断控件。
+- **`sse-client.js`** —— `sendMessage`、`cancelActive` 与 `wasLastStreamInterrupted`：SSE 回合客户端、其帧规整与中断重连记账。
+- **`generative-ui/`** —— 卡片注册表及其样式表：工具可以返回一张带类型的卡片（action、info、key-value、unknown），气泡会用它替代文本渲染。
+
+### Observable success and failures
+
+失败的回合会以流客户端产出的错误气泡呈现，而不是抛出异常 —— 窗口保持可交互。`wasLastStreamInterrupted` 让窗口能区分真正断掉的流和只是慢的回合，也是宠物选择重连而不是静默丢回复的唯一依据。
+
+-----
+
+<a id="understand-the-implementation"></a>
+## Understand the implementation
+
+<details>
+<summary>实现内部 —— 点击展开</summary>
+
+可观察行为已在 [Use this package](#use-this-package) 完整覆盖；本节说明它是如何产生的。
+
+### Design concept
+
+切分依据是传输与呈现。`sse-client.ts` 认识线上的东西 —— 帧类型、中断语义、重连 —— 它是唯一与后端对话的模块。其余一切都是对 `BubbleMessage` 的纯渲染。正因如此，新增一种卡片渲染不必碰流，而气泡只要喂一个消息对象就能测试。
+
+### Source map
+
+| File | Role |
+|---|---|
+| [`src/bubble.tsx`](src/bubble.tsx) | 单条消息：markdown、思考行、工具 chip、高度上报 |
+| [`src/input.tsx`](src/input.tsx) / [`src/input-trigger.tsx`](src/input-trigger.tsx) | 输入框及其 `/` + `@` 触发检测 |
+| [`src/menu-view.tsx`](src/menu-view.tsx) | 输入框上方的命令与提及菜单 |
+| [`src/sse-client.ts`](src/sse-client.ts) | 回合流：发送、取消、中断检测、帧规整 |
+| [`src/generative-ui/`](src/generative-ui) | 工具卡片注册表、其合并/渲染路径与样式表 |
+
+### The stream contract
+
+客户端 POST 到 `/api/v1/chat` 并读取 SSE body。渲染层自己执行的工具（Live2D stage 工具）以 `client-tool:<name>` / `client-tool-end:<name>` 成对出现，其余是普通文本增量；客户端的工作是把两者折成一个有序的 `BubbleMessage` 列表。返回带类型卡片的工具把卡片写进消息的 `anime` 字段而非文本 —— 那个 HTML 字符串由 `@lucky/client-runtime` 的 `tool-anime` 产出，气泡在挂载时播放它。
+
+</details>
+
+-----
+
+<a id="further-exploration"></a>
+## Further Exploration
+
+- [client/ 家族](../README.md) —— 本域，以及窗口如何组合这些包。
+- [client-runtime 包](../runtime/README.md) —— 本包读取的 chat store 与它发布事件的 bus。
+- [ui-primitives 包](../ui-primitives/README.md) —— 输入框所组合的控件。
+
+-----
+
+<a id="model-experience"></a>
+## Model Experience
+
+间接但核心：每条流式回复都落在这个面上。气泡渲染模型产出的一切 —— markdown、思考、工具调用 —— 而生成式 UI 卡片是工具的结构化返回值唯一不以文本呈现的地方。
+
+<a id="known-limitations-and-deferred-work"></a>
+## Known Limitations and Deferred Work
+
+这些限制界定了本包何时不合适或需要额外照顾。它们是当前约束，不是任务清单。
+
+- **它假定宠物窗口** —— 固定宽度、透明背景、锚定底部的气泡栈。其他对话面无法不经改动地复用它。
+- **状态来自 store 而非 props** —— 调用方无法渲染 store 里没有的对话，预览或 diff 视图因此做不了。
+- **流客户端是唯一传输** —— 非 SSE 后端需要第二个客户端，因为帧词汇写在 `sse-client.ts` 里。
+- **没有测试** —— 回合客户端靠实跑应用覆盖；它的中断记账没有单元测试。
+
+<a id="dev-note"></a>
+### Dev Note
+
+<details>
+<summary>维护者上下文 —— 点击展开</summary>
+
+这 18 个文件原本是 `apps/desktop/renderer/chat/`，通过 `@renderer/chat/*` 别名导入。其中两个邻居没有跟着搬：`bubble-api.ts`（气泡 IPC 写入器）与 `tool-anime.ts` 去了 `@lucky/client-runtime`，因为 runtime 依赖它们俩，而依赖方向是反的 —— store 产出气泡要渲染的那段动画工具状态 HTML。把这两个移走是让边界变成单向的代价，也正是 `stores/chat-store.ts` 不再伸手进渲染层的原因。
+
+</details>

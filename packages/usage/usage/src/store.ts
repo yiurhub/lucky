@@ -12,56 +12,56 @@
  *  input (输入·未命中) is derived at aggregation as input − cache_read −
  *  cache_write. dsh's TokenUsage arrives DISJOINT (its `inputTokens` is
  *  uncached input only) — the caller re-adds the cache buckets before writing. */
-import { mkdirSync } from 'fs';
-import { dirname, join } from 'path';
-import Database from 'better-sqlite3';
-import { getLuckyDir } from '@lucky/home-paths';
-import { dispatch, EVENTS } from '@lucky/events';
+import { mkdirSync } from 'fs'
+import { dirname, join } from 'path'
+import Database from 'better-sqlite3'
+import { getLuckyDir } from '@lucky/home-paths'
+import { dispatch, EVENTS } from '@lucky/events'
 
 export interface UsageRow {
-  messageId: string;
-  createdAt: number;
-  totalTokens: number | null;
-  inputTokens: number | null;
-  outputTokens: number | null;
-  cacheRead: number | null;
-  cacheWrite: number | null;
-  reasoningTokens: number | null;
+  messageId: string
+  createdAt: number
+  totalTokens: number | null
+  inputTokens: number | null
+  outputTokens: number | null
+  cacheRead: number | null
+  cacheWrite: number | null
+  reasoningTokens: number | null
   /** Model id the provider reported (per-model attribution). */
-  model: string | null;
+  model: string | null
   /** Provider the model belongs to (resolved at write time). */
-  provider: string | null;
+  provider: string | null
   /** LLM call latency in ms (null when the tap can't measure it). */
-  latencyMs: number | null;
+  latencyMs: number | null
   /** Call status (200 for a successful completion). */
-  statusCode: number | null;
+  statusCode: number | null
   /** input_tokens is TOTAL (input + cache_read + cache_write) = 1. */
-  inputTokenSemantics: number | null;
+  inputTokenSemantics: number | null
   /** Per-component USD costs (TEXT, 6 decimals) computed at write time. */
-  inputCostUsd: string | null;
-  outputCostUsd: string | null;
-  cacheReadCostUsd: string | null;
-  cacheWriteCostUsd: string | null;
-  totalCostUsd: string | null;
+  inputCostUsd: string | null
+  outputCostUsd: string | null
+  cacheReadCostUsd: string | null
+  cacheWriteCostUsd: string | null
+  totalCostUsd: string | null
   /** Which call this was ("main" for the turn loop, "compact"/"title"/…). */
-  task: string | null;
+  task: string | null
 }
 
 const COLUMNS =
-  'message_id, thread_id, created_at, total_tokens, input_tokens, output_tokens, cache_read, cache_write, reasoning_tokens, model, provider, latency_ms, status_code, input_token_semantics, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd, task';
+  'message_id, thread_id, created_at, total_tokens, input_tokens, output_tokens, cache_read, cache_write, reasoning_tokens, model, provider, latency_ms, status_code, input_token_semantics, input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_write_cost_usd, total_cost_usd, task'
 
-let dbPath = '';
+let dbPath = ''
 
 export function usageDbFile(): string {
-  if (!dbPath) dbPath = join(getLuckyDir(), 'usage.db');
-  return dbPath;
+  if (!dbPath) dbPath = join(getLuckyDir(), 'usage.db')
+  return dbPath
 }
 
 /** Add columns that older usage.db files lack. `CREATE TABLE IF NOT EXISTS`
  *  never adds columns to an existing table, so an existing db gets new
  *  columns via idempotent ALTER TABLE (checked against PRAGMA table_info). */
 function ensureColumns(db: Database.Database): void {
-  const cols = new Set((db.prepare(`PRAGMA table_info(usage_log)`).all() as { name: string }[]).map((c) => c.name));
+  const cols = new Set((db.prepare('PRAGMA table_info(usage_log)').all() as { name: string }[]).map(c => c.name))
   const adds: [string, string][] = [
     ['provider', 'TEXT'],
     ['latency_ms', 'INTEGER'],
@@ -73,17 +73,17 @@ function ensureColumns(db: Database.Database): void {
     ['cache_write_cost_usd', 'TEXT'],
     ['total_cost_usd', 'TEXT'],
     ['task', 'TEXT'],
-  ];
+  ]
   for (const [name, type] of adds) {
-    if (!cols.has(name)) db.exec(`ALTER TABLE usage_log ADD COLUMN ${name} ${type}`);
+    if (!cols.has(name)) db.exec(`ALTER TABLE usage_log ADD COLUMN ${name} ${type}`)
   }
 }
 
 function open(): Database.Database {
-  mkdirSync(dirname(usageDbFile()), { recursive: true });
-  const db = new Database(usageDbFile());
-  db.pragma('journal_mode = WAL');
-  db.pragma('busy_timeout = 5000');
+  mkdirSync(dirname(usageDbFile()), { recursive: true })
+  const db = new Database(usageDbFile())
+  db.pragma('journal_mode = WAL')
+  db.pragma('busy_timeout = 5000')
   db.exec(`CREATE TABLE IF NOT EXISTS usage_log (
     message_id TEXT NOT NULL PRIMARY KEY,
     thread_id TEXT NOT NULL,
@@ -105,22 +105,22 @@ function open(): Database.Database {
     cache_write_cost_usd TEXT,
     total_cost_usd TEXT,
     task TEXT
-  )`);
-  ensureColumns(db);
-  db.exec(`CREATE INDEX IF NOT EXISTS usage_log_thread_ts ON usage_log(thread_id, created_at)`);
-  db.exec(`CREATE INDEX IF NOT EXISTS usage_log_created ON usage_log(created_at)`);
-  return db;
+  )`)
+  ensureColumns(db)
+  db.exec('CREATE INDEX IF NOT EXISTS usage_log_thread_ts ON usage_log(thread_id, created_at)')
+  db.exec('CREATE INDEX IF NOT EXISTS usage_log_created ON usage_log(created_at)')
+  return db
 }
 
 /** Write one per-LLM-call row (INSERT OR IGNORE on message_id). */
 export function writeUsageRow(threadId: string, row: UsageRow): void {
-  if (!threadId || !row.messageId) return;
-  let db: Database.Database | undefined;
+  if (!threadId || !row.messageId) return
+  let db: Database.Database | undefined
   try {
-    db = open();
+    db = open()
     const info = db
       .prepare(
-        `INSERT OR IGNORE INTO usage_log (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT OR IGNORE INTO usage_log (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         row.messageId,
@@ -142,14 +142,14 @@ export function writeUsageRow(threadId: string, row: UsageRow): void {
         row.cacheReadCostUsd,
         row.cacheWriteCostUsd,
         row.totalCostUsd,
-        row.task
-      );
-    if (info.changes > 0) dispatch(EVENTS.USAGE_RECORDED);
+        row.task,
+      )
+    if (info.changes > 0) dispatch(EVENTS.USAGE_RECORDED)
   } catch {
     /* audit-only — a usage write never blocks the turn */
   } finally {
     try {
-      db?.close();
+      db?.close()
     } catch {
       /* already closed */
     }

@@ -11,35 +11,35 @@
  * native presets — this plugin carries no preset vocabulary of its own.
  */
 
-import type { Context } from '@deepseek-ai/cordis';
-import type {} from '@deepseek-ai/dsh-user-approval';
-import { matchPermissionPattern } from '@lucky/permissions';
+import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-user-approval'
+import { matchPermissionPattern } from '@lucky/permissions'
 
 /** Plugin name — must match the package name for dsh plugin loading. */
-export const name = '@lucky/dsh-permissions';
+export const name = '@lucky/dsh-permissions'
 
 /** Recover the raw tool arguments for a call from the session log — the
  *  approval request carries only toolName/callId, but content rules (e.g. a
  *  bash command prefix) need the arguments to match. */
 function argsFor(
   agent: { session: { snapshotEvents: () => readonly unknown[] } },
-  callId: string
+  callId: string,
 ): Record<string, unknown> {
   try {
     const events = agent.session.snapshotEvents() as Array<{
-      type: string;
-      data?: { callId?: string; arguments?: string };
-    }>;
+      type: string
+      data?: { callId?: string; arguments?: string }
+    }>
     for (let i = events.length - 1; i >= 0; i--) {
-      const e = events[i];
+      const e = events[i]
       if (e.type === 'tool/call' && e.data?.callId === callId) {
-        return JSON.parse(e.data.arguments ?? '{}') as Record<string, unknown>;
+        return JSON.parse(e.data.arguments ?? '{}') as Record<string, unknown>
       }
     }
   } catch {
     /* unparsable args — tool-level rules still gate */
   }
-  return {};
+  return {}
 }
 
 /**
@@ -52,10 +52,10 @@ export function apply(ctx: Context): void {
   ctx.on(
     'approval/request',
     async (req, next) => {
-      const args = req.callId ? argsFor(req.agent, req.callId) : {};
-      if (matchPermissionPattern(req.toolName, args)?.behavior === 'deny') return 'rejected';
-      return next();
+      const args = req.callId ? argsFor(req.agent, req.callId) : {}
+      if (matchPermissionPattern(req.toolName, args)?.behavior === 'deny') return 'rejected'
+      return next()
     },
-    { prepend: true }
-  );
+    { prepend: true },
+  )
 }

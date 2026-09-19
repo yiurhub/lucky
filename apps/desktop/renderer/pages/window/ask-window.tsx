@@ -1,6 +1,6 @@
 // Ask window — LLM 中断提问窗口. All tunable params (window geometry /
 // anchor offset / behaviour / style tokens / copy) come from
-// @shared/ask-config. AskConfig is bound as `--ask-*` CSS vars on root;
+// @lucky/contracts/ask-config. AskConfig is bound as `--ask-*` CSS vars on root;
 // the stylesheet only reads `var(--ask-*)`.
 //
 // Layout: 460×540 frameless + in-window Titlebar.
@@ -8,11 +8,11 @@
 // option list with multi-select toggle + final Submit tab summarising
 // every answer. Single-question asks ride the same path with one tab.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { WindowShell } from '@renderer/ui/window/window-shell';
-import luckyIcon from '@renderer/brand';
-import { Icon } from '@renderer/ui/components/icon';
-import { Tabs } from '@renderer/ui/primitives';
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { WindowShell } from '@renderer/pages/window/window-shell'
+import luckyIcon from '@renderer/brand'
+import { Icon } from '@lucky/ui-primitives'
+import { Tabs } from '@lucky/ui-primitives'
 import {
   ASK_DEFAULTS,
   AskAnyRequestSchema,
@@ -23,20 +23,20 @@ import {
   type AskQuestion,
   type AskReply,
   type AskUserQuestionAnswerItem,
-} from '@shared/ask-config';
+} from '@lucky/contracts/ask-config.js'
 
 /** Hash a string to a stable 3-digit "№" stamp shown in the titlebar.
  *  Same message → same № across reopens. Purely cosmetic. */
 function hashStr(s: string): number {
-  let h = 0;
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
-  return h;
+  let h = 0
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0
+  return h
 }
 
 export interface AskWindowProps {
   /** Persona-specific AskConfig overrides. Deep-merged over
    *  ASK_DEFAULTS; pass `undefined` to use defaults. */
-  configOverride?: Partial<AskConfig>;
+  configOverride?: Partial<AskConfig>
 }
 
 /** Multi-question view — dsh-user-questions parity. Tabs over question
@@ -53,67 +53,67 @@ function MultiQuestionView({
   onSubmit,
   disabled,
 }: {
-  questions: AskQuestion[];
-  onSubmit: (answers: AskUserQuestionAnswerItem[]) => void;
-  disabled: boolean;
+  questions: AskQuestion[]
+  onSubmit: (answers: AskUserQuestionAnswerItem[]) => void
+  disabled: boolean
 }): React.JSX.Element {
   // Single, non-multi-select question: hide Submit tab and auto-submit
   // on pick — the UX never makes the user click a redundant button when
   // there's only one choice to make.
-  const isSingleNonMulti = questions.length === 1 && !questions[0]!.multiSelect;
+  const isSingleNonMulti = questions.length === 1 && !questions[0].multiSelect
   // dsh ids: fall back to the question text when the loop supplied none.
-  const qid = (q: AskQuestion): string => q.id ?? q.question;
-  type Draft = { selected: string[]; custom: string };
-  const [drafts, setDrafts] = useState<Record<string, Draft>>(() => ({}));
-  const [idx, setIdx] = useState(0);
+  const qid = (q: AskQuestion): string => q.id ?? q.question
+  type Draft = { selected: string[]; custom: string }
+  const [drafts, setDrafts] = useState<Record<string, Draft>>(() => ({}))
+  const [idx, setIdx] = useState(0)
 
-  const draftOf = (q: AskQuestion): Draft => drafts[qid(q)] ?? { selected: [], custom: '' };
+  const draftOf = (q: AskQuestion): Draft => drafts[qid(q)] ?? { selected: [], custom: '' }
   const setDraft = (q: AskQuestion, next: Draft): void => {
-    setDrafts((d) => ({ ...d, [qid(q)]: next }));
-  };
-  const answered = (d: Draft): boolean => d.selected.length > 0 || d.custom.trim() !== '';
+    setDrafts(d => ({ ...d, [qid(q)]: next }))
+  }
+  const answered = (d: Draft): boolean => d.selected.length > 0 || d.custom.trim() !== ''
 
   /** dsh labels may carry a "(recommended|推荐)" suffix — split it off
    *  for the badge without changing the answer value. */
   function splitRecommended(label: string): { label: string; recommended: boolean } {
-    const m = /\s*(?:\((?:recommended|推荐)\)|（(?:recommended|推荐)）)\s*$/i.exec(label);
-    return m ? { label: label.slice(0, m.index), recommended: true } : { label, recommended: false };
+    const m = /\s*(?:\((?:recommended|推荐)\)|（(?:recommended|推荐)）)\s*$/i.exec(label)
+    return m ? { label: label.slice(0, m.index), recommended: true } : { label, recommended: false }
   }
 
   /** Auto-advance to the next unanswered question when the user picks
    *  on a single-select question — keeps the user's hands on Enter. */
   function pick(question: AskQuestion, label: string): void {
-    if (disabled) return;
+    if (disabled) return
     if (question.multiSelect) {
-      const cur = draftOf(question);
+      const cur = draftOf(question)
       const selected = cur.selected.includes(label)
-        ? cur.selected.filter((l) => l !== label)
-        : [...cur.selected, label];
-      setDraft(question, { ...cur, selected });
-      return;
+        ? cur.selected.filter(l => l !== label)
+        : [...cur.selected, label]
+      setDraft(question, { ...cur, selected })
+      return
     }
     // Radio: single label, then advance.
-    const next: Draft = { selected: [label], custom: '' };
-    setDraft(question, next);
+    const next: Draft = { selected: [label], custom: '' }
+    setDraft(question, next)
     if (isSingleNonMulti) {
       // Auto-submit rides the just-built draft: setDraft is async, so a
       // plain submit() would read the pre-pick state and ship an empty
       // answer (dsh then records the question as unanswered).
-      submit({ id: qid(question), draft: next });
-      return;
+      submit({ id: qid(question), draft: next })
+      return
     }
-    setIdx(nextUnanswered(idx) ?? questions.length);
+    setIdx(nextUnanswered(idx) ?? questions.length)
   }
 
   function nextUnanswered(from: number): number | null {
     for (let i = from + 1; i < questions.length; i++) {
-      if (!answered(draftOf(questions[i]!))) return i;
+      if (!answered(draftOf(questions[i]))) return i
     }
     // Re-scan from start in case the user went backwards.
     for (let i = 0; i < from; i++) {
-      if (!answered(draftOf(questions[i]!))) return i;
+      if (!answered(draftOf(questions[i]))) return i
     }
-    return null;
+    return null
   }
 
   /** dsh answer encoding: a single-select custom answer clears
@@ -123,36 +123,36 @@ function MultiQuestionView({
   function submit(picked?: { id: string; draft: Draft }): void {
     onSubmit(
       questions.map((q) => {
-        const d = picked && picked.id === qid(q) ? picked.draft : draftOf(q);
-        const custom = d.custom.trim();
+        const d = picked && picked.id === qid(q) ? picked.draft : draftOf(q)
+        const custom = d.custom.trim()
         return {
           id: qid(q),
           selected: custom === '' || q.multiSelect === true ? d.selected : [],
           ...(custom === '' ? {} : { custom }),
-        };
-      })
-    );
+        }
+      }),
+    )
   }
 
   const tabItems = questions.map((q, i) => ({
     value: String(i),
     label: q.header || `Q${i + 1}`,
-  }));
+  }))
   if (!isSingleNonMulti) {
-    tabItems.push({ value: 'submit', label: '递交' });
+    tabItems.push({ value: 'submit', label: '递交' })
   }
 
-  const allAnswered = questions.every((q) => answered(draftOf(q)));
-  const currentQuestion = questions[idx];
-  const isSubmitTab = !isSingleNonMulti && idx === questions.length;
-  const currentDraft = currentQuestion ? draftOf(currentQuestion) : null;
+  const allAnswered = questions.every(q => answered(draftOf(q)))
+  const currentQuestion = questions[idx]
+  const isSubmitTab = !isSingleNonMulti && idx === questions.length
+  const currentDraft = currentQuestion ? draftOf(currentQuestion) : null
 
   return (
     <div className="ask-mq">
       <Tabs
         items={tabItems}
         active={isSubmitTab ? 'submit' : String(idx)}
-        onChange={(v) => setIdx(v === 'submit' ? questions.length : Number(v))}
+        onChange={(v) => { setIdx(v === 'submit' ? questions.length : Number(v)) }}
       />
       {!isSubmitTab && currentQuestion && currentDraft ? (
         <div className="ask-mq-question">
@@ -160,8 +160,8 @@ function MultiQuestionView({
           {currentQuestion.detail && <p className="ask-detail">{currentQuestion.detail}</p>}
           <ul className="ask-options">
             {(currentQuestion.options ?? []).map((opt, i) => {
-              const checked = currentDraft.selected.includes(opt.label);
-              const display = splitRecommended(opt.label);
+              const checked = currentDraft.selected.includes(opt.label)
+              const display = splitRecommended(opt.label)
               return (
                 <li
                   key={opt.label}
@@ -173,7 +173,7 @@ function MultiQuestionView({
                     className={`ask-option${checked ? ' is-checked' : ''}`}
                     data-ask-option
                     disabled={disabled}
-                    onClick={() => pick(currentQuestion, opt.label)}
+                    onClick={() => { pick(currentQuestion, opt.label) }}
                   >
                     <span className="ask-option-numeral" aria-hidden>
                       {romanize(i + 1, cfg_behavior().maxRomanOptions)}.
@@ -195,7 +195,7 @@ function MultiQuestionView({
                     </span>
                   </button>
                 </li>
-              );
+              )
             })}
             {/* dsh-parity free-text field — always offered. Enter
                 advances or submits; a single-select custom answer is
@@ -212,16 +212,16 @@ function MultiQuestionView({
                   disabled={disabled}
                   value={currentDraft.custom}
                   onChange={(e) => {
-                    setDraft(currentQuestion, { ...currentDraft, custom: e.currentTarget.value });
+                    setDraft(currentQuestion, { ...currentDraft, custom: e.currentTarget.value })
                   }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
-                      e.preventDefault();
+                      e.preventDefault()
                       if (isSingleNonMulti || !currentQuestion.multiSelect) {
-                        submit();
-                        return;
+                        submit()
+                        return
                       }
-                      setIdx(nextUnanswered(idx) ?? questions.length);
+                      setIdx(nextUnanswered(idx) ?? questions.length)
                     }
                   }}
                 />
@@ -237,8 +237,8 @@ function MultiQuestionView({
           </div>
           <ul className="ask-options">
             {questions.map((q) => {
-              const d = draftOf(q);
-              const parts = [...d.selected, ...(d.custom.trim() ? [d.custom.trim()] : [])];
+              const d = draftOf(q)
+              const parts = [...d.selected, ...(d.custom.trim() ? [d.custom.trim()] : [])]
               return (
                 <li key={qid(q)} className="ask-option-row">
                   <span className="ask-option-numeral" aria-hidden>
@@ -251,7 +251,7 @@ function MultiQuestionView({
                     </span>
                   </span>
                 </li>
-              );
+              )
             })}
           </ul>
         </div>
@@ -270,11 +270,11 @@ function MultiQuestionView({
               if (!isSubmitTab) {
                 // From a question tab: advance to next unanswered,
                 // or jump straight to the Submit tab when fully done.
-                if (allAnswered) setIdx(questions.length);
-                else setIdx(nextUnanswered(idx) ?? idx);
-                return;
+                if (allAnswered) setIdx(questions.length)
+                else setIdx(nextUnanswered(idx) ?? idx)
+                return
               }
-              submit();
+              submit()
             }}
           >
             <span className="ask-mq-submit-stamp" aria-hidden>
@@ -287,7 +287,7 @@ function MultiQuestionView({
         </div>
       )}
     </div>
-  );
+  )
 }
 
 // Behavioural defaults referenced from MultiQuestionView (kept inside
@@ -298,25 +298,25 @@ function cfg_behavior(): { optionStaggerMs: number; maxRomanOptions: number } {
   return {
     optionStaggerMs: ASK_DEFAULTS.behavior.optionStaggerMs,
     maxRomanOptions: ASK_DEFAULTS.behavior.maxRomanOptions,
-  };
+  }
 }
 
 export function AskWindow({ configOverride }: AskWindowProps = {}): React.JSX.Element {
-  const cfg = useMemo(() => mergeAskConfig(ASK_DEFAULTS, configOverride), [configOverride]);
-  const [req, setReq] = useState<AskAnyRequest | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [, setNow] = useState<Date>(() => new Date());
+  const cfg = useMemo(() => mergeAskConfig(ASK_DEFAULTS, configOverride), [configOverride])
+  const [req, setReq] = useState<AskAnyRequest | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [, setNow] = useState<Date>(() => new Date())
   // Bumped on every request so MultiQuestionView remounts on a reused
   // (prewarmed) window - its internal answers/idx/otherText state can't
   // leak across questions. Mirrors the approval window's per-popup reset.
-  const [reqId, setReqId] = useState(0);
+  const [reqId, setReqId] = useState(0)
   // Guards a double-send across the option button, Esc, X, and Enter (a ref,
   // not state, so the keydown handler reads the latest value even though its
   // effect only re-binds on `req`). The window is prewarmed (hideOnClose) -
   // it never self-closes; main hides it on ask:reply, so the guard is the
   // only thing stopping a second verdict before the hide lands.
-  const settled = useRef(false);
-  const rootRef = useRef<HTMLDivElement | null>(null);
+  const settled = useRef(false)
+  const rootRef = useRef<HTMLDivElement | null>(null)
 
   // Pull initial pending request + subscribe to subsequent push events.
   // Strict Zod validation — CC parity: the AskUserQuestion schema is
@@ -325,83 +325,83 @@ export function AskWindow({ configOverride }: AskWindowProps = {}): React.JSX.El
   // case. Drop it with a console warn (same shape main uses) and keep the
   // window on the awaiting-question placeholder.
   useEffect(() => {
-    let cancelled = false;
+    let cancelled = false
     void window.lucky.ask.getPending().then((p) => {
-      if (cancelled) return;
+      if (cancelled) return
       if (!p) {
-        console.log('[ask] getPending returned null');
-        return;
+        console.log('[ask] getPending returned null')
+        return
       }
-      const parsed = AskAnyRequestSchema.safeParse(p);
+      const parsed = AskAnyRequestSchema.safeParse(p)
       if (!parsed.success) {
-        console.warn('[ask] getPending invalid:', JSON.stringify({ issues: parsed.error.issues, payload: p }, null, 2));
-        return;
+        console.warn('[ask] getPending invalid:', JSON.stringify({ issues: parsed.error.issues, payload: p }, null, 2))
+        return
       }
-      console.log('[ask] getPending ok:', parsed.data);
-      setReq(parsed.data);
-      setBusy(false);
-      setNow(new Date());
-      settled.current = false;
-      setReqId((n) => n + 1);
-    });
+      console.log('[ask] getPending ok:', parsed.data)
+      setReq(parsed.data)
+      setBusy(false)
+      setNow(new Date())
+      settled.current = false
+      setReqId(n => n + 1)
+    })
     const off = window.lucky.events.on('ask:request', (payload) => {
-      console.log('[ask] event received:', payload);
-      const parsed = AskAnyRequestSchema.safeParse(payload);
+      console.log('[ask] event received:', payload)
+      const parsed = AskAnyRequestSchema.safeParse(payload)
       if (!parsed.success) {
-        console.warn('[ask] request invalid:', JSON.stringify({ issues: parsed.error.issues, payload }, null, 2));
-        return;
+        console.warn('[ask] request invalid:', JSON.stringify({ issues: parsed.error.issues, payload }, null, 2))
+        return
       }
-      setReq(parsed.data);
-      setBusy(false);
-      setNow(new Date());
-      settled.current = false;
-      setReqId((n) => n + 1);
-    });
+      setReq(parsed.data)
+      setBusy(false)
+      setNow(new Date())
+      settled.current = false
+      setReqId(n => n + 1)
+    })
     return () => {
-      cancelled = true;
-      off();
-    };
-  }, []);
+      cancelled = true
+      off()
+    }
+  }, [])
 
   useEffect(() => {
     function onKey(e: KeyboardEvent): void {
-      if (!req) return;
+      if (!req) return
       if (e.key === 'Escape' && cfg.behavior.closeOnEsc) {
-        e.preventDefault();
-        sendReply({ answers: [] });
+        e.preventDefault()
+        sendReply({ answers: [] })
       }
     }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [req, cfg.behavior.closeOnEsc]);
+    window.addEventListener('keydown', onKey)
+    return () => { window.removeEventListener('keydown', onKey) }
+  }, [req, cfg.behavior.closeOnEsc])
 
   /** Send a reply to main. CC parity: `{ answers: { [questionText]: 'label' } }`
    *  keyed by full question text — multi-select labels are comma-joined
    *  to match the upstream tool's flatten-into-string contract. */
   function sendReply(reply: AskReply): void {
-    if (settled.current) return;
-    settled.current = true;
-    setBusy(true);
+    if (settled.current) return
+    settled.current = true
+    setBusy(true)
     // The window is prewarmed (hideOnClose); main hides it on ask:reply, so
     // don't call window.close() here - that would race the reply IPC (the
     // close can fire a cancel before the reply lands) and on a hideOnClose
     // window would only hide, never destroy. An empty answers array = cancel
     // (Esc / X), resuming the ask with no-answer.
-    void window.lucky.ask.reply(reply).catch((e: unknown) => console.warn('[ask] reply IPC failed:', e));
+    void window.lucky.ask.reply(reply).catch((e: unknown) => { console.warn('[ask] reply IPC failed:', e) })
   }
 
   // Stable № stamp from the first question's text hash, padded to 3 digits.
   // Keeps the titlebar deterministic across reopens of the same prompt.
-  const stampSrc = req?.questions[0]?.question ?? '';
-  const no = req ? String(Math.abs(hashStr(stampSrc)) % 999).padStart(3, '0') : '000';
-  const titleText = req ? `Q. № ${no}` : cfg.copy.titleIdle;
+  const stampSrc = req?.questions[0]?.question ?? ''
+  const no = req ? String(Math.abs(hashStr(stampSrc)) % 999).padStart(3, '0') : '000'
+  const titleText = req ? `Q. № ${no}` : cfg.copy.titleIdle
 
   return (
     <WindowShell
       title={titleText}
       icon={<img src={luckyIcon} alt="Lucky" />}
       aside={req ? cfg.copy.asidePending : cfg.copy.asideIdle}
-      onClose={() => sendReply({ answers: [] })}
+      onClose={() => { sendReply({ answers: [] }) }}
       bodyClassName="ask-body"
       className="ask-shell"
     >
@@ -411,7 +411,7 @@ export function AskWindow({ configOverride }: AskWindowProps = {}): React.JSX.El
             key={reqId}
             questions={req.questions}
             disabled={busy}
-            onSubmit={(answers) => sendReply({ answers })}
+            onSubmit={(answers) => { sendReply({ answers }) }}
           />
         ) : (
           <div className="ask-waiting">
@@ -423,5 +423,5 @@ export function AskWindow({ configOverride }: AskWindowProps = {}): React.JSX.El
         )}
       </div>
     </WindowShell>
-  );
+  )
 }

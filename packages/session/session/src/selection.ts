@@ -10,16 +10,16 @@
 
 /** One provider/model/effort pick — dsh's `ModelSelection`. */
 export interface Route {
-  provider: string;
-  model: string;
-  reasoningEffort?: string;
+  provider: string
+  model: string
+  reasoningEffort?: string
 }
 
 /** Fold state for one session log: what the last request used, and a later pick
  *  the next request has not consumed yet. */
 export interface SelectionState {
-  lastUsed?: Route;
-  pending?: Route;
+  lastUsed?: Route
+  pending?: Route
 }
 
 /** One logged config record as a route; an absent/empty effort is "unset",
@@ -31,7 +31,7 @@ export function routeOf(config: { provider: string; model: string; reasoningEffo
     ...(typeof config.reasoningEffort === 'string' && config.reasoningEffort !== ''
       ? { reasoningEffort: config.reasoningEffort }
       : {}),
-  };
+  }
 }
 
 function sameRoute(a: Route | undefined, b: Route | undefined): boolean {
@@ -42,7 +42,7 @@ function sameRoute(a: Route | undefined, b: Route | undefined): boolean {
       a.provider === b.provider &&
       a.model === b.model &&
       a.reasoningEffort === b.reasoningEffort)
-  );
+  )
 }
 
 /** Advance the fold by one event. Only dsh's two model-selection records move
@@ -52,34 +52,34 @@ function sameRoute(a: Route | undefined, b: Route | undefined): boolean {
 export function applySelectionEvent(state: SelectionState, event: { type: string; data?: unknown }): SelectionState {
   const data = event.data as
     | {
-        provider?: unknown;
-        model?: unknown;
-        reasoningEffort?: unknown;
-        header?: { config?: { provider?: unknown; model?: unknown; reasoningEffort?: unknown } };
-      }
-    | undefined;
+      provider?: unknown
+      model?: unknown
+      reasoningEffort?: unknown
+      header?: { config?: { provider?: unknown; model?: unknown; reasoningEffort?: unknown } }
+    }
+    | undefined
   if (event.type === 'request/header') {
-    const cfg = data?.header?.config;
-    if (typeof cfg?.provider !== 'string' || typeof cfg.model !== 'string') return state;
-    const lastUsed = routeOf(cfg as { provider: string; model: string; reasoningEffort?: unknown });
-    return { lastUsed, pending: sameRoute(state.pending, lastUsed) ? undefined : state.pending };
+    const cfg = data?.header?.config
+    if (typeof cfg?.provider !== 'string' || typeof cfg.model !== 'string') return state
+    const lastUsed = routeOf(cfg as { provider: string; model: string; reasoningEffort?: unknown })
+    return { lastUsed, pending: sameRoute(state.pending, lastUsed) ? undefined : state.pending }
   }
   if (event.type === 'model/selection') {
-    if (typeof data?.provider !== 'string' || typeof data.model !== 'string') return state;
-    const pending = routeOf(data as { provider: string; model: string; reasoningEffort?: unknown });
-    return sameRoute(state.pending, pending) ? state : { lastUsed: state.lastUsed, pending };
+    if (typeof data?.provider !== 'string' || typeof data.model !== 'string') return state
+    const pending = routeOf(data as { provider: string; model: string; reasoningEffort?: unknown })
+    return sameRoute(state.pending, pending) ? state : { lastUsed: state.lastUsed, pending }
   }
-  return state;
+  return state
 }
 
 /** Fold a whole log in order. */
 export function foldSelection(events: readonly { type: string; data?: unknown }[]): SelectionState {
-  let state: SelectionState = {};
-  for (const event of events) state = applySelectionEvent(state, event);
-  return state;
+  let state: SelectionState = {}
+  for (const event of events) state = applySelectionEvent(state, event)
+  return state
 }
 
 /** The route the next request will use — dsh's client view (`next`). */
 export function nextSelection(state: SelectionState): Route | undefined {
-  return state.pending ?? state.lastUsed;
+  return state.pending ?? state.lastUsed
 }

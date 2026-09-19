@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod'
 
 export const ChatRequestSchema = z
   .object({
@@ -52,16 +52,16 @@ export const ChatRequestSchema = z
               id: z.string(),
               selected: z.array(z.string()),
               custom: z.string().optional(),
-            })
+            }),
           )
           .optional(),
       })
       .optional(),
   })
   .refine(
-    (b) => b.resume !== undefined || b.continue === true || b.message.length > 0 || (b.content?.length ?? 0) > 0,
-    { message: 'message, content, resume, or continue is required', path: ['message'] }
-  );
+    b => b.resume !== undefined || b.continue === true || b.message.length > 0 || (b.content?.length ?? 0) > 0,
+    { message: 'message, content, resume, or continue is required', path: ['message'] },
+  )
 
 // Single source of truth for the /api/v1/tts request body. Imported by
 // both the route handler (runtime validation) and the openapi spec
@@ -84,4 +84,4 @@ export const TTSRequestSchema = z
     volume: z.number().min(0).max(1).optional(),
     pitch: z.number().min(-20).max(20).optional(),
   })
-  .passthrough();
+  .passthrough()

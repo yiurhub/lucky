@@ -1,3 +1,4 @@
+import { errorMessage } from '@lucky/util-core/errors.js'
 /** Usage-script executor — port of cc-switch's `usage_script.rs`. The script
  *  never does I/O: it evaluates to `{request, extractor}`, the host sends the
  *  request and hands the response back to the extractor. Each eval runs in a
@@ -5,92 +6,92 @@
  *  it `node:vm` supplies the completion-value semantics quickjs's `eval` has
  *  (a bare `({...})` expression evaluates to the object) and interrupts
  *  synchronous loops, with the parent's terminate as the backstop. */
-import { Worker } from 'node:worker_threads';
+import { Worker } from 'node:worker_threads'
 
 /** Request the script asks the host to send. */
 export interface UsageRequest {
-  url: string;
-  method: string;
-  headers?: Record<string, string>;
+  url: string
+  method: string
+  headers?: Record<string, string>
   /** Already-serialised body, as cc-switch models it. */
-  body?: string;
+  body?: string
 }
 
 /** Values substituted into the script's `{{...}}` placeholders before it runs. */
 export interface UsageVars {
-  apiKey?: string | undefined;
-  baseUrl?: string | undefined;
-  accessToken?: string | undefined;
-  userId?: string | undefined;
+  apiKey?: string | undefined
+  baseUrl?: string | undefined
+  accessToken?: string | undefined
+  userId?: string | undefined
 }
 
 /** cc-switch clamps the request timeout to this window. */
-const MIN_TIMEOUT_SECS = 2;
-const MAX_TIMEOUT_SECS = 30;
+const MIN_TIMEOUT_SECS = 2
+const MAX_TIMEOUT_SECS = 30
 /** Script CPU budget, matching cc-switch's quickjs interrupt deadline. */
-const SCRIPT_TIMEOUT_MS = 5_000;
+const SCRIPT_TIMEOUT_MS = 5_000
 
 /** Substitutes the template variables. Done host-side so the placeholders never
  *  appear in a script that could exfiltrate them elsewhere. */
 export function buildScriptWithVars(code: string, vars: UsageVars): string {
-  let out = code.replaceAll('{{apiKey}}', vars.apiKey ?? '').replaceAll('{{baseUrl}}', vars.baseUrl ?? '');
-  if (vars.accessToken !== undefined) out = out.replaceAll('{{accessToken}}', vars.accessToken);
-  if (vars.userId !== undefined) out = out.replaceAll('{{userId}}', vars.userId);
-  return out;
+  let out = code.replaceAll('{{apiKey}}', vars.apiKey ?? '').replaceAll('{{baseUrl}}', vars.baseUrl ?? '')
+  if (vars.accessToken !== undefined) out = out.replaceAll('{{accessToken}}', vars.accessToken)
+  if (vars.userId !== undefined) out = out.replaceAll('{{userId}}', vars.userId)
+  return out
 }
 
 /** localhost / loopback v4 / loopback v6 — the hosts exempt from the HTTPS
  *  rule so a local mock endpoint stays usable. */
 export function isLoopbackHost(url: URL): boolean {
-  if (url.hostname.toLowerCase() === 'localhost') return true;
-  const host = url.hostname.replace(/^\[|\]$/g, '');
-  if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) return host.startsWith('127.');
-  return host === '::1';
+  if (url.hostname.toLowerCase() === 'localhost') return true
+  const host = url.hostname.replace(/^\[|\]$/g, '')
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) return host.startsWith('127.')
+  return host === '::1'
 }
 
 /** The provider's own base URL must be HTTPS (loopback exempt). Skipped for
  *  custom templates, which are allowed to hardcode their own URL. */
 export function validateBaseUrl(baseUrl: string): void {
-  if (!baseUrl) throw new Error('base_url 不能为空');
-  let parsed: URL;
+  if (!baseUrl) throw new Error('base_url 不能为空')
+  let parsed: URL
   try {
-    parsed = new URL(baseUrl);
+    parsed = new URL(baseUrl)
   } catch {
-    throw new Error(`无效的 base_url: ${baseUrl}`);
+    throw new Error(`无效的 base_url: ${baseUrl}`)
   }
   if (parsed.protocol !== 'https:' && !isLoopbackHost(parsed)) {
-    throw new Error('base_url 必须使用 HTTPS 协议（localhost 除外）');
+    throw new Error('base_url 必须使用 HTTPS 协议（localhost 除外）')
   }
-  if (!parsed.hostname) throw new Error('base_url 必须包含有效的主机名');
+  if (!parsed.hostname) throw new Error('base_url 必须包含有效的主机名')
 }
 
 export function shouldValidateBaseUrl(baseUrl: string, isCustomTemplate: boolean): boolean {
-  return baseUrl !== '' && !isCustomTemplate;
+  return baseUrl !== '' && !isCustomTemplate
 }
 
 /** The URL the script asked for must be HTTPS (loopback exempt) and share the
  *  base URL's host and port — the SSRF guard. Custom templates opt out of both,
  *  since the point of picking that template is an arbitrary endpoint. */
 export function validateRequestUrl(requestUrl: string, baseUrl: string, isCustomTemplate: boolean): void {
-  let request: URL;
+  let request: URL
   try {
-    request = new URL(requestUrl);
+    request = new URL(requestUrl)
   } catch {
-    throw new Error(`无效的请求 URL: ${requestUrl}`);
+    throw new Error(`无效的请求 URL: ${requestUrl}`)
   }
   if (!isCustomTemplate && request.protocol !== 'https:' && !isLoopbackHost(request)) {
-    throw new Error('请求 URL 必须使用 HTTPS 协议（localhost 除外）');
+    throw new Error('请求 URL 必须使用 HTTPS 协议（localhost 除外）')
   }
-  if (baseUrl === '' || isCustomTemplate) return;
+  if (baseUrl === '' || isCustomTemplate) return
 
-  const base = new URL(baseUrl);
+  const base = new URL(baseUrl)
   if (request.hostname !== base.hostname) {
-    throw new Error(`请求域名 ${request.hostname} 与 base_url 域名 ${base.hostname} 不匹配（必须是同源请求）`);
+    throw new Error(`请求域名 ${request.hostname} 与 base_url 域名 ${base.hostname} 不匹配（必须是同源请求）`)
   }
-  const requestPort = request.port || (request.protocol === 'https:' ? '443' : '80');
-  const basePort = base.port || (base.protocol === 'https:' ? '443' : '80');
+  const requestPort = request.port || (request.protocol === 'https:' ? '443' : '80')
+  const basePort = base.port || (base.protocol === 'https:' ? '443' : '80')
   if (requestPort !== basePort) {
-    throw new Error(`请求端口 ${requestPort} 必须与 base_url 端口 ${basePort} 匹配`);
+    throw new Error(`请求端口 ${requestPort} 必须与 base_url 端口 ${basePort} 匹配`)
   }
 }
 
@@ -98,37 +99,37 @@ export function validateRequestUrl(requestUrl: string, baseUrl: string, isCustom
  *  types are checked, exactly as cc-switch does. */
 function validateSingleUsage(value: unknown): void {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new Error('脚本必须返回对象或对象数组');
+    throw new Error('脚本必须返回对象或对象数组')
   }
-  const row = value as Record<string, unknown>;
+  const row = value as Record<string, unknown>
   const expect = (key: string, ok: (v: unknown) => boolean, type: string): void => {
-    const v = row[key];
-    if (key in row && v !== null && v !== undefined && !ok(v)) throw new Error(`${key} 必须是${type}或 null`);
-  };
-  expect('isValid', (v) => typeof v === 'boolean', '布尔值');
-  expect('invalidMessage', (v) => typeof v === 'string', '字符串');
-  expect('remaining', (v) => typeof v === 'number', '数字');
-  expect('unit', (v) => typeof v === 'string', '字符串');
-  expect('total', (v) => typeof v === 'number', '数字');
-  expect('used', (v) => typeof v === 'number', '数字');
-  expect('planName', (v) => typeof v === 'string', '字符串');
-  expect('extra', (v) => typeof v === 'string', '字符串');
+    const v = row[key]
+    if (key in row && v !== null && v !== undefined && !ok(v)) throw new Error(`${key} 必须是${type}或 null`)
+  }
+  expect('isValid', v => typeof v === 'boolean', '布尔值')
+  expect('invalidMessage', v => typeof v === 'string', '字符串')
+  expect('remaining', v => typeof v === 'number', '数字')
+  expect('unit', v => typeof v === 'string', '字符串')
+  expect('total', v => typeof v === 'number', '数字')
+  expect('used', v => typeof v === 'number', '数字')
+  expect('planName', v => typeof v === 'string', '字符串')
+  expect('extra', v => typeof v === 'string', '字符串')
 }
 
 /** Accepts a single object or a non-empty array of them. */
 export function validateUsageResult(result: unknown): void {
   if (Array.isArray(result)) {
-    if (result.length === 0) throw new Error('脚本返回的数组不能为空');
+    if (result.length === 0) throw new Error('脚本返回的数组不能为空')
     result.forEach((item, i) => {
       try {
-        validateSingleUsage(item);
+        validateSingleUsage(item)
       } catch (e) {
-        throw new Error(`数组索引[${i}]验证失败: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+        throw new Error(`数组索引[${i}]验证失败: ${e instanceof Error ? errorMessage(e) : String(e)}`, { cause: e })
       }
-    });
-    return;
+    })
+    return
   }
-  validateSingleUsage(result);
+  validateSingleUsage(result)
 }
 
 /** Worker body. Kept as a string so the executor stays one file with no build
@@ -148,41 +149,41 @@ try {
     parentPort.postMessage({ ok: true, value: (config && config.request) || null });
   }
 } catch (e) {
-  parentPort.postMessage({ ok: false, error: (e && e.message) || String(e) });
+  parentPort.postMessage({ ok: false, error: (e && errorMessage(e)) || String(e) });
 }
-`;
+`
 
 interface WorkerInput {
-  code: string;
-  timeoutMs: number;
-  phase: 'request' | 'response';
-  response?: unknown;
+  code: string
+  timeoutMs: number
+  phase: 'request' | 'response'
+  response?: unknown
 }
 
 /** One eval in its own worker. */
 function runInWorker(input: WorkerInput): Promise<unknown> {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(WORKER_SOURCE, { eval: true, workerData: input });
-    let settled = false;
+    const worker = new Worker(WORKER_SOURCE, { eval: true, workerData: input })
+    let settled = false
     const finish = (fn: () => void): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      void worker.terminate();
-      fn();
-    };
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      void worker.terminate()
+      fn()
+    }
     // A little past the in-context budget: vm's own timeout fires first for a
     // synchronous loop, this catches anything it cannot.
     const timer = setTimeout(
-      () => finish(() => reject(new Error('脚本执行超时'))),
-      input.timeoutMs + 500
-    );
-    worker.once('message', (msg: { ok: boolean; value?: unknown; error?: string }) =>
-      finish(() => (msg.ok ? resolve(msg.value) : reject(new Error(msg.error ?? '脚本执行失败'))))
-    );
-    worker.once('error', (e) => finish(() => reject(e)));
-    worker.once('exit', (code) => finish(() => reject(new Error(`脚本运行时退出 (code ${code})`))));
-  });
+      () => { finish(() => { reject(new Error('脚本执行超时')) }) },
+      input.timeoutMs + 500,
+    )
+    worker.once('message', (msg: { ok: boolean; value?: unknown; error?: string }) => {
+      finish(() => { msg.ok ? resolve(msg.value) : reject(new Error(msg.error ?? '脚本执行失败')) }) },
+    )
+    worker.once('error', (e) => { finish(() => { reject(e) }) })
+    worker.once('exit', (code) => { finish(() => { reject(new Error(`脚本运行时退出 (code ${code})`)) }) })
+  })
 }
 
 /** A transport failure while sending the request or reading its body. cc-switch
@@ -194,25 +195,25 @@ export class UsageTransientError extends Error {}
 /** Send the script's request. Non-2xx is an error carrying a short body
  *  preview, so the failure is visible instead of an empty result. */
 async function sendRequest(config: UsageRequest, timeoutSecs: number, signal?: AbortSignal): Promise<string> {
-  const method = config.method?.toUpperCase() ?? '';
-  if (!/^[A-Z]+$/.test(method)) throw new Error(`不支持的 HTTP 方法: ${config.method}`);
-  const timeout = Math.min(Math.max(timeoutSecs, MIN_TIMEOUT_SECS), MAX_TIMEOUT_SECS) * 1000;
-  const composed = signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout);
-  let res: Response;
-  let text: string;
+  const method = config.method?.toUpperCase() ?? ''
+  if (!/^[A-Z]+$/.test(method)) throw new Error(`不支持的 HTTP 方法: ${config.method}`)
+  const timeout = Math.min(Math.max(timeoutSecs, MIN_TIMEOUT_SECS), MAX_TIMEOUT_SECS) * 1000
+  const composed = signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout)
+  let res: Response
+  let text: string
   try {
     res = await fetch(config.url, {
       method,
       headers: config.headers ?? {},
       ...(config.body === undefined ? {} : { body: config.body }),
       signal: composed,
-    });
-    text = await res.text();
+    })
+    text = await res.text()
   } catch (e) {
-    throw new UsageTransientError(`请求失败: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+    throw new UsageTransientError(`请求失败: ${e instanceof Error ? errorMessage(e) : String(e)}`, { cause: e })
   }
-  if (!res.ok) throw new Error(`HTTP ${res.status} : ${text.slice(0, 200)}`);
-  return text;
+  if (!res.ok) throw new Error(`HTTP ${res.status} : ${text.slice(0, 200)}`)
+  return text
 }
 
 /** Run one usage script end to end: evaluate, validate, send, extract, validate.
@@ -222,28 +223,28 @@ export async function executeUsageScript(
   vars: UsageVars,
   timeoutSecs: number,
   templateType: string | undefined,
-  signal?: AbortSignal
+  signal?: AbortSignal,
 ): Promise<unknown> {
-  const isCustomTemplate = templateType === 'custom';
-  const withVars = buildScriptWithVars(code, vars);
+  const isCustomTemplate = templateType === 'custom'
+  const withVars = buildScriptWithVars(code, vars)
 
-  if (shouldValidateBaseUrl(vars.baseUrl ?? '', isCustomTemplate)) validateBaseUrl(vars.baseUrl ?? '');
+  if (shouldValidateBaseUrl(vars.baseUrl ?? '', isCustomTemplate)) validateBaseUrl(vars.baseUrl ?? '')
 
   const request = (await runInWorker({
     code: withVars,
     timeoutMs: SCRIPT_TIMEOUT_MS,
     phase: 'request',
-  })) as UsageRequest | null;
-  if (!request || typeof request.url !== 'string') throw new Error('缺少 request 配置');
+  })) as UsageRequest | null
+  if (!request || typeof request.url !== 'string') throw new Error('缺少 request 配置')
 
-  validateRequestUrl(request.url, vars.baseUrl ?? '', isCustomTemplate);
-  const response = await sendRequest(request, timeoutSecs, signal);
+  validateRequestUrl(request.url, vars.baseUrl ?? '', isCustomTemplate)
+  const response = await sendRequest(request, timeoutSecs, signal)
 
-  let parsed: unknown;
+  let parsed: unknown
   try {
-    parsed = JSON.parse(response);
+    parsed = JSON.parse(response)
   } catch (e) {
-    throw new Error(`解析响应 JSON 失败: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+    throw new Error(`解析响应 JSON 失败: ${e instanceof Error ? errorMessage(e) : String(e)}`, { cause: e })
   }
 
   const result = await runInWorker({
@@ -251,7 +252,7 @@ export async function executeUsageScript(
     timeoutMs: SCRIPT_TIMEOUT_MS,
     phase: 'response',
     response: parsed,
-  });
-  validateUsageResult(result);
-  return result;
+  })
+  validateUsageResult(result)
+  return result
 }

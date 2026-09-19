@@ -5,21 +5,21 @@
  * pending-call card hints. When a dsh-shipped tool already owns a registered
  * name, that definition keeps the slot and nothing registers here.
  */
-import type { Context } from '@deepseek-ai/cordis';
-import type { ToolCallKind, ToolCallView, ToolDefinition } from '@deepseek-ai/dsh-tools';
-import z from '@deepseek-ai/schemastery';
-import { zodToJsonSchema } from 'zod-to-json-schema';
-import { mcpAuthTool } from '@lucky/mcp/mcp-auth.tool.js';
-import { toolMeta, type LuckyTool, type ToolMeta } from '@lucky/tools';
+import type { Context } from '@deepseek-ai/cordis'
+import type { ToolCallKind, ToolCallView, ToolDefinition } from '@deepseek-ai/dsh-tools'
+import z from '@deepseek-ai/schemastery'
+import { zodToJsonSchema } from 'zod-to-json-schema'
+import { mcpAuthTool } from '@lucky/mcp/mcp-auth.tool.js'
+import { toolMeta, type LuckyTool, type ToolMeta } from '@lucky/tools'
 
 /** Plugin name — must match the package name for dsh plugin loading. */
-export const name = '@lucky/dsh-tool-mcp';
+export const name = '@lucky/dsh-tool-mcp'
 
 /** Dependencies injected by dsh before `apply` is called. */
-export const inject = ['tools'] as const;
+export const inject = ['tools'] as const
 
 /** Plugin configuration schema (no options — registration is unconditional). */
-export const Config = z.object({});
+export const Config = z.object({})
 
 export interface ResolvedConfig extends Record<string, unknown> {}
 
@@ -31,34 +31,34 @@ function jsonSchemaOf(t: LuckyTool): Record<string, unknown> {
     const { $schema: _drop, ...rest } = zodToJsonSchema(t.schema as never, { target: 'openApi3' }) as Record<
       string,
       unknown
-    >;
-    void _drop;
-    return rest;
+    >
+    void _drop
+    return rest
   } catch {
-    return { type: 'object', properties: {} };
+    return { type: 'object', properties: {} }
   }
 }
 
 /** Map lucky's ToolMeta render hints onto a dsh pending-call card. */
 function presentCallOf(toolName: string, meta: ToolMeta | undefined, args: unknown): ToolCallView | undefined {
-  const a = (args ?? {}) as Record<string, unknown>;
+  const a = (args ?? {}) as Record<string, unknown>
   const label =
     meta?.customLabel?.(a) ||
     (meta?.displayKeys ?? [])
-      .map((k) => String(a[k] ?? ''))
+      .map(k => String(a[k] ?? ''))
       .filter(Boolean)
-      .join(' ');
+      .join(' ')
   const kind: ToolCallKind =
-    toolName === 'bash' ? 'execute' : meta?.mutates ? 'edit' : meta?.readOnly ? 'read' : 'other';
-  const title = toolName;
-  return { card: 'generic', title: label ? `${title} (${label})` : title, kind, ...(label ? { rawInput: label } : {}) };
+    toolName === 'bash' ? 'execute' : meta?.mutates ? 'edit' : meta?.readOnly ? 'read' : 'other'
+  const title = toolName
+  return { card: 'generic', title: label ? `${title} (${label})` : title, kind, ...(label ? { rawInput: label } : {}) }
 }
 
 /** Adapt one lucky tool to a dsh ToolDefinition. Execution reuses
  *  the lucky implementation (`t.invoke`) — sessionId falls back to lucky's
  *  default session, cancellation forwards `exec.signal`. */
 function toDefinition(t: LuckyTool): ToolDefinition {
-  const meta = toolMeta[t.name];
+  const meta = toolMeta[t.name]
   return {
     name: t.name,
     description: t.description || '',
@@ -72,10 +72,10 @@ function toDefinition(t: LuckyTool): ToolDefinition {
       ],
     },
     async execute(args: unknown, exec) {
-      return await t.invoke(args as never, { signal: exec.signal });
+      return await t.invoke(args, { signal: exec.signal })
     },
     presentCall: (args: unknown) => presentCallOf(t.name, meta, args),
-  };
+  }
 }
 
 /**
@@ -86,7 +86,7 @@ export function apply(ctx: Context, _config?: ResolvedConfig): void {
   // A dsh-shipped definition (or any other plugin) keeps an already-taken
   // slot; the reserved Code Mode transport can never be registered.
   for (const t of [mcpAuthTool]) {
-    if (t.name === 'run_code' || ctx.tools.get(t.name)) continue;
-    ctx.tools.register(toDefinition(t));
+    if (t.name === 'run_code' || ctx.tools.get(t.name)) continue
+    ctx.tools.register(toDefinition(t))
   }
 }

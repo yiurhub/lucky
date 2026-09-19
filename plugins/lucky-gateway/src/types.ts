@@ -30,27 +30,27 @@ export type Platform =
   | 'bluebubbles'
   | 'qqbot'
   | 'yuanbao'
-  | 'relay';
+  | 'relay'
 
 /** Default destination for a platform (config.py:421). When a cron job
  *  specifies deliver="telegram" without a chat id, the message goes here. */
 export interface HomeChannel {
-  platform: Platform | string;
-  chatId: string;
-  name: string;
-  threadId?: string;
-  userId?: string;
-  scopeId?: string;
+  platform: Platform | string
+  chatId: string
+  name: string
+  threadId?: string
+  userId?: string
+  scopeId?: string
 }
 
 /** Controls when sessions reset / lose context (config.py:486). */
 export interface SessionResetPolicy {
-  mode: 'daily' | 'idle' | 'both' | 'none';
-  atHour: number;
-  idleMinutes: number;
-  notify: boolean;
-  notifyExcludePlatforms: string[];
-  bgProcessMaxAgeHours: number;
+  mode: 'daily' | 'idle' | 'both' | 'none'
+  atHour: number
+  idleMinutes: number
+  notify: boolean
+  notifyExcludePlatforms: string[]
+  bgProcessMaxAgeHours: number
 }
 
 export const DEFAULT_RESET_POLICY: SessionResetPolicy = {
@@ -60,30 +60,30 @@ export const DEFAULT_RESET_POLICY: SessionResetPolicy = {
   notify: true,
   notifyExcludePlatforms: ['api_server', 'webhook'],
   bgProcessMaxAgeHours: 24,
-};
+}
 
 /** One configured gateway instance (config.py:594): the adapter type plus how
  *  that one bot behaves. Instances are plural per type — nothing here is keyed
  *  by platform, only by the instance id that carries it. */
 export interface PlatformConfig {
   /** Adapter type this instance runs (a `Platform` value). */
-  platform: string;
-  enabled: boolean;
+  platform: string
+  enabled: boolean
   /** Session this instance drives — every chat of the instance talks in it.
    *  Unset → the next conversation creates one through dsh's session seam and
    *  binds that id here. */
-  sessionId?: string;
+  sessionId?: string
   /** Secret config slot → credential reference, resolved per connect through
    *  the dsh credential seam. A slot names `token` or an `extra` key. */
-  credentialRefs: Record<string, string>;
-  homeChannel?: HomeChannel;
-  replyToMode: 'off' | 'first' | 'all';
-  gatewayRestartNotification: boolean;
-  typingIndicator: boolean;
-  typingStatusText?: string;
-  extra: Record<string, unknown>;
+  credentialRefs: Record<string, string>
+  homeChannel?: HomeChannel
+  replyToMode: 'off' | 'first' | 'all'
+  gatewayRestartNotification: boolean
+  typingIndicator: boolean
+  typingStatusText?: string
+  extra: Record<string, unknown>
   /** Resolved from `credentialRefs` at connect — never on disk. */
-  token?: string;
+  token?: string
 }
 
 export function defaultPlatformConfig(platform: string): PlatformConfig {
@@ -95,19 +95,19 @@ export function defaultPlatformConfig(platform: string): PlatformConfig {
     gatewayRestartNotification: true,
     typingIndicator: true,
     extra: {},
-  };
+  }
 }
 
 /** Top-level gateway configuration (config.py GatewayConfig). `platforms` is
  *  keyed by instance id — the id is what every registry, route and adapter
  *  call addresses, so several instances of one type coexist. */
 export interface GatewayConfig {
-  platforms: Record<string, PlatformConfig>;
-  sessionReset: SessionResetPolicy;
+  platforms: Record<string, PlatformConfig>
+  sessionReset: SessionResetPolicy
 }
 
 export function defaultGatewayConfig(): GatewayConfig {
-  return { platforms: {}, sessionReset: { ...DEFAULT_RESET_POLICY } };
+  return { platforms: {}, sessionReset: { ...DEFAULT_RESET_POLICY } }
 }
 
 /** Where a message came from (session.py:148 SessionSource). `platform` is the
@@ -116,39 +116,39 @@ export function defaultGatewayConfig(): GatewayConfig {
  *  sessions; lucky has no per-chat identity to key (an instance's chats share
  *  its session), so the field is not part of this port. */
 export interface SessionSource {
-  platform: string;
-  chatId: string;
-  userId?: string;
-  name?: string;
+  platform: string
+  chatId: string
+  userId?: string
+  name?: string
 }
 
 /** Full context for a session — injected into the system prompt so the agent
  *  knows where messages come from + where it can deliver (session.py:313). */
 export interface SessionContext {
-  source: SessionSource;
-  connectedPlatforms: string[];
-  homeChannels: Record<string, HomeChannel>;
-  sharedMultiUserSession: boolean;
-  sessionKey: string;
-  sessionId: string;
-  createdAt?: number;
-  updatedAt?: number;
+  source: SessionSource
+  connectedPlatforms: string[]
+  homeChannels: Record<string, HomeChannel>
+  sharedMultiUserSession: boolean
+  sessionKey: string
+  sessionId: string
+  createdAt?: number
+  updatedAt?: number
 }
 
 /** A single delivery target (delivery.py:213). `platform:chat_id[:thread_id]`,
  *  where `platform` is an instance id or a bare adapter type. */
 export interface DeliveryTarget {
-  platform: string;
-  chatId?: string;
-  threadId?: string;
-  isOrigin: boolean;
-  isExplicit: boolean;
+  platform: string
+  chatId?: string
+  threadId?: string
+  isOrigin: boolean
+  isExplicit: boolean
 }
 
 /** Parse a delivery target string (delivery.py DeliveryTarget.parse). */
 export function parseDeliveryTarget(target: string, origin?: SessionSource): DeliveryTarget {
-  const t = target.trim();
-  const lower = t.toLowerCase();
+  const t = target.trim()
+  const lower = t.toLowerCase()
   if (lower === 'origin') {
     if (origin) {
       return {
@@ -156,25 +156,25 @@ export function parseDeliveryTarget(target: string, origin?: SessionSource): Del
         chatId: origin.chatId,
         isOrigin: true,
         isExplicit: false,
-      };
+      }
     }
-    return { platform: 'local', isOrigin: true, isExplicit: false };
+    return { platform: 'local', isOrigin: true, isExplicit: false }
   }
-  if (lower === 'local') return { platform: 'local', isOrigin: false, isExplicit: false };
+  if (lower === 'local') return { platform: 'local', isOrigin: false, isExplicit: false }
   // platform[:chat_id[:thread_id]]
-  const parts = t.split(':');
-  const platform = parts[0]!.toLowerCase();
-  if (parts.length === 1) return { platform, isOrigin: false, isExplicit: false };
-  const chatId = parts[1];
-  const threadId = parts[2];
-  return { platform, chatId, threadId, isOrigin: false, isExplicit: true };
+  const parts = t.split(':')
+  const platform = parts[0].toLowerCase()
+  if (parts.length === 1) return { platform, isOrigin: false, isExplicit: false }
+  const chatId = parts[1]
+  const threadId = parts[2]
+  return { platform, chatId, threadId, isOrigin: false, isExplicit: true }
 }
 
 /** Result of a platform send (base.py SendResult). */
 export interface SendResult {
-  success: boolean;
-  messageId?: string;
-  error?: string;
+  success: boolean
+  messageId?: string
+  error?: string
 }
 
 /** One media attachment riding an inbound platform message. `data` is the
@@ -182,19 +182,19 @@ export interface SendResult {
  *  (image kind only — the durable attachment store admits raster images);
  *  entries without `data` degrade to a text description in the prompt. */
 export interface InboundAttachment {
-  kind: 'image' | 'voice' | 'video' | 'file';
-  mediaType?: string;
-  name?: string;
-  data?: string;
-  url?: string;
+  kind: 'image' | 'voice' | 'video' | 'file'
+  mediaType?: string
+  name?: string
+  data?: string
+  url?: string
 }
 
 /** An incoming message from a platform (the gateway's universal inbound
  *  shape every adapter produces for the agent loop). */
 export interface InboundMessage {
-  source: SessionSource;
-  text: string;
-  replyToMessageId?: string;
-  attachments?: InboundAttachment[];
-  raw?: unknown;
+  source: SessionSource
+  text: string
+  replyToMessageId?: string
+  attachments?: InboundAttachment[]
+  raw?: unknown
 }

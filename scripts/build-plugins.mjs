@@ -4,7 +4,7 @@
  *  file, with every bare specifier left as a module edge — the host resolves
  *  them from node_modules, so a shared package, a plugin and the backend all
  *  read the same instance of it. No bundling. */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, isAbsolute, join } from 'node:path';
 import { build } from 'vite';
@@ -25,8 +25,22 @@ const targets = [
   // Every plugin lib and every package lib. A glob, not a hand-kept list: a new
   // package is built the moment its source lands.
   ...fg.sync('plugins/*', { onlyDirectories: true }).filter((d) => existsSync(join(root, d, 'src/index.ts'))),
-  ...fg.sync('packages/*/*', { onlyDirectories: true }).filter((d) => fg.sync('src/**/*.ts', { cwd: join(root, d) }).length > 0),
+  ...fg
+    .sync('packages/*/*', { onlyDirectories: true })
+    .filter((d) => fg.sync('src/**/*.ts', { cwd: join(root, d) }).length > 0)
+    // A package whose exports map names no `lib/` is a browser source the
+    // renderer's own vite compiles from `src/`; bundling it here would emit
+    // artifacts nothing reads and cannot resolve its `.tsx` or its CSS.
+    .filter((d) => exportsTargetsLib(join(root, d))),
 ];
+
+// A package that ships a build declares `lib/` in its exports map; one that
+// does not is consumed as source by the renderer's bundler.
+function exportsTargetsLib(dir) {
+  const manifest = join(dir, 'package.json')
+  if (!existsSync(manifest)) return false
+  return readFileSync(manifest, 'utf-8').includes('lib/')
+}
 
 // Optional single-target filter: `node scripts/build-plugins.mjs lucky-skill`
 // rebuilds one lib without touching the others.

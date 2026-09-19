@@ -1,6 +1,6 @@
-import { z } from 'zod';
-import { defineTool, ToolMeta, type LuckyTool } from '@lucky/tools';
-import type { StageController } from './stage-types.js';
+import { z } from 'zod'
+import { defineTool, ToolMeta, type LuckyTool } from '@lucky/tools'
+import type { StageController } from './stage-types.js'
 
 // The Live2D tools — one const per tool, each carrying its own declaration
 // (name / description / argument schema / card hint) and its own body. The host
@@ -15,22 +15,22 @@ import type { StageController } from './stage-types.js';
 // is a no-op that returns the stub text the model reads.
 
 /** The stage the tool bodies drive; null while no stage is mounted. */
-let stage: StageController | null = null;
+let stage: StageController | null = null
 
 /** Attach the stage, null when it unmounts. The stage module calls this where
  *  it sets its own handle. */
 export function attachStage(next: StageController | null): void {
-  stage = next;
+  stage = next
 }
 
 /** Result the model reads back — the renderer owns the actual stage work. */
-const EXECUTED_CLIENT_SIDE = 'executed client-side by the Live2D renderer';
+const EXECUTED_CLIENT_SIDE = 'executed client-side by the Live2D renderer'
 
 export const live2d_expression = ToolMeta({ displayKeys: ['name'] })(
   defineTool(
-    async (args) => {
-      stage?.setExpression(args.name, { mode: args.mode });
-      return `${args.name}: ${EXECUTED_CLIENT_SIDE}`;
+    (args) => {
+      stage?.setExpression(args.name, { mode: args.mode })
+      return Promise.resolve(`${args.name}: ${EXECUTED_CLIENT_SIDE}`)
     },
     {
       name: 'live2d_expression',
@@ -47,7 +47,7 @@ export const live2d_expression = ToolMeta({ displayKeys: ['name'] })(
           .string()
           .describe(
             "The expression name to switch to. Must be one of the avatar's registered " +
-              'expressions (any category in the persona’s expression registry).'
+              'expressions (any category in the persona’s expression registry).',
           ),
         mode: z
           .enum(['replace', 'stack'])
@@ -55,19 +55,19 @@ export const live2d_expression = ToolMeta({ displayKeys: ['name'] })(
           .describe(
             '`replace` (default): swap to the named expression, fading out the previous one. ' +
               '`stack`: add on top of the current expression(s) without fading them out — ' +
-              'useful for additive looks that should coexist.'
+              'useful for additive looks that should coexist.',
           ),
       }),
-    }
-  )
-);
+    },
+  ),
+)
 
 export const live2d_expression_stack_control = ToolMeta({ displayKeys: ['action'] })(
   defineTool(
-    async (args) => {
-      if (args.action === 'reset') stage?.resetExpressionStack();
-      else stage?.restoreLastExpressionStack();
-      return `${args.action}: ${EXECUTED_CLIENT_SIDE}`;
+    (args) => {
+      if (args.action === 'reset') stage?.resetExpressionStack()
+      else stage?.restoreLastExpressionStack()
+      return Promise.resolve(`${args.action}: ${EXECUTED_CLIENT_SIDE}`)
     },
     {
       name: 'live2d_expression_stack_control',
@@ -81,18 +81,18 @@ export const live2d_expression_stack_control = ToolMeta({ displayKeys: ['action'
         action: z
           .enum(['reset', 'restore'])
           .describe(
-            "What to do with the stack: 'reset' empties the whole stack, 'restore' undoes " + 'the last stack addition.'
+            "What to do with the stack: 'reset' empties the whole stack, 'restore' undoes " + 'the last stack addition.',
           ),
       }),
-    }
-  )
-);
+    },
+  ),
+)
 
 export const live2d_set_param = ToolMeta({ displayKeys: ['id'] })(
   defineTool(
-    async (args) => {
-      if (Number.isFinite(args.value)) stage?.setParam(args.id, args.value);
-      return `${args.id}: ${EXECUTED_CLIENT_SIDE}`;
+    (args) => {
+      if (Number.isFinite(args.value)) stage?.setParam(args.id, args.value)
+      return Promise.resolve(`${args.id}: ${EXECUTED_CLIENT_SIDE}`)
     },
     {
       name: 'live2d_set_param',
@@ -108,25 +108,25 @@ export const live2d_set_param = ToolMeta({ displayKeys: ['id'] })(
           .string()
           .describe(
             'The Cubism parameter id to write. Must exist in the loaded model — ' +
-              "the loaded model's own `cdi3.json` lists every available id for reference."
+              "the loaded model's own `cdi3.json` lists every available id for reference.",
           ),
         value: z
           .number()
           .describe(
             "The numeric value to set (clamped to the parameter's min/max range). " +
               'Most Cubism params are normalised 0..1; some are angles in radians — ' +
-              'check the loaded .cdi3.json for the model’s own min/max and unit.'
+              'check the loaded .cdi3.json for the model’s own min/max and unit.',
           ),
       }),
-    }
-  )
-);
+    },
+  ),
+)
 
 export const play_motion = ToolMeta({ displayKeys: ['group'] })(
   defineTool(
-    async (args) => {
-      stage?.playMotion(args.group);
-      return `${args.group}: ${EXECUTED_CLIENT_SIDE}`;
+    (args) => {
+      stage?.playMotion(args.group)
+      return Promise.resolve(`${args.group}: ${EXECUTED_CLIENT_SIDE}`)
     },
     {
       name: 'play_motion',
@@ -141,12 +141,12 @@ export const play_motion = ToolMeta({ displayKeys: ['group'] })(
           .describe(
             "Model-defined motion group name. Groups are whatever the avatar's own " +
               'bundled animation resources declare — the runtime looks each name up ' +
-              'against the model file and silently ignores anything it does not find.'
+              'against the model file and silently ignores anything it does not find.',
           ),
       }),
-    }
-  )
-);
+    },
+  ),
+)
 
 /** Every Live2D tool, in declaration order. The host registers each one; this
  *  window's `client-tool:<name>` dispatcher looks the forwarded call up here. */
@@ -155,4 +155,4 @@ export const LIVE2D_TOOLS: LuckyTool[] = [
   live2d_expression_stack_control,
   live2d_set_param,
   play_motion,
-];
+]

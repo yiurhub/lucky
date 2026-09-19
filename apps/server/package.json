@@ -15,11 +15,7 @@
     "preserve": "node ../../scripts/build-plugins.mjs",
     "serve": "node --import tsx src/index.ts serve",
     "selfcheck": "node --test-force-exit --import tsx --test \"src/**/*.selfcheck.mts\" \"../../packages/**/*.selfcheck.mts\"",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.plugins.json",
-    "lint": "eslint src",
-    "lint:fix": "eslint src --fix",
-    "format": "prettier --write \"src/**/*.ts\"",
-    "format:check": "prettier --check \"src/**/*.ts\""
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.plugins.json"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "^4.0.2",
@@ -67,7 +63,6 @@
     "@lucky/session": "workspace:*",
     "@lucky/tools": "workspace:*",
     "@lucky/util-core": "workspace:*",
-    "@mcp-b/agent-skills": "^2.0.5",
     "@scalar/hono-api-reference": "^0.10.19",
     "better-sqlite3": "^13.0.3",
     "commander": "^13.0.0",
@@ -87,22 +82,12 @@
     "zod-to-json-schema": "3.25.2"
   },
   "devDependencies": {
-    "@eslint-community/eslint-plugin-eslint-comments": "^4.7.2",
-    "@eslint/js": "^10.0.1",
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^20.17.0",
     "@types/ws": "^8.5.13",
-    "eslint": "^10.9.1",
-    "eslint-config-prettier": "^10.1.8",
-    "eslint-import-resolver-typescript": "^4.4.5",
-    "eslint-plugin-import-x": "^4.17.1",
-    "eslint-plugin-promise": "^7.3.0",
-    "eslint-plugin-sonarjs": "^4.2.0",
-    "prettier": "^3.9.6",
     "tsc-alias": "^1.9.4",
     "tsx": "^4.19.0",
-    "typescript": "^5.6.0",
-    "typescript-eslint": "^8.67.0"
+    "typescript": "^5.6.0"
   },
   "module": "src/index.ts",
   "exports": {

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-import { execSync } from 'node:child_process';
-import { availableParallelism } from 'node:os';
-import type { AgentMode } from '@lucky/agent/state.js';
+import { errorMessage } from '@lucky/util-core/errors.js'
+import { execSync } from 'node:child_process'
+import { availableParallelism } from 'node:os'
+import type { AgentMode } from '@lucky/agent/state.js'
 
 // Windows console defaults to the system code page (GBK/936 on Chinese
 // Windows); Node writes UTF-8, so non-ASCII output — status banners,
@@ -13,7 +14,7 @@ import type { AgentMode } from '@lucky/agent/state.js';
 // chcp prefix is needed (the bash tool spawns Git Bash directly).
 if (process.platform === 'win32') {
   try {
-    execSync('chcp 65001', { stdio: 'ignore' });
+    execSync('chcp 65001', { stdio: 'ignore' })
   } catch {}
 }
 
@@ -22,7 +23,7 @@ if (process.platform === 'win32') {
 // session checkpoints, parallel persona reads). Setting before any fs/dns
 // import is essential — the value is captured at module-load time.
 if (!process.env.UV_THREADPOOL_SIZE) {
-  process.env.UV_THREADPOOL_SIZE = String(Math.max(4, availableParallelism()));
+  process.env.UV_THREADPOOL_SIZE = String(Math.max(4, availableParallelism()))
 }
 
 // Entry point. All backing services — config, data dirs, persona, model,
@@ -34,50 +35,50 @@ if (!process.env.UV_THREADPOOL_SIZE) {
 /** Map a --permission-mode token (kebab or camelCase, CC's vocabulary) to
  *  the internal AgentMode union. Unknown → null (caller warns). */
 function normalizePermissionMode(raw: string): AgentMode | null {
-  const m = raw.toLowerCase().replace(/[_\s]/g, '-');
+  const m = raw.toLowerCase().replace(/[_\s]/g, '-')
   if (['bypasspermissions', 'bypass-permissions', 'dangerously-skip-permissions'].includes(m)) {
-    return 'bypass-permissions';
+    return 'bypass-permissions'
   }
-  if (['acceptedits', 'accept-edits'].includes(m)) return 'accept-edits';
-  if (m === 'plan') return 'plan';
-  if (m === 'default') return 'default';
-  return null;
+  if (['acceptedits', 'accept-edits'].includes(m)) return 'accept-edits'
+  if (m === 'plan') return 'plan'
+  if (m === 'default') return 'default'
+  return null
 }
 
 async function initServices() {
   try {
-    const { initCoreServices } = await import('@lucky/bootstrap/bootstrap.js');
-    await initCoreServices();
+    const { initCoreServices } = await import('@lucky/bootstrap/bootstrap.js')
+    await initCoreServices()
     // Precedence (Claude Code parity): --dangerously-skip-permissions beats
     // --permission-mode. Applied for both the serve and the dsh-head entries.
-    const { setMode } = await import('@lucky/agent/mode-store.js');
-    if (dangerouslySkipPermissions) setMode('bypass-permissions');
-    else if (permissionMode) setMode(permissionMode);
-  } catch (e: any) {
-    console.log('Core:', e.message);
+    const { setMode } = await import('@lucky/agent/mode-store.js')
+    if (dangerouslySkipPermissions) setMode('bypass-permissions')
+    else if (permissionMode) setMode(permissionMode)
+  } catch (e) {
+    console.log('Core:', errorMessage(e))
   }
 }
 
 // Start
-const args = process.argv.slice(2);
+const args = process.argv.slice(2)
 
 // --dangerously-skip-permissions (Claude Code parity): start the process
 // in bypass-permissions mode. Read globally here; initServices() applies
 // it. Lives outside the serve/head branch so it covers BOTH entry points.
-const DANGER_FLAGS = new Set(['--dangerously-skip-permissions']);
-const dangerouslySkipPermissions = args.some((a) => DANGER_FLAGS.has(a));
+const DANGER_FLAGS = new Set(['--dangerously-skip-permissions'])
+const dangerouslySkipPermissions = args.some(a => DANGER_FLAGS.has(a))
 
 // --permission-mode <mode> (Claude Code parity): default|plan|acceptEdits|
 // bypassPermissions. --dangerously-skip-permissions takes precedence.
-let permissionMode: AgentMode | null = null;
+let permissionMode: AgentMode | null = null
 {
-  const i = args.findIndex((a) => a === '--permission-mode' || a.startsWith('--permission-mode='));
+  const i = args.findIndex(a => a === '--permission-mode' || a.startsWith('--permission-mode='))
   if (i !== -1) {
-    const raw = args[i].startsWith('--permission-mode=') ? args[i].slice('--permission-mode='.length) : args[i + 1];
+    const raw = args[i].startsWith('--permission-mode=') ? args[i].slice('--permission-mode='.length) : args[i + 1]
     if (raw) {
-      permissionMode = normalizePermissionMode(raw);
+      permissionMode = normalizePermissionMode(raw)
       if (!permissionMode) {
-        console.log(`Unknown --permission-mode "${raw}" (expected default|plan|acceptEdits|bypassPermissions)`);
+        console.log(`Unknown --permission-mode "${raw}" (expected default|plan|acceptEdits|bypassPermissions)`)
       }
     }
   }
@@ -87,14 +88,14 @@ let permissionMode: AgentMode | null = null;
 // permission flag pair) — whatever remains is either lucky's own serve
 // surface or a dsh launcher invocation.
 const substantive = args.filter((a, i) => {
-  if (DANGER_FLAGS.has(a)) return false;
-  if (a === '--permission-mode' || a.startsWith('--permission-mode=')) return false;
-  const prev = args[i - 1];
-  if (prev === '--permission-mode') return false;
-  return true;
-});
+  if (DANGER_FLAGS.has(a)) return false
+  if (a === '--permission-mode' || a.startsWith('--permission-mode=')) return false
+  const prev = args[i - 1]
+  if (prev === '--permission-mode') return false
+  return true
+})
 
-process.title = 'Lucky';
+process.title = 'Lucky'
 
 if (substantive.length === 0 || substantive[0] === 'serve') {
   // Lucky's own surface — the HTTP API + embedded dsh web host. Default
@@ -104,9 +105,9 @@ if (substantive.length === 0 || substantive[0] === 'serve') {
     .then(() => import('@lucky/api-server/server.js'))
     .then(({ serve }) => serve())
     .catch((e) => {
-      console.error('serve failed:', e);
-      process.exitCode = 1;
-    });
+      console.error('serve failed:', e)
+      process.exitCode = 1
+    })
 } else {
   // dsh command head — `lucky` replaces the `dsh` binary: web / plugin /
   // --profile / --patch / --dump-config, with anything after the launcher's
@@ -114,17 +115,17 @@ if (substantive.length === 0 || substantive[0] === 'serve') {
   // service boots here; the tree the profile composes owns the process.
   import('@lucky/boot-cli/head.js')
     .then(async ({ runHead }) => {
-      await runHead(substantive);
+      await runHead(substantive)
       // Drain, then exit: a hard immediate process.exit() races pino's file
       // destination (sonic-boom's on-exit flushSync throws "not ready yet"
       // when the fd never got a tick to open). The unref'd timer guarantees
       // exit even if a service handle lingers; an emptied loop exits first.
-      process.exitCode = 0;
-      setTimeout(() => process.exit(0), 500).unref();
-      return;
+      process.exitCode = 0
+      setTimeout(() => process.exit(0), 500).unref()
+      return
     })
     .catch((e) => {
-      console.error('head failed:', e);
-      process.exitCode = 1;
-    });
+      console.error('head failed:', e)
+      process.exitCode = 1
+    })
 }

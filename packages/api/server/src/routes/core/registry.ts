@@ -1,19 +1,19 @@
 // Install sources management — unified across Skills + MCP.
 
-import { join } from 'path';
-import { Hono } from 'hono';
-import { z } from 'zod';
+import { join } from 'path'
+import { Hono } from 'hono'
+import { z } from 'zod'
 import {
   ADAPTER_CATALOG,
   listManageableSources,
   setManageableSources,
   type RegistrySource,
-} from '@lucky/registry';
-import { cachedJsonString, invalidate } from '@lucky/bootstrap/cache.js';
-import { getLuckyDir } from '@lucky/home-paths';
+} from '@lucky/registry'
+import { cachedJsonString, invalidate } from '@lucky/bootstrap/cache.js'
+import { getLuckyDir } from '@lucky/home-paths'
 
-const app = new Hono();
-const REGISTRIES_FILE = join(getLuckyDir(), 'registries.json');
+const app = new Hono()
+const REGISTRIES_FILE = join(getLuckyDir(), 'registries.json')
 
 app.get('/', async (c) => {
   const body = await cachedJsonString('registries:manageable', [REGISTRIES_FILE], async () => ({
@@ -21,9 +21,9 @@ app.get('/', async (c) => {
     // Static directory — rides the same cache entry so the UI fetches both
     // in one request.
     adapters: ADAPTER_CATALOG,
-  }));
-  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' });
-});
+  }))
+  return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
+})
 
 const SourceSchema = z.object({
   id: z.string().min(1),
@@ -33,19 +33,19 @@ const SourceSchema = z.object({
   builtin: z.boolean(),
   enabled: z.boolean(),
   adapter: z.string().optional(),
-});
+})
 
-const BodySchema = z.object({ sources: z.array(SourceSchema) });
+const BodySchema = z.object({ sources: z.array(SourceSchema) })
 
 app.put('/', async (c) => {
-  const raw = await c.req.json().catch(() => ({ sources: [] }));
-  const parsed = BodySchema.safeParse(raw);
+  const raw = await c.req.json().catch(() => ({ sources: [] }))
+  const parsed = BodySchema.safeParse(raw)
   if (!parsed.success) {
-    return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400);
+    return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
   }
-  await setManageableSources(parsed.data.sources as Array<RegistrySource & { enabled: boolean }>);
-  invalidate('registries:manageable');
-  return c.json({ sources: await listManageableSources() });
-});
+  await setManageableSources(parsed.data.sources as Array<RegistrySource & { enabled: boolean }>)
+  invalidate('registries:manageable')
+  return c.json({ sources: await listManageableSources() })
+})
 
-export default app;
+export default app

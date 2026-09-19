@@ -17,52 +17,52 @@
  * @module lucky/cli/args
  */
 
-import { readFileSync } from 'node:fs';
-import { appPackageJson } from '@lucky/util-core/app-paths.js';
-import { Command, CommanderError } from 'commander';
+import { readFileSync } from 'node:fs'
+import { appPackageJson } from '@lucky/util-core/app-paths.js'
+import { Command, CommanderError } from 'commander'
 
 /** Boot a named profile and hand it the invocation's inner arguments. */
 interface ProfileInvocation {
-  mode: 'profile';
-  profile: string;
+  mode: 'profile'
+  profile: string
   /** Extra patch-list overlays applied after the profile's own layer, in argv order. */
-  patches: string[];
+  patches: string[]
   /** Everything after the launcher's own flags, verbatim, for injected app plugins. */
-  args: string[];
+  args: string[]
 }
 
 /** Print a composed profile tree and exit without booting. */
 interface DumpConfigInvocation {
-  mode: 'dump-config';
-  profile: string;
+  mode: 'dump-config'
+  profile: string
   /** Omit the profile's user layer and --patch overlays; print bundle layers only. */
-  defaultOnly: boolean;
-  patches: string[];
+  defaultOnly: boolean
+  patches: string[]
 }
 
 /** Manage a profile's plugins: forward `args` to pnpm inside the profile directory. */
 interface PluginInvocation {
-  mode: 'plugin';
-  profile: string;
+  mode: 'plugin'
+  profile: string
   /** Raw pnpm arguments, verbatim. */
-  args: string[];
+  args: string[]
 }
 
 /** The resolved `lucky` invocation. Help, version, and errors exit inside {@link parseDshArgs}. */
-export type LuckyInvocation = ProfileInvocation | DumpConfigInvocation | PluginInvocation;
+export type LuckyInvocation = ProfileInvocation | DumpConfigInvocation | PluginInvocation
 
 /** Launcher flags shared by the default command and the `web` alias. */
 interface BootOptions {
-  patch?: string[];
-  dumpConfig?: boolean;
-  dumpDefaultConfig?: boolean;
+  patch?: string[]
+  dumpConfig?: boolean
+  dumpDefaultConfig?: boolean
 }
 
 /**
  * Repeatable single-value collector: `--patch a.yml --patch b.yml`. Never
  * variadic — a variadic `--patch` would swallow the inner arguments.
  */
-const collect = (value: string, previous: string[] = []): string[] => [...previous, value];
+const collect = (value: string, previous: string[] = []): string[] => [...previous, value]
 
 /** The launcher's own help text; each app prints its own. */
 const HELP_EXAMPLES = `
@@ -73,13 +73,13 @@ Examples:
   lucky --profile tui --resume <session>       arguments after the launcher flags reach the app
   lucky --profile web --help                   the web app's own flags and help
   lucky plugin --profile tui add <package>     install a plugin into the tui profile
-`;
+`
 
 /** Lucky's version — printed by -V/--version, read from the app package's
  *  manifest (the same anchor the heal uses). */
 function readVersion(): string {
-  const manifest = JSON.parse(readFileSync(appPackageJson(), 'utf8')) as { version?: unknown };
-  return typeof manifest.version === 'string' ? manifest.version : '0.0.0';
+  const manifest = JSON.parse(readFileSync(appPackageJson(), 'utf8')) as { version?: unknown }
+  return typeof manifest.version === 'string' ? manifest.version : '0.0.0'
 }
 
 /**
@@ -92,25 +92,25 @@ function readVersion(): string {
  * @returns the resolved invocation.
  */
 function resolveBoot(program: Command, profile: string, options: BootOptions, args: string[]): LuckyInvocation {
-  const patches = options.patch ?? [];
-  if (patches.includes('')) program.error('error: --patch needs a path');
+  const patches = options.patch ?? []
+  if (patches.includes('')) program.error('error: --patch needs a path')
   if (options.dumpConfig !== true && options.dumpDefaultConfig !== true) {
-    return { mode: 'profile', profile, patches, args };
+    return { mode: 'profile', profile, patches, args }
   }
   if (options.dumpConfig === true && options.dumpDefaultConfig === true) {
-    program.error('error: --dump-config and --dump-default-config are mutually exclusive');
+    program.error('error: --dump-config and --dump-default-config are mutually exclusive')
   }
   // The dump is boot-free: it never runs app command-line providers, so it
   // cannot show what those flags would decide, and printing a tree that differs
   // from the same invocation's boot would mislead.
   if (args.length > 0) {
-    program.error(`error: config dumps take no app arguments, got ${args.map((a) => JSON.stringify(a)).join(' ')}`);
+    program.error(`error: config dumps take no app arguments, got ${args.map(a => JSON.stringify(a)).join(' ')}`)
   }
-  const defaultOnly = options.dumpDefaultConfig === true;
+  const defaultOnly = options.dumpDefaultConfig === true
   if (defaultOnly && patches.length > 0) {
-    program.error('error: --dump-default-config prints the bundle layers and takes no --patch');
+    program.error('error: --dump-default-config prints the bundle layers and takes no --patch')
   }
-  return { mode: 'dump-config', profile, defaultOnly, patches };
+  return { mode: 'dump-config', profile, defaultOnly, patches }
 }
 
 /**
@@ -120,10 +120,10 @@ function resolveBoot(program: Command, profile: string, options: BootOptions, ar
  * @returns the resolved invocation.
  */
 export function parseLuckyArgs(argv: readonly string[]): LuckyInvocation {
-  let resolved: LuckyInvocation | undefined;
+  let resolved: LuckyInvocation | undefined
   // Annotated, not inferred: the actions below call back into `program`, and an
   // inferred type would be circular through its own chain.
-  const program: Command = new Command();
+  const program: Command = new Command()
   program
     .name('lucky')
     .version(readVersion(), '-V, --version', 'output the version number')
@@ -146,17 +146,17 @@ export function parseLuckyArgs(argv: readonly string[]): LuckyInvocation {
       // With the app owning -h, the launcher's own help is what a bare
       // `lucky -h` (no profile to hand it to) must print.
       if (options.profile === undefined) {
-        if (args.some((a) => a === '-h' || a === '--help')) program.help();
-        program.error('error: --profile <name> is required');
+        if (args.some(a => a === '-h' || a === '--help')) program.help()
+        program.error('error: --profile <name> is required')
       }
-      const profile = options.profile;
-      if (profile === '') program.error('error: --profile needs a name');
-      resolved = resolveBoot(program, profile, options, args);
-    });
+      const profile = options.profile
+      if (profile === '') program.error('error: --profile needs a name')
+      resolved = resolveBoot(program, profile, options, args)
+    })
 
   /** Reject parent options supplied before a subcommand. */
   const rejectParentOptions = (command: string): void => {
-    const parent = program.opts<BootOptions & { profile?: string }>();
+    const parent = program.opts<BootOptions & { profile?: string }>()
     if (
       parent.profile !== undefined ||
       parent.patch !== undefined ||
@@ -164,14 +164,14 @@ export function parseLuckyArgs(argv: readonly string[]): LuckyInvocation {
       parent.dumpDefaultConfig !== undefined
     ) {
       program.error(
-        `error: ${command} takes none of parent --profile, --patch, --dump-config, or --dump-default-config`
-      );
+        `error: ${command} takes none of parent --profile, --patch, --dump-config, or --dump-default-config`,
+      )
     }
-  };
+  }
 
   const web = program
     .command('web')
-    .description("boot the web profile (alias of --profile web); the web app's own flags follow");
+    .description("boot the web profile (alias of --profile web); the web app's own flags follow")
   web
     .helpOption(false)
     .allowUnknownOption()
@@ -182,30 +182,30 @@ export function parseLuckyArgs(argv: readonly string[]): LuckyInvocation {
     .option('--dump-config', 'print the composed web-profile tree (with the user layer and any --patch) and exit')
     .option('--dump-default-config', "print the web profile's bundle layers (no user layer) and exit")
     .action((args: string[], options: BootOptions) => {
-      rejectParentOptions('web');
-      resolved = resolveBoot(web, 'web', options, args);
-    });
+      rejectParentOptions('web')
+      resolved = resolveBoot(web, 'web', options, args)
+    })
 
   const plugin = program
     .command('plugin')
-    .description("manage a profile's plugins by forwarding the remaining arguments to pnpm in the profile directory");
+    .description("manage a profile's plugins by forwarding the remaining arguments to pnpm in the profile directory")
   plugin
     .requiredOption('--profile <name>', 'the profile whose plugins to manage (initialized on first use)')
     .allowUnknownOption()
     .argument('[args...]', 'pnpm arguments, forwarded verbatim (add <pkg>, remove <pkg>, why <pkg>, ...)')
     .action((args: string[], options: { profile: string }) => {
-      rejectParentOptions('plugin');
-      if (options.profile === '') program.error('error: --profile needs a name');
-      if (args.length === 0) program.error('error: plugin needs pnpm arguments to forward (e.g. add <package>)');
-      resolved = { mode: 'plugin', profile: options.profile, args };
-    });
+      rejectParentOptions('plugin')
+      if (options.profile === '') program.error('error: --profile needs a name')
+      if (args.length === 0) program.error('error: plugin needs pnpm arguments to forward (e.g. add <package>)')
+      resolved = { mode: 'plugin', profile: options.profile, args }
+    })
 
   try {
-    program.parse(argv, { from: 'user' });
+    program.parse(argv, { from: 'user' })
   } catch (error) {
-    return process.exit(error instanceof CommanderError ? error.exitCode : 1);
+    return process.exit(error instanceof CommanderError ? error.exitCode : 1)
   }
   /* v8 ignore next -- an action resolves or Commander throws */
-  if (resolved === undefined) throw new Error('lucky: no invocation resolved');
-  return resolved;
+  if (resolved === undefined) throw new Error('lucky: no invocation resolved')
+  return resolved
 }

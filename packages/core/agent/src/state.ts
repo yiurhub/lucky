@@ -1,4 +1,4 @@
-export const DEFAULT_SESSION = 'main';
+export const DEFAULT_SESSION = 'main'
 
 /** Agent mode (shift+tab or `/mode`). Aligned with Claude Code:
  *  - `default`     — run tools straight through.
@@ -12,4 +12,4 @@ export const DEFAULT_SESSION = 'main';
  *                    `ask` / `exit_plan_mode` are tool-internal interrupts,
  *                    not the approval gate, so they still pause —
  *                    bypass-immune, matching Claude Code. */
-export type AgentMode = 'default' | 'plan' | 'accept-edits' | 'bypass-permissions';
+export type AgentMode = 'default' | 'plan' | 'accept-edits' | 'bypass-permissions'

@@ -17,49 +17,49 @@
  * question the chat cannot answer — is delegated or settled as unanswered.
  * One park per instance in flight.
  */
-import type { Context } from '@deepseek-ai/cordis';
-import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval';
-import type {} from '@deepseek-ai/dsh-user-approval';
-import type { AskUserQuestionAnswer, AskUserQuestionItem } from '@deepseek-ai/dsh-user-questions';
-import { matchPermissionPattern, rememberApproval } from '@lucky/permissions';
-import logger from './logger.js';
-import { getAdapter } from './index.js';
+import type { Context } from '@deepseek-ai/cordis'
+import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
+import type {} from '@deepseek-ai/dsh-user-approval'
+import type { AskUserQuestionAnswer, AskUserQuestionItem } from '@deepseek-ai/dsh-user-questions'
+import { matchPermissionPattern, rememberApproval } from '@lucky/permissions'
+import logger from './logger.js'
+import { getAdapter } from './index.js'
 
-const log = logger('gateway:parks');
+const log = logger('gateway:parks')
 
 /** How long a relayed question waits for the human before it settles as
  *  unanswered. dsh's own asks carry no deadline — they settle on an answer or
  *  on the request's abort — so the chat transport supplies one: an unattended
  *  instance must not hold a turn open forever. */
-const PARK_TIMEOUT_MS = 10 * 60_000;
+const PARK_TIMEOUT_MS = 10 * 60_000
 
 /** The gateway turn driving one session right now — the instance and the chat
  *  a park on that session belongs to. Written when an inbound message starts a
  *  turn, so a park never guesses which chat to ask. */
-const activeTurn = new Map<string, { instanceId: string; chatId: string }>();
+const activeTurn = new Map<string, { instanceId: string; chatId: string }>()
 
 /** Record the turn an inbound gateway message is about to start. */
 export function noteTurn(instanceId: string, sessionId: string, chatId: string): void {
-  activeTurn.set(sessionId, { instanceId, chatId });
+  activeTurn.set(sessionId, { instanceId, chatId })
 }
 
 /** Drop the claim when the turn ends — a park is only ever raised inside the
  *  turn that owns it, so a session the operator later drives from another
  *  surface must not keep answering through its chat. */
 export function clearTurn(sessionId: string): void {
-  activeTurn.delete(sessionId);
+  activeTurn.delete(sessionId)
 }
 
 /** The one park an instance has in flight (its verdict consumer). */
-const pending = new Map<string, { chatId: string; take(text: string): Promise<boolean> }>();
+const pending = new Map<string, { chatId: string; take(text: string): Promise<boolean> }>()
 
 /** Consume one inbound message as the pending park's verdict. False hands the
  *  message back to the ordinary path (no park, or a different chat of the same
  *  instance) — a normal message is never eaten by a park it does not answer. */
 export function takeVerdict(instanceId: string, chatId: string, text: string): Promise<boolean> {
-  const park = pending.get(instanceId);
-  if (!park || park.chatId !== chatId) return Promise.resolve(false);
-  return park.take(text);
+  const park = pending.get(instanceId)
+  if (!park || park.chatId !== chatId) return Promise.resolve(false)
+  return park.take(text)
 }
 
 /** The instance and chat a park on this agent's session belongs to — absent
@@ -68,14 +68,14 @@ export function takeVerdict(instanceId: string, chatId: string, text: string): P
  *  question to that chat, so the park delegates like any other, and the log
  *  line is the only signal the operator has left. */
 function targetOf(agent: { id?: unknown } | undefined): { instanceId: string; chatId: string } | undefined {
-  const session = String(agent?.id ?? '');
-  const turn = activeTurn.get(session);
-  if (!turn) return undefined;
+  const session = String(agent?.id ?? '')
+  const turn = activeTurn.get(session)
+  if (!turn) return undefined
   if (!getAdapter(turn.instanceId)) {
-    log.warn({ session, instance: turn.instanceId }, 'gateway instance is offline — park delegated');
-    return undefined;
+    log.warn({ session, instance: turn.instanceId }, 'gateway instance is offline — park delegated')
+    return undefined
   }
-  return turn;
+  return turn
 }
 
 /** The call's own arguments, read back from the session log — the approval
@@ -83,22 +83,22 @@ function targetOf(agent: { id?: unknown } | undefined): { instanceId: string; ch
  *  see what it would run. */
 function argsOf(
   agent: { session?: { snapshotEvents(): readonly unknown[] } },
-  callId?: string
+  callId?: string,
 ): Record<string, unknown> {
-  if (!callId) return {};
+  if (!callId) return {}
   try {
     const events = agent.session?.snapshotEvents() as
-      Array<{ type: string; data?: { callId?: string; arguments?: string } }> | undefined;
+      Array<{ type: string; data?: { callId?: string; arguments?: string } }> | undefined
     for (let i = (events?.length ?? 0) - 1; i >= 0; i--) {
-      const event = events![i]!;
+      const event = events![i]
       if (event.type === 'tool/call' && event.data?.callId === callId) {
-        return JSON.parse(event.data.arguments ?? '{}') as Record<string, unknown>;
+        return JSON.parse(event.data.arguments ?? '{}') as Record<string, unknown>
       }
     }
   } catch {
     /* unparsable arguments — the prompt still names the tool */
   }
-  return {};
+  return {}
 }
 
 /** The choices a chat is offered — the same three the Live2D approval window
@@ -111,48 +111,48 @@ const APPROVAL_CHOICES: ReadonlyArray<{ label: string; outcome: ApprovalOutcome;
   { label: '拒绝', outcome: 'rejected' },
   { label: '仅本次批准', outcome: 'allowed-once' },
   { label: '允许，不再询问', outcome: 'allowed-once', remember: true },
-];
+]
 
 /** One approval as a chat message. Markdown, because every adapter renders it. */
 function approvalPrompt(toolName: string, reason: string | undefined, args: Record<string, unknown>): string {
-  const why = reason ? `\n\n${reason}` : '';
+  const why = reason ? `\n\n${reason}` : ''
   const shown = Object.keys(args).length
     ? `\n\n\`\`\`json\n${JSON.stringify(args, null, 2).slice(0, 800)}\n\`\`\``
-    : '';
-  const choices = APPROVAL_CHOICES.map((choice, i) => `${i + 1}. **${choice.label}**`).join('\n');
-  return `**等待审批** · \`${toolName}\`${why}${shown}\n\n${choices}`;
+    : ''
+  const choices = APPROVAL_CHOICES.map((choice, i) => `${i + 1}. **${choice.label}**`).join('\n')
+  return `**等待审批** · \`${toolName}\`${why}${shown}\n\n${choices}`
 }
 
 /** The human's reply as one of those choices — a choice number, or the label
  *  the message showed. Anything else is not a decision, and the question is
  *  repeated rather than guessed at. */
 function approvalChoice(text: string): (typeof APPROVAL_CHOICES)[number] | undefined {
-  const reply = text.trim();
-  const index = Number(reply);
+  const reply = text.trim()
+  const index = Number(reply)
   if (Number.isInteger(index) && index >= 1 && index <= APPROVAL_CHOICES.length) {
-    return APPROVAL_CHOICES[index - 1];
+    return APPROVAL_CHOICES[index - 1]
   }
-  return APPROVAL_CHOICES.find((choice) => choice.label.trim().toLowerCase() === reply.toLowerCase());
+  return APPROVAL_CHOICES.find(choice => choice.label.trim().toLowerCase() === reply.toLowerCase())
 }
 
 /** One question as a chat message: the question and its options are dsh's, the
  *  numbering is the chat's own way of naming one. Markdown throughout. */
 function askPrompt(question: AskUserQuestionItem, index: number, total: number): string {
-  const title = [total > 1 ? `问题 ${index + 1}/${total}` : '问题', question.header].filter(Boolean).join(' · ');
-  const detail = question.detail ? `\n\n> ${question.detail.replace(/\n/g, '\n> ')}` : '';
+  const title = [total > 1 ? `问题 ${index + 1}/${total}` : '问题', question.header].filter(Boolean).join(' · ')
+  const detail = question.detail ? `\n\n> ${question.detail.replace(/\n/g, '\n> ')}` : ''
   const options = question.options?.length
     ? `\n\n${question.options
-        .map((option, i) => `${i + 1}. **${option.label}**${option.description ? ` — ${option.description}` : ''}`)
-        .join('\n')}`
-    : '';
+      .map((option, i) => `${i + 1}. **${option.label}**${option.description ? ` — ${option.description}` : ''}`)
+      .join('\n')}`
+    : ''
   // How to answer is the one thing the question does not say: a chat has no
   // buttons, so the reply grammar is spelled out — by shape, in one line.
   const hint = !question.options?.length
     ? '_直接回复你的答案。_'
     : question.multiSelect
       ? '_回复序号或选项名称，多个用逗号分隔。_'
-      : '_回复序号或选项名称。_';
-  return `**${title}**\n\n${question.question}${detail}${options}\n\n${hint}`;
+      : '_回复序号或选项名称。_'
+  return `**${title}**\n\n${question.question}${detail}${options}\n\n${hint}`
 }
 
 /** The human's reply as one `AskUserQuestionAnswerItem` — undefined when it
@@ -160,27 +160,27 @@ function askPrompt(question: AskUserQuestionItem, index: number, total: number):
  *  offers options is a choice, never `custom`: the model reads those two
  *  differently. */
 function askAnswer(
-  question: AskUserQuestionItem
+  question: AskUserQuestionItem,
 ): (text: string) => { id: string; selected: string[]; custom?: string } | undefined {
-  const options = question.options ?? [];
+  const options = question.options ?? []
   return (text) => {
-    const reply = text.trim();
-    if (!reply) return undefined;
-    if (!options.length) return { id: question.id, selected: [], custom: reply };
-    const selected: string[] = [];
+    const reply = text.trim()
+    if (!reply) return undefined
+    if (!options.length) return { id: question.id, selected: [], custom: reply }
+    const selected: string[] = []
     for (const token of reply.split(/[,，、\s]+/).filter(Boolean)) {
-      const index = Number(token);
-      const wanted = token.trim().toLowerCase();
+      const index = Number(token)
+      const wanted = token.trim().toLowerCase()
       const option =
         Number.isInteger(index) && index >= 1 && index <= options.length
           ? options[index - 1]
-          : options.find((o) => o.label.trim().toLowerCase() === wanted);
-      if (!option) return undefined;
-      if (!selected.includes(option.label)) selected.push(option.label);
+          : options.find(o => o.label.trim().toLowerCase() === wanted)
+      if (!option) return undefined
+      if (!selected.includes(option.label)) selected.push(option.label)
     }
-    if (!selected.length || (!question.multiSelect && selected.length > 1)) return undefined;
-    return { id: question.id, selected };
-  };
+    if (!selected.length || (!question.multiSelect && selected.length > 1)) return undefined
+    return { id: question.id, selected }
+  }
 }
 
 /** A relay in flight: `delivered` false means no question reached the chat
@@ -188,8 +188,8 @@ function askAnswer(
  *  delegates. `value` is the human's answer; a delivered relay without one
  *  ended on the deadline or the request's abort. */
 interface Relay<T> {
-  delivered: boolean;
-  value?: T;
+  delivered: boolean
+  value?: T
 }
 
 /** Hold the instance's park slot until a reply parses. Every exit path settles
@@ -199,44 +199,44 @@ function hold<T>(
   chatId: string,
   prompt: string,
   parse: (text: string) => T | undefined,
-  signal?: AbortSignal
+  signal?: AbortSignal,
 ): Promise<Relay<T>> {
   return new Promise((resolve) => {
-    let settled = false;
+    let settled = false
     const finish = (result: Relay<T>): void => {
-      if (settled) return;
-      settled = true;
-      pending.delete(instanceId);
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', onAbort);
-      resolve(result);
-    };
+      if (settled) return
+      settled = true
+      pending.delete(instanceId)
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
+      resolve(result)
+    }
     const timer = setTimeout(() => {
-      log.warn({ instance: instanceId, chatId }, 'park unanswered before the deadline — settling');
-      finish({ delivered: true });
-    }, PARK_TIMEOUT_MS);
-    timer.unref?.();
-    const onAbort = (): void => finish({ delivered: true });
-    signal?.addEventListener('abort', onAbort, { once: true });
+      log.warn({ instance: instanceId, chatId }, 'park unanswered before the deadline — settling')
+      finish({ delivered: true })
+    }, PARK_TIMEOUT_MS)
+    timer.unref?.()
+    const onAbort = (): void => { finish({ delivered: true }) }
+    signal?.addEventListener('abort', onAbort, { once: true })
     pending.set(instanceId, {
       chatId,
       take: async (text) => {
-        const value = parse(text);
+        const value = parse(text)
         if (value !== undefined) {
-          finish({ delivered: true, value });
-          return true;
+          finish({ delivered: true, value })
+          return true
         }
         // Not an answer: the question is still open, so it is repeated rather
         // than settled with a verdict the model would misread.
         await getAdapter(instanceId)
           ?.send(chatId, prompt)
-          .catch(() => undefined);
-        return true;
+          .catch(() => undefined)
+        return true
       },
-    });
+    })
     // An already-aborted signal never fires the listener above.
-    if (signal?.aborted) finish({ delivered: true });
-  });
+    if (signal?.aborted) finish({ delivered: true })
+  })
 }
 
 /** Send one question to the chat and wait for its answer. */
@@ -245,24 +245,24 @@ async function relay<T>(
   chatId: string,
   prompt: string,
   parse: (text: string) => T | undefined,
-  signal?: AbortSignal
+  signal?: AbortSignal,
 ): Promise<Relay<T>> {
-  const adapter = getAdapter(instanceId);
+  const adapter = getAdapter(instanceId)
   if (!adapter) {
-    log.warn({ instance: instanceId }, 'no adapter for the instance — park delegated');
-    return { delivered: false };
+    log.warn({ instance: instanceId }, 'no adapter for the instance — park delegated')
+    return { delivered: false }
   }
   if (pending.has(instanceId)) {
-    log.warn({ instance: instanceId }, 'a park is already in flight — park delegated');
-    return { delivered: false };
+    log.warn({ instance: instanceId }, 'a park is already in flight — park delegated')
+    return { delivered: false }
   }
-  const sent = await adapter.send(chatId, prompt);
+  const sent = await adapter.send(chatId, prompt)
   if (!sent.success) {
-    log.warn({ instance: instanceId, err: sent.error }, 'park could not be relayed');
-    return { delivered: false };
+    log.warn({ instance: instanceId, err: sent.error }, 'park could not be relayed')
+    return { delivered: false }
   }
-  log.info({ instance: instanceId, chatId }, 'park relayed to the chat');
-  return hold(instanceId, chatId, prompt, parse, signal);
+  log.info({ instance: instanceId, chatId }, 'park relayed to the chat')
+  return hold(instanceId, chatId, prompt, parse, signal)
 }
 
 /** Relay one ask question at a time, in order — the chat answers the question
@@ -273,22 +273,22 @@ async function relayQuestions(
   instanceId: string,
   chatId: string,
   questions: AskUserQuestionItem[],
-  signal?: AbortSignal
+  signal?: AbortSignal,
 ): Promise<AskUserQuestionAnswer['answers'] | undefined> {
-  const answers: AskUserQuestionAnswer['answers'] = [];
+  const answers: AskUserQuestionAnswer['answers'] = []
   for (let i = 0; i < questions.length; i++) {
-    const question = questions[i]!;
+    const question = questions[i]
     const result = await relay(
       instanceId,
       chatId,
       askPrompt(question, i, questions.length),
       askAnswer(question),
-      signal
-    );
-    if (result.value === undefined) return undefined;
-    answers.push(result.value);
+      signal,
+    )
+    if (result.value === undefined) return undefined
+    answers.push(result.value)
   }
-  return answers;
+  return answers
 }
 
 /** Register the gateway's answerers on dsh's two interaction waterfalls,
@@ -304,42 +304,42 @@ export function installParkRelay(ctx: Context): void {
   ctx.on(
     'approval/request',
     async (req, next) => {
-      const target = targetOf(req.agent);
-      if (!target) return next();
-      const args = argsOf(req.agent, req.callId);
+      const target = targetOf(req.agent)
+      if (!target) return next()
+      const args = argsOf(req.agent, req.callId)
       // The rule layer is registered behind this answerer, so its verdict is
       // taken here — the same two branches lucky's own surface applies, from
       // the same matcher the rule plugin itself is built on. A denied call is
       // never put to a human; an allowed one is not asked about again.
-      const rule = matchPermissionPattern(req.toolName, args);
-      if (rule?.behavior === 'deny') return 'rejected';
-      if (rule?.behavior === 'allow') return 'allowed-once';
-      const prompt = approvalPrompt(req.toolName, req.reason, args);
-      const result = await relay(target.instanceId, target.chatId, prompt, approvalChoice, req.signal);
-      if (!result.delivered) return next();
+      const rule = matchPermissionPattern(req.toolName, args)
+      if (rule?.behavior === 'deny') return 'rejected'
+      if (rule?.behavior === 'allow') return 'allowed-once'
+      const prompt = approvalPrompt(req.toolName, req.reason, args)
+      const result = await relay(target.instanceId, target.chatId, prompt, approvalChoice, req.signal)
+      if (!result.delivered) return next()
       // "允许，不再询问" persists the rule the window's own verdict would —
       // the same call, so the rule it writes is the rule the rules layer reads.
-      if (result.value?.remember) rememberApproval(req.toolName, args);
+      if (result.value?.remember) rememberApproval(req.toolName, args)
       // The human was asked and did not decide: dsh's own outcome for an
       // unanswered park. `decide()` races the signal too, so an abandoned
       // request lands on 'cancelled' whatever this returns.
-      return result.value?.outcome ?? (req.signal?.aborted ? 'cancelled' : 'unavailable');
+      return result.value?.outcome ?? (req.signal?.aborted ? 'cancelled' : 'unavailable')
     },
-    { prepend: true }
-  );
+    { prepend: true },
+  )
   ctx.on(
     'user-questions/request',
     async (request, next) => {
-      const target = targetOf(request.agent);
-      if (!target) return next();
-      const answers = await relayQuestions(target.instanceId, target.chatId, request.questions, request.signal);
-      if (answers) return { answers };
+      const target = targetOf(request.agent)
+      if (!target) return next()
+      const answers = await relayQuestions(target.instanceId, target.chatId, request.questions, request.signal)
+      if (answers) return { answers }
       // An abandoned ask is dsh's own ASK_ABORTED: ask() maps any other throw on
       // an aborted signal onto it. An ask that was merely never answered
       // delegates, so the chain's own terminal decides.
-      if (request.signal?.aborted) throw new Error('ask_user_question was aborted before the user answered');
-      return next();
+      if (request.signal?.aborted) throw new Error('ask_user_question was aborted before the user answered')
+      return next()
     },
-    { prepend: true }
-  );
+    { prepend: true },
+  )
 }

@@ -1,3 +1,4 @@
+import { errorMessage } from '@lucky/util-core/errors.js'
 /**
  * Config loader/orchestrator — hermes config-engine port (load + save pipelines).
  *
@@ -9,12 +10,12 @@
  *  only validates. `config` stays a reassignable `let` singleton that plugins
  *  read live, and every public symbol keeps its existing signature.
  */
-import { join, resolve } from 'path';
-import { homedir } from 'os';
-import { existsSync, readFileSync, statSync, mkdirSync, watchFile } from 'fs';
-import { LuckyConfigSchema, type LuckyConfig, type Provider, type Model, type Persona } from './schemas.js';
-import { createDefaultConfig, CONFIG_VERSION } from './defaults.js';
-import { getLuckyDir } from '@lucky/home-paths';
+import { join, resolve } from 'path'
+import { homedir } from 'os'
+import { existsSync, readFileSync, statSync, mkdirSync, watchFile } from 'fs'
+import { LuckyConfigSchema, type LuckyConfig, type Provider, type Model, type Persona } from './schemas.js'
+import { createDefaultConfig, CONFIG_VERSION } from './defaults.js'
+import { getLuckyDir } from '@lucky/home-paths'
 import {
   deepMerge,
   expandEnvVars,
@@ -25,64 +26,64 @@ import {
   cfgGet,
   atomicWriteJson,
   backupCorruptConfig,
-} from './engine.js';
-import { runMigrations } from './migrations.js';
-import { loadDotenv, getEnvPath } from './env.js';
-import { dispatch, EVENTS } from '@lucky/events';
+} from './engine.js'
+import { runMigrations } from './migrations.js'
+import { loadDotenv, getEnvPath } from './env.js'
+import { dispatch, EVENTS } from '@lucky/events'
 
-export type { Persona, LuckyConfig, Provider, Model };
-export { CONFIG_VERSION, getEnvPath, loadDotenv, cfgGet };
+export type { Persona, LuckyConfig, Provider, Model }
+export { CONFIG_VERSION, getEnvPath, loadDotenv, cfgGet }
 
-const CONFIG_PATH = join(getLuckyDir(), 'config.json');
+const CONFIG_PATH = join(getLuckyDir(), 'config.json')
 
 /** Reassignable config singleton — updated in place by `loadConfig`; plugins
  *  read this live. */
-export let config: LuckyConfig = null!;
+export let config: LuckyConfig = null!
 
 // In-process cache state.
-let cachedSig: string | null = null;
-let cachedEnvSnap: Record<string, string | undefined> | null = null;
+let cachedSig: string | null = null
+let cachedEnvSnap: Record<string, string | undefined> | null = null
 /** Last fully-loaded (expanded, validated) config — served in-memory when the
  *  on-disk file goes corrupt, so a running process never loses its config. */
-let lastKnownGood: LuckyConfig | null = null;
+let lastKnownGood: LuckyConfig | null = null
 /** Per-(mtime,size) warn dedup so a persistently-corrupt file logs once, not on
  *  every load attempt (the watcher polls every 2s). */
-const warnedSigs = new Set<string>();
+const warnedSigs = new Set<string>()
 
 export function ensureLuckyDir(): void {
-  if (!existsSync(getLuckyDir())) mkdirSync(getLuckyDir(), { recursive: true });
+  if (!existsSync(getLuckyDir())) mkdirSync(getLuckyDir(), { recursive: true })
 }
 
 // --- Bidirectional config file watching ---
-let watcherStarted = false;
-type ConfigChangeListener = (config: LuckyConfig) => void;
-const configListeners: ConfigChangeListener[] = [];
+let watcherStarted = false
+type ConfigChangeListener = (config: LuckyConfig) => void
+const configListeners: ConfigChangeListener[] = []
 
 /** Register a callback that fires whenever config.json changes on disk. */
 export function onConfigChange(fn: ConfigChangeListener): () => void {
-  configListeners.push(fn);
+  configListeners.push(fn)
   return () => {
-    const i = configListeners.indexOf(fn);
-    if (i >= 0) configListeners.splice(i, 1);
-  };
+    const i = configListeners.indexOf(fn)
+    if (i >= 0) configListeners.splice(i, 1)
+  }
 }
 
 function notifyConfigListeners(cfg: LuckyConfig) {
-  for (const fn of configListeners) fn(cfg);
+  for (const fn of configListeners) fn(cfg)
 }
 
 function startConfigWatcher() {
-  if (watcherStarted) return;
-  ensureLuckyDir();
-  if (!existsSync(CONFIG_PATH)) return;
-  watcherStarted = true;
+  if (watcherStarted) return
+  ensureLuckyDir()
+  if (!existsSync(CONFIG_PATH)) return
+  watcherStarted = true
   watchFile(CONFIG_PATH, { interval: 2000 }, () => {
     try {
-      const c = loadConfig();
-      notifyConfigListeners(c);
-      dispatch(EVENTS.CONFIG_CHANGED);
+      const c = loadConfig()
+      notifyConfigListeners(c)
+      dispatch(EVENTS.CONFIG_CHANGED)
     } catch {}
-  });
+  })
 }
 
 // --- Load pipeline ---
@@ -90,10 +91,10 @@ function startConfigWatcher() {
 /** Read signature (mtimeMs+size), or null when config.json is absent. */
 function readSig(): string | null {
   try {
-    const st = statSync(CONFIG_PATH);
-    return `${st.mtimeMs}:${st.size}`;
+    const st = statSync(CONFIG_PATH)
+    return `${st.mtimeMs}:${st.size}`
   } catch {
-    return null;
+    return null
   }
 }
 
@@ -102,20 +103,20 @@ function readSig(): string | null {
  *  see — the file is unchanged, but its `${VAR}` values would resolve
  *  differently, so the cache must miss and re-expand. */
 function envSnapshotChanged(snap: Record<string, string | undefined>): boolean {
-  for (const k of Object.keys(snap)) if (process.env[k] !== snap[k]) return true;
-  return false;
+  for (const k of Object.keys(snap)) if (process.env[k] !== snap[k]) return true
+  return false
 }
 
 /** Commit a freshly-loaded config: remember last-known-good, cache the
  *  signature + env-ref snapshot (taken from the unexpanded validated tree so
  *  the refs are still present), start the watcher. */
 function commit(validated: LuckyConfig, expanded: LuckyConfig, sig: string | null): void {
-  lastKnownGood = expanded;
-  config = expanded;
-  cachedSig = sig;
-  cachedEnvSnap = envRefSnapshot(validated);
-  if (sig) warnedSigs.delete(sig);
-  startConfigWatcher();
+  lastKnownGood = expanded
+  config = expanded
+  cachedSig = sig
+  cachedEnvSnap = envRefSnapshot(validated)
+  if (sig) warnedSigs.delete(sig)
+  startConfigWatcher()
 }
 
 /** Best-effort recovery when the on-disk config can't be parsed/validated:
@@ -123,19 +124,19 @@ function commit(validated: LuckyConfig, expanded: LuckyConfig, sig: string | nul
  *  last-known-good (running process) or fresh defaults (cold start). Hermes
  *  self-heals rather than blocking boot; the user's file is never clobbered. */
 function recoverFromParseFailure(sig: string, phase: string): LuckyConfig {
-  const bak = backupCorruptConfig(CONFIG_PATH, Date.now());
+  const bak = backupCorruptConfig(CONFIG_PATH, Date.now())
   if (!warnedSigs.has(sig)) {
-    warnedSigs.add(sig);
+    warnedSigs.add(sig)
     const how = lastKnownGood
       ? 'serving last-known-good config in-memory'
-      : 'serving defaults — fix or restore config.json and it reloads';
+      : 'serving defaults — fix or restore config.json and it reloads'
     console.error(
-      `[Config] config.json failed ${phase}; ${bak ? `backed up to ${bak}` : 'could not back up'} — ${how}.`
-    );
+      `[Config] config.json failed ${phase}; ${bak ? `backed up to ${bak}` : 'could not back up'} — ${how}.`,
+    )
   }
-  const serve = lastKnownGood ?? expandEnvVars(LuckyConfigSchema.parse(createDefaultConfig()));
-  config = serve;
-  return serve;
+  const serve = lastKnownGood ?? expandEnvVars(LuckyConfigSchema.parse(createDefaultConfig()))
+  config = serve
+  return serve
 }
 
 /** Load config with mtime+env-snapshot hot reload. First run seeds a complete,
@@ -143,42 +144,42 @@ function recoverFromParseFailure(sig: string, phase: string): LuckyConfig {
  *  defaults. Never writes back except the first-run seed (documented invariant
  *  — the old bug re-wrote user edits with merged defaults on every load). */
 export function loadConfig(): LuckyConfig {
-  ensureLuckyDir();
-  const sig = readSig();
+  ensureLuckyDir()
+  const sig = readSig()
 
   if (config && sig && cachedSig === sig && cachedEnvSnap && !envSnapshotChanged(cachedEnvSnap)) {
-    return config;
+    return config
   }
 
   // First run: seed a full config (a new user sees every option, not a
   // near-empty stripped file).
   if (sig === null) {
-    const seed = createDefaultConfig();
-    atomicWriteJson(CONFIG_PATH, seed);
-    const validated = LuckyConfigSchema.parse(seed);
-    const expanded = expandEnvVars(validated);
-    commit(validated, expanded, readSig());
-    return expanded;
+    const seed = createDefaultConfig()
+    atomicWriteJson(CONFIG_PATH, seed)
+    const validated = LuckyConfigSchema.parse(seed)
+    const expanded = expandEnvVars(validated)
+    commit(validated, expanded, readSig())
+    return expanded
   }
 
-  const rawText = readFileSync(CONFIG_PATH, 'utf-8');
-  let raw: any;
+  const rawText = readFileSync(CONFIG_PATH, 'utf-8')
+  let raw: any
   try {
-    raw = JSON.parse(rawText);
-  } catch (err: any) {
-    return recoverFromParseFailure(sig, `JSON parse (${err.message})`);
+    raw = JSON.parse(rawText)
+  } catch (err) {
+    return recoverFromParseFailure(sig, `JSON parse (${errorMessage(err)})`)
   }
 
   try {
-    const migrated = { ...raw };
-    runMigrations(migrated);
-    const merged = deepMerge(createDefaultConfig(), migrated);
-    const validated = LuckyConfigSchema.parse(merged);
-    const expanded = expandEnvVars(validated);
-    commit(validated, expanded, sig);
-    return expanded;
-  } catch (err: any) {
-    return recoverFromParseFailure(sig, `validation (${err.message})`);
+    const migrated = { ...raw }
+    runMigrations(migrated)
+    const merged = deepMerge(createDefaultConfig(), migrated)
+    const validated = LuckyConfigSchema.parse(merged)
+    const expanded = expandEnvVars(validated)
+    commit(validated, expanded, sig)
+    return expanded
+  } catch (err) {
+    return recoverFromParseFailure(sig, `validation (${errorMessage(err)})`)
   }
 }
 
@@ -187,15 +188,15 @@ export function loadConfig(): LuckyConfig {
 export interface WriteConfigOptions {
   /** Strip keys whose values equal the defaults before writing (default true —
    *  programmatic saves persist only the user's overrides + configVersion). */
-  stripDefaults?: boolean;
+  stripDefaults?: boolean
 }
 
 /** Read the raw (un-normalised, un-expanded) on-disk config, or {} if absent. */
 function readRawConfig(): any {
   try {
-    return JSON.parse(readFileSync(CONFIG_PATH, 'utf-8'));
+    return JSON.parse(readFileSync(CONFIG_PATH, 'utf-8'))
   } catch {
-    return {};
+    return {}
   }
 }
 
@@ -203,14 +204,14 @@ function readRawConfig(): any {
  *  raw read to build the preserve set and restore env-ref templates. An absent
  *  file is fine (first write). */
 function requireReadableBeforeWrite(): void {
-  if (!existsSync(CONFIG_PATH)) return;
+  if (!existsSync(CONFIG_PATH)) return
   try {
-    JSON.parse(readFileSync(CONFIG_PATH, 'utf-8'));
-  } catch (err: any) {
+    JSON.parse(readFileSync(CONFIG_PATH, 'utf-8'))
+  } catch (err) {
     throw new Error(
-      `Refusing to write config.json — current file is unparseable (${err.message}). Fix or remove it first.`,
-      { cause: err }
-    );
+      `Refusing to write config.json — current file is unparseable (${errorMessage(err)}). Fix or remove it first.`,
+      { cause: err },
+    )
   }
 }
 
@@ -219,45 +220,45 @@ function requireReadableBeforeWrite(): void {
  *  expansion, so an expanded plaintext secret is never written and the file
  *  stays minimal. Atomic (temp + fsync + rename); invalidates the load cache. */
 export function writeConfig(cfg: LuckyConfig, opts: WriteConfigOptions = {}): void {
-  const strip = opts.stripDefaults ?? true;
-  ensureLuckyDir();
-  requireReadableBeforeWrite();
+  const strip = opts.stripDefaults ?? true
+  ensureLuckyDir()
+  requireReadableBeforeWrite()
 
-  const rawExisting = readRawConfig();
-  const explicit = explicitConfigPaths(rawExisting);
-  let normalized: any = preserveEnvRefTemplates(cfg, rawExisting, lastKnownGood ?? undefined);
+  const rawExisting = readRawConfig()
+  const explicit = explicitConfigPaths(rawExisting)
+  let normalized: any = preserveEnvRefTemplates(cfg, rawExisting, lastKnownGood ?? undefined)
 
   if (strip) {
-    const preserve = new Set<string>(explicit);
+    const preserve = new Set<string>(explicit)
     // Always keep the version stamp even though it equals the default.
-    preserve.add('configVersion');
-    normalized = stripDefaultValues(normalized, createDefaultConfig() as any, preserve);
+    preserve.add('configVersion')
+    normalized = stripDefaultValues(normalized, createDefaultConfig(), preserve)
   }
-  normalized.configVersion = CONFIG_VERSION;
-  atomicWriteJson(CONFIG_PATH, normalized);
-  cachedSig = null; // force the next loadConfig to re-read the new bytes
+  normalized.configVersion = CONFIG_VERSION
+  atomicWriteJson(CONFIG_PATH, normalized)
+  cachedSig = null // force the next loadConfig to re-read the new bytes
 }
 
 /** Drop the cache and reload — call after programmatic writes. */
 export function reloadConfig(): LuckyConfig {
-  cachedSig = null;
-  return loadConfig();
+  cachedSig = null
+  return loadConfig()
 }
 
 /** Resolve the persona id bound to a session — config.json's `personas`
  *  map is the single source of truth. */
 export function getSessionPersona(sessionId: string): string {
-  return loadConfig().personas?.[sessionId] ?? 'lucky';
+  return loadConfig().personas?.[sessionId] ?? 'lucky'
 }
 
 export function getApiPort(): number {
-  return loadConfig().api.port;
+  return loadConfig().api.port
 }
 
 /** The configured default working directory in absolute form (`~` expanded),
  *  or undefined when unset — the caller keeps its own fallback. Only read at
  *  session creation: a dsh session header's cwd is immutable. */
 export function getDefaultCwd(): string | undefined {
-  const raw = loadConfig().defaults.cwd;
-  return raw ? resolve(raw.startsWith('~') ? join(homedir(), raw.slice(1)) : raw) : undefined;
+  const raw = loadConfig().defaults.cwd
+  return raw ? resolve(raw.startsWith('~') ? join(homedir(), raw.slice(1)) : raw) : undefined
 }

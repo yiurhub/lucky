@@ -8,120 +8,120 @@
 // backend via IPC and seed state from the `flyout:init` event the
 // action panel hands on open. No React context means no `useStores()`.
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { getSpeed, getVolume, setSpeed as setBodySpeed, setVolume as setBodyVolume, type Persona } from '@shared/types';
-import { Toggle, Slider, Skeleton } from '@renderer/ui/primitives';
-import { TTS_DEFAULTS } from '@renderer/core/config';
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { getSpeed, getVolume, setSpeed as setBodySpeed, setVolume as setBodyVolume, type Persona } from '@lucky/contracts/types.js'
+import { Toggle, Slider, Skeleton } from '@lucky/ui-primitives'
+import { TTS_DEFAULTS } from '@lucky/client-runtime/core/config.js'
+import { connectEvents } from '@lucky/client-runtime/apis/events.js'
 
 export function FlyoutRoot({ kind }: { kind: string }): React.JSX.Element {
-  if (kind === 'personas') return <PersonaFlyout />;
-  if (kind === 'tts') return <TtsFlyout />;
-  if (kind === 'models') return <ModelsFlyout />;
+  if (kind === 'personas') return <PersonaFlyout />
+  if (kind === 'tts') return <TtsFlyout />
+  if (kind === 'models') return <ModelsFlyout />
   return (
     <div className="flyout-root">
       <div className="flyout-card">未知面板</div>
     </div>
-  );
+  )
 }
 
 function useFitWindow() {
-  const ref = useRef<HTMLDivElement | null>(null);
+  const ref = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
+    const el = ref.current
+    if (!el) return
     // Report size only when the geometry actually changes — without
     // this guard every parent state update would round-trip a no-op
     // resize through main and the user sees the window drift larger
     // over repeated edits.
-    let lastW = 0;
-    let lastH = 0;
+    let lastW = 0
+    let lastH = 0
     const report = (w: number, h: number): void => {
-      if (w <= 0 || h <= 0) return;
-      if (w === lastW && h === lastH) return;
-      lastW = w;
-      lastH = h;
-      void window.lucky.flyout.resize(w, h);
-    };
+      if (w <= 0 || h <= 0) return
+      if (w === lastW && h === lastH) return
+      lastW = w
+      lastH = h
+      void window.lucky.flyout.resize(w, h)
+    }
     const ro = new ResizeObserver(() => {
       // Border-box (offsetWidth/Height): the window must fit the root's
       // padding too - reporting the content box loses 10px per side on
       // every cycle and the window spirals narrower until the layout
       // floors out (slider bar crushed against the row label).
-      report(el.offsetWidth, el.offsetHeight);
-    });
-    ro.observe(el);
+      report(el.offsetWidth, el.offsetHeight)
+    })
+    ro.observe(el)
     // Measure the border-box once at first paint so the window
     // starts at the right size before any subsequent change.
     requestAnimationFrame(() => {
-      const r = el.getBoundingClientRect();
-      report(r.width, r.height);
-    });
-    return () => ro.disconnect();
-  }, []);
-  return ref;
+      const r = el.getBoundingClientRect()
+      report(r.width, r.height)
+    })
+    return () => { ro.disconnect() }
+  }, [])
+  return ref
 }
 
 function useEscapeClose(): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') void window.lucky.flyout.close();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+      if (e.key === 'Escape') void window.lucky.flyout.close()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => { window.removeEventListener('keydown', onKey) }
+  }, [])
 }
 
 function PersonaFlyout(): React.JSX.Element {
-  const rootRef = useFitWindow();
-  const [list, setList] = useState<Persona[]>([]);
-  const [currentId, setCurrentId] = useState<string>('');
-  const [sessionId, setSessionId] = useState<string>('');
-  const [loaded, setLoaded] = useState(false);
-  useEscapeClose();
+  const rootRef = useFitWindow()
+  const [list, setList] = useState<Persona[]>([])
+  const [currentId, setCurrentId] = useState<string>('')
+  const [sessionId, setSessionId] = useState<string>('')
+  const [loaded, setLoaded] = useState(false)
+  useEscapeClose()
 
   useEffect(() => {
-    let cancelled = false;
+    let cancelled = false
     void (async () => {
       try {
         const [l, c, sid] = await Promise.all([
           window.lucky.personas.list(),
           window.lucky.personas.current(),
           window.lucky.sessions.active(),
-        ]);
-        if (cancelled) return;
-        setList(Array.isArray(l) ? l : []);
-        setCurrentId(c?.id ?? '');
-        setSessionId(sid ?? '');
+        ])
+        if (cancelled) return
+        setList(Array.isArray(l) ? l : [])
+        setCurrentId(c?.id ?? '')
+        setSessionId(sid ?? '')
       } catch (e) {
-        console.warn('[flyout:personas] load failed', e);
+        console.warn('[flyout:personas] load failed', e)
       } finally {
-        if (!cancelled) setLoaded(true);
+        if (!cancelled) setLoaded(true)
       }
-    })();
+    })()
 
-    // Live refresh — the flyout window has no StoresProvider, so without
-    // these subscriptions a persona saved in settings stays hidden here
-    // until the user closes + reopens the flyout.
-    const offList = window.lucky.events.on('personas:list-changed', () => {
-      void window.lucky.personas.list().then((l) => {
-        if (!cancelled) setList(Array.isArray(l) ? l : []);
-      });
-    });
-    const offDetail = window.lucky.events.on('personas:detail-changed', () => {
-      void window.lucky.personas.list().then((l) => {
-        if (!cancelled) setList(Array.isArray(l) ? l : []);
-      });
-      void window.lucky.personas.current().then((c) => {
-        if (!cancelled) setCurrentId(c?.id ?? '');
-      });
-    });
+    // Live refresh — the flyout window has no StoresProvider, so it runs its
+    // own server-event socket. A persona saved in settings or edited on disk
+    // announces itself there; without this the panel stays stale until the
+    // user closes and reopens the flyout.
+    const offEvents = connectEvents(
+      (event) => {
+        if (event !== 'personas.changed' && event !== 'config.changed') return
+        void window.lucky.personas.list().then((l) => {
+          if (!cancelled) setList(Array.isArray(l) ? l : [])
+        })
+        void window.lucky.personas.current().then((c) => {
+          if (!cancelled) setCurrentId(c?.id ?? '')
+        })
+      },
+      () => undefined,
+    )
 
     return () => {
-      cancelled = true;
-      offList();
-      offDetail();
-    };
-  }, []);
+      cancelled = true
+      offEvents()
+    }
+  }, [])
 
   return (
     <div className="flyout-root" ref={rootRef}>
@@ -136,14 +136,14 @@ function PersonaFlyout(): React.JSX.Element {
             {list[0].name}
           </button>
         ) : (
-          list.map((p) => (
+          list.map(p => (
             <button
               key={p.id}
               type="button"
               className={`flyout-item${p.id === currentId ? ' current' : ''}`}
               onClick={() => {
-                void window.lucky.sessions.bindPersona(sessionId, p.id);
-                void window.lucky.flyout.close();
+                void window.lucky.sessions.bindPersona(sessionId, p.id)
+                void window.lucky.flyout.close()
               }}
             >
               <span className="flyout-item-dot" />
@@ -153,116 +153,116 @@ function PersonaFlyout(): React.JSX.Element {
         )}
       </div>
     </div>
-  );
+  )
 }
 
 /** Initial state the action panel hands the TTS flyout on open. */
 interface TtsInit {
-  ttsEnabled?: boolean;
-  autoPlayTTS?: boolean;
-  voiceVolume?: number;
-  voiceSpeed?: number;
+  ttsEnabled?: boolean
+  autoPlayTTS?: boolean
+  voiceVolume?: number
+  voiceSpeed?: number
   /** ID of the preset the pet is using; the flyout patches this preset
    *  on slider change so the next /chat ships the new value. */
-  activePresetId?: string;
+  activePresetId?: string
   /** Full preset list — the flyout uses this to re-derive voice / speed
    *  on settings:update without a second IPC. */
-  ttsPresets?: Array<{ id: string; name: string; body: Record<string, unknown> }>;
-  ttsActivePresetId?: string;
+  ttsPresets?: Array<{ id: string; name: string; body: Record<string, unknown> }>
+  ttsActivePresetId?: string
 }
 
 function TtsFlyout(): React.JSX.Element {
-  const rootRef = useFitWindow();
-  useEscapeClose();
+  const rootRef = useFitWindow()
+  useEscapeClose()
 
   // Source of truth is the persisted Settings on disk. Always re-read
   // on mount AND on every flyout:init event (action panel re-pushes
   // fresh state on each reopen). Without the explicit settings.get
   // below, a flyout that mounts after a settings:update broadcast
   // could open with stale payload and never catch up.
-  const [ttsEnabled, setTtsEnabled] = useState<boolean>(TTS_DEFAULTS.ttsEnabled);
-  const [autoPlay, setAutoPlay] = useState<boolean>(TTS_DEFAULTS.autoPlayTTS);
-  const [volume, setVolume] = useState<number>(TTS_DEFAULTS.voiceVolume);
-  const [speed, setSpeed] = useState<number>(TTS_DEFAULTS.voiceSpeed);
-  const [activePresetId, setActivePresetId] = useState<string>('');
-  const [loaded, setLoaded] = useState(false);
+  const [ttsEnabled, setTtsEnabled] = useState<boolean>(TTS_DEFAULTS.ttsEnabled)
+  const [autoPlay, setAutoPlay] = useState<boolean>(TTS_DEFAULTS.autoPlayTTS)
+  const [volume, setVolume] = useState<number>(TTS_DEFAULTS.voiceVolume)
+  const [speed, setSpeed] = useState<number>(TTS_DEFAULTS.voiceSpeed)
+  const [activePresetId, setActivePresetId] = useState<string>('')
+  const [loaded, setLoaded] = useState(false)
 
   /** Pull the live persisted settings and re-apply them to local
    *  state. Called on every flyout:init AND on settings:updated. */
   async function refreshFromDisk(): Promise<void> {
     try {
-      const s = await window.lucky.settings.get();
-      if (typeof s.ttsEnabled === 'boolean') setTtsEnabled(s.ttsEnabled);
-      if (typeof s.autoPlayTTS === 'boolean') setAutoPlay(s.autoPlayTTS);
-      const preset = s.ttsPresets.find((p) => p.id === s.ttsActivePresetId) ?? s.ttsPresets[0];
+      const s = await window.lucky.settings.get()
+      if (typeof s.ttsEnabled === 'boolean') setTtsEnabled(s.ttsEnabled)
+      if (typeof s.autoPlayTTS === 'boolean') setAutoPlay(s.autoPlayTTS)
+      const preset = s.ttsPresets.find(p => p.id === s.ttsActivePresetId) ?? s.ttsPresets[0]
       if (preset) {
-        setActivePresetId(preset.id);
-        setVolume(getVolume(preset.body));
-        setSpeed(getSpeed(preset.body));
+        setActivePresetId(preset.id)
+        setVolume(getVolume(preset.body))
+        setSpeed(getSpeed(preset.body))
       }
     } finally {
       // The bones hold the rows only until values are known — a failed read
       // must not leave the window stuck on them.
-      setLoaded(true);
+      setLoaded(true)
     }
   }
 
   useEffect(() => {
     // Pull the latest settings on mount; the action panel's
     // flyout:init payload (if any) is then layered on top.
-    void refreshFromDisk();
+    void refreshFromDisk()
     const offInit = window.lucky.events.on('flyout:init', (payload) => {
-      const s = payload as TtsInit | null;
-      if (!s) return;
+      const s = payload as TtsInit | null
+      if (!s) return
       // The pet's payload is the value source for this open — the rows can
       // stop standing in for it as soon as it lands.
-      setLoaded(true);
-      if (typeof s.ttsEnabled === 'boolean') setTtsEnabled(s.ttsEnabled);
-      if (typeof s.autoPlayTTS === 'boolean') setAutoPlay(s.autoPlayTTS);
-      if (typeof s.voiceVolume === 'number') setVolume(s.voiceVolume);
-      if (typeof s.voiceSpeed === 'number') setSpeed(s.voiceSpeed);
-      if (typeof s.activePresetId === 'string') setActivePresetId(s.activePresetId);
-    });
+      setLoaded(true)
+      if (typeof s.ttsEnabled === 'boolean') setTtsEnabled(s.ttsEnabled)
+      if (typeof s.autoPlayTTS === 'boolean') setAutoPlay(s.autoPlayTTS)
+      if (typeof s.voiceVolume === 'number') setVolume(s.voiceVolume)
+      if (typeof s.voiceSpeed === 'number') setSpeed(s.voiceSpeed)
+      if (typeof s.activePresetId === 'string') setActivePresetId(s.activePresetId)
+    })
     // Live updates from any other window (settings panel) reach us
     // here so the slider/toggle never reads stale.
     const offUpdated = window.lucky.events.on('settings:updated', (payload) => {
-      const s = payload as TtsInit | null;
-      if (!s) return;
-      if (typeof s.ttsEnabled === 'boolean') setTtsEnabled(s.ttsEnabled);
-      if (typeof s.autoPlayTTS === 'boolean') setAutoPlay(s.autoPlayTTS);
+      const s = payload as TtsInit | null
+      if (!s) return
+      if (typeof s.ttsEnabled === 'boolean') setTtsEnabled(s.ttsEnabled)
+      if (typeof s.autoPlayTTS === 'boolean') setAutoPlay(s.autoPlayTTS)
       if (s.ttsPresets || s.ttsActivePresetId) {
-        const presets = s.ttsPresets ?? [];
-        const active = presets.find((p) => p.id === s.ttsActivePresetId) ?? presets[0];
+        const presets = s.ttsPresets ?? []
+        const active = presets.find(p => p.id === s.ttsActivePresetId) ?? presets[0]
         if (active) {
-          setActivePresetId(active.id);
-          setVolume(getVolume(active.body));
-          setSpeed(getSpeed(active.body));
+          setActivePresetId(active.id)
+          setVolume(getVolume(active.body))
+          setSpeed(getSpeed(active.body))
         }
       }
-    });
+    })
     return () => {
-      offInit();
-      offUpdated();
-    };
-  }, []);
+      offInit()
+      offUpdated()
+    }
+  }, [])
 
   /** Write a runtime knob back to the active preset. Patches the
    *  matching preset's `body` (volume = body.voice_setting.vol,
    *  speed = body.voice_setting.speed) and ships via settings.update. */
   function patchActivePreset(patch: { volume?: number; speed?: number }): void {
-    if (!activePresetId) return;
+    if (!activePresetId) return
     void window.lucky.settings.get().then((settings) => {
-      const idx = settings.ttsPresets.findIndex((p) => p.id === activePresetId);
-      if (idx < 0) return;
+      const idx = settings.ttsPresets.findIndex(p => p.id === activePresetId)
+      if (idx < 0) return
       const updated = settings.ttsPresets.map((p, i) => {
-        if (i !== idx) return p;
-        let nextBody = p.body;
-        if (patch.volume !== undefined) nextBody = setBodyVolume(nextBody, patch.volume);
-        if (patch.speed !== undefined) nextBody = setBodySpeed(nextBody, patch.speed);
-        return { ...p, body: nextBody };
-      });
-      void window.lucky.settings.update({ ttsPresets: updated });
-    });
+        if (i !== idx) return p
+        let nextBody = p.body
+        if (patch.volume !== undefined) nextBody = setBodyVolume(nextBody, patch.volume)
+        if (patch.speed !== undefined) nextBody = setBodySpeed(nextBody, patch.speed)
+        return { ...p, body: nextBody }
+      })
+      void window.lucky.settings.update({ ttsPresets: updated })
+    })
   }
 
   return (
@@ -274,8 +274,8 @@ function TtsFlyout(): React.JSX.Element {
               <Toggle
                 checked={ttsEnabled}
                 onChange={(v) => {
-                  setTtsEnabled(v);
-                  void window.lucky.settings.update({ ttsEnabled: v });
+                  setTtsEnabled(v)
+                  void window.lucky.settings.update({ ttsEnabled: v })
                 }}
                 label=""
               />
@@ -284,8 +284,8 @@ function TtsFlyout(): React.JSX.Element {
               <Toggle
                 checked={autoPlay}
                 onChange={(v) => {
-                  setAutoPlay(v);
-                  void window.lucky.settings.update({ autoPlayTTS: v });
+                  setAutoPlay(v)
+                  void window.lucky.settings.update({ autoPlayTTS: v })
                 }}
                 label=""
               />
@@ -297,8 +297,8 @@ function TtsFlyout(): React.JSX.Element {
                 max={1}
                 step={0.05}
                 onChange={(v) => {
-                  setVolume(v);
-                  patchActivePreset({ volume: v });
+                  setVolume(v)
+                  patchActivePreset({ volume: v })
                 }}
               />
             </FlyoutRow>
@@ -309,8 +309,8 @@ function TtsFlyout(): React.JSX.Element {
                 max={2}
                 step={0.1}
                 onChange={(v) => {
-                  setSpeed(v);
-                  patchActivePreset({ speed: v });
+                  setSpeed(v)
+                  patchActivePreset({ speed: v })
                 }}
               />
             </FlyoutRow>
@@ -320,7 +320,7 @@ function TtsFlyout(): React.JSX.Element {
         )}
       </div>
     </div>
-  );
+  )
 }
 
 /** Loading placeholder for the four rows. The real rows carry the geometry —
@@ -345,7 +345,7 @@ function TtsFlyoutSkeleton(): React.JSX.Element {
         <Skeleton width={100} height={4} radius={2} delay={150} />
       </FlyoutRow>
     </>
-  );
+  )
 }
 
 /** Horizontal row: label on the left, control on the right, optional
@@ -356,9 +356,9 @@ function FlyoutRow({
   value,
   children,
 }: {
-  label: string;
-  value?: ReactNode;
-  children: React.ReactNode;
+  label: string
+  value?: ReactNode
+  children: React.ReactNode
 }): React.JSX.Element {
   return (
     <div className="flyout-row">
@@ -366,63 +366,63 @@ function FlyoutRow({
       {value ? <span className="flyout-row-val">{value}</span> : null}
       <div className="flyout-row-control">{children}</div>
     </div>
-  );
+  )
 }
 
 interface ModelsInit {
-  personaId?: string;
+  personaId?: string
 }
 
 /** Motion + expression picker loaded from the bound model descriptor. */
 function ModelsFlyout(): React.JSX.Element {
-  const rootRef = useFitWindow();
-  useEscapeClose();
-  const [motions, setMotions] = useState<Array<{ group: string; index: number; label: string }>>([]);
-  const [expressions, setExpressions] = useState<Array<{ name: string; file: string }>>([]);
+  const rootRef = useFitWindow()
+  useEscapeClose()
+  const [motions, setMotions] = useState<Array<{ group: string; index: number; label: string }>>([])
+  const [expressions, setExpressions] = useState<Array<{ name: string; file: string }>>([])
 
   useEffect(() => {
-    let cancelled = false;
+    let cancelled = false
     async function load(personaId?: string): Promise<void> {
-      if (!personaId) return;
+      if (!personaId) return
       try {
-        const resources = await window.lucky.personas.modelResources(personaId);
-        if (cancelled) return;
-        setMotions(resources.motions);
-        setExpressions(resources.expressions);
+        const resources = await window.lucky.personas.modelResources(personaId)
+        if (cancelled) return
+        setMotions(resources.motions)
+        setExpressions(resources.expressions)
       } catch {
         if (!cancelled) {
-          setMotions([]);
-          setExpressions([]);
+          setMotions([])
+          setExpressions([])
         }
       }
     }
     void window.lucky.personas
       .current()
-      .then((persona) => load(persona.id))
+      .then(persona => load(persona.id))
       .catch(() => {
         if (!cancelled) {
-          setMotions([]);
-          setExpressions([]);
+          setMotions([])
+          setExpressions([])
         }
-      });
+      })
     const offInit = window.lucky.events.on('flyout:init', (payload) => {
-      void load((payload as ModelsInit | undefined)?.personaId);
-    });
+      void load((payload as ModelsInit | undefined)?.personaId)
+    })
     return () => {
-      cancelled = true;
-      offInit();
-    };
-  }, []);
+      cancelled = true
+      offInit()
+    }
+  }, [])
 
   function fireMotion(motion: { group: string; index: number }): void {
-    void window.lucky.live2d.dispatch({ kind: 'motion', name: motion.group, index: motion.index });
+    void window.lucky.live2d.dispatch({ kind: 'motion', name: motion.group, index: motion.index })
   }
 
   function fireExpression(expression: { name: string; file: string }, mode?: 'replace' | 'stack'): void {
-    void window.lucky.live2d.dispatch({ kind: 'expression', name: expression.name, file: expression.file, mode });
+    void window.lucky.live2d.dispatch({ kind: 'expression', name: expression.name, file: expression.file, mode })
   }
 
-  const total = motions.length + expressions.length;
+  const total = motions.length + expressions.length
   return (
     <div className="flyout-root" ref={rootRef}>
       <div className="flyout-card models-flyout-card" role="menu">
@@ -436,12 +436,12 @@ function ModelsFlyout(): React.JSX.Element {
                   <span className="models-flyout-eyebrow">动作</span>
                   <span className="models-flyout-count">{motions.length}</span>
                 </div>
-                {motions.map((motion) => (
+                {motions.map(motion => (
                   <button
                     key={`${motion.group}:${motion.index}`}
                     type="button"
                     className="flyout-item models-flyout-item"
-                    onClick={() => fireMotion(motion)}
+                    onClick={() => { fireMotion(motion) }}
                     title={`播放动作：${motion.label}`}
                   >
                     <span className="flyout-item-dot" />
@@ -456,12 +456,12 @@ function ModelsFlyout(): React.JSX.Element {
                   <span className="models-flyout-eyebrow">表情</span>
                   <span className="models-flyout-count">{expressions.length}</span>
                 </div>
-                {expressions.map((expression) => (
+                {expressions.map(expression => (
                   <div key={expression.name} className="models-flyout-exp-row">
                     <button
                       type="button"
                       className="flyout-item models-flyout-item"
-                      onClick={() => fireExpression(expression, 'replace')}
+                      onClick={() => { fireExpression(expression, 'replace') }}
                       title={`切换表情：${expression.name}`}
                     >
                       <span className="flyout-item-dot" />
@@ -470,7 +470,7 @@ function ModelsFlyout(): React.JSX.Element {
                     <button
                       type="button"
                       className="models-flyout-stack"
-                      onClick={() => fireExpression(expression, 'stack')}
+                      onClick={() => { fireExpression(expression, 'stack') }}
                       title={`叠加表情：${expression.name}`}
                       aria-label={`叠加 ${expression.name}`}
                     >
@@ -484,5 +484,5 @@ function ModelsFlyout(): React.JSX.Element {
         )}
       </div>
     </div>
-  );
+  )
 }

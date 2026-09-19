@@ -1,0 +1,201 @@
+import { useCallback, useEffect, useRef } from 'react'
+import type { Settings, TtsPreset, Persona } from '@lucky/contracts/types.js'
+import { defaultTtsBody } from '@lucky/contracts/types.js'
+import { useStores } from './context'
+import type { ChatAction } from './chat-store'
+import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
+import { connectEvents } from '@lucky/client-runtime/apis/events.js'
+
+const INIT_TIMEOUT_MS = 10_000
+
+/** Gap between persona re-pulls while the backend's session fold is still
+ *  cold — `serve` binds the HTTP port before the dsh phase materializes
+ *  sessions, so the first reads after boot come back empty. */
+const PERSONA_RETRY_MS = 400
+
+const DEFAULT_TTS_PRESET: TtsPreset = {
+  id: 'default',
+  name: '默认音色',
+  body: defaultTtsBody(),
+}
+
+/** Pull every persisted TTS field out of a settings patch and push it into
+ *  chat state. Chat state is the runtime cache the pet window's TTS playback
+ *  reads from; settings is the source of truth on disk. Called on initial
+ *  load and on every settings:updated broadcast. */
+function syncTtsToChat(s: Partial<Settings>, chat: React.Dispatch<ChatAction>): void {
+  if (s.ttsEnabled !== undefined) chat({ type: 'set-tts-enabled', enabled: s.ttsEnabled })
+  if (s.autoPlayTTS !== undefined) chat({ type: 'set-auto-play', enabled: s.autoPlayTTS })
+  // Pick the active preset; fall back to the first preset if id is
+  // stale (user deleted it, hand-edited the file, etc).
+  if (s.ttsPresets !== undefined || s.ttsActivePresetId !== undefined) {
+    const presets = s.ttsPresets ?? []
+    const active = presets.find(p => p.id === s.ttsActivePresetId) ?? presets[0] ?? DEFAULT_TTS_PRESET
+    chat({ type: 'set-tts-preset', preset: active })
+  }
+}
+
+export function useInit() {
+  const { ui: uiStore, personas: personasStore, chat: chatStore, health: healthStore } = useStores()
+  const [, dispatchUI] = uiStore
+  const [personasState, dispatchPersonas] = personasStore
+  const chat = chatStore[1]
+  const [health] = healthStore
+
+  // Latch for the backend-online refetch: true once a resolved `live` health
+  // state has been seen, so the refetch fires only on the offline->live edge.
+  const prevLiveRef = useRef(false)
+
+  /** Fetch the personas / current / models triple and dispatch into the store.
+   *  The readiness edge below is its only caller, so a window that opens before
+   *  `lucky serve` answers asks it nothing until the probe flips live. `silent`
+   *  skips the loading spinner so a re-pull doesn't flash a skeleton. */
+  const loadPersonasTriple = useCallback(
+    async (isCancelled: () => boolean, silent = false): Promise<Persona | null> => {
+      if (!silent) dispatchPersonas({ type: 'set-loading', loading: true })
+      try {
+        const [list, current, models] = await Promise.all([
+          window.lucky.personas.list(),
+          window.lucky.personas.current(),
+          window.lucky.models.list(),
+        ])
+        if (isCancelled()) return null
+        // personas:current returns null while the backend hasn't created the
+        // session dir yet (startup race) or the persona file is missing - guard
+        // both the hasModel lookup and set-current (whose action type is non-null).
+        const hasModel = current ? await window.lucky.personas.hasModel(current.id) : false
+        if (isCancelled()) return null
+        dispatchPersonas({ type: 'set-list', list })
+        dispatchPersonas({ type: 'set-models', models })
+        if (current) dispatchPersonas({ type: 'set-current', persona: current, hasModel })
+        return current
+      } finally {
+        if (!silent && !isCancelled()) dispatchPersonas({ type: 'set-loading', loading: false })
+      }
+    },
+    [dispatchPersonas],
+  )
+
+  useEffect(() => {
+    let cancelled = false;
+
+    // No watchdog here: the persona read this window waits on starts on the
+    // readiness edge below, so a backend still booting is not a failed load.
+    // That edge owns the deadline (and reports it) once the read is running.
+    (async () => {
+      try {
+        if (typeof window.lucky === 'undefined') {
+          throw new Error('window.lucky is undefined - preload script did not load')
+        }
+        console.log('[init] start')
+
+        const settings = await window.lucky.settings.get()
+        console.log('[init] settings loaded:', settings)
+        if (cancelled) return
+        dispatchUI({ type: 'set-settings', settings })
+        // Seed the in-memory chat TTS cache from the persisted values so
+        // the pet window plays with whatever the user last set.
+        syncTtsToChat(settings, chat)
+        // Backend-owned reads are not started here: the readiness dot's first
+        // `live` edge below loads the persona triple, so nothing is asked of a
+        // backend that has not answered yet.
+      } catch (e) {
+        if (cancelled) return
+        const msg = errorMessage(e) || String(e)
+        console.error('[init] failed:', e)
+        dispatchUI({ type: 'set-init-error', error: msg })
+        // Nothing will start the persona read now, so settle the skeleton
+        // rather than leave it pending forever.
+        dispatchPersonas({ type: 'set-loading', loading: false })
+      }
+    })()
+
+    // Persona and config edits arrive over the server-event WebSocket, which
+    // carries the backend's own bus. The routes that write a persona, the
+    // config watcher and the persona file watcher all announce there, so a
+    // window sees an edit whoever made it — this process, an agent's tool call,
+    // or a hand edit on disk — without a watcher of its own. One reconnect loop
+    // covers every window that mounts the stores, the console and flyouts
+    // included; the frame carries no sessionId, so the bridge broadcasts it.
+    const offEvents = connectEvents(
+      (event) => {
+        // Both carry the same instruction: re-read. `config.changed` moves the
+        // session's persona binding (it lives in config.json), the other moves
+        // the files themselves — and the triple is one read either way.
+        if (event === 'personas.changed' || event === 'config.changed') {
+          void loadPersonasTriple(() => cancelled, true)
+        }
+      },
+      // The socket reconnects on its own; a dropped connection is not a
+      // persona failure and must not surface as one.
+      () => undefined,
+    )
+
+    // This window switching which session it follows is main-process state,
+    // not something the backend bus can announce — the pet's session is the
+    // shell's to own. The persona triple is re-read off the broadcast.
+    const offSwitched = window.lucky.events.on('session:switched', () => {
+      void loadPersonasTriple(() => cancelled, true)
+    })
+
+    // Re-derive uiState from each settings:updated broadcast so controlled
+    // inputs reflect the saved value live, without closing + reopening the
+    // window. TTS fields are re-pushed so the pet window's playback and
+    // any open TTS flyout stay in sync with the persisted values.
+    const offSettings = window.lucky.events.on('settings:updated', (payload) => {
+      if (cancelled) return
+      if (payload && typeof payload === 'object') {
+        const next = payload as Settings
+        dispatchUI({ type: 'set-settings', settings: next })
+        syncTtsToChat(next, chat)
+      }
+    })
+
+    return () => {
+      cancelled = true
+      offEvents()
+      offSwitched()
+      offSettings()
+    }
+  }, [dispatchUI, dispatchPersonas, chat, loadPersonasTriple])
+
+  // Backend-owned reads, loaded on the readiness dot's offline→live edge: the
+  // probe (`useHealthProbe`, called once at the window root) is the gate, so a
+  // window that opens before `lucky serve` is ready asks it nothing until it
+  // answers. The re-pull loop covers the cold session fold that follows a ready
+  // verdict — `serve` binds the port before the dsh phase materializes
+  // sessions. `probing` is a transient pre-resolved state on every poll cycle
+  // and is ignored, so this never re-loads on a steady live cycle.
+  useEffect(() => {
+    if (health.state === 'probing') return
+    const live = health.state === 'live'
+    const wasLive = prevLiveRef.current
+    prevLiveRef.current = live
+    if (!live || wasLive || personasState.list.length > 0) return
+    let cancelled = false
+    const deadline = Date.now() + INIT_TIMEOUT_MS
+    void (async () => {
+      const isCancelled = (): boolean => cancelled
+      let persona = await loadPersonasTriple(isCancelled)
+      while (!cancelled && !persona && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, PERSONA_RETRY_MS))
+        if (cancelled) return
+        persona = await loadPersonasTriple(isCancelled, true)
+      }
+      if (cancelled) return
+      if (persona) {
+        console.log('[init] done')
+        return
+      }
+      // The backend answered and the read was retried to its deadline: the
+      // persona really is missing, so say so instead of leaving the skeleton.
+      const msg = `初始化超时：persona 未在 ${INIT_TIMEOUT_MS / 1000}s 内加载。可打开 DevTools 看 console 详情`
+      console.error('[init] timeout:', msg)
+      dispatchUI({ type: 'set-init-error', error: msg })
+      dispatchPersonas({ type: 'set-loading', loading: false })
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [health.state, personasState.list, loadPersonasTriple, dispatchUI, dispatchPersonas])
+}

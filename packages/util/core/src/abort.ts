@@ -7,26 +7,26 @@
 
 export class TimeoutError extends Error {
   constructor(ms: number) {
-    super(`aborted after ${ms}ms`);
-    this.name = 'TimeoutError';
+    super(`aborted after ${ms}ms`)
+    this.name = 'TimeoutError'
   }
 }
 
 /** Combine a parent signal (client disconnect) with a deadline.
  *  Either firing aborts the returned signal. */
 export function withTimeout(parent: AbortSignal | undefined, ms: number): { signal: AbortSignal; cancel: () => void } {
-  const ctrl = new AbortController();
-  const onParent = (): void => ctrl.abort(parent?.reason);
+  const ctrl = new AbortController()
+  const onParent = (): void => { ctrl.abort(parent?.reason) }
   if (parent) {
-    if (parent.aborted) ctrl.abort(parent.reason);
-    else parent.addEventListener('abort', onParent, { once: true });
+    if (parent.aborted) ctrl.abort(parent.reason)
+    else parent.addEventListener('abort', onParent, { once: true })
   }
-  const timer = setTimeout(() => ctrl.abort(new TimeoutError(ms)), ms);
+  const timer = setTimeout(() => { ctrl.abort(new TimeoutError(ms)) }, ms)
   const cancel = (): void => {
-    clearTimeout(timer);
-    if (parent) parent.removeEventListener('abort', onParent);
-  };
+    clearTimeout(timer)
+    if (parent) parent.removeEventListener('abort', onParent)
+  }
   // Auto-cleanup once the signal settles (success path also clears the timer).
-  ctrl.signal.addEventListener('abort', cancel, { once: true });
-  return { signal: ctrl.signal, cancel };
+  ctrl.signal.addEventListener('abort', cancel, { once: true })
+  return { signal: ctrl.signal, cancel }
 }

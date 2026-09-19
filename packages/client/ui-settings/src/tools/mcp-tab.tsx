@@ -1,0 +1,673 @@
+import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
+import { useEffect, useRef, useState } from 'react'
+import { EmptyState, Button, AdaptiveGridSkeleton } from '@lucky/ui-primitives'
+import { Icon } from '@lucky/ui-primitives'
+import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
+import css from '../tools-panel.module.css'
+import { makeScoped } from '../scoped'
+import { McpAddModal, type McpAddPayload } from './mcp-add'
+import { HubSearch } from './hub-search'
+import { CARD_ROW_PX, ROW_STAGGER_MS, rowDelay, tileInitial } from './shared'
+
+const m = makeScoped(css)
+
+/** Browser-callback window for the OAuth flow. The panel polls the server
+ *  list until the park clears — either it connected, or the flow gave up and
+ *  the card stays actionable for a retry. */
+const AUTH_POLL_MS = 2500
+const AUTH_POLL_ATTEMPTS = 120
+
+// `source` discriminates IPC-managed entries (added/edited via this tab,
+// toggleable, removable) from config-sourced seeds (the agent's runtime
+// defaults from `config.json`'s `mcpServers`). Config-sourced seeds are
+// read-only in the UI: their toggle / test / remove affordances are
+// hidden so the user doesn't think a flip in the panel will persist
+// (the backend's POST /:id/toggle and DELETE refuse them with 403).
+interface McpServer {
+  id: string
+  name: string
+  command: string
+  args: string[]
+  env?: Record<string, string>
+  url?: string
+  headers?: Record<string, string>
+  auth?: string
+  status: string
+  toolCount: number
+  lastError?: string
+  /** The endpoint answered 401/403, or the entry is parked on OAuth — the
+   *  card offers the authorization flow instead of a dead end. */
+  needsAuth?: boolean
+  enabled: boolean
+  source?: 'ipc' | 'config'
+}
+interface McpTestFlash {
+  ok: boolean
+  /** The endpoint answered 401/403 — alive but unauthenticated. Rendered
+   *  as 需要认证 instead of the blanket 无法连接. */
+  needsAuth?: boolean
+  /** Fetch-layer failure — lucky's backend itself was unreachable, which
+   *  says nothing about the MCP endpoint. Rendered as 后端不可达. */
+  backendDown?: boolean
+  at: number
+}
+// Single discriminated union covers all three modal states — closed / add /
+// amend / inspect. Replaces three nullable useState slots + the OR-chain in
+// `open={…}` and the triple-clear in `onClose`.
+type McpModalState =
+  | { kind: 'closed' }
+  | { kind: 'add' }
+  | { kind: 'amend'; payload: McpAddPayload }
+  | { kind: 'inspect'; payload: McpAddPayload }
+
+export function McpTab(): React.JSX.Element {
+  const [servers, setServers] = useState<McpServer[] | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [mode, setMode] = useState<McpModalState>({ kind: 'closed' })
+  const [refreshing, setRefreshing] = useState(false)
+  // Per-id locks, never one shared slot: a single hung row must not disable
+  // the same affordance on every other row. `authorizing` outlives the click
+  // (the OAuth flow waits on a browser round-trip).
+  const [testing, setTesting] = useState<Set<string>>(new Set())
+  const [authorizing, setAuthorizing] = useState<Set<string>>(new Set())
+  const [flash, setFlash] = useState<Record<string, McpTestFlash>>({})
+  const [removing, setRemoving] = useState<Set<string>>(new Set())
+  const [toggling, setToggling] = useState<Set<string>>(new Set())
+  // Set on unmount so the authorization poll stops touching state.
+  const gone = useRef(false)
+  useEffect(
+    () => () => {
+      gone.current = true
+    },
+    [],
+  )
+  // True while HubSearch is showing registry hit rows — the SERVERS list
+  // below steps aside so the results replace it, and returns once the
+  // query is cleared.
+  const [searchActive, setSearchActive] = useState(false)
+  const firstLoad = servers === null
+
+  const fetchFast = async (): Promise<McpServer[]> => {
+    try {
+      const list = await window.lucky.mcp.list()
+      const mapped = Array.isArray(list) ? list.map((s: any) => ({ ...s, enabled: s.enabled !== false })) : []
+      setServers(mapped)
+      setLoadError(null)
+      return mapped
+    } catch (e) {
+      if (servers === null) setLoadError(e instanceof Error ? errorMessage(e) : String(e))
+      return []
+    }
+  }
+  // Poll the server list until the just-installed entry appears. mcp.add
+  // connects before returning, but the list refetch can still race the
+  // backend's async write - backoff retries close the "list didn't refresh"
+  // gap. `key` is the installed server's name.
+  async function reloadUntilFound(key?: string): Promise<void> {
+    const want = key?.trim().toLowerCase()
+    const found = (list: McpServer[]): boolean => !want || list.some(s => s.name.toLowerCase() === want)
+    if (found(await fetchFast())) return
+    for (const d of [400, 900, 1500, 2200]) {
+      await new Promise(resolve => window.setTimeout(resolve, d))
+      if (found(await fetchFast())) return
+    }
+  }
+  const fetchFresh = async (): Promise<void> => {
+    setRefreshing(true)
+    try {
+      const list = await window.lucky.mcp.refresh()
+      setServers(Array.isArray(list) ? list.map((s: any) => ({ ...s, enabled: s.enabled !== false })) : [])
+      setLoadError(null)
+    } catch (e) {
+      setLoadError(e instanceof Error ? errorMessage(e) : String(e))
+    } finally {
+      setRefreshing(false)
+    }
+  }
+  useEffect(() => {
+    void fetchFast()
+    void fetchFresh()
+  }, [])
+  // Remote toggle (another window) → refetch so the status pill + the
+  // Tools tab reconcile. The backend relays toggles over the events WS as
+  // `mcp.enabled-changed`; the panel only mounts while its page is active,
+  // so the socket lives exactly as long as the list does.
+  useEffect(
+    () =>
+      connectEvents(
+        (event) => {
+          if (event === 'mcp.enabled-changed') void fetchFast()
+        },
+        () => {},
+      ),
+    [],
+  )
+  async function toggle(id: string, enabled: boolean): Promise<void> {
+    if (toggling.has(id)) return
+    setToggling(prev => new Set(prev).add(id))
+    try {
+      // Re-enable: probe first via the test endpoint. If the probe fails
+      // (无法连接) or throws, abort the re-enable — the optimistic
+      // enabled flip hasn't happened yet, so no revert is needed. The
+      // probe result lands in the shared `flash` state so the user sees
+      // the same 可连接 / 无法连接 overlay they'd see from the test
+      // button. A 401/403 counts as reachable: the server answers, it
+      // just needs authorization — enabling it is what parks it so the
+      // 授权 affordance appears.
+      if (enabled) {
+        let probeOk = false
+        try {
+          const r = await window.lucky.mcp.test(id)
+          probeOk = !!r?.ok || !!r?.needsAuth
+          setFlash(prev => ({
+            ...prev,
+            [id]: { ok: probeOk, needsAuth: !!r?.needsAuth, backendDown: !r || !!r.backendDown, at: Date.now() },
+          }))
+        } catch {
+          setFlash(prev => ({ ...prev, [id]: { ok: false, backendDown: true, at: Date.now() } }))
+        }
+        window.setTimeout(() => {
+          setFlash((prev) => {
+            const cur = prev[id]
+            if (!cur) return prev
+            if (Date.now() - cur.at >= 1500) {
+              const next = { ...prev }
+              delete next[id]
+              return next
+            }
+            return prev
+          })
+        }, 1600)
+        if (!probeOk) return
+      }
+      // Optimistic flip + toggle, then re-read the list so the new live
+      // status (connected / error) lands. Without this fetchFast the
+      // optimistic enabled flip reads as IDLE-status-while-ON (cached
+      // status only refreshes on the next refetch).
+      setServers(prev => (prev ?? []).map(s => (s.id === id ? { ...s, enabled } : s)))
+      const r = await window.lucky.mcp.toggle({ id, enabled })
+      if (!r) throw new Error('后端不可达')
+      void fetchFast()
+    } catch (e) {
+      // Toggle threw after the optimistic flip — revert.
+      setServers(prev => (prev ?? []).map(s => (s.id === id ? { ...s, enabled: !enabled } : s)))
+      setLoadError(e instanceof Error ? errorMessage(e) : String(e))
+    } finally {
+      window.setTimeout(() => {
+        setToggling((prev) => {
+          const next = new Set(prev)
+          next.delete(id)
+          return next
+        })
+      }, 220)
+    }
+  }
+  /** Payload union → the add/update request body (transport-tagged). auth
+   *  rides along: PUT replaces the whole spec, so dropping it would strip
+   *  a hub-installed `auth: 'oauth'` marker from the entry. */
+  function toBody(
+    payload: McpAddPayload,
+  ):
+    | { name: string; command: string; args: string[]; env?: Record<string, string> }
+    | { name: string; url: string; headers?: Record<string, string>; auth?: 'oauth' } {
+    return 'command' in payload
+      ? { name: payload.name, command: payload.command, args: payload.args, env: payload.env }
+      : {
+        name: payload.name,
+        url: payload.url,
+        ...(payload.auth ? { auth: payload.auth } : {}),
+        ...(payload.headers ? { headers: payload.headers } : {}),
+      }
+  }
+  /** Write paths arrive as the main process's BackendResult envelope —
+   *  unwrap it so both the HTTP failure (`{ok:false,status,error}` — a
+   *  rolled-back remote add/amend surfaces here) and the "saved but
+   *  connect probe failed" route body (`data.status === 'error'`, stdio)
+   *  reach the modal's inline error. A parked (auth: oauth) entry is
+   *  `data.status === 'error'` too but nothing failed: it saved and waits
+   *  for the authorization flow, so it closes the modal as a success. */
+  function unwrap(
+    r: NonNullable<Awaited<ReturnType<typeof window.lucky.mcp.add>>>,
+    savedMsg: string,
+  ): { ok: boolean; error?: string } {
+    if (!r.ok) return { ok: false, error: r.error ?? `HTTP ${r.status}` }
+    if (r.data?.needsAuth) return { ok: true }
+    if (r.data?.status === 'error') return { ok: false, error: r.data.error ?? savedMsg }
+    return { ok: true }
+  }
+  async function add(payload: McpAddPayload): Promise<{ ok: boolean; error?: string }> {
+    // The backend connects before returning — that handshake is the only
+    // one. A remote entry whose handshake fails is rolled back server-side
+    // (nothing lands on disk) and arrives as an HTTP error; stdio saves
+    // either way and surfaces as data.status='error'. A null return means
+    // the IPC layer rejected the request (network down, 409 duplicate).
+    const r = await window.lucky.mcp.add(toBody(payload))
+    void fetchFast()
+    if (!r) return { ok: false, error: '后端不可达 — 检查 lucky 是否在运行' }
+    return unwrap(r, 'manifest 已保存，但连接到 server 失败')
+  }
+  async function amend(id: string, payload: McpAddPayload): Promise<{ ok: boolean; error?: string }> {
+    // Same single-handshake contract as `add`; a failed remote amend
+    // restores the previous manifest server-side and arrives as an HTTP
+    // error. A stdio spec that can't connect saves with status='error'
+    // and we forward that to the modal so the user can edit again.
+    const r = await window.lucky.mcp.update(id, toBody(payload))
+    void fetchFast()
+    if (!r) return { ok: false, error: '后端不可达 — 检查 lucky 是否在运行' }
+    return unwrap(r, 'manifest 已更新，但重新连接失败')
+  }
+  function remove(id: string): void {
+    if (removing.has(id)) return
+    setRemoving(prev => new Set(prev).add(id))
+    window.setTimeout(async () => {
+      try {
+        await window.lucky.mcp.remove(id)
+        await fetchFresh()
+      } finally {
+        setRemoving((prev) => {
+          const next = new Set(prev)
+          next.delete(id)
+          return next
+        })
+      }
+    }, 280)
+  }
+  async function test(id: string): Promise<void> {
+    if (testing.has(id)) return
+    setTesting(prev => new Set(prev).add(id))
+    try {
+      const r = await window.lucky.mcp.test(id)
+      const ok = !!r?.ok
+      setFlash(prev => ({
+        ...prev,
+        [id]: { ok, needsAuth: !!r?.needsAuth, backendDown: !r || !!r.backendDown, at: Date.now() },
+      }))
+      window.setTimeout(() => {
+        setFlash((prev) => {
+          const cur = prev[id]
+          if (!cur) return prev
+          if (Date.now() - cur.at >= 1500) {
+            const next = { ...prev }
+            delete next[id]
+            return next
+          }
+          return prev
+        })
+      }, 1600)
+      await fetchFast()
+    } catch {
+      setFlash(prev => ({ ...prev, [id]: { ok: false, backendDown: true, at: Date.now() } }))
+    } finally {
+      setTesting((prev) => {
+        const next = new Set(prev)
+        next.delete(id)
+        return next
+      })
+    }
+  }
+  /** Start the backend's OAuth flow for a parked server, then re-read the
+   *  list until the park clears. The backend answers as soon as the flow is
+   *  launched (the browser callback is minutes away), so this poll is what
+   *  reports the outcome. */
+  async function authorize(id: string): Promise<void> {
+    if (authorizing.has(id)) return
+    setAuthorizing(prev => new Set(prev).add(id))
+    try {
+      const r = await window.lucky.mcp.authenticate(id)
+      if (!r) {
+        setLoadError('后端不可达 — 检查 lucky 是否在运行')
+        return
+      }
+      if (!r.ok) {
+        setLoadError(r.error ?? '授权未能启动')
+        return
+      }
+      for (let i = 0; i < AUTH_POLL_ATTEMPTS && !gone.current; i++) {
+        await new Promise(resolve => window.setTimeout(resolve, AUTH_POLL_MS))
+        const list = await fetchFast()
+        if (!list.some(s => s.id === id && s.needsAuth)) break
+      }
+    } finally {
+      setAuthorizing((prev) => {
+        const next = new Set(prev)
+        next.delete(id)
+        return next
+      })
+    }
+  }
+
+  // Registry hits install as servers named after the hit, so the
+  // installed server's name is the key HubSearch badges as INSTALLED.
+  // Lowercased: the match in HubSearch is case-insensitive.
+  const installedKeys = new Set((servers ?? []).map(s => s.name.toLowerCase()))
+
+  /** Server row → the modal payload matching its transport. auth rides
+   *  along so an edit of a hub-installed OAuth entry keeps its marker. */
+  function payloadOf(s: McpServer): McpAddPayload {
+    return s.url
+      ? {
+        name: s.name,
+        url: s.url,
+        ...(s.auth === 'oauth' ? { auth: s.auth } : {}),
+        ...(s.headers ? { headers: s.headers } : {}),
+      }
+      : { name: s.name, command: s.command, args: s.args, env: s.env }
+  }
+
+  return (
+    // No wrapping Card — flat page: header row + search + list on canvas.
+    <section className="panel-page">
+      <header className="panel-page-head">
+        <div className="panel-page-title">
+          <h3>MCP Servers</h3>
+          <span className="panel-page-sub">
+            {refreshing ? '正在重新探测每个 server…' : '搜索官方 MCP Registry · 一键安装 · 或手动添加'}
+          </span>
+        </div>
+        <div className="panel-page-actions">
+          <Button variant="ghost" onClick={() => void fetchFresh()} disabled={refreshing}>
+            <Icon name="reset" size={12} /> 刷新
+          </Button>
+          <Button variant="primary" onClick={() => { setMode({ kind: 'add' }) }}>
+            <Icon name="plus" size={12} /> 手动添加
+          </Button>
+        </div>
+      </header>
+
+      <HubSearch
+        kind="mcp"
+        installedKeys={installedKeys}
+        onInstalled={(key) => {
+          void reloadUntilFound(key)
+        }}
+        onActiveChange={setSearchActive}
+        placeholder="搜索 MCP Registry — github, filesystem, slack, sqlite…"
+      />
+
+      <div className="skills-installed" hidden={searchActive}>
+        <div className="skills-zone-head">
+          <span className="skills-zone-eyebrow">SERVERS</span>
+          <span className="skills-zone-meta">{servers === null ? '加载中…' : `${(servers ?? []).length} 个`}</span>
+        </div>
+
+        {loadError ? (
+          <EmptyState
+            variant="error"
+            title="加载失败"
+            hint={loadError}
+            action={{ label: '重试', onClick: () => void fetchFresh() }}
+          />
+        ) : firstLoad ? (
+          <AdaptiveGridSkeleton
+            variant="row"
+            rowHeight={CARD_ROW_PX}
+            staggerMs={ROW_STAGGER_MS}
+            min={2}
+            onSkip={() => { setServers([]) }}
+            skipHint="点击跳过加载"
+          />
+        ) : servers.length === 0 ? (
+          <EmptyState
+            variant="empty"
+            title="还没有 MCP server"
+            hint="在上方搜索官方 Registry 一键安装，或点「手动添加」填 manifest"
+          />
+        ) : (
+          <div className="hit-list">
+            {servers.map((s, i) => (
+              <McpCard
+                key={s.id}
+                server={s}
+                delay={i}
+                testing={testing.has(s.id)}
+                authorizing={authorizing.has(s.id)}
+                flash={flash[s.id] ?? null}
+                removing={removing.has(s.id)}
+                toggling={toggling.has(s.id)}
+                onRemove={() => { remove(s.id) }}
+                onTest={() => void test(s.id)}
+                onAuthorize={() => void authorize(s.id)}
+                onEdit={() => {
+                  setMode({
+                    kind: 'amend',
+                    payload: payloadOf(s),
+                  }) }
+                }
+                onView={() => {
+                  setMode({
+                    kind: 'inspect',
+                    payload: payloadOf(s),
+                  }) }
+                }
+                onToggle={() => void toggle(s.id, !s.enabled)}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+
+      <McpAddModal
+        open={mode.kind !== 'closed'}
+        editing={mode.kind === 'amend' || mode.kind === 'inspect' ? mode.payload : null}
+        readOnly={mode.kind === 'inspect'}
+        existingNames={servers?.map(s => s.id) ?? []}
+        onClose={() => { setMode({ kind: 'closed' }) }}
+        onSubmit={mode.kind === 'amend' ? p => amend(mode.payload.name, p) : add}
+      />
+    </section>
+  )
+}
+
+interface McpCardProps {
+  server: McpServer
+  delay: number
+  testing: boolean
+  /** The OAuth flow for this row is running — its start round-trip plus the
+   *  browser callback. */
+  authorizing: boolean
+  flash: McpTestFlash | null
+  removing: boolean
+  toggling: boolean
+  onRemove: () => void
+  onTest: () => void
+  /** Starts the OAuth flow (rows reporting needsAuth only). */
+  onAuthorize: () => void
+  onEdit: () => void
+  /** Opens the inspect modal — only fires for read-only (config-sourced)
+   *  cards; writable cards route right-click to onEdit instead. */
+  onView: () => void
+  onToggle: () => void
+}
+
+function McpCard({
+  server,
+  delay,
+  testing,
+  authorizing,
+  flash,
+  removing,
+  toggling,
+  onRemove,
+  onTest,
+  onAuthorize,
+  onEdit,
+  onView,
+  onToggle,
+}: McpCardProps): React.JSX.Element {
+  // Status pill tint: green when connected, red on error, neutral
+  // otherwise. Disabled wins over the live status — a freshly-disabled
+  // server reads OFF (muted card) even if the cached status is still
+  // CONNECTED.
+  const enabledAndOk = server.enabled && server.status === 'connected'
+  const enabledAndErr = server.enabled && server.status === 'error'
+  const stateLabel = !server.enabled
+    ? 'OFF'
+    : server.status === 'connected'
+      ? 'CONNECTED'
+      : server.status === 'error'
+        ? 'ERROR'
+        : server.status === 'pending'
+          ? 'PENDING'
+          : server.status.toUpperCase()
+  const cardClass = [
+    'hit-card',
+    server.source === 'config' ? '' : 'is-clickable',
+    !server.enabled ? 'is-off' : enabledAndErr ? 'is-error' : '',
+    testing ? 'is-testing' : '',
+    toggling ? 'is-toggling' : '',
+    flash ? (flash.ok ? 'is-flash-ok' : 'is-flash-err') : '',
+    removing ? 'is-removing' : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+  // Config-sourced seeds are read-only — the card body must not
+  // toggle (POST /:id/toggle refuses with 403), but the right-click
+  // affordance stays: it opens the inspect modal so the user can
+  // still see the manifest. Click + keyboard remain inert.
+  const readOnly = server.source === 'config'
+  const statusTagClass = enabledAndOk ? ' hit-tag--ok' : enabledAndErr ? ' hit-tag--danger' : ''
+  return (
+    <div
+      role={readOnly ? undefined : 'button'}
+      tabIndex={readOnly ? undefined : 0}
+      className={cardClass}
+      style={{ '--row-delay': rowDelay(delay) } as React.CSSProperties}
+      onClick={readOnly ? undefined : onToggle}
+      onContextMenu={
+        readOnly
+          ? (e) => {
+            e.preventDefault()
+            onView()
+          }
+          : (e) => {
+            e.preventDefault()
+            onEdit()
+          }
+      }
+      onKeyDown={
+        readOnly
+          ? undefined
+          : (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              onToggle()
+            }
+          }
+      }
+      aria-label={
+        readOnly
+          ? `${server.name}（来源 config.json，只读 · 右键查看）`
+          : `${server.enabled ? '关闭' : '开启'} ${server.name}（右键编辑 manifest）`
+      }
+    >
+      <span className="hit-card-icon" aria-hidden>
+        {tileInitial(server.name)}
+      </span>
+      <div className="hit-card-info">
+        <div className="hit-card-name-line">
+          <span className="hit-card-name">{server.name}</span>
+          <span className="reg-card-right-hint" aria-hidden>
+            <Icon name="mouse-right" />
+          </span>
+          <span className="hit-card-byline">{server.toolCount} tools</span>
+        </div>
+        {/* Transport-aware: stdio shows a shell `$ command args` line; http/sse
+            carries a `url` with no command, so render the remote endpoint with
+            an outbound glyph instead of an empty shell prompt. */}
+        <div className="hit-card-desc hit-card-desc--id">
+          {server.url ? (
+            <>↗ {server.url}</>
+          ) : (
+            <>
+              $ {server.command} {server.args.join(' ')}
+            </>
+          )}
+        </div>
+        <div className="hit-card-tags">
+          <span className={`hit-tag hit-card-status${statusTagClass}`}>{stateLabel}</span>
+          {readOnly ? (
+            <span className="hit-tag" title="来源：config.json（只读）">
+              config.json
+            </span>
+          ) : null}
+          {server.lastError ? (
+            <span className={m('hit-tag hit-tag--danger')} title={server.lastError}>
+              !
+            </span>
+          ) : null}
+        </div>
+      </div>
+      <div className="hit-card-actions">
+        <span className="hit-card-source">{server.url ? 'remote' : 'stdio'}</span>
+        {/* Test button — backend /test accepts BOTH sources and BOTH
+            transports (stdio spawn / remote initialize probe), so every
+            card keeps the affordance. Remove + toggle stay locked to
+            IPC-managed entries. */}
+        {server.command || server.url || !readOnly ? (
+          <span className="hit-card-mini-actions">
+            {/* Authorization entry point — the flash pill is a transient
+                verdict (absolute, pointer-events:none), so the affordance
+                lives here, where the row's parking state is persistent. */}
+            {server.needsAuth ? (
+              <button
+                type="button"
+                className="reg-card-mini-btn"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onAuthorize()
+                }}
+                disabled={authorizing}
+                title="在浏览器中完成 OAuth 授权"
+                aria-label={`授权 ${server.name}`}
+              >
+                <span className={authorizing ? m('reg-card-spinner') : ''} aria-hidden>
+                  {authorizing ? null : <Icon name="globe" size={11} />}
+                </span>
+              </button>
+            ) : null}
+            {server.command || server.url ? (
+              <button
+                type="button"
+                className={`reg-card-mini-btn${testing ? ' is-testing' : ''}`}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onTest()
+                }}
+                disabled={testing}
+                title="测试连通性"
+                aria-label={`测试 ${server.name} 连通性`}
+              >
+                <span className={testing ? m('reg-card-spinner') : ''} aria-hidden>
+                  {testing ? null : <Icon name="send" size={11} />}
+                </span>
+              </button>
+            ) : null}
+            {server.source !== 'config' ? (
+              <button
+                type="button"
+                className="reg-card-mini-btn is-danger"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onRemove()
+                }}
+                title="删除"
+              >
+                <Icon name="trash" size={11} />
+              </button>
+            ) : null}
+          </span>
+        ) : null}
+      </div>
+      {flash ? (
+        <div className={m('reg-card-flash')} aria-live="polite">
+          <span className={m('reg-card-flash-pill')}>
+            <Icon name={flash.ok ? 'check' : 'alert-triangle'} size={16} />
+            <span>
+              {flash.ok ? '可连接' : flash.needsAuth ? '需要认证' : flash.backendDown ? '后端不可达' : '无法连接'}
+            </span>
+          </span>
+        </div>
+      ) : null}
+    </div>
+  )
+}

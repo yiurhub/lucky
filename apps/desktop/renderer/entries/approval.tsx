@@ -2,25 +2,25 @@
 // entry: skip the shared heavy entry and boot into a minimal chunk for
 // instant first open. The diff preview (diff2html + jsdiff) is itself lazily
 // loaded inside ApprovalWindow, so a no-diff approval loads even less.
-import { createRoot } from 'react-dom/client';
-import { applyActiveThemeCss, applyDshTheme, connectDshThemeBridge } from '@renderer/ui/theme';
-import '../dsh-theme.css';
-import '../style.css';
-import '../style-console.css';
-import { ApprovalWindow } from '@renderer/ui/window/approval-window';
+import { createRoot } from 'react-dom/client'
+import { applyActiveThemeCss, applyDshTheme, connectDshThemeBridge } from '@lucky/ui-theme/theme.js'
+import '@lucky/ui-theme/dsh-theme.css'
+import '../style.css'
+import '../style-console.css'
+import { ApprovalWindow } from '@renderer/pages/window/approval-window'
 
-document.documentElement.dataset.window = 'approval';
+document.documentElement.dataset.window = 'approval'
 // Apply dsh theme (light/dark mode and community plugin overrides)
-applyDshTheme();
-connectDshThemeBridge();
+applyDshTheme()
+connectDshThemeBridge()
 // Apply the active theme's CSS so the approval popup matches the picked theme.
-applyActiveThemeCss();
+applyActiveThemeCss()
 window.addEventListener('storage', (e) => {
   // dsh theme key changed — re-apply the theme
   if (e.key === 'dsh:theme-mode') {
-    applyDshTheme();
+    applyDshTheme()
   }
-});
+})
 
-const target = document.getElementById('app');
-if (target) createRoot(target).render(<ApprovalWindow />);
+const target = document.getElementById('app')
+if (target) createRoot(target).render(<ApprovalWindow />)

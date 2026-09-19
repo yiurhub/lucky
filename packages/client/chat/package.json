@@ -1,0 +1,42 @@
+{
+  "name": "@lucky/chat",
+  "version": "0.1.0",
+  "description": "@lucky/chat \u2014 the pet window's conversation view: the message bubble, the composer input, its triggers and the SSE turn client",
+  "type": "module",
+  "files": [
+    "src/**",
+    "package.json"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@deepseek-ai/dsh-client-ui-primitives": "^0.1.5-rc.2",
+    "@deepseek-ai/dsh-file-reference": "^0.1.5-rc.2",
+    "@lucky/client-runtime": "workspace:*",
+    "@lucky/contracts": "workspace:*",
+    "@lucky/ui-primitives": "workspace:*",
+    "animejs": "^4.5.0",
+    "clsx": "^2.0.0",
+    "markdown-it": "^14.2.0",
+    "react": "^18.3.1"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "exports": {
+    "./bubble.js": {
+      "types": "./src/bubble.tsx",
+      "default": "./src/bubble.tsx"
+    },
+    "./input.js": {
+      "types": "./src/input.tsx",
+      "default": "./src/input.tsx"
+    },
+    "./sse-client.js": {
+      "types": "./src/sse-client.ts",
+      "default": "./src/sse-client.ts"
+    },
+    "./dsh-theme.css": "./src/dsh-theme.css",
+    "./package.json": "./package.json",
+    "./generative-ui/gu.css": "./src/generative-ui/gu.css"
+  }
+}

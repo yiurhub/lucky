@@ -26,7 +26,7 @@ kind: "package-group"
 |---|---|---|
 | [`skill/`](skill/README.zh.md) | `~/.lucky/skills` 仓库：扫描与解析、经七个适配器的枢纽搜索/下载、安装隔离审查、完整性检查、提示词渲染 | ——（纯模块） |
 | [`skill-knowledge/`](skill-knowledge/README.zh.md) | 内置 skill 正文 + provider：角色知识库的工作流，与 dsh 自带内置 skill 同一种形态 | 注册到 `ctx.skills` 上 |
-| [`@lucky/dsh-skill`](../../plugins/lucky-skill/src/index.ts) | dsh 插件：每个已安装技能注册一条 `ctx.skills` 条目，经桥服务与文件系统监听保持同步，被关掉的技能是禁用而非注销，并安装内置 provider | 提供 `luckySkillBridge` |
+| [`@lucky/dsh-skill`](../../plugins/lucky-skill/src/index.ts) | dsh 插件：把 dsh 自己的文件系统技能 provider 挂到 lucky 的技能根上，发现、frontmatter 解析、调用策略与目录监听全归 dsh | 仅提供该行 |
 
 仓库还有两个非 dsh 消费者：[`@lucky/api-server`](../api/server/src/routes/capability/skills.ts) 经 `/api/v1/skills` 承担全部管理操作，[`@lucky/bootstrap`](../boot/bootstrap/src/setup.ts) 把 `initDefaultSkills()` 作为 `skills` 启动阶段调用。
 

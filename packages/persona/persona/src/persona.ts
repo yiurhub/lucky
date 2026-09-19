@@ -1,9 +1,10 @@
-import { mkdir, readFile, writeFile, readdir, stat, access, rename } from 'node:fs/promises';
-import { join } from 'node:path';
-import type { Persona } from '@lucky/settings';
-import { getLuckyDir } from '@lucky/home-paths';
-import { loadConfig, writeConfig, reloadConfig } from '@lucky/settings/store.js';
-import { dispatch, EVENTS } from '@lucky/events';
+import { mkdir, readFile, writeFile, readdir, stat, access, rename } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { Persona } from '@lucky/settings'
+import { getLuckyDir } from '@lucky/home-paths'
+import { loadConfig, writeConfig, reloadConfig } from '@lucky/settings/store.js'
+import { dispatch, EVENTS } from '@lucky/events'
+import { startPersonaWatch } from './watch.js'
 
 export const DEFAULT_PERSONA: Persona = {
   id: 'lucky',
@@ -19,9 +20,9 @@ export const DEFAULT_PERSONA: Persona = {
     idleTriggerMs: 12_000,
     lipSyncParam: 'ParamMouthOpenY',
   },
-};
-import { getSession } from '@lucky/session/sessions.js';
-const CHARS_DIR = join(getLuckyDir(), 'characters');
+}
+import { getSession } from '@lucky/session/sessions.js'
+const CHARS_DIR = join(getLuckyDir(), 'characters')
 
 /** Ensure the built-in `lucky` persona exists on disk. Lazy: only runs
  *  when something actually asks for it (the first chat turn, or a
@@ -32,17 +33,17 @@ const CHARS_DIR = join(getLuckyDir(), 'characters');
  *  lookup recreate it. Other persona ids are untouched here;
  *  `writePersona` owns their lifecycle. */
 export async function ensureDefaultPersona(): Promise<void> {
-  const luckyDir = join(CHARS_DIR, 'lucky');
-  await mkdir(luckyDir, { recursive: true });
-  const p = join(luckyDir, 'persona.json');
+  const luckyDir = join(CHARS_DIR, 'lucky')
+  await mkdir(luckyDir, { recursive: true })
+  const p = join(luckyDir, 'persona.json')
   // Strict lazy: only seed when the file genuinely does not exist. Any
   // user-edited persona on disk — even if it's empty, even if it's the
   // same JSON we would write — is left alone. The `id` is the identity
   // ("lucky"); if the file is there it represents the user's choice and
   // we never overwrite it.
-  if (await pathExists(p)) return;
-  await writeFile(p, JSON.stringify(DEFAULT_PERSONA, null, 2));
-  invalidatePersonaCache();
+  if (await pathExists(p)) return
+  await writeFile(p, JSON.stringify(DEFAULT_PERSONA, null, 2))
+  invalidatePersonaCache()
 }
 
 /** Persist a Persona to disk. Used by the persona edit tool; the
@@ -50,13 +51,14 @@ export async function ensureDefaultPersona(): Promise<void> {
  *  the IPC layer). Atomic write via rename so a partial failure can't
  *  corrupt the on-disk persona. */
 export async function writePersona(persona: Persona): Promise<void> {
-  const dir = join(CHARS_DIR, persona.id);
-  await mkdir(dir, { recursive: true });
-  const target = join(dir, 'persona.json');
-  const tmp = `${target}.tmp.${process.pid}.${Date.now()}`;
-  await writeFile(tmp, JSON.stringify(persona, null, 2));
-  await rename(tmp, target);
-  invalidatePersonaCache();
+  const dir = join(CHARS_DIR, persona.id)
+  await mkdir(dir, { recursive: true })
+  const target = join(dir, 'persona.json')
+  const tmp = `${target}.tmp.${process.pid}.${Date.now()}`
+  await writeFile(tmp, JSON.stringify(persona, null, 2))
+  await rename(tmp, target)
+  invalidatePersonaCache()
+  dispatch(EVENTS.PERSONAS_CHANGED)
 }
 
 // Cache of every persona.json in CHARS_DIR, keyed on each file's mtime.
@@ -65,37 +67,40 @@ export async function writePersona(persona: Persona): Promise<void> {
 // edit too — a directory-mtime key misses it (editing a file inside a
 // directory does not touch the directory's mtime on Windows). Bounded by
 // the number of personas on disk (typically 1-3).
-let personasCache: { key: string; entries: Persona[] } | null = null;
+let personasCache: { key: string; entries: Persona[] } | null = null
 
 export async function listPersonas(): Promise<Persona[]> {
-  await ensureDir();
+  await ensureDir()
   try {
-    const dirs = (await readdir(CHARS_DIR, { withFileTypes: true })).filter((d) => d.isDirectory());
-    const stats = await Promise.all(dirs.map((d) => stat(join(CHARS_DIR, d.name, 'persona.json')).catch(() => null)));
+    const dirs = (await readdir(CHARS_DIR, { withFileTypes: true })).filter(d => d.isDirectory())
+    const stats = await Promise.all(dirs.map(d => stat(join(CHARS_DIR, d.name, 'persona.json')).catch(() => null)))
     const present = dirs
       .map((d, i) => ({ id: d.name, path: join(CHARS_DIR, d.name, 'persona.json'), mtimeMs: stats[i]?.mtimeMs }))
-      .flatMap((f) => (f.mtimeMs === undefined ? [] : [f]));
-    const key = present.map((f) => `${f.id}:${f.mtimeMs}`).join('|');
-    if (personasCache && personasCache.key === key) return personasCache.entries;
+      .flatMap(f => (f.mtimeMs === undefined ? [] : [f]))
+    const key = present.map(f => `${f.id}:${f.mtimeMs}`).join('|')
+    if (personasCache && personasCache.key === key) return personasCache.entries
     const parsed = await Promise.all(
       present.map(async (f): Promise<Persona | null> => {
         try {
-          return { ...(JSON.parse(await readFile(f.path, 'utf-8')) as Persona), id: f.id };
+          return { ...(JSON.parse(await readFile(f.path, 'utf-8')) as Persona), id: f.id }
         } catch {
-          return null;
+          return null
         }
-      })
-    );
-    const entries = parsed.filter((p): p is Persona => p !== null);
-    personasCache = { key, entries };
-    return entries;
+      }),
+    )
+    const entries = parsed.filter((p): p is Persona => p !== null)
+    personasCache = { key, entries }
+    return entries
   } catch {
-    return [];
+    return []
   }
 }
 
-function invalidatePersonaCache(): void {
-  personasCache = null;
+/** Drop the cached persona list. The watcher calls this for an edit that never
+ *  went through `writePersona` — a hand edit, or an agent's tool call landing
+ *  from the dsh side. */
+export function invalidatePersonaCache(): void {
+  personasCache = null
 }
 
 export async function getPersona(id: string): Promise<Persona | undefined> {
@@ -103,52 +108,55 @@ export async function getPersona(id: string): Promise<Persona | undefined> {
   // for it. Without this hook, a fresh install would surface DEFAULT_PERSONA
   // in-memory only (writePersona / setSessionPersona would crash on no
   // directory) and persona switching would silently no-op.
-  if (id === 'lucky') await ensureDefaultPersona();
-  return (await listPersonas()).find((p) => p.id === id);
+  if (id === 'lucky') await ensureDefaultPersona()
+  return (await listPersonas()).find(p => p.id === id)
 }
 
 async function ensureDir(): Promise<void> {
-  await mkdir(CHARS_DIR, { recursive: true });
+  await mkdir(CHARS_DIR, { recursive: true })
+  // The watcher needs the directory to exist, and the boot path deliberately
+  // writes nothing before a persona is asked for — so it comes up here.
+  startPersonaWatch()
 }
 
 async function pathExists(p: string): Promise<boolean> {
   try {
-    await access(p);
-    return true;
+    await access(p)
+    return true
   } catch {
-    return false;
+    return false
   }
 }
 
 export async function setSessionPersona(sid: string, pid: string): Promise<boolean> {
-  if (!(await getPersona(pid))) return false;
+  if (!(await getPersona(pid))) return false
   // config.json's personas map is the binding's single source of truth (the
   // dsh log cannot carry it, and no twin needs to exist for the binding to
   // apply on the session's next turn). The write alone is the success
   // signal — callers gate the session id themselves.
-  const cfg = loadConfig();
-  writeConfig({ ...cfg, personas: { ...(cfg.personas ?? {}), [sid]: pid } });
-  reloadConfig();
+  const cfg = loadConfig()
+  writeConfig({ ...cfg, personas: { ...(cfg.personas ?? {}), [sid]: pid } })
+  reloadConfig()
   // The binding is lucky's own store, so the session-list redraw rides lucky's
   // own bus event — the same one every dsh-side session change uses.
-  dispatch(EVENTS.SESSION_META_CHANGED, { sessionId: sid });
-  return true;
+  dispatch(EVENTS.SESSION_META_CHANGED, { sessionId: sid })
+  return true
 }
 
 /** Every session → persona-id binding (config.json's personas map). The
  *  lucky-persona prompt section prewarms from this so a session's own card
  *  is rendered on its first assembly after a restart. */
-export async function listPersonaBindings(): Promise<Record<string, string>> {
-  return { ...(loadConfig().personas ?? {}) };
+export function listPersonaBindings(): Promise<Record<string, string>> {
+  return Promise.resolve({ ...(loadConfig().personas ?? {}) })
 }
 
 export async function getSessionPersona(sid: string): Promise<Persona> {
-  const bound = loadConfig().personas?.[sid];
-  if (bound) return (await getPersona(bound)) || DEFAULT_PERSONA;
-  const s = await getSession(sid);
+  const bound = loadConfig().personas?.[sid]
+  if (bound) return (await getPersona(bound)) || DEFAULT_PERSONA
+  const s = await getSession(sid)
   // Unbound sessions (dsh-native, or lucky sessions never switched) resolve
   // to the on-disk default persona — the same card a session explicitly
   // bound to `lucky` gets, so restarts and new agents stay consistent.
-  const id = s?.config?.persona || 'lucky';
-  return (await getPersona(id)) || DEFAULT_PERSONA;
+  const id = s?.config?.persona || 'lucky'
+  return (await getPersona(id)) || DEFAULT_PERSONA
 }

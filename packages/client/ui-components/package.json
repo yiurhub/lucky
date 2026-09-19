@@ -1,0 +1,63 @@
+{
+  "name": "@lucky/ui-components",
+  "version": "0.1.0",
+  "description": "@lucky/ui-components — the desktop's composed widgets (modals, toasts, the action panel, the provider icon) and the curated icon set",
+  "type": "module",
+  "files": [
+    "src/**",
+    "package.json"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@lucky/chat": "workspace:*",
+    "@lucky/client-runtime": "workspace:*",
+    "@lucky/contracts": "workspace:*",
+    "@lucky/live2d-stage": "workspace:*",
+    "@lucky/ui-primitives": "workspace:*",
+    "animejs": "^4.5.0",
+    "react": "^18.3.1"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "exports": {
+    "./action-panel.js": {
+      "types": "./src/action-panel.tsx",
+      "default": "./src/action-panel.tsx"
+    },
+    "./bubble-overlay.js": {
+      "types": "./src/bubble-overlay.tsx",
+      "default": "./src/bubble-overlay.tsx"
+    },
+    "./diff.js": {
+      "types": "./src/diff.ts",
+      "default": "./src/diff.ts"
+    },
+    "./form-modal/index.js": {
+      "types": "./src/form-modal/index.ts",
+      "default": "./src/form-modal/index.ts"
+    },
+    "./heartbeat-dot.js": {
+      "types": "./src/heartbeat-dot.tsx",
+      "default": "./src/heartbeat-dot.tsx"
+    },
+    "./icon-picker.js": {
+      "types": "./src/icon-picker.tsx",
+      "default": "./src/icon-picker.tsx"
+    },
+    "./inspector-seal.js": {
+      "types": "./src/inspector-seal.tsx",
+      "default": "./src/inspector-seal.tsx"
+    },
+    "./provider-icon.js": {
+      "types": "./src/provider-icon.tsx",
+      "default": "./src/provider-icon.tsx"
+    },
+    "./toast.js": {
+      "types": "./src/toast.tsx",
+      "default": "./src/toast.tsx"
+    },
+    "./dsh-theme.css": "./src/dsh-theme.css",
+    "./package.json": "./package.json"
+  }
+}

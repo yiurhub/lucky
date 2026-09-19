@@ -1,3 +1,4 @@
+import { errorMessage } from '@lucky/util-core/errors.js'
 /** Pluggable install sources for Skills + MCP. Each source is a fetch-based
  *  adapter behind a uniform `search()` contract so the settings window can
  *  search/install across multiple registries, toggle built-ins on/off, and
@@ -5,61 +6,61 @@
  *  built-in defaults are defined in code and never persisted. Install is
  *  not centralised — skills download files in skill.ts, MCP writes the
  *  hit's `spec` via the mcp route. */
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { getLuckyDir } from '@lucky/home-paths';
-import type { McpServerSpec } from '@lucky/settings';
-import type { SkillAdapter } from '@lucky/skill/sources/types.js';
-import { PROVIDER_PRESETS, CURATED_MODELS } from '@lucky/providers/presets.js';
-import logger from '@lucky/util-core/logger.js';
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { getLuckyDir } from '@lucky/home-paths'
+import type { McpServerSpec } from '@lucky/settings'
+import type { SkillAdapter } from '@lucky/skill/sources/types.js'
+import { PROVIDER_PRESETS, CURATED_MODELS } from '@lucky/providers/presets.js'
+import logger from '@lucky/util-core/logger.js'
 
-const log = logger('registry');
-const REGISTRIES_FILE = join(getLuckyDir(), 'registries.json');
-const TIMEOUT_MS = 30_000;
+const log = logger('registry')
+const REGISTRIES_FILE = join(getLuckyDir(), 'registries.json')
+const TIMEOUT_MS = 30_000
 
-export type RegistryKind = 'skill' | 'mcp' | 'provider';
+export type RegistryKind = 'skill' | 'mcp' | 'provider'
 
-export type McpAdapter = 'official' | 'catalog';
-export type AnyAdapter = SkillAdapter | McpAdapter | 'modelsdev' | 'openai' | 'anthropic' | 'presets';
+export type McpAdapter = 'official' | 'catalog'
+export type AnyAdapter = SkillAdapter | McpAdapter | 'modelsdev' | 'openai' | 'anthropic' | 'presets'
 
 export interface RegistrySource {
-  id: string;
-  kind: RegistryKind;
-  name: string;
-  baseUrl: string;
+  id: string
+  kind: RegistryKind
+  name: string
+  baseUrl: string
   /** true = code-defined default; false = user-added via registries.json */
-  builtin: boolean;
+  builtin: boolean
   /** Selects which adapter parses search results / install fetches.
    *  Provider: 'modelsdev' (default) | 'openai' | 'anthropic'.
    *  Skill:    see {@link SkillAdapter} (default 'skillsh').
    *  MCP:      see {@link McpAdapter} (default 'official'). */
-  adapter?: AnyAdapter;
+  adapter?: AnyAdapter
 }
 
 export interface RegistryHit {
   /** Install id: skill hub id (`owner/repo/slug`) or MCP registry name. */
-  id: string;
+  id: string
   /** Stable dedupe key across sources — e.g. `anthropics/skills/pdf`,
    *  `clawhub/<slug>`, `well-known:<host>/<name>`. Duplicates with lower
    *  trust are dropped in {@link unifiedMerge}. */
-  identifier: string;
+  identifier: string
   /** Which source produced this hit (so install knows where to resolve). */
-  registryId: string;
-  name: string;
-  description?: string;
+  registryId: string
+  name: string
+  description?: string
   /** Namespace / owner-repo, for display. */
-  source: string;
-  installs?: number;
+  source: string
+  installs?: number
   /** Trust tier — drives dedupe priority (builtin > trusted > community). */
-  trust: 'builtin' | 'trusted' | 'community';
+  trust: 'builtin' | 'trusted' | 'community'
   /** MCP only: resolved connection spec, written verbatim on install. */
-  spec?: McpServerSpec;
+  spec?: McpServerSpec
   /** MCP only: transport label for the card badge. */
-  transport?: string;
+  transport?: string
 }
 
 // Trust rank — identical at all three use sites in hermes (skills_guard.py:44).
-export const TRUST_RANK: Record<string, number> = { builtin: 2, trusted: 1, community: 0 };
+export const TRUST_RANK: Record<string, number> = { builtin: 2, trusted: 1, community: 0 }
 
 // Built-in sources — baseUrl values are adapter defaults, overridable by a
 // custom source of the same id. Skill + MCP sources mirror hermes's
@@ -135,19 +136,19 @@ export const BUILTIN_SOURCES: readonly RegistrySource[] = [
     builtin: true,
     adapter: 'modelsdev',
   },
-];
+]
 
 /** One row of the adapter catalog served to the manage-sources UI (mirrors
  *  the desktop's shared AdapterMeta contract). Adding an adapter = a row
  *  here + the adapter module + the SKILL_ADAPTERS map entry. */
 export interface AdapterMeta {
-  id: string;
-  kind: RegistryKind;
-  label: string;
-  sub: string;
-  baseUrlRequired: boolean;
-  baseUrlPlaceholder?: string;
-  searchable: boolean;
+  id: string
+  kind: RegistryKind
+  label: string
+  sub: string
+  baseUrlRequired: boolean
+  baseUrlPlaceholder?: string
+  searchable: boolean
 }
 
 /** Static adapter directory — the source of truth the settings UI renders
@@ -271,7 +272,7 @@ export const ADAPTER_CATALOG: readonly AdapterMeta[] = [
     baseUrlPlaceholder: 'https://api.anthropic.com/v1',
     searchable: false,
   },
-];
+]
 
 /** Built-in MCP catalog entries — curated servers shipped with lucky.
  *  These are individual servers (not searchable sources); returned directly
@@ -311,46 +312,46 @@ export const BUILTIN_MCP_ENTRIES: readonly RegistryHit[] = [
     spec: { url: 'http://127.0.0.1:8000/mcp' },
     transport: 'http',
   },
-];
+]
 
 /** Install a built-in MCP catalog entry into config.json's mcpServers. */
 export async function installMcpCatalogEntry(name: string): Promise<RegistryHit> {
-  const hit = BUILTIN_MCP_ENTRIES.find((e) => e.id === name);
-  if (!hit) throw new Error(`MCP catalog entry "${name}" not found`);
-  if (!hit.spec) throw new Error(`no spec for "${name}"`);
-  const { loadConfig, writeConfig } = await import('@lucky/settings/store.js');
-  const cfg = loadConfig();
+  const hit = BUILTIN_MCP_ENTRIES.find(e => e.id === name)
+  if (!hit) throw new Error(`MCP catalog entry "${name}" not found`)
+  if (!hit.spec) throw new Error(`no spec for "${name}"`)
+  const { loadConfig, writeConfig } = await import('@lucky/settings/store.js')
+  const cfg = loadConfig()
   if (!cfg.mcpServers) (cfg as any).mcpServers = {};
-  (cfg.mcpServers as Record<string, McpServerSpec>)[name] = hit.spec;
-  writeConfig(cfg);
-  return hit;
+  (cfg.mcpServers)[name] = hit.spec
+  writeConfig(cfg)
+  return hit
 }
 
 /** Preview face of one MCP server (official-registry entry or catalog row) —
  *  the route wraps it with kind/id/registryId into the desktop contract. */
 export interface McpServerDetail {
-  name: string;
+  name: string
   /** Absolute http(s) image URL when the source carries one. */
-  icon?: string;
-  title?: string;
-  description?: string;
-  version?: string;
-  readme?: string;
-  repositoryUrl?: string;
-  remotes?: Array<{ type?: string; url: string }>;
-  packages?: Array<{ registryType?: string; identifier?: string; runtimeHint?: string }>;
-  installCommand?: string;
-  spec?: McpServerSpec;
-  transport?: string;
-  auth?: string;
+  icon?: string
+  title?: string
+  description?: string
+  version?: string
+  readme?: string
+  repositoryUrl?: string
+  remotes?: Array<{ type?: string; url: string }>
+  packages?: Array<{ registryType?: string; identifier?: string; runtimeHint?: string }>
+  installCommand?: string
+  spec?: McpServerSpec
+  transport?: string
+  auth?: string
 }
 
 /** Built-in catalog row → preview detail. No network; `source` (a docs /
  *  repo link) rides as repositoryUrl, the spec's auth flag is lifted. */
 export function mcpCatalogDetail(id: string): McpServerDetail | undefined {
-  const hit = BUILTIN_MCP_ENTRIES.find((e) => e.id === id);
-  if (!hit) return undefined;
-  const auth = hit.spec && 'auth' in hit.spec ? hit.spec.auth : undefined;
+  const hit = BUILTIN_MCP_ENTRIES.find(e => e.id === id)
+  if (!hit) return undefined
+  const auth = hit.spec && 'auth' in hit.spec ? hit.spec.auth : undefined
   return {
     name: hit.name,
     ...(hit.description ? { description: hit.description } : {}),
@@ -358,138 +359,138 @@ export function mcpCatalogDetail(id: string): McpServerDetail | undefined {
     ...(hit.spec ? { spec: hit.spec } : {}),
     ...(hit.transport ? { transport: hit.transport } : {}),
     ...(auth ? { auth } : {}),
-  };
+  }
 }
 
 interface RegistriesDisk {
   /** Built-in ids the user has turned off. */
-  disabled?: string[];
+  disabled?: string[]
   /** User-added sources. `builtin` is never persisted — custom entries are
    *  by definition not built-ins, so it's forced to false on read. */
-  custom?: Array<Omit<RegistrySource, 'builtin'>>;
+  custom?: Array<Omit<RegistrySource, 'builtin'>>
 }
 
 async function loadDisk(): Promise<RegistriesDisk> {
   try {
-    return JSON.parse(await readFile(REGISTRIES_FILE, 'utf-8')) as RegistriesDisk;
+    return JSON.parse(await readFile(REGISTRIES_FILE, 'utf-8')) as RegistriesDisk
   } catch {
-    return {};
+    return {}
   }
 }
 
 async function saveDisk(d: RegistriesDisk): Promise<void> {
-  await mkdir(getLuckyDir(), { recursive: true });
-  await writeFile(REGISTRIES_FILE, JSON.stringify(d, null, 2));
+  await mkdir(getLuckyDir(), { recursive: true })
+  await writeFile(REGISTRIES_FILE, JSON.stringify(d, null, 2))
 }
 
 /** Effective sources for a kind = enabled built-ins + custom sources of that kind. */
 export async function effectiveSources(kind: RegistryKind): Promise<RegistrySource[]> {
-  const d = await loadDisk();
-  const disabled = new Set(d.disabled ?? []);
-  const builtins = BUILTIN_SOURCES.filter((s) => s.kind === kind && !disabled.has(s.id));
+  const d = await loadDisk()
+  const disabled = new Set(d.disabled ?? [])
+  const builtins = BUILTIN_SOURCES.filter(s => s.kind === kind && !disabled.has(s.id))
   const customs = (d.custom ?? [])
-    .filter((s) => s.kind === kind && s.id && s.baseUrl)
-    .map((s) => ({ ...s, builtin: false }));
-  return [...builtins, ...customs];
+    .filter(s => s.kind === kind && s.id && s.baseUrl)
+    .map(s => ({ ...s, builtin: false }))
+  return [...builtins, ...customs]
 }
 
 /** Every source (both kinds) with its current enabled flag — for the manage UI. */
 export async function listManageableSources(): Promise<Array<RegistrySource & { enabled: boolean }>> {
-  const d = await loadDisk();
-  const disabled = new Set(d.disabled ?? []);
-  const builtins = BUILTIN_SOURCES.map((s) => ({ ...s, enabled: !disabled.has(s.id) }));
+  const d = await loadDisk()
+  const disabled = new Set(d.disabled ?? [])
+  const builtins = BUILTIN_SOURCES.map(s => ({ ...s, enabled: !disabled.has(s.id) }))
   const customs = (d.custom ?? [])
-    .filter((s) => s.id && s.baseUrl)
-    .map((s) => ({ ...s, builtin: false, enabled: true }));
-  return [...builtins, ...customs];
+    .filter(s => s.id && s.baseUrl)
+    .map(s => ({ ...s, builtin: false, enabled: true }))
+  return [...builtins, ...customs]
 }
 
 /** Replace the user overrides. Built-ins are reconciled from `sources`'s
  *  enabled flags + custom entries; built-in definitions are never persisted. */
 export async function setManageableSources(sources: Array<RegistrySource & { enabled: boolean }>): Promise<void> {
-  const disabled = sources.filter((s) => s.builtin && !s.enabled).map((s) => s.id);
+  const disabled = sources.filter(s => s.builtin && !s.enabled).map(s => s.id)
   const custom = sources
-    .filter((s) => !s.builtin)
+    .filter(s => !s.builtin)
     .map((s) => {
-      const { id, kind, name, baseUrl, adapter } = s;
-      return adapter ? { id, kind, name, baseUrl, adapter } : { id, kind, name, baseUrl };
-    });
-  await saveDisk({ disabled, custom });
+      const { id, kind, name, baseUrl, adapter } = s
+      return adapter ? { id, kind, name, baseUrl, adapter } : { id, kind, name, baseUrl }
+    })
+  await saveDisk({ disabled, custom })
 }
 
 /** Resolve a hub's baseUrl by source id (default skills.sh for skills). */
 export async function sourceBaseUrl(registryId?: string): Promise<string> {
-  const d = await loadDisk();
-  const all = [...BUILTIN_SOURCES, ...(d.custom ?? [])];
-  const found = registryId ? all.find((s) => s.id === registryId) : undefined;
-  return found?.baseUrl ?? BUILTIN_SOURCES[0].baseUrl;
+  const d = await loadDisk()
+  const all = [...BUILTIN_SOURCES, ...(d.custom ?? [])]
+  const found = registryId ? all.find(s => s.id === registryId) : undefined
+  return found?.baseUrl ?? BUILTIN_SOURCES[0].baseUrl
 }
 
 // HTTP helper with timeout — aborts the request when TIMEOUT_MS elapses.
 async function httpGet<T>(url: string): Promise<T> {
-  const c = new AbortController();
-  const t = setTimeout(() => c.abort(), TIMEOUT_MS);
+  const c = new AbortController()
+  const t = setTimeout(() => { c.abort() }, TIMEOUT_MS)
   try {
-    const res = await fetch(url, { signal: c.signal });
-    if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
-    return (await res.json()) as T;
+    const res = await fetch(url, { signal: c.signal })
+    if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`)
+    return (await res.json()) as T
   } finally {
-    clearTimeout(t);
+    clearTimeout(t)
   }
 }
 
 // MCP adapter — official-registry-compatible: GET {base}/v0/servers.
 // No server-side keyword search exists, so we page-bounded-fetch and dedupe.
 interface OfficialRemote {
-  type?: string;
-  url: string;
+  type?: string
+  url: string
 }
 interface OfficialPkgArg {
-  value?: string;
-  type?: string;
+  value?: string
+  type?: string
 }
 interface OfficialPackage {
   /** Package host — "npm" | "pypi" | "oci" | … selects the default runner. */
-  registryType?: string;
+  registryType?: string
   /** Package name on that host (what npx/uvx invokes). */
-  identifier?: string;
+  identifier?: string
   /** Explicit runner hint ("npx", "uvx", …) when the registry names one. */
-  runtimeHint?: string;
+  runtimeHint?: string
   /** Runner flags preceding the package name (e.g. npx's `-y`). */
-  runtimeArguments?: OfficialPkgArg[];
-  transport?: { type?: string; command?: string; args?: string[] };
+  runtimeArguments?: OfficialPkgArg[]
+  transport?: { type?: string; command?: string; args?: string[] }
 }
 interface OfficialServer {
   server: {
-    name: string;
-    title?: string;
-    description?: string;
-    version?: string;
-    readme?: string;
+    name: string
+    title?: string
+    description?: string
+    version?: string
+    readme?: string
     /** Brand marks — the registry ships these as an array, not a scalar. */
-    icons?: Array<{ src?: string; mimeType?: string }>;
-    repository?: { url?: string };
-    remotes?: OfficialRemote[];
-    packages?: OfficialPackage[];
-  };
-  _meta?: Record<string, { isLatest?: boolean }>;
+    icons?: Array<{ src?: string; mimeType?: string }>
+    repository?: { url?: string }
+    remotes?: OfficialRemote[]
+    packages?: OfficialPackage[]
+  }
+  _meta?: Record<string, { isLatest?: boolean }>
 }
 interface OfficialResp {
-  servers?: OfficialServer[];
-  metadata?: { nextCursor?: string };
+  servers?: OfficialServer[]
+  metadata?: { nextCursor?: string }
 }
 
 // Page size + cap for a single search. The registry exposes a server-side
 // `search` (substring on name) but the cursor may still spill to multiple
 // pages — bounded so a wildcard-y query can't crawl forever.
-const MCP_PAGE_LIMIT = 50;
-const MCP_MAX_PAGES = 4;
+const MCP_PAGE_LIMIT = 50
+const MCP_MAX_PAGES = 4
 
 // registryType → default runner. The registry's stdio packages carry the
 // package name + host but NOT a pre-resolved command, so the command is
 // derived from the host's standard runner. Hosts without a known runner
 // return null and the UI hides their install button.
-const PACKAGE_RUNNERS: Record<string, string> = { npm: 'npx', pypi: 'uvx' };
+const PACKAGE_RUNNERS: Record<string, string> = { npm: 'npx', pypi: 'uvx' }
 
 /** Map one registry server entry to a connection spec + transport label.
  *  Prefers a remote (http/sse) endpoint; falls back to the first stdio
@@ -499,21 +500,21 @@ const PACKAGE_RUNNERS: Record<string, string> = { npm: 'npx', pypi: 'uvx' };
 function specFromOfficial(s: OfficialServer['server']): { spec: McpServerSpec; transport: string } | null {
   // The dsh mcp-client speaks Streamable HTTP only — an SSE-only remote is
   // not installable, so it is skipped rather than offered as a broken entry.
-  const remote = s.remotes?.find((r) => r.url && r.type !== 'sse');
-  if (remote) return { spec: { url: remote.url }, transport: 'http' };
-  const pkg = s.packages?.find((p) => p.transport?.type === 'stdio');
+  const remote = s.remotes?.find(r => r.url && r.type !== 'sse')
+  if (remote) return { spec: { url: remote.url }, transport: 'http' }
+  const pkg = s.packages?.find(p => p.transport?.type === 'stdio')
   if (pkg) {
     const command =
-      pkg.transport?.command ?? pkg.runtimeHint ?? (pkg.registryType ? PACKAGE_RUNNERS[pkg.registryType] : undefined);
+      pkg.transport?.command ?? pkg.runtimeHint ?? (pkg.registryType ? PACKAGE_RUNNERS[pkg.registryType] : undefined)
     if (command && pkg.identifier) {
       const args = [
-        ...(pkg.runtimeArguments ?? []).map((a) => a.value).filter((v): v is string => !!v),
+        ...(pkg.runtimeArguments ?? []).map(a => a.value).filter((v): v is string => !!v),
         pkg.identifier,
-      ];
-      return { spec: { command, args }, transport: 'stdio' };
+      ]
+      return { spec: { command, args }, transport: 'stdio' }
     }
   }
-  return null;
+  return null
 }
 
 /** Preview detail for one official-registry server — GET
@@ -524,18 +525,18 @@ function specFromOfficial(s: OfficialServer['server']): { spec: McpServerSpec; t
 export async function mcpOfficialDetail(src: RegistrySource, id: string): Promise<McpServerDetail> {
   // The registry exposes detail under a version path only; the bare
   // /v0/servers/{id} form 404s for every server.
-  const j = await httpGet<OfficialServer>(`${src.baseUrl}/v0/servers/${encodeURIComponent(id)}/versions/latest`);
-  const s = j.server;
-  const resolved = specFromOfficial(s);
-  let installCommand: string | undefined;
+  const j = await httpGet<OfficialServer>(`${src.baseUrl}/v0/servers/${encodeURIComponent(id)}/versions/latest`)
+  const s = j.server
+  const resolved = specFromOfficial(s)
+  let installCommand: string | undefined
   if (resolved) {
     installCommand =
-      'command' in resolved.spec ? [resolved.spec.command, ...(resolved.spec.args ?? [])].join(' ') : resolved.spec.url;
+      'command' in resolved.spec ? [resolved.spec.command, ...(resolved.spec.args ?? [])].join(' ') : resolved.spec.url
   }
-  const repositoryUrl = typeof s.repository?.url === 'string' && s.repository.url ? s.repository.url : undefined;
+  const repositoryUrl = typeof s.repository?.url === 'string' && s.repository.url ? s.repository.url : undefined
   // Same posture as ProviderPreview.icon — only absolute http(s) URLs ride.
-  const iconSrc = s.icons?.find((i) => i.src)?.src;
-  const icon = typeof iconSrc === 'string' && /^https?:\/\//i.test(iconSrc) ? iconSrc : undefined;
+  const iconSrc = s.icons?.find(i => i.src)?.src
+  const icon = typeof iconSrc === 'string' && /^https?:\/\//i.test(iconSrc) ? iconSrc : undefined
   return {
     name: s.name,
     ...(icon ? { icon } : {}),
@@ -545,48 +546,48 @@ export async function mcpOfficialDetail(src: RegistrySource, id: string): Promis
     ...(s.readme ? { readme: s.readme } : {}),
     ...(repositoryUrl ? { repositoryUrl } : {}),
     ...(s.remotes?.length
-      ? { remotes: s.remotes.map((r) => ({ ...(r.type ? { type: r.type } : {}), url: r.url })) }
+      ? { remotes: s.remotes.map(r => ({ ...(r.type ? { type: r.type } : {}), url: r.url })) }
       : {}),
     ...(s.packages?.length
       ? {
-          packages: s.packages.map((p) => ({
-            ...(p.registryType ? { registryType: p.registryType } : {}),
-            ...(p.identifier ? { identifier: p.identifier } : {}),
-            ...(p.runtimeHint ? { runtimeHint: p.runtimeHint } : {}),
-          })),
-        }
+        packages: s.packages.map(p => ({
+          ...(p.registryType ? { registryType: p.registryType } : {}),
+          ...(p.identifier ? { identifier: p.identifier } : {}),
+          ...(p.runtimeHint ? { runtimeHint: p.runtimeHint } : {}),
+        })),
+      }
       : {}),
     ...(installCommand ? { installCommand } : {}),
     ...(resolved ? { spec: resolved.spec, transport: resolved.transport } : {}),
-  };
+  }
 }
 
 async function mcpOfficialSearch(src: RegistrySource, q: string): Promise<RegistryHit[]> {
-  const k = q.trim();
-  if (k.length < 2) return [];
+  const k = q.trim()
+  if (k.length < 2) return []
   // Dedupe by server.name, keeping the isLatest version (the registry
   // lists every version).
-  const byName = new Map<string, OfficialServer>();
-  let cursor: string | undefined;
+  const byName = new Map<string, OfficialServer>()
+  let cursor: string | undefined
   for (let page = 0; page < MCP_MAX_PAGES; page++) {
-    const params = new URLSearchParams({ limit: String(MCP_PAGE_LIMIT), search: k });
-    if (cursor) params.set('cursor', cursor);
-    const j = await httpGet<OfficialResp>(`${src.baseUrl}/v0/servers?${params.toString()}`);
+    const params = new URLSearchParams({ limit: String(MCP_PAGE_LIMIT), search: k })
+    if (cursor) params.set('cursor', cursor)
+    const j = await httpGet<OfficialResp>(`${src.baseUrl}/v0/servers?${params.toString()}`)
     for (const e of j.servers ?? []) {
-      const n = e.server?.name;
-      if (!n) continue;
-      const cur = byName.get(n);
-      const curLatest = cur?._meta?.['io.modelcontextprotocol.registry/official']?.isLatest;
-      const eLatest = e._meta?.['io.modelcontextprotocol.registry/official']?.isLatest;
-      if (!cur || (!curLatest && eLatest)) byName.set(n, e);
+      const n = e.server?.name
+      if (!n) continue
+      const cur = byName.get(n)
+      const curLatest = cur?._meta?.['io.modelcontextprotocol.registry/official']?.isLatest
+      const eLatest = e._meta?.['io.modelcontextprotocol.registry/official']?.isLatest
+      if (!cur || (!curLatest && eLatest)) byName.set(n, e)
     }
-    cursor = j.metadata?.nextCursor;
-    if (!cursor) break;
+    cursor = j.metadata?.nextCursor
+    if (!cursor) break
   }
-  const hits: RegistryHit[] = [];
+  const hits: RegistryHit[] = []
   for (const e of byName.values()) {
-    const s = e.server;
-    const resolved = specFromOfficial(s);
+    const s = e.server
+    const resolved = specFromOfficial(s)
     hits.push({
       id: s.name,
       identifier: s.name,
@@ -596,36 +597,36 @@ async function mcpOfficialSearch(src: RegistrySource, q: string): Promise<Regist
       source: s.name,
       trust: 'community' as const,
       ...(resolved ? { spec: resolved.spec, transport: resolved.transport } : {}),
-    });
+    })
   }
-  return hits.slice(0, 50);
+  return hits.slice(0, 50)
 }
 
 // MCP catalog adapter — in-memory filter over BUILTIN_MCP_ENTRIES.
 // No external I/O; the entries are shipped inline in this module.
 function catalogMcpSearch(q: string): RegistryHit[] {
-  const query = q.trim().toLowerCase();
-  if (query.length < 2) return [...BUILTIN_MCP_ENTRIES];
+  const query = q.trim().toLowerCase()
+  if (query.length < 2) return [...BUILTIN_MCP_ENTRIES]
   return BUILTIN_MCP_ENTRIES.filter((e) => {
-    const text = `${e.name} ${e.description} ${e.source}`.toLowerCase();
-    return text.includes(query);
-  });
+    const text = `${e.name} ${e.description} ${e.source}`.toLowerCase()
+    return text.includes(query)
+  })
 }
 
 // Provider adapter — modelsdev: GET {baseUrl} (the full catalog dump).
-async function providerModelsdevSearch(_src: RegistrySource, _q: string): Promise<RegistryHit[]> {
+function providerModelsdevSearch(_src: RegistrySource, _q: string): Promise<RegistryHit[]> {
   // models.dev is a large JSON dump; the actual search is implemented by the
   // frontend against the full catalog. For the registry search we just return
   // the source itself as a "browse" entry.
-  return [];
+  return Promise.resolve([])
 }
 
 // Provider adapter — presets: in-memory search over PROVIDER_PRESETS +
 // CURATED_MODELS. No external I/O.
 function presetProviderSearch(src: RegistrySource, q: string): RegistryHit[] {
-  const query = q.trim().toLowerCase();
+  const query = q.trim().toLowerCase()
   if (query.length < 2) {
-    return PROVIDER_PRESETS.map((p) => ({
+    return PROVIDER_PRESETS.map(p => ({
       id: p.id,
       identifier: `preset/${p.id}`,
       registryId: src.id,
@@ -633,13 +634,13 @@ function presetProviderSearch(src: RegistrySource, q: string): RegistryHit[] {
       description: `${p.baseUrl} · ${CURATED_MODELS[p.id]?.length ?? 0} models`,
       source: 'built-in presets',
       trust: 'builtin' as const,
-    }));
+    }))
   }
   return PROVIDER_PRESETS.filter((p) => {
-    const models = CURATED_MODELS[p.id] ?? [];
-    const text = `${p.id} ${p.name} ${p.baseUrl} ${models.join(' ')}`.toLowerCase();
-    return text.includes(query);
-  }).map((p) => ({
+    const models = CURATED_MODELS[p.id] ?? []
+    const text = `${p.id} ${p.name} ${p.baseUrl} ${models.join(' ')}`.toLowerCase()
+    return text.includes(query)
+  }).map(p => ({
     id: p.id,
     identifier: `preset/${p.id}`,
     registryId: src.id,
@@ -647,13 +648,13 @@ function presetProviderSearch(src: RegistrySource, q: string): RegistryHit[] {
     description: `${p.baseUrl} · ${CURATED_MODELS[p.id]?.length ?? 0} models`,
     source: 'built-in presets',
     trust: 'builtin' as const,
-  }));
+  }))
 }
 
 // Aggregate search across all enabled sources of a kind.
 export interface SearchOutcome {
-  results: RegistryHit[];
-  errors: string[];
+  results: RegistryHit[]
+  errors: string[]
 }
 
 /** Parallel fan-out with overall deadline (hermes `unified_search`,
@@ -661,28 +662,28 @@ export interface SearchOutcome {
  *  the deadline are abandoned (never block the caller).  Results are
  *  deduplicated by `identifier`, preferring higher trust rank. */
 export async function search(kind: RegistryKind, q: string): Promise<SearchOutcome> {
-  const sources = await effectiveSources(kind);
-  if (sources.length === 0) return { results: [], errors: [] };
+  const sources = await effectiveSources(kind)
+  if (sources.length === 0) return { results: [], errors: [] }
 
-  const results: RegistryHit[] = [];
-  const errors: string[] = [];
+  const results: RegistryHit[] = []
+  const errors: string[] = []
 
   // Per-source timeout: each adapter gets SEARCH_TIMEOUT_MS; if it's not
   // done by then, its promise resolves to [].  `Promise.allSettled` then
   // returns as soon as every job finishes (fast or timed-out), never blocking
   // forever on a single slow source.
-  const SEARCH_TIMEOUT_MS = 15_000;
+  const SEARCH_TIMEOUT_MS = 15_000
 
   const jobs = sources.map(async (src): Promise<RegistryHit[]> => {
     try {
-      const adapter = src.adapter ?? (src.kind === 'skill' ? 'skillsh' : src.kind === 'mcp' ? 'official' : 'modelsdev');
-      let searchP: Promise<RegistryHit[]>;
+      const adapter = src.adapter ?? (src.kind === 'skill' ? 'skillsh' : src.kind === 'mcp' ? 'official' : 'modelsdev')
+      let searchP: Promise<RegistryHit[]>
       if (src.kind === 'skill') {
-        const { SKILL_ADAPTERS } = await import('@lucky/skill/sources/index.js');
-        const a = SKILL_ADAPTERS[(adapter as SkillAdapter) ?? 'skillsh'] ?? SKILL_ADAPTERS.skillsh;
-        searchP = a.search(src, q);
+        const { SKILL_ADAPTERS } = await import('@lucky/skill/sources/index.js')
+        const a = SKILL_ADAPTERS[(adapter as SkillAdapter) ?? 'skillsh'] ?? SKILL_ADAPTERS.skillsh
+        searchP = a.search(src, q)
       } else if (src.kind === 'mcp') {
-        searchP = adapter === 'catalog' ? Promise.resolve(catalogMcpSearch(q)) : mcpOfficialSearch(src, q);
+        searchP = adapter === 'catalog' ? Promise.resolve(catalogMcpSearch(q)) : mcpOfficialSearch(src, q)
       } else {
         // openai/anthropic sources carry no searchable index of their own:
         // their catalogs are read per source by the provider route's
@@ -693,49 +694,49 @@ export async function search(kind: RegistryKind, q: string): Promise<SearchOutco
             ? Promise.resolve(presetProviderSearch(src, q))
             : adapter === 'openai' || adapter === 'anthropic'
               ? Promise.resolve([])
-              : providerModelsdevSearch(src, q);
+              : providerModelsdevSearch(src, q)
       }
       // Race the adapter against the per-source timeout.
       return await Promise.race([
         searchP,
-        new Promise<[]>((resolve) => setTimeout(() => resolve([]), SEARCH_TIMEOUT_MS)),
-      ]);
-    } catch (e: any) {
-      const msg = `${src.name}: ${e?.message ?? String(e)}`;
-      errors.push(msg);
-      log.warn({ src: src.id, err: e?.message ?? String(e) }, 'registry search failed');
-      return [];
+        new Promise<[]>(resolve => setTimeout(() => { resolve([]) }, SEARCH_TIMEOUT_MS)),
+      ])
+    } catch (e) {
+      const msg = `${src.name}: ${errorMessage(e)}`
+      errors.push(msg)
+      log.warn({ src: src.id, err: errorMessage(e) }, 'registry search failed')
+      return []
     }
-  });
+  })
 
   // `Promise.allSettled` never rejects and returns once every job settles
   // (either the adapter resolved or the per-source timeout fired).
-  const settled = await Promise.allSettled(jobs);
+  const settled = await Promise.allSettled(jobs)
   for (const s of settled) {
-    if (s.status === 'fulfilled') results.push(...s.value);
+    if (s.status === 'fulfilled') results.push(...s.value)
   }
 
   // Unified merge: dedupe by identifier, prefer higher trust rank
   // (hermes _TRUST_RANK: builtin=2, trusted=1, community=0).
-  const seen = new Map<string, RegistryHit>();
+  const seen = new Map<string, RegistryHit>()
   for (const r of results) {
-    const cur = seen.get(r.identifier);
+    const cur = seen.get(r.identifier)
     if (!cur) {
-      seen.set(r.identifier, r);
+      seen.set(r.identifier, r)
     } else if ((TRUST_RANK[r.trust] ?? 0) > (TRUST_RANK[cur.trust] ?? 0)) {
-      seen.set(r.identifier, r);
+      seen.set(r.identifier, r)
     }
   }
-  return { results: [...seen.values()], errors };
+  return { results: [...seen.values()], errors }
 }
 
 /** Resolve the skill adapter a source selected (install/preview dispatch).
  *  Custom sources keep their chosen adapter — unknown values fall back to
  *  skillsh instead of being silently swapped. */
 export async function resolveSkillAdapter(
-  src: Pick<RegistrySource, 'adapter' | 'id'>
+  src: Pick<RegistrySource, 'adapter' | 'id'>,
 ): Promise<import('@lucky/skill/sources/types.js').SkillSourceAdapter> {
-  const adapter = (src.adapter ?? 'skillsh') as SkillAdapter;
-  const { SKILL_ADAPTERS } = await import('@lucky/skill/sources/index.js');
-  return SKILL_ADAPTERS[adapter] ?? SKILL_ADAPTERS.skillsh;
+  const adapter = (src.adapter ?? 'skillsh') as SkillAdapter
+  const { SKILL_ADAPTERS } = await import('@lucky/skill/sources/index.js')
+  return SKILL_ADAPTERS[adapter] ?? SKILL_ADAPTERS.skillsh
 }

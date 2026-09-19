@@ -1,0 +1,41 @@
+{
+  "name": "@lucky/ui-primitives",
+  "version": "0.1.0",
+  "description": "@lucky/ui-primitives — the desktop renderer's shared UI kit (controls, layout, overlays, the icon set)",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./code-editor.js": {
+      "types": "./src/code-editor.tsx",
+      "default": "./src/code-editor.tsx"
+    },
+    "./config-viewer.js": {
+      "types": "./src/config-viewer.tsx",
+      "default": "./src/config-viewer.tsx"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src/**",
+    "package.json"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@codemirror/lang-javascript": "^6.2.0",
+    "@codemirror/lang-json": "^6.0.2",
+    "@codemirror/lang-markdown": "^6.5.0",
+    "@deepseek-ai/dsh-client-ui-primitives": "^0.1.5-rc.2",
+    "@icon-park/react": "^1.4.2",
+    "@lucky/contracts": "workspace:*",
+    "@uiw/react-codemirror": "^4.25.10",
+    "@uiw/react-json-view": "^2.0.0-alpha.43",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

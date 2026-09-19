@@ -47,8 +47,8 @@ Hub hosts are not configured here: a skill source is a `/api/v1/registry` source
 - **The store.** `USER_SKILLS_DIR`, `list()`, `get(name)`, `exists(name)`, `search(keyword)`, plus the integrity pair `verify(name)` / `verifyAll()` — directory, SKILL.md, validated frontmatter, and the source sidecar.
 - **The hub.** `searchHub(query, baseUrl?)`, `downloadHub(id, baseUrl?)`, `install(hubId, registryId?)`, `installSource(source)`, `initDefaultSkills()`, `update(name)`, `uninstall(name)`.
 - **The dsh-native view.** `registrySkills()` and `registryGet(name)` project the shared catalog's non-lucky entries into the same row shape, so one panel lists both without conflating who owns the body.
-- **Prompt rendering.** `load(name, sessionId?)`, `loadAll()`, `preprocessSkillContent(content, skillDir?, sessionId?)`, `validate(content)`.
-- **The toggles.** `getDisabled()` / `setDisabled(name, enabled)` over `~/.lucky/skills.json`.
+- **Prompt rendering.** `load(name, sessionId?)`, `preprocessSkillContent(content, skillDir?, sessionId?)`, `validate(content)`.
+- **The toggles.** `setDisabled(name, enabled)` rewrites the skill's own `disable-model-invocation` frontmatter — the provider's switch, so the state reads the same on every surface — and `InstalledSkill.enabled` reports it.
 - **The adapters.** `SKILL_ADAPTERS` and the `SkillSourceAdapter` contract from `@lucky/skill/sources/index.js` and `/sources/types.js`.
 
 ### Observable success and failures
@@ -57,9 +57,7 @@ An install either lands a complete directory or refuses: a bundle whose file pat
 
 `load()` answers `null` for a disabled skill, exactly as it would for a missing one, so an off skill is invisible to the model. With the host up it asks `ctx.skills` first and falls back to the local store when the registry read throws; a `modelInvocable: false` entry never renders. The loaded body is prefixed with the skill's base directory and has `${CLAUDE_SKILL_DIR}` and `${CLAUDE_SESSION_ID}` expanded, so a skill that shells out to bundled scripts resolves them.
 
-`loadAll()` renders the available-skills index and truncates it past 8,000 characters with an explicit truncation marker — the listing can never crowd out the conversation, and the per-skill body still loads in full through the skill tool.
-
-The plugin re-syncs on every change: the hub paths poke `luckySkillBridge.refresh()` (instant and deterministic) and a recursive filesystem watcher on the skills root catches everything else — hand edits, a directory added by another tool — debounced 300 ms. Disabled skills still register, with both invocation flags off: invisible to model and user surfaces on both loops, still listed for management. A name outside dsh's kebab-case grammar is skipped — it could never be addressed through the registry anyway.
+The catalog the model reads is dsh's, not this service's: `plugins/lucky-skill` mounts `@deepseek-ai/dsh-skill-filesystem` over the skills root, and dsh's `tool-skill` renders the `<available_skills>` index and serves the per-skill body. What lives here is the hub round-trip and the on-disk store — install writes files, the provider's watcher picks them up, and `frontmatter.ts` applies the provider's own parsing rules so both sides agree on what a skill is.
 
 -----
 
@@ -83,6 +81,7 @@ This section explains the store's shape, the adapter dispatch and the prompt pat
 | File | Role |
 |---|---|
 | [`src/skill.ts`](src/skill.ts) | Store scan and parse, hub search/download, install with quarantine, integrity checks, prompt rendering, default bootstrap |
+| [`src/frontmatter.ts`](src/frontmatter.ts) | SKILL.md frontmatter by dsh's provider rules — the split, the lenient field fallbacks, the invocation switch |
 | [`src/sources/index.ts`](src/sources/index.ts) | The `SKILL_ADAPTERS` map — the single dispatch table for every source |
 | [`src/sources/types.ts`](src/sources/types.ts) | `SkillAdapter` discriminator, `SkillBundle`, and the `SkillSourceAdapter` contract |
 | [`src/sources/skillsh.ts`](src/sources/skillsh.ts) | skills.sh-compatible hub: `/api/search`, `/api/download/<owner>/<repo>/<slug>` |
@@ -120,7 +119,7 @@ This section explains the store's shape, the adapter dispatch and the prompt pat
 
 #### What the model sees
 
-`loadAll()` renders the merged catalog as the `<available_skills>` index — name and description only, no bodies — with each entry's location label. The rendered text is capped at 8,000 characters, with a trailing marker telling the model to load a specific skill through the skill tool.
+The index is dsh's, not this package's. dsh's `tool-skill` renders the `<available_skills>` list from `ctx.skills` and serves each body through the `skill` tool; this package decides what files that provider finds and what each one's frontmatter says. A skill whose frontmatter carries `disable-model-invocation` is filtered out of the index by the provider — the same switch `setDisabled` writes.
 
 #### Token effect
 

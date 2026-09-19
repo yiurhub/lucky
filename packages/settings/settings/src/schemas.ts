@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod'
 
 // ── Model definition (single schema, discriminated by `input` array contents) ──
 // Generator kinds — the union covers every multimodal modality used by
@@ -62,7 +62,7 @@ const ModelSchema = z.object({
    *  after the add modal to identify a model across renames. Not
    *  enforced by Zod today; carried for forward-compat. */
   // (placeholder — see [[lucky-providers-model-row]])
-});
+})
 
 // ── LLM provider ──
 /** cc-switch `ProviderCategory` union, verbatim (src/types.ts) — the shared
@@ -76,12 +76,12 @@ export const PROVIDER_CATEGORIES = [
   'custom',
   'omo',
   'omo-slim',
-] as const;
+] as const
 
 /** cc-switch `ClaudeApiKeyField` union, verbatim — names the conceptual auth
  *  slot a provider's key belongs in (Anthropic-style endpoints distinguish
  *  the two headers). */
-export const PROVIDER_API_KEY_FIELDS = ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY'] as const;
+export const PROVIDER_API_KEY_FIELDS = ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY'] as const
 
 /** Coding-plan ids cc-switch routes on (its `codingPlanProvider` union). Only
  *  `zhipu_team` actually changes routing — the team plan's base URL is the same
@@ -95,7 +95,7 @@ export const CODING_PLAN_PROVIDERS = [
   'zenmux',
   'volcengine',
   'opencode_go',
-] as const;
+] as const
 
 /** cc-switch `TEMPLATE_TYPES` verbatim. `custom` and the script templates run
  *  the user's own JS; the native ones (github_copilot / token_plan / balance /
@@ -108,7 +108,7 @@ export const TEMPLATE_TYPES = {
   TOKEN_PLAN: 'token_plan',
   BALANCE: 'balance',
   OFFICIAL_SUBSCRIPTION: 'official_subscription',
-} as const;
+} as const
 
 /** cc-switch `NATIVE_USAGE_TEMPLATES` — templates whose query the host answers
  *  itself, so the extractor editor and the script help are hidden for them. */
@@ -117,7 +117,7 @@ export const NATIVE_USAGE_TEMPLATES: readonly string[] = [
   TEMPLATE_TYPES.TOKEN_PLAN,
   TEMPLATE_TYPES.BALANCE,
   TEMPLATE_TYPES.OFFICIAL_SUBSCRIPTION,
-];
+]
 
 /** Per-provider usage query (cc-switch `meta.usage_script`). Field-for-field
  *  its `UsageScript` interface: the script builds a request the host sends and
@@ -142,9 +142,9 @@ export const UsageScriptSchema = z
     codingPlanProvider: z.enum(CODING_PLAN_PROVIDERS).optional(),
     autoQueryInterval: z.number().int().nonnegative().optional(),
   })
-  .passthrough();
+  .passthrough()
 
-export type UsageScript = z.infer<typeof UsageScriptSchema>;
+export type UsageScript = z.infer<typeof UsageScriptSchema>
 
 /** cc-switch `createUsageScript` defaults. */
 export const USAGE_SCRIPT_DEFAULTS = {
@@ -153,13 +153,13 @@ export const USAGE_SCRIPT_DEFAULTS = {
   code: '',
   timeout: 10,
   autoQueryInterval: 5,
-} as const;
+} as const
 
 /** cc-switch provider meta. Only the usage query is modeled; anything else
  *  under `meta` round-trips untouched. */
-export const ProviderMetaSchema = z.object({ usage_script: UsageScriptSchema.optional() }).passthrough();
+export const ProviderMetaSchema = z.object({ usage_script: UsageScriptSchema.optional() }).passthrough()
 
-export type ProviderMeta = z.infer<typeof ProviderMetaSchema>;
+export type ProviderMeta = z.infer<typeof ProviderMetaSchema>
 
 const ProviderSchema = z
   .object({
@@ -194,7 +194,7 @@ const ProviderSchema = z
   })
   // cc-switch parity: fields we don't model yet (notes, sortIndex, …)
   // round-trip through the store instead of being stripped on write.
-  .passthrough();
+  .passthrough()
 
 // ── Live2D model config (consumed by the lucky-live2d desktop pet) ──
 //
@@ -263,7 +263,7 @@ const ClickActionSchema = z.object({
   /** How long (ms) to hold `value` before restoring each param to its pre-click
    *  value. 0 / omit = set permanently (rarely useful). */
   durationMs: z.number().int().nonnegative().optional(),
-});
+})
 
 const Live2DConfigSchema = z.object({
   // ── APPEARANCE ─────────────────────────────────
@@ -293,14 +293,14 @@ const Live2DConfigSchema = z.object({
    *  This is the ONE param the renderer writes — runtime doesn't
    *  touch it. */
   lipSyncParam: z.string().default('ParamMouthOpenY'),
-});
+})
 
 /** The click-reaction and Cubism-runtime contracts — the persona schema's own
  *  types, which the desktop's Live2D stage reads (it drives the model from the
  *  bound persona's config). */
-export type ExpressionRegistry = z.infer<typeof Live2DConfigSchema>['expressions'];
-export type ClickAction = z.infer<typeof ClickActionSchema>;
-export type Live2DConfig = z.infer<typeof Live2DConfigSchema>;
+export type ExpressionRegistry = z.infer<typeof Live2DConfigSchema>['expressions']
+export type ClickAction = z.infer<typeof ClickActionSchema>
+export type Live2DConfig = z.infer<typeof Live2DConfigSchema>
 
 // ── Persona / character ──
 export const PersonaSchema = z.object({
@@ -342,7 +342,7 @@ export const PersonaSchema = z.object({
    * inlines it as a data URL for the renderer.
    */
   avatar: z.string().optional(),
-});
+})
 
 // ── Memory section (core owns only the slots it uses itself) ──
 //
@@ -361,19 +361,19 @@ const McpServerStdioSchema = z.object({
   command: z.string(),
   args: z.array(z.string()).optional(),
   env: z.record(z.string(), z.string()).optional(),
-});
+})
 const McpServerHttpSchema = z.object({
   url: z.string(),
   headers: z.record(z.string(), z.string()).optional(),
   /** Set to "oauth" for servers requiring OAuth 2.1 authorization. */
   auth: z.enum(['oauth']).optional(),
-});
-export const McpServerSchema = z.union([McpServerStdioSchema, McpServerHttpSchema]);
-export type McpServerSpec = z.infer<typeof McpServerSchema>;
+})
+export const McpServerSchema = z.union([McpServerStdioSchema, McpServerHttpSchema])
+export type McpServerSpec = z.infer<typeof McpServerSchema>
 
 /** Provider map schema, extracted so `services/providers.ts` can validate
  *  a single provider without round-tripping through the full config schema. */
-export const ProvidersRecordSchema = z.record(z.string(), ProviderSchema);
+export const ProvidersRecordSchema = z.record(z.string(), ProviderSchema)
 
 export const LuckyConfigSchema = z.object({
   /** Schema version — bump when a migration is added (`migrations.ts`).
@@ -463,13 +463,13 @@ export const LuckyConfigSchema = z.object({
    *  Tools from these servers are injected into the agent at startup.
    *  Empty by default — no servers connected unless user opts in. */
   mcpServers: z.record(z.string(), McpServerSchema),
-});
+})
 
-export type LuckyConfig = z.infer<typeof LuckyConfigSchema>;
-export type Model = z.infer<typeof ModelSchema>;
-export type Provider = z.infer<typeof ProviderSchema>;
-export type Persona = z.infer<typeof PersonaSchema>;
+export type LuckyConfig = z.infer<typeof LuckyConfigSchema>
+export type Model = z.infer<typeof ModelSchema>
+export type Provider = z.infer<typeof ProviderSchema>
+export type Persona = z.infer<typeof PersonaSchema>
 
 /** The persona fields a card / preview renders — the contract minus the
  *  voice, live2d and avatar payloads. */
-export type PersonaCard = Pick<Persona, 'id' | 'name' | 'character' | 'traits' | 'backstory'>;
+export type PersonaCard = Pick<Persona, 'id' | 'name' | 'character' | 'traits' | 'backstory'>

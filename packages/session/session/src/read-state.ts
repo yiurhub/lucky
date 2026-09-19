@@ -10,9 +10,9 @@
  *  cap the same way the read tool does. CC's approach is sound for its single-
  *  process editor model; Lucky's tool pipeline has its own re-read path. */
 
-export const POST_COMPACT_MAX_FILES_TO_RESTORE = 5;
-export const POST_COMPACT_MAX_TOKENS_PER_FILE = 5_000;
-export const POST_COMPACT_TOKEN_BUDGET = 50_000;
+export const POST_COMPACT_MAX_FILES_TO_RESTORE = 5
+export const POST_COMPACT_MAX_TOKENS_PER_FILE = 5_000
+export const POST_COMPACT_TOKEN_BUDGET = 50_000
 
 /** Knowledge / skills / persona files that should NEVER be restored from
  *  fast-resume — they're either part of the system prompt (knowledge/persona)
@@ -22,31 +22,31 @@ const EXCLUDED_PREFIXES = [
   '~/.lucky/knowledge/', // knowledge/ — injected into system prompt each turn
   '~/.lucky/skills/', // re-attached on every invoke
   '~/.lucky/personas/', // persona files — in system prompt
-];
+]
 
-type Entry = { timestamp: number };
-const cache = new Map<string, Map<string, Entry>>();
+type Entry = { timestamp: number }
+const cache = new Map<string, Map<string, Entry>>()
 
 function getSession(sid: string): Map<string, Entry> {
-  let m = cache.get(sid);
+  let m = cache.get(sid)
   if (!m) {
-    m = new Map();
-    cache.set(sid, m);
+    m = new Map()
+    cache.set(sid, m)
   }
-  return m;
+  return m
 }
 
 /** Record a file access (read OR write OR edit). The path is eligible for
  *  fast-resume after the next compaction. Caller does the actual read; this
  *  module only tracks recency. */
 export function recordAccess(sid: string, path: string): void {
-  if (!path) return;
-  getSession(sid).set(path, { timestamp: Date.now() });
+  if (!path) return
+  getSession(sid).set(path, { timestamp: Date.now() })
 }
 
 /** Drop the cache for a session — session reset / delete. */
 export function clearReads(sid: string): void {
-  cache.delete(sid);
+  cache.delete(sid)
 }
 
 /** True if `path` lives under one of the excluded prefixes (memory /
@@ -55,9 +55,9 @@ export function clearReads(sid: string): void {
  *  relative paths to absolute first (the read tool already does this). */
 export function shouldExcludeFromPostCompactRestore(path: string): boolean {
   for (const prefix of EXCLUDED_PREFIXES) {
-    if (path.startsWith(prefix)) return true;
+    if (path.startsWith(prefix)) return true
   }
-  return false;
+  return false
 }
 
 /** Walk `messages` and collect every file path that
@@ -65,17 +65,17 @@ export function shouldExcludeFromPostCompactRestore(path: string): boolean {
  *  dedupe vs preserved tail — already-visible reads are skipped. CC parity:
  *  `collectReadToolFilePaths` (compact.ts:1610). */
 export function collectReadToolFilePaths(
-  messages: Array<{ tool_calls?: Array<{ args?: { file_path?: string } }> }>
+  messages: Array<{ tool_calls?: Array<{ args?: { file_path?: string } }> }>,
 ): Set<string> {
-  const paths = new Set<string>();
+  const paths = new Set<string>()
   for (const m of messages) {
-    const tcs = m.tool_calls ?? [];
+    const tcs = m.tool_calls ?? []
     for (const tc of tcs) {
-      const p = tc?.args?.file_path;
-      if (typeof p === 'string' && p) paths.add(p);
+      const p = tc?.args?.file_path
+      if (typeof p === 'string' && p) paths.add(p)
     }
   }
-  return paths;
+  return paths
 }
 
 /** Pick the top N most-recently accessed files for `sid`, filtering out paths
@@ -85,13 +85,13 @@ export function collectReadToolFilePaths(
 export function pickFastResumePaths(
   sid: string,
   preservedPaths: Set<string>,
-  max = POST_COMPACT_MAX_FILES_TO_RESTORE
+  max = POST_COMPACT_MAX_FILES_TO_RESTORE,
 ): string[] {
-  const m = cache.get(sid);
-  if (!m) return [];
+  const m = cache.get(sid)
+  if (!m) return []
   return [...m.entries()]
     .filter(([p]) => !preservedPaths.has(p) && !shouldExcludeFromPostCompactRestore(p))
     .sort((a, b) => b[1].timestamp - a[1].timestamp)
     .slice(0, max)
-    .map(([path]) => path);
+    .map(([path]) => path)
 }

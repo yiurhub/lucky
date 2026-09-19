@@ -26,40 +26,40 @@
  *  `keyEnvVar` is used by the wizard to detect a pre-existing key in the
  *  shell/env and pre-fill the prompt, not to store the key. Per the init
  *  design, captured keys are written inline to `config.json`, not `.env`. */
-import type { Provider } from '@lucky/settings';
+import type { Provider } from '@lucky/settings'
 
 export interface ProviderPreset {
   /** Slug; doubles as the `config.models.providers` key and the provider half
    *  of `defaults.model.primary` (`"<id>/<modelId>"`). */
-  id: string;
+  id: string
   /** Display name for the picker row. */
-  name: string;
+  name: string
   /** Default inference base URL (upstream `inference_base_url`). */
-  baseUrl: string;
+  baseUrl: string
   /** API protocol — cc-switch `ClaudeApiFormat` vocabulary (`openai_chat` also
    *  covers OpenAI-compatible + ollama-style endpoints, `anthropic` is the
    *  native Messages wire format). */
-  api: Provider['api'];
+  api: Provider['api']
   /** Preferred env var holding the key, if any (upstream `api_key_env_vars[0]`).
    *  Absent for local no-auth providers and third-party keys without a shell
    *  convention. */
-  keyEnvVar?: string;
+  keyEnvVar?: string
   /** False for local servers that need no key (ollama). */
-  authRequired: boolean;
+  authRequired: boolean
   /** "Get a key at …" hint shown beside the picker / key prompt. */
-  docUrl?: string;
+  docUrl?: string
   /** Provider homepage — the card's external link. */
-  websiteUrl?: string;
+  websiteUrl?: string
   /** Brand icon name — resolved by the frontend icon registry (cc-switch port). */
-  icon?: string;
+  icon?: string
   /** Icon tint (hex) for monochrome inline-SVG icons. */
-  iconColor?: string;
+  iconColor?: string
   /** Category badge: official | cn_official | aggregator | third_party | custom. */
-  category?: string;
+  category?: string
   /** Which Anthropic header the key authenticates — cc-switch's per-provider
    *  auth slot (`ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_API_KEY`). Anthropic-format
    *  providers differ on this, so the form must not guess. */
-  apiKeyField?: string;
+  apiKeyField?: string
 }
 
 /** One row of GET /api/v1/providers/presets: the picker fields the provider
@@ -69,7 +69,7 @@ export interface ProviderPresetItem extends Pick<
   ProviderPreset,
   'id' | 'name' | 'baseUrl' | 'api' | 'icon' | 'iconColor' | 'category' | 'websiteUrl' | 'apiKeyField'
 > {
-  models: readonly string[];
+  models: readonly string[]
 }
 
 /** Order = picker order. Tier 1: the providers lucky actually runs by default
@@ -1287,7 +1287,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     icon: 'ollama',
     category: 'custom',
   },
-];
+]
 
 /** Static model lists per preset id, keyed by provider identity (same endpoint
  *  + auth). Used when the live `/models` probe fails or returns nothing, so
@@ -1520,15 +1520,15 @@ export const CURATED_MODELS: Readonly<Record<string, readonly string[]>> = {
   jiekou: ['claude-fable-5'],
   'opencode-go': ['deepseek-v4-flash'],
   'opencode-go-responses': ['deepseek-v4-flash'],
-};
+}
 
 /** Look up a preset by id (the providers key). */
 export function getPreset(id: string): ProviderPreset | undefined {
-  return PROVIDER_PRESETS.find((p) => p.id === id);
+  return PROVIDER_PRESETS.find(p => p.id === id)
 }
 
 /** dsh adapter route key → the curated preset carrying that route's brand
  *  art + endpoint facts (the host's provider registry exposes none). */
 export const ROUTE_PRESET_ALIAS: Readonly<Record<string, string>> = {
   'deepseek-official': 'deepseek',
-};
+}

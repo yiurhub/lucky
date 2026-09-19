@@ -12,18 +12,19 @@
 // Panels + nav items are registry-driven (../settings/panels); adding a
 // panel is one entry there, not an edit here.
 
-import { Component, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
-import { useInit, usePersonas, useUI } from '@renderer/core/stores';
-import { useHealthProbe } from '@renderer/core/health/use-health-probe';
-import { WindowShell } from '@renderer/ui/window/window-shell';
-import { EmptyState, HeartbeatDot } from '@renderer/ui/primitives';
-import { Icon } from '@renderer/ui/components/icon';
-import { IconPanelLeftOutline16 } from '@deepseek-ai/dsh-client-ui-primitives';
-import { ToastItem } from '@renderer/ui/components/toast';
-import { bus } from '@renderer/runtime/event-bus';
-import { PANELS, HOME_PAGE, prefetchPanel, type Page } from '../../ui/settings/panels';
-import { prefetchConsoleVendors } from '../../ui/settings/prefetch-vendors';
-import { useAppearance } from '../../ui/settings/appearance';
+import { Component, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useInit, usePersonas, useUI } from '@lucky/client-runtime/stores/index.js'
+import { useHealthProbe } from '@lucky/client-runtime/core/health/use-health-probe.js'
+import { WindowShell } from '@renderer/pages/window/window-shell'
+import { EmptyState } from '@lucky/ui-primitives'
+import { HeartbeatDot } from '@lucky/ui-components/heartbeat-dot.js'
+import { Icon } from '@lucky/ui-primitives'
+import { IconPanelLeftOutline16 } from '@deepseek-ai/dsh-client-ui-primitives'
+import { ToastItem } from '@lucky/ui-components/toast.js'
+import { bus } from '@lucky/client-runtime/events/event-bus.js'
+import { PANELS, HOME_PAGE, prefetchPanel, type Page } from '@lucky/ui-settings/panels.js'
+import { prefetchConsoleVendors } from '@lucky/ui-settings/prefetch-vendors.js'
+import { useAppearance } from '@lucky/ui-settings/appearance.js'
 
 // Per-panel error boundary — one panel's runtime error renders an inline
 // retry card instead of unmounting the whole settings window (previously any
@@ -43,80 +44,80 @@ function PanelChunkFallback({ label }: { label: string }): React.JSX.Element {
       </header>
       <EmptyState variant="loading" title="加载中…" />
     </section>
-  );
+  )
 }
 
 class PanelBoundary extends Component<{ children: ReactNode; label: string }, { failed: boolean }> {
-  state = { failed: false };
+  state = { failed: false }
   static getDerivedStateFromError(): { failed: boolean } {
-    return { failed: true };
+    return { failed: true }
   }
   render(): ReactNode {
     if (this.state.failed) {
       return (
         <div className="settings-panel-error">
           <span>面板「{this.props.label}」加载失败</span>
-          <button type="button" onClick={() => this.setState({ failed: false })}>
+          <button type="button" onClick={() => { this.setState({ failed: false }) }}>
             重试
           </button>
         </div>
-      );
+      )
     }
-    return this.props.children;
+    return this.props.children
   }
 }
 
 export function Settings(): React.JSX.Element {
-  useInit();
-  useHealthProbe();
-  const [personasState] = usePersonas();
-  const [uiState, dispatchUI] = useUI();
-  const [page, setPage] = useState<Page>(HOME_PAGE);
+  useInit()
+  useHealthProbe()
+  const [personasState] = usePersonas()
+  const [uiState, dispatchUI] = useUI()
+  const [page, setPage] = useState<Page>(HOME_PAGE)
   // Pre-fetch the home panel's chunk on mount so the very first paint is
   // instant (the home tab renders immediately on console open).
   useEffect(() => {
-    prefetchPanel(HOME_PAGE);
+    prefetchPanel(HOME_PAGE)
     // Then background-warm the SHARED vendor chunks (CodeMirror / recharts /
     // highlight / diff2html) on idle. These are global shared deps (loaded
     // once, reused by every panel); warming them after first paint makes any
     // panel's first open instant without blocking the home render or hitting
     // the pet window (separate entry). This is the root fix for "first panel
     // open white-screens" given modulePreload is off.
-    const run = (): void => prefetchConsoleVendors();
+    const run = (): void => { prefetchConsoleVendors() }
     const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number })
-      .requestIdleCallback;
-    if (ric) ric(run, { timeout: 2000 });
-    else window.setTimeout(run, 800);
-  }, []);
+      .requestIdleCallback
+    if (ric) ric(run, { timeout: 2000 })
+    else window.setTimeout(run, 800)
+  }, [])
   // Stable navigator — the memoized panels skip re-rendering when the shell
   // re-renders for unrelated reasons (toasts, settings echoes).
-  const navigate = useCallback((p: Page) => setPage(p), []);
+  const navigate = useCallback((p: Page) => { setPage(p) }, [])
   // Keep-alive: every visited panel stays mounted (hidden) so switching back
   // doesn't remount it (replaying animations, refetching, losing state).
-  const [visited, setVisited] = useState<Set<Page>>(() => new Set([page]));
+  const [visited, setVisited] = useState<Set<Page>>(() => new Set([page]))
   useEffect(() => {
     setVisited((prev) => {
-      if (prev.has(page)) return prev;
-      const next = new Set(prev);
-      next.add(page);
-      return next;
-    });
-  }, [page]);
+      if (prev.has(page)) return prev
+      const next = new Set(prev)
+      next.add(page)
+      return next
+    })
+  }, [page])
   // Track which panels have finished their first paint. CSS entrance
   // animations (reg-card-in, ui-section-in, shell-rise) replay when an
   // element returns from display:none; marking the panel .is-cached after
   // its first show lets CSS disable them on redisplay so switching back is
   // instant with no re-animation.
-  const [shown, setShown] = useState<Set<Page>>(() => new Set([page]));
+  const [shown, setShown] = useState<Set<Page>>(() => new Set([page]))
   useEffect(() => {
     const t = setTimeout(() => {
-      setShown((prev) => (prev.has(page) ? prev : new Set(prev).add(page)));
-    }, 800);
-    return () => clearTimeout(t);
-  }, [page]);
-  const { navMode, collapsed, setCollapsed } = useAppearance();
+      setShown(prev => (prev.has(page) ? prev : new Set(prev).add(page)))
+    }, 800)
+    return () => { clearTimeout(t) }
+  }, [page])
+  const { navMode, collapsed, setCollapsed } = useAppearance()
   /** Collapsed rail: right-click the avatar to flash the expand icon. */
-  const [expandHint, setExpandHint] = useState(false);
+  const [expandHint, setExpandHint] = useState(false)
 
   // Each OS window is its own renderer process with its own `bus`, so a
   // settings panel's `bus.emit('ui:toast', ...)` would vanish without a
@@ -125,16 +126,16 @@ export function Settings(): React.JSX.Element {
   useEffect(() => {
     return bus.on('ui:toast', (t) => {
       if (typeof t === 'string') {
-        dispatchUI({ type: 'toast', text: t, durationMs: 3000 });
+        dispatchUI({ type: 'toast', text: t, durationMs: 3000 })
       } else if (t && typeof t === 'object') {
         const obj = t as {
-          text?: string;
-          durationMs?: number;
-          onRetry?: () => void;
-          id?: string;
-          kind?: string;
-          summary?: string;
-        };
+          text?: string
+          durationMs?: number
+          onRetry?: () => void
+          id?: string
+          kind?: string
+          summary?: string
+        }
         dispatchUI({
           type: 'toast',
           text: obj.text ?? '',
@@ -143,26 +144,26 @@ export function Settings(): React.JSX.Element {
           ...(obj.id ? { id: obj.id } : {}),
           ...(obj.kind ? { kind: obj.kind as any } : {}),
           ...(obj.summary ? { summary: obj.summary } : {}),
-        });
+        })
       }
-    });
-  }, [dispatchUI]);
+    })
+  }, [dispatchUI])
 
   // Profile banner reads straight from the persona + settings stores —
   // no IPC, always live. It doubles as the Home anchor (click → 通用).
-  const personaName = personasState.current?.name ?? '—';
-  const personaAvatar = personasState.current?.avatar;
-  const personaInitial = personaName.charAt(0).toUpperCase();
-  const sessionId = uiState.settings?.sessionId ?? '—';
-  const hasModel = personasState.hasModel;
-  const isLive = personaName !== '—' && sessionId !== '—';
-  const homeTitle = `通用 · 角色: ${personaName} · 会话: ${sessionId}`;
-  const navItems = PANELS.filter((p) => !p.home);
+  const personaName = personasState.current?.name ?? '—'
+  const personaAvatar = personasState.current?.avatar
+  const personaInitial = personaName.charAt(0).toUpperCase()
+  const sessionId = uiState.settings?.sessionId ?? '—'
+  const hasModel = personasState.hasModel
+  const isLive = personaName !== '—' && sessionId !== '—'
+  const homeTitle = `通用 · 角色: ${personaName} · 会话: ${sessionId}`
+  const navItems = PANELS.filter(p => !p.home)
 
   return (
     <WindowShell
       title="设置"
-      onClose={() => window.close()}
+      onClose={() => { window.close() }}
       showTitlebar={false}
       className="settings-shell"
       bodyClassName={`settings-frame is-${navMode}`}
@@ -176,17 +177,17 @@ export function Settings(): React.JSX.Element {
           <div
             className={`settings-side-head${page === HOME_PAGE ? ' is-active' : ''}${expandHint ? ' show-expand' : ''}`}
             onContextMenu={(e) => {
-              if (!collapsed) return;
-              e.preventDefault();
-              setExpandHint((v) => !v);
+              if (!collapsed) return
+              e.preventDefault()
+              setExpandHint(v => !v)
             }}
-            onMouseLeave={() => setExpandHint(false)}
+            onMouseLeave={() => { setExpandHint(false) }}
           >
             <button
               type="button"
               className="settings-id"
-              onClick={() => setPage(HOME_PAGE)}
-              onMouseEnter={() => prefetchPanel(HOME_PAGE)}
+              onClick={() => { setPage(HOME_PAGE) }}
+              onMouseEnter={() => { prefetchPanel(HOME_PAGE) }}
               aria-label={collapsed ? '展开侧边栏' : '通用'}
               title={collapsed ? '展开侧边栏' : homeTitle}
               aria-pressed={page === HOME_PAGE}
@@ -202,8 +203,8 @@ export function Settings(): React.JSX.Element {
               <span
                 className="settings-id-expand"
                 onClick={() => {
-                  setExpandHint(false);
-                  if (collapsed) setCollapsed(false);
+                  setExpandHint(false)
+                  if (collapsed) setCollapsed(false)
                 }}
                 aria-hidden
               >
@@ -226,7 +227,7 @@ export function Settings(): React.JSX.Element {
               <button
                 type="button"
                 className="settings-side-toggle"
-                onClick={() => setCollapsed(!collapsed)}
+                onClick={() => { setCollapsed(!collapsed) }}
                 title="收起侧边栏"
                 aria-label="收起侧边栏"
                 aria-pressed={false}
@@ -239,7 +240,7 @@ export function Settings(): React.JSX.Element {
           {/* Page list — plain icon + label, aceternity-style. */}
           <nav className="settings-menu" role="tablist" aria-label="设置">
             {navItems.map((p) => {
-              const active = page === p.value;
+              const active = page === p.value
               return (
                 <button
                   key={p.value}
@@ -248,8 +249,8 @@ export function Settings(): React.JSX.Element {
                   aria-selected={active}
                   title={p.label}
                   className={`settings-item${active ? ' is-active' : ''}`}
-                  onClick={() => setPage(p.value)}
-                  onMouseEnter={() => prefetchPanel(p.value)}
+                  onClick={() => { setPage(p.value) }}
+                  onMouseEnter={() => { prefetchPanel(p.value) }}
                   data-no-drag
                 >
                   <span className="settings-item-icon" aria-hidden>
@@ -257,7 +258,7 @@ export function Settings(): React.JSX.Element {
                   </span>
                   <span className="settings-item-label">{p.label}</span>
                 </button>
-              );
+              )
             })}
           </nav>
         </aside>
@@ -267,8 +268,8 @@ export function Settings(): React.JSX.Element {
           <button
             type="button"
             className={`settings-id settings-id--chip${page === HOME_PAGE ? ' is-active' : ''}`}
-            onClick={() => setPage(HOME_PAGE)}
-            onMouseEnter={() => prefetchPanel(HOME_PAGE)}
+            onClick={() => { setPage(HOME_PAGE) }}
+            onMouseEnter={() => { prefetchPanel(HOME_PAGE) }}
             aria-label="通用"
             title={homeTitle}
             aria-pressed={page === HOME_PAGE}
@@ -287,7 +288,7 @@ export function Settings(): React.JSX.Element {
           {/* Top capsule — row of icon tabs. */}
           <nav className="settings-tabs" role="tablist" aria-label="设置">
             {navItems.map((p) => {
-              const active = page === p.value;
+              const active = page === p.value
               return (
                 <button
                   key={p.value}
@@ -297,13 +298,13 @@ export function Settings(): React.JSX.Element {
                   title={p.label}
                   aria-label={p.label}
                   className={`settings-tab${active ? ' is-active' : ''}`}
-                  onClick={() => setPage(p.value)}
-                  onMouseEnter={() => prefetchPanel(p.value)}
+                  onClick={() => { setPage(p.value) }}
+                  onMouseEnter={() => { prefetchPanel(p.value) }}
                   data-no-drag
                 >
                   <Icon name={p.icon} size={15} />
                 </button>
-              );
+              )
             })}
           </nav>
         </header>
@@ -311,8 +312,8 @@ export function Settings(): React.JSX.Element {
 
       <div className="settings-main">
         {PANELS.map((p) => {
-          if (!visited.has(p.value)) return null;
-          const active = page === p.value;
+          if (!visited.has(p.value)) return null
+          const active = page === p.value
           // Each panel gets its own Suspense so a first-visit lazy load
           // doesn't unmount the others; inactive ones are hidden, not
           // unmounted, so their state + animations survive a switch.
@@ -326,22 +327,22 @@ export function Settings(): React.JSX.Element {
                 <Suspense fallback={<PanelChunkFallback label={p.label} />}>{p.render(navigate)}</Suspense>
               </PanelBoundary>
             </div>
-          );
+          )
         })}
       </div>
 
       {/* Toasts - fixed overlay above the inline modals (z 200 > backdrop 100). */}
       <div className="toast-stack toast-stack--window">
-        {uiState.toasts.map((t) => (
+        {uiState.toasts.map(t => (
           <ToastItem
             key={t.id}
             toast={t}
             fading={uiState.toastFading.has(t.id)}
-            onFadeOut={(id) => dispatchUI({ type: 'mark-toast-fading', id })}
-            onRemove={(id) => dispatchUI({ type: 'dismiss-toast', id })}
+            onFadeOut={(id) => { dispatchUI({ type: 'mark-toast-fading', id }) }}
+            onRemove={(id) => { dispatchUI({ type: 'dismiss-toast', id }) }}
           />
         ))}
       </div>
     </WindowShell>
-  );
+  )
 }

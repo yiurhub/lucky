@@ -26,7 +26,7 @@ The skill family makes reusable task instructions discoverable and loadable on d
 |---|---|---|
 | [`skill/`](skill/README.md) | The `~/.lucky/skills` store: scan and parse, hub search/download through seven adapters, install quarantine, integrity checks, prompt rendering | — (plain module) |
 | [`skill-knowledge/`](skill-knowledge/README.md) | Bundled skill body + provider for the character knowledge base — the same shape dsh uses for its own bundled skills | registers on `ctx.skills` |
-| [`@lucky/dsh-skill`](../../plugins/lucky-skill/src/index.ts) | dsh plugin: registers one `ctx.skills` entry per installed skill, keeps them in sync via the bridge service and a filesystem watcher, disables rather than unregisters a toggled-off skill, and installs the bundled providers | provides `luckySkillBridge` |
+| [`@lucky/dsh-skill`](../../plugins/lucky-skill/src/index.ts) | dsh plugin: mounts dsh's own filesystem skill provider over lucky's skills root, so discovery, frontmatter parsing, invocation policy and the catalog watch are dsh's | the row only |
 
 The store has two non-dsh consumers: [`@lucky/api-server`](../api/server/src/routes/capability/skills.ts) serves every management operation over `/api/v1/skills`, and [`@lucky/bootstrap`](../boot/bootstrap/src/setup.ts) calls `initDefaultSkills()` as its `skills` boot phase.
 

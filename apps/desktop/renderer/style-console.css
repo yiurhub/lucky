@@ -1890,7 +1890,10 @@ html[data-window='console'] {
   min-height: 0;
 }
 
-/* ---- Agents shell (titlebar + dsh iframe) ---- */
+/* ---- Agents shell (titlebar + the waiting state) ----
+   The dsh app is not in this document: main attaches it as a child
+   WebContentsView below the titlebar, so the body here only ever shows the
+   placeholder and is covered by the view once the host is ready. */
 .agents-shell {
   display: flex;
   flex-direction: column;
@@ -1902,12 +1905,6 @@ html[data-window='console'] {
   position: relative;
   flex: 1;
   min-height: 0;
-}
-.agents-shell-frame {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border: 0;
 }
 .agents-shell-placeholder {
   display: flex;

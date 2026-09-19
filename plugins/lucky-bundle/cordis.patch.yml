@@ -54,8 +54,9 @@
     - id: lucky-memory
       name: '@lucky/dsh-memory'
 
-    # Installed skills (~/.lucky/skills) as a ctx.skills provider,
-    # so dsh discovery and tool-skill load the same catalog lucky lists.
+    # Installed skills (~/.lucky/skills) mounted on dsh's own filesystem
+    # skill provider — discovery, frontmatter and the catalog watch are
+    # dsh's, so the catalog dsh discovers is the one lucky's hub installs.
     - id: lucky-skill
       name: '@lucky/dsh-skill'
 

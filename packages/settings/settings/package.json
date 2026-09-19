@@ -1,7 +1,7 @@
 {
   "name": "@lucky/settings",
   "version": "0.1.0",
-  "description": "@lucky/settings \u2014 a lucky domain package (dsh `packages/<domain>/<name>` layout)",
+  "description": "@lucky/settings — a lucky domain package (dsh `packages/<domain>/<name>` layout)",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -28,6 +28,7 @@
   "dependencies": {
     "@lucky/events": "workspace:*",
     "@lucky/home-paths": "workspace:*",
+    "@lucky/util-core": "workspace:*",
     "zod": "3.25.76"
   },
   "publishConfig": {

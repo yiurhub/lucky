@@ -42,7 +42,6 @@ packages/*/lib/
 packages/*/*/lib/
 
 # desktop packaging: staged backend runtime + electron-builder output
-apps/desktop/.desktop-build/
-
-# dsh token sheet extracted at build time from @deepseek-ai/dsh-client-ui-theme
-apps/desktop/renderer/generated/
+apps/desktop/.build/
+# desktop shell build output (`tsc -b` program + tsdown bundle)
+apps/desktop/lib/

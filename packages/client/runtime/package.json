@@ -1,0 +1,44 @@
+{
+  "name": "@lucky/client-runtime",
+  "version": "0.1.0",
+  "description": "@lucky/client-runtime — the desktop renderer's application layer: the backend API clients, the stores, the event bus, TTS/voice and the cross-cutting helpers every window shares",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./*.js": {
+      "types": "./src/*.ts",
+      "default": "./src/*.ts"
+    },
+    "./**/*.js": {
+      "types": "./src/**/*.ts",
+      "default": "./src/**/*.ts"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src/**",
+    "package.json"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@deepseek-ai/dsh-api-session-controller": "^0.1.5-rc.2",
+    "@deepseek-ai/dsh-llm": "^0.1.5-rc.2",
+    "@deepseek-ai/dsh-util-crypto": "^0.1.5-rc.2",
+    "@lucky/agent": "workspace:*",
+    "@lucky/api-server": "workspace:*",
+    "@lucky/contracts": "workspace:*",
+    "@lucky/permissions": "workspace:*",
+    "@lucky/session": "workspace:*",
+    "@microsoft/fetch-event-source": "^2.0.1",
+    "animejs": "^4.5.0",
+    "highlight.js": "^11.11.1",
+    "markdown-it": "^14.2.0",
+    "react": "^18.3.1"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

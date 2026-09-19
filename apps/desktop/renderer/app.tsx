@@ -1,54 +1,55 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Stage, type StageController } from '@renderer/live2d/stage-component';
-import { activeStage } from '@renderer/live2d/stage';
-import { Input } from '@renderer/chat/input';
-import { ActionPanel } from '@renderer/ui/components/action-panel';
-import { ToastItem } from '@renderer/ui/components/toast';
-import { useStores, useChatActions, useInit } from '@renderer/stores';
-import { useHealthProbe } from '@renderer/core/health/use-health-probe';
-import { sendMessage, cancelActive, wasLastStreamInterrupted, feedMirrorEvent } from '@renderer/chat/sse-client';
-import type { BubbleMessage } from '@renderer/chat/bubble';
-import { getSessionId } from '@renderer/apis/base';
-import { invalidateSettingsCache, connectEvents } from '@renderer/apis';
-import { ttsQueue } from '@renderer/tts/queue';
-import { bus } from '@renderer/runtime/event-bus';
-import { resumeParkedTurn } from '@renderer/apis/chat';
-import { dispatchServerEvent, takePendingApprovalSession } from '@renderer/runtime/event-handlers';
-import { LIVE2D_TOOLS } from '@lucky/live2d/tools.js';
-import { parseHotkey, matchesParsedHotkey } from '@renderer/core/hotkey';
-import { CHAT_LIMITS } from '@renderer/core/config';
-import { AskAnyReplySchema, type AskAnyReply, type AskUserQuestionAnswerItem } from '@shared/ask-config';
-import type { ApprovalReply } from '@shared/approval-config';
-import { useVoiceDictation } from '@renderer/voice/use-voice-dictation';
-import { warmVoiceAudio } from '@renderer/voice/audio-engine';
-import { resolvePreset } from '@renderer/tts/preset';
+import React, { useEffect, useRef, useState } from 'react'
+import { Stage, type StageController } from '@lucky/live2d-stage/stage-component.js'
+import { activeStage } from '@lucky/live2d-stage/stage.js'
+import { Input } from '@lucky/chat/input.js'
+import { ActionPanel } from '@lucky/ui-components/action-panel.js'
+import { ToastItem } from '@lucky/ui-components/toast.js'
+import { useStores, useChatActions, useInit } from '@lucky/client-runtime/stores/index.js'
+import { useHealthProbe } from '@lucky/client-runtime/core/health/use-health-probe.js'
+import { sendMessage, cancelActive, wasLastStreamInterrupted, feedMirrorEvent } from '@lucky/chat/sse-client.js'
+import type { BubbleMessage } from '@lucky/chat/bubble.js'
+import { getSessionId } from '@lucky/client-runtime/apis/base.js'
+import { invalidateSettingsCache, connectEvents } from '@lucky/client-runtime/apis/index.js'
+import { ttsQueue } from '@lucky/client-runtime/tts/queue.js'
+import { bus } from '@lucky/client-runtime/events/event-bus.js'
+import { resumeParkedTurn } from '@lucky/client-runtime/apis/chat.js'
+import { dispatchServerEvent, takePendingApprovalSession } from '@lucky/client-runtime/events/event-handlers.js'
+import { LIVE2D_TOOLS } from '@lucky/live2d/tools.js'
+import { parseHotkey, matchesParsedHotkey } from '@lucky/client-runtime/core/hotkey.js'
+import { CHAT_LIMITS } from '@lucky/client-runtime/core/config.js'
+import { AskAnyReplySchema, type AskAnyReply, type AskUserQuestionAnswerItem } from '@lucky/contracts/ask-config.js'
+import type { ApprovalReply } from '@lucky/contracts/approval-config.js'
+import { useVoiceDictation } from '@lucky/client-runtime/voice/use-voice-dictation.js'
+import { warmVoiceAudio } from '@lucky/client-runtime/voice/audio-engine.js'
+import { resolvePreset } from '@lucky/client-runtime/tts/preset.js'
+import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 
 export default function App(): React.JSX.Element {
-  const { ui, chat, personas } = useStores();
-  const [uiState, dispatchUI] = ui;
-  const [chatState, dispatchChat] = chat;
-  const [personasState] = personas;
-  const chatActions = useChatActions();
+  const { ui, chat, personas } = useStores()
+  const [uiState, dispatchUI] = ui
+  const [chatState, dispatchChat] = chat
+  const [personasState] = personas
+  const chatActions = useChatActions()
   // Live chat-state mirror for bus handlers that must read the current
   // thinking phase without re-subscribing on every store change.
-  const chatStateRef = useRef(chatState);
-  chatStateRef.current = chatState;
+  const chatStateRef = useRef(chatState)
+  chatStateRef.current = chatState
 
   // Subscribe to ask window lifecycle — chat input blocks while the LLM
   // waits for an answer. 'ask:opened' fires on OS-window show, 'ask:closed'
   // when it goes away (option picked, Esc dismissed, or window killed).
   useEffect(() => {
     const offOpened = window.lucky.events.on('ask:opened', () => {
-      chatActions.setAskPending(true);
-    });
+      chatActions.setAskPending(true)
+    })
     const offClosed = window.lucky.events.on('ask:closed', () => {
-      chatActions.setAskPending(false);
-    });
+      chatActions.setAskPending(false)
+    })
     return () => {
-      offOpened();
-      offClosed();
-    };
-  }, [chatActions]);
+      offOpened()
+      offClosed()
+    }
+  }, [chatActions])
 
   // Cross-window Live2D dispatch — the action-panel / flyout lives in a
   // separate webContents and pushes motion / expression picks here so
@@ -58,28 +59,28 @@ export default function App(): React.JSX.Element {
   useEffect(() => {
     function handle(raw: unknown): void {
       const p = raw as {
-        kind?: string;
-        name?: string;
-        index?: number;
-        file?: string;
-        mode?: 'replace' | 'stack';
-      } | null;
-      if (!p || p.name == null || !p.kind) return;
-      const stage = activeStage;
-      if (!stage) return;
-      if (p.kind === 'motion') stage.playMotion(p.name, p.index);
-      else if (p.kind === 'expression') stage.setExpression(p.name, { mode: p.mode ?? 'replace', file: p.file });
+        kind?: string
+        name?: string
+        index?: number
+        file?: string
+        mode?: 'replace' | 'stack'
+      } | null
+      if (!p || p.name == null || !p.kind) return
+      const stage = activeStage
+      if (!stage) return
+      if (p.kind === 'motion') stage.playMotion(p.name, p.index)
+      else if (p.kind === 'expression') stage.setExpression(p.name, { mode: p.mode ?? 'replace', file: p.file })
     }
-    const off = window.lucky.events.on('live2d:dispatch', handle);
+    const off = window.lucky.events.on('live2d:dispatch', handle)
     // Same-window dispatch: preload also emits a local CustomEvent because
     // main skips the sender window when forwarding IPC.
-    const onLocal = (e: Event): void => handle((e as CustomEvent).detail);
-    window.addEventListener('lucky:live2d:dispatch', onLocal);
+    const onLocal = (e: Event): void => { handle((e as CustomEvent).detail) }
+    window.addEventListener('lucky:live2d:dispatch', onLocal)
     return () => {
-      off();
-      window.removeEventListener('lucky:live2d:dispatch', onLocal);
-    };
-  }, []);
+      off()
+      window.removeEventListener('lucky:live2d:dispatch', onLocal)
+    }
+  }, [])
 
   // Approval OS window lifecycle — mirrors ask. 'approval:opened' /
   // 'approval:closed' trip the same input-block flag ask uses (both mean
@@ -93,37 +94,37 @@ export default function App(): React.JSX.Element {
   // readiness dot's first live edge — the backend-owned persona triple
   // (useInit). The probe feeds that dot, so it runs here too: this window is a
   // window root like the console, which already calls it.
-  useHealthProbe();
-  useInit();
+  useHealthProbe()
+  useInit()
 
-  const stageRef = useRef<StageController | null>(null);
+  const stageRef = useRef<StageController | null>(null)
   // Anchor reported by the Stage once the model is fitted — horizontal center
   // of the model + Y of head top, in PET-window client coords. Pushed to the
   // bubble overlay (separate OS window); main translates into that window's
   // client coords so the stack floats over the head and the tail points down.
-  const [characterAnchor, setCharacterAnchor] = useState<{ x: number; y: number } | null>(null);
+  const [characterAnchor, setCharacterAnchor] = useState<{ x: number; y: number } | null>(null)
 
   // Voice input — hotkey-toggle offline Vosk dictation. Mic capture lives in
   // the hook; main owns the engine + model cache. Recognized text reaches the
   // input box via the `voice:transcript` event (handled inside <Input/>).
-  const voiceInput = uiState.settings?.voiceInput;
+  const voiceInput = uiState.settings?.voiceInput
   const voice = useVoiceDictation({
     modelId: voiceInput?.modelId,
-    disabled: !voiceInput || voiceInput.enabled === false || chatState.askPending || uiState.showMenu,
-    onError: (msg) => dispatchUI({ type: 'toast', text: msg, durationMs: 3000 }),
-  });
+    disabled: !voiceInput || ! voiceInput.enabled || chatState.askPending || uiState.showMenu,
+    onError: (msg) => { dispatchUI({ type: 'toast', text: msg, durationMs: 3000 }) },
+  })
 
   // Open the input the instant dictation begins so recognized text has a home.
   useEffect(() => {
-    if (voice.listening) dispatchChat({ type: 'set-input-open', open: true });
-  }, [voice.listening, dispatchChat]);
+    if (voice.listening) dispatchChat({ type: 'set-input-open', open: true })
+  }, [voice.listening, dispatchChat])
 
   // Pre-warm the audio pipeline at idle: AudioContext creation + worklet
   // module compile used to run inside the first keydown (the first-press
   // stall). After this warm-up, a press only pays getUserMedia + connect.
   useEffect(() => {
-    warmVoiceAudio();
-  }, []);
+    warmVoiceAudio()
+  }, [])
 
   // Voice status → toast only when there's something to say. Cached runs
   // (no 'downloading' phase) are silent — main's getModel emits 'loading'
@@ -132,34 +133,34 @@ export default function App(): React.JSX.Element {
   // download (first-use or after the cache is wiped) sets sawDownloading
   // and the persistent card carries the full lifecycle; 'ready' and
   // 'error' both reset the flag so the next session starts clean.
-  const voiceToastId = useRef<string>('');
-  const sawDownloading = useRef(false);
+  const voiceToastId = useRef<string>('')
+  const sawDownloading = useRef(false)
   useEffect(() => {
-    const s = voice.status;
-    if (!s) return;
-    if (s.phase === 'downloading') sawDownloading.current = true;
+    const s = voice.status
+    if (!s) return
+    if (s.phase === 'downloading') sawDownloading.current = true
     // Silent path: no download seen this session, and this isn't an
     // actionable error — a fast cache load is success without ceremony.
-    if (!sawDownloading.current && s.phase !== 'error') return;
-    if (!voiceToastId.current) voiceToastId.current = crypto.randomUUID();
-    const id = voiceToastId.current;
+    if (!sawDownloading.current && s.phase !== 'error') return
+    if (!voiceToastId.current) voiceToastId.current = randomUUID()
+    const id = voiceToastId.current
     if (s.phase === 'downloading') {
-      const pct = Math.round((s.progress ?? 0) * 100);
+      const pct = Math.round((s.progress ?? 0) * 100)
       dispatchUI({
         type: 'toast',
         id,
         text: `正在下载离线语音模型（约 42MB，仅需一次） ${pct}%`,
         durationMs: 60_000,
         progress: s.progress ?? 0,
-      });
+      })
     } else if (s.phase === 'extracting') {
-      dispatchUI({ type: 'toast', id, text: '正在解压模型…', durationMs: 30_000 });
+      dispatchUI({ type: 'toast', id, text: '正在解压模型…', durationMs: 30_000 })
     } else if (s.phase === 'ready') {
-      dispatchUI({ type: 'toast', id, text: '语音模型已就绪 ✓', durationMs: 5_000, progress: 1 });
-      const toastId = id;
-      setTimeout(() => dispatchUI({ type: 'mark-toast-fading', id: toastId }), 1_200);
-      voiceToastId.current = '';
-      sawDownloading.current = false;
+      dispatchUI({ type: 'toast', id, text: '语音模型已就绪 ✓', durationMs: 5_000, progress: 1 })
+      const toastId = id
+      setTimeout(() => { dispatchUI({ type: 'mark-toast-fading', id: toastId }) }, 1_200)
+      voiceToastId.current = ''
+      sawDownloading.current = false
     } else if (s.phase === 'error') {
       // Always surfaces (bypasses sawDownloading gate) — even a cached
       // load that fails (corrupt file, voskify missing, …) is actionable.
@@ -168,13 +169,13 @@ export default function App(): React.JSX.Element {
         id,
         text: `语音模型失败：${s.message ?? '未知错误'}`,
         durationMs: 8_000,
-      });
-      const toastId = id;
-      setTimeout(() => dispatchUI({ type: 'mark-toast-fading', id: toastId }), 6_000);
-      voiceToastId.current = '';
-      sawDownloading.current = false;
+      })
+      const toastId = id
+      setTimeout(() => { dispatchUI({ type: 'mark-toast-fading', id: toastId }) }, 6_000)
+      voiceToastId.current = ''
+      sawDownloading.current = false
     }
-  }, [voice.status, dispatchUI]);
+  }, [voice.status, dispatchUI])
 
   // Global hotkey → push-to-talk. Strict-modifier match (extra modifiers
   // disqualify the event so a plain key and its ctrl-combo never collide).
@@ -190,78 +191,78 @@ export default function App(): React.JSX.Element {
   //   blur    → stop() — if focus leaves the pet mid-hold, the keyup will
   //     be delivered to the newly-focused window and never reach us; stop
   //     here so dictation doesn't keep running.
-  const startRef = useRef(voice.start);
-  startRef.current = voice.start;
-  const stopRef = useRef(voice.stop);
-  stopRef.current = voice.stop;
-  const listeningRef = useRef(voice.listening);
-  listeningRef.current = voice.listening;
-  const petFocusedRef = useRef(typeof document !== 'undefined' && document.hasFocus());
+  const startRef = useRef(voice.start)
+  startRef.current = voice.start
+  const stopRef = useRef(voice.stop)
+  stopRef.current = voice.stop
+  const listeningRef = useRef(voice.listening)
+  listeningRef.current = voice.listening
+  const petFocusedRef = useRef(typeof document !== 'undefined' && document.hasFocus())
   useEffect(() => {
-    if (!voiceInput || voiceInput.enabled === false) return;
+    if (!voiceInput || ! voiceInput.enabled) return
     const inField = (): boolean => {
-      const ae = document.activeElement;
-      const tag = ae?.tagName ?? '';
-      return tag === 'INPUT' || tag === 'TEXTAREA' || (ae instanceof HTMLElement && ae.isContentEditable);
-    };
+      const ae = document.activeElement
+      const tag = ae?.tagName ?? ''
+      return tag === 'INPUT' || tag === 'TEXTAREA' || (ae instanceof HTMLElement && ae.isContentEditable)
+    }
     // Parse once per config change, not once per keystroke — the keydown
     // hot path only compares fields.
-    const stored = parseHotkey(voiceInput.hotkey ?? 't');
+    const stored = parseHotkey(voiceInput.hotkey ?? 't')
     const isHot = (e: KeyboardEvent): boolean => {
-      if (!stored) return false;
-      if (e.ctrlKey !== stored.ctrl) return false;
-      if (e.metaKey !== stored.meta) return false;
-      if (e.altKey !== stored.alt) return false;
-      if (e.shiftKey !== stored.shift) return false;
-      const ek = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-      return ek === stored.key;
-    };
+      if (!stored) return false
+      if (e.ctrlKey !== stored.ctrl) return false
+      if (e.metaKey !== stored.meta) return false
+      if (e.altKey !== stored.alt) return false
+      if (e.shiftKey !== stored.shift) return false
+      const ek = e.key.length === 1 ? e.key.toLowerCase() : e.key
+      return ek === stored.key
+    }
     const onKeyDown = (e: KeyboardEvent): void => {
-      if (!isHot(e)) return;
+      if (!isHot(e)) return
       // Auto-repeat would flicker the session — swallow but don't start.
       if (e.repeat) {
-        e.preventDefault();
-        return;
+        e.preventDefault()
+        return
       }
-      if (!petFocusedRef.current) return;
-      e.preventDefault();
-      if (inField()) return; // don't hijack typing — release on keyup still works
-      startRef.current();
-    };
+      if (!petFocusedRef.current) return
+      e.preventDefault()
+      if (inField()) return // don't hijack typing — release on keyup still works
+      startRef.current()
+    }
     const onKeyUp = (e: KeyboardEvent): void => {
-      if (!isHot(e)) return;
-      if (!petFocusedRef.current) return;
-      e.preventDefault();
-      stopRef.current();
-    };
+      if (!isHot(e)) return
+      if (!petFocusedRef.current) return
+      e.preventDefault()
+      stopRef.current()
+    }
     const onEsc = (e: KeyboardEvent): void => {
       if (e.key === 'Escape' && listeningRef.current) {
-        e.preventDefault();
-        stopRef.current();
+        e.preventDefault()
+        stopRef.current()
       }
-    };
+    }
     const onFocus = (): void => {
-      petFocusedRef.current = true;
-    };
+      petFocusedRef.current = true
+    }
     const onBlur = (): void => {
-      petFocusedRef.current = false;
+      petFocusedRef.current = false
       // Focus drifted mid-hold — stop so dictation doesn't keep running on
       // a window that no longer owns the keyup.
-      stopRef.current();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('keydown', onEsc);
-    window.addEventListener('focus', onFocus);
-    window.addEventListener('blur', onBlur);
+      stopRef.current()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('keydown', onEsc)
+    window.addEventListener('focus', onFocus)
+    window.addEventListener('blur', onBlur)
     return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('keydown', onEsc);
-      window.removeEventListener('focus', onFocus);
-      window.removeEventListener('blur', onBlur);
-    };
-  }, [voiceInput?.enabled, voiceInput?.hotkey]);
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('keydown', onEsc)
+      window.removeEventListener('focus', onFocus)
+      window.removeEventListener('blur', onBlur)
+    }
+  }, [voiceInput?.enabled, voiceInput?.hotkey])
 
   // Live2D hotkey bindings (VTube Studio parity). User-configurable in
   // the settings panel — each entry maps a key combo to a motion or
@@ -271,54 +272,54 @@ export default function App(): React.JSX.Element {
   // process. Skips events fired inside a text input so typing the
   // hotkey letter into the chat box never triggers the model.
   useEffect(() => {
-    const bindings = uiState.settings?.live2dHotkeys?.bindings ?? [];
-    if (!uiState.settings?.live2dHotkeys?.enabled || bindings.length === 0) return;
+    const bindings = uiState.settings?.live2dHotkeys?.bindings ?? []
+    if (!uiState.settings?.live2dHotkeys?.enabled || bindings.length === 0) return
     // Parse each binding once per config change — the keydown handler only
     // matches (field compares) and never re-parses.
     const parsed = bindings
-      .filter((b) => b.scope !== 'global') // global shortcuts live in main
-      .map((b) => ({ binding: b, hotkey: parseHotkey(b.key) }));
+      .filter(b => b.scope !== 'global') // global shortcuts live in main
+      .map(b => ({ binding: b, hotkey: parseHotkey(b.key) }))
     const isInTextField = (target: EventTarget | null): boolean => {
-      const el = target as HTMLElement | null;
-      if (!el) return false;
-      const tag = el.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-      if ((el as HTMLElement).isContentEditable) return true;
-      return false;
-    };
+      const el = target as HTMLElement | null
+      if (!el) return false
+      const tag = el.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
+      if ((el).isContentEditable) return true
+      return false
+    }
     const handler = (e: KeyboardEvent): void => {
-      if (isInTextField(e.target)) return;
+      if (isInTextField(e.target)) return
       for (const { binding: b, hotkey } of parsed) {
-        if (!hotkey || !matchesParsedHotkey(hotkey, e)) continue;
-        e.preventDefault();
-        const stage = activeStage;
-        if (!stage) return;
-        if (b.action.kind === 'motion') stage.playMotion(b.action.name);
-        else stage.setExpression(b.action.name, { mode: b.action.mode ?? 'replace' });
-        return;
+        if (!hotkey || !matchesParsedHotkey(hotkey, e)) continue
+        e.preventDefault()
+        const stage = activeStage
+        if (!stage) return
+        if (b.action.kind === 'motion') stage.playMotion(b.action.name)
+        else stage.setExpression(b.action.name, { mode: b.action.mode ?? 'replace' })
+        return
       }
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [uiState.settings?.live2dHotkeys?.enabled, uiState.settings?.live2dHotkeys?.bindings]);
+    }
+    window.addEventListener('keydown', handler)
+    return () => { window.removeEventListener('keydown', handler) }
+  }, [uiState.settings?.live2dHotkeys?.enabled, uiState.settings?.live2dHotkeys?.bindings])
 
   // Global hotkey registration (out-of-window scope) — main process
   // owns the Electron `globalShortcut` module. Whenever the user's
   // config changes, push the current `global`-scoped bindings to main
   // and re-register. Window-scoped entries stay in the renderer.
   useEffect(() => {
-    const bindings = uiState.settings?.live2dHotkeys?.bindings ?? [];
+    const bindings = uiState.settings?.live2dHotkeys?.bindings ?? []
     void window.lucky.live2d.hotkeys.register(
       (uiState.settings?.live2dHotkeys?.enabled ?? false)
         ? bindings
-            .filter((b) => b.scope === 'global')
-            .map((b) => ({
-              key: b.key,
-              action: b.action,
-            }))
-        : []
-    );
-  }, [uiState.settings?.live2dHotkeys]);
+          .filter(b => b.scope === 'global')
+          .map(b => ({
+            key: b.key,
+            action: b.action,
+          }))
+        : [],
+    )
+  }, [uiState.settings?.live2dHotkeys])
 
   // Approval-window verdict resumes the agent through the same streaming
   // sendMessage pipeline the chat input + ask window use, so the approved
@@ -326,28 +327,28 @@ export default function App(): React.JSX.Element {
   // resume would drop all post-approval output).
   useEffect(() => {
     const offOpened = window.lucky.events.on('approval:opened', () => {
-      chatActions.setAskPending(true);
-    });
+      chatActions.setAskPending(true)
+    })
     const offClosed = window.lucky.events.on('approval:closed', () => {
-      chatActions.setAskPending(false);
-    });
+      chatActions.setAskPending(false)
+    })
     const offVerdict = window.lucky.events.on('approval:verdict', async (payload) => {
-      const v = (payload ?? {}) as Partial<ApprovalReply>;
-      const behavior = v.behavior ?? 'deny';
+      const v = (payload ?? {}) as Partial<ApprovalReply>
+      const behavior = v.behavior ?? 'deny'
       const resume = {
         behavior,
         ...(v.option ? { option: v.option } : {}),
         ...(v.destination ? { destination: v.destination } : {}),
         ...(v.feedback ? { feedback: v.feedback } : behavior === 'deny' ? { feedback: 'rejected' } : {}),
-      };
-      await ttsQueue.reset();
+      }
+      await ttsQueue.reset()
       // A bus-surfaced approval (subagent / cron / task — `approval:pending`)
       // resumes the PARKED session with a non-streaming verdict; the backend
       // driver keeps iterating and there is no continuation stream to consume.
-      const parkedSid = takePendingApprovalSession();
+      const parkedSid = takePendingApprovalSession()
       if (parkedSid) {
-        void resumeParkedTurn(parkedSid, resume);
-        return;
+        void resumeParkedTurn(parkedSid, resume)
+        return
       }
       // Only resume the pet's own session when the pet's SSE stream was the
       // one that was interrupted. Without this guard the pet window would
@@ -355,19 +356,19 @@ export default function App(): React.JSX.Element {
       // approval window, ask replies, etc.), racing the real owner and
       // popping the parked turn from the suspended map so the rightful
       // consumer gets a stale-resume error and the session goes dead.
-      if (!wasLastStreamInterrupted()) return;
+      if (!wasLastStreamInterrupted()) return
       // A stream-surfaced approval (the pet's own turn) resumes the active
       // session with a streaming continuation as before. No `system` here —
       // the persona + pet directive ride the backend's dsh systemPrompt
       // section (lucky-persona), never the user message.
-      await sendMessage({ message: '', resume });
-    });
+      await sendMessage({ message: '', resume })
+    })
     return () => {
-      offOpened();
-      offClosed();
-      offVerdict();
-    };
-  }, [chatActions]);
+      offOpened()
+      offClosed()
+      offVerdict()
+    }
+  }, [chatActions])
 
   // Push the current round's "active" AI messages to the overlay whenever
   // chat changes. Pet is the single source of truth; overlay owns no state.
@@ -395,7 +396,7 @@ export default function App(): React.JSX.Element {
   // which owns the cap: the oldest bubble is evicted from the active set
   // and gets a 3s display window (its exit animation) before teardown.
   useEffect(() => {
-    if (chatState.surface !== 'pet') return;
+    if (chatState.surface !== 'pet') return
     // Coalesce: chatState.messages updates per ai-token (~60Hz during
     // streaming); pushing once per token saturates the renderer↔main IPC
     // bridge. rAF caps the push rate at display refresh — only the trailing
@@ -405,20 +406,20 @@ export default function App(): React.JSX.Element {
     const raf = requestAnimationFrame(() => {
       // Manual reverse-find of the last user message — Array.findLastIndex
       // needs ES2023 lib which tsconfig doesn't include.
-      let lastUserIdx = -1;
+      let lastUserIdx = -1
       for (let i = chatState.messages.length - 1; i >= 0; i--) {
         if (chatState.messages[i].role === 'user') {
-          lastUserIdx = i;
-          break;
+          lastUserIdx = i
+          break
         }
       }
-      const afterLastUser = lastUserIdx >= 0 ? chatState.messages.slice(lastUserIdx + 1) : chatState.messages;
-      const activeAI = afterLastUser.filter((m) => m.role === 'ai');
+      const afterLastUser = lastUserIdx >= 0 ? chatState.messages.slice(lastUserIdx + 1) : chatState.messages
+      const activeAI = afterLastUser.filter(m => m.role === 'ai')
       // The streaming bubble is the last AI message; merge its committed
       // text (messages[m].text) with the live streaming buffer
       // (chatState.streaming) so the overlay shows up-to-date content
       // without forcing the messages array to mutate per token.
-      const streaming = chatState.streaming;
+      const streaming = chatState.streaming
       // After the home AI bubble(s), append per-peer in-flight bubbles
       // for the active turn. Each peer is a separate live stream the LLM
       // dispatched to via the delegate tool (CC Task model). The peer's
@@ -427,12 +428,12 @@ export default function App(): React.JSX.Element {
       // backend's tool_result lands in the panel as a subagent card.
       // Prepending "@peer —" labels which agent the bubble belongs to
       // since the overlay is a single linear stack with no card chrome.
-      const peerEntries = Object.entries(chatState.peerStreaming).filter(([, text]) => text.length > 0);
+      const peerEntries = Object.entries(chatState.peerStreaming).filter(([, text]) => text.length > 0)
       const peerBubbles = peerEntries.map(([agent, text]) => ({
         id: `peer:${agent}`,
         text: `@${agent} — ${text}`,
         kind: undefined,
-      }));
+      }))
       // Tool rows are their own message (kind:'tool') but render through the
       // SAME bubble path as prose — same glass, same trail — only the content
       // differs (status only: a running -> done anime, never the result). The streaming
@@ -450,18 +451,18 @@ export default function App(): React.JSX.Element {
       //
       // While the live phase has content, the loading placeholder (empty
       // prose bubble) is dropped from view — the Think row IS the bubble.
-      const phase = chatState.thinkingPhase;
-      const hasThinkContent = phase.active && phase.text !== '';
+      const phase = chatState.thinkingPhase
+      const hasThinkContent = phase.active && phase.text !== ''
       const visibleAI = hasThinkContent
-        ? activeAI.filter((m) => m.kind !== undefined || m.text !== '' || !!m.anime)
-        : activeAI;
+        ? activeAI.filter(m => m.kind !== undefined || m.text !== '' || !!m.anime)
+        : activeAI
       // Streaming merges ONLY into the last prose bubble (kind undefined):
       // tool cards and committed Think rows own their content and must
       // never absorb the in-flight stream.
-      let lastProseIdx = -1;
+      let lastProseIdx = -1
       visibleAI.forEach((m, i) => {
-        if (m.kind === undefined) lastProseIdx = i;
-      });
+        if (m.kind === undefined) lastProseIdx = i
+      })
       const allBubbles: BubbleMessage[] = [
         ...visibleAI.map((m, i) => ({
           id: m.id,
@@ -471,7 +472,7 @@ export default function App(): React.JSX.Element {
           kind: m.kind,
         })),
         ...peerBubbles,
-      ];
+      ]
       // The LIVE Think bubble is appended last — it IS the newest activity
       // while reasoning streams. Its id comes from the phase, so the
       // commit later reuses the same id and the settled row is the same
@@ -484,41 +485,41 @@ export default function App(): React.JSX.Element {
           anime: undefined,
           kind: 'thinking',
           running: true,
-        });
+        })
       }
       // Tool-row cap: at most CHAT_LIMITS.maxToolBubbles tool bubbles stay
       // visible — a long tool round keeps only its newest rows on the stack.
       // Prose / thinking / peer bubbles are unaffected, and the store keeps
       // every row (only the overlay view is capped), so tool-end still finds
       // its bubble and flips it to done.
-      const toolIdx: number[] = [];
+      const toolIdx: number[] = []
       allBubbles.forEach((b, i) => {
-        if (b.kind === 'tool') toolIdx.push(i);
-      });
-      const hiddenTools = new Set(toolIdx.slice(0, Math.max(0, toolIdx.length - CHAT_LIMITS.maxToolBubbles)));
-      const visibleBubbles = hiddenTools.size > 0 ? allBubbles.filter((_, i) => !hiddenTools.has(i)) : allBubbles;
-      void window.lucky.bubble.pushMessages(visibleBubbles);
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [chatState.messages, chatState.streaming, chatState.peerStreaming, chatState.thinkingPhase, chatState.surface]);
+        if (b.kind === 'tool') toolIdx.push(i)
+      })
+      const hiddenTools = new Set(toolIdx.slice(0, Math.max(0, toolIdx.length - CHAT_LIMITS.maxToolBubbles)))
+      const visibleBubbles = hiddenTools.size > 0 ? allBubbles.filter((_, i) => !hiddenTools.has(i)) : allBubbles
+      void window.lucky.bubble.pushMessages(visibleBubbles)
+    })
+    return () => { cancelAnimationFrame(raf) }
+  }, [chatState.messages, chatState.streaming, chatState.peerStreaming, chatState.thinkingPhase, chatState.surface])
 
   // Push the head anchor (pet client coords) on every update — main re-
   // translates on pet move/resize too, so the stack tracks the character.
   useEffect(() => {
-    if (characterAnchor) void window.lucky.bubble.pushAnchor(characterAnchor);
-  }, [characterAnchor]);
+    if (characterAnchor) void window.lucky.bubble.pushAnchor(characterAnchor)
+  }, [characterAnchor])
 
   // Subscribe to the backend's /api/v1/chat/events SSE stream for the lifetime
   // of this window. The stream emits cron:result / task:result (whatever the
-  // backend bus fires); the default handler in core/event-handlers pushes
+  // backend bus fires); the default handler in the events module pushes
   // them into the chat as AI bubbles via the same bus events the agent's
   // streamed reply uses. Override per-event via `registerHandler`.
   useEffect(() => {
     return connectEvents(
-      (event, payload) => dispatchServerEvent(event, payload),
-      (err) => console.warn('[events] stream error:', err.message)
-    );
-  }, []);
+      (event, payload) => { dispatchServerEvent(event, payload) },
+      (err) => { console.warn('[events] stream error:', err.message) },
+    )
+  }, [])
 
   // Active-session changed — user picked a different session in the Sessions
   // panel and main broadcast `session:active-changed`. Drop the old session's
@@ -530,59 +531,59 @@ export default function App(): React.JSX.Element {
   // settings:updated, so we can't rely on that broadcast alone.
   useEffect(() => {
     return window.lucky.events.on('session:active-changed', async (payload) => {
-      const p = payload as { sessionId?: string } | null;
-      if (!p?.sessionId) return;
-      invalidateSettingsCache();
+      const p = payload as { sessionId?: string } | null
+      if (!p?.sessionId) return
+      invalidateSettingsCache()
       try {
-        const h = await window.lucky.sessions.history(p.sessionId, 200);
-        const messages = Array.isArray(h?.messages) ? h!.messages : [];
+        const h = await window.lucky.sessions.history(p.sessionId, 200)
+        const messages = Array.isArray(h?.messages) ? h.messages : []
         dispatchChat({
           type: 'reset',
-          messages: messages.map((m) => ({
-            id: m.id || crypto.randomUUID(),
+          messages: messages.map(m => ({
+            id: m.id || randomUUID(),
             role: m.role === 'user' && m.kind !== 'agent_notification' ? 'user' : 'ai',
             text: m.content,
             createdAt: m.createdAt,
           })),
-        });
+        })
       } catch (e) {
-        console.warn('[session:active-changed] reload failed', e);
+        console.warn('[session:active-changed] reload failed', e)
       }
-    });
-  }, [dispatchChat]);
+    })
+  }, [dispatchChat])
 
   function onStageReady(ctrl: StageController): void {
-    stageRef.current = ctrl;
+    stageRef.current = ctrl
     // Bind lip-sync to the TTS queue so each segment drives the mouth and
     // toggles idle automatically. One binding per app lifetime — the queue
     // holds the reference and routes every segment.
     ttsQueue.setLipSync({
-      setMouthOpen: (v) => ctrl.setMouthOpen(v),
-      onStart: () => ctrl.setIdleEnabled(false),
-      onEnd: () => ctrl.setIdleEnabled(true),
-    });
+      setMouthOpen: (v) => { ctrl.setMouthOpen(v) },
+      onStart: () => { ctrl.setIdleEnabled(false) },
+      onEnd: () => { ctrl.setIdleEnabled(true) },
+    })
   }
 
   function onStageAnchor(anchor: { x: number; y: number }): void {
-    setCharacterAnchor(anchor);
+    setCharacterAnchor(anchor)
   }
 
   // Listen for "submit" events from the input box.
   useEffect(() => {
     return bus.on('chat:user-sent', async (payload) => {
-      const text = typeof payload === 'string' ? payload : '';
-      if (!text) return;
-      cancelActive();
+      const text = typeof payload === 'string' ? payload : ''
+      if (!text) return
+      cancelActive()
       // Await the reset so the old source is fully silenced before sendMessage
       // emits chat:ai-start (would otherwise race with the new TTS).
-      await ttsQueue.reset();
+      await ttsQueue.reset()
       // No `system` is sent per turn — the persona card + pet behavioural
       // directive are injected server-side through dsh's systemPrompt
       // section (lucky-persona plugin), so the user message stays exactly
       // what the user typed.
-      await sendMessage({ message: text });
-    });
-  }, []);
+      await sendMessage({ message: text })
+    })
+  }, [])
 
   // `/clear` slash command — emits chat:clear-history from the input box
   // and lands here. Mirrors claude-code's behaviour: drop every in-flight
@@ -592,36 +593,36 @@ export default function App(): React.JSX.Element {
   // the session bookkeeping single-source-of-truth on the backend.
   useEffect(() => {
     return bus.on('chat:clear-history', async () => {
-      cancelActive();
-      await ttsQueue.reset();
-      dispatchChat({ type: 'reset', messages: [] });
+      cancelActive()
+      await ttsQueue.reset()
+      dispatchChat({ type: 'reset', messages: [] })
       // Re-pull the active session's checkpoint — without this the chat
       // would clear in-memory but the next user message would still be
       // streamed against the old history on the backend, producing a
       // confusing "I thought I cleared this" experience.
       try {
-        const sid = await window.lucky.sessions.active();
+        const sid = await window.lucky.sessions.active()
         if (sid) {
-          const h = await window.lucky.sessions.history(sid, 200);
-          const messages = Array.isArray(h?.messages) ? h!.messages : [];
+          const h = await window.lucky.sessions.history(sid, 200)
+          const messages = Array.isArray(h?.messages) ? h.messages : []
           dispatchChat({
             type: 'reset',
-            messages: messages.map((m) => ({
-              id: m.id || crypto.randomUUID(),
+            messages: messages.map(m => ({
+              id: m.id || randomUUID(),
               role: m.role === 'user' && m.kind !== 'agent_notification' ? 'user' : 'ai',
               text: m.content,
               createdAt: m.createdAt,
             })),
-          });
+          })
         }
       } catch (e) {
         // Empty session is the only valid post-clear state — if the
         // history fetch fails the in-memory reset above already cleared
         // the UI, so just log and move on.
-        console.warn('[chat:clear-history] reload failed', e);
+        console.warn('[chat:clear-history] reload failed', e)
       }
-    });
-  }, [dispatchChat]);
+    })
+  }, [dispatchChat])
 
   // Main forwards the user's ask choice as 'ask:reply'. Resume the agent
   // through the same sendMessage pipeline the chat input uses — that
@@ -632,38 +633,38 @@ export default function App(): React.JSX.Element {
   // silently resuming with `selected: undefined`.
   useEffect(() => {
     return window.lucky.events.on('ask:reply', async (payload) => {
-      const parsed = AskAnyReplySchema.safeParse(payload);
+      const parsed = AskAnyReplySchema.safeParse(payload)
       if (!parsed.success) {
-        console.warn('[ask] reply invalid:', parsed.error.issues[0]?.message);
-        return;
+        console.warn('[ask] reply invalid:', parsed.error.issues[0]?.message)
+        return
       }
-      const reply: AskAnyReply = parsed.data;
-      await ttsQueue.reset();
+      const reply: AskAnyReply = parsed.data
+      await ttsQueue.reset()
       const resume: { approved: boolean; selected?: number; custom?: string; answers?: AskUserQuestionAnswerItem[] } = {
         approved: true,
-      };
+      }
       // dsh-user-questions parity: forward the answer items verbatim —
       // id-keyed, option labels in `selected`, free text in `custom`.
       // The `selected`/`custom` resume fields stay available for the
       // agent graph's other code paths, but the ask IPC never sends
       // them.
-      resume.answers = reply.answers;
+      resume.answers = reply.answers
       // A bus-surfaced ask (subagent / cron / task — `approval:pending`)
       // answers the PARKED session non-streamingly; the backend driver
       // keeps iterating.
-      const parkedSid = takePendingApprovalSession();
+      const parkedSid = takePendingApprovalSession()
       if (parkedSid) {
-        void resumeParkedTurn(parkedSid, resume);
-        return;
+        void resumeParkedTurn(parkedSid, resume)
+        return
       }
       // Same guard as approval:verdict — only resume when this window's
       // own SSE stream was interrupted. The ask:reply event broadcasts to
       // every window; without this the pet window would race the
       // agents-panel for the parked turn.
-      if (!wasLastStreamInterrupted()) return;
-      void sendMessage({ message: '', resume });
-    });
-  }, []);
+      if (!wasLastStreamInterrupted()) return
+      void sendMessage({ message: '', resume })
+    })
+  }, [])
 
   // Renderer-side tool dispatcher. The SSE consumer emits
   // `client-tool:<name>` for every running tool frame the backend forwards;
@@ -672,17 +673,17 @@ export default function App(): React.JSX.Element {
   // tool registry, which projects the same module these bodies come from —
   // adding a stage tool means adding it there once.
   useEffect(() => {
-    const offs = LIVE2D_TOOLS.flatMap((tool) => [
+    const offs = LIVE2D_TOOLS.flatMap(tool => [
       bus.on(`client-tool:${tool.name}`, (payload) => {
-        const p = payload as { input?: unknown } | undefined;
+        const p = payload as { input?: unknown } | undefined
         // The forwarded args are validated with the tool's own schema, the
         // same one the host projected for the model. Contained here — a
         // rejected body must not take the SSE frame loop down with it.
-        const parsed = tool.schema.safeParse(p?.input);
-        if (!parsed.success) return;
+        const parsed = tool.schema.safeParse(p?.input)
+        if (!parsed.success) return
         void tool.invoke(parsed.data).catch((error) => {
-          console.warn(`[client-tool] ${tool.name} failed`, error);
-        });
+          console.warn(`[client-tool] ${tool.name} failed`, error)
+        })
       }),
       // Paired completion signal from sse-client's tool_call done branch.
       // No consumer behaviour today (the renderer ran the effect locally on
@@ -692,17 +693,17 @@ export default function App(): React.JSX.Element {
       bus.on(`client-tool-end:${tool.name}`, () => {
         /* hook point */
       }),
-    ]);
+    ])
     return () => {
-      for (const off of offs) off();
-    };
-  }, []);
+      for (const off of offs) off()
+    }
+  }, [])
 
   useEffect(() => {
     return bus.on('chat:ai-start', () => {
-      dispatchChat({ type: 'ai-start' });
-    });
-  }, [dispatchChat]);
+      dispatchChat({ type: 'ai-start' })
+    })
+  }, [dispatchChat])
 
   // Thinking-phase bubble (Enhancement 1): the sse-client routes the
   // wire's thought/thinking frames onto these bus events; the store keeps
@@ -711,57 +712,57 @@ export default function App(): React.JSX.Element {
   // from the backend — no local copy lives here.
   useEffect(() => {
     const offs = [
-      bus.on('chat:thinking-start', () => dispatchChat({ type: 'thinking-start' })),
+      bus.on('chat:thinking-start', () => { dispatchChat({ type: 'thinking-start' }) }),
       bus.on('chat:thinking-token', (p) => {
-        const token = typeof p === 'string' ? p : (p as { token?: unknown } | undefined)?.token;
-        if (typeof token === 'string' && token) dispatchChat({ type: 'thinking-token', token });
+        const token = typeof p === 'string' ? p : (p as { token?: unknown } | undefined)?.token
+        if (typeof token === 'string' && token) dispatchChat({ type: 'thinking-token', token })
       }),
       bus.on('chat:thinking-label', (p) => {
-        const label = typeof p === 'string' ? p : (p as { label?: unknown } | undefined)?.label;
-        if (typeof label !== 'string') return;
+        const label = typeof p === 'string' ? p : (p as { label?: unknown } | undefined)?.label
+        if (typeof label !== 'string') return
         if (!label) {
-          dispatchChat({ type: 'thinking-end' });
+          dispatchChat({ type: 'thinking-end' })
         } else {
           dispatchChat(
             chatStateRef.current.thinkingPhase.active
               ? { type: 'thinking-label', label }
-              : { type: 'thinking-start', label }
-          );
+              : { type: 'thinking-start', label },
+          )
         }
       }),
-      bus.on('chat:thinking-end', () => dispatchChat({ type: 'thinking-end' })),
-    ];
+      bus.on('chat:thinking-end', () => { dispatchChat({ type: 'thinking-end' }) }),
+    ]
     return () => {
-      for (const off of offs) off();
-    };
-  }, [dispatchChat]);
+      for (const off of offs) off()
+    }
+  }, [dispatchChat])
 
   // Agents-window → pet mirror (display-only): frames the agents window
   // streams on THIS pet's session render as normal pet bubbles. The pet never
   // owns the mirrored turn — the agents window owns the SSE + decision
   // surface; mirrored frames only paint the mascot's bubble overlay.
   useEffect(() => {
-    let sessionId: string | null = null;
+    let sessionId: string | null = null
     void getSessionId().then((sid) => {
-      sessionId = sid;
-    });
+      sessionId = sid
+    })
     const offMirror = window.lucky.events.on('chat:mirror-chunk', (payload) => {
       const p = payload as {
-        sessionId?: string;
-        event?: { userMessage?: string; chunk?: unknown; end?: boolean; error?: string };
-      };
-      if (!p || !p.event || !sessionId || p.sessionId !== sessionId) return;
-      feedMirrorEvent(p.event);
-    });
+        sessionId?: string
+        event?: { userMessage?: string; chunk?: unknown; end?: boolean; error?: string }
+      }
+      if (!p || !p.event || !sessionId || p.sessionId !== sessionId) return
+      feedMirrorEvent(p.event)
+    })
     const offMirrorUser = bus.on('chat:mirror-user', (payload) => {
-      const text = (payload as { text?: string } | undefined)?.text;
-      if (text) dispatchChat({ type: 'push-user', text });
-    });
+      const text = (payload as { text?: string } | undefined)?.text
+      if (text) dispatchChat({ type: 'push-user', text })
+    })
     return () => {
-      offMirror();
-      offMirrorUser();
-    };
-  }, [dispatchChat]);
+      offMirror()
+      offMirrorUser()
+    }
+  }, [dispatchChat])
 
   // Tool bubble tracking: tool_start records which message ID the
   // tool owns; tool_end appends the result to that specific message.
@@ -770,71 +771,71 @@ export default function App(): React.JSX.Element {
   // is already gone by the time approval resumes.
   useEffect(() => {
     const offTrack = bus.on('chat:tool-start', (p) => {
-      const obj = p as { toolName?: unknown; toolCallId?: unknown } | undefined;
+      const obj = p as { toolName?: unknown; toolCallId?: unknown } | undefined
       if (typeof obj?.toolName === 'string' && obj.toolName) {
         dispatchChat({
           type: 'tool-start',
           toolName: obj.toolName,
           ...(typeof obj.toolCallId === 'string' ? { toolCallId: obj.toolCallId } : {}),
-        });
+        })
       }
-    });
+    })
     const offResult = bus.on('chat:tool-end', (p) => {
-      const obj = p as { toolName?: unknown; toolCallId?: unknown } | undefined;
+      const obj = p as { toolName?: unknown; toolCallId?: unknown } | undefined
       // Result frames can carry an empty name — dispatch on toolCallId alone
       // and let the store keep the bubble's last known label.
-      const hasName = typeof obj?.toolName === 'string' && !!obj.toolName;
-      const hasId = typeof obj?.toolCallId === 'string' && !!obj.toolCallId;
-      if (!hasName && !hasId) return;
+      const hasName = typeof obj?.toolName === 'string' && !!obj.toolName
+      const hasId = typeof obj?.toolCallId === 'string' && !!obj.toolCallId
+      if (!hasName && !hasId) return
       dispatchChat({
         type: 'tool-end',
         ...(hasName ? { toolName: obj.toolName as string } : {}),
         ...(hasId ? { toolCallId: obj.toolCallId as string } : {}),
-      });
-    });
+      })
+    })
     return () => {
-      offTrack();
-      offResult();
-    };
-  }, [dispatchChat]);
+      offTrack()
+      offResult()
+    }
+  }, [dispatchChat])
 
   // Facade `bubble.show({ anime })` / `open({ anime })` route raw animated
   // HTML through here as a standalone AI bubble on the anime render path.
   useEffect(() => {
     return bus.on('chat:anime-bubble', (p) => {
-      const obj = p as { anime?: unknown } | undefined;
+      const obj = p as { anime?: unknown } | undefined
       if (typeof obj?.anime === 'string' && obj.anime) {
-        dispatchChat({ type: 'push-anime', anime: obj.anime });
+        dispatchChat({ type: 'push-anime', anime: obj.anime })
       }
-    });
-  }, [dispatchChat]);
+    })
+  }, [dispatchChat])
 
   useEffect(() => {
     // Surface tag from sse-client's sendMessage: which renderer surface is
     // driving the bus right now. The pet-overlay push effect keys off this
     // so settings / agent-panel turns never leak into the mascot's bubbles.
     return bus.on('chat:set-surface', (p) => {
-      const obj = p as { surface?: unknown } | undefined;
-      const s = obj?.surface;
-      if (s !== 'pet' && s !== 'console') return;
-      dispatchChat({ type: 'set-surface', surface: s });
-    });
-  }, [dispatchChat]);
+      const obj = p as { surface?: unknown } | undefined
+      const s = obj?.surface
+      if (s !== 'pet' && s !== 'console') return
+      dispatchChat({ type: 'set-surface', surface: s })
+    })
+  }, [dispatchChat])
 
   useEffect(() => {
     return bus.on('chat:ai-token', (t) => {
-      if (typeof t !== 'string') return;
-      dispatchChat({ type: 'ai-token', token: t });
+      if (typeof t !== 'string') return
+      dispatchChat({ type: 'ai-token', token: t })
       // Stream the token into the TTS queue. The queue slices on
       // sentence boundaries, so the first sentence starts playing
       // while the LLM is still generating the second — playback
       // stays synchronised with the streamed text.
-      if (!chatState.ttsEnabled || !chatState.autoPlayTTS) return;
-      const preset = resolvePreset(chatState.ttsPreset, personasState.current?.voice);
-      if (!preset) return;
-      ttsQueue.pushText(t, preset);
-    });
-  }, [dispatchChat, chatState.ttsEnabled, chatState.autoPlayTTS, chatState.ttsPreset, personasState.current?.voice]);
+      if (!chatState.ttsEnabled || !chatState.autoPlayTTS) return
+      const preset = resolvePreset(chatState.ttsPreset, personasState.current?.voice)
+      if (!preset) return
+      ttsQueue.pushText(t, preset)
+    })
+  }, [dispatchChat, chatState.ttsEnabled, chatState.autoPlayTTS, chatState.ttsPreset, personasState.current?.voice])
 
   useEffect(() => {
     // Mid-stream bubble boundary: freeze the current bubble's text (no drop,
@@ -842,38 +843,38 @@ export default function App(): React.JSX.Element {
     // NOT triggered here — chat:ai-end alone owns it, so phase / thinking /
     // tool_start between segments don't start fading the stack prematurely.
     const finaliseBubble = (): void => {
-      dispatchChat({ type: 'ai-bubble-end' });
+      dispatchChat({ type: 'ai-bubble-end' })
       // Flush whatever text remains in the queue's tail (e.g. a trailing
       // sentence that didn't close with a punctuation mark). Queue is
       // single-flight — this enqueues and the drain loop plays it as soon
       // as the previous segment ends.
-      if (!chatState.ttsEnabled || !chatState.autoPlayTTS) return;
-      const preset = resolvePreset(chatState.ttsPreset, personasState.current?.voice);
-      if (!preset) return;
-      ttsQueue.flush(preset);
-    };
+      if (!chatState.ttsEnabled || !chatState.autoPlayTTS) return
+      const preset = resolvePreset(chatState.ttsPreset, personasState.current?.voice)
+      if (!preset) return
+      ttsQueue.flush(preset)
+    }
     // True stream end: drop empty trailing bubble, trigger overlay auto-fade,
     // flush the TTS tail. Fade fires on every ai-end — UI concern, not gated
     // on voice playback (otherwise bubbles never clear when TTS is off).
     // Surface gate: overlay fade only fires for the pet surface — settings
     // / agent-panel turns don't own the overlay.
     const finaliseStream = (): void => {
-      dispatchChat({ type: 'ai-end' });
+      dispatchChat({ type: 'ai-end' })
       // Tell the bubble overlay (separate OS window) to start its auto-fade
       // timer. Routed through main since the overlay window doesn't share
       // this renderer's bus.
-      if (chatState.surface === 'pet') void window.lucky.bubble.notifyAiEnd();
-      if (!chatState.ttsEnabled || !chatState.autoPlayTTS) return;
-      const preset = resolvePreset(chatState.ttsPreset, personasState.current?.voice);
-      if (!preset) return;
-      ttsQueue.flush(preset);
-    };
-    const offBubble = bus.on('chat:ai-bubble-end', finaliseBubble);
-    const offAi = bus.on('chat:ai-end', finaliseStream);
+      if (chatState.surface === 'pet') void window.lucky.bubble.notifyAiEnd()
+      if (!chatState.ttsEnabled || !chatState.autoPlayTTS) return
+      const preset = resolvePreset(chatState.ttsPreset, personasState.current?.voice)
+      if (!preset) return
+      ttsQueue.flush(preset)
+    }
+    const offBubble = bus.on('chat:ai-bubble-end', finaliseBubble)
+    const offAi = bus.on('chat:ai-end', finaliseStream)
     return () => {
-      offBubble();
-      offAi();
-    };
+      offBubble()
+      offAi()
+    }
   }, [
     dispatchChat,
     chatState.surface,
@@ -881,7 +882,7 @@ export default function App(): React.JSX.Element {
     chatState.autoPlayTTS,
     chatState.ttsPreset,
     personasState.current?.voice,
-  ]);
+  ])
 
   // Multi-agent delegate (Claude Code Task model) — the leader LLM called
   // its `delegate` tool which now streams per-peer chunks via
@@ -894,45 +895,45 @@ export default function App(): React.JSX.Element {
   // thread, so the overlay's job is done.
   useEffect(() => {
     return bus.on('chat:delegate-start', (p) => {
-      const obj = p as { agent?: unknown } | undefined;
-      const agent = typeof obj?.agent === 'string' ? obj.agent : null;
-      if (!agent) return;
-      dispatchChat({ type: 'peer-start', agent });
-    });
-  }, [dispatchChat]);
+      const obj = p as { agent?: unknown } | undefined
+      const agent = typeof obj?.agent === 'string' ? obj.agent : null
+      if (!agent) return
+      dispatchChat({ type: 'peer-start', agent })
+    })
+  }, [dispatchChat])
 
   useEffect(() => {
     return bus.on('chat:delegate-token', (p) => {
-      const obj = p as { agent?: unknown; text?: unknown } | undefined;
-      const agent = typeof obj?.agent === 'string' ? obj.agent : null;
-      const text = typeof obj?.text === 'string' ? obj.text : '';
-      if (!agent || !text) return;
-      dispatchChat({ type: 'peer-token', agent, token: text });
-    });
-  }, [dispatchChat]);
+      const obj = p as { agent?: unknown; text?: unknown } | undefined
+      const agent = typeof obj?.agent === 'string' ? obj.agent : null
+      const text = typeof obj?.text === 'string' ? obj.text : ''
+      if (!agent || !text) return
+      dispatchChat({ type: 'peer-token', agent, token: text })
+    })
+  }, [dispatchChat])
 
   useEffect(() => {
     return bus.on('chat:delegate-bubble-end', (p) => {
-      const obj = p as { agent?: unknown } | undefined;
-      const agent = typeof obj?.agent === 'string' ? obj.agent : null;
-      if (!agent) return;
-      dispatchChat({ type: 'peer-bubble-end', agent });
-    });
-  }, [dispatchChat]);
+      const obj = p as { agent?: unknown } | undefined
+      const agent = typeof obj?.agent === 'string' ? obj.agent : null
+      if (!agent) return
+      dispatchChat({ type: 'peer-bubble-end', agent })
+    })
+  }, [dispatchChat])
 
   useEffect(() => {
     return bus.on('ui:toast', (t) => {
       if (typeof t === 'string') {
-        dispatchUI({ type: 'toast', text: t, durationMs: 3000 });
+        dispatchUI({ type: 'toast', text: t, durationMs: 3000 })
       } else if (t && typeof t === 'object') {
         const obj = t as {
-          text?: string;
-          durationMs?: number;
-          onRetry?: () => void;
-          id?: string;
-          kind?: string;
-          summary?: string;
-        };
+          text?: string
+          durationMs?: number
+          onRetry?: () => void
+          id?: string
+          kind?: string
+          summary?: string
+        }
         dispatchUI({
           type: 'toast',
           text: obj.text ?? '',
@@ -941,27 +942,27 @@ export default function App(): React.JSX.Element {
           ...(obj.id ? { id: obj.id } : {}),
           ...(obj.kind ? { kind: obj.kind as any } : {}),
           ...(obj.summary ? { summary: obj.summary } : {}),
-        });
+        })
       }
-    });
-  }, [dispatchUI]);
+    })
+  }, [dispatchUI])
 
   // Right-click → open the vertical action panel anchored to the character.
   function onContextMenu(e: React.MouseEvent): void {
-    e.preventDefault();
-    dispatchUI({ type: 'set-show-menu', show: true, pos: characterAnchor ?? { x: e.clientX, y: e.clientY } });
+    e.preventDefault()
+    dispatchUI({ type: 'set-show-menu', show: true, pos: characterAnchor ?? { x: e.clientX, y: e.clientY } })
   }
 
   // Double-click → toggle input. Block while ask window is open — the LLM
   // is waiting for an answer and a new chat message would race the resume.
   function onDoubleClick(): void {
-    if (chatState.askPending) return;
-    dispatchChat({ type: 'set-input-open', open: !chatState.inputOpen });
+    if (chatState.askPending) return
+    dispatchChat({ type: 'set-input-open', open: !chatState.inputOpen })
   }
 
   // Single click → close any open panel.
   function onWindowClick(): void {
-    if (uiState.showMenu) dispatchUI({ type: 'set-show-menu', show: false, pos: null });
+    if (uiState.showMenu) dispatchUI({ type: 'set-show-menu', show: false, pos: null })
   }
 
   return (
@@ -1002,16 +1003,16 @@ export default function App(): React.JSX.Element {
 
       {/* Toasts */}
       <div className="toast-stack">
-        {uiState.toasts.map((t) => (
+        {uiState.toasts.map(t => (
           <ToastItem
             key={t.id}
             toast={t}
             fading={uiState.toastFading.has(t.id)}
-            onFadeOut={(id) => dispatchUI({ type: 'mark-toast-fading', id })}
-            onRemove={(id) => dispatchUI({ type: 'dismiss-toast', id })}
+            onFadeOut={(id) => { dispatchUI({ type: 'mark-toast-fading', id }) }}
+            onRemove={(id) => { dispatchUI({ type: 'dismiss-toast', id }) }}
           />
         ))}
       </div>
     </div>
-  );
+  )
 }

@@ -1,5 +1,6 @@
-import type { MiddlewareHandler } from 'hono';
-import { withSlot } from '../concurrency.js';
+import { errorMessage } from '@lucky/util-core/errors.js'
+import type { MiddlewareHandler } from 'hono'
+import { withSlot } from '../concurrency.js'
 
 /** Wrap every request in the process-wide in-flight semaphore (`withSlot`).
  *  `/api/v1/chat` (and the agent turns that now share it) is a long-running
@@ -8,12 +9,12 @@ import { withSlot } from '../concurrency.js';
  *  retry message. */
 export const withSlotMiddleware: MiddlewareHandler = async (c, next) => {
   if (c.req.path.startsWith('/api/v1/chat')) {
-    return next();
+    return next()
   }
   try {
-    return await withSlot(() => next());
-  } catch (e: any) {
-    if (e?.message === 'server busy') return c.json({ error: 'Server busy, retry shortly' }, 503);
-    throw e;
+    await withSlot(() => next()); return
+  } catch (e) {
+    if (errorMessage(e) === 'server busy') return c.json({ error: 'Server busy, retry shortly' }, 503)
+    throw e
   }
-};
+}

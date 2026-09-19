@@ -16,9 +16,9 @@
  *      existing `isReadOnlyBash` regex set covers the read-only fast-path)
  *    - sandbox / SHELL_METACHARACTERS-by-AST checks (lucky has no sandbox) */
 export interface BashInjectionHit {
-  pattern: string;
-  message: string;
-  index: number;
+  pattern: string
+  message: string
+  index: number
 }
 
 /** Ported verbatim from CC bashSecurity.ts:16-41 — covers process substitution,
@@ -43,12 +43,12 @@ export const COMMAND_SUBSTITUTION_PATTERNS: ReadonlyArray<{ pattern: RegExp; mes
   // Defense in depth: block PowerShell comment syntax even though lucky's
   // default shell isn't PowerShell.
   { pattern: /<#/, message: 'PowerShell comment syntax' },
-];
+]
 
 /** Backtick command substitution — separated from the main pattern list so
  *  callers can show a clearer message. CC treats this as 'ask' (not deny);
  *  we follow the same severity for parity. */
-const BACKTICK_PATTERN = /`/;
+const BACKTICK_PATTERN = /`/
 
 /** Ported verbatim from CC bashSecurity.ts:45-74 — zsh module/builtin gate. */
 export const ZSH_DANGEROUS_COMMANDS: ReadonlySet<string> = new Set([
@@ -70,7 +70,7 @@ export const ZSH_DANGEROUS_COMMANDS: ReadonlySet<string> = new Set([
   'zf_mkdir',
   'zf_rmdir',
   'zf_chgrp',
-]);
+])
 
 /** Scan the unquoted region of a command for any forbidden injection pattern.
  *  Returns the first hit (deterministic — array order matches CC) or null.
@@ -83,23 +83,23 @@ export function checkBashInjection(command: string): BashInjectionHit | null {
   // For injection detection we don't need full bash parsing; a simple
   // quote-stripping walk is sufficient (CC uses a similar gated form for
   // the pre-AST fallback path).
-  const unquoted = stripQuoted(command);
+  const unquoted = stripQuoted(command)
   for (const { pattern, message } of COMMAND_SUBSTITUTION_PATTERNS) {
-    const m = unquoted.match(pattern);
-    if (m && typeof m.index === 'number') return { pattern: pattern.source, message, index: m.index };
+    const m = unquoted.match(pattern)
+    if (m && typeof m.index === 'number') return { pattern: pattern.source, message, index: m.index }
   }
-  const bt = unquoted.match(BACKTICK_PATTERN);
+  const bt = unquoted.match(BACKTICK_PATTERN)
   if (bt && typeof bt.index === 'number') {
-    return { pattern: '`', message: 'backtick command substitution', index: bt.index };
+    return { pattern: '`', message: 'backtick command substitution', index: bt.index }
   }
-  return null;
+  return null
 }
 
 /** Returns true iff the command's first non-env-prefix token (i.e. the base
  *  command the shell will dispatch) is in the zsh-dangerous list. Called
  *  per compound segment after splitCompound. */
 export function isZshDangerousCommand(baseCommand: string): boolean {
-  return ZSH_DANGEROUS_COMMANDS.has(baseCommand);
+  return ZSH_DANGEROUS_COMMANDS.has(baseCommand)
 }
 
 /** Strip single + double quoted regions while preserving offsets. Tracks
@@ -108,37 +108,37 @@ export function isZshDangerousCommand(baseCommand: string): boolean {
  *  the input with quoted regions replaced by spaces so substring indices
  *  line up with the original for `index` reporting. */
 function stripQuoted(input: string): string {
-  let out = '';
+  let out = ''
   let inSq = false,
     inDq = false,
-    esc = false;
+    esc = false
   for (let i = 0; i < input.length; i++) {
-    const ch = input[i];
+    const ch = input[i]
     if (esc) {
-      out += ch;
-      esc = false;
-      continue;
+      out += ch
+      esc = false
+      continue
     }
     if (ch === '\\' && !inSq) {
-      out += ch;
-      esc = true;
-      continue;
+      out += ch
+      esc = true
+      continue
     }
     if (ch === "'" && !inDq) {
-      inSq = !inSq;
-      out += ' ';
-      continue;
+      inSq = !inSq
+      out += ' '
+      continue
     }
     if (ch === '"' && !inSq) {
-      inDq = !inDq;
-      out += ' ';
-      continue;
+      inDq = !inDq
+      out += ' '
+      continue
     }
     if (inSq) {
-      out += ' ';
-      continue;
+      out += ' '
+      continue
     }
-    out += ch;
+    out += ch
   }
-  return out;
+  return out
 }

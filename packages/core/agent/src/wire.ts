@@ -12,102 +12,102 @@
 
 /** Frontend `IResponseMessage` — the verbatim wire envelope. */
 export interface IResponseMessage {
-  type: string;
-  data: unknown;
-  msg_id: string;
-  turn_id?: string;
-  conversation_id: string;
-  created_at?: number;
+  type: string
+  data: unknown
+  msg_id: string
+  turn_id?: string
+  conversation_id: string
+  created_at?: number
   /** Backend turn anchor for fork gating; mirrors persisted
    *  `backend_turn_id`. Optional — emitted when the turn has a stable id. */
-  backend_turn_id?: string;
-  hidden?: boolean;
-  position?: 'left' | 'right' | 'center' | 'pop';
-  status?: 'finish' | 'pending' | 'error' | 'work';
+  backend_turn_id?: string
+  hidden?: boolean
+  position?: 'left' | 'right' | 'center' | 'pop'
+  status?: 'finish' | 'pending' | 'error' | 'work'
   /** Replace accumulated text for the same msg_id instead of appending. */
-  replace?: boolean;
+  replace?: boolean
 }
 
 /** ThoughtData — the sendbox "thinking" hint. Carried by `thought` frames. */
 export interface ThoughtData {
-  subject: string;
-  description: string;
+  subject: string
+  description: string
 }
 
 /** IAskQuestion — one structured question in an `ask` / permission-recovery frame.
  *  Cross-vendor Claude AskUserQuestion shape. */
 export interface IAskQuestion {
-  question: string;
-  header?: string;
-  multiSelect?: boolean;
-  multi_select?: boolean;
-  options: Array<{ label: string; description?: string }>;
+  question: string
+  header?: string
+  multiSelect?: boolean
+  multi_select?: boolean
+  options: Array<{ label: string; description?: string }>
 }
 
 /** IConfirmation — the `permission` frame payload. `call_id` correlates the
  *  tool call awaiting a decision; `options` is the decision list the UI renders. */
 export interface IConfirmation<Option = any> {
-  title?: string;
-  id: string;
-  action?: string;
-  description: string;
-  call_id: string;
+  title?: string
+  id: string
+  action?: string
+  description: string
+  call_id: string
   /** The tool call's real arguments (the OS window renders parameters from the
    *  correlated tool call, not the description). */
-  args?: Record<string, unknown>;
+  args?: Record<string, unknown>
   options: Array<{
-    label: string;
-    value: Option;
-    params?: Record<string, string>;
-  }>;
+    label: string
+    value: Option
+    params?: Record<string, string>
+  }>
   /** AskUserQuestion recovery: bare questions[] — when present the UI rebuilds
    *  the question card instead of a permission card. */
-  questions?: IAskQuestion[];
+  questions?: IAskQuestion[]
   /** Command type for exec confirmations (e.g. 'curl','npm','git') — used for
    *  "always allow" permission memory. */
-  command_type?: string;
+  command_type?: string
 }
 
 /** Tool_group item status. */
-export type ToolGroupItemStatus = 'Executing' | 'Success' | 'Error' | 'Canceled' | 'Pending' | 'Confirming';
+export type ToolGroupItemStatus = 'Executing' | 'Success' | 'Error' | 'Canceled' | 'Pending' | 'Confirming'
 
 /** One entry in a `tool_group` frame's `data` array. The backend snapshots the
  *  full tool set on each start/end so the UI renders one coherent group, not
  *  incremental start/end pairs. */
 export interface ToolGroupItem {
-  call_id: string;
-  description: string;
-  name: string;
-  render_output_as_markdown: boolean;
-  result_display?: string | { file_diff: string; file_name: string } | { img_url: string; relative_path: string };
-  status: ToolGroupItemStatus;
-  confirmationDetails?: unknown;
+  call_id: string
+  description: string
+  name: string
+  render_output_as_markdown: boolean
+  result_display?: string | { file_diff: string; file_name: string } | { img_url: string; relative_path: string }
+  status: ToolGroupItemStatus
+  confirmationDetails?: unknown
 }
 
 /** IMessageThinking content — the `thinking` frame payload (a real reasoning
  *  message, distinct from the sendbox `thought` hint). */
 export interface ThinkingData {
-  content: string;
-  subject?: string;
-  duration?: number;
-  duration_ms?: number;
-  status: 'thinking' | 'done';
+  content: string
+  subject?: string
+  duration?: number
+  duration_ms?: number
+  status: 'thinking' | 'done'
 }
 
 /** IMessagePlan entries — the `plan` frame payload's entry shape. */
 export interface PlanEntry {
-  content: string;
-  status: 'pending' | 'in_progress' | 'completed';
-  priority?: 'low' | 'medium' | 'high';
+  content: string
+  status: 'pending' | 'in_progress' | 'completed'
+  priority?: 'low' | 'medium' | 'high'
 }
 
 /** AcpTerminalOutputContent — the `acp_terminal_output` frame payload. */
 export interface AcpTerminalOutputContent {
-  terminal_id: string;
-  command: string;
-  output: string;
-  truncated: boolean;
-  exit_status?: { exit_code?: number | null; signaled?: boolean } | null;
+  terminal_id: string
+  command: string
+  output: string
+  truncated: boolean
+  exit_status?: { exit_code?: number | null; signaled?: boolean } | null
 }
 
 /** `finish` frame payload — turn-end token usage (the frontend reads
@@ -115,29 +115,29 @@ export interface AcpTerminalOutputContent {
  *  projection additionally reads the cache split + reasoning when the
  *  provider reported them). */
 export interface FinishUsage {
-  input_tokens?: number;
-  output_tokens?: number;
-  cache_read_tokens?: number;
-  cache_write_tokens?: number;
-  reasoning_tokens?: number;
+  input_tokens?: number
+  output_tokens?: number
+  cache_read_tokens?: number
+  cache_write_tokens?: number
+  reasoning_tokens?: number
 }
 
 /** `tips` frame payload. */
 export interface TipsData {
-  content: string;
-  type: 'error' | 'info' | 'success' | 'warning';
-  code?: string;
-  params?: Record<string, unknown>;
+  content: string
+  type: 'error' | 'info' | 'success' | 'warning'
+  code?: string
+  params?: Record<string, unknown>
 }
 
 /** `agent_status` frame payload. */
 export interface AgentStatusData {
-  backend: string;
-  status: 'connecting' | 'connected' | 'authenticated' | 'session_active' | 'error';
-  agent_name?: string;
-  session_id?: string;
-  is_connected?: boolean;
-  has_active_session?: boolean;
+  backend: string
+  status: 'connecting' | 'connected' | 'authenticated' | 'session_active' | 'error'
+  agent_name?: string
+  session_id?: string
+  is_connected?: boolean
+  has_active_session?: boolean
 }
 
 /** `content`/`text` frame payload. The frontend accepts a bare string or an
@@ -146,10 +146,10 @@ export interface AgentStatusData {
 export type ContentData =
   | string
   | {
-      content: string;
-      replace?: boolean;
-      teammateMessage?: boolean;
-      senderName?: string;
-      senderAgentType?: string;
-      senderConversationId?: string;
-    };
+    content: string
+    replace?: boolean
+    teammateMessage?: boolean
+    senderName?: string
+    senderAgentType?: string
+    senderConversationId?: string
+  }

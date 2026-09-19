@@ -1,0 +1,34 @@
+{
+  "name": "@lucky/live2d-stage",
+  "version": "0.1.0",
+  "description": "@lucky/live2d-stage — the pet window's Live2D model runtime: the stage controller, its resource loading and the React binding",
+  "type": "module",
+  "files": [
+    "src/**",
+    "package.json"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@lucky/client-runtime": "workspace:*",
+    "@lucky/contracts": "workspace:*",
+    "@lucky/live2d": "workspace:*",
+    "pixi-live2d-display": "^0.5.0-beta",
+    "pixi.js": "^7.4.0",
+    "react": "^18.3.1"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "exports": {
+    "./stage.js": {
+      "types": "./src/stage.ts",
+      "default": "./src/stage.ts"
+    },
+    "./stage-component.js": {
+      "types": "./src/stage-component.tsx",
+      "default": "./src/stage-component.tsx"
+    },
+    "./dsh-theme.css": "./src/dsh-theme.css",
+    "./package.json": "./package.json"
+  }
+}

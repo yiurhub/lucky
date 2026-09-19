@@ -1,20 +1,20 @@
 /** Aggregate stats for a session. Single place that reads the model cost table
  *  + dsh's own usage projections. Cached on the dsh log version so repeated
  *  polls are free. */
-import type { LlmModelReasoningInfo } from '@deepseek-ai/dsh-llm';
-import type { SessionMessage, SessionStats } from './types.js';
-import { getSession } from './config.js';
-import { dshLogVersion, dshSessionViews, dshTrajectoryKinds } from '@lucky/dsh-core/read.js';
-import { getEffectiveModelConfig } from '@lucky/providers/providers.js';
-import { loadConfig } from '@lucky/settings/store.js';
-import { cachedByMtimes } from '@lucky/bootstrap/cache.js';
+import type { LlmModelReasoningInfo } from '@deepseek-ai/dsh-llm'
+import type { SessionMessage, SessionStats } from './types.js'
+import { getSession } from './config.js'
+import { dshLogVersion, dshSessionViews, dshTrajectoryKinds } from '@lucky/dsh-core/read.js'
+import { getEffectiveModelConfig } from '@lucky/providers/providers.js'
+import { loadConfig } from '@lucky/settings/store.js'
+import { cachedByMtimes } from '@lucky/bootstrap/cache.js'
 
 /** Structural face of the host's llm facility (dsh types it generically). */
 interface LlmFace {
-  resolveModelInfo(p: string, m: string): Promise<{ reasoning?: LlmModelReasoningInfo }>;
+  resolveModelInfo(p: string, m: string): Promise<{ reasoning?: LlmModelReasoningInfo }>
   resolveCallConfig(c: { provider: string; model: string; reasoningEffort?: unknown }): Promise<{
-    reasoningEffort?: string;
-  }>;
+    reasoningEffort?: string
+  }>
 }
 
 /** The bound model's dsh-native effort vocabulary (`ctx.llm.resolveModelInfo`
@@ -25,27 +25,27 @@ interface LlmFace {
  *  the route doesn't resolve, or the model exposes no reasoning metadata. */
 export async function sessionReasoning(modelId?: string): Promise<LlmModelReasoningInfo | null> {
   try {
-    const { isDshHostReady, getDshContext } = await import('@lucky/dsh-core/host.js');
-    if (!isDshHostReady()) return null;
-    const { splitModelId } = await import('./config.js');
-    const route = await splitModelId(modelId || loadConfig().defaults?.model?.primary || '');
-    if (!route.model) return null;
-    const ctx = await getDshContext();
-    const llm = (ctx as unknown as { llm?: LlmFace }).llm;
-    if (!llm) return null;
-    const info = await llm.resolveModelInfo(route.provider, route.model);
-    if (!info?.reasoning?.efforts.length) return null;
-    const reasoning = { ...info.reasoning };
+    const { isDshHostReady, getDshContext } = await import('@lucky/dsh-core/host.js')
+    if (!isDshHostReady()) return null
+    const { splitModelId } = await import('./config.js')
+    const route = await splitModelId(modelId || loadConfig().defaults?.model?.primary || '')
+    if (!route.model) return null
+    const ctx = await getDshContext()
+    const llm = (ctx as unknown as { llm?: LlmFace }).llm
+    if (!llm) return null
+    const info = await llm.resolveModelInfo(route.provider, route.model)
+    if (!info?.reasoning?.efforts.length) return null
+    const reasoning = { ...info.reasoning }
     if (!reasoning.defaultEffort) {
-      const { ReasoningEffortId } = await import('@deepseek-ai/dsh-llm');
-      const resolved = await llm.resolveCallConfig(route);
-      if (resolved.reasoningEffort && reasoning.efforts.some((e) => e.id === resolved.reasoningEffort)) {
-        reasoning.defaultEffort = ReasoningEffortId(resolved.reasoningEffort);
+      const { ReasoningEffortId } = await import('@deepseek-ai/dsh-llm')
+      const resolved = await llm.resolveCallConfig(route)
+      if (resolved.reasoningEffort && reasoning.efforts.some(e => e.id === resolved.reasoningEffort)) {
+        reasoning.defaultEffort = ReasoningEffortId(resolved.reasoningEffort)
       }
     }
-    return reasoning;
+    return reasoning
   } catch {
-    return null;
+    return null
   }
 }
 
@@ -55,49 +55,49 @@ export async function sessionReasoning(modelId?: string): Promise<LlmModelReason
  *  row or its stats cost one observation instead of a transcript fold. Cached
  *  on the dsh log version so repeated polls are free. */
 export async function computeSessionStats(id: string): Promise<SessionStats | null> {
-  const session = await getSession(id);
-  if (!session) return null;
+  const session = await getSession(id)
+  if (!session) return null
   // The transcript advances with the dsh log — its version is the cache key,
   // along with the effective model: a default-model switch (providers page)
   // must re-resolve reasoning metadata even when the log version stands still.
-  const version = await dshLogVersion(id).catch(() => null);
-  const modelId = session.config.model || loadConfig().defaults?.model?.primary || '';
-  const key = `stats:${id}:${version != null ? `dsh${version}` : 'live'}:${modelId}`;
+  const version = await dshLogVersion(id).catch(() => null)
+  const modelId = session.config.model || loadConfig().defaults?.model?.primary || ''
+  const key = `stats:${id}:${version != null ? `dsh${version}` : 'live'}:${modelId}`
   return cachedByMtimes(key, [], async () => {
     // Effective model: a session with an empty model follows the global
     // default, so resolve it the same way resolveModelId does for the LLM.
-    const cfg = getEffectiveModelConfig(modelId);
-    const views = await dshSessionViews(id);
-    const totals = views.tokenUsage;
-    const pressure = views.contextPressure;
-    const contextWindow = pressure?.contextWindow ?? cfg?.model.contextWindow ?? 0;
-    const maxTokens = cfg?.model.maxTokens ?? 0;
+    const cfg = getEffectiveModelConfig(modelId)
+    const views = await dshSessionViews(id)
+    const totals = views.tokenUsage
+    const pressure = views.contextPressure
+    const contextWindow = pressure?.contextWindow ?? cfg?.model.contextWindow ?? 0
+    const maxTokens = cfg?.model.maxTokens ?? 0
     // Prompt-side pressure of the latest request — the numerator dsh's own
     // occupancy display uses.
-    const currentTokens = pressure?.projectedTokens ?? pressure?.pressureTokens ?? 0;
-    const cacheRead = totals?.cacheReadTokens ?? 0;
-    const cacheWrite = totals?.cacheWriteTokens ?? 0;
-    const outputTokens = totals?.outputTokens ?? 0;
+    const currentTokens = pressure?.projectedTokens ?? pressure?.pressureTokens ?? 0
+    const cacheRead = totals?.cacheReadTokens ?? 0
+    const cacheWrite = totals?.cacheWriteTokens ?? 0
+    const outputTokens = totals?.outputTokens ?? 0
     // True prompt input: uncached + cache traffic. The reported `input` is the
     // billed TOTAL (prompt + output) so the usage ring and
     // /:id/history.totalTokens agree; cost must not charge output at the input
     // rate on top of that.
-    const costInputTokens = (totals?.uncachedInputTokens ?? 0) + cacheRead + cacheWrite;
-    const inputTokens = costInputTokens + outputTokens;
+    const costInputTokens = (totals?.uncachedInputTokens ?? 0) + cacheRead + cacheWrite
+    const inputTokens = costInputTokens + outputTokens
 
-    let cost: number | undefined = undefined;
+    let cost: number | undefined = undefined
     if (costInputTokens > 0) {
-      const modelCost = cfg?.model.cost;
+      const modelCost = cfg?.model.cost
       if (modelCost) {
         // non-cached input = true input − cache_read (cache_read is a subset
         // of input on OpenAI-compatible providers). Mirrors usage.ts.
-        const nonCachedInput = Math.max(0, costInputTokens - cacheRead);
+        const nonCachedInput = Math.max(0, costInputTokens - cacheRead)
         cost =
           (nonCachedInput * modelCost.input +
             outputTokens * (modelCost.output ?? 0) +
             cacheRead * (modelCost.cacheRead ?? 0) +
             cacheWrite * (modelCost.cacheWrite ?? 0)) /
-          1_000_000;
+          1_000_000
       }
     }
     // The distribution the session card charts — dsh's own trajectory kinds
@@ -110,7 +110,7 @@ export async function computeSessionStats(id: string): Promise<SessionStats | nu
       message: 0,
       tool: 0,
       subtool: 0,
-    };
+    }
 
     return {
       id,
@@ -125,8 +125,8 @@ export async function computeSessionStats(id: string): Promise<SessionStats | nu
       cacheRead,
       cacheWrite,
       cost,
-    };
-  });
+    }
+  })
 }
 
 /** Sum every assistant message's usage fields. `total` = sum of
@@ -136,47 +136,47 @@ export async function computeSessionStats(id: string): Promise<SessionStats | nu
  *  assistant reported any usage. */
 export function aggregateUsage(msgs: SessionMessage[]):
   | {
-      input: number;
-      output: number;
-      total: number;
-      cacheRead: number;
-      cacheWrite: number;
-      reasoning: number;
-    }
+    input: number
+    output: number
+    total: number
+    cacheRead: number
+    cacheWrite: number
+    reasoning: number
+  }
   | undefined {
   let input = 0,
     output = 0,
     total = 0,
     cacheRead = 0,
     cacheWrite = 0,
-    reasoning = 0;
-  let seen = false;
+    reasoning = 0
+  let seen = false
   for (const m of msgs) {
-    if (m.role !== 'assistant') continue;
+    if (m.role !== 'assistant') continue
     if (typeof m.usageTokens === 'number') {
-      total += m.usageTokens;
-      seen = true;
+      total += m.usageTokens
+      seen = true
     }
     if (typeof m.inputTokens === 'number') {
-      input += m.inputTokens;
-      seen = true;
+      input += m.inputTokens
+      seen = true
     }
     if (typeof m.outputTokens === 'number') {
-      output += m.outputTokens;
-      seen = true;
+      output += m.outputTokens
+      seen = true
     }
     if (typeof m.cacheRead === 'number') {
-      cacheRead += m.cacheRead;
-      seen = true;
+      cacheRead += m.cacheRead
+      seen = true
     }
     if (typeof m.cacheWrite === 'number') {
-      cacheWrite += m.cacheWrite;
-      seen = true;
+      cacheWrite += m.cacheWrite
+      seen = true
     }
     if (typeof m.reasoningTokens === 'number') {
-      reasoning += m.reasoningTokens;
-      seen = true;
+      reasoning += m.reasoningTokens
+      seen = true
     }
   }
-  return seen ? { input, output, total, cacheRead, cacheWrite, reasoning } : undefined;
+  return seen ? { input, output, total, cacheRead, cacheWrite, reasoning } : undefined
 }

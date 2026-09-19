@@ -1,24 +1,25 @@
-import { Server as HttpServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
-import { serve as honoServe } from '@hono/node-server';
-import { Scalar } from '@scalar/hono-api-reference';
-import { Hono } from 'hono';
-import { faviconPath } from '@lucky/assets';
-import { getApiPort } from '@lucky/settings/store.js';
-import { initCoreServices, isCoreInitialised } from '@lucky/bootstrap/bootstrap.js';
-import { listSessions } from '@lucky/session/sessions.js';
-import { openapiSpec } from './openapi.js';
-import { corsMiddleware, compressMiddleware, slowLogMiddleware, withSlotMiddleware } from './middleware/index.js';
-import logger from '@lucky/util-core/logger.js';
-import { coreRouter } from './routes/core/index.js';
-import { chatRouter } from './routes/chat/index.js';
-import { sessionRouter } from './routes/session/index.js';
-import { capabilityRouter } from './routes/capability/index.js';
-import { orgRouter } from './routes/org/index.js';
-import { openaiRouter } from './routes/openai/index.js';
-import { attachEventsWebSocket } from './ws-events.js';
-import { initTTS } from '@lucky/tts/tts.js';
-import { cleanupMcpClients } from '@lucky/mcp/index.js';
+import { Server as HttpServer } from 'node:http'
+import { readFile } from 'node:fs/promises'
+import { serve as honoServe } from '@hono/node-server'
+import { Scalar } from '@scalar/hono-api-reference'
+import { Hono } from 'hono'
+import { faviconPath } from '@lucky/assets'
+import { getApiPort } from '@lucky/settings/store.js'
+import { initCoreServices, isCoreInitialised } from '@lucky/bootstrap/bootstrap.js'
+import { listSessions } from '@lucky/session/sessions.js'
+import { openapiSpec } from './openapi.js'
+import { corsMiddleware, compressMiddleware, slowLogMiddleware, withSlotMiddleware } from './middleware/index.js'
+import logger from '@lucky/util-core/logger.js'
+import { coreRouter } from './routes/core/index.js'
+import { chatRouter } from './routes/chat/index.js'
+import { sessionRouter } from './routes/session/index.js'
+import { capabilityRouter } from './routes/capability/index.js'
+import { orgRouter } from './routes/org/index.js'
+import { openaiRouter } from './routes/openai/index.js'
+import { attachEventsWebSocket } from './ws-events.js'
+import { initTTS } from '@lucky/tts/tts.js'
+import { cleanupMcpClients } from '@lucky/mcp/index.js'
+import { errorMessage } from '@lucky/util-core/errors.js'
 
 export async function serve(): Promise<void> {
   // Single process + Node `worker_threads` for the heavy CPU path
@@ -30,65 +31,65 @@ export async function serve(): Promise<void> {
   // before serve()); this call is the fallback for a direct serve() entry and
   // only runs when nothing has initialised yet — otherwise the whole phase
   // list executes a second time in one process.
-  if (!isCoreInitialised()) void initCoreServices();
-  await initTTS();
+  if (!isCoreInitialised()) void initCoreServices()
+  await initTTS()
 
-  const sessions = await listSessions();
+  const sessions = await listSessions()
 
-  const port = getApiPort();
-  const app = new Hono();
+  const port = getApiPort()
+  const app = new Hono()
 
-  app.use('*', corsMiddleware);
-  app.use('*', compressMiddleware);
-  app.use('*', slowLogMiddleware);
-  app.use('*', withSlotMiddleware);
+  app.use('*', corsMiddleware)
+  app.use('*', compressMiddleware)
+  app.use('*', slowLogMiddleware)
+  app.use('*', withSlotMiddleware)
 
   // Brand icon — the shared assets package's file, read once at boot so
   // favicon requests never touch disk.
-  const iconBuf = await readFile(faviconPath).catch(() => null);
+  const iconBuf = await readFile(faviconPath).catch(() => null)
   if (iconBuf) {
-    const iconBytes = new Uint8Array(iconBuf);
-    const iconHeaders = { 'Content-Type': 'image/x-icon', 'Cache-Control': 'public, max-age=86400' };
-    app.get('/favicon.ico', (c) => c.body(iconBytes, 200, iconHeaders));
+    const iconBytes = new Uint8Array(iconBuf)
+    const iconHeaders = { 'Content-Type': 'image/x-icon', 'Cache-Control': 'public, max-age=86400' }
+    app.get('/favicon.ico', c => c.body(iconBytes, 200, iconHeaders))
   }
-  app.get('/openapi.json', (c) => c.json(openapiSpec));
+  app.get('/openapi.json', c => c.json(openapiSpec))
   app.get(
     '/docs',
-    Scalar({ spec: { url: '/openapi.json' }, theme: 'purple', pageTitle: 'Lucky API Docs', favicon: '/favicon.ico' })
-  );
-  app.route('/', coreRouter);
-  app.route('/', chatRouter);
-  app.route('/', sessionRouter);
-  app.route('/', capabilityRouter);
-  app.route('/', orgRouter);
-  app.route('/', openaiRouter);
+    Scalar({ spec: { url: '/openapi.json' }, theme: 'purple', pageTitle: 'Lucky API Docs', favicon: '/favicon.ico' }),
+  )
+  app.route('/', coreRouter)
+  app.route('/', chatRouter)
+  app.route('/', sessionRouter)
+  app.route('/', capabilityRouter)
+  app.route('/', orgRouter)
+  app.route('/', openaiRouter)
   // Gateway inbound endpoints (webhook routes + feishu callback) moved into
   // the org router — they delegate to the @lucky/dsh-gateway plugin service.
 
-  const served = (await honoServe({ fetch: app.fetch, port })) as HttpServer | undefined;
+  const served = (await honoServe({ fetch: app.fetch, port })) as HttpServer | undefined
   served?.on('error', (e) => {
-    const err = e as NodeJS.ErrnoException;
+    const err = e as NodeJS.ErrnoException
     if (err.code === 'EADDRINUSE') {
-      console.error(`\n✗ port ${port} already in use.`);
-      console.error(`  another lucky serve is running, or a previous`);
-      console.error(`  instance didn't release the port. find it with:`);
-      console.error(`    netstat -ano | grep :${port}`);
-      console.error(`  then: taskkill /F /PID <pid>`);
-      process.exit(1);
+      console.error(`\n✗ port ${port} already in use.`)
+      console.error('  another lucky serve is running, or a previous')
+      console.error('  instance didn\'t release the port. find it with:')
+      console.error(`    netstat -ano | grep :${port}`)
+      console.error('  then: taskkill /F /PID <pid>')
+      process.exit(1)
     }
-    throw e;
-  });
-  if (served instanceof HttpServer) attachEventsWebSocket(served);
+    throw e
+  })
+  if (served instanceof HttpServer) attachEventsWebSocket(served)
 
   // Hermes parity (web_server.py ready surface): after the socket binds,
   // print one machine-parseable sentinel — for the lucky-live2d desktop
   // spawn to discover the port — plus one human URL line. No boot
   // animation, no "ready in Xs" card, no endpoint panel; background phases
   // (MCP/skills/memory) keep settling after this, exactly like Hermes.
-  process.stdout.write(`[Lucky:prot] ${port}\n`);
-  process.stdout.write(`[Lucky:listening] http://localhost:${port}\n`);
+  process.stdout.write(`[Lucky:prot] ${port}\n`)
+  process.stdout.write(`[Lucky:listening] http://localhost:${port}\n`)
 
-  void prewarmHotCaches(sessions.map((s) => s.id));
+  void prewarmHotCaches(sessions.map(s => s.id))
 
   await new Promise<void>((resolve) => {
     const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
@@ -96,30 +97,30 @@ export async function serve(): Promise<void> {
       // process.exit(130). Strip it BEFORE installing ours so the exit
       // code stays 0 (set explicitly below) instead of being raced by
       // Node's internal listener.
-      process.removeAllListeners('SIGINT');
-      process.removeAllListeners('SIGTERM');
-      process.exitCode = 0;
-      logger('serve').info({ signal }, 'shutting down');
-      const drain = new Promise<void>((resolve) => setTimeout(resolve, 500));
-      await Promise.race([drain, served?.close?.() ?? drain]);
-      await cleanupMcpClients();
+      process.removeAllListeners('SIGINT')
+      process.removeAllListeners('SIGTERM')
+      process.exitCode = 0
+      logger('serve').info({ signal }, 'shutting down')
+      const drain = new Promise<void>(resolve => setTimeout(resolve, 500))
+      await Promise.race([drain, served?.close?.() ?? drain])
+      await cleanupMcpClients()
       // Stop dsh host and dispose cordis fiber
       try {
-        const { stopDshHost } = await import('@lucky/dsh-core/host.js');
-        await stopDshHost();
-      } catch (e: any) {
-        logger('serve').warn({ err: e?.message }, 'stopDshHost failed');
+        const { stopDshHost } = await import('@lucky/dsh-core/host.js')
+        await stopDshHost()
+      } catch (e) {
+        logger('serve').warn({ err: errorMessage(e) }, 'stopDshHost failed')
       }
-      resolve();
-    };
+      resolve()
+    }
     process.on('SIGINT', () => {
-      void shutdown('SIGINT');
-    });
+      void shutdown('SIGINT')
+    })
     process.on('SIGTERM', () => {
-      void shutdown('SIGTERM');
-    });
-  });
-  process.exit(0);
+      void shutdown('SIGTERM')
+    })
+  })
+  process.exit(0)
 }
 
 export {
@@ -128,7 +129,7 @@ export {
   listSessions,
   setActiveSession,
   getActiveSession,
-} from '@lucky/session/sessions.js';
+} from '@lucky/session/sessions.js'
 
 async function prewarmHotCaches(sessionIds: string[]): Promise<void> {
   try {
@@ -136,13 +137,13 @@ async function prewarmHotCaches(sessionIds: string[]): Promise<void> {
       import('@lucky/session/sessions.js'),
       import('@lucky/persona/persona.js'),
       import('@lucky/skill/skill.js'),
-    ]);
-    await Promise.all([Promise.resolve(listPersonas()), listSkills().catch(() => [])]);
+    ])
+    await Promise.all([Promise.resolve(listPersonas()), listSkills().catch(() => [])])
     for (const id of sessionIds) {
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      await Promise.all([computeSessionStats(id).catch(() => null), loadFullMessages(id).catch(() => [])]);
+      await new Promise<void>(resolve => setImmediate(resolve))
+      await Promise.all([computeSessionStats(id).catch(() => null), loadFullMessages(id).catch(() => [])])
     }
   } catch (e) {
-    logger('serve').warn({ err: (e as Error).message }, 'prewarm failed');
+    logger('serve').warn({ err: errorMessage(e) }, 'prewarm failed')
   }
 }

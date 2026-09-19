@@ -13,25 +13,25 @@
  * The pet renderer keeps executing the calls — the host-side body reports
  * that and nothing else.
  */
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import type { Context } from '@deepseek-ai/cordis';
-import { Service } from '@deepseek-ai/cordis';
-import type { ToolCallKind, ToolCallView, ToolDefinition } from '@deepseek-ai/dsh-tools';
-import z from '@deepseek-ai/schemastery';
-import { toJSONSchema } from 'zod';
-import { getLuckyDir } from '@lucky/home-paths';
-import { toolMeta, type LuckyTool, type ToolMeta } from '@lucky/tools';
-import { LIVE2D_TOOLS } from '@lucky/live2d/tools.js';
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { Context } from '@deepseek-ai/cordis'
+import { Service } from '@deepseek-ai/cordis'
+import type { ToolCallKind, ToolCallView, ToolDefinition } from '@deepseek-ai/dsh-tools'
+import z from '@deepseek-ai/schemastery'
+import { toJSONSchema } from 'zod'
+import { getLuckyDir } from '@lucky/home-paths'
+import { toolMeta, type LuckyTool, type ToolMeta } from '@lucky/tools'
+import { LIVE2D_TOOLS } from '@lucky/live2d/tools.js'
 
 /** Child-plugin name — this module's own identity, not a package. */
-export const name = '@lucky/dsh-tools/live2d';
+export const name = '@lucky/dsh-tools/live2d'
 
 /** Dependencies injected by dsh before `apply` is called. */
-export const inject = ['tools'] as const;
+export const inject = ['tools'] as const
 
 /** Plugin configuration schema (no options — registration is unconditional). */
-export const Config = z.object({});
+export const Config = z.object({})
 
 export interface ResolvedConfig extends Record<string, unknown> {}
 
@@ -40,32 +40,32 @@ export interface ResolvedConfig extends Record<string, unknown> {}
  *  zod — the workspace's own, whose emitter is used here (zod-to-json-schema
  *  reads only the zod 3 shape and would hand dsh an empty object). */
 function jsonSchemaOf(t: LuckyTool): Record<string, unknown> {
-  const schema = toJSONSchema(t.schema as never, { target: 'openapi-3.0', io: 'input' });
+  const schema = toJSONSchema(t.schema as never, { target: 'openapi-3.0', io: 'input' })
   // The emitter's result carries a Standard-Schema carrier object under its own
   // `~standard` key, which is not lossless JSON — dsh refuses to project any
   // tool whose parameters contain one (the console then reads no tools at all).
-  return JSON.parse(JSON.stringify(schema)) as Record<string, unknown>;
+  return JSON.parse(JSON.stringify(schema)) as Record<string, unknown>
 }
 
 /** Map lucky's ToolMeta render hints onto a dsh pending-call card. */
 function presentCallOf(toolName: string, meta: ToolMeta | undefined, args: unknown): ToolCallView | undefined {
-  const a = (args ?? {}) as Record<string, unknown>;
+  const a = (args ?? {}) as Record<string, unknown>
   const label =
     meta?.customLabel?.(a) ||
     (meta?.displayKeys ?? [])
-      .map((k) => String(a[k] ?? ''))
+      .map(k => String(a[k] ?? ''))
       .filter(Boolean)
-      .join(' ');
+      .join(' ')
   const kind: ToolCallKind =
-    toolName === 'bash' ? 'execute' : meta?.mutates ? 'edit' : meta?.readOnly ? 'read' : 'other';
-  const title = toolName;
-  return { card: 'generic', title: label ? `${title} (${label})` : title, kind, ...(label ? { rawInput: label } : {}) };
+    toolName === 'bash' ? 'execute' : meta?.mutates ? 'edit' : meta?.readOnly ? 'read' : 'other'
+  const title = toolName
+  return { card: 'generic', title: label ? `${title} (${label})` : title, kind, ...(label ? { rawInput: label } : {}) }
 }
 
 /** Adapt one lucky tool to a dsh ToolDefinition. The body is the lucky
  *  implementation, which for these tools reports client execution. */
 function toDefinition(t: LuckyTool): ToolDefinition {
-  const meta = toolMeta[t.name];
+  const meta = toolMeta[t.name]
   return {
     name: t.name,
     description: t.description || '',
@@ -77,20 +77,20 @@ function toDefinition(t: LuckyTool): ToolDefinition {
       ],
     },
     async execute(args: unknown, exec) {
-      return await t.invoke(args as never, { signal: exec.signal });
+      return await t.invoke(args, { signal: exec.signal })
     },
     presentCall: (args: unknown) => presentCallOf(t.name, meta, args),
-  };
+  }
 }
 
 /** The `enabled` map from lucky's tool store; an absent file or entry reads
  *  as enabled, the same rule the tools route reports. */
 async function enabledMap(): Promise<Record<string, boolean>> {
   try {
-    const raw = await readFile(join(getLuckyDir(), 'tools.json'), 'utf-8');
-    return (JSON.parse(raw) as { enabled?: Record<string, boolean> }).enabled ?? {};
+    const raw = await readFile(join(getLuckyDir(), 'tools.json'), 'utf-8')
+    return (JSON.parse(raw) as { enabled?: Record<string, boolean> }).enabled ?? {}
   } catch {
-    return {};
+    return {}
   }
 }
 
@@ -100,24 +100,24 @@ async function enabledMap(): Promise<Record<string, boolean>> {
  *  event) because the route and this plugin can load different copies of
  *  lucky's own modules. */
 class Live2dToolSet extends Service {
-  private readonly live = new Map<string, () => void>();
+  private readonly live = new Map<string, () => void>()
 
   constructor(ctx: Context) {
-    super(ctx, 'luckyLive2dTools');
+    super(ctx, 'luckyLive2dTools')
   }
 
   /** Register every tool the store leaves enabled, drop the ones it turned
    *  off, and leave a name a dsh-shipped definition already owns alone. */
   async sync(): Promise<void> {
-    const enabled = await enabledMap();
+    const enabled = await enabledMap()
     for (const t of LIVE2D_TOOLS) {
-      const on = enabled[t.name] ?? true;
-      const disposer = this.live.get(t.name);
+      const on = enabled[t.name] ?? true
+      const disposer = this.live.get(t.name)
       if (on && !disposer && !this.ctx.tools.get(t.name)) {
-        this.live.set(t.name, this.ctx.tools.register(toDefinition(t)));
+        this.live.set(t.name, this.ctx.tools.register(toDefinition(t)))
       } else if (!on && disposer) {
-        this.live.delete(t.name);
-        disposer();
+        this.live.delete(t.name)
+        disposer()
       }
     }
   }
@@ -127,13 +127,13 @@ class Live2dToolSet extends Service {
    *  off: an unregistered tool is absent from the dsh registry, so the
    *  declarations are the only place left to list it from. */
   list(): Array<{ name: string; description: string }> {
-    return LIVE2D_TOOLS.map((t) => ({ name: t.name, description: t.description }));
+    return LIVE2D_TOOLS.map(t => ({ name: t.name, description: t.description }))
   }
 
   /** Drop every registration this set owns (fiber disposal). */
   stop(): void {
-    for (const disposer of this.live.values()) disposer();
-    this.live.clear();
+    for (const disposer of this.live.values()) disposer()
+    this.live.clear()
   }
 }
 
@@ -144,8 +144,8 @@ class Live2dToolSet extends Service {
  */
 export function apply(ctx: Context, _config?: ResolvedConfig): void {
   ctx.effect(() => {
-    const tools = new Live2dToolSet(ctx);
-    tools.sync().catch((e: unknown) => ctx.logger.warn(`lucky-tool-live2d: sync failed: ${String(e)}`));
-    return () => tools.stop();
-  }, 'lucky-tools.live2d');
+    const tools = new Live2dToolSet(ctx)
+    tools.sync().catch((e: unknown) => { ctx.logger.warn(`lucky-tool-live2d: sync failed: ${String(e)}`) })
+    return () => { tools.stop() }
+  }, 'lucky-tools.live2d')
 }

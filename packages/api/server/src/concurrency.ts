@@ -3,16 +3,16 @@
 // (chat SSE) bypass the cap — capping them would 503 the user's
 // own stream under load.
 
-const MAX_INFLIGHT = 64;
+const MAX_INFLIGHT = 64
 
 export async function withSlot<T>(fn: () => Promise<T>): Promise<T> {
-  if (inflight >= MAX_INFLIGHT) throw new Error('server busy');
-  inflight++;
+  if (inflight >= MAX_INFLIGHT) throw new Error('server busy')
+  inflight++
   try {
-    return await fn();
+    return await fn()
   } finally {
-    inflight--;
+    inflight--
   }
 }
 
-let inflight = 0;
+let inflight = 0

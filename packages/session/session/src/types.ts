@@ -1,7 +1,7 @@
 /** Session shape + types. Pure data; no I/O. */
-import { z } from 'zod';
-import type { ContextPressureProjection } from '@deepseek-ai/dsh-token-meter/client';
-import { countTokens } from './token.js';
+import { z } from 'zod'
+import type { ContextPressureProjection } from '@deepseek-ai/dsh-token-meter/client'
+import { countTokens } from './token.js'
 
 export const SessionConfigSchema = z.object({
   id: z.string(),
@@ -27,7 +27,7 @@ export const SessionConfigSchema = z.object({
   /** Conversation type: 'lucky' (the runtime pipeline, default). Absent = 'lucky'.
    *  Legacy 'aionrs'/'acp' values are normalized to 'lucky' on read. */
   type: z
-    .preprocess((v) => (v && (v === 'aionrs' || v === 'acp') ? 'lucky' : v), z.literal('lucky').optional())
+    .preprocess(v => (v && (v === 'aionrs' || v === 'acp') ? 'lucky' : v), z.literal('lucky').optional())
     .optional(),
   /** CLI spawn spec for conversations. Present only when a CLI agent is active. */
   cli: z
@@ -51,109 +51,109 @@ export const SessionConfigSchema = z.object({
   /** Explicitly set on an in-process abort (carries the reason). Same recovery
    *  trigger as a stale `inFlightTurn`. */
   resumePending: z.object({ reason: z.string().optional(), since: z.number() }).optional(),
-});
+})
 
-export type SessionConfig = z.infer<typeof SessionConfigSchema>;
+export type SessionConfig = z.infer<typeof SessionConfigSchema>
 
 /** Renderer-facing shape for one message in a session's full conversation.
  *  Keep stable — SessionDetail modal consumes this directly. */
 export interface SessionAttachment {
-  id: string;
-  name: string;
-  kind: 'image' | 'file';
-  dataUrl: string;
-  size: number;
+  id: string
+  name: string
+  kind: 'image' | 'file'
+  dataUrl: string
+  size: number
 }
 
 export interface SessionMessage {
   /** Archive message_id (explicit uuid / `tool:<tool_call_id>` / `auto:` hash).
    *  Absent only for rows the archive never stores (id-less system/synthetic). */
-  id?: string;
-  role: 'user' | 'assistant' | 'tool' | 'system';
-  content: string;
+  id?: string
+  role: 'user' | 'assistant' | 'tool' | 'system'
+  content: string
   /** Inflated image/media blocks — only populated on the /history inflate
    *  path, where BlobRefs have been resolved back to data URLs. */
-  attachments?: SessionAttachment[];
-  toolName?: string;
+  attachments?: SessionAttachment[]
+  toolName?: string
   /** Arguments the caller passed to the tool (the assistant's
    *  `tool_calls[i].args`), resolved via the tool-call index so a historic
    *  tool row rehydrates its Input (path / old_string / new_string …) without
    *  the result row having to carry them. */
-  toolArgs?: unknown;
+  toolArgs?: unknown
   /** Reasoning text recovered from the assistant's content blocks (Anthropic
    *  `{type:"thinking"}` blocks). Surfaces as the agent-panel's ThinkingBlock
    *  on reload, so a historic turn shows its chain-of-thought the same way the
    *  live stream did. Empty when the model didn't emit reasoning or the
    *  provider routed it through `additional_kwargs.reasoning_content` (that
    *  path is not re-derivable from the archived shape — see extractReasoning). */
-  reasoning?: string;
+  reasoning?: string
   /** Synthetic row kinds: compaction_summary renders as a folded card;
    *  agent_notification (a background-agent writeback stored as HumanMessage)
    *  renders as an injected agent reply. Both are flagged so they never show
    *  as a regular user turn. */
-  kind?: 'compaction_summary' | 'agent_notification';
+  kind?: 'compaction_summary' | 'agent_notification'
   /** Message counts before/after compaction (only on compaction_summary rows). */
-  before?: number;
-  after?: number;
+  before?: number
+  after?: number
   /** Best-effort BPE estimate, display-only. */
-  tokenCount: number;
+  tokenCount: number
   /** Real token count from `usage_metadata.total_tokens` (assistant only). */
-  usageTokens?: number;
+  usageTokens?: number
   /** Completion tokens from `usage_metadata.output_tokens`. */
-  outputTokens?: number;
+  outputTokens?: number
   /** Input tokens from `usage_metadata.input_tokens`; the latest assistant's value
    *  is the current context size at rest. */
-  inputTokens?: number;
+  inputTokens?: number
   /** Prompt-cache reads from `input_token_details.cache_read`. */
-  cacheRead?: number;
+  cacheRead?: number
   /** Prompt-cache writes from `input_token_details.cache_creation`. */
-  cacheWrite?: number;
+  cacheWrite?: number
   /** Internal reasoning tokens from `output_token_details` (OpenAI o-series /
    *  Anthropic extended thinking). Distinct from the `reasoning` TEXT field. */
-  reasoningTokens?: number;
+  reasoningTokens?: number
   /** Unix ms; falls back to checkpoint-read time when BaseMessage has none. */
-  createdAt: number;
+  createdAt: number
   /** Model identifier from `response_metadata.model_name` (assistant only). */
-  modelName?: string;
+  modelName?: string
 }
 
 /** dsh's trajectory record kinds — `TrajectoryCellKind` of dsh's ui-trajectory
  *  `client/trajectory-record.ts`. The console's message-distribution chart is
  *  drawn from these, not from a lucky-side vocabulary. */
-export type TrajectoryKind = 'system' | 'user' | 'context' | 'compacted' | 'message' | 'tool' | 'subtool';
+export type TrajectoryKind = 'system' | 'user' | 'context' | 'compacted' | 'message' | 'tool' | 'subtool'
 
 export interface SessionStats {
-  id: string;
-  modelId: string;
+  id: string
+  modelId: string
   /** Stored effort choice — "auto" or a dsh effort id. The renderer's effort
    *  slider reads this to place the thumb. */
-  effort: string;
-  contextWindow: number;
-  maxTokens: number;
-  currentTokens: number;
+  effort: string
+  contextWindow: number
+  maxTokens: number
+  currentTokens: number
   /** Fraction of the context window used at the most recent call. 0..1. */
-  usage: number;
+  usage: number
   /** Record counts per dsh trajectory kind — the distribution the session
    *  card charts. Same classification dsh's trajectory ledger shows. */
-  byKind: Record<TrajectoryKind, number>;
-  tokensByRole: { input: number; output: number };
-  cacheRead: number;
-  cacheWrite: number;
+  byKind: Record<TrajectoryKind, number>
+  tokensByRole: { input: number; output: number }
+  cacheRead: number
+  cacheWrite: number
   /** Total cost in USD, from the model's cost table (based on dsh's
    *  provider-reported totals). */
-  cost?: number;
+  cost?: number
 }
 
 /** Wire shape of a cursor-paged transcript window. The services speak
  *  camelCase; the route maps onto these snake_case keys, and the desktop reads
  *  the payload as this type rather than re-declaring it. */
 export interface MessagePage<T> {
-  items: T[];
+  items: T[]
   /** Next `before` cursor — the oldest row of the page. */
-  oldest_cursor: string | null;
-  newest_cursor: string | null;
-  has_more_before: boolean;
-  has_more_after: boolean;
+  oldest_cursor: string | null
+  newest_cursor: string | null
+  has_more_before: boolean
+  has_more_after: boolean
 }
 
 /** One row of `GET /api/v1/sessions`: the session config plus the bound
@@ -162,23 +162,23 @@ export interface MessagePage<T> {
  *  this type rather than by hand. */
 export interface SessionListItem extends SessionConfig {
   /** Bound persona id, resolved from the personas map. */
-  boundPersona: string | null;
-  active: boolean;
+  boundPersona: string | null
+  active: boolean
   /** dsh's `sessionListMetadata.blank` projection: the log holds no turn, so
    *  the row is a container only. False when it could not be read. */
-  blank: boolean;
+  blank: boolean
   /** dsh's token-meter projection — the usage ring runs `contextOccupancy`
    *  over it. Null until a provider reports usage with a route capacity. */
-  contextPressure: ContextPressureProjection | null;
-  stats: SessionStats | null;
+  contextPressure: ContextPressureProjection | null
+  stats: SessionStats | null
   /** First user message, single line. */
-  firstPrompt: string;
+  firstPrompt: string
   /** Log title (user rename or dsh's derivation), falling back to firstPrompt. */
-  title: string;
+  title: string
 }
 
 /** Per-message BPE token estimate; renderer uses it for timeline badges.
  *  Current-context-size uses the provider's `input_tokens` from the latest assistant. */
 export function estimateTokens(s: string): number {
-  return countTokens(s);
+  return countTokens(s)
 }

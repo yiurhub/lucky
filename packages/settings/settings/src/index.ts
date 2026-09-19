@@ -11,5 +11,5 @@
  *  bundled. Import those by subpath (`@lucky/settings/store.js`,
  *  `/engine.js`, `/env.js`); the lucky-home path helper lives in
  *  `@lucky/home-paths`. */
-export * from './schemas.js';
-export * from './defaults.js';
+export * from './schemas.js'
+export * from './defaults.js'

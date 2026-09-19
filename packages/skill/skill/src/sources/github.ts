@@ -1,3 +1,4 @@
+import { errorMessage } from '@lucky/util-core/errors.js'
 /** GitHub skill taps adapter -- multi-vendor GitHub skill taps adapter
  *  .
  *
@@ -8,15 +9,15 @@
  *
  *  Trust: repos in `TRUSTED_REPOS` → "trusted"; all others → "community".
  *  Identifier format: `owner/repo/<path>/dir`. */
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import type { SkillSourceAdapter } from './types.js';
-import { referencedSupportPaths } from './support-files.js';
-import { getLuckyDir } from '@lucky/home-paths';
-import type { RegistrySource, RegistryHit } from '@lucky/registry';
-import logger from '@lucky/util-core/logger.js';
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { SkillSourceAdapter } from './types.js'
+import { referencedSupportPaths } from './support-files.js'
+import { getLuckyDir } from '@lucky/home-paths'
+import type { RegistrySource, RegistryHit } from '@lucky/registry'
+import logger from '@lucky/util-core/logger.js'
 
-const log = logger('github-adapter');
+const log = logger('github-adapter')
 
 // ── Constants  ────────────────────────────────
 
@@ -29,10 +30,10 @@ const DEFAULT_TAPS: Array<{ repo: string; path: string }> = [
   { repo: 'huggingface/skills', path: 'skills' },
   { repo: 'NVIDIA/skills', path: 'skills' },
   { repo: 'garrytan/gstack', path: '' },
-];
+]
 
 /** Repos whose skills get "trusted" trust (skills_guard.py:44). */
-const TRUSTED_REPOS = new Set(['openai/skills', 'anthropics/skills', 'huggingface/skills', 'NVIDIA/skills']);
+const TRUSTED_REPOS = new Set(['openai/skills', 'anthropics/skills', 'huggingface/skills', 'NVIDIA/skills'])
 
 /** Per-tap provider label (skills_hub.py:503). */
 const GITHUB_TAP_PROVIDERS: Record<string, string> = {
@@ -43,138 +44,138 @@ const GITHUB_TAP_PROVIDERS: Record<string, string> = {
   'voltagent/awesome-agent-skills': 'VoltAgent',
   'garrytan/gstack': 'gstack',
   'minimax-ai/cli': 'MiniMax',
-};
+}
 
-const TIMEOUT_MS = 30_000;
-const MAX_RETRIES = 3;
-const INDEX_CACHE_TTL_MS = 3600_000; // 1 h
+const TIMEOUT_MS = 30_000
+const MAX_RETRIES = 3
+const INDEX_CACHE_TTL_MS = 3600_000 // 1 h
 
 // ── Cache ───────────────────────────────────────────────────────────
 
-const CACHE_DIR = join(getLuckyDir(), 'cache', 'github-taps');
+const CACHE_DIR = join(getLuckyDir(), 'cache', 'github-taps')
 
 interface CacheEntry {
-  ts: number;
-  skills: Array<{ identifier: string; name: string; description: string; tags: string[]; provider: string }>;
+  ts: number
+  skills: Array<{ identifier: string; name: string; description: string; tags: string[]; provider: string }>
 }
 
 function cacheKey(repo: string, path: string): string {
-  return `${repo.replace(/\//g, '_')}_${path.replace(/\//g, '_') || 'root'}`;
+  return `${repo.replace(/\//g, '_')}_${path.replace(/\//g, '_') || 'root'}`
 }
 
 async function readCache(repo: string, path: string): Promise<CacheEntry | null> {
   try {
-    const raw = JSON.parse(await readFile(join(CACHE_DIR, `${cacheKey(repo, path)}.json`), 'utf-8')) as CacheEntry;
-    if (Date.now() - raw.ts < INDEX_CACHE_TTL_MS) return raw;
+    const raw = JSON.parse(await readFile(join(CACHE_DIR, `${cacheKey(repo, path)}.json`), 'utf-8')) as CacheEntry
+    if (Date.now() - raw.ts < INDEX_CACHE_TTL_MS) return raw
   } catch {
     /* miss */
   }
-  return null;
+  return null
 }
 
 // ── GitHub HTTP wrapper ─────────────────────────────────────────────
 // Honors X-RateLimit-Reset / Retry-After + 5xx backoff (skills_hub.py:851).
 
 async function githubGetRaw(repo: string, path: string): Promise<{ ok: boolean; body: string; status: number }> {
-  const url = `https://api.github.com/repos/${repo}/contents/${path}`;
+  const url = `https://api.github.com/repos/${repo}/contents/${path}`
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-    const c = new AbortController();
-    const t = setTimeout(() => c.abort(), TIMEOUT_MS);
+    const c = new AbortController()
+    const t = setTimeout(() => { c.abort() }, TIMEOUT_MS)
     try {
       const res = await fetch(url, {
         signal: c.signal,
         headers: { Accept: 'application/vnd.github.v3.raw' },
-      });
-      clearTimeout(t);
+      })
+      clearTimeout(t)
       if (res.status === 403 || res.status === 429) {
         // Rate limited — respect Retry-After or X-RateLimit-Reset
-        const retryAfter = res.headers.get('retry-after');
-        const rateLimitReset = res.headers.get('x-ratelimit-reset');
+        const retryAfter = res.headers.get('retry-after')
+        const rateLimitReset = res.headers.get('x-ratelimit-reset')
         const waitMs = retryAfter
           ? parseInt(retryAfter, 10) * 1000
           : rateLimitReset
             ? Math.max(0, parseInt(rateLimitReset, 10) * 1000 - Date.now())
-            : 5000;
+            : 5000
         if (attempt < MAX_RETRIES) {
-          await new Promise((resolve) => setTimeout(resolve, Math.min(waitMs, 30_000)));
-          continue;
+          await new Promise(resolve => setTimeout(resolve, Math.min(waitMs, 30_000)))
+          continue
         }
       }
       if (res.status >= 500 && attempt < MAX_RETRIES) {
-        await new Promise((resolve) => setTimeout(resolve, Math.min(1000 * 2 ** attempt, 30_000)));
-        continue;
+        await new Promise(resolve => setTimeout(resolve, Math.min(1000 * 2 ** attempt, 30_000)))
+        continue
       }
-      return { ok: res.ok, body: await res.text(), status: res.status };
-    } catch (e: any) {
-      clearTimeout(t);
+      return { ok: res.ok, body: await res.text(), status: res.status }
+    } catch (e) {
+      clearTimeout(t)
       if (attempt < MAX_RETRIES) {
-        await new Promise((resolve) => setTimeout(resolve, Math.min(1000 * 2 ** attempt, 30_000)));
-        continue;
+        await new Promise(resolve => setTimeout(resolve, Math.min(1000 * 2 ** attempt, 30_000)))
+        continue
       }
-      return { ok: false, body: String(e?.message ?? e), status: 0 };
+      return { ok: false, body: String(errorMessage(e) ?? e), status: 0 }
     }
   }
-  return { ok: false, body: 'max retries', status: 0 };
+  return { ok: false, body: 'max retries', status: 0 }
 }
 
 async function githubGetJson<T>(repo: string, path: string): Promise<T | null> {
-  const r = await githubGetRaw(repo, path);
-  if (!r.ok) return null;
+  const r = await githubGetRaw(repo, path)
+  if (!r.ok) return null
   try {
-    return JSON.parse(r.body) as T;
+    return JSON.parse(r.body) as T
   } catch {
-    return null;
+    return null
   }
 }
 
 // ── Types ───────────────────────────────────────────────────────────
 
 interface GitHubContentsEntry {
-  name: string;
-  type: string; // "dir" | "file" | ...
-  path: string;
+  name: string
+  type: string // "dir" | "file" | ...
+  path: string
 }
 
 interface GitHubTreeEntry {
-  path?: string;
-  type?: string; // "blob" | "tree"
-  mode?: string; // "100644", "120000" (symlink), etc.
+  path?: string
+  type?: string // "blob" | "tree"
+  mode?: string // "100644", "120000" (symlink), etc.
 }
 
 interface GitHubTreeData {
-  sha?: string;
-  tree?: GitHubTreeEntry[];
-  truncated?: boolean;
+  sha?: string
+  tree?: GitHubTreeEntry[]
+  truncated?: boolean
 }
 
 // ── Inspect (fetch + parse SKILL.md frontmatter) ────────────────────
 
 function parseFrontmatterQuick(md: string): { name: string; description: string; tags: string[] } | null {
-  const m = md.match(/^---\n([\s\S]*?)\n---/);
-  if (!m) return null;
-  const yaml = m[1];
-  const name = yaml.match(/^name:\s*(.+)$/m)?.[1]?.trim() ?? '';
-  const description = yaml.match(/^description:\s*(.+)$/m)?.[1]?.trim() ?? '';
-  const tagsRaw = yaml.match(/^tags:\s*\[([^\]]*)\]/m)?.[1] ?? '';
+  const m = md.match(/^---\n([\s\S]*?)\n---/)
+  if (!m) return null
+  const yaml = m[1]
+  const name = yaml.match(/^name:\s*(.+)$/m)?.[1]?.trim() ?? ''
+  const description = yaml.match(/^description:\s*(.+)$/m)?.[1]?.trim() ?? ''
+  const tagsRaw = yaml.match(/^tags:\s*\[([^\]]*)\]/m)?.[1] ?? ''
   const tags = tagsRaw
     .split(',')
-    .map((t) => t.trim().replace(/^["']|["']$/g, ''))
-    .filter(Boolean);
-  return { name, description, tags };
+    .map(t => t.trim().replace(/^["']|["']$/g, ''))
+    .filter(Boolean)
+  return { name, description, tags }
 }
 
 async function inspectSkill(repo: string, skillPath: string, provider: string) {
-  const raw = await githubGetRaw(repo, `${skillPath}/SKILL.md`);
-  if (!raw.ok) return null;
-  const meta = parseFrontmatterQuick(raw.body);
-  if (!meta) return null;
+  const raw = await githubGetRaw(repo, `${skillPath}/SKILL.md`)
+  if (!raw.ok) return null
+  const meta = parseFrontmatterQuick(raw.body)
+  if (!meta) return null
   return {
     identifier: `${repo}/${skillPath}`,
     name: (meta.name || skillPath.split('/').pop()) ?? skillPath,
     description: meta.description,
     tags: meta.tags,
     provider,
-  };
+  }
 }
 
 // ── Adapter ─────────────────────────────────────────────────────────
@@ -183,21 +184,21 @@ async function inspectSkill(repo: string, skillPath: string, provider: string) {
 // the query by name first.  Only fetches SKILL.md for name-matches, so a
 // query like "pdf" hits in O(1) SKILL.md fetches instead of O(N).
 async function quickSearch(src: RegistrySource, q: string): Promise<RegistryHit[]> {
-  const query = q.trim().toLowerCase();
-  if (query.length < 2) return [];
-  const hits: RegistryHit[] = [];
-  const seen = new Set<string>();
+  const query = q.trim().toLowerCase()
+  if (query.length < 2) return []
+  const hits: RegistryHit[] = []
+  const seen = new Set<string>()
 
   for (const tap of DEFAULT_TAPS) {
     try {
       // Try the cache first (populated by previous full enumerations).
-      const cached = await readCache(tap.repo, tap.path);
+      const cached = await readCache(tap.repo, tap.path)
       if (cached) {
         for (const s of cached.skills) {
-          const searchable = `${s.name} ${s.description} ${s.tags.join(' ')}`.toLowerCase();
-          if (!searchable.includes(query)) continue;
-          if (seen.has(s.identifier)) continue;
-          seen.add(s.identifier);
+          const searchable = `${s.name} ${s.description} ${s.tags.join(' ')}`.toLowerCase()
+          if (!searchable.includes(query)) continue
+          if (seen.has(s.identifier)) continue
+          seen.add(s.identifier)
           hits.push({
             id: s.identifier,
             identifier: s.identifier,
@@ -206,31 +207,31 @@ async function quickSearch(src: RegistrySource, q: string): Promise<RegistryHit[
             description: s.description,
             source: tap.repo,
             trust: TRUSTED_REPOS.has(tap.repo) ? 'trusted' : 'community',
-          });
+          })
         }
-        continue;
+        continue
       }
 
       // No cache — list directory names (1 API call) and match by name.
-      const entries = await githubGetJson<GitHubContentsEntry[]>(tap.repo, tap.path.replace(/\/$/, ''));
-      if (!entries) continue;
-      const provider = GITHUB_TAP_PROVIDERS[tap.repo] ?? tap.repo.split('/')[0];
+      const entries = await githubGetJson<GitHubContentsEntry[]>(tap.repo, tap.path.replace(/\/$/, ''))
+      if (!entries) continue
+      const provider = GITHUB_TAP_PROVIDERS[tap.repo] ?? tap.repo.split('/')[0]
 
       for (const entry of entries) {
-        if (entry.type !== 'dir') continue;
-        const dirName = entry.name;
-        if (dirName.startsWith('.') || dirName.startsWith('_')) continue;
+        if (entry.type !== 'dir') continue
+        const dirName = entry.name
+        if (dirName.startsWith('.') || dirName.startsWith('_')) continue
         // Quick name match (no SKILL.md fetch)
-        if (!dirName.toLowerCase().includes(query)) continue;
+        if (!dirName.toLowerCase().includes(query)) continue
 
-        const skillPath = tap.path ? `${tap.path}/${dirName}` : dirName;
-        const identifier = `${tap.repo}/${skillPath}`;
-        if (seen.has(identifier)) continue;
-        seen.add(identifier);
+        const skillPath = tap.path ? `${tap.path}/${dirName}` : dirName
+        const identifier = `${tap.repo}/${skillPath}`
+        if (seen.has(identifier)) continue
+        seen.add(identifier)
 
         // Fetch SKILL.md only for name-matches (expensive, but few).
         try {
-          const meta = await inspectSkill(tap.repo, skillPath, provider);
+          const meta = await inspectSkill(tap.repo, skillPath, provider)
           hits.push({
             id: identifier,
             identifier,
@@ -239,143 +240,143 @@ async function quickSearch(src: RegistrySource, q: string): Promise<RegistryHit[
             description: meta?.description ?? '',
             source: tap.repo,
             trust: TRUSTED_REPOS.has(tap.repo) ? 'trusted' : 'community',
-          });
+          })
         } catch {
-          continue;
+          continue
         }
       }
-    } catch (e: any) {
-      log.debug({ repo: tap.repo, err: e?.message }, 'tap search failed');
+    } catch (e) {
+      log.debug({ repo: tap.repo, err: errorMessage(e) }, 'tap search failed')
     }
   }
-  return hits;
+  return hits
 }
 
 // Pre-flight check: if GitHub is unreachable, fail fast instead of waiting
 // for 6 taps × 3 retries × exponential backoff.
-let githubReachable: boolean | null = null;
+let githubReachable: boolean | null = null
 export async function checkGithubReachable(): Promise<boolean> {
-  if (githubReachable !== null) return githubReachable;
+  if (githubReachable !== null) return githubReachable
   // DNS pre-check: if api.github.com resolves to localhost (hosts file
   // redirect / VPN), skip immediately — fetch would hang trying to connect
   // to localhost:443 with nothing listening.
-  const { lookup } = await import('node:dns');
+  const { lookup } = await import('node:dns')
   const dnsOk = await new Promise<boolean>((resolve) => {
     lookup('api.github.com', (err, addr) => {
-      if (err || !addr) return resolve(false);
+      if (err || !addr) {  resolve(false); return }
       // Loopback = GitHub is blocked/redirected on this machine.
-      resolve(addr !== '127.0.0.1' && addr !== '::1' && addr !== '0.0.0.0');
-    });
-  });
+      resolve(addr !== '127.0.0.1' && addr !== '::1' && addr !== '0.0.0.0')
+    })
+  })
   if (!dnsOk) {
-    githubReachable = false;
-    return false;
+    githubReachable = false
+    return false
   }
   // DNS looks good — try a quick HEAD to confirm the API is responsive.
   try {
-    const res = await fetch('https://api.github.com/', { signal: AbortSignal.timeout(5000), method: 'HEAD' });
-    githubReachable = res.ok || res.status === 403;
+    const res = await fetch('https://api.github.com/', { signal: AbortSignal.timeout(5000), method: 'HEAD' })
+    githubReachable = res.ok || res.status === 403
   } catch {
-    githubReachable = false;
+    githubReachable = false
   }
   if (!githubReachable) {
     setTimeout(() => {
-      githubReachable = null;
-    }, 300_000);
+      githubReachable = null
+    }, 300_000)
   }
-  return githubReachable;
+  return githubReachable
 }
 
 export const githubAdapter: SkillSourceAdapter = {
   async search(src, q) {
-    if (!(await checkGithubReachable())) return [];
-    return quickSearch(src, q);
+    if (!(await checkGithubReachable())) return []
+    return quickSearch(src, q)
   },
 
   async fetch(id) {
-    if (!(await checkGithubReachable())) throw new Error('GitHub API is unreachable');
+    if (!(await checkGithubReachable())) throw new Error('GitHub API is unreachable')
     // id format: "owner/repo/path/to/skill-dir"
-    const parts = id.split('/');
-    if (parts.length < 3) throw new Error(`invalid github id "${id}"`);
-    const repo = `${parts[0]}/${parts[1]}`;
-    const skillPath = parts.slice(2).join('/');
+    const parts = id.split('/')
+    if (parts.length < 3) throw new Error(`invalid github id "${id}"`)
+    const repo = `${parts[0]}/${parts[1]}`
+    const skillPath = parts.slice(2).join('/')
 
     // 1. Fetch SKILL.md (raw)
-    const skillMdRaw = await githubGetRaw(repo, `${skillPath}/SKILL.md`);
-    if (!skillMdRaw.ok) throw new Error(`SKILL.md fetch failed for ${id} (HTTP ${skillMdRaw.status})`);
-    const skillMd = skillMdRaw.body;
+    const skillMdRaw = await githubGetRaw(repo, `${skillPath}/SKILL.md`)
+    if (!skillMdRaw.ok) throw new Error(`SKILL.md fetch failed for ${id} (HTTP ${skillMdRaw.status})`)
+    const skillMd = skillMdRaw.body
 
     // 2. Discover referenced support files
-    const refs = referencedSupportPaths(skillMd);
-    if (refs === null) throw new Error(`suspicious path reference in ${id} — aborting`);
+    const refs = referencedSupportPaths(skillMd)
+    if (refs === null) throw new Error(`suspicious path reference in ${id} — aborting`)
 
-    const files: Array<{ path: string; contents: string }> = [{ path: 'SKILL.md', contents: skillMd }];
+    const files: Array<{ path: string; contents: string }> = [{ path: 'SKILL.md', contents: skillMd }]
 
     if (refs.size > 0) {
       // 3. Fetch the repo tree to validate referenced paths (default branch
       // comes from the standard repos endpoint).
-      const repoMetaUrl = `https://api.github.com/repos/${repo}`;
-      let defaultBranch = 'main';
+      const repoMetaUrl = `https://api.github.com/repos/${repo}`
+      let defaultBranch = 'main'
       {
-        const c = new AbortController();
-        const t = setTimeout(() => c.abort(), TIMEOUT_MS);
+        const c = new AbortController()
+        const t = setTimeout(() => { c.abort() }, TIMEOUT_MS)
         try {
-          const res = await fetch(repoMetaUrl, { signal: c.signal });
+          const res = await fetch(repoMetaUrl, { signal: c.signal })
           if (res.ok) {
-            const info = (await res.json()) as { default_branch?: string };
-            defaultBranch = info.default_branch ?? 'main';
+            const info = (await res.json()) as { default_branch?: string }
+            defaultBranch = info.default_branch ?? 'main'
           }
         } finally {
-          clearTimeout(t);
+          clearTimeout(t)
         }
       }
 
       // Fetch the full tree directly (raw URL — the contents-API wrapper
       // cannot express the git-trees endpoint).
-      let treeEntries: Map<string, GitHubTreeEntry> | null = null;
+      let treeEntries: Map<string, GitHubTreeEntry> | null = null
       {
-        const treeUrl = `https://api.github.com/repos/${repo}/git/trees/${defaultBranch}?recursive=1`;
-        const c = new AbortController();
-        const t = setTimeout(() => c.abort(), TIMEOUT_MS);
+        const treeUrl = `https://api.github.com/repos/${repo}/git/trees/${defaultBranch}?recursive=1`
+        const c = new AbortController()
+        const t = setTimeout(() => { c.abort() }, TIMEOUT_MS)
         try {
-          const res = await fetch(treeUrl, { signal: c.signal });
+          const res = await fetch(treeUrl, { signal: c.signal })
           if (res.ok) {
-            const data = (await res.json()) as GitHubTreeData;
+            const data = (await res.json()) as GitHubTreeData
             if (!data.truncated && data.tree) {
-              treeEntries = new Map();
+              treeEntries = new Map()
               for (const entry of data.tree) {
-                if (entry.path) treeEntries.set(entry.path, entry);
+                if (entry.path) treeEntries.set(entry.path, entry)
               }
             }
           }
         } finally {
-          clearTimeout(t);
+          clearTimeout(t)
         }
       }
 
-      const prefix = skillPath.replace(/\/$/, '');
+      const prefix = skillPath.replace(/\/$/, '')
 
       for (const relPath of [...refs].sort()) {
-        const itemPath = `${prefix}/${relPath}`;
+        const itemPath = `${prefix}/${relPath}`
 
         if (treeEntries) {
           // Validate against tree — reject non-blob and symlink
-          const item = treeEntries.get(itemPath);
-          if (!item) throw new Error(`referenced file "${relPath}" not found in tree for ${id}`);
-          if (item.type !== 'blob') throw new Error(`referenced file "${relPath}" is not a blob for ${id}`);
-          if (item.mode === '120000') throw new Error(`referenced file "${relPath}" is a symlink for ${id}`);
+          const item = treeEntries.get(itemPath)
+          if (!item) throw new Error(`referenced file "${relPath}" not found in tree for ${id}`)
+          if (item.type !== 'blob') throw new Error(`referenced file "${relPath}" is not a blob for ${id}`)
+          if (item.mode === '120000') throw new Error(`referenced file "${relPath}" is a symlink for ${id}`)
         }
 
         // Fetch the file content
-        const fileRaw = await githubGetRaw(repo, itemPath);
-        if (!fileRaw.ok) throw new Error(`referenced file "${relPath}" fetch failed for ${id}`);
-        files.push({ path: relPath, contents: fileRaw.body });
+        const fileRaw = await githubGetRaw(repo, itemPath)
+        if (!fileRaw.ok) throw new Error(`referenced file "${relPath}" fetch failed for ${id}`)
+        files.push({ path: relPath, contents: fileRaw.body })
       }
     }
 
     return {
       files,
       source: repo,
-    };
+    }
   },
-};
+}

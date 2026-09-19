@@ -1,3 +1,4 @@
+import { errorMessage } from '@lucky/util-core/errors.js'
 /** Feishu (Lark) platform adapter - Hermes `plugins/platforms/feishu/adapter.py`
  *  core-behavior port. Webhook mode (Hermes connection_mode="webhook"): lucky
  *  mounts a POST endpoint that Feishu sends event callbacks to. Auth uses
@@ -13,87 +14,87 @@
  *
  *  Advanced Hermes features (encryption, WebSocket mode, cards, reactions,
  *  comments, group @mention policy, text batching) are documented follow-ups. */
-import { createHash } from 'node:crypto';
-import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js';
-import { secretEquals } from '../crypto.js';
-import { chunkMarkdown } from '../markdown.js';
-import type { PlatformConfig, SendResult } from '../types.js';
-import logger from '../logger.js';
+import { createHash } from 'node:crypto'
+import type { BasePlatformAdapter, SendMetadata } from '../base-adapter.js'
+import { secretEquals } from '../crypto.js'
+import { chunkMarkdown } from '../markdown.js'
+import type { PlatformConfig, SendResult } from '../types.js'
+import logger from '../logger.js'
 
-const log = logger('gateway:feishu');
-const DEFAULT_DOMAIN = 'https://open.feishu.cn';
-const TOKEN_REFRESH_MS = 105 * 60 * 1000; // 1h45m (2h token TTL margin)
-const MAX_MESSAGE_LENGTH = 8000;
+const log = logger('gateway:feishu')
+const DEFAULT_DOMAIN = 'https://open.feishu.cn'
+const TOKEN_REFRESH_MS = 105 * 60 * 1000 // 1h45m (2h token TTL margin)
+const MAX_MESSAGE_LENGTH = 8000
 /** A reply that looks like markdown goes out as a `post` message, whose `md`
  *  element the client renders (feishu `_MARKDOWN_HINT_RE`). */
 const MARKDOWN_HINT =
-  /(^#{1,6}\s)|(^\s*[-*]\s)|(^\s*\d+\.\s)|(^\s*---+\s*$)|(```)|(`[^`\n]+`)|(\*\*[^*\n].+?\*\*)|(~~[^~\n].+?~~)|(\*[^*\n]+\*)|(\[[^\]]+\]\([^)]+\))|(^>\s)/m;
+  /(^#{1,6}\s)|(^\s*[-*]\s)|(^\s*\d+\.\s)|(^\s*---+\s*$)|(```)|(`[^`\n]+`)|(\*\*[^*\n].+?\*\*)|(~~[^~\n].+?~~)|(\*[^*\n]+\*)|(\[[^\]]+\]\([^)]+\))|(^>\s)/m
 /** `md` elements do not render tables at all — such a reply stays plain text
  *  rather than arriving blank (feishu `_MARKDOWN_TABLE_RE`). */
-const MARKDOWN_TABLE = /^\|.*\|\n\|[-|: ]+\|/m;
-const FENCE_OPEN = /^```[^\n`]*\s*$/;
-const FENCE_CLOSE = /^```\s*$/;
+const MARKDOWN_TABLE = /^\|.*\|\n\|[-|: ]+\|/m
+const FENCE_OPEN = /^```[^\n`]*\s*$/
+const FENCE_CLOSE = /^```\s*$/
 
 /** The message type + payload one chunk goes out as (feishu
  *  `_build_outbound_payload`). */
 function outboundPayload(content: string): [string, unknown] {
-  if (!MARKDOWN_HINT.test(content) || MARKDOWN_TABLE.test(content)) return ['text', { text: content }];
-  return ['post', postPayload(content)];
+  if (!MARKDOWN_HINT.test(content) || MARKDOWN_TABLE.test(content)) return ['text', { text: content }]
+  return ['post', postPayload(content)]
 }
 
 /** Feishu post body: one `md` row per fence-delimited segment, because a code
  *  block inside one large `md` element makes the client swallow what follows
  *  it (feishu `_build_markdown_post_rows`). */
 function postPayload(content: string): unknown {
-  const rows: Array<Array<{ tag: string; text: string }>> = [];
-  let lines: string[] = [];
-  let inCode = false;
+  const rows: Array<Array<{ tag: string; text: string }>> = []
+  let lines: string[] = []
+  let inCode = false
   const flush = (): void => {
-    const text = lines.join('\n');
-    if (text.trim()) rows.push([{ tag: 'md', text }]);
-    lines = [];
-  };
-  for (const line of content.split('\n')) {
-    const stripped = line.trim();
-    if (inCode ? FENCE_CLOSE.test(stripped) : FENCE_OPEN.test(stripped)) {
-      if (!inCode) flush();
-      inCode = !inCode;
-    }
-    lines.push(line);
+    const text = lines.join('\n')
+    if (text.trim()) rows.push([{ tag: 'md', text }])
+    lines = []
   }
-  flush();
-  return { zh_cn: { content: rows.length ? rows : [[{ tag: 'md', text: '' }]] } };
+  for (const line of content.split('\n')) {
+    const stripped = line.trim()
+    if (inCode ? FENCE_CLOSE.test(stripped) : FENCE_OPEN.test(stripped)) {
+      if (!inCode) flush()
+      inCode = !inCode
+    }
+    lines.push(line)
+  }
+  flush()
+  return { zh_cn: { content: rows.length ? rows : [[{ tag: 'md', text: '' }]] } }
 }
 
 interface FeishuConfig {
-  appId: string;
-  appSecret: string;
-  domainName?: string;
-  encryptKey?: string;
-  verificationToken?: string;
+  appId: string
+  appSecret: string
+  domainName?: string
+  encryptKey?: string
+  verificationToken?: string
 }
 
 export class FeishuAdapter implements BasePlatformAdapter {
-  readonly kind = 'feishu';
-  readonly displayName = '飞书 (Feishu)';
-  readonly platform: string;
-  onTransportLost?: (reason: string) => void;
+  readonly kind = 'feishu'
+  readonly displayName = '飞书 (Feishu)'
+  readonly platform: string
+  onTransportLost?: (reason: string) => void
 
-  private cfg!: FeishuConfig;
-  private domain!: string;
-  private token: string | null = null;
-  private tokenTimer: ReturnType<typeof setInterval> | null = null;
+  private cfg!: FeishuConfig
+  private domain!: string
+  private token: string | null = null
+  private tokenTimer: ReturnType<typeof setInterval> | null = null
 
   constructor(instanceId: string) {
-    this.platform = instanceId;
+    this.platform = instanceId
   }
 
   connect = async (opts: { config: PlatformConfig; isReconnect?: boolean }): Promise<boolean> => {
-    const appId = opts.config.extra.app_id as string | undefined;
-    const appSecret = opts.config.extra.app_secret as string | undefined;
+    const appId = opts.config.extra.app_id as string | undefined
+    const appSecret = opts.config.extra.app_secret as string | undefined
     if (!appId || !appSecret) {
-      log.error('app_id/app_secret not configured');
-      return false;
+      log.error('app_id/app_secret not configured')
+      return false
     }
     this.cfg = {
       appId,
@@ -101,32 +102,32 @@ export class FeishuAdapter implements BasePlatformAdapter {
       domainName: opts.config.extra.domain_name as string,
       encryptKey: opts.config.extra.encrypt_key as string,
       verificationToken: opts.config.extra.verification_token as string,
-    };
-    this.domain = this.cfg.domainName || DEFAULT_DOMAIN;
+    }
+    this.domain = this.cfg.domainName || DEFAULT_DOMAIN
     // The callback endpoint is public, so an instance that can present neither
     // a signature key nor a verification token cannot tell Feishu's callbacks
     // from anyone else's — it refuses to serve them at all (adapter.py:1730).
     if (!this.cfg.encryptKey && !this.cfg.verificationToken) {
-      log.error('webhook mode requires encrypt_key or verification_token — refusing unsigned callbacks');
-      return false;
+      log.error('webhook mode requires encrypt_key or verification_token — refusing unsigned callbacks')
+      return false
     }
     // Fetch + validate the tenant access token.
-    const ok = await this.refreshToken();
-    if (!ok) return false;
+    const ok = await this.refreshToken()
+    if (!ok) return false
     // Periodic refresh (2h TTL, refresh at 1h45m).
-    this.tokenTimer = setInterval(() => void this.refreshOnSchedule(), TOKEN_REFRESH_MS);
-    this.tokenTimer.unref?.();
-    log.info('connected');
-    return true;
-  };
+    this.tokenTimer = setInterval(() => void this.refreshOnSchedule(), TOKEN_REFRESH_MS)
+    this.tokenTimer.unref?.()
+    log.info('connected')
+    return true
+  }
 
   /** Scheduled refresh: a token the platform refuses is this transport's death
    *  signal — every send from here on fails, and the next refresh is an hour
    *  away. */
   private async refreshOnSchedule(): Promise<void> {
-    if (await this.refreshToken()) return;
-    log.error('token refresh failed — reconnecting');
-    this.onTransportLost?.('Feishu token refresh failed');
+    if (await this.refreshToken()) return
+    log.error('token refresh failed — reconnecting')
+    this.onTransportLost?.('Feishu token refresh failed')
   }
 
   /** Fetch tenant_access_token from /auth/v3/tenant_access_token/internal (adapter.py:5476). */
@@ -136,17 +137,17 @@ export class FeishuAdapter implements BasePlatformAdapter {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ app_id: this.cfg.appId, app_secret: this.cfg.appSecret }),
-      });
-      const json = (await res.json()) as { tenant_access_token?: string; msg?: string; code?: number };
+      })
+      const json = (await res.json()) as { tenant_access_token?: string; msg?: string; code?: number }
       if (!json.tenant_access_token) {
-        log.error({ msg: json.msg, code: json.code }, 'token fetch failed');
-        return false;
+        log.error({ msg: json.msg, code: json.code }, 'token fetch failed')
+        return false
       }
-      this.token = json.tenant_access_token;
-      return true;
-    } catch (e: any) {
-      log.error({ err: e.message }, 'token fetch error');
-      return false;
+      this.token = json.tenant_access_token
+      return true
+    } catch (e) {
+      log.error({ err: errorMessage(e) }, 'token fetch error')
+      return false
     }
   }
 
@@ -158,21 +159,21 @@ export class FeishuAdapter implements BasePlatformAdapter {
    *  one of the two is configured. */
   verifyCallback(headers: Headers, rawBody: string, payload: unknown): boolean {
     if (this.cfg.verificationToken) {
-      const body = payload as { header?: { token?: unknown }; token?: unknown };
-      const token = String(body?.header?.token ?? body?.token ?? '');
-      if (!secretEquals(token, this.cfg.verificationToken)) return false;
+      const body = payload as { header?: { token?: unknown }; token?: unknown }
+      const token = String(body?.header?.token ?? body?.token ?? '')
+      if (!secretEquals(token, this.cfg.verificationToken)) return false
     }
     if (this.cfg.encryptKey) {
-      const timestamp = headers.get('x-lark-request-timestamp') ?? '';
-      const nonce = headers.get('x-lark-request-nonce') ?? '';
-      const signature = headers.get('x-lark-signature') ?? '';
-      if (!timestamp || !nonce || !signature) return false;
+      const timestamp = headers.get('x-lark-request-timestamp') ?? ''
+      const nonce = headers.get('x-lark-request-nonce') ?? ''
+      const signature = headers.get('x-lark-signature') ?? ''
+      if (!timestamp || !nonce || !signature) return false
       const expected = createHash('sha256')
         .update(`${timestamp}${nonce}${this.cfg.encryptKey}${rawBody}`)
-        .digest('hex');
-      if (!secretEquals(expected, signature)) return false;
+        .digest('hex')
+      if (!secretEquals(expected, signature)) return false
     }
-    return true;
+    return true
   }
 
   /** POST /im/v1/messages with tenant_access_token (adapter.py:1928 send parity).
@@ -181,18 +182,18 @@ export class FeishuAdapter implements BasePlatformAdapter {
    *  edit cannot change it. */
   send = async (chatId: string, content: string, _replyTo?: string, metadata?: SendMetadata): Promise<SendResult> => {
     if (!content?.trim() || !this.token) {
-      return { success: !content?.trim(), error: !this.token ? 'no token' : undefined };
+      return { success: !content?.trim(), error: !this.token ? 'no token' : undefined }
     }
-    let last: SendResult = { success: false, error: 'empty reply' };
+    let last: SendResult = { success: false, error: 'empty reply' }
     for (const chunk of chunkMarkdown(content, MAX_MESSAGE_LENGTH)) {
-      const [msgType, payload] = metadata?.preview === true ? ['text', { text: chunk }] : outboundPayload(chunk);
-      last = await this.sendStructured(chatId, msgType, payload);
+      const [msgType, payload] = metadata?.preview === true ? ['text', { text: chunk }] : outboundPayload(chunk)
+      last = await this.sendStructured(chatId, msgType, payload)
       // A post body the platform refuses still delivers as plain text.
-      if (!last.success && msgType === 'post') last = await this.sendStructured(chatId, 'text', { text: chunk });
-      if (!last.success) return last;
+      if (!last.success && msgType === 'post') last = await this.sendStructured(chatId, 'text', { text: chunk })
+      if (!last.success) return last
     }
-    return last;
-  };
+    return last
+  }
 
   /** POST one structured (non-text) message — same endpoint, content is the
    *  platform's JSON payload object. */
@@ -202,12 +203,12 @@ export class FeishuAdapter implements BasePlatformAdapter {
         method: 'POST',
         headers: { Authorization: `Bearer ${this.token ?? ''}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ receive_id: chatId, msg_type: msgType, content: JSON.stringify(content) }),
-      });
-      const json = (await res.json()) as { code?: number; msg?: string; data?: { message_id?: string } };
-      if (json.code !== 0) return { success: false, error: `Feishu ${json.code}: ${json.msg}` };
-      return { success: true, messageId: json.data?.message_id };
-    } catch (e: any) {
-      return { success: false, error: e.message };
+      })
+      const json = (await res.json()) as { code?: number; msg?: string; data?: { message_id?: string } }
+      if (json.code !== 0) return { success: false, error: `Feishu ${json.code}: ${json.msg}` }
+      return { success: true, messageId: json.data?.message_id }
+    } catch (e) {
+      return { success: false, error: errorMessage(e) }
     }
   }
 
@@ -220,12 +221,12 @@ export class FeishuAdapter implements BasePlatformAdapter {
         method: 'PUT',
         headers: { Authorization: `Bearer ${this.token ?? ''}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ msg_type: msgType, content: JSON.stringify(content) }),
-      });
-      const json = (await res.json()) as { code?: number; msg?: string; data?: { message_id?: string } };
-      if (json.code !== 0) return { success: false, error: `Feishu ${json.code}: ${json.msg}` };
-      return { success: true, messageId: json.data?.message_id ?? messageId };
-    } catch (e: any) {
-      return { success: false, error: e.message };
+      })
+      const json = (await res.json()) as { code?: number; msg?: string; data?: { message_id?: string } }
+      if (json.code !== 0) return { success: false, error: `Feishu ${json.code}: ${json.msg}` }
+      return { success: true, messageId: json.data?.message_id ?? messageId }
+    } catch (e) {
+      return { success: false, error: errorMessage(e) }
     }
   }
 
@@ -236,15 +237,15 @@ export class FeishuAdapter implements BasePlatformAdapter {
     _chatId: string,
     messageId: string,
     content: string,
-    metadata?: SendMetadata
+    metadata?: SendMetadata,
   ): Promise<SendResult> => {
-    if (!this.token) return { success: false, error: 'no token' };
-    const text = content.slice(0, MAX_MESSAGE_LENGTH);
-    const [msgType, payload] = metadata?.finalize === true ? outboundPayload(text) : ['text', { text }];
-    const result = await this.updateStructured(messageId, msgType, payload);
-    if (result.success || msgType === 'text') return result;
-    return this.updateStructured(messageId, 'text', { text });
-  };
+    if (!this.token) return { success: false, error: 'no token' }
+    const text = content.slice(0, MAX_MESSAGE_LENGTH)
+    const [msgType, payload] = metadata?.finalize === true ? outboundPayload(text) : ['text', { text }]
+    const result = await this.updateStructured(messageId, msgType, payload)
+    if (result.success || msgType === 'text') return result
+    return this.updateStructured(messageId, 'text', { text })
+  }
 
   /** Upload-then-send: images via /im/v1/images (image_type=message ->
    *  image_key -> msg_type image), other files via /im/v1/files (file_type
@@ -254,45 +255,45 @@ export class FeishuAdapter implements BasePlatformAdapter {
     chatId: string,
     image: Buffer | string,
     _caption?: string,
-    metadata?: SendMetadata
+    metadata?: SendMetadata,
   ): Promise<SendResult> => {
-    if (!this.token) return { success: false, error: 'no token' };
-    const bytes = typeof image === 'string' ? Buffer.from(image, 'utf-8') : image;
-    const name = typeof metadata?.fileName === 'string' && metadata.fileName ? metadata.fileName : undefined;
+    if (!this.token) return { success: false, error: 'no token' }
+    const bytes = typeof image === 'string' ? Buffer.from(image, 'utf-8') : image
+    const name = typeof metadata?.fileName === 'string' && metadata.fileName ? metadata.fileName : undefined
     try {
       if (!metadata?.document) {
-        const form = new FormData();
-        form.append('image_type', 'message');
-        form.append('image', new Blob([new Uint8Array(bytes)]), name ?? 'image.png');
+        const form = new FormData()
+        form.append('image_type', 'message')
+        form.append('image', new Blob([new Uint8Array(bytes)]), name ?? 'image.png')
         const res = await fetch(`${this.domain}/open-apis/im/v1/images`, {
           method: 'POST',
           headers: { Authorization: `Bearer ${this.token}` },
           body: form,
-        });
-        const json = (await res.json()) as { code?: number; msg?: string; data?: { image_key?: string } };
+        })
+        const json = (await res.json()) as { code?: number; msg?: string; data?: { image_key?: string } }
         if (json.code !== 0 || !json.data?.image_key) {
-          return { success: false, error: `Feishu image upload ${json.code}: ${json.msg}` };
+          return { success: false, error: `Feishu image upload ${json.code}: ${json.msg}` }
         }
-        return this.sendStructured(chatId, 'image', { image_key: json.data.image_key });
+        return this.sendStructured(chatId, 'image', { image_key: json.data.image_key })
       }
-      const form = new FormData();
-      form.append('file_type', 'stream');
-      form.append('file_name', name ?? 'file');
-      form.append('file', new Blob([new Uint8Array(bytes)]), name ?? 'file');
+      const form = new FormData()
+      form.append('file_type', 'stream')
+      form.append('file_name', name ?? 'file')
+      form.append('file', new Blob([new Uint8Array(bytes)]), name ?? 'file')
       const res = await fetch(`${this.domain}/open-apis/im/v1/files`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${this.token}` },
         body: form,
-      });
-      const json = (await res.json()) as { code?: number; msg?: string; data?: { file_key?: string } };
+      })
+      const json = (await res.json()) as { code?: number; msg?: string; data?: { file_key?: string } }
       if (json.code !== 0 || !json.data?.file_key) {
-        return { success: false, error: `Feishu file upload ${json.code}: ${json.msg}` };
+        return { success: false, error: `Feishu file upload ${json.code}: ${json.msg}` }
       }
-      return this.sendStructured(chatId, 'file', { file_key: json.data.file_key });
-    } catch (e: any) {
-      return { success: false, error: e.message };
+      return this.sendStructured(chatId, 'file', { file_key: json.data.file_key })
+    } catch (e) {
+      return { success: false, error: errorMessage(e) }
     }
-  };
+  }
 
   /** Download one user-sent message resource (获取消息中的资源文件). The
    *  /im/v1/images download endpoint only serves bot-uploaded images, so
@@ -300,33 +301,34 @@ export class FeishuAdapter implements BasePlatformAdapter {
   async pullResource(
     messageId: string,
     fileKey: string,
-    image: boolean
+    image: boolean,
   ): Promise<{ data: Buffer; mediaType?: string } | undefined> {
-    if (!this.token) return undefined;
+    if (!this.token) return undefined
     try {
       const res = await fetch(
         `${this.domain}/open-apis/im/v1/messages/${encodeURIComponent(messageId)}/resources/${encodeURIComponent(fileKey)}?type=${image ? 'image' : 'file'}`,
-        { headers: { Authorization: `Bearer ${this.token}` } }
-      );
+        { headers: { Authorization: `Bearer ${this.token}` } },
+      )
       if (!res.ok) {
-        log.warn({ status: res.status, fileKey }, 'resource download failed');
-        return undefined;
+        log.warn({ status: res.status, fileKey }, 'resource download failed')
+        return undefined
       }
-      const data = Buffer.from(await res.arrayBuffer());
-      if (!data.length) return undefined;
-      const mediaType = res.headers.get('content-type')?.split(';')[0]?.trim() ?? undefined;
-      return { data, ...(mediaType ? { mediaType } : {}) };
-    } catch (e: any) {
-      log.warn({ err: e.message, fileKey }, 'resource download error');
-      return undefined;
+      const data = Buffer.from(await res.arrayBuffer())
+      if (!data.length) return undefined
+      const mediaType = res.headers.get('content-type')?.split(';')[0]?.trim() ?? undefined
+      return { data, ...(mediaType ? { mediaType } : {}) }
+    } catch (e) {
+      log.warn({ err: errorMessage(e), fileKey }, 'resource download error')
+      return undefined
     }
   }
 
-  disconnect = async (): Promise<void> => {
+  disconnect = (): Promise<void> => {
     if (this.tokenTimer) {
-      clearInterval(this.tokenTimer);
-      this.tokenTimer = null;
+      clearInterval(this.tokenTimer)
+      this.tokenTimer = null
     }
-    this.token = null;
-  };
+    this.token = null
+    return Promise.resolve()
+  }
 }
