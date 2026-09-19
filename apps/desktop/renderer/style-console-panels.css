@@ -1375,6 +1375,7 @@ body[data-ds-dark-theme] .provider-icon-fallback {
   .hit-card.is-clickable:active,
   .reg-card-mini-btn:active:not(:disabled) { scale: none; }
   .hit-card.is-clickable:active .hit-card-icon { transform: none; }
+  .hit-card.is-testing::before,
   .hit-card.is-connecting::after,
   .hit-card.is-just-installed,
   .hit-card.is-just-installed .hit-card-installed,

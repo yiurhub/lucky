@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { copyFile, mkdir, readFile, readdir, rename, stat, unlink } from 'node:fs/promises'
 import { app, BrowserWindow, ipcMain, protocol, screen, Menu, globalShortcut, dialog, session, shell } from 'electron'
 import { WINDOW_LIMITS } from '@lucky/contracts/app-config.js'
+import { ensureUtf8Console } from '@lucky/util-core/console.js'
 import type {
   Settings,
   Persona,
@@ -83,6 +84,10 @@ protocol.registerSchemesAsPrivileged([
 // old iGPU-safe GL pin, run with LUCKY_ANGLE=gl. The watchdog/blocklist
 // switches stay: they keep Chromium from disabling the GPU on flaky
 // hardware either way. Before ready.
+// Before any output: the Electron main process shares the launching console,
+// whose default code page mangles the `[backend] …` lines it forwards.
+ensureUtf8Console()
+
 app.commandLine.appendSwitch('use-angle', process.env.LUCKY_ANGLE ?? 'd3d11')
 app.commandLine.appendSwitch('disable-gpu-watchdog')
 app.commandLine.appendSwitch('ignore-gpu-blocklist')

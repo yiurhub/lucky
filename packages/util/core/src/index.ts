@@ -7,6 +7,7 @@ export default logger
 export { default as logger } from './logger.js'
 export * from './logger.js'
 export * from './scan.js'
+export * from './console.js'
 export * from './errors.js'
 export * from './abort.js'
 export * from './bash/decode.js'

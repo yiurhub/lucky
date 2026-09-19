@@ -1,22 +1,10 @@
 #!/usr/bin/env node
 import { errorMessage } from '@lucky/util-core/errors.js'
-import { execSync } from 'node:child_process'
+import { ensureUtf8Console } from '@lucky/util-core/console.js'
 import { availableParallelism } from 'node:os'
 import type { AgentMode } from '@lucky/agent/state.js'
 
-// Windows console defaults to the system code page (GBK/936 on Chinese
-// Windows); Node writes UTF-8, so non-ASCII output — status banners,
-// Chinese logs, ✓/🟢 glyphs — renders as mojibake. Force the console to
-// UTF-8 once at startup so CLI/serve output prints correctly. execSync
-// runs the command through cmd.exe, so the internal `chcp` is available;
-// it shares our process's console, so the code-page change sticks for us.
-// Bash child processes inherit this console code-page change; no per-child
-// chcp prefix is needed (the bash tool spawns Git Bash directly).
-if (process.platform === 'win32') {
-  try {
-    execSync('chcp 65001', { stdio: 'ignore' })
-  } catch {}
-}
+ensureUtf8Console()
 
 // Bump libuv's thread pool so fs/dns/crypto parallelism matches the host.
 // Default size 4 starves any host with >4 cores during burst I/O (parallel

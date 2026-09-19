@@ -427,7 +427,6 @@
   to   { transform: scale(1) rotate(0); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .hit-card.is-testing::before,
   .reg-card-flash-pill,
   .reg-card-flash-pill > svg { animation: none; }
 }
