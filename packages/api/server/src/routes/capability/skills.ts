@@ -10,7 +10,7 @@ import * as skill from '@lucky/skill/skill.js'
 import { parseSkillFrontmatter } from '@lucky/skill/frontmatter.js'
 import * as registry from '@lucky/registry'
 import type { SkillBundle } from '@lucky/skill/sources/types.js'
-import { cachedByMtimes } from '@lucky/bootstrap/cache.js'
+import { cachedByMtimes, invalidate } from '@lucky/bootstrap/cache.js'
 import logger from '@lucky/util-core/logger.js'
 import { dispatch, EVENTS } from '@lucky/events'
 
@@ -274,7 +274,12 @@ app.post('/:name/toggle', async (c) => {
   const raw = (await c.req.json().catch(() => ({}))) as unknown
   const parsed = ToggleSchema.safeParse(raw)
   if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
-  void skill.setDisabled(name, parsed.data.enabled)
+  // Awaited, and the list cache dropped, before the announcement: the list
+  // caches on the skills DIR's mtime, which a rewrite inside a skill's own
+  // directory never moves — so an announcing reload would re-read the
+  // pre-toggle state and flip the card back under the user.
+  await skill.setDisabled(name, parsed.data.enabled)
+  invalidate('skills:list')
   log.info({ name, enabled: parsed.data.enabled }, 'skill toggled')
   dispatch(EVENTS.SKILL_ENABLED_CHANGED, { name, enabled: parsed.data.enabled })
   return c.json({ ok: true })
