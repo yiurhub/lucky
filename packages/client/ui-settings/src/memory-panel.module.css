@@ -94,6 +94,10 @@
 .memory-body {
   display: grid;
   grid-template-columns: 1fr 320px;
+  /* The row is the panel's height, not the tallest item in it: a long node
+     detail would otherwise size the row and push the graph card — and the
+     page — taller with it. The floor is the graph card's own minimum. */
+  grid-template-rows: minmax(300px, 1fr);
   gap: var(--sp-3);
   align-items: stretch;
   /* The graph row is the panel's flexible body — it absorbs every pixel the
@@ -103,7 +107,8 @@
   min-height: 0;
 }
 @media (max-width: 900px) {
-  .memory-body { grid-template-columns: 1fr; }
+  /* Stacked: one column, and each row back to its content height. */
+  .memory-body { grid-template-columns: 1fr; grid-template-rows: auto auto; }
 }
 .memory-graph-card {
   position: relative;
@@ -278,6 +283,14 @@
   box-shadow: var(--dsw-elevation-panel);
   min-width: 0;
   min-height: 0;
+  /* The row bounds this column, so a long detail scrolls in .memory-side-text
+     instead of growing the panel; nothing may spill past the card. */
+  overflow: hidden;
+}
+@media (max-width: 900px) {
+  /* Stacked, the column is content-sized — cap it so one long document
+     cannot run the page to the bottom of the scroll container. */
+  .memory-side { max-height: 60vh; }
 }
 .memory-side.is-placeholder { justify-content: flex-start; gap: 14px; }
 .memory-side-head {
