@@ -1,0 +1,21 @@
+{
+  // Browser-plane aggregate: the files a project's own tsconfig excludes. dsh's
+  // tsconfig.client.json has the same job (it holds `packages/client/*/tests`,
+  // which the per-package configs' `include: ["src"]` leaves out); here it is the
+  // desktop renderer, which apps/desktop/tsconfig.json (rootDir src) excludes.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "noEmit": true,
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "isolatedModules": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["vite/client"],
+    "jsx": "react-jsx",
+    "verbatimModuleSyntax": false,
+    "allowSyntheticDefaultImports": true,
+    "paths": { "@renderer/*": ["./apps/desktop/renderer/*"] }
+  },
+  "include": ["apps/desktop/renderer/**/*"]
+}

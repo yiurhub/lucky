@@ -1026,6 +1026,13 @@ body[data-ds-dark-theme] .provider-icon-fallback {
   border-color: var(--dsw-alias-state-business-primary);
   cursor: progress;
 }
+/* Parked on OAuth — a dashed border, which the solid top-bar pulse above
+   never reads as, so "waiting on the browser" and "probing right now" stay
+   distinguishable at a glance. */
+.hit-card.is-authorizing {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 34%, transparent);
+}
 .reg-card-mini-btn:disabled { cursor: progress; }
 
 
