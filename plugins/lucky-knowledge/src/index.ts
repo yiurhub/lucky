@@ -1,11 +1,20 @@
 /**
- * Lucky-knowledge plugin — injects lucky's knowledge base into the dsh system
- * prompt. The base is lucky's own (flat files under ~/.lucky/knowledge) and the
- * text comes from lucky's renderer, re-read on a timer, so an edit on disk
- * reaches the next turn with no second copy to keep in sync.
+ * Lucky-knowledge plugin — injects the session's character knowledge base into
+ * the dsh prompt. The base is lucky's own (plain files under
+ * `~/.lucky/knowledge/<charId>/`) and the text comes from lucky's renderer,
+ * re-read on a timer, so an edit on disk reaches the next turn with no second
+ * copy to keep in sync.
+ *
+ * `<charId>` is the session's persona binding, resolved the same way the
+ * persona card is, so a session playing another character renders that
+ * character's base. The assembly provider is synchronous, so renders come from
+ * a per-session mirror: every bound session is resolved eagerly at apply, and
+ * a session the mirror has not seen renders the default character's base until
+ * its own render lands.
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import type { AssembleContext } from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import z from '@deepseek-ai/schemastery'
 
@@ -19,22 +28,71 @@ export const inject = ['systemPrompt'] as const
 export const Config = z.object({})
 export interface ResolvedConfig extends Record<string, unknown> {}
 
-const DEFAULT_CHAR = 'lucky'
+/** Probe id that is never a session id — always resolves the default persona. */
+const DEFAULT_PROBE = '__lucky_default__'
 const REFRESH_MS = 60_000
 
-/** Cached prompt text (the context provider must be synchronous). */
-let knowledgeText = ''
+/** Rendered `<knowledge>` block per session id; `fallback` answers a
+ *  deployment-level assembly, which carries no session. */
+const blocks = new Map<string, string>()
+let fallback = ''
 
-/** lucky's knowledge renderer — resolved from lucky's own install, which the
- *  host mounts for the plugin closure (no package edge, no second reader). */
-let render: ((charId: string) => Promise<string>) | undefined
+type Modules = {
+  knowledge: typeof import('@lucky/memory')
+  persona: typeof import('@lucky/persona/persona.js')
+}
+/** lucky's knowledge renderer and its session→persona resolver, resolved from
+ *  lucky's own install, which the host mounts for the plugin closure. */
+let modules: Modules | undefined
+async function load(): Promise<Modules> {
+  modules ??= {
+    knowledge: await import('@lucky/memory'),
+    persona: await import('@lucky/persona/persona.js'),
+  }
+  return modules
+}
 
-/** Re-read the base into the prompt cache. */
+/** The assembling agent's session id — dsh's agent loop sets `agent` on every
+ *  agent-scoped assembly. Empty for a deployment-level assembly. */
+function sidOf(context: AssembleContext): string {
+  const id = (context as { agent?: { id?: unknown } }).agent?.id
+  return typeof id === 'string' ? id : ''
+}
+
+/** Render one session's block and store it. A failed render keeps whatever the
+ *  assembly already has rather than blanking a base the user can still edit. */
+async function fill(sid: string): Promise<void> {
+  try {
+    const { knowledge, persona } = await load()
+    blocks.set(sid, await knowledge.loadKnowledgeContext((await persona.getSessionPersona(sid)).id))
+  } catch {
+    /* keep the block the assembly has */
+  }
+}
+
+/** The synchronous view the assembly reads: the session's block, the default
+ *  base until an unseen session's own render lands, the default for no session. */
+function blockFor(sid: string): string {
+  const cached = blocks.get(sid)
+  if (cached !== undefined) return cached
+  blocks.set(sid, fallback)
+  if (sid !== '') void fill(sid)
+  return fallback
+}
+
+/** Re-render every bound session's block, plus the default one. */
 async function refresh(ctx: Context, alive: () => boolean): Promise<void> {
   try {
-    render ??= (await import('@lucky/memory')).loadKnowledgeContext
-    const text = await render(DEFAULT_CHAR)
-    if (alive()) knowledgeText = text
+    const { knowledge, persona } = await load()
+    const next = new Map<string, string>()
+    for (const sid of Object.keys(await persona.listPersonaBindings())) {
+      next.set(sid, await knowledge.loadKnowledgeContext((await persona.getSessionPersona(sid)).id))
+    }
+    const fallbackNext = await knowledge.loadKnowledgeContext((await persona.getSessionPersona(DEFAULT_PROBE)).id)
+    if (!alive()) return
+    blocks.clear()
+    for (const [sid, text] of next) blocks.set(sid, text)
+    fallback = fallbackNext
   } catch (e) {
     ctx.logger.warn(`lucky-knowledge: knowledge read failed: ${String(e)}`)
   }
@@ -50,7 +108,7 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
     const dispose = ctx.systemPrompt.context({
       name: 'lucky:knowledge',
       order: 118,
-      text: () => knowledgeText,
+      text: context => blockFor(sidOf(context)),
     })
     return () => {
       disposed = true

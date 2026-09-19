@@ -11,6 +11,7 @@ import { Hono } from 'hono'
 import { cachedJsonString } from '@lucky/bootstrap/cache.js'
 import { getActiveSessionId } from '@lucky/session/index.js'
 import { getLuckyDir } from '@lucky/home-paths'
+import { getSessionPersona } from '@lucky/persona/persona.js'
 import type { PersonaCard } from '@lucky/settings'
 import { knowledgeGraph, type KnowledgeGraph } from '@lucky/memory'
 import { entriesChars, ENTRY_LIMITS, notesFile, readEntries } from '@lucky/memory'
@@ -33,7 +34,11 @@ export interface MemoryGraphBody {
 }
 
 const CHARACTERS_DIR = join(getLuckyDir(), 'characters')
-const KNOWLEDGE_DIR = join(getLuckyDir(), 'knowledge', 'lucky')
+/** The knowledge base is per character: `~/.lucky/knowledge/<charId>/`, where
+ *  the charId is the session's persona id — the same key the prompt injection
+ *  renders, so the panel shows the base that session actually carries. */
+const KNOWLEDGE_DIR = join(getLuckyDir(), 'knowledge')
+const CONFIG_FILE = join(getLuckyDir(), 'config.json')
 
 const target = (entries: string[], charLimit: number): MemoryTarget => ({
   entries,
@@ -83,14 +88,23 @@ app.get('/graph', async (c) => {
   // The agent's notes are per session: the caller names one, else the active
   // session answers, else the documented default thread.
   const sid = c.req.query('session') || getActiveSessionId() || 'main'
+  const charId = (await getSessionPersona(sid)).id
   const body = await cachedJsonString(
     `memory:graph:${sid}`,
-    [notesFile('user', ''), notesFile('memory', sid), join(KNOWLEDGE_DIR, 'catalog.json'), CHARACTERS_DIR],
+    // The config file is in the key because it carries the persona binding the
+    // charId resolves through: switching characters moves the base this reads.
+    [
+      notesFile('user', ''),
+      notesFile('memory', sid),
+      join(KNOWLEDGE_DIR, charId, 'catalog.json'),
+      CONFIG_FILE,
+      CHARACTERS_DIR,
+    ],
     async (): Promise<MemoryGraphBody> => {
       const [user, memory, knowledge] = await Promise.all([
         readEntries('user', ''),
         readEntries('memory', sid),
-        knowledgeGraph('lucky'),
+        knowledgeGraph(charId),
       ])
       return {
         available: true,

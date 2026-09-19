@@ -1368,6 +1368,9 @@ importers:
       '@lucky/memory':
         specifier: workspace:*
         version: link:../../packages/memory/memory
+      '@lucky/persona':
+        specifier: workspace:*
+        version: link:../../packages/persona/persona
 
   plugins/lucky-mcp:
     dependencies:
