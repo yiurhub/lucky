@@ -518,13 +518,17 @@ function sendBubbleAnchor(): void {
 // Re-bind a different sessionId to the pet window — settings follow, and the
 // renderer re-reads the persona triple off the broadcast below.
 function rebindSession(newSessionId: string): void {
-  if (!mainWindow) return
   settings = { ...settings, sessionId: newSessionId }
   saveSettings(settings)
   // The window's own state, not a file observation: the WebSocket carries
   // persona and config writes, but nothing announces "this window now follows
-  // another session".
-  mainWindow.webContents.send('session:switched', { sessionId: newSessionId })
+  // another session". Every window hears it — the session id is global, and
+  // the console's session-keyed reads (effort, memory) follow it.
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (w.isDestroyed()) continue
+    w.webContents.send('settings:updated', settings)
+    if (w === mainWindow) w.webContents.send('session:switched', { sessionId: newSessionId })
+  }
 }
 
 function registerIpc(): void {
@@ -978,10 +982,12 @@ function registerIpc(): void {
   )
   h('sessions:bind', async (id: string) => {
     const r = await backendPost<{ ok: boolean }>(`/api/v1/sessions/${id}/bind`, {})
-    // Broadcast session:active-changed so the pet reloads chat history from
-    // the new checkpoint. Without this, the bind only flips a server flag
-    // and the renderer's chat keeps showing the old session's messages.
+    // The bind flips a server flag; the shell owns which session its windows
+    // follow, so it moves with it — settings (and the broadcast the console's
+    // session-keyed reads re-fetch on) plus the pet's own switch signal.
+    // Without this the renderers keep reading the previous session.
     if (r.ok) {
+      rebindSession(id)
       for (const w of BrowserWindow.getAllWindows()) {
         if (!w.isDestroyed()) w.webContents.send('session:active-changed', { sessionId: id })
       }
