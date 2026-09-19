@@ -70,6 +70,10 @@ export function McpTab(): React.JSX.Element {
   // (the OAuth flow waits on a browser round-trip).
   const [testing, setTesting] = useState<Set<string>>(new Set())
   const [authorizing, setAuthorizing] = useState<Set<string>>(new Set())
+  // Rows whose re-enable handshake is running. The probe spawns the server /
+  // runs the remote initialize, which takes seconds — this is what the card
+  // shows during them, so a click is never a wait with no answer.
+  const [connecting, setConnecting] = useState<Set<string>>(new Set())
   const [flash, setFlash] = useState<Record<string, McpTestFlash | undefined>>({})
   const [removing, setRemoving] = useState<Set<string>>(new Set())
   const [toggling, setToggling] = useState<Set<string>>(new Set())
@@ -173,6 +177,9 @@ export function McpTab(): React.JSX.Element {
       // just needs authorization — enabling it is what parks it so the
       // 授权 affordance appears.
       if (enabled) {
+        // The sweep is the wait's own feedback — without it the card sits
+        // still through the handshake and the click reads as dead.
+        setConnecting(prev => new Set(prev).add(id))
         let probeOk = false
         try {
           const r = await window.lucky.mcp.test(id)
@@ -196,6 +203,11 @@ export function McpTab(): React.JSX.Element {
       setServers(prev => (prev ?? []).map(s => (s.id === id ? { ...s, enabled: !enabled } : s)))
       setLoadError(e instanceof Error ? errorMessage(e) : String(e))
     } finally {
+      setConnecting((prev) => {
+        const next = new Set(prev)
+        next.delete(id)
+        return next
+      })
       window.setTimeout(() => {
         setToggling((prev) => {
           const next = new Set(prev)
@@ -423,6 +435,7 @@ export function McpTab(): React.JSX.Element {
                 delay={i}
                 testing={testing.has(s.id)}
                 authorizing={authorizing.has(s.id)}
+                connecting={connecting.has(s.id)}
                 flash={flash[s.id] ?? null}
                 removing={removing.has(s.id)}
                 toggling={toggling.has(s.id)}
@@ -467,6 +480,9 @@ interface McpCardProps {
   /** The OAuth flow for this row is running — its start round-trip plus the
    *  browser callback. */
   authorizing: boolean
+  /** This row's re-enable handshake is in flight — it is still off, but the
+   *  card must not read as idle through it. */
+  connecting: boolean
   flash: McpTestFlash | null
   removing: boolean
   toggling: boolean
@@ -486,6 +502,7 @@ function McpCard({
   delay,
   testing,
   authorizing,
+  connecting,
   flash,
   removing,
   toggling,
@@ -499,23 +516,27 @@ function McpCard({
   // Status pill tint: green when connected, red on error, neutral
   // otherwise. Disabled wins over the live status — a freshly-disabled
   // server reads OFF (muted card) even if the cached status is still
-  // CONNECTED.
+  // CONNECTED. A connecting row is not muted: it is the one the user is
+  // waiting on, so the sweep has to be able to carry the wait.
   const enabledAndOk = server.enabled && server.status === 'connected'
   const enabledAndErr = server.enabled && server.status === 'error'
-  const stateLabel = !server.enabled
-    ? 'OFF'
-    : server.status === 'connected'
-      ? 'CONNECTED'
-      : server.status === 'error'
-        ? 'ERROR'
-        : server.status === 'pending'
-          ? 'PENDING'
-          : server.status.toUpperCase()
+  const stateLabel = connecting
+    ? '连接中'
+    : !server.enabled
+      ? 'OFF'
+      : server.status === 'connected'
+        ? 'CONNECTED'
+        : server.status === 'error'
+          ? 'ERROR'
+          : server.status === 'pending'
+            ? 'PENDING'
+            : server.status.toUpperCase()
   const cardClass = [
     'hit-card',
     server.source === 'config' ? '' : 'is-clickable',
-    !server.enabled ? 'is-off' : enabledAndErr ? 'is-error' : '',
+    !server.enabled && !connecting ? 'is-off' : enabledAndErr ? 'is-error' : '',
     testing ? 'is-testing' : '',
+    connecting ? 'is-connecting' : '',
     authorizing ? 'is-authorizing' : '',
     toggling ? 'is-toggling' : '',
     flash ? (flash.ok ? 'is-flash-ok' : 'is-flash-err') : '',
@@ -528,7 +549,13 @@ function McpCard({
   // affordance stays: it opens the inspect modal so the user can
   // still see the manifest. Click + keyboard remain inert.
   const readOnly = server.source === 'config'
-  const statusTagClass = enabledAndOk ? ' hit-tag--ok' : enabledAndErr ? ' hit-tag--danger' : ''
+  const statusTagClass = connecting
+    ? ' hit-tag--accent'
+    : enabledAndOk
+      ? ' hit-tag--ok'
+      : enabledAndErr
+        ? ' hit-tag--danger'
+        : ''
   return (
     <div
       role={readOnly ? undefined : 'button'}

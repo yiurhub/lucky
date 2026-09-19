@@ -1283,7 +1283,7 @@ body[data-ds-dark-theme] .provider-icon-fallback {
   inset: 0;
   background: linear-gradient(105deg,
     transparent 32%,
-    color-mix(in srgb, var(--dsw-alias-state-business-primary) 0.16%, transparent) 46%,
+    color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, transparent) 46%,
     color-mix(in srgb, var(--dsw-static-red-400) 18%, transparent) 56%,
     transparent 70%);
   animation: reg-card-sweep 1.1s ease-in-out infinite;
