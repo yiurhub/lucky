@@ -13,11 +13,11 @@ import { initOnce } from './init.js'
 import { attachWorkspace } from '@lucky/dsh-core/loop.js'
 import { getDefaultCwd } from '@lucky/settings/store.js'
 import { initDefaultLive2DModel } from '@lucky/live2d'
-import { initKnowledge } from '@lucky/memory'
+import { initKnowledge, forgetSessionNotes, pruneSessionNotes } from '@lucky/memory'
 import { initDefaultSkills } from '@lucky/skill'
 import { loadExternalMcpTools } from '@lucky/mcp/index.js'
 import { registerAgent } from '@lucky/agent/index.js'
-import { createSession, forgetMissingSessions, isArchived } from '@lucky/session/sessions.js'
+import { createSession, forgetMissingSessions, isArchived, listSessionIds } from '@lucky/session/sessions.js'
 import logger from '@lucky/util-core/logger.js'
 import {
   registerPhase,
@@ -168,12 +168,14 @@ async function bootDshRuntime(): Promise<void> {
   // sessions by workspace, and a cwd-less session never appears in any
   // workspace list.
   await createSession('main', undefined, undefined, getDefaultCwd() ?? process.cwd())
-  // Now that the store lists what exists, drop the config bindings left by
-  // sessions that are gone: a removal lucky never saw announce itself (see
-  // forgetMissingSessions) leaves a persona binding and a list-UI row behind
-  // for an id no surface can open. The sweep runs once per boot, against the
-  // authoritative list, and leaves a healthy config untouched.
-  await forgetMissingSessions()
+  // Now that the store lists what exists, drop what sessions that are gone
+  // left behind: their config bindings (persona + list UI state) and their own
+  // notes files. A removal lucky never saw announce itself leaves both — dsh
+  // archives a session with no live twin silently. One boot, one read of the
+  // authoritative id list; a healthy store leaves everything untouched.
+  const liveSessions = await listSessionIds()
+  forgetMissingSessions(liveSessions)
+  await pruneSessionNotes(liveSessions)
   // Provider store boot: the dsh settings section is the durable
   // fact source; a first-boot providers.json is imported once and
   // deleted. Throws through — no host, no providers.
@@ -188,6 +190,12 @@ async function bootDshRuntime(): Promise<void> {
   // seam the chat route uses (dsh/loop invoke). Permissions are dsh's:
   // the session keeps the preset dsh pinned at creation.
   const bridgeCtx = await getDshContext()
+  // A disposal is the only removal dsh announces: drop that session's own
+  // notes with it, or they outlive the session they belong to. Its config
+  // bindings go the same way, from the tap the firehose installs.
+  bridgeCtx.on('session/disposed', (session: { header: { id: unknown } }) => {
+    void forgetSessionNotes(String(session.header.id))
+  })
   bridgeCtx.provide('luckyAgentBridge', {
     createSession: (): Promise<string> => createGwSession(),
     turn: async (

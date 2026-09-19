@@ -83,11 +83,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* The row's delete is the shared danger button (`Button variant="danger"`);
-   only the reveal is this row's, so a quiet row stays pure info. */
-.perm-row :global(.ui-btn) { opacity: 0; }
-.perm-row:hover :global(.ui-btn),
-.perm-row:focus-within :global(.ui-btn) { opacity: 1; }
+/* The row's delete is the shared danger button (`Button variant="danger"`) —
+   always visible, tinted on hover by the button's own recipe. */
 .perm-row:global(.is-skeleton) {
   border-color: transparent;
   background: transparent;

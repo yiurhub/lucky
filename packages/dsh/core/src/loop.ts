@@ -469,15 +469,7 @@ export function installFirehose(ctx: Context): void {
   // the session list on them. No sessionId rides the frame: the WS bridge
   // filters per client on that field, and a list belongs to no single session.
   ctx.on('session/created', () => { dispatch(EVENTS.SESSION_ADDED) })
-  // A disposal is the only removal dsh announces: drop the session's config
-  // bindings with it, or a persona binding outlives the session it points at.
-  // The lucky-side delete runs the same drop, so a delete that disposes a twin
-  // applies it twice — the second call finds nothing to rewrite.
-  ctx.on('session/disposed', (session: SessionType) => {
-    dispatch(EVENTS.SESSION_REMOVED)
-    const sid = String(session.header.id)
-    void import('@lucky/session/config.js').then(({ forgetSession }) => { forgetSession(sid) })
-  })
+  ctx.on('session/disposed', () => { dispatch(EVENTS.SESSION_REMOVED) })
   ctx.on('session/event', (session: SessionType, event: SessionEvent) => {
     const sid = String(session.header.id)
     const h = hubFor(sid)

@@ -27,6 +27,7 @@ import {
   deriveFirstPrompt,
 } from '@lucky/session/sessions.js'
 import type { MessagePage, SessionListItem, SessionMessage } from '@lucky/session'
+import { forgetSessionNotes } from '@lucky/memory'
 import * as persona from '@lucky/persona'
 import logger from '@lucky/util-core/logger.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
@@ -298,6 +299,9 @@ app.delete('/:id', async (c) => {
   if (id === 'main') return c.json({ error: 'Cannot delete the default session' }, 400)
   const ok = await deleteSession(id, 'api:sessions')
   if (!ok) return c.json({ error: 'Session not found' }, 404)
+  // The session's own notes go with it. dsh announces a disposal only for a
+  // session it had attached, so a cold one would otherwise keep its notes.
+  await forgetSessionNotes(id)
   return c.json({ ok: true })
 })
 

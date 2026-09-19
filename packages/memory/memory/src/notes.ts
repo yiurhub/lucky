@@ -4,7 +4,7 @@
  *  console's memory panel reads); entries are single-line bullets, so
  *  add/replace/remove split and rejoin on the line boundary. */
 
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { getLuckyDir } from '@lucky/home-paths'
 
@@ -81,4 +81,25 @@ export async function readAllEntries(): Promise<Array<{ target: Target; sid: str
 /** Content characters of one entry list — what the budget is measured on. */
 export function entriesChars(entries: string[]): number {
   return entries.join('\n').length
+}
+
+/** Drop one session's own notes. The shared profile is never touched: it
+ *  belongs to no session. Rewrites nothing else, so a session that never kept
+ *  notes is a no-op. */
+export async function forgetSessionNotes(sid: string): Promise<void> {
+  if (!sid) return
+  await rm(join(NOTES_DIR, sid), { recursive: true, force: true })
+}
+
+/** Drop the notes of every session that is gone. The directory listing is the
+ *  authority here (one directory per session that ever kept a note), and an
+ *  empty keep-set is refused, so a failed session read cannot delete them all.
+ *  @returns how many sessions' notes were dropped. */
+export async function pruneSessionNotes(keep: Iterable<string>): Promise<number> {
+  const live = new Set(keep)
+  if (live.size === 0) return 0
+  const dirs = await readdir(NOTES_DIR, { withFileTypes: true }).catch(() => [])
+  const stale = dirs.filter(d => d.isDirectory() && !live.has(d.name))
+  for (const d of stale) await forgetSessionNotes(d.name)
+  return stale.length
 }

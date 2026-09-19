@@ -24,6 +24,7 @@ import {
 import type { SessionConfig } from '@lucky/session'
 import type { AgentListItem } from '@lucky/agent/registry.js'
 import { getSessionPersona } from '@lucky/persona'
+import { forgetSessionNotes } from '@lucky/memory'
 import { writeAgent, deleteAgentFile, listAgentDefs, hydrateAgentFromDef } from '@lucky/bootstrap/agent-store.js'
 import logger from '@lucky/util-core/logger.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
@@ -366,6 +367,9 @@ app.delete('/:name', async (c) => {
   await wipe.catch((e: unknown) => {
     log.error({ err: errorMessage(e), sid }, removable ? 'session delete failed' : 'session reset failed') },
   )
+  // A session removed whole takes its own notes with it; a session reset in
+  // place keeps them, because it is still the same conversation.
+  if (removable) await forgetSessionNotes(sid)
   return c.json({ ok: true })
 })
 

@@ -517,9 +517,10 @@ async function clearGatewayBindings(sessionId: string): Promise<void> {
 const pruneSessionKeys = <T>(map: Record<string, T> | undefined, keep: (id: string) => boolean): Record<string, T> =>
   Object.fromEntries(Object.entries(map ?? {}).filter(([id]) => keep(id)))
 
-/** Drop one session's own config entries — its persona binding and its list
- *  UI state — so a recreated id does not inherit them. Rewrites only when a
- *  key actually moved. */
+/** Drop one session's own config entries — its persona binding and its list UI
+ *  state — so a recreated id does not inherit them. Rewrites only when a key
+ *  actually moved. The session's notes are its own store's business; the
+ *  packages that hold both (`@lucky/memory`) drop them alongside. */
 export function forgetSession(id: string): void {
   if (!id) return
   try {
@@ -536,23 +537,38 @@ export function forgetSession(id: string): void {
   }
 }
 
+/** The ids of the sessions that exist: dsh's own persistence list, minus the
+ *  ones archived (an archive IS a delete). Headers only — the session row list
+ *  folds every transcript, which is far too much work for a sweep. */
+export async function listSessionIds(): Promise<string[]> {
+  const { isDshHostReady, getDshContext } = await import('@lucky/dsh-core/host.js')
+  if (!isDshHostReady()) return []
+  const ctx = await getDshContext()
+  const archived = new Set(
+    (ctx.get('workspaceRegistry') as { archivedSessionIds?: readonly string[] } | undefined)?.archivedSessionIds ?? [],
+  )
+  return (await ctx.sessionPersistence.list())
+    .map(h => h.header.id)
+    .filter(id => !archived.has(id))
+}
+
 /** Drop every binding whose session no longer exists — the sweep for entries an
  *  unannounced removal leaves behind (dsh archives a session with no live twin
  *  silently, and a twin disposed while lucky was not watching announces nothing
- *  to it). Reads the live list itself, and refuses to act on an empty one, so a
+ *  to it). The caller passes the live ids; an empty keep-set is refused so a
  *  failed read cannot wipe the bindings of sessions that do exist. */
-export async function forgetMissingSessions(): Promise<number> {
+export function forgetMissingSessions(live: Iterable<string>): number {
   try {
-    const live = new Set((await listSessions()).map(s => s.id))
-    if (live.size === 0) return 0
+    const keep = new Set(live)
+    if (keep.size === 0) return 0
     const cfg = loadConfig()
-    const stale = Object.keys(cfg.personas ?? {}).filter(id => !live.has(id))
-    const metaStale = Object.keys(cfg.sessionMeta ?? {}).filter(id => !live.has(id))
+    const stale = Object.keys(cfg.personas ?? {}).filter(id => !keep.has(id))
+    const metaStale = Object.keys(cfg.sessionMeta ?? {}).filter(id => !keep.has(id))
     if (stale.length === 0 && metaStale.length === 0) return 0
     writeConfig({
       ...cfg,
-      personas: pruneSessionKeys(cfg.personas, id => live.has(id)),
-      sessionMeta: pruneSessionKeys(cfg.sessionMeta, id => live.has(id)),
+      personas: pruneSessionKeys(cfg.personas, id => keep.has(id)),
+      sessionMeta: pruneSessionKeys(cfg.sessionMeta, id => keep.has(id)),
     })
     reloadConfig()
     log.info({ personas: stale.length, sessionMeta: metaStale.length }, 'dropped bindings for sessions that no longer exist')
@@ -602,8 +618,9 @@ export async function deleteSession(id: string, caller: SessionDeleteCaller): Pr
     } catch {
       /* dsh host down — nothing to tear down */
     }
-    // Drop the config.json bindings (persona + list UI state) so a recreated
-    // id does not inherit them.
+    // Drop the config bindings (persona + list UI state) so a recreated id
+    // does not inherit them. The notes are dropped by the layers that hold
+    // both stores — the delete route and the boot hook.
     forgetSession(id)
     invalidateCacheFor(id)
     await clearGatewayBindings(id)
