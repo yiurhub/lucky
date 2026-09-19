@@ -91,14 +91,15 @@ function remainingSeverity(remaining: number, total: number, expired: boolean): 
 function TierBadge({ tier }: { tier: Tier }): React.JSX.Element {
   const label = TIER_LABELS[tier.name] ?? tier.name
   const countdown = countdownStr(tier.resetsAt)
-  const hasUsd = tier.usedValueUsd != null && tier.maxValueUsd != null
+  const usedUsd = tier.usedValueUsd
+  const maxUsd = tier.maxValueUsd
   return (
     <span className={sc('cp-usage-tier')}>
       <span className={sc('cp-usage-label')}>{label}</span>
       <span className={sc(`cp-usage-value ${severity(tier.utilization)}`)}>{Math.round(tier.utilization)}%</span>
-      {hasUsd ? (
+      {usedUsd != null && maxUsd != null ? (
         <span>
-          (${tier.usedValueUsd!.toFixed(2)}/${tier.maxValueUsd!.toFixed(2)})
+          (${usedUsd.toFixed(2)}/${maxUsd.toFixed(2)})
         </span>
       ) : null}
       {countdown ? <span className={sc('cp-usage-reset')}>{countdown}</span> : null}
@@ -116,7 +117,7 @@ export function UsageFooter({
   isDefault: boolean
 }): React.JSX.Element | null {
   const { usage, loading, isError, lastQueriedAt, refetch } = useProviderUsage(providerId, {
-    enabled: Boolean(script.enabled),
+    enabled: script.enabled,
     // The polling repeat belongs to the default provider alone.
     autoQueryInterval: isDefault ? (script.autoQueryInterval ?? 0) : 0,
   })

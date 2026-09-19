@@ -45,16 +45,24 @@ interface TelegramMessage {
   reply_to_message?: { message_id: number }
 }
 
+/** One entry of a `getUpdates` result. */
+interface TelegramUpdate {
+  update_id: number
+  message?: TelegramMessage
+}
+
 /** Call a Bot API method via fetch. Hermes parity: config.extra.base_url
- *  overrides the API host (for a local telegram-bot-api server, 2GB file cap). */
-async function botApi(token: string, method: string, body: Record<string, unknown>, baseUrl?: string): Promise<any> {
+ *  overrides the API host (for a local telegram-bot-api server, 2GB file cap).
+ *  The `result` payload is per-method, so it comes back untyped and each caller
+ *  asserts the shape it asked for. */
+async function botApi(token: string, method: string, body: Record<string, unknown>, baseUrl?: string): Promise<unknown> {
   const base = baseUrl || BOT_API_BASE
   const res = await fetch(`${base}/bot${token}/${method}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
-  const json = (await res.json()) as { ok: boolean; result?: any; description?: string }
+  const json = (await res.json()) as { ok: boolean; result?: unknown; description?: string }
   if (!json.ok) throw new Error(`Telegram ${method}: ${json.description ?? 'unknown error'}`)
   return json.result
 }
@@ -90,7 +98,7 @@ export class TelegramAdapter implements BasePlatformAdapter {
     this.replyToMode = opts.config.replyToMode
     // Verify the token with getMe before starting the loop.
     try {
-      const me = await botApi(this.token, 'getMe', {}, this.baseUrl)
+      const me = (await botApi(this.token, 'getMe', {}, this.baseUrl)) as { username?: string }
       log.info({ username: me.username }, 'connected')
     } catch (e) {
       log.error({ err: errorMessage(e) }, 'getMe failed — invalid token?')
@@ -99,7 +107,7 @@ export class TelegramAdapter implements BasePlatformAdapter {
     // Cold boot: drop pending updates (Hermes is_reconnect=false parity).
     if (!opts.isReconnect) {
       try {
-        const updates = await botApi(this.token, 'getUpdates', { offset: -1 }, this.baseUrl)
+        const updates = (await botApi(this.token, 'getUpdates', { offset: -1 }, this.baseUrl)) as TelegramUpdate[]
         if (updates[0]) this.offset = updates[0].update_id + 1
       } catch {
         /* ignore */
@@ -110,6 +118,11 @@ export class TelegramAdapter implements BasePlatformAdapter {
     return true
   }
 
+  /** Opaque read — control flow cannot narrow a flag {@link disconnect} sets. */
+  private isPolling(): boolean {
+    return this.polling
+  }
+
   /** getUpdates long-polling loop (Hermes start_polling parity). Each update
    *  with a text or media message → InboundMessage → dispatchInbound. A failed
    *  poll is the transport's own death check: a rejection the token cannot
@@ -118,22 +131,22 @@ export class TelegramAdapter implements BasePlatformAdapter {
     while (this.polling && run === this.pollToken) {
       this.pollAbort = new AbortController()
       try {
-        const updates = await botApi(
+        const updates = (await botApi(
           this.token,
           'getUpdates',
           { offset: this.offset, timeout: POLL_TIMEOUT_SECONDS },
           this.baseUrl,
-        )
+        )) as TelegramUpdate[]
         for (const update of updates) {
           this.offset = update.update_id + 1
-          const msg = update.message as TelegramMessage | undefined
+          const msg = update.message
           // A caption rides `caption`, not `text`, so media needs its own
           // admission — a photo or document (with or without a caption) would
           // otherwise be dropped here before the attachment pull ever ran.
           if (msg && (msg.text || msg.caption || msg.photo?.length || msg.document)) void this.handleInbound(msg)
         }
       } catch (e) {
-        if (!this.polling || run !== this.pollToken) break
+        if (!this.isPolling() || run !== this.pollToken) break
         if (AUTH_FAILURE.test(errorMessage(e))) {
           this.polling = false
           log.error({ err: errorMessage(e) }, 'getUpdates rejected — reconnecting')
@@ -227,7 +240,7 @@ export class TelegramAdapter implements BasePlatformAdapter {
    *  (Hermes send parity, adapter.py:4432). Reply threading follows
    *  replyToMode: off/first/all. */
   send = async (chatId: string, content: string, replyTo?: string, metadata?: SendMetadata): Promise<SendResult> => {
-    if (!content?.trim()) return { success: true }
+    if (!content.trim()) return { success: true }
     const formatted = toMarkdownV2(content)
     // A streaming preview is one message its sink keeps editing, so it is never
     // split — escaping can push the formatted text past the cap, and the
@@ -255,9 +268,13 @@ export class TelegramAdapter implements BasePlatformAdapter {
         })
         let result: { message_id: number }
         try {
-          result = await botApi(this.token, 'sendMessage', params(chunks[i], true), this.baseUrl)
+          result = (await botApi(this.token, 'sendMessage', params(chunks[i], true), this.baseUrl)) as {
+            message_id: number
+          }
         } catch {
-          result = await botApi(this.token, 'sendMessage', params(stripMarkdownV2(chunks[i]), false), this.baseUrl)
+          result = (await botApi(this.token, 'sendMessage', params(stripMarkdownV2(chunks[i]), false), this.baseUrl)) as {
+            message_id: number
+          }
         }
         lastId = String(result.message_id)
       }

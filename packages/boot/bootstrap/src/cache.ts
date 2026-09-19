@@ -61,7 +61,7 @@ export function cachedJson<T>(key: string, file: string, loader: () => T | Promi
 export async function cachedJsonString(
   key: string,
   files: readonly string[],
-  loader: () => unknown | Promise<unknown>,
+  loader: () => unknown,
 ): Promise<string> {
   return cachedByMtimes(key, files, async () => JSON.stringify(await loader()))
 }

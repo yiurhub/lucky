@@ -13,7 +13,8 @@ import type { GatewayPlatformMetrics } from '@lucky/client-runtime/apis/gateway.
 echarts.use([BarChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
 
 interface Props {
-  metrics: Record<string, GatewayPlatformMetrics>
+  /** Keyed by instance id — an id the snapshot does not carry reads as zero. */
+  metrics: Record<string, GatewayPlatformMetrics | undefined>
 }
 
 /** Theme colours read once per mount — every hue is a dsw token. */

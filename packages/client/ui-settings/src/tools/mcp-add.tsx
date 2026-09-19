@@ -282,7 +282,7 @@ export function McpAddModal({
         transport: 'stdio',
         name: editing.name,
         command: editing.command,
-        args: editing.args ?? [],
+        args: editing.args,
         env: editing.env ? Object.entries(editing.env).map(([k, v]) => `${k}=${v}`) : [],
       }
       : {

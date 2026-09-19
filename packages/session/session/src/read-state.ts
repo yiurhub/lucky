@@ -71,7 +71,7 @@ export function collectReadToolFilePaths(
   for (const m of messages) {
     const tcs = m.tool_calls ?? []
     for (const tc of tcs) {
-      const p = tc?.args?.file_path
+      const p = tc.args?.file_path
       if (typeof p === 'string' && p) paths.add(p)
     }
   }

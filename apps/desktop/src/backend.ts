@@ -111,8 +111,8 @@ function spawnBackend(plan: { entry: string; cwd: string; nodeFlags: string[] })
   })
   child = spawned
   const forward = (chunk: Buffer): void => { log.info(`[backend] ${chunk.toString().trimEnd()}`) }
-  spawned.stdout?.on('data', forward)
-  spawned.stderr?.on('data', (chunk: Buffer) => { log.warn(`[backend] ${chunk.toString().trimEnd()}`) })
+  spawned.stdout.on('data', forward)
+  spawned.stderr.on('data', (chunk: Buffer) => { log.warn(`[backend] ${chunk.toString().trimEnd()}`) })
   spawned.on('error', (e) => {
     child = undefined
     log.warn(`backend failed to start on "${node}": ${String(e)} — install Node 22+ or set LUCKY_NODE`)

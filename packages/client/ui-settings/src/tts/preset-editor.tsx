@@ -91,7 +91,7 @@ export function PresetEditor({
   function handleBodyChange(text: string): void {
     setBodyText(text)
     try {
-      const parsed = JSON.parse(text)
+      const parsed = JSON.parse(text) as unknown
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         setBodyError('body 必须是 JSON 对象')
         return

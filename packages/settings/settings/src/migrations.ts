@@ -8,7 +8,7 @@ import { coerceConfigVersion } from './engine.js'
 import { CONFIG_VERSION as CURRENT_VERSION } from './defaults.js'
 import { PROVIDER_CATEGORIES } from './schemas.js'
 
-type Plain = Record<string, any>
+type Plain = Record<string, unknown>
 
 export interface Migration {
   /** The schema version this step produces. */
@@ -49,8 +49,9 @@ function migrateProviderCategoriesV2(raw: Plain): void {
   for (const p of Object.values(providers)) {
     if (!p || typeof p !== 'object') continue
     const rec = p as Plain
-    if (rec.category === undefined) continue
-    if (!PROVIDER_CATEGORIES.includes(rec.category)) rec.category = 'custom'
+    const category = rec.category
+    if (category === undefined) continue
+    if (typeof category !== 'string' || !(PROVIDER_CATEGORIES as readonly string[]).includes(category)) rec.category = 'custom'
   }
 }
 

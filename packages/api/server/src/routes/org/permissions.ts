@@ -51,7 +51,7 @@ app.get('/', (c) => {
 
 // POST /api/v1/permissions — add a rule to a layer
 app.post('/', async (c) => {
-  const body = await c.req.json().catch(() => null)
+  const body = (await c.req.json().catch(() => null)) as unknown
   const parsed = AddRuleSchema.safeParse(body)
   if (!parsed.success) {
     return c.json({ error: 'invalid body', details: parsed.error.flatten() }, 400)
@@ -83,7 +83,7 @@ app.post('/', async (c) => {
 // after every add/remove and could delete the wrong rule; value-based
 // match is stable across list mutations.
 app.delete('/', async (c) => {
-  const body = await c.req.json().catch(() => null)
+  const body = (await c.req.json().catch(() => null)) as unknown
   const parsed = DeleteRuleSchema.safeParse(body)
   if (!parsed.success) {
     return c.json({ error: 'invalid body', details: parsed.error.flatten() }, 400)
@@ -118,7 +118,7 @@ app.delete('/', async (c) => {
 async function presetRegistry(): Promise<PermissionPresetService | null> {
   if (!isDshHostReady()) return null
   try {
-    return (await getDshContext()).permissionPresets ?? null
+    return (await getDshContext()).permissionPresets
   } catch {
     return null
   }
@@ -141,8 +141,9 @@ async function sessionPreset(pp: PermissionPresetService): Promise<string> {
   const live = getDshSession(sid)
   if (live) return pp.current(live)
   const raw = await loadDshRawLog(sid)
-  for (let i = (raw?.length ?? 0) - 1; i >= 0; i--) {
-    const e = raw![i]
+  const list = raw ?? []
+  for (let i = list.length - 1; i >= 0; i--) {
+    const e = list[i]
     if (e.type === 'permission/preset') return e.data.preset
   }
   return pp.defaultPreset
@@ -268,7 +269,7 @@ const MatchSchema = z.object({
 })
 
 app.post('/match', async (c) => {
-  const body = await c.req.json().catch(() => null)
+  const body = (await c.req.json().catch(() => null)) as unknown
   const parsed = MatchSchema.safeParse(body)
   if (!parsed.success) {
     return c.json({ error: 'invalid body', details: parsed.error.flatten() }, 400)

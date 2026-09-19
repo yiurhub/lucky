@@ -68,7 +68,7 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
           setError(env.error ?? `读取来源目录失败（HTTP ${env.status}）`)
         }
       })
-      .catch((e) => {
+      .catch((e: unknown) => {
         if (cancelled) return
         setAll([])
         setError(msg(e))

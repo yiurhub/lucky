@@ -38,15 +38,15 @@ async function walkForModel(rootDir: string, currentDir: string): Promise<string
     return null
   }
   for (const e of entries) {
-    if (e.isFile() && MODEL_GLOB_RE.test(String(e.name))) {
-      return relative(rootDir, join(currentDir, String(e.name)))
+    if (e.isFile() && MODEL_GLOB_RE.test(e.name)) {
+      return relative(rootDir, join(currentDir, e.name))
         .split(sep)
         .join('/')
     }
   }
   for (const e of entries) {
     if (!e.isDirectory()) continue
-    const name = String(e.name)
+    const name = e.name
     if (MODEL_SKIP_DIRS.includes(name) || name.startsWith('.')) continue
     const found = await walkForModel(rootDir, join(currentDir, name))
     if (found) return found
@@ -141,7 +141,7 @@ export async function getModelResources(personaId: string): Promise<Live2DModelR
   const refs = descriptor.json.FileReferences
   const modelDir = dirname(descriptor.path)
   let motions = Object.entries(refs?.Motions ?? {}).flatMap(([group, items]) =>
-    (items ?? []).map((motion, index) => ({
+    items.map((motion, index) => ({
       group,
       index,
       label: group || motion.File?.replace(/\.motion3\.json$/i, '') || `motion ${index + 1}`,

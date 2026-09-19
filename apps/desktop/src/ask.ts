@@ -176,7 +176,7 @@ export function registerAskIpc(getPetWindow: () => BrowserWindow | null): void {
     // window we wait for did-finish-load; for a reused one the
     // renderer is already mounted.
     const send = (): void => {
-      if (!win || win.isDestroyed()) return
+      if (win.isDestroyed()) return
       win.webContents.send('ask:request', req)
     }
     if (win.webContents.isLoading()) {
@@ -233,11 +233,10 @@ export function registerAskIpc(getPetWindow: () => BrowserWindow | null): void {
 // Thin handle wrapper — same pattern as in index.ts. Wraps every handler
 // with error logging so a thrown handler is surfaced in main logs
 // instead of silently turning into an unhandled promise rejection.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const h = (ch: string, fn: (...args: any[]) => any) => {
-  ipcMain.handle(ch, async (_e, ...args) => {
+const h = (ch: string, fn: (...args: never[]) => unknown) => {
+  ipcMain.handle(ch, async (_e, ...args: unknown[]) => {
     try {
-      return await fn(...args)
+      return await fn(...(args as never[]))
     } catch (err) {
       log.error(`IPC ${ch} -> throw: ${errorMessage(err)}`)
       throw err

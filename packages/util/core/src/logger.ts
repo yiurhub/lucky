@@ -226,11 +226,11 @@ const processListeners = new Set<[string, string]>()
 export function onceProcessOn(
   category: string,
   event: NodeJS.Signals | 'beforeExit' | 'uncaughtException' | 'unhandledRejection' | 'warning',
-  handler: (...args: any[]) => void,
+  handler: (...args: unknown[]) => void,
 ): boolean {
   const key: [string, string] = [category, event]
   if (processListeners.has(key)) return false
   processListeners.add(key)
-  process.on(event as any, handler)
+  ;(process as NodeJS.EventEmitter).on(event, handler)
   return true
 }

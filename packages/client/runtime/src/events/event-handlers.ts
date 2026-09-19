@@ -8,6 +8,19 @@ import { bus } from './event-bus'
 
 export type EventHandler = (event: string, payload: unknown) => void
 
+/** One parked approval entry off `approval.pending` — the fields the
+ *  approval / ask windows read; every value arrives unvalidated. */
+interface PendingApproval {
+  toolName?: unknown
+  args?: unknown
+  arguments?: unknown
+  reason?: unknown
+  callId?: unknown
+  sandbox?: unknown
+  preset?: unknown
+  diff?: unknown
+}
+
 // Session id of the last `approval:pending` bus event (subagent / cron / task /
 // background approval). Consumed exactly once by the pet's `approval:verdict`
 // handler so the verdict resumes the PARKED session, not the pet's active one.
@@ -109,8 +122,8 @@ function defaultHandler(event: string, payload: unknown): void {
     // batch routes to the ask window instead.
     const p = (payload ?? {}) as { sessionId?: unknown; approvals?: unknown[] } | null
     const sid = typeof p?.sessionId === 'string' ? p.sessionId : null
-    const approvals = Array.isArray(p?.approvals) ? p.approvals : []
-    const first = approvals.find((a: any) => a && a.toolName !== 'ask') ?? (approvals[0] as any)
+    const approvals: PendingApproval[] = Array.isArray(p?.approvals) ? (p.approvals as PendingApproval[]) : []
+    const first = approvals.find(a => a.toolName !== 'ask') ?? approvals.at(0)
     if (!sid || !first) return
     pendingApprovalSession = sid
     if (first.toolName === 'ask') {
@@ -119,22 +132,22 @@ function defaultHandler(event: string, payload: unknown): void {
         console.warn('[approval:pending] ask args invalid:', parsed.error.issues[0]?.message)
         return
       }
-      void window.lucky.ask.open(JSON.parse(JSON.stringify(parsed.data))).catch((e: unknown) => {
+      const body = JSON.parse(JSON.stringify(parsed.data)) as Parameters<typeof window.lucky.ask.open>[0]
+      void window.lucky.ask.open(body).catch((e: unknown) => {
         console.warn('[approval:pending] ask open failed:', e)
       })
       return
     }
     // dsh-user-approval shape; `args` is the legacy QueryEngine key.
-    const legacy = first as Record<string, unknown>
     void window.lucky.approval
       .open({
-        toolName: String(first.toolName ?? 'tool'),
+        toolName: typeof first.toolName === 'string' ? first.toolName : 'tool',
         arguments: first.arguments ?? first.args,
-        callId: typeof legacy.callId === 'string' ? legacy.callId : undefined,
-        sandbox: typeof legacy.sandbox === 'string' ? legacy.sandbox : undefined,
-        preset: typeof legacy.preset === 'string' ? legacy.preset : undefined,
-        reason: String(first.reason ?? ''),
-        diff: typeof legacy.diff === 'string' ? legacy.diff : undefined,
+        callId: typeof first.callId === 'string' ? first.callId : undefined,
+        sandbox: typeof first.sandbox === 'string' ? first.sandbox : undefined,
+        preset: typeof first.preset === 'string' ? first.preset : undefined,
+        reason: typeof first.reason === 'string' ? first.reason : '',
+        diff: typeof first.diff === 'string' ? first.diff : undefined,
       })
       .catch((e: unknown) => {
         console.warn('[approval:pending] open failed:', e)

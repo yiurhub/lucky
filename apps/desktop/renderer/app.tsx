@@ -13,6 +13,7 @@ import { invalidateSettingsCache, connectEvents } from '@lucky/client-runtime/ap
 import { ttsQueue } from '@lucky/client-runtime/tts/queue.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import { resumeParkedTurn } from '@lucky/client-runtime/apis/chat.js'
+import type { ToastMsg } from '@lucky/client-runtime/core/types.js'
 import { dispatchServerEvent, takePendingApprovalSession } from '@lucky/client-runtime/events/event-handlers.js'
 import { LIVE2D_TOOLS } from '@lucky/live2d/tools.js'
 import { parseHotkey, matchesParsedHotkey } from '@lucky/client-runtime/core/hotkey.js'
@@ -191,10 +192,10 @@ export default function App(): React.JSX.Element {
   //   blur    → stop() — if focus leaves the pet mid-hold, the keyup will
   //     be delivered to the newly-focused window and never reach us; stop
   //     here so dictation doesn't keep running.
-  const startRef = useRef(voice.start)
-  startRef.current = voice.start
-  const stopRef = useRef(voice.stop)
-  stopRef.current = voice.stop
+  const startRef = useRef<() => void>(() => { voice.start() })
+  startRef.current = () => { voice.start() }
+  const stopRef = useRef<() => void>(() => { voice.stop() })
+  stopRef.current = () => { voice.stop() }
   const listeningRef = useRef(voice.listening)
   listeningRef.current = voice.listening
   const petFocusedRef = useRef(typeof document !== 'undefined' && document.hasFocus())
@@ -207,7 +208,7 @@ export default function App(): React.JSX.Element {
     }
     // Parse once per config change, not once per keystroke — the keydown
     // hot path only compares fields.
-    const stored = parseHotkey(voiceInput.hotkey ?? 't')
+    const stored = parseHotkey(voiceInput.hotkey)
     const isHot = (e: KeyboardEvent): boolean => {
       if (!stored) return false
       if (e.ctrlKey !== stored.ctrl) return false
@@ -332,7 +333,7 @@ export default function App(): React.JSX.Element {
     const offClosed = window.lucky.events.on('approval:closed', () => {
       chatActions.setAskPending(false)
     })
-    const offVerdict = window.lucky.events.on('approval:verdict', async (payload) => {
+    const onVerdict = async (payload: unknown): Promise<void> => {
       const v = (payload ?? {}) as Partial<ApprovalReply>
       const behavior = v.behavior ?? 'deny'
       const resume = {
@@ -362,7 +363,8 @@ export default function App(): React.JSX.Element {
       // the persona + pet directive ride the backend's dsh systemPrompt
       // section (lucky-persona), never the user message.
       await sendMessage({ message: '', resume })
-    })
+    }
+    const offVerdict = window.lucky.events.on('approval:verdict', (payload) => { void onVerdict(payload) })
     return () => {
       offOpened()
       offClosed()
@@ -530,7 +532,7 @@ export default function App(): React.JSX.Element {
   // internal paths (cron rebind, IPC rebind from flyout) that don't emit
   // settings:updated, so we can't rely on that broadcast alone.
   useEffect(() => {
-    return window.lucky.events.on('session:active-changed', async (payload) => {
+    const onActiveChanged = async (payload: unknown): Promise<void> => {
       const p = payload as { sessionId?: string } | null
       if (!p?.sessionId) return
       invalidateSettingsCache()
@@ -549,7 +551,8 @@ export default function App(): React.JSX.Element {
       } catch (e) {
         console.warn('[session:active-changed] reload failed', e)
       }
-    })
+    }
+    return window.lucky.events.on('session:active-changed', (payload) => { void onActiveChanged(payload) })
   }, [dispatchChat])
 
   function onStageReady(ctrl: StageController): void {
@@ -570,7 +573,7 @@ export default function App(): React.JSX.Element {
 
   // Listen for "submit" events from the input box.
   useEffect(() => {
-    return bus.on('chat:user-sent', async (payload) => {
+    const onUserSent = async (payload: unknown): Promise<void> => {
       const text = typeof payload === 'string' ? payload : ''
       if (!text) return
       cancelActive()
@@ -582,7 +585,8 @@ export default function App(): React.JSX.Element {
       // section (lucky-persona plugin), so the user message stays exactly
       // what the user typed.
       await sendMessage({ message: text })
-    })
+    }
+    return bus.on('chat:user-sent', (payload) => { void onUserSent(payload) })
   }, [])
 
   // `/clear` slash command — emits chat:clear-history from the input box
@@ -592,7 +596,7 @@ export default function App(): React.JSX.Element {
   // The reload path is the same one `session:active-changed` uses — keeps
   // the session bookkeeping single-source-of-truth on the backend.
   useEffect(() => {
-    return bus.on('chat:clear-history', async () => {
+    const onClearHistory = async (): Promise<void> => {
       cancelActive()
       await ttsQueue.reset()
       dispatchChat({ type: 'reset', messages: [] })
@@ -621,7 +625,8 @@ export default function App(): React.JSX.Element {
         // the UI, so just log and move on.
         console.warn('[chat:clear-history] reload failed', e)
       }
-    })
+    }
+    return bus.on('chat:clear-history', () => { void onClearHistory() })
   }, [dispatchChat])
 
   // Main forwards the user's ask choice as 'ask:reply'. Resume the agent
@@ -632,7 +637,7 @@ export default function App(): React.JSX.Element {
   // (e.g. hot reload mid-payload) is logged and dropped instead of
   // silently resuming with `selected: undefined`.
   useEffect(() => {
-    return window.lucky.events.on('ask:reply', async (payload) => {
+    const onAskReply = async (payload: unknown): Promise<void> => {
       const parsed = AskAnyReplySchema.safeParse(payload)
       if (!parsed.success) {
         console.warn('[ask] reply invalid:', parsed.error.issues[0]?.message)
@@ -663,7 +668,8 @@ export default function App(): React.JSX.Element {
       // agents-panel for the parked turn.
       if (!wasLastStreamInterrupted()) return
       void sendMessage({ message: '', resume })
-    })
+    }
+    return window.lucky.events.on('ask:reply', (payload) => { void onAskReply(payload) })
   }, [])
 
   // Renderer-side tool dispatcher. The SSE consumer emits
@@ -681,7 +687,7 @@ export default function App(): React.JSX.Element {
         // rejected body must not take the SSE frame loop down with it.
         const parsed = tool.schema.safeParse(p?.input)
         if (!parsed.success) return
-        void tool.invoke(parsed.data).catch((error) => {
+        void tool.invoke(parsed.data).catch((error: unknown) => {
           console.warn(`[client-tool] ${tool.name} failed`, error)
         })
       }),
@@ -751,7 +757,7 @@ export default function App(): React.JSX.Element {
         sessionId?: string
         event?: { userMessage?: string; chunk?: unknown; end?: boolean; error?: string }
       }
-      if (!p || !p.event || !sessionId || p.sessionId !== sessionId) return
+      if (!p.event || !sessionId || p.sessionId !== sessionId) return
       feedMirrorEvent(p.event)
     })
     const offMirrorUser = bus.on('chat:mirror-user', (payload) => {
@@ -940,7 +946,7 @@ export default function App(): React.JSX.Element {
           durationMs: obj.durationMs ?? 5000,
           onRetry: obj.onRetry,
           ...(obj.id ? { id: obj.id } : {}),
-          ...(obj.kind ? { kind: obj.kind as any } : {}),
+          ...(obj.kind ? { kind: obj.kind as ToastMsg['kind'] } : {}),
           ...(obj.summary ? { summary: obj.summary } : {}),
         })
       }

@@ -10,7 +10,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { WindowShell } from '@renderer/pages/window/window-shell'
-import luckyIcon from '@renderer/brand'
+import luckyIcon from '../../brand.js'
 import { Icon } from '@lucky/ui-primitives'
 import { Tabs } from '@lucky/ui-primitives'
 import {
@@ -145,7 +145,7 @@ function MultiQuestionView({
   const allAnswered = questions.every(q => answered(draftOf(q)))
   const currentQuestion = questions[idx]
   const isSubmitTab = !isSingleNonMulti && idx === questions.length
-  const currentDraft = currentQuestion ? draftOf(currentQuestion) : null
+  const currentDraft = draftOf(currentQuestion)
 
   return (
     <div className="ask-mq">
@@ -154,7 +154,7 @@ function MultiQuestionView({
         active={isSubmitTab ? 'submit' : String(idx)}
         onChange={(v) => { setIdx(v === 'submit' ? questions.length : Number(v)) }}
       />
-      {!isSubmitTab && currentQuestion && currentDraft ? (
+      {!isSubmitTab ? (
         <div className="ask-mq-question">
           <p className="ask-msg">{currentQuestion.question}</p>
           {currentQuestion.detail && <p className="ask-detail">{currentQuestion.detail}</p>}

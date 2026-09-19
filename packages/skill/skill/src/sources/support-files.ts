@@ -30,7 +30,7 @@ export function referencedSupportPaths(skillMd: string): Set<string> | null {
 
   const paths = new Set<string>()
   for (const match of normalized.matchAll(LOCAL_LINK_RE)) {
-    const raw = decodeURIComponent((match[1] ?? '').split(/[)\s`"'<>]/)[0].replace(/[.,;:]+$/, ''))
+    const raw = decodeURIComponent(match[1].split(/[)\s`"'<>]/)[0].replace(/[.,;:]+$/, ''))
     const safe = validateBundleRelPath(raw)
     if (!safe) return null // invalid → fail closed
     const topDir = safe.split('/', 1)[0]

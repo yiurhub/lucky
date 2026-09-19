@@ -68,7 +68,7 @@ export function takeVerdict(instanceId: string, chatId: string, text: string): P
  *  question to that chat, so the park delegates like any other, and the log
  *  line is the only signal the operator has left. */
 function targetOf(agent: { id?: unknown } | undefined): { instanceId: string; chatId: string } | undefined {
-  const session = String(agent?.id ?? '')
+  const session = typeof agent?.id === 'string' ? agent.id : ''
   const turn = activeTurn.get(session)
   if (!turn) return undefined
   if (!getAdapter(turn.instanceId)) {
@@ -89,8 +89,9 @@ function argsOf(
   try {
     const events = agent.session?.snapshotEvents() as
       Array<{ type: string; data?: { callId?: string; arguments?: string } }> | undefined
-    for (let i = (events?.length ?? 0) - 1; i >= 0; i--) {
-      const event = events![i]
+    const list = events ?? []
+    for (let i = list.length - 1; i >= 0; i--) {
+      const event = list[i]
       if (event.type === 'tool/call' && event.data?.callId === callId) {
         return JSON.parse(event.data.arguments ?? '{}') as Record<string, unknown>
       }
@@ -215,7 +216,7 @@ function hold<T>(
       log.warn({ instance: instanceId, chatId }, 'park unanswered before the deadline — settling')
       finish({ delivered: true })
     }, PARK_TIMEOUT_MS)
-    timer.unref?.()
+    timer.unref()
     const onAbort = (): void => { finish({ delivered: true }) }
     signal?.addEventListener('abort', onAbort, { once: true })
     pending.set(instanceId, {

@@ -153,7 +153,8 @@ class TTSQueue {
     this.draining = true
     try {
       while (this.pending.length > 0) {
-        const seg = this.pending.shift()!
+        const seg = this.pending.shift()
+        if (seg === undefined) break
         const myGen = this.generation
         let buf: AudioBuffer
         try {
@@ -242,7 +243,7 @@ class TTSQueue {
         source.start()
       } catch (e) {
         bus.emit('ui:toast', {
-          text: `语音播放失败: ${errorMessage(e) ?? e}`,
+          text: `语音播放失败: ${errorMessage(e)}`,
           durationMs: TOAST_DURATION_ERROR_MS,
         })
         console.warn('[tts] source.start failed:', e)
@@ -269,7 +270,7 @@ class TTSQueue {
       return buf
     } catch (e) {
       bus.emit('ui:toast', {
-        text: `语音合成失败: ${errorMessage(e) ?? e}`,
+        text: `语音合成失败: ${errorMessage(e)}`,
         durationMs: TOAST_DURATION_ERROR_MS,
         onRetry: () => {
           this.loadSegment(seg).catch(() => {})

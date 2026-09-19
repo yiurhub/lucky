@@ -72,7 +72,10 @@ interface LuckyAPI {
   }
   personas: {
     list(): Promise<Persona[]>
-    current(): Promise<Persona>
+    /** The persona bound to the live session. **null** while the backend has
+     *  not created the session dir yet (startup race), the persona file is
+     *  missing, or the backend is unreachable. */
+    current(): Promise<Persona | null>
     hasModel(id: string): Promise<boolean>
     modelUrl(id: string): Promise<string | null>
     modelResources(id: string): Promise<Live2DModelResources>
@@ -159,6 +162,8 @@ interface LuckyAPI {
         description: string
         source: string
         installedAt: number
+        /** Absent on a dsh-native row — the panel reads absent as enabled. */
+        enabled?: boolean
         invocation?: { modelInvocable: boolean; userInvocable: boolean }
       }[]
     >

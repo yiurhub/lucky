@@ -42,7 +42,7 @@ export interface ChatState {
    *  so the result updates THIS message's anime in place — and an end frame
    *  arriving with an empty name still has the start-time label to fall
    *  back to. */
-  toolBubbles: Record<string, { id: string; name: string }>
+  toolBubbles: Record<string, { id: string; name: string } | undefined>
   /** Thinking-phase state for the LIVE reasoning stream. `active` flips on
    *  the wire's `thought`/`thinking` frames; `label` is whatever native
    *  status text the wire carries (ThoughtData.subject today); `text`
@@ -76,7 +76,7 @@ function commitThinking(state: ChatState): { messages: ChatMessage[]; thinkingPh
   const p = state.thinkingPhase
   if (!p.active || p.text === '') return { messages: state.messages, thinkingPhase: EMPTY_THINKING }
   const msgs = state.messages
-  const last = msgs[msgs.length - 1]
+  const last = msgs.at(-1)
   const thinkMsg: ChatMessage = {
     id: p.id,
     role: 'ai',
@@ -159,7 +159,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       // placeholder with the Think message).
       const committed = commitThinking(state)
       const msgs = committed.messages
-      const last = msgs[msgs.length - 1]
+      const last = msgs.at(-1)
       const messages =
         last && last.role === 'ai' && last.kind === undefined
           ? msgs
@@ -188,7 +188,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       // for the history view, then reset the streaming buffer for the
       // next bubble.
       const msgs = state.messages
-      const last = msgs[msgs.length - 1]
+      const last = msgs.at(-1)
       // Commit prose streaming ONLY into a prose placeholder (kind
       // undefined) — a tool_end that races a boundary must not graft
       // reply text onto the tool card, nor onto a committed Think row.
@@ -213,7 +213,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       const committed = commitThinking(state)
       const teardown = { ...state, streaming: '', sending: false, thinkingPhase: committed.thinkingPhase }
       let msgs = committed.messages
-      const last = msgs[msgs.length - 1]
+      const last = msgs.at(-1)
       if (state.streaming !== '' && last && last.role === 'ai' && last.kind === undefined) {
         msgs = msgs.map((m, i) => (i === msgs.length - 1 ? { ...m, text: state.streaming } : m))
       }
@@ -285,7 +285,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       let messages = retired.messages
       let streaming = state.streaming
       if (streaming !== '') {
-        const last = messages[messages.length - 1]
+        const last = messages.at(-1)
         if (last && last.role === 'ai' && last.kind === undefined) {
           messages = messages.map((m, i) => (i === messages.length - 1 ? { ...m, text: streaming } : m))
         }
@@ -306,7 +306,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         anime: toolBubbleAnime(action.toolName, 'running'),
         createdAt: Date.now(),
       }
-      const last = messages[messages.length - 1]
+      const last = messages.at(-1)
       // Only a pure prose placeholder (kind undefined) may be replaced — a
       // committed Think row keeps its slot even though its text is empty.
       const replaceEmpty = !!last && last.role === 'ai' && last.kind === undefined && last.text === ''
@@ -366,7 +366,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       // buffer is enough.
       if (!(action.agent in state.peerStreaming)) return state
       const next = { ...state.peerStreaming }
-      delete next[action.agent]
+      Reflect.deleteProperty(next, action.agent)
       return { ...state, peerStreaming: next }
     }
     case 'set-surface':

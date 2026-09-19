@@ -60,7 +60,7 @@ app.get('/', async (c) => {
       const dshBits = dshResults[i].status === 'fulfilled' ? dshResults[i].value : null
       return {
         ...s,
-        boundPersona: (await persona.getSessionPersona(s.id))?.id ?? null,
+        boundPersona: (await persona.getSessionPersona(s.id)).id,
         active: s.id === active,
         // Absent/unreadable blank reads stay visible (dsh's own
         // `metadata?.blank ?? false`) — a missing bit must never hide a row.
@@ -98,7 +98,7 @@ app.get('/:id', async (c) => {
   if (!s) return c.json({ error: 'Session not found' }, 404)
   return c.json({
     ...s.config,
-    boundPersona: (await persona.getSessionPersona(s.config.id))?.id ?? null,
+    boundPersona: (await persona.getSessionPersona(s.config.id)).id,
     active: s.config.id === getActiveSessionId(),
   })
 })
@@ -129,7 +129,8 @@ app.get('/:id/history', async (c) => {
   // so the chat surface shows only post-compact content.
   let afterCompaction = complete
   for (let i = complete.length - 1; i >= 0; i--) {
-    if ((complete[i] as any).kind === 'compaction_summary' || (complete[i] as any).id === '__compaction_summary__') {
+    const row = complete[i] as { kind?: unknown; id?: unknown }
+    if (row.kind === 'compaction_summary' || row.id === '__compaction_summary__') {
       afterCompaction = complete.slice(i)
       break
     }
@@ -217,7 +218,7 @@ const CreateSchema = z.object({
   cwd: z.string().optional(),
 })
 app.post('/', async (c) => {
-  const raw = await c.req.json().catch(() => ({}))
+  const raw = (await c.req.json().catch(() => ({}))) as unknown
   const parsed = CreateSchema.safeParse(raw)
   if (!parsed.success) {
     return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)

@@ -33,7 +33,7 @@ export function computeCallCost(
   cacheRead: number,
   cacheWrite: number,
 ): CallCosts {
-  const c = modelId ? (getEffectiveModelConfig(modelId)?.model?.cost as CostShape | undefined) : undefined
+  const c = modelId ? (getEffectiveModelConfig(modelId)?.model.cost as CostShape | undefined) : undefined
   const million = 1_000_000
   // Model.cost 类型是 camelCase，但历史配置/部分来源可能是 snake_case —— 两者都读。
   const inputRate = c?.input ?? 0

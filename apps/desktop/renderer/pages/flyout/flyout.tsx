@@ -82,6 +82,8 @@ function PersonaFlyout(): React.JSX.Element {
 
   useEffect(() => {
     let cancelled = false
+    /** Opaque read — the cleanup closure flips the flag outside this flow. */
+    const isCancelled = (): boolean => cancelled
     void (async () => {
       try {
         const [l, c, sid] = await Promise.all([
@@ -89,14 +91,14 @@ function PersonaFlyout(): React.JSX.Element {
           window.lucky.personas.current(),
           window.lucky.sessions.active(),
         ])
-        if (cancelled) return
+        if (isCancelled()) return
         setList(Array.isArray(l) ? l : [])
         setCurrentId(c?.id ?? '')
         setSessionId(sid ?? '')
       } catch (e) {
         console.warn('[flyout:personas] load failed', e)
       } finally {
-        if (!cancelled) setLoaded(true)
+        if (!isCancelled()) setLoaded(true)
       }
     })()
 
@@ -111,7 +113,7 @@ function PersonaFlyout(): React.JSX.Element {
           if (!cancelled) setList(Array.isArray(l) ? l : [])
         })
         void window.lucky.personas.current().then((c) => {
-          if (!cancelled) setCurrentId(c?.id ?? '')
+          if (!isCancelled()) setCurrentId(c?.id ?? '')
         })
       },
       () => undefined,
@@ -194,7 +196,7 @@ function TtsFlyout(): React.JSX.Element {
       const s = await window.lucky.settings.get()
       if (typeof s.ttsEnabled === 'boolean') setTtsEnabled(s.ttsEnabled)
       if (typeof s.autoPlayTTS === 'boolean') setAutoPlay(s.autoPlayTTS)
-      const preset = s.ttsPresets.find(p => p.id === s.ttsActivePresetId) ?? s.ttsPresets[0]
+      const preset = s.ttsPresets.find(p => p.id === s.ttsActivePresetId) ?? s.ttsPresets.at(0)
       if (preset) {
         setActivePresetId(preset.id)
         setVolume(getVolume(preset.body))
@@ -232,7 +234,7 @@ function TtsFlyout(): React.JSX.Element {
       if (typeof s.autoPlayTTS === 'boolean') setAutoPlay(s.autoPlayTTS)
       if (s.ttsPresets || s.ttsActivePresetId) {
         const presets = s.ttsPresets ?? []
-        const active = presets.find(p => p.id === s.ttsActivePresetId) ?? presets[0]
+        const active = presets.find(p => p.id === s.ttsActivePresetId) ?? presets.at(0)
         if (active) {
           setActivePresetId(active.id)
           setVolume(getVolume(active.body))
@@ -398,7 +400,7 @@ function ModelsFlyout(): React.JSX.Element {
     }
     void window.lucky.personas
       .current()
-      .then(persona => load(persona.id))
+      .then(persona => load(persona?.id))
       .catch(() => {
         if (!cancelled) {
           setMotions([])

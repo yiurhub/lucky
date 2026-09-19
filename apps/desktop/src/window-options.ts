@@ -27,7 +27,7 @@ const ICON_IMAGE = nativeImage.createFromPath(ICON_PATH)
 // Pet window chrome — the small transparent floating window the live2d
 // character lives in. Fixed size, no OS chrome (no title bar, no menu),
 // always on top, no taskbar entry.
-export const PET_CHROME: Partial<BrowserWindowConstructorOptions> = {
+export const PET_CHROME = {
   icon: ICON_IMAGE.isEmpty() ? ICON_PATH : ICON_IMAGE,
   width: W.defaultWidth,
   height: W.defaultHeight,
@@ -56,30 +56,29 @@ export const PET_CHROME: Partial<BrowserWindowConstructorOptions> = {
     // Electron <webview> tag (file:// src keeps the page's real origin).
     webviewTag: true,
   },
-}
+} satisfies Partial<BrowserWindowConstructorOptions>
 
 // Legacy export kept for compatibility (was WINDOW_DEFAULTS). The pet
 // factory below uses PET_CHROME directly; this export is here so other
-// modules that import WINDOW_DEFAULTS still get the pet defaults. The
-// non-null assertions are safe because PET_CHROME sets every field below.
+// modules that import WINDOW_DEFAULTS still get the pet defaults.
 export const WINDOW_DEFAULTS = {
   icon: ICON_IMAGE.isEmpty() ? ICON_PATH : ICON_IMAGE,
-  width: PET_CHROME.width!,
-  height: PET_CHROME.height!,
-  minWidth: PET_CHROME.minWidth!,
-  minHeight: PET_CHROME.minHeight!,
-  maxWidth: PET_CHROME.maxWidth!,
-  maxHeight: PET_CHROME.maxHeight!,
-  transparent: PET_CHROME.transparent!,
-  frame: PET_CHROME.frame!,
-  alwaysOnTop: PET_CHROME.alwaysOnTop!,
-  resizable: PET_CHROME.resizable!,
-  minimizable: PET_CHROME.minimizable!,
-  maximizable: PET_CHROME.maximizable!,
-  skipTaskbar: PET_CHROME.skipTaskbar!,
-  hasShadow: PET_CHROME.hasShadow!,
-  show: PET_CHROME.show!,
-  webPreferences: PET_CHROME.webPreferences!,
+  width: PET_CHROME.width,
+  height: PET_CHROME.height,
+  minWidth: PET_CHROME.minWidth,
+  minHeight: PET_CHROME.minHeight,
+  maxWidth: PET_CHROME.maxWidth,
+  maxHeight: PET_CHROME.maxHeight,
+  transparent: PET_CHROME.transparent,
+  frame: PET_CHROME.frame,
+  alwaysOnTop: PET_CHROME.alwaysOnTop,
+  resizable: PET_CHROME.resizable,
+  minimizable: PET_CHROME.minimizable,
+  maximizable: PET_CHROME.maximizable,
+  skipTaskbar: PET_CHROME.skipTaskbar,
+  hasShadow: PET_CHROME.hasShadow,
+  show: PET_CHROME.show,
+  webPreferences: PET_CHROME.webPreferences,
 } satisfies Omit<BrowserWindowConstructorOptions, 'x' | 'y' | 'preload'>
 
 // "Same as live2d" chrome — every secondary window should match the pet's
@@ -297,8 +296,8 @@ export const WINDOW_PRESETS: Record<string, WindowPreset> = {
     return {
       width: w.width,
       height: w.height,
-      minWidth: w.minWidth ?? w.width,
-      minHeight: w.minHeight ?? w.height,
+      minWidth: w.minWidth,
+      minHeight: w.minHeight,
       title: w.title,
       alwaysOnTop: w.alwaysOnTop,
       chrome: w.chrome,

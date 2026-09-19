@@ -4,20 +4,47 @@
  *  the id contract for normalized session messages. */
 import { createHash } from 'crypto'
 
+/** A serialised message row — every field optional because the derivation reads
+ *  a stored dict whose shape the writer, not a type, guarantees. */
+interface StoredMessage {
+  type?: unknown
+  id?: unknown
+  content?: unknown
+  tool_call_id?: unknown
+  additional_kwargs?: { createdAt?: unknown }
+  kwargs?: {
+    content?: unknown
+    id?: unknown
+    tool_call_id?: unknown
+    additional_kwargs?: { createdAt?: unknown }
+  }
+}
+
+/** Read a stored message dict, tolerating anything that is not one. */
+function asMessage(m: unknown): StoredMessage {
+  return m !== null && typeof m === 'object' ? m : {}
+}
+
+/** `Array.isArray` narrows `unknown` to `any[]`; this keeps the element type
+ *  unknown, so every read of an element stays a checked one. */
+function isUnknownArray(v: unknown): v is unknown[] {
+  return Array.isArray(v)
+}
+
+/** One content block's text — `{type:'text', text}` is the only shape with any. */
+function textOfBlock(p: unknown): string {
+  if (p === null || typeof p !== 'object') return ''
+  const b = p as { type?: unknown; text?: unknown }
+  return b.type === 'text' && typeof b.text === 'string' ? b.text : ''
+}
+
 /** Strip message content shapes (string | array | array of blocks) to plain
  *  text — the id hash and search indexing read the same text. */
-export function extractMessageContent(m: any): string {
-  const c = m?.kwargs?.content ?? m?.content
+export function extractMessageContent(m: unknown): string {
+  const row = asMessage(m)
+  const c = row.kwargs?.content ?? row.content
   if (typeof c === 'string') return c
-  if (Array.isArray(c)) {
-    return c
-      .map((p: any) => {
-        if (typeof p === 'string') return p
-        if (p?.type === 'text') return p.text ?? ''
-        return ''
-      })
-      .join('')
-  }
+  if (isUnknownArray(c)) return c.map(p => (typeof p === 'string' ? p : textOfBlock(p))).join('')
   return ''
 }
 
@@ -30,28 +57,38 @@ const ROLE_ALIAS: Record<string, string> = {
   systemmessage: 'system',
 }
 
-export function messageRole(m: any): string {
-  const rawRole = String(Array.isArray(m?.id) ? m.id[m.id.length - 1] : (m?.type ?? 'unknown')).toLowerCase()
+export function messageRole(m: unknown): string {
+  const row = asMessage(m)
+  const raw = isUnknownArray(row.id) ? row.id[row.id.length - 1] : row.type
+  const rawRole = typeof raw === 'string' ? raw.toLowerCase() : 'unknown'
   return ROLE_ALIAS[rawRole] ?? rawRole
+}
+
+/** The row's creation stamp, `0` when absent or unusable — it only ever widens
+ *  the auto id. */
+function createdAtOf(row: StoredMessage): string | number {
+  const raw = row.kwargs?.additional_kwargs?.createdAt ?? row.additional_kwargs?.createdAt
+  return typeof raw === 'string' || typeof raw === 'number' ? raw : 0
 }
 
 /** Resolve a stable id for a message: explicit id, else `tool:<tcid>` for tool
  *  rows, else `auto:<createdAt>:<content-hash>`. The synthetic id deliberately
  *  excludes `role` — role normalisation must never change an id. */
-export function archiveIdOf(m: any, role: string): string | undefined {
-  const explicit = m?.kwargs?.id ?? m?.id
+export function archiveIdOf(m: unknown, role: string): string | undefined {
+  const row = asMessage(m)
+  const explicit = row.kwargs?.id ?? row.id
   if (typeof explicit === 'string' && explicit) return explicit
   if (role === 'tool') {
-    const tcid = m?.kwargs?.tool_call_id ?? m?.tool_call_id
+    const tcid = row.kwargs?.tool_call_id ?? row.tool_call_id
     if (typeof tcid === 'string' && tcid) return `tool:${tcid}`
   }
-  const createdAt = m?.kwargs?.additional_kwargs?.createdAt ?? m?.additional_kwargs?.createdAt ?? 0
-  const content = extractMessageContent(m) ?? ''
+  const createdAt = createdAtOf(row)
+  const content = extractMessageContent(row)
   if (!createdAt && !content) return undefined
   return `auto:${createdAt}:${createHash('sha1').update(content).digest('hex').slice(0, 16)}`
 }
 
 /** The message's canonical id (role-aware). */
-export function messageArchiveId(m: any): string | undefined {
+export function messageArchiveId(m: unknown): string | undefined {
   return archiveIdOf(m, messageRole(m))
 }

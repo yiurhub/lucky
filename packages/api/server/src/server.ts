@@ -66,7 +66,7 @@ export async function serve(): Promise<void> {
   // Gateway inbound endpoints (webhook routes + feishu callback) moved into
   // the org router — they delegate to the @lucky/dsh-gateway plugin service.
 
-  const served = (await honoServe({ fetch: app.fetch, port })) as HttpServer | undefined
+  const served = honoServe({ fetch: app.fetch, port }) as HttpServer | undefined
   served?.on('error', (e) => {
     const err = e as NodeJS.ErrnoException
     if (err.code === 'EADDRINUSE') {
@@ -102,7 +102,7 @@ export async function serve(): Promise<void> {
       process.exitCode = 0
       logger('serve').info({ signal }, 'shutting down')
       const drain = new Promise<void>(resolve => setTimeout(resolve, 500))
-      await Promise.race([drain, served?.close?.() ?? drain])
+      await Promise.race([drain, served?.close() ?? drain])
       await cleanupMcpClients()
       // Stop dsh host and dispose cordis fiber
       try {

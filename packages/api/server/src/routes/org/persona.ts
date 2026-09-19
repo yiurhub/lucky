@@ -81,7 +81,7 @@ const UpdateSchema = z.object({
 })
 
 app.post('/', async (c) => {
-  const raw = await c.req.json().catch(() => ({}))
+  const raw = (await c.req.json().catch(() => ({}))) as unknown
   const parsed = CreateSchema.safeParse(raw)
   if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
   const data = parsed.data
@@ -100,7 +100,7 @@ app.put('/:id', async (c) => {
   if (!id.match(/^[a-z0-9][a-z0-9_-]*$/)) return c.json({ error: 'Invalid id' }, 400)
   const existing = await persona.getPersona(id)
   if (!existing) return c.json({ error: 'Persona not found' }, 404)
-  const raw = await c.req.json().catch(() => ({}))
+  const raw = (await c.req.json().catch(() => ({}))) as unknown
   const parsed = UpdateSchema.safeParse(raw)
   if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
   const data = parsed.data
@@ -118,9 +118,9 @@ app.put('/:id/avatar', async (c) => {
   if (!id.match(/^[a-z0-9][a-z0-9_-]*$/)) return c.json({ error: 'Invalid id' }, 400)
   const existing = await persona.getPersona(id)
   if (!existing) return c.json({ error: 'Persona not found' }, 404)
-  const raw = await c.req.json().catch(() => ({}))
+  const raw = (await c.req.json().catch(() => ({}))) as unknown
   const dataUrl =
-    typeof (raw as { dataUrl?: unknown })?.dataUrl === 'string' ? (raw as { dataUrl: string }).dataUrl : ''
+    typeof (raw as { dataUrl?: unknown }).dataUrl === 'string' ? (raw as { dataUrl: string }).dataUrl : ''
   const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl)
   if (!m) return c.json({ error: 'dataUrl must be a base64 PNG' }, 400)
   const dir = join(PERSONAS_DIR, id)

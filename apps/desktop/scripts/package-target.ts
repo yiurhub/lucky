@@ -71,8 +71,8 @@ export function desktopElectronBuilderEnvironment(
  *  cross-compilation, and a mismatch is a wasted build rather than an error to
  *  discover at pack time. */
 export function resolvePackageTarget(name: string, hostPlatform = process.platform, hostArch = process.arch): PackageTarget {
+  if (!Object.hasOwn(TARGETS, name)) throw new Error(`desktop package: unknown target ${name}`)
   const target = TARGETS[name]
-  if (target === undefined) throw new Error(`desktop package: unknown target ${name}`)
   if (target.platform === 'win32' && (hostPlatform !== 'win32' || hostArch !== 'x64')) {
     throw new Error('desktop package: win-x64 requires a Windows x64 build host')
   }
@@ -149,7 +149,10 @@ function runPnpm(args: readonly string[], env: NodeJS.ProcessEnv, cwd = APP_ROOT
       env,
       stdio: 'inherit',
     })
-    child.once('close', (code) =>{ code === 0 ? resolvePromise() : reject(new Error(`pnpm ${args.join(' ')} exited ${String(code)}`)) })
+    child.once('close', (code) => {
+      if (code === 0) resolvePromise()
+      else reject(new Error(`pnpm ${args.join(' ')} exited ${String(code)}`))
+    })
     child.once('error', reject)
   })
 }
@@ -213,7 +216,7 @@ async function main(): Promise<void> {
   console.log(`desktop package: ${target.name} written to ${buildPaths.artifacts}`)
 }
 
-await main().catch((error) => {
+await main().catch((error: unknown) => {
   rmSync(join(APP_ROOT, '.build'), { recursive: true, force: true })
   throw error
 })

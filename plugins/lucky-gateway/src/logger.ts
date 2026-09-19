@@ -12,9 +12,18 @@ export interface GatewayLogEntry {
 const RING_CAP = 400
 const ring: GatewayLogEntry[] = []
 
+/** A log argument as text — an object renders as JSON, so nothing ever logs
+ *  `[object Object]`. */
+function textOf(v: unknown): string {
+  if (v === null || v === undefined) return ''
+  if (typeof v === 'string') return v
+  if (typeof v === 'number' || typeof v === 'boolean' || typeof v === 'bigint') return String(v)
+  return JSON.stringify(v)
+}
+
 function push(scope: string, level: GatewayLogEntry['level'], obj: unknown, msg?: unknown): void {
   const text =
-    msg === undefined ? String(obj ?? '') : `${String(msg)} ${obj === undefined ? '' : JSON.stringify(obj)}`.trim()
+    msg === undefined ? textOf(obj) : `${textOf(msg)} ${textOf(obj)}`.trim()
   ring.push({ ts: Date.now(), scope, level, text })
   if (ring.length > RING_CAP) ring.splice(0, ring.length - RING_CAP)
   const line = `[${scope}] ${text}`

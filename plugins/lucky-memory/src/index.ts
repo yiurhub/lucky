@@ -85,7 +85,7 @@ let failFirstAt = 0
 function currentSid(callCtx: Context): string | undefined {
   const agents = callCtx.get('agents') as { currentInitiator?: () => { id?: unknown } | undefined } | undefined
   const id = agents?.currentInitiator?.()?.id
-  return id === undefined || id === null ? undefined : String(id)
+  return typeof id === 'string' ? id : undefined
 }
 
 /** Re-read every notes file into the mirror. */
@@ -319,7 +319,7 @@ async function applyBatch(target: Target, sid: string, operations: MemOp[]): Pro
     const act = op.action
     const content = (op.content ?? '').trim()
     const oldText = (op.old_text ?? '').trim()
-    const pos = `Operation ${i + 1} (${act || 'unknown'})`
+    const pos = `Operation ${i + 1} (${act})`
     if (act === 'add') {
       if (!content) return fail(working, 'empty', `${pos}: content is required`)
       if (hasInjectionPattern(content)) return fail(working, 'blocked', `${pos}: content blocked by security scan`)
@@ -335,7 +335,7 @@ async function applyBatch(target: Target, sid: string, operations: MemOp[]): Pro
         return fail(working, 'ambiguous', `${pos}: '${oldText}' matched multiple distinct entries`)
       }
       working[idxs[0]] = content
-    } else if (act === 'remove') {
+    } else if ((act as string) === 'remove') {
       if (!oldText) return fail(working, 'empty', `${pos}: old_text is required`)
       const idxs = matchIndices(working, oldText)
       if (!idxs.length) return fail(working, 'not_found', `${pos}: no entry matched '${oldText}'`)
@@ -394,7 +394,7 @@ function buildPromptBlock(sid: string | undefined): string | null {
  *  deployment-level assemblies carry neither). */
 function sidOf(context: AssembleContext): string | undefined {
   const id = (context as { agent?: { id?: unknown } }).agent?.id
-  return id === undefined || id === null ? undefined : String(id)
+  return typeof id === 'string' ? id : undefined
 }
 
 const MEMORY_TOOL_PARAMETERS = {

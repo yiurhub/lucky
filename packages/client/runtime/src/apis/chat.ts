@@ -74,7 +74,6 @@ export async function askSideQuestion(question: string, scratchSessionId: string
  *  drops it when no agents window is open — so in pet-only mode this is a
  *  cheap no-op on every chunk. */
 function forwardMirror(sessionId: string, event: unknown): void {
-  if (typeof window === 'undefined' || !window.lucky?.chat) return
   try {
     window.lucky.chat.forwardChunk(sessionId, event)
   } catch {

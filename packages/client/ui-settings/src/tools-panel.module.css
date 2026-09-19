@@ -358,8 +358,36 @@
 :global(.reg-card-mini-btn.is-testing) .reg-card-spinner {
   color: inherit;
 }
+/* OAuth entry point — same mini-button shell, its own loading language.
+   The test button answers in a round-trip (fill + breathing ✶, "probing
+   now"); this one waits on a browser tab the panel cannot see, so it reads
+   as an orbit: an outlined button with a dashed ring around the glyph, and
+   the glyph itself turns into the stop affordance. */
+.mcp-auth-btn { position: relative; }
+.mcp-auth-ring {
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  border: 1.5px dashed color-mix(in srgb, var(--dsw-alias-state-business-primary) 45%, transparent);
+  border-top-color: var(--dsw-alias-state-business-primary);
+  animation: mcp-auth-orbit 2.2s linear infinite;
+  pointer-events: none;
+}
+@keyframes mcp-auth-orbit { to { transform: rotate(360deg); } }
+:global(.reg-card-mini-btn).mcp-auth-btn.is-running {
+  color: var(--dsw-alias-state-business-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, transparent);
+}
 @media (prefers-reduced-motion: reduce) {
   .reg-card-spinner { animation: none; opacity: 1; }
+  .mcp-auth-ring { animation: none; }
+}
+/* The row parked on OAuth — a dashed border, which the solid top-bar pulse
+   of .is-testing never reads as, so "waiting on the browser" and "probing
+   right now" stay distinguishable at a glance. */
+:global(.hit-card).is-authorizing {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 34%, transparent);
 }
 .reg-card-flash {
   position: absolute;

@@ -193,7 +193,7 @@ export function BubbleOverlay(): React.JSX.Element {
     })
     const offAnchor = window.lucky.events.on('bubble:anchor', (p) => {
       const a = p as Partial<Anchor>
-      if (a && typeof a.x === 'number' && typeof a.y === 'number') {
+      if (typeof a.x === 'number' && typeof a.y === 'number') {
         dispatch({ type: 'set-anchor', anchor: { x: a.x, y: a.y } })
       }
     })

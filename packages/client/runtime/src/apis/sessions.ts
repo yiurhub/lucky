@@ -47,7 +47,7 @@ export async function getSessionMessages(
   if (!res.ok) throw new Error(`session messages ${res.status}`)
   const body = (await res.json()) as SessionMessagePage
   return {
-    items: body.items ?? [],
+    items: body.items,
     oldest_cursor: body.oldest_cursor ?? null,
     newest_cursor: body.newest_cursor ?? null,
     has_more_before:  body.has_more_before,

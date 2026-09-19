@@ -57,7 +57,7 @@ export function substitute(template: unknown, vars: Record<string, unknown>): un
       const v = vars[whole[1]]
       return v === undefined ? template : v
     }
-    return template.replace(/:(\w+)/g, (_, name) => {
+    return template.replace(/:(\w+)/g, (_, name: string) => {
       if (!(name in vars)) return `:${name}`
       const v = vars[name]
       if (typeof v === 'number' || typeof v === 'boolean') return JSON.stringify(v)

@@ -104,12 +104,12 @@ export function loadSettings(): Settings {
     return def
   }
   try {
-    const raw = JSON.parse(readFileSync(SETTINGS_FILE, 'utf-8'))
+    const raw = JSON.parse(readFileSync(SETTINGS_FILE, 'utf-8')) as { ttsPresets?: unknown; ttsVoice?: unknown }
     // Migration: existing live2d-config.json files (pre-preset) carry
     // voiceVolume / voiceSpeed / ttsVoice as flat fields. On first
     // load after this update, lift those into a single default
     // preset + active id, then drop the legacy fields.
-    if (raw && typeof raw === 'object' && !Array.isArray(raw.ttsPresets) && typeof raw.ttsVoice === 'string') {
+    if (!Array.isArray(raw.ttsPresets) && typeof raw.ttsVoice === 'string') {
       const legacy = raw as { ttsVoice: string; voiceSpeed?: number; voiceVolume?: number }
       const def = SettingsSchema.parse(raw)
       const body = defaultTtsBody()

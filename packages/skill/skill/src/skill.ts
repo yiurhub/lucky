@@ -190,8 +190,10 @@ async function hubGet<T>(path: string, baseUrl: string): Promise<T> {
 }
 
 // ── Hub: search + download ─────────────────────────────────────
+/** The hub's download payload. Read blind from the response body, so the array
+ *  is optional: a body that omits it yields no files rather than throwing. */
 interface HubDownload {
-  files: Array<{ path: string; contents: string }>
+  files?: Array<{ path: string; contents: string }>
 }
 
 /** Search a skills.sh-compatible registry. The hub returns matches ranked by
@@ -201,7 +203,7 @@ interface HubDownload {
 export async function searchHub(query: string, baseUrl?: string): Promise<HubSkill[]> {
   if (query.trim().length < 2) return []
   const url = baseUrl ?? (await sourceBaseUrl('skills.sh'))
-  const j = await hubGet<{ skills: HubSkill[] }>(`/api/search?q=${encodeURIComponent(query.trim())}`, url)
+  const j = await hubGet<{ skills?: HubSkill[] }>(`/api/search?q=${encodeURIComponent(query.trim())}`, url)
   return j.skills ?? []
 }
 
@@ -234,7 +236,7 @@ async function pathExists(p: string): Promise<boolean> {
 const metadataFile = (skillDir: string) => join(skillDir, '.skill-source.json')
 async function readSourceMeta(skillDir: string): Promise<{ source: string; installedAt?: number }> {
   try {
-    return JSON.parse(await readFile(metadataFile(skillDir), 'utf-8'))
+    return JSON.parse(await readFile(metadataFile(skillDir), 'utf-8')) as { source: string; installedAt?: number }
   } catch {
     return { source: 'local' }
   }
@@ -380,7 +382,7 @@ export async function registrySkills(): Promise<RegistrySkillRow[]> {
     const luckyNames = new Set((await list()).map(s => s.name))
     const listed = await view.reg.list(viewOptions(view))
     return await Promise.all(
-      (listed ?? [])
+      listed
         .filter(s => s.provider !== 'lucky' && !luckyNames.has(s.name))
         .map(async (s) => {
           const dir = s.resourceBase?.kind === 'directory' ? (s.resourceBase.path ?? '') : ''
@@ -461,7 +463,7 @@ export async function verify(name: string): Promise<SkillIntegrity> {
     const errs = frontmatterErrors(await readFile(skillMd, 'utf-8'))
     if (errs.length > 0) issues.push(`invalid frontmatter: ${errs.join('; ')}`)
   } catch (e) {
-    issues.push(`unreadable: ${errorMessage(e) ?? e}`)
+    issues.push(`unreadable: ${errorMessage(e)}`)
   }
   if (!(await pathExists(metadataFile(skillDir)))) issues.push('source metadata missing')
   return { ok: issues.length === 0, name, issues }
@@ -514,7 +516,7 @@ export async function install(hubId: string, registryId?: string): Promise<Insta
     files = bundle.files
     source = bundle.source
   } catch (e) {
-    return { ok: false, error: `download failed: ${errorMessage(e) ?? e}` }
+    return { ok: false, error: `download failed: ${errorMessage(e)}` }
   }
   if (files.length === 0) return { ok: false, error: `hub returned no files for "${hubId}"` }
 
@@ -559,7 +561,7 @@ export async function update(name: string): Promise<InstallResult> {
   // Resolve via unified search across all sources
   const { search: unifiedSearch } = await import('@lucky/registry')
   const { results } = await unifiedSearch('skill', name)
-  const hit = results.find(s => s.name === name) ?? results[0]
+  const hit = results.find(s => s.name === name) ?? results.at(0)
   if (!hit) return { ok: false, error: `Skill "${name}" not found in any source.` }
   await rm(join(SKILLS_DIR, name), { recursive: true, force: true })
   return install(hit.id, hit.registryId)

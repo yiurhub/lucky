@@ -242,19 +242,20 @@ export function VoiceModelList({
       if (!p || !p.modelId) return
       const key = p.modelId
       if (p.phase === 'downloading' && typeof p.progress === 'number') {
-        setDownloadProgress(m => ({ ...m, [key]: p.progress! }))
+        const progress = p.progress
+        setDownloadProgress(m => ({ ...m, [key]: progress }))
         setDownloadPhase(m => ({ ...m, [key]: 'downloading' }))
       } else if (p.phase === 'loading') {
         setDownloadPhase(m => ({ ...m, [key]: 'loading' }))
       } else if (p.phase === 'error') {
         setDownloading((m) => {
           const n = { ...m }
-          delete n[key]
+          Reflect.deleteProperty(n, key)
           return n
         })
         setDownloadProgress((m) => {
           const n = { ...m }
-          delete n[key]
+          Reflect.deleteProperty(n, key)
           return n
         })
       }
@@ -278,7 +279,7 @@ export function VoiceModelList({
     // downloading so the row flips to the paused state (resume + cancel).
     setDownloading((d) => {
       const n = { ...d }
-      delete n[id]
+      Reflect.deleteProperty(n, id)
       return n
     })
   }, [])
@@ -286,17 +287,17 @@ export function VoiceModelList({
     await window.lucky.voice.models.cancel(id)
     setDownloading((d) => {
       const n = { ...d }
-      delete n[id]
+      Reflect.deleteProperty(n, id)
       return n
     })
     setDownloadProgress((p) => {
       const n = { ...p }
-      delete n[id]
+      Reflect.deleteProperty(n, id)
       return n
     })
     setDownloadPhase((p) => {
       const n = { ...p }
-      delete n[id]
+      Reflect.deleteProperty(n, id)
       return n
     })
   }, [])
@@ -307,7 +308,7 @@ export function VoiceModelList({
     } catch {
       setDownloading((d) => {
         const n = { ...d }
-        delete n[id]
+        Reflect.deleteProperty(n, id)
         return n
       })
     }
@@ -325,17 +326,17 @@ export function VoiceModelList({
         onToast(msg)
         setDownloading((d) => {
           const n = { ...d }
-          delete n[id]
+          Reflect.deleteProperty(n, id)
           return n
         })
         setDownloadProgress((p) => {
           const n = { ...p }
-          delete n[id]
+          Reflect.deleteProperty(n, id)
           return n
         })
         setDownloadPhase((p) => {
           const n = { ...p }
-          delete n[id]
+          Reflect.deleteProperty(n, id)
           return n
         })
       }
@@ -370,13 +371,13 @@ export function VoiceModelList({
               </div>
             </div>
           ))
-          : (models ?? []).map(m => (
+          : models.map(m => (
             <VoiceModelRow
               key={m.id}
               model={m}
               isActive={activeId === m.id}
               onSwitch={() => { onActivate(m.id) }}
-              isDownloading={!!downloading[m.id]}
+              isDownloading={downloading[m.id]}
               phase={downloadPhase[m.id] ?? null}
               progress={downloadProgress[m.id] ?? null}
               onRemove={() => void handleRemove(m.id)}

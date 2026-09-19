@@ -58,7 +58,7 @@ export function NavTabs<T extends string>({
               >
                 {it.icon ? (
                   <span className="ui-nav-tab-icon" aria-hidden="true">
-                    <Icon name={it.icon} size={variant === 'cards' ? 14 : 14} />
+                    <Icon name={it.icon} size={14} />
                   </span>
                 ) : null}
                 <span className="ui-nav-tab-label">{it.label}</span>

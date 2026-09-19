@@ -46,7 +46,7 @@ bus.setMaxListeners(50)
  *  subscribers (the WS bridge) in dev as well as prod. */
 function sharedBus(): BusWithAny {
   const KEY = Symbol.for('lucky.eventBus')
-  const g = ((globalThis as Record<symbol, { bus?: BusWithAny }>)[KEY] ??= {})
+  const g = ((globalThis as Record<symbol, { bus?: BusWithAny } | undefined>)[KEY] ??= {})
   return (g.bus ??= new BusWithAny())
 }
 

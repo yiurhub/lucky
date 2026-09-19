@@ -1077,8 +1077,9 @@
 /* The skeleton wears the real `.persona-card` box (and the `.persona-grid`
    tracks) so the loading → loaded swap keeps the footprint; it only drops
    the interactivity. The shimmer comes from the shared `.is-skeleton`
-   rules in the global sheet. */
-.persona-card.is-skeleton {
+   rules in the global sheet, so the state class has to stay global —
+   `:global()` keeps the module from hashing it out from under them. */
+.persona-card:global(.is-skeleton) {
   cursor: default;
   pointer-events: none;
 }

@@ -39,7 +39,7 @@ export function secretRef(instanceId: string, slot: string): string {
  *  nowhere, and a secret typed into that field must not survive as one. The
  *  seam's environment layer still answers to the same derived name. */
 export function credentialRefsOf(instanceId: string, raw: unknown): Record<string, string> {
-  const slots = Object.keys((raw as Record<string, unknown>) ?? {})
+  const slots = Object.keys(raw !== null && typeof raw === 'object' ? raw : {})
   return Object.fromEntries(slots.map(slot => [slot, secretRef(instanceId, slot)]))
 }
 
@@ -51,7 +51,7 @@ const RETIRED_PER_CHAT = 'per-chat'
  *  an entry without it is a pre-instance file, which the migration converts
  *  before this ever runs. */
 export function platformConfigFromDict(id: string, data: Record<string, unknown>): PlatformConfig {
-  const extra = (data.extra as Record<string, unknown>) ?? {}
+  const extra = data.extra !== null && typeof data.extra === 'object' ? (data.extra as Record<string, unknown>) : {}
   const platform = data.platform
   if (typeof platform !== 'string' || !platform) {
     throw new Error(`gateway instance "${id}" has no platform — run the gateway config migration`)
@@ -63,7 +63,7 @@ export function platformConfigFromDict(id: string, data: Record<string, unknown>
     ...(typeof sessionId === 'string' && sessionId ? { sessionId } : {}),
     credentialRefs: credentialRefsOf(id, data.credential_refs),
     homeChannel: data.home_channel as PlatformConfig['homeChannel'],
-    replyToMode: (data.reply_to_mode as PlatformConfig['replyToMode']) ?? 'first',
+    replyToMode: (data.reply_to_mode as PlatformConfig['replyToMode'] | undefined) ?? 'first',
     gatewayRestartNotification: coerceBool(
       data.gateway_restart_notification ?? extra.gateway_restart_notification,
       true,
@@ -85,9 +85,11 @@ export async function loadGatewayConfig(): Promise<GatewayConfig> {
     return defaultGatewayConfig()
   }
   const platforms: GatewayConfig['platforms'] = {}
-  const rawPlatforms = (raw.platforms ?? {}) as Record<string, Record<string, unknown>>
+  const rawPlatforms = (raw.platforms ?? {}) as Record<string, unknown>
   for (const [id, pcfg] of Object.entries(rawPlatforms)) {
-    if (pcfg && typeof pcfg === 'object') platforms[id] = platformConfigFromDict(id, pcfg)
+    if (pcfg !== null && typeof pcfg === 'object' && !Array.isArray(pcfg)) {
+      platforms[id] = platformConfigFromDict(id, pcfg as Record<string, unknown>)
+    }
   }
   return {
     platforms,

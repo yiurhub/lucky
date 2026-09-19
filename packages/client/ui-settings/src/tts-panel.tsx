@@ -57,9 +57,9 @@ export function TtsPanel(): React.JSX.Element {
     void window.lucky.tts
       .engines()
       .then((info: EnginesInfo) => {
-        if (info?.active) setActiveEngine(info.active)
-        setAllEngines(Array.isArray(info?.engines) ? info.engines : [])
-        setProviders(Array.isArray(info?.providers) ? info.providers : [])
+        if (info.active) setActiveEngine(info.active)
+        setAllEngines(Array.isArray(info.engines) ? info.engines : [])
+        setProviders(Array.isArray(info.providers) ? info.providers : [])
       })
       .catch(() => {
         setAllEngines([])
@@ -68,9 +68,9 @@ export function TtsPanel(): React.JSX.Element {
 
   async function refreshEngines(): Promise<void> {
     const info = await window.lucky.tts.engines()
-    if (info?.active) setActiveEngine(info.active)
-    setAllEngines(Array.isArray(info?.engines) ? info.engines : [])
-    setProviders(Array.isArray(info?.providers) ? info.providers : [])
+    if (info.active) setActiveEngine(info.active)
+    setAllEngines(Array.isArray(info.engines) ? info.engines : [])
+    setProviders(Array.isArray(info.providers) ? info.providers : [])
   }
 
   // Self-heal: if settings loaded with no presets, seed the default.
@@ -101,7 +101,7 @@ export function TtsPanel(): React.JSX.Element {
   async function deleteEngine(providerId: string, modelId: string): Promise<void> {
     try {
       const r = await window.lucky.tts.deleteEngine(providerId, modelId)
-      if (!r || (r as { ok?: boolean }).ok !== true) {
+      if ((r as { ok?: boolean }).ok !== true) {
         bus.emit('ui:toast', { text: '删除 engine 失败', durationMs: 3000 })
         return
       }
@@ -109,7 +109,7 @@ export function TtsPanel(): React.JSX.Element {
     } catch (e) {
       // Preload not rebuilt, IPC handler missing, etc. — surface it
       // so the user can tell "no response" from "really failed".
-      bus.emit('ui:toast', { text: `删除 engine 失败: ${errorMessage(e) ?? e}`, durationMs: 4000 })
+      bus.emit('ui:toast', { text: `删除 engine 失败: ${errorMessage(e)}`, durationMs: 4000 })
     }
   }
 
@@ -124,15 +124,14 @@ export function TtsPanel(): React.JSX.Element {
       }
       if (e.url) body.url = e.url
       const r = await window.lucky.tts.updateEngine(e.providerId, e.modelId, body)
-      if (!r || !('ok' in r) || !r.ok) {
-        const msg = r && 'error' in r ? r.error : '切换失败'
-        bus.emit('ui:toast', { text: `切换失败: ${msg}`, durationMs: 3000 })
+      if ('error' in r) {
+        bus.emit('ui:toast', { text: `切换失败: ${r.error}`, durationMs: 3000 })
         return
       }
       await refreshEngines()
       bus.emit('ui:toast', { text: `已切换到 ${e.displayName}`, durationMs: 2000 })
     } catch (e) {
-      bus.emit('ui:toast', { text: `切换失败: ${errorMessage(e) ?? e}`, durationMs: 4000 })
+      bus.emit('ui:toast', { text: `切换失败: ${errorMessage(e)}`, durationMs: 4000 })
     }
   }
 
@@ -330,10 +329,9 @@ export function TtsPanel(): React.JSX.Element {
         title="新建 TTS 预设"
         confirmLabel="创建"
         confirmVariant="primary"
-        onConfirm={async () => {
+        onConfirm={() => {
           if (!newName.trim()) return
-          await savePreset(newPreset(newName.trim()))
-          setShowNew(false)
+          void savePreset(newPreset(newName.trim())).then(() => { setShowNew(false) })
         }}
         onClose={() => { setShowNew(false) }}
       >
@@ -409,7 +407,7 @@ function EngineModal({
   // URL is optional for engines that have none (e.g. the built-in
   // `edge` engine). Detect at form-seed time: if the row's stored
   // url is empty, the field is read-only and excluded from submit.
-  const urlRequired = !(isEdit && editing && !editing.url)
+  const urlRequired = !(isEdit && !editing.url)
   const canSubmit = isEdit
     ? nameValid && (!urlRequired || urlValid)
     : providerValid && modelValid && nameValid && urlValid
@@ -419,7 +417,7 @@ function EngineModal({
   const { phase, error, submit, reset } = useSaveAction({
     action: async () => {
       if (!canSubmit) throw new Error('请补全字段')
-      if (isEdit && editing) {
+      if (isEdit) {
         // Omit `url` from the patch when the engine has no url (edge).
         // The backend's UpdateEngineSchema treats it as optional and
         // only writes it when present, so passing `""` would 400 on
@@ -427,7 +425,7 @@ function EngineModal({
         const body: { displayName: string; url?: string } = { displayName: displayName.trim() }
         if (urlRequired) body.url = url.trim()
         const r = await window.lucky.tts.updateEngine(editing.providerId, editing.modelId, body)
-        if (!r || !('ok' in r) || !r.ok) throw new Error(r && 'error' in r ? r.error : '保存失败')
+        if ('error' in r) throw new Error(r.error)
       } else {
         const r = await window.lucky.tts.createEngine({
           providerId: providerId.trim(),
@@ -435,7 +433,7 @@ function EngineModal({
           displayName: displayName.trim(),
           url: url.trim(),
         })
-        if (!r || !('ok' in r) || !r.ok) throw new Error(r && 'error' in r ? r.error : '创建失败')
+        if ('error' in r) throw new Error(r.error)
       }
       await onSaved()
     },
@@ -479,7 +477,7 @@ function EngineModal({
       idleLabel={idleLabel}
       hint={idleLabel}
       idleHint={`点击右下「${idleLabel}」以提交`}
-      title={isEdit ? `编辑 ${editing?.providerId}/${editing?.modelId}` : '创建 TTS Engine'}
+      title={isEdit ? `编辑 ${editing.providerId}/${editing.modelId}` : '创建 TTS Engine'}
     >
       <div className="tce-layout">
         <div className="tce-edit">
@@ -582,7 +580,7 @@ function EngineModal({
           <div className="tce-preview-block">
             <span className="tce-preview-label">ACTIVATE</span>
             <span className="tce-preview-val">
-              {isEdit && editing && editing.id === activeEngineId ? '当前默认 engine' : '保存后用列表「切换」激活'}
+              {isEdit && editing.id === activeEngineId ? '当前默认 engine' : '保存后用列表「切换」激活'}
             </span>
           </div>
         </aside>

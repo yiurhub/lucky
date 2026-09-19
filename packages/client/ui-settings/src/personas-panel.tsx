@@ -20,7 +20,7 @@ export function PersonasPanel(): React.JSX.Element {
   const [state] = personas
   const [uiState] = ui
   const list = Array.isArray(state.list) ? state.list : []
-  const loading = !!state.loading
+  const loading = state.loading
   const current = state.current ?? null
   const sessionId = uiState.settings?.sessionId || 'main'
 
@@ -29,29 +29,35 @@ export function PersonasPanel(): React.JSX.Element {
   // modal handles both — clicking a card opens it in edit mode;
   // clicking the "+ 新增角色" tile opens it in create mode.
   const [editing, setEditing] = useState<Persona | null>(null)
-  // Optimistic local list — appended to on create/updated so the grid
-  // updates without waiting for the store refresh.
+  // Optimistic overrides keyed by id — a saved record paints on top of the
+  // store's copy until the next list refresh lands, so create/update shows
+  // up without waiting for the `personas.changed` round-trip.
   const [optimistic, setOptimistic] = useState<Persona[]>([])
 
   useEffect(() => {
     setOptimistic([])
   }, [state.list])
 
-  const all = useMemo(() => [...optimistic, ...list], [optimistic, list])
+  const overrides = useMemo(() => new Map(optimistic.map(p => [p.id, p])), [optimistic])
+  // Merge by id: an override wins over the store's copy, and an id the store
+  // doesn't carry yet (a fresh create) is prepended.
+  const all = useMemo(() => {
+    const known = new Set(list.map(p => p.id))
+    return [...optimistic.filter(p => !known.has(p.id)), ...list.map(p => overrides.get(p.id) ?? p)]
+  }, [optimistic, list, overrides])
+  // The hero card reads through the same overrides — an edit of the persona
+  // the pet is talking to has to repaint there, not just in the grid.
+  const currentView = current ? overrides.get(current.id) ?? current : null
 
   // Sort: current first, then alphabetical by name.
   const sorted = [...all].sort((a, b) => {
-    if (current && a.id === current.id) return -1
-    if (current && b.id === current.id) return 1
-    return (a.name ?? '').localeCompare(b.name ?? '')
+    if (currentView && a.id === currentView.id) return -1
+    if (currentView && b.id === currentView.id) return 1
+    return a.name.localeCompare(b.name)
   })
 
-  function handleCreated(p: Persona): void {
-    setOptimistic(prev => (prev.some(x => x.id === p.id) ? prev : [p, ...prev]))
-  }
-
-  function handleUpdated(p: Persona): void {
-    setOptimistic(prev => prev.map(x => (x.id === p.id ? { ...x, ...p } : x)))
+  function handleSaved(p: Persona): void {
+    setOptimistic(prev => (prev.some(x => x.id === p.id) ? prev.map(x => (x.id === p.id ? p : x)) : [p, ...prev]))
   }
 
   return (
@@ -63,8 +69,8 @@ export function PersonasPanel(): React.JSX.Element {
           setCreateOpen(false)
           setEditing(null)
         }}
-        onCreated={handleCreated}
-        onUpdated={handleUpdated}
+        onCreated={handleSaved}
+        onUpdated={handleSaved}
       />
 
       {/* Current — the live persona the pet is talking to. */}
@@ -74,8 +80,8 @@ export function PersonasPanel(): React.JSX.Element {
             <span className={m('personas-current-eyebrow-dot')} />
             NOW PLAYING
           </span>
-          {current ? (
-            <PersonaHero persona={current} active />
+          {currentView ? (
+            <PersonaHero persona={currentView} active />
           ) : (
             <div className={m('personas-current-empty')}>
               <EmptyState variant="empty" title="还没有选角色" hint="从下方角色库挑一个,或新建一个。" />
@@ -115,10 +121,10 @@ export function PersonasPanel(): React.JSX.Element {
                 key={p.id}
                 persona={p}
                 index={i}
-                active={current?.id === p.id}
+                active={currentView?.id === p.id}
                 onEdit={() => { setEditing(p) }}
                 onActivate={() => {
-                  if (current?.id === p.id) return
+                  if (currentView?.id === p.id) return
                   void window.lucky.sessions.bindPersona(sessionId, p.id)
                 }}
               />
@@ -131,7 +137,7 @@ export function PersonasPanel(): React.JSX.Element {
 }
 
 function PersonaHero({ persona, active }: { persona: Persona; active?: boolean }): React.JSX.Element {
-  const initial = (persona.name ?? persona.id).charAt(0).toUpperCase()
+  const initial = persona.name.charAt(0).toUpperCase()
   const traits = Array.isArray(persona.traits) ? persona.traits : []
   return (
     <div className={m(`persona-hero${active ? ' active' : ''}`)}>
@@ -186,7 +192,7 @@ function PersonaCard({
   onEdit: () => void
   onActivate: () => void
 }): React.JSX.Element {
-  const initial = (persona.name ?? persona.id).charAt(0).toUpperCase()
+  const initial = persona.name.charAt(0).toUpperCase()
   const traits = Array.isArray(persona.traits) ? persona.traits : []
   return (
     <div

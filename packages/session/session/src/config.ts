@@ -40,9 +40,10 @@ interface MetaFold {
  *  title event and dsh's model-selection state. */
 function foldDshMeta(events: readonly SessionEvent[]): MetaFold {
   const fold: MetaFold = { selection: nextSelection(foldSelection(events)) }
-  for (const ev of events as ReadonlyArray<{ type: string; time: number; data?: any }>) {
-    if (ev.type === 'session/title' && typeof ev.data?.title === 'string') {
-      fold.title = ev.data.title
+  for (const ev of events as ReadonlyArray<{ type: string; time: number; data?: unknown }>) {
+    const data = ev.data as { title?: unknown } | undefined
+    if (ev.type === 'session/title' && typeof data?.title === 'string') {
+      fold.title = data.title
       fold.titleTime = ev.time
     }
   }
@@ -194,7 +195,7 @@ export async function getSession(id: string): Promise<{ config: SessionConfig } 
 /** Ensure the session's native dsh agent exists (restore an existing log,
  *  else create) and return its live session. Null when the host is down or
  *  the agent cannot be established. */
-async function ensureTwin(sid: string, cwd?: string): Promise<unknown | null> {
+async function ensureTwin(sid: string, cwd?: string): Promise<unknown> {
   const { ensureDshAgent } = await import('@lucky/dsh-core/loop.js')
   const agent = await ensureDshAgent(sid, { cwd })
   return agent?.session ?? null
@@ -499,9 +500,9 @@ async function clearGatewayBindings(sessionId: string): Promise<void> {
       }
       | undefined
     if (!gw) return
-    const platforms = (await gw.config())?.platforms ?? {}
+    const platforms = (await gw.config()).platforms ?? {}
     for (const [instanceId, p] of Object.entries(platforms)) {
-      if (p?.sessionId === sessionId) {
+      if (p.sessionId === sessionId) {
         await gw.setSessionBinding(instanceId, null)
         log.info({ sessionId, instanceId }, 'gateway binding cleared — its session was deleted')
       }

@@ -77,14 +77,15 @@ export interface MigrationPlan {
  *  alone except for its references, which fall back to the derived name — what
  *  makes a second run a no-op either way. */
 export function planSecretMigration(raw: Record<string, unknown> | null): MigrationPlan | null {
-  const rawPlatforms = (raw?.platforms ?? null) as Record<string, Record<string, unknown>> | null
+  const rawPlatforms = (raw?.platforms ?? null) as Record<string, unknown> | null
   if (!rawPlatforms) return null
   const secrets: FoundSecret[] = []
   const moved: MovedRef[] = []
   let changed = false
 
-  for (const [id, entry] of Object.entries(rawPlatforms)) {
-    if (!entry || typeof entry !== 'object') continue
+  for (const [id, rawEntry] of Object.entries(rawPlatforms)) {
+    if (rawEntry === null || typeof rawEntry !== 'object' || Array.isArray(rawEntry)) continue
+    const entry = rawEntry as Record<string, unknown>
     if (typeof entry.platform === 'string') {
       const refs = entry.credential_refs
       if (!refs || typeof refs !== 'object' || Array.isArray(refs)) continue
@@ -92,13 +93,16 @@ export function planSecretMigration(raw: Record<string, unknown> | null): Migrat
         const to = secretRef(id, slot)
         if (ref === to) continue;
         (refs as Record<string, string>)[slot] = to
-        moved.push({ instanceId: id, slot, from: String(ref), to })
+        moved.push({ instanceId: id, slot, from: ref, to })
         changed = true
       }
       continue
     }
-    const extra = (entry.extra as Record<string, unknown>) ?? {}
-    const credentialRefs: Record<string, string> = { ...((entry.credential_refs as object) ?? {}) }
+    const rawExtra = entry.extra
+    const extra = rawExtra !== null && typeof rawExtra === 'object' ? (rawExtra as Record<string, unknown>) : {}
+    const rawRefs = entry.credential_refs
+    const credentialRefs: Record<string, string> =
+      rawRefs !== null && typeof rawRefs === 'object' ? { ...(rawRefs as Record<string, string>) } : {}
     for (const slot of SECRET_SLOTS[id] ?? ['token']) {
       const value = slot === 'token' ? (entry.token ?? extra.token) : extra[slot]
       if (typeof value !== 'string' || !value) continue
@@ -107,7 +111,7 @@ export function planSecretMigration(raw: Record<string, unknown> | null): Migrat
       if (slot === 'token') {
         delete entry.token
         delete extra.token
-      } else delete extra[slot]
+      } else Reflect.deleteProperty(extra, slot)
     }
     entry.platform = id
     entry.credential_refs = credentialRefs
@@ -166,7 +170,7 @@ export async function resolveSecrets(
   instanceId: string,
   config: PlatformConfig,
 ): Promise<PlatformConfig> {
-  const refs = Object.entries(config.credentialRefs ?? {})
+  const refs = Object.entries(config.credentialRefs)
   if (!refs.length) return config
   if (!credentials) throw new Error(`instance "${instanceId}" declares credentials but the seam is unavailable`)
   const resolved: PlatformConfig = { ...config, extra: { ...config.extra } }

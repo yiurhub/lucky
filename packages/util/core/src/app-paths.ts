@@ -12,7 +12,7 @@ export function appPackageJson(): string {
   let dir = dirname(process.argv[1] ?? process.cwd())
   for (let i = 0; i < 6; i++, dir = dirname(dir)) {
     try {
-      if (JSON.parse(readFileSync(join(dir, 'package.json'), 'utf-8')).name === 'lucky') {
+      if ((JSON.parse(readFileSync(join(dir, 'package.json'), 'utf-8')) as { name?: unknown }).name === 'lucky') {
         return join(dir, 'package.json')
       }
     } catch {

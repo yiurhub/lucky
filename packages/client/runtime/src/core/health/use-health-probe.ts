@@ -28,26 +28,28 @@ export function useHealthProbe(): void {
     }
 
     let cancelled = false
+    /** Opaque read — the cleanup closure flips the flag outside this flow. */
+    const isCancelled = (): boolean => cancelled
     let timer: number | undefined
 
     const run = async (): Promise<void> => {
-      if (cancelled) return
+      if (isCancelled()) return
       dispatchHealth({ type: 'probing', baseUrl: base })
       const res = await probeHealth(base)
-      if (cancelled) return
+      if (isCancelled()) return
       dispatchHealth({ type: 'resolved', state: res.state, baseUrl: base })
       // Chase a down/degraded backend fast; ease off once live.
-      timer = window.setTimeout(run, res.state === 'live' ? POLL_LIVE_MS : POLL_NOT_LIVE_MS)
+      timer = window.setTimeout(() => { void run() }, res.state === 'live' ? POLL_LIVE_MS : POLL_NOT_LIVE_MS)
     }
 
     // Debounce the first probe so mid-typing baseUrl edits don't fire per keystroke.
-    timer = window.setTimeout(run, DEBOUNCE_MS)
+    timer = window.setTimeout(() => { void run() }, DEBOUNCE_MS)
 
     // Network came back — re-probe at once instead of waiting out the timer.
     const onOnline = (): void => {
-      if (cancelled) return
+      if (isCancelled()) return
       if (timer !== undefined) window.clearTimeout(timer)
-      timer = window.setTimeout(run, 0)
+      timer = window.setTimeout(() => { void run() }, 0)
     }
     window.addEventListener('online', onOnline)
 

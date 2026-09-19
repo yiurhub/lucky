@@ -61,7 +61,7 @@ interface DshHostGlobal {
   restarting?: Promise<void>
   watchdog?: NodeJS.Timeout
 }
-const hostGlobal = ((globalThis as Record<symbol, DshHostGlobal>)[HOST_GLOBAL] ??= {
+const hostGlobal = ((globalThis as Record<symbol, DshHostGlobal | undefined>)[HOST_GLOBAL] ??= {
   up: false,
   state: { ready: false, port: null, version: null, authUrl: null, generation: 0 },
   armed: false,
@@ -167,7 +167,7 @@ function recoverOrphanHealLock(): void {
       process.kill(pid, 0)
       return // holder alive — legitimate lock
     } catch (e: unknown) {
-      if ((e as NodeJS.ErrnoException)?.code !== 'ESRCH') return // EPERM etc. — treat as alive
+      if ((e as NodeJS.ErrnoException | null)?.code !== 'ESRCH') return // EPERM etc. — treat as alive
     }
     rmSync(lock, { force: true })
     log.warn({ pid }, 'removed orphaned dsh heal lock (holder dead)')
@@ -324,7 +324,7 @@ export async function stopDshHost(): Promise<void> {
   try {
     const { ctx } = await hostGlobal.cachedHost
     // Dispose the cordis fiber
-    await ctx?.fiber?.dispose?.()
+    await ctx.fiber.dispose()
     log.info('dsh host stopped')
   } catch (e) {
     log.warn({ err: errorMessage(e) }, 'dsh host stop failed')

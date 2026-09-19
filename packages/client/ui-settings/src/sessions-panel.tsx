@@ -78,7 +78,7 @@ export function SessionsPanel(): React.JSX.Element {
     try {
       setLoadError(null)
       const list = await window.lucky.sessions.list()
-      const valid = Array.isArray(list) ? list.filter((s): s is Session => !!s && typeof s.id === 'string') : []
+      const valid = Array.isArray(list) ? list.filter((s): s is Session => typeof s.id === 'string') : []
       setSessions(valid)
     } catch (e) {
       setLoadError(e instanceof Error ? errorMessage(e) : String(e))
@@ -200,7 +200,7 @@ export function SessionsPanel(): React.JSX.Element {
     await refresh()
   }
 
-  async function remove(id: string): Promise<void> {
+  function remove(id: string): void {
     // Look up the full Session so the confirmation modal can show
     // id + persona + model in a recognisable preview (and warn when
     // the user is about to delete the currently-active session).
@@ -279,7 +279,7 @@ export function SessionsPanel(): React.JSX.Element {
                   <SessionCard
                     session={s}
                     stats={s.stats ?? null}
-                    personas={personas.map(p => ({ id: p.id, name: p.name ?? p.id }))}
+                    personas={personas.map(p => ({ id: p.id, name: p.name }))}
                     modelItems={modelItems}
                     onOpen={() => {
                       // The navigation request goes first so the dsh page's next
@@ -292,7 +292,7 @@ export function SessionsPanel(): React.JSX.Element {
                     onBind={() => void bind(s.id)}
                     onBindPersona={personaId => void bindSessionPersona(s.id, personaId)}
                     onBindModel={modelId => void bindSessionModel(s.id, modelId)}
-                    onRemove={() => void remove(s.id)}
+                    onRemove={() => { remove(s.id) }}
                   />
                 </div>
               ))}

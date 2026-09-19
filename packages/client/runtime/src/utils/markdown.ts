@@ -5,5 +5,4 @@
 
 import MarkdownIt from 'markdown-it'
 
-// INTEGRATION(a14):接线占位 - markdown-it constructor compatibility
-export const md = (MarkdownIt as any)({ html: false, breaks: true, linkify: true, typographer: true })
+export const md = new MarkdownIt({ html: false, breaks: true, linkify: true, typographer: true })

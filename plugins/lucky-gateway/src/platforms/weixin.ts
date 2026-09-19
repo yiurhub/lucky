@@ -23,6 +23,15 @@ const MSG_STATE_FINISH = 2
 const ITEM_TEXT = 1
 const MAX_MESSAGE_LENGTH = 2000
 
+/** One inbound iLink message — the `getupdates` payload's per-message shape. */
+interface WeixinInbound {
+  from_user_id?: string
+  user_id?: string
+  item_list?: Array<{ text_item?: { text?: string } }>
+  text?: string
+  context_token?: string
+}
+
 export class WeixinAdapter implements BasePlatformAdapter {
   readonly kind = 'weixin'
   readonly displayName = '微信 (WeChat)'
@@ -85,7 +94,7 @@ export class WeixinAdapter implements BasePlatformAdapter {
           await this.sleep(3000)
           continue
         }
-        const data = (await res.json()) as { messages?: any[]; errcode?: number }
+        const data = (await res.json()) as { messages?: WeixinInbound[]; errcode?: number }
         if (data.errcode && data.errcode !== 0) {
           log.warn({ errcode: data.errcode }, 'getupdates error')
           await this.sleep(5000)
@@ -106,10 +115,10 @@ export class WeixinAdapter implements BasePlatformAdapter {
    *  Non-text items have nothing admissible (the media fields are unverified
    *  for this API) and dsh rejects content-less prompts, so they stay
    *  undispatched. */
-  private async handleInbound(msg: any): Promise<void> {
+  private async handleInbound(msg: WeixinInbound): Promise<void> {
     const fromUserId = msg.from_user_id ?? msg.user_id
     const text = msg.item_list?.[0]?.text_item?.text ?? msg.text ?? ''
-    if (!fromUserId || !text?.trim()) return
+    if (!fromUserId || !text.trim()) return
     // Cache the context_token for this peer (replies must echo it).
     if (msg.context_token) this.contextTokens.set(fromUserId, msg.context_token)
     const source: SessionSource = {
@@ -129,7 +138,7 @@ export class WeixinAdapter implements BasePlatformAdapter {
 
   /** POST ilink/bot/sendmessage with iLink message format + context_token (Hermes _send_message parity). */
   send = async (chatId: string, content: string, _replyTo?: string, _metadata?: SendMetadata): Promise<SendResult> => {
-    if (!content?.trim()) return { success: true }
+    if (!content.trim()) return { success: true }
     for (const chunk of chunkMarkdown(content, MAX_MESSAGE_LENGTH)) {
       const result = await this.sendOne(chatId, chunk)
       if (!result.success) return result

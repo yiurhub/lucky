@@ -22,5 +22,5 @@ const COPY: Record<ErrorCode, ErrorCopy> = {
 }
 
 export function getErrorCopy(code: ErrorCode): ErrorCopy {
-  return COPY[code] ?? COPY[ERROR_CODES.UNKNOWN]
+  return Object.hasOwn(COPY, code) ? COPY[code] : COPY[ERROR_CODES.UNKNOWN]
 }

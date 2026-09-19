@@ -112,13 +112,13 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
         const r = await window.lucky.personas.setAvatar(personaId, avatarDataUrl).catch(() => null)
         return r?.persona ?? null
       }
-      if (isEdit && editing) {
-        const r = await window.lucky.personas.update(editing.id, payload)
-        if (!r?.persona) throw new Error('save returned no persona')
+      if (isEdit) {
+        const r = (await window.lucky.personas.update(editing.id, payload)) as { persona?: Persona }
+        if (!r.persona) throw new Error('save returned no persona')
         return (await persistAvatar(editing.id)) ?? r.persona
       } else {
-        const r = await window.lucky.personas.create({ id, ...payload })
-        if (!r?.persona) throw new Error('save returned no persona')
+        const r = (await window.lucky.personas.create({ id, ...payload })) as { persona?: Persona }
+        if (!r.persona) throw new Error('save returned no persona')
         return (await persistAvatar(id)) ?? r.persona
       }
     },
@@ -134,8 +134,8 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
     reset(true)
     setStep('identity')
     if (editing) {
-      setName(editing.name ?? '')
-      setId(editing.id ?? '')
+      setName(editing.name)
+      setId(editing.id)
       setCharacter(editing.character ?? '')
       setVoice(editing.voice ?? '')
       setTraits(Array.isArray(editing.traits) ? editing.traits : [])
@@ -192,8 +192,10 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
     // Chained on the RESULT too — a missing bridge yields undefined, and
     // `.then` on undefined would throw. A stale MAIN (no handler registered)
     // rejects the invoke — surface it instead of failing silently.
+    // A missing bridge (stale preload) yields undefined, hence the optional return.
+    const models = window.lucky.models as { resolve?: (value: string) => Promise<string | null> | undefined }
     const resolveNow = (): void => {
-      void window.lucky.models
+      void models
         .resolve?.(v)
         ?.then((u) => {
           if (!cancelled) setModelUrl(u)
@@ -203,7 +205,7 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
           if (cancelled) return
           // Fallback: the saved persona's own resolver still works through
           // the OLD bridge (edit mode only — live2d_model matches on disk).
-          if (isEdit && editing) {
+          if (isEdit) {
             void window.lucky.personas.modelUrl(editing.id).then((u) => {
               if (!cancelled) setModelUrl(u)
             })
@@ -260,11 +262,11 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
   const isLast = currentStepIdx === STEPS.length - 1
 
   function goNext(): void {
-    const n = STEPS[currentStepIdx + 1]
+    const n = currentStepIdx + 1 < STEPS.length ? STEPS[currentStepIdx + 1] : undefined
     if (n) setStep(n.id)
   }
   function goPrev(): void {
-    const p = STEPS[currentStepIdx - 1]
+    const p = currentStepIdx > 0 ? STEPS[currentStepIdx - 1] : undefined
     if (p) setStep(p.id)
   }
 
@@ -341,7 +343,7 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
                   <Icon name={s.icon} size={13} />
                 </span>
                 <span className={sc('psn-rail-step-label')}>{s.label}</span>
-                {s.hint ? <span className={sc('psn-rail-step-hint')}>{s.hint}</span> : null}
+                <span className={sc('psn-rail-step-hint')}>{s.hint}</span>
               </button>
             )
           })}
@@ -383,7 +385,7 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
               <Dropdown
                 items={live2dItems}
                 value={live2d}
-                onChange={(v) => { setLive2d(String(v)) }}
+                onChange={setLive2d}
                 block
                 searchable
                 searchPlaceholder="搜索或输入路径…"
@@ -543,7 +545,7 @@ function ExpressionPicker({
     const cur = categories[cat] ?? []
     const next = cur.filter(n => n !== name)
     const updated = { ...categories }
-    if (next.length === 0) delete updated[cat]
+    if (next.length === 0) Reflect.deleteProperty(updated, cat)
     else updated[cat] = next
     onChange(updated)
   }
@@ -581,7 +583,7 @@ function ExpressionPicker({
                 className={sc('psn-expr-cat-del')}
                 onClick={() => {
                   const u = { ...categories }
-                  delete u[cat]
+                  Reflect.deleteProperty(u, cat)
                   onChange(u)
                 }}
                 title="删除分类"
@@ -722,7 +724,7 @@ function ClickActionsEditor({
 
   function updatePart(partId: string, action: ClickAction | null): void {
     const next = { ...value }
-    if (action === null) delete next[partId]
+    if (action === null) Reflect.deleteProperty(next, partId)
     else next[partId] = action
     onChange(next)
   }
@@ -1026,6 +1028,8 @@ function ModelPreview({
     const el = typeof containerRefFinal === 'function' ? localRef.current : containerRefFinal.current
     if (!el || !url) return
     let alive = true
+    /** Opaque read — the cleanup closure flips the flag outside this scope. */
+    const isAlive = (): boolean => alive
     setFailed(false)
     onLevelChange?.(1)
     void (async () => {
@@ -1033,7 +1037,7 @@ function ModelPreview({
         const ctrl = await createStage(el)
         ctrlRef.current = ctrl
         const m = await ctrl.loadModel(url)
-        if (!alive) {
+        if (!isAlive()) {
           ctrl.destroy()
           ctrlRef.current = null
           return
@@ -1047,7 +1051,7 @@ function ModelPreview({
         // in the middle, so canvas-size math shows the whole body.
         let frames = 0
         const measure = (): void => {
-          if (!alive) return
+          if (!isAlive()) return
           let iw = m.width,
             ih = m.height
           try {
@@ -1073,7 +1077,7 @@ function ModelPreview({
         measure()
       } catch (e) {
         console.warn('[persona] model preview failed:', url, e)
-        if (alive) setFailed(true)
+        if (isAlive()) setFailed(true)
       }
     })()
     return () => {

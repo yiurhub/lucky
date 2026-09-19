@@ -73,10 +73,7 @@ export const EffortUltracode = memo(function EffortUltracode({
   // Stable per-pixel breath delays - each pixel breathes on its own random
   // phase. CSS owns the animation; this only staggers the start.
   const breathDelays = useMemo<number[]>(() => {
-    const n = cols * ROWS
-    const out: number[] = new Array(n)
-    for (let i = 0; i < n; i++) out[i] = Math.random() * 2.5
-    return out
+    return Array.from({ length: cols * ROWS }, () => Math.random() * 2.5)
   }, [cols])
 
   // The field only rebuilds on resize — the memo'd element array lets every
@@ -85,8 +82,8 @@ export const EffortUltracode = memo(function EffortUltracode({
   const pixels = useMemo<React.JSX.Element[] | null>(() => {
     if (cols <= 0) return null
     const colMax = Math.max(1, cols - 1)
-    const out: React.JSX.Element[] = new Array(cols * ROWS)
-    for (let i = 0; i < out.length; i++) {
+    const out: React.JSX.Element[] = []
+    for (let i = 0; i < cols * ROWS; i++) {
       // Column gradient + right->left reveal stagger, computed once per
       // resize; the CSS animations read them.
       const col = i % cols
@@ -229,7 +226,7 @@ export const EffortUltracode = memo(function EffortUltracode({
   const commitStop = useCallback(
     (next: number): void => {
       positionThumb(next, true)
-      const lv = stops[next]
+      const lv = stops.at(next)
       if (lv && lv.value !== value) onChange(lv.value)
     },
     [stops, value, onChange, positionThumb],
@@ -268,7 +265,7 @@ export const EffortUltracode = memo(function EffortUltracode({
   const cycle = useCallback(
     (dir: 'left' | 'right'): void => {
       const next = dir === 'right' ? Math.min(maxIdx, idx + 1) : Math.max(0, idx - 1)
-      const lv = stops[next]
+      const lv = stops.at(next)
       if (lv) onChange(lv.value)
     },
     [idx, maxIdx, stops, onChange],
@@ -290,18 +287,12 @@ export const EffortUltracode = memo(function EffortUltracode({
       aria-valuetext={active.label}
       tabIndex={0}
       onKeyDown={(e) => {
-        if (e.altKey && (e.key === ',' || e.key === '<')) {
+        if ((e.altKey && (e.key === ',' || e.key === '<')) || e.key === 'ArrowLeft') {
           e.preventDefault()
           cycle('left')
-        } else if (e.altKey && (e.key === '.' || e.key === '>')) {
+        } else if ((e.altKey && (e.key === '.' || e.key === '>')) || e.key === 'ArrowRight') {
           e.preventDefault()
           cycle('right')
-        } else if (e.key === 'ArrowRight') {
-          e.preventDefault()
-          cycle('right')
-        } else if (e.key === 'ArrowLeft') {
-          e.preventDefault()
-          cycle('left')
         }
       }}
     >

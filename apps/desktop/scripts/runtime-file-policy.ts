@@ -25,7 +25,7 @@ export function desktopRuntimeFileExclusion(
   const name = packageParts.slice(0, nameParts).join('/')
   const entry = packageParts.slice(nameParts).join('/')
   if (name === 'node-pty' && entry.startsWith('prebuilds/')) {
-    const platform = packageParts[nameParts + 1]
+    const platform = packageParts.at(nameParts + 1)
     if (platform !== undefined && platform !== `${target.platform}-${target.arch}`) return 'node-pty other platform'
     if (file.endsWith('.pdb')) return 'node-pty debug symbols'
   }

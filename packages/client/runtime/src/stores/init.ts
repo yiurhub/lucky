@@ -30,7 +30,7 @@ function syncTtsToChat(s: Partial<Settings>, chat: React.Dispatch<ChatAction>): 
   // stale (user deleted it, hand-edited the file, etc).
   if (s.ttsPresets !== undefined || s.ttsActivePresetId !== undefined) {
     const presets = s.ttsPresets ?? []
-    const active = presets.find(p => p.id === s.ttsActivePresetId) ?? presets[0] ?? DEFAULT_TTS_PRESET
+    const active = presets.find(p => p.id === s.ttsActivePresetId) ?? presets.at(0) ?? DEFAULT_TTS_PRESET
     chat({ type: 'set-tts-preset', preset: active })
   }
 }
@@ -77,12 +77,14 @@ export function useInit() {
   )
 
   useEffect(() => {
-    let cancelled = false;
+    let cancelled = false
+    /** Opaque read — the cleanup closure flips the flag outside this flow. */
+    const isCancelled = (): boolean => cancelled
 
     // No watchdog here: the persona read this window waits on starts on the
     // readiness edge below, so a backend still booting is not a failed load.
     // That edge owns the deadline (and reports it) once the read is running.
-    (async () => {
+    void (async () => {
       try {
         if (typeof window.lucky === 'undefined') {
           throw new Error('window.lucky is undefined - preload script did not load')
@@ -91,7 +93,7 @@ export function useInit() {
 
         const settings = await window.lucky.settings.get()
         console.log('[init] settings loaded:', settings)
-        if (cancelled) return
+        if (isCancelled()) return
         dispatchUI({ type: 'set-settings', settings })
         // Seed the in-memory chat TTS cache from the persisted values so
         // the pet window plays with whatever the user last set.
@@ -100,7 +102,7 @@ export function useInit() {
         // `live` edge below loads the persona triple, so nothing is asked of a
         // backend that has not answered yet.
       } catch (e) {
-        if (cancelled) return
+        if (isCancelled()) return
         const msg = errorMessage(e) || String(e)
         console.error('[init] failed:', e)
         dispatchUI({ type: 'set-init-error', error: msg })
@@ -177,12 +179,12 @@ export function useInit() {
     void (async () => {
       const isCancelled = (): boolean => cancelled
       let persona = await loadPersonasTriple(isCancelled)
-      while (!cancelled && !persona && Date.now() < deadline) {
+      while (!isCancelled() && !persona && Date.now() < deadline) {
         await new Promise(resolve => setTimeout(resolve, PERSONA_RETRY_MS))
-        if (cancelled) return
+        if (isCancelled()) return
         persona = await loadPersonasTriple(isCancelled, true)
       }
-      if (cancelled) return
+      if (isCancelled()) return
       if (persona) {
         console.log('[init] done')
         return

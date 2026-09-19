@@ -179,7 +179,10 @@ function runInWorker(input: WorkerInput): Promise<unknown> {
       input.timeoutMs + 500,
     )
     worker.once('message', (msg: { ok: boolean; value?: unknown; error?: string }) => {
-      finish(() => { msg.ok ? resolve(msg.value) : reject(new Error(msg.error ?? '脚本执行失败')) }) },
+      finish(() => {
+        if (msg.ok) resolve(msg.value)
+        else reject(new Error(msg.error ?? '脚本执行失败'))
+      }) },
     )
     worker.once('error', (e) => { finish(() => { reject(e) }) })
     worker.once('exit', (code) => { finish(() => { reject(new Error(`脚本运行时退出 (code ${code})`)) }) })
@@ -195,7 +198,7 @@ export class UsageTransientError extends Error {}
 /** Send the script's request. Non-2xx is an error carrying a short body
  *  preview, so the failure is visible instead of an empty result. */
 async function sendRequest(config: UsageRequest, timeoutSecs: number, signal?: AbortSignal): Promise<string> {
-  const method = config.method?.toUpperCase() ?? ''
+  const method = config.method.toUpperCase()
   if (!/^[A-Z]+$/.test(method)) throw new Error(`不支持的 HTTP 方法: ${config.method}`)
   const timeout = Math.min(Math.max(timeoutSecs, MIN_TIMEOUT_SECS), MAX_TIMEOUT_SECS) * 1000
   const composed = signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout)

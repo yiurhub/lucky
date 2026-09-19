@@ -31,8 +31,12 @@ async function getSettings(): Promise<Settings> {
  *  settings on every broadcast so the next getter re-reads from disk. */
 function ensureSettingsSubscription(): void {
   if (settingsSubscription) return
-  if (typeof window === 'undefined' || !window.lucky?.events?.on) return
-  settingsSubscription = window.lucky.events.on('settings:updated', () => {
+  // A renderer opened without the preload bridge has no events surface at all.
+  const bridge = window.lucky as
+    | { events?: { on?: (event: string, cb: () => void) => () => void } }
+    | undefined
+  if (!bridge?.events?.on) return
+  settingsSubscription = bridge.events.on('settings:updated', () => {
     cachedSettings = null
   })
 }

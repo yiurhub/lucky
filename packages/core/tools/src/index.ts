@@ -15,11 +15,11 @@ export interface ToolRunConfig {
 
 /** The implementation object a dsh tool plugin projects into `ctx.tools`:
  *  identity + the zod `schema` it converts to JSON Schema. */
-export interface LuckyTool<S = any> {
+export interface LuckyTool<S extends z.ZodTypeAny = z.ZodTypeAny> {
   name: string
   description: string
   schema: S
-  invoke(args: any, config?: ToolRunConfig): Promise<unknown>
+  invoke(args: z.infer<S>, config?: ToolRunConfig): Promise<unknown>
 }
 
 /** Build a tool from its body + identity. Args are inferred from the zod
@@ -38,7 +38,7 @@ export interface ToolMeta {
   /** Custom display-label extractor — wins over `displayKeys`. Used when
    *  the label needs to compose multiple fields (e.g. ask's first question
    *  text). Returning `""` falls back to `displayKeys`. */
-  customLabel?: (args: any) => string
+  customLabel?: (args: Record<string, unknown>) => string
   /** True if the tool mutates something, which the card renders as an `edit`. */
   mutates?: boolean
   /** True if the tool only reads, which the card renders as a `read`. */

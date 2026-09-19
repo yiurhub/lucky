@@ -157,6 +157,6 @@ export async function getSessionPersona(sid: string): Promise<Persona> {
   // Unbound sessions (dsh-native, or lucky sessions never switched) resolve
   // to the on-disk default persona — the same card a session explicitly
   // bound to `lucky` gets, so restarts and new agents stay consistent.
-  const id = s?.config?.persona || 'lucky'
+  const id = s?.config.persona || 'lucky'
   return (await getPersona(id)) || DEFAULT_PERSONA
 }

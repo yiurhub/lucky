@@ -148,10 +148,13 @@ let bridgeConnected = false
 export function connectDshThemeBridge(): void {
   if (bridgeConnected) return
   if (typeof window === 'undefined') return
-  if (!window.lucky?.events?.on) return
+  // This package's own program does not carry @lucky/contracts/env's global
+  // augmentation, so the bridge is read through the shape it is.
+  const bridge = window.lucky as { events?: { on?: (event: string, cb: (payload: unknown) => void) => void } } | undefined
+  if (!bridge?.events?.on) return
 
   bridgeConnected = true
-  window.lucky.events.on('dsh:theme-tokens', (payload: unknown) => {
+  bridge.events.on('dsh:theme-tokens', (payload: unknown) => {
     const tokens = payload as Record<string, string> | undefined
     if (!tokens || typeof tokens !== 'object') return
     applyDshTokenOverrides(tokens)

@@ -213,7 +213,7 @@ export function HubSearch({
         return
       }
       const page = Array.isArray(r.results) ? r.results : []
-      setHits(prev => (offset === 0 ? page : [...((prev as CatalogHit[]) ?? []), ...page]))
+      setHits(prev => (offset === 0 ? page : [...(prev as CatalogHit[]), ...page]))
       setTotal(typeof r.total === 'number' ? r.total : page.length)
       setSearchError(r.error ?? null)
     } catch (e) {
@@ -262,7 +262,7 @@ export function HubSearch({
           }
           setHits(Array.isArray(r?.results) ? r.results : [])
         })
-        .catch((e) => {
+        .catch((e: unknown) => {
           if (cancelled) return
           setSearching(false)
           setSearchError(e instanceof Error ? errorMessage(e) : String(e))
@@ -326,9 +326,9 @@ export function HubSearch({
     if (!q || !sourceId) return
     const io = new IntersectionObserver(
       (entries) => {
-        const e = entries[0]
+        const e = entries.at(0)
         if (!e?.isIntersecting || searching || loadingMore) return
-        void fetchPage(hits?.length ?? 0, q, sourceId)
+        void fetchPage(hits.length, q, sourceId)
       },
       { rootMargin: '0px 0px 400px 0px' },
     )
@@ -363,7 +363,7 @@ export function HubSearch({
             setInstallError({ id: hit.id, msg: r.error ?? `HTTP ${r.status}` })
             return
           }
-          if (r.data?.status === 'error') {
+          if (r.data.status === 'error') {
             connected = false
             setInstallError({ id: hit.id, msg: r.data.error ?? '已保存，但连接失败' })
           }

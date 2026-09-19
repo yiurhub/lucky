@@ -74,8 +74,10 @@ function diff2htmlOpts(sideBySide: boolean): Parameters<typeof html>[1] {
  *  highlight passes. */
 function highlightLine(line: Element, hljsLanguage: string): void {
   const text = line.textContent
-  const lineParent = line.parentNode
-  if (text === null || lineParent === null || (lineParent as Node).nodeType !== 1) return
+  // `parentElement` is the "there is an element parent" the old nodeType
+  // check was reaching for, and it needs no cast to read.
+  const lineParent = line.parentElement
+  if (lineParent === null) return
   const result = closeTags(hljs.highlight(text, { language: hljsLanguage, ignoreIllegals: true }))
   const originalStream = nodeStream(line)
   if (originalStream.length) {
@@ -99,7 +101,7 @@ export function DiffCard({
   // window (outside LuckyThemeProvider, so the optional hook returns null and
   // those light-only surfaces fall back to 'light').
   const luckyTheme = useOptionalLuckyTheme()
-  const theme = luckyTheme?.theme ?? 'light'
+  const theme = luckyTheme.theme
 
   const bodyRef = useRef<HTMLDivElement | null>(null)
   // html() is the expensive part (word-diff + line matching). Cached per diff

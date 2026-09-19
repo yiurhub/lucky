@@ -38,7 +38,7 @@ export function startAutoUpdate(): () => void {
     publish,
     // Installation replaces the app; the backend this shell spawned must be gone
     // first or its port and its database handle outlive the process that owns them.
-    async () => { stopBundledBackend(); return true },
+    () => { stopBundledBackend(); return Promise.resolve(true) },
     undefined,
     undefined,
     undefined,

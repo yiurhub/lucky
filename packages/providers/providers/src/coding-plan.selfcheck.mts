@@ -198,7 +198,7 @@ void test('Volcengine signing string is stable', () => {
   // standard SigV4 port signs wrong.
   assert.match(
     authorization,
-    /^HMAC-SHA256 Credential=AKTEST\/20260102\/cn-beijing\/ark\/request, SignedHeaders=host;x-date;x-content-sha256;content-type, Signature=[0-9a-f]{64}$/,
+    new RegExp('^HMAC-SHA256 Credential=AKTEST\\/20260102\\/cn-beijing\\/ark\\/request, SignedHeaders=host;x-date;x-content-sha256;content-type, Signature=[0-9a-f]{64}$'),
   )
   // Cross-checked against an independent implementation of the documented
   // algorithm, so this pins the port rather than merely restating it.

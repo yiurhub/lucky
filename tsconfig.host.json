@@ -1,0 +1,71 @@
+{
+  // The host-side umbrella: `noEmit`, one program over every server-side
+  // source that no package/plugin tsconfig of its own owns, plus the trees no
+  // project owns at all (repository scripts, the desktop's build scripts, the
+  // app-root build configs, the mobile shell). dsh carries the same shape in
+  // its own tsconfig.host.json; this file exists for the editor and for
+  // `tsc -b tsconfig.json`.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "noEmit": true,
+    // Matches apps/server, the program that actually compiles these sources:
+    // the editor must resolve the same `exports` maps and `.js` specifiers.
+    "module": "NodeNext",
+    "moduleResolution": "nodenext",
+    "lib": ["ES2022", "ESNext.Disposable"]
+  },
+  "include": [
+    "apps/desktop/*.config.ts",
+    "apps/desktop/scripts/**/*.ts",
+    "apps/mobile/**/*.ts",
+    "packages/*/*/src/**/*.selfcheck.mts",
+    "packages/api/server/src/**/*",
+    "packages/api/types/src/**/*",
+    "packages/assets/*.d.ts",
+    "packages/assets/src/**/*",
+    "packages/boot/bootstrap/src/**/*",
+    "packages/boot/cli/src/**/*",
+    "packages/core/agent/src/**/*",
+    "packages/core/tools/src/**/*",
+    "packages/dsh/core/src/**/*",
+    "packages/live2d/live2d/src/**/*",
+    "packages/mcp/mcp/src/**/*",
+    "packages/memory/memory/src/**/*",
+    "packages/permissions/permissions/src/**/*",
+    "packages/persona/persona/src/**/*",
+    "packages/providers/providers/src/**/*",
+    "packages/registry/registry/src/**/*",
+    "packages/session/session/src/**/*",
+    "packages/settings/settings/src/**/*",
+    "packages/skill/skill/src/**/*",
+    "packages/tts/tts/src/**/*",
+    "packages/usage/usage/src/**/*",
+    "packages/util/core/src/**/*",
+    "packages/util/events/src/**/*",
+    "packages/util/home-paths/src/**/*",
+    "plugins/*/*.selfcheck.mts",
+    "plugins/lucky-bridge/src/**/*",
+    "plugins/lucky-bundle/src/**/*",
+    "plugins/lucky-gateway/src/**/*",
+    "plugins/lucky-knowledge/src/**/*",
+    "plugins/lucky-mcp/src/**/*",
+    "plugins/lucky-memory/src/**/*",
+    "plugins/lucky-permissions/src/**/*",
+    "plugins/lucky-persona/src/**/*",
+    "plugins/lucky-skill/src/**/*",
+    "plugins/lucky-tool-mcp/src/**/*",
+    "plugins/lucky-tool-persona/src/**/*",
+    "plugins/lucky-tools/src/**/*",
+    "scripts/**/*.ts"
+  ],
+  "exclude": [
+    // The browser plane has its own program (dsh separates the two planes the
+    // same way, with the same expression).
+    "packages/client/*/src/**",
+    "**/node_modules",
+    "**/lib",
+    "**/dist",
+    "**/.build"
+  ]
+}

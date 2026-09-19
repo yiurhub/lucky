@@ -26,6 +26,7 @@ import type { AgentListItem } from '@lucky/agent/registry.js'
 import { getSessionPersona } from '@lucky/persona/persona.js'
 import { writeAgent, deleteAgentFile, listAgentDefs, hydrateAgentFromDef } from '@lucky/bootstrap/agent-store.js'
 import logger from '@lucky/util-core/logger.js'
+import { errorMessage } from '@lucky/util-core/errors.js'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 
 const log = logger('agents-route')
@@ -89,7 +90,7 @@ app.get('/', async (c) => {
         createdAt: a.createdAt,
         lastActiveAt: a.lastActiveAt,
         pendingApproval: a.pendingApproval,
-        personaName: (await getSessionPersona(a.sessionId))?.name ?? null,
+        personaName: (await getSessionPersona(a.sessionId)).name,
         cli: a.cli,
         group: a.group,
         customTitle: a.customTitle,
@@ -144,7 +145,7 @@ const CreateBody = z.object({
 })
 
 app.post('/', async (c) => {
-  const body = await c.req.json().catch(() => null)
+  const body = (await c.req.json().catch(() => null)) as unknown
   const parsed = CreateBody.safeParse(body)
   if (!parsed.success) return c.json({ error: 'invalid body', details: parsed.error.flatten() }, 400)
   if (registry.getAgent(parsed.data.name)) return c.json({ error: 'name in use' }, 409)
@@ -175,12 +176,6 @@ app.post('/', async (c) => {
     sessionId = (await createSession(randomUUID())).id
   }
 
-  // An agent with a cli spec requires the spec to be present — without it
-  // the CLI proxy can't drive it and the turn would 500. Enforce here so the
-  // panel's create flow surfaces the error at creation, not first send.
-  if (parsed.data.cli !== undefined && !parsed.data.cli) {
-    return c.json({ error: 'cli spec must be valid when provided' }, 400)
-  }
   registry.registerAgent({
     name: parsed.data.name,
     sessionId,
@@ -245,7 +240,7 @@ const UpdateBody = z.object({
  *  display title. */
 app.put('/:name', async (c) => {
   const oldName = c.req.param('name')
-  const body = await c.req.json().catch(() => null)
+  const body = (await c.req.json().catch(() => null)) as unknown
   const parsed = UpdateBody.safeParse(body)
   if (!parsed.success) return c.json({ error: 'invalid body', details: parsed.error.flatten() }, 400)
   const a = registry.getAgent(oldName)
@@ -318,8 +313,8 @@ app.put('/:name', async (c) => {
     })
   }
   if (nextName !== oldName) {
-    await deleteAgentFile(oldName).catch((e) => {
-      log.warn({ err: e?.message, name: oldName }, 'agent file delete failed') },
+    await deleteAgentFile(oldName).catch((e: unknown) => {
+      log.warn({ err: errorMessage(e), name: oldName }, 'agent file delete failed') },
     )
   }
   return c.json({ ok: true, name: nextName })
@@ -358,7 +353,7 @@ app.delete('/:name', async (c) => {
   registry.unregisterAgent(name)
   // Drop the persisted definition; safe to ignore failures — the
   // worst case is an orphan file, surfaced again on next boot.
-  await deleteAgentFile(name).catch((e) => { log.warn({ err: e?.message, name }, 'agent file delete failed') })
+  await deleteAgentFile(name).catch((e: unknown) => { log.warn({ err: errorMessage(e), name }, 'agent file delete failed') })
   // Always wipe the conversation context — session caches, memory —
   // so deleting an agent truly removes its messages (open-webui "delete chat"),
   // including when the prior guard silently skipped it. A session that is still
@@ -368,8 +363,8 @@ app.delete('/:name', async (c) => {
   const shared = registry.listAgents().some(x => x.sessionId === sid)
   const removable = sid !== 'main' && !shared && getActiveSessionId() !== sid
   const wipe = removable ? deleteSession(sid, 'api:agent') : resetSession(sid)
-  await wipe.catch((e) => {
-    log.error({ err: e?.message, sid }, removable ? 'session delete failed' : 'session reset failed') },
+  await wipe.catch((e: unknown) => {
+    log.error({ err: errorMessage(e), sid }, removable ? 'session delete failed' : 'session reset failed') },
   )
   return c.json({ ok: true })
 })

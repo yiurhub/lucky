@@ -63,7 +63,7 @@ export function Heatmap(): React.JSX.Element {
         }
         setData(r)
       })
-      .catch((e) => {
+      .catch((e: unknown) => {
         if (!cancelled) {
           setLoadError(e instanceof Error ? e.message : String(e))
           setData(null)

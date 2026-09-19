@@ -35,7 +35,7 @@ export type Platform =
 /** Default destination for a platform (config.py:421). When a cron job
  *  specifies deliver="telegram" without a chat id, the message goes here. */
 export interface HomeChannel {
-  platform: Platform | string
+  platform: string
   chatId: string
   name: string
   threadId?: string
@@ -100,9 +100,11 @@ export function defaultPlatformConfig(platform: string): PlatformConfig {
 
 /** Top-level gateway configuration (config.py GatewayConfig). `platforms` is
  *  keyed by instance id — the id is what every registry, route and adapter
- *  call addresses, so several instances of one type coexist. */
+ *  call addresses, so several instances of one type coexist. A lookup by an id
+ *  the caller already holds still misses when the instance left the document,
+ *  so the value carries `undefined`. */
 export interface GatewayConfig {
-  platforms: Record<string, PlatformConfig>
+  platforms: Record<string, PlatformConfig | undefined>
   sessionReset: SessionResetPolicy
 }
 

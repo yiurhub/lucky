@@ -19,7 +19,7 @@ interface Props {
 
 export function GuCard({ part }: Props): React.JSX.Element {
   const entry = registry[part.name]
-  if (!entry) return <UnknownCard name={part.name} props={part.props} id={part.id} />
+  if (!Object.hasOwn(registry, part.name)) return <UnknownCard name={part.name} props={part.props} id={part.id} />
   const props = entry.narrow(part.props)
   if (props === null) return <UnknownCard name={part.name} props={part.props} id={part.id} />
   const C = entry.Component

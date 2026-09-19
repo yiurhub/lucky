@@ -43,7 +43,7 @@ app.post('/engines', async (c) => {
   if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
   const { providerId, modelId, displayName, url, setActive } = parsed.data
   const cfg = loadConfig()
-  const store = getEffectiveProviders()[providerId]
+  const store = getEffectiveProvider(providerId)
   if (!store) return c.json({ error: `Provider "${providerId}" not found` }, 404)
   if (store.models.some(m => m.id === modelId)) {
     return c.json({ error: `Model "${modelId}" already exists in provider "${providerId}"` }, 409)

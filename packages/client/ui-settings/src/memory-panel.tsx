@@ -169,7 +169,7 @@ export function MemoryPanel(): React.JSX.Element {
   const graph = useMemo(() => (payload ? buildGraph(payload) : null), [payload])
   const selectedNode = graph?.nodes.find(n => n.id === selected) ?? null
 
-  const loadError = error instanceof Error ? error.message : error ? String(error) : null
+  const loadError = error instanceof Error ? error.message : null
   const memoryEmpty = !payload?.memory.entries.length && !payload?.user.entries.length
   const allEmpty =
     memoryEmpty && !payload?.knowledge.docs.length && !payload?.knowledge.facts.length && !payload?.personas.length

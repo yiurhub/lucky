@@ -69,7 +69,7 @@ async function gatewayTurn(sessionId: string, text: string, opts: BridgeTurnOpti
         if (delta) opts.onDelta?.(delta)
       } else if (f.type === 'tips') {
         const d = f.data as { content?: string; type?: string }
-        if (d?.type === 'error' && !error) error = d.content ?? 'turn failed'
+        if (d.type === 'error' && !error) error = d.content ?? 'turn failed'
       }
     }
     if (!out && error) {
@@ -253,7 +253,7 @@ export async function setup(): Promise<void> {
           setDshBootHook(bootDshRuntime)
           await startDshHost()
         } catch (e) {
-          markBootFailed(`dsh host boot failed: ${errorMessage(e) ?? e}`)
+          markBootFailed(`dsh host boot failed: ${errorMessage(e)}`)
           log.error({ err: errorMessage(e) }, 'dsh host boot failed — exiting (no degraded mode)')
           setTimeout(() => process.exit(1), 100) // let the log/state flush
           throw e

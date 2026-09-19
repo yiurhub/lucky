@@ -27,7 +27,8 @@ export interface UseVoiceDictationOptions {
 export function micSupported(): boolean {
   return (
     typeof navigator !== 'undefined' &&
-    typeof navigator.mediaDevices?.getUserMedia === 'function' &&
+    // An insecure origin withholds `navigator.mediaDevices` entirely.
+    typeof (navigator.mediaDevices as MediaDevices | undefined)?.getUserMedia === 'function' &&
     typeof AudioContext !== 'undefined' &&
     typeof AudioWorkletNode !== 'undefined'
   )
@@ -84,11 +85,13 @@ export function useVoiceDictation(opts: UseVoiceDictationOptions): {
       // status arrives before the promise rejects (e.g. supported() threw
       // before any emit), the catch below owns the toast.
       errorShownRef.current = false
+      /** Opaque read — the voice:status subscriber sets the ref during the await. */
+      const errorWasShown = (): boolean => errorShownRef.current
       setListening(true)
       try {
         await window.lucky.voice.start({ modelId: optsRef.current.modelId })
       } catch (e) {
-        if (errorShownRef.current) {
+        if (errorWasShown()) {
           // voice:status subscriber already toasted this same failure —
           // just roll back state, don't double-notify the user.
           teardown()

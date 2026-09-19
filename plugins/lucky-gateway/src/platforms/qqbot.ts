@@ -34,7 +34,7 @@ const MSG_TYPE_TEXT = 0
  *  invalid / reply budget exhausted) — the send falls back to an active
  *  message without msg_id. */
 const PASSIVE_EXPIRED = /304103|40034005|40034024|40034128/
-const IMAGE_MEDIA: Record<string, string> = {
+const IMAGE_MEDIA: Record<string, string | undefined> = {
   png: 'image/png',
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
@@ -59,6 +59,14 @@ interface QQDispatch {
   attachments?: readonly QQAttachment[]
   /** READY only — the bot's own identity. */
   user?: { username?: string }
+}
+
+/** One gateway frame — the envelope every dispatch rides in. */
+interface QQGatewayFrame {
+  op: number
+  t?: string
+  s?: number
+  d?: QQDispatch
 }
 
 /** One entry of a dispatch's `attachments` array. */
@@ -146,7 +154,8 @@ export class QQBotAdapter implements BasePlatformAdapter {
         this.ws.on('open', () => { log.info('gateway ws open') })
         this.ws.on('message', (data: WebSocket.RawData) => {
           try {
-            void this.onGatewayMessage(JSON.parse(data.toString()), done)
+            const buf = Array.isArray(data) ? Buffer.concat(data) : Buffer.isBuffer(data) ? data : Buffer.from(data)
+            void this.onGatewayMessage(JSON.parse(buf.toString('utf8')) as QQGatewayFrame, done)
           } catch (e) {
             log.warn({ err: errorMessage(e) }, 'ws parse failed')
           }
@@ -190,10 +199,7 @@ export class QQBotAdapter implements BasePlatformAdapter {
   }
 
   /** Gateway message: HELLO -> IDENTIFY, DISPATCH -> events, heartbeat (same as Discord). */
-  private async onGatewayMessage(
-    payload: { op: number; t?: string; s?: number; d?: QQDispatch },
-    done: (ok: boolean) => void,
-  ): Promise<void> {
+  private async onGatewayMessage(payload: QQGatewayFrame, done: (ok: boolean) => void): Promise<void> {
     if (payload.s != null) this.seq = payload.s
     switch (payload.op) {
       case 10: {
@@ -207,7 +213,7 @@ export class QQBotAdapter implements BasePlatformAdapter {
           this.awaitingAck = true
           this.sendGateway({ op: 1, d: this.seq })
         }, interval)
-        this.heartbeatTimer.unref?.()
+        this.heartbeatTimer.unref()
         // Token refresh before IDENTIFY if close to expiry.
         if (Date.now() > this.tokenExpiresAt - 60_000) await this.refreshToken()
         this.sendGateway({
@@ -232,7 +238,7 @@ export class QQBotAdapter implements BasePlatformAdapter {
           payload.t === 'DIRECT_MESSAGE_CREATE' ||
           payload.t === 'AT_MESSAGE_CREATE'
         ) {
-          void this.handleInbound(payload.t, payload.d)
+          if (payload.d) void this.handleInbound(payload.t, payload.d)
         }
         break
       case 11:
@@ -267,12 +273,12 @@ export class QQBotAdapter implements BasePlatformAdapter {
     const isC2C = eventType === 'C2C_MESSAGE_CREATE' || eventType === 'DIRECT_MESSAGE_CREATE'
     const chatId = isC2C ? (d.author?.id ?? d.user_openid) : (d.channel_id ?? d.group_openid)
     const attachments = await this.toAttachments(d)
-    const text = String(d.content ?? '').trim()
+    const text = (d.content ?? '').trim()
     if (!chatId || (!text && !attachments.length)) return
     // Cache the route so send()/sendImage() know the endpoint family.
-    const route: ChatRoute = { type: isGuild ? 'guild' : isC2C ? 'c2c' : 'group', id: String(chatId) }
+    const route: ChatRoute = { type: isGuild ? 'guild' : isC2C ? 'c2c' : 'group', id: chatId }
     this.chatRoutes.set(route.id, route)
-    if (d.id) this.passive.set(route.id, { msgId: String(d.id), seq: 0 })
+    if (d.id) this.passive.set(route.id, { msgId: d.id, seq: 0 })
     const source: SessionSource = {
       platform: this.platform,
       chatId: route.id,
@@ -282,7 +288,7 @@ export class QQBotAdapter implements BasePlatformAdapter {
     const inbound: InboundMessage = {
       source,
       text,
-      replyToMessageId: d.id ? String(d.id) : undefined,
+      replyToMessageId: d.id ? d.id : undefined,
       ...(attachments.length ? { attachments } : {}),
     }
     try {
@@ -298,12 +304,12 @@ export class QQBotAdapter implements BasePlatformAdapter {
    *  with a fetchable URL are pulled in-band (8MB cap); everything else keeps
    *  its URL for the prompt placeholder. */
   private async toAttachments(d: QQDispatch): Promise<InboundAttachment[]> {
-    const raw = Array.isArray(d.attachments) ? d.attachments : []
+    const raw = Array.isArray(d.attachments) ? (d.attachments as readonly (QQAttachment | undefined)[]) : []
     const out: InboundAttachment[] = []
     for (const a of raw) {
       const url = typeof a?.url === 'string' && /^https?:\/\//i.test(a.url) ? a.url : undefined
       const name = typeof a?.filename === 'string' && a.filename ? a.filename : undefined
-      const ct = String(a?.content_type ?? '').toLowerCase()
+      const ct = (a?.content_type ?? '').toLowerCase()
       const ext = name?.includes('.') ? (name.split('.').pop() ?? '').toLowerCase() : ''
       const mediaType = IMAGE_MEDIA[ext] ?? (ct.startsWith('image/') ? ct : undefined)
       const kind: InboundAttachment['kind'] =
@@ -339,9 +345,10 @@ export class QQBotAdapter implements BasePlatformAdapter {
    *  passive msg_id and fall back to an active message once it lapses
    *  (adapter.py:2472). A reply longer than the cap is split, not cut. */
   send = async (chatId: string, content: string, _replyTo?: string, _metadata?: SendMetadata): Promise<SendResult> => {
-    if (!content?.trim() || !this.accessToken) {
-      return { success: !content?.trim(), error: !this.accessToken ? 'no token' : undefined }
+    if (!content.trim() || !this.accessToken) {
+      return { success: !content.trim(), error: !this.accessToken ? 'no token' : undefined }
     }
+
     const route = this.chatRoutes.get(chatId) ?? { type: 'group' as const, id: chatId }
     let last: SendResult = { success: false, error: 'empty reply' }
     for (const chunk of chunkMarkdown(content, MAX_CONTENT_LENGTH)) {

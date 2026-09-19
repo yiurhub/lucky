@@ -1,0 +1,13 @@
+{
+  // Solution file: the whole-repo graph for `tsc -b tsconfig.json` and the
+  // tsserver entry. `extends` carries the base options for get-tsconfig
+  // consumers — tsx running scripts/ (no nearer tsconfig) resolves workspace
+  // imports through this file. NEVER add include/files entries: the program
+  // lives in tsconfig.host.json; every other tree has its own config, exactly
+  // as dsh's root solution leaves it.
+  "extends": "./tsconfig.base.json",
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.host.json" }
+  ]
+}

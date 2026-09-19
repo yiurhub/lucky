@@ -103,7 +103,7 @@ app.get('/gateway/config', async (c) => {
 app.put('/gateway/config', async (c) => {
   const svc = await gatewayService()
   if (!svc) return c.json({ available: false }, 503)
-  const body = await c.req.json().catch(() => null)
+  const body = (await c.req.json().catch(() => null)) as unknown
   if (!body || typeof body !== 'object') return c.json({ error: 'invalid body' }, 400)
   await svc.updateConfig(body)
   return c.json({ ok: true, status: svc.status() })

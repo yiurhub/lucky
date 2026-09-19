@@ -22,7 +22,7 @@ import { GroupCard, GroupRow } from './general/layout'
 import { OverviewHero } from './general/overview'
 import { VoiceModelList } from './general/voice-model-row'
 import { EffortUltracode, type EffortStop } from './general/effort-ultracode'
-import { useAppearance, type NavMode } from './appearance'
+import { useAppearance } from './appearance'
 import type { Page } from './panels'
 import css from './general-panel.module.css'
 import { makeScoped } from './scoped'
@@ -69,7 +69,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
       .then((list) => {
         if (cancelled) return
         setSessionIds(
-          Array.isArray(list) ? list.map(x => x?.id).filter((id): id is string => typeof id === 'string') : [],
+          Array.isArray(list) ? list.map(x => x.id).filter((id): id is string => typeof id === 'string') : [],
         )
       })
       .catch(() => {
@@ -154,7 +154,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
       ws.onmessage = (e) => {
         try {
           const msg = JSON.parse(e.data as string) as { payload?: { type?: string } }
-          const type = msg?.payload?.type
+          const type = msg.payload?.type
           if (type === 'session.meta-changed' || type === 'config.changed') refreshStats()
           if (type === 'session.added' || type === 'session.removed') refreshSessions()
         } catch {
@@ -178,7 +178,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
   // renders no effort control either. The synthetic "Provider default" node
   // appears only when dsh reports no defaultEffort.
   const effortStops = useMemo<EffortStop[] | undefined>(() => {
-    if (!reasoning?.efforts?.length) return undefined
+    if (!reasoning?.efforts.length) return undefined
     return [
       ...(reasoning.defaultEffort
         ? []
@@ -271,8 +271,8 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
         setCwdError(null)
         if (r.workspaces === null) retry()
       })
-      .catch((e: Error) => {
-        setCwdError(e.message)
+      .catch((e: unknown) => {
+        setCwdError(e instanceof Error ? e.message : String(e))
         retry()
       })
       .finally(() => { setCwdLoaded(true) })
@@ -295,10 +295,10 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
             durationMs: 8_000,
           })
         })
-        .catch((e: Error) => {
+        .catch((e: unknown) => {
           // The backend refuses a path that is not an existing directory and
           // says which one — surface that verbatim instead of a generic failure.
-          dispatchUI({ type: 'toast', text: `保存失败：${e.message}`, durationMs: 8_000 })
+          dispatchUI({ type: 'toast', text: `保存失败：${e instanceof Error ? e.message : String(e)}`, durationMs: 8_000 })
         })
     },
     [dispatchUI],
@@ -589,11 +589,11 @@ function SystemPromptCard({
           setError(null)
           onSaved(saved)
         })
-        .catch((e: Error) => {
+        .catch((e: unknown) => {
           // 写失败不算自己的回显 — 否则下一次按键会以为已经同步过了。
           writtenRef.current = null
-          setError(e.message)
-          dispatchUI({ type: 'toast', text: `保存失败：${e.message}`, durationMs: 8000 })
+          setError(e instanceof Error ? e.message : String(e))
+          dispatchUI({ type: 'toast', text: `保存失败：${e instanceof Error ? e.message : String(e)}`, durationMs: 8000 })
         })
         .finally(() => { setSaving(false) })
     }, 400)

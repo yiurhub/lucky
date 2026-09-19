@@ -24,7 +24,7 @@
 
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { WindowShell } from '@renderer/pages/window/window-shell'
-import luckyIcon from '@renderer/brand'
+import luckyIcon from '../../brand.js'
 import { Icon } from '@lucky/ui-primitives'
 import { useDragWindow } from '@lucky/ui-primitives'
 
@@ -116,7 +116,7 @@ function ArgRow({ label, value, depth }: { label: string; value: unknown; depth:
           </>
         ) : (
           <div className="approval-group">
-            {rows.map((v, i) => (
+            {rows.map((v: unknown, i) => (
               <ArgRow key={i} label={`${i}`} value={v} depth={depth + 1} />
             ))}
             {value.length > MAX_LIST_ROWS && <span className="approval-row-more">… 共 {value.length} 项</span>}
@@ -154,7 +154,7 @@ function ArgsView({ args }: { args: unknown }): React.JSX.Element | null {
     return (
       <div className="approval-args-ui">
         <div className="approval-row">
-          <span className="approval-row-value">{String(args)}</span>
+          <span className="approval-row-value">{typeof args === 'string' ? args : JSON.stringify(args)}</span>
         </div>
       </div>
     )
@@ -274,7 +274,7 @@ export function ApprovalWindow(): React.JSX.Element {
       for (const el of scroll.querySelectorAll('.d2h-code-side-line')) {
         widest = Math.max(widest, (el as HTMLElement).scrollWidth)
       }
-      const avail = window.screen?.availWidth || 1280
+      const avail = window.screen.availWidth || 1280
       const w = Math.min(Math.max(widest * 2 + 180, 460), Math.round(avail * 0.9), 1440)
       // Mirrors .approval-body: gap 12 + padding-bottom 14.
       const h = (titlebar?.offsetHeight ?? 0) + scroll.scrollHeight + footer.offsetHeight + 28

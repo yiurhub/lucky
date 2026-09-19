@@ -50,7 +50,7 @@ app.get('/file-references', async (c) => {
   try {
     return c.json(await hit.ctx.fileReferences.list(hit.agent, c.req.query('query') ?? '', c.req.raw.signal))
   } catch (e: unknown) {
-    if ((e as Error)?.name !== 'AbortError') log.warn({ err: errorMessage(e) }, 'file-references failed')
+    if ((e as Error | null)?.name !== 'AbortError') log.warn({ err: errorMessage(e) }, 'file-references failed')
     return c.json([])
   }
 })
@@ -68,7 +68,7 @@ app.get('/session-references', async (c) => {
       ),
     )
   } catch (e: unknown) {
-    if ((e as Error)?.name !== 'AbortError') log.warn({ err: errorMessage(e) }, 'session-references failed')
+    if ((e as Error | null)?.name !== 'AbortError') log.warn({ err: errorMessage(e) }, 'session-references failed')
     return c.json([])
   }
 })

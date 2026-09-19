@@ -50,11 +50,11 @@ export function SkillsTab(): React.JSX.Element {
       .list()
       .then((s) => {
         if (!cancelled) {
-          setSkills(Array.isArray(s) ? s.map((x: any) => ({ ...x, enabled: x.enabled !== false })) : [])
+          setSkills(Array.isArray(s) ? s.map(x => ({ ...x, enabled: x.enabled !== false })) : [])
           setLoadError(null)
         }
       })
-      .catch((e) => {
+      .catch((e: unknown) => {
         if (!cancelled) setLoadError(e instanceof Error ? errorMessage(e) : String(e))
       })
     return () => {
@@ -81,7 +81,7 @@ export function SkillsTab(): React.JSX.Element {
   async function reload(): Promise<InstalledSkill[]> {
     try {
       const list = await window.lucky.skills.list()
-      const mapped = Array.isArray(list) ? list.map((x: any) => ({ ...x, enabled: x.enabled !== false })) : []
+      const mapped: InstalledSkill[] = Array.isArray(list) ? list.map(x => ({ ...x, enabled: x.enabled !== false })) : []
       setSkills(mapped)
       setLoadError(null)
       return mapped
@@ -103,8 +103,8 @@ export function SkillsTab(): React.JSX.Element {
       list.some(
         s =>
           s.name.toLowerCase() === want ||
-          (s.source ?? '').toLowerCase() === want ||
-          (s.source ?? '').toLowerCase().includes(want),
+          s.source.toLowerCase() === want ||
+          s.source.toLowerCase().includes(want),
       )
     if (found(await reload())) return
     for (const d of [400, 900, 1500, 2200]) {
@@ -142,20 +142,21 @@ export function SkillsTab(): React.JSX.Element {
   function uninstall(name: string): void {
     if (removing.has(name)) return
     setRemoving(prev => new Set(prev).add(name))
-    window.setTimeout(async () => {
-      try {
-        const r = await window.lucky.skills.uninstall(name)
-        if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
-        await reload()
-      } catch (e) {
-        toast(e instanceof Error ? errorMessage(e) : String(e))
-      } finally {
-        setRemoving((prev) => {
-          const next = new Set(prev)
-          next.delete(name)
-          return next
+    window.setTimeout(() => {
+      void window.lucky.skills
+        .uninstall(name)
+        .then(async (r) => {
+          if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
+          await reload()
         })
-      }
+        .catch((e: unknown) => { toast(e instanceof Error ? errorMessage(e) : String(e)) })
+        .finally(() => {
+          setRemoving((prev) => {
+            const next = new Set(prev)
+            next.delete(name)
+            return next
+          })
+        })
     }, 280)
   }
 
@@ -194,7 +195,7 @@ export function SkillsTab(): React.JSX.Element {
       <div className="skills-installed" hidden={searchActive}>
         <div className="skills-zone-head">
           <span className="skills-zone-eyebrow">INSTALLED</span>
-          <span className="skills-zone-meta">{skills === null ? '加载中…' : `${(skills ?? []).length} 个`}</span>
+          <span className="skills-zone-meta">{skills === null ? '加载中…' : `${skills.length} 个`}</span>
           <Button variant="ghost" iconOnly aria-label="刷新" title="刷新" onClick={() => void reload()}>
             <Icon name="refresh" size={12} />
           </Button>

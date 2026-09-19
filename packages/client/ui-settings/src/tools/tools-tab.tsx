@@ -75,7 +75,7 @@ export function ToolsTab(): React.JSX.Element {
   async function reload(): Promise<void> {
     try {
       const env = await window.lucky.tools.list()
-      setData({ tools: Array.isArray(env?.tools) ? env.tools : [], enabled: env?.enabled ?? {} })
+      setData({ tools: Array.isArray(env.tools) ? env.tools : [], enabled: env.enabled })
       setLoadError(null)
     } catch (e) {
       setLoadError(e instanceof Error ? errorMessage(e) : String(e))

@@ -33,7 +33,6 @@ import {
   MenuView,
   tMenu,
   type InputTriggerCandidate,
-  type InputTriggerCandidateIcon,
   type InputTriggerCrumb,
   type InputTriggerSource,
   type MenuEvent,
@@ -221,7 +220,7 @@ export const menuReduce: MenuReduce = (state, ev) => {
       if (pos.length === 0) return state
       const hl = state.highlight
       const at = hl ? pos.findIndex(p => p.source === hl.source && p.index === hl.index) : -1
-      const next = pos[at < 0 ? (ev.dir === 1 ? 0 : pos.length - 1) : (at + ev.dir + pos.length) % pos.length]
+      const next = pos.at(at < 0 ? (ev.dir === 1 ? 0 : pos.length - 1) : (at + ev.dir + pos.length) % pos.length)
       if (next === undefined) return state
       if (hl && next.source === hl.source && next.index === hl.index) return state
       return { ...state, highlight: next }
@@ -449,7 +448,7 @@ export interface InputTrigger {
 
 export function useInputTrigger(value: string): InputTrigger {
   const { store: menu, set } = useMemo(() => createStore<MenuState>(MENU_CLOSED), [])
-  const state = useSyncExternalStore(menu.subscribe, menu.getSnapshot)
+  const state = useSyncExternalStore(cb => menu.subscribe(cb), () => menu.getSnapshot())
   const fetchRef = useRef<AbortController | null>(null)
 
   /** One reduction, skipping the store write on a no-op (controller.ts reduce). */

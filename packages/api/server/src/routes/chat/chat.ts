@@ -15,7 +15,8 @@ const app = new Hono()
 // POST /api/v1/chat — main chat endpoint (streaming + non-streaming + resume)
 // The endpoint handles three call shapes through one route:
 //   - normal turn:   { sessionId, message, stream?, tools?, system? }
-//   - resume turn:   { sessionId, message, resume: { behavior: "allow"|"deny", option?: "accept-once"|"accept-session"|"reject", feedback?, selected?, custom? } }
+//   - resume turn:   { sessionId, message, resume: { behavior: "allow"|"deny",
+//                      option?: "accept-once"|"accept-session"|"reject", feedback?, selected?, custom? } }
 // When `resume` is present, the agent continues from its last interrupt
 // point (tool approval or ask tool) instead of starting a new turn.
 //
@@ -28,8 +29,8 @@ app.post('/', async (c) => {
   const parsed = ChatRequestSchema.safeParse(await c.req.json())
   if (!parsed.success) {
     if (parsed.error.issues.length) log.warn({ issues: parsed.error.issues }, 'chat schema rejected')
-    const wantsStream = (await c.req.json().catch(() => ({})))?.stream === true
-    if (wantsStream) {
+    const retry = (await c.req.json().catch(() => ({}))) as { stream?: unknown }
+    if (retry.stream === true) {
       return streamSSE(c, async (sse) => {
         await sse.writeSSE({ data: JSON.stringify({ error: 'Invalid request', details: parsed.error.issues }) })
         await sse.writeSSE({ data: '[DONE]' })
@@ -49,6 +50,8 @@ app.post('/', async (c) => {
       // every other request on the same server stalls behind it.
       const controller = new AbortController()
       let closed = false
+      /** Opaque read — the abort callback flips the flag outside this flow. */
+      const isClosed = (): boolean => closed
       sse.onAbort(() => {
         closed = true
         if (!controller.signal.aborted) controller.abort()
@@ -57,7 +60,7 @@ app.post('/', async (c) => {
       // expose a public `closed` flag in this version, so we mirror it
       // through the abort callback plus a write-side catch.
       const safeWriteSSE = async (data: string): Promise<void> => {
-        if (closed) return
+        if (isClosed()) return
         try {
           await sse.writeSSE({ data })
         } catch {
@@ -90,7 +93,7 @@ app.post('/', async (c) => {
         // iterator pulls (e.g. a separate timer that writes comments WITHOUT
         // racing against iter.next()).
         for await (const chunk of gen) {
-          if (closed) break
+          if (isClosed()) break
           await safeWriteSSE(JSON.stringify(chunk))
         }
         await safeWriteSSE('[DONE]')
@@ -127,15 +130,15 @@ app.post('/', async (c) => {
 // GET /api/v1/chat/health — agent + model + db status
 app.get('/health', (c) => {
   const config = loadConfig()
-  const modelId = config.defaults?.model?.primary || ''
+  const modelId = config.defaults.model.primary || ''
   const modelInfo = getEffectiveModelConfig(modelId)
 
-  const health: any = {
+  const health = {
     status: 'ok',
     agent: isAgentInitialized(),
     model: modelId,
     modelConfigured: !!modelInfo,
-    contextWindow: modelInfo?.model?.contextWindow ?? null,
+    contextWindow: modelInfo?.model.contextWindow ?? null,
     // Turns run on the dsh host's loop; the legacy per-session checkpoint
     // store is gone, so there is no db stanza to report.
   }

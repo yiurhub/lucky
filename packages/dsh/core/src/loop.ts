@@ -102,7 +102,7 @@ async function agentOptionsFor(sid: string): Promise<AgentOptions> {
     /* session fold unreadable — the global default stands */
   }
   try {
-    const modelId = loadConfig().defaults?.model?.primary ?? ''
+    const modelId = loadConfig().defaults.model.primary
     const cfg = getEffectiveModelConfig(modelId)
     const bare = modelId.includes('/') ? modelId.slice(modelId.lastIndexOf('/') + 1) : modelId
     if (cfg?.provider && bare) return { provider: cfg.provider, model: bare }
@@ -258,7 +258,7 @@ async function persistedLogPresent(ctx: Context, sid: string): Promise<boolean> 
 export async function attachWorkspace(ctx: Context, sid: string, cwd: string | undefined): Promise<void> {
   if (cwd === undefined) return
   try {
-    const registry = ctx.get('workspaceRegistry')
+    const registry: WorkspaceRegistry | undefined = ctx.get('workspaceRegistry')
     if (registry === undefined) return
     const workspace = await registry.create(cwd)
     await workspace.attachSession(SessionId(sid))
@@ -338,7 +338,7 @@ export async function ensureDshAgent(
         // The just-disposed twin's persistence state/preparation can release a
         // beat after the awaited teardown (createCore's first gate re-reads
         // them) — one short wait, one retry, then the caller's error path.
-        if (!/already exists in this backend/.test(String(errorMessage(e)))) throw e
+        if (!/already exists in this backend/.test(errorMessage(e))) throw e
         await new Promise(resolve => setTimeout(resolve, 300))
         handle = await create()
       }
@@ -421,16 +421,16 @@ function hubPush(sid: string, frame: IResponseMessage): void {
  *  TokenUsage is DISJOINT — `inputTokens` is uncached input, cache rides the
  *  sibling fields — while the store wants TOTAL input with per-call costs, so
  *  the buckets re-add here. Best-effort: a failure never reaches the firehose. */
-function recordCallUsage(sid: string, message: unknown, u: Record<string, number>): void {
+function recordCallUsage(sid: string, message: unknown, u: Record<string, number | undefined>): void {
   try {
-    const src = (message as { source?: { provider?: string; model?: string }; id?: string })?.source ?? {}
+    const src = (message as { source?: { provider?: string; model?: string }; id?: string }).source ?? {}
     const model = typeof src.model === 'string' && src.model ? src.model : null
     const fresh = u.inputTokens ?? 0
     const output = u.outputTokens ?? 0
     const cacheRead = u.cacheReadTokens ?? 0
     const cacheWrite = u.cacheWriteTokens ?? 0
     writeUsageRow(sid, {
-      messageId: String((message as { id?: string })?.id ?? ''),
+      messageId: (message as { id?: string }).id ?? '',
       createdAt: Date.now(),
       totalTokens: u.totalTokens ?? fresh + output + cacheRead + cacheWrite,
       inputTokens: fresh + cacheRead + cacheWrite,
@@ -501,7 +501,7 @@ export function installFirehose(ctx: Context): void {
       case 'tool/call': {
         let args: unknown
         try {
-          args = JSON.parse(String(d.arguments ?? '{}'))
+          args = JSON.parse(typeof d.arguments === 'string' ? d.arguments : '{}')
         } catch {
           args = {}
         }
@@ -531,7 +531,7 @@ export function installFirehose(ctx: Context): void {
         // name comes from the logged `tool/call`.
         const callId = (msg?.source?.callId ?? msg?.content?.[0]?.toolCallId)
         const text = (msg?.content?.[0]?.content ?? [])
-          .map(b => (typeof b?.text === 'string' ? b.text : ''))
+          .map(b => (typeof b.text === 'string' ? b.text : ''))
           .join('')
         const failed = !!err || msg?.content?.[0]?.isError === true
         hubPush(sid, {
@@ -549,7 +549,7 @@ export function installFirehose(ctx: Context): void {
         return
       }
       case 'assistant/message': {
-        const u = d.usage as Record<string, number> | undefined
+        const u = d.usage as Record<string, number | undefined> | undefined
         if (u) {
           h.usage.input_tokens = (h.usage.input_tokens ?? 0) + (u.inputTokens ?? 0)
           h.usage.output_tokens = (h.usage.output_tokens ?? 0) + (u.outputTokens ?? 0)
@@ -644,7 +644,11 @@ export function installAnswerers(ctx: Context): void {
       const session = liveSessions.get(sid)
       if (!session) return next()
       const callId = (req.callId as string | undefined) ?? ''
-      const args = (callFromLog(session, callId)?.args as Record<string, unknown>) ?? {}
+      const call = callFromLog(session, callId)
+      const args =
+        call !== undefined && call.args !== null && typeof call.args === 'object'
+          ? (call.args as Record<string, unknown>)
+          : {}
       const { matchPermissionPattern, rememberApproval } = await import('@lucky/permissions')
       const rule = matchPermissionPattern(req.toolName, args)
       if (rule?.behavior === 'deny') return 'rejected'
@@ -654,8 +658,8 @@ export function installAnswerers(ctx: Context): void {
         'approval',
         { toolName: req.toolName, arguments: args, callId, reason: req.reason },
         req.signal,
-      )) as { behavior?: string; option?: string; destination?: PermissionUpdateDestination }
-      if (verdict?.behavior !== 'allow') return 'rejected'
+      )) as { behavior?: string; option?: string; destination?: PermissionUpdateDestination } | undefined
+      if (verdict === undefined || verdict.behavior !== 'allow') return 'rejected'
       // accept-once leaves no trace; accept-session persists the rule the
       // check above claims on the next matching call.
       if (verdict.option === 'accept-session') rememberApproval(req.toolName, args, verdict.destination)
@@ -670,9 +674,9 @@ export function installAnswerers(ctx: Context): void {
     async (request, next) => {
       const sid = String(request.agent?.id ?? '')
       if (!chatDriven.has(sid)) return next()
-      const verdict = (await holdPark(sid, 'ask', { questions: request.questions }, request.signal)) as {
-        answers?: unknown
-      }
+      const verdict = (await holdPark(sid, 'ask', { questions: request.questions }, request.signal)) as
+        | { answers?: unknown }
+        | undefined
       // A park only resolves undefined when its signal aborted — throw so
       // ask() maps the outcome to its ASK_ABORTED taxonomy error instead of
       // reporting an empty answer to the model.
@@ -740,9 +744,7 @@ async function admitImages(images: NonNullable<InvokeOptions['images']>): Promis
     const ctx = await getDshContext()
     const store = (ctx as unknown as { attachments?: ImageStore }).attachments
     if (!store) return []
-    return await Promise.all(
-      (await store.saveImages(picks)).map(attachment => ({ type: 'image', attachment })),
-    )
+    return (await store.saveImages(picks)).map(attachment => ({ type: 'image', attachment }))
   } catch (e) {
     log.warn({ err: errorMessage(e) }, 'image admission failed — text-only turn')
     return []
@@ -893,6 +895,7 @@ async function executeCommandGate(
 /** Off-model command reply as a stream: one content frame + finish — a
  *  command never opens a model turn, so no start/turn frames exist. */
 function commandStream(sid: string, text: string): AsyncGenerator<IResponseMessage> {
+  // oxlint-disable-next-line typescript/require-await -- the frames are settled before the turn starts; nothing to await
   return (async function* () {
     const msgId = randomUUID()
     const turnId = randomUUID()
@@ -908,6 +911,8 @@ function framePump(sid: string, opts: InvokeOptions): AsyncGenerator<IResponseMe
   const queue: IResponseMessage[] = []
   let wake: (() => void) | null = null
   let done = false
+  /** Opaque read — the abort handler sets the flag outside this function's flow. */
+  const isDone = (): boolean => done
   const sub = (f: IResponseMessage): void => {
     queue.push(f)
     wake?.()
@@ -939,14 +944,15 @@ function framePump(sid: string, opts: InvokeOptions): AsyncGenerator<IResponseMe
     try {
       while (true) {
         if (queue.length === 0) {
-          if (done) return
+          if (isDone()) return
           await new Promise<void>((resolve) => {
             wake = resolve
           })
           wake = null
           continue
         }
-        yield queue.shift()!
+        const frame = queue.shift()
+        if (frame !== undefined) yield frame
       }
     } finally {
       cleanup()

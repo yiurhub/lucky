@@ -109,14 +109,14 @@ export function registerApprovalIpc(): void {
     if (!openWindow('approval', { alwaysOnTop: 'modal-panel' })) return false
     // Notify the opener to lock input before the window shows — a racing
     // send must not start a second turn while a decision is pending.
-    if (opener && !opener.isDestroyed()) opener.send('approval:opened', { id: 'current' })
+    if (!opener.isDestroyed()) opener.send('approval:opened', { id: 'current' })
     const win = approvalWindow()
     if (!win) return true
     // A reused, still-open window just refocuses.
     if (win.isVisible()) win.focus()
 
     const send = (): void => {
-      if (!win || win.isDestroyed()) return
+      if (win.isDestroyed()) return
       win.webContents.send('approval:request', req)
     }
     if (win.webContents.isLoading()) win.webContents.once('did-finish-load', send)
@@ -175,11 +175,10 @@ export function registerApprovalIpc(): void {
 // forwarded so `approval:open` can capture the opener's webContents. Wraps
 // every handler with error logging so a throw surfaces in main logs instead
 // of turning into an unhandled promise rejection.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const h = (ch: string, fn: (e: Electron.IpcMainInvokeEvent, ...args: any[]) => any) => {
-  ipcMain.handle(ch, async (e, ...args) => {
+const h = (ch: string, fn: (e: Electron.IpcMainInvokeEvent, ...args: never[]) => unknown) => {
+  ipcMain.handle(ch, async (e, ...args: unknown[]) => {
     try {
-      return await fn(e, ...args)
+      return await fn(e, ...(args as never[]))
     } catch (err) {
       log.error(`IPC ${ch} -> throw: ${errorMessage(err)}`)
       throw err

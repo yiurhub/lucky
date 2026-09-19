@@ -110,7 +110,7 @@ app.get('/', async (c) => {
       const source: 'builtin' | 'mcp' | 'live2d' = mcpServer ? 'mcp' : live2dNames.has(t.name) ? 'live2d' : 'builtin'
       return {
         name: t.name,
-        description: t.description ?? '',
+        description: t.description,
         enabled: state.enabled[t.name] ?? true,
         source,
         ...(mcpServer ? { mcpServer } : {}),
@@ -124,7 +124,7 @@ app.get('/', async (c) => {
       if (listed.has(t.name)) continue
       list.push({
         name: t.name,
-        description: t.description ?? '',
+        description: t.description,
         enabled: state.enabled[t.name] ?? true,
         source: 'live2d',
       })
@@ -154,7 +154,7 @@ async function syncLive2dTools(): Promise<void> {
 }
 
 app.post('/toggle', async (c) => {
-  const raw = await c.req.json().catch(() => ({}))
+  const raw = (await c.req.json().catch(() => ({}))) as unknown
   const parsed = ToggleSchema.safeParse(raw)
   if (!parsed.success) {
     return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)

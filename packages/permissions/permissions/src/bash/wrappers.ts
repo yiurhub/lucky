@@ -106,7 +106,7 @@ const SAFE_WRAPPER_PATTERNS: ReadonlyArray<RegExp> = [
   // space-separated values; -v no-arg; -k/-s with fused or space value).
   // Values restricted to [A-Za-z0-9_.+-] so `timeout -k$(id) 10 ls` does NOT
   // strip. (CC bashPermissions.ts:617-620 documents the same allowlist.)
-  /^timeout[ \t]+(?:(?:--(?:foreground|preserve-status|verbose)|--(?:kill-after|signal)=[A-Za-z0-9_.+-]+|--(?:kill-after|signal)[ \t]+[A-Za-z0-9_.+-]+|-v|-[ks][ \t]+[A-Za-z0-9_.+-]+|-[ks][A-Za-z0-9_.+-]+)[ \t]+)*(?:--[ \t]+)?\d+(?:\.\d+)?[smhd]?[ \t]+/,
+  new RegExp('^timeout[ \\t]+(?:(?:--(?:foreground|preserve-status|verbose)|--(?:kill-after|signal)=[A-Za-z0-9_.+-]+|--(?:kill-after|signal)[ \\t]+[A-Za-z0-9_.+-]+|-v|-[ks][ \\t]+[A-Za-z0-9_.+-]+|-[ks][A-Za-z0-9_.+-]+)[ \\t]+)*(?:--[ \\t]+)?\\d+(?:\\.\\d+)?[smhd]?[ \\t]+'),
   /^time[ \t]+(?:--[ \t]+)?/,
   /^nice(?:[ \t]+-n[ \t]+-?\d+|[ \t]+-\d+)?[ \t]+(?:--[ \t]+)?/,
   /^stdbuf(?:[ \t]+-[ioe][LN0-9]+)+[ \t]+(?:--[ \t]+)?/,

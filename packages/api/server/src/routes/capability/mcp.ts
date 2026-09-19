@@ -88,7 +88,7 @@ function saveIpcConfig(cfg: { servers: McpEntry[]; disabled: string[] }): Promis
 function mergedServers(): McpEntry[] {
   const cfg = loadConfig()
   const ipc = loadIpcConfig()
-  const fromConfig: McpEntry[] = Object.entries(cfg.mcpServers ?? {}).map(([name, spec]) => {
+  const fromConfig: McpEntry[] = Object.entries(cfg.mcpServers).map(([name, spec]) => {
     // Stdio vs http union — pick the fields that exist on the
     // concrete variant so the IPC payload stays uniform. Remote
     // entries keep their url/headers shape (no fake stdio command).
@@ -118,7 +118,9 @@ function mergedServers(): McpEntry[] {
   for (const s of fromConfig) byName.set(s.name, s)
   for (const raw of ipc.servers) {
     // Same legacy normalisation for mcp.json rows (command slot holding a URL).
-    const s: McpEntry = isHttpUrlCommand(raw.command) ? { ...raw, url: raw.command!.trim(), command: undefined } : raw
+    const s: McpEntry = isHttpUrlCommand(raw.command)
+      ? { ...raw, url: (raw.command ?? '').trim(), command: undefined }
+      : raw
     byName.set(s.name, s) // IPC wins on conflict
   }
   return [...byName.values()]
@@ -194,7 +196,7 @@ app.get('/preview', async (c) => {
   const src =
     (registryId ? sources.find(s => s.id === registryId) : undefined) ??
     sources.find(s => s.id === 'mcp-official') ??
-    sources[0]
+    sources.at(0)
   if (!src) return c.json({ error: 'No MCP source available' }, 404)
   try {
     const detail = await registry.mcpOfficialDetail(src, id)
@@ -242,7 +244,7 @@ async function buildServerList(): Promise<unknown[]> {
                 ? 'error'
                 : 'connected'
           : 'idle',
-      toolCount: cached?.toolNames?.length ?? 0,
+      toolCount: cached?.toolNames.length ?? 0,
       lastError: cached?.error,
       // 401/403 (or an OAuth park) is a verdict of its own — the panel offers
       // the authorization flow instead of a blanket failure.
@@ -276,7 +278,7 @@ const HttpAddSchema = z.object({
 const AddSchema = z.union([StdioAddSchema, HttpAddSchema])
 
 app.post('/', async (c) => {
-  const raw = await c.req.json().catch(() => ({}))
+  const raw = (await c.req.json().catch(() => ({}))) as unknown
   const parsed = AddSchema.safeParse(raw)
   if (!parsed.success) {
     return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
@@ -340,14 +342,14 @@ app.put('/:id', async (c) => {
   const cfg = loadIpcConfig()
   const idx = cfg.servers.findIndex(s => s.id === id)
   if (idx < 0) return c.json({ error: 'Not found' }, 404)
-  const raw = await c.req.json().catch(() => ({}))
+  const raw = (await c.req.json().catch(() => ({}))) as unknown
   const parsed = UpdateSchema.safeParse(raw)
   if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
   const prev = cfg.servers[idx]
   cfg.servers.splice(idx, 1, { id, ...parsed.data, source: 'ipc' as const })
   // AMEND lifts the id out of `disabled` — editing a manifest implies
   // the user wants this server live; toggle stays the explicit disable.
-  if (cfg.disabled?.includes(id)) cfg.disabled = cfg.disabled.filter(n => n !== id)
+  if (cfg.disabled.includes(id)) cfg.disabled = cfg.disabled.filter(n => n !== id)
   await saveIpcConfig(cfg)
   // connectServer reconciles the dsh rows — the changed spec forces a
   // disconnect + reconnect under the same id. ONE handshake for the whole
@@ -408,7 +410,7 @@ app.post('/:id/test', async (c) => {
   if (entry.url || isHttpUrlCommand(entry.command)) {
     const oauth = entry.auth === 'oauth'
     const auth = oauth ? await oauthAuthorization(entry.name) : undefined
-    const r = await probeRemoteMcp((entry.url ?? entry.command)!.trim(), {
+    const r = await probeRemoteMcp((entry.url ?? entry.command ?? '').trim(), {
       ...(entry.headers ?? {}),
       ...(auth ? { Authorization: auth } : {}),
     })
@@ -456,7 +458,7 @@ app.post('/:id/toggle', async (c) => {
   // out of scope (the user edits config.json directly). The UI
   // hides the affordance; the route enforces it.
   if (entry.source === 'config') return c.json({ error: 'Config-sourced servers are read-only' }, 403)
-  const raw = await c.req.json().catch(() => ({}))
+  const raw = (await c.req.json().catch(() => ({}))) as unknown
   const parsed = McpToggleSchema.safeParse(raw)
   if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
   const r = await setServerEnabled(id, parsed.data.enabled)

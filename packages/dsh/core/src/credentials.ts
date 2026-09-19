@@ -14,7 +14,7 @@ import type { Context } from '@deepseek-ai/cordis'
  *  A reference the launch environment supplies is read-only and refused by the
  *  seam, which surfaces here as the same throw. */
 export async function setStoredCredential(ctx: Context, ref: string, value: string): Promise<void> {
-  const seam = ctx.credentials
+  const seam = ctx.get('credentials')
   if (!seam) throw new Error('credential store unavailable')
   for (let attempt = 1; ; attempt++) {
     try {
@@ -34,7 +34,7 @@ export async function setStoredCredential(ctx: Context, ref: string, value: stri
  *  nothing stored under it. A declared name outside the reference grammar is
  *  one nothing could ever resolve: it reads as unset rather than throwing. */
 export async function describeStoredCredential(ctx: Context, ref: string): Promise<CredentialInfo> {
-  const seam = ctx.credentials
+  const seam = ctx.get('credentials')
   if (!seam || !isCredentialRefName(ref)) return { configured: false, writable: false }
   return seam.describe(credentialRef(ref))
 }

@@ -28,15 +28,14 @@ const LAYERS = ['policy', 'user', 'project', 'local', 'session'] as const
  *  equals or starts with it. */
 function ruleMatches(rule: PermissionRule, toolName: string, args: Record<string, unknown>): boolean {
   if (rule.toolName !== toolName) return false
-  if (!rule.ruleContent) return true
+  const content = rule.ruleContent
+  if (!content) return true
   if (toolName === 'bash') {
     const cmd = typeof args.command === 'string' ? args.command.trimStart() : ''
-    const prefix = rule.ruleContent.replace(/:\s*\*$/, '').trim()
+    const prefix = content.replace(/:\s*\*$/, '').trim()
     return prefix.length > 0 && cmd.startsWith(prefix)
   }
-  return Object.values(args).some(
-    v => typeof v === 'string' && (v === rule.ruleContent || v.startsWith(rule.ruleContent!)),
-  )
+  return Object.values(args).some(v => typeof v === 'string' && (v === content || v.startsWith(content)))
 }
 
 export function matchPermissionPattern(toolName: string, args: Record<string, unknown>): PermMatch | null {
@@ -46,7 +45,7 @@ export function matchPermissionPattern(toolName: string, args: Record<string, un
     const rules = perm[layer]
     if (!Array.isArray(rules)) continue
     for (const rule of rules) {
-      if (!rule || typeof rule.toolName !== 'string' || !ruleMatches(rule, toolName, args)) continue
+      if (typeof rule.toolName !== 'string' || !ruleMatches(rule, toolName, args)) continue
       // Deny wins globally; ask wins over allow and read-only auto-allow
       // (CC semantics: an explicit ask rule forces a prompt even when an
       // allow rule or a read-only heuristic would otherwise let it through).
@@ -56,7 +55,7 @@ export function matchPermissionPattern(toolName: string, args: Record<string, un
       if (rule.behavior === 'ask') {
         return { layer, behavior: 'ask', toolName: rule.toolName, ruleContent: rule.ruleContent }
       }
-      if (rule.behavior === 'allow' && !allow) {
+      if (!allow) {
         allow = { layer, behavior: 'allow', toolName: rule.toolName, ruleContent: rule.ruleContent }
       }
     }

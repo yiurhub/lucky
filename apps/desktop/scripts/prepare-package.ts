@@ -35,7 +35,7 @@ function targetPlatform(): { platform: 'darwin' | 'linux' | 'win'; arch: string 
 }
 
 const appDependencies = Object.keys(
-  JSON.parse(readFileSync(join(APP_ROOT, 'package.json'), 'utf8')).dependencies ?? {},
+  (JSON.parse(readFileSync(join(APP_ROOT, 'package.json'), 'utf8')) as { dependencies?: unknown }).dependencies ?? {},
 )
 
 /** Drop every entry the shipped tree has no use for, in place. */

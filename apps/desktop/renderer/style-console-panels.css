@@ -1115,7 +1115,15 @@ body[data-ds-dark-theme] .provider-icon-fallback {
   background: var(--dsw-alias-bg-module-platform);
   font: 600 16px/1 var(--dsw-font-family);
   user-select: none;
+  /* The tile is the row's visual anchor — it carries the hover and press
+     feedback so a click reads inside the card, not only at its border. */
+  transform: scale(1);
+  transition:
+    transform var(--ds-transition-duration) var(--ease-spring),
+    background var(--ds-transition-duration) var(--ds-ease-in-out);
 }
+.hit-card.is-clickable:hover .hit-card-icon { background: var(--dsw-alias-interactive-bg-hover); }
+.hit-card.is-clickable:active .hit-card-icon { transform: scale(0.94); }
 /* Bare variant — a REAL brand icon carries its own colors; the chip
    keeps its box so rows stay aligned. */
 .hit-card-icon--bare { color: var(--dsw-alias-label-primary); }
@@ -1342,13 +1350,24 @@ body[data-ds-dark-theme] .provider-icon-fallback {
 .hit-tag--ok { color: var(--dsw-alias-state-success-primary); border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 40%, transparent); }
 
 
+/* The toggle's status annotation — the tint fades between ON and OFF
+   instead of snapping, so the flip reads as one gesture with the row's
+   own pop. */
+.hit-card-status {
+  transition:
+    color var(--ds-transition-duration) var(--ds-ease-in-out),
+    border-color var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .hit-card { animation: none; transition: none; }
+  .hit-card-icon { transition: none; }
   /* A size change is motion too — the toggle still reads through the .is-off
      dim and the status text, and the press still fires the click. */
   .hit-card.is-toggling,
   .hit-card.is-clickable:active,
   .reg-card-mini-btn:active:not(:disabled) { scale: none; }
+  .hit-card.is-clickable:active .hit-card-icon { transform: none; }
   .hit-card.is-connecting::after,
   .hit-card.is-just-installed,
   .hit-card.is-just-installed .hit-card-installed,

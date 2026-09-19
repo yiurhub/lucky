@@ -17,7 +17,7 @@ const editPersonaSchema = z
     voice: z.string().optional(),
     emotionVector: z.array(z.string()).optional(),
   })
-  .refine(p => Object.values(p).some(v => v !== undefined), { message: 'At least one field must be provided' })
+  .refine(p => Object.keys(p).length > 0, { message: 'At least one field must be provided' })
 
 export const editPersonaTool = ToolMeta({ displayKeys: ['name'], mutates: true })(
   defineTool(
@@ -28,7 +28,7 @@ export const editPersonaTool = ToolMeta({ displayKeys: ['name'], mutates: true }
       // *current* persona, not for bootstrapping a missing one. (The
       // persona service initialises a default on first run; if it's
       // missing at this point something's wrong upstream.)
-      const personaId = (await getSessionPersona(sid))?.id
+      const personaId = (await getSessionPersona(sid)).id
       if (!personaId) {
         return `Error: no persona is attached to session "${sid}". ` + 'Nothing to edit.'
       }

@@ -52,7 +52,10 @@ function formatPrompt(template: string, payload: unknown): string {
           break
         }
       }
-      return val != null ? String(val) : `{${path}}`
+      if (val === null || val === undefined) return `{${path}}`
+      if (typeof val === 'string') return val
+      if (typeof val === 'number' || typeof val === 'boolean') return String(val)
+      return JSON.stringify(val)
     })
   }
   return out
@@ -65,8 +68,8 @@ export async function buildWebhookRouter(): Promise<Hono> {
   const app = new Hono()
   const cfg = await loadGatewayConfig()
   for (const [instanceId, pcfg] of Object.entries(cfg.platforms)) {
-    if (pcfg.platform !== 'webhook' || !pcfg.enabled) continue
-    const routes = (pcfg.extra.routes as WebhookRoute[]) ?? []
+    if (pcfg?.platform !== 'webhook' || !pcfg.enabled) continue
+    const routes = Array.isArray(pcfg.extra.routes) ? (pcfg.extra.routes as WebhookRoute[]) : []
     for (const route of routes) {
       if (!route.path || !route.secret || !route.prompt) {
         log.warn({ route: route.path }, 'webhook route missing path/secret/prompt — skipped')
@@ -108,7 +111,7 @@ export async function buildWebhookRouter(): Promise<Hono> {
           const target = parseDeliveryTarget(route.deliver)
           if (reply) await deliver(target, reply)
         }
-        return c.json({ ok: true, reply: reply?.slice(0, 500) })
+        return c.json({ ok: true, reply: reply.slice(0, 500) })
       })
       log.info({ path: fullPath, instance: instanceId }, 'webhook route mounted')
     }

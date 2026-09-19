@@ -28,13 +28,13 @@ export async function sessionReasoning(modelId?: string): Promise<LlmModelReason
     const { isDshHostReady, getDshContext } = await import('@lucky/dsh-core/host.js')
     if (!isDshHostReady()) return null
     const { splitModelId } = await import('./config.js')
-    const route = await splitModelId(modelId || loadConfig().defaults?.model?.primary || '')
+    const route = await splitModelId(modelId || loadConfig().defaults.model.primary || '')
     if (!route.model) return null
     const ctx = await getDshContext()
     const llm = (ctx as unknown as { llm?: LlmFace }).llm
     if (!llm) return null
     const info = await llm.resolveModelInfo(route.provider, route.model)
-    if (!info?.reasoning?.efforts.length) return null
+    if (!info.reasoning?.efforts.length) return null
     const reasoning = { ...info.reasoning }
     if (!reasoning.defaultEffort) {
       const { ReasoningEffortId } = await import('@deepseek-ai/dsh-llm')
@@ -61,7 +61,7 @@ export async function computeSessionStats(id: string): Promise<SessionStats | nu
   // along with the effective model: a default-model switch (providers page)
   // must re-resolve reasoning metadata even when the log version stands still.
   const version = await dshLogVersion(id).catch(() => null)
-  const modelId = session.config.model || loadConfig().defaults?.model?.primary || ''
+  const modelId = session.config.model || loadConfig().defaults.model.primary || ''
   const key = `stats:${id}:${version != null ? `dsh${version}` : 'live'}:${modelId}`
   return cachedByMtimes(key, [], async () => {
     // Effective model: a session with an empty model follows the global
@@ -94,9 +94,9 @@ export async function computeSessionStats(id: string): Promise<SessionStats | nu
         const nonCachedInput = Math.max(0, costInputTokens - cacheRead)
         cost =
           (nonCachedInput * modelCost.input +
-            outputTokens * (modelCost.output ?? 0) +
-            cacheRead * (modelCost.cacheRead ?? 0) +
-            cacheWrite * (modelCost.cacheWrite ?? 0)) /
+            outputTokens * modelCost.output +
+            cacheRead * modelCost.cacheRead +
+            cacheWrite * modelCost.cacheWrite) /
           1_000_000
       }
     }

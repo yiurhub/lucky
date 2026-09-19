@@ -18,11 +18,10 @@ function run(command: string, args: readonly string[], env = process.env): Promi
   return new Promise((resolvePromise, reject) => {
     const child = spawn(command, args, { cwd: APP_ROOT, env, stdio: 'inherit' })
     child.once('error', reject)
-    child.once('exit', (code) =>{
-      code === 0
-        ? resolvePromise()
-        : reject(new Error(`desktop development: ${command} ${args.join(' ')} exited ${String(code)}`)) },
-    )
+    child.once('exit', (code) => {
+      if (code === 0) resolvePromise()
+      else reject(new Error(`desktop development: ${command} ${args.join(' ')} exited ${String(code)}`))
+    })
   })
 }
 

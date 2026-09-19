@@ -1,6 +1,6 @@
 import { errorMessage } from '@lucky/util-core/errors.js'
 import createLogger from '@lucky/util-core/logger.js'
-import { getEffectiveProviders } from '@lucky/providers/providers.js'
+import { getEffectiveProvider, getEffectiveProviders } from '@lucky/providers/providers.js'
 
 const log = createLogger('tts')
 
@@ -71,7 +71,7 @@ class GenericHttpTTSEngine implements TTSEngine {
   }
 
   async synthesize(data: TTSRequest, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>> {
-    const provider = getEffectiveProviders()[this.providerId]
+    const provider = getEffectiveProvider(this.providerId)
     const apiKey = provider?.apiKey
     if (!apiKey || apiKey === 'your-api-key') {
       throw new Error(`TTS ${this.providerId}: provider apiKey 未配置 (请在 ~/.lucky/config.json 里设置)`)
@@ -178,7 +178,7 @@ function nodeReadableToWeb(node: NodeJS.ReadableStream, signal?: AbortSignal): R
 function hexToBytes(hex: string): Uint8Array {
   const clean = hex.length % 2 === 0 ? hex : `0${hex}`
   const bytes = new Uint8Array(clean.length / 2)
-  for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(clean.substr(i * 2, 2), 16)
+  for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16)
   return bytes
 }
 
@@ -230,8 +230,10 @@ class TTSService {
     for (const [providerId, provider] of Object.entries(getEffectiveProviders())) {
       const ttsModels = provider.models.filter(m => m.input.includes('tts') && m.url)
       for (const model of ttsModels) {
+        const url = model.url
+        if (!url) continue
         const engineId = `${providerId}/${model.id}`
-        this.register(new GenericHttpTTSEngine(engineId, providerId, model.id, model.url!))
+        this.register(new GenericHttpTTSEngine(engineId, providerId, model.id, url))
       }
     }
   }

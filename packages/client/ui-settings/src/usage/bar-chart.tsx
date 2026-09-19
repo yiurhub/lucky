@@ -34,7 +34,7 @@ interface AxisCursorProps {
   y?: number
   width?: number
   height?: number
-  points?: readonly { x?: number; y?: number }[]
+  points?: { x?: number; y?: number }[]
   color?: string
 }
 
@@ -44,7 +44,7 @@ function AxisLineCursor({ x, y, width, height, points, color }: AxisCursorProps)
   if (Array.isArray(points) && points.length >= 2) {
     const p0 = points[0]
     const p1 = points[1]
-    if (p0 && p1 && p0.x != null && p1.x != null) {
+    if (p0.x != null && p1.x != null) {
       return <line x1={p0.x} y1={p0.y ?? p1.y} x2={p0.x} y2={p1.y ?? p0.y} stroke={color} strokeWidth={1} />
     }
   }
@@ -61,10 +61,10 @@ export function BarChart({ handle }: { handle: UsageFetchHandle }): React.JSX.El
     () =>
       (block?.daily ?? []).map(d => ({
         date: d.date,
-        hit: d.cacheRead ?? 0,
-        miss: d.inputTokens ?? 0,
-        write: d.cacheWrite ?? 0,
-        out: d.outputTokens ?? 0,
+        hit: d.cacheRead,
+        miss: d.inputTokens,
+        write: d.cacheWrite,
+        out: d.outputTokens,
       })),
     [block],
   )

@@ -70,7 +70,7 @@ export function McpTab(): React.JSX.Element {
   // (the OAuth flow waits on a browser round-trip).
   const [testing, setTesting] = useState<Set<string>>(new Set())
   const [authorizing, setAuthorizing] = useState<Set<string>>(new Set())
-  const [flash, setFlash] = useState<Record<string, McpTestFlash>>({})
+  const [flash, setFlash] = useState<Record<string, McpTestFlash | undefined>>({})
   const [removing, setRemoving] = useState<Set<string>>(new Set())
   const [toggling, setToggling] = useState<Set<string>>(new Set())
   // Set on unmount so the authorization poll stops touching state.
@@ -81,6 +81,24 @@ export function McpTab(): React.JSX.Element {
     },
     [],
   )
+  // Ids whose authorization wait the user waved off. The browser flow keeps
+  // running server-side; the panel just stops watching it.
+  const authStopped = useRef(new Set<string>())
+
+  /** Transient verdict painted over a card. The pill fades itself out ~1.5s
+   *  after `at`, and a newer flash for the same row takes the slot over. */
+  function flashFor(id: string, verdict: Omit<McpTestFlash, 'at'>): void {
+    setFlash(prev => ({ ...prev, [id]: { ...verdict, at: Date.now() } }))
+    window.setTimeout(() => {
+      setFlash((prev) => {
+        const cur = prev[id]
+        if (!cur || Date.now() - cur.at < 1500) return prev
+        const next = { ...prev }
+        Reflect.deleteProperty(next, id)
+        return next
+      })
+    }, 1600)
+  }
   // True while HubSearch is showing registry hit rows — the SERVERS list
   // below steps aside so the results replace it, and returns once the
   // query is cleared.
@@ -90,7 +108,7 @@ export function McpTab(): React.JSX.Element {
   const fetchFast = async (): Promise<McpServer[]> => {
     try {
       const list = await window.lucky.mcp.list()
-      const mapped = Array.isArray(list) ? list.map((s: any) => ({ ...s, enabled: s.enabled !== false })) : []
+      const mapped: McpServer[] = Array.isArray(list) ? list : []
       setServers(mapped)
       setLoadError(null)
       return mapped
@@ -116,7 +134,7 @@ export function McpTab(): React.JSX.Element {
     setRefreshing(true)
     try {
       const list = await window.lucky.mcp.refresh()
-      setServers(Array.isArray(list) ? list.map((s: any) => ({ ...s, enabled: s.enabled !== false })) : [])
+      setServers(Array.isArray(list) ? list : [])
       setLoadError(null)
     } catch (e) {
       setLoadError(e instanceof Error ? errorMessage(e) : String(e))
@@ -159,25 +177,10 @@ export function McpTab(): React.JSX.Element {
         try {
           const r = await window.lucky.mcp.test(id)
           probeOk = !!r?.ok || !!r?.needsAuth
-          setFlash(prev => ({
-            ...prev,
-            [id]: { ok: probeOk, needsAuth: !!r?.needsAuth, backendDown: !r || !!r.backendDown, at: Date.now() },
-          }))
+          flashFor(id, { ok: probeOk, needsAuth: !!r?.needsAuth, backendDown: !r || !!r.backendDown })
         } catch {
-          setFlash(prev => ({ ...prev, [id]: { ok: false, backendDown: true, at: Date.now() } }))
+          flashFor(id, { ok: false, backendDown: true })
         }
-        window.setTimeout(() => {
-          setFlash((prev) => {
-            const cur = prev[id]
-            if (!cur) return prev
-            if (Date.now() - cur.at >= 1500) {
-              const next = { ...prev }
-              delete next[id]
-              return next
-            }
-            return prev
-          })
-        }, 1600)
         if (!probeOk) return
       }
       // Optimistic flip + toggle, then re-read the list so the new live
@@ -231,8 +234,8 @@ export function McpTab(): React.JSX.Element {
     savedMsg: string,
   ): { ok: boolean; error?: string } {
     if (!r.ok) return { ok: false, error: r.error ?? `HTTP ${r.status}` }
-    if (r.data?.needsAuth) return { ok: true }
-    if (r.data?.status === 'error') return { ok: false, error: r.data.error ?? savedMsg }
+    if (r.data.needsAuth) return { ok: true }
+    if (r.data.status === 'error') return { ok: false, error: r.data.error ?? savedMsg }
     return { ok: true }
   }
   async function add(payload: McpAddPayload): Promise<{ ok: boolean; error?: string }> {
@@ -259,17 +262,17 @@ export function McpTab(): React.JSX.Element {
   function remove(id: string): void {
     if (removing.has(id)) return
     setRemoving(prev => new Set(prev).add(id))
-    window.setTimeout(async () => {
-      try {
-        await window.lucky.mcp.remove(id)
-        await fetchFresh()
-      } finally {
-        setRemoving((prev) => {
-          const next = new Set(prev)
-          next.delete(id)
-          return next
+    window.setTimeout(() => {
+      void window.lucky.mcp
+        .remove(id)
+        .then(() => fetchFresh())
+        .finally(() => {
+          setRemoving((prev) => {
+            const next = new Set(prev)
+            next.delete(id)
+            return next
+          })
         })
-      }
     }, 280)
   }
   async function test(id: string): Promise<void> {
@@ -277,26 +280,10 @@ export function McpTab(): React.JSX.Element {
     setTesting(prev => new Set(prev).add(id))
     try {
       const r = await window.lucky.mcp.test(id)
-      const ok = !!r?.ok
-      setFlash(prev => ({
-        ...prev,
-        [id]: { ok, needsAuth: !!r?.needsAuth, backendDown: !r || !!r.backendDown, at: Date.now() },
-      }))
-      window.setTimeout(() => {
-        setFlash((prev) => {
-          const cur = prev[id]
-          if (!cur) return prev
-          if (Date.now() - cur.at >= 1500) {
-            const next = { ...prev }
-            delete next[id]
-            return next
-          }
-          return prev
-        })
-      }, 1600)
+      flashFor(id, { ok: !!r?.ok, needsAuth: !!r?.needsAuth, backendDown: !r || !!r.backendDown })
       await fetchFast()
     } catch {
-      setFlash(prev => ({ ...prev, [id]: { ok: false, backendDown: true, at: Date.now() } }))
+      flashFor(id, { ok: false, backendDown: true })
     } finally {
       setTesting((prev) => {
         const next = new Set(prev)
@@ -305,12 +292,20 @@ export function McpTab(): React.JSX.Element {
       })
     }
   }
-  /** Start the backend's OAuth flow for a parked server, then re-read the
-   *  list until the park clears. The backend answers as soon as the flow is
-   *  launched (the browser callback is minutes away), so this poll is what
-   *  reports the outcome. */
+  /** Start the backend's OAuth flow for a parked server, then watch the list
+   *  until the park clears. The backend's own flow has a five-minute
+   *  browser-callback budget, so this is a background wait rather than a
+   *  lock: only this row's button changes, and a second click on it stops the
+   *  watch (the flow itself keeps running server-side). */
   async function authorize(id: string): Promise<void> {
-    if (authorizing.has(id)) return
+    // Second click = stop waiting. The row goes back to whatever the next
+    // list paint reports, so a flow finished in the browser in the meantime
+    // still shows up as connected.
+    if (authorizing.has(id)) {
+      authStopped.current.add(id)
+      return
+    }
+    authStopped.current.delete(id)
     setAuthorizing(prev => new Set(prev).add(id))
     try {
       const r = await window.lucky.mcp.authenticate(id)
@@ -324,10 +319,17 @@ export function McpTab(): React.JSX.Element {
       }
       for (let i = 0; i < AUTH_POLL_ATTEMPTS && !gone.current; i++) {
         await new Promise(resolve => window.setTimeout(resolve, AUTH_POLL_MS))
+        if (authStopped.current.has(id)) return
         const list = await fetchFast()
-        if (!list.some(s => s.id === id && s.needsAuth)) break
+        if (!list.some(s => s.id === id && s.needsAuth)) {
+          // Park cleared — the row is authorized. The flash carries the
+          // payoff instead of leaving a silent card swap.
+          flashFor(id, { ok: true })
+          return
+        }
       }
     } finally {
+      authStopped.current.delete(id)
       setAuthorizing((prev) => {
         const next = new Set(prev)
         next.delete(id)
@@ -387,7 +389,7 @@ export function McpTab(): React.JSX.Element {
       <div className="skills-installed" hidden={searchActive}>
         <div className="skills-zone-head">
           <span className="skills-zone-eyebrow">SERVERS</span>
-          <span className="skills-zone-meta">{servers === null ? '加载中…' : `${(servers ?? []).length} 个`}</span>
+          <span className="skills-zone-meta">{servers === null ? '加载中…' : `${servers.length} 个`}</span>
         </div>
 
         {loadError ? (
@@ -514,6 +516,7 @@ function McpCard({
     server.source === 'config' ? '' : 'is-clickable',
     !server.enabled ? 'is-off' : enabledAndErr ? 'is-error' : '',
     testing ? 'is-testing' : '',
+    authorizing ? 'is-authorizing' : '',
     toggling ? 'is-toggling' : '',
     flash ? (flash.ok ? 'is-flash-ok' : 'is-flash-err') : '',
     removing ? 'is-removing' : '',
@@ -584,7 +587,12 @@ function McpCard({
           )}
         </div>
         <div className="hit-card-tags">
-          <span className={`hit-tag hit-card-status${statusTagClass}`}>{stateLabel}</span>
+          <span className={m(`hit-tag hit-card-status${statusTagClass}`)}>{stateLabel}</span>
+          {authorizing ? (
+            <span className={m('hit-tag hit-tag--accent')} title="已打开浏览器，等待 OAuth 回调">
+              等待授权…
+            </span>
+          ) : null}
           {readOnly ? (
             <span className="hit-tag" title="来源：config.json（只读）">
               config.json
@@ -611,18 +619,26 @@ function McpCard({
             {server.needsAuth ? (
               <button
                 type="button"
-                className="reg-card-mini-btn"
+                className={m(`reg-card-mini-btn mcp-auth-btn${authorizing ? ' is-running' : ''}`)}
                 onClick={(e) => {
                   e.stopPropagation()
                   onAuthorize()
                 }}
-                disabled={authorizing}
-                title="在浏览器中完成 OAuth 授权"
-                aria-label={`授权 ${server.name}`}
+                title={
+                  authorizing
+                    ? '已在浏览器打开授权页 · 点此停止等待（授权本身不受影响）'
+                    : '在浏览器中完成 OAuth 授权'
+                }
+                aria-label={authorizing ? `停止等待 ${server.name} 授权` : `授权 ${server.name}`}
               >
-                <span className={authorizing ? m('reg-card-spinner') : ''} aria-hidden>
-                  {authorizing ? null : <Icon name="globe" size={11} />}
-                </span>
+                {authorizing ? (
+                  <>
+                    <span className={m('mcp-auth-ring')} aria-hidden />
+                    <Icon name="close" size={10} />
+                  </>
+                ) : (
+                  <Icon name="globe" size={11} />
+                )}
               </button>
             ) : null}
             {server.command || server.url ? (

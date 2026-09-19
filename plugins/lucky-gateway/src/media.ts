@@ -72,10 +72,12 @@ export function describeAttachments(attachments: InboundAttachment[] | undefined
 export function imageTurnInputs(
   attachments: InboundAttachment[] | undefined,
 ): Array<{ data: Uint8Array; mediaType: string; name?: string }> | undefined {
-  const images = (attachments ?? []).filter(a => a.kind === 'image' && a.data)
+  const images = (attachments ?? []).filter(
+    (a): a is InboundAttachment & { data: string } => a.kind === 'image' && !!a.data,
+  )
   if (!images.length) return undefined
   return images.map(a => ({
-    data: Buffer.from(a.data!, 'base64'),
+    data: Buffer.from(a.data, 'base64'),
     mediaType: a.mediaType ?? 'image/png',
     name: a.name,
   }))

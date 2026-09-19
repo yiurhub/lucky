@@ -36,9 +36,9 @@ export function monogram(name: string): string {
     .split(/\s+/)
     .filter(Boolean)
   if (words.length === 0) return '?'
-  const first = [...words[0]]
-  if (words.length === 1) return first.slice(0, 2).join('')
-  return (first[0] + [...words[1]][0]).toUpperCase()
+  const first = words[0]
+  if (words.length === 1) return first.slice(0, 2)
+  return (first[0] + words[1][0]).toUpperCase()
 }
 
 /** Stable hue per name, so a provider without brand art keeps the same tile

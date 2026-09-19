@@ -121,7 +121,7 @@ const ruleLabel = (r: { toolName: string; ruleContent?: string }): string =>
 function flatten(byLayer: PermissionRulesByLayer): FlatRule[] {
   const out: FlatRule[] = []
   for (const layer of LAYER_ORDER) {
-    const arr = byLayer[layer] ?? []
+    const arr = byLayer[layer]
     arr.forEach((rule, index) => out.push({ ...rule, layer, index }))
   }
   return out
@@ -338,15 +338,15 @@ export function PermissionsPanel(): React.JSX.Element {
         />
       ) : (
         <div className={sc('perm-groups')}>
-          <RuleGroup title="Allow" rules={allowRules} removing={removing} onRemove={remove} variant="allow" />
+          <RuleGroup title="Allow" rules={allowRules} removing={removing} onRemove={(r) => { void remove(r) }} variant="allow" />
           <RuleGroup
             title="Ask"
             rules={flat.filter(r => r.behavior === 'ask')}
             removing={removing}
-            onRemove={remove}
+            onRemove={(r) => { void remove(r) }}
             variant="ask"
           />
-          <RuleGroup title="Deny" rules={denyRules} removing={removing} onRemove={remove} variant="deny" />
+          <RuleGroup title="Deny" rules={denyRules} removing={removing} onRemove={(r) => { void remove(r) }} variant="deny" />
         </div>
       )}
     </section>

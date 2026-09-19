@@ -38,7 +38,7 @@ const CONFIG_PATH = join(getLuckyDir(), 'config.json')
 
 /** Reassignable config singleton — updated in place by `loadConfig`; plugins
  *  read this live. */
-export let config: LuckyConfig = null!
+export let config!: LuckyConfig
 
 // In-process cache state.
 let cachedSig: string | null = null
@@ -147,7 +147,7 @@ export function loadConfig(): LuckyConfig {
   ensureLuckyDir()
   const sig = readSig()
 
-  if (config && sig && cachedSig === sig && cachedEnvSnap && !envSnapshotChanged(cachedEnvSnap)) {
+  if (cachedSig !== null && sig === cachedSig && cachedEnvSnap !== null && !envSnapshotChanged(cachedEnvSnap)) {
     return config
   }
 
@@ -163,9 +163,9 @@ export function loadConfig(): LuckyConfig {
   }
 
   const rawText = readFileSync(CONFIG_PATH, 'utf-8')
-  let raw: any
+  let raw: Record<string, unknown>
   try {
-    raw = JSON.parse(rawText)
+    raw = JSON.parse(rawText) as Record<string, unknown>
   } catch (err) {
     return recoverFromParseFailure(sig, `JSON parse (${errorMessage(err)})`)
   }
@@ -173,7 +173,7 @@ export function loadConfig(): LuckyConfig {
   try {
     const migrated = { ...raw }
     runMigrations(migrated)
-    const merged = deepMerge(createDefaultConfig(), migrated)
+    const merged = deepMerge(createDefaultConfig(), migrated as Partial<LuckyConfig>)
     const validated = LuckyConfigSchema.parse(merged)
     const expanded = expandEnvVars(validated)
     commit(validated, expanded, sig)
@@ -192,9 +192,9 @@ export interface WriteConfigOptions {
 }
 
 /** Read the raw (un-normalised, un-expanded) on-disk config, or {} if absent. */
-function readRawConfig(): any {
+function readRawConfig(): Record<string, unknown> {
   try {
-    return JSON.parse(readFileSync(CONFIG_PATH, 'utf-8'))
+    return JSON.parse(readFileSync(CONFIG_PATH, 'utf-8')) as Record<string, unknown>
   } catch {
     return {}
   }
@@ -226,7 +226,7 @@ export function writeConfig(cfg: LuckyConfig, opts: WriteConfigOptions = {}): vo
 
   const rawExisting = readRawConfig()
   const explicit = explicitConfigPaths(rawExisting)
-  let normalized: any = preserveEnvRefTemplates(cfg, rawExisting, lastKnownGood ?? undefined)
+  let normalized = preserveEnvRefTemplates(cfg, rawExisting, lastKnownGood ?? undefined) as Record<string, unknown>
 
   if (strip) {
     const preserve = new Set<string>(explicit)

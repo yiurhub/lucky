@@ -15,7 +15,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type CSSProperties,
   type ReactElement,
   type ReactNode,
 } from 'react'
@@ -216,7 +215,7 @@ export function Dropdown<V extends string = string>({
       setHighlight(h => Math.max(h - 1, 0))
     } else if (e.key === 'Enter') {
       e.preventDefault()
-      const pick = filtered[highlight]
+      const pick = filtered.at(highlight)
       if (pick) {
         if (multi && onToggle) {
           onToggle(pick.value)
@@ -358,7 +357,7 @@ export function Dropdown<V extends string = string>({
           ref={inputRef}
           className="ui-dropdown-input"
           type="text"
-          value={open ? filter : multi ? '' : (active?.label ?? value ?? '')}
+          value={open ? filter : multi ? '' : (active?.label ?? value)}
           onChange={(e) => {
             setFilter(e.currentTarget.value)
             if (!open) setOpen(true)
@@ -432,7 +431,7 @@ export function Dropdown<V extends string = string>({
           ref={triggerRef as React.RefObject<HTMLButtonElement>}
           type="button"
           className={`ui-dropdown-trigger${multi ? ' is-multi' : ''}`}
-          onClick={() => !disabled && setOpen(o => !o)}
+          onClick={() => { if (!disabled) setOpen(o => !o) }}
           disabled={disabled}
           aria-haspopup="listbox"
           aria-expanded={open}

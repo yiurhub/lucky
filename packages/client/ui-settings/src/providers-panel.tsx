@@ -108,34 +108,35 @@ export function ProvidersPanel(): React.JSX.Element {
     void fetchRows()
   }, [])
 
-  async function remove(id: string): Promise<void> {
+  function remove(id: string): void {
     if (removing.has(id)) return
     setRemoving(prev => new Set(prev).add(id))
-    window.setTimeout(async () => {
-      try {
-        const r = await window.lucky.providers.remove(id)
-        if (!r) setLoadError('后端不可达 — 检查 lucky 是否在运行')
-        await fetchRows()
-      } catch (e) {
-        setLoadError(e instanceof Error ? errorMessage(e) : String(e))
-      } finally {
-        setRemoving((prev) => {
-          const next = new Set(prev)
-          next.delete(id)
-          return next
+    window.setTimeout(() => {
+      void window.lucky.providers
+        .remove(id)
+        .then(async (r) => {
+          if (!r) setLoadError('后端不可达 — 检查 lucky 是否在运行')
+          await fetchRows()
         })
-      }
+        .catch((e: unknown) => { setLoadError(e instanceof Error ? errorMessage(e) : String(e)) })
+        .finally(() => {
+          setRemoving((prev) => {
+            const next = new Set(prev)
+            next.delete(id)
+            return next
+          })
+        })
     }, 280)
   }
 
   async function setDefault(providerId: string, modelId: string): Promise<void> {
     try {
       const r = await window.lucky.providers.setDefault(providerId, { modelId })
-      if (r && 'error' in r) {
+      if ('error' in r) {
         setLoadError(r.error)
         return
       }
-      if (r && 'primary' in r) setDefaultModel(r.primary)
+      if ('primary' in r) setDefaultModel(r.primary)
       await fetchRows()
     } catch (e) {
       setLoadError(e instanceof Error ? errorMessage(e) : String(e))
@@ -216,7 +217,7 @@ export function ProvidersPanel(): React.JSX.Element {
                 removing={removing.has(r.id)}
                 onEdit={() => { setEditing(r) }}
                 onConfigureUsage={() => { setUsageFor(r) }}
-                onRemove={() => void remove(r.id)}
+                onRemove={() => { remove(r.id) }}
                 onSetDefault={modelId => void setDefault(r.id, modelId)}
               />
             ))}

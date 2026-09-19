@@ -219,7 +219,7 @@ export function UsageScriptModal({
       if (!provider) throw new Error('未选择 provider')
       if (!isNative && script.enabled && !(script.code ?? '').trim()) throw new Error('脚本内容不能为空')
       const r = await window.lucky.providers.saveUsage(provider.id, script)
-      if (!r || 'error' in r) throw new Error(r && 'error' in r ? r.error : '保存失败')
+      if ('error' in r) throw new Error(r.error)
       await queryClient.invalidateQueries({ queryKey: usageKeys.script(provider.id) })
       onSaved()
     },
@@ -267,7 +267,7 @@ export function UsageScriptModal({
     >
       <div className={sc('cp-card is-row')}>
         <span className={sc('cp-card-title')}>启用用量查询</span>
-        <Toggle checked={Boolean(script.enabled)} onChange={(on) => { patch({ enabled: on }) }} label="" />
+        <Toggle checked={script.enabled} onChange={(on) => { patch({ enabled: on }) }} label="" />
       </div>
 
       {script.enabled ? (

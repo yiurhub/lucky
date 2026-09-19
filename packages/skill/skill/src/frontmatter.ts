@@ -16,14 +16,14 @@ export function parseSkillFrontmatter(content: string): {
   if (!m) return { data: null, body: content.trim() }
   let parsed: unknown
   try {
-    parsed = parseYaml(m[1] ?? '')
+    parsed = parseYaml(m[1])
   } catch {
     return { data: null, body: content.trim() }
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
     return { data: null, body: content.trim() }
   }
-  return { data: parsed as Record<string, unknown>, body: (m[2] ?? '').trim() }
+  return { data: parsed as Record<string, unknown>, body: (m[2] || '').trim() }
 }
 
 /** A non-empty string field, or `undefined`. */

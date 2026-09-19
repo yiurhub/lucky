@@ -18,7 +18,7 @@ import {
 } from 'fs'
 import { dirname, join, basename } from 'path'
 
-type Plain = Record<string, any>
+type Plain = Record<string, unknown>
 
 const ENV_REF_RE = /\$\{([^}]+)\}/g
 const ENV_REF_TEST = /\$\{[^}]+\}/
@@ -66,7 +66,7 @@ export function deepMerge<T extends Plain>(base: T, overlay: Partial<T>): T {
     const bv = out[key]
     const ovObj = ov !== null && typeof ov === 'object' && !Array.isArray(ov)
     const bvObj = bv !== null && typeof bv === 'object' && !Array.isArray(bv)
-    if (ovObj && bvObj) out[key] = deepMerge(bv, ov)
+    if (ovObj && bvObj) out[key] = deepMerge(bv as Plain, ov as Plain)
     else if (ov === null && bvObj) continue
     else out[key] = ov
   }
@@ -82,7 +82,7 @@ export function expandEnvVars<T>(obj: T, env: Record<string, string | undefined>
       return v === undefined ? m : v
     }) as unknown as T
   }
-  if (Array.isArray(obj)) return obj.map(x => expandEnvVars(x, env)) as unknown as T
+  if (Array.isArray(obj)) return (obj as unknown[]).map(x => expandEnvVars(x, env)) as unknown as T
   if (obj !== null && typeof obj === 'object') {
     const out: Plain = {}
     for (const k of Object.keys(obj)) out[k] = expandEnvVars((obj as Plain)[k], env)
@@ -130,13 +130,13 @@ export function explicitConfigPaths(
  *  Nested dicts that collapse entirely are removed so default-only subtrees
  *  never bloat the file. The caller must seed `preserve` with `configVersion`. */
 export function stripDefaultValues(config: Plain, defaults: Plain, preserve: Set<string>): Plain {
-  const strip = (value: any, def: any, path: readonly string[]): any => {
+  const strip = (value: unknown, def: unknown, path: readonly string[]): unknown => {
     if (preserve.has(joinPath(path))) return clone(value)
     if (value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length) {
-      const defObj = def && typeof def === 'object' && !Array.isArray(def) ? def : {}
+      const defObj = def !== null && typeof def === 'object' && !Array.isArray(def) ? (def as Plain) : {}
       const out: Plain = {}
       for (const k of Object.keys(value)) {
-        const s = strip(value[k], defObj[k], [...path, k])
+        const s = strip((value as Plain)[k], defObj[k], [...path, k])
         if (s !== undefined) out[k] = s
       }
       return Object.keys(out).length ? out : undefined
@@ -145,7 +145,7 @@ export function stripDefaultValues(config: Plain, defaults: Plain, preserve: Set
   }
   const result: Plain = {}
   for (const k of Object.keys(config)) {
-    const s = strip(config[k], defaults?.[k], [k])
+    const s = strip(config[k], defaults[k], [k])
     if (s !== undefined) result[k] = s
   }
   return result
@@ -156,7 +156,7 @@ export function stripDefaultValues(config: Plain, defaults: Plain, preserve: Set
  *  later persists after editing an unrelated setting, this swaps the value
  *  back to the on-disk template so an expanded plaintext secret is never
  *  written. Lists match positionally (lucky has no name-keyed env-ref lists). */
-export function preserveEnvRefTemplates(current: any, raw: any, loadedExpanded?: any): any {
+export function preserveEnvRefTemplates(current: unknown, raw: unknown, loadedExpanded?: unknown): unknown {
   if (typeof current === 'string') {
     if (typeof raw === 'string' && ENV_REF_TEST.test(raw)) {
       if (current === raw) return raw
@@ -167,13 +167,17 @@ export function preserveEnvRefTemplates(current: any, raw: any, loadedExpanded?:
   }
   if (Array.isArray(current)) {
     if (!Array.isArray(raw)) return current
-    return current.map((v, i) => preserveEnvRefTemplates(v, raw[i], loadedExpanded?.[i]))
+    const exp = Array.isArray(loadedExpanded) ? (loadedExpanded as unknown[]) : []
+    return (current as unknown[]).map((v, i) => preserveEnvRefTemplates(v, (raw as unknown[])[i], exp[i]))
   }
   if (current !== null && typeof current === 'object') {
     if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return current
+    const cur = current as Plain,
+      rw = raw as Plain,
+      exp = loadedExpanded !== null && typeof loadedExpanded === 'object' && !Array.isArray(loadedExpanded) ? (loadedExpanded as Plain) : {}
     const out: Plain = {}
-    for (const k of Object.keys(current)) {
-      out[k] = preserveEnvRefTemplates(current[k], (raw as Plain)[k], loadedExpanded?.[k])
+    for (const k of Object.keys(cur)) {
+      out[k] = preserveEnvRefTemplates(cur[k], rw[k], exp[k])
     }
     return out
   }
@@ -183,14 +187,14 @@ export function preserveEnvRefTemplates(current: any, raw: any, loadedExpanded?:
 /** Safe nested-key traversal — port of hermes `cfg_get` (config.py:6627).
  *  Returns `undefined` on a missing key or a non-object intermediate; explicit
  *  `null` is preserved (matches `dict.get` semantics). */
-export function cfgGet<T = unknown>(cfg: unknown, ...keys: string[]): T | undefined {
-  let node: any = cfg
+export function cfgGet(cfg: unknown, ...keys: string[]): unknown {
+  let node: unknown = cfg
   for (const k of keys) {
     if (node === null || typeof node !== 'object' || Array.isArray(node)) return undefined
     if (!(k in node)) return undefined
-    node = node[k]
+    node = (node as Plain)[k]
   }
-  return node as T
+  return node
 }
 
 /** Coerce a stored `configVersion` to a non-negative int (config.py:5181).
@@ -240,7 +244,7 @@ export function atomicWriteJson(path: string, data: unknown): void {
       return
     } catch (e) {
       err = e
-      if (attempt === 4 || !transient.has((e as NodeJS.ErrnoException)?.code ?? '')) break
+      if (attempt === 4 || !transient.has((e as NodeJS.ErrnoException | null)?.code ?? '')) break
       sleepSync(25 << attempt)
     }
   }

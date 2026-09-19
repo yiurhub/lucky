@@ -13,14 +13,16 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { getLuckyDir } from '@lucky/home-paths'
 import { atomicWriteJson } from '@lucky/settings/engine.js'
 import logger from '@lucky/util-core/logger.js'
+import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
+import type {
+  OAuthClientInformationMixed,
+  OAuthTokens,
+} from '@modelcontextprotocol/sdk/shared/auth.js'
 
 const log = logger('mcp-oauth')
 
 const TOKENS_DIR = join(getLuckyDir(), 'mcp-tokens')
 const CALLBACK_TIMEOUT_MS = 300_000
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- SDK exports no runtime type to bind here
-type OAuthClientProvider = any
 
 interface StoredTokens {
   access_token: string
@@ -247,7 +249,8 @@ async function dropCredentials(
 
 /** Build the OAuthClientProvider for a given MCP server. Cached per server. */
 export async function buildOAuthProvider(serverName: string, serverUrl: string): Promise<OAuthClientProvider> {
-  if (providerCache.has(serverName)) return providerCache.get(serverName)!
+  const cached = providerCache.get(serverName)
+  if (cached !== undefined) return cached
 
   // Reuse port from previously registered client, or pick a free one.
   const existingClient = await readJson<StoredClientInfo>(clientPath(serverName))
@@ -282,7 +285,7 @@ export async function buildOAuthProvider(serverName: string, serverUrl: string):
       return await readJson<StoredClientInfo>(clientPath(serverName))
     },
 
-    async saveClientInformation(info: any) {
+    async saveClientInformation(info: OAuthClientInformationMixed) {
       await writeJson(clientPath(serverName), info)
       log.info({ server: serverName }, 'Saved OAuth client info')
     },
@@ -290,13 +293,18 @@ export async function buildOAuthProvider(serverName: string, serverUrl: string):
     async tokens() {
       const stored = await readJson<StoredTokens>(tokensPath(serverName))
       if (!stored) return undefined
-      if (stored.expires_at) {
-        stored.expires_in = Math.max(0, Math.floor(stored.expires_at - Date.now() / 1000))
+      const expiresIn = stored.expires_at !== undefined
+        ? Math.max(0, Math.floor(stored.expires_at - Date.now() / 1000))
+        : stored.expires_in
+      return {
+        access_token: stored.access_token,
+        token_type: stored.token_type ?? 'Bearer',
+        ...(stored.refresh_token !== undefined ? { refresh_token: stored.refresh_token } : {}),
+        ...(expiresIn !== undefined ? { expires_in: expiresIn } : {}),
       }
-      return stored
     },
 
-    async saveTokens(tokens: any) {
+    async saveTokens(tokens: OAuthTokens) {
       await storeTokens(serverName, tokens)
       log.info({ server: serverName }, 'Saved OAuth tokens')
     },
@@ -316,7 +324,7 @@ export async function buildOAuthProvider(serverName: string, serverUrl: string):
     async redirectToAuthorization(authorizationUrl: URL) {
       log.info({ server: serverName, url: authorizationUrl.toString() }, 'OAuth authorization starting')
       console.log(`\n  OAuth authorization required for "${serverName}":`)
-      console.log(`  Opening browser: ${authorizationUrl}\n`)
+      console.log(`  Opening browser: ${authorizationUrl.toString()}\n`)
 
       // Discover OAuth metadata for token exchange
       const metadata = await discoverMetadata(serverUrl)
@@ -331,7 +339,8 @@ export async function buildOAuthProvider(serverName: string, serverUrl: string):
       const clientInfo = await readJson<StoredClientInfo>(clientPath(serverName))
       if (!clientInfo?.client_id) throw new Error('No registered OAuth client')
       const state = generateState()
-      const authUrl = new URL(metadata.authorization_endpoint!)
+      if (!metadata.authorization_endpoint) throw new Error('Cannot discover OAuth authorization endpoint')
+      const authUrl = new URL(metadata.authorization_endpoint)
       authUrl.searchParams.set('response_type', 'code')
       authUrl.searchParams.set('client_id', clientInfo.client_id)
       authUrl.searchParams.set('redirect_uri', redirectUri)

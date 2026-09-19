@@ -49,7 +49,7 @@ export const claudeMarketplaceAdapter: SkillSourceAdapter = {
       try {
         const raw = await githubRawFetch(repo, '.claude-plugin/marketplace.json')
         if (!raw) continue
-        const idx: MarketplaceIndex = JSON.parse(raw)
+        const idx = JSON.parse(raw) as MarketplaceIndex
         const entries = idx.entries ?? idx.skills ?? []
         for (const e of entries) {
           const text = `${e.name} ${e.description ?? ''}`.toLowerCase()

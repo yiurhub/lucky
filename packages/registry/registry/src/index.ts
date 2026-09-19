@@ -62,6 +62,7 @@ export interface RegistryHit {
 // Trust rank — identical at all three use sites in hermes (skills_guard.py:44).
 export const TRUST_RANK: Record<string, number> = { builtin: 2, trusted: 1, community: 0 }
 
+
 // Built-in sources — baseUrl values are adapter defaults, overridable by a
 // custom source of the same id. Skill + MCP sources mirror hermes's
 // `create_source_router` set (skills_hub.py:4055), default-enabled.
@@ -321,8 +322,7 @@ export async function installMcpCatalogEntry(name: string): Promise<RegistryHit>
   if (!hit.spec) throw new Error(`no spec for "${name}"`)
   const { loadConfig, writeConfig } = await import('@lucky/settings/store.js')
   const cfg = loadConfig()
-  if (!cfg.mcpServers) (cfg as any).mcpServers = {};
-  (cfg.mcpServers)[name] = hit.spec
+  cfg.mcpServers[name] = hit.spec
   writeConfig(cfg)
   return hit
 }
@@ -574,7 +574,7 @@ async function mcpOfficialSearch(src: RegistrySource, q: string): Promise<Regist
     if (cursor) params.set('cursor', cursor)
     const j = await httpGet<OfficialResp>(`${src.baseUrl}/v0/servers?${params.toString()}`)
     for (const e of j.servers ?? []) {
-      const n = e.server?.name
+      const n = e.server.name
       if (!n) continue
       const cur = byName.get(n)
       const curLatest = cur?._meta?.['io.modelcontextprotocol.registry/official']?.isLatest
@@ -631,7 +631,7 @@ function presetProviderSearch(src: RegistrySource, q: string): RegistryHit[] {
       identifier: `preset/${p.id}`,
       registryId: src.id,
       name: p.name,
-      description: `${p.baseUrl} · ${CURATED_MODELS[p.id]?.length ?? 0} models`,
+      description: `${p.baseUrl} · ${Object.hasOwn(CURATED_MODELS, p.id) ? CURATED_MODELS[p.id].length : 0} models`,
       source: 'built-in presets',
       trust: 'builtin' as const,
     }))
@@ -645,7 +645,7 @@ function presetProviderSearch(src: RegistrySource, q: string): RegistryHit[] {
     identifier: `preset/${p.id}`,
     registryId: src.id,
     name: p.name,
-    description: `${p.baseUrl} · ${CURATED_MODELS[p.id]?.length ?? 0} models`,
+    description: `${p.baseUrl} · ${Object.hasOwn(CURATED_MODELS, p.id) ? CURATED_MODELS[p.id].length : 0} models`,
     source: 'built-in presets',
     trust: 'builtin' as const,
   }))
@@ -680,7 +680,7 @@ export async function search(kind: RegistryKind, q: string): Promise<SearchOutco
       let searchP: Promise<RegistryHit[]>
       if (src.kind === 'skill') {
         const { SKILL_ADAPTERS } = await import('@lucky/skill/sources/index.js')
-        const a = SKILL_ADAPTERS[(adapter as SkillAdapter) ?? 'skillsh'] ?? SKILL_ADAPTERS.skillsh
+        const a = Object.hasOwn(SKILL_ADAPTERS, adapter) ? SKILL_ADAPTERS[adapter as SkillAdapter] : SKILL_ADAPTERS.skillsh
         searchP = a.search(src, q)
       } else if (src.kind === 'mcp') {
         searchP = adapter === 'catalog' ? Promise.resolve(catalogMcpSearch(q)) : mcpOfficialSearch(src, q)
@@ -721,11 +721,7 @@ export async function search(kind: RegistryKind, q: string): Promise<SearchOutco
   const seen = new Map<string, RegistryHit>()
   for (const r of results) {
     const cur = seen.get(r.identifier)
-    if (!cur) {
-      seen.set(r.identifier, r)
-    } else if ((TRUST_RANK[r.trust] ?? 0) > (TRUST_RANK[cur.trust] ?? 0)) {
-      seen.set(r.identifier, r)
-    }
+    if (!cur || (TRUST_RANK[r.trust] ?? 0) > (TRUST_RANK[cur.trust] ?? 0)) seen.set(r.identifier, r)
   }
   return { results: [...seen.values()], errors }
 }
@@ -738,5 +734,5 @@ export async function resolveSkillAdapter(
 ): Promise<import('@lucky/skill/sources/types.js').SkillSourceAdapter> {
   const adapter = (src.adapter ?? 'skillsh') as SkillAdapter
   const { SKILL_ADAPTERS } = await import('@lucky/skill/sources/index.js')
-  return SKILL_ADAPTERS[adapter] ?? SKILL_ADAPTERS.skillsh
+  return Object.hasOwn(SKILL_ADAPTERS, adapter) ? SKILL_ADAPTERS[adapter] : SKILL_ADAPTERS.skillsh
 }

@@ -530,11 +530,13 @@ function rebindSession(newSessionId: string): void {
 function registerIpc(): void {
   // Wrap every handler with error logging only — success traffic is too
   // noisy on every mouse-move during dragging.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const h = (ch: string, fn: (...args: any[]) => any) => {
-    ipcMain.handle(ch, async (_e, ...args) => {
+  // The handler's own params are the contract; the channel carries them
+  // untyped, so the wrapper takes them erased (`never[]` accepts any
+  // signature) and re-asserts only at the call.
+  const h = (ch: string, fn: (...args: never[]) => unknown) => {
+    ipcMain.handle(ch, async (_e, ...args: unknown[]) => {
       try {
-        return await fn(...args)
+        return await fn(...(args as never[]))
       } catch (err) {
         log.error(`IPC ${ch} -> throw: ${errorMessage(err)}`)
         throw err
@@ -593,14 +595,13 @@ function registerIpc(): void {
   const FS_SEARCH_MAX_FILES = 20_000
   h('fs:search', async (root: string, query: string) => {
     const dir = root || FS_ROOT
-    const q = String(query ?? '')
-      .trim()
-      .toLowerCase()
+    const q = query.trim().toLowerCase()
     const hits: Array<{ name: string; full_path: string; relative_path: string; is_dir: boolean }> = []
     const stack: string[] = [dir]
     let visited = 0
     while (stack.length > 0 && visited < FS_SEARCH_MAX_FILES) {
-      const current = stack.pop()!
+      const current = stack.pop()
+      if (current === undefined) break
       let dirents: import('node:fs').Dirent[]
       try {
         dirents = await readdir(current, { withFileTypes: true })
@@ -782,7 +783,7 @@ function registerIpc(): void {
   // Resolve an arbitrary live2d_model value to a live2d:// URL (the
   // persona editor's unsaved preview — getModelUrl only works for a
   // saved persona on disk).
-  h('models:resolve', (value: string) => resolveModelUrl(String(value ?? '')))
+  h('models:resolve', (value: string) => resolveModelUrl(value))
   // models:list scans ~/.lucky/live2d through the backend's
   // /api/v1/live2d/models, which lists the same dirs without parsing
   // model3.json. Resolution to live2d:// URLs still happens in
@@ -980,7 +981,7 @@ function registerIpc(): void {
     // Broadcast session:active-changed so the pet reloads chat history from
     // the new checkpoint. Without this, the bind only flips a server flag
     // and the renderer's chat keeps showing the old session's messages.
-    if (r?.ok) {
+    if (r.ok) {
       for (const w of BrowserWindow.getAllWindows()) {
         if (!w.isDestroyed()) w.webContents.send('session:active-changed', { sessionId: id })
       }
@@ -1547,7 +1548,7 @@ function registerIpc(): void {
   )
   h('registries:set', async (sources: ManageableSource[]) => {
     const r = await backendPut<{ sources: ManageableSource[] }>('/api/v1/registries', { sources })
-    return r?.ok ? (r.data?.sources ?? []) : []
+    return r.ok ? r.data.sources : []
   })
 
   // ── Agents IPC ── proxies to backend /api/v1/agents. The renderer
@@ -1590,12 +1591,12 @@ function registerIpc(): void {
   // Same wire shape the ask window already uses, kept here so the
   // renderer doesn't need its own fetch path.
   h('approval:resolve', async (body: { sessionId: string; approved: boolean; feedback?: string }) => {
-    const sid = body?.sessionId || settings.sessionId
+    const sid = body.sessionId || settings.sessionId
     // Legacy IPC (no live renderer caller) — translate the old boolean verdict
     // into the CC-parity resume shape so a stale caller can't send a resume the
     // backend no longer understands (which would hang the agent).
-    const resume: Record<string, unknown> = { behavior: body?.approved ? 'allow' : 'deny' }
-    if (body?.feedback) resume.feedback = body.feedback
+    const resume: Record<string, unknown> = { behavior: body.approved ? 'allow' : 'deny' }
+    if (body.feedback) resume.feedback = body.feedback
     return backendPost<{ ok: boolean }>('/api/v1/chat', { sessionId: sid, resume, stream: false })
   })
 
@@ -1731,7 +1732,7 @@ function registerIpc(): void {
   // Fire-and-forget `send` (no ack); unicast to the agents
   // window only and drop silently when it isn't open — the agents window
   // reloads the full turn from history next time it opens the session.
-  ipcMain.on('chat:forward-chunk', (e, payload: { sessionId: string; event: unknown }) => {
+  ipcMain.on('chat:forward-chunk', (e, payload?: { sessionId: string; event: unknown }) => {
     if (!payload || typeof payload.sessionId !== 'string') return
     // Bidirectional display mirror: whichever window owns a turn forwards its
     // frames; main relays to every OTHER window (agents window + pet windows)
@@ -1772,8 +1773,8 @@ function registerIpc(): void {
     return true
   })
   h('bubble:push-anchor', (client: unknown) => {
-    const c = client as { x?: number; y?: number }
-    if (c && typeof c.x === 'number' && typeof c.y === 'number') {
+    const c = client as { x?: unknown; y?: unknown } | undefined
+    if (typeof c?.x === 'number' && typeof c.y === 'number') {
       lastHeadClient = { x: c.x, y: c.y }
       sendBubbleAnchor()
     }
@@ -1811,9 +1812,9 @@ function registerIpc(): void {
   // THIS sender. start/stop round-trip (invoke); audio is fire-and-forget.
   ipcMain.handle('voice:start', (e, opts) => startVoice(e.sender, (opts ?? {}) as { modelId?: string }))
   ipcMain.on('voice:audio', (e, buf) => {
-    void feedVoice(e.sender, Buffer.from(buf as ArrayBuffer))
+    feedVoice(e.sender, Buffer.from(buf as ArrayBuffer))
   })
-  ipcMain.handle('voice:stop', e => stopVoice(e.sender))
+  ipcMain.handle('voice:stop', (e) => { stopVoice(e.sender) })
   // Settings-panel IPCs: list / pre-download / remove the cached model so
   // users can pre-load it instead of waiting on the first hotkey press.
   ipcMain.handle('voice:models:list', () => listVoiceModels())
@@ -1864,7 +1865,7 @@ function registerIpc(): void {
       return null
     }
     for (const b of raw) {
-      const key = (b as { key?: unknown })?.key
+      const key = (b as { key?: unknown }).key
       if (typeof key !== 'string' || !key) continue
       try {
         const ok = globalShortcut.register(key, () => {
@@ -1960,7 +1961,7 @@ app
       "img-src 'self' data: blob:",
       "font-src 'self' data:",
       "media-src 'self' data: blob:",
-      "connect-src 'self' data: blob: ws: http://localhost:* " + (settings.apiBaseUrl ?? ''),
+      "connect-src 'self' data: blob: ws: http://localhost:* " + settings.apiBaseUrl,
       "worker-src 'self' blob:",
       "object-src 'none'",
       "base-uri 'self'",
@@ -2005,7 +2006,7 @@ app
         ? `${devUrl}?window=agents`
         : `file://${join(live2dDir, 'index.html')}?window=agents`
       // Kick off dsh readiness polling + load
-      void setupAgentsWindow(win, settings.apiBaseUrl, placeholderUrl)
+      setupAgentsWindow(win, settings.apiBaseUrl, placeholderUrl)
       return win
     })
 

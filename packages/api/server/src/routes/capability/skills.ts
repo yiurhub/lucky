@@ -121,7 +121,7 @@ app.get('/preview', async (c) => {
   const src =
     (registryId ? sources.find(s => s.id === registryId) : undefined) ??
     sources.find(s => s.id === 'skills.sh') ??
-    sources[0]
+    sources.at(0)
   if (!src) return c.json({ error: 'No skill source available' }, 404)
   let bundle: SkillBundle
   try {
@@ -218,7 +218,7 @@ async function runInstallWithProgress(source: string, registryId?: string) {
 }
 
 app.post('/install', async (c) => {
-  const raw = await c.req.json().catch(() => ({}))
+  const raw = (await c.req.json().catch(() => ({}))) as unknown
   const parsed = InstallSchema.safeParse(raw)
   if (!parsed.success) {
     return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
@@ -271,7 +271,7 @@ app.post('/:name/toggle', async (c) => {
     }
     return c.json({ error: 'Not found' }, 404)
   }
-  const raw = await c.req.json().catch(() => ({}))
+  const raw = (await c.req.json().catch(() => ({}))) as unknown
   const parsed = ToggleSchema.safeParse(raw)
   if (!parsed.success) return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)
   void skill.setDisabled(name, parsed.data.enabled)

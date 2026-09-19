@@ -24,7 +24,7 @@ declare function registerProcessor(name: string, ctor: new () => AudioWorkletPro
 class PcmRecorder extends AudioWorkletProcessor {
   process(inputs: Float32Array[][]): boolean {
     const input = inputs[0]
-    const channel = input && input[0]
+    const channel = input.at(0)
     if (!channel || channel.length === 0) return true
     const pcm = new Int16Array(channel.length)
     for (let i = 0; i < channel.length; i++) {

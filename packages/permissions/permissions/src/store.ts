@@ -4,7 +4,7 @@
  *  per-call file I/O. */
 import { readFileSync, writeFileSync, existsSync, renameSync, statSync, watchFile } from 'fs'
 import { join } from 'path'
-import type { PermissionLayers, PermissionMode } from './types.js'
+import type { PermissionLayers, PermissionMode, PermissionRule } from './types.js'
 import { VALID_MODES } from './types.js'
 import { getLuckyDir } from '@lucky/home-paths'
 
@@ -30,12 +30,15 @@ let permWatcherStarted = false
 /** Coerce a parsed blob into a clean PermissionLayers, dropping malformed rules
  *  so a hand-edit typo can't crash the approval gate. */
 function normalizeLayers(raw: PermissionFile | null | undefined): PermissionLayers {
-  const pick = (k: 'policy' | 'user' | 'project' | 'local' | 'session'): any[] => {
+  const pick = (k: 'policy' | 'user' | 'project' | 'local' | 'session'): PermissionRule[] => {
     const arr = raw?.[k]
     if (!Array.isArray(arr)) return []
     return arr.filter(
-      (r): r is any =>
-        !!r && typeof r.toolName === 'string' && ['allow', 'deny', 'ask'].includes(r.behavior as string),
+      (r): r is PermissionRule =>
+        !!r &&
+        typeof r === 'object' &&
+        typeof (r as PermissionRule).toolName === 'string' &&
+        ['allow', 'deny', 'ask'].includes((r as PermissionRule).behavior),
     )
   }
   return {

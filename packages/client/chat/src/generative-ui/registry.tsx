@@ -9,12 +9,12 @@ import { InfoCard } from './components/info-card'
 import { ActionCard } from './components/action-card'
 import { KvCard } from './components/kv-card'
 import { UnknownCard } from './components/unknown-card'
-import type { GuActionProps, GuInfoProps, GuKvProps, GuName } from './types'
+import type { GuActionProps, GuKvProps, GuName } from './types'
 
-// `props: any` is fine — each entry's `narrow` is the asserted point that
-// coerces/validates the raw JSON into the component's typed props (or
-// returns null to fall through to <UnknownCard>).
-type CardComponent = React.ComponentType<{ props: any }>
+// `props: unknown` is deliberate — each entry's `narrow` is the asserted
+// point that coerces/validates the raw JSON into the component's typed props
+// (or returns null to fall through to <UnknownCard>).
+type CardComponent = React.ComponentType<{ props: unknown }>
 
 export interface RegisteredComponent {
   Component: CardComponent

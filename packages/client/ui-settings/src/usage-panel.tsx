@@ -40,7 +40,7 @@ export function UsagePanel(): React.JSX.Element {
     void window.lucky.sessions
       .list()
       .then((s) => {
-        if (!cancelled) setSessions((s ?? []).map(x => ({ id: x.id })))
+        if (!cancelled) setSessions(s.map(x => ({ id: x.id })))
       })
       .catch(() => {
         if (!cancelled) setSessions([])
@@ -55,7 +55,7 @@ export function UsagePanel(): React.JSX.Element {
   // scope; the displayed block is derived locally by filtering bySession.
   const { data, error } = useUsageAggregate(range, 'all')
   const aggregate = data ?? null
-  const loadError = error instanceof Error ? error.message : error ? String(error) : null
+  const loadError = error instanceof Error ? error.message : null
   const block: UsageBlock | null = aggregate
     ? scope === 'all'
       ? aggregate.all

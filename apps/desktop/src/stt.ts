@@ -54,8 +54,6 @@ export function supported(): boolean {
 // are typed loosely here.
 /** The addon's surface, from the ambient declaration in `sherpa-onnx-node.d.ts`. */
 type Sherpa = typeof import('sherpa-onnx-node')
-/** A loaded recognizer instance — the streaming one or the batch one. */
-type Recognizer = InstanceType<Sherpa['OnlineRecognizer']> | InstanceType<Sherpa['OfflineRecognizer']>
 /** A recognizer together with the session kind it serves. The two are decided
  *  in one place, so returning them together is what lets `Session` narrow. */
 type LoadedRecognizer =
@@ -68,7 +66,7 @@ let libPromise: Promise<Sherpa> | null = null
 function loadLib(): Promise<Sherpa> {
   if (!libPromise) {
     libPromise = import('sherpa-onnx-node').then((mod: RecognizerModule) =>
-      mod.OfflineRecognizer ? mod : (mod.default ?? mod),
+      mod.default ?? mod,
     )
   }
   return libPromise
@@ -461,7 +459,7 @@ async function getRecognizer(modelId: string, sender: WebContents): Promise<Load
  *  Whisper (batch) decodes once on stop only. */
 export async function startVoice(sender: WebContents, opts: { modelId?: string }): Promise<void> {
   if (!supported()) throw new Error('当前系统不支持离线语音识别（需 Windows x64 / Linux x64）')
-  await stopVoice(sender) // also bumps startSeq, canceling any in-flight start
+  stopVoice(sender) // also bumps startSeq, canceling any in-flight start
   const mySeq = ++startSeq
   const modelId = opts.modelId || VOICE_MODEL_DEFAULT_ID
 
@@ -520,7 +518,7 @@ export async function startVoice(sender: WebContents, opts: { modelId?: string }
  *  right away and any new partial text is emitted ({isFinal:false}); for
  *  Whisper the chunk is just accumulated — the whole dictation decodes on
  *  stop. Fire-and-forget IPC, so partial emits are throttled to ≥100 ms. */
-export async function feedVoice(_sender: WebContents, buf: Buffer): Promise<void> {
+export function feedVoice(_sender: WebContents, buf: Buffer): void {
   const s = session
   if (!s) return
   const i16 = new Int16Array(buf.buffer, buf.byteOffset, buf.byteLength >>> 1)
@@ -537,10 +535,10 @@ function decodeStreaming(s: Extract<Session, { kind: 'streaming' }>, samples: Fl
   const { stream } = s
   stream.acceptWaveform({ samples, sampleRate: SAMPLE_RATE })
   while (s.recognizer.isReady(stream)) s.recognizer.decode(stream)
-  const partial = (s.recognizer.getResult(stream) as { text?: string } | undefined)?.text ?? ''
-  const full = (s.committedText ?? '') + partial
+  const partial = s.recognizer.getResult(stream).text ?? ''
+  const full = s.committedText + partial
   const now = Date.now()
-  if (full && full !== s.lastText && now - (s.lastEmitMs ?? 0) >= 100) {
+  if (full && full !== s.lastText && now - s.lastEmitMs >= 100) {
     s.lastText = full
     s.lastEmitMs = now
     try {
@@ -552,7 +550,7 @@ function decodeStreaming(s: Extract<Session, { kind: 'streaming' }>, samples: Fl
   if (s.recognizer.isEndpoint(stream)) {
     // Boundary reached: fold the partial into the committed text and reset
     // the decoder so the next segment transcribes fresh.
-    s.committedText = (s.committedText ?? '') + partial
+    s.committedText = s.committedText + partial
     s.recognizer.reset(stream)
     s.lastText = s.committedText // sync so next chunk doesn't re-emit stale
   }
@@ -562,7 +560,7 @@ function decodeStreaming(s: Extract<Session, { kind: 'streaming' }>, samples: Fl
  *  then drop the session. Safe to call when no session is active. Streaming:
  *  signal end-of-input, drain the decoder, and ship committed + trailing
  *  partial. Whisper: concatenate the accumulated PCM and decode once. */
-export async function stopVoice(sender: WebContents): Promise<void> {
+export function stopVoice(sender: WebContents): void {
   startSeq++ // cancel any in-flight start still awaiting model load
   const s = session
   session = null
@@ -576,8 +574,8 @@ export async function stopVoice(sender: WebContents): Promise<void> {
     if (s.kind === 'streaming') {
       s.stream.inputFinished()
       while (s.recognizer.isReady(s.stream)) s.recognizer.decode(s.stream)
-      const partial = (s.recognizer.getResult(s.stream) as { text?: string } | undefined)?.text ?? ''
-      const text = ((s.committedText ?? '') + partial).trim()
+      const partial = s.recognizer.getResult(s.stream).text ?? ''
+      const text = (s.committedText + partial).trim()
       if (text) s.sender.send('voice:transcript', { text, isFinal: true })
       return
     }

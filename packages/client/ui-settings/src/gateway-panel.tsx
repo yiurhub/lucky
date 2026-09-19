@@ -46,9 +46,9 @@ const sumMetrics = (status: {
   let outbound = 0
   let failed = 0
   for (const v of Object.values(status.metrics)) {
-    inbound += v?.inbound ?? 0
-    outbound += v?.outbound ?? 0
-    failed += v?.failed ?? 0
+    inbound += v.inbound
+    outbound += v.outbound
+    failed += v.failed
   }
   return { inbound, outbound, failed }
 }
@@ -147,7 +147,7 @@ export function GatewayPanel(): React.JSX.Element {
   useEffect(() => {
     if (config && !dirty) setDraft(config)
   }, [config, dirty])
-  const configLoadError = configError instanceof Error ? configError.message : configError ? String(configError) : null
+  const configLoadError = configError instanceof Error ? configError.message : null
 
   const save = useMutation({
     /** A save replaces the whole document, so a copy that moved on the server
@@ -163,7 +163,7 @@ export function GatewayPanel(): React.JSX.Element {
     },
     onSuccess: (result) => {
       setDirty(false)
-      if (result?.status) queryClient.setQueryData(['gateway', 'status'], result.status)
+      queryClient.setQueryData(['gateway', 'status'], result.status)
       refresh()
     },
   })
@@ -193,7 +193,7 @@ export function GatewayPanel(): React.JSX.Element {
     },
     {
       label: '已连接',
-      value: loadingStatus ? <Skeleton height={19} width={36} delay={150} /> : (status?.connected.length ?? 0),
+      value: loadingStatus ? <Skeleton height={19} width={36} delay={150} /> : status.connected.length,
     },
   ]
 
@@ -234,7 +234,7 @@ export function GatewayPanel(): React.JSX.Element {
                 <span className={m('gw-hero-title')}>{available ? '网关服务运行中' : '网关服务未就绪'}</span>
                 <span className={m('gw-hero-sub')}>
                   {available
-                    ? `${status?.connected.length ?? 0} 个实例已连接 · 统计自本次启动累计`
+                    ? `${status.connected.length} 个实例已连接 · 统计自本次启动累计`
                     : 'dsh 引擎启动后自动恢复（日志与统计为内存态，重启清零）'}
                 </span>
               </>
@@ -260,7 +260,7 @@ export function GatewayPanel(): React.JSX.Element {
             </div>
           ) : hasTraffic ? (
             <div className={m('gw-chart-plot')}>
-              <GatewayMetricsChart metrics={status?.metrics ?? {}} />
+              <GatewayMetricsChart metrics={status.metrics} />
             </div>
           ) : (
             <div className={m('gw-card-empty')}>暂无消息流量 — 实例收发消息后出现统计。</div>
@@ -270,7 +270,7 @@ export function GatewayPanel(): React.JSX.Element {
           <span className={m('gw-card-title')}>
             实例连接
             <span className={m('gw-card-count')}>
-              {loadingStatus ? <Skeleton width={20} height={13} /> : (status?.platforms.length ?? 0)}
+              {loadingStatus ? <Skeleton width={20} height={13} /> : status.platforms.length}
             </span>
           </span>
           {loadingStatus ? (
@@ -283,9 +283,9 @@ export function GatewayPanel(): React.JSX.Element {
                 </li>
               ))}
             </ul>
-          ) : (status?.platforms.length ?? 0) > 0 ? (
+          ) : status.platforms.length > 0 ? (
             <ul className={m('gw-conn-list')}>
-              {(status?.platforms ?? []).map(p => (
+              {status.platforms.map(p => (
                 <li key={p.id} className={m('gw-conn-row')}>
                   <span className={m(`gw-conn-ico is-${p.state}`)} aria-hidden>
                     <PlatformMark platform={p.platform} size={15} />
@@ -343,7 +343,7 @@ export function GatewayPanel(): React.JSX.Element {
                   保存失败：{save.error instanceof Error ? save.error.message : String(save.error)}
                 </p>
               )}
-              {save.isSuccess && save.data?.ok && <p className={m('gw-saved-hint')}>已保存并按新配置重连全部平台。</p>}
+              {save.isSuccess && save.data.ok && <p className={m('gw-saved-hint')}>已保存并按新配置重连全部平台。</p>}
               <PlatformForm
                 draft={draft}
                 onChange={(next, recorded) => {

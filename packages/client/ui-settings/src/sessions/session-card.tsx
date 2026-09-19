@@ -83,7 +83,7 @@ export function SessionCard({
             <span className={sc('session-card-persona')} onClick={(e) => { e.stopPropagation() }}>
               <Dropdown
                 compact
-                value={s.boundPersona ?? s.persona ?? ''}
+                value={s.boundPersona ?? s.persona}
                 onChange={onBindPersona}
                 items={personas.map(p => ({ value: p.id, label: p.name, sub: p.id }))}
               />

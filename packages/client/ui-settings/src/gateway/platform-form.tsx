@@ -217,7 +217,8 @@ export function PlatformForm({
    *  instance to them, naming none leaves it open — which is what an instance
    *  that never configured a list has to keep getting. Webhook instances have no
    *  sender identity to list: their routes authenticate the caller by HMAC. */
-  const allowFrom = String(current?.extra.allow_from ?? '')
+  const rawAllow = current?.extra.allow_from
+  const allowFrom = typeof rawAllow === 'string' ? rawAllow : ''
   /** The reference a slot resolves through: the declared one, else the name the
    *  instance id derives — what the plugin declares on a write, so a slot a
    *  config predates still reads. */
@@ -256,7 +257,8 @@ export function PlatformForm({
   // on top of what is being typed.
   useEffect(() => {
     const platform = current?.platform
-    const slots = ((platform && PLATFORM_SPECS[platform]?.fields) || []).filter(f => f.credential)
+    const spec = platform !== undefined && platform in PLATFORM_SPECS ? PLATFORM_SPECS[platform] : undefined
+    const slots = (spec?.fields ?? []).filter(f => f.credential)
     if (!slots.length) return
     let live = true
     void readSecrets(
@@ -297,8 +299,8 @@ export function PlatformForm({
    *  user-edited changed here, so the draft stays clean. */
   const patchSessionId = (sessionId: string | undefined): void => {
     const live = draftRef.current
+    if (!Object.hasOwn(live.platforms, selected)) return
     const cfg = live.platforms[selected]
-    if (!cfg) return
     onChange({ ...live, platforms: { ...live.platforms, [selected]: { ...cfg, sessionId } } }, true)
   }
   /** Record what a credential write left on the server — the reference it
@@ -307,8 +309,8 @@ export function PlatformForm({
    *  Nothing user-edited changed here, so the draft stays clean. */
   const patchCredentialRef = (id: string, slot: string): void => {
     const live = draftRef.current
+    if (!Object.hasOwn(live.platforms, id)) return
     const cfg = live.platforms[id]
-    if (!cfg) return
     const ref = cfg.credentialRefs[slot] ?? gatewaySecretRef(id, slot)
     onChange(
       {
@@ -333,8 +335,8 @@ export function PlatformForm({
   const addPlatform = (platform: string): void => {
     if (!platform) return
     let id = platform
-    for (let n = 2; draft.platforms[id]; n++) id = `${platform}-${n}`
-    const slots = (PLATFORM_SPECS[platform]?.fields ?? []).filter(f => f.credential)
+    for (let n = 2; Object.hasOwn(draft.platforms, id); n++) id = `${platform}-${n}`
+    const slots = (platform in PLATFORM_SPECS ? PLATFORM_SPECS[platform].fields : []).filter(f => f.credential)
     const credentialRefs = Object.fromEntries(slots.map(f => [f.key, gatewaySecretRef(id, f.key)]))
     onChange({
       ...draft,
@@ -344,7 +346,7 @@ export function PlatformForm({
   }
   const removePlatform = (name: string): void => {
     const platforms = { ...draft.platforms }
-    delete platforms[name]
+    Reflect.deleteProperty(platforms, name)
     onChange({ ...draft, platforms })
     if (selected === name) select(Object.keys(platforms)[0] ?? '')
   }
@@ -520,7 +522,7 @@ export function PlatformForm({
                 const next = raw.replace(ID_PATTERN, '-')
                 // An empty or taken id stays in the buffer until it types out
                 // valid — the draft key never lands on a collision.
-                if (!next || (next !== selected && draft.platforms[next])) {
+                if (!next || (next !== selected && Object.hasOwn(draft.platforms, next))) {
                   setIdText(next)
                   return
                 }
@@ -579,7 +581,7 @@ export function PlatformForm({
                     <span className={m('gw-field-label')}>{f.label}</span>
                     <TextInput
                       autoComplete="off"
-                      value={String(current.extra[f.key] ?? '')}
+                      value={typeof current.extra[f.key] === 'string' ? (current.extra[f.key] as string) : ''}
                       onChange={(v) => { patchExtra(f.key, v || undefined) }}
                     />
                     {f.hint && <span className={m('gw-field-hint')}>{f.hint}</span>}

@@ -12,7 +12,7 @@ import { animate } from 'animejs'
 
 /** Snapshot the OS-level reduce-motion preference. */
 export function prefersReducedMotion(): boolean {
-  return typeof window !== 'undefined' &&  window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
 interface AnimateInOptions {

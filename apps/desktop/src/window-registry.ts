@@ -90,12 +90,11 @@ export function openWindow(name: string, opts: OpenOptions = {}): boolean {
     log.error(`[window-registry] openWindow: unknown name=${name}`)
     return false
   }
-  const preset = WINDOW_PRESETS[name]
-  if (!preset) {
+  if (!Object.hasOwn(WINDOW_PRESETS, name)) {
     log.error(`[window-registry] openWindow: no preset for name=${name}`)
     return false
   }
-  const win = factory(preset, opts)
+  const win = factory(WINDOW_PRESETS[name], opts)
   windows.set(name, win)
   win.on('closed', () => {
     if (windows.get(name) === win) windows.delete(name)
@@ -112,12 +111,11 @@ export function warmupWindow(name: string): boolean {
   const existing = windows.get(name)
   if (existing && !existing.isDestroyed()) return false
   const factory = factories.get(name)
-  const preset = WINDOW_PRESETS[name]
-  if (!factory || !preset) {
+  if (!factory || !Object.hasOwn(WINDOW_PRESETS, name)) {
     log.warn(`[window-registry] warmupWindow: unknown name=${name}`)
     return false
   }
-  const win = factory(preset, { hidden: true })
+  const win = factory(WINDOW_PRESETS[name], { hidden: true })
   windows.set(name, win)
   win.on('closed', () => {
     if (windows.get(name) === win) windows.delete(name)

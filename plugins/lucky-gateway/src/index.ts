@@ -13,7 +13,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { Service } from '@deepseek-ai/cordis'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import type { SessionQueryEngine } from '@deepseek-ai/dsh-session-query'
 import type { Context as HonoContext } from 'hono'
 import z from '@deepseek-ai/schemastery'
 import type { BasePlatformAdapter, PlatformAdapterFactory } from './base-adapter.js'
@@ -120,7 +119,7 @@ async function writeSessionBinding(
   onlyIfUnset = false,
 ): Promise<boolean> {
   const doc = (await readGatewayConfigFile()) ?? {}
-  const platforms = (doc.platforms ?? {}) as Record<string, Record<string, unknown>>
+  const platforms = (doc.platforms ?? {}) as Record<string, Record<string, unknown> | undefined>
   const entry = platforms[instanceId]
   if (!entry || (onlyIfUnset && entry.session_id)) return false
   if (sessionId) entry.session_id = sessionId
@@ -139,9 +138,10 @@ async function writeSessionBinding(
 function senderAdmitted(config: PlatformConfig | undefined, source: SessionSource): boolean {
   if (config?.platform === 'webhook') return true
   const raw = config?.extra.allow_from
-  const ids = (Array.isArray(raw) ? raw : String(raw ?? '').split(',')).map(v => String(v).trim()).filter(Boolean)
+  const list = typeof raw === 'string' ? raw.split(',') : Array.isArray(raw) ? raw : []
+  const ids = list.filter((v): v is string => typeof v === 'string').map(v => v.trim()).filter(Boolean)
   if (ids.length === 0) return true
-  return ids.includes('*') || (!!source.userId && ids.includes(String(source.userId)))
+  return ids.includes('*') || (!!source.userId && ids.includes(source.userId))
 }
 
 /** When each sender was last refused, so a flood of unauthorized messages
@@ -150,12 +150,13 @@ function senderAdmitted(config: PlatformConfig | undefined, source: SessionSourc
 const refusedAt = new Map<string, number>()
 const REFUSAL_WINDOW_MS = 60_000
 
+
 /** Refuse one unauthorized sender: a warning naming who was turned away (an
  *  operator has to see it), and one message back telling the sender so — a
  *  silent drop reads as a broken bot to a legitimate user the operator has not
  *  listed yet. Repeats inside the window answer nothing. */
 function refuseSender(source: SessionSource): string {
-  const key = `${String(source.platform)}:${source.userId ?? ''}`
+  const key = `${source.platform}:${source.userId ?? ''}`
   const now = Date.now()
   if (now - (refusedAt.get(key) ?? 0) < REFUSAL_WINDOW_MS) return ''
   if (refusedAt.size > 1000) refusedAt.clear()
@@ -165,7 +166,7 @@ function refuseSender(source: SessionSource): string {
 
 /** Dispatch an inbound message to the agent (called by platform adapters). */
 export async function dispatchInbound(msg: InboundMessage, onDelta?: (delta: string) => void): Promise<string> {
-  const instanceId = String(msg.source.platform)
+  const instanceId = msg.source.platform
   bumpMetric(instanceId, 'inbound')
   const cfg = await loadGatewayConfig()
   if (!senderAdmitted(cfg.platforms[instanceId], msg.source)) {
@@ -279,7 +280,7 @@ function scheduleReconnect(instanceId: string): void {
     reconnectTimers.delete(instanceId)
     void reestablish(instanceId)
   }, delay)
-  timer.unref?.()
+  timer.unref()
   reconnectTimers.set(instanceId, timer)
   log.info({ instance: instanceId, attempt: attempt + 1, delayMs: Math.round(delay) }, 'reconnect scheduled')
 }
@@ -363,6 +364,7 @@ export async function initGateway(): Promise<void> {
   await registerBundledPlatforms()
   const cfg = await loadGatewayConfig()
   for (const [id, pcfg] of Object.entries(cfg.platforms)) {
+    if (!pcfg) continue
     await connectPlatform(id, pcfg)
   }
   await startSessionReset()
@@ -406,20 +408,20 @@ export async function shutdownGateway(): Promise<void> {
  *  adapters' own reply sends count through the same wrap — only the
  *  not-connected rejection is counted here (it never reaches a send). */
 export async function deliver(target: DeliveryTarget, content: string, replyTo?: string): Promise<SendResult> {
-  const adapter = adapters.get(String(target.platform))
+  const adapter = adapters.get(target.platform)
   if (!adapter) {
-    bumpMetric(String(target.platform), 'failed')
+    bumpMetric(target.platform, 'failed')
     return { success: false, error: `instance "${target.platform}" not connected` }
   }
-  const chatId = target.chatId ?? (await loadGatewayConfig()).platforms[String(target.platform)]?.homeChannel?.chatId
+  const chatId = target.chatId ?? (await loadGatewayConfig()).platforms[target.platform]?.homeChannel?.chatId
   if (!chatId) return { success: false, error: `no chat id + no home channel for "${target.platform}"` }
   return adapter.send(chatId, content, replyTo)
 }
 
 /** Progressive-edit sink for one inbound message's reply (streaming.ts). */
 export function streamSink(msg: InboundMessage): StreamedReply {
-  const instanceId = String(msg.source.platform)
-  return createStreamedReply(adapters.get(instanceId)?.kind ?? '', instanceId, String(msg.source.chatId), getAdapter)
+  const instanceId = msg.source.platform
+  return createStreamedReply(adapters.get(instanceId)?.kind ?? '', instanceId, msg.source.chatId, getAdapter)
 }
 
 /** One outbound message's media references, split from its text. Only an
@@ -458,9 +460,9 @@ async function deliverMedia(
  *  text remainder. An edit failure inside the sink degrades to the ordinary
  *  send. */
 export async function deliverReply(msg: InboundMessage, reply: string, sink?: StreamedReply): Promise<void> {
-  const adapter = adapters.get(String(msg.source.platform))
+  const adapter = adapters.get(msg.source.platform)
   if (!adapter) return
-  const chatId = String(msg.source.chatId)
+  const chatId = msg.source.chatId
   const { media, remainder } = extractMedia(adapter, reply)
   const live = (await sink?.finalize(remainder)) ?? false
   if (!live && remainder.trim()) await adapter.send(chatId, remainder, msg.replyToMessageId)
@@ -556,7 +558,7 @@ function armResetTimer(instanceId: string, due: number, fire: () => void): void 
   const armed = resetTimers.get(instanceId)
   if (armed) clearTimeout(armed)
   const timer = setTimeout(fire, Math.min(Math.max(due - Date.now(), 0), TIMER_MAX_MS))
-  timer.unref?.()
+  timer.unref()
   resetTimers.set(instanceId, timer)
 }
 
@@ -595,7 +597,7 @@ function armDaily(policy: SessionResetPolicy): void {
   next.setHours(policy.atHour, 0, 0, 0)
   if (next.getTime() <= Date.now()) next.setDate(next.getDate() + 1)
   dailyTimer = setTimeout(() => void fireDaily(), Math.min(next.getTime() - Date.now(), TIMER_MAX_MS))
-  dailyTimer.unref?.()
+  dailyTimer.unref()
 }
 
 /** Daily tick: every bound instance starts over, then the next day is armed. */
@@ -644,7 +646,7 @@ export async function startSessionReset(): Promise<void> {
   const { platforms, sessionReset } = await loadGatewayConfig()
   if (IDLE_MODES.has(sessionReset.mode)) {
     for (const [instanceId, pcfg] of Object.entries(platforms)) {
-      if (!pcfg.enabled) continue
+      if (!pcfg?.enabled) continue
       const last = await lastActivityOf(instanceId)
       if (last === null) continue
       const due = last + sessionReset.idleMinutes * 60_000
@@ -723,11 +725,12 @@ export class LuckyGatewayService extends Service {
    *  write cannot land under a name no adapter reads. */
   async credentialRef(instanceId: string, slot: string): Promise<string | null> {
     const doc = (await readGatewayConfigFile()) ?? {}
-    const platforms = (doc.platforms ?? {}) as Record<string, Record<string, unknown>>
+    const platforms = (doc.platforms ?? {}) as Record<string, Record<string, unknown> | undefined>
     const entry = platforms[instanceId]
     if (!entry || typeof entry.platform !== 'string') return null
-    const refs = (entry.credential_refs ?? {}) as Record<string, string>
-    if (refs[slot]) return refs[slot]
+    const refs = (entry.credential_refs ?? {}) as Record<string, string | undefined>
+    const existing = refs[slot]
+    if (existing) return existing
     // A route-mounted type has no credential slots: each webhook route carries
     // its own shared secret in `extra.routes`, so nothing would read a slot.
     if (ROUTE_MOUNTED.has(entry.platform) || !secretSlotsOf(entry.platform).includes(slot)) return null
@@ -746,10 +749,10 @@ export class LuckyGatewayService extends Service {
    *  through. Null when nothing is stored there. */
   async credentialValue(instanceId: string, slot: string): Promise<string | null> {
     const doc = (await readGatewayConfigFile()) ?? {}
-    const platforms = (doc.platforms ?? {}) as Record<string, Record<string, unknown>>
+    const platforms = (doc.platforms ?? {}) as Record<string, Record<string, unknown> | undefined>
     const entry = platforms[instanceId]
     if (!entry || typeof entry.platform !== 'string') return null
-    const declared = ((entry.credential_refs ?? {}) as Record<string, string>)[slot]
+    const declared = ((entry.credential_refs ?? {}) as Record<string, string | undefined>)[slot]
     if (!declared && (ROUTE_MOUNTED.has(entry.platform) || !secretSlotsOf(entry.platform).includes(slot))) {
       return null
     }
@@ -860,15 +863,16 @@ export class LuckyGatewayService extends Service {
         userId: event?.sender?.sender_id?.open_id,
       }
       if (msg.message_type === 'text') {
-        const text = String(content?.text ?? '').trim()
+        const text = (content?.text ?? '').trim()
         if (text) {
-          void this.inbound(source, text).catch((e: any) => {
+          void this.inbound(source, text).catch((e: unknown) => {
             log.error({ err: errorMessage(e), chatId: source.chatId }, 'feishu inbound failed') },
           )
         }
       } else if (msg.message_id) {
         // image → {image_key}, file → {file_key}; the byte download is
         // best-effort, a key-only placeholder stays on failure.
+        const messageId = msg.message_id
         const key = content?.image_key ?? content?.file_key
         const image = msg.message_type === 'image'
         if (key) {
@@ -882,7 +886,7 @@ export class LuckyGatewayService extends Service {
                 ): Promise<{ data: Buffer; mediaType?: string } | undefined>
               }
               | undefined
-            const res = (await adapter?.pullResource?.(msg.message_id!, key, image)) ?? undefined
+            const res = (await adapter?.pullResource?.(messageId, key, image)) ?? undefined
             const attachment: InboundAttachment =
               res && res.data.length && res.data.length <= MAX_MEDIA_BYTES
                 ? {
@@ -893,7 +897,7 @@ export class LuckyGatewayService extends Service {
                 }
                 : { kind: image ? 'image' : 'file', name: key }
             await this.inbound(source, '', [attachment])
-          })().catch((e: any) => { log.error({ err: errorMessage(e), chatId: source.chatId }, 'feishu media inbound failed') })
+          })().catch((e: unknown) => { log.error({ err: errorMessage(e), chatId: source.chatId }, 'feishu media inbound failed') })
         }
       }
     }
@@ -908,7 +912,7 @@ async function resolveFeishuInstance(instanceId?: string): Promise<string | unde
   if (instanceId) return instanceId
   const cfg = await loadGatewayConfig()
   const ids = Object.entries(cfg.platforms)
-    .filter(([, p]) => p.platform === 'feishu')
+    .filter(([, p]) => p?.platform === 'feishu')
     .map(([id]) => id)
   return ids.length === 1 ? ids[0] : undefined
 }
@@ -954,7 +958,7 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
       // everything else (no in-band bytes, non-image kinds) degrades to a
       // prompt text placeholder.
       const images = imageTurnInputs(msg.attachments)
-      const instanceId = String(msg.source.platform)
+      const instanceId = msg.source.platform
       /** Bind the instance to a session; a failed write is a panel showing the
        *  wrong session, never a failed reply. */
       const bind = async (sessionId: string, onlyIfUnset = false): Promise<void> => {

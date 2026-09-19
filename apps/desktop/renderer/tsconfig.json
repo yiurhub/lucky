@@ -1,0 +1,23 @@
+{
+  // The renderer is a browser application tree of its own — dsh gives such a
+  // tree its own project config (apps/web/tsconfig.json covers `src` + `tests`
+  // with the DOM lib) rather than sweeping it into an umbrella. Same shape as
+  // the packages/client/* configs beside it; `apps/desktop/tsconfig.json` stays
+  // the Electron main process (src → lib).
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "isolatedModules": true,
+    "noEmit": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["vite/client"],
+    "jsx": "react-jsx",
+    "verbatimModuleSyntax": false,
+    "allowSyntheticDefaultImports": true,
+    "paths": {
+      "@renderer/*": ["./*"]
+    }
+  },
+  "include": ["**/*.ts", "**/*.tsx"]
+}

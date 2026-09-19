@@ -105,7 +105,6 @@ export async function sendMessage(req: SendMessageRequest): Promise<void> {
   const clientToolsRan = new Set<string>()
   // CC `SystemAPIErrorMessage` parity: live retry countdown timer — the
   // `useInterval` analogue (1s tick) that drives the visible countdown.
-  let retryTimer: number | null = null
   /** Lazily open a bubble; no-op while a writer is live. Re-called on
    *  the first token after a message_start closed the previous bubble. */
   const ensureBubble = (): BubbleWriter => {
@@ -116,10 +115,11 @@ export async function sendMessage(req: SendMessageRequest): Promise<void> {
   }
   /** Lazily open a per-agent bubble for peer streaming. */
   const ensureAgentBubble = (agentName: string): BubbleWriter => {
-    if (!agentWriters.has(agentName)) {
-      agentWriters.set(agentName, bubble.openAgent(agentName))
-    }
-    return agentWriters.get(agentName)!
+    const existing = agentWriters.get(agentName)
+    if (existing) return existing
+    const writer = bubble.openAgent(agentName)
+    agentWriters.set(agentName, writer)
+    return writer
   }
   /** Finalize the current bubble. Tool bubbles share this writer
    *  with the text path so a tool row sits in the same ai bubble it
@@ -217,7 +217,7 @@ export async function sendMessage(req: SendMessageRequest): Promise<void> {
             output?: unknown
             error?: unknown
           }
-          const callId = it?.call_id ?? ''
+          const callId = it.call_id ?? ''
           if (!callId) return
           // Result frames can carry `name: ''` — an empty string must not
           // shadow the name the running frame stored, so it reads as
@@ -359,7 +359,7 @@ export async function sendMessage(req: SendMessageRequest): Promise<void> {
             | undefined
           void window.lucky.approval
             .open({
-              toolName: String(conf?.toolName ?? conf?.title ?? conf?.call_id ?? 'tool'),
+              toolName: conf?.toolName ?? conf?.title ?? conf?.call_id ?? 'tool',
               arguments: conf?.arguments ?? (conf?.description ? { description: conf.description } : undefined),
               callId: conf?.callId ?? conf?.call_id,
               sandbox: conf?.sandbox,
@@ -385,10 +385,6 @@ export async function sendMessage(req: SendMessageRequest): Promise<void> {
   } catch {
     // ignore — error already toasted
   } finally {
-    if (retryTimer != null) {
-      window.clearInterval(retryTimer)
-      retryTimer = null
-    }
     // Close any in-flight tool bubble so an aborted stream doesn't
     // leave a "🔧 bash…" row stuck on screen.
     closeBubble()
@@ -456,7 +452,7 @@ export function feedMirrorEvent(event: { userMessage?: string; chunk?: unknown; 
     // first sighting opens, the completion frame closes.
     if (frame.type === 'tool_call') {
       const it = frame.data as { call_id?: string; name?: string; status?: string }
-      if (!it?.call_id) return
+      if (!it.call_id) return
       // Result frames carry `name: ''` — read as absent so the store keeps
       // the label the start frame stored.
       const name = it.name || undefined

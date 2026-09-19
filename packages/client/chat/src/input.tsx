@@ -290,7 +290,7 @@ export function Input(): React.JSX.Element {
         readOnly={listening}
         onChange={(e) => {
           const v = e.currentTarget.value
-          const caret = e.currentTarget.selectionStart ?? v.length
+          const caret = e.currentTarget.selectionStart
           setValue(v)
           trigger.detect(v, caret)
         }}

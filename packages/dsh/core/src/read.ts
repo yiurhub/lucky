@@ -193,8 +193,8 @@ function buildCallIndex(events: readonly SurfaceEvent[]): Map<string, { name: st
  *  cache split folds back in. */
 function usageFields(usage: TokenUsage | undefined): Partial<SessionMessage> {
   if (!usage) return {}
-  const input = (usage.inputTokens ?? 0) + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0)
-  const output = usage.outputTokens ?? 0
+  const input = usage.inputTokens + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0)
+  const output = usage.outputTokens
   return {
     ...(input + output > 0 ? { usageTokens: input + output } : {}),
     ...(output > 0 ? { outputTokens: output } : {}),
@@ -226,7 +226,7 @@ function projectSurfaceEvent(
       const content = textOfBlocks(m.content)
       const reasoning = reasoningOfBlocks(m.content)
       if (!content && !reasoning) return null
-      const model = m.source?.model
+      const model = m.source.model
       return {
         ...base,
         id: m.id,
@@ -240,10 +240,10 @@ function projectSurfaceEvent(
     }
     case 'tool/result': {
       const m = ev.data.message
-      const callId = m.source?.callId
+      const callId = m.source.callId
       const entry = callIndex.get(callId)
       const block = m.content[0]
-      const content = block?.type === 'tool-result' ? textOfBlocks(block.content) : ''
+      const content = textOfBlocks(block.content)
       return {
         ...base,
         id: m.id,
@@ -320,7 +320,7 @@ export function trajectoryKindCounts(events: readonly SessionEvent[]): Trajector
     // which the server does not depend on — matched by type name.
     const type: string = ev.type
     if (type === 'tool/ptc-dispatch-start' || type === 'tool/ptc-dispatch') {
-      subCallIds.add(String((ev as unknown as { data: PtcDispatchData }).data.subCallId))
+      subCallIds.add((ev as unknown as { data: PtcDispatchData }).data.subCallId)
       continue
     }
     switch (ev.type) {
@@ -346,7 +346,7 @@ export function trajectoryKindCounts(events: readonly SessionEvent[]): Trajector
         break
       }
       case 'tool/result': {
-        const callId = ev.data.message.source?.callId
+        const callId = ev.data.message.source.callId
         if (callId) callIds.add(callId)
         break
       }

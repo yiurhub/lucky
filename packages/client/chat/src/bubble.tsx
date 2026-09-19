@@ -14,8 +14,7 @@ import bubbleCss from './bubble.module.css'
  *  remaining unsafe href schemes as a defense-in-depth pass. Mirrors
  *  the agents-panel's `mdSafe` so future maintainers find the same
  *  safety shell on both renderers. */
-// INTEGRATION(a14):接线占位 - markdown-it constructor compatibility
-const mdPetSafe = (MarkdownIt as any)({
+const mdPetSafe = new MarkdownIt({
   html: false,
   breaks: true,
   linkify: false,
@@ -297,7 +296,7 @@ function BubbleImpl({ msg, indexFromNewest, onDismiss, fading, onFadeDone, trail
         // picks up rendered text content fine from dangerouslySetInnerHTML,
         // so the same select-to-dismiss gesture works on formatted text.
         if (!onDismiss) return
-        const sel = window.getSelection?.()
+        const sel = window.getSelection()
         if (sel && sel.toString().trim().length > 0) onDismiss(msg.id)
       }}
     >
@@ -321,7 +320,7 @@ function BubbleImpl({ msg, indexFromNewest, onDismiss, fading, onFadeDone, trail
           </div>
         ) : hasAnime ? (
           // Trusted markup from toolBubbleAnime.
-          <div className={bubbleCss.anime} dangerouslySetInnerHTML={{ __html: msg.anime! }} />
+          <div className={bubbleCss.anime} dangerouslySetInnerHTML={{ __html: msg.anime ?? '' }} />
         ) : hasText ? (
           <div
             ref={textRef}

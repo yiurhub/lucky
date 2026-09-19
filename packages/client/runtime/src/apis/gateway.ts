@@ -120,13 +120,13 @@ const snakePlatform = (p: PlatformConfig): Record<string, unknown> => ({
   platform: p.platform,
   enabled: p.enabled,
   session_id: p.sessionId,
-  credential_refs: p.credentialRefs ?? {},
+  credential_refs: p.credentialRefs,
   home_channel: p.homeChannel,
   reply_to_mode: p.replyToMode,
   gateway_restart_notification: p.gatewayRestartNotification,
   typing_indicator: p.typingIndicator,
   typing_status_text: p.typingStatusText || undefined,
-  extra: p.extra ?? {},
+  extra: p.extra,
 })
 
 /** Persist the config (the plugin converts to the on-disk snake_case dialect) and

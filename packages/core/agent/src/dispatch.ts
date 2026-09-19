@@ -15,6 +15,7 @@ import { createMessage } from '@deepseek-ai/dsh-llm'
 import { getAgent } from './registry.js'
 import { DEFAULT_SESSION } from './state.js'
 import { invoke } from '@lucky/dsh-core/loop.js'
+import type { IResponseMessage } from './wire.js'
 import logger from '@lucky/util-core/logger.js'
 
 const log = logger('dispatch')
@@ -24,24 +25,30 @@ interface BackgroundTask {
   agentName: string
 }
 /** Live background runs by task id. */
+/** One streamed frame the caller's sink receives — a wire frame tagged with
+ *  the agent that produced it. */
+type OutChunk = IResponseMessage & { agent?: string }
+
 const backgroundTasks = new Map<string, BackgroundTask>()
 
 /** Run one turn on `sessionId` natively and resolve to the assistant text. */
 async function runTurn(
   sid: string,
   prompt: string,
-  opts: { signal?: AbortSignal; cwd?: string; onChunk?: (c: any) => void; agentName?: string } = {},
+  opts: { signal?: AbortSignal; cwd?: string; onChunk?: (c: OutChunk) => void; agentName?: string } = {},
 ): Promise<string> {
-  const stream = (await invoke(prompt, {
+  const result = await invoke(prompt, {
     sessionId: sid,
     streaming: true,
     unattended: true,
     signal: opts.signal,
     cwd: opts.cwd,
-  })) as AsyncGenerator<any>
+  })
+  if (typeof result === 'string') throw new Error('invoke returned a string for a streaming request')
+  const stream = result
   let text = ''
   for await (const frame of stream) {
-    if (frame?.type === 'content') {
+    if (frame.type === 'content') {
       const d = frame.data as string | { content?: string }
       const delta = typeof d === 'string' ? d : (d.content ?? '')
       text += delta
@@ -59,7 +66,7 @@ export async function runPeerDispatch(opts: {
   parentSessionId: string
   signal?: AbortSignal
   mode?: string
-  onChunk?: (c: any) => void
+  onChunk?: (c: OutChunk) => void
 }): Promise<string> {
   const runs = opts.names.map(async (n, i) => {
     const target = getAgent(n)
@@ -88,7 +95,7 @@ export async function runNestedTask(opts: {
   signal?: AbortSignal
   mode?: string
   cwd?: string
-  onChunk?: (c: any) => void
+  onChunk?: (c: OutChunk) => void
 }): Promise<{
   kind: 'done' | 'needsInput' | 'stopped' | 'error'
   text?: string
@@ -150,7 +157,7 @@ export function runAgentBackground(opts: {
       )
       backgroundTasks.delete(id)
     }
-  })().catch((e) => { log.warn({ err: errorMessage(e) }, 'background dispatch failed') })
+  })().catch((e: unknown) => { log.warn({ err: errorMessage(e) }, 'background dispatch failed') })
   return id
 }
 
@@ -168,8 +175,9 @@ function git(args: string[], cwd?: string): Promise<string> {
   return new Promise((resolve, reject) => {
     spawn('git', args, { cwd, windowsHide: true })
       .on('close', (code, signal) => {
-        code === 0 ? resolve('') : reject(new Error(`git ${args[0]} failed (${code ?? signal})`)) },
-      )
+        if (code === 0) resolve('')
+        else reject(new Error(`git ${args[0]} failed (${code ?? signal})`))
+      })
       .on('error', reject)
   })
 }
@@ -178,7 +186,7 @@ export async function resolveGitRoot(cwd: string): Promise<string | null> {
   return new Promise((resolve) => {
     const p = spawn('git', ['rev-parse', '--show-toplevel'], { cwd, windowsHide: true })
     let out = ''
-    p.stdout?.on('data', d => (out += String(d)))
+    p.stdout.on('data', d => (out += String(d)))
     p.on('close', (code) => { resolve(code === 0 ? out.trim() : null) })
     p.on('error', () => { resolve(null) })
   })

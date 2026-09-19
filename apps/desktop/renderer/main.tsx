@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import luckyIcon from '@renderer/brand'
+import luckyIcon from './brand.js'
 import { StoresProvider } from '@lucky/client-runtime/stores/index.js'
 import { applyDshTheme, connectDshThemeBridge } from '@lucky/ui-theme/theme.js'
 import '@lucky/ui-theme/dsh-theme.css'

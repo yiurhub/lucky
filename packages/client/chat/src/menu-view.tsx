@@ -175,7 +175,7 @@ export type MenuKey = keyof typeof zh
 /** The `slash.menu` copy seat. dsh's lookup chain returns an unknown key
  *  verbatim, which is what lets an unregistered source name render as-is. */
 export function tMenu(key: MenuKey): string {
-  return zh[key] ?? key
+  return Object.hasOwn(zh, key) ? zh[key] : key
 }
 
 /** Height cap that fits the two headings and eight built-in command rows. */

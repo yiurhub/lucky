@@ -14,6 +14,8 @@ import { errorMessage } from '@lucky/util-core/errors.js'
 // PUT-rename disconnects and reconnects the right server instead of
 // orphaning the old row and leaving its tools dangling.
 
+import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
+
 import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { getLuckyDir } from '@lucky/home-paths'
@@ -146,7 +148,7 @@ export function readMcpFile(): McpFile {
 
   let raw: { servers?: Array<Record<string, unknown>>; disabled?: string[] }
   try {
-    raw = JSON.parse(readFileSync(file, 'utf-8'))
+    raw = JSON.parse(readFileSync(file, 'utf-8')) as { servers?: Array<Record<string, unknown>>; disabled?: string[] }
   } catch {
     mcpFileCache = null
     return {}
@@ -183,8 +185,19 @@ export function readMcpFile(): McpFile {
  *  entries (id in top-level `disabled`) are kept on disk but skipped from
  *  the live set. Result is keyed by stable `id`. */
 function loadManagedServers(): Map<string, ManagedServer> {
+  /** The mount spec for one IPC entry: a `command` holding an http(s) URL is
+   *  a remote endpoint, and an entry with neither form mounts nothing. */
+  const specOf = (entry: IpcMcpEntry): McpServerSpec | null => {
+    const { command, url } = entry
+    if (typeof command === 'string' && isHttpUrlCommand(command)) return { url: command.trim() }
+    if (typeof command === 'string' && command) {
+      return { command, args: entry.args ?? [], ...(entry.env ? { env: entry.env } : {}) }
+    }
+    return typeof url === 'string' && url ? { url } : null
+  }
+
   const byName = new Map<string, ManagedServer>()
-  for (const [name, raw] of Object.entries(loadConfig().mcpServers ?? {})) {
+  for (const [name, raw] of Object.entries(loadConfig().mcpServers)) {
     // Legacy normalisation, the mcp.json path below does the same: a `command`
     // holding an http(s) URL is a remote endpoint, never a spawnable program.
     const spec: McpServerSpec = !isRemote(raw) && isHttpUrlCommand(raw.command) ? { url: raw.command.trim() } : raw
@@ -195,14 +208,11 @@ function loadManagedServers(): Map<string, ManagedServer> {
   for (const s of file.servers ?? []) {
     if (!s.name) continue
     if (s.id && disabled.has(s.id)) continue
-    const id = s.id ?? s.name
+    const id = s.id
     // Legacy normalisation: `command` holding an http(s) URL is a remote
     // endpoint (adjacent headers/auth fields keep applying).
-    const spec: McpServerSpec = isHttpUrlCommand(s.command)
-      ? { url: s.command!.trim() }
-      : s.command
-        ? { command: s.command, args: s.args ?? [], ...(s.env ? { env: s.env } : {}) }
-        : { url: s.url! }
+    const spec = specOf(s)
+    if (!spec) continue
     byName.set(s.name, {
       id,
       name: s.name,
@@ -424,9 +434,9 @@ export async function setServerEnabled(id: string, enabled: boolean): Promise<{ 
   if (!existsSync(file)) return { ok: false, error: 'no mcp.json' }
   let parsed: McpFile
   try {
-    parsed = JSON.parse(readFileSync(file, 'utf-8'))
+    parsed = JSON.parse(readFileSync(file, 'utf-8')) as McpFile
   } catch (e) {
-    return { ok: false, error: `read failed: ${errorMessage(e) ?? e}` }
+    return { ok: false, error: `read failed: ${errorMessage(e)}` }
   }
   const entry = (parsed.servers ?? []).find(s => s.id === id)
   if (!entry) return { ok: false, error: 'not found' }
@@ -443,7 +453,7 @@ export async function setServerEnabled(id: string, enabled: boolean): Promise<{ 
       renameSync(tmp, file)
       invalidateMcpFileCache()
     } catch (e) {
-      return { ok: false, error: `write failed: ${errorMessage(e) ?? e}` }
+      return { ok: false, error: `write failed: ${errorMessage(e)}` }
     }
   }
   if (!enabled) {
@@ -472,7 +482,8 @@ const OAUTH_MARKER_HINT = '未标记 auth: oauth — 在 mcp.json 给该 server 
 async function authorize(m: ManagedServer, url: string): Promise<void> {
   const { buildOAuthProvider } = await import('./oauth.js')
   const { auth } = await import('@modelcontextprotocol/sdk/client/auth.js')
-  await auth(await buildOAuthProvider(m.name, url), { serverUrl: new URL(url) })
+  const provider: OAuthClientProvider = await buildOAuthProvider(m.name, url)
+  await auth(provider, { serverUrl: new URL(url) })
   needsAuth.delete(m.id)
   await connectServer(m.id)
 }
@@ -500,7 +511,7 @@ export function startMcpAuth(id: string): { ok: boolean; error?: string } {
   if (!m) return { ok: false, error: `MCP server "${id}" 不存在` }
   const url = oauthUrl(m)
   if (!url) return { ok: false, error: `"${m.name}" 无法授权：${OAUTH_MARKER_HINT}` }
-  void authorize(m, url).catch((e: any) => {
+  void authorize(m, url).catch((e: unknown) => {
     log.warn({ server: m.name, err: errorMessage(e) }, 'oauth flow failed') },
   )
   return { ok: true }

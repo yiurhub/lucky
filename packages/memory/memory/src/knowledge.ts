@@ -21,7 +21,7 @@ function catalogPath(charId: string): string {
 async function loadCatalog(charId: string): Promise<DocumentEntry[]> {
   try {
     const p = catalogPath(charId)
-    return JSON.parse(await readFile(p, 'utf-8'))
+    return JSON.parse(await readFile(p, 'utf-8')) as DocumentEntry[]
   } catch {
     return []
   }

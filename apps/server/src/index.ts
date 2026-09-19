@@ -104,7 +104,7 @@ if (substantive.length === 0 || substantive[0] === 'serve') {
   initServices()
     .then(() => import('@lucky/api-server/server.js'))
     .then(({ serve }) => serve())
-    .catch((e) => {
+    .catch((e: unknown) => {
       console.error('serve failed:', e)
       process.exitCode = 1
     })
@@ -124,7 +124,7 @@ if (substantive.length === 0 || substantive[0] === 'serve') {
       setTimeout(() => process.exit(0), 500).unref()
       return
     })
-    .catch((e) => {
+    .catch((e: unknown) => {
       console.error('head failed:', e)
       process.exitCode = 1
     })

@@ -46,7 +46,7 @@ export interface IAskQuestion {
 
 /** IConfirmation — the `permission` frame payload. `call_id` correlates the
  *  tool call awaiting a decision; `options` is the decision list the UI renders. */
-export interface IConfirmation<Option = any> {
+export interface IConfirmation<Option = unknown> {
   title?: string
   id: string
   action?: string

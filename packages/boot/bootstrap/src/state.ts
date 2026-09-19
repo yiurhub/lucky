@@ -86,24 +86,24 @@ export function registerPhase(name: string, detail?: string): void {
 }
 
 export function markPhaseRunning(name: string): void {
+  if (!Object.hasOwn(_state.phases, name)) return
   const p = _state.phases[name]
-  if (!p) return
   p.status = 'running'
   p.startedAt = Date.now()
   notify()
 }
 
 export function markPhaseReady(name: string): void {
+  if (!Object.hasOwn(_state.phases, name)) return
   const p = _state.phases[name]
-  if (!p) return
   p.status = 'ready'
   p.finishedAt = Date.now()
   notify()
 }
 
 export function markPhaseFailed(name: string, error: string): void {
+  if (!Object.hasOwn(_state.phases, name)) return
   const p = _state.phases[name]
-  if (!p) return
   p.status = 'failed'
   p.error = error
   p.finishedAt = Date.now()

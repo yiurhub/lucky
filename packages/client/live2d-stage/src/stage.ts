@@ -86,7 +86,7 @@ export function dumpActiveStageParts(): void {
     const partIds = raw?.parts?.ids ?? []
     const partParents = raw?.parts?.parentPartIndices
     const drawParents = raw?.drawables?.parentPartIndices
-    const lines: string[] = ['[parts] total=' + partIds.length]
+    const lines: string[] = [`[parts] total=${partIds.length}`]
     for (let i = 0; i < partIds.length; i++) {
       const ancestors: string[] = []
       let cur: number = partParents ? partParents[i] : -1
@@ -94,13 +94,13 @@ export function dumpActiveStageParts(): void {
         ancestors.push(partIds[cur] ?? '?')
         cur = partParents ? partParents[cur] : -1
       }
-      lines.push('[parts] ' + i + ' ' + partIds[i] + ' chain=[' + ancestors.join(' < ') + ']')
+      lines.push(`[parts] ${i} ${partIds[i] ?? '?'} chain=[${ancestors.join(' < ')}]`)
     }
     if (drawParents) {
       for (let i = 0; i < drawParents.length; i++) {
         const pi = drawParents[i]
         const pname = typeof pi === 'number' && pi >= 0 && pi < partIds.length ? partIds[pi] : '?'
-        lines.push('[parts] drawable[' + i + '] -> part ' + pi + ' (' + pname + ')')
+        lines.push(`[parts] drawable[${i}] -> part ${pi} (${pname})`)
       }
     }
     console.log(lines.join('\n'))
@@ -226,11 +226,9 @@ export async function createStage(container: HTMLElement): Promise<StageControll
       /* no-op */
     }
   }
-  if (typeof window !== 'undefined' && window.lucky?.events?.on) {
-    window.lucky.events.on('live2d:request-model-info', () => { publishCurrentModel() })
-    // Also listen for local CustomEvent (same-window request from flyout/persona modal).
-    window.addEventListener('lucky:live2d:request-model-info', () => { publishCurrentModel() })
-  }
+  window.lucky.events.on('live2d:request-model-info', () => { publishCurrentModel() })
+  // Also listen for local CustomEvent (same-window request from flyout/persona modal).
+  window.addEventListener('lucky:live2d:request-model-info', () => { publishCurrentModel() })
 
   // Mirror of the SDK expression queue (just the names, in enqueue order) —
   // drives the undo stack and lets restoreLastExpressionStack know what to
@@ -310,7 +308,7 @@ export async function createStage(container: HTMLElement): Promise<StageControll
     if (expressionNames.length > 0) return [...expressionNames]
     // Last resort: read expressions from the model's own settings (model3.json).
     try {
-      const settings = currentModel?.internalModel?.settings as { expressions?: Array<{ Name?: string }> } | undefined
+      const settings = currentModel?.internalModel.settings as { expressions?: Array<{ Name?: string }> } | undefined
       if (settings?.expressions && settings.expressions.length > 0) {
         return settings.expressions.map(e => e.Name ?? '').filter(n => n.length > 0)
       }
@@ -389,11 +387,11 @@ export async function createStage(container: HTMLElement): Promise<StageControll
   function registerExpressions(m: RuntimeModel, names: string[]): void {
     try {
       const internalModel = m.internalModel
-      const mm: MotionManager | undefined = internalModel.motionManager
+      const mm = internalModel.motionManager as MotionManager | undefined
       if (!mm) return
       // settings.json's expressions array — typed as `unknown[]` on the
       // abstract ModelSettings; Cubism4 narrows it to CubismSpec.Expression[].
-      const settings = internalModel.settings as { expressions?: unknown }
+      const settings = internalModel.settings as { expressions?: unknown } | undefined
       const defs: RuntimeExpressionDef[] = names.map(n => ({ Name: n, File: `${n}.exp3.json` }))
       if (settings) settings.expressions = defs
       // Create the manager the runtime skipped when model3.json had no
@@ -416,11 +414,11 @@ export async function createStage(container: HTMLElement): Promise<StageControll
         expListenersBound.add(em);
         (em as unknown as EmitterLike).on?.('expressionLoaded', (index: number) => {
           const def = em.definitions[index] as RuntimeExpressionDef | undefined
-          console.log('[exp] loaded name=' + def?.Name + ' index=' + index)
+          console.log(`[exp] loaded name=${def?.Name ?? '?'} index=${index}`)
         });
         (em as unknown as EmitterLike).on?.('expressionLoadError', (index: number, e: unknown) => {
           const def = em.definitions[index] as RuntimeExpressionDef | undefined
-          console.warn('[exp] FAILED name=' + def?.Name + ' index=' + index, e)
+          console.warn(`[exp] FAILED name=${def?.Name ?? '?'} index=${index}`, e)
         })
       }
     } catch (e) {
@@ -453,7 +451,7 @@ export async function createStage(container: HTMLElement): Promise<StageControll
       console.warn('[stage] setExpression: expressionManager.setExpression unavailable')
       return
     }
-    const defs = (em.definitions ?? []) as RuntimeExpressionDef[]
+    const defs = em.definitions as RuntimeExpressionDef[]
     if (file && !defs.some(definition => definition.Name === name)) {
       const next = [...defs, { Name: name, File: file }] as unknown as typeof em.definitions;
       (em as unknown as { definitions: typeof next }).definitions = next
@@ -489,19 +487,12 @@ export async function createStage(container: HTMLElement): Promise<StageControll
             motions[i]._isTriggeredFadeOut = false
           }
           stackMirror.push(name)
-          console.log(
-            '[stage] setExpression name=' +
-              name +
-              ' mode=stack queued=' +
-              motions.length +
-              ' history=' +
-              stackHistory.length,
-          )
+          console.log(`[stage] setExpression name=${name} mode=stack queued=${motions.length} history=${stackHistory.length}`)
         }
         return
       }
       const ok = await Promise.resolve(ret)
-      console.log('[stage] setExpression name=' + name + ' mode=replace applied=' + ok)
+      console.log(`[stage] setExpression name=${name} mode=replace applied=${ok}`)
     } catch (e) {
       console.warn('[stage] setExpression failed for', name, e)
     }
@@ -647,7 +638,7 @@ export async function createStage(container: HTMLElement): Promise<StageControll
       const core = getCore()
       if (!core?.getParameterValueById) return 0
       try {
-        return core.getParameterValueById(paramId) ?? 0
+        return core.getParameterValueById(paramId)
       } catch {
         return 0
       }
@@ -712,7 +703,7 @@ export async function createStage(container: HTMLElement): Promise<StageControll
       // catches its own errors so a bad name doesn't poison the chain.
       setExprChain = setExprChain
         .then(() => doSetExpression(name, mode, opts?.file))
-        .catch((e) => {
+        .catch((e: unknown) => {
           console.warn('[stage] setExpression chain caught', e)
         })
     },
@@ -728,9 +719,10 @@ export async function createStage(container: HTMLElement): Promise<StageControll
       stackMirror.length = 0
       stackHistory.length = 0
       if (!currentModel) return
+      const model = currentModel
       setExprChain = setExprChain
         .then(() => {
-          const em = currentModel!.internalModel.motionManager.expressionManager as
+          const em = model.internalModel.motionManager.expressionManager as
             { stopAllExpressions?: () => void } | undefined
           try {
             em?.stopAllExpressions?.()
@@ -738,7 +730,7 @@ export async function createStage(container: HTMLElement): Promise<StageControll
             // ignore
           }
         })
-        .catch((e) => {
+        .catch((e: unknown) => {
           console.warn('[stage] resetExpressionStack chain caught', e)
         })
     },
@@ -770,12 +762,12 @@ export async function createStage(container: HTMLElement): Promise<StageControll
       if (!motions || motions.length === 0) return
       const last = motions[motions.length - 1]
       try {
-        last?.release?.()
+        last.release?.()
       } catch {
         /* ignore */
       }
       motions.splice(motions.length - 1, 1)
-      console.log('[stage] restoreLastExpressionStack: dropped ' + poppedName + ' (queue now ' + motions.length + ')')
+      console.log(`[stage] restoreLastExpressionStack: dropped ${poppedName} (queue now ${motions.length})`)
     },
     getStackedExpressionCount(): number {
       return stackMirror.length
@@ -797,7 +789,7 @@ export async function createStage(container: HTMLElement): Promise<StageControll
       if (!m) return []
       // Use the public typed surface where available; fall back to the raw
       // core model only for the part hierarchy (not exposed in d.ts).
-      const internal = m.internalModel
+      const internal = m.internalModel as typeof m.internalModel | undefined
       const toModelPosition = m.toModelPosition.bind(m)
       if (!internal || typeof internal.getDrawableBounds !== 'function') {
         console.warn('[hitTest] API missing on runtime → click can never resolve a part')

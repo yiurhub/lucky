@@ -19,10 +19,18 @@ const sc = makeScoped(css)
 // Stable object so recharts tick re-renders stay cheap (not a per-render literal).
 const AXIS_TICK = { fill: 'var(--dsw-alias-label-tertiary)', fontSize: 12 }
 
+/** The props recharts hands a tooltip content element. recharts exports no
+ *  name for them, so only the fields read here are restated. */
+interface TrendTooltipProps {
+  active?: boolean
+  label?: string | number
+  payload?: Array<{ dataKey?: string; name?: string; value?: number; color?: string }>
+}
+
 export function TrendChart({ range, session }: { range: TrendRange; session?: string }): React.JSX.Element {
   const theme = useChartTheme()
   const { data, error } = useUsageTrends(range, session)
-  const loadError = error instanceof Error ? error.message : error ? String(error) : null
+  const loadError = error instanceof Error ? error.message : null
   const points = useMemo(() => data ?? [], [data])
 
   const colors = {
@@ -33,16 +41,16 @@ export function TrendChart({ range, session }: { range: TrendRange; session?: st
     cost: theme.textMuted,
   }
 
-  const CustomTooltip = ({ active, payload, label }: any) => {
+  const CustomTooltip = ({ active, payload, label }: TrendTooltipProps) => {
     if (!active || !payload?.length) return null
     return (
       <div className={sc('usage-trend-tip')}>
         <p className={sc('usage-trend-tip-label')}>{label}</p>
-        {payload.map((entry: any) => (
+        {payload.map(entry => (
           <div key={entry.dataKey} className={sc('usage-trend-tip-row')} style={{ color: entry.color }}>
             <i style={{ background: entry.color }} aria-hidden />
             <span>{entry.name}:</span>
-            <b>{entry.dataKey === 'cost' ? fmtCost(entry.value) : fmtInt(entry.value)}</b>
+            <b>{entry.dataKey === 'cost' ? fmtCost(entry.value ?? 0) : fmtInt(entry.value ?? 0)}</b>
           </div>
         ))}
       </div>

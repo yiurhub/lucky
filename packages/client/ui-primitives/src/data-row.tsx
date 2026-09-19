@@ -26,7 +26,7 @@ export function DataRow({ label, value, trailing, hint, onClick, active, disable
           ? (e) => {
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault()
-              onClick?.()
+              onClick()
             }
           }
           : undefined

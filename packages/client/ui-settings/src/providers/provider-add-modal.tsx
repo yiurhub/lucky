@@ -303,7 +303,7 @@ export function ProviderAddModal({
       const r = isEdit
         ? await window.lucky.providers.update(editing?.id ?? name.trim(), body)
         : await window.lucky.providers.add(payload.name, body)
-      if (!r || !('ok' in r) || !r.ok) throw new Error(r && 'error' in r ? r.error : '保存失败')
+      if ('error' in r) throw new Error(r.error)
       await onSaved(payload)
     },
     onComplete: onClose,
@@ -327,7 +327,7 @@ export function ProviderAddModal({
       setApiKey('')
       // The preset names the header this provider authenticates with; only fall
       // back when upstream does not specify one.
-      setApiKeyField((preset.apiKeyField as ApiKeyField) ?? 'ANTHROPIC_AUTH_TOKEN')
+      setApiKeyField((preset.apiKeyField as ApiKeyField | undefined) ?? 'ANTHROPIC_AUTH_TOKEN')
       setProviderType('')
       setModels(
         preset.models.length > 0
@@ -380,7 +380,7 @@ export function ProviderAddModal({
       setIcon(editing.icon ?? '')
       setIconColor(editing.iconColor ?? '')
       setCategory(editing.category ?? 'custom')
-      setApiKeyField((editing.apiKeyField as ApiKeyField) ?? 'ANTHROPIC_AUTH_TOKEN')
+      setApiKeyField((editing.apiKeyField as ApiKeyField | undefined) ?? 'ANTHROPIC_AUTH_TOKEN')
       setProviderType(editing.providerType ?? '')
       setWebsiteUrl(editing.websiteUrl ?? '')
       setBaseUrl(editing.baseUrl)

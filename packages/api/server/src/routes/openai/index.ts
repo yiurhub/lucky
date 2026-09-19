@@ -14,7 +14,7 @@ import { join } from 'path'
 import { createHash } from 'node:crypto'
 import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
-import { invoke, initAgent, isAgentInitialized } from '@lucky/agent/index.js'
+import { invoke, initAgent, isAgentInitialized, type ContentData, type IResponseMessage } from '@lucky/agent/index.js'
 import { getLuckyDir } from '@lucky/home-paths'
 import logger from '@lucky/util-core/logger.js'
 
@@ -23,7 +23,7 @@ const app = new Hono()
 
 interface OpenAIMessage {
   role: string
-  content?: string | any
+  content?: unknown
 }
 
 /** The configured bearer token (env only — no over-config). Empty → open. */
@@ -31,22 +31,30 @@ function apiKey(): string | undefined {
   return process.env.LUCKY_API_KEY || undefined
 }
 
-function unauthorized(c: any): Response {
-  return c.json(
-    { error: { message: 'Invalid or missing API key', type: 'gateway_auth_error', code: 'gateway_auth_failed' } },
-    401,
-  )
-}
-
-/** Drain text from one streaming chunk — string short-form, or the
- *  IResponseMessage `content` frame (data is a string or {content}). */
-function chunkText(chunk: any): string {
-  if (typeof chunk === 'string') return chunk
-  if (chunk?.type === 'content') {
-    const data = chunk.data as { content?: string } | string | undefined
-    return typeof data === 'string' ? data : (data?.content ?? '')
+/** One message's text — a bare string, or an OpenAI content-part array. */
+function contentText(content: unknown): string {
+  if (typeof content === 'string') return content
+  if (Array.isArray(content)) {
+    return (content as unknown[]).map(b => (typeof b === 'string' ? b : ((b as { text?: string }).text ?? ''))).join('')
   }
   return ''
+}
+
+/** Drain text from one stream frame — the `content` frame's data is a bare
+ *  string or `{content}`. */
+function chunkText(chunk: IResponseMessage): string {
+  if (chunk.type !== 'content') return ''
+  const data = chunk.data as ContentData
+  return typeof data === 'string' ? data : data.content
+}
+
+/** `invoke` is typed as a string-or-generator union that a `streaming: true`
+ *  request always resolves to the generator half of; a string here is a
+ *  driver bug, so it fails loud instead of streaming nothing. */
+async function openStream(prompt: string, sessionId: string): Promise<AsyncGenerator<IResponseMessage>> {
+  const result = await invoke(prompt, { sessionId, streaming: true, unattended: false })
+  if (typeof result === 'string') throw new Error('invoke returned a string for a streaming request')
+  return result
 }
 
 /** Bearer auth gate — Hermes `_check_auth` parity (api_server.py:1717-1749). */
@@ -55,7 +63,12 @@ app.use('*', async (c, next) => {
   if (!key) return next()
   const auth = c.req.header('authorization') ?? ''
   const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : ''
-  if (token !== key) return unauthorized(c)
+  if (token !== key) {
+    return c.json(
+      { error: { message: 'Invalid or missing API key', type: 'gateway_auth_error', code: 'gateway_auth_failed' } },
+      401,
+    )
+  }
   return next()
 })
 
@@ -80,9 +93,9 @@ app.post('/v1/chat/completions', async (c) => {
   }
   if (!isAgentInitialized()) await initAgent()
 
-  const sessionId = (body.extra_body?.session ?? c.req.header('x-session-id') ?? 'openai').toString().slice(0, 128)
+  const sessionId = (body.extra_body?.session ?? c.req.header('x-session-id') ?? 'openai').slice(0, 128)
   const lastUser = [...body.messages].reverse().find(m => m.role === 'user')
-  const prompt = typeof lastUser?.content === 'string' ? lastUser.content : String(lastUser?.content ?? '')
+  const prompt = contentText(lastUser?.content)
   const completionId = `chatcmpl-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
   const created = Math.floor(Date.now() / 1000)
 
@@ -90,12 +103,14 @@ app.post('/v1/chat/completions', async (c) => {
     return streamSSE(c, async (sse) => {
       const controller = new AbortController()
       let closed = false
+      /** Opaque read — control flow cannot narrow the flag the abort callback sets. */
+      const isClosed = (): boolean => closed
       sse.onAbort(() => {
         closed = true
         if (!controller.signal.aborted) controller.abort()
       })
       const safeWrite = async (data: string): Promise<void> => {
-        if (closed) return
+        if (isClosed()) return
         try {
           await sse.writeSSE({ data })
         } catch {
@@ -113,9 +128,9 @@ app.post('/v1/chat/completions', async (c) => {
         }),
       )
       try {
-        const gen = (await invoke(prompt, { sessionId, streaming: true, unattended: false })) as AsyncGenerator<any>
+        const gen = await openStream(prompt, sessionId)
         for await (const chunk of gen) {
-          if (closed) break
+          if (isClosed()) break
           const text = chunkText(chunk)
           if (text) {
             await safeWrite(
@@ -146,7 +161,7 @@ app.post('/v1/chat/completions', async (c) => {
             object: 'chat.completion.chunk',
             created,
             model: body.model ?? 'lucky',
-            choices: [{ index: 0, delta: { content: `\n[error: ${errorMessage(e) ?? e}]` }, finish_reason: 'stop' }],
+            choices: [{ index: 0, delta: { content: `\n[error: ${errorMessage(e)}]` }, finish_reason: 'stop' }],
           }),
         )
       } finally {
@@ -158,7 +173,7 @@ app.post('/v1/chat/completions', async (c) => {
   // Non-streaming: drain to text, return one completion object.
   let text = ''
   try {
-    const gen = (await invoke(prompt, { sessionId, streaming: true, unattended: false })) as AsyncGenerator<any>
+    const gen = await openStream(prompt, sessionId)
     for await (const chunk of gen) {
       text += chunkText(chunk)
     }
@@ -181,15 +196,20 @@ app.post('/v1/chat/completions', async (c) => {
  *  `response.output_text.done` → `response.completed`. Non-stream returns a
  *  single `response` object with the output text. `input` accepts either a
  *  string or the OpenAI input-item array; the last user item is the prompt. */
-function lastUserPromptFromInput(input: any): string {
+/** One OpenAI Responses input item (only the fields the prompt picker reads). */
+interface ResponsesInputItem {
+  role?: string
+  type?: string
+  content?: unknown
+}
+
+function lastUserPromptFromInput(input: unknown): string {
   if (typeof input === 'string') return input
   if (Array.isArray(input)) {
-    const lastUser = [...input]
+    const lastUser = [...(input as ResponsesInputItem[])]
       .reverse()
-      .find((it: any) => it?.role === 'user' || (it?.type === 'message' && it?.role === 'user'))
-    const content = lastUser?.content
-    if (typeof content === 'string') return content
-    if (Array.isArray(content)) return content.map((b: any) => (typeof b === 'string' ? b : (b?.text ?? ''))).join('')
+      .find(it => it.role === 'user' || (it.type === 'message' && it.role === 'user'))
+    return contentText(lastUser?.content)
   }
   return ''
 }
@@ -197,7 +217,7 @@ function lastUserPromptFromInput(input: any): string {
 app.post('/v1/responses', async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as {
     model?: string
-    input?: any
+    input?: unknown
     stream?: boolean
     extra_body?: { session?: string }
   }
@@ -206,7 +226,7 @@ app.post('/v1/responses', async (c) => {
     return c.json({ error: { message: 'input is required', type: 'invalid_request_error', param: 'input' } }, 400)
   }
   if (!isAgentInitialized()) await initAgent()
-  const sessionId = (body.extra_body?.session ?? c.req.header('x-session-id') ?? 'openai').toString().slice(0, 128)
+  const sessionId = (body.extra_body?.session ?? c.req.header('x-session-id') ?? 'openai').slice(0, 128)
   const responseId = `resp_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
   const created = Math.floor(Date.now() / 1000)
   const model = body.model ?? 'lucky'
@@ -215,12 +235,14 @@ app.post('/v1/responses', async (c) => {
     return streamSSE(c, async (sse) => {
       const controller = new AbortController()
       let closed = false
+      /** Opaque read — control flow cannot narrow the flag the abort callback sets. */
+      const isClosed = (): boolean => closed
       sse.onAbort(() => {
         closed = true
         if (!controller.signal.aborted) controller.abort()
       })
-      const safeWrite = async (event: string, data: any): Promise<void> => {
-        if (closed) return
+      const safeWrite = async (event: string, data: unknown): Promise<void> => {
+        if (isClosed()) return
         try {
           await sse.writeSSE({ event, data: JSON.stringify(data) })
         } catch {
@@ -233,9 +255,9 @@ app.post('/v1/responses', async (c) => {
       })
       let full = ''
       try {
-        const gen = (await invoke(prompt, { sessionId, streaming: true, unattended: false })) as AsyncGenerator<any>
+        const gen = await openStream(prompt, sessionId)
         for await (const chunk of gen) {
-          if (closed) break
+          if (isClosed()) break
           const text = chunkText(chunk)
           if (text) {
             full += text
@@ -289,7 +311,7 @@ app.post('/v1/responses', async (c) => {
   // Non-streaming: drain to text, return one response object.
   let text = ''
   try {
-    const gen = (await invoke(prompt, { sessionId, streaming: true, unattended: false })) as AsyncGenerator<any>
+    const gen = await openStream(prompt, sessionId)
     for await (const chunk of gen) {
       text += chunkText(chunk)
     }
@@ -320,7 +342,7 @@ app.get('/v1/models', async (c) => {
   let id = 'lucky'
   try {
     const { loadConfig } = await import('@lucky/settings/store.js')
-    id = loadConfig().defaults?.model?.primary?.split('/').pop() || id
+    id = loadConfig().defaults.model.primary.split('/').pop() || id
   } catch {}
   return c.json({ object: 'list', data: [{ id, object: 'model', created: 0, owned_by: 'lucky' }] })
 })

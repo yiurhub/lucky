@@ -22,10 +22,10 @@ export function UsageHero({ handle }: { handle: UsageFetchHandle }): React.JSX.E
   // cacheRead + cacheWrite)（cc-switch cacheable_input 口径）。
   const stats = useMemo(() => {
     if (!block) return null
-    const fresh = block.totalInputTokens ?? 0
-    const output = block.totalOutputTokens ?? 0
-    const cacheRead = block.totalCacheRead ?? 0
-    const cacheWrite = block.totalCacheWrite ?? 0
+    const fresh = block.totalInputTokens
+    const output = block.totalOutputTokens
+    const cacheRead = block.totalCacheRead
+    const cacheWrite = block.totalCacheWrite
     const totalInput = fresh + cacheRead + cacheWrite
     return {
       tokens: block.totalTokens,

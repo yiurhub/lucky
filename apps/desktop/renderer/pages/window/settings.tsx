@@ -14,6 +14,7 @@
 
 import { Component, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useInit, usePersonas, useUI } from '@lucky/client-runtime/stores/index.js'
+import type { ToastMsg } from '@lucky/client-runtime/core/types.js'
 import { useHealthProbe } from '@lucky/client-runtime/core/health/use-health-probe.js'
 import { WindowShell } from '@renderer/pages/window/window-shell'
 import { EmptyState } from '@lucky/ui-primitives'
@@ -142,7 +143,7 @@ export function Settings(): React.JSX.Element {
           durationMs: obj.durationMs ?? 5000,
           onRetry: obj.onRetry,
           ...(obj.id ? { id: obj.id } : {}),
-          ...(obj.kind ? { kind: obj.kind as any } : {}),
+          ...(obj.kind ? { kind: obj.kind as ToastMsg['kind'] } : {}),
           ...(obj.summary ? { summary: obj.summary } : {}),
         })
       }

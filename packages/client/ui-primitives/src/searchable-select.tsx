@@ -111,7 +111,7 @@ export function SearchableSelect({
                   setHighlight(h => Math.max(h - 1, 0))
                 } else if (e.key === 'Enter') {
                   e.preventDefault()
-                  const pick_ = filtered[highlight]
+                  const pick_ = filtered.at(highlight)
                   if (pick_) pick(pick_.id)
                 } else if (e.key === 'Escape') {
                   e.preventDefault()

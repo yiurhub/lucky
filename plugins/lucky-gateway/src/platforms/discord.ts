@@ -40,6 +40,22 @@ interface DiscordMessage {
   attachments?: Array<{ id: string; filename: string; content_type?: string; url: string }>
 }
 
+/** One gateway payload dispatch. Every field is optional because a single
+ *  interface covers HELLO, READY and every message event; a handler reads only
+ *  the fields its event carries. */
+interface DiscordDispatch extends Partial<DiscordMessage> {
+  heartbeat_interval?: number
+  user?: { username?: string }
+}
+
+/** One gateway payload envelope, `d` carrying the per-op dispatch. */
+interface DiscordGatewayFrame {
+  op: number
+  t?: string
+  s?: number
+  d?: DiscordDispatch
+}
+
 export class DiscordAdapter implements BasePlatformAdapter {
   readonly kind = 'discord'
   readonly displayName = 'Discord'
@@ -84,7 +100,8 @@ export class DiscordAdapter implements BasePlatformAdapter {
         this.ws.on('open', () => { log.info('gateway ws open') })
         this.ws.on('message', (data: WebSocket.RawData) => {
           try {
-            void this.onGatewayMessage(JSON.parse(data.toString()), done)
+            const buf = Array.isArray(data) ? Buffer.concat(data) : Buffer.isBuffer(data) ? data : Buffer.from(data)
+            this.onGatewayMessage(JSON.parse(buf.toString('utf8')) as DiscordGatewayFrame, done)
           } catch (e) {
             log.warn({ err: errorMessage(e) }, 'gateway message parse failed')
           }
@@ -109,10 +126,7 @@ export class DiscordAdapter implements BasePlatformAdapter {
 
   /** Process one Gateway payload (op + t + d). Handles HELLO, DISPATCH,
    *  HEARTBEAT_ACK, and the IDENTIFY/READY handshake. */
-  private async onGatewayMessage(
-    payload: { op: number; t?: string; s?: number; d?: any },
-    done: (ok: boolean) => void,
-  ): Promise<void> {
+  private onGatewayMessage(payload: DiscordGatewayFrame, done: (ok: boolean) => void): void {
     if (payload.s != null) this.seq = payload.s
     switch (payload.op) {
       case 10: {
@@ -170,7 +184,7 @@ export class DiscordAdapter implements BasePlatformAdapter {
       this.awaitingAck = true
       this.sendGateway({ op: 1, d: this.seq })
     }, intervalMs)
-    this.heartbeatTimer.unref?.()
+    this.heartbeatTimer.unref()
   }
 
   private sendGateway(payload: Record<string, unknown>): void {
@@ -216,7 +230,7 @@ export class DiscordAdapter implements BasePlatformAdapter {
   /** REST: POST /channels/{id}/messages (Hermes adapter.py:3026 send parity).
    *  Discord caps content at 2000 chars; splits into chunks. */
   send = async (chatId: string, content: string, _replyTo?: string, _metadata?: SendMetadata): Promise<SendResult> => {
-    if (!content?.trim()) return { success: true }
+    if (!content.trim()) return { success: true }
     try {
       const chunks = chunkMarkdown(content, MAX_CONTENT_LENGTH)
       let lastId: string | undefined

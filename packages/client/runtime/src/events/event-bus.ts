@@ -11,11 +11,11 @@ class EventBus {
     }
     set.add(handler as Handler)
     return () => {
-      set?.delete(handler as Handler)
+      set.delete(handler as Handler)
     }
   }
 
-  emit<T = unknown>(event: string, payload?: T): void {
+  emit(event: string, payload?: unknown): void {
     const set = this.handlers.get(event)
     if (!set) return
     for (const h of set) h(payload)

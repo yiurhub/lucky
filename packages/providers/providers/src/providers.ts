@@ -52,7 +52,8 @@ function fillCapacity(m: Model): Model {
 
 // ── Local store (memory; durable state = the dsh settings section) ────
 interface StoreShape {
-  providers: Record<string, Provider>
+  /** Keyed by provider name; a lookup by a name the store lacks misses. */
+  providers: Record<string, Provider | undefined>
 }
 
 let store: StoreShape = { providers: {} }
@@ -199,8 +200,8 @@ function modalityOf(model: { input?: readonly string[] }): ('text' | 'image')[] 
 function chatRows(provider: Provider): PiAiModelRow[] {
   const api = PI_AI_API[provider.api]
   const out: PiAiModelRow[] = []
-  for (const m of provider.models ?? []) {
-    if (!(m.input ?? ['text']).includes('text')) continue
+  for (const m of provider.models) {
+    if (!m.input.includes('text')) continue
     if ((m.output ?? ['text'])[0] !== 'text') continue
     const row: PiAiModelRow = { id: m.id, input: modalityOf(m) }
     if (m.name) row.name = m.name
@@ -295,7 +296,7 @@ async function adoptProfile(ctx: Context, key: string, profile: PiAiProfile): Pr
   const models: Model[] = (profile.models ?? []).map((row) => {
     seen.add(row.id)
     const model: Model = {
-      ...prev?.models?.find(m => m.id === row.id),
+      ...prev?.models.find(m => m.id === row.id),
       id: row.id,
       name: row.name ?? row.id,
       input: modalityOf(row),
@@ -341,12 +342,13 @@ export async function initProvidersBridge(getCtx: () => Promise<Context>): Promi
     // One-time migration: import, project, then remove the file — no
     // fallback read path remains after this.
     try {
-      const raw = JSON.parse(readFileSync(STORE_FILE, 'utf-8'))
-      store = { providers: raw?.providers ?? {} }
+      const raw = JSON.parse(readFileSync(STORE_FILE, 'utf-8')) as { providers?: Record<string, Provider> }
+      store = { providers: raw.providers ?? {} }
     } catch (e) {
       log.warn({ err: errorMessage(e) }, 'providers.json unreadable — importing nothing')
     }
     for (const [key, provider] of Object.entries(store.providers)) {
+      if (!provider) continue
       await persistProvider(ctx, key, provider)
     }
     try {
@@ -370,6 +372,7 @@ export async function initProvidersBridge(getCtx: () => Promise<Context>): Promi
     // vocabulary names only what dispatch may send. Correct rows are left
     // untouched.
     for (const [key, provider] of Object.entries(store.providers)) {
+      if (!provider) continue
       const desired = desiredProfile(key, provider)
       if (!desired) continue
       const existingRows = new Map((current[key]?.models ?? []).map(m => [m.id, m]))
@@ -385,7 +388,7 @@ export async function initProvidersBridge(getCtx: () => Promise<Context>): Promi
       const now = profileDict(next)
       for (const key of Object.keys(store.providers)) {
         if (key in now) continue
-        delete store.providers[key]
+        Reflect.deleteProperty(store.providers, key)
         notifyStoreChange()
       }
       for (const [key, profile] of Object.entries(now)) {
@@ -395,7 +398,7 @@ export async function initProvidersBridge(getCtx: () => Promise<Context>): Promi
         await adoptProfile(ctx, key, profile)
         notifyStoreChange()
       }
-    })().catch((e) => { log.warn({ err: errorMessage(e) }, 'models-page bridge failed') })
+    })().catch((e: unknown) => { log.warn({ err: errorMessage(e) }, 'models-page bridge failed') })
   })
   // Adapter-shipped routes ride along as read-only rows — refreshed at boot,
   // when the provider registry moves, and when a non-editor settings section
@@ -523,15 +526,16 @@ export interface EffectiveProvider extends Provider {
  *  source flag tells the UI which rows are editable. */
 export function getEffectiveProviders(): Record<string, EffectiveProvider> {
   const cfg = loadConfig()
-  const seed = cfg.models?.providers ?? {}
+  const seed = cfg.models.providers
   const local = store.providers
   const out: Record<string, EffectiveProvider> = {}
   for (const [name, p] of Object.entries(seed)) out[name] = { ...p, source: 'seed' }
   for (const [name, localP] of Object.entries(local)) {
-    const seedP = out[name]
-    if (!seedP) {
+    if (!localP) continue
+    if (!(name in out)) {
       out[name] = { ...localP, source: 'local' }
     } else {
+      const seedP = out[name]
       const seedModelsById = new Map(seedP.models.map(m => [m.id, m]))
       const mergedModels: Model[] =
         localP.models.length > 0
@@ -544,7 +548,7 @@ export function getEffectiveProviders(): Record<string, EffectiveProvider> {
   // no store, so a seed/local row of the same id shadows them and nothing
   // can write them back out.
   for (const [id, d] of Object.entries(dshDefaults)) {
-    if (!out[id]) out[id] = d
+    if (!(id in out)) out[id] = d
   }
   for (const name of Object.keys(out)) {
     // Brand fallback: rows that reach the merged view without art (the dsh
@@ -571,7 +575,11 @@ export function getEffectiveModelConfig(
   const parts = modelId.split('/')
   const providerKey = parts.length === 2 ? parts[0] : null
   const modelKey = parts.length === 2 ? parts[1] : modelId
-  const providers = providerKey ? { [providerKey]: getEffectiveProviders()[providerKey] } : getEffectiveProviders()
+  const all = getEffectiveProviders()
+  // A named provider the merged view lacks stays a miss here, so the row is optional.
+  const providers: Record<string, EffectiveProvider | undefined> = providerKey
+    ? { [providerKey]: all[providerKey] }
+    : all
   for (const [name, p] of Object.entries(providers)) {
     if (!p) continue
     const m = p.models.find(x => x.id === modelKey)
@@ -609,7 +617,7 @@ export function updateProvider(name: string, payload: unknown): Provider {
 
 export function deleteProvider(name: string): void {
   if (!store.providers[name]) throw new Error(`Provider "${name}" not found`)
-  delete store.providers[name]
+  Reflect.deleteProperty(store.providers, name)
   notifyStoreChange()
   if (dshCtx) void persistProvider(dshCtx, name, { baseUrl: '', apiKey: '', api: 'openai_chat', models: [] })
 }
@@ -677,10 +685,10 @@ export async function fetchProviderModels(
           models?: Array<string | { id?: unknown }>
         }
         const ids: string[] = Array.isArray(body.data)
-          ? body.data.map(m => m?.id).filter((x): x is string => typeof x === 'string')
+          ? body.data.map(m => m.id).filter((x): x is string => typeof x === 'string')
           : Array.isArray(body.models)
             ? body.models
-              .map(m => (typeof m === 'string' ? m : m?.id))
+              .map(m => (typeof m === 'string' ? m : m.id))
               .filter((x): x is string => typeof x === 'string')
             : []
         if (ids.length === 0) {
@@ -736,9 +744,9 @@ interface CatalogProvider {
   website?: string
   icon?: string
   logo_url?: string
-  models: Record<string, CatalogModel>
+  models: Record<string, CatalogModel | undefined>
 }
-type Catalog = Record<string, CatalogProvider>
+type Catalog = Record<string, CatalogProvider | undefined>
 
 const PROTOCOL_INFER: Record<string, Provider['api']> = {
   anthropic: 'anthropic',
@@ -883,7 +891,9 @@ export function searchCatalog(catalog: Catalog, query: string): CatalogEntry[] {
   const q = query.trim().toLowerCase()
   const out: CatalogEntry[] = []
   for (const [pid, p] of Object.entries(catalog)) {
-    for (const [mid, m] of Object.entries(p.models ?? {})) {
+    if (!p) continue
+    for (const [mid, m] of Object.entries(p.models)) {
+      if (!m) continue
       if (q && !`${pid}/${mid}`.toLowerCase().includes(q) && !(m.name ?? '').toLowerCase().includes(q)) continue
       const conv = catalogToProvider(pid, p, mid)
       if (!conv) continue
@@ -1001,7 +1011,8 @@ export async function catalogDetail(
         },
       }
       : {}),
-    siblingModels: Object.values(p.models ?? {})
+    siblingModels: Object.values(p.models)
+      .filter((s): s is CatalogModel => !!s)
       .slice(0, SIBLING_MODEL_CAP)
       .map(s => ({
         id: s.id,

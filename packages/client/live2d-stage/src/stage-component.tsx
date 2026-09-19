@@ -98,11 +98,14 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
 
   // Mount: create the stage + bind mouse interactions
   useEffect(() => {
-    if (!containerRef.current) return
+    const container = containerRef.current
+    if (!container) return
     let alive = true
-    let ctrl: StageController | null = null;
+    /** Opaque read — the cleanup closure flips the flag outside this flow. */
+    const isAlive = (): boolean => alive
+    let ctrl: StageController | null = null
 
-    (async () => {
+    void (async () => {
       try {
         console.log(
           '[stage-comp] creating stage, personaId=',
@@ -113,9 +116,9 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
           containerRef.current?.clientHeight,
         )
         setStatus('creating stage…')
-        ctrl = await createStage(containerRef.current!)
+        ctrl = await createStage(container)
         console.log('[stage-comp] stage created')
-        if (!alive) {
+        if (!isAlive()) {
           console.log('[stage-comp] unmounted during createStage, destroying ctrl')
           ctrl.destroy()
           return
@@ -125,7 +128,7 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
         // (live2d_expression / play_motion) which read it via the module
         // singleton in @renderer/live2d/stage. Detached on unmount below.
         setActiveStage(ctrl)
-        canvasRef.current = containerRef.current!.querySelector('canvas')
+        canvasRef.current = container.querySelector('canvas')
         // Push the initial persona config into the stage.
         ctrl.setLive2DConfig(stageConfigFrom(personaConfigRef.current))
         onReady?.(ctrl)
@@ -134,7 +137,7 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
         }
       } catch (e) {
         console.error('[stage-comp] error:', e)
-        if (alive) {
+        if (isAlive()) {
           setError(errorMessage(e))
           setStatus(`stage error: ${errorMessage(e)}`)
         }
@@ -222,7 +225,7 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
           if (cfg.idleMotionGroups.length > 0) {
             const g = cfg.idleMotionGroups[Math.floor(Math.random() * cfg.idleMotionGroups.length)]
             try {
-              m.motion(g)
+              void m.motion(g)
             } catch {
               // group not in model — silent skip
             }
@@ -368,8 +371,8 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
       if (chain.length === 0) return
       // First ancestor with a configured action wins — leaf-most specificity.
       for (const partId of chain) {
+        if (!Object.hasOwn(cfg.clickActions, partId)) continue
         const action = cfg.clickActions[partId]
-        if (!action) continue
         let acted = false
         if (action.expressions && action.expressions.length > 0) {
           for (const name of action.expressions) {

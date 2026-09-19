@@ -14,7 +14,7 @@
 
 import React, { useEffect, useRef, useState } from 'react'
 import { Titlebar } from '@lucky/ui-primitives'
-import luckyIcon from '@renderer/brand'
+import luckyIcon from '../../brand.js'
 import { DSH_HOST_STATE_CHANNEL, type DshHostState } from '@lucky/contracts/dsh-host.js'
 
 /** Agents shell — titlebar + waiting state, with the app view placed under it

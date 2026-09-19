@@ -47,7 +47,7 @@ function unzipFile(src: string, dest: string): void {
   } catch (e) {
     // A spawn failure carries the child's stderr, which says more than the
     // Error's own message; anything else falls back to the shared reader.
-    const stderr = typeof e === 'object' && e !== null && 'stderr' in e ? String(e.stderr ?? '') : ''
+    const stderr = typeof e === 'object' && e !== null && 'stderr' in e && typeof e.stderr === 'string' ? e.stderr : ''
     throw new Error(stderr || errorMessage(e), { cause: e })
   }
 }

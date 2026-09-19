@@ -32,6 +32,17 @@ interface SessionWebhook {
   expiresAt: number
 }
 
+/** One chatbot callback frame off the Stream socket. */
+interface DingtalkMessage {
+  conversationId?: string
+  text?: string
+  sessionWebhook?: string
+  sessionWebhookExpiredTime?: number
+  senderStaffId?: string
+  senderNick?: string
+  msgId?: string
+}
+
 export class DingTalkAdapter implements BasePlatformAdapter {
   readonly kind = 'dingtalk'
   readonly displayName = '钉钉 (DingTalk)'
@@ -100,8 +111,9 @@ export class DingTalkAdapter implements BasePlatformAdapter {
           done(true)
         })
         this.ws.on('message', (data: WebSocket.RawData) => {
+          const buf = Array.isArray(data) ? Buffer.concat(data) : Buffer.isBuffer(data) ? data : Buffer.from(data)
           try {
-            void this.onMessage(JSON.parse(data.toString()))
+            void this.onMessage(JSON.parse(buf.toString('utf8')) as DingtalkMessage)
           } catch (e) {
             log.warn({ err: errorMessage(e) }, 'ws parse failed')
           }
@@ -123,10 +135,10 @@ export class DingTalkAdapter implements BasePlatformAdapter {
   }
 
   /** Process one Stream message: chatbot callback -> InboundMessage (adapter.py ChatbotHandler). */
-  private async onMessage(msg: any): Promise<void> {
+  private async onMessage(msg: DingtalkMessage): Promise<void> {
     // DingTalk Stream frames: {conversationId, text, sessionWebhook, sessionWebhookExpiredTime, senderStaffId, msgId, ...}
-    if (msg?.conversationId && msg?.text) {
-      const chatId = msg.conversationId as string
+    if (msg.conversationId && msg.text) {
+      const chatId = msg.conversationId
       // Cache the session_webhook for this chat (with expiry).
       if (msg.sessionWebhook) {
         this.webhooks.set(chatId, {
@@ -153,7 +165,7 @@ export class DingTalkAdapter implements BasePlatformAdapter {
   /** Reply via the session_webhook URL (adapter.py send parity). Each incoming
    *  message carries its own reply URL - the adapter caches it per chat. */
   send = async (chatId: string, content: string, _replyTo?: string, _metadata?: SendMetadata): Promise<SendResult> => {
-    if (!content?.trim()) return { success: true }
+    if (!content.trim()) return { success: true }
     const hook = this.webhooks.get(chatId)
     if (!hook || Date.now() >= hook.expiresAt) return { success: false, error: 'no valid session_webhook for chat' }
     try {
@@ -199,7 +211,7 @@ export class DingTalkAdapter implements BasePlatformAdapter {
         this.awaitingPong = false
       })
     }, HEARTBEAT_MS)
-    this.heartbeatTimer.unref?.()
+    this.heartbeatTimer.unref()
   }
 
   /** Surface a transport death to the gateway, once per connection; a no-op

@@ -53,7 +53,7 @@ function presentCallOf(toolName: string, meta: ToolMeta | undefined, args: unkno
   const label =
     meta?.customLabel?.(a) ||
     (meta?.displayKeys ?? [])
-      .map(k => String(a[k] ?? ''))
+      .map(k => (typeof a[k] === 'string' ? a[k] : ''))
       .filter(Boolean)
       .join(' ')
   const kind: ToolCallKind =

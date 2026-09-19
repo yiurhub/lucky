@@ -148,7 +148,7 @@ export interface SeamOpts {
  *  calls. */
 const localOwners = new Map<string, object>()
 
-function actorFor(sid: string): object | undefined {
+function actorFor(sid: string): { agent: { session: unknown } } | undefined {
   const session = getDshSession(sid)
   if (session) return { agent: { session } }
   // Mirrors the session face the policy service reads: its override scan
@@ -169,7 +169,7 @@ function actorFor(sid: string): object | undefined {
 function policyFor(events: FsEventFace, sid: string, opts: SeamOpts): SeamPolicy | undefined {
   const sandbox = events.get('sandboxPolicy') as { resolve(req?: object): SeamPolicy } | undefined
   if (!sandbox) return undefined
-  const session = (actorFor(sid))?.agent?.session
+  const session = actorFor(sid)?.agent.session
   const standing = sandbox.resolve(session ? { session } : {})
   return opts.widerMode ? { ...standing, mode: opts.widerMode } : standing
 }
@@ -358,8 +358,7 @@ function noticeFallback(): void {
 /** Unified "git-style" patch for tool results, keyed by a cwd-relative path. */
 export function buildGitDiff(absPath: string, oldContent: string, newContent: string): string {
   const relPath = relative(process.cwd(), absPath).replace(/\\/g, '/')
-  const patch = structuredPatch(`a/${relPath}`, `b/${relPath}`, oldContent, newContent);
-  (patch as any).isGit = true
+  const patch = { ...structuredPatch(`a/${relPath}`, `b/${relPath}`, oldContent, newContent), isGit: true }
   return formatPatch(patch)
 }
 

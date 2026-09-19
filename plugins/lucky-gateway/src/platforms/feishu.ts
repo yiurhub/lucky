@@ -27,8 +27,7 @@ const TOKEN_REFRESH_MS = 105 * 60 * 1000 // 1h45m (2h token TTL margin)
 const MAX_MESSAGE_LENGTH = 8000
 /** A reply that looks like markdown goes out as a `post` message, whose `md`
  *  element the client renders (feishu `_MARKDOWN_HINT_RE`). */
-const MARKDOWN_HINT =
-  /(^#{1,6}\s)|(^\s*[-*]\s)|(^\s*\d+\.\s)|(^\s*---+\s*$)|(```)|(`[^`\n]+`)|(\*\*[^*\n].+?\*\*)|(~~[^~\n].+?~~)|(\*[^*\n]+\*)|(\[[^\]]+\]\([^)]+\))|(^>\s)/m
+const MARKDOWN_HINT = new RegExp('(^#{1,6}\\s)|(^\\s*[-*]\\s)|(^\\s*\\d+\\.\\s)|(^\\s*---+\\s*$)|(```)|(`[^`\\n]+`)|(\\*\\*[^*\\n].+?\\*\\*)|(~~[^~\\n].+?~~)|(\\*[^*\\n]+\\*)|(\\[[^\\]]+\\]\\([^)]+\\))|(^>\\s)', 'm')
 /** `md` elements do not render tables at all — such a reply stays plain text
  *  rather than arriving blank (feishu `_MARKDOWN_TABLE_RE`). */
 const MARKDOWN_TABLE = /^\|.*\|\n\|[-|: ]+\|/m
@@ -116,7 +115,7 @@ export class FeishuAdapter implements BasePlatformAdapter {
     if (!ok) return false
     // Periodic refresh (2h TTL, refresh at 1h45m).
     this.tokenTimer = setInterval(() => void this.refreshOnSchedule(), TOKEN_REFRESH_MS)
-    this.tokenTimer.unref?.()
+    this.tokenTimer.unref()
     log.info('connected')
     return true
   }
@@ -160,7 +159,8 @@ export class FeishuAdapter implements BasePlatformAdapter {
   verifyCallback(headers: Headers, rawBody: string, payload: unknown): boolean {
     if (this.cfg.verificationToken) {
       const body = payload as { header?: { token?: unknown }; token?: unknown }
-      const token = String(body?.header?.token ?? body?.token ?? '')
+      const raw = body.header?.token ?? body.token
+      const token = typeof raw === 'string' ? raw : ''
       if (!secretEquals(token, this.cfg.verificationToken)) return false
     }
     if (this.cfg.encryptKey) {
@@ -181,8 +181,8 @@ export class FeishuAdapter implements BasePlatformAdapter {
    *  plain text: the message type is fixed when the message is created, so an
    *  edit cannot change it. */
   send = async (chatId: string, content: string, _replyTo?: string, metadata?: SendMetadata): Promise<SendResult> => {
-    if (!content?.trim() || !this.token) {
-      return { success: !content?.trim(), error: !this.token ? 'no token' : undefined }
+    if (!content.trim() || !this.token) {
+      return { success: !content.trim(), error: !this.token ? 'no token' : undefined }
     }
     let last: SendResult = { success: false, error: 'empty reply' }
     for (const chunk of chunkMarkdown(content, MAX_MESSAGE_LENGTH)) {
@@ -274,7 +274,7 @@ export class FeishuAdapter implements BasePlatformAdapter {
         if (json.code !== 0 || !json.data?.image_key) {
           return { success: false, error: `Feishu image upload ${json.code}: ${json.msg}` }
         }
-        return this.sendStructured(chatId, 'image', { image_key: json.data.image_key })
+        return await this.sendStructured(chatId, 'image', { image_key: json.data.image_key })
       }
       const form = new FormData()
       form.append('file_type', 'stream')
@@ -289,7 +289,7 @@ export class FeishuAdapter implements BasePlatformAdapter {
       if (json.code !== 0 || !json.data?.file_key) {
         return { success: false, error: `Feishu file upload ${json.code}: ${json.msg}` }
       }
-      return this.sendStructured(chatId, 'file', { file_key: json.data.file_key })
+      return await this.sendStructured(chatId, 'file', { file_key: json.data.file_key })
     } catch (e) {
       return { success: false, error: errorMessage(e) }
     }

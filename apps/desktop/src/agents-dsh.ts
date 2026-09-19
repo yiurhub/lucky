@@ -115,11 +115,11 @@ function watchDshHost(
  * This side owns the host watch that navigates the view, injects the theme
  * sheets the dsh frontend only consumes, and runs the theme token bridge.
  */
-export async function setupAgentsWindow(
+export function setupAgentsWindow(
   win: BrowserWindow,
   apiBaseUrl: string,
   _placeholderUrl: string,
-): Promise<void> {
+): void {
   // Prevent title changes from dsh (it sets document.title to session title)
   win.on('page-title-updated', (e) => {
     e.preventDefault()

@@ -131,8 +131,8 @@ export async function writeAgent(def: AgentDef): Promise<void> {
 
 export async function deleteAgentFile(name: string): Promise<void> {
   const target = join(AGENTS_DIR, `${name}.json`)
-  await unlink(target).catch((e: NodeJS.ErrnoException) => {
-    if (e.code !== 'ENOENT') throw e
+  await unlink(target).catch((e: unknown) => {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
   })
 }
 

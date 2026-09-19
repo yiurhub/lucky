@@ -110,7 +110,7 @@ class LuckyMcp extends Service {
   mount(specs: MountSpec[], force = false): void {
     this.chain = this.chain
       .then(() => this.reconcile(specs, force))
-      .catch((e) => {
+      .catch((e: unknown) => {
         this.ctx.logger.warn(`lucky-mcp: reconcile failed: ${String(e)}`)
       })
   }

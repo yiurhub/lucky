@@ -87,7 +87,7 @@ function flattenExpressions(e: unknown): string[] {
 function toCard(p: Persona): PersonaCard {
   const cfg = p.live2d_config
   return {
-    name: String(p.name ?? FALLBACK.name),
+    name: p.name,
     character: p.character,
     traits: p.traits,
     voice: p.voice,
@@ -128,7 +128,7 @@ function block(name: string, body: string): string {
  *  `undefined`, which dsh's strict interpolation would throw on. */
 function variables(p: PersonaCard): Record<PersonaVariable, string> {
   const expressions = p.expressions ?? []
-  const clicks = Object.entries(p.clickActions ?? {}).filter(([, a]) => a?.expressions?.length || a?.params?.length)
+  const clicks = Object.entries(p.clickActions ?? {}).filter(([, a]) => a.expressions?.length || a.params?.length)
   return {
     persona_name: p.name,
     persona_character: p.character ?? '',
@@ -211,7 +211,7 @@ async function refreshBound(): Promise<void> {
  *  default card). */
 function sidOf(context: AssembleContext): string | undefined {
   const id = (context as { agent?: { id?: unknown } }).agent?.id
-  return id === undefined || id === null ? undefined : String(id)
+  return typeof id === 'string' ? id : undefined
 }
 
 /**

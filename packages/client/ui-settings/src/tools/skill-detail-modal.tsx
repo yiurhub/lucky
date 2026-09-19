@@ -62,7 +62,7 @@ export function SkillDetailModal({ name, onClose }: Props): React.JSX.Element | 
         if (r?.skill) setData(r.skill)
         else setError('Skill not found')
       })
-      .catch((e) => { setError(e instanceof Error ? errorMessage(e) : String(e)) })
+      .catch((e: unknown) => { setError(e instanceof Error ? errorMessage(e) : String(e)) })
   }, [name])
 
   if (!name) return null

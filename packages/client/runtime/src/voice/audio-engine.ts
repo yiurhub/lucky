@@ -100,7 +100,7 @@ export async function startCapture(onPcm: (buf: ArrayBuffer) => void): Promise<v
     sink.connect(c.destination)
     source.connect(analyser)
     node.port.onmessage = (e: MessageEvent): void => {
-      const buf = e.data
+      const buf = e.data as unknown
       if (buf instanceof ArrayBuffer) onPcm(buf)
     }
     resetLevels()

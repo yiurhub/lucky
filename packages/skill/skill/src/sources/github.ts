@@ -112,7 +112,7 @@ async function githubGetRaw(repo: string, path: string): Promise<{ ok: boolean; 
         await new Promise(resolve => setTimeout(resolve, Math.min(1000 * 2 ** attempt, 30_000)))
         continue
       }
-      return { ok: false, body: String(errorMessage(e) ?? e), status: 0 }
+      return { ok: false, body: errorMessage(e), status: 0 }
     }
   }
   return { ok: false, body: 'max retries', status: 0 }

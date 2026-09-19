@@ -51,7 +51,7 @@ export function connectEvents(
     socket = ws
     ws.onmessage = (ev: MessageEvent): void => {
       try {
-        const msg = JSON.parse(ev.data) as {
+        const msg = JSON.parse(ev.data as string) as {
           method?: string
           event?: string
           data?: unknown
@@ -62,7 +62,7 @@ export function connectEvents(
         // demote polling — the WS push is authoritative).
         if (msg.method === 'event' && msg.payload && typeof msg.payload.type === 'string') {
           const { type, ...fields } = msg.payload
-          onEvent(type, fields ?? null)
+          onEvent(type, fields)
           return
         }
         // Legacy { event, data } envelope (older server).

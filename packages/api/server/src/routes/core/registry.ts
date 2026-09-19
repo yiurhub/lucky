@@ -38,7 +38,7 @@ const SourceSchema = z.object({
 const BodySchema = z.object({ sources: z.array(SourceSchema) })
 
 app.put('/', async (c) => {
-  const raw = await c.req.json().catch(() => ({ sources: [] }))
+  const raw = (await c.req.json().catch(() => ({ sources: [] }))) as unknown
   const parsed = BodySchema.safeParse(raw)
   if (!parsed.success) {
     return c.json({ error: 'Invalid request', details: parsed.error.issues }, 400)

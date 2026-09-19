@@ -80,7 +80,7 @@ function hostOf(url: string): string {
  *  values stringified with a trailing `…` to keep rows single-line. */
 function frontmatterRows(props: Record<string, unknown>): Array<[string, string]> {
   return Object.entries(props).map(([k, v]) => {
-    const s = typeof v === 'string' ? v : (JSON.stringify(v) ?? '')
+    const s = typeof v === 'string' ? v : JSON.stringify(v)
     return [k, s.length > 80 ? s.slice(0, 77) + '…' : s]
   })
 }
@@ -130,7 +130,7 @@ export function PreviewModal({
         if (r.ok) setData(r.data)
         else setError(r.error ?? (r.status === 0 ? '后端无响应' : `加载失败 · HTTP ${r.status}`))
       })
-      .catch((e) => {
+      .catch((e: unknown) => {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e))
       })
     return () => {

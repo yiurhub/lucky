@@ -43,7 +43,7 @@ function writeUsageConfig(name: string, config: UsageScript | undefined): void {
   const cfg = loadConfig()
   const usage = { ...(cfg.providerUsage ?? {}) }
   if (config) usage[name] = config
-  else delete usage[name]
+  else Reflect.deleteProperty(usage, name)
   cfg.providerUsage = usage
   writeConfig(cfg)
   reloadConfig()
@@ -51,7 +51,7 @@ function writeUsageConfig(name: string, config: UsageScript | undefined): void {
 
 app.get('/', async (c) => {
   const body = await cachedJsonString(`${LIST_KEY}:${providersVersion()}`, [CONFIG_FILE], () => {    const cfg = loadConfig()
-    const usageConfigs = cfg.providerUsage ?? {}
+    const usageConfigs = (cfg.providerUsage ?? {}) as Record<string, UsageScript | undefined>
     const providers = Object.entries(getEffectiveProviders()).map(([name, p]) => ({
       id: name,
       displayName: p.displayName ?? name,
@@ -85,7 +85,7 @@ app.get('/', async (c) => {
     // This is lucky's OWN default (`config.defaults.model.primary`, the one
     // its off-session turns use) — a session's bound model is a different
     // thing and never moves it.
-    return { providers, defaultModel: cfg.defaults?.model?.primary ?? '' }
+    return { providers, defaultModel: cfg.defaults.model.primary }
   })
   return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
 })
@@ -174,7 +174,7 @@ app.get('/catalog/detail', async (c) => {
   const src =
     (sourceId ? sources.find(s => s.id === sourceId) : undefined) ??
     sources.find(s => s.id === 'models.dev') ??
-    sources[0]
+    sources.at(0)
   if (!src) return c.json({ error: 'No provider source available' }, 404)
   try {
     const detail = await catalogDetail(src, providerId, modelId)
@@ -265,7 +265,7 @@ const ProviderBodySchema = z
   .passthrough()
 
 app.post('/', async (c) => {
-  const raw = await c.req.json().catch(() => null)
+  const raw = (await c.req.json().catch(() => null)) as unknown
   const parsed = ProviderBodySchema.safeParse(raw)
   if (!parsed.success) return c.json({ error: 'Invalid provider payload', details: parsed.error.issues }, 400)
   const name = c.req.query('name')
@@ -285,7 +285,7 @@ app.post('/', async (c) => {
 })
 
 app.put('/:name', async (c) => {
-  const raw = await c.req.json().catch(() => null)
+  const raw = (await c.req.json().catch(() => null)) as unknown
   const parsed = ProviderBodySchema.safeParse(raw)
   if (!parsed.success) return c.json({ error: 'Invalid provider payload', details: parsed.error.issues }, 400)
   const { meta, ...provider } = parsed.data
@@ -350,7 +350,7 @@ app.post('/:name/usage/test', async (c) => {
 app.put('/:name/usage', async (c) => {
   const name = c.req.param('name')
   if (!getEffectiveProvider(name)) return c.json({ error: `Provider "${name}" not found` }, 404)
-  const raw = await c.req.json().catch(() => null)
+  const raw = (await c.req.json().catch(() => null)) as unknown
   const parsed = UsageScriptSchema.safeParse(raw)
   if (!parsed.success) return c.json({ error: 'Invalid usage script', details: parsed.error.issues }, 400)
   writeUsageConfig(name, parsed.data)
@@ -364,7 +364,7 @@ app.post('/:name/default', async (c) => {
   if (!parsed.success) return c.json({ error: 'Invalid body' }, 400)
   const name = c.req.param('name')
   const cfg = loadConfig()
-  if (!cfg.models?.providers?.[name] && !getEffectiveProviders()[name]) {
+  if (!(name in cfg.models.providers) && getEffectiveProvider(name) === undefined) {
     return c.json({ error: `Provider "${name}" not found` }, 404)
   }
   cfg.defaults.model.primary = `${name}/${parsed.data.modelId}`

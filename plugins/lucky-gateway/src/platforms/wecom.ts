@@ -48,6 +48,9 @@ interface WecomFrame {
   body?: WecomBody
   code?: number
   ok?: boolean
+  /** Failure text of a rejected command — the vendor carries it under either name. */
+  msg?: string
+  message?: string
 }
 
 /** One pending WebSocket request awaiting a correlated response. */
@@ -106,7 +109,8 @@ export class WeComAdapter implements BasePlatformAdapter {
         })
         this.ws.on('message', (data: WebSocket.RawData) => {
           try {
-            this.onMessage(JSON.parse(data.toString()))
+            const buf = Array.isArray(data) ? Buffer.concat(data) : Buffer.isBuffer(data) ? data : Buffer.from(data)
+            this.onMessage(JSON.parse(buf.toString('utf8')) as WecomFrame)
           } catch (e) {
             log.warn({ err: errorMessage(e) }, 'ws message parse failed')
           }
@@ -131,7 +135,7 @@ export class WeComAdapter implements BasePlatformAdapter {
   private async onOpen(done: (ok: boolean) => void): Promise<void> {
     try {
       const resp = await this.sendRequest('aibot_subscribe', { bot_id: this.botId, secret: this.secret })
-      if (resp?.code === 0 || resp?.ok) {
+      if (resp.code === 0 || resp.ok) {
         log.info('subscribed to WeCom AI Bot')
         this.connected = true
         this.startHeartbeat()
@@ -161,7 +165,7 @@ export class WeComAdapter implements BasePlatformAdapter {
         this.awaitingPong = false
       })
     }, HEARTBEAT_INTERVAL_MS)
-    this.heartbeatTimer.unref?.()
+    this.heartbeatTimer.unref()
   }
 
   /** Surface a transport death to the gateway, once per connection; a no-op
@@ -197,17 +201,17 @@ export class WeComAdapter implements BasePlatformAdapter {
   private async handleInbound(body: WecomBody): Promise<void> {
     const chatId = body.chatid ?? body.chat_id
     const text = body.text ?? body.content ?? (typeof body.message === 'string' ? body.message : '')
-    if (!chatId || !text?.trim()) return
+    if (!chatId || !text.trim()) return
     const source: SessionSource = {
       platform: this.platform,
-      chatId: String(chatId),
+      chatId,
       userId: body.user_id,
-      name: body.user_name ?? String(chatId),
+      name: body.user_name ?? chatId,
     }
     const inbound: InboundMessage = { source, text, replyToMessageId: body.req_id }
     try {
       const reply = await dispatchInbound(inbound)
-      if (reply) await this.send(String(chatId), reply, body.req_id)
+      if (reply) await this.send(chatId, reply, body.req_id)
     } catch (e) {
       log.error({ err: errorMessage(e), chatId }, 'inbound handling failed')
     }
@@ -219,8 +223,8 @@ export class WeComAdapter implements BasePlatformAdapter {
    *  the request it answers, so only the first chunk carries the req_id and
    *  the rest go out as proactive messages. */
   send = async (chatId: string, content: string, replyTo?: string, _metadata?: SendMetadata): Promise<SendResult> => {
-    if (!content?.trim() || this.ws?.readyState !== WebSocket.OPEN) {
-      return { success: !content?.trim(), error: this.ws?.readyState !== WebSocket.OPEN ? 'not connected' : undefined }
+    if (!content.trim() || this.ws?.readyState !== WebSocket.OPEN) {
+      return { success: !content.trim(), error: this.ws?.readyState !== WebSocket.OPEN ? 'not connected' : undefined }
     }
     const chunks = chunkMarkdown(content, MAX_MESSAGE_LENGTH)
     let last: SendResult = { success: false, error: 'empty reply' }
@@ -242,8 +246,8 @@ export class WeComAdapter implements BasePlatformAdapter {
       }
       if (replyTo) body.req_id = replyTo
       const resp = await this.sendRequest(replyTo ? 'aibot_respond_msg' : 'aibot_send_msg', body)
-      if (resp?.code === 0 || resp?.ok) return { success: true, messageId: resp?.headers?.req_id }
-      return { success: false, error: `WeCom ${resp?.code}: ${resp?.msg ?? resp?.message}` }
+      if (resp.code === 0 || resp.ok) return { success: true, messageId: resp.headers?.req_id }
+      return { success: false, error: `WeCom ${resp.code}: ${resp.msg ?? resp.message}` }
     } catch (e) {
       return { success: false, error: errorMessage(e) }
     }
@@ -264,7 +268,7 @@ export class WeComAdapter implements BasePlatformAdapter {
       } catch (e) {
         clearTimeout(timer)
         this.pending.delete(reqId)
-        reject(e)
+        reject(e instanceof Error ? e : new Error(errorMessage(e)))
       }
     })
   }

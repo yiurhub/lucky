@@ -113,11 +113,11 @@ export function useUsageEventBridge() {
       ws = new WebSocket('ws://127.0.0.1:14521/api/v1/chat/events')
       ws.onmessage = (e) => {
         try {
-          const msg = JSON.parse(e.data as string)
+          const msg = JSON.parse(e.data as string) as { event?: unknown; payload?: { type?: unknown } }
           // The gateway envelopes bus events as { method:"event", payload:{ type } };
           // accept both that and a bare { event } frame.
-          if (msg?.event === 'usage:recorded' || msg?.payload?.type === 'usage.recorded') {
-            queryClient.invalidateQueries({ queryKey: usageKeys.all })
+          if (msg.event === 'usage:recorded' || msg.payload?.type === 'usage.recorded') {
+            void queryClient.invalidateQueries({ queryKey: usageKeys.all })
           }
         } catch {
           /* malformed frame — ignore */

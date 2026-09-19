@@ -105,7 +105,7 @@
   background: var(--dsw-alias-state-error-secondary);
 }
 .perm-row-del:disabled { cursor: default; opacity: 0.5; }
-.perm-row.is-skeleton {
+.perm-row:global(.is-skeleton) {
   border-color: transparent;
   background: transparent;
   cursor: default;

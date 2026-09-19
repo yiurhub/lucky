@@ -24,11 +24,11 @@ app.get('/', async (c) => {
       displayName?: string
     }> = []
     for (const [providerName, provider] of Object.entries(providers)) {
-      for (const model of provider.models ?? []) {
+      for (const model of provider.models) {
         // Drop models that declare a modality but not text — tts/image/audio-only
         // entries must never surface as selectable chat models. A model with no
         // declared input is assumed text-capable (the common chat case).
-        if (model.input && model.input.length > 0 && !model.input.includes('text')) continue
+        if (model.input.length > 0 && !model.input.includes('text')) continue
         models.push({
           id: `${providerName}/${model.id}`,
           provider: providerName,
@@ -38,7 +38,7 @@ app.get('/', async (c) => {
         })
       }
     }
-    return { defaultModel: cfg.defaults?.model?.primary, models }
+    return { defaultModel: cfg.defaults.model.primary, models }
   })
   return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
 })
