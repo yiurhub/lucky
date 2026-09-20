@@ -65,7 +65,6 @@ function MemoryKpis({ payload }: { payload: MemoryGraphPayload }): React.JSX.Ele
     },
     { label: '知识文档', value: payload.knowledge.docs.length, unit: '篇' },
     { label: '知识要点', value: payload.knowledge.facts.length, unit: '组' },
-    { label: '角色', value: payload.personas.length, unit: '位' },
   ]
   return (
     <div className={m('memory-kpis')}>

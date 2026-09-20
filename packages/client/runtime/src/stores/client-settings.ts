@@ -56,20 +56,24 @@ function write(next: ClientSettings): void {
   for (const cb of subscribers) cb()
 }
 
+/** Re-read the stored value: a sibling window of this origin wrote it. */
+function refresh(): void {
+  cached = null
+  for (const cb of subscribers) cb()
+}
+
+// Attached here, not per subscriber: the cache outlives every panel, and a
+// write that lands while nothing is subscribed must still drop it.
+window.addEventListener('storage', (e) => {
+  if (e.key === KEY) refresh()
+})
+
 /** Notified on every change, in this window and in any other on this origin. */
 export function subscribeClientSettings(cb: () => void): () => void {
-  if (subscribers.size === 0) window.addEventListener('storage', onStorage)
   subscribers.add(cb)
   return () => {
     subscribers.delete(cb)
-    if (subscribers.size === 0) window.removeEventListener('storage', onStorage)
   }
-}
-
-function onStorage(e: StorageEvent): void {
-  if (e.key !== KEY) return
-  cached = null
-  for (const cb of subscribers) cb()
 }
 
 let hostCached: Partial<Settings> | null = null
@@ -99,19 +103,81 @@ async function hostSettings(): Promise<Partial<Settings>> {
   return hostCached
 }
 
+/** The backend's address. The desktop shell's own settings name it — the app
+ *  can be pointed at a backend elsewhere — while a browser is served by the
+ *  backend itself, so the page's origin is the answer. Read on its own rather
+ *  than through `getSettings()`: every API call awaits this, and the session
+ *  read below is a session-list fold, not something a request should queue on. */
+export async function getApiBaseUrl(): Promise<string> {
+  return (await hostSettings()).apiBaseUrl || location.origin
+}
+
+/** The backend's active session. That flag is the only authority both hosts
+ *  share: the desktop's file keeps a copy for its own IPC paths, but a browser
+ *  has no file at all, and `POST /sessions/:id/bind` is what moves it. Cached —
+ *  the list route folds every session's transcript, so a read per caller is not
+ *  free, and one window's first paint asks from several modules at once. */
+let activeSessionId: string | null = null
+let inFlight: Promise<string> | null = null
+/** Bumped by {@link invalidateSessionCache}: a read that started before a bind
+ *  must not put the session it saw back in the cache. */
+let generation = 0
+
+async function readActiveSession(base: string): Promise<string> {
+  try {
+    const res = await fetch(`${base}/api/v1/sessions`)
+    const body = (await res.json()) as { sessions?: Array<{ id: string; active?: boolean }> }
+    const list = body.sessions ?? []
+    return list.find(s => s.active)?.id ?? list.at(0)?.id ?? 'main'
+  } catch {
+    return 'main'
+  }
+}
+
+async function resolveSessionId(base: string): Promise<string> {
+  if (activeSessionId !== null) return activeSessionId
+  const gen = generation
+  const pending = (inFlight ??= readActiveSession(base).finally(() => { inFlight = null }))
+  const id = await pending
+  // A bind landed while this read was in flight — its id is the newer truth.
+  if (gen !== generation) return resolveSessionId(base)
+  activeSessionId = id
+  return id
+}
+
+/** The backend announced which session is active: no read needed. */
+export function setActiveSession(id: string): void {
+  activeSessionId = id
+}
+
+/** The session this client follows. */
+export async function getSessionId(): Promise<string> {
+  return resolveSessionId(await getApiBaseUrl())
+}
+
+/** Drop the cached active session so the next read re-resolves it — a bind
+ *  moved it. */
+export function invalidateSessionCache(): void {
+  activeSessionId = null
+  generation += 1
+}
+
 /** The whole view a panel renders: these preferences over the host's fields. */
 export async function getSettings(): Promise<Settings> {
   const host = await hostSettings()
+  const apiBaseUrl = host.apiBaseUrl || location.origin
   return {
-    sessionId: '',
-    alwaysOnTop: false,
+    // Only the host's own half comes from the host. Everything else the shell
+    // reports (its file's copy of the TTS presets, voice input, chat idle
+    // delay) is a stale snapshot of what this store owns — a browser is handed
+    // none of it, so reading it here left the two hosts on different values.
+    // `hostSettings()` reads that copy once, for an existing install's
+    // migration into this origin's storage, and never as the answer.
+    alwaysOnTop: host.alwaysOnTop ?? false,
     ...clientSettings(),
-    ...host,
-    // The backend's address: the host's when one names it, and this page's own
-    // origin otherwise — the backend serves this document, so either way the
-    // answer is the machine the page came from. Never empty: the health probe
-    // reads an empty base as "no backend" and never polls.
-    apiBaseUrl: host.apiBaseUrl || location.origin,
+    // Resolved last: the backend's active session outranks the host's record.
+    sessionId: await resolveSessionId(apiBaseUrl),
+    apiBaseUrl,
   }
 }
 
@@ -120,8 +186,14 @@ export async function getSettings(): Promise<Settings> {
 export async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
   const { alwaysOnTop, sessionId, apiBaseUrl, ...prefs } = patch
   void sessionId
-  void apiBaseUrl
   if (Object.keys(prefs).length > 0) write({ ...clientSettings(), ...prefs })
-  if (alwaysOnTop !== undefined && shell !== null) await shell.settings.update({ alwaysOnTop })
+  // Host-owned fields: the window pin, and the backend address the shell talks
+  // to. A browser has neither — its own origin is the backend it is served by.
+  if (shell !== null) {
+    const host: Partial<Settings> = {}
+    if (alwaysOnTop !== undefined) host.alwaysOnTop = alwaysOnTop
+    if (apiBaseUrl !== undefined) host.apiBaseUrl = apiBaseUrl
+    if (Object.keys(host).length > 0) await shell.settings.update(host)
+  }
   return getSettings()
 }

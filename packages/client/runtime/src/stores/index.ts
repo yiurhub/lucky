@@ -17,6 +17,7 @@ export { useInit } from './init'
 export {
   defaultClientSettings,
   getSettings,
+  setActiveSession,
   updateSettings,
   subscribeClientSettings,
   type ClientSettings,

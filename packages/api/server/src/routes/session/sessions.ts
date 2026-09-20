@@ -85,14 +85,18 @@ app.get('/', async (c) => {
       }
     }),
   )
+  // dsh's own presentation rule: an empty Session is not a row — it is the
+  // current seat, shown only while it IS the active one. Without this the
+  // console listed every blank Session the tree has ever opened.
+  const visible = data.filter(row => !row.blank || row.active)
   // Hermes api_server.py:3278 pagination shape parity: {object:"list",
   // data, limit, offset, has_more}. `sessions` kept as a legacy key for
   // backward compat with frontend consumers that read `.sessions`.
   const body = JSON.stringify({
     object: 'list' as const,
-    data,
-    sessions: data,
-    limit: data.length,
+    data: visible,
+    sessions: visible,
+    limit: visible.length,
     offset: 0,
     has_more: false,
   })
@@ -107,6 +111,10 @@ app.get('/:id', async (c) => {
     ...s.config,
     boundPersona: (await persona.getSessionPersona(s.config.id)).id,
     active: s.config.id === getActiveSessionId(),
+    // The bound model's dsh effort vocabulary (`ctx.llm.resolveModelInfo`) —
+    // the console's effort control reads it from here, per switch, instead of
+    // folding the session's whole transcript through `/stats` for two fields.
+    reasoning: await sessionReasoning(s.config.model),
   })
 })
 

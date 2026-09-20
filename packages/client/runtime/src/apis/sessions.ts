@@ -9,6 +9,7 @@ import type {
   SessionStats as BaseSessionStats,
 } from '@lucky/session'
 import { getApiBaseUrl, invalidateSettingsCache } from './base'
+import { shell } from '../host.js'
 import { restGet, restWrite } from './rest'
 
 /** One row from GET /api/v1/sessions/:id/history — the backend's own message
@@ -198,10 +199,14 @@ export interface SessionRecord {
   id: string
   persona: string
   model: string
+  effort?: string
   createdAt: number
   updatedAt: number
   boundPersona?: string
   active?: boolean
+  /** The bound model's dsh effort vocabulary — the console's effort control's
+   *  stops. Served with the record so reading them costs no transcript fold. */
+  reasoning?: LlmModelReasoningInfo | null
 }
 
 export function getSession(id: string): Promise<SessionRecord | null> {
@@ -214,10 +219,14 @@ export function createSession(body: { id?: string; persona?: string; model?: str
 
 /** Switch the active session. Downstream (the agent runtime, the Live2D
  *  watcher) reacts to the change; the client's own cache is dropped so the next
- *  read picks the new one up. */
+ *  read picks the new one up. The desktop's host records the same fact for its
+ *  IPC paths — a browser has no host to tell. */
 export async function bindSession(id: string) {
   const r = await restWrite<{ ok: boolean }>('POST', `/api/v1/sessions/${encodeURIComponent(id)}/bind`, {})
-  if (r.ok) invalidateSettingsCache()
+  if (r.ok) {
+    invalidateSettingsCache()
+    if (shell !== null) void shell.settings.update({ sessionId: id })
+  }
   return r
 }
 

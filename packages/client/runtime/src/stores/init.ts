@@ -9,8 +9,8 @@ import { live2dModel } from '@lucky/client-runtime/apis/live2d.js'
 import { listLive2dModels } from '@lucky/client-runtime/apis/live2d.js'
 import { currentPersona, listPersonas } from '@lucky/client-runtime/apis/personas.js'
 import { invalidateSettingsCache } from '@lucky/client-runtime/apis/base.js'
-import { getSettings } from '@lucky/client-runtime/stores/index.js'
-import { onShellEvent } from '../host.js'
+import { getSettings, setActiveSession } from '@lucky/client-runtime/stores/index.js'
+import { onShellEvent, shell } from '../host.js'
 
 const INIT_TIMEOUT_MS = 10_000
 
@@ -122,14 +122,29 @@ export function useInit() {
     // covers every window that mounts the stores, the console and flyouts
     // included; the frame carries no sessionId, so the bridge broadcasts it.
     const offEvents = connectEvents(
-      (event) => {
+      (event, payload) => {
         // Both carry the same instruction: re-read. `config.changed` moves the
-        // session's persona binding (it lives in config.json), the other moves
-        // the files themselves — and the triple is one read either way.
-        // The first two move the files, the third moves which session this
-        // window follows — the triple is one read either way.
+        // session's persona binding (it lives in config.json), `personas.changed`
+        // moves the files themselves, and `session.active-changed` moves which
+        // session this window follows — which every panel reads off `settings`,
+        // so that one re-reads the settings, not just the persona triple.
+        if (event === 'session.active-changed') {
+          // The event carries the new id, and the list route folds every
+          // session's transcript — so the id is taken from the event rather
+          // than read back, which is what made a switch cost seconds.
+          const { sessionId } = (payload ?? {}) as { sessionId?: unknown }
+          if (typeof sessionId === 'string') setActiveSession(sessionId)
+          else invalidateSettingsCache()
+          void getSettings().then((settings) => {
+            if (cancelled) return
+            dispatchUI({ type: 'set-settings', settings })
+            // The shell keeps its own record of the active session for its IPC
+            // paths. The backend's flag is the authority, so a bind made in
+            // another window — a browser tab included — is written back to it.
+            if (shell !== null) void shell.settings.update({ sessionId: settings.sessionId })
+          })
+        }
         if (event === 'personas.changed' || event === 'config.changed' || event === 'session.active-changed') {
-          if (event === 'session.active-changed') invalidateSettingsCache()
           void loadPersonasTriple(() => cancelled, true)
         }
       },
@@ -141,15 +156,17 @@ export function useInit() {
 
     // Re-derive uiState from each settings:updated broadcast so controlled
     // inputs reflect the saved value live, without closing + reopening the
-    // window. TTS fields are re-pushed so the pet window's playback and
-    // any open TTS flyout stay in sync with the persisted values.
-    const offSettings = onShellEvent('settings:updated', (payload) => {
+    // window. The payload carries the host's own copy of preferences this
+    // store owns — the store's view is the authoritative one, so it is read
+    // rather than the payload. TTS fields are re-pushed so the pet window's
+    // playback and any open TTS flyout stay in sync with the persisted values.
+    const offSettings = onShellEvent('settings:updated', () => {
       if (cancelled) return
-      if (payload && typeof payload === 'object') {
-        const next = payload as Settings
-        dispatchUI({ type: 'set-settings', settings: next })
-        syncTtsToChat(next, chat)
-      }
+      void getSettings().then((settings) => {
+        if (cancelled) return
+        dispatchUI({ type: 'set-settings', settings })
+        syncTtsToChat(settings, chat)
+      })
     })
 
     return () => {

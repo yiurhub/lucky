@@ -127,7 +127,7 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
   // desktop shell) spawns, and a browser tab per spawn is not what it asked for.
   if (options.web) {
     const url = `http://127.0.0.1:${WEB_PORT}`
-    process.stdout.write(`lucky web: ${url}\n`)
+    process.stdout.write(`[Lucky:web] ${url}\n`)
     if (!options.noOpen) openDefaultBrowser(url)
   }
 

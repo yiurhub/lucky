@@ -115,67 +115,15 @@
   touch-action: none;
   user-select: none;
 }
-.effort-uc-pixels {
-  display: grid;
-  gap: 1px;
-  width: 100%;
+/* The lit field, drawn by the panel's rAF loop (see the draw effect): a DOM
+   dot per 4px cell cost a paint per element per frame. It spans the thumb's
+   travel only, so no dot sits under or beside the thumb. */
+.effort-uc-field {
+  position: absolute;
+  left: 0;
+  top: 0;
   height: 24px;
-  grid-template-rows: repeat(5, 4px);
-  justify-content: start;
   pointer-events: none;
-}
-.effort-uc-px {
-  width: 4px;
-  height: 4px;
-  /* Base = the track's own fill; the accent is a static column mix toward the
-     business blue (`--px-alpha-base`, deepest at the Smarter end) so the lit
-     field reads as the track glowing, never as a dark bar. The breath fades
-     the pixel to transparent — over the track's own fill that renders exactly
-     as the old animated mix ratio, but as a plain opacity animation it stays
-     off the per-pixel style-recalc/paint path (~2000 pixels × every frame). */
-  background-color: color-mix(
-    in srgb,
-    var(--dsw-alias-state-business-primary) calc(var(--px-alpha-base, 1) * 100%),
-    var(--dsw-alias-border-l1)
-  );
-  /* Hidden, and no transition off-Max: the appear stagger runs only at the
-     last stop; any other node snaps the field off instantly. */
-  opacity: 0;
-  pointer-events: none;
-}
-.effort-uc-panel.is-max .effort-uc-px {
-  /* Breath first, reveal last — while both are active the last animation
-     wins, so the reveal holds each pixel hidden (fill: backwards) until its
-     right->left slot, then hands over to the per-pixel breath phase. */
-  animation:
-    effort-uc-breath 2.8s ease-in-out infinite backwards,
-    effort-uc-reveal 150ms var(--ds-ease-in-out) backwards;
-  animation-delay: var(--px-breath-delay, 0s), var(--px-reveal-delay, 0ms);
-}
-.effort-uc-panel.is-paused .effort-uc-px { animation-play-state: paused; }
-@keyframes effort-uc-breath {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0;
-  }
-}
-@keyframes effort-uc-reveal {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .effort-uc-panel.is-max .effort-uc-px {
-    animation: none;
-    opacity: 1;
-  }
 }
 .effort-uc-dot {
   position: absolute;

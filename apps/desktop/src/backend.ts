@@ -134,9 +134,32 @@ function spawnBackend(plan: { entry: string; cwd: string; nodeFlags: string[] })
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   child = spawned
-  const forward = (chunk: Buffer): void => { log.info(`[backend] ${chunk.toString().trimEnd()}`) }
-  spawned.stdout.on('data', forward)
-  spawned.stderr.on('data', (chunk: Buffer) => { log.warn(`[backend] ${chunk.toString().trimEnd()}`) })
+  // One record per line: a chunk boundary is a pipe buffer, not something the
+  // backend decided — a chunk holding several of its writes logged as a single
+  // entry, which left the prefix on the first line and nothing on the rest.
+  // The tail a stream ends mid-line (a stack trace's last line, a message with
+  // no newline) is flushed on exit rather than dropped.
+  const lines = (write: (line: string) => void): { data: (chunk: Buffer) => void; flush: () => void } => {
+    let carry = ''
+    const emit = (line: string): void => {
+      if (line.trim() !== '') write(line.trimEnd())
+    }
+    return {
+      data: (chunk: Buffer): void => {
+        const parts = (carry + chunk.toString()).split('\n')
+        carry = parts.pop() ?? ''
+        for (const line of parts) emit(line)
+      },
+      flush: (): void => {
+        emit(carry)
+        carry = ''
+      },
+    }
+  }
+  const out = lines((line) => { log.info(`[backend] ${line}`) })
+  const err = lines((line) => { log.warn(`[backend] ${line}`) })
+  spawned.stdout.on('data', out.data)
+  spawned.stderr.on('data', err.data)
   spawned.on('error', (e) => {
     child = undefined
     log.warn(`backend failed to start on "${node}": ${String(e)} — install Node 22+ or set LUCKY_NODE`)
@@ -148,6 +171,8 @@ function spawnBackend(plan: { entry: string; cwd: string; nodeFlags: string[] })
   }, RESPAWN_STABLE_MS)
   stable.unref()
   spawned.on('exit', (code) => {
+    out.flush()
+    err.flush()
     clearTimeout(stable)
     if (child === spawned) child = undefined
     // An exit we caused is not a failure, and the quit path has no logger

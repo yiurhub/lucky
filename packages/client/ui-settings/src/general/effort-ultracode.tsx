@@ -25,8 +25,7 @@ export interface EffortStop {
 const THUMB_W = 22
 const ROWS = 5
 const CELL = 5 // 4px pixel + 1px gap -> one column per 5px of track width
-const MAX_COLS = 400 // DOM ceiling (~2000px track) — the field must span the
-// whole thumb travel so the fill/animation reach the last node
+const TRACK_H = 24 // the track's height, and the field's
 
 export const EffortUltracode = memo(function EffortUltracode({
   value,
@@ -52,6 +51,7 @@ export const EffortUltracode = memo(function EffortUltracode({
   const isMax = stops.length > 1 && idx === maxIdx
 
   const trackRef = useRef<HTMLDivElement | null>(null)
+  const fieldRef = useRef<HTMLCanvasElement | null>(null)
   const thumbRef = useRef<HTMLDivElement | null>(null)
   const panelRef = useRef<HTMLDivElement | null>(null)
   const rectRef = useRef<DOMRect | null>(null)
@@ -65,45 +65,18 @@ export const EffortUltracode = memo(function EffortUltracode({
   })
   const idxRef = useRef(idx)
   idxRef.current = idx
+  /** The thumb's left edge, in track pixels — the lit field stops there. */
+  const thumbXRef = useRef(0)
 
   const [cols, setCols] = useState(0)
   const [helpOpen, setHelpOpen] = useState(false)
   const [paused, setPaused] = useState(false)
 
   // Stable per-pixel breath delays - each pixel breathes on its own random
-  // phase. CSS owns the animation; this only staggers the start.
-  const breathDelays = useMemo<number[]>(() => {
+  // phase. The draw loop reads them; they change only with the column count.
+  const phases = useMemo<number[]>(() => {
     return Array.from({ length: cols * ROWS }, () => Math.random() * 2.5)
   }, [cols])
-
-  // The field only rebuilds on resize — the memo'd element array lets every
-  // other re-render (value commit, help toggle, pause flip) skip diffing the
-  // ~2000 spans (React bails out on identical element references).
-  const pixels = useMemo<React.JSX.Element[] | null>(() => {
-    if (cols <= 0) return null
-    const colMax = Math.max(1, cols - 1)
-    const out: React.JSX.Element[] = []
-    for (let i = 0; i < cols * ROWS; i++) {
-      // Column gradient + right->left reveal stagger, computed once per
-      // resize; the CSS animations read them.
-      const col = i % cols
-      const k = col / colMax
-      out[i] = (
-        <span
-          key={i}
-          className={m('effort-uc-px')}
-          style={
-            {
-              '--px-breath-delay': `${(breathDelays[i] ?? 0).toFixed(2)}s`,
-              '--px-alpha-base': (0.05 + 0.95 * k).toFixed(3),
-              '--px-reveal-delay': `${Math.round((colMax - col) * 6)}ms`,
-            } as React.CSSProperties
-          }
-        />
-      )
-    }
-    return out
-  }, [cols, breathDelays])
 
   const maxLeft = useCallback((): number => {
     const track = trackRef.current
@@ -115,8 +88,10 @@ export const EffortUltracode = memo(function EffortUltracode({
     (i: number, animated: boolean): void => {
       const thumb = thumbRef.current
       if (!thumb) return
+      const x = (i / denom) * maxLeft()
       thumb.style.transition = animated ? 'left 0.15s cubic-bezier(0.4, 0, 0.2, 1)' : 'none'
-      thumb.style.left = `${(i / denom) * maxLeft()}px`
+      thumb.style.left = `${x}px`
+      thumbXRef.current = x
     },
     [denom, maxLeft],
   )
@@ -153,7 +128,9 @@ export const EffortUltracode = memo(function EffortUltracode({
       // Hidden (display:none) cached panels report 0 width - skip, or the
       // cols rebuild would recreate every pixel on each switch.
       if (track.clientWidth <= 0) return
-      setCols(Math.min(MAX_COLS, Math.max(1, Math.floor(track.clientWidth / CELL))))
+      // The field spans the thumb's travel, not the whole track: no dot is ever
+      // left sitting under or beside the thumb.
+      setCols(Math.max(1, Math.floor(Math.max(0, track.clientWidth - THUMB_W) / CELL)))
       if (!dragRef.current.on) positionThumb(idxRef.current, false)
     }
     sync()
@@ -161,6 +138,62 @@ export const EffortUltracode = memo(function EffortUltracode({
     ro.observe(track)
     return () => { ro.disconnect() }
   }, [positionThumb])
+
+  // The field is drawn, not built: one DOM dot per 4px cell costs a paint per
+  // element per frame — thousands on a wide track — where this costs one paint
+  // for the whole field. Same pixels, column gradient, per-pixel breath phases
+  // and right->left reveal as the CSS it replaces; the lit region ends at the
+  // thumb, so dragging off the last node retracts it.
+  useEffect(() => {
+    const canvas = fieldRef.current
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !ctx || cols <= 0) return
+    const width = cols * CELL - 1
+    const dpr = window.devicePixelRatio || 1
+    canvas.width = Math.max(1, Math.round(width * dpr))
+    canvas.height = Math.round(TRACK_H * dpr)
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    const clear = (): void => { ctx.clearRect(0, 0, width, TRACK_H) }
+    if (!isMax || paused) {
+      clear()
+      return
+    }
+    // Read once per activation rather than per frame: the token moves with the
+    // theme, and a getComputedStyle per frame is the cost this exists to drop.
+    // The dot is the accent at alpha = gradient × breath over the track's own
+    // fill, which is what the color-mix + opacity it replaces composed to.
+    const style = getComputedStyle(canvas)
+    const accent = style.getPropertyValue('--dsw-alias-state-business-primary').trim() || style.color
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const colMax = Math.max(1, cols - 1)
+    const start = performance.now()
+    let frame = 0
+    const draw = (now: number): void => {
+      const t = (now - start) / 1000
+      const lit = Math.max(0, thumbXRef.current)
+      clear()
+      ctx.fillStyle = accent
+      for (let col = 0; col < cols; col++) {
+        const x = col * CELL
+        if (x >= lit) break
+        const reveal = still ? 1 : Math.min(1, (t - (colMax - col) * 0.006) / 0.15)
+        if (reveal <= 0) continue
+        const base = 0.05 + 0.95 * (col / colMax)
+        for (let row = 0; row < ROWS; row++) {
+          const delay = phases[col * ROWS + row] ?? 0
+          const breath = still ? 1 : (1 - Math.cos(((t + delay) / 2.8) * Math.PI * 2)) / 2
+          const alpha = base * breath * reveal
+          if (alpha <= 0.002) continue
+          ctx.globalAlpha = alpha
+          ctx.fillRect(x, row * CELL, 4, 4)
+        }
+      }
+      ctx.globalAlpha = 1
+      if (!still) frame = requestAnimationFrame(draw)
+    }
+    frame = requestAnimationFrame(draw)
+    return () => { cancelAnimationFrame(frame) }
+  }, [isMax, paused, cols, phases])
 
   // External/value change: snap the thumb to the new level (skip while
   // dragging - the pointer owns the thumb until release).
@@ -170,8 +203,8 @@ export const EffortUltracode = memo(function EffortUltracode({
   }, [idx, positionThumb])
 
   // Hidden cached panels (display:none wrappers) keep their React tree but
-  // must not burn cycles animating invisible pixels: toggle `.is-paused`,
-  // which the CSS maps to animation-play-state.
+  // must not burn cycles drawing an invisible field: the flag stops the loop
+  // and clears the canvas.
   useEffect(() => {
     if (typeof IntersectionObserver === 'undefined') return
     const el = panelRef.current
@@ -218,6 +251,9 @@ export const EffortUltracode = memo(function EffortUltracode({
         const x = Math.min(ml, Math.max(0, drag.x - rect.left - THUMB_W / 2))
         thumb.style.transition = 'none'
         thumb.style.left = `${x}px`
+        // The lit field is drawn up to here, so dragging off the last node
+        // retracts it with the thumb.
+        thumbXRef.current = x
       })
     },
     [measureTrack],
@@ -329,13 +365,12 @@ export const EffortUltracode = memo(function EffortUltracode({
 
       <div className={m('effort-uc-track-wrapper')}>
         <div ref={trackRef} className={m('effort-uc-track')} onPointerDown={onTrackPointerDown}>
-          <div
-            className={m('effort-uc-pixels')}
-            style={pixels ? { gridTemplateColumns: `repeat(${cols}, 4px)` } : undefined}
+          <canvas
+            ref={fieldRef}
+            className={m('effort-uc-field')}
+            style={{ width: `${cols * CELL - 1}px` }}
             aria-hidden="true"
-          >
-            {pixels}
-          </div>
+          />
           {stops.map((lv, i) =>
             i === 0 || i === maxIdx || isMax ? null : (
               <span

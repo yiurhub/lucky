@@ -4,13 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { subscribeClientSettings, usePersonas, useUI } from '@lucky/client-runtime/stores/index.js'
 import {
   invalidateSettingsCache,
-  getSessionStats,
   setSessionEffort,
   getCwdConfig,
   setDefaultCwd,
   getLive2dPrompt,
   setLive2dPrompt,
-  type SessionStats,
   type WorkspaceOption,
 } from '@lucky/client-runtime/core/api-client.js'
 import { TextInput, TextArea, Dropdown, Toggle, Skeleton, Button } from '@lucky/ui-primitives'
@@ -27,7 +25,7 @@ import type { Page } from './panels'
 import css from './general-panel.module.css'
 import { makeScoped } from './scoped'
 import { updateSettings } from '@lucky/client-runtime/stores/index.js'
-import { listSessions } from '@lucky/client-runtime/apis/sessions.js'
+import { bindSession, getSession, listSessions, type SessionRecord } from '@lucky/client-runtime/apis/sessions.js'
 
 const m = makeScoped(css)
 /** WS bridge reconnect delay (backend down / restarted). */
@@ -94,13 +92,13 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
     return () => { document.removeEventListener('visibilitychange', onVisible) }
   }, [refreshSessions])
 
-  // Reasoning effort for the active session (per-session, like model).
-  // Fetched from session stats and re-fetched on session change; a write
-  // elsewhere is picked up by that refetch.
+  // Reasoning effort for the active session (per-session, like model). Read
+  // with the session record — dsh's own model metadata, no transcript fold —
+  // and re-read on session change; a write elsewhere is picked up by that read.
   const [effort, setEffortState] = useState<string>('')
-  // dsh per-model reasoning metadata (efforts + defaultEffort) from the
-  // stats endpoint — the effort slider's stop list.
-  const [reasoning, setReasoning] = useState<SessionStats['reasoning']>(null)
+  // dsh per-model reasoning metadata (efforts + defaultEffort) from the same
+  // record — the effort slider's stop list.
+  const [reasoning, setReasoning] = useState<SessionRecord['reasoning']>(null)
   // No active session means "nothing to read", not "still reading" — the
   // effort placeholder below keys off this rather than off `reasoning`.
   const [statsLoaded, setStatsLoaded] = useState(false)
@@ -112,11 +110,11 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
     }
     setStatsLoaded(false)
     let cancelled = false
-    void getSessionStats(activeSid)
-      .then((stats) => {
+    void getSession(activeSid)
+      .then((record) => {
         if (cancelled) return
-        setEffortState(stats.effort || '')
-        setReasoning(stats.reasoning ?? null)
+        setEffortState(record?.effort || '')
+        setReasoning(record?.reasoning ?? null)
       })
       .catch(() => {
         /* session cold / unreachable - keep the default */
@@ -218,8 +216,10 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
     [vi],
   )
   function onSessionChange(id: string): void {
-    patch('sessionId', id)
-    invalidateSettingsCache()
+    // One authority: the backend's active flag, moved by the bind route — which
+    // also drops the client's cached id, and the bus event it raises is what
+    // re-reads every panel.
+    void bindSession(id)
   }
 
   // Default working directory — a BACKEND setting (config.json `defaults.cwd`),
