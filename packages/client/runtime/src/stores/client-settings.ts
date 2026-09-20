@@ -101,12 +101,17 @@ async function hostSettings(): Promise<Partial<Settings>> {
 
 /** The whole view a panel renders: these preferences over the host's fields. */
 export async function getSettings(): Promise<Settings> {
+  const host = await hostSettings()
   return {
     sessionId: '',
-    apiBaseUrl: '',
     alwaysOnTop: false,
     ...clientSettings(),
-    ...(await hostSettings()),
+    ...host,
+    // The backend's address: the host's when one names it, and this page's own
+    // origin otherwise — the backend serves this document, so either way the
+    // answer is the machine the page came from. Never empty: the health probe
+    // reads an empty base as "no backend" and never polls.
+    apiBaseUrl: host.apiBaseUrl || location.origin,
   }
 }
 
