@@ -68,5 +68,8 @@ export function resolveDesktopTargetBuildPaths(env = process.env, hostPlatform =
 export const BACKEND_RUNTIME_FILES = [
   'node_modules/lucky/package.json',
   'node_modules/lucky/dist/index.js',
+  // The web application: the backend serves it as the document, and the shell
+  // serves the same tree over `lucky-app://`. One copy, in the backend closure.
+  'node_modules/@lucky/web/dist/index.html',
   'plugins/lucky-bundle/cordis.patch.yml',
 ]

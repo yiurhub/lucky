@@ -16,7 +16,7 @@ import { Component, Suspense, useCallback, useEffect, useState, type ReactNode }
 import { useInit, usePersonas, useUI } from '@lucky/client-runtime/stores/index.js'
 import type { ToastMsg } from '@lucky/client-runtime/core/types.js'
 import { useHealthProbe } from '@lucky/client-runtime/core/health/use-health-probe.js'
-import { WindowShell } from '@renderer/pages/window/window-shell'
+import { WindowShell } from '@web/pages/window/window-shell'
 import { EmptyState } from '@lucky/ui-primitives'
 import { HeartbeatDot } from '@lucky/ui-components/heartbeat-dot.js'
 import { Icon } from '@lucky/ui-primitives'

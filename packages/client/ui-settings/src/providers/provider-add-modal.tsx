@@ -21,6 +21,7 @@ import type { CatalogHit } from '../tools/hub-search'
 import css from '../providers-panel.module.css'
 import { makeScoped } from '../scoped'
 import { ProviderPresetSelector, type ProviderPreset } from './provider-preset-selector'
+import { addProvider, updateProvider } from '@lucky/client-runtime/apis/providers.js'
 
 const sc = makeScoped(css)
 
@@ -301,8 +302,8 @@ export function ProviderAddModal({
         models: payload.models,
       }
       const r = isEdit
-        ? await window.lucky.providers.update(editing?.id ?? name.trim(), body)
-        : await window.lucky.providers.add(payload.name, body)
+        ? await updateProvider(editing?.id ?? name.trim(), body)
+        : await addProvider(payload.name, body)
       if ('error' in r) throw new Error(r.error)
       await onSaved(payload)
     },

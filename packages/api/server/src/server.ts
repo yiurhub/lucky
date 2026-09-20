@@ -16,12 +16,13 @@ import { sessionRouter } from './routes/session/index.js'
 import { capabilityRouter } from './routes/capability/index.js'
 import { orgRouter } from './routes/org/index.js'
 import { openaiRouter } from './routes/openai/index.js'
+import webRouter, { openDefaultBrowser } from './routes/core/web.js'
 import { attachEventsWebSocket } from './ws-events.js'
 import { initTTS } from '@lucky/tts'
 import { cleanupMcpClients } from '@lucky/mcp/index.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
 
-export async function serve(): Promise<void> {
+export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): Promise<void> {
   // Single process + Node `worker_threads` for the heavy CPU path
   // (/usage/aggregate). CPU-bound work runs on a Node Worker that gets
   // its OWN stdio (not inherited from us), so its logs cannot leak here.
@@ -63,6 +64,9 @@ export async function serve(): Promise<void> {
   app.route('/', capabilityRouter)
   app.route('/', orgRouter)
   app.route('/', openaiRouter)
+  // The web application document mounts LAST: every API router above owns its
+  // own paths, and only a path none of them matched belongs to the SPA.
+  if (options.web) app.route('/', webRouter)
   // Gateway inbound endpoints (webhook routes + feishu callback) moved into
   // the org router — they delegate to the @lucky/dsh-gateway plugin service.
 
@@ -88,6 +92,15 @@ export async function serve(): Promise<void> {
   // (MCP/skills/memory) keep settling after this, exactly like Hermes.
   process.stdout.write(`[Lucky:prot] ${port}\n`)
   process.stdout.write(`[Lucky:listening] http://localhost:${port}\n`)
+
+  // The web head announces the canonical URL and hands it to the default
+  // browser. `serve` deliberately does not: it is the head a supervisor (the
+  // desktop shell) spawns, and a browser tab per spawn is not what it asked for.
+  if (options.web) {
+    const url = `http://127.0.0.1:${port}`
+    process.stdout.write(`lucky web: ${url}\n`)
+    if (!options.noOpen) openDefaultBrowser(url)
+  }
 
   void prewarmHotCaches(sessions.map(s => s.id))
 

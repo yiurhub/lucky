@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { EmptyState, AdaptiveGridSkeleton } from '@lucky/ui-primitives'
 import { Icon, type IconName } from '@lucky/ui-primitives'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
+import { listTools, toggleTool } from '@lucky/client-runtime/apis/tools.js'
 import css from '../tools-panel.module.css'
 import { makeScoped } from '../scoped'
 import { CARD_ROW_PX, ROW_STAGGER_MS, rowDelay } from './shared'
@@ -74,7 +75,7 @@ export function ToolsTab(): React.JSX.Element {
   )
   async function reload(): Promise<void> {
     try {
-      const env = await window.lucky.tools.list()
+      const env = await listTools()
       setData({ tools: Array.isArray(env.tools) ? env.tools : [], enabled: env.enabled })
       setLoadError(null)
     } catch (e) {
@@ -97,7 +98,7 @@ export function ToolsTab(): React.JSX.Element {
         : prev,
     )
     try {
-      await window.lucky.tools.toggle({ name, enabled })
+      await toggleTool(name, enabled)
     } catch (e) {
       setData(prev =>
         prev

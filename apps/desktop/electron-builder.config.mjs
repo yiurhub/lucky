@@ -33,12 +33,11 @@ export function createElectronBuilderConfig(env = process.env, hostPlatform = pr
     // App build output under files/; packaging artefacts + staging under the
     // target's build root. App art has one home — @lucky/assets — so no icon is
     // copied into this tree; every target names the file it wants.
-    // The shell's artifacts (main + preload, tsc+tsdown) and the renderer's
-    // own build sit in two trees; the packer names both.
+    // The web application is not this app's to carry: the staged backend
+    // closure holds `@lucky/web/dist` and the shell serves it over `lucky-app://`.
     files: [
       'lib/main.js',
       'lib/preload.cjs',
-      'dist/**',
       'package.json',
       // The main process externalizes its runtime dependencies, and the packer
       // cannot resolve them out of the hoisted workspace install — so the staged

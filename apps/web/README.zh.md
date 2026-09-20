@@ -1,0 +1,31 @@
+# Lucky Web
+
+[English](README.md) | 中文
+
+Web 应用本体：一份 vite 构建产物（源码在 `packages/client/*`），由后端在 `http://127.0.0.1:14521` 提供。`lucky web` 启动该后端、打印 URL、交给默认浏览器——不涉及 Electron。桌面壳提供的是**同一份** `dist/`（走 `lucky-app://`），所以两个宿主跑的是同一个文档。
+
+应用是一个共享的 `index.html` 入口，按 `?window=` 分发（空 = 桌宠，另有 `console`、`agents`、`flyout`、`ask`、`approval`、`bubbles`），`ask.html` 与 `approval.html` 是独立的轻量入口，让这两个弹窗跳过共享 chunk。重型 vendor（pixi、CodeMirror、图表、shiki）按窗口切分，一个窗口只下载它真正 import 的部分。
+
+## 开发
+
+```bash
+pnpm web                              # 仓库根：先构建本应用，再启动服务
+pnpm --filter @lucky/web dev          # 只起 vite dev server
+pnpm --filter @lucky/web build        # 只构建，不启动
+```
+
+`lucky web` 提供的是**构建产物**，所以改源码后要 `pnpm --filter @lucky/web build`（或 `pnpm web`，它会先构建）。`pnpm --filter @lucky/web dev` 起的是 vite 自己的 server，桌面壳可以用 `ELECTRON_RENDERER_URL` 指过去——`pnpm desktop` 就是这么做的。
+
+## 目录
+
+`src/` 是本应用自己的树，只放「恰好一个窗口独占」的东西：`main.tsx`（入口与 `?window=` 分发）、`app.tsx`（桌宠）、`pages/`（各窗口外壳）、`entries/`（两个 MPA 入口）、全局样式表与 `env.d.ts`。两个窗口都要的、或某个包要的，一律在 `packages/client/*`。`@web/*` 别名指向 `src/`，没有别的树伸手进来。
+
+## 与后端通信
+
+页面与 `/api/v1/*` 同源，所以 `@lucky/client-runtime/apis/*` 下的 API 客户端不需要任何 host 配置——`getApiBaseUrl()` 直接答页面自己的 origin；桌面壳包着文档时答壳的 `apiBaseUrl`。所有数据面（persona、模型、会话、provider、skill、MCP、tool、用量、TTS engine）都走 HTTP；`window.lucky` 只承载壳才能做的事（窗口控制、原生对话框、本地识别器、气泡浮层），由 `@lucky/client-runtime/host.js` 解析一次，UI 据此判断它在不在。
+
+客户端偏好——TTS 预设、语音输入配置、聊天输入框的 idle 延时——存在本 origin 的 storage 里（`@lucky/client-runtime/stores/client-settings.ts`），这也是浏览器标签页和桌面窗口各存各的原因。窗口跟随哪个会话不是偏好：那是后端的 active-session 标记。
+
+## 开发说明
+
+形状取自 dsh 的 `apps/web`：一份 vite 应用，`dist/` 由 host 提供，桌面壳包同一份产物而不是自持一份。不同之处在源码位置——dsh 在 `apps/web` 入口旁边还有一个 `packages/client/web` 外壳库，而 Lucky 的窗口外壳就放在本应用的 `src/` 里，因为没有别的消费者。

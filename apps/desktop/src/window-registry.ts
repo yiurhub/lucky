@@ -3,15 +3,12 @@
 // the corresponding BrowserWindow. Centralizing here means: (1) one place
 // to enforce "no duplicate windows" semantics, (2) one IPC channel per
 // window name, (3) shared chrome / preload / loadURL behavior.
-import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { existsSync } from 'node:fs'
 import { BrowserWindow, screen } from 'electron'
 import { WINDOW_PRESETS, chromeFor, type WindowPreset } from './window-options.js'
+import { appUrl } from './web-document.js'
 import log from './log.js'
-
-const mainDir = fileURLToPath(new URL('.', import.meta.url))
-const live2dDir = join(mainDir, '..', 'dist')
 
 // Resolved once per process - the preload script path is stable across the
 // app's lifetime, so re-resolving on every BrowserWindow construction is
@@ -194,21 +191,11 @@ export function buildStandardWindow(name: string, preset: WindowPreset, opts: Op
     win.show()
     win.focus()
   })
-  const devUrl = process.env.ELECTRON_RENDERER_URL
-  const entryHtml = preset.entryHtml
-  if (devUrl) {
-    // A preset with a dedicated entry (ask.html / approval.html) loads it
-    // directly; others share index.html with a ?window=<name> query.
-    const url = entryHtml ? `${devUrl}/${entryHtml}` : `${devUrl}?window=${encodeURIComponent(name)}`
-    void win.loadURL(url)
-    log.info(`[window-registry] ${name}: dev at ${url}`)
-  } else if (entryHtml) {
-    void win.loadFile(join(live2dDir, entryHtml))
-    log.info(`[window-registry] ${name}: file at ${join(live2dDir, entryHtml)}`)
-  } else {
-    void win.loadFile(join(live2dDir, 'index.html'), { query: { window: name } })
-    log.info(`[window-registry] ${name}: file at ${join(live2dDir, 'index.html')}?window=${name}`)
-  }
+  // A preset with a dedicated entry (ask.html / approval.html) loads that
+  // document; the rest share index.html and are picked apart by `?window=`.
+  const url = preset.entryHtml ? appUrl({}, preset.entryHtml) : appUrl({ window: name })
+  void win.loadURL(url)
+  log.info(`[window-registry] ${name}: ${url}`)
   // DevTools is the main process's, not this registry's: `web-contents-created`
   // installs the shortcut on every webContents, so a window built here — and
   // any child view attached to it — needs nothing.

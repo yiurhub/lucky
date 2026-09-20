@@ -13,12 +13,8 @@
  *  packages — they are consumed as TypeScript sources, so nothing else can read
  *  them at runtime. */
 
-import { existsSync, readFileSync } from 'node:fs'
-import { isAbsolute, resolve } from 'node:path'
 import { defineConfig, type UserConfig } from 'tsdown'
-import { dshTokenSheets } from './scripts/dsh-token-sheets.mjs'
-
-const APP_ROOT = import.meta.dirname
+import { dshTokenSheets } from '@lucky/ui-theme/dsh-tokens.js'
 
 /** Kept out of the bundle because the runtime needs their files beside it. */
 const RUNTIME_ASSET_DEPENDENCIES = ['pino', 'pino-pretty', 'sherpa-onnx-node']
@@ -28,38 +24,21 @@ const RUNTIME_ASSET_DEPENDENCIES = ['pino', 'pino-pretty', 'sherpa-onnx-node']
  *  a CSS pipeline this build deliberately does not have. */
 const RAW_SUFFIX = '.mjs'
 
-/** `import text from './x.css?raw'` — a vite import this build has to answer
- *  too, since the dsh token sheet is read at runtime and inlined into the dsh
- *  page. The sheet has no source file (dsh inlines it into the theme package's
- *  client bundle), so its specifier is virtual and the text comes from the same
- *  reader the renderer build uses. A real file is resolved against the importer
- *  first; a miss falls back to the app root, because the emitted program lives
- *  one level down (`lib/types/`) while the specifier keeps its source spelling
- *  (`../renderer/...`). */
+/** `import text from 'virtual:dsh-tokens.css?raw'` — a vite import this build
+ *  has to answer too, since the dsh token sheet is inlined into the main process
+ *  and injected into the dsh page it hosts. The sheet has no source file (dsh
+ *  inlines it into the theme package's client bundle), so the specifier is
+ *  virtual and the text comes from the same reader `apps/web`'s vite pass uses. */
 const VIRTUAL_TOKEN_SHEET = 'virtual:dsh-tokens.css'
 const cssRaw = {
   name: 'lucky-css-raw',
-  resolveId(source: string, importer: string | undefined) {
-    if (!source.endsWith('?raw')) return null
-    const path = source.slice(0, -'?raw'.length)
-    if (path === VIRTUAL_TOKEN_SHEET) return `\0raw:${VIRTUAL_TOKEN_SHEET}${RAW_SUFFIX}`
-    if (isAbsolute(path)) return `\0raw:${path}${RAW_SUFFIX}`
-    const from = importer === undefined ? APP_ROOT : resolve(importer, '..')
-    const relative = resolve(from, path)
-    if (existsSync(relative)) return `\0raw:${relative}${RAW_SUFFIX}`
-    // The emitted program sits one level deeper than the source, so a
-    // `../renderer/...` specifier lands beside `lib/` instead of inside the app.
-    // Retrying with the leading parents dropped maps it back onto the app root.
-    return `\0raw:${resolve(APP_ROOT, path.replace(/^(?:\.\.?\/)+/, ''))}${RAW_SUFFIX}`
+  resolveId(source: string) {
+    if (source === `${VIRTUAL_TOKEN_SHEET}?raw`) return `\0raw:${VIRTUAL_TOKEN_SHEET}${RAW_SUFFIX}`
+    return null
   },
   load(id: string) {
-    if (!id.startsWith('\0raw:')) return null
-    const file = id.slice('\0raw:'.length, -RAW_SUFFIX.length)
-    if (file === VIRTUAL_TOKEN_SHEET) {
-      return { code: `export default ${JSON.stringify(dshTokenSheets().css)}`, moduleSideEffects: false }
-    }
-    const text = readFileSync(file, 'utf-8')
-    return { code: `export default ${JSON.stringify(text)}`, moduleSideEffects: false }
+    if (id !== `\0raw:${VIRTUAL_TOKEN_SHEET}${RAW_SUFFIX}`) return null
+    return { code: `export default ${JSON.stringify(dshTokenSheets().css)}`, moduleSideEffects: false }
   },
 }
 

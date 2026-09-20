@@ -1,15 +1,15 @@
-/** The renderer's own vite build (pet, console, agents, ask, approval,
+/** The web application's own vite build (pet, console, agents, ask, approval,
  *  bubbles, flyout). It is a browser app with its own chunking needs, so it is
- *  configured and built on its own — the Electron shell (main + preloads)
- *  builds separately with `tsc` + `tsdown`, the way dsh's desktop does. */
+ *  configured and built on its own — the desktop shell (main + preloads) builds
+ *  separately with `tsc` + `tsdown`, the way dsh's two trees do. */
 
 import { resolve } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
-import { dshTokenSheets } from './scripts/dsh-token-sheets.mjs'
+import { dshTokenSheets } from '@lucky/ui-theme/dsh-tokens.js'
 
 /** dsh ships its design tokens as strings build-inlined into the theme
- *  package's client bundle, not as stylesheets (see `scripts/dsh-token-sheets`).
+ *  package's client bundle, not as stylesheets (`@lucky/ui-theme/dsh-tokens`).
  *  Lucky's windows are plain HTML, so the sheets are prepended to the file that
  *  maps them onto Lucky's token names — dsh's own bundler does the same job at
  *  build time for the dsh web shell. */
@@ -27,7 +27,7 @@ function dshTokenSheetPlugin(): Plugin {
 }
 
 export default defineConfig(({ mode }) => ({
-  root: resolve(import.meta.dirname, 'renderer'),
+  root: import.meta.dirname,
   base: './',
   appType: 'mpa',
   // Pinned port: the renderer's origin IS the storage origin. localStorage
@@ -53,7 +53,7 @@ export default defineConfig(({ mode }) => ({
   },
   resolve: {
     alias: {
-      '@renderer': resolve(import.meta.dirname, 'renderer'),
+      '@web': resolve(import.meta.dirname, 'src'),
     },
     // Single physical copy. react/react-dom so each entry shares one copy;
     // @codemirror/* so a custom HighlightStyle registers on the facet the
@@ -61,8 +61,8 @@ export default defineConfig(({ mode }) => ({
     dedupe: ['react', 'react-dom', '@codemirror/state', '@codemirror/view', '@codemirror/language'],
   },
   build: {
-    // Beside the shell's artifacts under the app's own output root; the packer
-    // names both trees explicitly.
+    // Beside the app's own sources; the backend serves this tree as the web
+    // document and the desktop shell serves the same tree over `lucky-app://`.
     outDir: resolve(import.meta.dirname, 'dist'),
     emptyOutDir: true,
     target: 'es2022',
@@ -80,9 +80,9 @@ export default defineConfig(({ mode }) => ({
       // approval.html are dedicated lightweight entries so those popups skip
       // the shared chunk and open instantly.
       input: {
-        index: resolve(import.meta.dirname, 'renderer/index.html'),
-        ask: resolve(import.meta.dirname, 'renderer/ask.html'),
-        approval: resolve(import.meta.dirname, 'renderer/approval.html'),
+        index: resolve(import.meta.dirname, 'index.html'),
+        ask: resolve(import.meta.dirname, 'ask.html'),
+        approval: resolve(import.meta.dirname, 'approval.html'),
       },
       output: {
         // Vendor split copied 1:1 from upstream; lucky-specific libs (pixi,

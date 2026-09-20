@@ -8,7 +8,9 @@
     "package.json"
   ],
   "license": "MIT",
-  "dependencies": {},
+  "dependencies": {
+    "@deepseek-ai/dsh-client-ui-theme": "^0.1.5-rc.2"
+  },
   "publishConfig": {
     "access": "public"
   },
@@ -18,6 +20,10 @@
       "default": "./src/theme.ts"
     },
     "./dsh-theme.css": "./src/dsh-theme.css",
+    "./dsh-tokens.js": {
+      "types": "./src/dsh-tokens.ts",
+      "default": "./src/dsh-tokens.ts"
+    },
     "./package.json": "./package.json"
   }
 }

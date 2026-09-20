@@ -2,11 +2,13 @@
 
 English | [中文](README.zh.md)
 
-The desktop application is an Electron shell around the Lucky backend. The shell is deliberately thin and holds no product logic: it spawns the backend on the bundled Node, loads the renderer, and owns window state. Everything a window *renders* lives in `packages/client/*`, and everything the backend *does* lives in the app packages — so the shell's own `src/` is 19 files of process plumbing.
+The desktop application is an Electron shell around the Lucky **web application**. The shell is deliberately thin and holds no UI of its own: it spawns the backend on the bundled Node, serves the web app's built tree over the `lucky-app://` scheme, and owns the OS-level half — window control (drag, resize, always-on-top, click-through), native dialogs, the offline recognizer, the bubble overlay, and the dsh agents view. Everything a window *renders* lives in `apps/web` and `packages/client/*`; everything the backend *does* lives in the app packages.
 
-The renderer is one shared `index.html` entry dispatching on `?window=` — blank means the pet, plus `console`, `agents`, `flyout`, and `bubbles` — with `ask.html` and `approval.html` as dedicated lightweight entries so those popups skip the shared chunk. The agents window is not a page: it is a `WebContentsView` navigated to the embedded dsh host's own URL, with the dsh token sheets injected into it.
+The scheme is what dsh's desktop uses in place of `file://`: a standard, secure origin the app owns, so a window's storage and CSP are the app's rather than a `file://` document's. `src/web-document.ts:appUrl` is the one place a window's URL is built — in dev it points at the web app's vite server, and a packaged run resolves the same `dist/` the backend serves, staged into the backend closure so there is one copy. The API is reached at an absolute URL from either origin, so nothing here forwards requests. The agents window is not a page: it is a `WebContentsView` navigated to the embedded dsh host's own URL, with the dsh token sheets injected into it.
 
-Two build passes produce the app. `src/` is a flat TypeScript program compiled by `tsc -b` and bundled by `tsdown` into `lib/main.js` (ESM) and `lib/preload.cjs` (CJS, because a sandboxed preload is CommonJS even in an ESM package). `renderer/` is a browser app with its own vite config, built into `dist/`. The split matters: the main process externalizes every third-party dependency — `pino`, `pino-pretty` and `sherpa-onnx-node` by name, because their worker and native binding must exist beside the artifact, and the rest because the staged app closure already ships them — and inlines only the workspace packages, which are consumed as TypeScript sources. A third-party module that ever reaches the bundle fails the build rather than shipping a second copy.
+One build pass produces the shell. `src/` is a flat TypeScript program compiled by `tsc -b` and bundled by `tsdown` into `lib/main.js` (ESM) and `lib/preload.cjs` (CJS, because a sandboxed preload is CommonJS even in an ESM package). The main process externalizes every third-party dependency — `pino`, `pino-pretty` and `sherpa-onnx-node` by name, because their worker and native binding must exist beside the artifact, and the rest because the staged app closure already ships them — and inlines only the workspace packages, which are consumed as TypeScript sources. A third-party module that ever reaches the bundle fails the build rather than shipping a second copy.
+
+The preload exposes `window.lucky`: the capabilities only a shell has. Every data surface is HTTP through `@lucky/client-runtime/apis/*`, so the same document runs in a browser, where the bridge is simply absent and `@lucky/client-runtime/host.js` resolves that once.
 
 ## Develop
 
@@ -15,17 +17,17 @@ pnpm desktop                          # from the repo root
 pnpm --filter lucky-live2d start      # skip the shell build, relaunch electron
 ```
 
-`scripts/dev.ts` builds the shell, starts the renderer's vite server on a pinned port, waits for it to answer, and launches Electron with `ELECTRON_RENDERER_URL` set — the same switch a packaged run leaves unset. The port is pinned and `strictPort` is on because the renderer's origin *is* its storage origin: a dev server that drifts to 5174 is a different origin with an empty `localStorage`, so the window's saved nav layout and theme silently read as defaults.
+`scripts/dev.ts` builds the shell, starts the web app's vite server on a pinned port, waits for it to answer, and launches Electron with `ELECTRON_RENDERER_URL` set — the same switch a packaged run leaves unset. The port is pinned and `strictPort` is on because the document's origin *is* its storage origin: a dev server that drifts to 5174 is a different origin with an empty `localStorage`, so a window's saved prefs silently read as defaults.
 
-Renderer edits hot-reload through vite. Main-process edits do not — `tsc -b` + `tsdown` write `lib/`, and Electron holds the old bundle — so restart the launcher after changing `src/`. A change under `packages/client/*` also needs a restart: those packages are consumed through their `exports` map, which points at `src/`, so vite picks them up but the shell's `tsdown` pass has already run.
+Web-app edits hot-reload through vite. Main-process edits do not — `tsc -b` + `tsdown` write `lib/`, and Electron holds the old bundle — so restart the launcher after changing `src/`. A change under `packages/client/*` also needs a restart: those packages are consumed through their `exports` map, which points at `src/`, so vite picks them up but the shell's `tsdown` pass has already run.
 
-The renderer talks to the backend over `http://localhost:14521`. Chat streams over SSE (`POST /api/v1/chat`); the request carries no tools, because the Live2D stage tools are registered in `ctx.tools` like every other Lucky tool and the *renderer* executes the calls it receives on the stream (`client-tool:<name>` / `client-tool-end:<name>`).
+Chat streams over SSE (`POST /api/v1/chat`); the request carries no tools, because the Live2D stage tools are registered in `ctx.tools` like every other Lucky tool and the *pet window* executes the calls it receives on the stream (`client-tool:<name>` / `client-tool-end:<name>`).
 
 ### Runtime hot load
 
 Nothing in the shell watches the filesystem. A persona or config edit — by hand, by a route, or by an agent's tool call — is observed by the backend, announced on its event bus, and relayed over the `/api/v1/chat/events` WebSocket to every open window. That is why the shell has no `chokidar` dependency and why the earlier per-window IPC broadcast channels are gone: one observer, one announcement, every client.
 
-The one thing the backend cannot announce is the pet switching which session it follows — that is the shell's own state, so `rebindSession()` sends a `session:switched` IPC and the renderer re-reads the persona triple.
+Which session a window follows is not shell state either: it is the backend's active-session flag, so `POST /api/v1/sessions/:id/bind` announces the move on the same bus and every window re-reads what it shows.
 
 ## Package
 
@@ -54,4 +56,4 @@ Signing credentials never reach the build steps: `package-target.ts` runs the bu
 
 ## Dev Note
 
-The shape is dsh's desktop, adopted deliberately: the flat `src/`, the `tsc -b` + `tsdown` split, the externalized-versus-inlined dependency rule, per-target build roots, and the declarative electron-builder config all come from `apps/desktop` in deepseek-harness. Two things necessarily differ, because the products differ: the renderer here is a vite application rather than four static files, and the app art lives in `@lucky/assets` rather than in a `resources/` directory, so no icon is copied into this tree.
+The shape is dsh's desktop, adopted deliberately: the flat `src/`, the `tsc -b` + `tsdown` split, the externalized-versus-inlined dependency rule, per-target build roots, the app-owned scheme the windows load, and the declarative electron-builder config all come from `apps/desktop` in deepseek-harness. Two things necessarily differ, because the products differ: the scheme is `lucky-app://` rather than `dsh-app://`, and the app art lives in `@lucky/assets` rather than in a `resources/` directory, so no icon is copied into this tree.

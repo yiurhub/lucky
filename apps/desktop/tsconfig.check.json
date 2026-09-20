@@ -9,17 +9,11 @@
     "types": ["node"],
     "jsx": "react-jsx",
     "verbatimModuleSyntax": false,
-    "allowSyntheticDefaultImports": true,
-    "paths": {
-      "@renderer/*": ["./renderer/*"]
-    }
+    "allowSyntheticDefaultImports": true
   },
   "include": [
     "src/**/*.ts",
-    "renderer/**/*.ts",
-    "renderer/**/*.tsx",
     "scripts/**/*.ts",
-    "vite.config.ts",
     "tsdown.config.ts"
   ]
 }

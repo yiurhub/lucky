@@ -74,7 +74,7 @@ activeStage?.playMotion('Tap');
 
 ### Where the model comes from
 
-资源经 Electron 主进程注册的 `live2d://` 特权协议解析，渲染层按 URL 读取。persona 的 `live2d_config` —— 表情、点击动作、待机组 —— 叠加在模型文件之上，这就是 persona 切换是整体重挂载而非改参数的原因。模型可调用的 stage 工具声明在 `@lucky/live2d/tools.js`，而**在此处执行**：宿主机侧的工具体返回桩，调用以 `client-tool:` 帧到达聊天流，窗口把它派发进 `activeStage`。
+资源经后端自己的 live2d 路由（`/api/v1/live2d/model` + `/files/*`）解析，因此浏览器与桌面壳加载的是同一个 URL。persona 的 `live2d_config` —— 表情、点击动作、待机组 —— 叠加在模型文件之上，这就是 persona 切换是整体重挂载而非改参数的原因。模型可调用的 stage 工具声明在 `@lucky/live2d/tools.js`，而**在此处执行**：宿主机侧的工具体返回桩，调用以 `client-tool:` 帧到达聊天流，窗口把它派发进 `activeStage`。
 
 </details>
 

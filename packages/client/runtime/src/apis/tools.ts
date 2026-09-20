@@ -1,0 +1,24 @@
+// Tools API — the catalog a turn binds, and the per-tool enable switch.
+import { restGet, restWrite } from './rest'
+
+/** One row of the tool catalog. `enabled` is the persisted toggle, which for
+ *  the live2d tools is renderer-side state the backend echoes back. */
+export interface Tool {
+  name: string
+  description: string
+  enabled: boolean
+  source: 'builtin' | 'skill' | 'mcp' | 'live2d'
+  mcpServer?: string
+}
+
+/** The catalog plus the `enabled` map. Both are returned: the map is the source
+ *  of truth for renderer-side (live2d) tool state, which the `tools` array
+ *  does not carry. */
+export async function listTools(): Promise<{ tools: Tool[]; enabled: Record<string, boolean> }> {
+  const r = await restGet<{ tools: Tool[]; enabled: Record<string, boolean> }>('/api/v1/tools')
+  return { tools: r?.tools ?? [], enabled: r?.enabled ?? {} }
+}
+
+export function toggleTool(name: string, enabled: boolean) {
+  return restWrite<{ ok: boolean }>('POST', '/api/v1/tools/toggle', { name, enabled })
+}

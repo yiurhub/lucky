@@ -1,7 +1,7 @@
 // 通用设置 — 会话路由、后端连接。
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { usePersonas, useUI } from '@lucky/client-runtime/stores/index.js'
+import { subscribeClientSettings, usePersonas, useUI } from '@lucky/client-runtime/stores/index.js'
 import {
   invalidateSettingsCache,
   getSessionStats,
@@ -26,6 +26,8 @@ import { useAppearance } from './appearance'
 import type { Page } from './panels'
 import css from './general-panel.module.css'
 import { makeScoped } from './scoped'
+import { updateSettings } from '@lucky/client-runtime/stores/index.js'
+import { listSessions } from '@lucky/client-runtime/apis/sessions.js'
 
 const m = makeScoped(css)
 /** WS bridge reconnect delay (backend down / restarted). */
@@ -64,8 +66,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
   const [sessionsLoaded, setSessionsLoaded] = useState(false)
   const refreshSessions = useCallback(() => {
     let cancelled = false
-    void window.lucky.sessions
-      .list()
+    void listSessions()
       .then((list) => {
         if (cancelled) return
         setSessionIds(
@@ -133,7 +134,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
   // Sources: desktop settings writes (IPC), the backend bus via the WS bridge
   // (config default change, session binding change). The WS branch silently
   // degrades — the refetch is cheap and cached backend-side.
-  useEffect(() => window.lucky.events.on('settings:updated', () => refreshStats()), [refreshStats])
+  useEffect(() => subscribeClientSettings(() => refreshStats()), [refreshStats])
   useEffect(() => {
     let disposed = false
     let ws: WebSocket | null = null
@@ -204,7 +205,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
   const [hotkeyPreview, setHotkeyPreview] = useState('')
 
   function patch<K extends keyof NonNullable<SettingsT>>(field: K, value: NonNullable<SettingsT>[K]): void {
-    void window.lucky.settings.update({ [field]: value })
+    void updateSettings({ [field]: value })
   }
   // Voice input is a nested object; partial updates merge over the
   // current value (falling back to defaults when nothing's stored yet)
@@ -212,7 +213,7 @@ export function GeneralPanel({ navigate: _navigate }: { navigate?: (page: Page) 
   const vi = useMemo(() => ({ ...VOICE_INPUT_DEFAULTS, ...(s?.voiceInput ?? {}) }), [s?.voiceInput])
   const patchVoice = useCallback(
     (partial: Partial<NonNullable<NonNullable<SettingsT>['voiceInput']>>): void => {
-      void window.lucky.settings.update({ voiceInput: { ...vi, ...partial } })
+      void updateSettings({ voiceInput: { ...vi, ...partial } })
     },
     [vi],
   )

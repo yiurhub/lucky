@@ -31,6 +31,9 @@ import { makeScoped } from '../scoped'
 import type { CatalogHit } from './hub-search'
 import { tileInitial } from './shared'
 import css from './hub-preview.module.css'
+import { previewMcp } from '@lucky/client-runtime/apis/mcp.js'
+import { providerCatalogDetail } from '@lucky/client-runtime/apis/providers.js'
+import { previewSkill } from '@lucky/client-runtime/apis/skills.js'
 
 const m = makeScoped(css)
 const t = makeScoped(toolsCss)
@@ -121,9 +124,9 @@ export function PreviewModal({
     const req: Promise<BackendEnvelope<RegistryPreview>> =
       'registryId' in hit
         ? kind === 'skill'
-          ? window.lucky.skills.preview(hit.id, hit.registryId)
-          : window.lucky.mcp.preview(hit.id, hit.registryId)
-        : window.lucky.providers.catalogDetail(hit.providerId, hit.model.id, sourceId)
+          ? previewSkill(hit.id, hit.registryId)
+          : previewMcp(hit.id, hit.registryId)
+        : providerCatalogDetail(hit.providerId, hit.model.id, sourceId)
     req
       .then((r) => {
         if (cancelled) return

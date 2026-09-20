@@ -10,7 +10,9 @@
       "DOM",
       "DOM.Iterable"
     ],
-    "types": [],
+    "types": [
+      "node"
+    ],
     "jsx": "react-jsx",
     "verbatimModuleSyntax": false,
     "allowSyntheticDefaultImports": true

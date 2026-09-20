@@ -29,6 +29,7 @@ import {
   type SessionReferenceCandidate,
   type CommandDescriptor,
 } from '@lucky/client-runtime/core/api-client.js'
+import { listSkills } from '@lucky/client-runtime/apis/skills.js'
 import {
   MenuView,
   tMenu,
@@ -519,8 +520,7 @@ export function useInputTrigger(value: string): InputTrigger {
             }
           })
           .catch(() => { reduce({ type: 'source-failed', generation, source: 'command' }) })
-        void window.lucky.skills
-          .list()
+        void listSkills()
           .then((skills) => {
             if (!ctrl.signal.aborted) {
               reduce({

@@ -14,6 +14,7 @@ import type { AdapterMeta, ManageableSource } from '@lucky/contracts/types.js'
 import css from '../tools-panel.module.css'
 import { makeScoped } from '../scoped'
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
+import { registryCatalog, setRegistries } from '@lucky/client-runtime/apis/registries.js'
 
 const m = makeScoped(css)
 
@@ -54,8 +55,7 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
     setError(null)
     setFormOpen(false)
     setDraft(EMPTY_DRAFT)
-    void window.lucky.registries
-      .catalog()
+    void registryCatalog()
       .then((env) => {
         if (cancelled) return
         if (env.ok) {
@@ -95,7 +95,7 @@ export function SourcesModal({ kind, open, onClose }: Props): React.JSX.Element 
     const merged = [...all.filter(s => s.kind !== kind), ...nextMine]
     setAll(merged)
     try {
-      const refreshed = await window.lucky.registries.set(merged)
+      const refreshed = await setRegistries(merged)
       // The write IPC resolves failures as [] — never a real state (built-ins
       // always exist), so an empty read-back means the persist failed: keep
       // the optimistic merge and surface it.

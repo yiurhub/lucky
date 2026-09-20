@@ -20,6 +20,7 @@ import {
   type UsageAggregate,
 } from './shared'
 import { useChartTheme } from './chart-theme'
+import { usageAggregate } from '@lucky/client-runtime/apis/usage.js'
 
 const sc = makeScoped(css)
 
@@ -50,8 +51,7 @@ export function Heatmap(): React.JSX.Element {
   useEffect(() => {
     let cancelled = false
     setLoadError(null)
-    void window.lucky.usage
-      .aggregate({ days: HEATMAP_DAYS })
+    void usageAggregate({ days: HEATMAP_DAYS })
       .then((r) => {
         if (cancelled) return
         // The IPC read path resolves null on backend failure — leaving `data`

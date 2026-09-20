@@ -9,13 +9,14 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json && tsc-alias -p tsconfig.build.json",
     "build:plugins": "node ../../scripts/build-plugins.mjs",
-    "start": "node --import tsx src/index.ts",
-    "predev": "node ../../scripts/build-plugins.mjs",
     "dev": "node --import tsx --watch src/index.ts",
+    "predev": "node ../../scripts/build-plugins.mjs",
     "preserve": "node ../../scripts/build-plugins.mjs",
-    "serve": "node --import tsx src/index.ts serve",
     "selfcheck": "node --test-force-exit --import tsx --test \"src/**/*.selfcheck.mts\" \"../../packages/**/*.selfcheck.mts\" \"../../plugins/**/*.selfcheck.mts\"",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.plugins.json"
+    "serve": "node --import tsx src/index.ts serve",
+    "start": "node --import tsx src/index.ts",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.plugins.json",
+    "web": "node --import tsx src/index.ts web"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "^4.0.2",

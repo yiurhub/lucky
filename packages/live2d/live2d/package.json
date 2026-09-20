@@ -26,6 +26,7 @@
   ],
   "license": "MIT",
   "dependencies": {
+    "@lucky/contracts": "workspace:*",
     "@lucky/home-paths": "workspace:*",
     "@lucky/settings": "workspace:*",
     "@lucky/tools": "workspace:*",

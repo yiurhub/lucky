@@ -9,7 +9,7 @@ import { applyActiveThemeCss, applyDshTheme, connectDshThemeBridge } from '@luck
 import '@lucky/ui-theme/dsh-theme.css'
 import '../style.css'
 import '../style-console.css'
-import { AskWindow } from '@renderer/pages/window/ask-window'
+import { AskWindow } from '@web/pages/window/ask-window'
 
 // Stamp data-window so html[data-window='ask'] CSS applies (the window-shell
 // ask variant + the ask visual definition that lives in style-console.css).

@@ -5,6 +5,7 @@
 // live2d settings Sessions panel and SessionDetail modal are the primary
 // consumers.
 
+import { bus } from '@lucky/events'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { getDshContext, isDshHostReady } from '@lucky/dsh-core/host.js'
@@ -241,6 +242,9 @@ app.post('/:id/bind', async (c) => {
   if (!s) return c.json({ error: 'Session not found' }, 404)
   setActiveSession(id)
   log.info({ sessionId: id }, 'session bound')
+  // Announced, not just stored: every window resolves the active session from
+  // the backend, so the bus is what tells them it moved.
+  bus.emit('session:active-changed', { sessionId: id })
   return c.json({ ok: true, activeId: id })
 })
 

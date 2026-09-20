@@ -47,7 +47,7 @@ if (winName === 'console') {
   // Console (settings) window — frameless with the shared standard titlebar.
   // style-console.css is console-only (persona/home/card styles).
   void Promise.all([
-    import('@renderer/pages/window/settings'),
+    import('@web/pages/window/settings'),
     import('@lucky/ui-primitives'),
     import('@lucky/ui-settings/general-panel.js'),
     import('./style-console.css'),
@@ -75,7 +75,7 @@ if (winName === 'console') {
   // it. The dsh app is not in this document: main attaches it as a child
   // WebContentsView under the titlebar once the host reports ready.
   void Promise.all([
-    import('@renderer/pages/window/agents-shell'),
+    import('@web/pages/window/agents-shell'),
     import('@lucky/ui-primitives'),
     import('./style-console.css'),
   ]).then(([{ AgentsShell }]) => {
@@ -92,15 +92,15 @@ if (winName === 'console') {
   // via IPC; the TTS flyout gets its initial state via the 'flyout:init'
   // event. Keeps the flyout window light (no Live2D store boot).
   const kind = params.get('kind') ?? ''
-  void Promise.all([import('@renderer/pages/flyout/flyout'), import('./style-console.css')]).then(([{ FlyoutRoot }]) => {
+  void Promise.all([import('@web/pages/flyout/flyout'), import('./style-console.css')]).then(([{ FlyoutRoot }]) => {
     createRoot(target).render(<FlyoutRoot kind={kind} />)
   })
 } else if (winName === 'ask') {
-  void import('@renderer/pages/window/ask-window').then(({ AskWindow }) => {
+  void import('@web/pages/window/ask-window').then(({ AskWindow }) => {
     createRoot(target).render(<AskWindow />)
   })
 } else if (winName === 'approval') {
-  void import('@renderer/pages/window/approval-window').then(({ ApprovalWindow }) => {
+  void import('@web/pages/window/approval-window').then(({ ApprovalWindow }) => {
     createRoot(target).render(<ApprovalWindow />)
   })
 } else if (winName === 'bubbles') {
@@ -112,7 +112,7 @@ if (winName === 'console') {
   })
 } else {
   // Pet window.
-  void import('@renderer/app').then(({ default: App }) => {
+  void import('@web/app').then(({ default: App }) => {
     createRoot(target).render(
       <StoresProvider>
         <App />

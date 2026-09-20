@@ -13,6 +13,7 @@ import { ProviderIcon } from '@lucky/ui-components/provider-icon.js'
 import { Skeleton, useAdaptiveCount } from '@lucky/ui-primitives'
 import css from '../providers-panel.module.css'
 import { makeScoped } from '../scoped'
+import { providerPresets } from '@lucky/client-runtime/apis/providers.js'
 
 const sc = makeScoped(css)
 
@@ -67,8 +68,7 @@ export function ProviderPresetSelector({
 
   useEffect(() => {
     let cancelled = false
-    void window.lucky.providers
-      .presets()
+    void providerPresets()
       .then((ps) => {
         if (!cancelled) setPresets(Array.isArray(ps) ? ps : [])
       })

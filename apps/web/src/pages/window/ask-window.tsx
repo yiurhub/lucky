@@ -9,7 +9,7 @@
 // every answer. Single-question asks ride the same path with one tab.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { WindowShell } from '@renderer/pages/window/window-shell'
+import { WindowShell } from '@web/pages/window/window-shell'
 import luckyIcon from '../../brand.js'
 import { Icon } from '@lucky/ui-primitives'
 import { Tabs } from '@lucky/ui-primitives'

@@ -2,7 +2,6 @@
 // `./tts/`; this file is the orchestrator.
 
 import { useEffect, useState } from 'react'
-import { useStores } from '@lucky/client-runtime/stores/index.js'
 import {
   DataRow,
   Button,
@@ -21,10 +20,13 @@ import { getVoiceId, type TtsPreset } from '@lucky/contracts/types.js'
 import { voicesFor, type StaticVoice, type CustomVoices } from '@lucky/contracts/voices.js'
 import { useSaveAction } from '@lucky/client-runtime/hooks/use-save-action.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
+import { createTtsEngine, deleteTtsEngine, ttsEngines, updateTtsEngine } from '@lucky/client-runtime/apis/tts.js'
 import { PresetEditor } from './tts/preset-editor'
 import { VoiceRegistryCard } from './tts/voice-registry'
 import { defaultPreset, newPreset, type EnginesInfo, type TtsProviderInfo } from './tts/shared'
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
+import { useStores } from '@lucky/client-runtime/stores/index.js'
+import { updateSettings } from '@lucky/client-runtime/stores/index.js'
 
 // Row pitch of a real `.ui-data-row` (its measured box — `.ui-group` stacks
 // them with no gap), for the adaptive count. The fill rule multiplies by the
@@ -54,8 +56,7 @@ export function TtsPanel(): React.JSX.Element {
   const [editingEngine, setEditingEngine] = useState<EnginesInfo['engines'][number] | null>(null)
 
   useEffect(() => {
-    void window.lucky.tts
-      .engines()
+    void ttsEngines()
       .then((info: EnginesInfo) => {
         if (info.active) setActiveEngine(info.active)
         setAllEngines(Array.isArray(info.engines) ? info.engines : [])
@@ -67,7 +68,7 @@ export function TtsPanel(): React.JSX.Element {
   }, [])
 
   async function refreshEngines(): Promise<void> {
-    const info = await window.lucky.tts.engines()
+    const info = await ttsEngines()
     if (info.active) setActiveEngine(info.active)
     setAllEngines(Array.isArray(info.engines) ? info.engines : [])
     setProviders(Array.isArray(info.providers) ? info.providers : [])
@@ -75,7 +76,7 @@ export function TtsPanel(): React.JSX.Element {
 
   // Self-heal: if settings loaded with no presets, seed the default.
   if (s && s.ttsPresets.length === 0) {
-    void window.lucky.settings.update({
+    void updateSettings({
       ttsPresets: [defaultPreset()],
       ttsActivePresetId: 'default',
     })
@@ -84,24 +85,24 @@ export function TtsPanel(): React.JSX.Element {
   async function savePreset(p: TtsPreset): Promise<void> {
     const idx = presets.findIndex(x => x.id === p.id)
     const updated = idx >= 0 ? presets.map((x, i) => (i === idx ? p : x)) : [...presets, p]
-    await window.lucky.settings.update({ ttsPresets: updated })
+    await updateSettings({ ttsPresets: updated })
   }
 
   async function setActive(id: string): Promise<void> {
-    await window.lucky.settings.update({ ttsActivePresetId: id })
+    await updateSettings({ ttsActivePresetId: id })
   }
 
   async function deletePreset(id: string): Promise<void> {
     const updated = presets.filter(x => x.id !== id)
     const patch: { ttsPresets: TtsPreset[]; ttsActivePresetId?: string } = { ttsPresets: updated }
     if (id === activeId && updated[0]) patch.ttsActivePresetId = updated[0].id
-    await window.lucky.settings.update(patch)
+    await updateSettings(patch)
   }
 
   async function deleteEngine(providerId: string, modelId: string): Promise<void> {
     try {
-      const r = await window.lucky.tts.deleteEngine(providerId, modelId)
-      if ((r as { ok?: boolean }).ok !== true) {
+      const r = await deleteTtsEngine(providerId, modelId)
+      if (!r.ok) {
         bus.emit('ui:toast', { text: '删除 engine 失败', durationMs: 3000 })
         return
       }
@@ -123,8 +124,8 @@ export function TtsPanel(): React.JSX.Element {
         setActive: true,
       }
       if (e.url) body.url = e.url
-      const r = await window.lucky.tts.updateEngine(e.providerId, e.modelId, body)
-      if ('error' in r) {
+      const r = await updateTtsEngine(e.providerId, e.modelId, body)
+      if (!r.ok) {
         bus.emit('ui:toast', { text: `切换失败: ${r.error}`, durationMs: 3000 })
         return
       }
@@ -142,7 +143,7 @@ export function TtsPanel(): React.JSX.Element {
   async function addVoice(providerId: string, voice: StaticVoice): Promise<void> {
     const list = voicesFor(providerId, customVoices)
     if (list.some(v => v.id === voice.id)) return
-    await window.lucky.settings.update({
+    await updateSettings({
       ttsVoices: { ...customVoices, [providerId]: [...list, voice] },
     })
   }
@@ -151,7 +152,7 @@ export function TtsPanel(): React.JSX.Element {
     const list = voicesFor(providerId, customVoices)
     const next = list.filter(v => v.id !== voiceId)
     if (next.length === list.length) return
-    await window.lucky.settings.update({
+    await updateSettings({
       ttsVoices: { ...customVoices, [providerId]: next },
     })
   }
@@ -160,7 +161,7 @@ export function TtsPanel(): React.JSX.Element {
     const list = voicesFor(providerId, customVoices)
     const idx = list.findIndex(v => v.id === voiceId)
     const updated = idx >= 0 ? list.map((v, i) => (i === idx ? next : v)) : [...list, next]
-    await window.lucky.settings.update({
+    await updateSettings({
       ttsVoices: { ...customVoices, [providerId]: updated },
     })
   }
@@ -428,16 +429,16 @@ function EngineModal({
         // the URL validator.
         const body: { displayName: string; url?: string } = { displayName: displayName.trim() }
         if (urlRequired) body.url = url.trim()
-        const r = await window.lucky.tts.updateEngine(editing.providerId, editing.modelId, body)
-        if ('error' in r) throw new Error(r.error)
+        const r = await updateTtsEngine(editing.providerId, editing.modelId, body)
+        if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
       } else {
-        const r = await window.lucky.tts.createEngine({
+        const r = await createTtsEngine({
           providerId: providerId.trim(),
           modelId: modelId.trim(),
           displayName: displayName.trim(),
           url: url.trim(),
         })
-        if ('error' in r) throw new Error(r.error)
+        if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
       }
       await onSaved()
     },

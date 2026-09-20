@@ -85,15 +85,19 @@ const substantive = args.filter((a, i) => {
 
 process.title = 'Lucky'
 
-if (substantive.length === 0 || substantive[0] === 'serve') {
-  // Lucky's own surface — the HTTP API + embedded dsh web host. Default
-  // with no arguments, or the explicit `serve` token (kept so existing
-  // launchers/scripts that spawn `lucky serve` keep working).
+if (substantive.length === 0 || substantive[0] === 'serve' || substantive[0] === 'web') {
+  // Lucky's own surfaces. `serve` is the API head — the HTTP API plus the
+  // embedded dsh web host, and the head the desktop shell spawns. `web` is the
+  // web head: the same backend with the web application document mounted at
+  // `/`, which announces its URL and hands it to the default browser. Default
+  // with no arguments is `serve`; the explicit token stays so existing
+  // launchers/scripts that spawn `lucky serve` keep working.
+  const web = substantive[0] === 'web'
   initServices()
     .then(() => import('@lucky/api-server/server.js'))
-    .then(({ serve }) => serve())
+    .then(({ serve }) => serve({ web, noOpen: substantive.includes('--no-open') }))
     .catch((e: unknown) => {
-      console.error('serve failed:', e)
+      console.error(`${web ? 'web' : 'serve'} failed:`, e)
       process.exitCode = 1
     })
 } else {

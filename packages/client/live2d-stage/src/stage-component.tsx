@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { live2dModel } from '@lucky/client-runtime/apis/models.js'
 import { createStage, setActiveStage } from '@lucky/live2d-stage/stage.js'
 import type { StageController } from '@lucky/live2d-stage/stage.js'
 export type { StageController } from '@lucky/live2d-stage/stage.js'
@@ -276,7 +277,7 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
     setError(null)
     setStatus(`loading model for ${id}…`)
     try {
-      const modelUrl = await window.lucky.personas.modelUrl(id)
+      const modelUrl = (await live2dModel(id))?.url ?? null
       // The component may have unmounted (or a new load started) while we
       // were awaiting the modelUrl; bail before touching stage state so we
       // don't paint on a destroyed PIXI app.

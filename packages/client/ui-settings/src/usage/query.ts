@@ -4,6 +4,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { daysForRange, resolveTrendRange, type TrendRange } from './shared'
+import {
+  usageAggregate,
+  usageModelStats,
+  usageProviderStats,
+  usageRequestLogs,
+  usageTrends,
+} from '@lucky/client-runtime/apis/usage.js'
 
 const DEFAULT_REFETCH_INTERVAL_MS = 30000
 
@@ -23,7 +30,7 @@ export function useUsageAggregate(range: TrendRange, scope: string) {
   return useQuery({
     queryKey: usageKeys.aggregate(range, scope),
     queryFn: async () => {
-      const r = await window.lucky.usage.aggregate({
+      const r = await usageAggregate({
         days: daysForRange(range),
         session: scope === 'all' ? undefined : scope,
       })
@@ -43,7 +50,7 @@ export function useUsageTrends(range: TrendRange, session?: string) {
     queryKey: usageKeys.trends(range, session),
     queryFn: async () => {
       const { startDate, endDate } = resolveTrendRange(range)
-      const rows = await window.lucky.usage.trends({ startDate, endDate, session: session || undefined })
+      const rows = await usageTrends({ startDate, endDate, session: session || undefined })
       // Null is the IPC's backend-failure signal, not an empty series —
       // folding it into [] made a dead backend read as 无数据.
       if (!rows) throw new Error('后端不可达')
@@ -61,7 +68,7 @@ export function useRequestLogs(range: TrendRange, page: number, pageSize = 20, s
     queryFn: async () => {
       const { startDate, endDate } = resolveTrendRange(range)
       return (
-        (await window.lucky.usage.requestLogs({
+        (await usageRequestLogs({
           page,
           pageSize,
           startDate,
@@ -82,7 +89,7 @@ export function useProviderStats(range: TrendRange, session?: string) {
     queryKey: usageKeys.providerStats(range, session),
     queryFn: async () => {
       const { startDate, endDate } = resolveTrendRange(range)
-      return (await window.lucky.usage.providerStats({ startDate, endDate, session: session || undefined })) ?? []
+      return (await usageProviderStats({ startDate, endDate, session: session || undefined })) ?? []
     },
     refetchInterval: DEFAULT_REFETCH_INTERVAL_MS,
     refetchIntervalInBackground: false,
@@ -95,7 +102,7 @@ export function useModelStats(range: TrendRange, session?: string) {
     queryKey: usageKeys.modelStats(range, session),
     queryFn: async () => {
       const { startDate, endDate } = resolveTrendRange(range)
-      return (await window.lucky.usage.modelStats({ startDate, endDate, session: session || undefined })) ?? []
+      return (await usageModelStats({ startDate, endDate, session: session || undefined })) ?? []
     },
     refetchInterval: DEFAULT_REFETCH_INTERVAL_MS,
     refetchIntervalInBackground: false,

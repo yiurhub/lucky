@@ -13,6 +13,11 @@ import { getSpeed, getVolume, setSpeed as setBodySpeed, setVolume as setBodyVolu
 import { Toggle, Slider, Skeleton } from '@lucky/ui-primitives'
 import { TTS_DEFAULTS } from '@lucky/client-runtime/core/config.js'
 import { connectEvents } from '@lucky/client-runtime/apis/events.js'
+import { getSessionId } from '@lucky/client-runtime/apis/base.js'
+import { live2dModel } from '@lucky/client-runtime/apis/models.js'
+import { currentPersona, listPersonas } from '@lucky/client-runtime/apis/personas.js'
+import { bindSessionPersona } from '@lucky/client-runtime/apis/sessions.js'
+import { getSettings, updateSettings } from '@lucky/client-runtime/stores/index.js'
 
 export function FlyoutRoot({ kind }: { kind: string }): React.JSX.Element {
   if (kind === 'personas') return <PersonaFlyout />
@@ -86,15 +91,11 @@ function PersonaFlyout(): React.JSX.Element {
     const isCancelled = (): boolean => cancelled
     void (async () => {
       try {
-        const [l, c, sid] = await Promise.all([
-          window.lucky.personas.list(),
-          window.lucky.personas.current(),
-          window.lucky.sessions.active(),
-        ])
+        const [l, c, sid] = await Promise.all([listPersonas(), currentPersona(), getSessionId()])
         if (isCancelled()) return
-        setList(Array.isArray(l) ? l : [])
+        setList(l)
         setCurrentId(c?.id ?? '')
-        setSessionId(sid ?? '')
+        setSessionId(sid)
       } catch (e) {
         console.warn('[flyout:personas] load failed', e)
       } finally {
@@ -109,10 +110,10 @@ function PersonaFlyout(): React.JSX.Element {
     const offEvents = connectEvents(
       (event) => {
         if (event !== 'personas.changed' && event !== 'config.changed') return
-        void window.lucky.personas.list().then((l) => {
+        void listPersonas().then((l) => {
           if (!cancelled) setList(Array.isArray(l) ? l : [])
         })
-        void window.lucky.personas.current().then((c) => {
+        void currentPersona().then((c) => {
           if (!isCancelled()) setCurrentId(c?.id ?? '')
         })
       },
@@ -144,7 +145,7 @@ function PersonaFlyout(): React.JSX.Element {
               type="button"
               className={`flyout-item${p.id === currentId ? ' current' : ''}`}
               onClick={() => {
-                void window.lucky.sessions.bindPersona(sessionId, p.id)
+                void bindSessionPersona(sessionId, p.id)
                 void window.lucky.flyout.close()
               }}
             >
@@ -193,7 +194,7 @@ function TtsFlyout(): React.JSX.Element {
    *  state. Called on every flyout:init AND on settings:updated. */
   async function refreshFromDisk(): Promise<void> {
     try {
-      const s = await window.lucky.settings.get()
+      const s = await getSettings()
       if (typeof s.ttsEnabled === 'boolean') setTtsEnabled(s.ttsEnabled)
       if (typeof s.autoPlayTTS === 'boolean') setAutoPlay(s.autoPlayTTS)
       const preset = s.ttsPresets.find(p => p.id === s.ttsActivePresetId) ?? s.ttsPresets.at(0)
@@ -253,7 +254,7 @@ function TtsFlyout(): React.JSX.Element {
    *  speed = body.voice_setting.speed) and ships via settings.update. */
   function patchActivePreset(patch: { volume?: number; speed?: number }): void {
     if (!activePresetId) return
-    void window.lucky.settings.get().then((settings) => {
+    void getSettings().then((settings) => {
       const idx = settings.ttsPresets.findIndex(p => p.id === activePresetId)
       if (idx < 0) return
       const updated = settings.ttsPresets.map((p, i) => {
@@ -263,7 +264,7 @@ function TtsFlyout(): React.JSX.Element {
         if (patch.speed !== undefined) nextBody = setBodySpeed(nextBody, patch.speed)
         return { ...p, body: nextBody }
       })
-      void window.lucky.settings.update({ ttsPresets: updated })
+      void updateSettings({ ttsPresets: updated })
     })
   }
 
@@ -277,7 +278,7 @@ function TtsFlyout(): React.JSX.Element {
                 checked={ttsEnabled}
                 onChange={(v) => {
                   setTtsEnabled(v)
-                  void window.lucky.settings.update({ ttsEnabled: v })
+                  void updateSettings({ ttsEnabled: v })
                 }}
                 label=""
               />
@@ -287,7 +288,7 @@ function TtsFlyout(): React.JSX.Element {
                 checked={autoPlay}
                 onChange={(v) => {
                   setAutoPlay(v)
-                  void window.lucky.settings.update({ autoPlayTTS: v })
+                  void updateSettings({ autoPlayTTS: v })
                 }}
                 label=""
               />
@@ -387,10 +388,10 @@ function ModelsFlyout(): React.JSX.Element {
     async function load(personaId?: string): Promise<void> {
       if (!personaId) return
       try {
-        const resources = await window.lucky.personas.modelResources(personaId)
+        const m = await live2dModel(personaId)
         if (cancelled) return
-        setMotions(resources.motions)
-        setExpressions(resources.expressions)
+        setMotions(m?.resources.motions ?? [])
+        setExpressions(m?.resources.expressions ?? [])
       } catch {
         if (!cancelled) {
           setMotions([])
@@ -398,8 +399,7 @@ function ModelsFlyout(): React.JSX.Element {
         }
       }
     }
-    void window.lucky.personas
-      .current()
+    void currentPersona()
       .then(persona => load(persona?.id))
       .catch(() => {
         if (!cancelled) {

@@ -1,5 +1,6 @@
 import { TTS_DEFAULTS } from '@lucky/contracts/app-config.js'
 import { getApiBaseUrl } from './base'
+import { restGet, restWrite } from './rest'
 
 export interface TTSStream {
   /** MIME from the response (audio/mpeg for the default provider). */
@@ -94,4 +95,59 @@ export async function readTTSStream(s: TTSStream): Promise<ArrayBuffer> {
     off += p.byteLength
   }
   return out.buffer
+}
+
+/** One wired-up TTS engine — a model row on a provider, plus the provider's
+ *  base URL for the editor. */
+export interface TtsEngine {
+  id: string
+  displayName: string
+  providerId: string
+  modelId: string
+  url?: string
+}
+
+/** The engine registry the TTS panel lists, with `defaults.tts.primary`. */
+export async function ttsEngines(): Promise<{
+  active: string
+  engines: TtsEngine[]
+  providers: { id: string; baseUrl: string }[]
+}> {
+  const r = await restGet<{ active: string; engines: TtsEngine[]; providers: { id: string; baseUrl: string }[] }>(
+    '/api/v1/tts/engines',
+  )
+  return r ?? { active: '', engines: [], providers: [] }
+}
+
+export function createTtsEngine(body: {
+  providerId: string
+  modelId: string
+  displayName: string
+  url: string
+  setActive?: boolean
+}) {
+  return restWrite<{ ok: boolean; engineId: string; active: string; engines: TtsEngine[] } | { error: string }>(
+    'POST',
+    '/api/v1/tts/engines',
+    body,
+  )
+}
+
+export function updateTtsEngine(
+  providerId: string,
+  modelId: string,
+  body: { displayName: string; url?: string; setActive?: boolean },
+) {
+  return restWrite<{ ok: true; engine: TtsEngine; engines: TtsEngine[]; active: string } | { error: string }>(
+    'PUT',
+    `/api/v1/tts/engines/${encodeURIComponent(providerId)}/${encodeURIComponent(modelId)}`,
+    body,
+  )
+}
+
+export function deleteTtsEngine(providerId: string, modelId: string) {
+  return restWrite<{ ok: true; active: string; engines: TtsEngine[] }>(
+    'DELETE',
+    `/api/v1/tts/engines/${encodeURIComponent(providerId)}/${encodeURIComponent(modelId)}`,
+  )
 }

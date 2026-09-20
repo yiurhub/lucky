@@ -1,17 +1,18 @@
-/** Build and launch the unpackaged Electron shell against the renderer's dev
+/** Build and launch the unpackaged Electron shell against the web app's dev
  *  server (dsh desktop's `scripts/dev.ts`). The shell (main + preload) is built
- *  with `tsc` + `tsdown`; the renderer runs on its own vite server, which the
+ *  with `tsc` + `tsdown`; the web app runs on its own vite server, which the
  *  shell loads because `ELECTRON_RENDERER_URL` is set — the same switch a
- *  packaged run leaves unset. */
+ *  packaged run leaves unset, loading `lucky-app://app/` instead. */
 
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { resolve, dirname } from 'node:path'
+import { resolve, dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { ensureUtf8Console } from '@lucky/util-core/console.js'
 
 const APP_ROOT = resolve(import.meta.dirname, '..')
+const WEB_ROOT = resolve(APP_ROOT, '..', 'web')
 const RENDERER_PORT = Number(process.env.LUCKY_RENDERER_PORT ?? 5173)
 const RENDERER_URL = `http://localhost:${String(RENDERER_PORT)}`
 
@@ -79,13 +80,13 @@ async function main(): Promise<void> {
     }
   }
 
-  // The renderer's own vite server, in this process's child so it dies with the
-  // launcher rather than outliving it on a pinned port. Located from vite's
-  // manifest: the package declares the binary but does not export it.
-  const require = createRequire(import.meta.url)
+  // The web app's own vite server, in this process's child so it dies with the
+  // launcher rather than outliving it on a pinned port. Located from the web
+  // app's manifest: the package declares the binary but does not export it.
+  const require = createRequire(join(WEB_ROOT, 'package.json'))
   const viteBin = resolve(dirname(require.resolve('vite/package.json')), 'bin', 'vite.js')
   const vite = spawn(process.execPath, [viteBin], {
-    cwd: APP_ROOT,
+    cwd: WEB_ROOT,
     env: process.env,
     stdio: 'inherit',
   })

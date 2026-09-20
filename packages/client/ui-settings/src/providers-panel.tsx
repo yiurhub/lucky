@@ -23,6 +23,11 @@ import { UsageFooter } from './providers/usage-footer'
 import { UsageScriptModal } from './providers/usage-script-modal'
 import css from './providers-panel.module.css'
 import { makeScoped } from './scoped'
+import {
+  listProviders,
+  removeProvider,
+  setDefaultProvider,
+} from '@lucky/client-runtime/apis/providers.js'
 
 const sc = makeScoped(css)
 
@@ -87,9 +92,9 @@ export function ProvidersPanel(): React.JSX.Element {
 
   const fetchRows = async (): Promise<void> => {
     try {
-      const { providers, defaultModel: dm } = await window.lucky.providers.list()
-      setRows(Array.isArray(providers) ? providers : [])
-      setDefaultModel(dm ?? '')
+      const { providers, defaultModel: dm } = await listProviders()
+      setRows(providers)
+      setDefaultModel(dm)
       setLoadError(null)
     } catch (e) {
       if (rows === null) setLoadError(e instanceof Error ? errorMessage(e) : String(e))
@@ -112,10 +117,9 @@ export function ProvidersPanel(): React.JSX.Element {
     if (removing.has(id)) return
     setRemoving(prev => new Set(prev).add(id))
     window.setTimeout(() => {
-      void window.lucky.providers
-        .remove(id)
+      void removeProvider(id)
         .then(async (r) => {
-          if (!r) setLoadError('后端不可达 — 检查 lucky 是否在运行')
+          if (!r.ok && r.status === 0) setLoadError('后端不可达 — 检查 lucky 是否在运行')
           await fetchRows()
         })
         .catch((e: unknown) => { setLoadError(e instanceof Error ? errorMessage(e) : String(e)) })
@@ -131,12 +135,12 @@ export function ProvidersPanel(): React.JSX.Element {
 
   async function setDefault(providerId: string, modelId: string): Promise<void> {
     try {
-      const r = await window.lucky.providers.setDefault(providerId, { modelId })
-      if ('error' in r) {
-        setLoadError(r.error)
+      const r = await setDefaultProvider(providerId, modelId)
+      if (!r.ok) {
+        setLoadError(r.error ?? `HTTP ${r.status}`)
         return
       }
-      if ('primary' in r) setDefaultModel(r.primary)
+      // The refreshed list carries the new default — no local write to mirror.
       await fetchRows()
     } catch (e) {
       setLoadError(e instanceof Error ? errorMessage(e) : String(e))

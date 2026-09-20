@@ -12,6 +12,8 @@ import { useSaveAction } from '@lucky/client-runtime/hooks/use-save-action.js'
 import { createStage } from '@lucky/live2d-stage/stage.js'
 import type { StageController } from '@lucky/live2d-stage/stage.js'
 import { listLive2dModels } from '@lucky/client-runtime/core/api-client.js'
+import { live2dModel } from '@lucky/client-runtime/apis/models.js'
+import { createPersona, setPersonaAvatar, updatePersona } from '@lucky/client-runtime/apis/personas.js'
 import type { ClickAction, Persona, ModelInfo } from '@lucky/contracts/types.js'
 
 interface Props {
@@ -109,17 +111,17 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
       const avatarDataUrl = canvas?.toDataURL('image/png')
       const persistAvatar = async (personaId: string): Promise<Persona | null> => {
         if (!avatarDataUrl?.startsWith('data:image/png')) return null
-        const r = await window.lucky.personas.setAvatar(personaId, avatarDataUrl).catch(() => null)
-        return r?.persona ?? null
+        const r = await setPersonaAvatar(personaId, avatarDataUrl).catch(() => null)
+        return r?.ok ? r.data.persona : null
       }
       if (isEdit) {
-        const r = (await window.lucky.personas.update(editing.id, payload)) as { persona?: Persona }
-        if (!r.persona) throw new Error('save returned no persona')
-        return (await persistAvatar(editing.id)) ?? r.persona
+        const r = await updatePersona(editing.id, payload)
+        if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
+        return (await persistAvatar(editing.id)) ?? r.data.persona
       } else {
-        const r = (await window.lucky.personas.create({ id, ...payload })) as { persona?: Persona }
-        if (!r.persona) throw new Error('save returned no persona')
-        return (await persistAvatar(id)) ?? r.persona
+        const r = await createPersona({ id, ...payload })
+        if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
+        return (await persistAvatar(id)) ?? r.data.persona
       }
     },
     onSuccess: (p) => {
@@ -193,24 +195,10 @@ export function PersonaCreateModal({ open, onClose, onCreated, onUpdated, editin
     // `.then` on undefined would throw. A stale MAIN (no handler registered)
     // rejects the invoke — surface it instead of failing silently.
     // A missing bridge (stale preload) yields undefined, hence the optional return.
-    const models = window.lucky.models as { resolve?: (value: string) => Promise<string | null> | undefined }
     const resolveNow = (): void => {
-      void models
-        .resolve?.(v)
-        ?.then((u) => {
-          if (!cancelled) setModelUrl(u)
-        })
-        .catch((e: unknown) => {
-          console.warn('[persona] models:resolve failed — 主进程未重启?', e)
-          if (cancelled) return
-          // Fallback: the saved persona's own resolver still works through
-          // the OLD bridge (edit mode only — live2d_model matches on disk).
-          if (isEdit) {
-            void window.lucky.personas.modelUrl(editing.id).then((u) => {
-              if (!cancelled) setModelUrl(u)
-            })
-          }
-        })
+      void live2dModel(v).then((m) => {
+        if (!cancelled) setModelUrl(m?.url ?? null)
+      })
     }
     // A picked model resolves on the spot; an id being typed settles first, so
     // the preview isn't rebuilt once per keystroke.
@@ -520,11 +508,9 @@ function ExpressionPicker({
       setModelExprs([])
       return
     }
-    void window.lucky.personas
-      .modelResources(personaId)
-      .then((r) => {
-        if (!cancelled) setModelExprs(r.expressions.map(e => e.name))
-      })
+    void live2dModel(personaId).then((m) => {
+      if (!cancelled) setModelExprs((m?.resources.expressions ?? []).map(e => e.name))
+    })
       .catch(() => {
         /* keep whatever we already have */
       })
@@ -685,12 +671,11 @@ function ClickActionsEditor({
       setModelExprs([])
       return
     }
-    void window.lucky.personas
-      .modelResources(personaId)
-      .then((resources) => {
+    void live2dModel(personaId)
+      .then((m) => {
         if (cancelled) return
-        setModelParts(resources.parts)
-        setModelExprs(resources.expressions.map(e => e.name))
+        setModelParts(m?.resources.parts ?? [])
+        setModelExprs((m?.resources.expressions ?? []).map(e => e.name))
       })
       .catch(() => {
         if (!cancelled) {
@@ -873,10 +858,9 @@ function IdleMotionGroupsPicker({
       setMotionGroups([])
       return
     }
-    void window.lucky.personas
-      .modelResources(personaId)
-      .then((resources) => {
-        if (!cancelled) setMotionGroups([...new Set(resources.motions.map(motion => motion.group))])
+    void live2dModel(personaId)
+      .then((m) => {
+        if (!cancelled) setMotionGroups([...new Set((m?.resources.motions ?? []).map(motion => motion.group))])
       })
       .catch(() => {
         /* keep existing */

@@ -20,6 +20,7 @@ import { bus } from '@lucky/client-runtime/events/event-bus.js'
 import css from '../providers-panel.module.css'
 import { makeScoped } from '../scoped'
 import { usageKeys } from './usage-query'
+import { saveProviderUsage } from '@lucky/client-runtime/apis/providers.js'
 
 const sc = makeScoped(css)
 
@@ -218,7 +219,7 @@ export function UsageScriptModal({
     action: async () => {
       if (!provider) throw new Error('未选择 provider')
       if (!isNative && script.enabled && !(script.code ?? '').trim()) throw new Error('脚本内容不能为空')
-      const r = await window.lucky.providers.saveUsage(provider.id, script)
+      const r = await saveProviderUsage(provider.id, script)
       if ('error' in r) throw new Error(r.error)
       await queryClient.invalidateQueries({ queryKey: usageKeys.script(provider.id) })
       onSaved()

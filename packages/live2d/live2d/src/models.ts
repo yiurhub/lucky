@@ -1,0 +1,172 @@
+/** Live2D model resolution — the on-disk model tree under `~/.lucky/live2d/`.
+ *
+ *  One resolver for both hosts: a model is a directory holding a Cubism
+ *  manifest, `live2d_model` on the persona names it, and the files are served
+ *  over HTTP so the stage loads the same URL wherever it runs. */
+import { readFile, readdir, access } from 'node:fs/promises'
+import { dirname, join, relative, sep } from 'node:path'
+import { getLuckyDir } from '@lucky/home-paths'
+import { MODEL_GLOBS, MODEL_SKIP_DIRS } from '@lucky/contracts/app-config.js'
+import type { Live2DModelResources } from '@lucky/contracts/types.js'
+
+const LIVE2D_DIR = join(getLuckyDir(), 'live2d')
+
+const MODEL3_RE = new RegExp(
+  '^' + MODEL_GLOBS[0].replace(/\./gu, '\\.').replace(/\*/gu, '[^/]+') + '$',
+  'i',
+)
+
+/** The manifest's path relative to `rootDir`, or null when the tree holds none.
+ *  Depth-first, so a model's own manifest wins over a nested one. */
+async function findModelInRoot(rootDir: string): Promise<string | null> {
+  try {
+    await access(rootDir)
+  } catch {
+    return null
+  }
+  return walk(rootDir, rootDir)
+}
+
+async function walk(rootDir: string, currentDir: string): Promise<string | null> {
+  let entries
+  try {
+    entries = await readdir(currentDir, { withFileTypes: true })
+  } catch {
+    return null
+  }
+  for (const e of entries) {
+    if (e.isFile() && MODEL3_RE.test(e.name)) {
+      return relative(rootDir, join(currentDir, e.name)).split(sep).join('/')
+    }
+  }
+  for (const e of entries) {
+    if (!e.isDirectory()) continue
+    if (MODEL_SKIP_DIRS.includes(e.name) || e.name.startsWith('.')) continue
+    const found = await walk(rootDir, join(currentDir, e.name))
+    if (found) return found
+  }
+  return null
+}
+
+/** The directory a `live2d_model` value names, resolved inside the model root.
+ *  Rejects anything that escapes it — the value comes from a persona file. */
+function modelRoot(value: string): string | null {
+  const root = join(LIVE2D_DIR, value)
+  const resolved = join(root, '.')
+  return resolved.startsWith(LIVE2D_DIR) ? resolved : null
+}
+
+/** The manifest a `live2d_model` value resolves to, relative to the model root. */
+export async function resolveModel(id: string): Promise<string | null> {
+  if (!id) return null
+  const root = modelRoot(id)
+  return root === null ? null : findModelInRoot(root)
+}
+
+/** Every installed model — a directory holding a manifest, named relative to
+ *  the model root with forward slashes (the form `live2d_model` stores). */
+export async function listModels(): Promise<Array<{ id: string; name: string }>> {
+  const out: Array<{ id: string; name: string }> = []
+  const walkDirs = async (dir: string, rel: string): Promise<void> => {
+    let entries
+    try {
+      entries = await readdir(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    // An empty `rel` is the root itself — not a usable binding, since an empty
+    // `live2d_model` is the "default" sentinel.
+    if (rel && entries.some(e => e.isFile() && MODEL3_RE.test(e.name))) out.push({ id: rel, name: rel })
+    for (const e of entries) {
+      if (!e.isDirectory() || MODEL_SKIP_DIRS.includes(e.name) || e.name.startsWith('.')) continue
+      await walkDirs(join(dir, e.name), rel ? `${rel}/${e.name}` : e.name)
+    }
+  }
+  await walkDirs(LIVE2D_DIR, '')
+  return out
+}
+
+/** Read one file out of a model directory. `rel` is relative to the model root
+ *  and may not escape it. */
+export async function readModelFile(id: string, rel: string): Promise<Buffer | null> {
+  const root = modelRoot(id)
+  if (root === null) return null
+  const target = join(root, rel)
+  if (!target.startsWith(root + sep) && target !== root) return null
+  return readFile(target).catch(() => null)
+}
+
+interface Model3Json {
+  FileReferences?: {
+    DisplayInfo?: string
+    Expressions?: Array<{ Name?: string; File?: string }>
+    Motions?: Record<string, Array<{ File?: string }>>
+  }
+}
+
+/** Loose `*.exp3.json` / `*.motion3.json` files dropped beside the manifest.
+ *  The FileReferences keys are optional, so a model packaged without them would
+ *  otherwise look empty to the action panel — scan the folder as a fallback. */
+async function listLooseFiles(modelDir: string, suffix: string): Promise<string[]> {
+  try {
+    const entries = await readdir(modelDir, { withFileTypes: true })
+    const re = new RegExp(suffix.replace(/\./gu, '\\.') + '$', 'i')
+    return entries
+      .filter(e => e.isFile() && re.test(e.name))
+      .map(e => e.name)
+      .sort()
+  } catch {
+    return []
+  }
+}
+
+/** The motions, expressions and parts a model exposes — the action panel's and
+ *  the flyout's vocabulary. */
+export async function modelResources(id: string): Promise<Live2DModelResources> {
+  const empty: Live2DModelResources = { motions: [], expressions: [], parts: [] }
+  const manifest = await resolveModel(id)
+  if (manifest === null) return empty
+  const modelDir = dirname(join(LIVE2D_DIR, id, manifest))
+  let json: Model3Json
+  try {
+    json = JSON.parse(await readFile(join(LIVE2D_DIR, id, manifest), 'utf-8')) as Model3Json
+  } catch {
+    return empty
+  }
+  const refs = json.FileReferences
+  let motions = Object.entries(refs?.Motions ?? {}).flatMap(([group, items]) =>
+    items.map((motion, index) => ({
+      group,
+      index,
+      label: group || motion.File?.replace(/\.motion3\.json$/iu, '') || `motion ${String(index + 1)}`,
+    })),
+  )
+  let expressions = (refs?.Expressions ?? [])
+    .map(expression => ({
+      name: expression.Name || expression.File?.replace(/\.exp3\.json$/iu, '') || '',
+      file: expression.File || '',
+    }))
+    .filter(expression => expression.name.length > 0 && expression.file.length > 0)
+  if (motions.length === 0) {
+    const files = await listLooseFiles(modelDir, '.motion3.json')
+    motions = files.map((file, index) => ({ group: '', index, label: file.replace(/\.motion3\.json$/iu, '') }))
+  }
+  if (expressions.length === 0) {
+    const files = await listLooseFiles(modelDir, '.exp3.json')
+    expressions = files.map(file => ({ name: file.replace(/\.exp3\.json$/iu, ''), file }))
+  }
+  let parts: Array<{ id: string; name?: string }> = []
+  if (refs?.DisplayInfo) {
+    try {
+      const display = JSON.parse(await readFile(join(modelDir, refs.DisplayInfo), 'utf-8')) as {
+        Parts?: Array<{ Id?: string; Name?: string }>
+      }
+      parts = (display.Parts ?? [])
+        .filter((part): part is { Id: string; Name?: string } => typeof part.Id === 'string' && part.Id.length > 0)
+        .map(part => ({ id: part.Id, ...(part.Name ? { name: part.Name } : {}) }))
+    } catch {
+      /* optional display info */
+    }
+  }
+  return { motions, expressions, parts }
+}

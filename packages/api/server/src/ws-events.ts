@@ -52,7 +52,12 @@ export function attachEventsWebSocket(http: HttpServer): void {
         const p = (payload ?? {}) as { sessionId?: string; parentSessionId?: string } | null
         const payloadSid = p?.sessionId
         const payloadParent = p?.parentSessionId
-        if (clientSessionId && payloadSid && payloadSid !== clientSessionId && payloadParent !== clientSessionId) {
+        // A move is addressed to every window, not to the session being moved
+        // to: the client's own id is stale by definition here, so filtering it
+        // by the new one would drop exactly the event that corrects it.
+        if (event === 'session:active-changed') {
+          /* forwarded below */
+        } else if (clientSessionId && payloadSid && payloadSid !== clientSessionId && payloadParent !== clientSessionId) {
           return
         }
         try {

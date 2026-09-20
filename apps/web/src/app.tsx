@@ -9,6 +9,8 @@ import { useHealthProbe } from '@lucky/client-runtime/core/health/use-health-pro
 import { sendMessage, cancelActive, wasLastStreamInterrupted, feedMirrorEvent } from '@lucky/chat/sse-client.js'
 import type { BubbleMessage } from '@lucky/chat/bubble.js'
 import { getSessionId } from '@lucky/client-runtime/apis/base.js'
+import { getSessionHistory } from '@lucky/client-runtime/apis/sessions.js'
+import { registerHandler } from '@lucky/client-runtime/events/event-handlers.js'
 import { invalidateSettingsCache, connectEvents } from '@lucky/client-runtime/apis/index.js'
 import { ttsQueue } from '@lucky/client-runtime/tts/queue.js'
 import { bus } from '@lucky/client-runtime/events/event-bus.js'
@@ -544,8 +546,7 @@ export default function App(): React.JSX.Element {
       if (!p?.sessionId) return
       invalidateSettingsCache()
       try {
-        const h = await window.lucky.sessions.history(p.sessionId, 200)
-        const messages = Array.isArray(h?.messages) ? h.messages : []
+        const messages = await getSessionHistory(p.sessionId)
         dispatchChat({
           type: 'reset',
           messages: messages.map(m => ({
@@ -559,7 +560,9 @@ export default function App(): React.JSX.Element {
         console.warn('[session:active-changed] reload failed', e)
       }
     }
-    return window.lucky.events.on('session:active-changed', (payload) => { void onActiveChanged(payload) })
+    const handler = (_event: string, payload: unknown): void => { void onActiveChanged(payload) }
+    registerHandler('session.active-changed', handler)
+    return () => { registerHandler('session.active-changed', null) }
   }, [dispatchChat])
 
   function onStageReady(ctrl: StageController): void {
@@ -612,10 +615,9 @@ export default function App(): React.JSX.Element {
       // streamed against the old history on the backend, producing a
       // confusing "I thought I cleared this" experience.
       try {
-        const sid = await window.lucky.sessions.active()
+        const sid = await getSessionId()
         if (sid) {
-          const h = await window.lucky.sessions.history(sid, 200)
-          const messages = Array.isArray(h?.messages) ? h.messages : []
+          const messages = await getSessionHistory(sid)
           dispatchChat({
             type: 'reset',
             messages: messages.map(m => ({

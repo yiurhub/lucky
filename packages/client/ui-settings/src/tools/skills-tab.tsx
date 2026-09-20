@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { Button, EmptyState, AdaptiveGridSkeleton } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { connectEvents } from '@lucky/client-runtime/core/api-client.js'
+import { listSkills, toggleSkill, uninstallSkill } from '@lucky/client-runtime/apis/skills.js'
 import { useUIActions } from '@lucky/client-runtime/stores/ui-store.js'
 import css from '../tools-panel.module.css'
 import { makeScoped } from '../scoped'
@@ -46,8 +47,7 @@ export function SkillsTab(): React.JSX.Element {
 
   useEffect(() => {
     let cancelled = false
-    void window.lucky.skills
-      .list()
+    void listSkills()
       .then((s) => {
         if (!cancelled) {
           setSkills(Array.isArray(s) ? s.map(x => ({ ...x, enabled: x.enabled !== false })) : [])
@@ -80,7 +80,7 @@ export function SkillsTab(): React.JSX.Element {
 
   async function reload(): Promise<InstalledSkill[]> {
     try {
-      const list = await window.lucky.skills.list()
+      const list = await listSkills()
       const mapped: InstalledSkill[] = Array.isArray(list) ? list.map(x => ({ ...x, enabled: x.enabled !== false })) : []
       setSkills(mapped)
       setLoadError(null)
@@ -121,8 +121,8 @@ export function SkillsTab(): React.JSX.Element {
     // (revert handled in the catch below).
     setSkills(prev => (prev ?? []).map(s => (s.name === name ? { ...s, enabled } : s)))
     try {
-      const r = await window.lucky.skills.toggle({ name, enabled })
-      if (!r) throw new Error('后端不可达')
+      const r = await toggleSkill(name, enabled)
+      if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
     } catch (e) {
       setSkills(prev => (prev ?? []).map(s => (s.name === name ? { ...s, enabled: !enabled } : s)))
       setLoadError(e instanceof Error ? errorMessage(e) : String(e))
@@ -143,8 +143,7 @@ export function SkillsTab(): React.JSX.Element {
     if (removing.has(name)) return
     setRemoving(prev => new Set(prev).add(name))
     window.setTimeout(() => {
-      void window.lucky.skills
-        .uninstall(name)
+      void uninstallSkill(name)
         .then(async (r) => {
           if (!r.ok) throw new Error(r.error ?? `HTTP ${r.status}`)
           await reload()

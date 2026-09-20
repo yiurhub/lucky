@@ -5,6 +5,11 @@ import { useStores } from './context'
 import type { ChatAction } from './chat-store'
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { connectEvents } from '@lucky/client-runtime/apis/events.js'
+import { live2dModel } from '@lucky/client-runtime/apis/models.js'
+import { listLive2dModels } from '@lucky/client-runtime/apis/live2d.js'
+import { currentPersona, listPersonas } from '@lucky/client-runtime/apis/personas.js'
+import { invalidateSettingsCache } from '@lucky/client-runtime/apis/base.js'
+import { getSettings } from '@lucky/client-runtime/stores/index.js'
 
 const INIT_TIMEOUT_MS = 10_000
 
@@ -54,16 +59,12 @@ export function useInit() {
     async (isCancelled: () => boolean, silent = false): Promise<Persona | null> => {
       if (!silent) dispatchPersonas({ type: 'set-loading', loading: true })
       try {
-        const [list, current, models] = await Promise.all([
-          window.lucky.personas.list(),
-          window.lucky.personas.current(),
-          window.lucky.models.list(),
-        ])
+        const [list, current, models] = await Promise.all([listPersonas(), currentPersona(), listLive2dModels()])
         if (isCancelled()) return null
         // personas:current returns null while the backend hasn't created the
         // session dir yet (startup race) or the persona file is missing - guard
         // both the hasModel lookup and set-current (whose action type is non-null).
-        const hasModel = current ? await window.lucky.personas.hasModel(current.id) : false
+        const hasModel = current ? (await live2dModel(current.id)) !== null : false
         if (isCancelled()) return null
         dispatchPersonas({ type: 'set-list', list })
         dispatchPersonas({ type: 'set-models', models })
@@ -86,12 +87,12 @@ export function useInit() {
     // That edge owns the deadline (and reports it) once the read is running.
     void (async () => {
       try {
-        if (typeof window.lucky === 'undefined') {
-          throw new Error('window.lucky is undefined - preload script did not load')
-        }
+        // No bridge check: a browser has no shell, and every value this flow
+        // reads — personas, models, the active session — comes from the
+        // backend over HTTP.
         console.log('[init] start')
 
-        const settings = await window.lucky.settings.get()
+        const settings = await getSettings()
         console.log('[init] settings loaded:', settings)
         if (isCancelled()) return
         dispatchUI({ type: 'set-settings', settings })
@@ -124,7 +125,10 @@ export function useInit() {
         // Both carry the same instruction: re-read. `config.changed` moves the
         // session's persona binding (it lives in config.json), the other moves
         // the files themselves — and the triple is one read either way.
-        if (event === 'personas.changed' || event === 'config.changed') {
+        // The first two move the files, the third moves which session this
+        // window follows — the triple is one read either way.
+        if (event === 'personas.changed' || event === 'config.changed' || event === 'session.active-changed') {
+          if (event === 'session.active-changed') invalidateSettingsCache()
           void loadPersonasTriple(() => cancelled, true)
         }
       },
@@ -133,12 +137,6 @@ export function useInit() {
       () => undefined,
     )
 
-    // This window switching which session it follows is main-process state,
-    // not something the backend bus can announce — the pet's session is the
-    // shell's to own. The persona triple is re-read off the broadcast.
-    const offSwitched = window.lucky.events.on('session:switched', () => {
-      void loadPersonasTriple(() => cancelled, true)
-    })
 
     // Re-derive uiState from each settings:updated broadcast so controlled
     // inputs reflect the saved value live, without closing + reopening the
@@ -156,7 +154,6 @@ export function useInit() {
     return () => {
       cancelled = true
       offEvents()
-      offSwitched()
       offSettings()
     }
   }, [dispatchUI, dispatchPersonas, chat, loadPersonasTriple])

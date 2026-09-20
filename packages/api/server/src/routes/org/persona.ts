@@ -5,7 +5,7 @@
  *  only mutable fields are accepted, and writePersona rebuilds the on-disk
  *  shape so renderer-supplied extras never leak into persona.json. */
 
-import { rm, readFile, writeFile } from 'fs/promises'
+import { access, rm, readFile, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { Hono } from 'hono'
 import { z } from 'zod'
@@ -22,9 +22,24 @@ const CONFIG_FILE = join(getLuckyDir(), 'config.json')
 const app = new Hono()
 
 app.get('/', async (c) => {
-  const body = await cachedJsonString('personas:list', [PERSONAS_DIR, CONFIG_FILE], async () => ({
-    personas: await persona.listPersonas(),
-  }))
+  const body = await cachedJsonString('personas:list', [PERSONAS_DIR, CONFIG_FILE], async () => {
+    const personas = await persona.listPersonas()
+    // `hasAvatar` rides the row so a client can point an <img> at the avatar
+    // route without probing it — and can keep its own placeholder when there
+    // is none. Writing the PNG bumps the persona dir's mtime, so the cache
+    // above invalidates with it.
+    return {
+      personas: await Promise.all(
+        personas.map(async p => ({
+          ...p,
+          hasAvatar: await access(join(PERSONAS_DIR, p.id, 'avatar.png')).then(
+            () => true,
+            () => false,
+          ),
+        })),
+      ),
+    }
+  })
   return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
 })
 

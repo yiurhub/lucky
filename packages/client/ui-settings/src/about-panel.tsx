@@ -2,12 +2,13 @@
 // destructive "reset to defaults" with a confirm modal.
 
 import { useEffect, useState } from 'react'
-import { useStores, useUIActions } from '@lucky/client-runtime/stores/index.js'
 import { DataRow, Button, Modal, Skeleton } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { getVoiceId } from '@lucky/contracts/types.js'
 import css from './about-panel.module.css'
 import { makeScoped } from './scoped'
+import { useStores, useUIActions } from '@lucky/client-runtime/stores/index.js'
+import { defaultClientSettings, updateSettings } from '@lucky/client-runtime/stores/index.js'
 
 const m = makeScoped(css)
 
@@ -34,8 +35,8 @@ export function AboutPanel(): React.JSX.Element {
   const activePreset = s?.ttsPresets.find(x => x.id === s.ttsActivePresetId)
 
   async function doReset(): Promise<void> {
-    const def = await window.lucky.settings.defaults()
-    await window.lucky.settings.update(def)
+    const def = defaultClientSettings()
+    await updateSettings(def)
     setConfirmOpen(false)
     uiActions.toast('已恢复默认设置', 3000)
   }

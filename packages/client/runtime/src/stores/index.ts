@@ -14,3 +14,11 @@ export {
 export { uiReducer, initialUI, useUIActions, type UIState, type UIAction } from './ui-store'
 export { healthReducer, initialHealth, type HealthState, type HealthSnapshot, type HealthAction } from './health-store'
 export { useInit } from './init'
+export {
+  clientSettings,
+  defaultClientSettings,
+  getSettings,
+  updateSettings,
+  subscribeClientSettings,
+  type ClientSettings,
+} from './client-settings'

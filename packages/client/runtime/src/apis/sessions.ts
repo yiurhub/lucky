@@ -8,7 +8,8 @@ import type {
   SessionMessage,
   SessionStats as BaseSessionStats,
 } from '@lucky/session'
-import { getApiBaseUrl } from './base'
+import { getApiBaseUrl, invalidateSettingsCache } from './base'
+import { restGet, restWrite } from './rest'
 
 /** One row from GET /api/v1/sessions/:id/history — the backend's own message
  *  and attachment shapes under this module's names. Used by the agents panel
@@ -190,4 +191,46 @@ export async function openSessionInDsh(sessionId: string): Promise<boolean> {
   } catch {
     return false
   }
+}
+
+/** One session's record. */
+export interface SessionRecord {
+  id: string
+  persona: string
+  model: string
+  createdAt: number
+  updatedAt: number
+  boundPersona?: string
+  active?: boolean
+}
+
+export function getSession(id: string): Promise<SessionRecord | null> {
+  return restGet(`/api/v1/sessions/${encodeURIComponent(id)}`)
+}
+
+export function createSession(body: { id?: string; persona?: string; model?: string } = {}) {
+  return restWrite<SessionRecord>('POST', '/api/v1/sessions', body)
+}
+
+/** Switch the active session. Downstream (the agent runtime, the Live2D
+ *  watcher) reacts to the change; the client's own cache is dropped so the next
+ *  read picks the new one up. */
+export async function bindSession(id: string) {
+  const r = await restWrite<{ ok: boolean }>('POST', `/api/v1/sessions/${encodeURIComponent(id)}/bind`, {})
+  if (r.ok) invalidateSettingsCache()
+  return r
+}
+
+/** Rebind the persona on a session WITHOUT changing the active session — so
+ *  picking a character does not kick the user into another conversation. */
+export function bindSessionPersona(id: string, persona: string) {
+  return restWrite<{ ok: boolean }>('POST', `/api/v1/sessions/${encodeURIComponent(id)}/persona`, { persona })
+}
+
+export function deleteSession(id: string) {
+  return restWrite<{ ok: boolean }>('DELETE', `/api/v1/sessions/${encodeURIComponent(id)}`)
+}
+
+export function resetSession(id: string) {
+  return restWrite<{ ok: boolean }>('POST', `/api/v1/sessions/${encodeURIComponent(id)}/reset`, {})
 }

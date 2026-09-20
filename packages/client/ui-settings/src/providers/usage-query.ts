@@ -6,6 +6,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useRef } from 'react'
 import type { UsageResult } from '@lucky/api-types'
+import { queryProviderUsage } from '@lucky/client-runtime/apis/providers.js'
 
 /** How long a last-good value outlives the failure that followed it. */
 export const KEEP_LAST_GOOD_MS = 10 * 60 * 1000
@@ -97,7 +98,7 @@ export function useProviderUsage(
   const query = useQuery<UsageResult>({
     queryKey: usageKeys.script(providerId),
     queryFn: async () => {
-      const r = await window.lucky.providers.queryUsage(providerId)
+      const r = await queryProviderUsage(providerId)
       if ('error' in r) throw new Error(r.error)
       return r.result
     },

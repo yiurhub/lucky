@@ -1,61 +1,31 @@
-/** Live2D model HTTP routes. Lists the model directories under
- *  ~/.lucky/live2d/ so the lucky-live2d persona modal can populate its
- *  Live2D-model dropdown straight from the backend — the single owner of the
- *  on-disk model tree — instead of the Electron main process's local IPC. A
- *  directory counts as a model when it (recursively) holds a Cubism manifest
- *  (*.model3.json), matching the renderer's own model resolution. */
+/** Live2D model HTTP routes. One resolver for both hosts: the backend owns the
+ *  on-disk model tree under ~/.lucky/live2d/, so the persona modal lists it,
+ *  the stage loads its manifest and every asset beside it, and the action panel
+ *  reads its motion/expression vocabulary — wherever the client runs. */
 
-import { readdir } from 'fs/promises'
-import { join } from 'path'
+import { extname, join } from 'node:path'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import type { SettingsProvider } from '@deepseek-ai/dsh-settings'
 import { cachedJsonString } from '@lucky/bootstrap/cache.js'
 import { getLuckyDir } from '@lucky/home-paths'
 import { getDshContext, isDshHostReady } from '@lucky/dsh-core/host.js'
+import { listModels, modelResources, readModelFile, resolveModel } from '@lucky/live2d/models.js'
 
 const LIVE2D_DIR = join(getLuckyDir(), 'live2d')
 
 const app = new Hono()
 
-// Cubism manifest + prune list. Mirrors the renderer's MODEL_GLOBS /
-// MODEL_SKIP_DIRS (lucky-live2d src/shared/app-config.ts) — kept in sync
-// manually like the inlined findGitBash, since the two repos share no package.
-const MODEL3_RE = /\.model3\.json$/i
-const SKIP_DIRS = new Set(['node_modules'])
-
-/** Walk `root`, collecting every directory that directly holds a Cubism
- *  manifest, each returned as its path relative to LIVE2D_DIR using forward
- *  slashes — the same form persona.json stores in `live2d_model` (e.g.
- *  "lucky/model" for ~/.lucky/live2d/lucky/model/). That relative path is both
- *  the dropdown value the persona modal binds to and the literal written to
- *  disk, so a stored binding round-trips instead of mismatching a top-level-
- *  only option list. Hidden dirs and node_modules are pruned. */
-async function findModelDirs(root: string, rel: string): Promise<Array<{ id: string; name: string }>> {
-  let entries
-  try {
-    entries = await readdir(root, { withFileTypes: true })
-  } catch {
-    return []
-  }
-  const out: Array<{ id: string; name: string }> = []
-  // rel === "" means the manifest sits directly in LIVE2D_DIR root — not a
-  // usable binding (an empty live2d_model is the "default" sentinel), so skip
-  // it rather than emit a "" option that collides with the modal's default row.
-  if (rel && entries.some(e => e.isFile() && MODEL3_RE.test(e.name))) {
-    out.push({ id: rel, name: rel })
-  }
-  for (const e of entries) {
-    if (!e.isDirectory()) continue
-    if (SKIP_DIRS.has(e.name) || e.name.startsWith('.')) continue
-    const childRel = rel ? `${rel}/${e.name}` : e.name
-    out.push(...(await findModelDirs(join(root, e.name), childRel)))
-  }
-  return out
-}
-
-async function listModels(): Promise<Array<{ id: string; name: string }>> {
-  return findModelDirs(LIVE2D_DIR, '')
+/** Extension to content type for the model tree: a Cubism model is manifests
+ *  and textures, everything else is binary. */
+const MIME: Readonly<Record<string, string>> = {
+  '.json': 'application/json; charset=utf-8',
+  '.moc3': 'application/octet-stream',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.wav': 'audio/wav',
+  '.mp3': 'audio/mpeg',
 }
 
 app.get('/models', async (c) => {
@@ -65,6 +35,42 @@ app.get('/models', async (c) => {
     models: await listModels(),
   }))
   return c.body(body, 200, { 'Content-Type': 'application/json; charset=utf-8' })
+})
+
+/** A model named by `?id=`, resolved to a URL the stage can load plus the
+ *  vocabulary its action panel and flyout read. The id is a directory name or
+ *  a path under the model root — what persona.live2d_model stores, and what the
+ *  persona editor passes for an unsaved preview. In the query, not the path:
+ *  an id may itself contain slashes. */
+app.get('/model', async (c) => {
+  const id = c.req.query('id') ?? ''
+  const manifest = await resolveModel(id)
+  if (manifest === null) return c.json({ error: 'model not found' }, 404)
+  const file = `/api/v1/live2d/files/${id}/${manifest}`
+  return c.json({ url: file, resources: await modelResources(id) })
+})
+
+/** One file out of a model directory — the manifest, its textures, motions and
+ *  expressions. Path-shaped, not query-shaped: a Cubism manifest names its
+ *  textures and motions relative to itself, so the loader resolves them against
+ *  this URL's directory and the layout has to be the real one.
+ *
+ *  The model id may itself contain slashes, so the longest prefix that resolves
+ *  as a model names it and the remainder is the file inside. */
+app.get('/files/*', async (c) => {
+  const rest = decodeURIComponent(c.req.path.slice(c.req.path.indexOf('/files/') + '/files/'.length))
+  const parts = rest.split('/')
+  for (let i = parts.length - 1; i > 0; i--) {
+    const id = parts.slice(0, i).join('/')
+    if ((await resolveModel(id)) === null) continue
+    const path = parts.slice(i).join('/')
+    const body = await readModelFile(id, path)
+    if (body === null) return c.notFound()
+    return c.body(new Uint8Array(body), 200, {
+      'Content-Type': MIME[extname(path).toLowerCase()] ?? 'application/octet-stream',
+    })
+  }
+  return c.notFound()
 })
 
 /** The dsh settings namespace the `lucky-persona` plugin registers its prompt

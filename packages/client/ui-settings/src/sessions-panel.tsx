@@ -7,13 +7,19 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { AsyncContent, Button, Dropdown, Modal, Skeleton, TextInput, useAdaptiveCount } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { openSessionInDsh, visibleSessions } from '@lucky/client-runtime/apis/sessions.js'
-import { useStores } from '@lucky/client-runtime/stores/index.js'
-import { connectEvents, getModelCatalog, invalidateSettingsCache, setSessionModel } from '@lucky/client-runtime/core/api-client.js'
+import { connectEvents, getModelCatalog, setSessionModel } from '@lucky/client-runtime/core/api-client.js'
 import type { Persona } from '@lucky/contracts/types.js'
 import { SessionCard } from './sessions/session-card'
 import type { Session } from './sessions/shared'
+import { useStores } from '@lucky/client-runtime/stores/index.js'
 import css from './sessions-panel.module.css'
 import { makeScoped } from './scoped'
+import {
+  bindSession,
+  createSession as createSessionApi,
+  deleteSession,
+  listSessions,
+} from '@lucky/client-runtime/apis/sessions.js'
 
 const m = makeScoped(css)
 
@@ -104,7 +110,7 @@ export function SessionsPanel(): React.JSX.Element {
       if (gen !== writeGen.current) return
       try {
         setLoadError(null)
-        const list = await window.lucky.sessions.list()
+        const list = await listSessions()
         if (gen !== writeGen.current) return
         setSessions(Array.isArray(list) ? list.filter((s): s is Session => typeof s.id === 'string') : [])
       } catch (e) {
@@ -199,7 +205,7 @@ export function SessionsPanel(): React.JSX.Element {
   async function createSession(): Promise<void> {
     const id = newId.trim()
     if (!id) return
-    await window.lucky.sessions.create({ id, persona: newPersona })
+    await createSessionApi({ id, persona: newPersona })
     setShowNew(false)
     setNewId('')
     // dsh's create flow opens what it created; a fresh session holds no turn,
@@ -208,12 +214,9 @@ export function SessionsPanel(): React.JSX.Element {
   }
 
   async function bind(id: string): Promise<void> {
-    // Two writes — sessions.bind (backend `_activeId` for IPC consumers)
-    // and settings.update (what the renderer reads on next render). Both
-    // so either consumer stays in sync.
-    await window.lucky.sessions.bind(id)
-    await window.lucky.settings.update({ sessionId: id })
-    invalidateSettingsCache()
+    // One write: the backend's active-session flag is the only place this
+    // lives, and every window resolves it from there.
+    await bindSession(id)
     await refresh(true)
   }
 
@@ -221,7 +224,7 @@ export function SessionsPanel(): React.JSX.Element {
    *  the session's own card row in config.json's personas map is the only
    *  thing that moves. */
   async function bindSessionPersona(id: string, personaId: string): Promise<void> {
-    await window.lucky.sessions.bindPersona(id, personaId)
+    await bindSessionPersona(id, personaId)
     await refresh(true)
   }
 
@@ -245,7 +248,7 @@ export function SessionsPanel(): React.JSX.Element {
     const { id } = pendingDelete
     setDeleting(true)
     try {
-      await window.lucky.sessions.delete(id)
+      await deleteSession(id)
       // Gone on the backend — drop the row now rather than waiting on the
       // re-read, which the write generation keeps from reviving it.
       setSessions(prev => prev?.filter(s => s.id !== id) ?? prev)

@@ -1,6 +1,8 @@
 // Backend config defaults the console edits — the values the backend reads
 // when it creates a session (`~/.lucky/config.json`'s `defaults`).
+import type { BackendEnvelope } from '@lucky/contracts/types.js'
 import { getApiBaseUrl } from './base'
+import { restEnvelope } from './rest'
 
 /** One entry of dsh's own workspace registry, as the backend projects it. */
 export interface WorkspaceOption {
@@ -39,4 +41,10 @@ export async function setDefaultCwd(cwd: string): Promise<string> {
   const body = (await res.json().catch(() => ({}))) as { cwd?: string; error?: string }
   if (!res.ok) throw new Error(body.error ?? `default cwd ${res.status}`)
   return body.cwd ?? ''
+}
+
+/** Raw ~/.lucky/config.json — the Backend panel's read-only view. The envelope
+ *  carries the failure status (0 = backend unreachable). */
+export function exportConfig(): Promise<BackendEnvelope<unknown>> {
+  return restEnvelope('/api/v1/config/export')
 }

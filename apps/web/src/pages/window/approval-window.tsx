@@ -23,7 +23,7 @@
 // as chips, dsh inline-card semantics).
 
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { WindowShell } from '@renderer/pages/window/window-shell'
+import { WindowShell } from '@web/pages/window/window-shell'
 import luckyIcon from '../../brand.js'
 import { Icon } from '@lucky/ui-primitives'
 import { useDragWindow } from '@lucky/ui-primitives'

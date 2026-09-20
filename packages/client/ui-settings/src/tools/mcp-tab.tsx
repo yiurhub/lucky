@@ -8,6 +8,16 @@ import { makeScoped } from '../scoped'
 import { McpAddModal, type McpAddPayload } from './mcp-add'
 import { HubSearch } from './hub-search'
 import { CARD_ROW_PX, ROW_STAGGER_MS, rowDelay, tileInitial } from './shared'
+import {
+  addMcpServer,
+  authenticateMcpServer,
+  listMcpServers,
+  refreshMcpServers,
+  removeMcpServer,
+  testMcpServer,
+  toggleMcpServer,
+  updateMcpServer,
+} from '@lucky/client-runtime/apis/mcp.js'
 
 const m = makeScoped(css)
 
@@ -111,7 +121,7 @@ export function McpTab(): React.JSX.Element {
 
   const fetchFast = async (): Promise<McpServer[]> => {
     try {
-      const list = await window.lucky.mcp.list()
+      const list = await listMcpServers()
       const mapped: McpServer[] = Array.isArray(list) ? list : []
       setServers(mapped)
       setLoadError(null)
@@ -137,7 +147,7 @@ export function McpTab(): React.JSX.Element {
   const fetchFresh = async (): Promise<void> => {
     setRefreshing(true)
     try {
-      const list = await window.lucky.mcp.refresh()
+      const list = await refreshMcpServers()
       setServers(Array.isArray(list) ? list : [])
       setLoadError(null)
     } catch (e) {
@@ -182,9 +192,9 @@ export function McpTab(): React.JSX.Element {
         setConnecting(prev => new Set(prev).add(id))
         let probeOk = false
         try {
-          const r = await window.lucky.mcp.test(id)
-          probeOk = !!r?.ok || !!r?.needsAuth
-          flashFor(id, { ok: probeOk, needsAuth: !!r?.needsAuth, backendDown: !r || !!r.backendDown })
+          const r = await testMcpServer(id)
+          probeOk = r.ok || !!r.needsAuth
+          flashFor(id, { ok: probeOk, needsAuth: !!r.needsAuth, backendDown: !!r.backendDown })
         } catch {
           flashFor(id, { ok: false, backendDown: true })
         }
@@ -195,8 +205,8 @@ export function McpTab(): React.JSX.Element {
       // optimistic enabled flip reads as IDLE-status-while-ON (cached
       // status only refreshes on the next refetch).
       setServers(prev => (prev ?? []).map(s => (s.id === id ? { ...s, enabled } : s)))
-      const r = await window.lucky.mcp.toggle({ id, enabled })
-      if (!r) throw new Error('后端不可达')
+      const r = await toggleMcpServer(id, enabled)
+      if (!r.ok) throw new Error(r.error ?? '后端不可达')
       void fetchFast()
     } catch (e) {
       // Toggle threw after the optimistic flip — revert.
@@ -242,7 +252,7 @@ export function McpTab(): React.JSX.Element {
    *  `data.status === 'error'` too but nothing failed: it saved and waits
    *  for the authorization flow, so it closes the modal as a success. */
   function unwrap(
-    r: NonNullable<Awaited<ReturnType<typeof window.lucky.mcp.add>>>,
+    r: NonNullable<Awaited<ReturnType<typeof addMcpServer>>>,
     savedMsg: string,
   ): { ok: boolean; error?: string } {
     if (!r.ok) return { ok: false, error: r.error ?? `HTTP ${r.status}` }
@@ -256,9 +266,9 @@ export function McpTab(): React.JSX.Element {
     // (nothing lands on disk) and arrives as an HTTP error; stdio saves
     // either way and surfaces as data.status='error'. A null return means
     // the IPC layer rejected the request (network down, 409 duplicate).
-    const r = await window.lucky.mcp.add(toBody(payload))
+    const r = await addMcpServer(toBody(payload))
     void fetchFast()
-    if (!r) return { ok: false, error: '后端不可达 — 检查 lucky 是否在运行' }
+    if (!r.ok && r.status === 0) return { ok: false, error: '后端不可达 — 检查 lucky 是否在运行' }
     return unwrap(r, 'manifest 已保存，但连接到 server 失败')
   }
   async function amend(id: string, payload: McpAddPayload): Promise<{ ok: boolean; error?: string }> {
@@ -266,17 +276,16 @@ export function McpTab(): React.JSX.Element {
     // restores the previous manifest server-side and arrives as an HTTP
     // error. A stdio spec that can't connect saves with status='error'
     // and we forward that to the modal so the user can edit again.
-    const r = await window.lucky.mcp.update(id, toBody(payload))
+    const r = await updateMcpServer(id, toBody(payload))
     void fetchFast()
-    if (!r) return { ok: false, error: '后端不可达 — 检查 lucky 是否在运行' }
+    if (!r.ok && r.status === 0) return { ok: false, error: '后端不可达 — 检查 lucky 是否在运行' }
     return unwrap(r, 'manifest 已更新，但重新连接失败')
   }
   function remove(id: string): void {
     if (removing.has(id)) return
     setRemoving(prev => new Set(prev).add(id))
     window.setTimeout(() => {
-      void window.lucky.mcp
-        .remove(id)
+      void removeMcpServer(id)
         .then(() => fetchFresh())
         .finally(() => {
           setRemoving((prev) => {
@@ -291,8 +300,8 @@ export function McpTab(): React.JSX.Element {
     if (testing.has(id)) return
     setTesting(prev => new Set(prev).add(id))
     try {
-      const r = await window.lucky.mcp.test(id)
-      flashFor(id, { ok: !!r?.ok, needsAuth: !!r?.needsAuth, backendDown: !r || !!r.backendDown })
+      const r = await testMcpServer(id)
+      flashFor(id, { ok: r.ok, needsAuth: !!r.needsAuth, backendDown: !!r.backendDown })
       await fetchFast()
     } catch {
       flashFor(id, { ok: false, backendDown: true })
@@ -320,8 +329,8 @@ export function McpTab(): React.JSX.Element {
     authStopped.current.delete(id)
     setAuthorizing(prev => new Set(prev).add(id))
     try {
-      const r = await window.lucky.mcp.authenticate(id)
-      if (!r) {
+      const r = await authenticateMcpServer(id)
+      if (!r.ok && r.status === 0) {
         setLoadError('后端不可达 — 检查 lucky 是否在运行')
         return
       }

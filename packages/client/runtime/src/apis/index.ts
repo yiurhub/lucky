@@ -67,4 +67,69 @@ export {
   type SessionHistoryPage,
 } from './dsh'
 export { listLive2dModels, getLive2dPrompt, setLive2dPrompt } from './live2d'
+export { restGet, restEnvelope, restWrite, restVerdict } from './rest'
+export {
+  listProviders,
+  providerCatalog,
+  providerCatalogDetail,
+  providerSources,
+  searchProviders,
+  providerPresets,
+  addProvider,
+  updateProvider,
+  removeProvider,
+  setDefaultProvider,
+  queryProviderUsage,
+  saveProviderUsage,
+  testProviderUsage,
+  type Provider,
+  type ProviderBody,
+  type ProviderModel,
+} from './providers'
+export {
+  listSkills,
+  searchSkills,
+  installSkill,
+  uninstallSkill,
+  toggleSkill,
+  readSkill,
+  skillSources,
+  previewSkill,
+  type Skill,
+  type SkillDetail,
+} from './skills'
+export {
+  listMcpServers,
+  refreshMcpServers,
+  toggleMcpServer,
+  addMcpServer,
+  updateMcpServer,
+  removeMcpServer,
+  testMcpServer,
+  authenticateMcpServer,
+  testMcpUrl,
+  searchMcp,
+  mcpSources,
+  previewMcp,
+  type McpServer,
+  type McpBody,
+} from './mcp'
+export { listTools, toggleTool, type Tool } from './tools'
+export {
+  usageAggregate,
+  usageRequestLogs,
+  usageProviderStats,
+  usageModelStats,
+  usageTrends,
+} from './usage'
+export { registryCatalog, setRegistries } from './registries'
+export {
+  listPersonas,
+  currentPersona,
+  createPersona,
+  updatePersona,
+  setPersonaAvatar,
+  removePersona,
+} from './personas'
+export { live2dModel } from './models'
 export { connectEvents } from './events'

@@ -1,0 +1,31 @@
+# Lucky Web
+
+English | [中文](README.zh.md)
+
+The web application: one vite build over `packages/client/*`, served by the backend at `http://127.0.0.1:14521`. `lucky web` boots that backend, prints the URL, and hands it to the default browser — no Electron involved. The desktop shell serves this same `dist/` over `lucky-app://`, so the two hosts run one document.
+
+The app is one shared `index.html` entry dispatching on `?window=` (blank means the pet, plus `console`, `agents`, `flyout`, `ask`, `approval`, `bubbles`), with `ask.html` and `approval.html` as dedicated lightweight entries so those popups skip the shared chunk. Heavy vendors (pixi, CodeMirror, charts, shiki) are split into per-window chunks, so a window downloads only what it imports.
+
+## Develop
+
+```bash
+pnpm web                              # from the repo root: build this app, then serve it
+pnpm --filter @lucky/web dev          # the vite server on its own
+pnpm --filter @lucky/web build        # one build, no launch
+```
+
+`lucky web` serves the **built** tree, so a source edit needs `pnpm --filter @lucky/web build` (or `pnpm web`, which builds first). `pnpm --filter @lucky/web dev` runs vite's own server, which the desktop shell can be pointed at with `ELECTRON_RENDERER_URL` — that is what `pnpm desktop` does.
+
+## Layout
+
+`src/` is the application's own tree, and it holds only what exactly one window owns: `main.tsx` (the entry and the `?window=` dispatch), `app.tsx` (the pet), `pages/` (the window shells), `entries/` (the two MPA entries), the global stylesheets and `env.d.ts`. Everything two windows need, or that a package needs, lives in `packages/client/*`. The `@web/*` alias points at `src/`; nothing else reaches into this tree.
+
+## Talking to the backend
+
+The page and `/api/v1/*` share an origin, so the API clients under `@lucky/client-runtime/apis/*` need no host configuration — `getApiBaseUrl()` answers with the page's own origin, and with the desktop shell's `apiBaseUrl` when one wraps the document. Every data surface (personas, models, sessions, providers, skills, MCP, tools, usage, TTS engines) is HTTP; `window.lucky` carries only what a shell can do (window control, native dialogs, the local recognizer, the bubble overlay), and `@lucky/client-runtime/host.js` resolves it once so the UI can tell whether it is there.
+
+Client preferences — TTS presets, the voice-input configuration, the chat input's idle delay — live in this origin's storage (`@lucky/client-runtime/stores/client-settings.ts`), which is why a browser tab and a desktop window each keep their own. The session a window follows is not a preference: it is the backend's active-session flag.
+
+## Dev Note
+
+The shape is dsh's `apps/web`: a vite application whose `dist/` the host serves, with the desktop shell wrapping the same build rather than owning one. What differs is where the sources sit — dsh keeps a `packages/client/web` shell library beside the `apps/web` entry, while Lucky's window shells live in this app's `src/` because nothing else consumes them.

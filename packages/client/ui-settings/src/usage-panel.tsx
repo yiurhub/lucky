@@ -17,6 +17,7 @@ import { ModelStatsTable } from './usage/model-stats-table'
 import { TREND_TABS, type TrendRange, type UsageBlock, type UsageFetchHandle } from './usage/shared'
 import css from './usage-panel.module.css'
 import { makeScoped } from './scoped'
+import { listSessions } from '@lucky/client-runtime/apis/sessions.js'
 
 const m = makeScoped(css)
 
@@ -37,8 +38,7 @@ export function UsagePanel(): React.JSX.Element {
   // threads (deleted sessions with surviving usage) merged from bySession.
   useEffect(() => {
     let cancelled = false
-    void window.lucky.sessions
-      .list()
+    void listSessions()
       .then((s) => {
         if (!cancelled) setSessions(s.map(x => ({ id: x.id })))
       })

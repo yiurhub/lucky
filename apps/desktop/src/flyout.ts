@@ -9,15 +9,11 @@
 // `settings.update` so they survive a restart. The persona flyout is
 // self-sufficient (reads personas via IPC, switches session via
 // settings.update).
-import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { BrowserWindow, ipcMain } from 'electron'
 import { findPreloadScript } from './window-registry.js'
+import { appUrl } from './web-document.js'
 import log from './log.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
-
-const mainDir = fileURLToPath(new URL('.', import.meta.url))
-const live2dDir = join(mainDir, '..', 'renderer')
 
 // Estimated creation size per kind. The renderer reports its real measured
 // size on mount (flyout:resize) so the window then fits exactly.
@@ -91,13 +87,7 @@ export function registerFlyoutIpc(getPetWindow: () => BrowserWindow | null): voi
     placeFlyout(win, pet)
     flyoutWin = win
 
-    const kindQ = encodeURIComponent(opts.kind)
-    const devUrl = process.env.ELECTRON_RENDERER_URL
-    if (devUrl) {
-      void win.loadURL(`${devUrl}?window=flyout&kind=${kindQ}`)
-    } else {
-      void win.loadFile(join(live2dDir, 'index.html'), { query: { window: 'flyout', kind: opts.kind } })
-    }
+    void win.loadURL(appUrl({ window: 'flyout', kind: opts.kind }))
 
     win.on('closed', () => {
       if (flyoutWin === win) flyoutWin = null

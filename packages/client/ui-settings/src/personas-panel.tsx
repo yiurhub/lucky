@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { useStores } from '@lucky/client-runtime/stores/index.js'
+import { bindSessionPersona } from '@lucky/client-runtime/apis/sessions.js'
 import { EmptyState, Badge, AdaptiveGridSkeleton } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import type { Persona } from '@lucky/contracts/types.js'
@@ -125,7 +126,7 @@ export function PersonasPanel(): React.JSX.Element {
                 onEdit={() => { setEditing(p) }}
                 onActivate={() => {
                   if (currentView?.id === p.id) return
-                  void window.lucky.sessions.bindPersona(sessionId, p.id)
+                  void bindSessionPersona(sessionId, p.id)
                 }}
               />
             ))}

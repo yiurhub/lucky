@@ -7,7 +7,7 @@ import { applyActiveThemeCss, applyDshTheme, connectDshThemeBridge } from '@luck
 import '@lucky/ui-theme/dsh-theme.css'
 import '../style.css'
 import '../style-console.css'
-import { ApprovalWindow } from '@renderer/pages/window/approval-window'
+import { ApprovalWindow } from '@web/pages/window/approval-window'
 
 document.documentElement.dataset.window = 'approval'
 // Apply dsh theme (light/dark mode and community plugin overrides)

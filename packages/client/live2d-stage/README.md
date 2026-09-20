@@ -74,7 +74,7 @@ The module is deliberately split between a singleton handle and a React binding.
 
 ### Where the model comes from
 
-Resources resolve through the `live2d://` privileged scheme the Electron main process registers, and the renderer reads them by URL. The persona's `live2d_config` — expressions, click actions, idle groups — is applied on top of the model file, which is why a persona switch is a full remount rather than a parameter change. The stage tools the model can call are declared in `@lucky/live2d/tools.js` and *executed here*: the host-side tool body returns a stub and the call arrives on the chat stream as a `client-tool:` frame, which the window dispatches into `activeStage`.
+Resources resolve through the backend's own live2d routes (`/api/v1/live2d/model` + `/files/*`), so the stage loads the same URL in a browser and inside the desktop shell. The persona's `live2d_config` — expressions, click actions, idle groups — is applied on top of the model file, which is why a persona switch is a full remount rather than a parameter change. The stage tools the model can call are declared in `@lucky/live2d/tools.js` and *executed here*: the host-side tool body returns a stub and the call arrives on the chat stream as a `client-tool:` frame, which the window dispatches into `activeStage`.
 
 </details>
 

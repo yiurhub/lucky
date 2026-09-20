@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react'
 import { Modal, AsyncContent } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { md } from '@lucky/client-runtime/utils/markdown.js'
+import { readSkill } from '@lucky/client-runtime/apis/skills.js'
 import css from '../tools-panel.module.css'
 import { makeScoped } from '../scoped'
 import { PreviewSkeleton } from './hub-preview'
@@ -56,8 +57,7 @@ export function SkillDetailModal({ name, onClose }: Props): React.JSX.Element | 
     }
     setData(null)
     setError(null)
-    void window.lucky.skills
-      .read(name)
+    void readSkill(name)
       .then((r) => {
         if (r?.skill) setData(r.skill)
         else setError('Skill not found')
@@ -92,7 +92,7 @@ export function SkillDetailModal({ name, onClose }: Props): React.JSX.Element | 
         onRetry={() => {
           setData(null)
           setError(null)
-          void window.lucky.skills.read(name)
+          void readSkill(name)
         }}
       >
         {d => (

@@ -1,31 +1,17 @@
-import { join, basename, dirname, relative } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
-import { copyFile, mkdir, readFile, readdir, rename, stat, unlink } from 'node:fs/promises'
-import { app, BrowserWindow, ipcMain, protocol, screen, Menu, globalShortcut, dialog, session, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, protocol, screen, Menu, globalShortcut, session, shell } from 'electron'
 import { WINDOW_LIMITS } from '@lucky/contracts/app-config.js'
 import { ensureUtf8Console } from '@lucky/util-core/console.js'
 import type {
   Settings,
-  Persona,
-  RegistrySource,
-  ManageableSource,
-  RegistryHit,
-  ModelInfo,
   MessageCursorPage,
   BackendEnvelope,
-  AdapterMeta,
-  SkillPreview,
-  McpPreview,
-  ProviderPreview,
 } from '@lucky/contracts/types.js'
-import type { UsageResult } from '@lucky/api-types'
-import type { ProviderMeta, UsageScript } from '@lucky/settings'
+import type { ProviderMeta } from '@lucky/settings'
 import { WINDOW_DEFAULTS } from './window-options.js'
-import { PATHS } from './lucky-paths.js'
-import { loadSettings, saveSettings, SettingsPatchSchema, getDefaultSettings } from './settings.js'
-import { registerLive2DProtocol } from './protocol.js'
-import { hasModel, getModelResources, getModelUrl, resolveModelUrl } from './model-loader.js'
+import { loadSettings, saveSettings, SettingsPatchSchema } from './settings.js'
+import { APP_SCHEME_PRIVILEGES, appUrl, registerAppProtocol } from './web-document.js'
 import { setAlwaysOnTop, setIgnoreMouseEvents, close, resizeToFit, moveToClamped } from './window-control.js'
 import {
   registerWindow,
@@ -56,21 +42,9 @@ import {
 import log from './log.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
 
-// Register `live2d://` as a privileged custom scheme BEFORE app is ready.
-// Without this, renderer's `fetch('live2d://...')` from PIXI's Live2D loader
-// is rejected by Electron's protocol security layer ("TypeError: fetch failed").
-protocol.registerSchemesAsPrivileged([
-  {
-    scheme: 'live2d',
-    privileges: {
-      standard: true,
-      secure: true,
-      supportFetchAPI: true,
-      bypassCSP: true,
-      stream: true,
-    },
-  },
-])
+// Register the app scheme as privileged BEFORE app is ready — it is the origin
+// every window's document comes from.
+protocol.registerSchemesAsPrivileged([APP_SCHEME_PRIVILEGES])
 
 // ANGLE backend selection. Default is D3D11 (set explicitly for clarity):
 // on the NVIDIA dGPU — where the app should be pinned via Windows Graphics
@@ -97,8 +71,6 @@ app.commandLine.appendSwitch('ignore-gpu-blocklist')
 // touch the userData path (unlike app.setName).
 app.setAppUserModelId('Lucky Live2D')
 
-const mainDir = fileURLToPath(new URL('.', import.meta.url))
-const live2dDir = join(mainDir, '..', 'dist')
 
 // Read once at startup; the renderer queries this through `system:info`.
 // `app.getAppPath()` is the canonical root (works in both dev and the bundled `out/` build).
@@ -200,14 +172,8 @@ function createWindow(): void {
     },
   })
 
-  const devUrl = process.env.ELECTRON_RENDERER_URL
-  if (devUrl) {
-    void mainWindow.loadURL(devUrl)
-    log.info(`renderer: dev server at ${devUrl}`)
-  } else {
-    void mainWindow.loadFile(join(live2dDir, 'index.html'))
-    log.info(`renderer: file at ${join(live2dDir, 'index.html')}`)
-  }
+  void mainWindow.loadURL(appUrl({}))
+  log.info(`renderer: ${appUrl({})}`)
   // A failed renderer load never reaches ready-to-show, so the window stays
   // hidden with zero signal — this listener is the only trace it happened.
   mainWindow.webContents.on('did-fail-load', (_e, errorCode, description, url) => {
@@ -294,76 +260,7 @@ function createWindow(): void {
 // overlay finishes loading (it may mount after the first reply already streamed in).
 let lastBubbles: unknown = null
 
-// Per-agent pet windows — each non-`main` agent gets its own OS window when
-// the user opens one via `pet:open`. The renderer reads its agent id from
-// the `?agent=<id>` URL query so its SSE stream and persona bindings are
-// scoped to that agent. Position is staggered so multiple windows don't
-// stack on top of each other.
-const petWindows = new Map<string, BrowserWindow>()
 
-function openPetWindow(agentId: string): boolean {
-  if (agentId === 'main') {
-    // Main agent always uses the legacy single-window path — open it
-    // if it isn't already, otherwise focus.
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.focus()
-      return true
-    }
-    createWindow()
-    return true
-  }
-  const existing = petWindows.get(agentId)
-  if (existing && !existing.isDestroyed()) {
-    existing.focus()
-    return true
-  }
-  const display = screen.getPrimaryDisplay()
-  const { width: sw, height: sh } = display.workAreaSize
-  // Stagger each new window diagonally so users can see all of them.
-  const stagger = petWindows.size * 36
-  const w = new BrowserWindow({
-    ...WINDOW_DEFAULTS,
-    x: Math.max(0, sw - WINDOW_DEFAULTS.width - WINDOW_LIMITS.edgeOffset - stagger),
-    y: Math.max(0, sh - WINDOW_DEFAULTS.height - WINDOW_LIMITS.edgeOffset - stagger),
-    title: `Lucky · @${agentId}`,
-    webPreferences: {
-      ...WINDOW_DEFAULTS.webPreferences,
-      preload: findPreloadScript(),
-    },
-  })
-  const devUrl = process.env.ELECTRON_RENDERER_URL
-  if (devUrl) {
-    void w.loadURL(`${devUrl}?agent=${encodeURIComponent(agentId)}`)
-  } else {
-    void w.loadFile(join(live2dDir, 'index.html'), { query: { agent: agentId } })
-  }
-  w.on('ready-to-show', () => { w.show() })
-  w.webContents.on('console-message', (_e, level, message, line, source) => {
-    const tag = ['verbose', 'info', 'warn', 'error'][level] ?? 'log'
-    log[tag === 'error' ? 'error' : tag === 'warn' ? 'warn' : 'info'](
-      `[renderer ${tag} @${agentId}] ${message} (${source}:${String(line)})`,
-    )
-  })
-  w.webContents.on('context-menu', (e) => { e.preventDefault() })
-  w.on('closed', () => {
-    if (petWindows.get(agentId) === w) petWindows.delete(agentId)
-  })
-  petWindows.set(agentId, w)
-  log.info(`opened pet window for @${agentId}`)
-  startCursorTracker()
-  return true
-}
-
-function closePetWindow(agentId: string): boolean {
-  if (agentId === 'main') {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close()
-    return true
-  }
-  const w = petWindows.get(agentId)
-  if (!w) return false
-  w.close()
-  return true
-}
 
 // Global cursor tracker — the pet follows the cursor anywhere on the virtual
 // desktop, not just inside its own window, so there is no "left the window →
@@ -377,28 +274,11 @@ let lastCursorX = Number.NaN
 let lastCursorY = Number.NaN
 const CURSOR_POLL_MS = 33 // ~30Hz; the model's focus controller lerps, so this stays smooth without busy-polling.
 
+/** The windows that carry a stage — the pet's, and only the pet's. */
 function livePetWindows(): BrowserWindow[] {
-  const wins: BrowserWindow[] = []
-  if (mainWindow && !mainWindow.isDestroyed()) wins.push(mainWindow)
-  for (const w of petWindows.values()) if (!w.isDestroyed()) wins.push(w)
-  return wins
+  return mainWindow && !mainWindow.isDestroyed() ? [mainWindow] : []
 }
 
-// Resolve which session a given webContents is "live for". Pet windows
-// carry `?agent=<sid>` in their URL (set by openPetWindow); the main
-// window carries no agent param and falls back to settings.sessionId.
-// Tolerant of malformed URLs / missing params so a window mid-load
-// never crashes the IPC chain.
-function sessionIdForSender(sender: Electron.WebContents): string {
-  try {
-    const url = new URL(sender.getURL())
-    const agent = url.searchParams.get('agent')
-    if (agent && agent !== 'main') return agent
-  } catch {
-    /* fall through */
-  }
-  return settings.sessionId
-}
 
 function startCursorTracker(): void {
   if (cursorTimer) return
@@ -482,14 +362,8 @@ function createBubbleOverlay(): void {
       `[bubble ${tag}] ${message} (${source}:${String(line)})`,
     )
   })
-  const devUrl = process.env.ELECTRON_RENDERER_URL
-  if (devUrl) {
-    void bubbleOverlayWin.loadURL(`${devUrl}?window=bubbles`)
-    log.info(`bubble overlay: dev at ${devUrl}?window=bubbles`)
-  } else {
-    void bubbleOverlayWin.loadFile(join(live2dDir, 'index.html'), { query: { window: 'bubbles' } })
-    log.info('bubble overlay: file loaded')
-  }
+  void bubbleOverlayWin.loadURL(appUrl({ window: 'bubbles' }))
+  log.info(`bubble overlay: ${appUrl({ window: 'bubbles' })}`)
   bubbleOverlayWin.on('closed', () => {
     if (bubbleOverlayWin === null) return
     bubbleOverlayWin = null
@@ -550,114 +424,6 @@ function registerIpc(): void {
 
   h('settings:get', () => settings)
 
-  // Zod-parsed default settings so the renderer can show "reset to default"
-  // affordances without hardcoding any default value on its side.
-  // Re-parsed on every call — cheap, keeps the source of truth in one place.
-  h('settings:defaults', () => getDefaultSettings())
-
-  // ── fs — Explorer file browsing (ipcBridge.fs parity). Electron
-  // main owns the filesystem; the renderer gets a typed, size-capped
-  // window onto it. Paths are absolute OS paths; `fs:list` with an empty
-  // path starts at the lucky root (`~/.lucky/`).
-  const FS_PREVIEW_LIMIT = 1024 * 1024
-  const FS_ROOT = PATHS.root
-
-  h('fs:home', () => FS_ROOT)
-
-  h('fs:list', async (p: string) => {
-    const dir = p || FS_ROOT
-    const dirents = await readdir(dir, { withFileTypes: true })
-    const entries: Array<{ name: string; path: string; isDir: boolean; size: number; mtimeMs: number }> = []
-    for (const d of dirents) {
-      const abs = join(dir, d.name)
-      let size = 0
-      let mtimeMs = 0
-      try {
-        const s = await stat(abs)
-        size = s.size
-        mtimeMs = s.mtimeMs
-      } catch {
-        // broken symlink or vanished entry — list with zeros
-      }
-      entries.push({ name: d.name, path: abs, isDir: d.isDirectory(), size, mtimeMs })
-    }
-    entries.sort((a, b) => (a.isDir === b.isDir ? a.name.localeCompare(b.name) : a.isDir ? -1 : 1))
-    return entries
-  })
-
-  h('fs:read', async (p: string) => {
-    const s = await stat(p)
-    if (s.isDirectory()) throw new Error('is a directory')
-    if (s.size > FS_PREVIEW_LIMIT) throw new Error('file too large to preview')
-    return await readFile(p, 'utf8')
-  })
-
-  // fs:search — project filename search (fs/search parity over one root:
-  // the workspace dir). Walks the tree bounded (20k entries, skips node_modules
-  // + .git like listFiles), filters by name/path substring, returns hits with
-  // the absolute path + path relative to the root. The renderer ranks them.
-  const FS_SEARCH_MAX_FILES = 20_000
-  h('fs:search', async (root: string, query: string) => {
-    const dir = root || FS_ROOT
-    const q = query.trim().toLowerCase()
-    const hits: Array<{ name: string; full_path: string; relative_path: string; is_dir: boolean }> = []
-    const stack: string[] = [dir]
-    let visited = 0
-    while (stack.length > 0 && visited < FS_SEARCH_MAX_FILES) {
-      const current = stack.pop()
-      if (current === undefined) break
-      let dirents: import('node:fs').Dirent[]
-      try {
-        dirents = await readdir(current, { withFileTypes: true })
-      } catch {
-        continue // unreadable dir — skip
-      }
-      for (const d of dirents) {
-        if (visited++ > FS_SEARCH_MAX_FILES) break
-        if (d.name === 'node_modules' || d.name === '.git') continue
-        const abs = join(current, d.name)
-        const isDir = d.isDirectory()
-        const rel = relative(dir, abs).replace(/\\/g, '/')
-        if (!q || d.name.toLowerCase().includes(q) || rel.toLowerCase().includes(q)) {
-          hits.push({ name: d.name, full_path: abs, relative_path: rel, is_dir: isDir })
-        }
-        if (isDir) stack.push(abs)
-      }
-    }
-    return hits
-  })
-
-  h('fs:rename', async (p: string, newName: string) => {
-    await rename(p, join(dirname(p), newName))
-    return true
-  })
-
-  h('fs:delete', async (p: string) => {
-    const s = await stat(p)
-    if (s.isDirectory()) throw new Error('is a directory')
-    await unlink(p)
-    return true
-  })
-
-  h('fs:import', async (targetDir: string, sourcePaths: string[]) => {
-    await mkdir(targetDir, { recursive: true })
-    let copied = 0
-    for (const src of sourcePaths) {
-      try {
-        await copyFile(src, join(targetDir, basename(src)))
-        copied += 1
-      } catch {
-        // skip unreadable / non-file sources
-      }
-    }
-    return copied
-  })
-
-  // Active session id (settings.sessionId is the source of truth). Used by
-  // surfaces that don't have a store (e.g. the persona flyout renders
-  // without a StoresProvider) and need to call session-bound IPC.
-  h('sessions:active', () => settings.sessionId)
-
   // Build info — version + platform + electron + node. Read from
   // package.json once at startup; the renderer uses this for the About
   // panel so the version string never has to be typed twice.
@@ -669,6 +435,11 @@ function registerIpc(): void {
     chrome: process.versions.chrome,
     platform: process.platform,
   }))
+
+  // Zod-parsed default settings so the renderer can show "reset to default"
+  // affordances without hardcoding any default value on its side.
+  // Re-parsed on every call — cheap, keeps the source of truth in one place.
+
 
   // Generic window opener — pass the registered window name (matches
   // WINDOW_PRESETS keys). Optional second arg opts the window into
@@ -683,18 +454,8 @@ function registerIpc(): void {
   // Native folder picker — the upstream-clone "workspace / open folder"
   // lane (GuidWorkspaceFootnote / GuidActionRow `/open`). Parent-less
   // so the dialog can anchor on the focused window from any caller.
-  h('dialog:pickFolder', async () => {
-    const r = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] })
-    if (r.canceled || r.filePaths.length === 0) return null
-    return r.filePaths[0]
-  })
   // Native file picker — the upstream-clone attach / `@`-file lanes. Multi-
   // select, any extension (the sendbox filters supported kinds later).
-  h('dialog:pickFiles', async () => {
-    const r = await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'] })
-    if (r.canceled || r.filePaths.length === 0) return []
-    return r.filePaths
-  })
 
   // Move an arbitrary window by a relative delta. Seeds the per-window drag
   // target (position + size) from getPosition()/getSize() on the first
@@ -740,25 +501,6 @@ function registerIpc(): void {
     return settings
   })
 
-  // Persona read/write. Routed through the backend HTTP API
-  // (`/api/v1/personas/...`) so the same path serves the renderer here and
-  // any future HTTP client (CLI, scripts). One write path keeps the
-  // "save did nothing" failure mode out.
-  // Inline each persona's avatar.png as a data URL so the renderer can
-  // use `persona.avatar` directly as an <img> src — no per-card HTTP hop.
-  const withAvatar = async (p: Persona): Promise<Persona> => {
-    try {
-      const buf = await readFile(join(dirname(PATHS.persona(p.id)), 'avatar.png'))
-      return { ...p, avatar: `data:image/png;base64,${buf.toString('base64')}` }
-    } catch {
-      return p
-    }
-  }
-  h('personas:list', () =>
-    backendGet<{ personas: Persona[] }>('/api/v1/personas').then(r =>
-      Promise.all((r?.personas ?? []).map(withAvatar)),
-    ),
-  )
   // personas:current resolves the persona bound to the live-config
   // session (`live2d-config.json.sessionId`, via sessionIdForSender's
   // settings fallback — pet `?agent=` overrides still win per window).
@@ -766,67 +508,9 @@ function registerIpc(): void {
   // route 404s until the dsh phase materializes the session, and naming a
   // default here would put an unrelated character on the stage that nothing
   // later corrects. Null means "not resolvable yet" — callers re-pull.
-  ipcMain.handle('personas:current', async (e) => {
-    const sid = sessionIdForSender(e.sender)
-    try {
-      const remote = await backendGet<{ persona?: string; boundPersona?: string }>(
-        `/api/v1/sessions/${encodeURIComponent(sid)}`,
-      ).catch(() => null)
-      const pid = remote?.boundPersona || remote?.persona
-      if (!pid) return null
-      const personaRaw = await readFile(PATHS.persona(pid), 'utf-8')
-      return await withAvatar(JSON.parse(personaRaw) as Persona)
-    } catch (err) {
-      log.warn(`personas:current: resolve failed for ${sid}: ${errorMessage(err)}`)
-      return null
-    }
-  })
-  h('personas:modelResources', (id: string) => getModelResources(id))
-  h('personas:hasModel', (id: string) => hasModel(id))
-  h('personas:modelUrl', (id: string) => getModelUrl(id))
-  // Resolve an arbitrary live2d_model value to a live2d:// URL (the
-  // persona editor's unsaved preview — getModelUrl only works for a
-  // saved persona on disk).
-  h('models:resolve', (value: string) => resolveModelUrl(value))
-  // models:list scans ~/.lucky/live2d through the backend's
-  // /api/v1/live2d/models, which lists the same dirs without parsing
-  // model3.json. Resolution to live2d:// URLs still happens in
-  // model-loader.ts because no other client needs it.
-  h('models:list', () => backendGet<{ models: ModelInfo[] }>('/api/v1/live2d/models').then(r => r?.models ?? []))
 
-  h('personas:create', (raw: unknown) =>
-    backendPost<{ ok: true; id: string; persona: Persona }>('/api/v1/personas', raw ?? {}).then(async (r) => {
-      if (!r.ok) throw new Error(r.error ?? `保存失败：HTTP ${r.status}`)
-      return { ...r.data, persona: await withAvatar(r.data.persona) }
-    }),
-  )
-  h('personas:update', (id: unknown, raw: unknown) => {
-    if (typeof id !== 'string' || !id) throw new Error('personas:update: id required')
-    return backendPut<{ ok: true; id: string; persona: Persona }>(
-      `/api/v1/personas/${encodeURIComponent(id)}`,
-      raw ?? {},
-    ).then(async (r) => {
-      if (!r.ok) throw new Error(r.error ?? `保存失败：HTTP ${r.status}`)
-      return { ...r.data, persona: await withAvatar(r.data.persona) }
-    })
-  })
   // Persist the persona's avatar image — the renderer's Live2D head
   // close-up, captured from the persona editor preview canvas.
-  h('personas:set-avatar', (id: unknown, dataUrl: unknown) => {
-    if (typeof id !== 'string' || !id) throw new Error('personas:set-avatar: id required')
-    if (typeof dataUrl !== 'string' || !dataUrl) throw new Error('personas:set-avatar: dataUrl required')
-    return backendPut<{ ok: true; id: string; persona: Persona }>(`/api/v1/personas/${encodeURIComponent(id)}/avatar`, {
-      dataUrl,
-    }).then(async (r) => {
-      if (!r.ok) throw new Error(r.error ?? `保存头像失败：HTTP ${r.status}`)
-      return { ...r.data, persona: await withAvatar(r.data.persona) }
-    })
-  })
-  h('personas:remove', (id: string) =>
-    backendDelete<{ ok: boolean }>(`/api/v1/personas/${encodeURIComponent(id)}`).then((r) => {
-      return r
-    }),
-  )
 
   // Backend HTTP calls — main forwards IPCs from the settings window's
   // Sessions/Backend/Tools panels to the lucky HTTP API at apiBaseUrl.
@@ -857,39 +541,6 @@ function registerIpc(): void {
       log.error(`backend GET ${path} failed: ${fetchFailMsg(e)}`)
       return null
     }
-  }
-  // Envelope read path — non-2xx and transport failures come back as
-  // `{ ok:false, status, error }` (status 0 = unreachable) instead of null,
-  // so the renderer can tell "backend down" from "HTTP 404".
-  async function backendGetOk<T>(path: string): Promise<BackendEnvelope<T>> {
-    try {
-      const res = await fetch(`${settings.apiBaseUrl}${path}`)
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: unknown }
-        return {
-          ok: false,
-          status: res.status,
-          error: typeof body.error === 'string' ? body.error : `HTTP ${res.status}`,
-        }
-      }
-      return { ok: true, data: (await res.json()) as T }
-    } catch (e) {
-      const msg = errorMessage(e)
-      log.error(`backend GET ${path} failed: ${msg}`)
-      return { ok: false, status: 0, error: msg }
-    }
-  }
-  // Preview routes wrap their payload in `{ preview }` — unwrap it into the
-  // envelope the IPC contract promises.
-  async function backendPreview<P>(path: string): Promise<BackendEnvelope<P>> {
-    const r = await backendGetOk<{ preview: P }>(path)
-    return r.ok ? { ok: true, data: r.data.preview } : r
-  }
-  /** Query string from non-empty values only. */
-  function qs(params: Record<string, string | undefined>): string {
-    const q = new URLSearchParams()
-    for (const [k, v] of Object.entries(params)) if (v) q.set(k, v)
-    return q.toString()
   }
 
   async function backendPost<T>(path: string, body: unknown): Promise<BackendResult<T>> {
@@ -946,75 +597,10 @@ function registerIpc(): void {
     }
     return { ok: true, data: (await res.json()) as T }
   }
-  async function backendDelete<T>(path: string): Promise<BackendResult<T>> {
-    let res: Response
-    try {
-      res = await fetch(`${settings.apiBaseUrl}${path}`, {
-        method: 'DELETE',
-        signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
-      })
-    } catch (e) {
-      const msg = fetchFailMsg(e)
-      log.error(`backend DELETE ${path} failed: ${msg}`)
-      return { ok: false, status: 0, error: msg }
-    }
-    if (!res.ok) {
-      const errBody = (await res.json().catch(() => ({}))) as { error?: unknown; needsAuth?: unknown }
-      return {
-        ok: false,
-        status: res.status,
-        error: typeof errBody.error === 'string' ? errBody.error : `HTTP ${res.status}`,
-        // Probe verdicts ride the error body (401/403 = alive but unauthenticated)
-        // — surfaced so callers can distinguish them from real failures.
-        needsAuth: typeof errBody.needsAuth === 'boolean' ? errBody.needsAuth : undefined,
-      }
-    }
-    return { ok: true, data: (await res.json()) as T }
-  }
 
-  h('sessions:list', async () => {
-    const r = await backendGet<{ sessions: unknown[] }>('/api/v1/sessions')
-    return r?.sessions ?? []
-  })
-  h('sessions:get', (id: string) => backendGet<unknown>(`/api/v1/sessions/${id}`))
-  h('sessions:create', (body?: { id?: string; persona?: string; model?: string }) =>
-    backendPost<unknown>('/api/v1/sessions', body ?? {}),
-  )
-  h('sessions:bind', async (id: string) => {
-    const r = await backendPost<{ ok: boolean }>(`/api/v1/sessions/${id}/bind`, {})
-    // The bind flips a server flag; the shell owns which session its windows
-    // follow, so it moves with it — settings (and the broadcast the console's
-    // session-keyed reads re-fetch on) plus the pet's own switch signal.
-    // Without this the renderers keep reading the previous session.
-    if (r.ok) {
-      rebindSession(id)
-      for (const w of BrowserWindow.getAllWindows()) {
-        if (!w.isDestroyed()) w.webContents.send('session:active-changed', { sessionId: id })
-      }
-    }
-    return r
-  })
   // Persona-only rebind — updates the session's persona without changing
   // the active session. The flyout calls this so picking a character
   // doesn't kick the user into a different conversation thread.
-  h('sessions:bind-persona', async (body: { id: string; persona: string }) => {
-    const r = await backendPost<{ ok: boolean }>(`/api/v1/sessions/${body.id}/persona`, { persona: body.persona })
-    return r
-  })
-  h('sessions:history', (params: { id: string; limit?: number }) =>
-    backendGet<{
-      id: string
-      count: number
-      messages: Array<{
-        id: string
-        role: string
-        content: string
-        toolName?: string
-        tokenCount: number
-        createdAt: number
-      }>
-    }>(`/api/v1/sessions/${params.id}/history${params.limit ? `?limit=${params.limit}` : ''}`),
-  )
   // Cursor-paged transcript window (MessageCursorPage parity) — the
   // SessionDetail modal + conversation page page backward through a
   // 1000+ message history instead of mounting it all at once.
@@ -1036,38 +622,10 @@ function registerIpc(): void {
       return backendGet<MessageCursorPage>(`/api/v1/sessions/${params.id}/messages${q ? `?${q}` : ''}`)
     },
   )
-  h('sessions:delete', (id: string) => backendDelete<{ ok: boolean }>(`/api/v1/sessions/${id}`))
-  h('sessions:reset', (id: string) => backendPost<{ ok: boolean }>(`/api/v1/sessions/${id}/reset`, {}))
-  h('sessions:stats', (id: string) =>
-    backendGet<{
-      id: string
-      messageCount: number
-      modelId: string
-      contextWindow: number
-      maxTokens: number
-      currentTokens: number
-      usage: number
-    }>(`/api/v1/sessions/${id}/stats`),
-  )
-  h('llm:models', async () => {
-    const r = await backendGet<{
-      defaultModel: string
-      models: { id: string; provider: string; contextWindow: number; maxTokens: number; displayName?: string }[]
-    }>('/api/v1/models')
-    return r?.models ?? []
-  })
 
-  h('config:export', () => backendGetOk<unknown>('/api/v1/config/export'))
 
   // TTS engine registry — the renderer reads the wired-up engines + active
   // defaults.tts.primary. Backend derives from loadConfig(); we proxy.
-  h('tts:engines', () =>
-    backendGet<{
-      active: string
-      engines: { id: string; displayName: string; providerId: string; modelId: string }[]
-      providers: { id: string; baseUrl: string }[]
-    }>('/api/v1/tts/engines'),
-  )
   // Create a TTS engine — appends a TTS model to a provider and optionally
   // makes it active. Surfaces the Zod / 4xx message as-is so the modal can
   // show it without a translation layer.
@@ -1102,102 +660,12 @@ function registerIpc(): void {
   )
   // Delete an engine — backend may roll defaults.tts.primary to the next
   // remaining engine; returned `engines` reflects post-delete state.
-  h('tts:delete-engine', (providerId: string, modelId: string) =>
-    backendDelete<{
-      ok: true
-      active: string
-      engines: { id: string; displayName: string; providerId: string; modelId: string; url?: string }[]
-    }>(`/api/v1/tts/engines/${encodeURIComponent(providerId)}/${encodeURIComponent(modelId)}`),
-  )
 
   // Providers — effective list + catalog browse + CRUD over ~/.lucky/providers.json.
   // List returns the merged view (config.json seed + local).
-  h('providers:list', async () => {
-    const r = await backendGet<{
-      providers: {
-        id: string
-        displayName: string
-        baseUrl: string
-        api: string
-        apiKey: string
-        icon?: string
-        source: 'seed' | 'local' | 'default'
-        models: {
-          id: string
-          name: string
-          input: ('text' | 'tts')[]
-          contextWindow?: number
-          maxTokens?: number
-          url?: string
-          cost?: { input: number; output: number; cacheRead: number; cacheWrite: number }
-        }[]
-      }[]
-      defaultModel?: string
-    }>('/api/v1/providers')
-    // Pass the envelope through (providers + the live default) so the panel
-    // can badge the card that currently holds defaults.model.primary without
-    // a second round-trip.
-    return { providers: r?.providers ?? [], defaultModel: r?.defaultModel ?? '' }
-  })
-  h('providers:catalog', (q: string, sourceId: string, opts: { limit?: number; offset?: number } = {}) => {
-    const params = new URLSearchParams({ q })
-    if (sourceId) params.set('source', sourceId)
-    if (typeof opts.limit === 'number') params.set('limit', String(opts.limit))
-    if (typeof opts.offset === 'number') params.set('offset', String(opts.offset))
-    return backendGet<{
-      results: {
-        providerId: string
-        providerName: string
-        baseUrl: string
-        api: string
-        model: {
-          id: string
-          name: string
-          input: string[]
-          cost?: { input: number; output: number; cacheRead: number; cacheWrite: number }
-          contextWindow?: number
-          maxTokens?: number
-          toolCall: boolean
-        }
-      }[]
-      total?: number
-      error?: string
-    }>(`/api/v1/providers/catalog?${params.toString()}`)
-  })
-  h('providers:search', async (q: string) => {
-    const r = await backendGet<{ results: RegistryHit[]; error?: string }>(
-      `/api/v1/providers/search?q=${encodeURIComponent(q)}`,
-    )
-    return r?.results ?? []
-  })
-  h('providers:presets', async () => {
-    const r = await backendGet<{
-      presets: {
-        id: string
-        name: string
-        baseUrl: string
-        api: string
-        icon?: string
-        iconColor?: string
-        category?: string
-        websiteUrl?: string
-        models: string[]
-      }[]
-    }>('/api/v1/providers/presets')
-    return r?.presets ?? []
-  })
-  h('providers:sources', async () => {
-    const r = await backendGet<{ sources: RegistrySource[] }>('/api/v1/providers/sources')
-    return r?.sources ?? []
-  })
   // Deep preview of one catalog provider (+ optional pinned model) — the
   // hub detail view's data. `source` picks the catalog source (defaults to
   // models.dev on the backend).
-  h('providers:catalog-detail', (providerId: string, modelId?: string, sourceId?: string) =>
-    backendPreview<ProviderPreview>(
-      `/api/v1/providers/catalog/detail?${qs({ provider: providerId, model: modelId, source: sourceId })}`,
-    ),
-  )
   h(
     'providers:add',
     (
@@ -1252,156 +720,33 @@ function registerIpc(): void {
         body,
       ),
   )
-  h('providers:remove', (name: string) =>
-    backendDelete<{ ok: boolean }>(`/api/v1/providers/${encodeURIComponent(name)}`),
-  )
-  h('providers:set-default', (name: string, body: { modelId: string }) =>
-    backendPost<{ ok: boolean; primary: string } | { error: string }>(
-      `/api/v1/providers/${encodeURIComponent(name)}/default`,
-      body,
-    ),
-  )
   // Per-provider usage query + configuration. The envelope is returned whole so
   // the row shows the backend's own message: a query the provider answered is a
   // 200 even when `success` is false, and only transport failures are non-2xx.
-  h('providers:query-usage', async (name: string) => {
-    const env = await backendGetOk<UsageResult>(`/api/v1/providers/${encodeURIComponent(name)}/usage`)
-    return env.ok ? { result: env.data } : { error: env.error ?? `HTTP ${env.status}` }
-  })
-  h('providers:save-usage', (name: string, body: UsageScript) =>
-    backendPut<{ ok: boolean } | { error: string }>(`/api/v1/providers/${encodeURIComponent(name)}/usage`, body),
-  )
-  h('providers:test-usage', (name: string, body: UsageScript) =>
-    backendPost<UsageResult | { error: string }>(`/api/v1/providers/${encodeURIComponent(name)}/usage/test`, body),
-  )
 
-  h('tools:list', async () => {
-    // Return the full envelope, not just `tools`: the `enabled` map is the
-    // source of truth for renderer-side (live2d) tool toggle state, which
-    // isn't in the backend `tools` array. The Tools tab merges backend tools
-    // with the static live2d set, reading each tool's state from here.
-    const r = await backendGet<{
-      tools: { name: string; description: string; enabled: boolean; source: string }[]
-      enabled: Record<string, boolean>
-    }>('/api/v1/tools')
-    return { tools: r?.tools ?? [], enabled: r?.enabled ?? {} }
-  })
-  h('tools:toggle', (body: { name: string; enabled: boolean }) =>
-    backendPost<{ ok: boolean }>('/api/v1/tools/toggle', body),
-  )
 
-  h('skills:list', async () => {
-    const r = await backendGet<{
-      skills: {
-        name: string
-        description: string
-        source: string
-        installedAt: number
-        enabled: boolean
-        invocation?: { modelInvocable: boolean; userInvocable: boolean }
-      }[]
-    }>('/api/v1/skills')
-    return r?.skills ?? []
-  })
-  h('skills:search', (q: string) =>
-    backendGet<{
-      results: { id: string; skillId: string; name: string; source: string; installs: number }[]
-      error?: string
-    }>(`/api/v1/skills/search?q=${encodeURIComponent(q)}`),
-  )
-  h('skills:install', (body: { source: string }) =>
-    backendPost<{ results: unknown[] }>('/api/v1/skills/install', body),
-  )
-  h('skills:uninstall', (name: string) => backendDelete<{ ok: boolean }>(`/api/v1/skills/${name}`))
   // Toggle a skill's enabled state. Persisted in the skill's own SKILL.md
   // frontmatter (dsh's `disable-model-invocation`) by the backend; the route
   // emits skill:enabled-changed so other open settings windows refresh.
   // Idempotent.
-  h('skills:toggle', (body: { name: string; enabled: boolean }) =>
-    backendPost<{ ok: boolean }>(`/api/v1/skills/${encodeURIComponent(body.name)}/toggle`, { enabled: body.enabled }),
-  )
   // SkillDetailModal reads the full InstalledSkill (body, parsed
   // frontmatter, install path, timestamp) here. Returns 404 on unknown names.
-  h('skills:read', (name: string) =>
-    backendGet<{
-      skill: {
-        name: string
-        description: string
-        source: string
-        installedAt: number
-        body: string
-        path: string
-        properties: Record<string, unknown>
-      }
-    }>(`/api/v1/skills/${encodeURIComponent(name)}`),
-  )
   // Effective skill install sources (enabled built-ins + custom). Powers the
   // search-results badge row + the manage-sources modal's skill section.
-  h('skills:sources', async () => {
-    const r = await backendGet<{ sources: RegistrySource[] }>('/api/v1/skills/sources')
-    return r?.sources ?? []
-  })
   // Pre-install preview — the hub skill's files + parsed SKILL.md, no disk
   // writes. Passes the hit's registryId so the right source adapter resolves.
-  h('skills:preview', (id: string, registryId?: string) =>
-    backendPreview<SkillPreview>(`/api/v1/skills/preview?${qs({ id, registryId })}`),
-  )
 
-  h('mcp:list', async () => {
-    const r = await backendGet<{
-      servers: {
-        id: string
-        name: string
-        command: string
-        args: string[]
-        env?: Record<string, string>
-        status: string
-        toolCount: number
-        lastError?: string
-        needsAuth?: boolean
-        enabled: boolean
-      }[]
-    }>('/api/v1/mcp')
-    return r?.servers ?? []
-  })
   // Toggle a MCP server's enabled state. Disabled = the backend disconnects
   // the stdio process and drops its tools from the live pool. The route
   // emits mcp:enabled-changed so other open settings windows refresh.
   // Config-sourced servers (config.json mcpServers) are 403.
-  h('mcp:toggle', (body: { id: string; enabled: boolean }) =>
-    backendPost<{ ok: boolean }>(`/api/v1/mcp/${encodeURIComponent(body.id)}/toggle`, { enabled: body.enabled }),
-  )
   // Force the backend to re-probe every MCP server and refresh the
   // in-memory status cache. Slow path; only call when the user explicitly
   // asks (the panel auto-triggers this once on first mount and after add/remove).
-  h('mcp:refresh', async () => {
-    const r = await backendGet<{
-      servers: {
-        id: string
-        name: string
-        command: string
-        args: string[]
-        env?: Record<string, string>
-        status: string
-        toolCount: number
-        lastError?: string
-        needsAuth?: boolean
-        enabled: boolean
-      }[]
-    }>('/api/v1/mcp/refresh')
-    return r?.servers ?? []
-  })
 
   // Usage — aggregate time-series + heatmap for the 用量 panel. Optional
   // `session` scopes the aggregation to one session's checkpoint data;
   // per-day / 7×24 buckets are computed on the backend so the renderer only draws.
-  h('usage:aggregate', (body?: { days?: number; session?: string }) => {
-    const params = new URLSearchParams()
-    if (body?.days) params.set('days', String(body.days))
-    if (body?.session) params.set('session', body.session)
-    const qs = params.toString()
-    return backendGet<unknown>(`/api/v1/usage/aggregate${qs ? `?${qs}` : ''}`)
-  })
   h(
     'usage:requestLogs',
     (body?: {
@@ -1423,30 +768,6 @@ function registerIpc(): void {
       return backendGet<unknown>(`/api/v1/usage/request-logs${qs ? `?${qs}` : ''}`)
     },
   )
-  h('usage:providerStats', (body?: { startDate?: number; endDate?: number; session?: string }) => {
-    const params = new URLSearchParams()
-    if (body?.startDate != null) params.set('startDate', String(body.startDate))
-    if (body?.endDate != null) params.set('endDate', String(body.endDate))
-    if (body?.session != null) params.set('session', body.session)
-    const qs = params.toString()
-    return backendGet<unknown>(`/api/v1/usage/provider-stats${qs ? `?${qs}` : ''}`)
-  })
-  h('usage:modelStats', (body?: { startDate?: number; endDate?: number; session?: string }) => {
-    const params = new URLSearchParams()
-    if (body?.startDate != null) params.set('startDate', String(body.startDate))
-    if (body?.endDate != null) params.set('endDate', String(body.endDate))
-    if (body?.session != null) params.set('session', body.session)
-    const qs = params.toString()
-    return backendGet<unknown>(`/api/v1/usage/model-stats${qs ? `?${qs}` : ''}`)
-  })
-  h('usage:trends', (body?: { startDate?: number; endDate?: number; session?: string }) => {
-    const params = new URLSearchParams()
-    if (body?.startDate != null) params.set('startDate', String(body.startDate))
-    if (body?.endDate != null) params.set('endDate', String(body.endDate))
-    if (body?.session != null) params.set('session', body.session)
-    const qs = params.toString()
-    return backendGet<unknown>(`/api/v1/usage/trends${qs ? `?${qs}` : ''}`)
-  })
   h(
     'mcp:add',
     (
@@ -1469,118 +790,38 @@ function registerIpc(): void {
         body,
       ),
   )
-  h('mcp:remove', (id: string) => backendDelete<{ ok: boolean }>(`/api/v1/mcp/${id}`))
-  h('mcp:test', async (id: string) => {
-    const r = await backendPost<{ ok: boolean; error?: string; latencyMs?: number; needsAuth?: boolean }>(
-      `/api/v1/mcp/${id}/test`,
-      {},
-    )
-    // Fetch-layer failure (status 0) = this app can't reach its own backend —
-    // a different story from the probe's verdict about the MCP endpoint.
-    if (!r.ok) {
-      return {
-        ok: false,
-        backendDown: r.status === 0,
-        needsAuth: r.needsAuth,
-        error: r.error ?? (r.status === 0 ? '后端不可达' : '连接失败'),
-      }
-    }
-    return r.data
-  })
   // Start the backend's OAuth flow for a parked server. The flow waits on a
   // browser callback for minutes, so the backend answers 202 right away — the
   // panel re-reads the list until the server stops reporting needsAuth.
-  h('mcp:auth', (id: string) =>
-    backendPost<{ ok: boolean; status?: string }>(`/api/v1/mcp/${encodeURIComponent(id)}/auth`, {}),
-  )
   // Reachability probe for an unsaved remote endpoint (standalone
   // pre-flight; the add modal verifies inside the save handshake).
   // Reachability probe for an unsaved remote endpoint. Own fetch instead of
   // backendPost: the probe verdict (ok/error/needsAuth) IS the payload — the
   // BackendResult envelope would flatten it and drop the needsAuth class,
   // and the route answers 502 exactly when the verdict is interesting.
-  h('mcp:test-url', async (body: { url: string; headers?: Record<string, string> }) => {
-    try {
-      const res = await fetch(`${settings.apiBaseUrl}/api/v1/mcp/test`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })
-      const data = (await res.json().catch(() => null)) as {
-        ok: boolean
-        latencyMs?: number
-        serverInfo?: { name?: string; version?: string }
-        needsAuth?: boolean
-        error?: string
-      } | null
-      if (!data) return { ok: false, error: `HTTP ${res.status}` }
-      return data
-    } catch (e) {
-      const msg = errorMessage(e)
-      log.error(`backend POST /api/v1/mcp/test failed: ${msg}`)
-      return { ok: false, error: msg }
-    }
-  })
   // Registry search for MCP — aggregates the official MCP registry (plus any
   // custom mcp sources). Each hit carries a resolved `spec` so the frontend
   // installs it with one tap by calling mcp:add. The first search warms a
   // process-lifetime index on the backend; subsequent searches are instant.
-  h('mcp:search', (q: string) =>
-    backendGet<{ results: RegistryHit[]; error?: string }>(`/api/v1/mcp/search?q=${encodeURIComponent(q)}`),
-  )
   // Effective MCP install sources, for the badge row + manage modal.
-  h('mcp:sources', async () => {
-    const r = await backendGet<{ sources: RegistrySource[] }>('/api/v1/mcp/sources')
-    return r?.sources ?? []
-  })
   // Pre-install preview — registry entry detail (or built-in catalog row)
   // with the resolved spec, no writes. Install still goes through mcp:add.
-  h('mcp:preview', (id: string, registryId?: string) =>
-    backendPreview<McpPreview>(`/api/v1/mcp/preview?${qs({ id, registryId })}`),
-  )
 
   // Unified source management — reads/writes user overrides in
   // ~/.lucky/registries.json. One surface lists + toggles built-ins and
   // adds/removes custom sources across both skill and mcp kinds; the per-kind
   // /sources endpoints above derive from the same file.
-  h('registries:get', async () => {
-    const r = await backendGet<{ sources: ManageableSource[] }>('/api/v1/registries')
-    return r?.sources ?? []
-  })
   // Adapter-catalog-aware read — returns the raw envelope (sources + adapters)
   // so the caller can tell "backend down" from "no sources".
-  h('registries:catalog', () =>
-    backendGetOk<{ sources: ManageableSource[]; adapters: AdapterMeta[] }>('/api/v1/registries'),
-  )
-  h('registries:set', async (sources: ManageableSource[]) => {
-    const r = await backendPut<{ sources: ManageableSource[] }>('/api/v1/registries', { sources })
-    return r.ok ? r.data.sources : []
-  })
 
   // ── Agents IPC ── proxies to backend /api/v1/agents. The renderer
   //    talks to main (single boundary), main talks to the backend.
   //    Lets the settings window CRUD agents and route @mentions without
   //    the renderer needing direct network access (CSP friendly).
-  h('agents:list', async () => {
-    const r = await backendGet<{
-      agents: {
-        name: string
-        description?: string
-        persona?: string
-        model?: string
-        parentName?: string
-        status?: string
-      }[]
-    }>('/api/v1/agents')
-    return r?.agents ?? []
-  })
   h(
     'agents:create',
     async (body: { name: string; description?: string; persona?: string; model?: string; parentName?: string }) =>
       backendPost<{ ok: true; name: string }>('/api/v1/agents', body),
-  )
-  h('agents:delete', async (name: string) =>
-    backendDelete<{ ok: boolean }>(`/api/v1/agents/${encodeURIComponent(name)}`),
   )
   h(
     'agents:sendMessage',
@@ -1591,37 +832,12 @@ function registerIpc(): void {
       ),
   )
 
-  // Tool approval resume — the pet window pushes an interrupt modal with
-  // Approve / Reject; on resolve we forward the verdict to the chat
-  // resume endpoint so the LangGraph graph picks up where it left off.
-  // Same wire shape the ask window already uses, kept here so the
-  // renderer doesn't need its own fetch path.
-  h('approval:resolve', async (body: { sessionId: string; approved: boolean; feedback?: string }) => {
-    const sid = body.sessionId || settings.sessionId
-    // Legacy IPC (no live renderer caller) — translate the old boolean verdict
-    // into the CC-parity resume shape so a stale caller can't send a resume the
-    // backend no longer understands (which would hang the agent).
-    const resume: Record<string, unknown> = { behavior: body.approved ? 'allow' : 'deny' }
-    if (body.feedback) resume.feedback = body.feedback
-    return backendPost<{ ok: boolean }>('/api/v1/chat', { sessionId: sid, resume, stream: false })
-  })
 
   // ── Pet window lifecycle ── each agent can have its own pet window
   //    on the desktop. The "main" agent always has one (created on app
   //    startup). Other agents get one on demand via pet:open. Closing
   //    hides the window so the agent keeps existing — pet:close + the
   //    settings toggle is the explicit way to retire it.
-  h('pet:open', (_e, agentId: string) => {
-    if (!agentId || typeof agentId !== 'string') return false
-    openPetWindow(agentId)
-    return true
-  })
-  h('pet:close', (_e, agentId: string) => {
-    if (!agentId || typeof agentId !== 'string') return false
-    closePetWindow(agentId)
-    return true
-  })
-  h('pet:list', () => [...petWindows.keys()])
 
   // Pin the SENDER's window above everything (true) or surface it back into
   // the taskbar / Alt+Tab order (false). Each window toggles its own frame —
@@ -1749,12 +965,8 @@ function registerIpc(): void {
     if (agents && !agents.isDestroyed() && agents.webContents !== sender) {
       agents.webContents.send('chat:mirror-chunk', payload)
     }
-    const pets: BrowserWindow[] = [mainWindow, ...petWindows.values()].filter(
-      (w): w is BrowserWindow => w !== null && !w.isDestroyed(),
-    )
-    for (const pet of pets) {
-      if (pet.webContents === sender) continue
-      pet.webContents.send('chat:mirror-chunk', payload)
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents !== sender) {
+      mainWindow.webContents.send('chat:mirror-chunk', payload)
     }
   })
 
@@ -1964,9 +1176,11 @@ app
         ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'" // Vite HMR needs eval
         : "script-src 'self'",
       "style-src 'self' 'unsafe-inline'", // React inline styles + PIXI
-      "img-src 'self' data: blob:",
+      // The model's textures and the persona avatars come from the backend,
+      // which is a different origin from the app scheme's document.
+      `img-src 'self' data: blob: ${settings.apiBaseUrl}`,
       "font-src 'self' data:",
-      "media-src 'self' data: blob:",
+      `media-src 'self' data: blob: ${settings.apiBaseUrl}`,
       "connect-src 'self' data: blob: ws: http://localhost:* " + settings.apiBaseUrl,
       "worker-src 'self' blob:",
       "object-src 'none'",
@@ -1993,10 +1207,9 @@ app
     // it inside the title bar, which clashes with our custom chrome. Right-
     // click context menus still work via the renderer's React onContextMenu.
     Menu.setApplicationMenu(null)
-    // registerLive2DProtocol must run after app is ready (protocol.handle
-    // reads defaultSession which requires ready state).
-    registerLive2DProtocol()
-    log.info('[boot] live2d protocol registered')
+    // The handler must run after app is ready (protocol.handle reads
+    // defaultSession, which requires ready state).
+    registerAppProtocol()
     // Register every named OS window. Adding a new window = one entry in
     // WINDOW_PRESETS + one registerWindow call here. Factories pass through
     // to buildStandardWindow (chrome, preload, loadURL, alwaysOnTop layering).
@@ -2006,13 +1219,8 @@ app
     // Starts with a placeholder page while polling for dsh readiness.
     registerWindow('agents', (preset, opts) => {
       const win = buildStandardWindow('agents', preset, opts)
-      // Determine placeholder URL (dev or production)
-      const devUrl = process.env.ELECTRON_RENDERER_URL
-      const placeholderUrl = devUrl
-        ? `${devUrl}?window=agents`
-        : `file://${join(live2dDir, 'index.html')}?window=agents`
       // Kick off dsh readiness polling + load
-      setupAgentsWindow(win, settings.apiBaseUrl, placeholderUrl)
+      setupAgentsWindow(win, settings.apiBaseUrl)
       return win
     })
 

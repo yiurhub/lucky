@@ -1,8 +1,8 @@
 // Config (配置) panel — read-only viewer for BOTH:
 //   - the frontend `~/.lucky/live2d-config.json` (the renderer's own
-//     settings, exposed via `window.lucky.settings.get`), and
+//     settings, exposed via `getSettings()`), and
 //   - the backend `~/.lucky/config.json` (the agent's live config, via
-//     `window.lucky.config.export`).
+//     `exportConfig()`).
 //
 // Both are read-only here; editing happens by hand-editing the files
 // (the mtime watcher reloads the frontend; the backend reloads on save).
@@ -19,6 +19,8 @@ import { ConfigViewer } from '@lucky/ui-primitives/config-viewer.js'
 import { useUIActions } from '@lucky/client-runtime/stores/index.js'
 import css from './backend-panel.module.css'
 import { makeScoped } from './scoped'
+import { getSettings } from '@lucky/client-runtime/stores/index.js'
+import { exportConfig } from '@lucky/client-runtime/apis/config.js'
 
 const m = makeScoped(css)
 
@@ -59,8 +61,7 @@ export function BackendPanel(): React.JSX.Element {
   // a rejected IPC lands in the error state like any other failure.
   useEffect(() => {
     let cancelled = false
-    window.lucky.settings
-      .get()
+    getSettings()
       .then((c) => {
         if (!cancelled) setFrontend({ phase: 'ok', data: c })
       })
@@ -103,8 +104,7 @@ export function BackendPanel(): React.JSX.Element {
     }
 
     const probe = (): void => {
-      window.lucky.config
-        .export()
+      exportConfig()
         .then(apply)
         .catch((e: unknown): void => { apply({ ok: false, status: 0, error: String(e) }) })
     }

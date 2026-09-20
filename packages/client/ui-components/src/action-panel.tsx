@@ -1,10 +1,11 @@
 import { memo, useEffect, useRef } from 'react'
-import { useChatSelector, usePersonas, useUI } from '@lucky/client-runtime/stores/index.js'
 import { getChatSnapshot } from '@lucky/client-runtime/stores/chat-selector.js'
 import { activeStage } from '@lucky/live2d-stage/stage.js'
 import { Icon, type IconName } from '@lucky/ui-primitives'
 import { getSpeed, getVolume } from '@lucky/contracts/types.js'
 import { animateIn } from '@lucky/client-runtime/utils/animations/index.js'
+import { useChatSelector, usePersonas, useUI } from '@lucky/client-runtime/stores/index.js'
+import { updateSettings } from '@lucky/client-runtime/stores/index.js'
 
 interface Props {
   anchor: { x: number; y: number } | null
@@ -123,7 +124,7 @@ function ActionPanelInner(_props: Props): React.JSX.Element | null {
     icon: alwaysOnTop ? 'pin' : 'pin-off',
     title: '置顶',
     onClick: () => {
-      void window.lucky.settings.update({ alwaysOnTop: !alwaysOnTop })
+      void updateSettings({ alwaysOnTop: !alwaysOnTop })
     },
   })
   items.push({

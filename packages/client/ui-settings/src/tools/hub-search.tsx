@@ -27,6 +27,9 @@ import { SourcesModal } from './sources-modal'
 import { PreviewModal, formatCtx, type PreviewHit } from './hub-preview'
 import { rowDelay, tileInitial } from './shared'
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
+import { addMcpServer, searchMcp, mcpSources } from '@lucky/client-runtime/apis/mcp.js'
+import { providerCatalog, providerSources } from '@lucky/client-runtime/apis/providers.js'
+import { installSkill, searchSkills, skillSources } from '@lucky/client-runtime/apis/skills.js'
 
 const m = makeScoped(css)
 
@@ -84,8 +87,8 @@ const isProvider = (kind: string): boolean => kind === 'provider'
 const isSkill = (kind: string): boolean => kind === 'skill'
 
 function searchFn(kind: string, q: string, sourceId?: string) {
-  if (isProvider(kind)) return window.lucky.providers.catalog(q, sourceId, { limit: PAGE_SIZE, offset: 0 })
-  return isSkill(kind) ? window.lucky.skills.search(q) : window.lucky.mcp.search(q)
+  if (isProvider(kind)) return providerCatalog(q, sourceId, { limit: PAGE_SIZE, offset: 0 })
+  return isSkill(kind) ? searchSkills(q) : searchMcp(q)
 }
 
 function mcpInstalled(hit: RegistryHit, installedLower: Set<string>): boolean {
@@ -177,10 +180,10 @@ export function HubSearch({
     let cancelled = false
     void (
       provider
-        ? window.lucky.providers.sources()
+        ? providerSources()
         : isSkill(kind)
-          ? window.lucky.skills.sources()
-          : window.lucky.mcp.sources()
+          ? skillSources()
+          : mcpSources()
     )
       .then((s) => {
         if (cancelled) return
@@ -205,7 +208,7 @@ export function HubSearch({
     if (offset === 0) setSearching(true)
     else setLoadingMore(true)
     try {
-      const r = await window.lucky.providers.catalog(qText, srcId, { limit: PAGE_SIZE, offset })
+      const r = await providerCatalog(qText, srcId, { limit: PAGE_SIZE, offset })
       if (epoch !== epochRef.current) return
       if (!r) {
         if (offset === 0) setHits([])
@@ -349,16 +352,12 @@ export function HubSearch({
       let connected = true
       try {
         if (isSkill(kind)) {
-          await window.lucky.skills.install({ source: hit.id, registryId: hit.registryId })
+          await installSkill({ source: hit.id, registryId: hit.registryId })
         } else if (hit.spec) {
-          const r = await window.lucky.mcp.add(specToAdd(hit.name, hit.spec))
-          if (!r) {
-            setInstallError({ id: hit.id, msg: '安装失败 — 名称可能已存在或后端不可达' })
-            return
-          }
-          // BackendResult envelope: `!r.ok` is an HTTP-level failure (409
-          // duplicate, validation); `data.status === 'error'` is saved-but-
-          // failed-mount (e.g. a remote server wanting credentials).
+          const r = await addMcpServer(specToAdd(hit.name, hit.spec))
+          // `!r.ok` is an HTTP-level failure (409 duplicate, validation);
+          // `data.status === 'error'` is saved-but-failed-mount (e.g. a remote
+          // server wanting credentials).
           if (!r.ok) {
             setInstallError({ id: hit.id, msg: r.error ?? `HTTP ${r.status}` })
             return
@@ -391,7 +390,7 @@ export function HubSearch({
     if (!source || !onInstalled) return
     setInstalling(source)
     try {
-      await window.lucky.skills.install({ source })
+      await installSkill({ source })
       setQuery('')
       toast(`「${source}」安装成功`, 2600, undefined, 'success')
       onInstalled()
@@ -690,11 +689,7 @@ export function HubSearch({
         onClose={() => {
           setManageOpen(false)
           void (
-            provider
-              ? window.lucky.providers.sources()
-              : isSkill(kind)
-                ? window.lucky.skills.sources()
-                : window.lucky.mcp.sources()
+            provider ? providerSources() : isSkill(kind) ? skillSources() : mcpSources()
           ).then((s) => { setSources(Array.isArray(s) ? s : []) })
         }}
       />
