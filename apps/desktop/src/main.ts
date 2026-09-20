@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
-import { app, BrowserWindow, ipcMain, screen, Menu, globalShortcut, session, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, protocol, screen, Menu, globalShortcut, session, shell } from 'electron'
 import { WINDOW_LIMITS } from '@lucky/contracts/app-config.js'
 import { ensureUtf8Console } from '@lucky/util-core/console.js'
 import type {
@@ -11,7 +11,7 @@ import type {
 import type { ProviderMeta } from '@lucky/settings'
 import { WINDOW_DEFAULTS } from './window-options.js'
 import { loadSettings, saveSettings, SettingsPatchSchema } from './settings.js'
-import { appUrl, ownsDocument, setAppDocument } from './web-document.js'
+import { APP_SCHEME_PRIVILEGES, appUrl, ownsDocument, registerAppProtocol } from './web-document.js'
 import { setAlwaysOnTop, setIgnoreMouseEvents, close, resizeToFit, moveToClamped } from './window-control.js'
 import {
   registerWindow,
@@ -41,6 +41,10 @@ import {
 } from './stt.js'
 import log from './log.js'
 import { errorMessage } from '@lucky/util-core/errors.js'
+
+// Register the app scheme as privileged BEFORE app is ready — it is the origin
+// every window's document comes from.
+protocol.registerSchemesAsPrivileged([APP_SCHEME_PRIVILEGES])
 
 // ANGLE backend selection. Default is D3D11 (set explicitly for clarity):
 // on the NVIDIA dGPU — where the app should be pinned via Windows Graphics
@@ -1209,9 +1213,9 @@ app
     // it inside the title bar, which clashes with our custom chrome. Right-
     // click context menus still work via the renderer's React onContextMenu.
     Menu.setApplicationMenu(null)
-    // Every window loads the application at the backend's own address, so the
-    // desktop and a browser are one origin with one set of stored preferences.
-    setAppDocument(settings.apiBaseUrl)
+    // The handler must run after app is ready (protocol.handle reads
+    // defaultSession, which requires ready state).
+    registerAppProtocol()
     // Register every named OS window. Adding a new window = one entry in
     // WINDOW_PRESETS + one registerWindow call here. Factories pass through
     // to buildStandardWindow (chrome, preload, loadURL, alwaysOnTop layering).

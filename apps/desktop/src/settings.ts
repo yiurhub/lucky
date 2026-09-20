@@ -29,7 +29,7 @@ const CustomVoicesSchema = z.record(z.string(), z.array(VoiceSchema))
 export const SettingsSchema = z
   .object({
     sessionId: z.string().min(1).default('main'),
-    apiBaseUrl: z.string().url().default('http://127.0.0.1:5173'),
+    apiBaseUrl: z.string().url().default('http://127.0.0.1:14521'),
     alwaysOnTop: z.boolean().default(true),
     ttsEnabled: z.boolean().default(TTS_DEFAULTS.ttsEnabled),
     autoPlayTTS: z.boolean().default(TTS_DEFAULTS.autoPlayTTS),
@@ -83,7 +83,7 @@ const SETTINGS_DIR = join(homedir(), '.lucky')
 /** An address this app wrote itself at some point and no longer uses. A file
  *  still holding one is migrated to the current default; an address the user
  *  typed themselves is left alone. */
-const LEGACY_API_BASE_URLS = ['http://localhost:14521', 'http://localhost:5173']
+const LEGACY_API_BASE_URLS = ['http://localhost:14521', 'http://localhost:5173', 'http://127.0.0.1:5173']
 const SETTINGS_FILE = join(SETTINGS_DIR, 'live2d-config.json')
 
 function ensureDir(): void {
