@@ -83,6 +83,20 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
     }
     throw e
   })
+  // The bind is asynchronous and its failure arrives as an `error` event, so
+  // wait for the socket to actually be listening before anything is announced.
+  // Announcing first is what turned a taken port into one browser tab per
+  // supervisor respawn: the URL line and the handoff ran, then the error
+  // exited the process, then the launcher started another round.
+  await new Promise<void>((resolve) => {
+    if (!(served instanceof HttpServer) || served.listening) {
+      resolve()
+      return
+    }
+    served.once('listening', () => {
+      resolve()
+    })
+  })
   if (served instanceof HttpServer) attachEventsWebSocket(served)
 
   // Hermes parity (web_server.py ready surface): after the socket binds,
