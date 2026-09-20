@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-The web application: one vite build over `packages/client/*`, served by the backend at `http://127.0.0.1:5173` — the port this app's dev server has always used, now the web head's too, with `/api` on the same origin. `lucky web` boots that backend, prints the URL, and hands it to the default browser — no Electron involved. The desktop shell serves this same `dist/` over `lucky-app://`, so the two hosts run one document.
+The web application: one vite build over `packages/client/*`, served by the backend at `http://127.0.0.1:5173` — the port this app's dev server has always used, now the web head's too, with `/api` on the same origin. `lucky web` boots that backend, prints the URL, and hands it to the default browser — no Electron involved. The desktop shell loads this same URL, so the two hosts are one origin — one document, one set of stored preferences.
 
 The app is one shared `index.html` entry dispatching on `?window=` (blank means the pet, plus `console`, `agents`, `flyout`, `ask`, `approval`, `bubbles`), with `ask.html` and `approval.html` as dedicated lightweight entries so those popups skip the shared chunk. Heavy vendors (pixi, CodeMirror, charts, shiki) are split into per-window chunks, so a window downloads only what it imports.
 

@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-Web 应用本体：一份 vite 构建产物（源码在 `packages/client/*`），由后端在 `http://127.0.0.1:5173` 提供 —— 这个端口一直是本应用 dev server 用的，现在也是 web 头的，`/api` 同源。`lucky web` 启动该后端、打印 URL、交给默认浏览器——不涉及 Electron。桌面壳提供的是**同一份** `dist/`（走 `lucky-app://`），所以两个宿主跑的是同一个文档。
+Web 应用本体：一份 vite 构建产物（源码在 `packages/client/*`），由后端在 `http://127.0.0.1:5173` 提供 —— 这个端口一直是本应用 dev server 用的，现在也是 web 头的，`/api` 同源。`lucky web` 启动该后端、打印 URL、交给默认浏览器——不涉及 Electron。桌面壳加载的是**同一个 URL**，所以两个宿主是同一个 origin —— 同一个文档、同一套存储偏好。
 
 应用是一个共享的 `index.html` 入口，按 `?window=` 分发（空 = 桌宠，另有 `console`、`agents`、`flyout`、`ask`、`approval`、`bubbles`），`ask.html` 与 `approval.html` 是独立的轻量入口，让这两个弹窗跳过共享 chunk。重型 vendor（pixi、CodeMirror、图表、shiki）按窗口切分，一个窗口只下载它真正 import 的部分。
 

@@ -1,21 +1,18 @@
-/** Build and launch the unpackaged Electron shell against the web app's dev
- *  server (dsh desktop's `scripts/dev.ts`). The shell (main + preload) is built
- *  with `tsc` + `tsdown`; the web app runs on its own vite server, which the
- *  shell loads because `ELECTRON_RENDERER_URL` is set — the same switch a
- *  packaged run leaves unset, loading `lucky-app://app/` instead. */
+/** Build and launch the unpackaged Electron shell (dsh desktop's
+ *  `scripts/dev.ts`). The shell (main + preload) is built with `tsc` + `tsdown`;
+ *  the shell then starts the backend, which serves the web application, and the
+ *  windows load that application at its own address — there is no separate dev
+ *  server, the way dsh's own desktop development has none. Rebuild the web app
+ *  (`pnpm build:web`, or its `vite build --watch`) and reload the window. */
 
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { resolve, dirname, join } from 'node:path'
+import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { ensureUtf8Console } from '@lucky/util-core/console.js'
-import { WEB_PORT } from '@lucky/contracts/app-config.js'
 
 const APP_ROOT = resolve(import.meta.dirname, '..')
-const WEB_ROOT = resolve(APP_ROOT, '..', 'web')
-const RENDERER_PORT = Number(process.env.LUCKY_RENDERER_PORT ?? WEB_PORT)
-const RENDERER_URL = `http://localhost:${String(RENDERER_PORT)}`
 
 function run(command: string, args: readonly string[], env = process.env): Promise<void> {
   return new Promise((resolvePromise, reject) => {
@@ -40,29 +37,13 @@ async function runScript(script: string): Promise<void> {
   await run(runsOnNode ? process.execPath : manager, runsOnNode ? [manager, 'run', script] : ['run', script])
 }
 
-/** Poll the renderer's dev server until it answers, so electron never loads a
- *  URL that is not serving yet. Bounded: a server that never comes up fails the
- *  launch instead of hanging it. */
-async function waitForRenderer(url: string, timeoutMs = 30_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    try {
-      await fetch(url, { signal: AbortSignal.timeout(1_000) })
-      return
-    } catch {
-      await new Promise(resolvePromise => setTimeout(resolvePromise, 200))
-    }
-  }
-  throw new Error(`desktop development: the renderer never answered at ${url}`)
-}
-
 async function launchElectron(): Promise<number> {
   const require = createRequire(import.meta.url)
   const electron: unknown = require('electron')
   if (typeof electron !== 'string') throw new Error('desktop development: the electron executable is unavailable')
   const child = spawn(electron, [APP_ROOT], {
     cwd: APP_ROOT,
-    env: { ...process.env, ELECTRON_RENDERER_URL: RENDERER_URL },
+    env: process.env,
     stdio: 'inherit',
   })
   return new Promise((resolvePromise, reject) => {
@@ -81,25 +62,10 @@ async function main(): Promise<void> {
     }
   }
 
-  // The web app's own vite server, in this process's child so it dies with the
-  // launcher rather than outliving it on a pinned port. Located from the web
-  // app's manifest: the package declares the binary but does not export it.
-  const require = createRequire(join(WEB_ROOT, 'package.json'))
-  const viteBin = resolve(dirname(require.resolve('vite/package.json')), 'bin', 'vite.js')
-  const vite = spawn(process.execPath, [viteBin], {
-    cwd: WEB_ROOT,
-    env: process.env,
-    stdio: 'inherit',
-  })
-  try {
-    await waitForRenderer(RENDERER_URL)
-    process.exitCode = await launchElectron()
-  } finally {
-    vite.kill()
-  }
+  process.exitCode = await launchElectron()
 }
 
-// This launcher owns the console every child prints into (tsc, vite, the
-// Electron GUI binary, which cannot reliably change a code page itself).
+// This launcher owns the console every child prints into (tsc, the Electron GUI
+// binary, which cannot reliably change a code page itself).
 ensureUtf8Console()
 await main()

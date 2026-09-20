@@ -12,7 +12,7 @@
   },
   "scripts": {
     "serve": "pnpm --filter lucky serve",
-    "desktop": "pnpm --filter lucky-live2d dev",
+    "desktop": "pnpm --filter @lucky/web build && pnpm --filter lucky-live2d dev",
     "dev": "concurrently -n server,desktop -c cyan,magenta \"pnpm serve\" \"pnpm desktop\"",
     "build": "pnpm --filter lucky build && node scripts/build-plugins.mjs && pnpm --filter @lucky/web build && pnpm --filter lucky-live2d build",
     "build:plugins": "node scripts/build-plugins.mjs",
