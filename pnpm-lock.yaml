@@ -548,6 +548,9 @@ importers:
       '@lucky/bootstrap':
         specifier: workspace:*
         version: link:../../boot/bootstrap
+      '@lucky/contracts':
+        specifier: workspace:*
+        version: link:../../client/contracts
       '@lucky/dsh-core':
         specifier: workspace:*
         version: link:../../dsh/core

@@ -10,10 +10,11 @@ import { createRequire } from 'node:module'
 import { resolve, dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { ensureUtf8Console } from '@lucky/util-core/console.js'
+import { WEB_PORT } from '@lucky/contracts/app-config.js'
 
 const APP_ROOT = resolve(import.meta.dirname, '..')
 const WEB_ROOT = resolve(APP_ROOT, '..', 'web')
-const RENDERER_PORT = Number(process.env.LUCKY_RENDERER_PORT ?? 5173)
+const RENDERER_PORT = Number(process.env.LUCKY_RENDERER_PORT ?? WEB_PORT)
 const RENDERER_URL = `http://localhost:${String(RENDERER_PORT)}`
 
 function run(command: string, args: readonly string[], env = process.env): Promise<void> {

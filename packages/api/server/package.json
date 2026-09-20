@@ -34,6 +34,7 @@
     "@lucky/api-types": "workspace:*",
     "@lucky/assets": "workspace:*",
     "@lucky/bootstrap": "workspace:*",
+    "@lucky/contracts": "workspace:*",
     "@lucky/dsh-core": "workspace:*",
     "@lucky/events": "workspace:*",
     "@lucky/home-paths": "workspace:*",

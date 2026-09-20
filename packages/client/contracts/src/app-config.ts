@@ -17,6 +17,11 @@ export const WINDOW_DEFAULTS = {
   defaultHeight: 360,
 } as const
 
+/** The port the web application is served on. The web head binds the whole
+ *  backend — the document and `/api` — here, so the page and its API share one
+ *  origin; it is the address the desktop's dev server has always used. */
+export const WEB_PORT = 5173
+
 /** Filename pattern for the preload entry point. */
 export const PRELOAD_GLOB = 'index.*'
 

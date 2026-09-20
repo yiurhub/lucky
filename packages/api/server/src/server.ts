@@ -5,6 +5,7 @@ import { Scalar } from '@scalar/hono-api-reference'
 import { Hono } from 'hono'
 import { faviconPath } from '@lucky/assets'
 import { getApiPort } from '@lucky/settings/store.js'
+import { WEB_PORT } from '@lucky/contracts/app-config.js'
 import { initCoreServices, isCoreInitialised } from '@lucky/bootstrap'
 import { listSessions } from '@lucky/session/sessions.js'
 import { openapiSpec } from './openapi.js'
@@ -37,7 +38,10 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
 
   const sessions = await listSessions()
 
-  const port = getApiPort()
+  // The web head binds the web application's port: the document and `/api`
+  // share it, which is what lets a browser tab be the whole product. The
+  // API-only head keeps the configured port.
+  const port = options.web ? WEB_PORT : getApiPort()
   const app = new Hono()
 
   app.use('*', corsMiddleware)

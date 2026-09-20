@@ -7,6 +7,7 @@ import { resolve } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { dshTokenSheets } from '@lucky/ui-theme/dsh-tokens.js'
+import { WEB_PORT } from '@lucky/contracts/app-config.js'
 
 /** dsh ships its design tokens as strings build-inlined into the theme
  *  package's client bundle, not as stylesheets (`@lucky/ui-theme/dsh-tokens`).
@@ -35,7 +36,7 @@ export default defineConfig(({ mode }) => ({
   // port that drifts to 5174 because a stale instance still holds 5173 is a
   // different origin with an empty store — the prefs silently read as
   // defaults. `strictPort` turns that into a loud failure instead.
-  server: { port: 5173, strictPort: true },
+  server: { port: WEB_PORT, strictPort: true },
   plugins: [dshTokenSheetPlugin(), react()],
   // css-modules export both dashed and camel keys — settings panel
   // class lists map by their original dashed names (see ui/settings/scoped.ts).
