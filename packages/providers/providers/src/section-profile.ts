@@ -111,14 +111,7 @@ export function chatRows(provider: Provider): PiAiModelRow[] {
     const row: PiAiModelRow = { id: m.id, input: modalityOf(m) }
     if (m.name) row.name = m.name
     if (typeof m.contextWindow === 'number') row.contextWindow = m.contextWindow
-    // dsh reads a declared `maxTokens` as this model's per-request default and
-    // sends it on every call; a value it inherits from its own catalog, or the
-    // route's `defaultMaxTokens`, stays a capability and is never sent. The
-    // number lucky fills for a model that names none is neither the model's
-    // real cap nor a choice someone made, so it is left to dsh: declaring it
-    // asks the endpoint for an output budget it may refuse (zhipu's coding
-    // endpoint caps at 131072 against the 256k fill).
-    if (typeof m.maxTokens === 'number' && m.maxTokens !== DEFAULT_MAX_TOKENS) row.maxTokens = m.maxTokens
+    if (typeof m.maxTokens === 'number') row.maxTokens = m.maxTokens
     if (m.output) row.output = m.output
     if (m.cost) row.cost = m.cost
     if (m.url) row.url = m.url

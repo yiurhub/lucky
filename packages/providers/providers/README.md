@@ -105,8 +105,6 @@ The second idea is that the projection is lossy in one direction only: it carrie
 
 Chat-capable row projection lives in `chatRows` (in `section-profile.js`): text input and text output only, `input` reduced to `text`/`image`, the row written whole (`output`/`cost`/`url` ride into the section), and an effort declaration attached — the shared level dict where the protocol's effort vocabulary is protocol-level (Responses `reasoning.effort`, Anthropic adaptive `effort`), `false` on the schema opt-out, and *nothing* on a local openai-completions endpoint (pi-ai ships no capability for those gateways, so "no claim" is the honest answer). `EFFORT_LEVELS` maps `off` to a null wire value — pi-ai reads an absent entry as "supported, send nothing".
 
-`maxTokens` is the one filled capacity the projection withholds: dsh reads a declared `maxTokens` as that model's per-request default and sends it on every call, while a value it inherits (its catalog, then the route's `defaultMaxTokens`) stays a capability and is never sent. The 256,000 lucky fills is neither the model's real cap nor anyone's choice, so it is left to dsh — declaring it asked zhipu's coding endpoint (cap 131,072) for an output budget it refused, turning every turn into `400 INVALID_REQUEST`. A real cap — the catalog's, or one a person set — is still declared.
-
 Because the declaration is a dict written into the section, drift is possible: the boot also runs a one-time heal that rewrites rows whose stored declaration is missing or stale, and leaves correct rows untouched. `effortsKey` gives an order-proof equality form, since dict key order carries no meaning.
 
 ### The merged view

@@ -62,24 +62,18 @@ void test('the effort flag projects onto the pi-ai spelling, not its own', () =>
   assert.equal('effort' in (row ?? {}), false)
 })
 
-void test('the filled output budget is not declared as a request default', () => {
-  // dsh sends a declared `maxTokens` on every call and only a declared one, so
-  // lucky's fill (which is not the model's cap and nobody chose) stays out.
-  const filled = {
-    ...provider,
-    models: [{ id: 'm', name: 'M', input: ['text'], maxTokens: DEFAULT_MAX_TOKENS }],
-  } as unknown as Provider
-  assert.equal('maxTokens' in (chatRows(filled)[0] ?? {}), false)
-
-  // A real cap — the catalog's, or one a person set — is still declared.
+void test('a declared output budget is written as it stands', () => {
   const capped = {
     ...provider,
-    models: [{ id: 'm', name: 'M', input: ['text'], maxTokens: 131_072 }],
+    models: [
+      { id: 'm', name: 'M', input: ['text'], maxTokens: DEFAULT_MAX_TOKENS },
+      { id: 'n', name: 'N', input: ['text'], maxTokens: 131_072 },
+    ],
   } as unknown as Provider
-  assert.equal(chatRows(capped)[0]?.maxTokens, 131_072)
-
-  // The filled value never reaches the profile dsh reads.
-  assert.equal(desiredProfile('example', filled)?.models?.[0]?.maxTokens, undefined)
+  // dsh's own write is `{...model}`: whatever the row holds, including the
+  // output budget, lands in the section unchanged.
+  assert.deepEqual(chatRows(capped).map(r => r.maxTokens), [DEFAULT_MAX_TOKENS, 131_072])
+  assert.equal(desiredProfile('example', capped)?.models?.[1]?.maxTokens, 131_072)
 })
 
 void test('dsh keeps the row’s lucky-side facts', () => {

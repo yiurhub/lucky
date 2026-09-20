@@ -266,26 +266,20 @@ export async function initProvidersBridge(getCtx: () => Promise<Context>): Promi
     for (const [key, profile] of Object.entries(current)) {
       await adoptProfile(ctx, key, profile)
     }
-    // One-time projection heal: section rows the projection no longer writes
-    // are rewritten so the section matches what dispatch may read. Two are —
-    // an effort declaration that no longer matches (missing from a row written
-    // before the declaration shipped, or stale from a row written when every
-    // chat model claimed the dict, e.g. a local ollama endpoint), and an output
-    // budget still declaring lucky's fill for a model that names none, which
-    // dsh would send as the request's `max_tokens`. Correct rows are left
+    // One-time projection heal: section rows whose effort declaration no
+    // longer matches the projection — missing (written before the declaration
+    // shipped) or stale (written when every chat model claimed the dict,
+    // e.g. a local ollama endpoint) — are rewritten so the declared
+    // vocabulary names only what dispatch may send. Correct rows are left
     // untouched.
     for (const [key, provider] of Object.entries(store.providers)) {
       if (!provider) continue
       const desired = desiredProfile(key, provider)
       if (!desired) continue
       const existingRows = new Map((current[key]?.models ?? []).map(m => [m.id, m]))
-      const stale = desired.models?.some((m) => {
-        const row = existingRows.get(m.id)
-        return (
-          effortsKey(m.reasoningEfforts) !== effortsKey(row?.reasoningEfforts) ||
-          row?.maxTokens === DEFAULT_MAX_TOKENS
-        )
-      })
+      const stale = desired.models?.some(
+        m => effortsKey(m.reasoningEfforts) !== effortsKey(existingRows.get(m.id)?.reasoningEfforts),
+      )
       if (stale) await persistProvider(ctx, key, provider)
     }
   }
