@@ -7,8 +7,11 @@
  *  the main process uses pino, whose worker is a separate file on disk, and
  *  sherpa-onnx-node, whose binding is a native `.node` — inlining either leaves
  *  the artifact pointing at a file that was never emitted. Those two (plus
- *  pino's pretty transport) stay external and ship in the staged closure; every
- *  other dependency, workspace packages included, is bundled. */
+ *  pino's pretty transport) are named explicitly, and every other third-party
+ *  dependency stays external too: the staged app closure ships them and the
+ *  packaging verifies each one is there. What is bundled is the workspace
+ *  packages — they are consumed as TypeScript sources, so nothing else can read
+ *  them at runtime. */
 
 import { existsSync, readFileSync } from 'node:fs'
 import { isAbsolute, resolve } from 'node:path'
@@ -72,11 +75,15 @@ const node: Partial<UserConfig> = {
   deps: {
     neverBundle: ['electron', ...RUNTIME_ASSET_DEPENDENCIES],
     // tsdown externalizes `package.json` dependencies by default (its node
-    // platform rule); dsh's shape is the opposite — only `electron` stays
-    // external, so this opts every other dependency, workspace packages
-    // included, back into the bundle. `neverBundle` still wins for the three
-    // whose files must ship beside the artifact.
-    alwaysBundle: [/.*/],
+    // platform rule) — the right rule here: a third-party dependency is staged
+    // beside the app and verified present, so bundling it would only duplicate
+    // it. The workspace packages are the exception and the only exception —
+    // they are consumed as TypeScript sources through their `exports` map, so
+    // they have to be inlined. An empty `onlyBundle` asserts the same thing
+    // about every node_modules dependency: one that ever reaches the bundle
+    // fails the build instead of quietly shipping a second copy.
+    alwaysBundle: [/^@lucky\//],
+    onlyBundle: [],
   },
 }
 

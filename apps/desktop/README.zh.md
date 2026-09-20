@@ -6,7 +6,7 @@
 
 渲染层是单个共用的 `index.html` 入口，按 `?window=` 分派 —— 空值即宠物窗口，另有 `console`、`agents`、`flyout`、`bubbles` —— `ask.html` 与 `approval.html` 是专用的轻量入口，使这两个弹窗跳过共用 chunk。agents 窗口不是一个页面：它是一个 `WebContentsView`，导航到内嵌 dsh host 自己的 URL，并注入 dsh 的 token 样式表。
 
-两条构建链产出这个应用。`src/` 是一个扁平 TypeScript 程序，由 `tsc -b` 编译、`tsdown` 打包成 `lib/main.js`（ESM）与 `lib/preload.cjs`（CJS，因为沙箱化的 preload 即使身处 ESM 包中也是 CommonJS）。`renderer/` 是一个浏览器应用，有自己的 vite 配置，构建到 `dist/`。这个切分很关键：主进程把 `pino`、`pino-pretty`、`sherpa-onnx-node` 外部化（它们的 worker 与原生绑定必须存在于产物旁边），其余一切 —— 包括工作区包 —— 全部内联。
+两条构建链产出这个应用。`src/` 是一个扁平 TypeScript 程序，由 `tsc -b` 编译、`tsdown` 打包成 `lib/main.js`（ESM）与 `lib/preload.cjs`（CJS，因为沙箱化的 preload 即使身处 ESM 包中也是 CommonJS）。`renderer/` 是一个浏览器应用，有自己的 vite 配置，构建到 `dist/`。这个切分很关键：主进程把**所有第三方依赖**外部化 —— `pino`、`pino-pretty`、`sherpa-onnx-node` 是按名点出（它们的 worker 与原生绑定必须存在于产物旁边），其余则因为 staged app closure 本来就会随包发出 —— 只内联工作区包，它们是以 TypeScript 源码的形式被消费的。一旦有第三方模块进了 bundle，构建会直接失败，而不是悄悄多发一份副本。
 
 ## Develop
 
