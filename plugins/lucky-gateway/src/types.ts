@@ -50,7 +50,6 @@ export interface SessionResetPolicy {
   idleMinutes: number
   notify: boolean
   notifyExcludePlatforms: string[]
-  bgProcessMaxAgeHours: number
 }
 
 export const DEFAULT_RESET_POLICY: SessionResetPolicy = {
@@ -59,7 +58,6 @@ export const DEFAULT_RESET_POLICY: SessionResetPolicy = {
   idleMinutes: 1440,
   notify: true,
   notifyExcludePlatforms: ['api_server', 'webhook'],
-  bgProcessMaxAgeHours: 24,
 }
 
 /** One configured gateway instance (config.py:594): the adapter type plus how
@@ -78,6 +76,10 @@ export interface PlatformConfig {
   credentialRefs: Record<string, string>
   homeChannel?: HomeChannel
   replyToMode: 'off' | 'first' | 'all'
+  /** Whether a cold (re)connect announces itself in the chat the instance
+   *  talks to. Off by default: an operator who wants the notice turns it on,
+   *  and an automatic transport reconnect never announces — a flapping socket
+   *  would otherwise turn the notice into spam. */
   gatewayRestartNotification: boolean
   typingIndicator: boolean
   typingStatusText?: string
@@ -92,7 +94,7 @@ export function defaultPlatformConfig(platform: string): PlatformConfig {
     enabled: false,
     credentialRefs: {},
     replyToMode: 'first',
-    gatewayRestartNotification: true,
+    gatewayRestartNotification: false,
     typingIndicator: true,
     extra: {},
   }

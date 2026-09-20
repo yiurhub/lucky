@@ -668,12 +668,14 @@ export function PlatformForm({
               />
             </label>
           )}
-          <Toggle
-            checked={current.gatewayRestartNotification}
-            onChange={(v) => { patchCurrent({ gatewayRestartNotification: v }) }}
-            label="网关重启通知"
-          />
-
+          <div className={m('gw-field')}>
+            <Toggle
+              checked={current.gatewayRestartNotification}
+              onChange={(v) => { patchCurrent({ gatewayRestartNotification: v }) }}
+              label="网关重启通知"
+            />
+            <span className={m('gw-field-hint')}>开启后，网关启动或手动重连成功时会往该实例的聊天发一条通知；掉线后的自动恢复不通知。</span>
+          </div>
           <Modal
             open={confirmReset}
             title={

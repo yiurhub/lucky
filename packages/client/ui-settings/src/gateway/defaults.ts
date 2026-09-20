@@ -8,7 +8,7 @@ export function defaultPlatformConfig(platform: string): PlatformConfig {
     enabled: false,
     credentialRefs: {},
     replyToMode: 'first',
-    gatewayRestartNotification: true,
+    gatewayRestartNotification: false,
     typingIndicator: true,
     extra: {},
   }

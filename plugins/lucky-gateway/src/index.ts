@@ -23,13 +23,7 @@ import {
   gatewayConfigExists,
   secretRef,
 } from './config.js'
-import {
-  migrateGatewaySecrets,
-  resolveSecrets,
-  secretSlotsOf,
-  type CredentialFace,
-  type MigrationPlan,
-} from './migrate.js'
+import { resolveSecrets, secretSlotsOf, type CredentialFace } from './secrets.js'
 import type {
   DeliveryTarget,
   PlatformConfig,
@@ -348,6 +342,13 @@ async function connectPlatform(instanceId: string, config: PlatformConfig, isRec
       adapters.set(instanceId, adapter)
       status.set(instanceId, { platform: config.platform, state: 'connected' })
       log.info(`connected ${instanceId} (${config.platform})`)
+      // The instance asks to be announced: a cold (re)connect says so in the
+      // chat it talks to, an automatic reconnect stays silent. No known chat
+      // (never spoken to, no home channel) means nothing to announce.
+      if (resolved.gatewayRestartNotification && !isReconnect) {
+        const chat = lastChat.get(instanceId) ?? resolved.homeChannel?.chatId
+        if (chat) void adapter.send(chat, '◐ 网关已重启，连接已恢复。').catch(() => undefined)
+      }
     } else {
       status.set(instanceId, { platform: config.platform, state: 'error', error: 'connect returned false' })
     }
@@ -998,16 +999,14 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
         if (claimed !== id) clearTurn(claimed)
       }
     })
-    // The migration and the boot both read the credential seam, and this row
-    // applies concurrently with the provider that composes it — a strict read
-    // here sees a still-initializing service as absent, which would abort the
-    // migration before it converted the file. `inject` is the seam that waits.
+    // An instance resolves its declared credential references at connect, and
+    // this row applies concurrently with the provider that composes the seam —
+    // a strict read here would see a still-initializing service as absent.
+    // `inject` is the seam that waits.
     ctx.inject(['credentials'], () => {
       void (async () => {
         try {
           if (!(await gatewayConfigExists())) return
-          const plan: MigrationPlan | null = await migrateGatewaySecrets(credentialSeam())
-          if (plan) log.info({ secrets: plan.secrets.length }, 'gateway config migrated to credential references')
           await initGateway()
         } catch (e) {
           log.error({ err: errorMessage(e) }, 'initGateway failed — instances offline')
@@ -1019,25 +1018,3 @@ export function apply(ctx: Context, _config: ResolvedConfig): void {
     }
   }, 'lucky-gateway.apply()')
 }
-
-export type { BasePlatformAdapter, PlatformAdapterFactory } from './base-adapter.js'
-export type {
-  PlatformConfig,
-  GatewayConfig,
-  DeliveryTarget,
-  SendResult,
-  HomeChannel,
-  SessionContext,
-  SessionSource,
-  Platform,
-  InboundMessage,
-} from './types.js'
-export { parseDeliveryTarget, defaultGatewayConfig, defaultPlatformConfig } from './types.js'
-export {
-  loadGatewayConfig,
-  platformConfigFromDict,
-  gatewayConfigExists,
-  secretRef,
-  credentialRefsOf,
-} from './config.js'
-export { migrateGatewaySecrets, planSecretMigration, resolveSecrets } from './migrate.js'

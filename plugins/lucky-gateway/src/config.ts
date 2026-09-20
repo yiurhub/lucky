@@ -4,9 +4,8 @@
  *  field semantics + Platform values are verbatim from Hermes so a config is
  *  portable with a key-rename). Hot-reloaded on file mtime change.
  *
- *  Secrets never live here: an instance carries credential *references*, and
- *  a pre-migration file that still holds plaintext has it moved into the dsh
- *  credential store once (`migrate.ts`) rather than read back. */
+ *  Secrets never live here: an instance carries credential *references*, which
+ *  the adapter resolves through the dsh credential store at connect. */
 import { readFile, writeFile, mkdir, access } from 'fs/promises'
 import { join } from 'path'
 import { homedir } from 'node:os'
@@ -43,10 +42,6 @@ export function credentialRefsOf(instanceId: string, raw: unknown): Record<strin
   return Object.fromEntries(slots.map(slot => [slot, secretRef(instanceId, slot)]))
 }
 
-/** Retired picker value (one session per chat): nothing mints it any more, and
- *  a file still carrying it reads as unbound — which is per-chat itself. */
-const RETIRED_PER_CHAT = 'per-chat'
-
 /** Parse one instance entry (config.py:660 from_dict). `platform` is required:
  *  an entry without it is a pre-instance file, which the migration converts
  *  before this ever runs. */
@@ -56,17 +51,16 @@ export function platformConfigFromDict(id: string, data: Record<string, unknown>
   if (typeof platform !== 'string' || !platform) {
     throw new Error(`gateway instance "${id}" has no platform — run the gateway config migration`)
   }
-  const sessionId = data.session_id === RETIRED_PER_CHAT ? '' : data.session_id
   return {
     platform,
     enabled: coerceBool(data.enabled, false),
-    ...(typeof sessionId === 'string' && sessionId ? { sessionId } : {}),
+    ...(typeof data.session_id === 'string' && data.session_id ? { sessionId: data.session_id } : {}),
     credentialRefs: credentialRefsOf(id, data.credential_refs),
     homeChannel: data.home_channel as PlatformConfig['homeChannel'],
     replyToMode: (data.reply_to_mode as PlatformConfig['replyToMode'] | undefined) ?? 'first',
     gatewayRestartNotification: coerceBool(
       data.gateway_restart_notification ?? extra.gateway_restart_notification,
-      true,
+      false,
     ),
     typingIndicator: coerceBool(data.typing_indicator ?? extra.typing_indicator, true),
     typingStatusText: (data.typing_status_text ?? extra.typing_status_text) as string | undefined,

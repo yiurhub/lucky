@@ -47,7 +47,6 @@ export interface SessionResetPolicy {
   idleMinutes: number
   notify: boolean
   notifyExcludePlatforms: string[]
-  bgProcessMaxAgeHours: number
 }
 
 export interface PlatformConfig {
@@ -67,6 +66,7 @@ export interface PlatformConfig {
   credentialConfigured?: Record<string, boolean>
   homeChannel?: { platform?: string; chatId?: string; name?: string; threadId?: string; userId?: string }
   replyToMode: 'off' | 'first' | 'all'
+  /** Announce a cold (re)connect in the chat the instance talks to. */
   gatewayRestartNotification: boolean
   typingIndicator: boolean
   typingStatusText?: string
