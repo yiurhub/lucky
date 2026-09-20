@@ -20,6 +20,7 @@ import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import type { SettingsNamespace } from '@deepseek-ai/dsh-settings'
 import type { Context } from '@deepseek-ai/cordis'
 import { getPreset, ROUTE_PRESET_ALIAS, CURATED_MODELS } from './presets.js'
+import { deriveKeyRef, desiredProfile, modalityOf, type PiAiModelRow, type PiAiProfile } from './section-profile.js'
 import { setStoredCredential } from '@lucky/dsh-core/credentials.js'
 import { getLuckyDir } from '@lucky/home-paths'
 import { loadConfig } from '@lucky/settings/store.js'
@@ -97,69 +98,11 @@ export function loadLocalStore(): StoreShape {
 /** The shared section whose provider profiles the stock Models page renders. */
 const EDITOR_NS = 'llm-pi-ai' as SettingsNamespace
 
-/** Lucky wire protocol (cc-switch vocabulary) → pi-ai protocol id. */
-const PI_AI_API: Record<string, string> = {
-  openai_chat: 'openai-completions',
-  openai_responses: 'openai-responses',
-  anthropic: 'anthropic-messages',
-}
 /** pi-ai protocol id → lucky wire protocol, for adopting page-created routes. */
 const LUCKY_API: Record<string, string> = {
   'openai-completions': 'openai_chat',
   'openai-responses': 'openai_responses',
   'anthropic-messages': 'anthropic',
-}
-
-/** ui-settings-models `deriveKeyRef` verbatim — the conventional credential
- *  reference a Models-page row resolves its key through. */
-function deriveKeyRef(provider: string): string {
-  return `${provider.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_API_KEY`
-}
-
-/** One pi-ai profile model row (a structural subset of the section's schema). */
-interface PiAiModelRow {
-  id: string
-  name?: string
-  contextWindow?: number
-  maxTokens?: number
-  input: string[]
-  /** pi-ai `reasoningEfforts`: the offered thinking levels and their wire
-   *  spellings, `false` pinning a non-reasoning model. */
-  reasoningEfforts?: false | Record<string, string | null>
-}
-
-/** The offered thinking levels and their wire spellings, declared only where
- *  the bridged protocol's effort parameter is a protocol-level vocabulary
- *  these spellings are drawn from. `off` carries no wire value — pi-ai reads
- *  the absent entry as "supported, send nothing". */
-const EFFORT_LEVELS: Record<string, string | null> = { off: null, low: 'low', medium: 'medium', high: 'high' }
-
-/** Loopback endpoint — the local OpenAI-compatible server class (ollama /
- *  LM Studio defaults). pi-ai's dispatch recognizes no gateway family for
- *  these, so the effort value is per-model server truth (a boolean think for
- *  qwen3-class models, an effort enum only for gpt-oss-class ones) and no
- *  dict can be attested. */
-function isLocalEndpoint(baseUrl: string): boolean {
-  try {
-    const host = new URL(baseUrl).hostname.toLowerCase()
-    return host === 'localhost' || host === '::1' || /^127(?:\.\d+){3}$/.test(host)
-  } catch {
-    return false
-  }
-}
-
-/** The declaration one chat model row projects: the shared dict where the
- *  protocol's effort vocabulary is protocol-level (Responses
- *  `reasoning.effort` and Anthropic adaptive `effort` both enumerate
- *  low/medium/high, and Anthropic's non-adaptive path sends a token budget
- *  instead of the string); nothing on a local openai-completions endpoint —
- *  omitting inherits the installed catalog's capability when pi-ai ships one
- *  (it ships none for these gateways), the contract's "no claim"; `false` on
- *  the schema opt-out. */
-function effortDeclaration(api: string | undefined, baseUrl: string, m: Model): PiAiModelRow['reasoningEfforts'] {
-  if (m.effort === false) return false
-  if (api === 'openai-completions' && isLocalEndpoint(baseUrl)) return undefined
-  return EFFORT_LEVELS
 }
 
 /** Order-proof equality form of a stored declaration (dict key order in the
@@ -173,15 +116,6 @@ function effortsKey(efforts: PiAiModelRow['reasoningEfforts']): string {
     .join('&')
 }
 
-/** One pi-ai provider profile (what the section stores per route key). */
-interface PiAiProfile {
-  apiKeyEnv?: string
-  api?: string
-  baseURL?: string
-  displayName?: string
-  models?: PiAiModelRow[]
-}
-
 type SectionOp = { op: 'set'; path: string[]; value: unknown } | { op: 'unset'; path: string[] }
 
 function profileDict(section: unknown): Record<string, PiAiProfile> {
@@ -189,45 +123,6 @@ function profileDict(section: unknown): Record<string, PiAiProfile> {
     string,
     PiAiProfile
   >
-}
-
-/** pi-ai accepts `text`/`image` only. */
-function modalityOf(model: { input?: readonly string[] }): ('text' | 'image')[] {
-  return (model.input ?? []).includes('image') ? ['text', 'image'] : ['text']
-}
-
-/** Chat-capable store models → pi-ai rows. */
-function chatRows(provider: Provider): PiAiModelRow[] {
-  const api = PI_AI_API[provider.api]
-  const out: PiAiModelRow[] = []
-  for (const m of provider.models) {
-    if (!m.input.includes('text')) continue
-    if ((m.output ?? ['text'])[0] !== 'text') continue
-    const row: PiAiModelRow = { id: m.id, input: modalityOf(m) }
-    if (m.name) row.name = m.name
-    if (typeof m.contextWindow === 'number') row.contextWindow = m.contextWindow
-    if (typeof m.maxTokens === 'number') row.maxTokens = m.maxTokens
-    const efforts = effortDeclaration(api, provider.baseUrl, m)
-    if (efforts !== undefined) row.reasoningEfforts = efforts
-    out.push(row)
-  }
-  return out
-}
-
-/** The pi-ai profile for one provider, or undefined when the section cannot
- *  serve it (no chat models, or a protocol this build has no id for). */
-function desiredProfile(key: string, provider: Provider): PiAiProfile | undefined {
-  const rows = chatRows(provider)
-  if (rows.length === 0) return undefined
-  const api = PI_AI_API[provider.api]
-  if (!api) return undefined
-  return {
-    api,
-    ...(provider.apiKey ? { apiKeyEnv: deriveKeyRef(key) } : {}),
-    ...(provider.baseUrl ? { baseURL: provider.baseUrl } : {}),
-    ...(provider.displayName && provider.displayName !== key ? { displayName: provider.displayName } : {}),
-    models: rows,
-  }
 }
 
 interface DshSettings {
@@ -287,10 +182,10 @@ async function adoptProfile(ctx: Context, key: string, profile: PiAiProfile): Pr
       /* unreadable ref — keyless until the page stores one */
     }
   }
-  // The section's schema is a closed set, so every field lucky keeps that it
-  // cannot declare — a model's `output` modalities, its cost/url, the
-  // provider's icon/category/websiteUrl — survives from the record already in
-  // memory. Rebuilding from the section alone blanks them on every adopt.
+  // One row per model, its lucky-side facts read back from the section row that
+  // carried them. `prev` stays under it for the provider-level fields the
+  // projection never writes (icon/category/websiteUrl) and for section rows
+  // written before the model rows carried their own.
   const prev = store.providers[key]
   const seen = new Set<string>()
   const models: Model[] = (profile.models ?? []).map((row) => {
@@ -303,6 +198,9 @@ async function adoptProfile(ctx: Context, key: string, profile: PiAiProfile): Pr
     }
     if (typeof row.contextWindow === 'number') model.contextWindow = row.contextWindow
     if (typeof row.maxTokens === 'number') model.maxTokens = row.maxTokens
+    if (Array.isArray(row.output)) model.output = row.output
+    if (row.cost) model.cost = row.cost
+    if (typeof row.url === 'string') model.url = row.url
     // Round-trip the effort declaration: a declared dict (or `false`) maps
     // back onto the schema's `effort` flag so re-projection is stable.
     if (row.reasoningEfforts !== undefined) model.effort = row.reasoningEfforts !== false
