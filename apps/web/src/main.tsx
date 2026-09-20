@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import luckyIcon from './brand.js'
 import { StoresProvider } from '@lucky/client-runtime/stores/index.js'
 import { applyDshTheme, connectDshThemeBridge } from '@lucky/ui-theme/theme.js'
+import { shell } from '@lucky/client-runtime/host.js'
 import '@lucky/ui-theme/dsh-theme.css'
 import './style.css'
 import '@lucky/chat/generative-ui/gu.css'
@@ -57,11 +58,15 @@ if (winName === 'console') {
       <StoresProvider>
         <QueryClientProvider client={queryClient}>
           <div className="console-lucky">
-            <Titlebar
-              variant="standard"
-              title="Lucky Live2D"
-              icon={<img src={luckyIcon} alt="Lucky" draggable={false} />}
-            />
+            {/* The titlebar is this window's OS chrome — a shell draws it,
+                a browser tab already has one. */}
+            {shell === null ? null : (
+              <Titlebar
+                variant="standard"
+                title="Lucky Live2D"
+                icon={<img src={luckyIcon} alt="Lucky" draggable={false} />}
+              />
+            )}
             <div className="console-lucky-body">
               <Settings />
             </div>

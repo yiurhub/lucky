@@ -52,11 +52,15 @@ export function AgentsShell(): React.JSX.Element {
   return (
     <div className="agents-shell">
       <div ref={chromeRef}>
-        <Titlebar
-          variant="standard"
-          title="Lucky Agents"
-          icon={<img src={luckyIcon} alt="Lucky" draggable={false} />}
-        />
+        {/* This window's OS chrome — the shell draws it, and the dsh app it
+            hosts is only reachable through the shell anyway. */}
+        {shell === null ? null : (
+          <Titlebar
+            variant="standard"
+            title="Lucky Agents"
+            icon={<img src={luckyIcon} alt="Lucky" draggable={false} />}
+          />
+        )}
       </div>
       <div className="agents-shell-body">
         {host ? null : (

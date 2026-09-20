@@ -29,7 +29,7 @@ const CustomVoicesSchema = z.record(z.string(), z.array(VoiceSchema))
 export const SettingsSchema = z
   .object({
     sessionId: z.string().min(1).default('main'),
-    apiBaseUrl: z.string().url().default('http://localhost:5173'),
+    apiBaseUrl: z.string().url().default('http://127.0.0.1:5173'),
     alwaysOnTop: z.boolean().default(true),
     ttsEnabled: z.boolean().default(TTS_DEFAULTS.ttsEnabled),
     autoPlayTTS: z.boolean().default(TTS_DEFAULTS.autoPlayTTS),
@@ -80,10 +80,10 @@ export const SettingsPatchSchema = z.object({
 })
 
 const SETTINGS_DIR = join(homedir(), '.lucky')
-/** The desktop backend's old address — the API-only head, before the desktop
- *  started sharing the web head's instance. A file still holding it is
- *  migrated; an address the user typed themselves is left alone. */
-const LEGACY_API_BASE_URL = 'http://localhost:14521'
+/** An address this app wrote itself at some point and no longer uses. A file
+ *  still holding one is migrated to the current default; an address the user
+ *  typed themselves is left alone. */
+const LEGACY_API_BASE_URLS = ['http://localhost:14521', 'http://localhost:5173']
 const SETTINGS_FILE = join(SETTINGS_DIR, 'live2d-config.json')
 
 function ensureDir(): void {
@@ -135,9 +135,9 @@ export function loadSettings(): Settings {
     const def = SettingsSchema.parse(raw)
     // Migration: the desktop now talks to the web head, which a browser reaches
     // at the same address — one instance instead of two.
-    if (def.apiBaseUrl === LEGACY_API_BASE_URL) {
+    if (LEGACY_API_BASE_URLS.includes(def.apiBaseUrl)) {
       def.apiBaseUrl = SettingsSchema.parse({}).apiBaseUrl
-      log.info(`settings: apiBaseUrl ${LEGACY_API_BASE_URL} -> ${def.apiBaseUrl}`)
+      log.info(`settings: apiBaseUrl -> ${def.apiBaseUrl}`)
       saveSettings(def)
     }
     // Migration: older settings files don't carry `ttsVoices`

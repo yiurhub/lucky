@@ -38,10 +38,7 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
 
   const sessions = await listSessions()
 
-  // The web head binds the web application's port: the document and `/api`
-  // share it, which is what lets a browser tab be the whole product. The
-  // API-only head keeps the configured port.
-  const port = options.web ? WEB_PORT : getApiPort()
+  const port = getApiPort()
   const app = new Hono()
 
   app.use('*', corsMiddleware)
@@ -74,34 +71,44 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
   // Gateway inbound endpoints (webhook routes + feishu callback) moved into
   // the org router — they delegate to the @lucky/dsh-gateway plugin service.
 
-  const served = honoServe({ fetch: app.fetch, port }) as HttpServer | undefined
-  served?.on('error', (e) => {
-    const err = e as NodeJS.ErrnoException
-    if (err.code === 'EADDRINUSE') {
-      console.error(`\n✗ port ${port} already in use.`)
-      console.error('  another lucky serve is running, or a previous')
-      console.error('  instance didn\'t release the port. find it with:')
-      console.error(`    netstat -ano | grep :${port}`)
-      console.error('  then: taskkill /F /PID <pid>')
-      process.exit(1)
-    }
-    throw e
-  })
-  // The bind is asynchronous and its failure arrives as an `error` event, so
-  // wait for the socket to actually be listening before anything is announced.
-  // Announcing first is what turned a taken port into one browser tab per
-  // supervisor respawn: the URL line and the handoff ran, then the error
-  // exited the process, then the launcher started another round.
-  await new Promise<void>((resolve) => {
-    if (!(served instanceof HttpServer) || served.listening) {
-      resolve()
-      return
-    }
-    served.once('listening', () => {
-      resolve()
+  /** Bind one listener over this app. The bind is asynchronous and its failure
+   *  arrives as an `error` event, so this waits for the socket to actually be
+   *  listening — announcing first is what turned a taken port into one browser
+   *  tab per supervisor respawn. */
+  const listen = async (on: number): Promise<HttpServer | undefined> => {
+    const server = honoServe({ fetch: app.fetch, port: on }) as HttpServer | undefined
+    server?.on('error', (e) => {
+      const err = e as NodeJS.ErrnoException
+      if (err.code === 'EADDRINUSE') {
+        console.error(`
+✗ port ${on} already in use.`)
+        console.error('  another lucky serve is running, or a previous')
+        console.error("  instance didn't release the port. find it with:")
+        console.error(`    netstat -ano | grep :${on}`)
+        console.error('  then: taskkill /F /PID <pid>')
+        process.exit(1)
+      }
+      throw e
     })
-  })
-  if (served instanceof HttpServer) attachEventsWebSocket(served)
+    await new Promise<void>((resolve) => {
+      if (!(server instanceof HttpServer) || server.listening) {
+        resolve()
+        return
+      }
+      server.once('listening', () => {
+        resolve()
+      })
+    })
+    if (server instanceof HttpServer) attachEventsWebSocket(server)
+    return server
+  }
+
+  const served = await listen(port)
+  // The web head serves the application on its own port as well, so the app and
+  // `/api` share an origin there: that is the address a browser opens and the
+  // one the desktop's windows load. The configured port keeps the backend's own
+  // role, unchanged.
+  if (options.web) await listen(WEB_PORT)
 
   // Hermes parity (web_server.py ready surface): after the socket binds,
   // print one machine-parseable sentinel — for the lucky-live2d desktop
@@ -115,7 +122,7 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
   // browser. `serve` deliberately does not: it is the head a supervisor (the
   // desktop shell) spawns, and a browser tab per spawn is not what it asked for.
   if (options.web) {
-    const url = `http://127.0.0.1:${port}`
+    const url = `http://127.0.0.1:${WEB_PORT}`
     process.stdout.write(`lucky web: ${url}\n`)
     if (!options.noOpen) openDefaultBrowser(url)
   }
