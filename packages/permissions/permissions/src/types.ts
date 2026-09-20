@@ -1,13 +1,15 @@
 /** CC-parity permission types (copied from Claude-Code/src/types/permissions.ts).
- *  The approval decision + stored rules use these exact shapes so the wire
- *  contract never drifts from CC's runtime `onAllow(input, updates, feedback)`. */
+ *  Behavior, destination and update shapes stay CC's so the wire contract never
+ *  drifts from its runtime `onAllow(input, updates, feedback)`; the option
+ *  vocabulary is dsh's approval decisions — `allowed-once` and `rejected` as
+ *  dsh names them, plus `allowed-always` for the rule a verdict persists. */
 export type PermissionBehavior = 'allow' | 'deny' | 'ask'
 export type PermissionUpdateDestination = 'userSettings' | 'projectSettings' | 'localSettings' | 'session'
 export interface PermissionRuleValue {
   toolName: string
   ruleContent?: string
 }
-export type PermissionOption = 'accept-once' | 'accept-session' | 'reject'
+export type PermissionOption = 'allowed-once' | 'allowed-always' | 'rejected'
 export type PermissionUpdate =
   | {
     type: 'addRules'

@@ -81,7 +81,7 @@ The boot heals lucky's own package closure into the shared profile fallback befo
 
 A park is claimed per turn, not per session. `installAnswerers` prepends an approval answerer and an ask answerer to the dsh waterfalls; both first check whether the session's *current* turn is one lucky's interactive chat surface is driving. If it is, the request parks on the frontend's verdict and the frames carry the dsh facts straight through; if not, the answerer calls `next()` and the turn keeps dsh's own chain (the inline card, the composed rule answerers). The claim is dropped on `turn/end`, so the same session can be driven from either surface turn by turn. Unattended drivers never park at all — they set the session's approval policy to `never` at establishment.
 
-Lucky's allow/deny rules sit below that guard and above the park: a deny rule rejects without showing a window, an allow rule (written by an earlier "don't ask again" verdict) grants without showing one, and a session-scoped acceptance persists the rule the next matching call is claimed by.
+Lucky's allow/deny rules sit below that guard and above the park: a deny rule rejects without showing a window, an allow rule (written by an earlier "allow always" verdict) grants without showing one, and a session-scoped acceptance persists the rule the next matching call is claimed by.
 
 ### The filesystem seam
 

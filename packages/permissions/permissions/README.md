@@ -59,7 +59,7 @@ There is no composition row to mount — the package is imported by name. What y
 | `policy` | highest | Nothing in-tree — hand-edited org-override layer, no CC equivalent |
 | `user` | 2 | `PermissionUpdate` with destination `userSettings` |
 | `project` | 3 | destination `projectSettings` |
-| `local` | 4 | destination `localSettings` (the default for "don't ask again") |
+| `local` | 4 | destination `localSettings` (the default for "allow always") |
 | `session` | lowest | destination `session` |
 
 `mode` is the persisted `PermissionMode` (`default` | `plan` | `accept-edits` | `bypass-permissions`); an unrecognized value on disk falls back to `default`. A rule's `ruleContent` is optional: for `bash` it is a command prefix (a trailing `:*` is stripped), for every other tool it matches any string argument that equals or starts with it.
@@ -138,7 +138,7 @@ These limits define when the rule engine is a poor fit or needs operational care
 
 - **`ask` rules are not durable** — the type and the matcher accept an `ask` rule, but the loader keeps only `allow` and `deny` rules when it normalizes the file, so an `ask` rule written by `applyPermissionUpdates` lives in memory for the current process and disappears on the next reload. `evaluateToolApproval` maps `ask` to `prompt`, so the behavior is correct while it lasts.
 - **The bash classifier is a regex set, not a parser** — there is no AST, no per-flag validation and no sandbox (the CC pieces for those were deliberately not ported). Any command that is not in the read-only list prompts; a novel mutating spelling of a listed command is the failure mode this design accepts.
-- **Only `accept-session` grants are remembered** — `rememberApproval` writes an allow rule for the destination the caller passes (default `localSettings`); `accept-once` writes nothing and `reject` writes nothing.
+- **Only `allowed-always` grants are remembered** — `rememberApproval` writes an allow rule for the destination the caller passes (default `localSettings`); `allowed-once` writes nothing and `reject` writes nothing.
 - **Guards cover specific shapes** — the injection scan, the zsh blocklist and the `cd`+write guard each catch their own pattern; they are targeted filters on top of the rule layers, not a general shell analysis.
 - **The store is a polled file** — the watcher runs `watchFile` every 2 seconds and the in-memory state survives a parse failure, so a hand-edit takes effect on the next tick, and a broken file is silently ignored rather than surfaced.
 

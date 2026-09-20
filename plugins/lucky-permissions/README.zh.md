@@ -1,5 +1,5 @@
 ---
-description: "lucky 的规则层，作为 dsh 审批 waterfall 最前面的一个额外 answerer —— deny 规则拒绝、allow 规则免去提问 —— 外加把「允许，不再询问」挂到 dsh 自己审批卡片上的浏览器半边，面向 ~/.lucky/permissions.json 的维护者。"
+description: "lucky 的规则层，作为 dsh 审批 waterfall 最前面的一个额外 answerer —— deny 规则拒绝、allow 规则免去提问 —— 外加把「允许始终」挂到 dsh 自己审批卡片上的浏览器半边，面向 ~/.lucky/permissions.json 的维护者。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## Summary
 
-`@lucky/dsh-permissions` 把 lucky 的权限规则放到 dsh 审批 waterfall 的前面。命中的规则按它被写下的方向认领请求：`behavior: 'deny'` 在任何交互式 answerer 被咨询之前返回 `rejected`，`behavior: 'allow'` 则不再拉起任何审批面、直接返回 `allowed-once` —— 这样的规则来自人类按下的一次「允许，不再询问」，所以 waterfall 放行的永远是那个人已经放行过的东西。其余未成规则的结果 —— 没有匹配、命中 `ask` —— 都调用 `next()`，抵达这次请求原本就会抵达的那条链。规则本身来自 `@lucky/permissions`，它拥有 `~/.lucky/permissions.json`、它的五层以及匹配语义；本插件只贡献接缝、没有自己的词汇表。
+`@lucky/dsh-permissions` 把 lucky 的权限规则放到 dsh 审批 waterfall 的前面。命中的规则按它被写下的方向认领请求：`behavior: 'deny'` 在任何交互式 answerer 被咨询之前返回 `rejected`，`behavior: 'allow'` 则不再拉起任何审批面、直接返回 `allowed-once` —— 这样的规则来自人类按下的一次「允许始终」，所以 waterfall 放行的永远是那个人已经放行过的东西。其余未成规则的结果 —— 没有匹配、命中 `ask` —— 都调用 `next()`，抵达这次请求原本就会抵达的那条链。规则本身来自 `@lucky/permissions`，它拥有 `~/.lucky/permissions.json`、它的五层以及匹配语义；本插件只贡献接缝、没有自己的词汇表。
 
 它的浏览器半边（`client.js`，因为包声明了 `dsh.client` 而被装进 dsh Web 客户端）就是那个判决的第三个入口：dsh 自己的审批卡片。dsh 在这张卡片上没有声明 action 槽 —— 它的槽目录里有 `conversation.plan-review.actions`，审批却没有等价物，两颗按钮是写死的标记、结果词表也是封闭的 —— 因此这半边把一颗按钮追加到卡片已经渲染出的动作行里，用 dsh 自己的按钮类名；点击时先持久化 lucky 审批窗口与 gateway 写下的同一条规则，再按 dsh 自己的允许按钮继续。
 
@@ -72,11 +72,11 @@ bundle patch 以指向 `@lucky/dsh-permissions` 的 `lucky-permissions` 行挂�
 | 文件 | 职责 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 前置的 answerer、从会话日志取回工具参数，以及写规则的路由（`POST /lucky/approval-remember`） |
-| [`client.js`](client.js) | dsh Web 客户端半边：找到 dsh 的审批卡片、用 dsh 自己的类名追加「允许，不再询问」按钮、上报请求事实、按下 dsh 的允许按钮 |
+| [`client.js`](client.js) | dsh Web 客户端半边：找到 dsh 的审批卡片、用 dsh 自己的类名追加「允许始终」按钮、上报请求事实、按下 dsh 的允许按钮 |
 
 ### 一个判决，三个入口，同一条规则
 
-判决之所以存在三份，是因为审批面有三处：lucky 的系统审批窗口（`accept-session`）、gateway 的聊天选项、以及 dsh 自己的卡片。三者最后都落到同一个 `rememberApproval` 调用，所以在哪个界面回答对持久化的内容没有影响 —— 而其中任何一处写下的规则，在所有地方都免去提问，包括 dsh 自己的 UI 驱动的回合。
+判决之所以存在三份，是因为审批面有三处：lucky 的系统审批窗口（`allowed-always`）、gateway 的聊天选项、以及 dsh 自己的卡片。三者最后都落到同一个 `rememberApproval` 调用，所以在哪个界面回答对持久化的内容没有影响 —— 而其中任何一处写下的规则，在所有地方都免去提问，包括 dsh 自己的 UI 驱动的回合。
 
 </details>
 

@@ -59,7 +59,7 @@ rememberApproval('bash', { command: 'npm test -- --watch' }); // → 为 `npm te
 | `policy` | 最高 | 树内无写入方——手工编辑的组织覆盖层，CC 无对应物 |
 | `user` | 2 | 目标为 `userSettings` 的 `PermissionUpdate` |
 | `project` | 3 | 目标 `projectSettings` |
-| `local` | 4 | 目标 `localSettings`（"不再询问"的默认目标） |
+| `local` | 4 | 目标 `localSettings`（「允许始终」的默认目标） |
 | `session` | 最低 | 目标 `session` |
 
 `mode` 是持久化的 `PermissionMode`（`default` | `plan` | `accept-edits` | `bypass-permissions`）；磁盘上无法识别的值回退为 `default`。规则中的 `ruleContent` 可选：对 `bash` 它是命令前缀（末尾的 `:*` 会被剥掉），对其他工具则匹配任何等于或以其开头的字符串参数。
@@ -138,7 +138,7 @@ rememberApproval('bash', { command: 'npm test -- --watch' }); // → 为 `npm te
 
 - **`ask` 规则不持久**——类型与匹配器都接受 `ask` 规则，但加载器在规范化文件时只保留 `allow` 与 `deny`，因此 `applyPermissionUpdates` 写入的 `ask` 规则只在当前进程的内存中有效，下一次重载即消失。`evaluateToolApproval` 把 `ask` 映射为 `prompt`，所以在它存在期间行为是正确的。
 - **bash 分类器是正则集合而非解析器**——没有 AST、没有逐 flag 校验、没有沙箱（这三块 CC 实现被刻意放弃）。凡不在只读清单中的命令一律弹窗；对清单中命令的某种新颖改写方式，正是这一设计接受的失效模式。
-- **只有 `accept-session` 会被记住**—— `rememberApproval` 会按调用方给出的目标（默认 `localSettings`）写入 allow 规则；`accept-once` 与 `reject` 都不写。
+- **只有 `allowed-always` 会被记住**—— `rememberApproval` 会按调用方给出的目标（默认 `localSettings`）写入 allow 规则；`allowed-once` 与 `reject` 都不写。
 - **守卫只覆盖特定形状**——注入扫描、zsh 黑名单与 `cd`+写操作守卫各自捕捉各自的模式；它们是叠加在规则层之上的定向过滤器，而不是通用的 shell 分析。
 - **store 是被轮询的文件**——监听器每 2 秒执行一次 `watchFile`，解析失败时内存状态得以保留，因此手工编辑要到下一个周期才生效，而损坏的文件会被静默忽略而不是被暴露出来。
 

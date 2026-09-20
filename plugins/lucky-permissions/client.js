@@ -6,7 +6,7 @@
  * equal the plugin's package name.
  *
  * dsh's own approval card speaks a closed decision vocabulary (allowed-once /
- * rejected) and declares no action slot, so the 「允许，不再询问」 verdict the
+ * rejected) and declares no action slot, so the 「允许始终」 verdict the
  * lucky approval window and the gateway offer has nowhere to live in dsh's
  * markup. This half adds it where dsh renders the card: one button appended to
  * the action row, carrying dsh's own button classes so it reads as part of the
@@ -35,7 +35,7 @@ window.__ModuleLoader__.load({
     const MARK = 'data-lucky-rule';
     /** The verdict this button stands for — the same words the lucky window
      *  and the gateway chats offer. */
-    const LABEL = '允许，不再询问';
+    const LABEL = '允许始终';
     /** Rescan cadence. One timer, idempotent, and cheap enough that a card
      *  dsh re-renders is picked up on the next tick. */
     const SCAN_MS = 500;

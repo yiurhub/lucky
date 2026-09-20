@@ -1,5 +1,5 @@
 ---
-description: "Lucky's rule layer as an extra answerer at the front of dsh's approval waterfall — a deny rule rejects, an allow rule spares the ask — plus the browser half that offers 「允许，不再询问」 on dsh's own approval card, for maintainers of ~/.lucky/permissions.json."
+description: "Lucky's rule layer as an extra answerer at the front of dsh's approval waterfall — a deny rule rejects, an allow rule spares the ask — plus the browser half that offers 「允许始终」 on dsh's own approval card, for maintainers of ~/.lucky/permissions.json."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/dsh-permissions` puts lucky's permission rules in front of dsh's approval waterfall. A rule match claims the request in the direction the rule was written for: `behavior: 'deny'` returns `rejected` before any interactive answerer is consulted, and `behavior: 'allow'` returns `allowed-once` without raising one — the rule a human 「允许，不再询问」 verdict persisted, so what the waterfall grants is always something that human already granted. Anything unruled — no match, an `ask` hit — calls `next()` and reaches the chain the request would have reached anyway. The rules themselves come from `@lucky/permissions`, which owns `~/.lucky/permissions.json`, its five layers and the match semantics; this plugin contributes the seam and no vocabulary of its own.
+`@lucky/dsh-permissions` puts lucky's permission rules in front of dsh's approval waterfall. A rule match claims the request in the direction the rule was written for: `behavior: 'deny'` returns `rejected` before any interactive answerer is consulted, and `behavior: 'allow'` returns `allowed-once` without raising one — the rule a human 「允许始终」 verdict persisted, so what the waterfall grants is always something that human already granted. Anything unruled — no match, an `ask` hit — calls `next()` and reaches the chain the request would have reached anyway. The rules themselves come from `@lucky/permissions`, which owns `~/.lucky/permissions.json`, its five layers and the match semantics; this plugin contributes the seam and no vocabulary of its own.
 
 Its browser half (`client.js`, loaded into the dsh web client by the package's `dsh.client` entry) is where the third surface for that verdict lives: dsh's own approval card. dsh ships no action slot on that card — its slot catalog declares `conversation.plan-review.actions` but nothing equivalent for approvals, the card's two buttons are literal markup and its decision vocabulary is closed — so the half appends one button to the card's rendered action row, carrying dsh's own button classes, and the click persists the same rule the lucky approval window and the gateway write before dsh's own allow button proceeds.
 
@@ -72,11 +72,11 @@ This section explains the two pieces of the decision; the observable behavior is
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | The prepended answerer, the tool-argument recovery from the session log, and the rule-write route (`POST /lucky/approval-remember`) |
-| [`client.js`](client.js) | The dsh-web-client half: finds dsh's approval card, appends the 「允许，不再询问」 button in dsh's own classes, posts the request facts, presses dsh's allow button |
+| [`client.js`](client.js) | The dsh-web-client half: finds dsh's approval card, appends the 「允许始终」 button in dsh's own classes, posts the request facts, presses dsh's allow button |
 
 ### One button per surface, one rule behind them
 
-The verdict exists three times because the approval surfaces do: the lucky OS approval window (`accept-session`), the gateway's chat choices, and dsh's own card. All three end in the same `rememberApproval` call, so which ui you answered in makes no difference to what persists — and a rule written in any of them spares the ask in all of them, including the turns dsh's own ui drives.
+The verdict exists three times because the approval surfaces do: the lucky OS approval window (`allowed-always`), the gateway's chat choices, and dsh's own card. All three end in the same `rememberApproval` call, so which ui you answered in makes no difference to what persists — and a rule written in any of them spares the ask in all of them, including the turns dsh's own ui drives.
 
 </details>
 

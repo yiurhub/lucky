@@ -30,18 +30,20 @@ export const ApprovalRequestSchema = z.object({
 })
 export type ApprovalRequest = z.infer<typeof ApprovalRequestSchema>
 
-export type ApprovalOption = 'accept-once' | 'accept-session' | 'reject'
+export type ApprovalOption = 'allowed-once' | 'allowed-always' | 'rejected'
 export type ApprovalDestination = 'userSettings' | 'projectSettings' | 'localSettings' | 'session'
 
-/** Wire shape: approval window → main → opener. CC-parity decision: the
- *  window emits the intent (behavior + option + destination); the backend
- *  materializes the ruleValue + persists. accept-session → localSettings by
- *  default (CC's "don't ask again" never writes the hand-edited project/user
- *  layers). Closing without picking is encoded as `{ behavior: 'deny' }` so
- *  the agent never hangs waiting for a decision. */
+/** Wire shape: approval window → main → opener. The verdict names are dsh's own
+ *  approval decisions — `allowed-once` and `rejected` — plus `allowed-always`,
+ *  the extension whose verdict persists a rule; the window emits the intent
+ *  (behavior + option + destination) and the backend materializes the ruleValue
+ *  + persists it — allowed-always → localSettings by default (CC's "don't ask
+ *  again" never writes the hand-edited project/user layers). Closing without
+ *  picking is encoded as `{ behavior: 'deny' }` so the agent never hangs waiting
+ *  for a decision. */
 export const ApprovalReplySchema = z.object({
   behavior: z.enum(['allow', 'deny']),
-  option: z.enum(['accept-once', 'accept-session', 'reject']).optional(),
+  option: z.enum(['allowed-once', 'allowed-always', 'rejected']).optional(),
   destination: z.enum(['userSettings', 'projectSettings', 'localSettings', 'session']).optional(),
   feedback: z.string().max(2_000).optional(),
 })

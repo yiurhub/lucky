@@ -1,4 +1,4 @@
-// Self-check for the approval → rule round trip (the window's "允许，不再询问"
+// Self-check for the approval → rule round trip (the window's "允许始终"
 // verdict). Run from apps/server:  pnpm selfcheck
 //
 // The permission store resolves ~/.lucky at import time, so the isolated home
@@ -18,7 +18,7 @@ process.env.HOME = home
 const { loadPermissions } = await import('@lucky/permissions')
 const { matchPermissionPattern, rememberApproval } = await import('@lucky/permissions')
 
-void test('accept-session writes an allow rule the next call matches', () => {
+void test('allowed-always writes an allow rule the next call matches', () => {
   rememberApproval('write', { file_path: 'a.ts' })
   const m = matchPermissionPattern('write', { file_path: 'a.ts' })
   assert.equal(m?.behavior, 'allow')

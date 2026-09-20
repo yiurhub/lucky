@@ -48,7 +48,7 @@ const PERM_ROW_PX = 49
 // again" (runtime-added allow rules land here); session is cleared on
 // session end. user/policy are forward-looking but selectable.
 const LAYER_ITEMS = [
-  { value: 'local' as PermissionLayer, label: 'local', sub: '工作区默认（不再询问）' },
+  { value: 'local' as PermissionLayer, label: 'local', sub: '工作区默认（允许始终）' },
   { value: 'session' as PermissionLayer, label: 'session', sub: '本次会话（结束清除）' },
   { value: 'project' as PermissionLayer, label: 'project', sub: '持久到 permissions.json' },
   { value: 'user' as PermissionLayer, label: 'user', sub: '跨设备同步' },

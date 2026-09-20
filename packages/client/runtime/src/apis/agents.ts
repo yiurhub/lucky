@@ -293,7 +293,7 @@ export async function streamAgentMessage(
     resume?: {
       approved?: boolean
       behavior?: 'allow' | 'deny'
-      option?: 'accept-once' | 'accept-session' | 'reject'
+      option?: 'allowed-once' | 'allowed-always' | 'rejected'
       destination?: 'userSettings' | 'projectSettings' | 'localSettings' | 'session'
       selected?: number
       custom?: string

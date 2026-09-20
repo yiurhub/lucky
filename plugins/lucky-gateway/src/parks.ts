@@ -10,8 +10,8 @@
  *
  * What the chat is shown is dsh's own data, in Markdown: the tool or the
  * question, its reason/detail, the call's arguments from the session log, and
- * the choices the approval window offers (`拒绝` / `仅本次批准` / `允许，不再
- * 询问`), or an ask question's own options by label. A reply names a choice —
+ * the choices the approval window offers (`拒绝` / `允许一次` / `允许始终`),
+ * or an ask question's own options by label. A reply names a choice —
  * never an invented verdict. Anything the relay cannot
  * turn into a faithful dsh value — no reachable chat, an unrecognised reply, a
  * question the chat cannot answer — is delegated or settled as unanswered.
@@ -103,15 +103,15 @@ function argsOf(
 }
 
 /** The choices a chat is offered — the same three the Live2D approval window
- *  presents (`拒绝` / `仅本次批准` / `允许，不再询问`), mapped onto dsh's own
- *  outcomes. `remember` is the window's `accept-session`: the current call is
+ *  presents (`拒绝` / `允许一次` / `允许始终`), mapped onto dsh's own
+ *  outcomes. `remember` is the window's `allowed-always`: the current call is
  *  allowed once, and the operator's rule is persisted by the same
  *  `rememberApproval` the window's verdict runs through. A reply names one of
  *  these — the relay never invents a verdict. */
 const APPROVAL_CHOICES: ReadonlyArray<{ label: string; outcome: ApprovalOutcome; remember?: boolean }> = [
   { label: '拒绝', outcome: 'rejected' },
-  { label: '仅本次批准', outcome: 'allowed-once' },
-  { label: '允许，不再询问', outcome: 'allowed-once', remember: true },
+  { label: '允许一次', outcome: 'allowed-once' },
+  { label: '允许始终', outcome: 'allowed-once', remember: true },
 ]
 
 /** One approval as a chat message. Markdown, because every adapter renders it. */
@@ -318,7 +318,7 @@ export function installParkRelay(ctx: Context): void {
       const prompt = approvalPrompt(req.toolName, req.reason, args)
       const result = await relay(target.instanceId, target.chatId, prompt, approvalChoice, req.signal)
       if (!result.delivered) return next()
-      // "允许，不再询问" persists the rule the window's own verdict would —
+      // "允许始终" persists the rule the window's own verdict would —
       // the same call, so the rule it writes is the rule the rules layer reads.
       if (result.value?.remember) rememberApproval(req.toolName, args)
       // The human was asked and did not decide: dsh's own outcome for an

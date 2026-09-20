@@ -16,7 +16,7 @@ const app = new Hono()
 // The endpoint handles three call shapes through one route:
 //   - normal turn:   { sessionId, message, stream?, tools?, system? }
 //   - resume turn:   { sessionId, message, resume: { behavior: "allow"|"deny",
-//                      option?: "accept-once"|"accept-session"|"reject", feedback?, selected?, custom? } }
+//                      option?: "allowed-once"|"allowed-always"|"reject", feedback?, selected?, custom? } }
 // When `resume` is present, the agent continues from its last interrupt
 // point (tool approval or ask tool) instead of starting a new turn.
 //

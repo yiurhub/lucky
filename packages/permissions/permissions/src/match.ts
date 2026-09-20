@@ -66,7 +66,7 @@ export function matchPermissionPattern(toolName: string, args: Record<string, un
 /** CC getCommandPrefixStatic approximation: the stable head of a bash command —
  *  output redirections stripped, then everything from the first shell operator
  *  or flag onward dropped. `touch /tmp/x` stays exact (no flag), but
- *  `git diff --stat` → `git diff`. Used as ruleContent for accept-session so the
+ *  `git diff --stat` → `git diff`. Used as ruleContent for allowed-always so the
  *  next similar command auto-allows, without the over-broad bare `git`. */
 export function extractBashPrefix(command: string): string {
   let c = command.trim()

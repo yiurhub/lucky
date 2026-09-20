@@ -631,7 +631,7 @@ export function installAnswerers(ctx: Context): void {
   // Approval: the frame carries the dsh ApprovalRequest facts, the resume POST
   // verdict maps onto the dsh outcome vocabulary. Lucky RULES gate both ways:
   // a deny rule rejects without showing the window, and an allow rule (written
-  // by a prior "不再询问" verdict) grants without showing it. Everything else
+  // by a prior 允许始终 verdict) grants without showing it. Everything else
   // parks on the window, so an unruled grant always comes from an explicit
   // human verdict. Both rule checks sit BELOW the chatDriven guard: they own
   // only the turns lucky drives, so a dsh-window conversation keeps its native
@@ -660,9 +660,9 @@ export function installAnswerers(ctx: Context): void {
         req.signal,
       )) as { behavior?: string; option?: string; destination?: PermissionUpdateDestination } | undefined
       if (verdict === undefined || verdict.behavior !== 'allow') return 'rejected'
-      // accept-once leaves no trace; accept-session persists the rule the
+      // allowed-once leaves no trace; allowed-always persists the rule the
       // check above claims on the next matching call.
-      if (verdict.option === 'accept-session') rememberApproval(req.toolName, args, verdict.destination)
+      if (verdict.option === 'allowed-always') rememberApproval(req.toolName, args, verdict.destination)
       return 'allowed-once'
     },
     { prepend: true },

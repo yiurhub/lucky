@@ -10,8 +10,8 @@
 // a write with a long diff renders a taller one. The diff itself is the
 // session detail's own DiffCard (Shiki + jsdiff), not a local copy.
 //
-// Verdict surface: "拒绝" / "仅本次批准" (accept-once) / "允许，不再询问"
-// (accept-session — the backend persists an allow rule the answerer claims on
+// Verdict surface: "拒绝" / "允许一次" (allowed-once) / "允许始终"
+// (allowed-always — the backend persists an allow rule the answerer claims on
 // the next matching call, so the window never shows again). Close discipline:
 // the window NEVER calls window.close() itself.
 // `decide` sends the verdict via IPC; main closes the window after the
@@ -384,7 +384,7 @@ export function ApprovalWindow(): React.JSX.Element {
                   type="button"
                   className="approval-btn is-reject"
                   disabled={busy}
-                  onClick={() => { decide('deny', 'reject') }}
+                  onClick={() => { decide('deny', 'rejected') }}
                 >
                   拒绝
                 </button>
@@ -392,17 +392,17 @@ export function ApprovalWindow(): React.JSX.Element {
                   type="button"
                   className="approval-btn is-ghost"
                   disabled={busy}
-                  onClick={() => { decide('allow', 'accept-once') }}
+                  onClick={() => { decide('allow', 'allowed-once') }}
                 >
-                  {busy ? '…' : '仅本次批准'}
+                  {busy ? '…' : '允许一次'}
                 </button>
                 <button
                   type="button"
                   className="approval-btn is-approve"
                   disabled={busy}
-                  onClick={() => { decide('allow', 'accept-session') }}
+                  onClick={() => { decide('allow', 'allowed-always') }}
                 >
-                  允许，不再询问
+                  允许始终
                 </button>
               </div>
             </div>

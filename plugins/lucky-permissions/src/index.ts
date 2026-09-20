@@ -3,7 +3,7 @@
  * ~/.lucky/permissions.json) composed as an extra answerer at the FRONT of the
  * dsh approval waterfall. A rule claims the request in either direction: a deny
  * rule rejects before any interactive answerer, an allow rule grants without
- * one — the rule an explicit 「允许，不再询问」 verdict persisted, so the grant
+ * one — the rule an explicit 「允许始终」 verdict persisted, so the grant
  * authority stays with that human instruction and every unruled call falls
  * through via next() to the dsh-native answerers (web approval card / escalation
  * prompt / OS provider). Permission modes are dsh's native presets — this plugin

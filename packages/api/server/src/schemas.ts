@@ -31,10 +31,10 @@ export const ChatRequestSchema = z
       .object({
         /** CC-parity approval decision: 'allow' proceeds, 'deny' rejects with feedback. */
         behavior: z.enum(['allow', 'deny']).optional(),
-        /** accept-once proceeds without persisting; accept-session writes a CC-parity
-         *  allow rule (command prefix for bash, whole-tool otherwise). 'reject' = deny. */
-        option: z.enum(['accept-once', 'accept-session', 'reject']).optional(),
-        /** Where accept-session persists the rule (CC PermissionUpdateDestination).
+        /** allowed-once proceeds without persisting; allowed-always writes a CC-parity
+         *  allow rule (command prefix for bash, whole-tool otherwise). 'rejected' = deny. */
+        option: z.enum(['allowed-once', 'allowed-always', 'rejected']).optional(),
+        /** Where allowed-always persists the rule (CC PermissionUpdateDestination).
          *  Defaults to localSettings — CC's "don't ask again" default. */
         destination: z.enum(['userSettings', 'projectSettings', 'localSettings', 'session']).optional(),
         feedback: z.string().optional(),
