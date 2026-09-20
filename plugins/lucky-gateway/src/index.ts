@@ -87,7 +87,7 @@ const credentialSeam = (): CredentialFace | null => (hostCtx?.get('credentials')
  *  backend's `luckyAgentBridge` (the same turn seam the chat route uses),
  *  and the reply goes back to the source platform via deliverReply. The
  *  callback's `onDelta` receives the turn's streaming content deltas (the
- *  adapter feeds them to its streamSink for progressive-edit platforms). */
+ *  adapter feeds them to its streamSink; an empty delta breaks segments). */
 type GatewayCallback = (msg: InboundMessage, onDelta?: (delta: string) => void) => Promise<string>
 let onInbound: GatewayCallback | null = null
 export function setGatewayCallback(fn: GatewayCallback): void {
@@ -158,7 +158,8 @@ function refuseSender(source: SessionSource): string {
   return '抱歉，我还没有被授权与你对话。'
 }
 
-/** Dispatch an inbound message to the agent (called by platform adapters). */
+/** Dispatch an inbound message to the agent (called by platform adapters).
+ *  `onDelta` carries the reply's deltas to the caller's stream sink. */
 export async function dispatchInbound(msg: InboundMessage, onDelta?: (delta: string) => void): Promise<string> {
   const instanceId = msg.source.platform
   bumpMetric(instanceId, 'inbound')
@@ -459,13 +460,14 @@ async function deliverMedia(
 /** The reply leg of an inbound exchange: force-close the streaming preview,
  *  deliver extracted media through the platform's media API, then send the
  *  text remainder. An edit failure inside the sink degrades to the ordinary
- *  send. */
+ *  send; a sink that streamed the reply's segments as their own messages
+ *  leaves nothing to send here. */
 export async function deliverReply(msg: InboundMessage, reply: string, sink?: StreamedReply): Promise<void> {
   const adapter = adapters.get(msg.source.platform)
   if (!adapter) return
   const chatId = msg.source.chatId
   const { media, remainder } = extractMedia(adapter, reply)
-  const live = (await sink?.finalize(remainder)) ?? false
+  const live = (await sink?.finalize()) ?? false
   if (!live && remainder.trim()) await adapter.send(chatId, remainder, msg.replyToMessageId)
   await deliverMedia(adapter, chatId, media, msg.replyToMessageId)
 }
@@ -803,9 +805,10 @@ export class LuckyGatewayService extends Service {
    *  the origin chat (webhook/feishu adapter handleInbound parity). */
   async inbound(source: SessionSource, text: string, attachments?: InboundAttachment[]): Promise<string | null> {
     const msg: InboundMessage = { source, text, ...(attachments?.length ? { attachments } : {}) }
-    const reply = await dispatchInbound(msg)
+    const sink = streamSink(msg)
+    const reply = await dispatchInbound(msg, sink.onDelta)
     if (!reply) return null
-    await deliverReply(msg, reply, streamSink(msg))
+    await deliverReply(msg, reply, sink)
     return reply
   }
 

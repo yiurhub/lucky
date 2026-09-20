@@ -35,8 +35,9 @@ import { errorMessage } from '@lucky/util-core/errors.js'
 const log = logger('scheduler')
 
 /** Per-turn extras the gateway bridge carries. `onDelta` receives the turn's
- *  streaming content deltas (platform progressive edit); `images` rides the
- *  dsh attachment admission as native image blocks. */
+ *  streaming content deltas (platform progressive edit), an empty one marking
+ *  the break between two assistant segments; `images` rides the dsh attachment
+ *  admission as native image blocks. */
 interface BridgeTurnOptions {
   onDelta?: (delta: string) => void
   images?: Array<{ data: Uint8Array; mediaType: string; name?: string }>
@@ -61,12 +62,26 @@ async function gatewayTurn(sessionId: string, text: string, opts: BridgeTurnOpti
     })) as AsyncGenerator<{ type: string; data: unknown }>
     let out = ''
     let error = ''
+    let needsBreak = false
     for await (const f of gen) {
       if (f.type === 'content') {
         const d = f.data as string | { content?: string }
         const delta = typeof d === 'string' ? d : (d.content ?? '')
-        out += delta
-        if (delta) opts.onDelta?.(delta)
+        if (delta) {
+          // Hermes `_stream_needs_break`: the separator is charged to the next
+          // real text only, so back-to-back tool steps never stack blank lines.
+          if (needsBreak && delta.trim()) {
+            out += '\n\n'
+            needsBreak = false
+          }
+          out += delta
+          opts.onDelta?.(delta)
+        }
+      } else if (f.type === 'tool_call') {
+        // Hermes turn_tool_round fires the delta callback with None before tool
+        // execution: text before the tool is one segment, text after it the next.
+        needsBreak = true
+        opts.onDelta?.('')
       } else if (f.type === 'tips') {
         const d = f.data as { content?: string; type?: string }
         if (d.type === 'error' && !error) error = d.content ?? 'turn failed'

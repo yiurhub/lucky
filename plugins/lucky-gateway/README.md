@@ -64,7 +64,7 @@ The file is keyed by **instance id**, never by adapter type, so several bots of 
 ### What gateway gives you
 
 - **Engine lifecycle.** `initGateway()`, `shutdownGateway()`, the live registry through `getAdapter(instanceId)` and `getConnectedInstances()`, and `registerPlatform(type, factory)` for a plugin-supplied adapter.
-- **The inbound path.** `dispatchInbound(msg, onDelta?)` — sender admission, the pending park's verdict, then the turn; `deliverReply(msg, reply, sink?)` — streaming finalize, media, then the text.
+- **The inbound path.** `dispatchInbound(msg, onDelta?)` — sender admission, the pending park's verdict, then the turn (an empty delta marks the break between two assistant segments); `deliverReply(msg, reply, sink?)` — streaming finalize, media, then the text.
 - **Delivery.** `deliver(target, content, replyTo?)` with `parseDeliveryTarget`'s `platform[:chat_id[:thread_id]]`, `origin` and `local`; `sendWithRetry` gives every send 3 attempts at 1s/2s backoff, skips retries on permanent failures and timeouts, and waits out a server-requested `retry after`.
 - **The snapshot, the config and the credentials.** `getGatewayStatus()`, `getGatewayLogs()` (the in-memory ring), `loadGatewayConfig()`, `gatewayConfigExists()`, `readGatewayConfigFile()`, `writeGatewayConfigDocument()`, `secretRef()`, `credentialRefsOf()`, `resolveSecrets(seam, instanceId, config)` and `secretSlotsOf(platform)`.
 - **The service fronting all of it.** `status`, `logs`, `config`, `updateConfig`, `reconnect`, `setSessionBinding`, `resetSession`, `send`, `credentialRef`, `credentialValue`, `inbound`, `handleWebhook`, `handleFeishu` — and the HTTP face is declared by the backend: `/api/v1/gateway/*` for the console, `/api/v1/webhook/*` and `/api/v1/feishu/webhook` (plus `/api/v1/feishu/:instance/webhook`) for inbound.
@@ -96,7 +96,7 @@ One broken platform never blocks the others: every connect runs in its own try/c
 | [`src/config.ts`](src/config.ts) | `~/.lucky/gateway.json` load/save, the on-disk dialect, and the derived credential-reference name |
 | [`src/secrets.ts`](src/secrets.ts) | The credential seam's structural face, the per-platform slot list, and per-connect resolution |
 | [`src/parks.ts`](src/parks.ts) | The approval / user-question relay: prompt rendering, reply parsing, the one-park-per-instance hold and its deadline |
-| [`src/streaming.ts`](src/streaming.ts) | Progressive-edit sink: throttled edits of one platform message, per-type length caps, collapse to a single send on any edit failure |
+| [`src/streaming.ts`](src/streaming.ts) | Progressive-edit sink: throttled edits of one platform message, one message per assistant segment (an empty delta seals the current one), per-type length caps, collapse to a single send on any edit failure |
 | [`src/markdown.ts`](src/markdown.ts) | `chunkMarkdown` (fence-aware splitting with `(i/n)` indicators) and the Telegram MarkdownV2 converter and stripper |
 | [`src/media.ts`](src/media.ts) | Outbound media extraction from reply text, byte loading with the size cap, and the attachment-to-prompt-text degradation |
 | [`src/base-adapter.ts`](src/base-adapter.ts) | `BasePlatformAdapter` — the connector contract every platform implements, and `PlatformAdapterFactory` |

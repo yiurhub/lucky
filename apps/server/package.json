@@ -14,7 +14,7 @@
     "dev": "node --import tsx --watch src/index.ts",
     "preserve": "node ../../scripts/build-plugins.mjs",
     "serve": "node --import tsx src/index.ts serve",
-    "selfcheck": "node --test-force-exit --import tsx --test \"src/**/*.selfcheck.mts\" \"../../packages/**/*.selfcheck.mts\"",
+    "selfcheck": "node --test-force-exit --import tsx --test \"src/**/*.selfcheck.mts\" \"../../packages/**/*.selfcheck.mts\" \"../../plugins/**/*.selfcheck.mts\"",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.plugins.json"
   },
   "dependencies": {

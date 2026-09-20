@@ -33,6 +33,10 @@ const MAX_INBOUND_BYTES = 8 * 1024 * 1024
 /** A rejection the poll cannot come back from — the token no longer works, so
  *  retrying it forever keeps a dead instance reported as connected. */
 const AUTH_FAILURE = /unauthorized|forbidden/i
+/** A closing edit sends text the preview may already be showing; Telegram
+ *  answers that with "message is not modified", which is a no-op, not a
+ *  failure (Hermes telegram/adapter.py:4886). */
+const NOT_MODIFIED = /not modified/i
 
 interface TelegramMessage {
   message_id: number
@@ -352,6 +356,8 @@ export class TelegramAdapter implements BasePlatformAdapter {
       }
       return { success: true, messageId }
     } catch (e) {
+      // The message already shows this text — the edit has nothing to change.
+      if (NOT_MODIFIED.test(errorMessage(e))) return { success: true, messageId }
       return { success: false, error: errorMessage(e) }
     }
   }

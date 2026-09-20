@@ -64,7 +64,7 @@ kind: "package-reference"
 ### gateway 提供的能力
 
 - **引擎生命周期。** `initGateway()`、`shutdownGateway()`、经 `getAdapter(instanceId)` 与 `getConnectedInstances()` 读取的连接注册表，以及给插件自带适配器用的 `registerPlatform(type, factory)`。
-- **入站路径。** `dispatchInbound(msg, onDelta?)` —— 发送者放行、在途停泊的裁定，然后是回合；`deliverReply(msg, reply, sink?)` —— 流的收尾、媒体，然后是文本。
+- **入站路径。** `dispatchInbound(msg, onDelta?)` —— 发送者放行、在途停泊的裁定，然后是回合（空增量即两段助手回复之间的断点）；`deliverReply(msg, reply, sink?)` —— 流的收尾、媒体，然后是文本。
 - **投递。** `deliver(target, content, replyTo?)` 配合 `parseDeliveryTarget` 的 `platform[:chat_id[:thread_id]]`、`origin` 与 `local`；`sendWithRetry` 给每次发送 3 次尝试（1s/2s 退避），对永久性失败与超时不重试，遇到服务端要求的 `retry after` 就等它。
 - **快照、配置与凭据。** `getGatewayStatus()`、`getGatewayLogs()`（内存环）、`loadGatewayConfig()`、`gatewayConfigExists()`、`readGatewayConfigFile()`、`writeGatewayConfigDocument()`、`secretRef()`、`credentialRefsOf()`、`resolveSecrets(seam, instanceId, config)` 与 `secretSlotsOf(platform)`。
 - **统辖以上一切的服务。** `status`、`logs`、`config`、`updateConfig`、`reconnect`、`setSessionBinding`、`resetSession`、`send`、`credentialRef`、`credentialValue`、`inbound`、`handleWebhook`、`handleFeishu` —— HTTP 面则由后端声明：控制台用的 `/api/v1/gateway/*`，入站用的 `/api/v1/webhook/*` 与 `/api/v1/feishu/webhook`（以及 `/api/v1/feishu/:instance/webhook`）。
@@ -96,7 +96,7 @@ kind: "package-reference"
 | [`src/config.ts`](src/config.ts) | `~/.lucky/gateway.json` 的读写、磁盘方言，以及推导出的凭据引用名 |
 | [`src/secrets.ts`](src/secrets.ts) | 凭据接缝的结构化接口、按平台的槽列表，以及按连接解析 |
 | [`src/parks.ts`](src/parks.ts) | 审批 / 提问中继：提示渲染、回复解析、每实例单停泊的持有与其截止时间 |
-| [`src/streaming.ts`](src/streaming.ts) | 渐进式编辑槽：对同一条平台消息做节流编辑、按类型的长度上限、任何编辑失败即退化为一次普通发送 |
+| [`src/streaming.ts`](src/streaming.ts) | 渐进式编辑槽：对同一条平台消息做节流编辑、一段助手回复一条消息（空增量即封段）、按类型的长度上限、任何编辑失败即退化为一次普通发送 |
 | [`src/markdown.ts`](src/markdown.ts) | `chunkMarkdown`（感知代码围栏的切分，带 `(i/n)` 指示）与 Telegram MarkdownV2 的转换与还原 |
 | [`src/media.ts`](src/media.ts) | 从回复文本抽取出站媒体、带大小上限的字节加载，以及附件降级为提示词文本 |
 | [`src/base-adapter.ts`](src/base-adapter.ts) | `BasePlatformAdapter` —— 每个平台都要实现的连接器契约，以及 `PlatformAdapterFactory` |
