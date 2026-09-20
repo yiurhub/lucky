@@ -42,16 +42,19 @@ const FETCH_TIMEOUT_MS = 30_000
 
 export { DEFAULT_CONTEXT_WINDOW, DEFAULT_MAX_TOKENS } from './section-profile.js'
 
-/** Capacity for a chat-capable model row missing it (dsh resolves
+/** Context capacity for a chat-capable model row missing it (dsh resolves
  *  uncatalogued models the same way). Rows with no text input (tts /
- *  embedding / generators) carry no LLM capacity. */
+ *  embedding / generators) carry no LLM capacity.
+ *
+ *  The output budget is deliberately not filled. dsh sends a *declared*
+ *  `maxTokens` on every call and never the size it resolves for one it does
+ *  not find, and its own editor renders that inherited size as the field's
+ *  placeholder rather than a value. Filling it here does neither: the console
+ *  seeds its form from this view and writes back what it was given, so the
+ *  fallback travelled into the profile and asked every endpoint for it. */
 function fillCapacity(m: Model): Model {
   if (!m.input.includes('text')) return m
-  return {
-    ...m,
-    contextWindow: m.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
-    maxTokens: m.maxTokens ?? DEFAULT_MAX_TOKENS,
-  }
+  return { ...m, contextWindow: m.contextWindow ?? DEFAULT_CONTEXT_WINDOW }
 }
 
 // ── Local store (memory; durable state = the dsh settings section) ────
