@@ -11,7 +11,7 @@ import type {
 import type { ProviderMeta } from '@lucky/settings'
 import { WINDOW_DEFAULTS } from './window-options.js'
 import { loadSettings, saveSettings, SettingsPatchSchema } from './settings.js'
-import { APP_SCHEME_PRIVILEGES, appUrl, registerAppProtocol } from './web-document.js'
+import { APP_SCHEME_PRIVILEGES, appUrl, ownsDocument, registerAppProtocol } from './web-document.js'
 import { setAlwaysOnTop, setIgnoreMouseEvents, close, resizeToFit, moveToClamped } from './window-control.js'
 import {
   registerWindow,
@@ -1166,9 +1166,11 @@ app
     log.info('[boot] whenReady entered')
 
     // ── Content-Security-Policy ─────────────────────────────────────
-    // Applied to every response on the default session (all windows share
-    // it unless they call session.fromPartition). Must run before any
-    // window is created so the first load already carries the header.
+    // Lucky's own documents only: every window shares the default session, and
+    // the agents view shows the dsh host's page, which carries an inline boot
+    // script and needs eval — a lucky CSP over that foreign document blanks the
+    // whole surface in a packaged run. Must run before any window is created so
+    // the first load already carries the header.
     const isDev = Boolean(process.env.ELECTRON_RENDERER_URL)
     const csp = [
       "default-src 'self'",
@@ -1189,6 +1191,10 @@ app
     ].join('; ')
 
     session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+      if (!ownsDocument(details.url)) {
+        callback({ responseHeaders: details.responseHeaders })
+        return
+      }
       callback({
         responseHeaders: {
           ...details.responseHeaders,

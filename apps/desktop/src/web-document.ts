@@ -59,6 +59,15 @@ async function serveAppDocument(request: Request): Promise<Response> {
     .catch(() => new Response(null, { status: 404 }))
 }
 
+/** Whether a URL is one of this app's own documents: the app scheme in a
+ *  packaged run, the web app's dev server in development. Anything else — the
+ *  dsh host's page the agents view shows — is a foreign document that brings
+ *  its own policy, so this app's CSP must not be laid over it. */
+export function ownsDocument(url: string): boolean {
+  const devUrl = process.env.ELECTRON_RENDERER_URL ?? ''
+  return url.startsWith(`${APP_SCHEME}://`) || (devUrl !== '' && url.startsWith(devUrl))
+}
+
 /** Scheme privileges, declared before `app` is ready. */
 export const APP_SCHEME_PRIVILEGES = {
   scheme: APP_SCHEME,
