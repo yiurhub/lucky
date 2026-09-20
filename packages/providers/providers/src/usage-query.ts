@@ -1,12 +1,14 @@
 import { errorMessage } from '@lucky/util-core/errors.js'
 /** Usage-query dispatcher — port of cc-switch's `services/provider/usage.rs`
- *  plus the token-plan branch of its query command. The native templates are
- *  answered by dedicated host queries (coding plan here); every other template
- *  runs the provider's own JS. Transport failures propagate so the client can
- *  retry and keep its last good value; deterministic failures come back as
- *  `success: false` carrying their own message. */
+ *  plus the token-plan and balance branches of its query command. The native
+ *  templates are answered by dedicated host queries (coding plan, balance);
+ *  every other template runs the provider's own JS. Transport failures
+ *  propagate so the client can retry and keep its last good value;
+ *  deterministic failures come back as `success: false` carrying their own
+ *  message. */
 import type { UsageScript } from '@lucky/settings'
 import { TEMPLATE_TYPES } from '@lucky/settings'
+import { getBalance } from './balance.js'
 import { getCodingPlanQuota } from './coding-plan.js'
 import { UsageTransientError, executeUsageScript, type UsageVars } from './usage-script.js'
 
@@ -134,9 +136,11 @@ export async function queryProviderUsage(
 ): Promise<UsageResult> {
   if (!script?.enabled) return { success: false, error: '用量查询未启用' }
   try {
-    return script.templateType === TEMPLATE_TYPES.TOKEN_PLAN
-      ? await codingPlanUsage(provider, script, signal)
-      : await scriptUsage(provider, script, signal)
+    if (script.templateType === TEMPLATE_TYPES.TOKEN_PLAN) return await codingPlanUsage(provider, script, signal)
+    // Balance reads the provider's own key, not the script's overrides — the
+    // modal hides those fields for this template (cc-switch's native path).
+    if (script.templateType === TEMPLATE_TYPES.BALANCE) return await getBalance(provider.baseUrl, provider.apiKey, signal)
+    return await scriptUsage(provider, script, signal)
   } catch (e) {
     if (e instanceof UsageTransientError) throw e
     return { success: false, error: e instanceof Error ? errorMessage(e) : String(e) }
