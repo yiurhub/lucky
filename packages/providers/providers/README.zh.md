@@ -48,7 +48,7 @@ kind: "package-reference"
 ### 本包提供什么
 
 - **合并视图。** `getEffectiveProviders()` 按 key 合并 `config.json` 种子 → 内存存储（胜出）→ 宿主 adapter 自带路由（只读行，仅在没有任何 seed/local 行遮蔽该 id 时加入）。每一行都带 `source: 'seed' | 'local' | 'default'`，UI 据此判断哪些行可编辑。`getEffectiveModelConfig("provider/model")` 解析单个模型行，并报告它来自哪个 provider 与哪个来源。
-- **在收口处补齐容量默认值。** 输入包含 `text` 但未声明容量的行会补上 `DEFAULT_CONTEXT_WINDOW`（1,000,000）/ `DEFAULT_MAX_TOKENS`（256,000）——即 dsh 自己的默认值——任何消费方都不必自造兜底。遗留协议写法（`anthropic-messages`、`openai`、`ollama`）在此处别名到 cc-switch 词汇表，迁移前的行因此继续可用。
+- **绝不发明容量。** 模型行只报告 provider 配置里声明过的容量，没声明的就是没有，默认值留给 dsh——它的 pi-ai 区段自己解析（`defaultContextWindow` / `defaultMaxTokens`）。消费方有数就读数（各路由本就写了 `?? 0` / `?? null` 兜底），控制台的容量框则保持为空，而不是显示一个人为填的数。遗留协议写法（`anthropic-messages`、`openai`、`ollama`）在此处别名到 cc-switch 词汇表，迁移前的行因此继续可用。
 - **带写穿的 CRUD。** `addProvider(name, payload)` / `updateProvider(name, payload)` 通过 `ProvidersRecordSchema` 解析载荷（输入非法抛 `ZodError`，重复 id 抛 `Provider "x" already exists`），提交到内存、通知监听者，然后投影到区段 + 凭据存储。`deleteProvider(name)` 会移除区段中的对应行。
 - **变更通知。** `providersVersion()` 是单调递增的变更计数器，API 缓存把它折进缓存键（遗留的文件 mtime 随 `providers.json` 一起消失）；`onStoreChange(cb)` 同时订阅程序化写入与 Models 页面桥接带来的变更。
 - **带鉴权的探测。** `fetchProviderModels(baseUrl, apiKey, api, apiKeyField)` 先试 `<base>/models`，当 base 本身不是 `/v1` 路径时重试 `<base>/v1/models`，解析 `data[].id`（或 `models[]`），返回 `{ok:true, models, resolvedBaseUrl}` 或 `{ok:false, error}`——它从不抛错，向导因此可以警告并回退到手动录入。鉴权头按协议区分：`Authorization: Bearer`（对 `apiKeyField` 非 `ANTHROPIC_AUTH_TOKEN` 的 Anthropic provider 改用 `x-api-key`）、原生 Gemini 用 `x-goog-api-key`、无密钥时完全不发送鉴权头。
@@ -109,7 +109,7 @@ kind: "package-reference"
 
 ### 合并视图
 
-`getEffectiveProviders()` 以 `config.json` 的 `models.providers` 为种子，叠加存储，再为没有任何行遮蔽的 id 补上 adapter 自带快照。两趟收尾：先是品牌兜底（对进入视图却没有图标的行使用 `getPreset(name)` 的品牌图——settings 桥接不携带 icon 字段），然后逐行补容量、别名化 api。模型级合并按 id 进行：同 id 的存储模型逐字段覆盖种子模型，而完全没有模型的存储行保留种子的列表。
+`getEffectiveProviders()` 以 `config.json` 的 `models.providers` 为种子，叠加存储，再为没有任何行遮蔽的 id 补上 adapter 自带快照。两趟收尾：先是品牌兜底（对进入视图却没有图标的行使用 `getPreset(name)` 的品牌图——settings 桥接不携带 icon 字段），然后别名化 api。模型级合并按 id 进行：同 id 的存储模型逐字段覆盖种子模型，而完全没有模型的存储行保留种子的列表。
 
 adapter 自带行（`refreshDshDefaults`）是快照而非实时读取，因为合并视图对所有消费方都是同步的：已注册路由来自 llm 注册表，路由的配置来自其可配置 provider 条目所指的 settings 区段（按 `settingsPath` 行进），密钥来自凭据存储，只有展示信息（品牌图、主页、分类）来自精选预置。未变化的快照不会推高版本号。
 

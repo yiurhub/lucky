@@ -20,15 +20,7 @@ import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import type { SettingsNamespace } from '@deepseek-ai/dsh-settings'
 import type { Context } from '@deepseek-ai/cordis'
 import { getPreset, ROUTE_PRESET_ALIAS, CURATED_MODELS } from './presets.js'
-import {
-  DEFAULT_CONTEXT_WINDOW,
-  DEFAULT_MAX_TOKENS,
-  deriveKeyRef,
-  desiredProfile,
-  modalityOf,
-  type PiAiModelRow,
-  type PiAiProfile,
-} from './section-profile.js'
+import { deriveKeyRef, desiredProfile, modalityOf, type PiAiModelRow, type PiAiProfile } from './section-profile.js'
 import { setStoredCredential } from '@lucky/dsh-core/credentials.js'
 import { getLuckyDir } from '@lucky/home-paths'
 import { loadConfig } from '@lucky/settings/store.js'
@@ -39,20 +31,6 @@ import logger from '@lucky/util-core/logger.js'
 const log = logger('providers')
 const STORE_FILE = join(getLuckyDir(), 'providers.json')
 const FETCH_TIMEOUT_MS = 30_000
-
-export { DEFAULT_CONTEXT_WINDOW, DEFAULT_MAX_TOKENS } from './section-profile.js'
-
-/** Capacity for a chat-capable model row missing it (dsh resolves
- *  uncatalogued models the same way). Rows with no text input (tts /
- *  embedding / generators) carry no LLM capacity. */
-function fillCapacity(m: Model): Model {
-  if (!m.input.includes('text')) return m
-  return {
-    ...m,
-    contextWindow: m.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
-    maxTokens: m.maxTokens ?? DEFAULT_MAX_TOKENS,
-  }
-}
 
 // ── Local store (memory; durable state = the dsh settings section) ────
 interface StoreShape {
@@ -459,7 +437,6 @@ export function getEffectiveProviders(): Record<string, EffectiveProvider> {
     out[name] = {
       ...out[name],
       ...(preset ? { icon: preset.icon, iconColor: preset.iconColor } : {}),
-      models: out[name].models.map(fillCapacity),
       api: API_ALIASES[out[name].api] ?? out[name].api,
     }
   }

@@ -9,7 +9,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Config } from '@deepseek-ai/dsh-llm-pi-ai'
-import { DEFAULT_MAX_TOKENS, chatRows, desiredProfile, modalityOf } from './section-profile.js'
+import { chatRows, desiredProfile, modalityOf } from './section-profile.js'
 import type { Provider } from '@lucky/settings'
 
 const provider = {
@@ -66,13 +66,14 @@ void test('a declared output budget is written as it stands', () => {
   const capped = {
     ...provider,
     models: [
-      { id: 'm', name: 'M', input: ['text'], maxTokens: DEFAULT_MAX_TOKENS },
+      { id: 'm', name: 'M', input: ['text'], maxTokens: 256_000 },
       { id: 'n', name: 'N', input: ['text'], maxTokens: 131_072 },
     ],
   } as unknown as Provider
   // dsh's own write is `{...model}`: whatever the row holds, including the
-  // output budget, lands in the section unchanged.
-  assert.deepEqual(chatRows(capped).map(r => r.maxTokens), [DEFAULT_MAX_TOKENS, 131_072])
+  // output budget, lands in the section unchanged. A model that declares none
+  // carries none — dsh resolves its own default for it (`defaultMaxTokens`).
+  assert.deepEqual(chatRows(capped).map(r => r.maxTokens), [256_000, 131_072])
   assert.equal(desiredProfile('example', capped)?.models?.[1]?.maxTokens, 131_072)
 })
 

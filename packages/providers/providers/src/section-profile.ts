@@ -14,13 +14,6 @@
  */
 import type { Model, Provider } from '@lucky/settings'
 
-/** dsh default-value parity — llm-deepseek `DEFAULT_CONTEXT_WINDOW` /
- *  `DEFAULT_MAX_TOKENS`: what a chat model without an explicit capacity
- *  resolves to (1M context / 256k output cap). One value set for every
- *  consumer; no caller invents its own fallback. */
-export const DEFAULT_CONTEXT_WINDOW = 1_000_000
-export const DEFAULT_MAX_TOKENS = 256_000
-
 /** Lucky wire protocol (cc-switch vocabulary) → pi-ai protocol id. */
 export const PI_AI_API: Record<string, string> = {
   openai_chat: 'openai-completions',
