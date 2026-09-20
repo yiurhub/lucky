@@ -1,17 +1,14 @@
 # Lucky
 
+English | [中文](README.zh.md)
+
 A Live2D desktop pet with a local agent behind it.
 
-`apps/desktop` is an Electron client — the pet window, the settings console, and the ask/approval popups. It talks
-over HTTP to `apps/server`, a local backend that owns the agent, the tool catalog, the model providers, the
-knowledge base, memory notes, skills, TTS and the messaging gateway. The agent runtime is `deepseek-harness`
-(`dsh`) — Lucky is a dsh extension, not a separate agent framework: it adds support plugins on top of dsh's own
-seams and ships no loop, no model call path and no profile layer of its own.
+`apps/desktop` is an Electron client — the pet window, the settings console, the ask/approval popups. It talks over HTTP to `apps/server`, a local backend that owns the agent, the tool catalog, the model providers, the knowledge base, memory notes, skills, TTS and the messaging gateway. `apps/mobile` is a Capacitor shell that opens the backend's own embedded web surface on a phone. The agent runtime is `deepseek-harness` (`dsh`) — Lucky is a dsh extension, not a separate agent framework: it adds support plugins on dsh's own seams and ships no loop, no model call path and no profile layer of its own.
 
 ## Requirements
 
-- Windows (the backend assumes it in several places: console code page, Git Bash for the model unzip, CRLF-safe
-  editing)
+- Windows-first: the backend assumes it in several places (console code page, Git Bash for the model unzip, CRLF-safe editing)
 - Node `^22.19.0 || >=24.0.0`
 - pnpm
 
@@ -22,37 +19,49 @@ pnpm install
 pnpm dev     # backend on :14521 + the Live2D client
 ```
 
-The first run seeds a complete `~/.lucky/config.json` and the default persona. No model is configured yet — pick a
-provider and model in the settings console (or per session).
+The first run seeds a complete `~/.lucky/config.json` and the default persona. No model is configured yet — pick a provider and model in the settings console (or per session).
 
 ## Layout
 
 ```
-apps/server/    backend: agent + HTTP API (package "lucky")
+apps/server/    backend: the run-mode dispatcher and its tsconfigs (package "lucky")
 apps/desktop/   Live2D Electron client (package "lucky-live2d")
-plugins/        lucky-* dsh plugin packages (@lucky/*)
+apps/mobile/    Capacitor shell onto the backend's embedded web surface
+packages/       every capability, dsh-shaped as packages/<domain>/<name>
+                (core session settings permissions memory persona skill mcp providers tts
+                 usage live2d registry util boot api client dsh, plus assets)
+plugins/        lucky-* dsh plugin packages (@lucky/*), built by scripts/build-plugins.mjs
 scripts/        lucky.mjs (the global `lucky` bin), build-plugins.mjs
 ```
+
+Nothing is reached across trees by path: a package is imported by name through its `exports` map, and a contract two trees share lives in a package rather than in an alias into the other tree's source.
 
 ## Commands
 
 ```bash
-pnpm dev             # server + desktop
+pnpm dev             # server + desktop (concurrently)
 pnpm serve           # backend only
 pnpm desktop         # Live2D client only
-pnpm check           # typecheck + lint (the static gates; there is no test runner)
+pnpm typecheck       # the static gates, part one
+pnpm lint            # part two (one root .oxlintrc.json)
+pnpm check           # typecheck + lint
 pnpm build           # server dist + plugin libs + desktop out/
-pnpm dist            # build + stage the runtime trees + Windows NSIS installer
+pnpm build:plugins   # plugin + shared package libs only
+pnpm package:desktop:win:x64   # build + stage the runtime trees + the Windows installer
+pnpm --filter lucky selfcheck  # the *.selfcheck.mts node:test files beside the modules they cover
 ```
 
-The `lucky` command doubles as the `dsh` command head: `lucky serve` runs the backend, any other invocation
-(`web`, `plugin`, `--profile`, `--patch`, `--dump-config`) boots the underlying dsh profile with Lucky's
-composition patch applied.
+## The `lucky` command
+
+`lucky` doubles as the `dsh` command head: `lucky serve` runs the backend, and any other invocation (`web`, `plugin`, `--profile`, `--patch`, `--dump-config`) boots the underlying dsh profile with Lucky's composition patch applied. The patch (`plugins/lucky-bundle/cordis.patch.yml`) is the map of Lucky's dsh surface — tool aggregate, permissions, persona, knowledge, memory, skills, MCP, gateway and the session-navigation bridge.
 
 ## Configuration
 
-Everything user-facing lives in `~/.lucky/` — `config.json` for models, providers, TTS and the per-session persona
-bindings; `permissions.json` for the approval rules; `mcp.json` for external MCP servers; plus the knowledge base,
-memory notes, skills and agents. Session logs and the dsh storage domains live under `$DSH_HOME`.
+Everything user-facing lives in `~/.lucky/` — `config.json` for models, providers, TTS and the per-session persona bindings; `permissions.json` for the approval rules; `mcp.json` for external MCP servers; plus the knowledge base, memory notes, skills and agents. Session logs and the dsh storage domains live under `$DSH_HOME`.
 
-The HTTP API is documented in-process: `http://localhost:14521/docs`.
+## Documentation
+
+- `CLAUDE.md` — the working contract: the monorepo layout, the dsh-first law, the conventions, the on-disk layout.
+- A README pair (`README.md` + `README.zh.md`) beside every package's source, describing its surface, implementation map, limits and dev notes.
+- The dsh tree (`deepseek-harness`) is the implementation standard — its `docs/development.md`, `docs/architecture.md` and `AGENTS.md` are required reading before touching anything dsh-facing.
+- The HTTP API documents itself in-process: `http://localhost:14521/docs`.

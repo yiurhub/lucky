@@ -1,0 +1,35 @@
+# Lucky Server
+
+English | [中文](README.zh.md)
+
+`apps/server` is the backend application — package `lucky`, built of nothing but the run-mode dispatcher in `src/index.ts`. It holds no logic: every service it starts is resolved through an `@lucky/*` package, and the dispatcher only decides *which* surface this process becomes. Its package name is load-bearing beyond the workspace: the name is what `appPackageJson()` (`@lucky/util-core/app-paths`) walks up from the process entry to find, and that path is the anchor the dsh profile heal (`healProfilesModuleFallback`) installs against — one package named `lucky`, found in the workspace as `apps/server/package.json` and in the installer as the staged `node_modules/lucky/package.json`.
+
+## Entry modes
+
+`process.argv` picks one of two surfaces.
+
+| Invocation | What boots |
+|---|---|
+| no arguments, or `serve` | `initCoreServices()` (`@lucky/bootstrap`) then `serve()` (`@lucky/api-server`) — the HTTP API on `http://localhost:14521` (`/docs`, `/openapi.json`) plus the embedded dsh web host |
+| anything else (`web`, `plugin`, `--profile`, `--patch`, `--dump-config`) | the dsh command head (`@lucky/boot-cli/head.js`) — `lucky` replaces the `dsh` binary, no lucky service boots, and the composed profile tree owns the process |
+
+`--dangerously-skip-permissions` and `--permission-mode <default|plan|acceptEdits|bypassPermissions>` apply to both modes; the dispatcher strips that flag pair before deciding, and the arguments that remain reach whichever surface. Inner arguments after the launcher's own flags ride into `ctx.cmdlineArgs` for the profile's app plugins to parse.
+
+## Development
+
+`pnpm serve` runs `node --import tsx src/index.ts serve` from this directory — start it that way (or from here), never as raw node from the repository root: tsx resolves the tsconfig `paths` from the **cwd**. `pnpm --filter lucky dev` adds `--watch`; `pnpm --filter lucky selfcheck` runs the `*.selfcheck.mts` `node:test` files that sit beside the modules they cover (excluded from the build, so they never reach `dist/`).
+
+Three tsconfigs, three jobs: `tsconfig.json` is the typecheck program, `tsconfig.build.json` adds `outDir`/`rootDir` for the build, and `tsconfig.plugins.json` is the wider program that also covers `plugins/*/src` — the check that keeps every plugin's use of the backend's modules honest. `pnpm build` here runs `tsc -p tsconfig.build.json` followed by `tsc-alias -p tsconfig.build.json`, so the emitted `dist/` carries no `@*` specifiers and the packaged backend boots on bare node.
+
+## Packaging
+
+Nothing in this app is packaged directly. `pnpm package:desktop:win:x64` (root) drives the installer, and `apps/desktop/scripts/prepare-package.ts` stages this package's production closure into `backend/node_modules/`, giving it one home at `backend/node_modules/lucky/{package.json,dist}`: the spawn entry, the profile heal anchor and the plugins' bare `lucky/dist/*` imports all name that one path (`exports` maps `./dist/*`). `bin.lucky` points at `dist/index.js`, so the `lucky` a user runs is this dispatcher.
+
+## Known limitations
+
+- Windows-first, like the rest of the tree: console code page, the Git Bash lookup for the Live2D model unzip and CRLF-safe line edits all assume it.
+- `serve` binds `14521` unconditionally and `~/.lucky` has one home, so a second backend on the same machine fights the first over the port, the config file and the gateway engines.
+
+## Dev Note
+
+`src/index.ts` is deliberately the entire app. Adding entry-point-specific init here is the one change this app must not take — the shared bring-up lives in `initCoreServices()`, which both this dispatcher and `serve()` call, so a new service belongs in `@lucky/bootstrap`, not in a branch of this file.

@@ -1,0 +1,67 @@
+# Lucky
+
+[English](README.md) | 中文
+
+一只背后站着本地 agent 的 Live2D 桌面宠物。
+
+`apps/desktop` 是 Electron 客户端 —— 宠物窗口、设置控制台、ask/approval 弹窗。它通过 HTTP 与 `apps/server` 通信，后者是本机后端，持有 agent、工具目录、模型 provider、知识库、记忆笔记、技能、TTS 与消息网关。`apps/mobile` 是一个 Capacitor 外壳，在手机上打开后端自己内嵌的 web 界面。agent 运行时是 `deepseek-harness`（`dsh`）—— Lucky 是 dsh 的扩展，不是另一套 agent 框架：它只在 dsh 自己的 seam 上追加支持插件，不持有 loop、不持有模型调用路径，也没有自己的 profile 层。
+
+## 环境要求
+
+- Windows 优先：后端多处以此为假设（控制台代码页、模型解压用的 Git Bash、CRLF 安全的编辑）
+- Node `^22.19.0 || >=24.0.0`
+- pnpm
+
+## 快速开始
+
+```bash
+pnpm install
+pnpm dev     # 后端 :14521 + Live2D 客户端
+```
+
+首次运行会生成完整的 `~/.lucky/config.json` 与默认 persona。此时还没有配置模型 —— 在设置控制台里（或按会话）选择 provider 与模型。
+
+## 目录结构
+
+```
+apps/server/    后端：运行模式分派器及其 tsconfig（包名 "lucky"）
+apps/desktop/   Live2D Electron 客户端（包名 "lucky-live2d"）
+apps/mobile/    Capacitor 外壳，打开后端内嵌的 web 界面
+packages/       每一项能力，按 dsh 的形状组织为 packages/<domain>/<name>
+                （core session settings permissions memory persona skill mcp providers tts
+                  usage live2d registry util boot api client dsh，另有 assets）
+plugins/        lucky-* dsh 插件包（@lucky/*），由 scripts/build-plugins.mjs 构建
+scripts/        lucky.mjs（全局 `lucky` 命令）、build-plugins.mjs
+```
+
+任何东西都不跨树按路径引用：包按名字经 `exports` 映射导入，两棵树共用的契约放在包里，而不是放在指向另一棵树源码的别名里。
+
+## 命令
+
+```bash
+pnpm dev             # 后端 + 桌面端（并发）
+pnpm serve           # 仅后端
+pnpm desktop         # 仅 Live2D 客户端
+pnpm typecheck       # 静态门禁之一
+pnpm lint            # 之二（根目录单一 .oxlintrc.json）
+pnpm check           # typecheck + lint
+pnpm build           # 后端 dist + 插件 lib + 桌面端产物
+pnpm build:plugins   # 仅插件与共享包的 lib
+pnpm package:desktop:win:x64   # 构建 + stage 运行时目录 + Windows 安装包
+pnpm --filter lucky selfcheck  # 与模块同目录的 *.selfcheck.mts（node:test）
+```
+
+## `lucky` 命令
+
+`lucky` 同时充当 `dsh` 命令头：`lucky serve` 运行后端，其它任何调用（`web`、`plugin`、`--profile`、`--patch`、`--dump-config`）都会在应用 Lucky 的组合补丁的前提下启动底层 dsh profile。那份补丁（`plugins/lucky-bundle/cordis.patch.yml`）就是 Lucky 的 dsh 界面地图 —— 工具聚合、权限、persona、知识、记忆、技能、MCP、网关与会话导航桥。
+
+## 配置
+
+用户可见的一切都在 `~/.lucky/`：`config.json` 管模型、provider、TTS 与会话的 persona 绑定；`permissions.json` 管审批规则；`mcp.json` 管外部 MCP server；此外还有知识库、记忆笔记、技能与 agents。会话日志与 dsh 的存储域位于 `$DSH_HOME` 之下。
+
+## 文档
+
+- `CLAUDE.md` —— 工作契约：monorepo 布局、dsh 优先法则、约定、磁盘布局。
+- 每个包的源码旁都有一对 README（`README.md` + `README.zh.md`），描述其对外界面、实现地图、限制与开发笔记。
+- dsh 树（`deepseek-harness`）是实现标准 —— 其中 `docs/development.md`、`docs/architecture.md` 与 `AGENTS.md` 是动手前的必读。
+- HTTP API 自带文档：`http://localhost:14521/docs`。
