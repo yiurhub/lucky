@@ -65,9 +65,6 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
   app.route('/', capabilityRouter)
   app.route('/', orgRouter)
   app.route('/', openaiRouter)
-  // The web application document mounts LAST: every API router above owns its
-  // own paths, and only a path none of them matched belongs to the SPA.
-  if (options.web) app.route('/', webRouter)
   // Gateway inbound endpoints (webhook routes + feishu callback) moved into
   // the org router — they delegate to the @lucky/dsh-gateway plugin service.
 
@@ -75,8 +72,8 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
    *  arrives as an `error` event, so this waits for the socket to actually be
    *  listening — announcing first is what turned a taken port into one browser
    *  tab per supervisor respawn. */
-  const listen = async (on: number): Promise<HttpServer | undefined> => {
-    const server = honoServe({ fetch: app.fetch, port: on }) as HttpServer | undefined
+  const listen = async (on: number, serve: Hono): Promise<HttpServer | undefined> => {
+    const server = honoServe({ fetch: serve.fetch, port: on }) as HttpServer | undefined
     server?.on('error', (e) => {
       const err = e as NodeJS.ErrnoException
       if (err.code === 'EADDRINUSE') {
@@ -103,12 +100,19 @@ export async function serve(options: { web?: boolean; noOpen?: boolean } = {}): 
     return server
   }
 
-  const served = await listen(port)
-  // The web head serves the application on its own port as well, so the app and
-  // `/api` share an origin there: that is the address a browser opens and the
-  // one the desktop's windows load. The configured port keeps the backend's own
-  // role, unchanged.
-  if (options.web) await listen(WEB_PORT)
+  // The backend's port serves the backend: the API, its docs, the dsh host.
+  const served = await listen(port, app)
+
+  // The web head also serves the application on its own port — the same API
+  // plus the document, so the app and `/api` share an origin there. That is the
+  // address a browser opens and the one the desktop's windows load; the
+  // backend's port stays the backend's, with no document on it.
+  if (options.web) {
+    const web = new Hono()
+    web.route('/', app)
+    web.route('/', webRouter)
+    await listen(WEB_PORT, web)
+  }
 
   // Hermes parity (web_server.py ready surface): after the socket binds,
   // print one machine-parseable sentinel — for the lucky-live2d desktop
