@@ -115,9 +115,10 @@
   touch-action: none;
   user-select: none;
 }
-/* The lit field, drawn by the panel's rAF loop (see the draw effect): a DOM
-   dot per 4px cell cost a paint per element per frame. It spans the thumb's
-   travel only, so no dot sits under or beside the thumb. */
+/* The lit field, drawn by the panel's rAF loop (see the draw effect): one
+   gradient block rather than a DOM dot per 4px cell, which cost a paint per
+   element per frame. It spans the thumb's travel only, so the field never
+   reaches under or beside the thumb. */
 .effort-uc-field {
   position: absolute;
   left: 0;

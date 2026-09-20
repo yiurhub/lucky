@@ -221,6 +221,13 @@ function buildOption(
 export function BrainGraph({ graph, selected, onSelect }: Props): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const chartRef = useRef<EChartsType | null>(null)
+
+  /** The chart, or null while the panel is hidden. echarts builds a series'
+   *  coordinate transforms from its container's size: touching a chart whose
+   *  container is `display:none` (a keep-alive panel) leaves them null, and the
+   *  next touch throws inside echarts' own matrix copy. Every mutation goes
+   *  through here, and `shown` re-runs them when the panel comes back. */
+  const liveChart = (): EChartsType | null => ((hostRef.current?.clientWidth ?? 0) > 0 ? chartRef.current : null)
   const selectRef = useRef(onSelect)
   selectRef.current = onSelect
   const colors = useGraphColors()
@@ -232,6 +239,9 @@ export function BrainGraph({ graph, selected, onSelect }: Props): React.JSX.Elem
   const [query, setQuery] = useState('')
   const [matchIdx, setMatchIdx] = useState(0)
   const [offKinds, setOffKinds] = useState<Set<NodeKind>>(() => new Set())
+  /** False while a keep-alive wrapper hides the panel (display:none): the chart
+   *  has no layout then, and echarts builds its coordinate transforms from it. */
+  const [shown, setShown] = useState(false)
 
   const filterable = useMemo(() => CATEGORY_ORDER.filter(k => k !== 'hub'), [])
   const hasNodes = graph.nodes.length > 0
@@ -263,10 +273,11 @@ export function BrainGraph({ graph, selected, onSelect }: Props): React.JSX.Elem
     // Follow the container, wherever it comes from: window resize, sidebar
     // open/close, keep-alive redisplay. A 0-sized host (display:none panel)
     // is skipped — resizing to 0 blanks the canvas; the next non-zero
-    // observation repaints it.
+    // observation repaints it, and `shown` re-runs the option.
     const ro = new ResizeObserver(() => {
-      if (host.clientWidth === 0 || host.clientHeight === 0) return
-      chart.resize()
+      const nextShown = host.clientWidth > 0 && host.clientHeight > 0
+      setShown(nextShown)
+      if (nextShown) chart.resize()
     })
     ro.observe(host)
     // First paint lands after layout — resize once the host has real size.
@@ -286,35 +297,36 @@ export function BrainGraph({ graph, selected, onSelect }: Props): React.JSX.Elem
   // The chip filter is out of the deps — a press applies by action (instant, no
   // simulation restart) and the next rebuild reads the current set.
   useEffect(() => {
-    chartRef.current?.setOption(buildOption(graph, colors, animate, offKinds))
-  }, [graph, colors, animate])
+    const chart = liveChart()
+    if (!chart) return
+    chart.setOption(buildOption(graph, colors, animate, offKinds))
+  }, [graph, colors, animate, shown])
 
   // Selection rides highlight/downplay actions — adjacency focus without a
   // force-layout restart.
   useEffect(() => {
-    const chart = chartRef.current
+    const chart = liveChart()
     if (!chart) return
     chart.dispatchAction({ type: 'downplay' })
     if (selected) {
       const dataIndex = graph.nodes.findIndex(n => n.id === selected)
       if (dataIndex >= 0) chart.dispatchAction({ type: 'highlight', seriesIndex: 0, dataIndex })
     }
-  }, [selected, graph])
+  }, [selected, graph, shown])
 
   const toggleKind = (k: NodeKind): void => {
-    const chart = chartRef.current
     const next = new Set(offKinds)
     if (next.has(k)) next.delete(k)
     else next.add(k)
     setOffKinds(next)
-    chart?.dispatchAction({ type: 'legendToggleSelect', name: KIND_LABEL[k] })
+    liveChart()?.dispatchAction({ type: 'legendToggleSelect', name: KIND_LABEL[k] })
   }
 
   /** Zoom about the canvas centre through the same roam action the wheel
    *  drives: no local zoom bookkeeping, so button and wheel compose, and the
    *  series scaleLimit keeps both in range. */
   const zoomBy = (factor: number): void => {
-    const chart = chartRef.current
+    const chart = liveChart()
     const host = hostRef.current
     if (!chart || !host) return
     chart.dispatchAction({
@@ -329,7 +341,7 @@ export function BrainGraph({ graph, selected, onSelect }: Props): React.JSX.Elem
   /** Re-frame the map: zoom and centre are view options, so merging them
    *  leaves the settled layout (and the user's arrangement) untouched. */
   const resetView = (): void => {
-    chartRef.current?.setOption({ series: [{ zoom: 1, center: null }] })
+    liveChart()?.setOption({ series: [{ zoom: 1, center: null }] })
   }
 
   /** Move the selection by one node, wrapping — the pointer-free path through
