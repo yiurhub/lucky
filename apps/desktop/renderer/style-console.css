@@ -1687,17 +1687,17 @@ html[data-window='ask'] .ui-tab.active::after {
    applyAppearance) restyles every .reg-card / .command-card so the whole
    settings window adopts the chosen card look. Defaults to 'solid' which
    reproduces the prior clean look. ---- */
-::root[data-card-style="glass"] .reg-card{
+:root[data-card-style="glass"] .reg-card{
   background: color-mix(in srgb, var(--dsw-static-neutral-00) 72%, transparent);
   border-color: color-mix(in srgb, var(--dsw-static-neutral-00) 60%, transparent);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--dsw-static-neutral-00) 55%, transparent), 0 2px 12px color-mix(in srgb, var(--dsw-static-neutral-bluish-1000) 6%, transparent);
 }
-::root[data-card-style="bordered"] .reg-card{
+:root[data-card-style="bordered"] .reg-card{
   background: var(--dsw-alias-bg-layer-1);
   border: 1.5px solid var(--dsw-alias-state-business-tertiary);
   box-shadow: 0 1px 2px color-mix(in srgb, var(--dsw-static-neutral-1000) 3%, transparent);
 }
-::root[data-card-style="minimal"] .reg-card{
+:root[data-card-style="minimal"] .reg-card{
   background: var(--dsw-alias-bg-layer-1);
   border: 0;
   box-shadow: none;
