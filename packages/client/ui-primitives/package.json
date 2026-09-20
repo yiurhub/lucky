@@ -1,7 +1,7 @@
 {
   "name": "@lucky/ui-primitives",
   "version": "0.1.0",
-  "description": "@lucky/ui-primitives — the desktop renderer's shared UI kit (controls, layout, overlays, the icon set)",
+  "description": "@lucky/ui-primitives \u2014 the desktop renderer's shared UI kit (controls, layout, overlays, the icon set)",
   "type": "module",
   "exports": {
     ".": {
@@ -29,6 +29,7 @@
     "@codemirror/lang-markdown": "^6.5.0",
     "@deepseek-ai/dsh-client-ui-primitives": "^0.1.5-rc.2",
     "@icon-park/react": "^1.4.2",
+    "@lucky/client-runtime": "workspace:*",
     "@lucky/contracts": "workspace:*",
     "@uiw/react-codemirror": "^4.25.10",
     "@uiw/react-json-view": "^2.0.0-alpha.43",

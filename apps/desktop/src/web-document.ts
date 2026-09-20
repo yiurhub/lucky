@@ -5,35 +5,14 @@
  *  secure origin the app owns, so its storage and CSP are the app's rather than
  *  a `file://` document's. The API is reached at an absolute URL (`apiBaseUrl`)
  *  from either origin, so nothing here forwards requests. */
-import { readFile } from 'node:fs/promises'
-import { extname, join, resolve, sep } from 'node:path'
-import { app, protocol } from 'electron'
+import { join, resolve, sep } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { app, net, protocol } from 'electron'
 import log from './log.js'
 
 /** The scheme every window's document comes from. */
-export const APP_SCHEME = 'lucky-app'
+const APP_SCHEME = 'lucky-app'
 const APP_HOST = 'app'
-
-/** Extension → content type, for the kinds vite emits plus the `public/` files
- *  copied beside them. */
-const MIME: Readonly<Record<string, string>> = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.webmanifest': 'application/manifest+json',
-  '.map': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.ico': 'image/x-icon',
-  '.woff': 'font/woff',
-  '.woff2': 'font/woff2',
-  '.wasm': 'application/wasm',
-  '.txt': 'text/plain; charset=utf-8',
-}
 
 /** The built web tree by install shape: the staged backend closure when
  *  packaged (the same copy the backend serves), the sibling app in dev. */
@@ -73,11 +52,11 @@ async function serveAppDocument(request: Request): Promise<Response> {
   // `resolve` normalizes `..` away, so containment is a prefix test on the
   // resolved root — a traversal never reaches this read.
   if (!target.startsWith(root + sep)) return new Response(null, { status: 403 })
-  const body = await readFile(target).catch(() => null)
-  if (body === null) return new Response(null, { status: 404 })
-  return new Response(request.method === 'HEAD' ? null : new Uint8Array(body), {
-    headers: { 'content-type': MIME[extname(target)] ?? 'application/octet-stream' },
-  })
+  // `net.fetch` on a file URL answers with the content type its extension
+  // implies, so the shell carries no MIME table of its own.
+  return net
+    .fetch(pathToFileURL(target).toString(), { method: request.method })
+    .catch(() => new Response(null, { status: 404 }))
 }
 
 /** Scheme privileges, declared before `app` is ready. */

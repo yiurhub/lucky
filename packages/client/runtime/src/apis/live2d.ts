@@ -1,5 +1,6 @@
-import type { ModelInfo } from '@lucky/contracts/types.js'
+import type { Live2DModelResources, ModelInfo } from '@lucky/contracts/types.js'
 import { getApiBaseUrl } from './base'
+import { restGet } from './rest'
 
 /** List the Live2D model directories the backend finds under ~/.lucky/live2d/.
  *  Used by the persona modal's Live2D-model dropdown so the option list comes
@@ -42,4 +43,18 @@ export async function setLive2dPrompt(prompt: string): Promise<string> {
   const body = (await res.json().catch(() => ({}))) as { prompt?: string; error?: string }
   if (!res.ok) throw new Error(body.error ?? `live2d prompt ${res.status}`)
   return body.prompt ?? ''
+}
+
+/** A model resolved to a loadable manifest URL plus its motion / expression /
+ *  part vocabulary. `id` is a directory name or path under the model root —
+ *  the persona's `live2d_model`, or an unsaved value from the editor. */
+export async function live2dModel(
+  id: string,
+): Promise<{ url: string; resources: Live2DModelResources } | null> {
+  const r = await restGet<{ url: string; resources: Live2DModelResources }>(
+    `/api/v1/live2d/model?id=${encodeURIComponent(id)}`,
+  )
+  // The route answers with a path so the client decides its own origin — the
+  // same document that serves it is the one the backend runs on.
+  return r === null ? null : { url: `${await getApiBaseUrl()}${r.url}`, resources: r.resources }
 }

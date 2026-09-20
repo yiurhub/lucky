@@ -1,10 +1,11 @@
 // OS window controls (minimize / maximize-restore / close) bound to the
-// `window.lucky.window.windowControls` preload bridge. Renders nothing when
+// the shell's window-controls bridge. Renders nothing when
 // the bridge is unavailable (e.g. native-framed windows). Visuals live in
 // the `.app-window-controls` rules in style.css — dsh token driven.
 
 import React, { useEffect, useState } from 'react'
 import { Minus, CloseSmall } from '@icon-park/react'
+import { shell } from '@lucky/client-runtime/host.js'
 
 interface WinControls {
   minimize(): Promise<void>
@@ -18,7 +19,7 @@ interface WinControls {
 }
 
 const getWindowControls = (): WinControls | null =>
-  ((window.lucky as unknown as { window?: { windowControls?: WinControls } }).window ?? undefined)?.windowControls ??
+  (shell?.window as { windowControls?: WinControls } | undefined)?.windowControls ??
   null
 
 const WindowMaximizeIcon: React.FC<{ size?: number }> = ({ size = 14 }) => (

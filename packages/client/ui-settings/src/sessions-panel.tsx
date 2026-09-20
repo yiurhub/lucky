@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { AsyncContent, Button, Dropdown, Modal, Skeleton, TextInput, useAdaptiveCount } from '@lucky/ui-primitives'
 import { Icon } from '@lucky/ui-primitives'
 import { openSessionInDsh, visibleSessions } from '@lucky/client-runtime/apis/sessions.js'
+import { openShellWindow } from '@lucky/client-runtime/host.js'
 import { connectEvents, getModelCatalog, setSessionModel } from '@lucky/client-runtime/core/api-client.js'
 import type { Persona } from '@lucky/contracts/types.js'
 import { SessionCard } from './sessions/session-card'
@@ -326,7 +327,7 @@ export function SessionsPanel(): React.JSX.Element {
                       // bridge that is absent or still booting leaves today's
                       // behaviour — open the agents window — untouched.
                       void openSessionInDsh(s.id)
-                      void window.lucky.window.open('agents')
+                      openShellWindow('agents')
                     }}
                     onBind={() => void bind(s.id)}
                     onBindPersona={personaId => void bindSessionPersona(s.id, personaId)}

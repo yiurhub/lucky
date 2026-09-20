@@ -16,6 +16,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Titlebar } from '@lucky/ui-primitives'
 import luckyIcon from '../../brand.js'
 import { DSH_HOST_STATE_CHANNEL, type DshHostState } from '@lucky/contracts/dsh-host.js'
+import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
 
 /** Agents shell — titlebar + waiting state, with the app view placed under it
  *  by the main process once the host reports ready. */
@@ -25,7 +26,7 @@ export function AgentsShell(): React.JSX.Element {
 
   useEffect(
     () =>
-      window.lucky.events.on(DSH_HOST_STATE_CHANNEL, (payload) => {
+      onShellEvent(DSH_HOST_STATE_CHANNEL, (payload) => {
         const next = (payload as DshHostState | null) ?? null
         // The watch republishes every poll so a shell that subscribes late
         // still gets the current state; an unchanged state must not re-render.
@@ -40,7 +41,7 @@ export function AgentsShell(): React.JSX.Element {
     const el = chromeRef.current
     if (!el) return undefined
     const report = (): void => {
-      void window.lucky.window.setTitlebarHeight(el.getBoundingClientRect().height)
+      void shell?.window.setTitlebarHeight(el.getBoundingClientRect().height)
     }
     report()
     const observer = new ResizeObserver(report)

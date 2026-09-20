@@ -13,6 +13,7 @@ import { Icon } from '@lucky/ui-primitives'
 import css from '../general-panel.module.css'
 import { makeScoped } from '../scoped'
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
+import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
 
 const sc = makeScoped(css)
 
@@ -222,7 +223,7 @@ export function VoiceModelList({
 
   const refresh = useCallback(async (): Promise<void> => {
     try {
-      const rows = await window.lucky.voice.models.list()
+      const rows = (await shell?.voice.models.list()) ?? []
       setModels(Array.isArray(rows) ? rows : [])
     } catch {
       /* ignore */
@@ -231,13 +232,13 @@ export function VoiceModelList({
 
   useEffect(() => {
     void refresh()
-    const offDone = window.lucky.events.on('voice:download-done', () => {
+    const offDone = onShellEvent('voice:download-done', () => {
       void refresh()
       setDownloadProgress({})
       setDownloadPhase({})
       setDownloading({})
     })
-    const offStatus = window.lucky.events.on('voice:status', (raw) => {
+    const offStatus = onShellEvent('voice:status', (raw) => {
       const p = raw as { phase?: string; progress?: number; modelId?: string; message?: string } | null
       if (!p || !p.modelId) return
       const key = p.modelId
@@ -268,13 +269,13 @@ export function VoiceModelList({
 
   const handleRemove = useCallback(
     async (id: string): Promise<void> => {
-      await window.lucky.voice.models.remove(id)
+      await shell?.voice.models.remove(id)
       await refresh()
     },
     [refresh],
   )
   const handlePause = useCallback((id: string): void => {
-    void window.lucky.voice.models.pause(id)
+    void shell?.voice.models.pause(id)
     // Pause is not an error — downloadVoiceModel returns normally. Clear
     // downloading so the row flips to the paused state (resume + cancel).
     setDownloading((d) => {
@@ -284,7 +285,7 @@ export function VoiceModelList({
     })
   }, [])
   const handleCancel = useCallback(async (id: string): Promise<void> => {
-    await window.lucky.voice.models.cancel(id)
+    await shell?.voice.models.cancel(id)
     setDownloading((d) => {
       const n = { ...d }
       Reflect.deleteProperty(n, id)
@@ -304,7 +305,7 @@ export function VoiceModelList({
   const handleResume = useCallback(async (id: string): Promise<void> => {
     setDownloading(d => ({ ...d, [id]: true }))
     try {
-      await window.lucky.voice.models.resume(id)
+      await shell?.voice.models.resume(id)
     } catch {
       setDownloading((d) => {
         const n = { ...d }
@@ -318,7 +319,7 @@ export function VoiceModelList({
       setDownloading(d => ({ ...d, [id]: true }))
       setDownloadProgress(p => ({ ...p, [id]: 0 }))
       try {
-        await window.lucky.voice.models.download(id)
+        await shell?.voice.models.download(id)
       } catch (e) {
         // The rejected promise carries main's friendly message — surface it
         // instead of silently dropping the failure.

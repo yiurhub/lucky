@@ -14,6 +14,7 @@ import { attachStage } from '@lucky/live2d/tools.js'
 import type { Live2DModel, ExpressionManager, MotionManager } from 'pixi-live2d-display'
 import type { Point } from 'pixi.js'
 import type { RuntimeModel, StageController } from '@lucky/live2d/stage-types.js'
+import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
 export type { StageController } from '@lucky/live2d/stage-types.js'
 
 // Subset of EventEmitter surface we actually call on an ExpressionManager
@@ -187,7 +188,7 @@ export async function createStage(container: HTMLElement): Promise<StageControll
     pendingFocus = { x: cx - wx - r.left, y: cy - wy - r.top }
     if (!focusRaf) focusRaf = requestAnimationFrame(flushFocus)
   }
-  const offCursor = window.lucky.events.on('cursor:screen', (payload) => {
+  const offCursor = onShellEvent('cursor:screen', (payload) => {
     const d = payload as { cx: number; cy: number; wx: number; wy: number }
     onScreenCursor(d.cx, d.cy, d.wx, d.wy)
   })
@@ -216,17 +217,17 @@ export async function createStage(container: HTMLElement): Promise<StageControll
     const expressions = readExpressions()
     const payload = { motions, expressions }
     try {
-      window.lucky.live2d.publishModel(payload)
+      shell?.live2d.publishModel(payload)
     } catch {
       /* renderer without publishModel */
     }
     try {
-      window.lucky.events.emit('live2d:model-info', payload)
+      shell?.events.emit('live2d:model-info', payload)
     } catch {
       /* no-op */
     }
   }
-  window.lucky.events.on('live2d:request-model-info', () => { publishCurrentModel() })
+  onShellEvent('live2d:request-model-info', () => { publishCurrentModel() })
   // Also listen for local CustomEvent (same-window request from flyout/persona modal).
   window.addEventListener('lucky:live2d:request-model-info', () => { publishCurrentModel() })
 

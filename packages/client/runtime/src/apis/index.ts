@@ -66,7 +66,7 @@ export {
   type ToolResultData,
   type SessionHistoryPage,
 } from './dsh'
-export { listLive2dModels, getLive2dPrompt, setLive2dPrompt } from './live2d'
+export { listLive2dModels, live2dModel, getLive2dPrompt, setLive2dPrompt } from './live2d'
 export { restGet, restEnvelope, restWrite, restVerdict } from './rest'
 export {
   listProviders,
@@ -131,5 +131,4 @@ export {
   setPersonaAvatar,
   removePersona,
 } from './personas'
-export { live2dModel } from './models'
 export { connectEvents } from './events'

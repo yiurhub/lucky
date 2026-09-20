@@ -142,7 +142,9 @@ export interface LuckyAPI {
 
 declare global {
   interface Window {
-    lucky: LuckyAPI
+    /** Present only when a desktop shell wraps this document. Read it
+     *  through `@lucky/client-runtime/host.js`, never directly. */
+    lucky?: LuckyAPI
   }
 }
 

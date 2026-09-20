@@ -42,7 +42,7 @@ export async function restGet<T>(path: string): Promise<T | null> {
 export async function restEnvelope<T>(path: string): Promise<BackendEnvelope<T>> {
   const res = await send('GET', path)
   if ('error' in res) return { ok: false, status: 0, error: res.error }
-  if (!res.ok) return { ok: false, status: res.status, error: await errorField(res) }
+  if (!res.ok) return { ok: false, status: res.status, error: (await errorBody(res)).error ?? `HTTP ${res.status}` }
   return { ok: true, data: (await res.json()) as T }
 }
 
@@ -85,6 +85,3 @@ export async function restVerdict<T>(method: 'GET' | 'POST', path: string, body?
   return (await res.json().catch(() => null)) as T | null
 }
 
-async function errorField(res: Response): Promise<string> {
-  return (await errorBody(res)).error ?? `HTTP ${res.status}`
-}

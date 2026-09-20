@@ -3,6 +3,7 @@ import { fetchEventSource } from '@microsoft/fetch-event-source'
 import type { AskUserQuestionAnswerItem } from '@lucky/contracts/ask-config.js'
 import { classifyErrorMessage, type ErrorCode } from '../utils/error-codes'
 import { friendlyErrorMessage, getApiBaseUrl, getSessionId } from './base'
+import { shell } from '../host.js'
 
 /**
  * One chat turn over SSE. `resume` continues a paused turn after the
@@ -75,7 +76,7 @@ export async function askSideQuestion(question: string, scratchSessionId: string
  *  cheap no-op on every chunk. */
 function forwardMirror(sessionId: string, event: unknown): void {
   try {
-    window.lucky.chat.forwardChunk(sessionId, event)
+    shell?.chat.forwardChunk(sessionId, event)
   } catch {
     /* bridge absent — pet-only mode, mirror is a no-op */
   }

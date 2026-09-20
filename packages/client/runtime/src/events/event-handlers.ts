@@ -1,6 +1,8 @@
 import { bubble } from './bubble-api'
 import { AskAnyRequestSchema } from '@lucky/contracts/ask-config.js'
 import { bus } from './event-bus'
+import { shell } from '../host.js'
+import type { AskAnyRequest } from '@lucky/contracts/ask-config.js'
 
 // Frontend side of the /api/v1/chat/events SSE stream. The backend forwards
 // every event the bus fires, so this dispatcher routes by event name. Override
@@ -132,14 +134,14 @@ function defaultHandler(event: string, payload: unknown): void {
         console.warn('[approval:pending] ask args invalid:', parsed.error.issues[0]?.message)
         return
       }
-      const body = JSON.parse(JSON.stringify(parsed.data)) as Parameters<typeof window.lucky.ask.open>[0]
-      void window.lucky.ask.open(body).catch((e: unknown) => {
+      const body = JSON.parse(JSON.stringify(parsed.data)) as AskAnyRequest
+      void shell?.ask.open(body).catch((e: unknown) => {
         console.warn('[approval:pending] ask open failed:', e)
       })
       return
     }
     // dsh-user-approval shape; `args` is the legacy QueryEngine key.
-    void window.lucky.approval
+    void shell?.approval
       .open({
         toolName: typeof first.toolName === 'string' ? first.toolName : 'tool',
         arguments: first.arguments ?? first.args,

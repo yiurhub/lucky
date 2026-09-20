@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useReducer, useRef } from 'react'
 import { Bubble, type BubbleMessage } from '@lucky/chat/bubble.js'
 import { CHAT_LIMITS } from '@lucky/client-runtime/core/config.js'
 import overlayCss from './bubble-overlay.module.css'
+import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
 
 // Mirror of BubbleMessage. Tool calls arrive as their own {id, text}
 // bubble (text = tool name, then name + result) and render through the
@@ -187,11 +188,11 @@ export function BubbleOverlay(): React.JSX.Element {
   }, [])
 
   useEffect(() => {
-    const offMsg = window.lucky.events.on('bubble:messages', (p) => {
+    const offMsg = onShellEvent('bubble:messages', (p) => {
       if (!Array.isArray(p)) return
       dispatch({ type: 'set-messages', next: p as BubbleMsg[] })
     })
-    const offAnchor = window.lucky.events.on('bubble:anchor', (p) => {
+    const offAnchor = onShellEvent('bubble:anchor', (p) => {
       const a = p as Partial<Anchor>
       if (typeof a.x === 'number' && typeof a.y === 'number') {
         dispatch({ type: 'set-anchor', anchor: { x: a.x, y: a.y } })
@@ -200,13 +201,13 @@ export function BubbleOverlay(): React.JSX.Element {
     // Round end: the conversation is "done" from the user's perspective, so
     // EVERY bubble — newest included — starts its countdown now. Nothing may
     // outlive the round it belonged to.
-    const offAiEnd = window.lucky.events.on('bubble:ai-end', () => {
+    const offAiEnd = onShellEvent('bubble:ai-end', () => {
       dispatch({ type: 'mark-retiring', ids: bubblesRef.current.map(m => m.id) })
     })
     // Signal readiness AFTER the listeners above are wired, so main's replay
     // of any content that arrived during this lazy window's load is delivered
     // to us instead of racing a not-yet-registered listener.
-    void window.lucky.bubble.ready()
+    void shell?.bubble.ready()
     return () => {
       offMsg()
       offAnchor()
@@ -259,7 +260,7 @@ export function BubbleOverlay(): React.JSX.Element {
   // off the compositor instead of leaving it there with a live WebGL loop.
   useEffect(() => {
     if (bubbles.length > 0) return
-    void window.lucky.bubble.empty()
+    void shell?.bubble.empty()
   }, [pushes, bubbles.length])
 
   // Newest first so the flex column-reverse lands the newest at the

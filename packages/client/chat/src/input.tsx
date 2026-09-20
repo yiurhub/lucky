@@ -8,6 +8,7 @@ import { cancelActive } from './sse-client'
 import { useInputTrigger, TriggerMenu } from './input-trigger'
 import type { PickAction } from './menu-view'
 import inputCss from './input.module.css'
+import { onShellEvent } from '@lucky/client-runtime/host.js'
 
 /**
  * Input box. Behaviour:
@@ -206,7 +207,7 @@ export function Input(): React.JSX.Element {
   const autoSendRef = useRef(true)
   autoSendRef.current = uiState.settings?.voiceInput?.autoSend ?? true
   useEffect(() => {
-    const offListen = window.lucky.events.on('voice:listening', (payload) => {
+    const offListen = onShellEvent('voice:listening', (payload) => {
       const on = payload === true
       // Gate manual typing the instant listening starts: set readOnly on the
       // DOM directly so the textarea is never editable in the frame between
@@ -216,7 +217,7 @@ export function Input(): React.JSX.Element {
       if (el) el.readOnly = on
       setListening(on)
     })
-    const offTranscript = window.lucky.events.on('voice:transcript', (payload) => {
+    const offTranscript = onShellEvent('voice:transcript', (payload) => {
       const p = payload as { text?: string; isFinal?: boolean } | null
       const text = (p?.text ?? '').trim()
       if (!text) return

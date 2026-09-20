@@ -8,6 +8,7 @@ import { bubble, type BubbleWriter } from '@lucky/client-runtime/events/bubble-a
 import { ERROR_CODES, type ErrorCode } from '@lucky/client-runtime/utils/error-codes.js'
 import { getErrorCopy } from '@lucky/client-runtime/utils/error-titles.js'
 import { AskAnyRequestSchema, type AskAnyRequest, type AskUserQuestionAnswerItem } from '@lucky/contracts/ask-config.js'
+import { openShellWindow, shell } from '@lucky/client-runtime/host.js'
 
 let activeAbort: AbortController | null = null
 
@@ -36,7 +37,7 @@ export function wasLastStreamInterrupted(): boolean {
 function openAsk(req: AskAnyRequest): void {
   console.log('[ask] open', req)
   const safe = JSON.parse(JSON.stringify(req)) as AskAnyRequest
-  void window.lucky.ask.open(safe)
+  if (shell !== null) void shell.ask.open(safe)
 }
 
 /** Optional callback fired after the SSE stream terminates with the
@@ -161,7 +162,7 @@ export async function sendMessage(req: SendMessageRequest): Promise<void> {
           onRetry:
             code === ERROR_CODES.AUTH
               ? () => {
-                void window.lucky.window.open('console')
+                openShellWindow('console')
               }
               : () => void sendMessage({ message, onEnd, system, resume }),
         })
@@ -357,7 +358,7 @@ export async function sendMessage(req: SendMessageRequest): Promise<void> {
               description?: string
             }
             | undefined
-          void window.lucky.approval
+          void shell?.approval
             .open({
               toolName: conf?.toolName ?? conf?.title ?? conf?.call_id ?? 'tool',
               arguments: conf?.arguments ?? (conf?.description ? { description: conf.description } : undefined),

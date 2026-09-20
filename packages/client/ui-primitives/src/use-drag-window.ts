@@ -3,6 +3,7 @@
 // for frameless windows stacked above other OS surfaces.
 
 import { useEffect, useRef } from 'react'
+import { shell } from '@lucky/client-runtime/host.js'
 
 const DRAG_THRESHOLD_PX = 2
 
@@ -69,13 +70,13 @@ export function useDragWindow<T extends HTMLElement>(enabled = true): React.RefO
       d.lastX = e.screenX
       d.lastY = e.screenY
       if (dx === 0 && dy === 0) return
-      void window.lucky.window.moveBy(dx, dy)
+      void shell?.window.moveBy(dx, dy)
     }
     const onUp = (): void => {
       if (!drag.current.active) return
       drag.current.active = false
       drag.current.moved = false
-      void window.lucky.window.dragEnd()
+      void shell?.window.dragEnd()
     }
     const el = ref.current
     if (!el) return

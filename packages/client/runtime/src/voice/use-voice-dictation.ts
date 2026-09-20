@@ -5,6 +5,7 @@ import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 // + model cache — and surfaces voice:status + voice:listening state.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { startCapture, stopCapture, closeVoiceAudio } from './audio-engine'
+import { onShellEvent, shell } from '../host.js'
 
 export interface VoiceStatus {
   phase: 'downloading' | 'extracting' | 'loading' | 'ready' | 'error'
@@ -59,7 +60,7 @@ export function useVoiceDictation(opts: UseVoiceDictationOptions): {
   const stop = useCallback((): void => {
     if (!listening) return
     teardown()
-    void window.lucky.voice.stop()
+    void shell?.voice.stop()
     setListening(false)
   }, [listening, teardown])
 
@@ -73,7 +74,7 @@ export function useVoiceDictation(opts: UseVoiceDictationOptions): {
     try {
       // Capture arm = getUserMedia + warm-context graph connect. With the
       // idle warm-up already done, the press only pays for getUserMedia.
-      await startCapture((buf) => { window.lucky.voice.audio(buf) })
+      await startCapture((buf) => { shell?.voice.audio(buf) })
 
       // Optimistically arm — halo + readOnly should appear the instant the
       // hotkey fires, before any main-side work (model load) completes. A
@@ -89,7 +90,7 @@ export function useVoiceDictation(opts: UseVoiceDictationOptions): {
       const errorWasShown = (): boolean => errorShownRef.current
       setListening(true)
       try {
-        await window.lucky.voice.start({ modelId: optsRef.current.modelId })
+        await shell?.voice.start({ modelId: optsRef.current.modelId })
       } catch (e) {
         if (errorWasShown()) {
           // voice:status subscriber already toasted this same failure —
@@ -122,7 +123,7 @@ export function useVoiceDictation(opts: UseVoiceDictationOptions): {
   const errorShownRef = useRef(false)
   useEffect(() => {
     if (!supported) return
-    return window.lucky.events.on('voice:status', (payload) => {
+    return onShellEvent('voice:status', (payload) => {
       const s = payload as VoiceStatus | undefined
       if (!s) return
       setStatus(s)

@@ -150,7 +150,7 @@ export function connectDshThemeBridge(): void {
   if (typeof window === 'undefined') return
   // This package's own program does not carry @lucky/contracts/env's global
   // augmentation, so the bridge is read through the shape it is.
-  const bridge = window.lucky as { events?: { on?: (event: string, cb: (payload: unknown) => void) => void } } | undefined
+  const bridge = (globalThis as { lucky?: { events?: { on?: (event: string, cb: (payload: unknown) => void) => void } } }).lucky
   if (!bridge?.events?.on) return
 
   bridgeConnected = true

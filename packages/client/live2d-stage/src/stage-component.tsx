@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { live2dModel } from '@lucky/client-runtime/apis/models.js'
+import { live2dModel } from '@lucky/client-runtime/apis/live2d.js'
 import { createStage, setActiveStage } from '@lucky/live2d-stage/stage.js'
 import type { StageController } from '@lucky/live2d-stage/stage.js'
 export type { StageController } from '@lucky/live2d-stage/stage.js'
@@ -7,6 +7,7 @@ import { ttsQueue } from '@lucky/client-runtime/tts/queue.js'
 import { prefersReducedMotion } from '@lucky/client-runtime/utils/animations/index.js'
 import type { Live2DConfig, Persona } from '@lucky/contracts/types.js'
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
+import { shell } from '@lucky/client-runtime/host.js'
 
 interface Props {
   personaId: string | null
@@ -185,14 +186,14 @@ export function Stage({ personaId, persona, onReady, onAnchor }: Props): React.J
       d.lastX = e.screenX
       d.lastY = e.screenY
       if (dx === 0 && dy === 0) return
-      void window.lucky.window.moveBy(dx, dy)
+      void shell?.window.moveBy(dx, dy)
     }
     function onMouseUp(): void {
       dragRef.current.active = false
       dragRef.current.moved = false
       // Reset the main-process drag target so the next drag re-seeds from
       // the real position (no stale accumulated target).
-      void window.lucky.window.dragEnd()
+      void shell?.window.dragEnd()
     }
     // When the pointer leaves the window, lerp the gaze back to
     // neutral. centerFocus() drives the runtime's focus controller

@@ -6,6 +6,7 @@ import { getSpeed, getVolume } from '@lucky/contracts/types.js'
 import { animateIn } from '@lucky/client-runtime/utils/animations/index.js'
 import { useChatSelector, usePersonas, useUI } from '@lucky/client-runtime/stores/index.js'
 import { updateSettings } from '@lucky/client-runtime/stores/index.js'
+import { openShellWindow, shell } from '@lucky/client-runtime/host.js'
 
 interface Props {
   anchor: { x: number; y: number } | null
@@ -71,7 +72,8 @@ function ActionPanelInner(_props: Props): React.JSX.Element | null {
   // which centers every flyout on the live2d window — no icon/panel
   // geometry here, so personas / tts / models all land at the same spot.
   function openFlyout(kind: 'personas' | 'tts' | 'models', state?: unknown): void {
-    void window.lucky.flyout.open({ kind, state })
+    if (shell === null) return
+    void shell.flyout.open({ kind, state })
   }
 
   const items: IconItem[] = []
@@ -132,7 +134,7 @@ function ActionPanelInner(_props: Props): React.JSX.Element | null {
     icon: 'console',
     title: '控制台',
     onClick: () => {
-      void window.lucky.window.open('console')
+      openShellWindow('console')
       close()
     },
   })
@@ -143,7 +145,7 @@ function ActionPanelInner(_props: Props): React.JSX.Element | null {
     icon: 'nav-agents',
     title: '智能体',
     onClick: () => {
-      void window.lucky.window.open('agents')
+      openShellWindow('agents')
       close()
     },
   })
@@ -176,7 +178,7 @@ function ActionPanelInner(_props: Props): React.JSX.Element | null {
     icon: 'exit',
     title: '退出',
     onClick: () => {
-      void window.lucky.window.close()
+      void shell?.window.close()
     },
   })
 

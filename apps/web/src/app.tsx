@@ -26,6 +26,7 @@ import { useVoiceDictation } from '@lucky/client-runtime/voice/use-voice-dictati
 import { warmVoiceAudio } from '@lucky/client-runtime/voice/audio-engine.js'
 import { resolvePreset } from '@lucky/client-runtime/tts/preset.js'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
+import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
 
 export default function App(): React.JSX.Element {
   const { ui, chat, personas } = useStores()
@@ -42,10 +43,10 @@ export default function App(): React.JSX.Element {
   // waits for an answer. 'ask:opened' fires on OS-window show, 'ask:closed'
   // when it goes away (option picked, Esc dismissed, or window killed).
   useEffect(() => {
-    const offOpened = window.lucky.events.on('ask:opened', () => {
+    const offOpened = onShellEvent('ask:opened', () => {
       chatActions.setAskPending(true)
     })
-    const offClosed = window.lucky.events.on('ask:closed', () => {
+    const offClosed = onShellEvent('ask:closed', () => {
       chatActions.setAskPending(false)
     })
     return () => {
@@ -74,7 +75,7 @@ export default function App(): React.JSX.Element {
       if (p.kind === 'motion') stage.playMotion(p.name, p.index)
       else if (p.kind === 'expression') stage.setExpression(p.name, { mode: p.mode ?? 'replace', file: p.file })
     }
-    const off = window.lucky.events.on('live2d:dispatch', handle)
+    const off = onShellEvent('live2d:dispatch', handle)
     // Same-window dispatch: preload also emits a local CustomEvent because
     // main skips the sender window when forwarding IPC.
     const onLocal = (e: Event): void => { handle((e as CustomEvent).detail) }
@@ -312,7 +313,7 @@ export default function App(): React.JSX.Element {
   // and re-register. Window-scoped entries stay in the renderer.
   useEffect(() => {
     const bindings = uiState.settings?.live2dHotkeys?.bindings ?? []
-    void window.lucky.live2d.hotkeys.register(
+    void shell?.live2d.hotkeys.register(
       (uiState.settings?.live2dHotkeys?.enabled ?? false)
         ? bindings
           .filter(b => b.scope === 'global')
@@ -329,10 +330,10 @@ export default function App(): React.JSX.Element {
   // tool's continuation streams instead of vanishing (a non-streaming
   // resume would drop all post-approval output).
   useEffect(() => {
-    const offOpened = window.lucky.events.on('approval:opened', () => {
+    const offOpened = onShellEvent('approval:opened', () => {
       chatActions.setAskPending(true)
     })
-    const offClosed = window.lucky.events.on('approval:closed', () => {
+    const offClosed = onShellEvent('approval:closed', () => {
       chatActions.setAskPending(false)
     })
     const onVerdict = async (payload: unknown): Promise<void> => {
@@ -366,7 +367,7 @@ export default function App(): React.JSX.Element {
       // section (lucky-persona), never the user message.
       await sendMessage({ message: '', resume })
     }
-    const offVerdict = window.lucky.events.on('approval:verdict', (payload) => { void onVerdict(payload) })
+    const offVerdict = onShellEvent('approval:verdict', (payload) => { void onVerdict(payload) })
     return () => {
       offOpened()
       offClosed()
@@ -405,7 +406,7 @@ export default function App(): React.JSX.Element {
     // stack, so switching sessions takes the bubbles the previous session's
     // reply left on screen down with it.
     if (chatState.hydrated) {
-      const clear = requestAnimationFrame(() => { void window.lucky.bubble.pushMessages([]) })
+      const clear = requestAnimationFrame(() => { void shell?.bubble.pushMessages([]) })
       return () => { cancelAnimationFrame(clear) }
     }
     // Coalesce: chatState.messages updates per ai-token (~60Hz during
@@ -509,7 +510,7 @@ export default function App(): React.JSX.Element {
       })
       const hiddenTools = new Set(toolIdx.slice(0, Math.max(0, toolIdx.length - CHAT_LIMITS.maxToolBubbles)))
       const visibleBubbles = hiddenTools.size > 0 ? allBubbles.filter((_, i) => !hiddenTools.has(i)) : allBubbles
-      void window.lucky.bubble.pushMessages(visibleBubbles)
+      void shell?.bubble.pushMessages(visibleBubbles)
     })
     return () => { cancelAnimationFrame(raf) }
   }, [chatState.messages, chatState.streaming, chatState.peerStreaming, chatState.thinkingPhase, chatState.surface, chatState.hydrated])
@@ -517,7 +518,7 @@ export default function App(): React.JSX.Element {
   // Push the head anchor (pet client coords) on every update — main re-
   // translates on pet move/resize too, so the stack tracks the character.
   useEffect(() => {
-    if (characterAnchor) void window.lucky.bubble.pushAnchor(characterAnchor)
+    if (characterAnchor) void shell?.bubble.pushAnchor(characterAnchor)
   }, [characterAnchor])
 
   // Subscribe to the backend's /api/v1/chat/events SSE stream for the lifetime
@@ -678,7 +679,7 @@ export default function App(): React.JSX.Element {
       if (!wasLastStreamInterrupted()) return
       void sendMessage({ message: '', resume })
     }
-    return window.lucky.events.on('ask:reply', (payload) => { void onAskReply(payload) })
+    return onShellEvent('ask:reply', (payload) => { void onAskReply(payload) })
   }, [])
 
   // Renderer-side tool dispatcher. The SSE consumer emits
@@ -761,7 +762,7 @@ export default function App(): React.JSX.Element {
     void getSessionId().then((sid) => {
       sessionId = sid
     })
-    const offMirror = window.lucky.events.on('chat:mirror-chunk', (payload) => {
+    const offMirror = onShellEvent('chat:mirror-chunk', (payload) => {
       const p = payload as {
         sessionId?: string
         event?: { userMessage?: string; chunk?: unknown; end?: boolean; error?: string }
@@ -878,7 +879,7 @@ export default function App(): React.JSX.Element {
       // Tell the bubble overlay (separate OS window) to start its auto-fade
       // timer. Routed through main since the overlay window doesn't share
       // this renderer's bus.
-      if (chatState.surface === 'pet') void window.lucky.bubble.notifyAiEnd()
+      if (chatState.surface === 'pet') void shell?.bubble.notifyAiEnd()
       if (!chatState.ttsEnabled || !chatState.autoPlayTTS) return
       const preset = resolvePreset(chatState.ttsPreset, personasState.current?.voice)
       if (!preset) return
@@ -1006,7 +1007,7 @@ export default function App(): React.JSX.Element {
               <div className="compaction-progress-glyph">✶</div>
               <div>Loading persona…</div>
               <div style={{ fontSize: 10, opacity: 0.55, marginTop: 4 }}>
-                lucky={typeof window.lucky} · list={personasState.list.length}
+                lucky={shell === null ? 'none' : 'shell'} · list={personasState.list.length}
               </div>
             </>
           )}

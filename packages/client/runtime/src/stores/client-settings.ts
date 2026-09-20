@@ -34,7 +34,7 @@ let cached: ClientSettings | null = null
 
 /** The stored preferences, defaults filled in. Synchronous — a panel reads it
  *  while rendering, not through a promise. */
-export function clientSettings(): ClientSettings {
+function clientSettings(): ClientSettings {
   if (cached !== null) return cached
   let stored: Partial<ClientSettings> = {}
   try {

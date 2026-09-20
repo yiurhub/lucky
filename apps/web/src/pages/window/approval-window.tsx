@@ -32,6 +32,7 @@ import { useDragWindow } from '@lucky/ui-primitives'
 // a request carries a diff — most approvals don't, so they skip the chunk.
 const ApprovalDiff = lazy(() => import('./approval-diff'))
 import { ApprovalRequestSchema, type ApprovalRequest, type ApprovalOption } from '@lucky/contracts/approval-config.js'
+import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
 
 // ─── Structured args rendering ─────────────────────────────────────────
 // Tool args arrive as an opaque object. Render them as typed rows instead
@@ -223,7 +224,7 @@ export function ApprovalWindow(): React.JSX.Element {
 
   useEffect(() => {
     let cancelled = false
-    void window.lucky.approval.getPending().then((p) => {
+    void shell?.approval.getPending().then((p) => {
       if (cancelled || !p) return
       const parsed = ApprovalRequestSchema.safeParse(p)
       if (!parsed.success) {
@@ -234,7 +235,7 @@ export function ApprovalWindow(): React.JSX.Element {
       settled.current = false
       setBusy(false)
     })
-    const off = window.lucky.events.on('approval:request', (payload) => {
+    const off = onShellEvent('approval:request', (payload) => {
       const parsed = ApprovalRequestSchema.safeParse(payload)
       if (!parsed.success) {
         console.warn('[approval] request invalid:', parsed.error.issues[0]?.message)
@@ -256,14 +257,14 @@ export function ApprovalWindow(): React.JSX.Element {
   // showed. The window opens at the ask geometry and only grows from here;
   // the min-size clamp in main keeps it from ever shrinking.
   useEffect(() => {
-    const shell = shellRef.current
-    if (!shell) return
+    const root = shellRef.current
+    if (!root) return
     let raf = 0
     const fit = (): void => {
       raf = 0
-      const titlebar = shell.querySelector('.ui-titlebar') as HTMLElement | null
-      const scroll = shell.querySelector('.approval-scroll') as HTMLElement | null
-      const footer = shell.querySelector('.approval-footer') as HTMLElement | null
+      const titlebar = root.querySelector('.ui-titlebar') as HTMLElement | null
+      const scroll = root.querySelector('.approval-scroll') as HTMLElement | null
+      const footer = root.querySelector('.approval-footer') as HTMLElement | null
       if (!scroll || !footer) return // waiting state — nothing to fit yet
       // One pass over the diff2html code lines: the args card is
       // self-clamping now (max-height + scroll), so the window sizes to
@@ -278,7 +279,7 @@ export function ApprovalWindow(): React.JSX.Element {
       const w = Math.min(Math.max(widest * 2 + 180, 460), Math.round(avail * 0.9), 1440)
       // Mirrors .approval-body: gap 12 + padding-bottom 14.
       const h = (titlebar?.offsetHeight ?? 0) + scroll.scrollHeight + footer.offsetHeight + 28
-      void window.lucky.approval.resize(w, h)
+      void shell?.approval.resize(w, h)
     }
     fitRef.current = fit
     // A diff renders deferred (lazy chunk + diff2html after first paint);
@@ -322,7 +323,7 @@ export function ApprovalWindow(): React.JSX.Element {
     if (option) reply.option = option
     shellRef.current?.classList.add('is-closing')
     window.setTimeout(() => {
-      void window.lucky.approval.reply(reply).catch((e: unknown) => { console.warn('[approval] reply IPC failed:', e) })
+      void shell?.approval.reply(reply).catch((e: unknown) => { console.warn('[approval] reply IPC failed:', e) })
     }, EXIT_MS)
   }
 

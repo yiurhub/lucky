@@ -1,8 +1,39 @@
-// The host bridge. A document served by the desktop shell has one — window
-// control, native dialogs, the local recognizer, the bubble overlay — and a
-// browser has none. Resolved once, so a capability is either there or it is
-// not: the UI reads `shell` to decide whether to offer what only a shell can do.
+// The host bridge — the one module that knows a desktop shell may be wrapping
+// this document. A browser has none, so every call is null-safe and every
+// subscription a no-op disposer; the UI reads `shell` to decide what to offer.
 import type { LuckyAPI } from '@lucky/contracts/env'
 
-/** The desktop shell's native bridge, or null in a browser. */
+/// <reference types="vite/client" />
+
+/** What the shell reports about itself — the About panel's payload. */
+export type ShellInfo = Awaited<ReturnType<LuckyAPI['system']['info']>>
+
+/** The shell's native bridge, or null in a browser. */
 export const shell: LuckyAPI | null = (globalThis as { lucky?: LuckyAPI }).lucky ?? null
+
+/** Subscribe on the shell's event bus. A browser has no bus — and no second
+ *  window to hear from — so the disposer is a no-op there. */
+export function onShellEvent(channel: string, cb: (payload: unknown) => void): () => void {
+  return shell?.events.on(channel, cb) ?? (() => undefined)
+}
+
+/** Open a window by name. The shell owns real OS windows; a browser gets the
+ *  same document in a tab. `agents` is the one that differs — the shell hosts
+ *  the dsh app as a view under its own titlebar, and a browser opens that
+ *  host's own URL, which is what the backend reports it as. */
+export function openShellWindow(name: string): void {
+  if (shell !== null) {
+    void shell.window.open(name)
+    return
+  }
+  if (name === 'agents') {
+    void fetch('/api/v1/dsh/info')
+      .then(r => (r.ok ? (r.json() as Promise<{ authUrl?: string }>) : null))
+      .then((info) => {
+        if (info?.authUrl) window.open(info.authUrl, '_blank')
+      })
+      .catch(() => undefined)
+    return
+  }
+  window.open(`/?window=${encodeURIComponent(name)}`)
+}

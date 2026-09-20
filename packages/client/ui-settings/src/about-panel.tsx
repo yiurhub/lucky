@@ -9,6 +9,7 @@ import css from './about-panel.module.css'
 import { makeScoped } from './scoped'
 import { useStores, useUIActions } from '@lucky/client-runtime/stores/index.js'
 import { defaultClientSettings, updateSettings } from '@lucky/client-runtime/stores/index.js'
+import { type ShellInfo, shell } from '@lucky/client-runtime/host.js'
 
 const m = makeScoped(css)
 
@@ -18,11 +19,12 @@ export function AboutPanel(): React.JSX.Element {
   const [personasState] = personas
   const uiActions = useUIActions()
   const [confirmOpen, setConfirmOpen] = useState(false)
-  const [info, setInfo] = useState<Awaited<ReturnType<typeof window.lucky.system.info>> | null>(null)
+  const [info, setInfo] = useState<ShellInfo | null>(null)
 
   useEffect(() => {
     let cancelled = false
-    void window.lucky.system.info().then((i) => {
+    if (shell === null) return
+    void shell.system.info().then((i) => {
       if (!cancelled) setInfo(i)
     })
     return () => {

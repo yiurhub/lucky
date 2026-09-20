@@ -12,7 +12,7 @@ import { useSaveAction } from '@lucky/client-runtime/hooks/use-save-action.js'
 import { createStage } from '@lucky/live2d-stage/stage.js'
 import type { StageController } from '@lucky/live2d-stage/stage.js'
 import { listLive2dModels } from '@lucky/client-runtime/core/api-client.js'
-import { live2dModel } from '@lucky/client-runtime/apis/models.js'
+import { live2dModel } from '@lucky/client-runtime/apis/live2d.js'
 import { createPersona, setPersonaAvatar, updatePersona } from '@lucky/client-runtime/apis/personas.js'
 import type { ClickAction, Persona, ModelInfo } from '@lucky/contracts/types.js'
 

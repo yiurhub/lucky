@@ -5,11 +5,12 @@ import { useStores } from './context'
 import type { ChatAction } from './chat-store'
 import { errorMessage } from '@lucky/client-runtime/utils/error-text.js'
 import { connectEvents } from '@lucky/client-runtime/apis/events.js'
-import { live2dModel } from '@lucky/client-runtime/apis/models.js'
+import { live2dModel } from '@lucky/client-runtime/apis/live2d.js'
 import { listLive2dModels } from '@lucky/client-runtime/apis/live2d.js'
 import { currentPersona, listPersonas } from '@lucky/client-runtime/apis/personas.js'
 import { invalidateSettingsCache } from '@lucky/client-runtime/apis/base.js'
 import { getSettings } from '@lucky/client-runtime/stores/index.js'
+import { onShellEvent } from '../host.js'
 
 const INIT_TIMEOUT_MS = 10_000
 
@@ -142,7 +143,7 @@ export function useInit() {
     // inputs reflect the saved value live, without closing + reopening the
     // window. TTS fields are re-pushed so the pet window's playback and
     // any open TTS flyout stay in sync with the persisted values.
-    const offSettings = window.lucky.events.on('settings:updated', (payload) => {
+    const offSettings = onShellEvent('settings:updated', (payload) => {
       if (cancelled) return
       if (payload && typeof payload === 'object') {
         const next = payload as Settings

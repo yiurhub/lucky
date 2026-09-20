@@ -14,10 +14,11 @@ import { Toggle, Slider, Skeleton } from '@lucky/ui-primitives'
 import { TTS_DEFAULTS } from '@lucky/client-runtime/core/config.js'
 import { connectEvents } from '@lucky/client-runtime/apis/events.js'
 import { getSessionId } from '@lucky/client-runtime/apis/base.js'
-import { live2dModel } from '@lucky/client-runtime/apis/models.js'
+import { live2dModel } from '@lucky/client-runtime/apis/live2d.js'
 import { currentPersona, listPersonas } from '@lucky/client-runtime/apis/personas.js'
 import { bindSessionPersona } from '@lucky/client-runtime/apis/sessions.js'
 import { getSettings, updateSettings } from '@lucky/client-runtime/stores/index.js'
+import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
 
 export function FlyoutRoot({ kind }: { kind: string }): React.JSX.Element {
   if (kind === 'personas') return <PersonaFlyout />
@@ -46,7 +47,7 @@ function useFitWindow() {
       if (w === lastW && h === lastH) return
       lastW = w
       lastH = h
-      void window.lucky.flyout.resize(w, h)
+      void shell?.flyout.resize(w, h)
     }
     const ro = new ResizeObserver(() => {
       // Border-box (offsetWidth/Height): the window must fit the root's
@@ -70,7 +71,7 @@ function useFitWindow() {
 function useEscapeClose(): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') void window.lucky.flyout.close()
+      if (e.key === 'Escape') void shell?.flyout.close()
     }
     window.addEventListener('keydown', onKey)
     return () => { window.removeEventListener('keydown', onKey) }
@@ -146,7 +147,7 @@ function PersonaFlyout(): React.JSX.Element {
               className={`flyout-item${p.id === currentId ? ' current' : ''}`}
               onClick={() => {
                 void bindSessionPersona(sessionId, p.id)
-                void window.lucky.flyout.close()
+                void shell?.flyout.close()
               }}
             >
               <span className="flyout-item-dot" />
@@ -214,7 +215,7 @@ function TtsFlyout(): React.JSX.Element {
     // Pull the latest settings on mount; the action panel's
     // flyout:init payload (if any) is then layered on top.
     void refreshFromDisk()
-    const offInit = window.lucky.events.on('flyout:init', (payload) => {
+    const offInit = onShellEvent('flyout:init', (payload) => {
       const s = payload as TtsInit | null
       if (!s) return
       // The pet's payload is the value source for this open — the rows can
@@ -228,7 +229,7 @@ function TtsFlyout(): React.JSX.Element {
     })
     // Live updates from any other window (settings panel) reach us
     // here so the slider/toggle never reads stale.
-    const offUpdated = window.lucky.events.on('settings:updated', (payload) => {
+    const offUpdated = onShellEvent('settings:updated', (payload) => {
       const s = payload as TtsInit | null
       if (!s) return
       if (typeof s.ttsEnabled === 'boolean') setTtsEnabled(s.ttsEnabled)
@@ -407,7 +408,7 @@ function ModelsFlyout(): React.JSX.Element {
           setExpressions([])
         }
       })
-    const offInit = window.lucky.events.on('flyout:init', (payload) => {
+    const offInit = onShellEvent('flyout:init', (payload) => {
       void load((payload as ModelsInit | undefined)?.personaId)
     })
     return () => {
@@ -417,11 +418,11 @@ function ModelsFlyout(): React.JSX.Element {
   }, [])
 
   function fireMotion(motion: { group: string; index: number }): void {
-    void window.lucky.live2d.dispatch({ kind: 'motion', name: motion.group, index: motion.index })
+    void shell?.live2d.dispatch({ kind: 'motion', name: motion.group, index: motion.index })
   }
 
   function fireExpression(expression: { name: string; file: string }, mode?: 'replace' | 'stack'): void {
-    void window.lucky.live2d.dispatch({ kind: 'expression', name: expression.name, file: expression.file, mode })
+    void shell?.live2d.dispatch({ kind: 'expression', name: expression.name, file: expression.file, mode })
   }
 
   const total = motions.length + expressions.length

@@ -24,6 +24,7 @@ import {
   type AskReply,
   type AskUserQuestionAnswerItem,
 } from '@lucky/contracts/ask-config.js'
+import { onShellEvent, shell } from '@lucky/client-runtime/host.js'
 
 /** Hash a string to a stable 3-digit "№" stamp shown in the titlebar.
  *  Same message → same № across reopens. Purely cosmetic. */
@@ -326,7 +327,7 @@ export function AskWindow({ configOverride }: AskWindowProps = {}): React.JSX.El
   // window on the awaiting-question placeholder.
   useEffect(() => {
     let cancelled = false
-    void window.lucky.ask.getPending().then((p) => {
+    void shell?.ask.getPending().then((p) => {
       if (cancelled) return
       if (!p) {
         console.log('[ask] getPending returned null')
@@ -344,7 +345,7 @@ export function AskWindow({ configOverride }: AskWindowProps = {}): React.JSX.El
       settled.current = false
       setReqId(n => n + 1)
     })
-    const off = window.lucky.events.on('ask:request', (payload) => {
+    const off = onShellEvent('ask:request', (payload) => {
       console.log('[ask] event received:', payload)
       const parsed = AskAnyRequestSchema.safeParse(payload)
       if (!parsed.success) {
@@ -387,7 +388,7 @@ export function AskWindow({ configOverride }: AskWindowProps = {}): React.JSX.El
     // close can fire a cancel before the reply lands) and on a hideOnClose
     // window would only hide, never destroy. An empty answers array = cancel
     // (Esc / X), resuming the ask with no-answer.
-    void window.lucky.ask.reply(reply).catch((e: unknown) => { console.warn('[ask] reply IPC failed:', e) })
+    void shell?.ask.reply(reply).catch((e: unknown) => { console.warn('[ask] reply IPC failed:', e) })
   }
 
   // Stable № stamp from the first question's text hash, padded to 3 digits.
