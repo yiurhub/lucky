@@ -29,22 +29,35 @@ interface DshToolsFace {
   schemas(): Array<{ name: string; description?: string }>
 }
 
-/** Structural face of the plugin's Live2D tool service. The declarations live
- *  in the desktop app and the plugin compiles them into its own lib at build
- *  time, so they are read off the service rather than imported here. */
-interface Live2dToolsFace {
+/** Structural face of a plugin's tool-registration service. The declarations
+ *  live in the plugin (the Live2D ones in the desktop app, compiled into the
+ *  plugin's own lib at build time), so they are read off the service rather
+ *  than imported here. */
+interface ToolDeclarationsFace {
   list(): Array<{ name: string; description: string }>
 }
 
-/** The declared Live2D tools, for the console's grouping and for the rows of
- *  tools the store has turned off. Empty until the host is ready. */
-async function live2dTools(): Promise<Array<{ name: string; description: string }>> {
+/** One row per registration bridge: the service it provides and the console
+ *  source its tools group under. */
+const DECLARATION_SERVICES: Array<[service: string, source: 'builtin' | 'mcp' | 'live2d']> = [
+  ['luckyLive2dTools', 'live2d'],
+  ['luckyToolMcp', 'builtin'],
+  ['luckyToolPersona', 'builtin'],
+]
+
+/** Every bridge's declared tools, for the console's grouping and for the rows
+ *  of tools the store has turned off. Empty until the host is ready. */
+async function declaredTools(): Promise<Array<{ name: string; description: string; source: 'builtin' | 'mcp' | 'live2d' }>> {
   if (!isDshHostReady()) return []
   try {
-    const ctx = (await getDshContext()) as unknown as { get(name: string): Live2dToolsFace | undefined }
-    return ctx.get('luckyLive2dTools')?.list() ?? []
+    const ctx = (await getDshContext()) as unknown as { get(name: string): ToolDeclarationsFace | undefined }
+    const declared: Array<{ name: string; description: string; source: 'builtin' | 'mcp' | 'live2d' }> = []
+    for (const [service, source] of DECLARATION_SERVICES) {
+      for (const t of ctx.get(service)?.list() ?? []) declared.push({ ...t, source })
+    }
+    return declared
   } catch (e) {
-    log.warn({ err: errorMessage(e) }, 'live2d tool declarations unavailable')
+    log.warn({ err: errorMessage(e) }, 'tool declarations unavailable')
     return []
   }
 }
@@ -101,13 +114,13 @@ app.get('/', async (c) => {
     // so the prefix never has to be re-parsed here.
     const mcpServers = new Map<string, string>()
     for (const s of await snapshotExternalServers()) for (const n of s.toolNames) mcpServers.set(n, s.name)
-    const declared = await live2dTools()
-    const live2dNames = new Set(declared.map(t => t.name))
+    const declared = await declaredTools()
+    const declaredSource = new Map(declared.map(t => [t.name, t.source]))
     const list = (await liveTools()).map((t) => {
       const mcpServer = mcpServers.get(t.name)
-      // Live2D stage tools register like any other lucky tool; the console
-      // groups them by their own source, so name them here.
-      const source: 'builtin' | 'mcp' | 'live2d' = mcpServer ? 'mcp' : live2dNames.has(t.name) ? 'live2d' : 'builtin'
+      // Bridged tools register like any other lucky tool; the console groups
+      // them by their own source, so name them here.
+      const source: 'builtin' | 'mcp' | 'live2d' = mcpServer ? 'mcp' : (declaredSource.get(t.name) ?? 'builtin')
       return {
         name: t.name,
         description: t.description,
@@ -116,9 +129,9 @@ app.get('/', async (c) => {
         ...(mcpServer ? { mcpServer } : {}),
       }
     })
-    // A Live2D tool turned off is not registered, so the registry list above
-    // does not contain it — list it from the declarations, or the console
-    // could never show it back to be re-enabled.
+    // A tool the store turned off is not registered, so the registry list above
+    // does not contain it — list it from the declarations, or the console could
+    // never show it back to be re-enabled.
     const listed = new Set(list.map(t => t.name))
     for (const t of declared) {
       if (listed.has(t.name)) continue
@@ -126,7 +139,7 @@ app.get('/', async (c) => {
         name: t.name,
         description: t.description,
         enabled: state.enabled[t.name] ?? true,
-        source: 'live2d',
+        source: t.source,
       })
     }
     return { tools: list, enabled: state.enabled }
@@ -139,17 +152,17 @@ const ToggleSchema = z.object({
   enabled: z.boolean(),
 })
 
-/** Push the toggle to the live2d tool registration — a disabled stage tool
- *  must leave the model-facing catalog now, not at the next restart. The
- *  bridge is the plugin's own service (routes and plugins can load different
- *  copies of lucky's modules, so no shared event emitter). */
-async function syncLive2dTools(): Promise<void> {
+/** Push the toggle to every registration bridge — a disabled tool must leave
+ *  the model-facing catalog now, not at the next restart. Each bridge is the
+ *  plugin's own service (routes and plugins can load different copies of
+ *  lucky's modules, so no shared event emitter). */
+async function syncToolRegistrations(): Promise<void> {
   if (!isDshHostReady()) return
   try {
     const ctx = (await getDshContext()) as unknown as { get(name: string): { sync(): Promise<void> } | undefined }
-    await ctx.get('luckyLive2dTools')?.sync()
+    for (const [service] of DECLARATION_SERVICES) await ctx.get(service)?.sync()
   } catch (e) {
-    log.warn({ err: errorMessage(e) }, 'live2d tool sync failed')
+    log.warn({ err: errorMessage(e) }, 'tool registration sync failed')
   }
 }
 
@@ -164,7 +177,7 @@ app.post('/toggle', async (c) => {
   // The write settles before the registration re-sync — the sync reads the
   // store back, so a queued write would hand it the previous toggle.
   await saveState(state)
-  await syncLive2dTools()
+  await syncToolRegistrations()
   log.info({ name: parsed.data.name, enabled: parsed.data.enabled }, 'tool toggled')
   dispatch(EVENTS.TOOL_ENABLED_CHANGED, { name: parsed.data.name, enabled: parsed.data.enabled })
   return c.json({ ok: true })

@@ -5,12 +5,13 @@
  * pending-call card hints. When a dsh-shipped tool already owns a registered
  * name, that definition keeps the slot and nothing registers here.
  */
-import type { Context } from '@deepseek-ai/cordis'
+import { Service, type Context } from '@deepseek-ai/cordis'
 import type { ToolCallKind, ToolCallView, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import z from '@deepseek-ai/schemastery'
 import { zodToJsonSchema } from 'zod-to-json-schema'
 import { mcpAuthTool } from '@lucky/mcp/mcp-auth.tool.js'
 import { toolMeta, type LuckyTool, type ToolMeta } from '@lucky/tools'
+import { enabledTools } from '@lucky/tools/tool-store.js'
 
 /** Plugin name — must match the package name for dsh plugin loading. */
 export const name = '@lucky/dsh-tool-mcp'
@@ -78,15 +79,55 @@ function toDefinition(t: LuckyTool): ToolDefinition {
   }
 }
 
+/** Registration bridge — the tools route calls `sync()` after a toggle, so a
+ *  tool the console switched off leaves the model-facing catalog now rather
+ *  than at the next restart. A service, not a bus event: the route and this
+ *  plugin can load different copies of lucky's own modules. */
+class McpAuthToolSet extends Service {
+  private dispose: (() => void) | undefined
+
+  constructor(ctx: Context) {
+    super(ctx, 'luckyToolMcp')
+  }
+
+  /** Register the tool the store leaves enabled, drop it when the console
+   *  turned it off. A dsh-shipped definition (or any other plugin) keeps an
+   *  already-taken slot; the reserved Code Mode transport is never taken. */
+  async sync(): Promise<void> {
+    const name = mcpAuthTool.name
+    const on = (await enabledTools())[name] ?? true
+    if (on && !this.dispose && name !== 'run_code' && !this.ctx.tools.get(name)) {
+      this.dispose = this.ctx.tools.register(toDefinition(mcpAuthTool))
+    } else if (!on && this.dispose) {
+      this.dispose()
+      this.dispose = undefined
+    }
+  }
+
+  /** The declared tool as name + description — where the console lists a row
+   *  from while the store has it switched off (an unregistered tool is absent
+   *  from the dsh registry). */
+  list(): Array<{ name: string; description: string }> {
+    return [{ name: mcpAuthTool.name, description: mcpAuthTool.description }]
+  }
+
+  /** Drop the registration this set owns (fiber disposal). */
+  stop(): void {
+    this.dispose?.()
+    this.dispose = undefined
+  }
+}
+
 /**
  * Plugin apply function — called by dsh when the aggregate mounts this
  * plugin (or by a loader row once per-tool rows replace the aggregate).
+ * Registration follows the store at apply and on every settings toggle,
+ * which the tools route pushes through the bridge service.
  */
 export function apply(ctx: Context, _config?: ResolvedConfig): void {
-  // A dsh-shipped definition (or any other plugin) keeps an already-taken
-  // slot; the reserved Code Mode transport can never be registered.
-  for (const t of [mcpAuthTool]) {
-    if (t.name === 'run_code' || ctx.tools.get(t.name)) continue
-    ctx.tools.register(toDefinition(t))
-  }
+  ctx.effect(() => {
+    const tools = new McpAuthToolSet(ctx)
+    tools.sync().catch((e: unknown) => { ctx.logger.warn(`lucky-tool-mcp: sync failed: ${String(e)}`) })
+    return () => { tools.stop() }
+  }, 'lucky-tool-mcp')
 }

@@ -944,6 +944,9 @@ importers:
 
   packages/core/tools:
     dependencies:
+      '@lucky/home-paths':
+        specifier: workspace:*
+        version: link:../../util/home-paths
       zod:
         specifier: 3.25.76
         version: 3.25.76

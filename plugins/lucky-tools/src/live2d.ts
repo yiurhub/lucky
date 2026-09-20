@@ -13,15 +13,13 @@
  * The pet renderer keeps executing the calls — the host-side body reports
  * that and nothing else.
  */
-import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { Service } from '@deepseek-ai/cordis'
 import type { ToolCallKind, ToolCallView, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import z from '@deepseek-ai/schemastery'
 import { toJSONSchema } from 'zod'
-import { getLuckyDir } from '@lucky/home-paths'
 import { toolMeta, type LuckyTool, type ToolMeta } from '@lucky/tools'
+import { enabledTools } from '@lucky/tools/tool-store.js'
 import { LIVE2D_TOOLS } from '@lucky/live2d/tools.js'
 
 /** Child-plugin name — this module's own identity, not a package. */
@@ -83,17 +81,6 @@ function toDefinition(t: LuckyTool): ToolDefinition {
   }
 }
 
-/** The `enabled` map from lucky's tool store; an absent file or entry reads
- *  as enabled, the same rule the tools route reports. */
-async function enabledMap(): Promise<Record<string, boolean>> {
-  try {
-    const raw = await readFile(join(getLuckyDir(), 'tools.json'), 'utf-8')
-    return (JSON.parse(raw) as { enabled?: Record<string, boolean> }).enabled ?? {}
-  } catch {
-    return {}
-  }
-}
-
 /** Registration bridge — lucky's tools route calls `sync()` after a toggle.
  *  Registration IS model visibility, so a disabled stage tool has to leave the
  *  catalog here rather than be filtered per request; a service (not a bus
@@ -109,7 +96,7 @@ class Live2dToolSet extends Service {
   /** Register every tool the store leaves enabled, drop the ones it turned
    *  off, and leave a name a dsh-shipped definition already owns alone. */
   async sync(): Promise<void> {
-    const enabled = await enabledMap()
+    const enabled = await enabledTools()
     for (const t of LIVE2D_TOOLS) {
       const on = enabled[t.name] ?? true
       const disposer = this.live.get(t.name)
