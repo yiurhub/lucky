@@ -10,9 +10,15 @@ const args = process.argv.slice(2);
 const command = args[0];
 const restArgs = args.slice(1);
 
+/** 一个参数在 shell 眼里的写法：纯安全字符原样，其余用双引号包起来并把内层双引号翻倍
+ *  （cmd.exe 的规则）。 */
+const quoteArg = (arg) => (/^[\w@./:=-]+$/.test(arg) ? arg : `"${arg.replace(/"/g, '""')}"`);
+
 if (command === 'desktop') {
-  // 使用 shell: true 确保在 Windows 上能找到 pnpm.cmd / pnpm.ps1
-  const p = spawn('pnpm', ['--filter', 'lucky-live2d', 'dev', ...restArgs], {
+  // Windows 上要找得到 pnpm.cmd 就得带 shell，因此命令拼成一整条字符串（每个参数单独转义）：
+  // spawn 的 shell + args 数组会把参数原样拼接、既不转义也触发 DEP0190。
+  const line = ['pnpm', '--filter', 'lucky-live2d', 'dev', ...restArgs].map(quoteArg).join(' ');
+  const p = spawn(line, {
     stdio: 'inherit',
     cwd: rootDir,
     env: process.env,
