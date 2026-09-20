@@ -45,3 +45,6 @@ packages/*/*/lib/
 apps/desktop/.build/
 # desktop shell build output (`tsc -b` program + tsdown bundle)
 apps/desktop/lib/
+
+# Scratch files from agent sessions — never committed.
+.tmp-*

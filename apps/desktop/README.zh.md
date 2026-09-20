@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-桌面应用是一层包住 Lucky **web 应用**的 Electron 外壳。这层外壳刻意做薄、自己不持有任何 UI：它在自带的 Node 上拉起后端、用 `lucky-app://` 协议提供 web 应用构建产物、并拥有 OS 层那一半 —— 窗口控制（拖动、缩放、置顶、穿透）、原生对话框、离线识别器、气泡浮层，以及 dsh agents 视图。窗口**渲染**的一切都在 `apps/web` 与 `packages/client/*`，后端**做**的一切都在应用包里。
+桌面应用是一层包住 Lucky **web 应用**的 Electron 外壳。这层外壳刻意做薄、自己不持有任何 UI、也不开端口：它在自带的 Node 上拉起 **web 头**（于是它连的后端就是浏览器在那个 URL 上够到的同一个实例 —— 一个实例、一个地址）、用 `lucky-app://` 协议提供 web 应用构建产物、并拥有 OS 层那一半 —— 窗口控制（拖动、缩放、置顶、穿透）、原生对话框、离线识别器、气泡浮层，以及 dsh agents 视图。窗口**渲染**的一切都在 `apps/web` 与 `packages/client/*`，后端**做**的一切都在应用包里。
 
 这个自定义协议就是 dsh desktop 用来替代 `file://` 的东西：一个应用自己拥有的 standard + secure origin，于是窗口的 storage 与 CSP 属于应用，而不是属于一个 `file://` 文档。`src/web-document.ts:appUrl` 是构造窗口 URL 的唯一位置 —— dev 下指向 web 应用的 vite server，打包运行则解析后端所提供的那**同一份** `dist/`（随 backend closure 一起 stage，因此只有一份）。两个 origin 都用绝对 URL 访问 API，所以这里不需要任何转发。agents 窗口不是一个页面：它是一个 `WebContentsView`，导航到内嵌 dsh host 自己的 URL，并注入 dsh 的 token 样式表。
 

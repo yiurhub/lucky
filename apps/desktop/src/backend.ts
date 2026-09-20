@@ -95,7 +95,11 @@ function resolveNodeBinary(): string {
  *  means the user runs the backend themselves — no probe, no spawn, no
  *  supervision. A spawned backend that dies is respawned (bounded), so a dead
  *  backend — including one dsh's fail-loud took down — is not the end of the
- *  session. */
+ *  session.
+ *
+ *  The head it spawns is the web one: the desktop is a shell around that same
+ *  application, so there is one instance and one address — a browser tab at the
+ *  web head's URL is the very backend these windows talk to. */
 export async function startBundledBackend(baseUrl: string): Promise<void> {
   stopping = false
   respawns = 0
@@ -118,7 +122,11 @@ export async function startBundledBackend(baseUrl: string): Promise<void> {
 /** Spawn the backend and wire its supervision. */
 function spawnBackend(plan: { entry: string; cwd: string; nodeFlags: string[] }): void {
   const node = resolveNodeBinary()
-  const spawned = spawn(node, [...plan.nodeFlags, plan.entry, 'serve'], {
+  // The web head, not the API-only one: this desktop is a shell around the
+  // same application, so the backend it starts is the one a browser reaches at
+  // the web head's URL — one instance, one address, one set of state. It opens
+  // no browser of its own (`--no-open`); the shell is the surface here.
+  const spawned = spawn(node, [...plan.nodeFlags, plan.entry, 'web', '--no-open'], {
     cwd: plan.cwd,
     env: process.env,
     // The backend's own output is the only account of why it dies, and a
