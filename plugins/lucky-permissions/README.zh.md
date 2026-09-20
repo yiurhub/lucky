@@ -1,5 +1,5 @@
 ---
-description: "lucky 的 deny 层，作为 dsh 审批 waterfall 最前面的一个额外 answerer：命中 deny 规则即拒绝调用，其余一切委派下去 —— 面向 ~/.lucky/permissions.json 的维护者。"
+description: "lucky 的规则层，作为 dsh 审批 waterfall 最前面的一个额外 answerer —— deny 规则拒绝、allow 规则免去提问 —— 外加把「允许，不再询问」挂到 dsh 自己审批卡片上的浏览器半边，面向 ~/.lucky/permissions.json 的维护者。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,9 @@ kind: "package-reference"
 
 ## Summary
 
-`@lucky/dsh-permissions` 把 lucky 的权限规则放到 dsh 审批 waterfall 的前面，并且只让它们做一件事：deny。匹配到 `behavior: 'deny'` 的规则会认领请求，在任何交互式 answerer 被咨询之前返回 `rejected`；其余任何结果 —— 没有匹配、命中 `allow`、命中 `ask` —— 都调用 `next()`，抵达这次请求原本就会抵达的那条链。因此授予权仍留在 dsh 放它的地方（预设与策略层），规则只可能收紧 waterfall 本会放行的东西。规则本身来自 `@lucky/permissions`，它拥有 `~/.lucky/permissions.json`、它的五层以及匹配语义；本插件只贡献接缝、没有自己的词汇表、也没有配置。
+`@lucky/dsh-permissions` 把 lucky 的权限规则放到 dsh 审批 waterfall 的前面。命中的规则按它被写下的方向认领请求：`behavior: 'deny'` 在任何交互式 answerer 被咨询之前返回 `rejected`，`behavior: 'allow'` 则不再拉起任何审批面、直接返回 `allowed-once` —— 这样的规则来自人类按下的一次「允许，不再询问」，所以 waterfall 放行的永远是那个人已经放行过的东西。其余未成规则的结果 —— 没有匹配、命中 `ask` —— 都调用 `next()`，抵达这次请求原本就会抵达的那条链。规则本身来自 `@lucky/permissions`，它拥有 `~/.lucky/permissions.json`、它的五层以及匹配语义；本插件只贡献接缝、没有自己的词汇表。
+
+它的浏览器半边（`client.js`，因为包声明了 `dsh.client` 而被装进 dsh Web 客户端）就是那个判决的第三个入口：dsh 自己的审批卡片。dsh 在这张卡片上没有声明 action 槽 —— 它的槽目录里有 `conversation.plan-review.actions`，审批却没有等价物，两颗按钮是写死的标记、结果词表也是封闭的 —— 因此这半边把一颗按钮追加到卡片已经渲染出的动作行里，用 dsh 自己的按钮类名；点击时先持久化 lucky 审批窗口与 gateway 写下的同一条规则，再按 dsh 自己的允许按钮继续。
 
 ## Table of Contents
 
@@ -25,7 +27,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-bundle patch 以指向 `@lucky/dsh-permissions` 的 `lucky-permissions` 行挂载它，且没有任何东西需要配置：模块导出一个名字和一个 `apply` —— 没有 `inject`、没有 `Config` —— 因为该行不拥有自己的服务，规则按需从 lucky 的 store 读取。
+bundle patch 以指向 `@lucky/dsh-permissions` 的 `lucky-permissions` 行挂载它，且没有任何东西需要配置：模块导出一个名字和一个 `apply` —— 没有 `Config` —— 因为该行不拥有自己的服务，规则按需从 lucky 的 store 读取。它唯一的路由落在 dsh 自己的 web 服务器上，浏览器半边则由包的 `dsh.client` 条目加载。
 
 ### 该行注册了什么
 
@@ -34,7 +36,8 @@ bundle patch 以指向 `@lucky/dsh-permissions` 的 `lucky-permissions` 行挂�
 | 情形 | 该行返回 |
 |---|---|
 | 匹配到的规则带 `behavior: 'deny'` | `rejected` —— 请求不会抵达任何其他 answerer |
-| 其余一切 —— 包括没有匹配与命中 `allow` 规则 | `next()` —— 由原生链决定 |
+| 匹配到的规则带 `behavior: 'allow'` | `allowed-once` —— 免去提问；写下这条规则的那次判决早已回答过它 |
+| 其余一切 —— 没有匹配、命中 `ask` | `next()` —— 由原生链决定 |
 
 `rejected` 是 dsh 封闭审批结果之一，因此一次 deny 会像人类拒绝一样让工具调用定案。`prepend` 是设计而非实现细节：deny 必须在任何本会授予或弹窗的 answerer 之前被认领。权限模式不属于这一行 —— dsh 的预设仍是模式词汇表，本插件既不读也不写它们。
 
@@ -44,7 +47,7 @@ bundle patch 以指向 `@lucky/dsh-permissions` 的 `lucky-permissions` 行挂�
 
 ### 可观测的成功与失败
 
-没有规则匹配时，可观测的一切都没有变化：请求沿着没有这一行时同样的链继续。命中 deny 时，工具调用以拒绝定案，且永远不会为它显示任何审批面 —— lucky 的窗口或 dsh 的卡片都不会出现。
+没有规则匹配时，可观测的一切都没有变化：请求沿着没有这一行时同样的链继续。命中 deny 时，工具调用以拒绝定案，且永远不会为它显示任何审批面 —— lucky 的窗口或 dsh 的卡片都不会出现。命中 allow 时调用直接执行，同样不显示任何审批面：写下这条规则的人早在很久以前看过它最后一次弹窗，而规则一旦不再匹配，提问就会回来。
 
 -----
 
@@ -58,20 +61,22 @@ bundle patch 以指向 `@lucky/dsh-permissions` 的 `lucky-permissions` 行挂�
 
 ### 设计理念
 
-- **只 deny，失败即关闭。** 这一行的全部权力就是它可以立刻认领的一次拒绝。它不能授予、不能弹窗、也不会意外否决一次授予 —— 它唯一能做的就是拦住一次调用，这正是参数取回失败时它收窄匹配、而不是掉进一条宽松路径的原因。
-- **接缝是 dsh 的。** 监听器是 dsh 自己 waterfall 上的一个普通 answerer，注册在组合层、紧邻预设那一行。这里没有任何东西分叉审批流水线，请求自身的派发、作用域与审计仍归 dsh。
-- **规则词汇表是 lucky 模块的。** 层序、deny 全局优先的解法与内容匹配都在本行所调用的权限模块里；本行只问"这是不是一次 deny？"，并据此行动。
+- **规则认领的，都是人已经决定过的。** 两个方向都由文件定案，因为一条规则之所以存在，就是有人对它按过「不再询问」—— 在这里、在 lucky 审批窗口里，或在 gateway 聊天里。除此以外没有任何东西会写 allow 规则，因此 waterfall 永远不会放行一件没人放行过的事。
+- **接缝是 dsh 的。** 监听器是 dsh 自己 waterfall 上的一个普通 answerer，注册在组合层、紧邻预设那一行；浏览器半边则走 dsh 自己的 `dsh.client` 条目。这里没有任何东西分叉审批流水线，请求自身的派发、作用域与审计仍归 dsh。
+- **规则词汇表是 lucky 模块的。** 层序、解法与内容匹配都在本行所调用的权限模块里；本行只问一条规则指向哪边，并据此行动。
+- **dsh 卡片仍由它自己判决。** 多出来的按钮从不替 dsh 作答：它先写下规则，再按下 dsh 自己的允许按钮，于是授予仍是那张卡片自己的 `allowed-once`，两者不会各说各话。
 - **构造上无状态。** 没有服务、没有缓存、请求之间不留状态 —— 规则层在每次判决时从它们的 store 读取，因此手改过的权限文件无需重启即可生效。
 
 ### 源码导览
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 前置的 answerer、从会话日志取回工具参数，以及只认领 deny 的判决 |
+| [`src/index.ts`](src/index.ts) | 前置的 answerer、从会话日志取回工具参数，以及写规则的路由（`POST /lucky/approval-remember`） |
+| [`client.js`](client.js) | dsh Web 客户端半边：找到 dsh 的审批卡片、用 dsh 自己的类名追加「允许，不再询问」按钮、上报请求事实、按下 dsh 的允许按钮 |
 
-### allow 那一侧在别处
+### 一个判决，三个入口，同一条规则
 
-这一行从不认领 allow。allow 规则由 lucky 自己的聊天驱动安装的 answerer 消费，它只拥有 lucky 驱动的回合，其余一切停泊在它自己的面上；dsh 窗口里的对话保持着未被触碰的原生 answerer 链。正是这个分工让规则文件不会变成一份需要本插件去捍卫的授予权 —— 也正因如此，单靠规则文件通过这一行授予不了任何东西。
+判决之所以存在三份，是因为审批面有三处：lucky 的系统审批窗口（`accept-session`）、gateway 的聊天选项、以及 dsh 自己的卡片。三者最后都落到同一个 `rememberApproval` 调用，所以在哪个界面回答对持久化的内容没有影响 —— 而其中任何一处写下的规则，在所有地方都免去提问，包括 dsh 自己的 UI 驱动的回合。
 
 </details>
 
@@ -109,8 +114,9 @@ bundle patch 以指向 `@lucky/dsh-permissions` 的 `lucky-permissions` 行挂�
 
 这些限制描述这一行今天做不到什么、以及何时需要运维上的留意。它们是当前约束，不是任务清单。
 
-- **allow 规则在这里授予不了任何东西** —— 本行从不认领 allow，因此只有本插件时规则文件只能限制；授予路径属于 lucky 聊天驱动安装的 answerer 与 dsh 自己的链。
-- **`ask` 规则在这里不被执行** —— 只消费 `deny`，因此命中 `ask` 会像任何其他结果一样委派下去，是否出现提示是 dsh 的决定，不是规则文件的决定。
+- **allow 规则被当作已写下的授予** —— 命中 allow 时本行不再追问，因此手改出来的一行就是一份长期授予；撤销它只能靠删掉那一行。
+- **dsh 卡片上的按钮是标记层面的** —— dsh 没有为审批卡片声明 action 槽（它给 plan-review 留了 `conversation.plan-review.actions`，审批没有等价物），因此浏览器半边把按钮追加到已渲染的动作行，并从 dsh 自己发布的待处理交互快照里读取请求。它钉在 dsh 卡片的结构上（`data-approval-key` 根、作为卡片最后一个元素的动作行、允许按钮的类名）；dsh 改版重塑卡片时，按钮会不再出现，而不会出错。
+- **`ask` 规则在这里不被执行** —— 命中 `ask` 会像任何其他结果一样委派下去，是否出现提示是 dsh 的决定，不是规则文件的决定。
 - **内容规则依赖取回的参数** —— 没有匹配 `tool/call` 事件的请求，或 `arguments` 无法解析的请求，会按空调用匹配，于是 bash 前缀规则悄无声息地不匹配，而整工具规则仍然匹配。
 - **认领不带原因** —— 拒绝就是那个裸结果，本行自身不记任何日志；某条规则触发过的唯一痕迹是会话日志里 dsh 自己的审批审计记录。
 - **只有被询问的才能被拒绝** —— 本行看到的是抵达审批 waterfall 的请求，因此预设从不询问的调用不会在这里被拦。
@@ -124,6 +130,6 @@ bundle patch 以指向 `@lucky/dsh-permissions` 的 `lucky-permissions` 行挂�
 <details>
 <summary>面向维护者的工作上下文 —— 点击展开</summary>
 
-本注记是工作上下文，明确不具备权威性 —— 已发布的行为以上文各节及代码为准。`prepend` 标记是全部机制所在，不能去掉：落在一个会认领请求的 answerer 后面，deny 规则就变成了一次弹窗，读起来就像"规则文件被忽略了"。第二条红线是参数路径上的失败即关闭 —— 读不出的会话日志把匹配收窄到整工具规则，任何把它变成掉落到 `next()` 的改动都会悄悄废掉内容规则。第三条是与聊天驱动那个 answerer 的分工：在这里认领 allow 就等于由本行决定一次授予，而那些回合"先停泊再记住"的逻辑属于那个 answerer，两者会用不同的规则回答同一个问题。
+本注记是工作上下文，明确不具备权威性 —— 已发布的行为以上文各节及代码为准。`prepend` 标记是全部机制所在，不能去掉：落在一个会认领请求的 answerer 后面，deny 规则就变成了一次弹窗，读起来就像"规则文件被忽略了"。第二条红线是参数路径上的失败即关闭 —— 读不出的会话日志把匹配收窄到整工具规则，任何把它变成掉落到 `next()` 的改动都会悄悄废掉内容规则。第三条是两个方向只读同一份规则文件、别的什么都不读：认领 allow 的存在意义是让「不再询问」在每个界面都成立，而浏览器半边绝不能替 dsh 作答（它只写规则，然后按 dsh 自己的按钮），否则一条规则可能放行 dsh 预设本要拒绝的调用。第四条是路由的信任边界 —— 它在 dsh 自己的 web 服务器上、按拿到的工具名写一条 allow 规则，与控制台权限路由同一姿态；在那里加调用方校验属于新机制。第五条是这颗按钮正本清源属于上游：该改的是 dsh 自己的槽契约（它已经有 `conversation.plan-review.actions`），一旦审批也有了 actions 槽，这半边就该改成注册进去，而不是伸进 dsh 的标记里。
 
 </details>

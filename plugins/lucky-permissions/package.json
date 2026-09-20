@@ -1,18 +1,20 @@
 {
   "name": "@lucky/dsh-permissions",
   "version": "0.1.0",
-  "description": "Lucky permission rule engine (allow/deny layers) as a front-of-waterfall answerer in the dsh approval waterfall",
+  "description": "Lucky permission rule engine (allow/deny layers) as a front-of-waterfall answerer in the dsh approval waterfall, plus the browser half that hangs the 「允许，不再询问」 rule onto dsh's own approval card",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
     ".": {
       "types": "./src/index.ts",
       "default": "./lib/index.js"
-    }
+    },
+    "./client": "./client.js"
   },
   "files": [
     "lib/**",
     "src/**",
+    "client.js",
     "package.json"
   ],
   "peerDependencies": {
@@ -20,6 +22,11 @@
     "@deepseek-ai/dsh-user-approval": "^0.1.5-rc.2"
   },
   "isLuckyPlugin": true,
+  "dsh": {
+    "client": {
+      "platform": "web"
+    }
+  },
   "dependencies": {
     "@lucky/permissions": "workspace:*"
   },

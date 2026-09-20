@@ -1,5 +1,5 @@
 ---
-description: "Lucky's deny layer as an extra answerer at the front of dsh's approval waterfall: a matching deny rule rejects a call, everything else delegates — for maintainers of ~/.lucky/permissions.json."
+description: "Lucky's rule layer as an extra answerer at the front of dsh's approval waterfall — a deny rule rejects, an allow rule spares the ask — plus the browser half that offers 「允许，不再询问」 on dsh's own approval card, for maintainers of ~/.lucky/permissions.json."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,9 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@lucky/dsh-permissions` puts lucky's permission rules in front of dsh's approval waterfall and lets them do exactly one thing: deny. A rule match with `behavior: 'deny'` claims the request and returns `rejected` before any interactive answerer is consulted; every other outcome — no match, an `allow` hit, an `ask` hit — calls `next()` and reaches the chain the request would have reached anyway. The grant authority therefore stays where dsh puts it, with the preset and policy layer, and a rule can only ever tighten what the waterfall allows. The rules themselves come from `@lucky/permissions`, which owns `~/.lucky/permissions.json`, its five layers and the match semantics; this plugin contributes the seam, no vocabulary of its own, and no configuration.
+`@lucky/dsh-permissions` puts lucky's permission rules in front of dsh's approval waterfall. A rule match claims the request in the direction the rule was written for: `behavior: 'deny'` returns `rejected` before any interactive answerer is consulted, and `behavior: 'allow'` returns `allowed-once` without raising one — the rule a human 「允许，不再询问」 verdict persisted, so what the waterfall grants is always something that human already granted. Anything unruled — no match, an `ask` hit — calls `next()` and reaches the chain the request would have reached anyway. The rules themselves come from `@lucky/permissions`, which owns `~/.lucky/permissions.json`, its five layers and the match semantics; this plugin contributes the seam and no vocabulary of its own.
+
+Its browser half (`client.js`, loaded into the dsh web client by the package's `dsh.client` entry) is where the third surface for that verdict lives: dsh's own approval card. dsh ships no action slot on that card — its slot catalog declares `conversation.plan-review.actions` but nothing equivalent for approvals, the card's two buttons are literal markup and its decision vocabulary is closed — so the half appends one button to the card's rendered action row, carrying dsh's own button classes, and the click persists the same rule the lucky approval window and the gateway write before dsh's own allow button proceeds.
 
 ## Table of Contents
 
@@ -25,7 +27,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-The bundle patch mounts it as the `lucky-permissions` row pointing at `@lucky/dsh-permissions`, and there is nothing to configure: the module exports a name and an `apply` — no `inject`, no `Config` — because the row owns no service of its own and reads its rules from lucky's store on demand.
+The bundle patch mounts it as the `lucky-permissions` row pointing at `@lucky/dsh-permissions`, and there is nothing to configure: the module exports a name and an `apply` — no `Config` — because the row owns no service of its own and reads its rules from lucky's store on demand. Its one route lands on dsh's own web server, and its browser half rides the package's `dsh.client` entry.
 
 ### What the row registers
 
@@ -34,7 +36,8 @@ One listener, prepended to the `approval/request` waterfall:
 | Situation | The row returns |
 |---|---|
 | A matching rule with `behavior: 'deny'` | `rejected` — the request never reaches another answerer |
-| Anything else — no match, `allow` rules included | `next()` — the native chain decides |
+| A matching rule with `behavior: 'allow'` | `allowed-once` — the ask is skipped; the verdict that wrote the rule already answered it |
+| Anything else — no match, an `ask` rule | `next()` — the native chain decides |
 
 `rejected` is one of dsh's closed approval outcomes, so a deny settles the tool call exactly as a human rejection would. `prepend` is the design, not an implementation detail: a deny has to be claimed before any answerer that would otherwise grant or prompt. Permission modes are not part of this row — dsh's presets stay the mode vocabulary, and this plugin neither reads nor writes them.
 
@@ -44,7 +47,7 @@ The approval request carries the tool name, the call id, a reason and an abort s
 
 ### Observable success and failures
 
-With no rule match, nothing observable happens: the request proceeds down the same chain it would have without this row. With a deny match, the tool call settles as a rejection and no approval surface — lucky's window or dsh's card — is ever shown for it.
+With no rule match, nothing observable happens: the request proceeds down the same chain it would have without this row. With a deny match, the tool call settles as a rejection and no approval surface — lucky's window or dsh's card — is ever shown for it. With an allow match, the call executes and no approval surface is shown either: the human who wrote the rule saw the last prompt for it long ago, and a rule that no longer matches simply prompts again.
 
 -----
 
@@ -58,20 +61,22 @@ This section explains the two pieces of the decision; the observable behavior is
 
 ### Design concept
 
-- **Deny only, fail closed.** The row's whole authority is a rejection it can claim immediately. It cannot grant, cannot prompt, and cannot veto a grant by accident — the one thing it can do is stop a call, which is why an argument-recovery failure narrows matching rather than falling through to a permissive path.
-- **The seam is dsh's.** The listener is an ordinary answerer on dsh's own waterfall, registered at the composition layer next to the preset's. Nothing here forks the approval pipeline, and the request's own dispatch, scoping and audit stay dsh's.
-- **The rule vocabulary is lucky's module's.** Layer order, `deny`-wins resolution and content matching live in the permission module this row calls; the row only asks "is this a deny?" and acts on the answer.
+- **A rule claims what a human already decided.** Both directions settle from the file, because for a rule to be there at all a human pressed 「不再询问」 on it — here, in the lucky approval window, or in a gateway chat. Nothing else writes allow rules, so the waterfall is never granted anything a person did not grant.
+- **The seam is dsh's.** The listener is an ordinary answerer on dsh's own waterfall, registered at the composition layer next to the preset's, and the browser half rides dsh's own `dsh.client` entry. Nothing here forks the approval pipeline; the request's dispatch, scoping and audit stay dsh's.
+- **The rule vocabulary is lucky's module's.** Layer order, resolution and content matching live in the permission module this row calls; the row only asks which way a rule points and acts on the answer.
+- **The dsh card keeps its own decision.** The extra button never answers for dsh: it writes the rule and then presses dsh's own allow button, so the grant stays the card's own `allowed-once` and the two never disagree.
 - **Stateless by construction.** No service, no cache, no state across requests — the rule layers are read from their store on each decision, so a hand-edited permissions file takes effect without a restart.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | The prepended answerer, the tool-argument recovery from the session log, and the deny-only claim |
+| [`src/index.ts`](src/index.ts) | The prepended answerer, the tool-argument recovery from the session log, and the rule-write route (`POST /lucky/approval-remember`) |
+| [`client.js`](client.js) | The dsh-web-client half: finds dsh's approval card, appends the 「允许，不再询问」 button in dsh's own classes, posts the request facts, presses dsh's allow button |
 
-### The allow side lives elsewhere
+### One button per surface, one rule behind them
 
-This row never claims an allow. Allow rules are consumed by the answerer lucky's own chat driver installs, which owns only the turns lucky drives and parks everything else on its own surface; a dsh-window conversation keeps the native answerer chain untouched. That split is what keeps the rule file from becoming a grant authority this plugin would have to defend — and it is why a rule file alone grants nothing through this row.
+The verdict exists three times because the approval surfaces do: the lucky OS approval window (`accept-session`), the gateway's chat choices, and dsh's own card. All three end in the same `rememberApproval` call, so which ui you answered in makes no difference to what persists — and a rule written in any of them spares the ask in all of them, including the turns dsh's own ui drives.
 
 </details>
 
@@ -109,8 +114,9 @@ None of this plugin's own. A denied call returns a tool result in place of the e
 
 These limits describe what this row cannot do today and when it needs operational care. They are current constraints, not a task backlog.
 
-- **Allow rules grant nothing here** — the row never claims an allow, so with this plugin alone a rule file can only restrict; the grant path belongs to the answerer lucky's chat driver installs and to dsh's own chain.
-- **`ask` rules are not enforced here** — only `deny` is consumed, so an `ask` hit delegates like any other outcome and whether a prompt appears is dsh's decision, not the rule file's.
+- **An allow rule is trusted as written** — the row grants on any matching allow rule without asking again, so a hand-edited line in the rule file is a standing grant. Deleting the line is the only revoke.
+- **The dsh-card button is markup-level** — dsh declares no action slot on its approval card (it has one for plan review, none for approvals), so the browser half appends the button to the rendered action row and reads the request from dsh's published pending-interaction snapshot. It is pinned to dsh's card shape (the `data-approval-key` root, the action row as the card's last element, the allow button's classes); a dsh release that reshapes the card makes the button stop appearing rather than misbehave.
+- **`ask` rules are not enforced here** — an `ask` hit delegates like any other outcome, so whether a prompt appears is dsh's decision, not the rule file's.
 - **Content rules depend on recovered arguments** — a request with no matching `tool/call` event, or with unparsable arguments, is matched as an empty call, so a bash-prefix rule silently does not match while a whole-tool rule still does.
 - **The claim carries no reason** — a denial is the bare outcome, and this row logs nothing of its own; the only trace that a rule fired is dsh's own approval audit record in the session log.
 - **Only what is asked can be denied** — the row sees requests that reach the approval waterfall, so a call the preset never asks about is never gated here.
@@ -124,6 +130,6 @@ These limits describe what this row cannot do today and when it needs operationa
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-This note is working context and is explicitly non-authoritative — shipped behavior lives in the sections above and in the code. The `prepend` flag is the whole mechanism and must not be dropped: behind an answerer that claims the request, a deny rule becomes a prompt, which reads as "the rule file is ignored". The second red line is fail-closed on the argument path — an unreadable session log narrows matching to tool-level rules, and any change that turns that into a fall-through to `next()` would silently disable content rules. The third is the split with the chat driver's answerer: an allow claimed here would be a grant this row decided, for turns whose park-then-remember logic belongs to that answerer, and the two would be answering the same question with different rules.
+This note is working context and is explicitly non-authoritative — shipped behavior lives in the sections above and in the code. The `prepend` flag is the whole mechanism and must not be dropped: behind an answerer that claims the request, a deny rule becomes a prompt, which reads as "the rule file is ignored". The second red line is fail-closed on the argument path — an unreadable session log narrows matching to tool-level rules, and any change that turns that into a fall-through to `next()` would silently disable content rules. The third is that both directions read the same rule file and nothing else: the allow claim exists so a 「不再询问」 verdict holds on every surface, and the browser half must never answer for dsh (it writes the rule, then presses dsh's own button) or a rule could grant a call dsh's preset was about to refuse. The fourth is the route's trust boundary — it writes an allow rule for the tool name it is handed, on dsh's own web server, which is the same posture as the console's permission routes; adding a caller check there would be a new mechanism. The fifth is that the button belongs upstream: dsh's own slot catalog is the thing to change (it already ships `conversation.plan-review.actions`), and an approval actions slot would let this half register instead of reaching into dsh's markup.
 
 </details>

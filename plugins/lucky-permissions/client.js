@@ -1,0 +1,110 @@
+/* global window, document, setInterval, clearInterval, fetch */
+/**
+ * Browser half of @lucky/dsh-permissions — loaded into the dsh web client
+ * because the package declares `dsh.client`, and registered the way dsh's own
+ * client bundles are: the page facade takes `{ id, factory }` and the id must
+ * equal the plugin's package name.
+ *
+ * dsh's own approval card speaks a closed decision vocabulary (allowed-once /
+ * rejected) and declares no action slot, so the 「允许，不再询问」 verdict the
+ * lucky approval window and the gateway offer has nowhere to live in dsh's
+ * markup. This half adds it where dsh renders the card: one button appended to
+ * the action row, carrying dsh's own button classes so it reads as part of the
+ * card, wired to the same rule the other two surfaces persist — the click
+ * posts the request facts to the host route and then presses dsh's own allow
+ * button, so the grant itself stays dsh's decision.
+ *
+ * The card is found by dsh's own marker attribute and the pending approval by
+ * dsh's own published snapshot, so nothing here guesses at request state.
+ *
+ * The factory's module-table `require` goes unused: this bundle pulls nothing
+ * from dsh's client modules.
+ */
+window.__ModuleLoader__.load({
+  id: '@lucky/dsh-permissions',
+  factory: (_require) => {
+    const module = { exports: {} };
+    const exports = module.exports;
+    Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
+
+    /** Route the host face registers; both halves carry this path. */
+    const ROUTE = '/lucky/approval-remember';
+    /** dsh's marker on an approval card's root element. */
+    const CARD = '[data-approval-key]';
+    /** Set once a card carries our button, so a rescan never doubles it. */
+    const MARK = 'data-lucky-rule';
+    /** The verdict this button stands for — the same words the lucky window
+     *  and the gateway chats offer. */
+    const LABEL = '允许，不再询问';
+    /** Rescan cadence. One timer, idempotent, and cheap enough that a card
+     *  dsh re-renders is picked up on the next tick. */
+    const SCAN_MS = 500;
+
+    function apply(ctx) {
+      /** The pending approval one card stands for: dsh publishes it in the
+       *  session snapshot under the same key its card carries, so the click
+       *  never has to guess which request it belongs to. */
+      const approvalOf = (key) => {
+        if (!key) return null;
+        const snapshot = ctx.uiSession.pendingInteractions.getSnapshot();
+        for (const interaction of snapshot.values()) {
+          if (interaction && interaction.kind === 'approval' && interaction.key === key) return interaction;
+        }
+        return null;
+      };
+
+      /** Persist the rule the other two surfaces write for this verdict. The
+       *  allow itself is dsh's own button's call — pressed after the write so
+       *  the next matching call finds the rule on disk. */
+      const remember = async (approval) => {
+        if (approval === null) return;
+        try {
+          await fetch(ROUTE, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              sessionId: String(approval.sessionId),
+              toolName: approval.toolName,
+              callId: approval.callId === undefined ? '' : String(approval.callId),
+            }),
+          });
+        } catch (error) {
+          ctx.logger?.warn?.('lucky-permissions: persisting the approval rule failed', error);
+        }
+      };
+
+      /** Add the button to every approval card dsh rendered without it: the
+       *  card body's last element is its action row, whose last element is
+       *  dsh's own allow button — the classes come from there. */
+      const scan = () => {
+        for (const card of document.querySelectorAll(CARD)) {
+          if (card.hasAttribute(MARK)) continue;
+          const body = card.firstElementChild;
+          const row = body === null ? null : body.lastElementChild;
+          const allow = row === null ? null : row.lastElementChild;
+          if (row === null || allow === null) continue;
+          card.setAttribute(MARK, '1');
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = allow.className;
+          button.textContent = LABEL;
+          button.addEventListener('click', () => {
+            void remember(approvalOf(card.getAttribute('data-approval-key'))).then(() => {
+              allow.click();
+            });
+          });
+          row.appendChild(button);
+        }
+      };
+
+      const timer = setInterval(scan, SCAN_MS);
+      ctx.effect(() => () => {
+        clearInterval(timer);
+      });
+    }
+
+    exports.apply = apply;
+    exports.inject = ['uiSession'];
+    return module.exports;
+  }
+});
