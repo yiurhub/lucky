@@ -20,7 +20,15 @@ import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import type { SettingsNamespace } from '@deepseek-ai/dsh-settings'
 import type { Context } from '@deepseek-ai/cordis'
 import { getPreset, ROUTE_PRESET_ALIAS, CURATED_MODELS } from './presets.js'
-import { deriveKeyRef, desiredProfile, modalityOf, type PiAiModelRow, type PiAiProfile } from './section-profile.js'
+import {
+  DEFAULT_CONTEXT_WINDOW,
+  DEFAULT_MAX_TOKENS,
+  deriveKeyRef,
+  desiredProfile,
+  modalityOf,
+  type PiAiModelRow,
+  type PiAiProfile,
+} from './section-profile.js'
 import { setStoredCredential } from '@lucky/dsh-core/credentials.js'
 import { getLuckyDir } from '@lucky/home-paths'
 import { loadConfig } from '@lucky/settings/store.js'
@@ -32,12 +40,7 @@ const log = logger('providers')
 const STORE_FILE = join(getLuckyDir(), 'providers.json')
 const FETCH_TIMEOUT_MS = 30_000
 
-/** dsh default-value parity — llm-deepseek `DEFAULT_CONTEXT_WINDOW` /
- *  `DEFAULT_MAX_TOKENS`: what a chat model without an explicit capacity
- *  resolves to (1M context / 256k output cap). One value set for every
- *  consumer; no caller invents its own fallback. */
-export const DEFAULT_CONTEXT_WINDOW = 1_000_000
-export const DEFAULT_MAX_TOKENS = 256_000
+export { DEFAULT_CONTEXT_WINDOW, DEFAULT_MAX_TOKENS } from './section-profile.js'
 
 /** Capacity for a chat-capable model row missing it (dsh resolves
  *  uncatalogued models the same way). Rows with no text input (tts /
@@ -263,20 +266,26 @@ export async function initProvidersBridge(getCtx: () => Promise<Context>): Promi
     for (const [key, profile] of Object.entries(current)) {
       await adoptProfile(ctx, key, profile)
     }
-    // One-time projection heal: section rows whose effort declaration no
-    // longer matches the projection — missing (written before the declaration
-    // shipped) or stale (written when every chat model claimed the dict,
-    // e.g. a local ollama endpoint) — are rewritten so the declared
-    // vocabulary names only what dispatch may send. Correct rows are left
+    // One-time projection heal: section rows the projection no longer writes
+    // are rewritten so the section matches what dispatch may read. Two are —
+    // an effort declaration that no longer matches (missing from a row written
+    // before the declaration shipped, or stale from a row written when every
+    // chat model claimed the dict, e.g. a local ollama endpoint), and an output
+    // budget still declaring lucky's fill for a model that names none, which
+    // dsh would send as the request's `max_tokens`. Correct rows are left
     // untouched.
     for (const [key, provider] of Object.entries(store.providers)) {
       if (!provider) continue
       const desired = desiredProfile(key, provider)
       if (!desired) continue
       const existingRows = new Map((current[key]?.models ?? []).map(m => [m.id, m]))
-      const stale = desired.models?.some(
-        m => effortsKey(m.reasoningEfforts) !== effortsKey(existingRows.get(m.id)?.reasoningEfforts),
-      )
+      const stale = desired.models?.some((m) => {
+        const row = existingRows.get(m.id)
+        return (
+          effortsKey(m.reasoningEfforts) !== effortsKey(row?.reasoningEfforts) ||
+          row?.maxTokens === DEFAULT_MAX_TOKENS
+        )
+      })
       if (stale) await persistProvider(ctx, key, provider)
     }
   }

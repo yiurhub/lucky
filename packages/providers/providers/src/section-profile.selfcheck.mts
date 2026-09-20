@@ -9,7 +9,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Config } from '@deepseek-ai/dsh-llm-pi-ai'
-import { chatRows, desiredProfile, modalityOf } from './section-profile.js'
+import { DEFAULT_MAX_TOKENS, chatRows, desiredProfile, modalityOf } from './section-profile.js'
 import type { Provider } from '@lucky/settings'
 
 const provider = {
@@ -60,6 +60,26 @@ void test('the effort flag projects onto the pi-ai spelling, not its own', () =>
   const [row] = chatRows(noEffort)
   assert.equal(row?.reasoningEfforts, false)
   assert.equal('effort' in (row ?? {}), false)
+})
+
+void test('the filled output budget is not declared as a request default', () => {
+  // dsh sends a declared `maxTokens` on every call and only a declared one, so
+  // lucky's fill (which is not the model's cap and nobody chose) stays out.
+  const filled = {
+    ...provider,
+    models: [{ id: 'm', name: 'M', input: ['text'], maxTokens: DEFAULT_MAX_TOKENS }],
+  } as unknown as Provider
+  assert.equal('maxTokens' in (chatRows(filled)[0] ?? {}), false)
+
+  // A real cap — the catalog's, or one a person set — is still declared.
+  const capped = {
+    ...provider,
+    models: [{ id: 'm', name: 'M', input: ['text'], maxTokens: 131_072 }],
+  } as unknown as Provider
+  assert.equal(chatRows(capped)[0]?.maxTokens, 131_072)
+
+  // The filled value never reaches the profile dsh reads.
+  assert.equal(desiredProfile('example', filled)?.models?.[0]?.maxTokens, undefined)
 })
 
 void test('dsh keeps the row’s lucky-side facts', () => {

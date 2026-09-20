@@ -14,6 +14,13 @@
  */
 import type { Model, Provider } from '@lucky/settings'
 
+/** dsh default-value parity — llm-deepseek `DEFAULT_CONTEXT_WINDOW` /
+ *  `DEFAULT_MAX_TOKENS`: what a chat model without an explicit capacity
+ *  resolves to (1M context / 256k output cap). One value set for every
+ *  consumer; no caller invents its own fallback. */
+export const DEFAULT_CONTEXT_WINDOW = 1_000_000
+export const DEFAULT_MAX_TOKENS = 256_000
+
 /** Lucky wire protocol (cc-switch vocabulary) → pi-ai protocol id. */
 export const PI_AI_API: Record<string, string> = {
   openai_chat: 'openai-completions',
@@ -104,7 +111,14 @@ export function chatRows(provider: Provider): PiAiModelRow[] {
     const row: PiAiModelRow = { id: m.id, input: modalityOf(m) }
     if (m.name) row.name = m.name
     if (typeof m.contextWindow === 'number') row.contextWindow = m.contextWindow
-    if (typeof m.maxTokens === 'number') row.maxTokens = m.maxTokens
+    // dsh reads a declared `maxTokens` as this model's per-request default and
+    // sends it on every call; a value it inherits from its own catalog, or the
+    // route's `defaultMaxTokens`, stays a capability and is never sent. The
+    // number lucky fills for a model that names none is neither the model's
+    // real cap nor a choice someone made, so it is left to dsh: declaring it
+    // asks the endpoint for an output budget it may refuse (zhipu's coding
+    // endpoint caps at 131072 against the 256k fill).
+    if (typeof m.maxTokens === 'number' && m.maxTokens !== DEFAULT_MAX_TOKENS) row.maxTokens = m.maxTokens
     if (m.output) row.output = m.output
     if (m.cost) row.cost = m.cost
     if (m.url) row.url = m.url

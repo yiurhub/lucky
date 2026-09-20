@@ -105,6 +105,8 @@ kind: "package-reference"
 
 可对话行的投影在 `chatRows` 中：仅文本输入与文本输出，`input` 归约为 `text`/`image`，行整体写入（`output`/`cost`/`url` 随之进入区段），并附上 effort 声明——在协议的 effort 词汇表属于协议级时使用共享档位字典（Responses 的 `reasoning.effort`、Anthropic 自适应 `effort`），在 schema 退出项上为 `false`，而在本地 openai-completions 端点上*什么都不声明*（pi-ai 对这些网关不提供能力信息，「不做声明」才是诚实的答案）。`EFFORT_LEVELS` 把 `off` 映射为空的线上值——pi-ai 把缺失的条目读作「支持，但不发送任何值」。
 
+`maxTokens` 是唯一被投影扣下的补齐容量：dsh 把已声明的 `maxTokens` 当作该模型的每次请求默认值并在每次调用时发送，而从它自身目录或路由 `defaultMaxTokens` 继承来的值只是能力、永不发送。lucky 补出的 256,000 既不是模型的真实上限、也不是任何人的选择，因此留给 dsh——声明它等于向智谱编程端点（上限 131,072）索要一个它拒绝的输出预算，每一轮都变成 `400 INVALID_REQUEST`。真实上限（目录里的，或人填的）仍会被声明。
+
 由于声明是写进区段的字典，漂移是可能的：启动时还会跑一次性修复，重写声明缺失或过时的行，正确的行保持不动。`effortsKey` 给出与顺序无关的相等形式，因为字典键序不携带含义。
 
 ### 合并视图
